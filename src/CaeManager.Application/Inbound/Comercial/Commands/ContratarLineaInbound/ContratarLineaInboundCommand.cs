@@ -169,7 +169,10 @@ public class ContratarLineaInboundCommandHandler(
         // base comprueba la política. Como en la corrección, si el alta falla o lanza, ITransaccionDeComando deshace y vacía
         // el ChangeTracker entero, también lo que el repositorio había dejado intacto de otro acto; el comando corre en su
         // propio ámbito, así que no hay otro acto que perder.
-        var resultado = await transaccion.EjecutarAsync(async ct =>
+        //
+        // Con recuperación, como la baja y la corrección: si se pierde la respuesta del COMMIT, devuelve el Id de la línea
+        // confirmada en vez de repetir el alta, que la daría por ya contratada o abriría otra tras una baja posterior.
+        var resultado = await transaccion.EjecutarConRecuperacionAsync(async ct =>
         {
             var ahora = await productosContratados.InstanteDeLaTransaccionAsync(ct);
             var producto = ProductoContratado.Contratar(

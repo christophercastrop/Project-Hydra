@@ -135,7 +135,7 @@ public class PanelRequerimientosContratoTests : BunitContext
         var fila = cut.Find("tbody tr");
         fila.TextContent.Should().Contain("Se exige").And.Contain("Se aplica a: un Trabajador concreto · permanente");
         fila.QuerySelectorAll("button").Select(b => b.TextContent.Trim()).Should().Equal("Dejar de exigir requisito", "Editar excepción");
-        Boton(cut, "editar").GetAttribute("aria-label").Should().Be("Editar excepción de un Trabajador concreto");
+        Boton(cut, "editar").GetAttribute("aria-label").Should().Be("Editar excepción de un Trabajador concreto · Aptitud médica · Centro");
     }
 
     [Fact]
@@ -154,9 +154,40 @@ public class PanelRequerimientosContratoTests : BunitContext
         var etiquetas = Panel().FindAll("[data-accion=editar]").Select(b => b.GetAttribute("aria-label")).ToList();
 
         etiquetas.Should().Equal(
-            "Editar excepción de un Trabajador concreto, desde el 01/11/2026: Cubierta por la póliza del grupo (1)",
-            "Editar excepción de un Trabajador concreto, desde el 12/11/2026: Trabaja solo en la oficina del Centro y…",
-            "Editar excepción de un Trabajador concreto, desde el 01/11/2026: Cubierta por la póliza del grupo (2)");
+            "Editar excepción de un Trabajador concreto, desde el 01/11/2026: Cubierta por la póliza del grupo (1) · Aptitud médica · Centro",
+            "Editar excepción de un Trabajador concreto, desde el 12/11/2026: Trabaja solo en la oficina del Centro y… · Aptitud médica · Centro",
+            "Editar excepción de un Trabajador concreto, desde el 01/11/2026: Cubierta por la póliza del grupo (2) · Aptitud médica · Centro");
+    }
+
+    [Theory]
+    [InlineData(TipoPlantillaRequisitos.PorActividad, "Actividad")]
+    [InlineData(TipoPlantillaRequisitos.PorRiesgo, "Riesgo")]
+    public async Task Dos_filas_del_mismo_tipo_se_distinguen_por_su_nombre_y_se_marca_la_elegida(TipoPlantillaRequisitos capa, string texto)
+    {
+        var soldadura = Requisito("Formación específica", entidad: EntidadRequisito.Empresa) with
+        {
+            Capa = capa,
+            CapaNombre = "Soldadura",
+            NivelHoy = NivelHoy,
+        };
+        var montaje = soldadura with { RequisitoId = Guid.NewGuid(), PlantillaId = Guid.NewGuid(), CapaNombre = "Montaje" };
+        Contrato(requisitos: [soldadura, montaje]);
+        var cut = Panel();
+
+        // Solo con lo que se ve y con el nombre accesible, sin atributos internos.
+        cut.FindAll("tbody tr").Select(f => f.QuerySelectorAll("td")[2].TextContent.Trim())
+            .Should().Equal($"{texto} · Soldadura", $"{texto} · Montaje");
+        await cut.Find($"button[aria-label='Dejar de exigir requisito · Formación específica · {texto} · Montaje']").ClickAsync(new MouseEventArgs());
+        cut.Find("[role=group][aria-label^='Excepción para']").GetAttribute("aria-label")
+            .Should().Be($"Excepción para «Formación específica» · {texto} · Montaje");
+        cut.Find("[role=group][aria-label^='Excepción para']").TextContent.Should().Contain($"solo afecta a la plantilla N2 ({texto} · Montaje)");
+        await RellenarAsync(cut, _acta.DocumentoId);
+        await Boton(cut, "registrar").ClickAsync(new MouseEventArgs());
+
+        _mediador.Enviados.OfType<MarcarNoAplicaRequisitoCommand>().Should().ContainSingle()
+            .Which.RequisitoId.Should().Be(montaje.RequisitoId);
+        Services.GetRequiredService<ToastService>().Mensajes.Should().ContainSingle()
+            .Which.Mensaje.Should().Contain($"en la plantilla N2 ({texto} · Montaje)");
     }
 
     [Fact]
@@ -435,6 +466,31 @@ public class PanelRequerimientosContratoTests : BunitContext
         _mediador.Enviados.OfType<ObtenerAsignacionesContratoAccesoQuery>().Single().ContratoAccesoId.Should().Be(ContratoId);
     }
 
+    [Theory]
+    [InlineData(EntidadRequisito.VehiculoOMaquina, "No bloquea el acceso")]
+    [InlineData(EntidadRequisito.Empresa, "Bloquea el acceso")]
+    public void Una_inclusion_prevista_de_un_vehiculo_no_dice_que_vaya_a_bloquear(EntidadRequisito entidad, string texto)
+    {
+        ContratoConInclusion(Requisito("Inspección de la plataforma", entidad: entidad), TiposContratacion.Todos, vigente: false);
+
+        Panel().Find("[data-ajuste]").TextContent.Should().Contain($" {texto}");
+    }
+
+    [Fact]
+    public void Un_requisito_de_una_actividad_que_hoy_no_cuenta_lo_dice_y_no_promete_que_se_exija()
+    {
+        var fila = Requisito("Póliza de responsabilidad civil") with { SinActividadHoy = true };
+        Contrato(requisitos: [fila, Requisito("Certificado fiscal") with { NivelHoy = NivelHoy }]);
+
+        var cut = Panel();
+
+        var deActividad = cut.Find($"[data-requisito='{fila.RequisitoId}']");
+        deActividad.TextContent.Should().Contain("Hoy no se exige: su actividad no está vigente");
+        deActividad.QuerySelectorAll("[data-pieza=nivel-hoy]").Should().BeEmpty();
+        deActividad.QuerySelector("[data-accion=marcar]")!.HasAttribute("disabled").Should().BeFalse("se puede preparar aunque hoy no se exija");
+        cut.FindAll("[data-pieza=nivel-hoy]").Should().ContainSingle("control positivo: la otra sí se exige hoy");
+    }
+
     private static readonly NivelContratoDto NivelHoy = new([new VigenciaNivel(ModoVigenciaRequisito.LaPoneElDocumento, null)], 0, true, null, null);
     private const string SigueExigiendo = "La inclusión contractual N3 sigue exigiendo el documento.";
     private const string SegunContratacion = "La inclusión contractual N3 puede exigir el documento según el tipo de contratación.";
@@ -498,6 +554,25 @@ public class PanelRequerimientosContratoTests : BunitContext
             }
         }
         finally { CultureInfo.CurrentUICulture = anterior; }
+    }
+
+    [Fact]
+    public async Task Al_editar_la_excepcion_de_una_Actividad_el_aviso_dice_cual_se_ha_guardado()
+    {
+        var soldadura = Requisito("Formación", noAplica: NoAplica(_acta.DocumentoId)) with
+        {
+            Capa = TipoPlantillaRequisitos.PorActividad,
+            CapaNombre = "Soldadura",
+        };
+        var montaje = soldadura with { RequisitoId = Guid.NewGuid(), CapaNombre = "Montaje", NoAplica = [NoAplica(_acta.DocumentoId)] };
+        Contrato(requisitos: [soldadura, montaje]);
+        var cut = Panel();
+        cut.Find("button[aria-label$='Formación · Actividad · Montaje']").Click();
+
+        var (_, confirmacion) = await GuardarYLeerAsync(cut);
+
+        confirmacion.Should().Be("Guardado: «Formación · Actividad · Montaje».");
+        _mediador.Enviados.OfType<EditarNoAplicaRequisitoCommand>().Single().ExcepcionId.Should().Be(montaje.NoAplica[0].ExcepcionId);
     }
 
     [Theory]

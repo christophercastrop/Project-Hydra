@@ -113,6 +113,38 @@ public class LecturaIaClienteGen2Tests : BunitContext
     }
 
     [Fact]
+    public async Task Los_indicadores_esperan_a_una_carga_correcta_incluso_tras_un_error()
+    {
+        var pendiente = new TaskCompletionSource<object?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var escenario = new Escenario
+        {
+            Interceptar = (peticion, _) => peticion is ObtenerConfiguracionIaPorClienteQuery ? pendiente.Task : null,
+        };
+        var (cut, mediador, _) = Renderizar(escenario);
+
+        void SinIndicadores()
+        {
+            var cabeceras = cut.FindAll(".lectura-ia-nivel-cabecera");
+            cabeceras.Should().HaveCount(3);
+            cabeceras[0].TextContent.Trim().Should().Be("Nivel 0 · Tratamiento con IA");
+            cabeceras[1].TextContent.Trim().Should().Be("Nivel 1 · Configuración general");
+        }
+
+        SinIndicadores();
+        pendiente.SetException(new InvalidOperationException("Lectura fallida"));
+        cut.WaitForAssertion(() => cut.Find(".estado-vacio").TextContent.Should().Contain("No pudimos cargar la configuración"));
+        SinIndicadores();
+
+        escenario.Interceptar = (_, _) => null;
+        await cut.Find(".estado-vacio-accion button").ClickAsync(new MouseEventArgs());
+
+        Consultas<ObtenerConfiguracionIaPorClienteQuery>(mediador).Should().Be(2);
+        var niveles = cut.FindAll(".lectura-ia-nivel-cabecera");
+        niveles[0].TextContent.Should().Contain("Instrucción vigente");
+        niveles[1].TextContent.Should().Contain("2 de 3 activos");
+    }
+
+    [Fact]
     public void Muestra_cuando_no_hay_instruccion_vigente_en_el_Nivel_cero()
     {
         var (cut, _, _) = Renderizar(new Escenario { InstruccionTratamientoIaVigente = false });

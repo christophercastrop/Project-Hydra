@@ -4,11 +4,13 @@ using System.Xml.Linq;
 using AngleSharp.Dom;
 using Bunit;
 using CaeManager.Application.Inbound.AutorizacionesLectura;
+using CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRequerimientosTec;
 using CaeManager.Application.Inbound.ConsentimientoLectura;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.AsignarTrabajadoresContratoAcceso;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.RetirarTrabajadorContratoAcceso;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Queries.ObtenerAsignacionesContratoTec;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Queries.ObtenerQuienLee;
+using CaeManager.Application.Inbound.FormulariosCentro;
 using CaeManager.Domain.Common;
 using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Features.Inbound.TenantTec.Components;
@@ -29,7 +31,7 @@ namespace CaeManager.Web.Tests;
 /// Contrato de acceso de la Empresa contratista con «Asignar Trabajadores» (maqueta «Acceso a Centros · confirmar, asignar y
 /// emitir», tableros 2.1, 2.2 y 2.4): un test por elemento y por estado de la página y del drawer.
 /// </summary>
-public sealed class InboundAsignacionesContratoTecTests : BunitContext
+public sealed partial class InboundAsignacionesContratoTecTests : BunitContext
 {
     private static readonly Guid ContratoId = Guid.Parse("cccccccc-0000-0000-0000-000000000001");
     private static readonly Guid CentroId = Guid.Parse("dddddddd-0000-0000-0000-000000000001");
@@ -45,6 +47,7 @@ public sealed class InboundAsignacionesContratoTecTests : BunitContext
         JSInterop.Mode = JSRuntimeMode.Loose;
         Services.AddLocalization();
         Services.AddLogging();
+        Services.AddSingleton(TimeProvider.System);
         Services.AddSingleton<ILogger<DetalleContratoAccesoTec>>(_registro);
         Services.AddSingleton(new ToastService());
         Services.AddScoped<CaeManager.Web.Components.Workspace.ContextWorkspaceService>();
@@ -147,8 +150,9 @@ public sealed class InboundAsignacionesContratoTecTests : BunitContext
         }
     }
 
-    private IRenderedComponent<DetalleContratoAccesoTec> Pintar(AsignacionesDoble doble)
+    private IRenderedComponent<DetalleContratoAccesoTec> Pintar(AsignacionesDoble doble, MediadorFijo? mediador = null)
     {
+        Services.AddSingleton<IMediator>(mediador ?? new MediadorFijo());
         Services.AddScoped<IAsignacionesContratoTenantTec>(_ => doble);
         return Render<DetalleContratoAccesoTec>(p => p.Add(c => c.ContratoAccesoId, ContratoId));
     }
@@ -580,9 +584,9 @@ public sealed class InboundAsignacionesContratoTecTests : BunitContext
         Confirmar(cut).Click();
 
         mediador.Recibidos.Select(p => p.GetType()).Should().Equal(
-            typeof(ObtenerAsignacionesContratoTecQuery), typeof(ObtenerQuienLeeQuery),
+            typeof(ObtenerAsignacionesContratoTecQuery), typeof(ObtenerQuienLeeQuery), typeof(ObtenerPlanDocumentalTecQuery),
             typeof(ObtenerAsignacionesContratoTecQuery), typeof(RetirarTrabajadorContratoAccesoCommand),
-            typeof(ObtenerAsignacionesContratoTecQuery), typeof(ObtenerQuienLeeQuery));
+            typeof(ObtenerAsignacionesContratoTecQuery), typeof(ObtenerQuienLeeQuery), typeof(ObtenerPlanDocumentalTecQuery));
     }
 
     [Fact]
@@ -604,8 +608,8 @@ public sealed class InboundAsignacionesContratoTecTests : BunitContext
         Confirmar(cut).Click();
 
         mediador.Recibidos.Select(p => p.GetType()).Should().Equal(
-            typeof(ObtenerAsignacionesContratoTecQuery), typeof(ObtenerQuienLeeQuery),
-            typeof(ObtenerAsignacionesContratoTecQuery), typeof(ObtenerQuienLeeQuery));
+            typeof(ObtenerAsignacionesContratoTecQuery), typeof(ObtenerQuienLeeQuery), typeof(ObtenerPlanDocumentalTecQuery),
+            typeof(ObtenerAsignacionesContratoTecQuery), typeof(ObtenerQuienLeeQuery), typeof(ObtenerPlanDocumentalTecQuery));
         cut.Find("[data-retirar-cambio]").Should().NotBeNull();
         cut.FindAll("[role=dialog] button").Single(b => b.TextContent.Trim() == "Cancelar").Click();
         cut.FindAll("button").Single(b => b.TextContent.Trim() == "Asignar Trabajadores").Click();
@@ -1990,6 +1994,8 @@ public sealed class InboundAsignacionesContratoTecTests : BunitContext
         public List<object> Recibidos { get; } = [];
         public AsignacionesContratoTecDto? Detalle { get; set; } = detalle;
         public QuienLeeDto? QuienLee { get; set; } = quienLee;
+        public PlanDocumentalTecDto? Plan { get; set; }
+        public DescargaFormularioCentroTec? Descarga { get; set; }
 
         public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
@@ -1997,6 +2003,10 @@ public sealed class InboundAsignacionesContratoTecTests : BunitContext
             object? respuesta = request switch
             {
                 ObtenerAsignacionesContratoTecQuery => Detalle,
+                ObtenerPlanDocumentalTecQuery => Plan,
+                GenerarFormularioCentroTecCommand => Descarga is { } descarga
+                    ? Result.Exito(descarga)
+                    : Result.Fallo<DescargaFormularioCentroTec>(FormularioCentroErrores.NoDisponible),
                 AsignarTrabajadoresContratoAccesoCommand => alAsignar,
                 RetirarTrabajadorContratoAccesoCommand => alRetirar,
                 ObtenerQuienLeeQuery when fallaLectura => throw new InvalidOperationException("Fallo de lectura"),

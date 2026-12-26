@@ -1036,6 +1036,50 @@ public partial class EvaluadorAptitudInboundTests
         evaluacion.Identidades[(pilar, otro.Id)].ContratoAccesoId.Should().Be(_contrato.Id);
     }
 
+    [Theory]
+    [InlineData(2026, EstadoAptitudInbound.Apto)]
+    [InlineData(2025, EstadoAptitudInbound.EnTolerancia)]
+    [InlineData(2024, EstadoAptitudInbound.NoApto)]
+    public async Task Un_contrato_asignado_que_solo_pide_requisitos_de_Empresa_cuenta_con_los_de_su_Empresa(int ano, EstadoAptitudInbound estado)
+    {
+        _plantillas.Plantillas.Clear();
+        var plantilla = PlantillaRequisitos.ParaCentro(_centro);
+        var tipo = Tipo("Certificado A1", AmbitoAplicacion.Empresa, GrupoTipoDocumento.HabilitacionesYOficios, SensibilidadDocumental.DatosPersonales);
+        Requisito(plantilla, tipo, ModoVigenciaRequisito.Fija, 12, tolerancia: 15);
+        _plantillas.Plantillas.Add(plantilla);
+        var pilar = Guid.NewGuid();
+        Dar(pilar, "Pilar Sanjuán", _formacion, new DateOnly(2026, 6, 1));
+        Dar(null, "Empresa A", tipo, new DateOnly(2026, 6, 1));
+        var otro = OtroContratoDelCentro();
+        Dar(null, "Empresa B", tipo, new DateOnly(ano, 11, 10), contrato: otro);
+        _contratos.SembrarAsignacion(otro, _tenantContratista, pilar);
+
+        foreach (var filtro in new Guid?[] { pilar, null })
+            (await Evaluar(filtro)).Trabajadores.Should().ContainSingle().Which.Dto.Estado.Should().Be(estado);
+    }
+
+    [Fact]
+    public async Task Sin_identidad_acreditada_en_ningun_contrato_del_Centro_las_asignaciones_no_dan_fila()
+    {
+        var pilar = PilarAcreditada();
+        var otro = OtroContratoDelCentro();
+        var sinNada = Guid.NewGuid();
+        var soloRechazada = Guid.NewGuid();
+        Dar(soloRechazada, "Iván Bescós", _formacion, new DateOnly(2026, 6, 1));
+        _evidencias.Last().Rechazar(CausaRechazoEvidenciaInbound.DatosErroneos, "Ilegible", _usuario, Ahora.UtcDateTime);
+        foreach (var persona in new[] { sinNada, soloRechazada })
+            _contratos.SembrarAsignacion(otro, _tenantContratista, persona);
+        // El mismo identificador en otro Tenant TEC no es la misma persona: su asignación no cuenta para Pilar.
+        var otroTec = Guid.NewGuid();
+        var ajeno = ContratoAcceso.Crear(_cliente, _centro, Guid.NewGuid(), new DateOnly(2026, 2, 1), null, null);
+        ajeno.VincularTenantContratista(otroTec);
+        _contratos.ListaContratos.Add(ajeno);
+        _contratos.SembrarAsignacion(ajeno, otroTec, pilar);
+
+        var fila = (await Evaluar(null)).Trabajadores.Should().ContainSingle().Subject.Dto;
+        (fila.TrabajadorId, fila.Estado).Should().Be((pilar, EstadoAptitudInbound.Apto));
+    }
+
     private async Task<EvaluacionAptitudCentro> Evaluar(Guid? trabajador)
     {
         using var reloj = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojFijo(Ahora));

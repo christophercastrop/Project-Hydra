@@ -98,7 +98,8 @@ public class CrearDocumentoCommandHandler(
 {
     public async Task<Result<Guid>> Handle(CrearDocumentoCommand request, CancellationToken cancellationToken)
     {
-        var tipoDocumento = await tiposDocumentoContext.TiposDocumento
+        // Sin rastrear: la vigencia se calcula con el plazo que tiene el tipo ahora, no con el que ya leyó este circuito.
+        var tipoDocumento = await tiposDocumentoContext.TiposDocumento.AsNoTracking()
             .FirstOrDefaultAsync(t => t.Id == request.TipoDocumentoId, cancellationToken);
 
         if (tipoDocumento is null)

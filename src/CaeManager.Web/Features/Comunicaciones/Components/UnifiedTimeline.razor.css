@@ -130,6 +130,12 @@
     color: var(--color-danger-700);
 }
 
+.timeline-faltan-archivos {
+    margin: 0;
+    font: var(--font-body-sm);
+    color: var(--color-danger-700);
+}
+
 .timeline-adjuntos {
     display: flex;
     flex-wrap: wrap;

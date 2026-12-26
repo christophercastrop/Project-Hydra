@@ -4,21 +4,27 @@
    LimiteDeErrores: uno que lanza al pintar o al cargar se sustituye por el aviso de región y no tumba el resto del Inicio.
    Sin ningún componente registrado no pinta nada. OrderBy es estable: a igual Orden, el de registro. Solo con el circuito interactivo:
    Inicio se prerenderiza, y un componente pintado en estático lanzaría sus lecturas dos veces y enseñaría (el aviso, un Modal) botones
-   que no responden hasta que conecta el circuito. *@
+   que no responden hasta que conecta el circuito. PanelListo baja en cascada: las lecturas del circuito van de una en una, y un
+   componente con una lectura larga la deja para cuando el panel ya ha cargado (o ha fallado). *@
 @if (RendererInfo.IsInteractive)
 {
-    <CascadingValue Value="Pendientes" IsFixed="true">
-        @foreach (var componente in Registrados.Where(c => c.AntesDelPanel == AntesDelPanel).OrderBy(c => c.Orden))
-        {
-            <LimiteDeErrores>
-                <DynamicComponent Type="componente.Componente" />
-            </LimiteDeErrores>
-        }
+    <CascadingValue Value="PanelListo" Name="@CascadaPanelListo">
+        <CascadingValue Value="Pendientes" IsFixed="true">
+            @foreach (var componente in Registrados.Where(c => c.AntesDelPanel == AntesDelPanel).OrderBy(c => c.Orden))
+            {
+                <LimiteDeErrores>
+                    <DynamicComponent Type="componente.Componente" />
+                </LimiteDeErrores>
+            }
+        </CascadingValue>
     </CascadingValue>
 }
 
 @code {
+    public const string CascadaPanelListo = "InicioPanelListo";
+
     [Parameter] public bool AntesDelPanel { get; set; }
+    [Parameter, EditorRequired] public bool PanelListo { get; set; }
 
     /// <summary>Dónde declaran los componentes lo que tienen pendiente. Es el mismo objeto toda la vida de la página.</summary>
     [Parameter, EditorRequired] public PendientesDeInicio Pendientes { get; set; } = default!;

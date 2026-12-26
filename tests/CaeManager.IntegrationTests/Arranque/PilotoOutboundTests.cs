@@ -432,7 +432,7 @@ public class PilotoOutboundTests(PilotoOutboundFixture fixture, ITestOutputHelpe
     /// <summary>
     /// El bloqueo de acceso por Centro, medido en G con la evaluación de acceso que usan Inicio y el estado de los Centros:
     /// la aptitud médica que el Centro marca «bloquea el acceso» deja sin cumplir a quien la tiene vencida o ausente, y
-    /// nada más bloquea. Y las dos reclamaciones sin respuesta de G, por el listado de la pantalla.
+    /// nada más bloquea. Y las reclamaciones sin respuesta de G, por el listado de la pantalla.
     /// </summary>
     [Fact]
     public async Task G_el_requisito_que_bloquea_el_acceso_y_las_reclamaciones_sin_respuesta_salen_en_sus_pantallas()
@@ -463,8 +463,8 @@ public class PilotoOutboundTests(PilotoOutboundFixture fixture, ITestOutputHelpe
             r => r.Tipo == CatalogoPilotoOutbound.AptitudMedica && r.Centro == g.Centros[0].Nombre,
             "MEDIDO: solo bloquea el tipo que el Centro marca, y en ese Centro");
 
-        // La segunda reclamación es reciente (menos de una semana el primer día de siembra): la pantalla solo lista las de más de siete días.
-        sinRespuesta.Should().HaveCount(1, "MEDIDO: de las dos reclamaciones de G, una lleva más de una semana sin respuesta y la otra es reciente");
+        // Las dos van al mismo Cliente empresarial: la pantalla solo lista la última enviada, y esa lleva más de siete días.
+        sinRespuesta.Should().HaveCount(1, "MEDIDO: de las dos reclamaciones de G al mismo Cliente empresarial solo cuenta la última");
         sinRespuesta.Max(r => r.DiasTranscurridos).Should().BeGreaterThanOrEqualTo(7, "una lleva más de una semana sin respuesta");
         sinRespuesta.Should().OnlyContain(r => DateOnly.FromDateTime(r.FechaEnvioUtc) < d);
     }

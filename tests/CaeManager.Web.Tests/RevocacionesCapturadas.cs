@@ -28,5 +28,12 @@ internal sealed class RevocacionesCapturadas : IRegistroSesionesUsuario
     public Task<int> CerrarTodasAsync(Guid usuarioId, CancellationToken ct = default) => throw new NotSupportedException();
     public Task<bool> EstaVigenteAsync(Guid usuarioId, Guid sid, CancellationToken ct = default) => Task.FromResult(true);
     public Task RegistrarAsync(Guid usuarioId, Guid tenantPropietarioId, Guid sid, CancellationToken ct = default) => throw new NotSupportedException();
-    public Task<bool> RevocarAsync(Guid usuarioId, Guid sid, CancellationToken ct = default) => throw new NotSupportedException();
+
+    public List<(Guid UsuarioId, Guid Sid)> Revocadas { get; } = [];
+
+    public Task<bool> RevocarAsync(Guid usuarioId, Guid sid, CancellationToken ct = default)
+    {
+        Revocadas.Add((usuarioId, sid));
+        return Task.FromResult(true);
+    }
 }

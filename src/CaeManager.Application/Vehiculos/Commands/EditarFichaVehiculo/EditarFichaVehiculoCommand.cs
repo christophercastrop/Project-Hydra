@@ -9,10 +9,15 @@ using Microsoft.EntityFrameworkCore;
 
 namespace CaeManager.Application.Vehiculos.Commands.EditarFichaVehiculo;
 
+/// <summary>
+/// Un conductor solo se retira si el formulario lo mostró marcado (<paramref name="ConductoresMostrados"/>), ya no lo está y el
+/// Trabajador sigue siendo seleccionable al guardar. Uno que ya se mostraba marcado tampoco es un alta: si el Trabajador dejó de
+/// ser seleccionable con el formulario abierto, su relación se conserva. Omitir los mostrados desactiva las retiradas.
+/// </summary>
 [AreaDelEncargo("Vehiculos")]
 public record EditarFichaVehiculoCommand(Guid Id, Guid Version, string? Tipo, string? Titularidad,
     string? RevisionGrua, string? DeclaracionCe, string? Aseguradora, string? Poliza, string? Recibo,
-    IReadOnlyList<Guid> TrabajadorIds) : ICommand;
+    IReadOnlyList<Guid> TrabajadorIds, IReadOnlyCollection<Guid>? ConductoresMostrados = null) : ICommand;
 
 public class EditarFichaVehiculoCommandValidator : AbstractValidator<EditarFichaVehiculoCommand>
 {
@@ -52,21 +57,23 @@ public class EditarFichaVehiculoCommandHandler(IVehiculoRepository repositorio,
                 && (visibles == null || visibles.Contains(t.Id)))
             .Select(t => t.Id).ToListAsync(cancellationToken);
         var seleccion = request.TrabajadorIds.ToHashSet();
-        if (seleccion.Except(seleccionables).Any())
+        var mostrados = (request.ConductoresMostrados ?? []).ToHashSet();
+        var nuevos = seleccion.Except(mostrados).ToList();
+        if (nuevos.Except(seleccionables).Any())
             return Result.Fallo(Error.Crear("Vehiculo.TrabajadorNoEncontrado", "No encontramos alguno de los trabajadores seleccionados."));
 
         vehiculo.ActualizarFicha(request.Tipo, request.Titularidad, request.RevisionGrua,
             request.DeclaracionCe, request.Aseguradora, request.Poliza, request.Recibo);
 
-        // Solo se retira lo que el usuario puede desmarcar. Las relaciones con Trabajadores
-        // fuera de su cartera o eliminados se conservan aunque no aparezcan en el selector.
+        // Solo se retira lo que el usuario vio marcado y puede desmarcar. Las relaciones con Trabajadores
+        // fuera de su cartera o eliminados se conservan, también si vuelven a ser visibles antes de guardar.
         foreach (var conductor in vehiculo.Conductores
-            .Where(c => seleccionables.Contains(c.TrabajadorId) && !seleccion.Contains(c.TrabajadorId)).ToList())
+            .Where(c => mostrados.Contains(c.TrabajadorId) && seleccionables.Contains(c.TrabajadorId) && !seleccion.Contains(c.TrabajadorId)).ToList())
         {
             vehiculo.RetirarConductor(conductor);
             repositorio.QuitarConductor(conductor);
         }
-        foreach (var trabajadorId in seleccion) vehiculo.AutorizarConductor(trabajadorId);
+        foreach (var trabajadorId in nuevos) vehiculo.AutorizarConductor(trabajadorId);
         await unitOfWork.SaveChangesAsync(cancellationToken);
         return Result.Exito();
     }

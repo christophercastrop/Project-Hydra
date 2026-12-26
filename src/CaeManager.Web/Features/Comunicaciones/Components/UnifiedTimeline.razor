@@ -147,6 +147,11 @@
                         </div>
                     }
 
+                    @if (FaltanArchivos(mensaje.Id))
+                    {
+                        <p class="timeline-faltan-archivos">@TextosAdjunto["FaltanArchivosDelCorreo"]</p>
+                    }
+
                     @if (mensaje.SugerenciaVisita is { } sugerencia)
                     {
                         <div class="timeline-marca-ia"><span class="timeline-marca-ia-linea"></span>
@@ -206,8 +211,15 @@
 
     /// <summary>Mezcla Mensajes, Eventos y notas internas en una sola cronología — los tres DTOs son inmutables y llegan ya ordenados por su fuente, pero mezclados hace falta un único OrderBy.</summary>
     private IEnumerable<object> ItemsOrdenados() =>
-        Mensajes.Cast<object>().Concat(Eventos.Cast<object>()).Concat(NotasInternas.Cast<object>())
+        Mensajes.Cast<object>().Concat(Eventos.Cast<object>().Where(VaSuelto)).Concat(NotasInternas.Cast<object>())
             .OrderBy(item => FechaDe(item) ?? DateTime.MinValue);
+
+    /// <summary>El aviso de que faltan archivos se pinta en su correo: suelto, con dos correos de la misma hora, no se sabría de cuál es.</summary>
+    private bool VaSuelto(object item) =>
+        item is not EventoDetalleDto { Tipo: TipoEventoConversacion.AdjuntosSinGuardar } evento || Mensajes.All(m => m.Id != evento.ReferenciaId);
+
+    private bool FaltanArchivos(Guid mensajeId) =>
+        Eventos.Any(e => e.Tipo == TipoEventoConversacion.AdjuntosSinGuardar && e.ReferenciaId == mensajeId);
 
     private static DateTime? FechaDe(object item) => item switch
     {

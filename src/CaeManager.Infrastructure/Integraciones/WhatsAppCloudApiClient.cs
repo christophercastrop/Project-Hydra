@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text;
@@ -34,7 +35,7 @@ public class WhatsAppCloudApiClient(
     /// <see cref="EnvioIncierto"/>.
     /// </summary>
     private static readonly Error ErrorTiempoAgotado =
-        Error.Crear("Integraciones.WhatsApp.TiempoAgotado", "Meta no respondió a tiempo.");
+        Error.Crear(CodigosErrorWhatsApp.TiempoAgotado, "Meta no respondió a tiempo.");
 
     /// <summary>
     /// Hosts propios de Meta bajo los que puede llegar la URL de lookaside
@@ -272,7 +273,7 @@ public class WhatsAppCloudApiClient(
             logger.LogError("Fallo de red al enviar WhatsApp por la línea {PhoneNumberId}. {Diagnostico}",
                 phoneNumberId, DiagnosticoExcepcion.Describir(ex));
             return Result.Fallo<string?>(ReintentoSinRepetirEnvios.FalloAntesDeEnviar(ex)
-                ? Error.Crear("Integraciones.WhatsApp.ErrorRed", "No pudimos conectar con Meta.")
+                ? Error.Crear(CodigosErrorWhatsApp.ErrorRed, "No pudimos conectar con Meta.")
                 : EnvioIncierto.WhatsApp);
         }
         // Aquí no se atiende a ningún token: cualquier cancelación viene del transporte, y el mensaje pudo salir.
@@ -370,8 +371,8 @@ public class WhatsAppCloudApiClient(
 
             using var respuestaMeta = await httpClient.EnviarConPlazoDeCuerpoAsync(peticionMeta, _reloj, cancellationToken);
             if (!respuestaMeta.IsSuccessStatusCode)
-                return Result.Fallo<MediaDescargadoWhatsAppDto>(Error.Crear(
-                    "Integraciones.WhatsApp.ErrorMedia", "No pudimos localizar el archivo adjunto en Meta."));
+                return Result.Fallo<MediaDescargadoWhatsAppDto>(ErrorDeDescarga(
+                    respuestaMeta.StatusCode, "No pudimos localizar el archivo adjunto en Meta."));
 
             using var metadatos = JsonDocument.Parse(await respuestaMeta.Content.ReadAsStringAsync(cancellationToken));
             var urlEfimera = metadatos.RootElement.TryGetProperty("url", out var url) ? url.GetString() : null;
@@ -412,8 +413,8 @@ public class WhatsAppCloudApiClient(
             }
 
             if (!respuestaBinario.IsSuccessStatusCode)
-                return Result.Fallo<MediaDescargadoWhatsAppDto>(Error.Crear(
-                    "Integraciones.WhatsApp.ErrorMedia", "No pudimos descargar el archivo adjunto de Meta."));
+                return Result.Fallo<MediaDescargadoWhatsAppDto>(ErrorDeDescarga(
+                    respuestaBinario.StatusCode, "No pudimos descargar el archivo adjunto de Meta."));
 
             // El file_size de los metadatos ya se comprobó arriba, pero es un
             // dato declarado por Meta, no una garantía sobre los bytes reales
@@ -433,7 +434,7 @@ public class WhatsAppCloudApiClient(
             logger.LogError("Fallo de red al descargar el adjunto {MediaId} de Meta. {Diagnostico}",
                 mediaId, DiagnosticoExcepcion.Describir(ex));
             return Result.Fallo<MediaDescargadoWhatsAppDto>(Error.Crear(
-                "Integraciones.WhatsApp.ErrorRed", "No pudimos conectar con Meta."));
+                CodigosErrorWhatsApp.ErrorRed, "No pudimos conectar con Meta."));
         }
         catch (Exception ex) when (TiempoAgotadoDeProveedor.Es(ex, cancellationToken))
         {
@@ -442,6 +443,11 @@ public class WhatsAppCloudApiClient(
             return Result.Fallo<MediaDescargadoWhatsAppDto>(ErrorTiempoAgotado);
         }
     }
+
+    private static Error ErrorDeDescarga(HttpStatusCode estado, string mensaje) =>
+        estado is HttpStatusCode.RequestTimeout or HttpStatusCode.TooManyRequests || (int)estado is >= 500 and < 600
+            ? Error.Crear(CodigosErrorWhatsApp.Transitorio, mensaje)
+            : Error.Crear("Integraciones.WhatsApp.ErrorMedia", mensaje);
 
     /// <summary>HTTPS y host propio de Meta (por sufijo, ver <see cref="HostsPermitidosMedia"/>) — nunca se sigue una URL de otro origen con el Bearer token de la línea.</summary>
     private static bool EsHostDeMediaPermitido(string url) =>

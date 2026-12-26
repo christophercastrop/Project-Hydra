@@ -14,6 +14,11 @@ internal sealed record AdjuntoParaReparto(
 {
     public Task<bool> VisibleAsync(IAlcanceDatosService alcanceDatos, CancellationToken cancellationToken) =>
         alcanceDatos.ConversacionVisibleAsync(ClienteId, EmpresaId, ConexionIntegracionId, cancellationToken);
+
+    /// <summary>Visible y, además, con un rol efectivo admitido por la bandeja de Comunicaciones (<see cref="AccesoATriage"/>).</summary>
+    public Task<bool> AlcanzableAsync(
+        IAlcanceDatosService alcanceDatos, ICurrentUserService currentUserService, CancellationToken cancellationToken) =>
+        AccesoATriage.AdjuntoAlcanzableAsync(alcanceDatos, currentUserService, ClienteId, EmpresaId, ConexionIntegracionId, cancellationToken);
 }
 
 internal static class RepartoAdjuntos
@@ -78,8 +83,7 @@ internal static class DivisionDeAdjuntos
         AdjuntoParaReparto? origen, Guid empresaGestionadaId, IAlcanceDatosService alcanceDatos,
         ICurrentUserService currentUserService, CancellationToken cancellationToken)
     {
-        if (origen is null || !await AccesoATriage.AdjuntoAlcanzableAsync(
-                alcanceDatos, currentUserService, origen.ClienteId, origen.EmpresaId, origen.ConexionIntegracionId, cancellationToken))
+        if (origen is null || !await origen.AlcanzableAsync(alcanceDatos, currentUserService, cancellationToken))
             return Error.Crear("Adjunto.NoEncontrado", "No encontramos este adjunto.");
 
         if (origen.Direccion != DireccionMensaje.Entrante)

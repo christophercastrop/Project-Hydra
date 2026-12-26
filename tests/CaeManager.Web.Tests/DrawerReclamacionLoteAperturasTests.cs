@@ -296,6 +296,7 @@ public class DrawerReclamacionLoteAperturasTests : BunitContext
 
         cut.FindAll(".lote-reclamacion-elegido").Select(e => e.TextContent).Should().Equal(
             avisa ? ["En el Calendario vence el 02/12/2026. Se reclama por el más próximo que se puede reclamar."] : Array.Empty<string>());
+        cut.FindAll(".lote-reclamacion-elegido").Should().OnlyContain(e => !string.IsNullOrEmpty(e.Id));
         CasillaDeDocumento(cut, LoteA).GetAttribute("aria-describedby").Should().Be(
             avisa ? cut.Find(".lote-reclamacion-elegido").Id : null, "quien va por las casillas también se entera");
     }

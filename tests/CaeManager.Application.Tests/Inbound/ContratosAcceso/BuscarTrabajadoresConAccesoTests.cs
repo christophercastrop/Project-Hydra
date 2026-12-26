@@ -331,6 +331,19 @@ public class BuscarTrabajadoresConAccesoTests
         (await Buscar(otro, autorizacion: autorizacion)).Should().BeEquivalentTo(TrabajadoresConAccesoDto.Vacio);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task El_estado_es_el_menos_favorable_de_todos_los_contratos_asignados_del_Centro(bool mismoCentro)
+    {
+        Dar(_pilar, "Pilar Sanjuán Aznar");
+        _contratos.SembrarAsignacion(Contrato(mismoCentro ? _centro : Guid.NewGuid()), _tenantContratista, _pilar);
+
+        foreach (var autorizacion in new IAutorizacionInbound[] { new AutorizacionInboundQuePermite(), new SoloLectura() })
+            (await Buscar("pilar", autorizacion: autorizacion)).Trabajadores.Should().ContainSingle()
+                .Which.Estado.Should().Be(mismoCentro ? EstadoAptitudInbound.NoApto : EstadoAptitudInbound.Apto);
+    }
+
     [Fact]
     public async Task Una_Empresa_contratista_que_el_actor_no_puede_ver_queda_sin_nombre()
     {

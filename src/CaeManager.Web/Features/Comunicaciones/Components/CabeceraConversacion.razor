@@ -85,6 +85,11 @@
                     {
                         <option value="@ejecutivo.Id">@ejecutivo.NombreCompleto</option>
                     }
+                    @* Sin su opción, el selector diría «Sin asignar» de una conversación que atiende alguien que no está en la lista. *@
+                    @if (Guid.TryParse(EjecutivoSeleccionado, out var seleccionado) && Ejecutivos.All(e => e.Id != seleccionado))
+                    {
+                        <option value="@EjecutivoSeleccionado">@TextosLista["AsignadaAOtraPersona"]</option>
+                    }
                 </CampoSelect>
             }
             <CampoSelect Etiqueta="@TextosLista["Estado"]" @key="IntentosCambioEstado" Valor="@Detalle.Estado.ToString()" ValorChanged="OnCambiarEstado" Deshabilitado="CambiandoEstado">

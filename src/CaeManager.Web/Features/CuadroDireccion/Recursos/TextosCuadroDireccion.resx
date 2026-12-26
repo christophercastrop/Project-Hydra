@@ -1153,7 +1153,7 @@
     <value>Falta 1 empresa que no alcanzas por completo</value>
   </data>
   <data name="FactSinAlcanceAyuda" xml:space="preserve">
-    <value>No entran en las cifras porque solo tienes asignada una parte de ellas.</value>
+    <value>No entran en las cifras porque no tienes acceso a todos sus datos: solo tienes asignada una parte o ya no puedes consultarlas, por ejemplo porque su gestión terminó.</value>
   </data>
   <data name="TarifasMonedaEur" xml:space="preserve">
     <value>EUR · euro</value>

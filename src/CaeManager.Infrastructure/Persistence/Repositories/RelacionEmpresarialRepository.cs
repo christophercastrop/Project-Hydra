@@ -50,9 +50,12 @@ public class RelacionEmpresarialRepository(CaeManagerDbContext dbContext) : IRel
         // Primero el ChangeTracker: un alta anterior de ESTA misma
         // transacción todavía no está en la base de datos y una consulta no
         // la vería — sin esto, el segundo Add del mismo par revienta el
-        // índice único parcial en el SaveChanges.
-        var yaEnMemoria = dbContext.RelacionesEmpresariales.Local
-            .Any(r => r.ProveedoraId == proveedoraId && r.ClienteId == clienteId && r.VigenciaHasta == null);
+        // índice único parcial en el SaveChanges. Solo cuentan las altas
+        // pendientes: una relación ya guardada puede seguir en memoria como
+        // vigente aunque otra persona la haya cerrado, y eso lo dice la base.
+        var yaEnMemoria = dbContext.ChangeTracker.Entries<RelacionEmpresarial>()
+            .Any(e => e.State == EntityState.Added
+                && e.Entity.ProveedoraId == proveedoraId && e.Entity.ClienteId == clienteId && e.Entity.VigenciaHasta == null);
         if (yaEnMemoria)
             return false;
 

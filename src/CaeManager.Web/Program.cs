@@ -17,6 +17,7 @@ using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Features.Asignaciones;
 using CaeManager.Web.Features.AsistenteIa;
 using CaeManager.Web.Features.Auditoria;
+using CaeManager.Web.Features.Blindaje42;
 using CaeManager.Web.Features.BusquedaGlobal;
 using CaeManager.Web.Features.Centros;
 using CaeManager.Web.Features.Clientes;
@@ -1609,25 +1610,8 @@ if (prepararArranque)
 // una petición que termina en 500 vía UseExceptionHandler se sigue
 // registrando aquí con su código de estado final, no como si hubiera ido bien.
 //
-// EnrichDiagnosticContext corre al cerrar la petición, cuando el tenant ya
-// está resuelto — por eso los servicios se piden a ctx.RequestServices y no
-// por constructor: ITenantActual es scoped y este callback lo comparte un
-// middleware singleton. Es lo que hace que la traza HTTP (descargas de
-// documentos, exports, endpoints de identidad) salga correlacionada con el
-// tenant igual que la de MediatR, que se correlaciona en LoggingBehavior.
-app.UseSerilogRequestLogging(opciones =>
-{
-    opciones.EnrichDiagnosticContext = (contextoDiagnostico, contextoHttp) =>
-    {
-        var tenantActual = contextoHttp.RequestServices.GetService<ITenantActual>();
-        if (tenantActual?.TenantId is { } tenantId)
-            contextoDiagnostico.Set("TenantId", tenantId);
-
-        var usuarioId = contextoHttp.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
-        if (!string.IsNullOrEmpty(usuarioId))
-            contextoDiagnostico.Set("UsuarioId", usuarioId);
-    };
-});
+// La correlación con el Tenant y el saneado de la ruta, en RegistroDePeticiones.
+app.UseSerilogRequestLogging(RegistroDePeticiones.Configurar);
 
 if (!app.Environment.IsDevelopment())
 {
@@ -1746,6 +1730,7 @@ nucleoYFacturacion.MapLogoTenantEndpoints();
 nucleoYFacturacion.MapRequisitosDocumentalesEndpoints();
 app.MapComunicacionesEndpoints();
 app.MapSubcontratasEndpoints();
+app.MapBlindaje42Endpoints();
 app.MapVisitasEndpoints();
 nucleoYFacturacion.MapVehiculosEndpoints();
 app.MapProyectosEndpoints();

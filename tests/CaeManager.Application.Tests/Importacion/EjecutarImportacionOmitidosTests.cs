@@ -1,4 +1,5 @@
 using CaeManager.Application.Importacion;
+using CaeManager.Domain.Documentos;
 using FluentAssertions;
 using Xunit;
 
@@ -62,6 +63,30 @@ public class EjecutarImportacionOmitidosTests
 
         escenario.DocumentoRepositorio.Documentos.Should().BeEmpty();
         resultado.DocumentosCreados.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Al_confirmar_solo_se_crean_documentos_de_tipos_activos_de_trabajador()
+    {
+        var escenario = new EscenarioImportacion().ConTrabajadorExistente().ConTipoDocumentoExistente();
+        var archivado = new TipoDocumento("Tipo anterior", null, false, 2, AmbitoAplicacion.Trabajador);
+        archivado.Archivar(null);
+        var deEmpresa = new TipoDocumento("Tipo de empresa", null, false, 3, AmbitoAplicacion.Empresa);
+        escenario.TiposDocumentoContexto.ListaTiposDocumento.AddRange([archivado, deEmpresa]);
+        var emision = new DateOnly(2025, 1, 1);
+        var plan = EscenarioImportacion.Plan(documentos:
+        [
+            new DocumentoImportadoDto(EscenarioImportacion.DniConocido, archivado.Nombre, emision, false, "Documentos", 2),
+            new DocumentoImportadoDto(EscenarioImportacion.DniConocido, deEmpresa.Nombre, emision, false, "Documentos", 3),
+            new DocumentoImportadoDto(EscenarioImportacion.DniConocido, EscenarioImportacion.TipoDocumentoConocido, emision, false, "Documentos", 4),
+        ]);
+
+        var resultado = await escenario.EjecutarAsync(plan);
+
+        resultado.Omitidos.Select(o => o.Fila).Should().Equal(2, 3);
+        resultado.Omitidos.Select(o => o.Motivo).Should().OnlyHaveUniqueItems();
+        resultado.DocumentosCreados.Should().Be(1);
+        escenario.DocumentoRepositorio.Documentos.Should().ContainSingle().Which.TipoDocumentoId.Should().Be(escenario.TipoDocumentoExistente!.Id);
     }
 
     [Fact]

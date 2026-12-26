@@ -18,7 +18,7 @@
     {
         <div class="selector-superposicion" @onclick="CerrarAsync"></div>
         <div id="@_panelId" class="selector-panel" role="dialog" aria-label="@Textos["FiltrarEtiqueta"]" tabindex="-1" @ref="_panel" data-lista-con-filtros>
-            <CampoTexto Etiqueta="@Textos["BuscarEtiqueta"]" Valor="_busqueda" ValorChanged="BuscarAsync" Placeholder="@Textos["BuscarPlaceholder"]" />
+            <CampoTexto Etiqueta="@Textos["BuscarEtiqueta"]" Valor="@_busqueda" ValorChanged="BuscarAsync" Placeholder="@Textos["BuscarPlaceholder"]" />
             <button type="button" class="selector-opcion" aria-pressed="@(Valor is null ? "true" : "false")" @onclick="() => ElegirAsync(null)">@Textos["Todos"]</button>
             @if (_cargando)
             {

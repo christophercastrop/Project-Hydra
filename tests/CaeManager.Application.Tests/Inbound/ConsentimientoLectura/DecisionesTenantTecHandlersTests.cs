@@ -216,6 +216,46 @@ public class DecisionesTenantTecHandlersTests
         AssertNadaEscritoNiLeido();
     }
 
+    /// <summary>
+    /// La cuenta deja de ser Administrador mientras la petición espera, hasta en su última escritura: la autoridad se comprueba
+    /// otra vez antes de confirmar y la decisión falla.
+    /// </summary>
+    [Theory]
+    [InlineData("asignar")]
+    [InlineData("asignar en lote")]
+    [InlineData("retirar")]
+    [InlineData("rechazar el par")]
+    [InlineData("confirmar el par")]
+    public async Task La_autoridad_se_comprueba_otra_vez_antes_de_confirmar(string decision)
+    {
+        var usuario = Admin();
+        var id = (await usuario.ObtenerUsuarioActualIdAsync())!.Value;
+        void PerderElRol() => _cuentas.Retirar(id, _tenantPropio);
+        var ana = NuevoTrabajador(_tenantPropio);
+        var asignada = AsignacionTrabajadorContratoAcceso.Asignar(
+            _tenantTce, _activo.ContratoAccesoId, _activo.CentroId, NuevoTrabajador(_tenantPropio).Id, Guid.NewGuid(), DateTime.UtcNow);
+        _repositorio.Asignaciones.Add(asignada);
+        if (decision == "confirmar el par")
+            _decisor.ALaVez = PerderElRol;
+        else
+            _unitOfWork.AlGuardar = PerderElRol;
+
+        var error = decision switch
+        {
+            "asignar" => (await Asignar(usuario).Handle(
+                new AsignarTrabajadorContratoAccesoCommand(_activo.ContratoAccesoId, _activo.CentroId, ana.Id), default)).Error,
+            "asignar en lote" => (await Lote(usuario).Handle(
+                new AsignarTrabajadoresContratoAccesoCommand(_activo.ContratoAccesoId, _activo.CentroId, [ana.Id]), default)).Error,
+            "retirar" => (await Retirar(usuario).Handle(new RetirarTrabajadorContratoAccesoCommand(asignada.Id), default)).Error,
+            _ => (await Par(usuario).Handle(new DecidirTenantTceCommand(_tenantTce, decision == "confirmar el par"), default)).Error,
+        };
+
+        error.Codigo.Should().Be(DecisionesTenantTecErrores.SoloAdministradorConCuentaPropia.Codigo);
+        _unitOfWork.VecesGuardado.Should().Be(1, "control: perdió el rol después de escribir");
+        _transaccion.Confirmadas.Should().Be(0);
+        _descarte.VecesDescartado.Should().Be(1);
+    }
+
     // ── Decidir un contrato ───────────────────────────────────────────────────────────
 
     [Fact]
@@ -228,6 +268,25 @@ public class DecisionesTenantTecHandlersTests
 
         _decisor.Llamadas.Should().BeEmpty();
         _auditoria.Registros.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(DecisionContratoTec.Aceptar, ResultadoDecisionContratoTec.Aceptado)]
+    [InlineData(DecisionContratoTec.Rechazar, ResultadoDecisionContratoTec.Rechazado)]
+    public async Task Al_decidir_un_contrato_la_autoridad_se_comprueba_otra_vez_antes_de_confirmar(
+        DecisionContratoTec decision, ResultadoDecisionContratoTec respuesta)
+    {
+        var usuario = Admin();
+        var id = (await usuario.ObtenerUsuarioActualIdAsync())!.Value;
+        _decisor.Respuestas[_pendiente.ContratoAccesoId] = respuesta;
+        _decisor.ALaVez = () => _cuentas.Retirar(id, _tenantPropio);
+
+        (await Decidir(usuario).Handle(new DecidirContratoAccesoTecCommand(_pendiente.ContratoAccesoId, decision), default))
+            .Error.Codigo.Should().Be(DecisionesTenantTecErrores.SoloAdministradorConCuentaPropia.Codigo);
+
+        _decisor.Llamadas.Should().ContainSingle("control: perdió el rol mientras decidía");
+        _auditoria.Registros.Should().ContainSingle("se comprueba después de la última escritura");
+        _transaccion.Confirmadas.Should().Be(0);
     }
 
     // Rechazar es final: una petición sin decisión (el valor por defecto) o con un valor fuera del enum no decide nada.
@@ -1333,12 +1392,14 @@ public class DecisionesTenantTecHandlersTests
     {
         public int VecesGuardado { get; private set; }
         public DbUpdateException? LanzarAlGuardar { get; set; }
+        public Action? AlGuardar { get; set; }
 
         public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
         {
             if (LanzarAlGuardar is { } excepcion)
                 throw excepcion;
             VecesGuardado++;
+            AlGuardar?.Invoke();
             return Task.FromResult(1);
         }
     }
