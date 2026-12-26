@@ -1211,6 +1211,8 @@ public partial class ConfigurarPlantilla : CaeManager.Web.Components.PaginaInter
 
     private enum MedidaCampo { Izquierda, Arriba, Ancho, Alto }
 
+    private static readonly MedidaCampo[] Medidas = Enum.GetValues<MedidaCampo>();
+
     /// <summary>Los mismos mínimos que aplica <c>editorPlantilla.js</c> al arrastrar la esquina.</summary>
     private static double MinimoDe(MedidaCampo medida) => medida switch
     {

@@ -255,7 +255,7 @@
                                         @* Lo mismo que arrastrar la caja o su esquina, sin puntero. Con bind, si el valor se
                                            ajusta a la hoja, el campo muestra el ajustado y no pierde el foco. *@
                                         <div class="editor-plantilla-medidas" role="group" aria-label="@TextosDocumentos["PlantillasMedidasCampoGrupo"]">
-                                            @foreach (var medida in Enum.GetValues<MedidaCampo>())
+                                            @foreach (var medida in Medidas)
                                             {
                                                 var idMedida = $"medida-campo-{medida}";
                                                 <div class="campo">
