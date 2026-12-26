@@ -90,6 +90,9 @@ internal sealed class ExigenciasDelCentro(
     /// <summary>El Cliente empresarial de cada contrato leído, también de los que solo aportan un «No apto».</summary>
     internal IReadOnlyDictionary<Guid, Guid> ClientePorContrato { get; init; } = new Dictionary<Guid, Guid>();
 
+    /// <summary>De los contratos con fin, contratado o real, su último día.</summary>
+    internal IReadOnlyDictionary<Guid, DateOnly?> UltimoDiaPorContrato { get; init; } = new Dictionary<Guid, DateOnly?>();
+
     /// <summary>
     /// Por contrato, los requisitos que lo han alcanzado alguna vez, también los retirados y los de Actividades cerradas. Solo se
     /// lee si hay algún «No apto», para saber qué vigencia tenía cuando ya nadie lo pide.
@@ -193,19 +196,20 @@ internal sealed class ExigenciasDelCentro(
     /// certificado, o lo pida sin bloquear: es de la persona, no del contrato que lo pidió (decisión del 2026-11-17, P3, punto 2).
     /// Si el contrato lo exige, ya lo valora <see cref="ValoradorRequisitoInbound.Evaluar"/>. No bloquea el de otro Cliente
     /// empresarial (decisión del 2026-12-05) ni el que solo contaba por una equivalencia ya retirada (decisión del 2026-12-13). El
-    /// «No aplica» lo mira quien llama (<see cref="ExentoDe"/>). Su vigencia es la que le fija el contrato, si lo pide; si no, la del
-    /// contrato donde se presentó, y si hoy ya no lo pide, la que le fijaba el último día en que lo pidió: retirar un requisito no alarga un
-    /// «No apto». Si nadie lo pidió nunca, la fecha del documento, y sin fecha se da por vigente. Nunca con tolerancia.
+    /// «No aplica» lo mira quien llama (<see cref="ExentoDe"/>). Su vigencia es la que le fija el contrato, si lo pide; si no, la que
+    /// le fijaba el contrato donde se presentó el último día en que lo pidió, que es hoy si aún lo pide: retirar un requisito o cerrar
+    /// el contrato no alarga ni acorta un «No apto». Si nadie lo pidió nunca, la fecha del documento, y sin fecha se da por vigente. Nunca con tolerancia.
     /// </summary>
     internal bool BloqueaSinExigirlo(ContratoAcceso contrato, Guid trabajadorId, IEvidenciaValorable noApto)
     {
         if (ClientePorContrato.TryGetValue(noApto.ContratoAccesoId, out var cliente) && cliente != contrato.ClienteEmpresarialId)
             return false;
-        var niveles = NivelesQueLoPiden(contrato.Id, contrato.PaisEmpresaContratista);
+        var niveles = Resolver(contrato.Id, contrato.PaisEmpresaContratista, EntidadRequisito.Trabajador, trabajadorId)
+            .SelectMany(r => r.Niveles)
+            .Where(n => n.TiposQueLoCubren.Contains(noApto.TipoDocumentoId)
+                || n.Requisito is { } requisito && SoloBloquea(requisito.Id, noApto.TipoDocumentoId)).ToList();
         if (niveles.Any(n => n.BloqueaAcceso))
             return false;
-        if (niveles.Count == 0)
-            niveles = NivelesQueLoPiden(noApto.ContratoAccesoId, null);
         IReadOnlyList<VigenciaNivel> vigencias = niveles.SelectMany(n => n.Vigencias).ToList();
         if (vigencias.Count == 0)
         {
@@ -216,11 +220,6 @@ internal sealed class ExigenciasDelCentro(
                 return false;
         }
         return ValoradorRequisitoInbound.EsNoAptoVigente(vigencias, noApto, hoy);
-
-        List<NivelExigido> NivelesQueLoPiden(Guid contratoId, string? pais) =>
-            Resolver(contratoId, pais, EntidadRequisito.Trabajador, trabajadorId).SelectMany(r => r.Niveles)
-                .Where(n => n.TiposQueLoCubren.Contains(noApto.TipoDocumentoId)
-                    || n.Requisito is { } requisito && SoloBloquea(requisito.Id, noApto.TipoDocumentoId)).ToList();
     }
 
     /// <summary>
@@ -231,7 +230,7 @@ internal sealed class ExigenciasDelCentro(
     {
         var tipoDocumentoId = noApto.TipoDocumentoId;
         var comoEquivalente = !(CapasDeSiempre.GetValueOrDefault(noApto.ContratoAccesoId) ?? [])
-                .Any(c => c.Capa.Requisito.TipoDocumentoId == tipoDocumentoId)
+                .Any(c => c.Desde <= hoy && c.Capa.Requisito.TipoDocumentoId == tipoDocumentoId)
             && !ajustesPorContrato[noApto.ContratoAccesoId].Any(a => EsInclusionDe(a, tipoDocumentoId));
         return Resolver(contrato.Id, contrato.PaisEmpresaContratista, EntidadRequisito.Trabajador, trabajadorId)
             .SelectMany(r => r.NivelesNoAplica).Select(n => n.Requisito)
@@ -244,11 +243,14 @@ internal sealed class ExigenciasDelCentro(
 
     /// <summary>
     /// Las vigencias que el contrato fijaba a ese tipo el último día en que lo pidió, con sus ajustes de ese día. Sin ninguna, si lo
-    /// aceptaba por una equivalencia que se retiró. Un requisito retirado no guarda cuándo: se toma hoy, y cede ante uno que siga activo.
+    /// aceptaba por una equivalencia que se retiró. De un requisito retirado no se guarda cuándo: cede ante uno activo que se
+    /// pidiera al menos tanto tiempo como él pudo pedirse; si no, no se sabe cuál fue el último y cuentan los dos. Sus ajustes se miran
+    /// en el último día en que pudo pedirse.
     /// </summary>
     private (IReadOnlyList<VigenciaNivel> Vigencias, bool PorEquivalenciaRetirada) UltimaVezPedido(Guid contratoId, Guid tipoDocumentoId)
     {
         var ajustes = ajustesPorContrato[contratoId].ToList();
+        var limite = UltimoDiaPorContrato.GetValueOrDefault(contratoId) is { } fin && fin < hoy ? fin : hoy;
         var deTrabajador = (CapasDeSiempre.GetValueOrDefault(contratoId) ?? [])
             .Where(c => c.Capa.Requisito.Entidad == EntidadRequisito.Trabajador && c.Desde <= hoy).ToList();
         var pedidos = deTrabajador
@@ -256,18 +258,20 @@ internal sealed class ExigenciasDelCentro(
                 || EquivalenciasDeSiempre[c.Capa.Requisito.Id].Any(e => e.Activa && e.TipoDocumentoId == tipoDocumentoId))
             .Select(c => (Dia: Ultimo(c.Hasta), Activo: !c.Capa.Retirado,
                 Vigencias: ResolucionRequisitosPorCapas.VigenciasEn(c.Capa, contratoId, ajustes, Ultimo(c.Hasta))))
-            .Concat(ajustes.Where(a => EsInclusionDe(a, tipoDocumentoId) && a.VigenteDesde <= hoy)
+            .Concat(ajustes.Where(a => EsInclusionDe(a, tipoDocumentoId))
                 .Select(a => (Dia: Ultimo(a.VigenteHasta), Activo: true, Vigencias: (IReadOnlyList<VigenciaNivel>)
                     [new VigenciaNivel(a.ModoVigencia ?? ModoVigenciaRequisito.LaPoneElDocumento, a.VigenciaMeses)])))
-            .GroupBy(p => (p.Dia, p.Activo)).OrderByDescending(g => g.Key.Dia).ThenByDescending(g => g.Key.Activo).FirstOrDefault();
-        return (pedidos?.SelectMany(p => p.Vigencias).Distinct().ToList() ?? [],
+            .ToList();
+        var ultimo = pedidos.Where(p => p.Activo).Select(p => p.Dia).DefaultIfEmpty().Max();
+        return (pedidos.Where(p => p.Activo ? p.Dia == ultimo : p.Dia > ultimo).SelectMany(p => p.Vigencias).Distinct().ToList(),
             deTrabajador.Any(c => EquivalenciasDeSiempre[c.Capa.Requisito.Id].Any(e => !e.Activa && e.TipoDocumentoId == tipoDocumentoId)));
 
-        DateOnly Ultimo(DateOnly? hasta) => hasta < hoy ? hasta.Value : hoy;
+        DateOnly Ultimo(DateOnly? hasta) => hasta < limite ? hasta.Value : limite;
     }
 
-    private static bool EsInclusionDe(AjusteRequisitoContrato ajuste, Guid tipoDocumentoId) =>
-        ajuste.Clase == ClaseAjusteRequisito.Incluir && ajuste.TipoDocumentoId == tipoDocumentoId && ajuste.AnuladoEnUtc is null;
+    private bool EsInclusionDe(AjusteRequisitoContrato ajuste, Guid tipoDocumentoId) =>
+        ajuste.Clase == ClaseAjusteRequisito.Incluir && ajuste.TipoDocumentoId == tipoDocumentoId && ajuste.AnuladoEnUtc is null
+        && ajuste.VigenteDesde <= hoy;
 
     internal IReadOnlyList<RequisitoEfectivo> Resolver(
         Guid contratoId, string? paisEmpresaContratista, EntidadRequisito entidad, Guid? sujetoId)
@@ -533,7 +537,8 @@ internal static class ValoradorRequisitoInbound
         CancellationToken cancellationToken,
         Func<DateOnly, IReadOnlyDictionary<Guid, IReadOnlyList<RequisitoEnCapa>>>? capasEn = null,
         bool soloDefinicion = false, IReadOnlyDictionary<Guid, Guid>? clientePorContrato = null, List<Guid>? tiposNoAptos = null,
-        IReadOnlyDictionary<Guid, IReadOnlyList<CapaDeSiempre>>? capasDeSiempre = null)
+        IReadOnlyDictionary<Guid, IReadOnlyList<CapaDeSiempre>>? capasDeSiempre = null,
+        IReadOnlyDictionary<Guid, DateOnly?>? ultimoDiaPorContrato = null)
     {
         var requisitoIds = capasPorContrato.Values.SelectMany(c => c).Select(c => c.Requisito.Id).Distinct().ToList();
         var excepciones = requisitoIds.Count == 0
@@ -590,6 +595,7 @@ internal static class ValoradorRequisitoInbound
             equivalenciasPorRequisito, ajustesPorContrato, tipos, dia, soloBloqueoPorRequisito, revisiones)
         {
             ClientePorContrato = clientePorContrato ?? new Dictionary<Guid, Guid>(),
+            UltimoDiaPorContrato = ultimoDiaPorContrato ?? new Dictionary<Guid, DateOnly?>(),
             CapasDeSiempre = capasDeSiempre ?? new Dictionary<Guid, IReadOnlyList<CapaDeSiempre>>(),
             EquivalenciasDeSiempre = equivalenciasDeSiempre.ToLookup(e => e.RequisitoId)
         };
@@ -653,9 +659,9 @@ internal static class ValoradorRequisitoInbound
         Dictionary<Guid, IReadOnlyList<CapaDeSiempre>>? capasDeSiempre = null;
         if (noAptos is { Count: > 0 })
         {
-            // Una Actividad anulada no llegó a contar ningún día. Un riesgo Validado ya no se descarta.
+            // Un riesgo Validado ya no se descarta. Las Actividades anuladas se quitan abajo: no llegaron a contar ningún día.
             var deSiempre = contratos.Select(c => new ContratoParaCapas(c.Id, c.ClienteEmpresarialId, actividades[c.Id]
-                .Where(a => !a.EstaAnulada).Select(a => a.ActividadId).ToList(),
+                .Select(a => a.ActividadId).ToList(),
                 riesgos[c.Id].ToList(), c.OrdenAltaRequisitos)).ToList();
             var requisitosDeSiempre = await CapasDeAsync(plantillasContext, c => centros[c.Id], deSiempre, cancellationToken, conRetirados: true);
             capasDeSiempre = contratos.Zip(deSiempre).ToDictionary(x => x.First.Id,
@@ -667,7 +673,8 @@ internal static class ValoradorRequisitoInbound
 
         return await LeerExigenciasAsync(plantillasContext, tiposContext, capas, contratoIds, cancellationToken,
             fecha is null ? CapasEn : null, soloDefinicion, contratos.ToDictionary(c => c.Id, c => c.ClienteEmpresarialId),
-            noAptos?.Select(e => e.TipoDocumentoId).Distinct().ToList(), capasDeSiempre);
+            noAptos?.Select(e => e.TipoDocumentoId).Distinct().ToList(), capasDeSiempre,
+            contratos.ToDictionary(c => c.Id, c => c.FechaCierreReal < c.FechaFin || c.FechaFin is null ? c.FechaCierreReal : c.FechaFin));
     }
 
     /// <summary>

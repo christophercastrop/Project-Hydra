@@ -2247,7 +2247,7 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
         bool equivalenciaRetirada, EstadoAptitudInbound esperado)
     {
         var (_, portero, credencial) = await PrepararEntradaAutorizadaAsync();
-        await InsertarMedicaAsync(ConclusionAptitud.NoApto);
+        await InsertarMedicaAsync(ConclusionAptitud.NoApto, _ana);
         await using (var contexto = Contexto(_lector.Id))
         {
             var aptitud = await contexto.TiposDocumento.SingleAsync(t => t.Id == _tipoAptitudX);
@@ -3055,12 +3055,12 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
 
     // Una evidencia de solo conclusión insertada bajo runtime sin pasar por el lector ni el handler, para los tests que
     // miran la base y no la lectura entre Tenants.
-    private async Task<Guid> InsertarMedicaAsync(ConclusionAptitud conclusion)
+    private async Task<Guid> InsertarMedicaAsync(ConclusionAptitud conclusion, Guid? trabajadorId = null)
     {
         await using var contexto = Contexto(_lector.Id, _usuarioLector);
         var medica = EvidenciaInbound.Registrar(
             new EvidenciaInbound.Procedencia(_contrato.Id, _contratista.Id, _aptitudMarcada, _autorizacion), _tipoAptitudX,
-            new EvidenciaInbound.Sujeto(Guid.NewGuid(), "Ana Pérez", "12345678Z"), _hoy.AddMonths(-1), null,
+            new EvidenciaInbound.Sujeto(trabajadorId ?? Guid.NewGuid(), "Ana Pérez", "12345678Z"), _hoy.AddMonths(-1), null,
             soloConclusionAptitud: true, conclusion,
             new EvidenciaInbound.ArchivoCopiado($"{_lector.Id:N}/{Guid.NewGuid():N}.pdf", new string('c', 64)), _usuarioLector, DateTime.UtcNow);
         contexto.EvidenciasInbound.Add(medica);

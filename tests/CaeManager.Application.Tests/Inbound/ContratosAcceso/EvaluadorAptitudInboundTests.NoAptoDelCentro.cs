@@ -133,6 +133,11 @@ public sealed partial class EvaluadorAptitudInboundTests
     [InlineData("vigencia acortada desde sin vencimiento", 8, EstadoAptitudInbound.Apto)]
     [InlineData("vigencia ampliada que ya había acabado", 13, EstadoAptitudInbound.Apto)]
     [InlineData("plantilla sustituida por otra", 13, EstadoAptitudInbound.Apto)]
+    [InlineData("contrato finalizado con la vigencia acortada", 8, EstadoAptitudInbound.Apto)]
+    [InlineData("contrato finalizado con la vigencia ampliada", 13, EstadoAptitudInbound.NoApto)]
+    [InlineData("contrato con fin cumplido y la vigencia ampliada", 13, EstadoAptitudInbound.NoApto)]
+    [InlineData("retirado antes uno más corto y actividad cerrada", 8, EstadoAptitudInbound.NoApto)]
+    [InlineData("retirado antes uno más corto y actividad cerrada", 13, EstadoAptitudInbound.Apto)]
     [InlineData("actividad que aún no ha empezado", 13, EstadoAptitudInbound.NoApto)]
     public async Task Dejar_de_pedir_el_certificado_no_alarga_el_No_apto(string caso, int meses, EstadoAptitudInbound esperado)
     {
@@ -194,6 +199,25 @@ public sealed partial class EvaluadorAptitudInboundTests
                     otro.Id, plantilla.Requisitos.Single(r => r.Activo), _persona, "No entra en zona de riesgo", "Ana Ruiz",
                     "Directora de PRL", Guid.NewGuid(), _usuario, primero, null, primero));
                 break;
+            case "retirado antes uno más corto y actividad cerrada":
+                var masCorta = PlantillaRequisitos.ParaCentro(_centro);
+                Requisito(masCorta, _aptitud, ModoVigenciaRequisito.Fija, 6);
+                masCorta.Retirar();
+                _plantillas.Plantillas.Add(masCorta);
+                CerrarAyer();
+                break;
+            case "contrato finalizado con la vigencia acortada":
+            case "contrato finalizado con la vigencia ampliada":
+            case "contrato con fin cumplido y la vigencia ampliada":
+                var ayer = HoyDelCentro.AddDays(-1);
+                _plantillasConsulta.Ajustes.Add(AjusteRequisitoContrato.Modificar(otro.Id, requisito, _aptitud,
+                    new ValoresModificadosRequisito(ModoVigenciaRequisito.Fija, caso.EndsWith("acortada") ? 6 : 24, null, null),
+                    "Trabajos en altura", _usuario, primero, ayer, primero));
+                if (caso.StartsWith("contrato finalizado"))
+                    otro.Finalizar(ayer, HoyDelCentro);
+                else
+                    otro.Actualizar(ayer, CambioNotasContrato.Conservar, _usuario, new DateTime(2026, 11, 16, 9, 0, 0, DateTimeKind.Utc));
+                break;
             default:
                 _plantillasConsulta.Ajustes.Add(AjusteRequisitoContrato.Modificar(otro.Id, requisito, _aptitud,
                     new ValoresModificadosRequisito(ModoVigenciaRequisito.Fija, caso.StartsWith("vigencia acortada") ? 6 : 24, null, null),
@@ -203,7 +227,8 @@ public sealed partial class EvaluadorAptitudInboundTests
                 break;
         }
         Dar(_persona, "Pilar Sanjuán", _aptitud, HoyDelCentro.AddMonths(-meses), ConclusionAptitud.NoApto, otro);
-        otro.Suspender();
+        if (!caso.StartsWith("contrato finalizado"))
+            otro.Suspender();
 
         (await Evaluar(_persona)).Trabajadores.Single().Dto.Estado.Should().Be(esperado);
 
