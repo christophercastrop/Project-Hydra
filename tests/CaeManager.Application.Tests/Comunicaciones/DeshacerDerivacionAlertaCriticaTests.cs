@@ -150,6 +150,9 @@ public class DeshacerDerivacionAlertaCriticaTests
         public Task<AlertaCriticaConversacion?> ObtenerVigentePorConversacionAsync(Guid conversacionId, CancellationToken ct) =>
             Task.FromResult(alerta.ConversacionId == conversacionId ? alerta : null);
 
+        public Task<IReadOnlyList<string>> ObtenerCuerposResueltosAsync(
+            Guid conversacionId, Guid mensajeActualId, CancellationToken ct) => throw new InvalidOperationException();
+
         public void Agregar(AlertaCriticaConversacion nueva) => throw new InvalidOperationException();
     }
 }
