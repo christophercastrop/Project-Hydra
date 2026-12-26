@@ -755,7 +755,7 @@
                 </p>
             }
             <div class="modal-actualizar-documento-formulario">
-                <CampoSelect Etiqueta="Tipo de documento" Valor="@_tipoDocumentoIdFormulario" ValorChanged="v => _tipoDocumentoIdFormulario = v">
+                <CampoSelect Etiqueta="Tipo de documento" Valor="@_tipoDocumentoIdFormulario" ValorChanged="v => { _tipoDocumentoIdFormulario = v; OlvidarDocumentoARenovar(); }">
                     <option value="">Selecciona un tipo…</option>
                     @foreach (var tipo in _tiposDocumentoSelector.Where(t => t.AmbitoAplicacion is AmbitoAplicacion.Trabajador or AmbitoAplicacion.Empresa))
                     {
@@ -763,14 +763,14 @@
                     }
                 </CampoSelect>
 
-                <CampoSelect Etiqueta="Pertenece a" Valor="@_propietarioDocumentoFormulario" ValorChanged="v => _propietarioDocumentoFormulario = v">
+                <CampoSelect Etiqueta="Pertenece a" Valor="@_propietarioDocumentoFormulario" ValorChanged="v => { _propietarioDocumentoFormulario = v; OlvidarDocumentoARenovar(); }">
                     <option value="@nameof(AmbitoAplicacion.Trabajador)">Trabajador</option>
                     <option value="@nameof(AmbitoAplicacion.Empresa)">Empresa</option>
                 </CampoSelect>
 
                 @if (_propietarioDocumentoFormulario == nameof(AmbitoAplicacion.Trabajador))
                 {
-                    <CampoSelect Etiqueta="Trabajador" Valor="@_trabajadorDocumentoIdFormulario" ValorChanged="v => _trabajadorDocumentoIdFormulario = v">
+                    <CampoSelect Etiqueta="Trabajador" Valor="@_trabajadorDocumentoIdFormulario" ValorChanged="v => { _trabajadorDocumentoIdFormulario = v; OlvidarDocumentoARenovar(); }">
                         <option value="">Selecciona un trabajador…</option>
                         @foreach (var trabajador in EtiquetasSelectorTrabajador.Construir(_trabajadoresSelector))
                         {
@@ -780,11 +780,22 @@
                 }
                 else
                 {
-                    <CampoSelect Etiqueta="Empresa" Valor="@_empresaDocumentoIdFormulario" ValorChanged="v => _empresaDocumentoIdFormulario = v">
+                    <CampoSelect Etiqueta="Empresa" Valor="@_empresaDocumentoIdFormulario" ValorChanged="v => { _empresaDocumentoIdFormulario = v; OlvidarDocumentoARenovar(); }">
                         <option value="">Selecciona una empresa…</option>
                         @foreach (var empresa in _empresasSelector)
                         {
                             <option value="@empresa.Id">@empresa.RazonSocial</option>
+                        }
+                    </CampoSelect>
+                }
+
+                @if (_documentosARenovar.Count > 0)
+                {
+                    <CampoSelect Etiqueta="@ErroresTextos["DocumentoARenovarEtiqueta"]" Valor="@_documentoARenovarIdFormulario" ValorChanged="v => _documentoARenovarIdFormulario = v">
+                        <option value="">@ErroresTextos["DocumentoARenovarElige"]</option>
+                        @foreach (var documento in _documentosARenovar)
+                        {
+                            <option value="@documento.Id">@TextoDocumentoARenovar(documento)</option>
                         }
                     </CampoSelect>
                 }

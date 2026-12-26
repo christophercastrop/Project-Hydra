@@ -31,7 +31,7 @@ internal sealed record CotejoPermiso(Guid ContratoId, Guid ParticipacionId, Guid
     SimulacionDocumentalPermiso Seleccion)
 {
     internal ResultadoSimulacionPermiso Evaluar(ExigenciasDelCentro exigencias, ParticipacionContratoAcceso participacion,
-        List<EvidenciaInbound> propias, DateOnly dia)
+        List<IEvidenciaValorable> propias, DateOnly dia)
     {
         var niveles = exigencias.Pedidos(ContratoId, null, EntidadRequisito.Trabajador, TrabajadorId)
             .SelectMany(p => p.Niveles)

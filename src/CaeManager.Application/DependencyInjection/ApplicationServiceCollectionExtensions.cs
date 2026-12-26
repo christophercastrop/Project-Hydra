@@ -336,6 +336,7 @@ public static class ApplicationServiceCollectionExtensions
         services.AddScoped<IClasificacionRuidoMensajeService, ClasificacionRuidoMensajeService>();
         services.AddScoped<IRelevanciaCaeService, RelevanciaCaeService>();
         services.AddScoped<IMotorCoincidenciaConversacionesService, MotorCoincidenciaConversacionesService>();
+        services.AddScoped<Asignaciones.IPlazoParaDeshacerBajaService, Asignaciones.PlazoParaDeshacerBajaService>();
         services.AddScoped<IAltaAcreditacionesPlataformaService, AltaAcreditacionesPlataformaService>();
         services.AddScoped<IReinicioTrasFirmaEnCampo, ReinicioAcreditacionesTrasFirmaEnCampo>();
         services.AddScoped<IConciliacionAcreditacionesEmpresaService, ConciliacionAcreditacionesEmpresaService>();

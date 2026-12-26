@@ -1,3 +1,4 @@
+using CaeManager.Application.Asignaciones;
 using CaeManager.Application.Asignaciones.Commands.CrearAsignacion;
 using CaeManager.Application.Asignaciones.Commands.DarDeBajaAsignacion;
 using CaeManager.Application.Asignaciones.Commands.ReactivarAsignacion;
@@ -112,7 +113,15 @@ public class SolapamientoDeAsignacionesTests : IAsyncLifetime
     }
 
     private static ReactivarAsignacionCommandHandler Reactivador(CaeManagerDbContext contexto) =>
-        new(new AsignacionRepository(contexto), new AutoridadAsignacionesServiceFalso(contexto), AltaAcreditacionesDePrueba.Con(contexto), contexto, new SerializacionAltasSinBloqueo());
+        new(new AsignacionRepository(contexto), new AutoridadAsignacionesServiceFalso(contexto), AltaAcreditacionesDePrueba.Con(contexto), contexto, new SerializacionAltasSinBloqueo(),
+            new PlazoAbierto(), TimeProvider.System);
+
+    /// <summary>Aquí se prueba el solape; el plazo tiene sus pruebas en <see cref="PrimeraAsignacionBajoRlsTests"/>.</summary>
+    private sealed class PlazoAbierto : IPlazoParaDeshacerBajaService
+    {
+        public Task<bool> EstaAbiertoAsync(Asignacion asignacion, DateTime pedidoUtc, CancellationToken cancellationToken = default) =>
+            Task.FromResult(true);
+    }
 
     private async Task<Guid> SembrarCerradaAsync(DateOnly alta, DateOnly baja)
     {
