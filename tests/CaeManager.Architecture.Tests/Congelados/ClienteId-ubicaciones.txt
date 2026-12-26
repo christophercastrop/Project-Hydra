@@ -15,6 +15,7 @@ src/CaeManager.Application/Blindaje42/Commands/RegistrarRespuestaCertificacionTg
 src/CaeManager.Application/Blindaje42/Commands/SolicitarCertificacionTgss/SolicitarCertificacionTgssCommand.cs :: ClienteId = 6
 src/CaeManager.Application/Blindaje42/Queries/ObtenerBlindajeEmpresasDeCliente/ObtenerBlindajeEmpresasDeClienteQuery.cs :: ClienteId = 6
 src/CaeManager.Application/Blindaje42/Queries/ObtenerHistorialCertificacionesTgss/ObtenerHistorialCertificacionesTgssQuery.cs :: ClienteId = 4
+src/CaeManager.Application/Blindaje42/Queries/ObtenerJustificanteCertificacionTgssParaDescarga/ObtenerJustificanteCertificacionTgssParaDescargaQuery.cs :: ClienteId = 1
 src/CaeManager.Application/BusquedaGlobal/Queries/BuscarGlobal/BuscarGlobalQuery.cs :: ClienteId = 4
 src/CaeManager.Application/BusquedaGlobal/Queries/BuscarGlobal/BuscarGlobalQuery.cs :: ObtenerClienteIdsVisiblesAsync = 2
 src/CaeManager.Application/BusquedaGlobal/Queries/BuscarGlobal/BuscarGlobalQuery.cs :: clienteIdsVisibles = 10

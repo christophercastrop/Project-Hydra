@@ -56,6 +56,7 @@ public class EndpointsQueSirvenBinariosEstanCatalogadosTests
         ["/documentos/{id:guid}/archivo"] = PruebaDeDescargas,
         ["/documentos/revision-ia/{revisionId:guid}/archivo"] = PruebaDeDescargas,
         ["/subcontratas/verificaciones/{id:guid}/evidencia"] = PruebaDeDescargas,
+        ["/blindaje42/certificaciones/{id:guid}/justificante"] = PruebaDeDescargas,
         ["/auditoria/{id:guid}/archivo-anterior"] = PruebaDeDescargas,
         ["/visitas/{id:guid}/paquete-documental.zip"] = PruebaDeDescargas,
         ["/empresas/{id:guid}/paquete-documental.zip"] = PruebaDeDescargas,
@@ -84,6 +85,7 @@ public class EndpointsQueSirvenBinariosEstanCatalogadosTests
     {
         ["src/CaeManager.Web/Features/Documentos/DocumentosEndpoints.cs"] = (3, "por Id: /documentos/{id}/archivo y /documentos/revision-ia/{revisionId}/archivo, que comparten el único Results.File de ServirEnLinea; además plantilla.xlsx y exportar.xlsx, generadas"),
         ["src/CaeManager.Web/Features/Subcontratas/SubcontratasEndpoints.cs"] = (2, "por Id: evidencia de la verificación; además exportar.xlsx"),
+        ["src/CaeManager.Web/Features/Blindaje42/Blindaje42Endpoints.cs"] = (1, "por Id: justificante de una solicitud de certificación de la TGSS"),
         ["src/CaeManager.Web/Features/Auditoria/AuditoriaEndpoints.cs"] = (2, "por Id: archivo-anterior; además exportar.xlsx"),
         ["src/CaeManager.Web/Features/Visitas/VisitasEndpoints.cs"] = (2, "por Id: paquete-documental.zip; además exportar.xlsx"),
         ["src/CaeManager.Web/Features/Comunicaciones/ComunicacionesEndpoints.cs"] = (1, "por Id: adjunto de correo"),
@@ -142,6 +144,22 @@ public class EndpointsQueSirvenBinariosEstanCatalogadosTests
         RutasPorId.Keys.Should().BeSubsetOf(rutas,
             "cada ruta catalogada existe en el código, en un fichero que sirve binarios: una ruta renombrada o "
             + "retirada se corrige aquí y en su prueba, para que el catálogo no recorra rutas que ya no existen");
+    }
+
+    /// <summary>Las pruebas llaman a los manejadores: sin esto, una ruta que Program.cs no registra daría 404 con todo en verde.</summary>
+    [Fact]
+    public void Cada_fichero_que_sirve_binarios_registra_sus_rutas_en_Program()
+    {
+        var raiz = RaizDelRepositorio();
+        var programa = File.ReadAllText(Path.Combine(raiz, "src/CaeManager.Web/Program.cs"));
+
+        foreach (var fichero in Catalogo.Keys)
+        {
+            var mapeo = Regex.Match(File.ReadAllText(Path.Combine(raiz, fichero)), @"\bstatic\s+IEndpointRouteBuilder\s+(?<nombre>Map\w+)\(");
+            mapeo.Success.Should().BeTrue($"{fichero} declara su método Map*");
+            Regex.IsMatch(programa, $@"(?m)^\s*\w+\.{mapeo.Groups["nombre"].Value}\(\);")
+                .Should().BeTrue($"Program.cs llama a {mapeo.Groups["nombre"].Value}, de {fichero}");
+        }
     }
 
     /// <summary>
