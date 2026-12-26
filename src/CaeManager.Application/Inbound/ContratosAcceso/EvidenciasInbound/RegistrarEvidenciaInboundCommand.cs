@@ -2,6 +2,7 @@ using CaeManager.Application.Inbound.Requisitos;
 using CaeManager.Application.Inbound.Autorizacion;
 using System.Security.Cryptography;
 using CaeManager.Application.Common;
+using CaeManager.Application.Common.Archivos;
 using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
 using CaeManager.Application.Inbound.ContratosAcceso.LecturaInbound;
 using CaeManager.Application.Empresas;
@@ -325,7 +326,9 @@ public class RegistrarEvidenciaInboundCommandHandler(
         {
             contenido = await OriginalesInbound.LeerAsync(almacenOriginales, archivo, cancellationToken);
         }
-        catch (FileNotFoundException)
+        // Al materializar, sin carpeta o sin permiso se propaga como los demás fallos del almacén: el veredicto sigue en ventana.
+        catch (Exception error) when (error is FileNotFoundException
+            || (request.VeredictoId is null && AperturaDeArchivo.NoLlegoAAbrirse(error)))
         {
             return Result.Fallo<Guid>(EvidenciaInboundErrores.OriginalSinArchivo);
         }

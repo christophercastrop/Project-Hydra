@@ -1,6 +1,7 @@
 using System.Data.Common;
 using System.Security.Cryptography;
 using CaeManager.Application.Common;
+using CaeManager.Application.Common.Archivos;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.ContratosAcceso.LecturaInbound;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerColaValidacionInbound;
@@ -180,7 +181,7 @@ public sealed class DecidirRevalidacionInboundCommandHandler(
             var bytes = await OriginalesInbound.LeerAsync(almacen, archivo, ct);
             huella = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
         }
-        catch (FileNotFoundException)
+        catch (Exception error) when (AperturaDeArchivo.NoLlegoAAbrirse(error))
         {
             return Result.Fallo<Guid>(EvidenciaInboundErrores.OriginalSinArchivo);
         }

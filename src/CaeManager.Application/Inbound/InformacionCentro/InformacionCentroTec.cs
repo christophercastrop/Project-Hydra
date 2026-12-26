@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using CaeManager.Application.Common;
+using CaeManager.Application.Common.Archivos;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.AutorizacionesLectura;
 using CaeManager.Application.Tenants.Encargo;
@@ -125,7 +126,7 @@ public class DescargarInformacionCentroTecQueryHandler(
         {
             flujo = await almacen.AbrirAsync(archivo, cancellationToken);
         }
-        catch (FileNotFoundException)
+        catch (Exception error) when (AperturaDeArchivo.NoLlegoAAbrirse(error))
         {
             return null;
         }

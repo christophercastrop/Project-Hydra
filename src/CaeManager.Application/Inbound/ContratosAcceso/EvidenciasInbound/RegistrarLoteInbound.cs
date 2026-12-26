@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using CaeManager.Application.Common;
+using CaeManager.Application.Common.Archivos;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.ContratosAcceso.LecturaInbound;
 using CaeManager.Domain.Common;
@@ -101,7 +102,7 @@ public partial class RegistrarVeredictoInboundCommandHandler
                     if (Convert.ToHexString(SHA256.HashData(contenido)).ToLowerInvariant() != apertura.Huella)
                         return Result.Fallo<Guid>(VeredictoInboundErrores.OriginalCambiado);
                 }
-                catch (FileNotFoundException)
+                catch (Exception error) when (AperturaDeArchivo.NoLlegoAAbrirse(error))
                 {
                     return Result.Fallo<Guid>(EvidenciaInboundErrores.OriginalSinArchivo);
                 }
