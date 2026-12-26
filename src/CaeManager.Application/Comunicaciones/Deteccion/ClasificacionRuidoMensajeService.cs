@@ -36,6 +36,9 @@ public class ClasificacionRuidoMensajeService(
     IClasificacionRuidoDetalleGestionRepository repositorio,
     IUltimoResumenNotificacionPlataformaRepository resumenRepositorio) : IClasificacionRuidoMensajeService
 {
+    /// <summary>Lo que se reclamó hace más tiempo ya no explica un aviso de hoy: es una petición nueva.</summary>
+    public const int DiasEnQueUnaReclamacionCuenta = 30;
+
     public async Task<bool> ProcesarResumenAsync(
         Guid clienteId, Guid proveedorPlataformaCaeId, ResumenAgregadoGestionDto resumen, CancellationToken cancellationToken = default)
     {
@@ -62,8 +65,9 @@ public class ClasificacionRuidoMensajeService(
         if (!esNotificacionAutomatica || sugerencia.Detalles.Count == 0)
             return;
 
+        var desde = DateTime.UtcNow.AddDays(-DiasEnQueUnaReclamacionCuenta);
         var reclamacionIds = await reclamacionesContext.ReclamacionesDocumentales
-            .Where(r => r.ClienteId == clienteId)
+            .Where(r => r.ClienteId == clienteId && r.FechaEnvioUtc >= desde)
             .Select(r => r.Id)
             .ToListAsync(cancellationToken);
 

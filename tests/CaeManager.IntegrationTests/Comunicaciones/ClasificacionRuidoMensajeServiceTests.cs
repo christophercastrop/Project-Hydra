@@ -153,86 +153,51 @@ public class ClasificacionRuidoMensajeServiceTests : IAsyncLifetime
         (await contexto.ClasificacionesRuidoDetalleGestion.CountAsync()).Should().Be(0);
     }
 
-    [Fact]
-    public async Task La_lectura_cuenta_solo_las_lineas_vigentes_si_se_renueva_un_documento_durante_la_ingesta()
-    {
-        await using var ingesta = CrearContexto();
-        var otroClienteEmpresarial = Empresa.CrearComoCliente("Otra empresa de prueba", "B10380202", false, null, null);
-        ingesta.Empresas.Add(otroClienteEmpresarial);
-        ingesta.ReclamacionesDocumentales.Add(ReclamacionDocumental.ParaCliente(
-            otroClienteEmpresarial.Id, Guid.NewGuid(), "contacto@example.test", DateTime.UtcNow, [],
-            documentosQueFaltan: [new DocumentoQueFaltaPedido(_tipoDocumentoId, _trabajadorReclamadoId)]));
-        ingesta.ReclamacionesDocumentales.Add(ReclamacionDocumental.ParaCliente(
-            _clienteId, Guid.NewGuid(), "contacto@example.test", DateTime.UtcNow, [],
-            documentosQueFaltan: [new DocumentoQueFaltaPedido(_tipoDocumentoId, _trabajadorSinReclamarId)]));
-        await ingesta.SaveChangesAsync();
-
-        var sugerencia = await SembrarSugerenciaConDosItemsAsync();
-        await CrearServicio(ingesta).ProcesarAsync(sugerencia, _clienteId, esNotificacionAutomatica: true);
-        await RenovarElDocumentoReclamadoAsync();
-        ingesta.ReclamacionesDocumentales.Add(ReclamacionDocumental.ParaCliente(
-            _clienteId, Guid.NewGuid(), "contacto@example.test", DateTime.UtcNow.AddMinutes(1), [],
-            documentosQueFaltan: [new DocumentoQueFaltaPedido(_tipoDocumentoId, _trabajadorReclamadoId)]));
-        await ingesta.SaveChangesAsync();
-
-        await using var lectura = CrearContexto();
-        (await lectura.ClasificacionesRuidoDetalleGestion.CountAsync()).Should().Be(2);
-        var pendiente = sugerencia.Detalles.Single(d => d.TrabajadorId == _trabajadorSinReclamarId);
-        await ComprobarRepeticionEnListaYDetalleAsync(lectura, sugerencia.Id, pendiente.Id);
-    }
-
+    /// <summary>
+    /// Una reclamación cuenta durante <see cref="ClasificacionRuidoMensajeService.DiasEnQueUnaReclamacionCuenta"/> días, tanto la
+    /// de un Documento que existía como la de uno que faltaba.
+    /// </summary>
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task Al_renovar_durante_la_ingesta_sigue_contando_otra_peticion_del_mismo_Trabajador_y_Tipo(
-        bool sePidioComoDocumentoQueFaltaba)
+    [InlineData(ClasificacionRuidoMensajeService.DiasEnQueUnaReclamacionCuenta - 1, true)]
+    [InlineData(ClasificacionRuidoMensajeService.DiasEnQueUnaReclamacionCuenta + 1, false)]
+    public async Task Una_reclamacion_deja_de_contar_como_repeticion_pasado_su_plazo(int dias, bool esRepeticion)
     {
-        await using var ingesta = CrearContexto();
-        if (sePidioComoDocumentoQueFaltaba)
+        await using (var siembra = CrearContexto())
         {
-            ingesta.ReclamacionesDocumentales.Add(ReclamacionDocumental.ParaCliente(
-                _clienteId, Guid.NewGuid(), "contacto@example.test", DateTime.UtcNow, [],
-                documentosQueFaltan: [new DocumentoQueFaltaPedido(_tipoDocumentoId, _trabajadorReclamadoId)]));
+            await siembra.ReclamacionesDocumentales.ExecuteUpdateAsync(s =>
+                s.SetProperty(r => r.FechaEnvioUtc, DateTime.UtcNow.AddDays(-dias)));
+            siembra.ReclamacionesDocumentales.Add(ReclamacionDocumental.ParaCliente(
+                _clienteId, Guid.NewGuid(), "contacto@example.test", DateTime.UtcNow.AddDays(-dias), [],
+                documentosQueFaltan: [new DocumentoQueFaltaPedido(_tipoDocumentoId, _trabajadorSinReclamarId)]));
+            await siembra.SaveChangesAsync();
         }
-        else
-        {
-            var hoy = DiaDeNegocio.Hoy();
-            var otro = Documento.DeTrabajador(_trabajadorReclamadoId, _tipoDocumentoId, hoy, VigenciaDocumento.VenceEl(hoy.AddMonths(1)));
-            ingesta.Documentos.Add(otro);
-            ingesta.ReclamacionesDocumentales.Add(ReclamacionDocumental.ParaCliente(
-                _clienteId, Guid.NewGuid(), "contacto@example.test", DateTime.UtcNow, [otro.Id]));
-        }
-        await ingesta.SaveChangesAsync();
-
         var sugerencia = await SembrarSugerenciaConDosItemsAsync();
-        var detalle = sugerencia.Detalles.Single(d => d.TrabajadorId == _trabajadorReclamadoId);
-        await CrearServicio(ingesta).ProcesarAsync(sugerencia, _clienteId, esNotificacionAutomatica: true);
-        var lineaId = ingesta.ClasificacionesRuidoDetalleGestion.Local.Single().ReclamacionDocumentalDocumentoId;
-        var origen = await ingesta.ReclamacionesDocumentalesDocumento.SingleAsync(l => l.Id == lineaId);
-        origen.DocumentoId.Should().NotBeNull();
-        await RenovarElDocumentoReclamadoAsync(origen.DocumentoId!.Value);
-        await ingesta.SaveChangesAsync();
 
-        await using var lectura = CrearContexto();
-        var guardada = await lectura.ClasificacionesRuidoDetalleGestion.SingleAsync();
-        guardada.ReclamacionDocumentalDocumentoId.Should().Be(lineaId);
-        await ComprobarRepeticionEnListaYDetalleAsync(lectura, sugerencia.Id, detalle.Id);
+        await using var contexto = CrearContexto();
+        await CrearServicio(contexto).ProcesarAsync(sugerencia, _clienteId, esNotificacionAutomatica: true);
+        await contexto.SaveChangesAsync();
+
+        (await contexto.ClasificacionesRuidoDetalleGestion.CountAsync()).Should().Be(esRepeticion ? 2 : 0);
     }
 
-    private static async Task ComprobarRepeticionEnListaYDetalleAsync(
-        IComunicacionesQueryContext comunicaciones, Guid sugerenciaId, Guid detalleId)
+    /// <summary>El aviso que llegó antes de la renovación repetía lo ya reclamado: renovar después no lo convierte en trabajo pendiente.</summary>
+    [Fact]
+    public async Task Renovar_despues_del_aviso_no_deshace_que_fuera_una_repeticion()
     {
-        var repeticiones = await comunicaciones.ClasificacionesRuidoDetalleGestion
-            .Select(c => c.DetalleSugerenciaGestionCorreoId)
-            .ToListAsync();
-        repeticiones.Should().ContainSingle().Which.Should().Be(detalleId);
+        var sugerencia = await SembrarSugerenciaConDosItemsAsync();
+        await using (var ingesta = CrearContexto())
+        {
+            await CrearServicio(ingesta).ProcesarAsync(sugerencia, _clienteId, esNotificacionAutomatica: true);
+            await ingesta.SaveChangesAsync();
+        }
 
-        var repetidosEnLista = await comunicaciones.DetallesSugerenciaGestionCorreo
-            .Where(d => d.SugerenciaGestionCorreoId == sugerenciaId && comunicaciones.ClasificacionesRuidoDetalleGestion
-                .Any(c => c.DetalleSugerenciaGestionCorreoId == d.Id && !c.ConfirmadaManualmente))
-            .Select(d => d.Id)
-            .ToListAsync();
-        repetidosEnLista.Should().BeEquivalentTo(repeticiones);
+        await RenovarElDocumentoReclamadoAsync();
+
+        await using var lectura = CrearContexto();
+        IComunicacionesQueryContext comunicaciones = lectura;
+        var repetido = sugerencia.Detalles.Single(d => d.TrabajadorId == _trabajadorReclamadoId);
+        (await comunicaciones.ClasificacionesRuidoDetalleGestion.Select(c => c.DetalleSugerenciaGestionCorreoId).ToListAsync())
+            .Should().Equal(repetido.Id);
     }
 
     [Fact]
@@ -262,11 +227,10 @@ public class ClasificacionRuidoMensajeServiceTests : IAsyncLifetime
         clasificaciones.Should().ContainSingle().Which.DetalleSugerenciaGestionCorreoId.Should().Be(detalleSinRenovar.Id);
     }
 
-    private async Task RenovarElDocumentoReclamadoAsync(Guid? documentoId = null)
+    private async Task RenovarElDocumentoReclamadoAsync()
     {
         await using var contexto = CrearContexto();
-        var id = documentoId ?? _documentoReclamadoId;
-        var anterior = await contexto.Documentos.SingleAsync(d => d.Id == id);
+        var anterior = await contexto.Documentos.SingleAsync(d => d.Id == _documentoReclamadoId);
         var hoy = DiaDeNegocio.Hoy();
         var renovado = Documento.DeTrabajador(_trabajadorReclamadoId, _tipoDocumentoId, hoy, VigenciaDocumento.VenceEl(hoy.AddYears(1)));
         contexto.Documentos.Add(renovado);

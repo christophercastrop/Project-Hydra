@@ -728,20 +728,7 @@ public partial class CaeManagerDbContext(
     public DbSet<DetalleSugerenciaGestionCorreo> DetallesSugerenciaGestionCorreo => Set<DetalleSugerenciaGestionCorreo>();
     IQueryable<DetalleSugerenciaGestionCorreo> IComunicacionesQueryContext.DetallesSugerenciaGestionCorreo => DetallesSugerenciaGestionCorreo;
     public DbSet<ClasificacionRuidoDetalleGestion> ClasificacionesRuidoDetalleGestion => Set<ClasificacionRuidoDetalleGestion>();
-    // La línea guardada identifica al Cliente empresarial. Para el mismo Trabajador y Tipo de documento
-    // cuenta cualquiera de sus peticiones previas de un documento que faltaba o que sigue operativo.
-    IQueryable<ClasificacionRuidoDetalleGestion> IComunicacionesQueryContext.ClasificacionesRuidoDetalleGestion =>
-        from clasificacion in ClasificacionesRuidoDetalleGestion
-        join detalle in DetallesSugerenciaGestionCorreo on clasificacion.DetalleSugerenciaGestionCorreoId equals detalle.Id
-        join linea in ReclamacionesDocumentalesDocumento on clasificacion.ReclamacionDocumentalDocumentoId equals linea.Id
-        join origen in ReclamacionesDocumentales on linea.ReclamacionDocumentalId equals origen.Id
-        where origen.ClienteId != null && detalle.TrabajadorId != null && detalle.TipoDocumentoId != null
-            && ReclamacionesDocumentales.Any(r => r.ClienteId == origen.ClienteId && r.FechaEnvioUtc <= clasificacion.CreadaEnUtc
-                && r.Documentos.Any(l => l.DocumentoId == null
-                    ? l.TrabajadorId == detalle.TrabajadorId && l.TipoDocumentoId == detalle.TipoDocumentoId
-                    : Documentos.Where(DocumentoOperativo.Expresion).Any(d => d.Id == l.DocumentoId
-                        && d.TrabajadorId == detalle.TrabajadorId && d.TipoDocumentoId == detalle.TipoDocumentoId)))
-        select clasificacion;
+    IQueryable<ClasificacionRuidoDetalleGestion> IComunicacionesQueryContext.ClasificacionesRuidoDetalleGestion => ClasificacionesRuidoDetalleGestion;
     public DbSet<UltimoResumenNotificacionPlataforma> UltimosResumenesNotificacionPlataforma => Set<UltimoResumenNotificacionPlataforma>();
     public DbSet<SolicitudPrioridadDocumento> SolicitudesPrioridadDocumento => Set<SolicitudPrioridadDocumento>();
     IQueryable<SolicitudPrioridadDocumento> IComunicacionesQueryContext.SolicitudesPrioridadDocumento => SolicitudesPrioridadDocumento;
