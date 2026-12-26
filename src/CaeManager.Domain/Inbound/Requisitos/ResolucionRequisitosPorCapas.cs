@@ -15,6 +15,9 @@ namespace CaeManager.Domain.Inbound.Requisitos;
 public sealed record RequisitoEnCapa(RequisitoPlantilla Requisito, TipoPlantillaRequisitos Capa)
 {
     public Guid? ActividadId { get; init; }
+
+    /// <summary>Si la plantilla o el requisito ya se retiró. Uno así no se exige: solo dice qué vigencia fijó.</summary>
+    public bool Retirado { get; init; }
 }
 
 /// <summary>Proyección de la lectura vigente para una simulación. No contiene el convenio ni otorga acceso al perfil.</summary>
@@ -341,6 +344,15 @@ public static class ResolucionRequisitosPorCapas
         DestinatarioRequisito.Extranjeros => pais is null || !string.Equals(pais, PaisNacional, StringComparison.Ordinal),
         _ => true,
     };
+
+    /// <summary>
+    /// Las vigencias que un requisito fijaba en el contrato ese día, con sus «Modificar» de entonces, aunque hoy esté retirado o
+    /// ya no alcance al contrato. Es la misma regla que en un requisito que se exige.
+    /// </summary>
+    public static IReadOnlyList<VigenciaNivel> VigenciasEn(
+        RequisitoEnCapa enCapa, Guid contratoAccesoId, IEnumerable<AjusteRequisitoContrato> ajustes, DateOnly dia) =>
+        NivelDeCapa(enCapa, ajustes.Where(a => a.ContratoAccesoId == contratoAccesoId && a.Clase == ClaseAjusteRequisito.Modificar
+            && a.RequisitoId == enCapa.Requisito.Id && a.EstaVigente(dia)).ToList(), []).Vigencias;
 
     private static NivelExigido NivelDeCapa(
         RequisitoEnCapa enCapa, IReadOnlyList<AjusteRequisitoContrato> modificaciones, IEnumerable<Guid> equivalentes)

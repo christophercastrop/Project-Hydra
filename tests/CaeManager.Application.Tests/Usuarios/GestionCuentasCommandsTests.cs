@@ -1890,6 +1890,31 @@ public partial class GestionCuentasCommandsTests
         sinRol.Escrituras.Should().BeEmpty();
     }
 
+    // La cuenta se confirma antes de emitir el enlace: que falle la emisión no convierte el alta en un fallo.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Si_no_se_puede_emitir_el_enlace_el_alta_tiene_exito_sin_token(bool lanza)
+    {
+        var puerto = new GestionCuentasFalsa
+        {
+            Token = () => lanza
+                ? throw new InvalidOperationException("sin conexión")
+                : Result.Fallo<string>(Error.Crear("Usuarios.FalloAlEmitirActivacion", "No se pudo emitir.")),
+        };
+
+        var resultado = await new CrearUsuarioCommandHandler(puerto, PersonaDelOperadorCaeExterno("Administrador"),
+                EnSuTenant, new CatalogoIncorporacionCarteraFalso(), new TransaccionDeComandoFalsa(), new AsignacionAutomaticaInerte(), CaeManager.Application.Tests.Comercial.OutboundCerradoTenantTecFijo.Abierto(),
+                PorAsignacionDeOperacion)
+            .Handle(Alta("Consulta"), default);
+
+        resultado.EsExitoso.Should().BeTrue("la cuenta ya está creada");
+        resultado.Valor.UsuarioId.Should().NotBeEmpty();
+        resultado.Valor.TokenActivacion.Should().BeNull();
+        resultado.Valor.FalloAlAsignarRol.Should().BeNull();
+        puerto.Escrituras.Should().Contain(e => e.EndsWith(":Consulta"));
+    }
+
     [Fact]
     public async Task Operador_CAE_externo_Direccion_CAE_choca_con_la_regla_de_rol_no_con_la_de_Tenant()
     {
@@ -2300,7 +2325,10 @@ public partial class GestionCuentasCommandsTests
         }
 
         public Task<Result<string>> GenerarTokenActivacionAsync(Guid usuarioId, CancellationToken cancellationToken = default) =>
-            Task.FromResult(Result.Exito("token"));
+            Task.FromResult(Token());
+
+        /// <summary>Lo que responde la emisión del enlace; puede devolver un fallo o lanzar.</summary>
+        public Func<Result<string>> Token { get; set; } = () => Result.Exito("token");
 
         /// <summary>Simula que la persona se activó entre la comprobación del Command y la escritura.</summary>
         public bool SeActivaAntesDeCorregir { get; init; }

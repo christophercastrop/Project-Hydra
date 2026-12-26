@@ -33,7 +33,7 @@ public class AlcanceDatosServiceFalso(
     public Task<bool> TriajeVisibleAsync(CancellationToken cancellationToken = default) =>
         Task.FromResult(triajeVisible ?? tieneAccesoTotal);
 
-    public Task<IReadOnlyList<Guid>?> ObtenerClienteIdsVisiblesAsync(CancellationToken cancellationToken = default) =>
+    public virtual Task<IReadOnlyList<Guid>?> ObtenerClienteIdsVisiblesAsync(CancellationToken cancellationToken = default) =>
         Task.FromResult(tieneAccesoTotal ? null : clienteIdsVisibles ?? []);
 
     public virtual Task<IReadOnlyList<Guid>?> ObtenerClientesEmpresarialesConEquipoBloqueadoAsync(

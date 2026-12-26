@@ -95,6 +95,41 @@ public class IntentoAntiguoDeAnalisisIaBajoRuntimeTests
         (await lectura.TrabajosAnalisisDocumento.AsNoTracking().SingleAsync()).Estado.Should().Be(EstadoTrabajoAnalisisDocumento.Completado);
     }
 
+    [Fact]
+    public async Task Recuperar_el_ultimo_intento_avisa_una_vez_al_solicitante()
+    {
+        await using var arnes = await CrearArnesAsync(elOtroTermina: false);
+        var solicitante = Guid.NewGuid();
+        var trabajo = new TrabajoAnalisisDocumento(Guid.NewGuid(), solicitante, TipoAnalisisDocumento.VerificacionIa);
+        for (var i = 1; i < TrabajoAnalisisDocumento.MaximoIntentos; i++)
+            trabajo.RegistrarFallo("Intento previo");
+        trabajo.MarcarEnProceso();
+        var propietario = await SembrarAsync(arnes.CadenaPropietario, trabajo);
+        using (AmbitoTenantExplicito.Establecer(propietario.Id))
+        await using (var siembra = CrearContextoPropietario(arnes.CadenaPropietario))
+        {
+            await siembra.TrabajosAnalisisDocumento.Where(t => t.Id == trabajo.Id)
+                .ExecuteUpdateAsync(s => s.SetProperty(t => t.IniciadoEnUtc, DateTime.UtcNow.AddMinutes(-20)));
+        }
+
+        var lider = new LiderDeUnCiclo();
+        using var procesador = new ProcesadorAnalisisDocumentoHostedService(
+            arnes.Servicios.GetRequiredService<IServiceScopeFactory>(), lider, new AlertaOperativaMuda(),
+            TimeProvider.System, NullLogger<ProcesadorAnalisisDocumentoHostedService>.Instance);
+        await procesador.StartAsync(CancellationToken.None);
+        await lider.CicloTerminado.Task.WaitAsync(TimeSpan.FromMinutes(1));
+        await procesador.StopAsync(CancellationToken.None);
+
+        using var _ = AmbitoTenantExplicito.Establecer(propietario.Id);
+        await using var lectura = CrearContextoPropietario(arnes.CadenaPropietario);
+        var recuperado = await lectura.TrabajosAnalisisDocumento.SingleAsync(t => t.Id == trabajo.Id);
+        recuperado.Estado.Should().Be(EstadoTrabajoAnalisisDocumento.Fallido);
+        recuperado.Intentos.Should().Be(TrabajoAnalisisDocumento.MaximoIntentos);
+        var aviso = await lectura.NotificacionesUsuario.SingleAsync();
+        aviso.UsuarioDestinatarioId.Should().Be(solicitante);
+        aviso.Titulo.Should().Be("Verificación automática no disponible");
+    }
+
     private static Task<ArnesDeArranqueRuntime> CrearArnesAsync(bool elOtroTermina) =>
         ArnesDeArranqueRuntime.CrearAsync(datosDePruebaActivos: false, serviciosAdicionales: s =>
         {

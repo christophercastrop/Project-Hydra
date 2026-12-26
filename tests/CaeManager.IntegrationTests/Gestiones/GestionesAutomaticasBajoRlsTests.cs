@@ -755,6 +755,9 @@ public class GestionesAutomaticasBajoRlsTests : IAsyncLifetime
         public Task<Documento?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken = default) =>
             interno.ObtenerPorIdAsync(id, cancellationToken);
 
+        public Task<Documento?> ObtenerPorIdActualizadoAsync(Guid id, CancellationToken cancellationToken = default) =>
+            interno.ObtenerPorIdActualizadoAsync(id, cancellationToken);
+
         public Task<bool> PodriaExistirAsync(Guid id, CancellationToken cancellationToken = default) =>
             interno.PodriaExistirAsync(id, cancellationToken);
 
@@ -792,7 +795,7 @@ public class GestionesAutomaticasBajoRlsTests : IAsyncLifetime
                 new DocumentoRepository(runtime), runtime, Alcance(runtime), runtime, new ColaAnalisisSinUso(), Usuario(),
                 new AcreditacionDocumentoPlataformaRepository(runtime), AltaAcreditacionesDePrueba.Con(runtime),
                 new SerializacionAltasSinBloqueo(), new PublisherFalso(), unitOfWork ?? runtime,
-                new VerificadorArchivoAlmacenadoPermisivo(), AltaAcreditacionesDePrueba.GestionAutomatica(runtime, Usuario()), new ActorAuditoriaFijoFalso())
+                new VerificadorArchivoAlmacenadoPermisivo(), AltaAcreditacionesDePrueba.GestionAutomatica(runtime, Usuario()), new ActorAuditoriaFijoFalso(), new RelevoDeteccionTrabajadoresFalso())
             .Handle(new RenovarDocumentoCommand(_propio.Documento, DiaDeNegocio.Hoy().AddDays(-2), null, null,
                 "Fecha de emisión corregida", version), CancellationToken.None);
         resultado.EsExitoso.Should().BeTrue("control: la corrección del Documento se aplica");

@@ -209,7 +209,7 @@ public partial class EvidenciasInboundTests
     {
         var veredicto = VeredictoEnVentana(Ahora.AddSeconds(-11));
         if (cambiado)
-            _originales.Archivos[(_tenantContratista, _referenciaOriginal)] = "%PDF segunda entrega"u8.ToArray();
+            _originales.Archivos[(_tenantContratista, _referenciaOriginal)] = "%PDF-1.7 segunda entrega"u8.ToArray();
 
         var resultado = await Registrar(usuario: Gestor(), reloj: new RelojFijo(Ahora))
             .Handle(Comando() with { VeredictoId = veredicto.Id, HuellaVista = null }, CancellationToken.None);
@@ -534,6 +534,38 @@ public partial class EvidenciasInboundTests
 
         await Materializar(Ahora).Handle(new MaterializarVeredictosInboundCommand(pedido.Id), CancellationToken.None);
         (await Estado(pedido.Id)).Should().Be(EstadoVeredictoInbound.Materializado);
+    }
+
+    [Fact]
+    public async Task Solo_el_pedido_no_toca_los_demas_vencidos_de_quien_llama()
+    {
+        VeredictoEnVentana(Ahora.AddSeconds(-60));
+        var pedido = VeredictoEnVentana(Ahora.AddSeconds(-11));
+        var espia = new RegistroEspia();
+
+        await Materializar(Ahora, registrar: espia).Handle(new(pedido.Id) { SoloElPedido = true }, CancellationToken.None);
+        espia.Veredictos.Should().Equal(pedido.Id);
+
+        espia.Veredictos.Clear();
+        await Materializar(Ahora, registrar: espia).Handle(new() { SoloElPedido = true }, CancellationToken.None);
+        espia.Veredictos.Should().BeEmpty("sin pedido no hay ninguno que aplicar");
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task Solo_el_pedido_exige_que_sea_un_validar_de_quien_llama(bool esRechazo, bool esDeOtro)
+    {
+        var pedido = VeredictoEnVentana(Ahora.AddSeconds(-11), usuario: esDeOtro ? Guid.NewGuid() : null,
+            rechazo: esRechazo ? new RechazoInicialEvidenciaInbound(CausaRechazoEvidenciaInbound.Ilegible, "No se lee.") : null);
+        var espia = new RegistroEspia();
+
+        (await Materializar(Ahora, registrar: espia).Handle(new(pedido.Id) { SoloElPedido = true }, CancellationToken.None))
+            .Valor.Should().Be(0);
+        espia.Veredictos.Should().BeEmpty();
+
+        await Materializar(Ahora, registrar: espia).Handle(new(pedido.Id), CancellationToken.None);
+        espia.Veredictos.Should().Equal([pedido.Id], "control: al leer la cola sí se aplica");
     }
 
     [Fact]

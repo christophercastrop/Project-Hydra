@@ -1,4 +1,7 @@
+using System.Resources;
 using CaeManager.Application.Contactos;
+using CaeManager.Application.Documentos;
+using CaeManager.Domain.Common;
 using CaeManager.Domain.Reclamaciones;
 
 namespace CaeManager.Application.Reclamaciones;
@@ -36,6 +39,27 @@ public sealed record ReclamacionPreparada(
     DestinatariosExtraDeReclamacion? Extra = null,
     DestinoEmpresaEmpleadoraDto? EmpresaEmpleadora = null)
 {
+    private static readonly ResourceManager Textos = new(
+        "CaeManager.Application.Reclamaciones.Recursos.ErroresReclamacion", typeof(ReclamacionPreparada).Assembly);
+
+    /// <summary>La fecha y el Centro con los que viaja cada renovación. Lo que se pide sin vencimiento no lleva plazo.</summary>
+    public IReadOnlyList<PlazoReclamado> Plazos { get; init; } = [];
+
+    internal static Error ErrorPlazosDesactualizados() => Error.Crear(
+        "Reclamacion.PlazosDesactualizados", Textos.GetString("PlazosDesactualizados")!);
+
+    /// <summary>
+    /// Si el llamador confirma los plazos que enseñó, tienen que ser exactamente los de ahora. <c>null</c> es la vista previa, que
+    /// todavía no ha enseñado ninguno.
+    /// </summary>
+    internal Result<ReclamacionPreparada> ValidarPlazos(IReadOnlyList<PlazoReclamado>? confirmados)
+    {
+        if (confirmados is not null && (confirmados.Count != Plazos.Count || !Plazos.ToHashSet().SetEquals(confirmados)))
+            return Result.Fallo<ReclamacionPreparada>(ErrorPlazosDesactualizados());
+
+        return Result.Exito(this);
+    }
+
     /// <summary>Los correos a los que va el envío: los de la agenda más los añadidos a mano.</summary>
     public IReadOnlyList<string> CorreosParaEnviar => [.. Correos, .. (Extra ?? DestinatariosExtraDeReclamacion.Ninguno).Adicionales];
 
