@@ -173,7 +173,8 @@ public static class ReglaGestionesDeVisita
 /// <summary>
 /// La autoridad para dar de alta las Asignaciones Trabajador–Centro de una Visita: la misma de <c>CrearAsignacionCommand</c>
 /// (<see cref="IAutoridadAsignacionesService"/>), sobre el Centro y sobre cada Trabajador que hay que asignar. Ver un
-/// Trabajador no basta para asignarlo (auditoría Módulo 5, hallazgo crítico 6/9). Sin nadie que asignar no hace falta.
+/// Trabajador no basta para asignarlo (auditoría Módulo 5, hallazgo crítico 6/9); la primera Asignación se rige por
+/// <see cref="IAutoridadAsignacionesService.FiltrarTrabajadoresParaAltaAsync"/>. Sin nadie que asignar no hace falta.
 /// </summary>
 public static class AutoridadParaAsignar
 {
@@ -187,7 +188,7 @@ public static class AutoridadParaAsignar
         if (!await autoridad.PuedeModificarAsignacionesDelCentroAsync(centroId, cancellationToken))
             return false;
 
-        var conAutoridad = await autoridad.FiltrarTrabajadoresConAutoridadAsync(trabajadorIdsPorAsignar, cancellationToken);
+        var conAutoridad = await autoridad.FiltrarTrabajadoresParaAltaAsync(trabajadorIdsPorAsignar, cancellationToken);
         return trabajadorIdsPorAsignar.All(conAutoridad.Contains);
     }
 }

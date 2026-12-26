@@ -1,8 +1,10 @@
 using CaeManager.Application.Inbound.Requisitos;
 using System.Collections.Concurrent;
 using System.Data.Common;
+using System.Runtime.ExceptionServices;
 using System.Security.Cryptography;
 using CaeManager.Application.Common;
+using CaeManager.Application.Common.Archivos;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
 using CaeManager.Application.Inbound.ContratosAcceso.LecturaInbound;
@@ -232,7 +234,7 @@ public partial class RegistrarVeredictoInboundCommandHandler(
             var contenido = await OriginalesInbound.LeerAsync(almacenOriginales, archivo, cancellationToken);
             huella = Convert.ToHexString(SHA256.HashData(contenido)).ToLowerInvariant();
         }
-        catch (FileNotFoundException)
+        catch (Exception error) when (AperturaDeArchivo.NoLlegoAAbrirse(error))
         {
             return Result.Fallo<OriginalPreparado>(EvidenciaInboundErrores.OriginalSinArchivo);
         }
@@ -424,7 +426,8 @@ public class DeshacerVeredictoInboundCommandHandler(
 /// fechas, comprueba la huella y guarda la evidencia, a nombre de quien dio el veredicto, y la transición en el mismo
 /// guardado. Si sus efectos ya no pueden aplicarse nunca (el original o su archivo cambiaron, o el par ya tiene evidencia),
 /// el veredicto se descarta, con la cartera comprobada, y libera su par; el motivo queda en el registro. Lo que puede ser
-/// pasajero («no encontrado» por la cartera o la autorización de hoy) lo deja en ventana para la siguiente lectura.
+/// pasajero («no encontrado» por la cartera o la autorización de hoy, o un archivo guardado que no se pudo leer o copiar) lo deja
+/// en ventana para la siguiente lectura y sigue con los demás. Un fallo del almacén se lanza después de probarlos todos.
 /// Deshacer sigue siendo solo de quien dio el veredicto y dentro de su ventana (<see cref="DeshacerVeredictoInboundCommand"/>).
 /// Bajo impersonación no materializa nada. El aviso diferido a la Empresa contratista es de B-31.
 /// </summary>
@@ -497,15 +500,30 @@ public class MaterializarVeredictosInboundCommandHandler(
             vencidos = [pedido, .. vencidos.Where(v => v.Id != pedidoId).Take(MaximoPorLlamada - 1)];
 
         var materializados = 0;
+        ExceptionDispatchInfo? primerFallo = null;
         foreach (var veredicto in vencidos)
         {
             var rechazo = veredicto.Tipo == TipoVeredictoInbound.Rechazado && veredicto.CausaRechazo is { } causa
                 ? new RechazoInicialEvidenciaInbound(causa, veredicto.MotivoRechazo ?? string.Empty)
                 : null;
-            var resultado = await registrar.Handle(new RegistrarEvidenciaInboundCommand(
-                veredicto.ContratoAccesoId, veredicto.DocumentoOrigenId, veredicto.TipoDocumentoId, Conclusion: null,
-                new FechasDocumentoVistas(veredicto.FechaEmisionVista, veredicto.FechaVencimientoVista), rechazo, veredicto.Id),
-                cancellationToken);
+            Result<Guid> resultado;
+            try
+            {
+                resultado = await registrar.Handle(new RegistrarEvidenciaInboundCommand(
+                    veredicto.ContratoAccesoId, veredicto.DocumentoOrigenId, veredicto.TipoDocumentoId, Conclusion: null,
+                    new FechasDocumentoVistas(veredicto.FechaEmisionVista, veredicto.FechaVencimientoVista), rechazo, veredicto.Id),
+                    cancellationToken);
+            }
+            catch (Exception error) when (EsDelAlmacen(error))
+            {
+                // Los demás se prueban igual, y al acabar se lanza el primer fallo: quien llama y la telemetría siguen viéndolo,
+                // sea de un archivo o del almacén entero. No se descarta: puede ser pasajero y descartar no tiene vuelta atrás.
+                primerFallo ??= ExceptionDispatchInfo.Capture(error);
+                descarteCambios.DescartarCambiosPendientes();
+                logger.LogError("No se pudo leer o copiar el archivo del veredicto Inbound {VeredictoId}. {Diagnostico}",
+                    veredicto.Id, DiagnosticoExcepcion.Describir(error));
+                continue;
+            }
             if (resultado.EsExitoso)
             {
                 materializados++;
@@ -518,8 +536,14 @@ public class MaterializarVeredictosInboundCommandHandler(
                 await DescartarAsync(veredicto.Id, resultado.Error, cancellationToken);
         }
 
+        primerFallo?.Throw();
         return Result.Exito(materializados);
     }
+
+    // Lo que lanza el almacén al leer o copiar. Lo demás (la base, la cancelación, el presupuesto de memoria agotado) corta
+    // el bucle en el acto.
+    private static bool EsDelAlmacen(Exception error) =>
+        error is InvalidDataException or CryptographicException or IOException or UnauthorizedAccessException;
 
     // El original o su par cambiaron de forma que este veredicto ya no puede aplicarse nunca. D-12 se comprueba con quien
     // materializa: si subió él la versión, el veredicto de otro Gestor CAE no se descarta, queda para quien lo dio o para

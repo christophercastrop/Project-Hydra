@@ -173,14 +173,51 @@ public partial class EvidenciasInboundTests
         _originales.Aperturas.Should().BeEmpty("no se abre el original para acabar negando la decisión");
     }
 
-    [Fact]
-    public async Task El_registro_firme_de_un_documento_ordinario_tambien_compara_la_huella_que_recibe()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task El_registro_firme_de_un_documento_ordinario_tambien_compara_la_huella_que_recibe(bool rechazo)
     {
-        var resultado = await Registrar().Handle(Comando() with { HuellaVista = new string('0', 64) }, CancellationToken.None);
+        var comando = rechazo ? ComandoRechazo() : Comando();
 
-        resultado.Error.Should().Be(EvidenciaInboundErrores.OriginalNoExaminado);
+        var resultado = await Registrar().Handle(comando with { HuellaVista = new string('0', 64) }, CancellationToken.None);
+
+        resultado.Error.Should().Be(VeredictoInboundErrores.ArchivoNoExaminado);
         _repositorio.Agregadas.Should().BeEmpty();
         _almacen.Guardados.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task El_registro_firme_de_un_documento_ordinario_exige_la_huella_del_archivo_entregado(bool rechazo)
+    {
+        var comando = rechazo ? ComandoRechazo() : Comando();
+
+        var resultado = await Registrar().Handle(comando with { HuellaVista = null }, CancellationToken.None);
+
+        resultado.Error.Should().Be(VeredictoInboundErrores.ArchivoNoExaminado);
+        _originales.Aperturas.Should().BeEmpty("no se abre el original para acabar negando el registro");
+        _repositorio.Agregadas.Should().BeEmpty();
+        _almacen.Guardados.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task La_materializacion_no_trae_huella_propia_y_vale_la_de_su_veredicto(bool cambiado)
+    {
+        var veredicto = VeredictoEnVentana(Ahora.AddSeconds(-11));
+        if (cambiado)
+            _originales.Archivos[(_tenantContratista, _referenciaOriginal)] = "%PDF segunda entrega"u8.ToArray();
+
+        var resultado = await Registrar(usuario: Gestor(), reloj: new RelojFijo(Ahora))
+            .Handle(Comando() with { VeredictoId = veredicto.Id, HuellaVista = null }, CancellationToken.None);
+
+        resultado.EsExitoso.Should().Be(!cambiado);
+        if (cambiado)
+            resultado.Error.Should().Be(VeredictoInboundErrores.OriginalCambiado);
+        _repositorio.Agregadas.Should().HaveCount(cambiado ? 0 : 1);
     }
 
     [Fact]

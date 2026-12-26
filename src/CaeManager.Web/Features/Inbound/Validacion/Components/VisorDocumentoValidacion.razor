@@ -13,7 +13,7 @@
     @if (_estado == Estado.SinAbrir)
     {
         <div class="vdv-aviso">
-            <p>@TextosValidacion["VisorCertificadoSinAbrir"]</p>
+            <p>@TextosValidacion[YaValidado ? "VisorCertificadoSinAbrirValidado" : "VisorCertificadoSinAbrir"]</p>
             <Boton Variante="VarianteBoton.Secundario" OnClick="VerCertificadoAsync">@TextosValidacion["VisorVerCertificado"]</Boton>
         </div>
     }
@@ -50,6 +50,9 @@
 
     /// <summary>Un certificado de aptitud solo se pide cuando el Gestor CAE pulsa «Ver certificado».</summary>
     [Parameter] public bool EsCertificado { get; set; }
+
+    /// <summary>El certificado ya está validado: no se vuelve a pedir su conclusión.</summary>
+    [Parameter] public bool YaValidado { get; set; }
 
     /// <summary>
     /// Se llegó pasando de un documento a otro, y puede que se siga de largo: se espera <see cref="EsperaAlPasar"/> antes de

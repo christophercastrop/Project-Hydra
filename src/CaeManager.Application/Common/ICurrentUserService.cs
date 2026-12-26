@@ -63,8 +63,9 @@ public interface ICurrentUserService
     Task<string?> ObtenerPerfilQueDecideAlcanceAsync() => ObtenerRolEfectivoAsync();
 
     /// <summary>
-    /// El perfil que la sesión traía antes de quedar limitada a solo lectura por login local, o
-    /// <c>null</c> si la sesión no está limitada (o no traía rol conocido). No es rol efectivo ni
+    /// El perfil que la sesión traía antes de quedar limitada por login local, o <c>null</c> si la
+    /// sesión no está limitada (o no traía rol conocido). Que lo haya no significa solo lectura:
+    /// Control de acceso conserva su rol y registra entradas y salidas. No es rol efectivo ni
     /// autoriza nada: solo permite que el alcance de datos siga siendo el del rol real, para que la
     /// restricción nunca lo amplíe (un Gestor CAE en Consulta seguiría viendo el Tenant entero).
     /// La implementación por defecto, sin restricción, solo sirve a dobles de prueba.
