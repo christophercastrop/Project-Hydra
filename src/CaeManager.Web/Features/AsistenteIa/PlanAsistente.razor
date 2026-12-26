@@ -105,7 +105,7 @@
                                     <span id="@IdControl(dato.Campo)" class="plan-multiple" role="group" aria-label="@Textos[$"Campo_{dato.Campo}"]">
                                         @foreach (var opcion in OpcionesDe(dato.Campo))
                                         {
-                                            var marcado = dato.Valor?.Ids?.Contains(opcion.Id) == true;
+                                            var marcado = SeleccionMultiple(dato.Campo).Contains(opcion.Id);
                                             <label class="plan-casilla">
                                                 <input type="checkbox" checked="@marcado" disabled="@Ocupado"
                                                        @onchange="e => CambiarMultipleAsync(dato, opcion.Id, e)" @onkeydown="TeclaEnBotonAsync" @onkeydown:stopPropagation="true" />
@@ -219,7 +219,7 @@
             <button type="button" class="plan-confirmar" @ref="_botonConfirmar" aria-disabled="@(Vista.PuedeConfirmar && !Ocupado ? "false" : "true")" @onclick="ConfirmarAsync" @onkeydown="TeclaEnBotonAsync" @onkeydown:stopPropagation="true">
                 @TextoBotonConfirmar<span class="plan-kbd" aria-hidden="true">@Textos["Plan_TeclaEnter"]</span>
             </button>
-            <button type="button" class="plan-descartar" disabled="@(Ocupado || Vista.TareaId is null)" @onclick="DescartarAsync" @onkeydown="TeclaEnBotonAsync" @onkeydown:stopPropagation="true">
+            <button type="button" class="plan-descartar" disabled="@(Ocupado || !Vista.PuedeDescartar)" @onclick="DescartarAsync" @onkeydown="TeclaEnBotonAsync" @onkeydown:stopPropagation="true">
                 @Textos["Plan_Descartar"]
             </button>
         </div>

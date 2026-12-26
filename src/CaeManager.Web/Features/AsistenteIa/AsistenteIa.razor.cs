@@ -95,7 +95,7 @@ public partial class AsistenteIa : IDisposable
     /// </summary>
     private string _valorMostrado = string.Empty;
 
-    /// <summary>Clave del textarea: sube al vaciarlo tras enviar. El elemento nuevo se vuelve a preparar en vega.js.</summary>
+    /// <summary>La clave del textarea cambia al enviar o iniciar otra conversación. El elemento nuevo se vuelve a preparar en vega.js.</summary>
     private int _versionCampo;
 
     private bool _sesionPrivilegiada = true;
@@ -103,6 +103,7 @@ public partial class AsistenteIa : IDisposable
     private string? _mensajeError;
 
     private ModoAsistente? _modoElegido;
+    private int _versionConversacion;
     private bool _verBorradores;
     private IReadOnlyList<ResumenTareaAsistenteDto>? _borradores;
 
@@ -206,6 +207,7 @@ public partial class AsistenteIa : IDisposable
     {
         _enRutaPantallaCompleta = Vega.EsPantallaCompleta(NavigationManager.ToBaseRelativePath(NavigationManager.Uri));
         _abiertoReflejado = AsistenteIaService.Abierto;
+        _versionConversacion = AsistenteIaService.VersionConversacion;
         AsistenteIaService.Cambio += AlCambiarVega;
         NavigationManager.LocationChanged += AlCambiarDeRuta;
     }
@@ -309,16 +311,22 @@ public partial class AsistenteIa : IDisposable
 
     private void AlCambiarVega()
     {
-        if (_desechado || PantallaCompleta)
-        {
-            _ = InvokeAsync(StateHasChanged);
-            return;
-        }
+        if (_desechado) return;
 
         _ = InvokeAsync(async () =>
         {
+            // Tanto el panel como la pantalla completa conservan su propia lista de borradores.
+            if (_versionConversacion != AsistenteIaService.VersionConversacion)
+            {
+                _versionConversacion = AsistenteIaService.VersionConversacion;
+                VaciarCampo();
+                _verBorradores = false;
+                _borradores = null;
+                _mensajeError = null;
+            }
+
             var abierto = AsistenteIaService.Abierto;
-            if (abierto != _abiertoReflejado)
+            if (!PantallaCompleta && abierto != _abiertoReflejado)
             {
                 _abiertoReflejado = abierto;
                 if (_accionPendiente != AccionTrasRender.MarcarAbiertoSinFoco)
@@ -400,8 +408,6 @@ public partial class AsistenteIa : IDisposable
 
     private void NuevaConversacion()
     {
-        _mensajeError = null;
-        _verBorradores = false;
         AsistenteIaService.NuevaConversacion();
         _accionPendiente = AccionTrasRender.Ninguna;
     }
@@ -490,6 +496,13 @@ public partial class AsistenteIa : IDisposable
         await EnviarAsync();
     }
 
+    private void VaciarCampo()
+    {
+        _pregunta = string.Empty;
+        _valorMostrado = string.Empty;
+        _versionCampo++;
+    }
+
     private async Task EnviarAsync()
     {
         var texto = _pregunta.Trim();
@@ -499,12 +512,12 @@ public partial class AsistenteIa : IDisposable
         // sale: se escribió viendo otra Empresa. Se queda en la caja para revisarlo.
         if (TenantEfectivoCambiado()) return;
         var tenant = TenantActual.TenantId;
+        var conversacion = AsistenteIaService.VersionConversacion;
+        var modo = Modo;
 
         _mensajeError = null;
         Hilo.Add(new EntradaHilo(TipoEntradaHilo.Usuario, texto));
-        _pregunta = string.Empty;
-        _valorMostrado = string.Empty;
-        _versionCampo++;
+        VaciarCampo();
         _enviando = true;
         StateHasChanged();
         if (_modulo is not null)
@@ -520,14 +533,18 @@ public partial class AsistenteIa : IDisposable
                 return;
             }
 
-            if (EnModoGestion)
-                await EnviarOrdenAsync(texto, tenant);
+            if (conversacion != AsistenteIaService.VersionConversacion) return;
+
+            // Un cambio de modo durante el reajuste se aplica al siguiente envío.
+            if (modo == ModoAsistente.Gestion)
+                await EnviarOrdenAsync(texto, tenant, conversacion);
             else
-                await EnviarPreguntaAsync(texto, tenant);
+                await EnviarPreguntaAsync(texto, tenant, conversacion);
         }
         catch (ValidationException ex)
         {
-            _mensajeError = string.Join(" ", ex.Errors.Select(e => e.ErrorMessage));
+            if (conversacion == AsistenteIaService.VersionConversacion)
+                _mensajeError = string.Join(" ", ex.Errors.Select(e => e.ErrorMessage));
         }
         finally
         {
@@ -565,7 +582,7 @@ public partial class AsistenteIa : IDisposable
     private bool VolvioDeOtroTenant(Guid? tenantDeLaPeticion) =>
         TenantEfectivoCambiado() | TenantActual.TenantId != tenantDeLaPeticion;
 
-    private async Task EnviarPreguntaAsync(string texto, Guid? tenant)
+    private async Task EnviarPreguntaAsync(string texto, Guid? tenant, int conversacion)
     {
         var historial = AsistenteIaService.Historial;
         var pregunta = new MensajeChatDto(RolMensajeChat.Usuario, texto);
@@ -583,8 +600,8 @@ public partial class AsistenteIa : IDisposable
             throw;
         }
 
-        // La respuesta es del Tenant en el que se preguntó: si cambió mientras tanto, no se pinta.
-        if (VolvioDeOtroTenant(tenant)) return;
+        // Solo la conversación que hizo la pregunta puede incorporar la respuesta al historial.
+        if (VolvioDeOtroTenant(tenant) || conversacion != AsistenteIaService.VersionConversacion) return;
 
         if (resultado.EsExitoso)
         {
@@ -620,12 +637,13 @@ public partial class AsistenteIa : IDisposable
     /// pedir. Si el motor no propone nada (error o no entendido), la Tarea se descarta:
     /// no queda un borrador sin plan en el historial.
     /// </summary>
-    private async Task EnviarOrdenAsync(string texto, Guid? tenant)
+    private async Task EnviarOrdenAsync(string texto, Guid? tenant, int conversacion)
     {
         var creada = await Mediator.Send(new CrearTareaAsistenteCommand(texto, EnmascaradorIdentificadores.Enmascarar(texto).Texto));
         if (creada.EsFallido)
         {
-            _mensajeError = creada.Error.Mensaje;
+            if (conversacion == AsistenteIaService.VersionConversacion)
+                _mensajeError = creada.Error.Mensaje;
             return;
         }
 
@@ -634,6 +652,8 @@ public partial class AsistenteIa : IDisposable
         // como borrador de ese Tenant, donde el servidor la sigue protegiendo por RLS).
         if (VolvioDeOtroTenant(tenant)) return;
 
+        // La orden ya enviada termina de guardarse o descartarse como borrador.
+        // Solo la conversación que la inició recibe el plan, los avisos o los errores.
         var tareaId = creada.Valor;
         var propuesta = await Mediator.Send(new ProponerPlanDeTareaAsistenteCommand(tareaId));
 
@@ -642,14 +662,15 @@ public partial class AsistenteIa : IDisposable
         if (propuesta.EsFallido)
         {
             await Mediator.Send(new DescartarTareaAsistenteCommand(tareaId));
-            _mensajeError = propuesta.Error.Mensaje;
+            if (conversacion == AsistenteIaService.VersionConversacion)
+                _mensajeError = propuesta.Error.Mensaje;
             return;
         }
 
         if (propuesta.Valor.Situacion != SituacionPlan.Propuesto)
         {
             await Mediator.Send(new DescartarTareaAsistenteCommand(tareaId));
-            if (VolvioDeOtroTenant(tenant)) return;
+            if (VolvioDeOtroTenant(tenant) || conversacion != AsistenteIaService.VersionConversacion) return;
             Hilo.Add(new EntradaHilo(TipoEntradaHilo.Aviso, TextoSinRespuestaSegura, Modo: ModoAsistente.Gestion));
             return;
         }
@@ -666,9 +687,12 @@ public partial class AsistenteIa : IDisposable
         }
 
         await GuardarPlanAsync(vista);
-        if (VolvioDeOtroTenant(tenant)) return;
+        if (VolvioDeOtroTenant(tenant) || conversacion != AsistenteIaService.VersionConversacion) return;
         Hilo.Add(new EntradaHilo(TipoEntradaHilo.Plan, texto, vista, ModoAsistente.Gestion));
     }
+
+    private string MensajeErrorPlan(Error error) =>
+        error.Codigo == ConcurrenciaOptimista.CodigoConflicto ? Textos["Plan_Conflicto"] : error.Mensaje;
 
     /// <summary>Guarda (o sustituye) el plan en la Tarea y lee la versión que la persona tiene delante.</summary>
     private async Task GuardarPlanAsync(VistaPlanAsistente vista)
@@ -680,7 +704,7 @@ public partial class AsistenteIa : IDisposable
             vista.TareaId!.Value, PlanPropuestoATareaAsistente.APasos(vista.Plan), AsistidoPorIa: true));
         if (guardado.EsFallido)
         {
-            vista.ErrorGuardado = guardado.Error.Mensaje;
+            vista.ErrorGuardado = MensajeErrorPlan(guardado.Error);
             return;
         }
 
@@ -760,7 +784,7 @@ public partial class AsistenteIa : IDisposable
             vista.TareaId.Value, vista.Version.Value, vista.Plan.ConfianzaOrden, valores.Values.ToList()));
         if (resultado.EsFallido)
         {
-            vista.ErrorGuardado = resultado.Error.Mensaje;
+            vista.ErrorGuardado = MensajeErrorPlan(resultado.Error);
             if (valorNuevo is not null) vista.Rechazar(valorNuevo.Campo);
             return;
         }
@@ -826,7 +850,7 @@ public partial class AsistenteIa : IDisposable
             var resultado = await Mediator.Send(new ConfirmarPlanTareaAsistenteCommand(vista.TareaId!.Value, vista.Version!.Value));
             if (resultado.EsFallido)
             {
-                vista.ErrorGuardado = resultado.Error.Mensaje;
+                vista.ErrorGuardado = MensajeErrorPlan(resultado.Error);
                 return;
             }
 
@@ -868,15 +892,15 @@ public partial class AsistenteIa : IDisposable
 
     private async Task DescartarPlanAsync(VistaPlanAsistente vista)
     {
-        if (vista.TareaId is null || TenantEfectivoCambiado() || !EmpezarOperacion(vista, EstadoVistaPlan.Propuesto)) return;
+        if (!vista.PuedeDescartar || TenantEfectivoCambiado() || !EmpezarOperacion(vista, EstadoVistaPlan.Propuesto)) return;
 
         try
         {
-            var resultado = await Mediator.Send(new DescartarTareaAsistenteCommand(vista.TareaId.Value));
+            var resultado = await Mediator.Send(new DescartarTareaAsistenteCommand(vista.TareaId!.Value, VersionVista: vista.Version));
             if (resultado.EsExitoso)
                 vista.Estado = EstadoVistaPlan.Descartado;
             else
-                vista.ErrorGuardado = resultado.Error.Mensaje;
+                vista.ErrorGuardado = MensajeErrorPlan(resultado.Error);
         }
         finally
         {
@@ -960,8 +984,10 @@ public partial class AsistenteIa : IDisposable
         _borradores = null;
         if (TenantEfectivoCambiado()) return;
         var tenant = TenantActual.TenantId;
+        var conversacion = AsistenteIaService.VersionConversacion;
 
         var resultado = await Mediator.Send(new ListarTareasAsistenteQuery());
+        if (conversacion != AsistenteIaService.VersionConversacion) return;
 
         // La lista es del Tenant en el que se pidió: si cambió mientras tanto, no se pinta.
         if (VolvioDeOtroTenant(tenant))
@@ -992,9 +1018,11 @@ public partial class AsistenteIa : IDisposable
         if (_ejecutandoBorrador || TenantEfectivoCambiado()) return;
         _ejecutandoBorrador = true;
         _mensajeError = null;
+        var conversacion = AsistenteIaService.VersionConversacion;
         try
         {
             var resultado = await Mediator.Send(new EjecutarPlanTareaAsistenteCommand(tareaId));
+            if (conversacion != AsistenteIaService.VersionConversacion) return;
             if (resultado.EsFallido)
                 _mensajeError = resultado.Error.Mensaje;
             else if (!resultado.Valor.Terminada)
@@ -1010,17 +1038,30 @@ public partial class AsistenteIa : IDisposable
 
     private bool _descartandoBorrador;
 
-    private async Task DescartarBorradorAsync(Guid tareaId)
+    private async Task DescartarBorradorAsync(ResumenTareaAsistenteDto borrador)
     {
         if (_descartandoBorrador || TenantEfectivoCambiado()) return;
         _descartandoBorrador = true;
+        _mensajeError = null;
+        var conversacion = AsistenteIaService.VersionConversacion;
         try
         {
-            var resultado = await Mediator.Send(new DescartarTareaAsistenteCommand(tareaId));
-            if (resultado.EsFallido)
+            var resultado = await Mediator.Send(new DescartarTareaAsistenteCommand(borrador.Id, VersionVista: borrador.Version));
+            if (conversacion != AsistenteIaService.VersionConversacion) return;
+            if (resultado.EsFallido && resultado.Error.Codigo != ConcurrenciaOptimista.CodigoConflicto)
+            {
                 _mensajeError = resultado.Error.Mensaje;
-            else
-                await CargarBorradoresAsync();
+                return;
+            }
+
+            if (resultado.EsFallido)
+                _mensajeError = Textos["BorradoresConflicto"];
+            else if (Hilo.FirstOrDefault(e => e.Plan?.TareaId == borrador.Id)?.Plan is { Estado: EstadoVistaPlan.Propuesto } vista)
+            {
+                vista.Estado = EstadoVistaPlan.Descartado;
+                AsistenteIaService.Notificar();
+            }
+            await CargarBorradoresAsync();
         }
         finally
         {

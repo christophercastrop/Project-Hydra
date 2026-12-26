@@ -118,6 +118,10 @@ public class SugerenciaGestionCorreoService(
         if (tiposDocumento.Count == 0)
             return ResultadoDeteccionGestionDto.Vacio;
 
+        // Un correo que se termina de procesar en otro intento puede tenerla ya.
+        if (await sugerenciaRepositorio.ObtenerDelMensajeAsync(mensaje.Id, cancellationToken) is { } guardada)
+            return new ResultadoDeteccionGestionDto(guardada, null);
+
         var resultado = await deteccion.DetectarAsync(mensaje.CuerpoHtml, trabajadores, tiposDocumento, cancellationToken);
 
         if (resultado.EsFallido)

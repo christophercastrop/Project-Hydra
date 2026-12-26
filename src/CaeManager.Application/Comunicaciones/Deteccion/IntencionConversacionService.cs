@@ -1,7 +1,7 @@
 using System.Globalization;
-using System.Net;
 using System.Text;
 using System.Text.RegularExpressions;
+using CaeManager.Application.AsistenteIa.Preparacion;
 using CaeManager.Application.Common;
 using CaeManager.Application.Cumplimiento;
 using CaeManager.Application.Centros;
@@ -19,7 +19,11 @@ public record PropuestaIntencionCae(IntencionCae Intencion, ConfianzaIntencion C
 
 public interface IDeteccionIntencionCaeService
 {
-    Task<Result<PropuestaIntencionCae>> DetectarAsync(string texto, CancellationToken cancellationToken = default);
+    /// <param name="asuntoYCuerpo">
+    /// Asunto, sin marcado, y cuerpo tal como llegó, sin recortar. Quien implementa los pasa a texto plano, los enmascara y
+    /// después acota lo que sale.
+    /// </param>
+    Task<Result<PropuestaIntencionCae>> DetectarAsync(string asuntoYCuerpo, CancellationToken cancellationToken = default);
 }
 
 public interface IIntencionConversacionService
@@ -62,15 +66,18 @@ public class IntencionConversacionService(
             || await repositorio.ObtenerPorConversacionIdAsync(conversacion.Id, cancellationToken) is not null)
             return;
 
+        // El asunto es texto. Si trae ángulos o algo que parezca una entidad HTML no se sabe qué es marcado y qué es texto: no se
+        // envía ni se propone nada.
+        if (TieneMarcado(conversacion.Asunto))
+            return;
+
         var mensaje = entrantes[0];
-        var texto = WebUtility.HtmlDecode(Regex.Replace(mensaje.CuerpoHtml, "<[^>]*>", " ", RegexOptions.None, TimeSpan.FromSeconds(1)));
-        texto = (conversacion.Asunto + "\n" + texto);
-        texto = texto[..Math.Min(texto.Length, 12000)];
+        var asuntoYCuerpo = conversacion.Asunto + "\n" + mensaje.CuerpoHtml;
         // Fallo cerrado: sin Nivel 0 o sin respuesta del proveedor no se propone nada. Las reglas por palabras
         // no sustituyen a la IA: con confianza Alta contaminarían las métricas sin que nadie las confirmara.
         if (!await instruccionTratamientoIa.EstaHabilitadaAsync(tenantId, cancellationToken))
             return;
-        var resultado = await deteccion.DetectarAsync(texto, cancellationToken);
+        var resultado = await deteccion.DetectarAsync(asuntoYCuerpo, cancellationToken);
         if (resultado.EsFallido) return;
         var propuesta = resultado.Valor;
 
@@ -79,9 +86,12 @@ public class IntencionConversacionService(
         candidatos.AddRange(await empresas.Empresas.Select(e => new CandidatoEntidadIntencion(e.Id, TipoEntidadIntencion.Empresa, e.RazonSocial)).ToListAsync(cancellationToken));
         candidatos.AddRange(await centros.Centros.Select(c => new CandidatoEntidadIntencion(c.Id, TipoEntidadIntencion.Centro, c.Nombre)).ToListAsync(cancellationToken));
         candidatos.AddRange(await tiposDocumento.TiposDocumento.Select(t => new CandidatoEntidadIntencion(t.Id, TipoEntidadIntencion.TipoDocumento, t.Nombre)).ToListAsync(cancellationToken));
-        var entidad = ResolverEntidad(texto, candidatos);
+        var entidad = TextoPlanoDeCorreoEntrante.ParaBuscarNombres(asuntoYCuerpo) is { } texto ? ResolverEntidad(texto, candidatos) : null;
         repositorio.Agregar(new IntencionConversacion(conversacion.Id, mensaje.Id, propuesta.Intencion, propuesta.Confianza, entidad?.Tipo, entidad?.Id));
     }
+
+    private static bool TieneMarcado(string asunto) =>
+        asunto.Contains('<') || asunto.Contains('>') || (asunto.Contains('&') && asunto.Contains(';'));
 
     public static PropuestaIntencionCae ClasificarPorReglas(string texto)
     {
@@ -106,10 +116,10 @@ public class IntencionConversacionService(
     {
         var normalizado = Normalizar(texto);
         var coincidencias = candidatos.Where(c => c.Nombre.Trim().Length >= 4 &&
-            Regex.IsMatch(normalizado, @"(?<!\w)" + Regex.Escape(Normalizar(c.Nombre.Trim())) + @"(?!\w)", RegexOptions.None, TimeSpan.FromSeconds(1))).ToList();
+            Regex.IsMatch(normalizado, @"(?<!\w)" + Regex.Escape(Normalizar(TextoPlanoDeCorreoEntrante.ColapsarEspacios(c.Nombre.Trim()))) + @"(?!\w)", RegexOptions.None, TimeSpan.FromSeconds(1))).ToList();
         return coincidencias.Count == 1 ? coincidencias[0] : null;
     }
 
-    private static string Normalizar(string texto) => new string(texto.Normalize(NormalizationForm.FormD)
+    private static string Normalizar(string texto) => new string(NeutralizadorTextoExterno.RepararSustitutos(texto).Normalize(NormalizationForm.FormD)
         .Where(c => CharUnicodeInfo.GetUnicodeCategory(c) != UnicodeCategory.NonSpacingMark).ToArray()).ToLowerInvariant();
 }

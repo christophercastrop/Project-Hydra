@@ -76,7 +76,7 @@
     <value>Netejar els requisits anteriors. L’Empresa contractista haurà de tornar a aportar la documentació. Els requisits quedaran pendents fins que es validi.</value>
   </data>
   <data name="EfectoReingreso" xml:space="preserve">
-    <value>Si rebutges o neteges els requisits, només compten els documents que es pugin i es validin després de la reincorporació. Si conserves els requisits, el que es va rebutjar o netejar en una reincorporació anterior continua sense comptar, tret que s’anul·lés. Un «No apte» vigent sempre bloqueja l’accés.</value>
+    <value>Si rebutges o neteges els requisits, només compten els documents que es pugin i es validin després de la reincorporació. Si conserves els requisits, el que es va rebutjar o netejar en una reincorporació anterior continua sense comptar, tret que s’anul·lés. Un «No apte» vigent bloqueja l’accés fins que es validi un «Apte» posterior i vigent.</value>
   </data>
   <data name="ElegirTratamiento" xml:space="preserve">
     <value>Tria què vols fer amb els requisits de la Participació anterior.</value>

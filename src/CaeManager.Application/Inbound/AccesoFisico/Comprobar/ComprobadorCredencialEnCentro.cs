@@ -171,9 +171,9 @@ internal sealed class ComprobadorCredencialEnCentro(
         }
         else if (aptitud is { RequiereReemision: false } && aptitud.Dto.Estado != EstadoAptitudInbound.NoApto)
         {
-            // Reutiliza el cotejo de escritura. La ficha y la evidencia que acredita la identidad
-            // quedan bloqueadas hasta confirmar la entrada, aunque otro contrato dé el peor estado.
-            var identidad = aptitud.IdentidadMasReciente;
+            // Reutiliza el cotejo de escritura. La ficha y la evidencia que acredita la identidad en el contrato que
+            // autoriza quedan bloqueadas hasta confirmar la entrada: es su asignación la que tiene que seguir confirmada.
+            var identidad = evaluacion.Identidades[(aptitud.Dto.TrabajadorId, aptitud.Dto.ContratoAccesoId)];
             var confirmadas = await contratosContext.ListarAsignacionesConfirmadasAsync(
                 credencial.TenantOrigenId, centroId, credencial.TrabajadorOrigenId, cancellationToken,
                 cotejarIdentidad: true, evidenciaParaEmitir: identidad.Id);
@@ -203,6 +203,8 @@ internal sealed class ComprobadorCredencialEnCentro(
         {
             ParticipacionDelIndice = vigente.TenantContratistaId == credencial.TenantOrigenId ? participacion : null,
             VersionContrato = vigente.Version,
+            OtroContratoSinCompletar = aptitud.Dto.Estado != EstadoAptitudInbound.NoApto
+                && evaluacion.TieneOtroSinCompletar(credencial.TenantOrigenId, aptitud.Dto.TrabajadorId, aptitud.Dto.ContratoAccesoId),
             // En tolerancia el pase acaba antes, cuando se agota la del requisito: el fin del contrato no es su último día.
             LimiteContractualDelPase = aptitud.Dto.Estado == EstadoAptitudInbound.Apto ? limite : null
         };
@@ -236,6 +238,8 @@ internal sealed record CredencialComprobada(
 {
     internal ParticipacionContratoAcceso? ParticipacionDelIndice { get; init; }
     internal Guid VersionContrato { get; init; }
+    /// <summary>Puede entrar, pero en otro contrato que cuenta hoy en el Centro le falta algo que bloquea.</summary>
+    internal bool OtroContratoSinCompletar { get; init; }
 
     // El carné de la entrada permite salir incluso tras su retirada. Para otro carné solo
     // cuenta el cotejo actual de identidad de la estancia, sin exigir aptitud ni asignación.

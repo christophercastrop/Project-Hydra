@@ -54,7 +54,7 @@ public record AcreditacionesDelDocumentoDto(EstadoDocumento EstadoDocumental, IR
 /// <param name="UrlAccesoOculta">Hay una dirección guardada que no se devuelve por eso, con el mismo corte: la pantalla lo dice.</param>
 public record AcreditacionDelDocumentoDto(Guid Id, Guid ProveedorId, string PlataformaNombre, string? PlataformaCodigo,
     string ClienteEmpresarialNombre, string CentroNombre, EstadoAcreditacion Estado, EstadoVigenciaEnPlataforma EstadoVigencia,
-    string? UltimoMotivoRechazo, string? UrlAccesoCanal, bool UrlAccesoOculta = false)
+    string? UltimoMotivoRechazo, string? UrlAccesoCanal, bool UrlAccesoOculta = false, Guid Version = default)
 {
     /// <summary>La misma regla que «Sin vigencia» en el listado: validada sin vigencia confirmada en la plataforma.</summary>
     public bool SinVigencia => Estado == EstadoAcreditacion.Aceptada && EstadoVigencia == EstadoVigenciaEnPlataforma.SinConfirmar;
@@ -98,6 +98,7 @@ public class ObtenerAcreditacionesDelDocumentoQueryHandler(
                 acreditacion.Id,
                 acreditacion.Estado,
                 acreditacion.EstadoVigencia,
+                acreditacion.Version,
                 ProveedorId = canal.ProveedorPlataformaCaeId!.Value,
                 canal.UrlAcceso,
                 CentroId = centro.Id,
@@ -143,7 +144,7 @@ public class ObtenerAcreditacionesDelDocumentoQueryHandler(
                 clientesEmpresariales.GetValueOrDefault(c.ClienteEmpresarialId, "—"), c.CentroNombre, c.Estado, c.EstadoVigencia,
                 VeMotivo(c.CentroId) ? motivos.GetValueOrDefault(c.Id) : null,
                 Gestiona(c.CentroId) ? CredencialesEnUrl.Visible(c.UrlAcceso) : null,
-                Gestiona(c.CentroId) && CredencialesEnUrl.Contiene(c.UrlAcceso)))
+                Gestiona(c.CentroId) && CredencialesEnUrl.Contiene(c.UrlAcceso), c.Version))
             .OrderBy(a => a.PlataformaNombre, StringComparer.CurrentCulture)
             .ThenBy(a => a.ClienteEmpresarialNombre, StringComparer.CurrentCulture)
             .ThenBy(a => a.CentroNombre, StringComparer.CurrentCulture)

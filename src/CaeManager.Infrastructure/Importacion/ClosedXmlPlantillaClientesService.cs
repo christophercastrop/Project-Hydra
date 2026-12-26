@@ -5,6 +5,7 @@ using CaeManager.Application.Importacion;
 using ClosedXML.Excel;
 using Microsoft.Extensions.Options;
 using Microsoft.EntityFrameworkCore;
+using static CaeManager.Infrastructure.Importacion.FilasDeHoja;
 
 namespace CaeManager.Infrastructure.Importacion;
 
@@ -29,13 +30,13 @@ namespace CaeManager.Infrastructure.Importacion;
 /// Subcontrata u otra Empresa homónima no cuenta como "el cliente ya existe".
 ///
 /// Invariante «nada se descarta en silencio» (Project-Hydra-Negocio/tecnico/IMPORTACION.md § 3 bis, DCR-12
-/// B; auditada en REC-129): la única fila que este analizador salta sin
+/// B; auditada en REC-129): la única fila con datos que este analizador salta sin
 /// registrar nada es la fila de ejemplo que <see cref="GenerarPlantilla"/>
 /// escribe con el marcador <c>EJEMPLO</c> — legítimo y silencioso a
 /// propósito, verificado por test. Cualquier otra fila con datos queda en
 /// <see cref="PlanImportacionDto.ClientesCentros"/> (Cliente y Centro ya
 /// existían, se reutilizan) o en <see cref="PlanImportacionDto.Omitidos"/>
-/// con su motivo concreto.
+/// con su motivo concreto, también la que no trae nombre. Una fila en blanco se salta y no termina la hoja.
 /// </summary>
 public class ClosedXmlPlantillaClientesService(ICentrosQueryContext centrosContext, IEmpresasQueryContext empresasContext, IOptions<OpcionesLimitesImportacion>? limites = null) : IPlantillaClientesService
 {
@@ -43,6 +44,7 @@ public class ClosedXmlPlantillaClientesService(ICentrosQueryContext centrosConte
     private const int FilaCabecera = 1;
     private const int PrimeraFilaDatos = 2;
     private const string MarcadorEjemplo = "EJEMPLO";
+    private static readonly int[] Columnas = [1, 2, 3, 4];
 
     public byte[] GenerarPlantilla()
     {
@@ -96,10 +98,14 @@ public class ClosedXmlPlantillaClientesService(ICentrosQueryContext centrosConte
 
         var nombresVistos = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        for (var fila = PrimeraFilaDatos; ; fila++)
+        foreach (var fila in ConContenido(hoja, PrimeraFilaDatos, Columnas))
         {
             var nombre = TextoCelda(hoja.Cell(fila, 1));
-            if (string.IsNullOrWhiteSpace(nombre)) break;
+            if (nombre is null)
+            {
+                omitidos.Add(new ItemImportacionDto(NombreHoja, fila, Texto(hoja, fila, Columnas), "Falta el nombre."));
+                continue;
+            }
 
             if (nombre.StartsWith(MarcadorEjemplo, StringComparison.OrdinalIgnoreCase))
                 continue;
@@ -140,12 +146,5 @@ public class ClosedXmlPlantillaClientesService(ICentrosQueryContext centrosConte
         }
 
         return new PlanImportacionDto(Guid.NewGuid(), clientesCentros, [], [], [], [], [], omitidos);
-    }
-
-    private static string? TextoCelda(IXLCell celda)
-    {
-        if (celda.IsEmpty()) return null;
-        var texto = celda.GetString().Trim();
-        return string.IsNullOrWhiteSpace(texto) ? null : texto;
     }
 }

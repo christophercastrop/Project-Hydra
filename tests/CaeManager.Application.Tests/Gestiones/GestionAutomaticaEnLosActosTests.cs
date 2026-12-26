@@ -146,7 +146,7 @@ public class GestionAutomaticaEnLosActosTests
         _documentos, _mundo.TiposDocumentoContexto, new AlcanceDatosServiceFalso(), new ProyectosQueryContextFalso(),
         new ColaQueAcepta(), new CurrentUserServiceFalso(), _mundo.Acreditaciones, _mundo.Servicio(),
         new CaeManager.Application.Tests.Documentos.SerializacionAltasAcreditacionEmpresaFalsa(), new PublisherFalso(),
-        _guardado, new VerificadorArchivoAlmacenadoPermisivo(), _mundo.GestionAutomatica(), new ActorAuditoriaFijoFalso());
+        _guardado, new VerificadorArchivoAlmacenadoPermisivo(), _mundo.GestionAutomatica(), new ActorAuditoriaFijoFalso(), new RelevoDeteccionTrabajadoresFalso());
 
     private static CrearDocumentoCommand NuevoCrear(Guid trabajadorId, Guid tipoId, string? archivo) =>
         new(trabajadorId, null, null, null, null, tipoId, Hoy, null, archivo, null);
@@ -189,6 +189,10 @@ public class GestionAutomaticaEnLosActosTests
             throw new NotSupportedException();
 
         public Task<IReadOnlyList<TrabajoAnalisisDocumento>> ObtenerEstancadosAsync(TimeSpan umbral, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task<IReadOnlyList<TrabajoAnalisisDocumento>> ObtenerPorDocumentosAsync(
+            IReadOnlyCollection<Guid> documentoIds, TipoAnalisisDocumento tipo, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
 
         public Task<int> ContarActivosAsync(CancellationToken cancellationToken = default) =>

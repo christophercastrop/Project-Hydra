@@ -163,6 +163,7 @@
                           VisibleChanged="v => { if (!v) _empresaReclamacion = null; }"
                           AmbitosDisponibles="@(new[] { AmbitoAplicacion.Empresa, AmbitoAplicacion.Trabajador })"
                           DocumentoIdsIniciales="@(empresa.Documentos.Select(d => d.DocumentoId).ToArray())"
+                          VencimientosElegidos="@(empresa.Documentos.ToLookup(d => d.DocumentoId, d => d.Fecha))"
                           TitularIdInicial="empresa.EmpresaId"
                           OnReclamacionEnviada="CargarAsync" />
 }

@@ -60,4 +60,10 @@
   <data name="ArchivosCombinados" xml:space="preserve">
     <value>Estos {0} archivos se han combinado en un solo PDF.</value>
   </data>
+  <data name="ArchivoEsperaGuardado" xml:space="preserve">
+    <value>Se está guardando el documento. El archivo que acabas de elegir no se ha adjuntado.</value>
+  </data>
+  <data name="GuardadoAnteriorFallido" xml:space="preserve">
+    <value>El documento del formulario anterior no se guardó: {0}</value>
+  </data>
 </root>

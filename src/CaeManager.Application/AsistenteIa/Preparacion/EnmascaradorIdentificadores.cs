@@ -97,6 +97,263 @@ public static partial class EnmascaradorIdentificadores
         return textos.Select(t => tabla.Aplicar(t)).ToList();
     }
 
+    /// <summary>
+    /// Enmascara un texto de <see cref="TextoPlanoDeCorreoEntrante.ConCosturas"/>, donde cada costura es una
+    /// etiqueta que pudo separar dos palabras («612345678|Juan») o partir una («612|345|678»). El texto se
+    /// lee de las formas de <see cref="Lectura"/> y se oculta <b>todo</b> lo que se reconozca en
+    /// cualquiera de ellas o directamente entre costuras. El resultado ya no lleva costuras.
+    /// <para>
+    /// La tabla continúa la de <paramref name="previo"/>: el mismo valor conserva su marcador en todos los
+    /// textos de una salida y uno nuevo recibe el siguiente número libre. <paramref name="otrosTramos"/> busca,
+    /// en lo que esta clase no reconoció, lo que se oculta con <paramref name="sinMarcador"/>.
+    /// Si el texto está cortado, <paramref name="margenFinal"/> reserva caracteres de contexto
+    /// para reconocer identificadores y la salida termina en una palabra completa.
+    /// </para>
+    /// </summary>
+    public static TextoEnmascarado EnmascararConCosturas(
+        TextoEnmascarado previo,
+        string texto,
+        Func<string, IEnumerable<(int Inicio, int Longitud)>> otrosTramos,
+        string sinMarcador,
+        int margenFinal = 0)
+    {
+        texto = DesactivarMarcadores(texto);
+        var limite = FinDeSalida(texto, margenFinal);
+        var lecturas = Enum.GetValues<Lectura>().Select(l => Leer(texto, l)).ToList();
+        var salida = lecturas[(int)Lectura.Unida];
+        if (texto.Contains(TextoPlanoDeCorreoEntrante.CosturaDeBloque))
+            lecturas.Add(Leer(texto.Replace(TextoPlanoDeCorreoEntrante.CosturaDeBloque,
+                TextoPlanoDeCorreoEntrante.CosturaDeEtiqueta), Lectura.Unida));
+
+        var hallazgos = lecturas
+            .DistinctBy(v => v.Texto)
+            .SelectMany(v => Hallazgos(v, otrosTramos))
+            .Concat(IdentificadoresEntreCosturas(texto))
+            .ToList();
+        hallazgos = SinPalabrasPegadas(texto, hallazgos).OrderBy(h => h.Inicio).ToList();
+
+        var tabla = new TablaMarcadores(previo.Identificadores);
+        var resultado = new System.Text.StringBuilder(salida.Texto.Length);
+        var cursor = 0;
+        for (var i = 0; i < hallazgos.Count && hallazgos[i].Inicio < limite;)
+        {
+            // Los que se solapan se ocultan juntos: quedarse con uno dejaría a la vista el resto del otro.
+            var (inicio, fin, mejor) = (hallazgos[i].Inicio, hallazgos[i].Fin, hallazgos[i]);
+            for (i++; i < hallazgos.Count && hallazgos[i].Inicio < fin; i++)
+            {
+                fin = Math.Max(fin, hallazgos[i].Fin);
+                if (hallazgos[i].Peso > mejor.Peso)
+                    mejor = hallazgos[i];
+            }
+
+            for (; cursor < salida.Texto.Length && salida.Origen[cursor] < inicio; cursor++)
+                resultado.Append(salida.Texto[cursor]);
+            if (fin > limite)
+            {
+                limite = inicio;
+                break;
+            }
+            resultado.Append(mejor.Tipo is { } tipo ? tabla.MarcadorDe(mejor.Valor, tipo) : sinMarcador);
+            while (cursor < salida.Texto.Length && salida.Origen[cursor] < fin)
+                cursor++;
+        }
+
+        for (; cursor < salida.Texto.Length && salida.Origen[cursor] < limite; cursor++)
+            resultado.Append(salida.Texto[cursor]);
+        return new TextoEnmascarado(resultado.ToString(), [.. previo.Identificadores, .. tabla.Identificadores]);
+    }
+
+    private static int FinDeSalida(string texto, int margen)
+    {
+        var fin = texto.Length;
+        if (margen <= 0)
+            return fin;
+
+        // El margen se mide desde el corte original, sin contar etiquetas ni sustituir valores por marcadores.
+        while (fin > 0 && margen > 0)
+            if (!TextoPlanoDeCorreoEntrante.EsCostura(texto[--fin]))
+                margen--;
+        while (fin > 0 && !char.IsWhiteSpace(texto[fin - 1]))
+            fin--;
+        return fin;
+    }
+
+    /// <summary>Qué se supone que hacía cada etiqueta al leer un texto con costuras.</summary>
+    private enum Lectura
+    {
+        /// <summary>La etiqueta partía una palabra; la que venía escrita como texto, separaba dos. Es la que sale.</summary>
+        Unida,
+
+        /// <summary>Al revés que <see cref="Unida"/>.</summary>
+        Separada,
+
+        /// <summary>Partía un número si está entre dos cifras, y separaba en los demás casos.</summary>
+        CifrasUnidas,
+
+        /// <summary>Cualquier costura partía una palabra.</summary>
+        TodoUnido,
+    }
+
+    /// <summary>Una lectura del texto con costuras: <c>Origen</c> dice de qué posición sale cada carácter.</summary>
+    private sealed record TextoLeido(string Texto, IReadOnlyList<int> Origen);
+
+    /// <summary>Un tramo del texto con costuras que hay que ocultar; sin tipo, va sin marcador restaurable.</summary>
+    private sealed record Hallazgo(int Inicio, int Fin, string Valor, TipoIdentificadorEnmascarado? Tipo)
+    {
+        public int Peso => Tipo is null ? 0 : Valor.Length;
+    }
+
+    /// <summary>
+    /// Una dirección de correo no tiene un final reconocible: al unir «ana@example.test|No autorizamos», la palabra siguiente
+    /// parece parte de ella. Si otra lectura da una dirección completa que acaba justo en la costura, y lo que sigue es una
+    /// palabra, la dirección acaba ahí. Igual con la palabra de delante, si las separaba un bloque.
+    /// </summary>
+    private static IEnumerable<Hallazgo> SinPalabrasPegadas(string texto, IReadOnlyList<Hallazgo> hallazgos)
+    {
+        var correos = hallazgos.Where(h => h.Tipo == TipoIdentificadorEnmascarado.Correo).ToList();
+        var finales = correos.Select(h => h.Fin).ToHashSet();
+        var principios = correos.Select(h => h.Inicio).ToHashSet();
+        return hallazgos.Select(h => h.Tipo == TipoIdentificadorEnmascarado.Correo ? Ajustado(h) : h);
+
+        Hallazgo Ajustado(Hallazgo h)
+        {
+            var arroba = texto.IndexOf('@', h.Inicio, h.Fin - h.Inicio);
+            for (var i = h.Inicio + 1; i < arroba; i++)
+                if (principios.Contains(i) && EmpiezaTrasUnaPalabra(h.Inicio, i))
+                    h = h with { Inicio = i, Valor = h.Valor[SinCosturas(h.Inicio, i).Length..] };
+            for (var i = arroba + 1; i < h.Fin; i++)
+                if (finales.Contains(i) && AcabaAntesDeUnaPalabra(i, h.Fin))
+                    return h with { Fin = i, Valor = h.Valor[..^SinCosturas(i, h.Fin).Length] };
+            return h;
+        }
+
+        bool EmpiezaTrasUnaPalabra(int inicio, int hasta) =>
+            HayBloque(inicio, hasta) && SinCosturas(inicio, hasta).All(char.IsLetter);
+
+        bool AcabaAntesDeUnaPalabra(int desde, int hasta)
+        {
+            var palabra = desde;
+            while (palabra < hasta && TextoPlanoDeCorreoEntrante.EsCostura(texto[palabra]))
+                palabra++;
+            var fin = palabra;
+            while (fin < hasta && !TextoPlanoDeCorreoEntrante.EsCostura(texto[fin]))
+                fin++;
+            var siguiente = texto[palabra..fin];
+            if (palabra == desde || siguiente.Length == 0 || !siguiente.All(char.IsLetter))
+                return false;
+            // «ana@correo.com|pras|.es»: lo que sigue continúa el dominio.
+            if (SinCosturas(fin, hasta).StartsWith('.'))
+                return false;
+            if (HayBloque(desde, palabra) || (char.IsUpper(siguiente[0]) && char.IsLower(texto[desde - 1])))
+                return true;
+
+            // «ana@example.co|m» es una dirección partida; «ana@example.com|no», una dirección y una palabra.
+            var dominio = SinCosturas(texto.LastIndexOf('.', desde - 1) + 1, desde);
+            return DominiosHabituales.Contains(dominio) && !DominiosHabituales.Contains(dominio + siguiente);
+        }
+
+        bool HayBloque(int desde, int hasta) => texto.AsSpan(desde, hasta - desde).Contains(TextoPlanoDeCorreoEntrante.CosturaDeBloque);
+
+        string SinCosturas(int desde, int hasta) =>
+            string.Concat(texto[desde..hasta].Where(c => !TextoPlanoDeCorreoEntrante.EsCostura(c)));
+    }
+
+    private static readonly HashSet<string> DominiosHabituales = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "com", "org", "net", "es", "eu", "cat", "eus", "gal", "info", "biz", "edu", "gob", "app", "dev", "pt", "fr", "de", "it", "uk",
+    };
+
+    // Cada costura puede delimitar un identificador o unir dos de sus caracteres. Para los formatos
+    // compactos de ocho o nueve caracteres (DNI, NIE, CIF, pasaporte, TIE y teléfono nacional) se
+    // prueban los dos tamaños desde cada comienzo posible con las mismas reglas que en texto plano.
+    private static IEnumerable<Hallazgo> IdentificadoresEntreCosturas(string texto)
+    {
+        var caracteres = new char[9];
+        for (var inicio = 0; inicio < texto.Length; inicio++)
+        {
+            if (!char.IsLetterOrDigit(texto[inicio]) || (inicio > 0 && char.IsLetterOrDigit(texto[inicio - 1])))
+                continue;
+
+            var longitud = 0;
+            for (var i = inicio; i < texto.Length && longitud < caracteres.Length; i++)
+            {
+                if (TextoPlanoDeCorreoEntrante.EsCostura(texto[i]))
+                    continue;
+                if (!char.IsLetterOrDigit(texto[i]))
+                    break;
+
+                caracteres[longitud++] = texto[i];
+                if (longitud < 8 || i - inicio + 1 == longitud || (i + 1 < texto.Length && char.IsLetterOrDigit(texto[i + 1])))
+                    continue;
+
+                var valor = new string(caracteres, 0, longitud);
+                foreach (var tramo in BuscarTramos(valor))
+                    if (tramo.Longitud == longitud)
+                        yield return new Hallazgo(inicio, i + 1, valor, tramo.Tipo);
+            }
+        }
+    }
+
+    private static TextoLeido Leer(string texto, Lectura lectura)
+    {
+        var leido = new System.Text.StringBuilder(texto.Length);
+        var origen = new List<int>(texto.Length);
+        for (var i = 0; i < texto.Length; i++)
+        {
+            var desde = i;
+            if (TextoPlanoDeCorreoEntrante.EsCostura(texto[i]))
+            {
+                while (i + 1 < texto.Length && TextoPlanoDeCorreoEntrante.EsCostura(texto[i + 1]))
+                    i++;
+                var une = lectura switch
+                {
+                    Lectura.Unida => Solo(TextoPlanoDeCorreoEntrante.CosturaDeEtiqueta),
+                    Lectura.Separada => Solo(TextoPlanoDeCorreoEntrante.CosturaDeEtiquetaEscapada),
+                    Lectura.TodoUnido => true,
+                    _ => desde > 0 && char.IsDigit(texto[desde - 1]) && i + 1 < texto.Length && char.IsDigit(texto[i + 1]),
+                };
+                if (une)
+                    continue;
+            }
+
+            leido.Append(TextoPlanoDeCorreoEntrante.EsCostura(texto[i]) ? ' ' : texto[i]);
+            origen.Add(desde);
+
+            bool Solo(char costura) => texto.AsSpan(desde, i - desde + 1).IndexOfAnyExcept(costura) < 0;
+        }
+
+        return new TextoLeido(leido.ToString(), origen);
+    }
+
+    private static IEnumerable<Hallazgo> Hallazgos(
+        TextoLeido leido, Func<string, IEnumerable<(int Inicio, int Longitud)>> otrosTramos)
+    {
+        Hallazgo De(int inicio, int longitud, TipoIdentificadorEnmascarado? tipo) => new(
+            leido.Origen[inicio], leido.Origen[inicio + longitud - 1] + 1, leido.Texto.Substring(inicio, longitud), tipo);
+
+        var tramos = BuscarTramos(leido.Texto);
+        var resto = leido.Texto.ToCharArray();
+        foreach (var tramo in tramos)
+            Array.Fill(resto, ']', tramo.Inicio, tramo.Longitud);
+
+        return tramos.Select(t => De(t.Inicio, t.Longitud, t.Tipo))
+            .Concat(otrosTramos(new string(resto)).Select(t => De(t.Inicio, t.Longitud, null)));
+    }
+
+    // Mismo motivo que en TablaMarcadores.Aplicar, sobre la lectura que sale: «[DOC|_1]» sería un marcador.
+    private static string DesactivarMarcadores(string texto)
+    {
+        var salida = Leer(texto, Lectura.Unida);
+        var caracteres = texto.ToCharArray();
+        foreach (Match m in RegexMarcadorLiteral().Matches(salida.Texto))
+        {
+            caracteres[salida.Origen[m.Index]] = '(';
+            caracteres[salida.Origen[m.Index + m.Length - 1]] = ')';
+        }
+
+        return new string(caracteres);
+    }
+
     private sealed class TablaMarcadores
     {
         private readonly Dictionary<(TipoIdentificadorEnmascarado, string), string> _porValor = [];
@@ -136,26 +393,30 @@ public static partial class EnmascaradorIdentificadores
             foreach (var tramo in tramos)
             {
                 resultado.Append(texto, cursor, tramo.Inicio - cursor);
-                var original = texto.Substring(tramo.Inicio, tramo.Longitud);
-                var normalizado = Normalizar(original, tramo.Tipo);
-
-                // El mismo documento escrito dos veces es la misma persona: el mismo
-                // marcador. Si recibiera dos, el modelo podría tratarlas como dos.
-                if (!_porValor.TryGetValue((tramo.Tipo, normalizado), out var marcador))
-                {
-                    var prefijo = Prefijo(tramo.Tipo);
-                    _contadores[prefijo] = _contadores.GetValueOrDefault(prefijo) + 1;
-                    marcador = $"[{prefijo}_{_contadores[prefijo]}]";
-                    _porValor[(tramo.Tipo, normalizado)] = marcador;
-                    _identificadores.Add(new IdentificadorEnmascarado(marcador, original, normalizado, tramo.Tipo));
-                }
-
-                resultado.Append(marcador);
+                resultado.Append(MarcadorDe(texto.Substring(tramo.Inicio, tramo.Longitud), tramo.Tipo));
                 cursor = tramo.Inicio + tramo.Longitud;
             }
 
             resultado.Append(texto, cursor, texto.Length - cursor);
             return resultado.ToString();
+        }
+
+        /// <summary>
+        /// El mismo documento escrito dos veces es la misma persona: el mismo marcador. Si recibiera dos,
+        /// el modelo podría tratarlas como dos.
+        /// </summary>
+        public string MarcadorDe(string original, TipoIdentificadorEnmascarado tipo)
+        {
+            var normalizado = Normalizar(original, tipo);
+            if (_porValor.TryGetValue((tipo, normalizado), out var marcador))
+                return marcador;
+
+            var prefijo = Prefijo(tipo);
+            _contadores[prefijo] = _contadores.GetValueOrDefault(prefijo) + 1;
+            marcador = $"[{prefijo}_{_contadores[prefijo]}]";
+            _porValor[(tipo, normalizado)] = marcador;
+            _identificadores.Add(new IdentificadorEnmascarado(marcador, original, normalizado, tipo));
+            return marcador;
         }
 
         private static int NumeroDe(string marcador) =>
@@ -252,7 +513,7 @@ public static partial class EnmascaradorIdentificadores
     // que el prefijo empiece por 6-9 y que cierre el paréntesis seguido de las cifras que
     // faltan hasta nueve, así que «(10) 123 45 67» o «(9.10.2026)» no casan. Esta rama
     // admite una letra pegada delante («tel(91) 234 56 78»); la otra no.
-    [GeneratedRegex(@"(?:(?<![\p{L}\p{N}@])(?:(?:\+|00)[1-9](?:[ .\-()]{0,3}\d){6,14}|[6-9]\d{8}|[6-9]\d{2}(?<s1>[ .\-])\d{3}\k<s1>\d{3}|[6-9]\d{2}(?<s2>[ .\-])\d{2}\k<s2>\d{2}\k<s2>\d{2}|[6-9]\d(?<s3>[ .\-])\d{3}\k<s3>\d{2}\k<s3>\d{2})|(?<![\p{N}@])(?:\([6-9]\d\)[ .\-]?(?:\d{7}|\d{3}(?<p1>[ .\-])\d{2}\k<p1>\d{2})|\([6-9]\d{2}\)[ .\-]?(?:\d{6}|\d{3}(?<p2>[ .\-])\d{3}|\d{2}(?<p3>[ .\-])\d{2}\k<p3>\d{2})))(?![\p{L}\p{N}@])")]
+    [GeneratedRegex(@"(?:(?<![\p{L}\p{N}@])(?:(?:\+|00)[1-9](?:[ .\-()]{0,3}\d){6,14}|34[6-9]\d{8}|[6-9]\d{8}|[6-9]\d{2}(?<s1>[ .\-])\d{3}\k<s1>\d{3}|[6-9]\d{2}(?<s2>[ .\-])\d{2}\k<s2>\d{2}\k<s2>\d{2}|[6-9]\d(?<s3>[ .\-])\d{3}\k<s3>\d{2}\k<s3>\d{2})|(?<![\p{N}@])(?:\([6-9]\d\)[ .\-]?(?:\d{7}|\d{3}(?<p1>[ .\-])\d{2}\k<p1>\d{2})|\([6-9]\d{2}\)[ .\-]?(?:\d{6}|\d{3}(?<p2>[ .\-])\d{3}|\d{2}(?<p3>[ .\-])\d{2}\k<p3>\d{2})))(?![\p{L}\p{N}@])")]
     private static partial Regex RegexTelefono();
 
     [GeneratedRegex(@"(?<![\p{L}\p{N}])[XYZ][\s\-]?\d{7}[\s\-]?[A-Z](?![\p{L}\p{N}])", RegexOptions.IgnoreCase)]

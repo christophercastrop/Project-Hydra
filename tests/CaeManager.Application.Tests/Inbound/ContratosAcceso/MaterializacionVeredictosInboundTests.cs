@@ -164,6 +164,60 @@ public partial class EvidenciasInboundTests
         _almacen.Guardados.Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Un_original_que_no_se_lista_un_dia_despues_con_la_autorizacion_vigente_cierra_su_veredicto(bool renovado)
+    {
+        var veredicto = VeredictoVencidoHace(RegistrarEvidenciaInboundCommandHandler.PlazoSinOriginal);
+        SinSuDocumento(veredicto);
+        // Como en la base: el Documento sustituido deja de listarse y el nuevo es otro Documento.
+        if (renovado)
+            _lector.Documentos.Add(Documento(Guid.NewGuid(), soloConclusion: false));
+
+        var resultado = await Materializar(Ahora).Handle(new MaterializarVeredictosInboundCommand(), CancellationToken.None);
+
+        resultado.Valor.Should().Be(0);
+        _repositorio.Agregadas.Should().BeEmpty("la decisión no pasa nunca al Documento nuevo");
+        _originales.Aperturas.Should().BeEmpty();
+        veredicto.Estado.Should().Be(EstadoVeredictoInbound.Descartado);
+    }
+
+    [Fact]
+    public async Task Un_original_que_no_se_lista_desde_hace_menos_de_un_dia_deja_su_veredicto_en_ventana()
+    {
+        var veredicto = VeredictoVencidoHace(RegistrarEvidenciaInboundCommandHandler.PlazoSinOriginal - TimeSpan.FromSeconds(1));
+        SinSuDocumento(veredicto);
+
+        await Materializar(Ahora).Handle(new MaterializarVeredictosInboundCommand(), CancellationToken.None);
+
+        veredicto.Estado.Should().Be(EstadoVeredictoInbound.EnVentana, "puede ser una ausencia breve");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Sin_autorizacion_vigente_antes_o_despues_del_listado_el_veredicto_sigue_en_ventana_por_antiguo_que_sea(bool antes)
+    {
+        var veredicto = VeredictoVencidoHace(TimeSpan.FromDays(365));
+        SinSuDocumento(veredicto);
+        void Terminar() => _lector.Autorizacion = _lector.Autorizacion! with { VigenteHoy = false };
+        if (antes)
+            Terminar();
+        else
+            _lector.DespuesDeListar = Terminar;
+
+        await Materializar(Ahora).Handle(new MaterializarVeredictosInboundCommand(), CancellationToken.None);
+
+        veredicto.Estado.Should().Be(EstadoVeredictoInbound.EnVentana, "la autorización puede volver");
+    }
+
+    private VeredictoInbound VeredictoVencidoHace(TimeSpan intervalo) =>
+        VeredictoEnVentana(Ahora - VeredictoInbound.VentanaDeshacer - intervalo);
+
+    private void SinSuDocumento(VeredictoInbound veredicto) =>
+        _lector.Documentos.RemoveAll(d => d.DocumentoId == veredicto.DocumentoOrigenId);
+
     private void ComprobarQueSoloFalla(VeredictoInbound conFallo, VeredictoInbound segundo, VeredictoInbound tercero)
     {
         conFallo.Estado.Should().Be(EstadoVeredictoInbound.EnVentana, "el fallo puede ser pasajero y descartar no tiene vuelta atrás");

@@ -239,9 +239,13 @@ public class PendienteEnPlataformaCoherenciaBajoRlsTests : IAsyncLifetime
         var estado = (await Calculo().CalcularAsync([_centroId], CancellationToken.None))[_centroId];
         estado.Causas.Where(c => c.PendienteEnPlataforma).Should().BeEmpty(
             "vencido en este Centro es causa más grave que estar sin subir: no se cuenta como Pendiente");
+        estado.Estado.Should().Be(EstadoCentro.Vencido, "el estado del Centro usa la fecha que vale en él");
+        var causa = estado.Causas.Should().ContainSingle().Which;
+        (causa.Estado, causa.DocumentoId, causa.FechaVencimiento).Should().Be(
+            (EstadoDocumento.Vencido, documento, _hoy.AddMonths(-10).AddMonths(6)));
 
         var cumplimiento = (await Calculo().CalcularCumplimientoAsync([_centroId], CancellationToken.None))[_centroId];
-        cumplimiento.Requeridos.Should().Be(1);
+        cumplimiento.Should().Be(new FraccionCumplimiento(0, 1), "y el porcentaje, también");
 
         var evaluacion = await Evaluacion().EvaluarAsync(null, CancellationToken.None);
         evaluacion.Requisitos.Should().ContainSingle().Which.Resultado.Situacion.Should().Be(

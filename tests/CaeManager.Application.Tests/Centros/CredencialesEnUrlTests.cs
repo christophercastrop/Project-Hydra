@@ -193,7 +193,7 @@ public class CredencialesEnUrlTests
             : new AlcanceDatosServiceFalso(
                 tieneAccesoTotal: false, centroIdsVisibles: [centro.Id], centroIdsParaGestion: []);
         var handler = new ObtenerCanalesGestionDeCentroQueryHandler(
-            centros, new ProveedoresPlataformaCaeQueryContextFalso(), alcance);
+            centros, new ProveedoresPlataformaCaeQueryContextFalso(), alcance, new CaeManager.Application.Documentos.Acreditacion.AcreditacionesDelCanalService(new CaeManager.Application.Tests.Documentos.DocumentosQueryContextFalso(), new CaeManager.Application.Tests.Documentos.AcreditacionDocumentoPlataformaRepositorioFalso()));
 
         var canal = (await handler.Handle(new(centro.Id), CancellationToken.None)).Should().ContainSingle().Subject;
 
@@ -259,7 +259,8 @@ public class CredencialesEnUrlTests
         proveedores.ListaProveedores.Add(proveedor);
         var canal = CanalGestionDocumental.DePlataforma(Guid.NewGuid(), "Acceso", proveedor.Id, ConCredenciales, null, null);
         var handler = new EditarCanalGestionCommandHandler(
-            new UnCanal(canal), new AlcanceDatosServiceFalso(tieneAccesoTotal: true), proveedores, new UnitOfWorkFalso());
+            new UnCanal(canal), new AlcanceDatosServiceFalso(tieneAccesoTotal: true), proveedores,
+            new CaeManager.Application.Documentos.Acreditacion.AcreditacionesDelCanalService(new CaeManager.Application.Tests.Documentos.DocumentosQueryContextFalso(), new CaeManager.Application.Tests.Documentos.AcreditacionDocumentoPlataformaRepositorioFalso()), new UnitOfWorkFalso());
 
         var resultado = await handler.Handle(
             new EditarCanalGestionCommand(canal.Id, "Otro nombre", proveedor.Id, enviada, null, null, "Nota",

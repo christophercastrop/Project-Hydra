@@ -115,7 +115,7 @@ public sealed class EnvioContratoAccesoPantallaTests : BunitContext
     }
 
     [Theory]
-    [InlineData(false, "Elige la nueva fecha de fin del contrato de Montajes.")]
+    [InlineData(false, "Elige, para el contrato de Montajes, la nueva fecha de fin.")]
     [InlineData(true, "Elige la nueva fecha de fin del contrato general del Centro. Vale para todas sus Empresas contratistas.")]
     public void Renovar_dice_a_quien_alcanza_la_nueva_fecha(bool general, string mensaje)
     {

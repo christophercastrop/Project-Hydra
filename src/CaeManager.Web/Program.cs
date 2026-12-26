@@ -137,9 +137,8 @@ builder.Host.UseSerilog((context, services, loggerConfiguration) =>
         // Sin esto, los eventos de varias réplicas o de varios despliegues
         // se mezclan sin poder separarse una vez en la nube.
         .Enrich.WithProperty("Aplicacion", "CaeManager")
-        .Enrich.WithProperty("Entorno", context.HostingEnvironment.EnvironmentName)
-        .WriteTo.Console()
-        .WriteTo.File(rutaLogsAbsoluta, rollingInterval: RollingInterval.Day, retainedFileCountLimit: 31);
+        .Enrich.WithProperty("Entorno", context.HostingEnvironment.EnvironmentName);
+    FormatoDeTextoDelRegistro.Escribir(loggerConfiguration.WriteTo, rutaLogsAbsoluta);
 
     if (!string.IsNullOrWhiteSpace(urlSeq))
         loggerConfiguration.WriteTo.Seq(urlSeq, apiKey: apiKeySeq);
@@ -1610,25 +1609,8 @@ if (prepararArranque)
 // una petición que termina en 500 vía UseExceptionHandler se sigue
 // registrando aquí con su código de estado final, no como si hubiera ido bien.
 //
-// EnrichDiagnosticContext corre al cerrar la petición, cuando el tenant ya
-// está resuelto — por eso los servicios se piden a ctx.RequestServices y no
-// por constructor: ITenantActual es scoped y este callback lo comparte un
-// middleware singleton. Es lo que hace que la traza HTTP (descargas de
-// documentos, exports, endpoints de identidad) salga correlacionada con el
-// tenant igual que la de MediatR, que se correlaciona en LoggingBehavior.
-app.UseSerilogRequestLogging(opciones =>
-{
-    opciones.EnrichDiagnosticContext = (contextoDiagnostico, contextoHttp) =>
-    {
-        var tenantActual = contextoHttp.RequestServices.GetService<ITenantActual>();
-        if (tenantActual?.TenantId is { } tenantId)
-            contextoDiagnostico.Set("TenantId", tenantId);
-
-        var usuarioId = contextoHttp.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
-        if (!string.IsNullOrEmpty(usuarioId))
-            contextoDiagnostico.Set("UsuarioId", usuarioId);
-    };
-});
+// La correlación con el Tenant y el saneado de la ruta, en RegistroDePeticiones.
+app.UseSerilogRequestLogging(RegistroDePeticiones.Configurar);
 
 if (!app.Environment.IsDevelopment())
 {

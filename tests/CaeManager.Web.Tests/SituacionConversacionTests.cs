@@ -276,4 +276,13 @@ public class SituacionConversacionTests : BunitContext
         public Task Publish(object notification, CancellationToken cancellationToken = default) => Task.CompletedTask;
         public Task Publish<TNotification>(TNotification notification, CancellationToken cancellationToken = default) where TNotification : INotification => Task.CompletedTask;
     }
+
+    [Theory]
+    [InlineData(TipoEventoConversacion.AdjuntosSinGuardar, "Faltan archivos de este correo")]
+    [InlineData(TipoEventoConversacion.CorreoSinCompletar, "Este correo no se ha terminado de procesar")]
+    public void El_ultimo_hecho_dice_lo_que_le_falta_a_un_correo_con_el_texto_de_la_pantalla(TipoEventoConversacion tipo, string esperado)
+    {
+        var aviso = new EventoDetalleDto(Guid.NewGuid(), tipo, Guid.NewGuid(), Recibido, "sin traducir");
+        Pintar(Detalle() with { Eventos = [aviso] }).Markup.Should().Contain(esperado).And.NotContain("sin traducir");
+    }
 }

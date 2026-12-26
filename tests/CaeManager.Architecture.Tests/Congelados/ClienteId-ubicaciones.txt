@@ -351,8 +351,8 @@ src/CaeManager.Application/TiposDocumento/Commands/EstablecerToleranciaClienteEm
 src/CaeManager.Application/TiposDocumento/Queries/ObtenerConfiguracionIaPorCliente/ObtenerConfiguracionIaPorClienteQuery.cs :: ClienteId = 4
 src/CaeManager.Application/TiposDocumento/Queries/ObtenerEstadoTipoDocumento/ObtenerEstadoTipoDocumentoQuery.cs :: ClienteId = 1
 src/CaeManager.Application/TiposDocumento/Queries/ObtenerTiposDocumento/ObtenerTiposDocumentoQuery.cs :: ClienteId = 5
-src/CaeManager.Application/Trabajadores/Deteccion/DeteccionTrabajadoresService.cs :: ClienteId = 4
-src/CaeManager.Application/Trabajadores/Deteccion/DeteccionTrabajadoresService.cs :: clienteId = 2
+src/CaeManager.Application/Trabajadores/Deteccion/ClientesVinculadosDeEmpresa.cs :: ClienteId = 2
+src/CaeManager.Application/Trabajadores/Deteccion/CondicionesDeteccionTrabajadores.cs :: ClienteId = 2
 src/CaeManager.Application/Trabajadores/Queries/ObtenerDocumentacionPorCentroDeTrabajador/ObtenerDocumentacionPorCentroDeTrabajadorQuery.cs :: ClienteId = 2
 src/CaeManager.Application/Usuarios/Commands/CrearUsuario/CrearUsuarioCommand.cs :: ClienteId = 3
 src/CaeManager.Application/Usuarios/Commands/EditarUsuario/EditarUsuarioCommand.cs :: ClienteId = 3
@@ -440,6 +440,7 @@ src/CaeManager.Infrastructure/Comunicaciones/ContextoOperativoConversacionServic
 src/CaeManager.Infrastructure/Comunicaciones/ContextoOperativoConversacionService.cs :: ClienteId = 1
 src/CaeManager.Infrastructure/Identity/ApplicationUser.cs :: ClienteId = 1
 src/CaeManager.Infrastructure/Identity/GestionCuentasUsuarioIdentity.cs :: ClienteId = 5
+src/CaeManager.Infrastructure/Importacion/ClosedXmlPlantillaCombinadaService.cs :: ClienteId = 1
 src/CaeManager.Infrastructure/Importacion/ClosedXmlPlantillaMaestraService.cs :: ClienteId = 3
 src/CaeManager.Infrastructure/MultiTenancy/RetiradaTenantDemoService.cs :: TenantClienteId = 1
 src/CaeManager.Infrastructure/Operaciones/AsignacionesOperativasWriter.cs :: AmbitoRelacionClienteId = 3
@@ -661,3 +662,7 @@ src/CaeManager.Infrastructure/Inbound/Persistence/ContratoAccesoConfiguration.cs
 # Clientes visibles (ObtenerClienteIdsVisiblesAsync), el mismo criterio que el contrato de acceso: al escribir y al leer
 # las exigencias de un Cliente empresarial.
 src/CaeManager.Application/Inbound/Requisitos/PlantillaRequisitosAutorizacion.cs :: ObtenerClienteIdsVisiblesAsync = 2
+
+# Relación Empresarial vigente ya guardada por otra persona: el guardado compara el par por la posición cliente de la arista
+# (RelacionEmpresarial.ClienteId, el nombre canónico del modelo); sin nombre ni columna nuevos.
+src/CaeManager.Infrastructure/Persistence/CaeManagerDbContext.cs :: ClienteId = 3

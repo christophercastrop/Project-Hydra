@@ -33,7 +33,7 @@ public class MarcarAcreditacionSubidaCommandHandlerTests
         var handler = new MarcarAcreditacionSubidaCommandHandler(
             acreditacionRepositorio, documentoRepositorio, new AlcanceDatosServiceFalso(), new ProyectosQueryContextFalso(), new CentrosQueryContextFalso(), unitOfWork);
 
-        var resultado = await handler.Handle(new MarcarAcreditacionSubidaCommand(acreditacion.Id), CancellationToken.None);
+        var resultado = await handler.Handle(new MarcarAcreditacionSubidaCommand(acreditacion.Id, acreditacion.Version), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
         acreditacion.Estado.Should().Be(EstadoAcreditacion.Subida);
@@ -48,7 +48,7 @@ public class MarcarAcreditacionSubidaCommandHandlerTests
         acreditacion.Rechazar(CausaRechazoAcreditacion.Ilegible, "Firma ilegible", DateTime.UtcNow);
         var (handler, unitOfWork) = HandlerCon(documento, acreditacion);
 
-        var resultado = await handler.Handle(new MarcarAcreditacionSubidaCommand(acreditacion.Id), CancellationToken.None);
+        var resultado = await handler.Handle(new MarcarAcreditacionSubidaCommand(acreditacion.Id, acreditacion.Version), CancellationToken.None);
 
         resultado.EsFallido.Should().BeTrue();
         resultado.Error.Codigo.Should().Be(MarcarAcreditacionSubidaCommandHandler.CodigoRechazadaSinVersionNueva);
@@ -66,7 +66,7 @@ public class MarcarAcreditacionSubidaCommandHandlerTests
         acreditacion.ReiniciarPorRenovacionDocumento();
         var (handler, unitOfWork) = HandlerCon(documento, acreditacion);
 
-        var resultado = await handler.Handle(new MarcarAcreditacionSubidaCommand(acreditacion.Id), CancellationToken.None);
+        var resultado = await handler.Handle(new MarcarAcreditacionSubidaCommand(acreditacion.Id, acreditacion.Version), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
         acreditacion.Estado.Should().Be(EstadoAcreditacion.Subida);
@@ -94,7 +94,7 @@ public class MarcarAcreditacionSubidaCommandHandlerTests
         var handler = new MarcarAcreditacionSubidaCommandHandler(
             acreditacionRepositorio, new DocumentoRepositorioFalso(), new AlcanceDatosServiceFalso(), new ProyectosQueryContextFalso(), new CentrosQueryContextFalso(), unitOfWork);
 
-        var resultado = await handler.Handle(new MarcarAcreditacionSubidaCommand(Guid.NewGuid()), CancellationToken.None);
+        var resultado = await handler.Handle(new MarcarAcreditacionSubidaCommand(Guid.NewGuid(), Guid.NewGuid()), CancellationToken.None);
 
         resultado.EsFallido.Should().BeTrue();
         resultado.Error.Codigo.Should().Be("Acreditacion.NoEncontrada");
@@ -120,7 +120,7 @@ public class MarcarAcreditacionSubidaCommandHandlerTests
         var handler = new MarcarAcreditacionSubidaCommandHandler(
             acreditacionRepositorio, documentoRepositorio, alcance, new ProyectosQueryContextFalso(), new CentrosQueryContextFalso(), unitOfWork);
 
-        var resultado = await handler.Handle(new MarcarAcreditacionSubidaCommand(acreditacion.Id), CancellationToken.None);
+        var resultado = await handler.Handle(new MarcarAcreditacionSubidaCommand(acreditacion.Id, acreditacion.Version), CancellationToken.None);
 
         resultado.EsFallido.Should().BeTrue();
         resultado.Error.Codigo.Should().Be("Acreditacion.NoEncontrada");
@@ -152,7 +152,7 @@ public class MarcarAcreditacionSubidaCommandHandlerTests
         var handler = new MarcarAcreditacionSubidaCommandHandler(
             acreditacionRepositorio, documentoRepositorio, new AlcanceDatosServiceFalso(), new ProyectosQueryContextFalso(), new CentrosQueryContextFalso(), unitOfWork);
 
-        var resultado = await handler.Handle(new MarcarAcreditacionSubidaCommand(acreditacion.Id), CancellationToken.None);
+        var resultado = await handler.Handle(new MarcarAcreditacionSubidaCommand(acreditacion.Id, acreditacion.Version), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
         acreditacion.Estado.Should().Be(EstadoAcreditacion.Subida);

@@ -77,7 +77,7 @@ public class AptosHoyDelCentroConBackendTests
     [Fact]
     public async Task Un_Trabajador_en_contratos_de_dos_Empresas_lleva_las_dos_para_el_filtro_y_la_que_da_el_estado_en_la_fila()
     {
-        // Decisión del 2026-11-17: una sola fila, con el estado menos favorable; el filtro por Empresa la encuentra por cualquiera.
+        // Una sola fila, con el estado que da el Centro (decisión del 2026-12-26); el filtro por Empresa la encuentra por cualquiera.
         var mediador = new MediadorDePrueba
         {
             Contratos = [Contrato(EmpresaId), Contrato(OtraEmpresaId)],
@@ -94,6 +94,24 @@ public class AptosHoyDelCentroConBackendTests
         fila.EmpresaContratista.Should().Be("Instalaciones Cinca S.L.");
         fila.EmpresasContratistaIds.Should().Equal(OtraEmpresaId, EmpresaId);
         fila.EmpresasParaFiltrar.Should().BeEquivalentTo(["Instalaciones Cinca S.L.", "Montajes Moncayo S.L."]);
+    }
+
+    /// <summary>Solo un requisito de la Empresa contratista que impide la entrada suma los documentos de la Empresa a los de la persona.</summary>
+    [Theory]
+    [InlineData(EstadoAptitudInbound.NoApto, SujetoDelRequisitoInbound.EmpresaContratista, true)]
+    [InlineData(EstadoAptitudInbound.NoApto, SujetoDelRequisitoInbound.Trabajador, false)]
+    [InlineData(EstadoAptitudInbound.EnTolerancia, SujetoDelRequisitoInbound.EmpresaContratista, false)]
+    public async Task La_fila_lleva_su_contrato_y_dice_si_bloquea_la_Empresa_contratista(
+        EstadoAptitudInbound estado, SujetoDelRequisitoInbound sujeto, bool bloqueaLaEmpresa)
+    {
+        var calculada = Fila("Iván Bescós Lacasa", estado, "Seguro de responsabilidad civil", sujeto);
+        var mediador = new MediadorDePrueba { Contratos = [Contrato(EmpresaId)], Filas = [calculada] };
+
+        var fila = (await Adaptador(mediador).ObtenerAsync(CentroId))!.Should().ContainSingle().Subject;
+
+        fila.TrabajadorId.Should().Be(calculada.TrabajadorId);
+        fila.ContratoAccesoId.Should().Be(calculada.ContratoAccesoId);
+        fila.BloqueaLaEmpresaContratista.Should().Be(bloqueaLaEmpresa);
     }
 
     [Fact]

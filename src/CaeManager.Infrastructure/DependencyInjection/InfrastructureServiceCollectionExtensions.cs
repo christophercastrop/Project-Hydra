@@ -1013,6 +1013,8 @@ public static class InfrastructureServiceCollectionExtensions
         // Project-Hydra-Negocio/tecnico/docs/MULTITENANCY.md § 4.6.
         services.AddScoped<DiskFileStorageService>();
         services.AddScoped<IFileStorageService>(sp => sp.GetRequiredService<DiskFileStorageService>());
+        services.AddScoped<CaeManager.Application.Common.Archivos.IRegistroArchivosPendientes,
+            CaeManager.Infrastructure.Persistence.Repositories.RegistroArchivosPendientes>();
         // La lectura que cruza Tenants, con la carpeta y la clave del Tenant propietario indicado. Va en una instancia
         // distinta de la de IFileStorageService (DiskFileStorageService no implementa el puerto y su método es internal),
         // para que un consumidor del almacenamiento del Tenant activo no la alcance con un cast. Solo la consume el
@@ -1163,6 +1165,7 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddScoped<EjecutorAvisosInternosInbound>();
         services.AddScoped<CaeManager.Application.Inbound.Caducidades.ICanalAvisosInternosInbound, CorreoAvisosInternosInbound>();
         services.AddHostedService<CaducidadesInboundHostedService>();
+        services.AddHostedService<CaeManager.Infrastructure.Inbound.Validacion.AplicacionDecisionesInboundHostedService>();
 
         // Cola y relleno del estado materializado (PR 4b del plan): una sola ranura la procesa, por elección de líder.
         services.AddHostedService<CaeManager.Infrastructure.EstadoMaterializado.ColaEstadoMaterializadoHostedService>();

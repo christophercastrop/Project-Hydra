@@ -126,7 +126,7 @@ public record ObtenerDocumentosQuery(
 /// pastilla. Solo lo carga la lectura por Centro (<c>SituacionDocumentosEnCentrosService</c>), y solo si sigue
 /// describiendo el estado actual: si otra vía cambió el estado después, la anotación ya no es de este estado y va null.
 /// </param>
-public record AcreditacionResumenDto(Guid Id, string NombrePlataforma, EstadoAcreditacion Estado, AnotacionEstadoPlataformaDto? Anotacion = null);
+public record AcreditacionResumenDto(Guid Id, string NombrePlataforma, EstadoAcreditacion Estado, AnotacionEstadoPlataformaDto? Anotacion = null, Guid Version = default);
 
 /// <summary>Un cambio de estado anotado a mano en Centro 360; <see cref="CambioId"/> es lo que «Deshacer» identifica.</summary>
 public record AnotacionEstadoPlataformaDto(Guid CambioId, DateOnly Fecha, string? Motivo, string? Nota, string? UsuarioNombre);
@@ -189,7 +189,7 @@ public record GrupoDeFilaDocumentalDto(string Clave, AcreditacionEnGrupoDto? Acr
 /// </param>
 /// <param name="UrlAccesoOculta">Hay una dirección anotada que no se devuelve porque puede llevar credenciales, con el mismo corte.</param>
 public record AcreditacionEnGrupoDto(Guid Id, EstadoAcreditacion Estado, EstadoVigenciaEnPlataforma EstadoVigencia,
-    string ClienteEmpresarialNombre, string? UltimoMotivoRechazo, string? UrlAccesoCanal = null, bool UrlAccesoOculta = false)
+    string ClienteEmpresarialNombre, string? UltimoMotivoRechazo, string? UrlAccesoCanal = null, bool UrlAccesoOculta = false, Guid Version = default)
 {
     /// <summary>La misma regla que «Sin vigencia» en la pestaña Plataformas CAE: aceptada sin vigencia confirmada.</summary>
     public bool SinVigencia => Estado == EstadoAcreditacion.Aceptada && EstadoVigencia == EstadoVigenciaEnPlataforma.SinConfirmar;
@@ -750,6 +750,7 @@ public class ObtenerDocumentosQueryHandler(IConfiguracionQueryContext configurac
             select new VinculoDocumental
             {
                 AcreditacionId = acreditacion.Id,
+                Version = acreditacion.Version,
                 DocumentoId = acreditacion.DocumentoId,
                 Estado = acreditacion.Estado,
                 EstadoVigencia = acreditacion.EstadoVigencia,
@@ -959,7 +960,7 @@ public class ObtenerDocumentosQueryHandler(IConfiguracionQueryContext configurac
                     v.AcreditacionId, v.Estado, v.EstadoVigencia, clientesEmpresariales.GetValueOrDefault(v.ClienteId, "—"),
                     motivos.GetValueOrDefault(v.AcreditacionId),
                     Gestiona(v.CentroId) ? CredencialesEnUrl.Visible(v.UrlAcceso) : null,
-                    Gestiona(v.CentroId) && CredencialesEnUrl.Contiene(v.UrlAcceso)))
+                    Gestiona(v.CentroId) && CredencialesEnUrl.Contiene(v.UrlAcceso), v.Version))
             }));
         }
         return filas;
@@ -968,6 +969,7 @@ public class ObtenerDocumentosQueryHandler(IConfiguracionQueryContext configurac
     private sealed class VinculoDocumental
     {
         public Guid AcreditacionId { get; init; }
+        public Guid Version { get; init; }
         public Guid DocumentoId { get; init; }
         public EstadoAcreditacion Estado { get; init; }
         public EstadoVigenciaEnPlataforma EstadoVigencia { get; init; }
@@ -1075,11 +1077,12 @@ public class ObtenerDocumentosQueryHandler(IConfiguracionQueryContext configurac
                 acreditacion.DocumentoId,
                 acreditacion.Id,
                 acreditacion.Estado,
+                acreditacion.Version,
                 NombrePlataforma = proveedor == null ? "Plataforma" : proveedor.Nombre
             }).ToListAsync(cancellationToken);
 
         return crudas.GroupBy(c => c.DocumentoId).ToDictionary(
             g => g.Key,
-            g => g.Select(c => new AcreditacionResumenDto(c.Id, c.NombrePlataforma, c.Estado)).ToList());
+            g => g.Select(c => new AcreditacionResumenDto(c.Id, c.NombrePlataforma, c.Estado, Version: c.Version)).ToList());
     }
 }

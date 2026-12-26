@@ -200,4 +200,20 @@ public class CambioEstadoAcreditacionAManoTests
         cambio.EstaDeshecho.Should().BeTrue();
         acreditacion.PuedeDeshacerCambioEstado(cambio.Id).Should().BeFalse("un cambio deshecho no se deshace dos veces");
     }
+
+    [Fact]
+    public void Cambiar_de_plataforma_solo_marca_en_auditoria_las_que_decian_algo_de_la_anterior()
+    {
+        var subida = new AcreditacionDocumentoPlataforma(Guid.NewGuid(), Guid.NewGuid());
+        subida.MarcarSubida();
+        var pendiente = new AcreditacionDocumentoPlataforma(Guid.NewGuid(), Guid.NewGuid());
+        var version = pendiente.Version;
+
+        subida.ReiniciarPorCambioDePlataforma();
+        pendiente.ReiniciarPorCambioDePlataforma();
+
+        ((IAccionAuditoriaPropia)subida).ConsumirAccionAuditoria().Should().Be(RegistroAuditoria.AccionPlataformaCambiada);
+        ((IAccionAuditoriaPropia)pendiente).ConsumirAccionAuditoria().Should().BeNull();
+        pendiente.Version.Should().NotBe(version);
+    }
 }

@@ -1045,7 +1045,8 @@ public class QueHayQueHacerBajoRlsTests : IAsyncLifetime
                 ObtenerIntencionConversacionQuery q => await new ObtenerIntencionConversacionQueryHandler(contexto, alcance)
                     .Handle(q, cancellationToken),
                 ObtenerCanalesGestionDeCentroQuery q => await new ObtenerCanalesGestionDeCentroQueryHandler(
-                    contexto, contexto, alcance).Handle(q, cancellationToken),
+                    contexto, contexto, alcance,
+                    new CaeManager.Application.Documentos.Acreditacion.AcreditacionesDelCanalService(contexto, new CaeManager.Infrastructure.Persistence.Repositories.AcreditacionDocumentoPlataformaRepository(contexto))).Handle(q, cancellationToken),
                 _ => throw new NotSupportedException(request.GetType().Name)
             };
             // El listado de una sola fila es la apertura de la Gestión pedida, no una página de las del hilo.
