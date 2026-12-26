@@ -73,6 +73,8 @@ public sealed record RequisitoNoAplicaContratoDto(
     public string? CapaNombre { get; init; }
     public IReadOnlyList<AjusteContratoDto> Ajustes { get; init; } = [];
     public bool ExcluidoPorPais { get; init; }
+    /// <summary>Lo pide una Actividad que hoy no cuenta en el contrato: admite ajustes y «No aplica», pero hoy no se exige.</summary>
+    public bool SinActividadHoy { get; init; }
     public NivelContratoDto? NivelHoy { get; init; }
     public ModoVigenciaRequisito? ModoPlantilla { get; init; }
     public int? MesesPlantilla { get; init; }

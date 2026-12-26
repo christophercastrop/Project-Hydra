@@ -466,6 +466,31 @@ public class PanelRequerimientosContratoTests : BunitContext
         _mediador.Enviados.OfType<ObtenerAsignacionesContratoAccesoQuery>().Single().ContratoAccesoId.Should().Be(ContratoId);
     }
 
+    [Theory]
+    [InlineData(EntidadRequisito.VehiculoOMaquina, "No bloquea el acceso")]
+    [InlineData(EntidadRequisito.Empresa, "Bloquea el acceso")]
+    public void Una_inclusion_prevista_de_un_vehiculo_no_dice_que_vaya_a_bloquear(EntidadRequisito entidad, string texto)
+    {
+        ContratoConInclusion(Requisito("Inspección de la plataforma", entidad: entidad), TiposContratacion.Todos, vigente: false);
+
+        Panel().Find("[data-ajuste]").TextContent.Should().Contain($" {texto}");
+    }
+
+    [Fact]
+    public void Un_requisito_de_una_actividad_que_hoy_no_cuenta_lo_dice_y_no_promete_que_se_exija()
+    {
+        var fila = Requisito("Póliza de responsabilidad civil") with { SinActividadHoy = true };
+        Contrato(requisitos: [fila, Requisito("Certificado fiscal") with { NivelHoy = NivelHoy }]);
+
+        var cut = Panel();
+
+        var deActividad = cut.Find($"[data-requisito='{fila.RequisitoId}']");
+        deActividad.TextContent.Should().Contain("Hoy no se exige: su actividad no está vigente");
+        deActividad.QuerySelectorAll("[data-pieza=nivel-hoy]").Should().BeEmpty();
+        deActividad.QuerySelector("[data-accion=marcar]")!.HasAttribute("disabled").Should().BeFalse("se puede preparar aunque hoy no se exija");
+        cut.FindAll("[data-pieza=nivel-hoy]").Should().ContainSingle("control positivo: la otra sí se exige hoy");
+    }
+
     private static readonly NivelContratoDto NivelHoy = new([new VigenciaNivel(ModoVigenciaRequisito.LaPoneElDocumento, null)], 0, true, null, null);
     private const string SigueExigiendo = "La inclusión contractual N3 sigue exigiendo el documento.";
     private const string SegunContratacion = "La inclusión contractual N3 puede exigir el documento según el tipo de contratación.";

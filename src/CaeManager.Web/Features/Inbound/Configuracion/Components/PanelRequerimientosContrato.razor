@@ -76,6 +76,10 @@ else
                     {
                         <Badge Tono="TonoBadge.Neutro" Tamano="TamanoBadge.Pequeno">@Textos["EstadoNoExigido"]</Badge>
                     }
+                    else if (r.SinActividadHoy)
+                    {
+                        <Badge Tono="TonoBadge.Neutro" Tamano="TamanoBadge.Pequeno">@Textos["EstadoSinActividadHoy"]</Badge>
+                    }
                     else
                     {
                         <span class="inbound-secundario">@Textos["EstadoSeExige"]</span>
@@ -323,10 +327,11 @@ else
         nivel is { CubreNiveles: int cantidad, BloqueaAccesoConjunto: bool bloquea } && cantidad > 1
             ? Ajustes["Conjunto", cantidad, Bloqueo(bloquea)].Value : null;
 
-    private string Cambios(AjusteContratoDto ajuste)
+    private string Cambios(AjusteContratoDto ajuste, EntidadRequisito? entidad)
     {
         if (ajuste.Atributos is { } a)
-            return Ajustes["Condiciones", Vigencia(a.ModoVigencia, a.VigenciaMeses), a.ToleranciaDias ?? 0, Bloqueo(a.BloqueaAcceso)];
+            return Ajustes["Condiciones", Vigencia(a.ModoVigencia, a.VigenciaMeses), a.ToleranciaDias ?? 0,
+                Bloqueo(a.BloqueaAcceso && entidad is not EntidadRequisito.VehiculoOMaquina)];
         var partes = new List<string>();
         if (ajuste.Valores?.ModoVigencia is { } modo) partes.Add(Vigencia(modo, ajuste.Valores.VigenciaMeses));
         if (ajuste.Valores?.ToleranciaDias is { } dias) partes.Add(Ajustes["Dias", dias]);
@@ -353,7 +358,7 @@ else
                         @Ajustes["Hasta", MascaraFecha.Formatear(fin)]
                     }
                 </span>
-                <span>@(inclusion?.NivelHoy is { } nivel ? Condiciones(nivel) : Ajustes["Valores", Cambios(a)].Value)</span>
+                <span>@(inclusion?.NivelHoy is { } nivel ? Condiciones(nivel) : Ajustes["Valores", Cambios(a, inclusion?.Entidad)].Value)</span>
                 @if (Conjunto(inclusion?.NivelHoy) is { } resumen)
                 {
                     <span>@resumen</span>
