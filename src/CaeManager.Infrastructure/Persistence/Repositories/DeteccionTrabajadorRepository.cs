@@ -6,7 +6,7 @@ namespace CaeManager.Infrastructure.Persistence.Repositories;
 public class DeteccionTrabajadorRepository(CaeManagerDbContext dbContext) : IDeteccionTrabajadorRepository
 {
     public Task<DeteccionTrabajador?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken = default) =>
-        dbContext.DeteccionesTrabajador.FirstOrDefaultAsync(d => d.Id == id, cancellationToken);
+        dbContext.DeteccionesDeDocumentosOperativos.FirstOrDefaultAsync(d => d.Id == id, cancellationToken);
 
     public void Agregar(DeteccionTrabajador deteccion) => dbContext.DeteccionesTrabajador.Add(deteccion);
 }

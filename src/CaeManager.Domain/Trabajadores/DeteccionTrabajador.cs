@@ -11,7 +11,8 @@ namespace CaeManager.Domain.Trabajadores;
 /// trabajadores de la propia Empresa — nunca de Subcontrata, que tiene su
 /// propia documentación separada (ver DeteccionTrabajadoresService).
 /// Queda pendiente hasta que un Gestor CAE decide qué hacer (ver
-/// ResolverDeteccionNuevoCommand/ResolverDeteccionAusenteCommand).
+/// ResolverDeteccionNuevoCommand/ResolverDeteccionAusenteCommand) o su
+/// Documento deja de estar en uso: entonces ya no se ofrece ni se puede resolver.
 /// </summary>
 public class DeteccionTrabajador : EntidadConTenant
 {

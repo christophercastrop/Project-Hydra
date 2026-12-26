@@ -1,8 +1,13 @@
 ﻿using CaeManager.Application.Common;
 using CaeManager.Application.Cumplimiento;
+using CaeManager.Application.Trabajadores.Commands.ResolverDeteccionAusente;
+using CaeManager.Application.Trabajadores.Commands.ResolverDeteccionNuevo;
 using CaeManager.Application.Trabajadores.Deteccion;
+using CaeManager.Application.Trabajadores.Queries.ObtenerDeteccionesPendientes;
+using CaeManager.Application.Trabajadores.Queries.ObtenerDeteccionesPorEmpresa;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
+using CaeManager.Domain.DocumentosIa;
 using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Notificaciones;
 using CaeManager.Domain.Subcontratas;
@@ -39,13 +44,18 @@ public class DeteccionTrabajadoresServiceTests : IAsyncLifetime
     public async Task InitializeAsync()
     {
         _tenantActual = new TenantActualAmbiental { TenantId = TenantSeedData.IdPorDefecto };
+        _dbContext = CrearContexto();
+        await _dbContext.Database.MigrateAsync();
+    }
+
+    private CaeManagerDbContext CrearContexto()
+    {
         var options = new DbContextOptionsBuilder<CaeManagerDbContext>()
             .UseNpgsql(_cadenaConexion, npgsql => npgsql.MigrationsAssembly("CaeManager.Migrations.PostgreSQL"))
             .AddInterceptors(new TenantSelladoInterceptor(_tenantActual))
             .Options;
 
-        _dbContext = new CaeManagerDbContext(options, new EphemeralDataProtectionProvider(), _tenantActual);
-        await _dbContext.Database.MigrateAsync();
+        return new CaeManagerDbContext(options, new EphemeralDataProtectionProvider(), _tenantActual);
     }
 
     public async Task DisposeAsync()
@@ -89,10 +99,14 @@ public class DeteccionTrabajadoresServiceTests : IAsyncLifetime
             new("Nuevo", "Trabajador Detectado", "99999999R")
         };
         var servicio = CrearServicio(new ExtraccionIaFalsa(Result.Exito<IReadOnlyList<TrabajadorExtraidoDto>>(extraidos)));
+        var trabajo = await IniciarDeteccionAsync(documento.Id);
 
         var descarte = await servicio.ProcesarDocumentoAsync(documento.Id);
 
         descarte.Should().BeNull();
+        (await _dbContext.NotificacionesUsuario.AnyAsync(n => n.UsuarioDestinatarioId == gestorId)).Should().BeFalse();
+        trabajo.MarcarCompletado();
+        await _dbContext.SaveChangesAsync();
         var detecciones = await _dbContext.DeteccionesTrabajador.Where(d => d.DocumentoId == documento.Id).ToListAsync();
         detecciones.Should().HaveCount(2);
         detecciones.Should().Contain(d => d.Tipo == TipoDeteccion.Nuevo && d.Dni == "99999999R");
@@ -126,6 +140,155 @@ public class DeteccionTrabajadoresServiceTests : IAsyncLifetime
 
     private DeteccionTrabajadoresService CrearServicioQueExtrae(params TrabajadorExtraidoDto[] extraidos) =>
         CrearServicio(new ExtraccionIaFalsa(Result.Exito<IReadOnlyList<TrabajadorExtraidoDto>>(extraidos.ToList())));
+
+    private async Task<TrabajoAnalisisDocumento> IniciarDeteccionAsync(Guid documentoId)
+    {
+        var trabajo = new TrabajoAnalisisDocumento(documentoId, null, TipoAnalisisDocumento.DeteccionTrabajadores);
+        trabajo.MarcarEnProceso();
+        _dbContext.TrabajosAnalisisDocumento.Add(trabajo);
+        await _dbContext.SaveChangesAsync();
+        return trabajo;
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Las_detecciones_solo_se_publican_con_el_cierre_del_intento(bool conservaReclamo)
+    {
+        var (_, documento, activos) = await PrepararEmpresaConPlantillaAsync(
+            ("Persona", "Presente", "12345678Z"), ("Persona", "Ausente", "77189989B"));
+        var trabajo = await IniciarDeteccionAsync(documento.Id);
+        var servicio = CrearServicioQueExtrae(new TrabajadorExtraidoDto("Persona", "Presente", activos[0].Dni!));
+
+        var descarte = await servicio.ProcesarDocumentoAsync(documento.Id);
+        descarte.Should().BeNull();
+        await using var otro = CrearContexto();
+        var enCurso = await otro.TrabajosAnalisisDocumento.SingleAsync(t => t.Id == trabajo.Id);
+        enCurso.Estado.Should().Be(EstadoTrabajoAnalisisDocumento.Procesando);
+
+        trabajo.MarcarCompletado();
+        if (conservaReclamo)
+        {
+            (await otro.DeteccionesTrabajador.AnyAsync(d => d.DocumentoId == documento.Id)).Should().BeFalse();
+            await _dbContext.SaveChangesAsync();
+            await otro.Entry(enCurso).ReloadAsync();
+            enCurso.Estado.Should().Be(EstadoTrabajoAnalisisDocumento.Completado);
+            var baja = await otro.DeteccionesTrabajador.SingleAsync(d => d.DocumentoId == documento.Id);
+            baja.TrabajadorExistenteId.Should().Be(activos[1].Id);
+        }
+        else
+        {
+            enCurso.DevolverAPendienteTrasCancelacion();
+            await otro.SaveChangesAsync();
+            await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => _dbContext.SaveChangesAsync());
+            (await otro.DeteccionesTrabajador.AnyAsync(d => d.DocumentoId == documento.Id)).Should().BeFalse();
+        }
+    }
+
+    [Fact]
+    public async Task Al_programar_el_reintento_se_conserva_solo_el_estado_del_trabajo()
+    {
+        var (_, documento, _) = await PrepararEmpresaConPlantillaAsync();
+        var trabajo = await IniciarDeteccionAsync(documento.Id);
+        var servicio = CrearServicioQueExtrae(
+            new TrabajadorExtraidoDto("Persona", "Nueva", "12345678Z"),
+            new TrabajadorExtraidoDto("", "Otra", "99999999R"));
+
+        await Assert.ThrowsAsync<ArgumentException>(() => servicio.ProcesarDocumentoAsync(documento.Id));
+        trabajo.RegistrarFallo("Lectura incompleta");
+        await _dbContext.SaveChangesAsync();
+
+        await using var otro = CrearContexto();
+        var pendiente = await otro.TrabajosAnalisisDocumento.SingleAsync(t => t.Id == trabajo.Id);
+        pendiente.Estado.Should().Be(EstadoTrabajoAnalisisDocumento.Pendiente);
+        pendiente.Intentos.Should().Be(1);
+        (await otro.DeteccionesTrabajador.AnyAsync(d => d.DocumentoId == documento.Id)).Should().BeFalse();
+    }
+
+    private static async Task<Documento> RenovarAsync(CaeManagerDbContext contexto, Documento anterior)
+    {
+        var nuevo = anterior.NuevoDelMismoTitular(
+            DiaDeNegocio.Hoy(), VigenciaDocumento.NoCaduca, "renovado.pdf", null, AutorVersionDocumento.Desconocido);
+        contexto.Documentos.Add(nuevo);
+        anterior.SustituirPor(nuevo, MotivoSustitucionDocumento.Renovacion, DateTime.UtcNow);
+        await contexto.SaveChangesAsync();
+        return nuevo;
+    }
+
+    [Fact]
+    public async Task La_bandeja_y_la_lista_de_empresa_solo_ofrecen_detecciones_del_documento_operativo()
+    {
+        var (empresa, documento, _) = await PrepararEmpresaConPlantillaAsync();
+        var anterior = DeteccionTrabajador.Nuevo(documento.Id, empresa.Id, "Persona", "Anterior", "12345678Z");
+        _dbContext.DeteccionesTrabajador.Add(anterior);
+        await _dbContext.SaveChangesAsync();
+        var nuevo = await RenovarAsync(_dbContext, documento);
+        var actual = DeteccionTrabajador.Nuevo(nuevo.Id, empresa.Id, "Persona", "Actual", "99999999R");
+        _dbContext.DeteccionesTrabajador.Add(actual);
+        await _dbContext.SaveChangesAsync();
+
+        var ambito = new AlcanceDatosServiceFalso(empresaIds: [empresa.Id]);
+        var lista = await new ObtenerDeteccionesPorEmpresaQueryHandler(_dbContext, _dbContext, ambito)
+            .Handle(new ObtenerDeteccionesPorEmpresaQuery(empresa.Id), CancellationToken.None);
+        var bandeja = await new ObtenerDeteccionesPendientesQueryHandler(_dbContext, _dbContext, ambito)
+            .Handle(new ObtenerDeteccionesPendientesQuery(), CancellationToken.None);
+
+        lista.Valor.Should().ContainSingle().Which.Id.Should().Be(actual.Id);
+        bandeja.Should().ContainSingle().Which.Id.Should().Be(actual.Id);
+        (await new DeteccionTrabajadorRepository(_dbContext).ObtenerPorIdAsync(actual.Id)).Should().NotBeNull();
+        (await _dbContext.DeteccionesTrabajador.CountAsync(d => !d.Resuelta)).Should().Be(2);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Al_renovar_el_documento_se_rechaza_la_resolucion_de_sus_altas_y_bajas(bool confirmar)
+    {
+        var (empresa, documento, activos) = await PrepararEmpresaConPlantillaAsync(("Persona", "Activa", "12345678Z"));
+        var activo = activos.Single();
+        var baja = DeteccionTrabajador.Ausente(documento.Id, empresa.Id, activo.Id, activo.Nombre, activo.Apellidos, activo.Dni!);
+        var alta = DeteccionTrabajador.Nuevo(documento.Id, empresa.Id, "Persona", "Nueva", "99999999R");
+        _dbContext.DeteccionesTrabajador.AddRange(baja, alta);
+        await _dbContext.SaveChangesAsync();
+        await RenovarAsync(_dbContext, documento);
+
+        var ambito = new AlcanceDatosServiceFalso(empresaIds: [empresa.Id]);
+        var detecciones = new DeteccionTrabajadorRepository(_dbContext);
+        var trabajadores = new TrabajadorRepository(_dbContext);
+        var ausente = await new ResolverDeteccionAusenteCommandHandler(
+                detecciones, trabajadores, new AsignacionRepository(_dbContext), ambito,
+                new CurrentUserServiceFalso(Guid.NewGuid()), _dbContext)
+            .Handle(new ResolverDeteccionAusenteCommand(baja.Id, confirmar), CancellationToken.None);
+        var nuevo = await new ResolverDeteccionNuevoCommandHandler(detecciones, trabajadores, ambito, _dbContext)
+            .Handle(new ResolverDeteccionNuevoCommand(alta.Id, confirmar), CancellationToken.None);
+
+        ausente.EsFallido.Should().BeTrue();
+        ausente.Error.Codigo.Should().Be("Deteccion.NoEncontrada");
+        nuevo.EsFallido.Should().BeTrue();
+        nuevo.Error.Codigo.Should().Be("Deteccion.NoEncontrada");
+        (await _dbContext.Trabajadores.Select(t => t.Id).ToListAsync()).Should().Equal(activo.Id);
+        (await _dbContext.DeteccionesTrabajador.AnyAsync(d => d.Resuelta)).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Se_descarta_la_extraccion_si_el_documento_se_renueva_durante_la_lectura()
+    {
+        var (_, documento, activos) = await PrepararEmpresaConPlantillaAsync(
+            ("Persona", "Presente", "12345678Z"), ("Persona", "Ausente", "77189989B"));
+        var resultado = Result.Exito<IReadOnlyList<TrabajadorExtraidoDto>>(
+            [new("Persona", "Presente", activos[0].Dni!), new("Persona", "Nueva", "99999999R")]);
+        var servicio = CrearServicio(new ExtraccionIaFalsa(resultado, async () =>
+        {
+            await using var otro = CrearContexto();
+            await RenovarAsync(otro, await otro.Documentos.SingleAsync(d => d.Id == documento.Id));
+        }));
+
+        var descarte = await servicio.ProcesarDocumentoAsync(documento.Id);
+        await _dbContext.SaveChangesAsync();
+
+        descarte.Should().NotBeNullOrWhiteSpace();
+        (await _dbContext.DeteccionesTrabajador.AnyAsync(d => d.DocumentoId == documento.Id)).Should().BeFalse();
+    }
 
     /// <summary>
     /// El defecto más caro de este servicio: una extracción vacía —el
@@ -185,6 +348,7 @@ public class DeteccionTrabajadoresServiceTests : IAsyncLifetime
             new TrabajadorExtraidoDto("Alta", "Legitima", "99999999R"));
 
         await servicio.ProcesarDocumentoAsync(documento.Id);
+        await _dbContext.SaveChangesAsync();
 
         var detecciones = await _dbContext.DeteccionesTrabajador.Where(d => d.DocumentoId == documento.Id).ToListAsync();
         detecciones.Should().ContainSingle(d => d.Tipo == TipoDeteccion.Nuevo);
@@ -215,6 +379,7 @@ public class DeteccionTrabajadoresServiceTests : IAsyncLifetime
             new TrabajadorExtraidoDto("Alta", "Legitima", "99999999R"));
 
         await servicio.ProcesarDocumentoAsync(documento.Id);
+        await _dbContext.SaveChangesAsync();
 
         var detecciones = await _dbContext.DeteccionesTrabajador.Where(d => d.DocumentoId == documento.Id).ToListAsync();
         detecciones.Should().ContainSingle(d => d.Tipo == TipoDeteccion.Nuevo && d.Dni == "99999999R");
@@ -238,6 +403,7 @@ public class DeteccionTrabajadoresServiceTests : IAsyncLifetime
         var servicio = CrearServicioQueExtrae(new TrabajadorExtraidoDto("Alvaro", "Sanchez Martin", "77189989B"));
 
         await servicio.ProcesarDocumentoAsync(documento.Id);
+        await _dbContext.SaveChangesAsync();
 
         var detecciones = await _dbContext.DeteccionesTrabajador.Where(d => d.DocumentoId == documento.Id).ToListAsync();
         detecciones.Should().HaveCount(2).And.OnlyContain(d => d.Tipo == TipoDeteccion.Ausente && !d.Resuelta);
@@ -263,6 +429,7 @@ public class DeteccionTrabajadoresServiceTests : IAsyncLifetime
             new TrabajadorExtraidoDto("John", "Smith", "AB123456"));
 
         var descarte = await servicio.ProcesarDocumentoAsync(documento.Id);
+        await _dbContext.SaveChangesAsync();
 
         descarte.Should().BeNull("el listado se leyó y se comparó: sin diferencias no es un descarte");
         var detecciones = await _dbContext.DeteccionesTrabajador.Where(d => d.DocumentoId == documento.Id).ToListAsync();
@@ -281,6 +448,7 @@ public class DeteccionTrabajadoresServiceTests : IAsyncLifetime
             new TrabajadorExtraidoDto("Repetido", "En El Pdf", " 99999999R "));
 
         await servicio.ProcesarDocumentoAsync(documento.Id);
+        await _dbContext.SaveChangesAsync();
 
         var detecciones = await _dbContext.DeteccionesTrabajador.Where(d => d.DocumentoId == documento.Id).ToListAsync();
         detecciones.Should().ContainSingle("las tres filas son la misma persona");
@@ -311,6 +479,7 @@ public class DeteccionTrabajadoresServiceTests : IAsyncLifetime
             new TrabajadorExtraidoDto("Repetido", "En El Pdf", "99 99 99 99 r"));
 
         await servicio.ProcesarDocumentoAsync(documento.Id);
+        await _dbContext.SaveChangesAsync();
 
         var detecciones = await _dbContext.DeteccionesTrabajador.Where(d => d.DocumentoId == documento.Id).ToListAsync();
         detecciones.Should().HaveCount(2, "un alta (deduplicada) y una baja de Pedro, que no figura con ningún formato");
@@ -335,6 +504,7 @@ public class DeteccionTrabajadoresServiceTests : IAsyncLifetime
             new TrabajadorExtraidoDto("Nuevo", "Extranjero", "X-1234567-L"));
 
         await servicio.ProcesarDocumentoAsync(documento.Id);
+        await _dbContext.SaveChangesAsync();
 
         var detecciones = await _dbContext.DeteccionesTrabajador.Where(d => d.DocumentoId == documento.Id).ToListAsync();
         detecciones.Should().ContainSingle(d => d.Tipo == TipoDeteccion.Nuevo && d.Dni == "X-1234567-L");
@@ -370,6 +540,7 @@ public class DeteccionTrabajadoresServiceTests : IAsyncLifetime
         var servicio = CrearServicio(new ExtraccionIaFalsa(Result.Exito<IReadOnlyList<TrabajadorExtraidoDto>>([new TrabajadorExtraidoDto("X", "Y", "99999999R")])));
 
         var descarte = await servicio.ProcesarDocumentoAsync(documento.Id);
+        await _dbContext.SaveChangesAsync();
 
         descarte.Should().Contain("no tiene activa la lectura con IA o la detección");
         (await _dbContext.DeteccionesTrabajador.AnyAsync(d => d.DocumentoId == documento.Id)).Should().BeFalse();
@@ -393,6 +564,7 @@ public class DeteccionTrabajadoresServiceTests : IAsyncLifetime
         var servicio = CrearServicio(new ExtraccionIaFalsa(Result.Exito<IReadOnlyList<TrabajadorExtraidoDto>>([])));
 
         await servicio.ProcesarDocumentoAsync(documento.Id);
+        await _dbContext.SaveChangesAsync();
 
         // El trabajador de subcontrata no debe generar una detección de "ausente": no pertenece a esta Empresa.
         (await _dbContext.DeteccionesTrabajador.AnyAsync(d => d.DocumentoId == documento.Id)).Should().BeFalse();
@@ -469,10 +641,14 @@ public class DeteccionTrabajadoresServiceTests : IAsyncLifetime
         public Task<bool> EstaHabilitadaAsync(Guid tenantId, CancellationToken cancellationToken = default) => Task.FromResult(true);
     }
 
-    private sealed class ExtraccionIaFalsa(Result<IReadOnlyList<TrabajadorExtraidoDto>> resultado) : IExtraccionTrabajadoresIaService
+    private sealed class ExtraccionIaFalsa(Result<IReadOnlyList<TrabajadorExtraidoDto>> resultado, Func<Task>? alLeer = null)
+        : IExtraccionTrabajadoresIaService
     {
-        public Task<Result<IReadOnlyList<TrabajadorExtraidoDto>>> ExtraerAsync(byte[] contenidoPdf, CancellationToken cancellationToken = default) =>
-            Task.FromResult(resultado);
+        public async Task<Result<IReadOnlyList<TrabajadorExtraidoDto>>> ExtraerAsync(byte[] contenidoPdf, CancellationToken cancellationToken = default)
+        {
+            if (alLeer is not null) await alLeer();
+            return resultado;
+        }
     }
 
     private sealed class ExtraccionIaFalsaConSenal(Action alLlamar) : IExtraccionTrabajadoresIaService
