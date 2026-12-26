@@ -60,7 +60,7 @@ public class ExportacionCompletaTenantTests
         ExportacionCompletaTenant.EsSecreta(columna!).Should().BeTrue();
     }
 
-    /// <summary>La exportación solo escribe columnas con propiedad: mapeados a un campo, los alcances se perderían.</summary>
+    /// <summary>Los alcances de la clave salen con su nombre: solo es secreta la huella de la propia clave.</summary>
     [Fact]
     public void Los_alcances_de_la_clave_de_integracion_se_exportan()
     {
