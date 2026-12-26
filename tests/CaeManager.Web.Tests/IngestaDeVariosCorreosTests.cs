@@ -396,6 +396,30 @@ public class IngestaDeVariosCorreosTests : HiloReasignadoEnOtroCircuito, IDetecc
         _relevanciasEvaluadas.Should().Be(2, "ya estaba procesado");
     }
 
+    /// <summary>
+    /// Un aviso que trae dos veces el mismo correo lo completa una vez: la segunda compararía su resumen de plataforma consigo mismo
+    /// y lo daría por repetido.
+    /// </summary>
+    [Fact]
+    public async Task Un_correo_repetido_en_el_mismo_aviso_se_completa_una_vez()
+    {
+        await SembrarBuzonAsync(clienteEmpresarialId: Guid.NewGuid());
+        _plataforma = new(Guid.NewGuid(), "Plataforma", true);
+        Graph.Entrega(ConParticipantes("msg-1"), ConParticipantes("msg-1"));
+        _participanteQueFalla = "dos@ejemplo.es";
+        await IngerirAsync();
+
+        _participanteQueFalla = null;
+        await IngerirAsync();
+
+        await ComprobarTratadoAsync(EstadoEventoWebhook.Completado, "a b", [], "uno@ejemplo.es", "dos@ejemplo.es");
+        _relevanciasEvaluadas.Should().Be(1);
+        await using var lectura = CrearContexto(_tenant);
+        var clasificacion = await lectura.ClasificacionesRuidoMensaje.SingleAsync();
+        clasificacion.EsNotificacionAutomatica.Should().BeTrue("control");
+        clasificacion.Motivo.Should().Be(MotivoRuidoMensaje.Ninguno);
+    }
+
     /// <summary>Quien ya consta en el hilo con otro papel se añade con el de este correo: la bandeja busca a quien escribe por el suyo.</summary>
     [Fact]
     public async Task Al_completar_un_correo_quien_escribe_consta_como_tal_aunque_ya_participara_con_otro_papel()

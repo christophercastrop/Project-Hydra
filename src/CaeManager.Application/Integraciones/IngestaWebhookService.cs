@@ -195,12 +195,13 @@ public class IngestaWebhookService(
 
         // Un mensaje que no se puede leer, o que no es válido, no bloquea a los siguientes del mismo evento: se ingieren todos los
         // que se pueda y, si alguno falló, el evento falla al final y se reintenta. Los ya ingeridos se
-        // descartan entonces por duplicado (ExisteMensajeExternoAsync).
+        // descartan entonces por duplicado (ExisteMensajeExternoAsync), o se completan si tienen un aviso. Un Id repetido se
+        // atiende una vez: la base no conoce lo que la primera acaba de completar.
         var hayFallosDeLectura = false;
         var buzonNoEncontrado = false;
         var mensajeIncompleto = false;
         var faltaCompletar = false;
-        foreach (var mensajeId in mensajeIds)
+        foreach (var mensajeId in mensajeIds.Distinct(StringComparer.Ordinal))
         {
             var accessTokenResultado = await accesoGraph.ObtenerAccessTokenVigenteAsync(conexion, cancellationToken);
             if (accessTokenResultado.EsFallido)
@@ -228,8 +229,8 @@ public class IngestaWebhookService(
             {
                 lectura = await IngerirMensajeAsync(conexion, accessTokenResultado.Valor, mensajeId, evento.EsUltimoIntento, cancellationToken);
             }
-            // Solo si el correo no llegó a incorporarse: es él el que no vale. Lo que falla después ya se recoge en TratarAsync y
-            // deja el aviso; si aun así saliera algo, el evento entero espera al próximo intento.
+            // Solo si el correo no llegó a incorporarse: es él el que no vale. Lo que falla después se recoge en TratarAsync,
+            // que deja el aviso para completarlo.
             catch (Exception ex) when (!cancellationToken.IsCancellationRequested && !_mensajesIncorporados.Contains(mensajeId))
             {
                 logger.LogWarning(

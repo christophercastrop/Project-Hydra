@@ -156,7 +156,8 @@ public partial class ConversacionRepository(CaeManagerDbContext dbContext) : ICo
     {
         var aviso = await dbContext.EventosConversacion
             .Where(e => e.Tipo == TipoEventoConversacion.CorreoSinCompletar
-                && dbContext.Mensajes.Any(m => m.Id == e.ReferenciaId && m.MensajeExternoId == mensajeExternoId))
+                && dbContext.Mensajes.Any(m => m.Id == e.ReferenciaId
+                    && m.ConversacionId == e.ConversacionId && m.MensajeExternoId == mensajeExternoId))
             .FirstOrDefaultAsync(cancellationToken);
         return aviso is null
             ? null
