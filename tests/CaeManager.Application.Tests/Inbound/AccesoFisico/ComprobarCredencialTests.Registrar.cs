@@ -103,6 +103,35 @@ public partial class ComprobarCredencialTests
         _registros.Filas.Should().ContainSingle().Which.ContratoAccesoId.Should().Be(_contrato.Id);
     }
 
+    [Theory]
+    [InlineData(true, false, ResultadoComprobacionCredencial.Autorizado)]
+    [InlineData(false, true, ResultadoComprobacionCredencial.Autorizado)]
+    [InlineData(true, true, ResultadoComprobacionCredencial.Autorizado)]
+    [InlineData(false, false, ResultadoComprobacionCredencial.NoAutorizado)]
+    public async Task La_porteria_y_el_Gestor_CAE_con_cartera_acotada_obtienen_el_mismo_resultado_con_varios_contratos(
+        bool primeroEnRegla, bool segundoEnRegla, ResultadoComprobacionCredencial esperado)
+    {
+        Dar(_formacion, new DateOnly(2026, 6, 1));
+        if (primeroEnRegla)
+            Dar(_aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto);
+        var otro = ContratoAcceso.Crear(_cliente, _centro, _contrato.EmpresaContratistaId, new DateOnly(2026, 2, 1), null, null);
+        otro.VincularTenantContratista(_tenantContratista);
+        _contratos.ListaContratos.Add(otro);
+        _contratos.SembrarAsignacion(otro, _tenantContratista, _trabajador);
+        if (segundoEnRegla)
+        {
+            Dar(_formacion, new DateOnly(2026, 6, 1), contrato: otro);
+            Dar(_aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto, contrato: otro);
+        }
+
+        var porteria = await ComprobarOk(Token());
+        var gestor = await ComprobarOk(Token(), ConPuerta(CapacidadInbound.ControlarAcceso, CapacidadInbound.ValidarInbound),
+            usuario: Guid.NewGuid(), alcance: GestorConCartera());
+
+        gestor.ProyeccionCompleta.Should().BeTrue();
+        (porteria.Resultado, gestor.Resultado).Should().Be((esperado, esperado));
+    }
+
     [Fact]
     public async Task El_mismo_dia_cada_entrada_queda_en_el_contrato_que_la_autoriza()
     {
@@ -889,7 +918,7 @@ public partial class ComprobarCredencialTests
         var actual = new UsuarioActual(usuario ?? _portero);
         var reloj = new RelojQueAnota(horaDelServidor ?? Ahora, _registros.Traza);
         using var relojDelFlujo = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojFijo(horaDelFlujo ?? horaDelServidor ?? Ahora));
-        var plantillas = new PlantillasRequisitosQueryContextFalso(_plantillas);
+        var plantillas = _plantillasConsulta;
         var evidencias = new EvidenciasFalsas(_evidencias, _registros.Traza);
         return comando switch
         {
