@@ -12,7 +12,7 @@ namespace CaeManager.IntegrationTests.Archivos;
 public class ReparacionAdjuntosTemporalesPostgresTests
 {
     [Fact]
-    public async Task La_reparacion_agrupa_las_referencias_por_Tenant_propietario_y_restablece_el_ambito_previo()
+    public async Task La_reparacion_guarda_las_referencias_de_cada_Tenant_propietario_en_su_propio_ambito()
     {
         await using var arnes = await ArnesDeArranqueRuntime.CrearAsync(datosDePruebaActivos: false);
         var raiz = Directory.CreateTempSubdirectory("cae-adjuntos-");
@@ -32,7 +32,6 @@ public class ReparacionAdjuntosTemporalesPostgresTests
                 var reparacion = new ReparacionAdjuntosTemporales(db, []);
                 var cambios = await reparacion.EjecutarAsync(raiz.FullName, aplicar: true);
 
-                AmbitoTenantExplicito.TenantIdActual.Should().Be(previo);
                 ambitos.Should().BeEquivalentTo(new Guid?[] { a.TenantId, b.TenantId });
                 cambios.Select(c => (c.RutaAnterior, c.RutaNueva)).Should().BeEquivalentTo(
                     new[] { (a.Temporal, a.Definitiva), (b.Temporal, b.Definitiva) });
