@@ -71,6 +71,47 @@ public class ExportacionCompletaTenantTests
         ExportacionCompletaTenant.EsSecreta(columna).Should().BeFalse();
     }
 
+    /// <summary>
+    /// Las colecciones que el dominio expone de solo lectura se guardan en un campo privado: no tienen propiedad en el
+    /// modelo y salen con el nombre de su columna. Lo que no sale tiene que ser un secreto o una columna de EF sin dato propio.
+    /// </summary>
+    [Fact]
+    public void Ninguna_columna_con_dato_se_queda_fuera_sin_ser_un_secreto()
+    {
+        var tipos = ExportacionCompletaTenant.TiposExportables(Modelo).SelectMany(t => t.GetDerivedTypesInclusive())
+            .SelectMany(ConSusPropios).ToList();
+        var fuera = tipos.SelectMany(t => t.GetProperties()
+                .Where(p => !ExportacionCompletaTenant.EsSecreta(p) && !ExportacionCompletaTenant.ColumnasExportables(t).Contains(p)))
+            .Select(p => $"{p.DeclaringType.ClrType.Name}.{p.Name}").Distinct().Order().ToList();
+
+        // Marca de un solo guardado (ConcurrenciaOptimistaInterceptor): no dice nada del Documento.
+        fuera.Should().Equal("Documento.ComprobarCondicionesInbound");
+
+        // Congelada a propósito, como la de la cuenta: un campo privado nuevo no sale sin que alguien decida aquí que puede.
+        tipos.SelectMany(ExportacionCompletaTenant.ColumnasExportables).Where(p => p.PropertyInfo is null)
+            .Select(p => $"{p.DeclaringType.ClrType.Name}.{ExportacionCompletaTenant.NombreExportado(p)}").Distinct().Order()
+            .Should().Equal("EnvioReclamacion.Entregados", "EnvioReclamacion.EntregadosEnCopia", "PlantillaCredencial.CamposOpcionales",
+                "PoliticaPaisesInicioSesion.PaisesPermitidos", "RequisitoPlantilla.Equivalencias");
+
+        static IEnumerable<IEntityType> ConSusPropios(IEntityType tipo) =>
+            [tipo, .. tipo.GetNavigations().Where(n => n.TargetEntityType.IsOwned() && !n.IsOnDependent).SelectMany(n => ConSusPropios(n.TargetEntityType))];
+    }
+
+    [Fact]
+    public void Las_direcciones_entregadas_de_una_reclamacion_se_exportan_con_su_valor()
+    {
+        var envio = CaeManager.Domain.Reclamaciones.EnvioReclamacion.Iniciar(
+            Guid.NewGuid(), new string('a', CaeManager.Domain.Reclamaciones.EnvioReclamacion.LongitudHuella), DateTime.UtcNow);
+        envio.RegistrarEntrega("directo@example.com", enCopia: false);
+        envio.RegistrarEntrega("copia@example.com", enCopia: true);
+
+        var valores = ExportacionCompletaTenant.ColumnasExportables(Modelo.FindEntityType(envio.GetType())!)
+            .ToDictionary(ExportacionCompletaTenant.NombreExportado, p => ExportacionCompletaTenant.ValorExportado(p, envio));
+
+        valores["Entregados"].Should().BeEquivalentTo(new[] { "directo@example.com" });
+        valores["EntregadosEnCopia"].Should().BeEquivalentTo(new[] { "copia@example.com" });
+    }
+
     [Fact]
     public void Solo_se_exportan_tablas_con_Tenant_y_estan_las_del_dominio_CAE()
     {
