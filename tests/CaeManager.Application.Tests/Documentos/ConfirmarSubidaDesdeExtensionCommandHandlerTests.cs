@@ -107,6 +107,25 @@ public class ConfirmarSubidaDesdeExtensionCommandHandlerTests
         e.UnitOfWork.VecesGuardado.Should().Be(0);
     }
 
+    /// <summary>
+    /// Se validó en TALVEG entre que la extensión puso el archivo y la persona confirma: conserva el estado, la fecha y el
+    /// historial.
+    /// </summary>
+    [Fact]
+    public async Task Una_ya_validada_conserva_su_estado_y_su_vigencia()
+    {
+        var vigencia = VigenciaEnPlataforma.VenceEl(new DateOnly(2027, 3, 14));
+        var e = Crear(a => { a.MarcarSubida(); a.MarcarAceptada(vigencia); });
+
+        var resultado = await e.Confirmar.Handle(new ConfirmarSubidaDesdeExtensionCommand(e.Acreditacion.Id, Portal), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be(ConfirmarSubidaDesdeExtensionCommandHandler.CodigoYaValidada);
+        e.Acreditacion.Estado.Should().Be(EstadoAcreditacion.Aceptada);
+        e.Acreditacion.Vigencia.Should().Be(vigencia);
+        e.Acreditacion.CambiosEstado.Should().BeEmpty();
+        e.UnitOfWork.VecesGuardado.Should().Be(0);
+    }
+
     [Fact]
     public async Task Con_el_conector_inactivo_no_se_confirma()
     {

@@ -10,4 +10,7 @@ public static class ReglaSubidaAcreditacion
         acreditacion => acreditacion.Estado != EstadoAcreditacion.Rechazada;
 
     public static readonly Func<AcreditacionDocumentoPlataforma, bool> PermiteSubir = SinRechazoVigente.Compile();
+
+    /// <summary>La Plataforma CAE ya la validó: confirmar una subida anterior no la devuelve a «Subida».</summary>
+    public static bool YaValidada(AcreditacionDocumentoPlataforma acreditacion) => acreditacion.Estado == EstadoAcreditacion.Aceptada;
 }

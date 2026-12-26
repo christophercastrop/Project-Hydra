@@ -154,6 +154,7 @@ public class EntradasExternasAntiforgeryTests
 
     [Theory]
     [InlineData(ConfirmarSubidaDesdeExtensionCommandHandler.CodigoPortalAjeno, HttpStatusCode.Conflict)]
+    [InlineData(ConfirmarSubidaDesdeExtensionCommandHandler.CodigoYaValidada, HttpStatusCode.Conflict)]
     [InlineData(ConfirmarSubidaDesdeExtensionCommandHandler.CodigoPortalNoDeclarado, HttpStatusCode.BadRequest)]
     [InlineData("Acreditacion.NoEncontrada", HttpStatusCode.NotFound)]
     public async Task Los_fallos_del_portal_tienen_su_codigo_http(string codigo, HttpStatusCode esperado)

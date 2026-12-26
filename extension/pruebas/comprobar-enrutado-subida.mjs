@@ -310,6 +310,16 @@ const ACREDITACION = "22222222-2222-2222-2222-222222222222";
 const postsDeSubida = () => llamadas.filter((l) => l.metodo === "POST" && l.url.endsWith("/subida"));
 const postsDeDeshacer = () => llamadas.filter((l) => l.metodo === "POST" && l.url.endsWith("/subida/deshacer"));
 
+// El mismo documento puede ir a dos Centros: la pregunta «Lo he enviado» dice a cuál fue este.
+{
+  conectar(dentroDeOchoHoras);
+  await pedirSubida({ tab: { id: 70 } }, { destino: "Planta Norte" });
+  const pendientes = await mensaje("obtenerEnviosPendientes", { tab: { id: 70 } });
+  comprobar("la pregunta de confirmación lleva el destino del documento",
+    pendientes?.pendientes?.[0]?.documento === "Reconocimiento medico (Planta Norte)", JSON.stringify(pendientes));
+  await mensaje("descartarEnvio", { tab: { id: 70 } }, { acreditacionId: ACREDITACION });
+}
+
 {
   conectar(dentroDeOchoHoras);
   entregas.length = 0;

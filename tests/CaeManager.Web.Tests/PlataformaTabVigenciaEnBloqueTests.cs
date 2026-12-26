@@ -60,6 +60,7 @@ public sealed class PlataformaTabVigenciaEnBloqueTests : BunitContext
         comandos.Should().HaveCount(2);
         comandos.Select(c => c.AcreditacionId).Should().BeEquivalentTo(_mediador.SinVigenciaIds);
         comandos.Should().OnlyContain(c => c.Vigencia.FechaVencimiento == new DateOnly(2027, 3, 1));
+        comandos.Should().OnlyContain(c => c.SoloSinConfirmar);
     }
 
     [Fact]

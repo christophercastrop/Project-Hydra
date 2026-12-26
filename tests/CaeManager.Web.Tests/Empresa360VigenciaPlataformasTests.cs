@@ -134,6 +134,26 @@ public class Empresa360VigenciaPlataformasTests : BunitContext
         filaBerta.QuerySelectorAll(".vigencia-celda")[2].TextContent.Trim().Should().Be("–");
     }
 
+    [Theory]
+    [InlineData(EstadoCeldaVigencia.SinConfirmar, "Sin confirmar")]
+    [InlineData(EstadoCeldaVigencia.Vigente, "Vigente")]
+    public void Vigencia_una_celda_sin_fecha_dice_lo_mismo_que_su_nombre_accesible(EstadoCeldaVigencia estado, string texto)
+    {
+        var datos = DatosDeVigencia();
+        var celdas = datos.Filas[0].Celdas.ToList();
+        celdas[0] = new VigenciaCeldaDto(estado, Guid.NewGuid(), null, null, [C1]);
+        // Sin periodicidad propia del Centro, que pondría una fecha.
+        var cut = RenderizarVigencia(datos with
+        {
+            Columnas = [datos.Columnas[0] with { ExigidoPor = [new(C1, null)] }, .. datos.Columnas.Skip(1)],
+            Filas = [datos.Filas[0] with { Celdas = celdas }],
+        });
+
+        var celda = cut.FindAll(".vigencia-celda")[0];
+        celda.TextContent.Trim().Should().Be(texto);
+        celda.GetAttribute("aria-label").Should().EndWith($" · {texto}");
+    }
+
     [Fact]
     public void Vigencia_la_cabecera_rotula_la_periodicidad_mas_corta_como_tope_y_nombra_solo_al_Centro_que_la_pide()
     {

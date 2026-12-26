@@ -477,12 +477,19 @@ function aplanarDocumentos(proveedores, host, proveedorElegidoId) {
 
   return { filas, deOtrasPlataformas, opcionesDeEmpate };
 }
+// A qué Centro va (y por qué canal, si el Centro tiene varios): el mismo
+// documento puede estar pendiente en más de uno. Un servidor anterior no lo manda.
+function destinoDe(documento) {
+  return [documento.centroNombre, documento.canalNombre].filter(Boolean).join(" · ");
+}
+
 function construirFila(documento, proveedorActivo, campo, proveedorElegidoId) {
   const fila = document.createElement("div");
   fila.className = "fila";
 
   const descripcion = document.createElement("span");
   descripcion.textContent = `${documento.propietarioNombre} — ${documento.tipoDocumentoNombre}`;
+  if (destinoDe(documento)) descripcion.textContent += ` (${destinoDe(documento)})`;
   if (documento.estado === "Rechazada") descripcion.textContent += " (rechazada antes)";
   fila.appendChild(descripcion);
 
@@ -518,6 +525,7 @@ async function elegirDocumentoAsync(documento, boton, fila, campo, proveedorEleg
       documentoId: documento.documentoId,
       acreditacionId: documento.acreditacionId,
       nombreArchivo: `${documento.tipoDocumentoNombre}.pdf`,
+      destino: destinoDe(documento),
       // Solo si la persona tuvo que elegir entre Proveedores empatados; background.js lo exige entonces.
       proveedorElegidoId,
     });

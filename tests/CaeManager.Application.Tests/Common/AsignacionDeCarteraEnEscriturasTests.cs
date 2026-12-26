@@ -3,6 +3,7 @@ using CaeManager.Application.Centros.Commands.EstablecerDocumentacionRequeridaCe
 using CaeManager.Application.Centros.Commands.RestaurarCentro;
 using CaeManager.Application.Common;
 using CaeManager.Application.Documentos.Commands.RestaurarDocumento;
+using CaeManager.Application.Documentos.Eventos;
 using CaeManager.Application.Empresas.Commands.CrearEmpresa;
 using CaeManager.Application.RelacionesEmpresariales;
 using CaeManager.Application.Subcontratas.Commands.CrearSubcontrata;
@@ -100,9 +101,10 @@ public class AsignacionDeCarteraEnEscriturasTests
         var unitOfWork = new UnitOfWorkFalso();
         var alcance = new AlcanceDatosServiceFalso(
             tieneAccesoTotal: false, clienteIdsVisibles: [carteraDelCliente ? clienteEmpresarial : Guid.NewGuid()]);
+        var publicador = new PublisherFalso();
         var handler = new RestaurarDocumentoCommandHandler(
             documentos, new TenantActualFijo(documento.TenantId), alcance, proyectos, unitOfWork,
-            new AltaAcreditacionesPlataformaServiceFalso(), new SerializacionAltasAcreditacionEmpresaFalsa(), new InvalidadorAlcanceInerte());
+            new AltaAcreditacionesPlataformaServiceFalso(), new SerializacionAltasAcreditacionEmpresaFalsa(), new InvalidadorAlcanceInerte(), publicador);
 
         var resultado = await handler.Handle(new RestaurarDocumentoCommand(documento.Id), CancellationToken.None);
 
@@ -110,17 +112,19 @@ public class AsignacionDeCarteraEnEscriturasTests
         {
             resultado.EsExitoso.Should().BeTrue();
             documento.EstaEliminado.Should().BeFalse();
+            publicador.Publicados.Should().Equal(new DocumentacionCambiadaEvent(documento.Id));
         }
         else
         {
             resultado.Error.Codigo.Should().Be("Documento.NoEncontrado");
             documento.EstaEliminado.Should().BeTrue();
             unitOfWork.VecesGuardado.Should().Be(0);
+            publicador.Publicados.Should().BeEmpty();
         }
     }
 
     private static (RestaurarDocumentoCommandHandler, Documento, UnitOfWorkFalso) RestaurarDocumento(
-        IAlcanceDatosService alcance, Guid? empresaId = null)
+        IAlcanceDatosService alcance, Guid? empresaId = null, PublisherFalso? publicador = null)
     {
         var documento = Documento.DeEmpresa(empresaId ?? Guid.NewGuid(), Guid.NewGuid(), Hoy, VigenciaDocumento.VenceEl(Hoy.AddYears(1)));
         documento.MarcarComoEliminado(Guid.NewGuid());
@@ -131,8 +135,20 @@ public class AsignacionDeCarteraEnEscriturasTests
         // test es ese mismo, para que solo decida la cartera.
         var handler = new RestaurarDocumentoCommandHandler(
             documentos, new TenantActualFijo(documento.TenantId), alcance, new ProyectosQueryContextFalso(), unitOfWork,
-            new AltaAcreditacionesPlataformaServiceFalso(), new SerializacionAltasAcreditacionEmpresaFalsa(), new InvalidadorAlcanceInerte());
+            new AltaAcreditacionesPlataformaServiceFalso(), new SerializacionAltasAcreditacionEmpresaFalsa(), new InvalidadorAlcanceInerte(), publicador ?? new PublisherFalso());
         return (handler, documento, unitOfWork);
+    }
+
+    /// <summary>El Documento restaurado puede completar el expediente de una Visita, igual que uno nuevo.</summary>
+    [Fact]
+    public async Task Restaurar_un_documento_de_empresa_publica_que_cambio_la_documentacion()
+    {
+        var publicador = new PublisherFalso();
+        var (handler, documento, _) = RestaurarDocumento(AccesoTotal(), publicador: publicador);
+
+        (await handler.Handle(new RestaurarDocumentoCommand(documento.Id), CancellationToken.None)).EsExitoso.Should().BeTrue();
+
+        publicador.Publicados.Should().Equal(new DocumentacionCambiadaEvent(documento.Id));
     }
 
     // ---- Cartera revocada mientras se espera el candado de la regla A-1 (revisión Codex de la PR #2104, ronda 2)
@@ -150,7 +166,7 @@ public class AsignacionDeCarteraEnEscriturasTests
         var serializacion = new SerializacionAltasAcreditacionEmpresaFalsa { AlTomarElCandado = () => alcance.Revocar() };
         var handler = new RestaurarDocumentoCommandHandler(
             documentos, new TenantActualFijo(documento.TenantId), alcance, new ProyectosQueryContextFalso(), unitOfWork,
-            altas, serializacion, alcance);
+            altas, serializacion, alcance, new PublisherFalso());
 
         var resultado = await handler.Handle(new RestaurarDocumentoCommand(documento.Id), CancellationToken.None);
 

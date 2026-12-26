@@ -401,7 +401,8 @@
     {
         if (celda.Resultado.Estado == EstadoCeldaVigencia.Falta) return Textos["VigenciaCeldaFalta"];
         var fecha = _verEmision ? celda.Celda.FechaEmision : celda.Resultado.Fecha;
-        return fecha is { } f ? Corta(f) : Textos["VigenciaCeldaVigente"];
+        if (fecha is { } f) return Corta(f);
+        return celda.Resultado.Estado == EstadoCeldaVigencia.SinConfirmar ? Textos["VigenciaEstadoSinConfirmar"] : Textos["VigenciaCeldaVigente"];
     }
 
     private string TituloDeCelda(CeldaVista celda, VigenciaFilaDto fila)

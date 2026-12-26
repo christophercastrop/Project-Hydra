@@ -2,6 +2,7 @@ using CaeManager.Application.Centros;
 using CaeManager.Application.Common;
 using CaeManager.Application.Documentos;
 using CaeManager.Application.Integraciones;
+using CaeManager.Domain.Centros;
 using CaeManager.Domain.Documentos;
 using Microsoft.EntityFrameworkCore;
 
@@ -28,7 +29,8 @@ public sealed record PasoVisibleGestionAutomatica(
 /// (<see cref="IAlcanceDatosService.ObtenerCentroIdsParaGestionAsync"/>). El rol Cliente (portal) no ve
 /// ninguna: es un artefacto interno de gestión. Un paso de un Centro que no se gestiona no aparece ni cuenta, y
 /// una Gestión sin pasos visibles no aparece (nunca «hay pasos que no puedes ver»). Un acceso o Centro dado de
-/// baja deja de dar paso visible. Bajo RLS: no cruza Tenants.
+/// baja deja de dar paso visible, y también el de un Centro «Sin gestión CAE»: sus acreditaciones se conservan, pero no
+/// son trabajo pendiente, igual que en <c>ObtenerAcreditacionesPorProveedorQuery</c>. Bajo RLS: no cruza Tenants.
 /// </para>
 /// <para>
 /// Ver al Trabajador titular no da a ver su Empresa empleadora: el universo admite su Gestión, pero la cabecera
@@ -62,7 +64,7 @@ public static class PasosVisiblesDeGestionesAutomaticas
         if (empresaIds is not null)
             documentos = documentos.Where(d => d.TrabajadorId != null || empresaIds.Contains(d.EmpresaId!.Value));
 
-        var centros = centrosContext.Centros.AsQueryable();
+        var centros = centrosContext.Centros.Where(c => c.GestionCae != ModalidadGestionCae.SinGestionCae);
         if (centroIds is not null)
             centros = centros.Where(c => centroIds.Contains(c.Id));
 

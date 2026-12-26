@@ -381,6 +381,7 @@ public partial class DocumentosGen2Tests
 
         cut.WaitForAssertion(() => anotadas.Select(c => c.AcreditacionId).Should().BeEquivalentTo([e.AcreditacionNorte, e.AcreditacionSur]));
         anotadas.Should().OnlyContain(c => c.Vigencia == VigenciaEnPlataforma.NoVenceAqui);
+        anotadas.Should().OnlyContain(c => c.SoloSinConfirmar);
         cut.WaitForAssertion(() => mediador.Enviadas.OfType<ObtenerDocumentosQuery>().Count().Should().BeGreaterThan(consultasAntes,
             "tras anotar, el listado se recarga"));
         Toasts().Should().Contain(t => t.TextoAccion == "Deshacer");

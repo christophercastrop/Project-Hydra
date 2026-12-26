@@ -1,5 +1,6 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Documentos.Acreditacion;
+using CaeManager.Application.Documentos.Eventos;
 using CaeManager.Application.Proyectos;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Domain.Common;
@@ -17,10 +18,20 @@ public class RestaurarDocumentoCommandHandler(
     IDocumentoRepository documentoRepositorio, ITenantActual tenantActual, IAlcanceDatosService alcanceDatos,
     IProyectosQueryContext proyectosContext, IUnitOfWork unitOfWork,
     IAltaAcreditacionesPlataformaService altaAcreditaciones, ISerializacionAltasAcreditacionEmpresa serializacionAltas,
-    IInvalidadorAlcance invalidadorAlcance)
+    IInvalidadorAlcance invalidadorAlcance, IPublisher publisher)
     : IRequestHandler<RestaurarDocumentoCommand, Result>
 {
     public async Task<Result> Handle(RestaurarDocumentoCommand request, CancellationToken cancellationToken)
+    {
+        var resultado = await RestaurarAsync(request, cancellationToken);
+        // Después del guardado, igual que en CrearDocumento: puede ser el último documento que le faltaba al expediente de
+        // una Visita, que se sella con la hora de la restauración.
+        if (resultado.EsExitoso)
+            await publisher.Publish(new DocumentacionCambiadaEvent(request.Id), cancellationToken);
+        return resultado;
+    }
+
+    private async Task<Result> RestaurarAsync(RestaurarDocumentoCommand request, CancellationToken cancellationToken)
     {
         // Lo leído aquí solo sirve para rechazar pronto y para saber el propietario, que no cambia.
         var documento = await CargarAsync(request.Id, cancellationToken);

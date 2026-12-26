@@ -167,12 +167,19 @@ function renderizarProveedor(proveedor) {
   listaProveedores.appendChild(detalle);
 }
 
+// A qué Centro va (y por qué canal, si el Centro tiene varios): el mismo
+// documento puede estar pendiente en más de uno. Un servidor anterior no lo manda.
+function destinoDe(documento) {
+  return [documento.centroNombre, documento.canalNombre].filter(Boolean).join(" · ");
+}
+
 function renderizarDocumento(documento, proveedorActivo) {
   const fila = document.createElement("div");
   fila.className = "fila-documento";
 
   const descripcion = document.createElement("span");
   descripcion.textContent = `${documento.propietarioNombre} — ${documento.tipoDocumentoNombre}`;
+  if (destinoDe(documento)) descripcion.textContent += ` (${destinoDe(documento)})`;
   // El backend serializa el enum por nombre (JsonStringEnumConverter, ver
   // Program.cs), nunca por su valor ordinal.
   if (documento.estado === "Rechazada") {
@@ -208,6 +215,7 @@ async function subirAsync(documento, boton, fila) {
     documentoId: documento.documentoId,
     acreditacionId: documento.acreditacionId,
     nombreArchivo: `${documento.tipoDocumentoNombre}.pdf`,
+    destino: destinoDe(documento),
   });
 
   if (!resultado.ok) {

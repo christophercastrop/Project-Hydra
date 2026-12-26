@@ -107,6 +107,7 @@ public static class MarcarAcreditacionSubidaEndpoints
                 or MarcarAcreditacionSubidaCommandHandler.CodigoRechazadaSinVersionNueva
                 or DeshacerSubidaDesdeExtensionCommandHandler.CodigoYaNoSePuedeDeshacer
                 or ConfirmarSubidaDesdeExtensionCommandHandler.CodigoPortalAjeno
+                or ConfirmarSubidaDesdeExtensionCommandHandler.CodigoYaValidada
                 or ConcurrenciaOptimista.CodigoConflicto => StatusCodes.Status409Conflict,
             ConfirmarSubidaDesdeExtensionCommandHandler.CodigoPortalNoDeclarado => StatusCodes.Status400BadRequest,
             _ => StatusCodes.Status404NotFound,

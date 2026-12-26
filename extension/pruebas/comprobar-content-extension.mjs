@@ -648,6 +648,17 @@ let campoPrincipal;
   comprobar("y uno pendiente normal no lleva el aviso",
     textos.includes("Trabajador inventado — Certificado Dokify"), JSON.stringify(textos));
 
+  // El mismo documento puede ir a dos Centros: cada fila dice el suyo, y el canal si llega.
+  textos = await abrirPanelEn("app.dokify.net", [
+    proveedor("Dokify", ["dokify.net"], [
+      { ...documento("c1", "Certificado Dokify"), centroNombre: "Planta Norte", canalNombre: null },
+      { ...documento("c2", "Certificado Dokify"), centroNombre: "Planta Sur", canalNombre: "Obras" },
+    ]),
+  ]);
+  comprobar("cada fila dice a qué Centro va",
+    textos.includes("Trabajador inventado — Certificado Dokify (Planta Norte)")
+      && textos.includes("Trabajador inventado — Certificado Dokify (Planta Sur · Obras)"), JSON.stringify(textos));
+
   // --- Dominios compartidos: gana el más largo y, con empate, se pregunta ---------------------------
   // Sembrados (ProveedorPlataformaCaeSeedData): Twind posee app.twind.io y ctaima.com; Sabentis y Quirón
   // Prevención comparten quironprevencion.com a propósito (el único empate real de hoy).

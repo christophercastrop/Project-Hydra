@@ -481,7 +481,7 @@ async function falloDeEntrega(respuesta) {
 // por gesto de usuario (un "subir todos", un reintento automático en bucle...):
 // es la base del argumento "lo hace el gestor, no un bot" frente a las
 // plataformas externas.
-async function subirDocumento({ documentoId, acreditacionId, nombreArchivo, proveedorElegidoId }, pestanaQueLoPidio, urlDelRemitente) {
+async function subirDocumento({ documentoId, acreditacionId, nombreArchivo, destino, proveedorElegidoId }, pestanaQueLoPidio, urlDelRemitente) {
   // El Tenant del flujo se fija aquí y no se vuelve a mirar: relectura, ticket,
   // archivo y confirmación van al mismo, cambie lo que cambie el popup mientras tanto.
   const flujo = pestanaQueLoPidio ? await tenantDeLaPestana(pestanaQueLoPidio) : await resolverSeleccion();
@@ -572,7 +572,9 @@ async function subirDocumento({ documentoId, acreditacionId, nombreArchivo, prov
   // «Subida» sin más; ahora se deja la acreditación pendiente de confirmar en
   // ESTA pestaña y la página le pregunta «Lo he enviado» / «No lo he enviado».
   // Solo la confirmación llama a TALVEG (confirmarEnvio).
-  await anotarEnvioPendiente(idPestana, acreditacionId, (nombreArchivo || "documento").replace(/\.pdf$/i, ""), tenantDelFlujo);
+  // El destino distingue en la pregunta dos envíos del mismo documento a Centros distintos.
+  const nombreDocumento = (nombreArchivo || "documento").replace(/\.pdf$/i, "");
+  await anotarEnvioPendiente(idPestana, acreditacionId, destino ? `${nombreDocumento} (${destino})` : nombreDocumento, tenantDelFlujo);
   try {
     await chrome.tabs.sendMessage(idPestana, { accion: "pedirConfirmacionEnvio" });
   } catch {

@@ -34,10 +34,10 @@ public class ConfirmarVigenciaAcreditacionCommandHandlerTests
             _acreditaciones.Agregar(Acreditacion);
         }
 
-        public Task<Result<ResultadoAnotacionAcreditacionDto>> AnotarAsync() =>
+        public Task<Result<ResultadoAnotacionAcreditacionDto>> AnotarAsync(bool soloSinConfirmar = false) =>
             new ConfirmarVigenciaAcreditacionCommandHandler(_acreditaciones, _documentos, new AlcanceDatosServiceFalso(),
                     new ProyectosQueryContextFalso(), new CentrosQueryContextFalso(), UnitOfWork)
-                .Handle(new ConfirmarVigenciaAcreditacionCommand(Acreditacion.Id, Nueva), CancellationToken.None);
+                .Handle(new ConfirmarVigenciaAcreditacionCommand(Acreditacion.Id, Nueva, soloSinConfirmar), CancellationToken.None);
     }
 
     [Theory]
@@ -72,6 +72,29 @@ public class ConfirmarVigenciaAcreditacionCommandHandlerTests
 
         r.Error.Codigo.Should().Be("Acreditacion.NoRequerida", "el motivo más preciso va antes que «ya no está validada»");
         m.UnitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    /// <summary>
+    /// El bloque eligió acreditaciones sin vigencia: conserva la que otra persona confirmó con el diálogo abierto. La
+    /// anotación individual sí corrige la que hubiera.
+    /// </summary>
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public async Task El_bloque_solo_anota_las_que_siguen_sin_confirmar(bool soloSinConfirmar, bool yaConfirmada)
+    {
+        var m = new Mundo();
+        var previa = yaConfirmada ? VigenciaEnPlataforma.VenceEl(new DateOnly(2026, 12, 31)) : VigenciaEnPlataforma.SinConfirmar;
+        m.Acreditacion.MarcarAceptada(previa);
+        var seConserva = soloSinConfirmar && yaConfirmada;
+
+        var r = await m.AnotarAsync(soloSinConfirmar);
+
+        r.EsFallido.Should().Be(seConserva);
+        if (seConserva) r.Error.Codigo.Should().Be("Acreditacion.VigenciaYaConfirmada");
+        m.Acreditacion.Vigencia.Should().Be(seConserva ? previa : Nueva);
+        m.UnitOfWork.VecesGuardado.Should().Be(seConserva ? 0 : 1);
     }
 
     [Fact]
