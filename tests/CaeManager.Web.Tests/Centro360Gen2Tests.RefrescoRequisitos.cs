@@ -44,6 +44,38 @@ public partial class Centro360Gen2Tests
             "la relectura es silenciosa: no rehace la ficha entera ni la sustituye por el esqueleto de carga");
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Un_guardado_del_panel_sin_requisitos_leidos_no_deja_la_pestana_como_vacia(bool lecturaFallida)
+    {
+        var id = Guid.NewGuid();
+        var lecturas = new List<TaskCompletionSource>();
+        var mediador = Registrar(new MediatorFalso
+        {
+            Retener = p =>
+            {
+                if (p is not ObtenerDocumentacionRequeridaDeCentroQuery) return null;
+                lecturas.Add(new TaskCompletionSource());
+                return lecturas[^1].Task;
+            }
+        });
+        mediador.Detalles[id] = Detalle(id, "Centro Sur");
+        mediador.Requisitos[id] = [RequisitoDeFormacion(Guid.NewGuid(), bloquea: true)];
+        Services.GetRequiredService<NavigationManager>().NavigateTo($"centros/{id}?pestana=requisitos");
+        var cut = Renderizar(id);
+        if (lecturaFallida)
+            await cut.InvokeAsync(() => lecturas[0].SetException(new InvalidOperationException()));
+
+        await cut.InvokeAsync(() => Services.GetRequiredService<ContextWorkspaceService>()
+            .NotificarEntidadGuardada(EntidadWorkspace.Centro, id));
+
+        lecturas.Should().HaveCount(2);
+        cut.Markup.Should().NotContain("Sin requisitos documentales", "todavía no se sabe qué exige el Centro");
+        await cut.InvokeAsync(() => lecturas[1].SetException(new InvalidOperationException()));
+        cut.Markup.Should().Contain("No se pudo cargar la documentación").And.NotContain("Sin requisitos documentales");
+    }
+
     [Fact]
     public void Requisitos_no_se_recarga_cuando_el_aviso_es_de_otro_Centro_ni_de_otra_entidad()
     {

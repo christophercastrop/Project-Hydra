@@ -48,10 +48,6 @@ public class AutoridadAsignacionesServiceFalso(
         return existentes.Where(permitidos.Contains).ToList();
     }
 
-    public async Task<bool> PuedeModificarAsignacionesDelTrabajadorAsync(
-        Guid trabajadorId, CancellationToken cancellationToken = default) =>
-        (await FiltrarTrabajadoresConAutoridadAsync([trabajadorId], cancellationToken)).Count == 1;
-
     public async Task<IReadOnlyList<Guid>> FiltrarTrabajadoresConAutoridadAsync(
         IReadOnlyList<Guid> trabajadorIds, CancellationToken cancellationToken = default)
     {

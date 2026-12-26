@@ -437,12 +437,12 @@
   <data name="EmpresasProyectoVacio" xml:space="preserve"><value>Aquí apareixeran l’Empresa i les subcontractes amb tècnics al projecte.</value></data>
   <data name="VisitasProyectoVacio" xml:space="preserve"><value>Aquí apareixeran les visites del Centre dins de les dates del projecte.</value></data>
   <data name="EmpresasProyectoVacioTitulo" xml:space="preserve"><value>Sense empreses al projecte</value></data>
-  <data name="VehiculosProyectoVacioTitulo" xml:space="preserve"><value>Sense vehicles assignats</value></data>
+  <data name="VehiculosProyectoVacioTitulo" xml:space="preserve"><value>Sense vehicles d’aquestes Empreses</value></data>
   <data name="VisitasProyectoVacioTitulo" xml:space="preserve"><value>Sense visites en aquest període</value></data>
   <data name="IntroEmpresasProyecto" xml:space="preserve"><value>Empreses amb tècnics al projecte · documentació d’empresa i subcontractes</value></data>
-  <data name="IntroVehiculosProyecto" xml:space="preserve"><value>Vehicles amb accés a {0} per a aquest projecte</value></data>
+  <data name="IntroVehiculosProyecto" xml:space="preserve"><value>Vehicles de les Empreses amb tècnics en aquest projecte. La llista no indica si tenen accés a {0}.</value></data>
   <data name="IntroDocumentosProyecto" xml:space="preserve"><value>Documents propis del projecte</value></data>
-  <data name="IntroVisitasProyecto" xml:space="preserve"><value>Visites del projecte, la més recent primer</value></data>
+  <data name="IntroVisitasProyecto" xml:space="preserve"><value>Visites del Centre durant el projecte, la més recent primer</value></data>
   <data name="AvisoEdicionClienteCentro" xml:space="preserve"><value>El Client i el Centre no es poden canviar després de crear el projecte.</value></data>
   <data name="NotaVisitasProyecto" xml:space="preserve"><value>Una visita no pertany a un projecte. Aquestes són les del mateix Centre dins de les dates del projecte.</value></data>
   <data name="LecturaEmpresasProyectoError" xml:space="preserve"><value>No s’han pogut carregar les Empreses ocupadores.</value></data>
