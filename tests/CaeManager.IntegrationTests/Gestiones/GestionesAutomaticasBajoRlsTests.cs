@@ -755,6 +755,9 @@ public class GestionesAutomaticasBajoRlsTests : IAsyncLifetime
         public Task<Documento?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken = default) =>
             interno.ObtenerPorIdAsync(id, cancellationToken);
 
+        public Task<Documento?> ObtenerPorIdActualizadoAsync(Guid id, CancellationToken cancellationToken = default) =>
+            interno.ObtenerPorIdActualizadoAsync(id, cancellationToken);
+
         public Task<bool> PodriaExistirAsync(Guid id, CancellationToken cancellationToken = default) =>
             interno.PodriaExistirAsync(id, cancellationToken);
 

@@ -95,7 +95,7 @@ public partial class RevisionIaGen2Tests
         cut.WaitForAssertion(() => Boton(cut, TextoAceptar));
 
         disponible = false;
-        await InvocarPrivadoAsync(cut, "CargarAsync", true);
+        await InvocarPrivadoAsync(cut, "CargarAsync", true, null);
 
         cut.WaitForAssertion(() => cut.FindAll("[data-testid=revision-ia-sin-archivo]").Should().ContainSingle());
         TextosDeBotones(cut).Should().NotContain(TextoAceptar, "el archivo se fue del almacén entre una carga y otra");
@@ -125,7 +125,7 @@ public partial class RevisionIaGen2Tests
         var cut = Renderizar(mediador);
         await inicio.Task.WaitAsync(TimeSpan.FromSeconds(10));
 
-        await InvocarPrivadoAsync(cut, "CargarAsync", true);
+        await InvocarPrivadoAsync(cut, "CargarAsync", true, null);
         mediador.Enviadas.OfType<ObtenerRevisionesIaPendientesQuery>().Should().HaveCount(2);
         mediador.Enviadas.OfType<ComprobarArchivoRevisionIaQuery>().Should().ContainSingle(
             "la comprobación de la misma revisión sigue en vuelo durante la recarga");

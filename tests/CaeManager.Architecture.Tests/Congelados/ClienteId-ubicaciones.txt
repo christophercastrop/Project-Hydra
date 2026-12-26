@@ -661,3 +661,7 @@ src/CaeManager.Infrastructure/Inbound/Persistence/ContratoAccesoConfiguration.cs
 # Clientes visibles (ObtenerClienteIdsVisiblesAsync), el mismo criterio que el contrato de acceso: al escribir y al leer
 # las exigencias de un Cliente empresarial.
 src/CaeManager.Application/Inbound/Requisitos/PlantillaRequisitosAutorizacion.cs :: ObtenerClienteIdsVisiblesAsync = 2
+
+# Relación Empresarial vigente ya guardada por otra persona: el guardado compara el par por la posición cliente de la arista
+# (RelacionEmpresarial.ClienteId, el nombre canónico del modelo); sin nombre ni columna nuevos.
+src/CaeManager.Infrastructure/Persistence/CaeManagerDbContext.cs :: ClienteId = 3

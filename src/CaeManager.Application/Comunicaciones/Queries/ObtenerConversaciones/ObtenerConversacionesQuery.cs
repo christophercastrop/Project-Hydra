@@ -8,6 +8,7 @@ using CaeManager.Application.Integraciones;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Application.Visitas;
 using CaeManager.Domain.Centros;
+using CaeManager.Domain.Common;
 using CaeManager.Domain.Comunicaciones;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -17,7 +18,7 @@ namespace CaeManager.Application.Comunicaciones.Queries.ObtenerConversaciones;
 /// <summary>
 /// Filtros de la bandeja compartida (ver Project-Hydra-Negocio/tecnico/ARQUITECTURA-INTEGRACIONES.md § 12.6,
 /// pantalla "Bandeja"). <see cref="Anio"/>/<see cref="Mes"/> van juntos (mes
-/// concreto de un año) porque la pantalla ofrece un único selector de mes, no
+/// concreto de un año, en fecha peninsular: <see cref="DiaDeNegocio"/>) porque la pantalla ofrece un único selector de mes, no
 /// un rango de fechas libre. <see cref="SoloAsignadasAMi"/> usa
 /// <see cref="ICurrentUserService"/> para resolver "a mí" — no recibe el
 /// usuario como parámetro para que el Command no pueda usarse para consultar
@@ -242,9 +243,22 @@ public class ObtenerConversacionesQueryHandler(
         if (request.Canal is not null)
             consulta = consulta.Where(c => c.Canal == request.Canal);
 
-        if (request.Anio is not null && request.Mes is not null)
-            consulta = consulta.Where(c =>
-                c.FechaUltimoMensajeUtc.Year == request.Anio && c.FechaUltimoMensajeUtc.Month == request.Mes);
+        if (request.Anio is { } anio && request.Mes is { } mes)
+        {
+            // El mes es el peninsular, el mismo con que la tabla pinta la fecha. Llega de la URL sin validar: un mes que no
+            // existe no tiene conversaciones.
+            if (anio is > 1 and < 9999 && mes is >= 1 and <= 12)
+            {
+                var primerDia = new DateOnly(anio, mes, 1);
+                var desdeUtc = DiaDeNegocio.InicioEnUtc(primerDia);
+                var hastaUtc = DiaDeNegocio.InicioEnUtc(primerDia.AddMonths(1));
+                consulta = consulta.Where(c => c.FechaUltimoMensajeUtc >= desdeUtc && c.FechaUltimoMensajeUtc < hastaUtc);
+            }
+            else
+            {
+                consulta = consulta.Where(c => false);
+            }
+        }
 
         if (request.ClienteId is not null)
             consulta = consulta.Where(c => c.ClienteId == request.ClienteId);
@@ -327,6 +341,7 @@ public class ObtenerConversacionesQueryHandler(
 
         // Conversacion.ClienteId es un Empresa.Id desde F3b (AsignarClienteConversacionCommand
         // resuelve el Cliente vía IEmpresaRepository): "Cliente" es una Empresa contraparte.
+        // En el orden, el Id desempata: a igual fecha, sin él una conversación podría salir en dos páginas y otra en ninguna. Descendente, como la vista unificada.
         var conversaciones = await (
             from c in consulta
             join cliente in empresasContext.Empresas on c.ClienteId equals cliente.Id into clientesUnidos
@@ -337,7 +352,7 @@ public class ObtenerConversacionesQueryHandler(
                 // los buzones personales de otros Gestores CAE).
             join conexion in integracionesContext.ConexionesIntegracion on c.ConexionIntegracionId equals conexion.Id into conexionesUnidas
             from conexion in conexionesUnidas.DefaultIfEmpty()
-            orderby c.FechaUltimoMensajeUtc descending
+            orderby c.FechaUltimoMensajeUtc descending, c.Id descending
             select new
             {
                 c.Id,

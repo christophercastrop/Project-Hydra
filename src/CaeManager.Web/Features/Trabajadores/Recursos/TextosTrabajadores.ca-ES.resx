@@ -411,6 +411,12 @@
   <data name="DocumentosPendientesVarios" xml:space="preserve">
     <value>{0} documents pendents</value>
   </data>
+  <data name="ReclamarPlazoPropio" xml:space="preserve">
+    <value>{0}: venciment {1}</value>
+  </data>
+  <data name="ReclamarPlazoDelCentro" xml:space="preserve">
+    <value>{0}: venciment {1}, segons el termini del Centre {2}</value>
+  </data>
   <data name="PestanaOperacion" xml:space="preserve">
     <value>Operación</value>
   </data>

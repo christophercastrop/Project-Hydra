@@ -86,6 +86,7 @@ public class Subcontrata360PaginaTests : BunitContext
     private sealed class MediatorFalso : IMediator
     {
         public SubcontrataDetalleDto? Detalle { get; set; }
+        public List<ClienteSelectorDto> ClientesDelSelector { get; } = [];
         public FraccionCumplimiento? Cumplimiento { get; set; }
         public List<TrabajadorDocumentacionSubcontrataDto> Trabajadores { get; set; } = [];
         public SupervisionSubcontrataDto Supervision { get; set; } = new([], []);
@@ -137,7 +138,7 @@ public class Subcontrata360PaginaTests : BunitContext
             ObtenerSubcontrataPorIdQuery => Detalle,
             ObtenerDocumentosQuery q => new ResultadoPaginado<DocumentoListaDto>(DocumentosGestion.Skip((q.Pagina - 1) * q.TamanoPagina).Take(q.TamanoPagina).ToList(), DocumentosGestion.Count, q.Pagina, q.TamanoPagina),
             ObtenerCumplimientoSubcontrataQuery => Cumplimiento,
-            ObtenerClientesParaSelectorQuery => (IReadOnlyList<ClienteSelectorDto>)[],
+            ObtenerClientesParaSelectorQuery => (IReadOnlyList<ClienteSelectorDto>)ClientesDelSelector,
             // Los catálogos del formulario de documento al abrirlo desde una subfila.
             ObtenerTrabajadoresParaSelectorQuery => (IReadOnlyList<TrabajadorSelectorDto>)[],
             ObtenerTiposDocumentoQuery q => (IReadOnlyList<TipoDocumentoListaDto>)TiposCatalogo.Where(t => q.AmbitoAplicacion is null || t.AmbitoAplicacion == q.AmbitoAplicacion).ToList(),
@@ -916,6 +917,32 @@ public class Subcontrata360PaginaTests : BunitContext
         await cut.InvokeAsync(workspace.CerrarAsync);
         cut.WaitForAssertion(() => cut.Find(".pestanas-boton-activa").TextContent.Should().StartWith("Plataformas"));
         cut.FindAll("[data-gestion-documental]").Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// En el panel se cambian los Clientes empresariales de la Subcontrata: al cerrarlo, la ficha enseña sus nombres y vuelve a
+    /// pedir los Centros en los que se puede verificar.
+    /// </summary>
+    [Fact]
+    public async Task Al_cerrar_el_panel_la_ficha_ensena_las_relaciones_nuevas_y_relee_la_supervision()
+    {
+        ClienteSelectorDto anterior = new(Guid.NewGuid(), "Refrielectric S.A."), nuevo = new(Guid.NewGuid(), "Talleres Arrasate S.Coop.");
+        var m = Montar(ajustar: x =>
+        {
+            x.ClientesDelSelector.AddRange([anterior, nuevo]);
+            x.Detalle = Detalle() with { ClienteIds = [anterior.Id] };
+        });
+        var cut = Renderizar("?pestana=ficha");
+        cut.Markup.Should().Contain(anterior.RazonSocial);
+        var lecturas = m.Enviadas.OfType<ObtenerSupervisionSubcontrataQuery>().Count();
+        var workspace = Services.GetRequiredService<ContextWorkspaceService>();
+        await cut.InvokeAsync(() => workspace.AbrirAsync(EntidadWorkspace.Subcontrata, SubcontrataId, "Transportes", "informacion"));
+
+        m.Detalle = m.Detalle! with { ClienteIds = [nuevo.Id] };
+        await cut.InvokeAsync(workspace.CerrarAsync);
+
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain(nuevo.RazonSocial).And.NotContain(anterior.RazonSocial));
+        cut.WaitForAssertion(() => m.Enviadas.OfType<ObtenerSupervisionSubcontrataQuery>().Should().HaveCount(lecturas + 1));
     }
 
     [Fact]
