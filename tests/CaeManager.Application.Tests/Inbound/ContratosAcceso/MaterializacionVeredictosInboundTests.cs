@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 using CaeManager.Application.Inbound.ContratosAcceso.LecturaInbound;
+using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerLecturaInbound;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
 using FluentAssertions;
@@ -18,7 +19,8 @@ public partial class EvidenciasInboundTests
         new InvalidDataException("El archivo no supera la verificación de integridad."),
         new CryptographicException("clave no disponible"),
         new IOException("lectura interrumpida"),
-        new UnauthorizedAccessException("sin permiso sobre el archivo")
+        new UnauthorizedAccessException("sin permiso sobre el archivo"),
+        new DirectoryNotFoundException("sin la carpeta del Tenant")
     };
 
     [Theory]
@@ -42,6 +44,51 @@ public partial class EvidenciasInboundTests
 
         despues.Valor.Should().Be(1);
         primero.Estado.Should().Be(EstadoVeredictoInbound.Materializado);
+    }
+
+    [Fact]
+    public async Task Un_archivo_que_falta_descarta_su_veredicto_y_se_aplican_los_demas()
+    {
+        var primero = VeredictoVencidoDeOtroDocumento(Ahora.AddSeconds(-40));
+        var segundo = VeredictoEnVentana(Ahora.AddSeconds(-30));
+        var originales = new OriginalesConPrimerFallo(_originales, new FileNotFoundException());
+
+        var resultado = await Materializar(Ahora, registrar: RegistrarCon(originales))
+            .Handle(new MaterializarVeredictosInboundCommand(), CancellationToken.None);
+
+        resultado.Valor.Should().Be(1);
+        primero.Estado.Should().Be(EstadoVeredictoInbound.Descartado);
+        segundo.Estado.Should().Be(EstadoVeredictoInbound.Materializado);
+    }
+
+    public static TheoryData<Exception> AperturasQueNoLlegan => new()
+    {
+        new FileNotFoundException(),
+        new DirectoryNotFoundException(),
+        new UnauthorizedAccessException()
+    };
+
+    /// <summary>Quien decide en la pantalla recibe la misma respuesta en los tres casos, y no se guarda nada.</summary>
+    [Theory]
+    [MemberData(nameof(AperturasQueNoLlegan))]
+    public async Task Sin_poder_abrir_el_original_las_decisiones_en_pantalla_responden_sin_archivo(Exception fallo)
+    {
+        var lote = await ProponerAsync(OtroCentro().Id);
+        _originales.Fallo = fallo;
+
+        (await Registrar().Handle(Comando(), CancellationToken.None)).Error.Should().Be(EvidenciaInboundErrores.OriginalSinArchivo);
+        (await RegistrarVeredicto().Handle(ComandoVeredicto(), CancellationToken.None)).Error.Should().Be(EvidenciaInboundErrores.OriginalSinArchivo);
+        (await new ObtenerArchivoParaValidarInboundQueryHandler(_contratos, Alcance(_cliente), Gestor(), _lector, _originales,
+            new AutorizacionInboundQuePermite()).Handle(new(_contrato.Id, _documento), CancellationToken.None)).Should().BeNull();
+
+        // El lote abre el original dos veces: la segunda, con las filas bloqueadas.
+        _originales.Fallo = null;
+        _serializacionFechas.AntesDeBloquear = () => _originales.Fallo = fallo;
+        (await RegistroLote().Handle(lote, CancellationToken.None)).Error.Should().Be(EvidenciaInboundErrores.OriginalSinArchivo);
+
+        _veredictos.Lista.Should().BeEmpty();
+        _repositorio.Agregadas.Should().BeEmpty();
+        _almacen.Guardados.Should().BeEmpty();
     }
 
     [Fact]

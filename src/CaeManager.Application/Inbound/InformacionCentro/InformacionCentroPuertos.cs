@@ -79,7 +79,8 @@ public interface IAlmacenInformacionCentroInbound
 {
     /// <summary>
     /// El contenido descifrado con la clave del Tenant TCE de la versión. <see cref="FileNotFoundException"/> si el Tenant
-    /// está vacío, si la referencia no es de su carpeta (<see cref="ClavesDeAlmacen.EsDeLaCarpetaDelTenant"/>) o si no existe.
+    /// está vacío, si la referencia no es de su carpeta (<see cref="ClavesDeAlmacen.EsDeLaCarpetaDelTenant"/>) o si no existe. Sin
+    /// la carpeta o sin permiso, los demás fallos de <see cref="AperturaDeArchivo.NoLlegoAAbrirse"/>.
     /// </summary>
     Task<Stream> AbrirAsync(ArchivoInformacionCentroDto archivo, CancellationToken cancellationToken = default);
 }

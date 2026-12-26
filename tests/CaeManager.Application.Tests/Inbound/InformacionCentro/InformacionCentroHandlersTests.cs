@@ -913,6 +913,11 @@ public class InformacionCentroHandlersTests : IDisposable
         conOtraHuella.Abiertos.Single().Cerrado.Should().BeTrue("un flujo que no se sirve se cierra y devuelve su reserva");
         (await Handler(new LectorFalso { Archivo = archivo with { HuellaSha256 = Huella(Pdf) } }, new AlmacenInformacionFalso(null))
             .Handle(new DescargarInformacionCentroTecQuery(Guid.NewGuid()), CancellationToken.None)).Should().BeNull("el almacén no lo encuentra");
+        foreach (var fallo in new Exception[] { new DirectoryNotFoundException(), new UnauthorizedAccessException() })
+        {
+            (await Handler(new LectorFalso { Archivo = archivo with { HuellaSha256 = Huella(Pdf) } }, new AlmacenInformacionFalso(null) { Fallo = fallo })
+                .Handle(new DescargarInformacionCentroTecQuery(Guid.NewGuid()), CancellationToken.None)).Should().BeNull("el almacén no llega a abrirlo");
+        }
         var sinArchivo = new AlmacenInformacionFalso(Pdf);
         (await Handler(new LectorFalso(), sinArchivo).Handle(new DescargarInformacionCentroTecQuery(Guid.NewGuid()), CancellationToken.None))
             .Should().BeNull("la función no la da: fuera de alcance, sustituida o inexistente");
@@ -1063,18 +1068,19 @@ public class InformacionCentroHandlersTests : IDisposable
         }
     }
 
-    /// <summary>Con contenido null, el almacén no tiene el archivo (como el real, <see cref="FileNotFoundException"/>).</summary>
+    /// <summary>Con contenido null, lanza <see cref="Fallo"/>: si no se dice otro, el del almacén real sin el archivo.</summary>
     private sealed class AlmacenInformacionFalso(byte[]? contenido) : IAlmacenInformacionCentroInbound
     {
         public List<ArchivoInformacionCentroDto> Aperturas { get; } = [];
         public List<FlujoQueAvisa> Abiertos { get; } = [];
         public bool Posicionable { get; init; } = true;
+        public Exception Fallo { get; init; } = new FileNotFoundException("No encontramos el archivo solicitado.");
 
         public Task<Stream> AbrirAsync(ArchivoInformacionCentroDto archivo, CancellationToken cancellationToken = default)
         {
             Aperturas.Add(archivo);
             if (contenido is null)
-                throw new FileNotFoundException("No encontramos el archivo solicitado.");
+                throw Fallo;
             var flujo = new FlujoQueAvisa(contenido, Posicionable);
             Abiertos.Add(flujo);
             return Task.FromResult<Stream>(flujo);

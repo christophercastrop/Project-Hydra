@@ -4,6 +4,7 @@ using System.Data.Common;
 using System.Runtime.ExceptionServices;
 using System.Security.Cryptography;
 using CaeManager.Application.Common;
+using CaeManager.Application.Common.Archivos;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
 using CaeManager.Application.Inbound.ContratosAcceso.LecturaInbound;
@@ -233,7 +234,7 @@ public partial class RegistrarVeredictoInboundCommandHandler(
             var contenido = await OriginalesInbound.LeerAsync(almacenOriginales, archivo, cancellationToken);
             huella = Convert.ToHexString(SHA256.HashData(contenido)).ToLowerInvariant();
         }
-        catch (FileNotFoundException)
+        catch (Exception error) when (AperturaDeArchivo.NoLlegoAAbrirse(error))
         {
             return Result.Fallo<OriginalPreparado>(EvidenciaInboundErrores.OriginalSinArchivo);
         }

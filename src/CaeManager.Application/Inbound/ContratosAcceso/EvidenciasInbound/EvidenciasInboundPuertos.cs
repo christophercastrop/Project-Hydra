@@ -37,7 +37,8 @@ public interface IAlmacenOriginalesInbound
 {
     /// <summary>
     /// El contenido descifrado del original. <see cref="FileNotFoundException"/> si no tiene referencia, si la referencia
-    /// no es de la carpeta de <see cref="ArchivoInboundDto.TenantPropietarioId"/> o si no existe.
+    /// no es de la carpeta de <see cref="ArchivoInboundDto.TenantPropietarioId"/> o si no existe. Sin la carpeta o sin permiso,
+    /// los fallos de <see cref="AperturaDeArchivo.NoLlegoAAbrirse"/> que son del almacén y no del original.
     /// </summary>
     Task<Stream> AbrirOriginalAsync(ArchivoInboundDto archivo, CancellationToken cancellationToken = default);
 }
