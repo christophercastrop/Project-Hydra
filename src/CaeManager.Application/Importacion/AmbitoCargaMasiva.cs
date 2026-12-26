@@ -261,4 +261,12 @@ public static class ErroresCargaMasiva
     public static readonly Error AmbitoCambiadoAlConfirmar = Error.Crear(
         "Importacion.AmbitoCambiadoAlConfirmar",
         "Las empresas que tienes asignadas han cambiado mientras se confirmaba la carga y parte de lo que el archivo escribe ha quedado fuera de tu ámbito: no se ha escrito nada. Vuelve a cargar el archivo.");
+
+    /// <summary>
+    /// Una Empresa de un Centro nuevo del archivo, titular o no, se dio de baja mientras la carga esperaba el candado de su
+    /// guardado. No se escribe nada.
+    /// </summary>
+    public static readonly Error EmpresaDadaDeBajaAlConfirmar = Error.Crear(
+        "Importacion.EmpresaDadaDeBajaAlConfirmar",
+        "Una de las empresas de los centros nuevos del archivo se ha dado de baja mientras se confirmaba la carga: no se ha escrito nada. Revisa el archivo y vuelve a cargarlo.");
 }

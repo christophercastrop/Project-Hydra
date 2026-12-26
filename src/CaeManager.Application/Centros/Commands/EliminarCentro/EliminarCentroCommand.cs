@@ -1,5 +1,6 @@
 using CaeManager.Application.Asignaciones;
 using CaeManager.Application.Common;
+using CaeManager.Application.Documentos.Acreditacion;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Domain.Asignaciones;
 using CaeManager.Domain.Centros;
@@ -16,10 +17,23 @@ public class EliminarCentroCommandHandler(
     IAsignacionRepository asignaciones,
     IAlcanceDatosService alcanceDatos,
     IUnitOfWork unitOfWork,
-    ICurrentUserService currentUserService)
+    ICurrentUserService currentUserService,
+    ISerializacionAltasAcreditacionEmpresa serializacionAltas,
+    IInvalidadorAlcance invalidadorAlcance)
     : IRequestHandler<EliminarCentroCommand, Result>
 {
-    public async Task<Result> Handle(EliminarCentroCommand request, CancellationToken cancellationToken)
+    /// <summary>
+    /// Bajo el mismo candado que crear o reabrir una Asignación (<see cref="ISerializacionAltasAcreditacionEmpresa"/>): las que
+    /// se cierran aquí son todas las que el Centro tiene al confirmar.
+    /// </summary>
+    public Task<Result> Handle(EliminarCentroCommand request, CancellationToken cancellationToken) =>
+        serializacionAltas.EjecutarAsync(ct =>
+        {
+            invalidadorAlcance.Invalidar();
+            return EliminarAsync(request, ct);
+        }, cancellationToken);
+
+    private async Task<Result> EliminarAsync(EliminarCentroCommand request, CancellationToken cancellationToken)
     {
         var centro = await repositorio.ObtenerPorIdAsync(request.Id, cancellationToken);
         // Alcance de gestión, no de lectura — ver IAlcanceDatosService.ObtenerCentroIdsParaGestionAsync.

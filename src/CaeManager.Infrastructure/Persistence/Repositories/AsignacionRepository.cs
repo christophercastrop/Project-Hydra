@@ -51,9 +51,8 @@ public class AsignacionRepository(CaeManagerDbContext dbContext) : IAsignacionRe
 
     public async Task<IReadOnlyList<Asignacion>> ObtenerActivasPorCentroAsync(
         Guid centroId, CancellationToken cancellationToken = default) =>
-        await dbContext.Asignaciones
-            .Where(a => a.CentroId == centroId && a.FechaBaja == null)
-            .ToListAsync(cancellationToken);
+        await dbContext.ListarActualesAsync(
+            dbContext.Asignaciones, a => a.CentroId == centroId && a.FechaBaja == null, cancellationToken);
 
     public async Task<IReadOnlyList<Asignacion>> ObtenerActivasPorTrabajadorAsync(
         Guid trabajadorId, CancellationToken cancellationToken = default) =>

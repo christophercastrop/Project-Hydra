@@ -57,7 +57,8 @@ public class CierreDeAsignacionesEnBorradoTests
         var asignacion = Asignar(asignaciones, Guid.NewGuid(), centro.Id);
         var unitOfWork = new UnitOfWorkFalso();
         var handler = new EliminarCentroCommandHandler(
-            centros, asignaciones, new AlcanceDatosServiceFalso(), unitOfWork, new CurrentUserServiceFalso(Guid.NewGuid()));
+            centros, asignaciones, new AlcanceDatosServiceFalso(), unitOfWork, new CurrentUserServiceFalso(Guid.NewGuid()),
+            new CaeManager.Application.Tests.Documentos.SerializacionAltasAcreditacionEmpresaFalsa(), new CaeManager.Application.Common.InvalidadorAlcanceInerte());
 
         var resultado = await handler.Handle(new EliminarCentroCommand(centro.Id), CancellationToken.None);
 
@@ -78,7 +79,8 @@ public class CierreDeAsignacionesEnBorradoTests
         var ajena = Asignar(asignaciones, Guid.NewGuid(), otroCentro.Id);
         var unitOfWork = new UnitOfWorkFalso();
         var handler = new EliminarCentroCommandHandler(
-            centros, asignaciones, new AlcanceDatosServiceFalso(), unitOfWork, new CurrentUserServiceFalso(Guid.NewGuid()));
+            centros, asignaciones, new AlcanceDatosServiceFalso(), unitOfWork, new CurrentUserServiceFalso(Guid.NewGuid()),
+            new CaeManager.Application.Tests.Documentos.SerializacionAltasAcreditacionEmpresaFalsa(), new CaeManager.Application.Common.InvalidadorAlcanceInerte());
 
         await handler.Handle(new EliminarCentroCommand(centro.Id), CancellationToken.None);
 
@@ -98,7 +100,8 @@ public class CierreDeAsignacionesEnBorradoTests
         var unitOfWork = new UnitOfWorkFalso();
         var alcance = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, centroIdsVisibles: []);
         var handler = new EliminarCentroCommandHandler(
-            centros, asignaciones, alcance, unitOfWork, new CurrentUserServiceFalso(Guid.NewGuid()));
+            centros, asignaciones, alcance, unitOfWork, new CurrentUserServiceFalso(Guid.NewGuid()),
+            new CaeManager.Application.Tests.Documentos.SerializacionAltasAcreditacionEmpresaFalsa(), new CaeManager.Application.Common.InvalidadorAlcanceInerte());
 
         var resultado = await handler.Handle(new EliminarCentroCommand(centro.Id), CancellationToken.None);
 
@@ -120,7 +123,8 @@ public class CierreDeAsignacionesEnBorradoTests
         var unaDelSegundo = Asignar(asignaciones, Guid.NewGuid(), segundo.Id);
         var unitOfWork = new UnitOfWorkFalso();
         var handler = new EliminarCentrosCommandHandler(
-            centros, asignaciones, new AlcanceDatosServiceFalso(), unitOfWork, new CurrentUserServiceFalso(Guid.NewGuid()));
+            centros, asignaciones, new AlcanceDatosServiceFalso(), unitOfWork, new CurrentUserServiceFalso(Guid.NewGuid()),
+            new CaeManager.Application.Tests.Documentos.SerializacionAltasAcreditacionEmpresaFalsa(), new CaeManager.Application.Common.InvalidadorAlcanceInerte());
 
         var resultado = await handler.Handle(
             new EliminarCentrosCommand([primero.Id, segundo.Id]), CancellationToken.None);

@@ -62,6 +62,9 @@ public interface ILimiteEmpresaPropia
     /// el alta y la restauración de sus Vehículos, las escrituras de los Centros propios y la restauración de cualquier Centro
     /// (<c>BajaDeEmpresa</c>).
     /// </para>
+    /// <para>
+    /// También el alta de cualquier otro Centro, a mano o en una importación.
+    /// </para>
     /// </summary>
     Task<Result> SerializarAsync(Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken = default);
 }

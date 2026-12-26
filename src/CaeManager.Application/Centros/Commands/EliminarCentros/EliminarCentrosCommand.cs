@@ -1,6 +1,7 @@
 using CaeManager.Application.Clientes.Commands.EliminarClientes;
 using CaeManager.Application.Asignaciones;
 using CaeManager.Application.Common;
+using CaeManager.Application.Documentos.Acreditacion;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Domain.Asignaciones;
 using CaeManager.Domain.Centros;
@@ -24,10 +25,25 @@ public class EliminarCentrosCommandHandler(
     IAsignacionRepository asignaciones,
     IAlcanceDatosService alcanceDatos,
     IUnitOfWork unitOfWork,
-    ICurrentUserService currentUserService)
+    ICurrentUserService currentUserService,
+    ISerializacionAltasAcreditacionEmpresa serializacionAltas,
+    IInvalidadorAlcance invalidadorAlcance)
     : IRequestHandler<EliminarCentrosCommand, Result<ResultadoEliminacionLoteDto>>
 {
+    /// <summary>El lote entero va bajo un solo candado, el mismo que en EliminarCentroCommand.</summary>
     public async Task<Result<ResultadoEliminacionLoteDto>> Handle(EliminarCentrosCommand request, CancellationToken cancellationToken)
+    {
+        Result<ResultadoEliminacionLoteDto>? detalle = null;
+        var resultado = await serializacionAltas.EjecutarAsync(async ct =>
+        {
+            invalidadorAlcance.Invalidar();
+            detalle = await EliminarAsync(request, ct);
+            return detalle;
+        }, cancellationToken);
+        return resultado.EsExitoso ? detalle! : Result.Fallo<ResultadoEliminacionLoteDto>(resultado.Error);
+    }
+
+    private async Task<Result<ResultadoEliminacionLoteDto>> EliminarAsync(EliminarCentrosCommand request, CancellationToken cancellationToken)
     {
         // Auditoría Módulo 5, hallazgo crítico 7/9 — ver EliminarCentroCommand.
         var usuarioId = await currentUserService.ObtenerUsuarioActualIdAsync();

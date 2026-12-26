@@ -11,7 +11,7 @@ namespace CaeManager.Application.Documentos.Acreditacion;
 /// Documento de Empresa (RestaurarCentro, RestaurarDocumento) y crear o reabrir una Asignación (CrearAsignacion,
 /// CrearAsignaciones, ReactivarAsignacion, EjecutarImportacion con una hoja de Asignaciones, CrearVisita con
 /// AsignarYCrearGestiones). Revisión Codex de la PR
-/// #2074, ronda 3, hallazgos 2 a 4.
+/// #2074, ronda 3, hallazgos 2 a 4. También la baja de un Centro (EliminarCentro, EliminarCentros), que cierra sus Asignaciones.
 ///
 /// <para>
 /// Sin ella, las dos altas simultáneas leen antes de que la otra confirme: el Documento no ve el acceso nuevo, el acceso
