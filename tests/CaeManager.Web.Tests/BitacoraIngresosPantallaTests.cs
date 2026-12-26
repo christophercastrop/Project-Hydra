@@ -483,6 +483,7 @@ public class BitacoraIngresosPantallaTests : BunitContext
         cut.Find("[data-pieza=error-rango-amplio]").TextContent.Should().Be("El rango no puede abarcar más de 366 días. Acerca Desde y Hasta.");
         cut.FindAll("tbody tr").Should().BeEmpty();
         cut.FindAll("a[download]").Should().BeEmpty();
+        cut.FindComponent<CabeceraListado>().Instance.Menu.Should().BeNull("tampoco se ofrece el CSV");
         mediador.Enviadas.OfType<ObtenerBitacoraIngresosQuery>().Count().Should().Be(consultas);
     }
 
@@ -493,8 +494,8 @@ public class BitacoraIngresosPantallaTests : BunitContext
         var cut = Cargada();
         var consultas = mediador.Enviadas.OfType<ObtenerBitacoraIngresosQuery>().Count();
 
-        await Cambiar(cut, () => Campo(cut, "Desde").Instance.ValorChanged.InvokeAsync("2026-11-20"));
-        await Cambiar(cut, () => Campo(cut, "Hasta").Instance.ValorChanged.InvokeAsync("2026-11-01"));
+        await Cambiar(cut, () => Campo(cut, "Desde").Instance.ValorChanged.InvokeAsync(BitacoraIngresosUi.Dia(DiaDeNegocio.Hoy().AddDays(-10))));
+        await Cambiar(cut, () => Campo(cut, "Hasta").Instance.ValorChanged.InvokeAsync(BitacoraIngresosUi.Dia(DiaDeNegocio.Hoy().AddDays(-20))));
 
         cut.Find("[data-pieza=error-rango]").TextContent.Should().Contain("Desde no puede ser posterior a Hasta");
         cut.FindAll("tbody tr").Should().BeEmpty();
@@ -523,20 +524,21 @@ public class BitacoraIngresosPantallaTests : BunitContext
     {
         var mediador = Preparar([Ingreso("Ana Pérez", DateTime.UtcNow, null)], total: 75);
         var cut = Cargada();
+        var desde = DiaDeNegocio.Hoy().AddDays(-55);
         await Cambiar(cut, () => Buscador(cut).Instance.ValorChanged.InvokeAsync("ana"));
         await Cambiar(cut, () => Pastilla(cut, "Centro").Instance.ValorChanged.InvokeAsync(CentroId.ToString()));
-        await Cambiar(cut, () => Campo(cut, "Desde").Instance.ValorChanged.InvokeAsync("2026-11-01"));
+        await Cambiar(cut, () => Campo(cut, "Desde").Instance.ValorChanged.InvokeAsync(BitacoraIngresosUi.Dia(desde)));
         await Cambiar(cut, () => cut.FindComponent<PaginadorSimple>().Instance.PaginaActualChanged.InvokeAsync(3));
         var etiquetas = cut.FindComponents<ChipFiltro>().Select(c => c.Instance.Etiqueta ?? string.Empty).ToList();
         etiquetas.Should().HaveCount(3);
         etiquetas.Should().ContainSingle(e => e.Contains("Planta Zaragoza Norte"), "el chip del Centro enseña su nombre, no su identificador");
-        etiquetas.Should().ContainSingle(e => e.Contains("01/11/2026"), "el chip de la fecha enseña el día como la columna Fecha");
+        etiquetas.Should().ContainSingle(e => e.Contains(BitacoraIngresosUi.DiaLegible(desde)), "el chip de la fecha enseña el día como la columna Fecha");
 
         var chipCentro = cut.FindComponents<ChipFiltro>().Single(c => (c.Instance.Etiqueta ?? string.Empty).Contains("Planta Zaragoza Norte"));
         await Cambiar(cut, () => chipCentro.Instance.OnQuitar.InvokeAsync());
 
         mediador.UltimaConsulta.Should().Be(new ObtenerBitacoraIngresosQuery(
-            Trabajador: "ana", Desde: new DateOnly(2026, 11, 1), Hasta: HastaPorDefecto, Pagina: 1, TamanoPagina: 20, ConRecuentos: true));
+            Trabajador: "ana", Desde: desde, Hasta: HastaPorDefecto, Pagina: 1, TamanoPagina: 20, ConRecuentos: true));
         cut.FindComponents<ChipFiltro>().Select(c => c.Instance.Etiqueta ?? string.Empty).Should().HaveCount(2)
             .And.NotContain(e => e.Contains("Planta Zaragoza Norte"));
     }
@@ -624,7 +626,7 @@ public class BitacoraIngresosPantallaTests : BunitContext
         Preparar([Ingreso("Ana Pérez", DateTime.UtcNow, null)]);
         var cut = Cargada();
         await Cambiar(cut, () => Buscador(cut).Instance.ValorChanged.InvokeAsync("ana"));
-        await Cambiar(cut, () => Campo(cut, "Desde").Instance.ValorChanged.InvokeAsync("2026-11-01"));
+        await Cambiar(cut, () => Campo(cut, "Desde").Instance.ValorChanged.InvokeAsync(BitacoraIngresosUi.Dia(DiaDeNegocio.Hoy().AddDays(-55))));
 
         cut.Find("button[aria-haspopup=menu]").Click();
         var csv = cut.FindAll("a").Select(a => a.GetAttribute("href")).First(h => h is not null && h.StartsWith(BitacoraIngresosEndpoints.RutaCsv, StringComparison.Ordinal))!;
@@ -683,6 +685,29 @@ public class BitacoraIngresosPantallaTests : BunitContext
         cut.Find("[data-pieza=rango-resumen]").TextContent.Should().Contain("02/11/2026").And.Contain("13/11/2026").And.Contain("10");
         mediador.Enviadas.OfType<ObtenerInformePermanenciaQuery>().Last().Should().Be(
             new ObtenerInformePermanenciaQuery(new DateOnly(2026, 11, 2), new DateOnly(2026, 11, 13)));
+    }
+
+    [Fact]
+    public async Task El_resumen_admite_un_rango_que_el_listado_rechaza_y_al_volver_al_listado_se_avisa_de_nuevo()
+    {
+        var mediador = PrepararInforme();
+        var cut = Cargada();
+        var desde = DiaDeNegocio.Hoy().AddDays(-400);
+        await Cambiar(cut, () => Campo(cut, "Desde").Instance.ValorChanged.InvokeAsync(BitacoraIngresosUi.Dia(desde)));
+        cut.Find("[data-pieza=error-rango-amplio]");
+        var consultas = mediador.Enviadas.OfType<ObtenerBitacoraIngresosQuery>().Count();
+
+        cut.Find("button[data-vista=resumen]").Click();
+        cut.WaitForAssertion(() => cut.Find("table[data-tabla=resumen]"), TimeSpan.FromSeconds(5));
+
+        mediador.Enviadas.OfType<ObtenerInformePermanenciaQuery>().Last().Should().Be(new ObtenerInformePermanenciaQuery(desde, HastaPorDefecto));
+        cut.FindAll("[data-pieza=error-rango-amplio]").Should().BeEmpty("el informe recorta el rango y lo dice");
+        cut.Find("a[download]").GetAttribute("href").Should().StartWith(BitacoraIngresosEndpoints.RutaResumenPdf);
+
+        cut.Find("button[data-vista=registros]").Click();
+
+        cut.WaitForAssertion(() => cut.Find("[data-pieza=error-rango-amplio]"), TimeSpan.FromSeconds(5));
+        mediador.Enviadas.OfType<ObtenerBitacoraIngresosQuery>().Count().Should().Be(consultas);
     }
 
     [Fact]

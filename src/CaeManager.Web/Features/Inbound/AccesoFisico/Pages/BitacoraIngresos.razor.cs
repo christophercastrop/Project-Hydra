@@ -16,7 +16,8 @@ namespace CaeManager.Web.Features.Inbound.AccesoFisico.Pages;
 /// texto con el que viajan a la exportación y se convierten con <see cref="BitacoraIngresosEndpoints.Consulta"/>: la tabla y el
 /// fichero parten de la misma consulta, así que la cifra de la pantalla es la del fichero. Siempre hay un rango: al abrir, los
 /// últimos <see cref="DiasPorDefecto"/> días, que avanzan con el día de negocio en cada lectura mientras nadie cambie las fechas;
-/// si alguien borra una, se pide y no se consulta.
+/// si alguien borra una, se pide y no se consulta, y un rango de más de <see cref="ObtenerBitacoraIngresosQuery.DiasMaximos"/>
+/// días se avisa sin consultar el listado.
 /// </summary>
 public partial class BitacoraIngresos
 {

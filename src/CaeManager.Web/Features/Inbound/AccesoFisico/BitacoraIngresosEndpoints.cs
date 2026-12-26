@@ -22,7 +22,8 @@ namespace CaeManager.Web.Features.Inbound.AccesoFisico;
 /// la nueva. Los roles son los
 /// de la página (<see cref="RolesDeListados"/>): el rol de control de acceso y el rol Cliente no descargan, y la consulta pide
 /// además <c>LeerInbound</c> y la Asignación de Cartera. Columnas: las de la maqueta salvo «Portería», que la bitácora todavía no
-/// guarda (los puntos de acceso son de AF-13a). Sin las dos fechas no hay descarga (400), como en el informe de permanencia. El CSV escapa fórmulas como la liquidación del Operador CAE externo
+/// guarda (los puntos de acceso son de AF-13a). Sin las dos fechas no hay descarga (400), como en el informe de permanencia, y tampoco
+/// con un rango de más de <see cref="ObtenerBitacoraIngresosQuery.DiasMaximos"/> días, que el informe recorta. El CSV escapa fórmulas como la liquidación del Operador CAE externo
 /// (<see cref="TextoCsv"/>), con su propio separador y sin depender de Facturación. El rastro de exportación anota los filtros,
 /// salvo el texto del filtro de Trabajador, que es un dato personal: de él solo queda que lo hubo.
 /// </summary>
