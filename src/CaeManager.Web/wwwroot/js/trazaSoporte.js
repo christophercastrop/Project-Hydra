@@ -10,17 +10,18 @@ const INTERVALO_ENVIO_MS = 2000;
 const MAXIMO_POR_LOTE = 25;
 
 /**
- * Describe el elemento pulsado sin copiar datos de la pantalla. Solo se copia el texto de un botón del sistema
- * de diseño (`.boton`), que rotula una acción («Eliminar», «Guardar»). Un enlace, una fila, una casilla o una
- * etiqueta accesible pueden llevar el nombre de una persona, así que de ellos solo queda `data-accion` (un
- * código fijo del marcado) o la clase de control.
+ * Describe el elemento pulsado sin copiar datos de la pantalla. Queda `data-accion` (un código fijo del
+ * marcado) o, sin él, el texto de un botón del sistema de diseño (`.boton`), que rotula una acción («Eliminar»,
+ * «Guardar»). Un enlace, una fila, una casilla o una etiqueta accesible pueden llevar el nombre de una persona:
+ * de ellos solo queda la clase de control.
  */
 function describir(elemento) {
     const interactivo = elemento.closest('button, a, [role="button"], summary, input[type="checkbox"], input[type="radio"]');
     if (!interactivo) return null;
 
     const rotulo = interactivo.matches('.boton') ? (interactivo.innerText || '').trim().split('\n')[0] : '';
-    const etiqueta = rotulo || interactivo.getAttribute('data-accion') || claseDeControl(interactivo);
+    // El código del marcado manda sobre el rótulo: se declara en los botones cuyo texto incluye un nombre.
+    const etiqueta = interactivo.getAttribute('data-accion') || rotulo || claseDeControl(interactivo);
     const recortada = etiqueta.length > 80 ? etiqueta.slice(0, 80) : etiqueta;
 
     return `${recortada} — ${location.pathname}`;

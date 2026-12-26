@@ -98,7 +98,7 @@
                                     <span class="vz-cand-l2">@r.Detalle</span>
                                 }
                             </span>
-                            <Boton Variante="VarianteBoton.Secundario" OnClick="() => ElegirBusqueda(b, elegida)">@Textos["Rev_Elegir_A", r.Nombre]</Boton>
+                            <Boton Variante="VarianteBoton.Secundario" data-accion="elegir-destino" OnClick="() => ElegirBusqueda(b, elegida)">@Textos["Rev_Elegir_A", r.Nombre]</Boton>
                         </div>
                     }
                 </div>

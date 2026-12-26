@@ -141,7 +141,7 @@ test('solo se copia el rótulo de un botón de acción: lo demás puede llevar n
     document.disparar('click', control({ texto: nombre, atributos: { 'aria-label': `Abrir vista rápida de ${nombre}`, title: nombre } }));
     document.disparar('click', control({ tag: 'A', texto: nombre }));
     document.disparar('click', control({ tag: 'INPUT', atributos: { type: 'checkbox', 'aria-label': `Seleccionar a ${nombre}` } }));
-    document.disparar('click', control({ boton: true, atributos: { 'data-accion': 'cambiar-estado', 'aria-label': nombre } }));
+    document.disparar('click', control({ boton: true, texto: `Elegir a ${nombre}`, atributos: { 'data-accion': 'cambiar-estado' } }));
     await captura.detener();
 
     const anotado = ref.lotes.flat();
