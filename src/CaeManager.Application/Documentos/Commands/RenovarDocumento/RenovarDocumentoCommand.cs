@@ -111,7 +111,8 @@ public class RenovarDocumentoCommandHandler(
         if (ConcurrenciaOptimista.Verificar(documento, request.Version, "este documento") is { } conflicto)
             return Result.Fallo<Guid>(conflicto);
 
-        var tipoDocumento = await dbContext.TiposDocumento
+        // Sin rastrear: la vigencia se calcula con el plazo que tiene el tipo ahora, no con el que ya leyó este circuito.
+        var tipoDocumento = await dbContext.TiposDocumento.AsNoTracking()
             .FirstOrDefaultAsync(t => t.Id == documento.TipoDocumentoId, cancellationToken);
 
         if (tipoDocumento is null)
