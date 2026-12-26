@@ -1187,7 +1187,8 @@ public partial class InicioGen2Tests : BunitContext
 
     /// <summary>
     /// Mockup Inicio, estado «Sin reclamaciones»: el bloque no desaparece; conserva
-    /// su cabecera y dice que ninguna reclamación pasa del corte de 7 días.
+    /// su cabecera y dice que ninguna de las últimas reclamaciones pasa del corte de 7 días.
+    /// Una anterior al mismo titular puede seguir sin respuesta: la consulta solo mira la última.
     /// </summary>
     [Fact]
     public void Sin_reclamaciones_el_bloque_conserva_su_cabecera_y_dice_que_ninguna_pasa_del_corte()
@@ -1199,7 +1200,7 @@ public partial class InicioGen2Tests : BunitContext
 
         cut.FindAll("h2").Should().Contain(h => h.TextContent.Trim() == "Reclamado y sin respuesta");
         cut.Find("[data-estado='sin-reclamaciones'] .inicio-cierre-texto").TextContent.Trim().Should().Be(
-            "Ninguna reclamación lleva más de 7 días sin respuesta.");
+            "Ninguna de las últimas reclamaciones a cada empresa lleva más de 7 días sin respuesta.");
         cut.FindAll(".dashboard-sin-respuesta-fila").Should().BeEmpty();
     }
 

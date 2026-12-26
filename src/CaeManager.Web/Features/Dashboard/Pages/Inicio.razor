@@ -234,7 +234,8 @@
             else
             {
                 @* Mockup Inicio, estado «Sin reclamaciones»: el bloque conserva su cabecera y dice que
-                   ninguna reclamación pasa de 7 días sin respuesta, que es el corte de la consulta.
+                   ninguna de las últimas pasa de 7 días sin respuesta. Es lo que mira la consulta: solo la última
+                   a cada titular y destino, así que una anterior sí puede seguir sin respuesta.
                    El mockup decía «3 días hábiles» (decisión pendiente, ver la PR). *@
                 <div class="inicio-cierre" data-estado="sin-reclamaciones">
                     <span class="inicio-cierre-marca" aria-hidden="true">

@@ -319,6 +319,28 @@ public partial class Visitas : CaeManager.Web.Components.PaginaInteractiva
     private readonly HashSet<Guid> _seleccionados = [];
 
     /// <summary>
+    /// Suelta la selección del lote y cierra su confirmación cuando las filas marcadas dejan de ser las de la
+    /// pregunta vigente: al pedir otra lista y al fallar su lectura. El lote solo actúa sobre lo que se ve.
+    /// </summary>
+    private void SoltarSeleccionDeLote()
+    {
+        _seleccionados.Clear();
+        // El diálogo abierto desde el panel cancela una sola Visita que la persona tiene delante: no es del lote.
+        if (!_cancelarDesdePanel) _confirmarCancelarLoteVisible = false;
+    }
+
+    /// <summary>
+    /// Tras una lectura fallida no queda lista: sin filas en memoria, los atajos de teclado no pueden enfocar ni marcar
+    /// las de la pregunta anterior.
+    /// </summary>
+    private void OlvidarListaFallida()
+    {
+        _elementosPagina = [];
+        _idEnfocado = null;
+        SoltarSeleccionDeLote();
+    }
+
+    /// <summary>
     /// Los checkboxes de fila solo se pintan con esto activo (Centro 360,
     /// Project-Hydra-Negocio/tecnico/docs/ux-audit/PLAN-EJECUCION-UX.md § 0.9) — son ruido permanente para una acción
     /// ocasional. Apagarlo limpia la selección: dejar filas marcadas que ya
@@ -455,6 +477,7 @@ public partial class Visitas : CaeManager.Web.Components.PaginaInteractiva
         var carga = ++_cargaLista;
         _cargando = true;
         _errorCarga = false;
+        SoltarSeleccionDeLote();
 
         var (ordenarPor, descendente) = (_ordenColumna, _ordenDescendente);
         // El orden de la URL manda sobre el de la cabecera: «por gestionar»
@@ -491,7 +514,7 @@ public partial class Visitas : CaeManager.Web.Components.PaginaInteractiva
             _preparacionErrores.Clear();
             _versionesPreparacion.Clear();
             _expandidas.Clear();
-            _seleccionados.Clear();
+            SoltarSeleccionDeLote();
             _idEnfocado = null;
             return;
         }
@@ -500,8 +523,10 @@ public partial class Visitas : CaeManager.Web.Components.PaginaInteractiva
             // Una carga superada puede acabar cancelada: eso no es un error
             // de la carga vigente y no puede pintar «No pudimos cargar».
             if (carga == _cargaLista)
+            {
                 _errorCarga = true;
-            if (carga == _cargaLista) _elementosPagina = [];
+                OlvidarListaFallida();
+            }
         }
         finally
         {
@@ -2100,6 +2125,7 @@ public partial class Visitas : CaeManager.Web.Components.PaginaInteractiva
                     break;
                 }
             case "x":
+                if (_cargando || _errorCarga) break; // no hay una lista vigente a la vista sobre la que marcar
                 // Cancelar solo existe en la selección múltiple: «x» la enciende, para que la fila
                 // marcada lleve su casilla a la vista y no quede una selección que no se ve.
                 if (_idEnfocado is { } idAlternar)

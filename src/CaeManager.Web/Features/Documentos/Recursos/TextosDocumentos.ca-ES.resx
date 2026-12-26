@@ -188,7 +188,7 @@
     <value>Aquest document és a l'historial: un altre el va substituir el {0}.</value>
   </data>
   <data name="Documento360VencimientoAutomaticoAyuda" xml:space="preserve">
-    <value>Aquest tipus de document calcula el venciment des de l&apos;emissió, i aquesta data és la màxima. Escriu-ne una altra només si el document venç abans.</value>
+    <value>Aquest tipus de document calcula el venciment des de l&apos;emissió, i aquesta data és la màxima. Escriu-ne una altra només si el document venç abans. Si la del camp és posterior, val la calculada.</value>
   </data>
   <data name="Documento360VerVigente" xml:space="preserve">
     <value>Veure el document vigent</value>
@@ -760,6 +760,21 @@
   </data>
   <data name="PlantillasPaginaCampoOpcion" xml:space="preserve">
     <value>Pàgina {0} de {1}</value>
+  </data>
+  <data name="PlantillasMedidasCampoGrupo" xml:space="preserve">
+    <value>Posició i mida, en punts</value>
+  </data>
+  <data name="PlantillasMedidaCampoIzquierda" xml:space="preserve">
+    <value>Des de l’esquerra</value>
+  </data>
+  <data name="PlantillasMedidaCampoArriba" xml:space="preserve">
+    <value>Des de dalt</value>
+  </data>
+  <data name="PlantillasMedidaCampoAncho" xml:space="preserve">
+    <value>Amplada</value>
+  </data>
+  <data name="PlantillasMedidaCampoAlto" xml:space="preserve">
+    <value>Alçada</value>
   </data>
   <data name="PlantillasCentroSinPropietarioAyuda" xml:space="preserve">
     <value>Tria abans a qui pertany el document per veure els seus centres.</value>
