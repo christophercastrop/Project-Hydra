@@ -81,10 +81,11 @@
                                 <Badge Tono="TonoBadge.Neutro">@TextoTarea(tarea.Tarea)</Badge>
                                 @foreach (var opcion in tarea.Formularios.Where(o => !o.Colectivo))
                                 {
-                                    <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno"
+                                    var texto = Textos[sujeto.Sujeto == SujetoRequerimientoTec.Trabajador ? "PlanDescargarIndividual" : "PlanDescargar", Idioma(opcion)].Value;
+                                    <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" aria-label="@($"{texto}: {tarea.TipoDocumento}, {sujeto.Nombre}")"
                                            Deshabilitado="_descargando" Cargando="@(_descargando && _tareaAviso == tarea && _opcionAviso == opcion)"
                                            OnClick="() => DescargarIndividualAsync(sujeto, tarea, opcion)">
-                                        @Textos[sujeto.Sujeto == SujetoRequerimientoTec.Trabajador ? "PlanDescargarIndividual" : "PlanDescargar", Idioma(opcion)]
+                                        @texto
                                     </Boton>
                                 }
                                 @if (_tareaAviso == tarea && _aviso is not null)

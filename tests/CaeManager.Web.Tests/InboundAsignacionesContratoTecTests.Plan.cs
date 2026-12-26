@@ -130,6 +130,21 @@ public sealed partial class InboundAsignacionesContratoTecTests
     }
 
     [Fact]
+    public void Cada_boton_de_descarga_individual_dice_de_que_documento_y_de_quien_es()
+    {
+        OpcionFormularioCentroTec Opcion() => new(Guid.NewGuid(), Guid.NewGuid(), "es", false);
+        PlanSujetoTecDto Persona(Guid id, string nombre) => new(SujetoRequerimientoTec.Trabajador, id, nombre, false,
+            [Tarea("Ficha", TareaDocumentalTec.Subir, Opcion()), Tarea("Formación", TareaDocumentalTec.Subir, Opcion())]);
+        var mediador = new MediadorFijo { Plan = PlanDelContrato(Persona(LuciaId, "Primera"), Persona(MarcosId, "Segunda")) };
+
+        var cut = Pintar(new AsignacionesDoble(Detalle()), mediador);
+
+        var nombres = cut.FindAll(".plan li button").Select(b => b.GetAttribute("aria-label")).ToList();
+        nombres.Should().HaveCount(4).And.OnlyHaveUniqueItems();
+        nombres[1].Should().StartWith("Descargar formulario individual").And.EndWith("Formación, Primera");
+    }
+
+    [Fact]
     public void La_empresa_puede_volver_a_intentar_la_descarga_si_la_generacion_falla()
     {
         var opcion = new OpcionFormularioCentroTec(Guid.NewGuid(), Guid.NewGuid(), "es", false);
