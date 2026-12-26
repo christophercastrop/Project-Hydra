@@ -150,6 +150,7 @@ public record ClienteAcreditacionesDto(Guid ClienteId, string ClienteNombre, IRe
 /// <see cref="UltimoMotivoRechazo"/>, con el mismo corte por rol. No es la fecha que dio la plataforma. <c>null</c> si la
 /// acreditación no está Rechazada, si no hay registro o si quien mira no lee el motivo.
 /// </param>
+/// <param name="CanalNombre">La etiqueta de propósito del canal: distingue dos accesos del mismo Centro.</param>
 public record AcreditacionDrillDownDto(
     Guid AcreditacionId, Guid DocumentoId, string PropietarioNombre, string TipoDocumentoNombre,
     EstadoAcreditacion Estado, string? UltimoMotivoRechazo,
@@ -161,7 +162,8 @@ public record AcreditacionDrillDownDto(
     string? UrlAccesoCanal = null,
     string? CentroNombre = null,
     bool UrlAccesoOculta = false,
-    DateTime? RechazadaEnUtc = null);
+    DateTime? RechazadaEnUtc = null,
+    string? CanalNombre = null);
 
 public class ObtenerAcreditacionesPorProveedorQueryHandler(
     IDocumentosQueryContext documentosContext, ICentrosQueryContext centrosContext,
@@ -228,6 +230,7 @@ public class ObtenerAcreditacionesPorProveedorQueryHandler(
                 ProveedorId = canal.ProveedorPlataformaCaeId,
                 CanalGestionDocumentalId = canal.Id,
                 canal.UrlAcceso,
+                canal.EtiquetaProposito,
                 CentroId = centro.Id,
                 CentroNombre = centro.Nombre,
                 centro.ClienteId,
@@ -329,7 +332,8 @@ public class ObtenerAcreditacionesPorProveedorQueryHandler(
                                 UrlAccesoCanal: CredencialesEnUrl.Visible(f.UrlAcceso), CentroNombre: f.CentroNombre,
                                 UrlAccesoOculta: CredencialesEnUrl.Contiene(f.UrlAcceso),
                                 RechazadaEnUtc: f.Estado == EstadoAcreditacion.Rechazada && ultimosRechazos.TryGetValue(f.Id, out var vigente)
-                                    ? vigente.FechaUtc : null))
+                                    ? vigente.FechaUtc : null,
+                                CanalNombre: f.EtiquetaProposito))
                             .OrderBy(d => d.PropietarioNombre)
                             .ToList()))
                     .OrderBy(c => c.ClienteNombre)

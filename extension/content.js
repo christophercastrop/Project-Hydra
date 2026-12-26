@@ -477,12 +477,19 @@ function aplanarDocumentos(proveedores, host, proveedorElegidoId) {
 
   return { filas, deOtrasPlataformas, opcionesDeEmpate };
 }
+// A qué Centro va y por qué canal: el mismo documento puede estar pendiente en
+// más de uno. Un servidor anterior no lo manda.
+function destinoDe(documento) {
+  return [documento.centroNombre, documento.canalNombre].filter(Boolean).join(" · ");
+}
+
 function construirFila(documento, proveedorActivo, campo, proveedorElegidoId) {
   const fila = document.createElement("div");
   fila.className = "fila";
 
   const descripcion = document.createElement("span");
   descripcion.textContent = `${documento.propietarioNombre} — ${documento.tipoDocumentoNombre}`;
+  if (destinoDe(documento)) descripcion.textContent += ` (${destinoDe(documento)})`;
   if (documento.estado === "Rechazada") descripcion.textContent += " (rechazada antes)";
   fila.appendChild(descripcion);
 
@@ -518,6 +525,7 @@ async function elegirDocumentoAsync(documento, boton, fila, campo, proveedorEleg
       documentoId: documento.documentoId,
       acreditacionId: documento.acreditacionId,
       nombreArchivo: `${documento.tipoDocumentoNombre}.pdf`,
+      destino: destinoDe(documento),
       // Solo si la persona tuvo que elegir entre Proveedores empatados; background.js lo exige entonces.
       proveedorElegidoId,
     });
@@ -643,6 +651,20 @@ async function confirmarEnvioAsync(acreditacionId, fila, enviado, noEnviado) {
   noEnviado.disabled = true;
   enviado.textContent = "Anotando…";
   const resultado = await preguntarAlServiceWorker({ accion: "confirmarEnvio", acreditacionId });
+
+  // Ya no está pendiente: se dice el motivo sin ofrecer otro intento, que no tendría nada que confirmar. Se queda
+  // hasta que la persona lo cierre, porque puede pedirle que lo anote en otro sitio.
+  if (resultado?.definitivo) {
+    fila.replaceChildren();
+    const motivo = document.createElement("p");
+    motivo.textContent = resultado.error;
+    const acciones = document.createElement("div");
+    acciones.className = "acciones";
+    acciones.appendChild(boton("Cerrar", false, () => quitarFilaDeEnvio(acreditacionId)));
+    fila.appendChild(motivo);
+    fila.appendChild(acciones);
+    return;
+  }
 
   if (!resultado?.ok) {
     enviado.disabled = false;

@@ -23,7 +23,8 @@ namespace CaeManager.Application.Documentos.Commands.ConfirmarSubidaDesdeExtensi
 /// <para>
 /// Mismo alcance que «Marcar subido» (<see cref="AcreditacionSubible"/>: el Centro del canal tiene que estar entre los
 /// que gestiona quien pide y el Documento en su cartera; lo demás sale como «no encontrada») y la misma regla de la
-/// rechazada sin versión nueva. Además exige
+/// rechazada sin versión nueva. Una acreditación que ya consta validada no vuelve a «Subida» por esta vía: el archivo solo
+/// se entrega estando pendiente, así que alguien la validó después, y se conservan su estado y su vigencia. Además exige
 /// el proveedor activo (MVP2 § 14.5, kill switch remoto): el servidor ya lo comprobó antes de entregar el archivo
 /// (<c>PrepararEntregaArchivoExtensionQuery</c>), y esta es la segunda línea, para que TALVEG nunca anote una subida por
 /// un conector que se apagó entre medias.
@@ -79,6 +80,7 @@ public class ConfirmarSubidaDesdeExtensionCommandHandler(
     public const string CodigoConectorInactivo = "Acreditacion.ConectorInactivo";
     public const string CodigoPortalNoDeclarado = "Acreditacion.PortalNoDeclarado";
     public const string CodigoPortalAjeno = "Acreditacion.PortalAjeno";
+    public const string CodigoYaValidada = "Acreditacion.YaValidada";
 
     public async Task<Result<CambioEstadoAnotadoDto>> Handle(ConfirmarSubidaDesdeExtensionCommand request, CancellationToken cancellationToken)
     {
@@ -90,6 +92,10 @@ public class ConfirmarSubidaDesdeExtensionCommandHandler(
 
         if (!ReglaSubidaAcreditacion.PermiteSubir(acreditacion))
             return Result.Fallo<CambioEstadoAnotadoDto>(AcreditacionSubible.RechazadaSinVersionNueva);
+
+        if (ReglaSubidaAcreditacion.YaValidada(acreditacion))
+            return Result.Fallo<CambioEstadoAnotadoDto>(Error.Crear(
+                CodigoYaValidada, "Este documento ya consta como validado en TALVEG: se conserva su estado y su vigencia."));
 
         if (!await PortalDelCanalAcreditacion.ProveedorActivoAsync(
                 acreditacion.CanalGestionDocumentalId, centrosContext, proveedoresContext, cancellationToken))

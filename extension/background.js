@@ -481,7 +481,7 @@ async function falloDeEntrega(respuesta) {
 // por gesto de usuario (un "subir todos", un reintento automático en bucle...):
 // es la base del argumento "lo hace el gestor, no un bot" frente a las
 // plataformas externas.
-async function subirDocumento({ documentoId, acreditacionId, nombreArchivo, proveedorElegidoId }, pestanaQueLoPidio, urlDelRemitente) {
+async function subirDocumento({ documentoId, acreditacionId, nombreArchivo, destino, proveedorElegidoId }, pestanaQueLoPidio, urlDelRemitente) {
   // El Tenant del flujo se fija aquí y no se vuelve a mirar: relectura, ticket,
   // archivo y confirmación van al mismo, cambie lo que cambie el popup mientras tanto.
   const flujo = pestanaQueLoPidio ? await tenantDeLaPestana(pestanaQueLoPidio) : await resolverSeleccion();
@@ -572,7 +572,9 @@ async function subirDocumento({ documentoId, acreditacionId, nombreArchivo, prov
   // «Subida» sin más; ahora se deja la acreditación pendiente de confirmar en
   // ESTA pestaña y la página le pregunta «Lo he enviado» / «No lo he enviado».
   // Solo la confirmación llama a TALVEG (confirmarEnvio).
-  await anotarEnvioPendiente(idPestana, acreditacionId, (nombreArchivo || "documento").replace(/\.pdf$/i, ""), tenantDelFlujo);
+  // El destino distingue en la pregunta dos envíos del mismo documento a Centros distintos.
+  const nombreDocumento = (nombreArchivo || "documento").replace(/\.pdf$/i, "");
+  await anotarEnvioPendiente(idPestana, acreditacionId, destino ? `${nombreDocumento} (${destino})` : nombreDocumento, tenantDelFlujo);
   try {
     await chrome.tabs.sendMessage(idPestana, { accion: "pedirConfirmacionEnvio" });
   } catch {
@@ -705,13 +707,18 @@ async function confirmarEnvio({ acreditacionId }, idPestana, urlDeLaPestana) {
   if (!marcado.respuesta.ok) {
     // PortalAjeno permite reintentar en el portal correcto sin renovar la caducidad.
     // Los demás 409 y los 404 dejan de estar pendientes.
-    let portalAjeno = false;
+    let codigo = null;
     const detalle = await leerDetalleDelProblema(marcado.respuesta, problema => {
-      portalAjeno = problema?.title === "Acreditacion.PortalAjeno";
+      codigo = problema?.title;
     });
-    if ((marcado.respuesta.status === 409 && !portalAjeno) || marcado.respuesta.status === 404)
+    const portalAjeno = codigo === "Acreditacion.PortalAjeno";
+    const definitivo = (marcado.respuesta.status === 409 && !portalAjeno) || marcado.respuesta.status === 404;
+    if (definitivo)
       await cambiarEnPestana(CLAVE_ENVIOS_PENDIENTES, idPestana, acreditacionId, undefined);
-    return { ok: false, error: detalle ?? `TALVEG no aceptó anotarlo (${marcado.respuesta.status}).` };
+    const motivo = detalle ?? `TALVEG no aceptó anotarlo (${marcado.respuesta.status}).`;
+    // Lo ya validado no necesita nada más. Lo demás no se puede repetir desde aquí: se dice dónde anotarlo.
+    const sinAnotar = definitivo && codigo !== "Acreditacion.YaValidada";
+    return { ok: false, definitivo, error: sinAnotar ? `${motivo} Si lo enviaste, anótalo en Centro 360.` : motivo };
   }
 
   await cambiarEnPestana(CLAVE_ENVIOS_PENDIENTES, idPestana, acreditacionId, undefined);

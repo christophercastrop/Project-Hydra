@@ -154,6 +154,7 @@ public class EntradasExternasAntiforgeryTests
 
     [Theory]
     [InlineData(ConfirmarSubidaDesdeExtensionCommandHandler.CodigoPortalAjeno, HttpStatusCode.Conflict)]
+    [InlineData(ConfirmarSubidaDesdeExtensionCommandHandler.CodigoYaValidada, HttpStatusCode.Conflict)]
     [InlineData(ConfirmarSubidaDesdeExtensionCommandHandler.CodigoPortalNoDeclarado, HttpStatusCode.BadRequest)]
     [InlineData("Acreditacion.NoEncontrada", HttpStatusCode.NotFound)]
     public async Task Los_fallos_del_portal_tienen_su_codigo_http(string codigo, HttpStatusCode esperado)
@@ -171,9 +172,10 @@ public class EntradasExternasAntiforgeryTests
 
     [Theory]
     [InlineData(ConfirmarSubidaDesdeExtensionCommandHandler.CodigoPortalAjeno, true)]
+    [InlineData(ConfirmarSubidaDesdeExtensionCommandHandler.CodigoYaValidada, true)]
     [InlineData(ConfirmarSubidaDesdeExtensionCommandHandler.CodigoConectorInactivo, false)]
     [InlineData("Acreditacion.NoEncontrada", false)]
-    public async Task Solo_el_portal_ajeno_lleva_su_codigo_como_titulo_del_problema(string codigo, bool llevaCodigo)
+    public async Task Solo_los_codigos_que_lee_la_extension_van_como_titulo_del_problema(string codigo, bool llevaCodigo)
     {
         var mediador = new Mediador { Fallo = Error.Crear(codigo, "Detalle de prueba") };
         await using var app = await ArrancarAsync(mediador);

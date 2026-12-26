@@ -310,6 +310,16 @@ const ACREDITACION = "22222222-2222-2222-2222-222222222222";
 const postsDeSubida = () => llamadas.filter((l) => l.metodo === "POST" && l.url.endsWith("/subida"));
 const postsDeDeshacer = () => llamadas.filter((l) => l.metodo === "POST" && l.url.endsWith("/subida/deshacer"));
 
+// El mismo documento puede ir a dos Centros: la pregunta «Lo he enviado» dice a cuál fue este.
+{
+  conectar(dentroDeOchoHoras);
+  await pedirSubida({ tab: { id: 70 } }, { destino: "Planta Norte" });
+  const pendientes = await mensaje("obtenerEnviosPendientes", { tab: { id: 70 } });
+  comprobar("la pregunta de confirmación lleva el destino del documento",
+    pendientes?.pendientes?.[0]?.documento === "Reconocimiento medico (Planta Norte)", JSON.stringify(pendientes));
+  await mensaje("descartarEnvio", { tab: { id: 70 } }, { acreditacionId: ACREDITACION });
+}
+
 {
   conectar(dentroDeOchoHoras);
   entregas.length = 0;
@@ -367,6 +377,8 @@ const postsDeDeshacer = () => llamadas.filter((l) => l.metodo === "POST" && l.ur
   const rechazado = await mensaje("confirmarEnvio", { tab: { id: 7 } }, { acreditacionId: ACREDITACION });
   estadoDeLaSubida = 200;
   comprobar("un 409 muestra el detalle del servidor", rechazado?.ok === false && rechazado.error.includes("desactivado"));
+  comprobar("y dice que no hay otro intento y dónde anotarlo",
+    rechazado?.definitivo === true && rechazado.error.endsWith("Si lo enviaste, anótalo en Centro 360."), rechazado?.error);
   const pendientes = await mensaje("obtenerEnviosPendientes", { tab: { id: 7 } });
   comprobar("y deja de estar pendiente", pendientes?.pendientes?.length === 0);
 }
@@ -382,6 +394,7 @@ for (const plataforma of [undefined, "Twind"]) {
     detail: plataforma ? `Este documento debe subirse en la Plataforma CAE ${plataforma}.` : "Este documento es de otra plataforma CAE.",
   };
   const rechazado = await mensaje("confirmarEnvio", { tab: { id: 7 } }, { acreditacionId: ACREDITACION });
+  comprobar("PortalAjeno no es definitivo: la página deja reintentar", rechazado?.ok === false && rechazado.definitivo === false);
   comprobar("PortalAjeno muestra el detalle completo de la Plataforma CAE",
     rechazado?.ok === false && rechazado.error === problemaDeLaSubida.detail);
   comprobar("PortalAjeno mantiene el pendiente sin renovar los 30 min",
@@ -403,6 +416,19 @@ for (const problema of [{ title: "Conflict", detail: "Este conector está desact
   const pendientes = await mensaje("obtenerEnviosPendientes", { tab: { id: 7 } });
   comprobar(`un 409 distinto de PortalAjeno (${problema === null ? "cuerpo no JSON" : problema.title ?? "sin título"}) sigue borrando el pendiente`,
     pendientes?.pendientes?.length === 0);
+  estadoDeLaSubida = 200;
+  problemaDeLaSubida = { detail: "Este conector está desactivado temporalmente." };
+}
+
+// Lo ya validado no pide anotarlo en otro sitio: no falta nada.
+{
+  conectar(dentroDeOchoHoras);
+  await pedirSubida({ tab: { id: 7 } });
+  estadoDeLaSubida = 409;
+  problemaDeLaSubida = { title: "Acreditacion.YaValidada", detail: "Este documento ya consta como validado en TALVEG." };
+  const validado = await mensaje("confirmarEnvio", { tab: { id: 7 } }, { acreditacionId: ACREDITACION });
+  comprobar("lo ya validado dice solo su motivo",
+    validado?.definitivo === true && validado.error === "Este documento ya consta como validado en TALVEG.", validado?.error);
   estadoDeLaSubida = 200;
   problemaDeLaSubida = { detail: "Este conector está desactivado temporalmente." };
 }

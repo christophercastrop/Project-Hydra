@@ -550,7 +550,7 @@ else
                 Error? primerFallo = null;
                 foreach (var id in _idsVigenciaEnBloque)
                 {
-                    var uno = await Mediator.Send(new ConfirmarVigenciaAcreditacionCommand(id, vigencia.Value));
+                    var uno = await Mediator.Send(new ConfirmarVigenciaAcreditacionCommand(id, vigencia.Value, SoloSinConfirmar: true));
                     if (uno.EsFallido)
                         primerFallo ??= uno.Error;
                     else

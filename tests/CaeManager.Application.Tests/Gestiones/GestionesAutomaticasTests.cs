@@ -299,6 +299,31 @@ public class GestionesAutomaticasTests
     }
 
     [Fact]
+    public async Task Un_Centro_sin_gestion_CAE_no_da_pasos_y_al_volver_a_gestionarse_los_recupera()
+    {
+        var documento = DocumentoDelTrabajador();
+        var norte = Centro("Planta Norte");
+        var sur = Centro("Almacén Sur");
+        Acreditar(documento, AccesoPlataforma(norte, "Nalanda"));
+        Acreditar(documento, AccesoPlataforma(sur, "Dokify")).MarcarNoRequerida();
+        await Nacer(documento);
+        var gestionId = _gestiones.Lista.Single().Id;
+        var todo = new AlcanceDatosServiceFalso();
+
+        norte.EstablecerGestionCae(ModalidadGestionCae.SinGestionCae);
+
+        (await Detalle(gestionId, todo))!.Pasos.Select(p => p.CentroNombre).Should().Equal("Almacén Sur");
+        (await Listar(todo)).RecuentosPorEstado[EstadoGestionAutomatica.EnCurso].Should().Be(0, "lo pendiente era del Centro sin gestión CAE");
+
+        sur.EstablecerGestionCae(ModalidadGestionCae.SinGestionCae);
+        (await Listar(todo)).Filas.Should().BeEmpty();
+
+        norte.EstablecerGestionCae(ModalidadGestionCae.ConGestionCae);
+        (await Detalle(gestionId, todo))!.Pasos.Select(p => p.CentroNombre).Should().Equal("Planta Norte");
+        (await Listar(todo)).RecuentosPorEstado[EstadoGestionAutomatica.EnCurso].Should().Be(1);
+    }
+
+    [Fact]
     public async Task Los_pasos_se_ordenan_por_plataforma_y_despues_por_centro()
     {
         var documento = DocumentoDelTrabajador();

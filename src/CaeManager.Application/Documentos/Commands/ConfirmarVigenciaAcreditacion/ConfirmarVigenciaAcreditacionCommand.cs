@@ -27,8 +27,12 @@ namespace CaeManager.Application.Documentos.Commands.ConfirmarVigenciaAcreditaci
 /// puede cambiar mientras el modal está abierto.
 /// </para>
 /// </summary>
+/// <param name="SoloSinConfirmar">
+/// La anotación en bloque elige acreditaciones sin vigencia: si entre que se abrió el diálogo y se guarda otra persona
+/// confirmó una, se conserva la suya. Anotar una sola a propósito sigue corrigiendo la que hubiera.
+/// </param>
 [AreaDelEncargo("Documentos")]
-public record ConfirmarVigenciaAcreditacionCommand(Guid AcreditacionId, VigenciaEnPlataforma Vigencia) : ICommand<ResultadoAnotacionAcreditacionDto>, ICambiaEstadoDeAcreditacion;
+public record ConfirmarVigenciaAcreditacionCommand(Guid AcreditacionId, VigenciaEnPlataforma Vigencia, bool SoloSinConfirmar = false) : ICommand<ResultadoAnotacionAcreditacionDto>, ICambiaEstadoDeAcreditacion;
 
 public class ConfirmarVigenciaAcreditacionCommandHandler(
     IAcreditacionDocumentoPlataformaRepository acreditacionRepositorio, IDocumentoRepository documentoRepositorio,
@@ -54,6 +58,10 @@ public class ConfirmarVigenciaAcreditacionCommandHandler(
         if (acreditacion.Estado != EstadoAcreditacion.Aceptada)
             return Result.Fallo<ResultadoAnotacionAcreditacionDto>(Error.Crear(
                 "Acreditacion.NoAceptada", "Esta acreditación ya no está validada en la plataforma: no se anota su vigencia. Recarga la pantalla."));
+
+        if (request.SoloSinConfirmar && !acreditacion.Vigencia.EstaSinConfirmar)
+            return Result.Fallo<ResultadoAnotacionAcreditacionDto>(Error.Crear(
+                "Acreditacion.VigenciaYaConfirmada", "Alguien confirmó antes la vigencia de un documento de la selección: se conserva la que ya tenía. Recarga la pantalla para verla."));
 
         var estadoPrevio = acreditacion.Estado;
         var vigenciaPrevia = acreditacion.Vigencia;

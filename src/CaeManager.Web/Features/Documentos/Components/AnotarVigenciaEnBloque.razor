@@ -55,6 +55,7 @@
     private bool _deshaciendo;
     private List<Guid> _ids = [];
     private string? _plataformaNombre;
+    private bool _soloSinConfirmar;
     private string _estado = nameof(EstadoVigenciaEnPlataforma.VenceEnFecha);
     private string _fecha = string.Empty;
     private bool _fechaNoValida;
@@ -66,11 +67,14 @@
     /// <summary>
     /// Abre el modal para estas acreditaciones (las «Sin vigencia» seleccionadas del grupo, o la de la fila del menú «Acreditación ▾»).
     /// <paramref name="plataformaNombre"/> es la Plataforma CAE de todas ellas: con una sola acreditación da nombre a la ayuda.
+    /// Con <paramref name="soloSinConfirmar"/> (la anotación del grupo) no se cambia la vigencia que otra persona confirme
+    /// mientras el diálogo está abierto.
     /// </summary>
-    public void Abrir(IReadOnlyCollection<Guid> acreditacionIds, string? plataformaNombre = null)
+    public void Abrir(IReadOnlyCollection<Guid> acreditacionIds, string? plataformaNombre = null, bool soloSinConfirmar = false)
     {
         if (acreditacionIds.Count == 0) return;
         _plataformaNombre = plataformaNombre;
+        _soloSinConfirmar = soloSinConfirmar;
         _ids = acreditacionIds.Distinct().ToList();
         _estado = nameof(EstadoVigenciaEnPlataforma.VenceEnFecha);
         _fecha = string.Empty;
@@ -111,7 +115,7 @@
             Error? primerFallo = null;
             foreach (var id in _ids)
             {
-                var uno = await Mediator.Send(new ConfirmarVigenciaAcreditacionCommand(id, vigencia.Value));
+                var uno = await Mediator.Send(new ConfirmarVigenciaAcreditacionCommand(id, vigencia.Value, _soloSinConfirmar));
                 if (uno.EsFallido)
                     primerFallo ??= uno.Error;
                 else

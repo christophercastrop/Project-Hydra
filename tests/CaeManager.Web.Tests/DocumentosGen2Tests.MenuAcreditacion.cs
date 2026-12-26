@@ -339,6 +339,7 @@ public partial class DocumentosGen2Tests
         cut.WaitForAssertion(() => anotadas.Should().ContainSingle());
         anotadas.Single().AcreditacionId.Should().Be(elegida, "la otra fila del grupo no se toca");
         anotadas.Single().Vigencia.Should().Be(VigenciaEnPlataforma.NoVenceAqui);
+        anotadas.Single().SoloSinConfirmar.Should().BeFalse("desde su menú se puede corregir una vigencia ya anotada");
     }
 
     [Fact]
