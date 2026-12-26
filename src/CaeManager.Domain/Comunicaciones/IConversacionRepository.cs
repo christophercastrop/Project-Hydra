@@ -124,6 +124,15 @@ public interface IConversacionRepository
     void AvisarDeArchivosSinGuardar(Mensaje mensaje);
 
     /// <summary>
+    /// El correo ya recibido con ese Id externo, con sus adjuntos, si tiene el aviso de que le faltan archivos; si no, null. El Id
+    /// es el de Microsoft 365, único en su buzón: no hace falta saber por qué conexión entró.
+    /// </summary>
+    Task<Mensaje?> ObtenerConArchivosSinGuardarAsync(string mensajeExternoId, CancellationToken cancellationToken = default);
+
+    /// <summary>Retira ese aviso: el mensaje ya tiene todos sus archivos.</summary>
+    Task RetirarAvisoDeArchivosSinGuardarAsync(Mensaje mensaje, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Reserva el acuse automático de este buzón a este remitente, sin distinguir mayúsculas, y devuelve si la obtuvo:
     /// no la obtiene si hay otra dentro del <paramref name="intervalo"/>. Queda confirmada al volver, sin esperar a
     /// SaveChanges, y de varias llamadas simultáneas solo una la obtiene.

@@ -263,7 +263,7 @@ public class LecturasDeConversacionEnUnaInstantaneaTests
             new LecturaConVisibilidad(_comunicaciones, new InvalidadorAlcanceInerte(), [], _sesion, _sesion, MemoriasDePrueba.Crear()));
 
         detalle!.Eventos.Select(e => e.Descripcion).Should().Equal(
-            "Un correo recibido traía archivos que no se han podido guardar aquí. Ábrelo en el buzón o pide que te los envíen de nuevo.");
+            "Faltan archivos de un correo recibido: no se han podido guardar aquí.");
     }
 
     private Task<ConversacionDetalleDto?> DetalleAsync(LecturaConVisibilidad pieza) =>

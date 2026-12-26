@@ -561,8 +561,7 @@ public class EnviarMensajeNuevoCommandHandlerTests
             new RelevanciaCaeServiceFalso(),
             new AlertaCriticaServiceFalso(),
             NullLogger<IngestaWebhookService>.Instance, new CaeManager.Application.Tests.Comunicaciones.IntencionConversacionServiceFalso(),
-            CaeManager.Application.Tests.Integraciones.ResponsableBuzonElegibleDePrueba.Con(null),
-            new CaeManager.Application.Tests.Clientes.DescarteCambiosPendientesFalso(), new CaeManager.Application.Tests.Integraciones.EventoWebhookRepositorioFalso());
+            CaeManager.Application.Tests.Integraciones.ResponsableBuzonElegibleDePrueba.Con(null));
 
         var eventoWebhook = new EventoWebhook(conexion.Id, "{\"value\":[{}]}");
         await servicioIngesta.ProcesarAsync(eventoWebhook, CancellationToken.None);
