@@ -3252,7 +3252,7 @@ public partial class ValidacionInboundConBackendTests : BunitContext
             }
             object respuesta = request switch
             {
-                ObtenerVeredictosSinAplicarInboundQuery => LeerSinAplicar(),
+                ObtenerVeredictosSinAplicarInboundQuery sinAplicar => LeerSinAplicar(sinAplicar.Tramos),
                 CerrarVeredictoInboundCommand cierre => Cerrar(cierre),
                 MaterializarVeredictosInboundCommand materializar => Materializar(materializar),
                 ObtenerColaValidacionInboundQuery => Consultar(),
@@ -3282,10 +3282,10 @@ public partial class ValidacionInboundConBackendTests : BunitContext
         public Exception? FalloAlCerrar { get; set; }
         public Result<CierreVeredictoInbound> RespuestaAlCerrar { get; set; } = Result.Exito(CierreVeredictoInbound.Cerrado);
 
-        private VeredictosSinAplicarInboundDto LeerSinAplicar()
+        private VeredictosSinAplicarInboundDto LeerSinAplicar(int tramos)
         {
             LecturasSinAplicar++;
-            return FalloSinAplicar is { } fallo ? throw fallo : new([.. SinAplicar], TotalSinAplicar ?? SinAplicar.Count);
+            return FalloSinAplicar is { } fallo ? throw fallo : new([.. SinAplicar.Take(tramos * ObtenerVeredictosSinAplicarInboundQuery.Tramo)], TotalSinAplicar ?? SinAplicar.Count);
         }
 
         private Result<CierreVeredictoInbound> Cerrar(CerrarVeredictoInboundCommand comando)

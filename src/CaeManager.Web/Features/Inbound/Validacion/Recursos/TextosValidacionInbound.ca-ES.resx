@@ -840,6 +840,9 @@
   <data name="SinAplicarMostradas" xml:space="preserve">
     <value>Es mostren les {0} més antigues.</value>
   </data>
+  <data name="SinAplicarVerMas" xml:space="preserve">
+    <value>Mostra més decisions</value>
+  </data>
   <data name="SinAplicarValidado" xml:space="preserve">
     <value>Validat</value>
   </data>

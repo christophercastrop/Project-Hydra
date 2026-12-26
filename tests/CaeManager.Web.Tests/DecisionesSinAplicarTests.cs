@@ -63,6 +63,29 @@ public partial class ValidacionInboundConBackendTests
         _mediador.LecturasSinAplicar.Should().Be(1);
     }
 
+    [Fact]
+    public void Las_decisiones_que_no_caben_se_ven_pidiendo_mas_y_siguen_ahi_tras_cerrar_una()
+    {
+        _mediador.SinAplicar.AddRange(Enumerable.Range(0, 2 * ObtenerVeredictosSinAplicarInboundQuery.Tramo).Select(_ => SinAplicar()));
+        var ultima = _mediador.SinAplicar[^1];
+        var cut = Render<DocumentosPorValidar>();
+        cut.FindAll("[data-decision]").Should().HaveCount(ObtenerVeredictosSinAplicarInboundQuery.Tramo);
+
+        VerMas(cut).Single().Click();
+
+        cut.WaitForAssertion(() => cut.FindAll($"[data-decision='{ultima.Id}']").Should().ContainSingle());
+        VerMas(cut).Should().BeEmpty("ya están todas");
+        cut.Find(".dsa").TextContent.Should().NotContain("más antiguas");
+
+        Confirmar(cut, ultima.Id);
+
+        cut.WaitForAssertion(() => _mediador.LecturasSinAplicar.Should().Be(3));
+        cut.WaitForAssertion(() => cut.FindAll("[data-decision]").Should().HaveCount(2 * ObtenerVeredictosSinAplicarInboundQuery.Tramo - 1));
+    }
+
+    private static IEnumerable<AngleSharp.Dom.IElement> VerMas(IRenderedComponent<DocumentosPorValidar> cut) =>
+        cut.FindAll(".dsa button").Where(b => b.TextContent.Trim() == "Ver más decisiones");
+
     [Theory]
     [InlineData(CierreVeredictoInbound.Aplicado, "La decisión ya se podía aplicar y se ha aplicado.")]
     [InlineData(CierreVeredictoInbound.Cerrado, "Decisión cerrada sin aplicar.")]

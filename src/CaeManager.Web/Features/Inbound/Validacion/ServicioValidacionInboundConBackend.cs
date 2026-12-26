@@ -327,10 +327,10 @@ public sealed class ServicioValidacionInboundConBackend(
         }, CancellationToken.None);
     }
 
-    public async Task<RespuestaValidacion<VeredictosSinAplicarInboundDto>> ObtenerSinAplicarAsync(CancellationToken cancellationToken = default) =>
+    public async Task<RespuestaValidacion<VeredictosSinAplicarInboundDto>> ObtenerSinAplicarAsync(int tramos = 1, CancellationToken cancellationToken = default) =>
         opciones.Value.Habilitado
             ? RespuestaValidacion<VeredictosSinAplicarInboundDto>.Correcta(await EnContextoAsync(
-                () => mediator.Send(new ObtenerVeredictosSinAplicarInboundQuery(), cancellationToken), cancellationToken))
+                () => mediator.Send(new ObtenerVeredictosSinAplicarInboundQuery(tramos), cancellationToken), cancellationToken))
             : RespuestaValidacion<VeredictosSinAplicarInboundDto>.NoDisponible;
 
     public async Task<RespuestaValidacion<CierreVeredictoInbound?>> CerrarSinAplicarAsync(Guid veredictoId)

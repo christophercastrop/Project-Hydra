@@ -39,6 +39,10 @@ else if (_leidas is { Veredictos.Count: > 0 } leidas)
                 </li>
             }
         </ul>
+        @if (leidas.Total > leidas.Veredictos.Count && _tramos < ObtenerVeredictosSinAplicarInboundQuery.MaximoTramos)
+        {
+            <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" Deshabilitado="_leyendo" OnClick="VerMasAsync">@TextosValidacion["SinAplicarVerMas"]</Boton>
+        }
     </section>
 }
 
@@ -59,6 +63,8 @@ else if (_leidas is { Veredictos.Count: > 0 } leidas)
     private VeredictoSinAplicarInboundDto? _elegida;
     private int? _lecturaVista;
     private int _peticion;
+    private int _tramos = 1;
+    private bool _leyendo;
     private bool _error;
     private bool _cerrando;
 
@@ -72,11 +78,12 @@ else if (_leidas is { Veredictos.Count: > 0 } leidas)
     private async Task LeerAsync()
     {
         var peticion = ++_peticion;
+        _leyendo = true;
         VeredictosSinAplicarInboundDto? leidas = null;
         var error = false;
         try
         {
-            leidas = (await Servicio.ObtenerSinAplicarAsync(_retirado.Token)).Valor;
+            leidas = (await Servicio.ObtenerSinAplicarAsync(_tramos, _retirado.Token)).Valor;
         }
         catch (Exception)
         {
@@ -85,8 +92,14 @@ else if (_leidas is { Veredictos.Count: > 0 } leidas)
         }
 
         if (peticion != _peticion || _retirado.IsCancellationRequested) return;
-        (_leidas, _error) = (leidas, error);
+        (_leidas, _error, _leyendo) = (leidas, error, false);
         if (!_cerrando && _leidas?.Veredictos.Any(v => v.Id == _elegida?.Id) is not true) _elegida = null;
+    }
+
+    private Task VerMasAsync()
+    {
+        _tramos++;
+        return LeerAsync();
     }
 
     private async Task CerrarAsync()
