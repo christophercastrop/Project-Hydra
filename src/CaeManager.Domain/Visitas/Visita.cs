@@ -134,13 +134,11 @@ public class Visita : EntidadBase
     public bool EstaActiva(DateOnly hoy) => !EstaCancelada && FechaFin >= hoy;
 
     /// <summary>
-    /// Momento de entrada normalizado a <see cref="DateTime"/> para poder restarlo de los
-    /// instantes de solicitud y de expediente completo. Cae en la hora de apertura de la
-    /// jornada cuando el cliente no indicó hora: si alguien tiene visita "el jueves" sin
-    /// más, tanto la planta como el portal asumen disponibilidad desde que abre el centro.
+    /// Instante UTC de la entrada prevista en hora peninsular. Cuando la Visita
+    /// no indica hora, se toma la apertura configurada de la jornada.
     /// </summary>
     public DateTime ObtenerFechaHoraEntrada(TimeOnly horaInicioJornadaDefault)
-        => FechaInicio.ToDateTime(HoraEstimadaAcceso ?? horaInicioJornadaDefault, DateTimeKind.Utc);
+        => DiaDeNegocio.EnUtc(FechaInicio, HoraEstimadaAcceso ?? horaInicioJornadaDefault);
 
     private Visita()
     {

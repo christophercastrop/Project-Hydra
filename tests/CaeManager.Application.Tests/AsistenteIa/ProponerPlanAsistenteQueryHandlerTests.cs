@@ -295,6 +295,37 @@ public class ProponerPlanAsistenteQueryHandlerTests
         centro.Confianza.Should().Be(0);
     }
 
+    [Theory]
+    [InlineData(255, false)]
+    [InlineData(2, false)]
+    [InlineData(2, true)]
+    public async Task La_visita_resuelve_el_Centro_y_reserva_los_Trabajadores_para_seleccion_manual(
+        int cantidad, bool conTelefono)
+    {
+        var cartera = DosTenants();
+        string Nombre(int i) => conTelefono
+            ? i == 1 ? "Persona 900 000 000" : "Persona (900) 000 000"
+            : cantidad == 2 ? "Persona" : $"Persona {i}";
+        var trabajadores = Enumerable.Range(1, cantidad)
+            .Select(i => new CandidatoSelladoDto(Guid.NewGuid(), Nombre(i), TenantB))
+            .ToList();
+        var porCampo = cartera.PorCampo.ToDictionary(p => p.Key, p => p.Value);
+        porCampo[Q.CampoTrabajadores] = trabajadores;
+        var mediator = new MediatorFalso(cartera with { PorCampo = porCampo });
+        var decisiones = new DecisionesFalsas(CatalogoOrdenesAsistente.VisitaPuntualACentro,
+            new(Q.CampoCentro, CentroA, 92), new(Q.CampoTrabajadores, trabajadores[0].Id, 88));
+
+        var plan = (await Handler(decisiones, mediator: mediator).Handle(new(Orden), default)).Valor;
+
+        decisiones.Solicitadas!.Select(s => s.Campo.Nombre).Should().BeEquivalentTo(new[] { Q.CampoCentro, Q.CampoTenant });
+        plan.Situacion.Should().Be(SituacionPlan.Propuesto);
+        plan.Destino!.Tenant!.TenantId.Should().Be(TenantA);
+        plan.Datos.Single(d => d.Campo == Q.CampoCentro).CandidatoId.Should().Be(CentroA);
+        var dato = plan.Datos.Single(d => d.Campo == Q.CampoTrabajadores);
+        dato.Completo.Should().BeFalse();
+        dato.Confianza.Should().Be(0);
+    }
+
     [Fact]
     public async Task Un_fallo_del_proveedor_al_seleccionar_se_propaga()
     {

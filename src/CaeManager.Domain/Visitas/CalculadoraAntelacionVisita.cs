@@ -1,3 +1,5 @@
+using CaeManager.Domain.Common;
+
 namespace CaeManager.Domain.Visitas;
 
 /// <summary>
@@ -43,7 +45,7 @@ public static class CalculadoraAntelacionVisita
 
         // Una entrada fuera de la franja de jornada es exprés por definición: nadie
         // del equipo está disponible para resolver lo que falte esa mañana.
-        var horaEntrada = TimeOnly.FromDateTime(fechaHoraEntrada);
+        var horaEntrada = TimeOnly.FromDateTime(fechaHoraEntrada.EnHoraPeninsular());
         var fueraDeJornada = horaEntrada < horaInicioJornada || horaEntrada > horaFinJornada;
 
         var tramo = fueraDeJornada

@@ -203,7 +203,9 @@
                         }
                         else if (_errorLecturasFase2)
                         {
-                            <EstadoVacio Titulo="@Textos["LecturaCentroError360"]" />
+                            <EstadoVacio Titulo="@Textos["LecturaCentroError360"]">
+                                <Accion><Boton Variante="VarianteBoton.Secundario" OnClick="ReintentarLecturaAsync">@Textos["ReintentarCentro360"]</Boton></Accion>
+                            </EstadoVacio>
                         }
                         else if (_pestana == PestanaDocumentacionCentro)
                         {
