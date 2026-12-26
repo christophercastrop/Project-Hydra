@@ -55,7 +55,7 @@ public partial class EvaluadorAptitudInboundTests
     }
 
     [Fact]
-    public async Task El_permiso_no_se_acredita_mientras_otro_contrato_asignado_del_Centro_no_este_en_regla()
+    public async Task El_permiso_exige_estar_Apto_en_su_contrato_aunque_se_pueda_entrar_por_otro()
     {
         var pilar = PilarAcreditada();
         var otro = OtroContratoDelCentro();
@@ -66,8 +66,15 @@ public partial class EvaluadorAptitudInboundTests
         _contratos.SembrarAsignacion(otro, _tenantContratista, pilar);
 
         var resultado = await Evaluar(pilar);
-        Acredita(resultado, _contrato).Should().BeFalse();
+        Acredita(resultado, _contrato).Should().BeTrue();
         Acredita(resultado, otro).Should().BeFalse("la identidad de otro contrato no acredita este");
+
+        Dar(pilar, "Pilar Sanjuán Aznar", _formacion, new DateOnly(2026, 6, 1), contrato: otro);
+        resultado = await Evaluar(pilar);
+        resultado.Trabajadores.Single().Dto.Estado.Should().Be(EstadoAptitudInbound.Apto, "control: entra por el primero");
+        Acredita(resultado, otro).Should().BeFalse("en este le falta el certificado");
+        Dar(pilar, "Pilar Sanjuán Aznar", _aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto, otro);
+        Acredita(await Evaluar(pilar), otro).Should().BeTrue();
     }
 
     [Fact]

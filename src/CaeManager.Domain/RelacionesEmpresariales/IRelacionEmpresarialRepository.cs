@@ -22,7 +22,8 @@ public interface IRelacionEmpresarialRepository
     /// guardar, que una consulta no vería). Sin la segunda, dos filas del
     /// mismo plan de importación que resuelvan al mismo par reventarían
     /// <c>IX_RelacionesEmpresariales_ParActivo</c> en el <c>SaveChanges</c>.
-    /// Devuelve <c>true</c> si creó la relación.
+    /// Devuelve <c>true</c> si dejó la relación pendiente de guardar. Si otra
+    /// persona guarda antes el mismo par, el guardado conserva la suya.
     /// </summary>
     Task<bool> AgregarSiNoVigenteAsync(
         Guid proveedoraId, Guid clienteId, DateTime ahora, Guid? enmarcadaEnId = null,
@@ -31,7 +32,9 @@ public interface IRelacionEmpresarialRepository
     /// <summary>
     /// CIERRA la relación vigente del par — nunca la borra: preservar el
     /// historial es para lo que existe <see cref="RelacionEmpresarial"/>.
-    /// No-op (devuelve <c>false</c>) si no hay vigente para el par.
+    /// No-op (devuelve <c>false</c>) si no hay vigente para el par. Si otra
+    /// persona la cierra antes del guardado, este falla como edición simultánea
+    /// y la fecha del primer cierre no cambia.
     /// </summary>
     Task<bool> CerrarVigenteAsync(
         Guid proveedoraId, Guid clienteId, DateTime ahora, CancellationToken cancellationToken = default);

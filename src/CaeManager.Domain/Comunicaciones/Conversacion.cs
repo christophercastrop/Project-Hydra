@@ -315,6 +315,12 @@ public class Conversacion : EntidadBase, CaeManager.Domain.Auditoria.IPropiedade
     }
 
     /// <summary>
+    /// Un correo que ya constaba ha recibido archivos que le faltaban. Quien preparaba una respuesta sin verlos tiene que volver a
+    /// abrir la conversación, como con un correo nuevo; el estado no cambia.
+    /// </summary>
+    public void RegistrarArchivosCompletados() => RenovarVersion();
+
+    /// <summary>
     /// Cambia el estado si <see cref="TransicionesEstadoConversacion"/> lo permite; si no, devuelve el fallo de dominio
     /// y no toca nada. Registra el instante del cambio en <see cref="CambiosEstado"/> — nunca quién lo hizo.
     /// <paramref name="ahoraUtc"/> existe para que los tests fijen el reloj; en producción es el instante actual.

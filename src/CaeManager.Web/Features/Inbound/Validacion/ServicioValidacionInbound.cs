@@ -1,3 +1,4 @@
+using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 using CaeManager.Web.Components.Workspace;
 using CaeManager.Web.Features.Inbound.Validacion.Components;
 using CaeManager.Web.Features.Inbound.Validacion.Recursos;
@@ -118,6 +119,9 @@ public sealed class OpcionesValidacionInbound
     public const string Seccion = "Inbound:Validacion";
 
     public bool Habilitado { get; set; }
+
+    /// <summary>Solo cambia lo que se le dice a quien valida: el servicio de fondo lee la clave por su cuenta.</summary>
+    public bool AplicarEnServidor { get; set; }
 }
 
 public static class ValidacionInboundServiceCollectionExtensions
@@ -131,7 +135,12 @@ public static class ValidacionInboundServiceCollectionExtensions
         // Solo la clave, sin mirar el entorno (DECISION_LOG 2026-11-17, 2757bac y cc7e68e). Sin clave, false.
         var habilitado = configuration.GetValue<bool>(
             $"{OpcionesValidacionInbound.Seccion}:{nameof(OpcionesValidacionInbound.Habilitado)}");
-        services.Configure<OpcionesValidacionInbound>(o => o.Habilitado = habilitado);
+        services.Configure<OpcionesValidacionInbound>(o =>
+        {
+            o.Habilitado = habilitado;
+            o.AplicarEnServidor = AplicacionDecisionesEnServidor.Completa
+                && AplicacionDecisionesEnServidor.EstaHabilitada(configuration[AplicacionDecisionesEnServidor.Clave]);
+        });
         services.AddSingleton<AperturasValidacionInbound>();
         services.AddScoped<IServicioValidacionInbound, ServicioValidacionInboundConBackend>();
         services.AddScoped<ColaEnCursoValidacion>();

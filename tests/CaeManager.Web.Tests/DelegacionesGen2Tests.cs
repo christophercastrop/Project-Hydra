@@ -107,9 +107,14 @@ public partial class DelegacionesGen2Tests : BunitContext
         public Result<OperadorCaeExternoCreado> ResultadoAltaOperador { get; set; } =
             Result.Exito(new OperadorCaeExternoCreado(Guid.NewGuid(), Guid.NewGuid(), "token-de-activacion"));
 
+        /// <summary>Retiene el alta del Operador CAE externo hasta que el test la suelte.</summary>
+        public TaskCompletionSource? EsperaAltaOperador { get; set; }
+
         public async Task<T> Send<T>(IRequest<T> request, CancellationToken cancellationToken = default)
         {
             Enviadas.Add((request, cancellationToken));
+            if (request is CrearOperadorCaeExternoCommand && EsperaAltaOperador is not null)
+                await EsperaAltaOperador.Task.WaitAsync(TimeSpan.FromSeconds(10));
             if (request is ObtenerDelegacionesQuery && EsperaLista is not null)
                 await EsperaLista.Task.WaitAsync(TimeSpan.FromSeconds(10));
             if (request is DesactivarDelegacionTenantCommand && EsperaRevocacion is not null)
@@ -741,6 +746,25 @@ public partial class DelegacionesGen2Tests : BunitContext
         mediador.Enviadas.Select(x => x.Peticion).OfType<CrearOperadorCaeExternoCommand>().Should().ContainSingle()
             .Which.Should().Be(new CrearOperadorCaeExternoCommand("Operador Sur", "marta@operador-sur.test", "Marta Ruiz"));
         mediador.Enviadas.Should().NotContain(x => x.Peticion is CrearTenantPropietarioDeOperadorCaeExternoCommand);
+    }
+
+    [Fact]
+    public async Task Lo_que_se_escriba_mientras_se_crea_el_Operador_CAE_externo_no_cambia_de_quien_es_el_enlace()
+    {
+        var (cut, mediador, _) = Renderizar(esAdministradorPlataforma: true);
+        mediador.EsperaAltaOperador = new TaskCompletionSource();
+        await RellenarAltaDeOperadorAsync(cut);
+        var alta = cut.FindAll("button").Single(b => b.TextContent.Trim() == "Crear").ClickAsync(new MouseEventArgs());
+        alta.IsCompleted.Should().BeFalse("el alta sigue en curso");
+
+        await EscribirEnElCampoAsync(cut, "Nombre del Operador CAE externo", "Operador Norte");
+        await EscribirEnElCampoAsync(cut, "Correo del primer Administrador", "otra@operador-sur.test");
+        await EscribirEnElCampoAsync(cut, "Nombre del primer Administrador", "Otra Persona");
+        mediador.EsperaAltaOperador.SetResult();
+        await alta.WaitAsync(TimeSpan.FromSeconds(10));
+
+        cut.Markup.Should().Contain("marta@operador-sur.test").And.Contain("Marta Ruiz").And.Contain("Operador Sur");
+        cut.Markup.Should().NotContain("otra@operador-sur.test").And.NotContain("Otra Persona").And.NotContain("Operador Norte");
     }
 
     /// <summary>

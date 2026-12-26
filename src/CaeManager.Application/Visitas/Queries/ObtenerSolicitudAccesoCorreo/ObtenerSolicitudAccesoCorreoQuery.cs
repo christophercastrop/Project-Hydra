@@ -47,7 +47,7 @@ public record ObtenerSolicitudAccesoCorreoQuery(Guid VisitaId) : IRequest<Result
 /// Subcontrata suya con Relación Empresarial vigente. También para la pantalla.
 /// </param>
 public record SolicitudAccesoCorreoDto(
-    string Destinatarios, string Asunto, string Cuerpo, IReadOnlyList<VencidoFueraDelPaquete>? VencidosFueraDelPaquete = null,
+    string Destinatarios, string Asunto, string Cuerpo, IReadOnlyList<DocumentoFueraDelPaquete>? VencidosFueraDelPaquete = null,
     IReadOnlyList<string>? PersonasFueraDelPaquete = null);
 
 public record DatosSolicitudAccesoCorreo(
