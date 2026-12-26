@@ -10,26 +10,27 @@ const INTERVALO_ENVIO_MS = 2000;
 const MAXIMO_POR_LOTE = 25;
 
 /**
- * Describe el elemento pulsado de forma legible para quien después lea la
- * traza. Se prefiere el texto visible porque es lo que reconoce una persona
- * ("Eliminar", "Guardar"); el selector técnico solo sirve de último recurso.
- *
- * Nunca se recoge el valor de un campo: la traza registra qué se hizo, no los
- * datos personales que se estaban viendo o escribiendo.
+ * Describe el elemento pulsado sin copiar datos de la pantalla. Solo se copia el texto de un botón del sistema
+ * de diseño (`.boton`), que rotula una acción («Eliminar», «Guardar»). Un enlace, una fila, una casilla o una
+ * etiqueta accesible pueden llevar el nombre de una persona, así que de ellos solo queda `data-accion` (un
+ * código fijo del marcado) o la clase de control.
  */
 function describir(elemento) {
     const interactivo = elemento.closest('button, a, [role="button"], summary, input[type="checkbox"], input[type="radio"]');
     if (!interactivo) return null;
 
-    const etiqueta =
-        interactivo.getAttribute('aria-label') ||
-        (interactivo.innerText || '').trim().split('\n')[0] ||
-        interactivo.getAttribute('title') ||
-        interactivo.tagName.toLowerCase();
-
+    const rotulo = interactivo.matches('.boton') ? (interactivo.innerText || '').trim().split('\n')[0] : '';
+    const etiqueta = rotulo || interactivo.getAttribute('data-accion') || claseDeControl(interactivo);
     const recortada = etiqueta.length > 80 ? etiqueta.slice(0, 80) : etiqueta;
 
     return `${recortada} — ${location.pathname}`;
+}
+
+function claseDeControl(control) {
+    if (control.tagName === 'A') return 'enlace';
+    if (control.tagName === 'SUMMARY') return 'desplegable';
+    if (control.tagName === 'INPUT') return control.getAttribute('type') === 'radio' ? 'opción' : 'casilla';
+    return 'botón';
 }
 
 /**

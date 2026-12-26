@@ -29,7 +29,10 @@ globalThis.document = objetivo();
 globalThis.window = objetivo();
 globalThis.location = { pathname: '/clientes' };
 
-const clic = texto => ({ target: { closest: () => ({ getAttribute: a => (a === 'aria-label' ? texto : null), tagName: 'BUTTON' }) } });
+const control = ({ tag = 'BUTTON', boton = false, texto = '', atributos = {} } = {}) => ({
+    target: { closest: () => ({ tagName: tag, innerText: texto, matches: s => s === '.boton' && boton, getAttribute: a => atributos[a] ?? null }) }
+});
+const clic = texto => control({ boton: true, texto });
 const espera = ms => new Promise(r => setTimeout(r, ms));
 
 /** Referencia .NET falsa: anota cada lote y, si se retiene, no resuelve hasta soltar. */
@@ -127,4 +130,21 @@ test('un circuito caído no rompe detener', async () => {
     document.disparar('click', clic('F'));
     await captura.detener();
     assert.equal(document.cuantos('click'), 0);
+});
+
+test('solo se copia el rótulo de un botón de acción: lo demás puede llevar nombres', async () => {
+    const ref = referencia();
+    const captura = iniciar(ref);
+    const nombre = 'Persona Inventada';
+
+    document.disparar('click', control({ boton: true, texto: 'Guardar' }));
+    document.disparar('click', control({ texto: nombre, atributos: { 'aria-label': `Abrir vista rápida de ${nombre}`, title: nombre } }));
+    document.disparar('click', control({ tag: 'A', texto: nombre }));
+    document.disparar('click', control({ tag: 'INPUT', atributos: { type: 'checkbox', 'aria-label': `Seleccionar a ${nombre}` } }));
+    document.disparar('click', control({ boton: true, atributos: { 'data-accion': 'cambiar-estado', 'aria-label': nombre } }));
+    await captura.detener();
+
+    const anotado = ref.lotes.flat();
+    assert.deepEqual(anotado, ['Guardar', 'botón', 'enlace', 'casilla', 'cambiar-estado'].map(e => `${e} — /clientes`));
+    assert.ok(!anotado.join().includes(nombre));
 });
