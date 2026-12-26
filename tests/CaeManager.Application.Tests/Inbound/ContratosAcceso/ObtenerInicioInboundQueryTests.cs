@@ -50,6 +50,17 @@ public class ObtenerInicioInboundQueryTests
         _consultas.Enviadas.OfType<ObtenerColaValidacionInboundQuery>().Single().SinAntecedentesNiLotes.Should().BeTrue();
     }
 
+    [Fact]
+    public async Task Si_la_cola_no_se_puede_contar_calla_esa_cifra_y_conserva_las_reclamaciones()
+    {
+        _consultas.AlAbrir = () => throw new ColaValidacionCambianteException();
+
+        var resumen = await Leer();
+
+        resumen!.DocumentosPorValidar.Should().BeNull("no es una cola vacía");
+        resumen.Reclamaciones.Should().Be(new ReclamacionesInicioInboundDto(1, 2, 2, 1));
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

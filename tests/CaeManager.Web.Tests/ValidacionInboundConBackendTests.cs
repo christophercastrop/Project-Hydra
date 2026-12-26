@@ -708,8 +708,8 @@ public class ValidacionInboundConBackendTests : BunitContext
 
         _mediador.Comandos.Should().ContainSingle();
         _mediador.Consultas.Should().Be(2);
-        cut.Markup.Should().Contain("No se pudieron cargar los documentos pendientes.")
-            .And.NotContain("No te queda nada por validar").And.NotContain("Has terminado este recorrido.");
+        cut.Find("[role=alert][data-pieza=cola-sin-comprobar]").TextContent.Should().Contain("No se pudieron cargar los documentos pendientes.");
+        cut.Markup.Should().NotContain("No te queda nada por validar").And.NotContain("Has terminado este recorrido.");
 
         // Mientras tanto ha entrado otro documento: el reintento lo cuenta.
         _mediador.Espera = null;

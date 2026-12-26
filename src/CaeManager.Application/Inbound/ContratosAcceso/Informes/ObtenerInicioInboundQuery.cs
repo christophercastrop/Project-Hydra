@@ -53,7 +53,14 @@ public sealed class ObtenerInicioInboundQueryHandler(
         if (validar)
         {
             if (disponibilidad.Habilitada)
-                documentos = (await mediador.Send(new ObtenerColaValidacionInboundQuery { SinAntecedentesNiLotes = true }, ct)).Count;
+            {
+                // Sin recuento fiable el Inicio calla esa cifra y conserva las demás.
+                try
+                {
+                    documentos = (await mediador.Send(new ObtenerColaValidacionInboundQuery { SinAntecedentesNiLotes = true }, ct)).Count;
+                }
+                catch (ColaValidacionCambianteException) { }
+            }
 
             var listado = await mediador.Send(new ObtenerReclamacionRequisitosInboundQuery(
                 Modo: ModoAvisosVencimientoInbound.Proximos30Dias), ct);

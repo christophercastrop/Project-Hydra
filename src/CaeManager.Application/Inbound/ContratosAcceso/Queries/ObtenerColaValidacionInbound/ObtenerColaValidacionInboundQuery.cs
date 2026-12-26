@@ -373,9 +373,8 @@ public class ObtenerColaValidacionInboundQueryHandler(
             }
         }
 
-        if (cola.Count == 0)
-            return [];
-        // Los lotes pueden vincular varias filas. Si cambia un contrato se descarta la instantánea entera.
+        // Los lotes pueden vincular varias filas. Si cambia un contrato se descarta la instantánea entera. También sin filas: el
+        // propio cambio puede haberlas dejado fuera, y entonces la cola no está vacía.
         cartera?.Invalidar();
         if (await currentUser.ObtenerUsuarioActualIdAsync() != usuario
             || actorAuditoria is not null && await actorAuditoria.ObtenerAsync() != actor
@@ -389,6 +388,6 @@ public class ObtenerColaValidacionInboundQueryHandler(
         if (comprobados.Count != esperados.Count || comprobados.Any(c =>
             esperados[c.Id] != (c.TenantId, c.CentroId, c.TenantContratistaId, c.Version)))
             return null;
-        return planificador?.Ordenar(cola) ?? cola;
+        return cola.Count == 0 ? [] : planificador?.Ordenar(cola) ?? cola;
     }
 }

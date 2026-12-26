@@ -51,12 +51,14 @@
     else if (_terminado && _errorSelector)
     {
         @* La decisión está registrada, pero sin releer la cola no se sabe si queda algo. *@
-        <EstadoVacio Titulo="@TextosValidacion["ErrorCargaPendientes"]" Descripcion="@TextosValidacion["ReintentoCarga"]">
-            <Accion>
-                <Boton Variante="VarianteBoton.Secundario" OnClick="ReintentarSelectorAsync">@TextosValidacion["Reintentar"]</Boton>
-                <Boton Variante="VarianteBoton.Secundario" Href="/inbound/validacion">@TextosValidacion["VolverACola"]</Boton>
-            </Accion>
-        </EstadoVacio>
+        <div role="alert" data-pieza="cola-sin-comprobar">
+            <EstadoVacio Titulo="@TextosValidacion["ErrorCargaPendientes"]" Descripcion="@TextosValidacion["ReintentoCarga"]">
+                <Accion>
+                    <Boton Variante="VarianteBoton.Secundario" OnClick="ReintentarSelectorAsync">@TextosValidacion["Reintentar"]</Boton>
+                    <Boton Variante="VarianteBoton.Secundario" Href="/inbound/validacion">@TextosValidacion["VolverACola"]</Boton>
+                </Accion>
+            </EstadoVacio>
+        </div>
     }
     else if (_terminado)
     {

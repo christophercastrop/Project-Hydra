@@ -1746,6 +1746,24 @@ public partial class EvidenciasInboundTests
     }
 
     [Fact]
+    public async Task Una_cola_que_sale_sin_filas_tambien_se_relee_si_el_contrato_ha_cambiado()
+    {
+        var documentos = _lector.Documentos.ToList();
+        _lector.Documentos.Clear();
+        _lector.AlListar = () =>
+        {
+            if (_lector.Llamadas.Count == 1)
+                typeof(EntidadBase).GetProperty(nameof(EntidadBase.Version))!.SetValue(_contrato, Guid.NewGuid());
+            else
+                _lector.Documentos.AddRange(documentos);
+        };
+
+        var cola = await Cola().Handle(new ObtenerColaValidacionInboundQuery(), CancellationToken.None);
+
+        cola.Should().Contain(d => d.ContratoAccesoId == _contrato.Id && d.DocumentoOrigenId == _documento);
+    }
+
+    [Fact]
     public async Task Si_el_contrato_sale_de_la_cartera_durante_la_lectura_la_cola_se_entrega_sin_el()
     {
         var otro = ContratoDeOtroClienteEmpresarial();
