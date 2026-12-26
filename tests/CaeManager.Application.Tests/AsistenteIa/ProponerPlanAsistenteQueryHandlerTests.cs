@@ -5,6 +5,7 @@ using CaeManager.Application.AsistenteIa.Ordenes;
 using CaeManager.Application.AsistenteIa.Queries.ProponerPlan;
 using CaeManager.Application.Common;
 using CaeManager.Application.Cumplimiento;
+using CaeManager.Domain.AsistenteIa;
 using CaeManager.Domain.Common;
 using FluentAssertions;
 using MediatR;
@@ -324,6 +325,36 @@ public class ProponerPlanAsistenteQueryHandlerTests
         var dato = plan.Datos.Single(d => d.Campo == Q.CampoTrabajadores);
         dato.Completo.Should().BeFalse();
         dato.Confianza.Should().Be(0);
+        dato.Pendiente.Should().Contain("No hemos podido buscar");
+        plan.Avisos.Should().ContainSingle().Which.Should().Match<AvisoPasoTareaAsistente>(a =>
+            a.Gravedad == GravedadAvisoPasoTareaAsistente.Advertencia && a.Campo == Q.CampoTrabajadores
+            && a.Texto.Contains("trabajadores") && a.Texto.Contains("Comprueba que la organización"));
+        PlanDecisionCerrada.ParaSeleccionar(Orden, decisiones.Solicitadas!).EsExitoso.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Si_el_dato_que_situa_el_Tenant_no_se_pregunta_el_plan_de_la_pantalla_lo_avisa()
+    {
+        var cartera = DosTenants();
+        var porCampo = cartera.PorCampo.ToDictionary(p => p.Key, p => p.Value);
+        porCampo[Q.CampoCentro] = [new(CentroA, "Nave igual", TenantA), new(Guid.NewGuid(), "Nave igual", TenantB)];
+        var mediator = new MediatorFalso(cartera with { PorCampo = porCampo });
+
+        var plan = (await Handler(new DecisionesFalsas(CatalogoOrdenesAsistente.VisitaPuntualACentro), mediator: mediator)
+            .Handle(new(Orden), default)).Valor;
+
+        plan.Destino!.Tenant!.TenantId.Should().Be(TenantA, "nada sitúa otro Tenant y queda el de la pantalla");
+        plan.Avisos.Should().Contain(a => a.Campo == Q.CampoCentro && a.Texto.Contains("Comprueba que la organización"));
+    }
+
+    [Fact]
+    public async Task Una_abstencion_no_se_confunde_con_un_dato_sin_preguntar()
+    {
+        var plan = (await Handler(new DecisionesFalsas(CatalogoOrdenesAsistente.VisitaPuntualACentro))
+            .Handle(new(Orden), default)).Valor;
+
+        plan.Avisos.Should().BeNullOrEmpty();
+        plan.Datos.Single(d => d.Campo == Q.CampoCentro).Pendiente.Should().NotContain("No hemos podido buscar");
     }
 
     [Fact]

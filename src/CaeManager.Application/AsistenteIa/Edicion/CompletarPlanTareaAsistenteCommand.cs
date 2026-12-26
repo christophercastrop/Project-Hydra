@@ -62,7 +62,10 @@ public class CompletarPlanTareaAsistenteCommandHandler(
         if (revisado.EsFallido)
             return Result.Fallo<PlanCompletadoDto>(revisado.Error);
 
-        var plan = revisado.Valor.Plan;
+        var plan = revisado.Valor.Plan with
+        {
+            Avisos = [.. primero.Avisos.Where(ProponerPlanAsistenteQueryHandler.EsAvisoSinPreguntar), .. revisado.Valor.Plan.Avisos ?? []],
+        };
         var pasos = PlanPropuestoATareaAsistente.APasos(plan);
         var guardado = await modificacion.AplicarAsync(request.TareaId, request.VersionVista, (t, _) =>
             t.GuardarPlan(pasos.Select(p => p.ADefinicion()).ToList(), asistidoPorIa: true, DateTime.UtcNow),
