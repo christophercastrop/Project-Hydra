@@ -205,7 +205,7 @@ public partial class ComunicacionesGen2Tests : BunitContext
     /// selector de ejecutivo, que es lo único que alimenta, no es lo que estos
     /// tests miden.
     /// </summary>
-    private static DirectorioUsuariosTenant CrearDirectorio()
+    private static DirectorioUsuariosTenant CrearDirectorio(IReadOnlyList<CuentaVisibleEnRol>? gestoresCae = null)
     {
         var tenantActual = new TenantActualFalso();
         var identidad = new CaeManagerDbContext(
@@ -216,8 +216,18 @@ public partial class ComunicacionesGen2Tests : BunitContext
         var userManager = new UserManager<ApplicationUser>(
             new AlmacenUsuariosQueNadieDebeTocar(), null!, null!, null!, null!, null!, null!, null!, null!);
 
-        return new DirectorioUsuariosTenant(
-            userManager, new TenantsQueryContextQueNadieDebeTocar(), tenantActual, new PuertaAccesoDatos(), identidad, null!);
+        return gestoresCae is null
+            ? new DirectorioUsuariosTenant(
+                userManager, new TenantsQueryContextQueNadieDebeTocar(), tenantActual, new PuertaAccesoDatos(), identidad, null!)
+            : new DirectorioConGestoresCae(gestoresCae, userManager, tenantActual, identidad);
+    }
+
+    private sealed class DirectorioConGestoresCae(
+        IReadOnlyList<CuentaVisibleEnRol> gestoresCae, UserManager<ApplicationUser> usuarios, ITenantActual tenant, CaeManagerDbContext identidad)
+        : DirectorioUsuariosTenant(usuarios, new TenantsQueryContextQueNadieDebeTocar(), tenant, new PuertaAccesoDatos(), identidad, null!)
+    {
+        public override Task<IReadOnlyList<CuentaVisibleEnRol>> ObtenerVisiblesEnRolAsync(string rol, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<CuentaVisibleEnRol>>(rol == Roles.GestorCae ? gestoresCae : []);
     }
 
     // ---------------------------------------------------------------- escenario
@@ -232,6 +242,9 @@ public partial class ComunicacionesGen2Tests : BunitContext
         public List<ClienteSelectorDto> Clientes { get; } = [ClienteRefrielectric, ClienteEbro];
 
         public List<ConversacionListaDto> Conversaciones { get; } = [];
+
+        /// <summary>Los Gestores CAE del selector «Asignada a»; sin ellos, el directorio de siempre.</summary>
+        public IReadOnlyList<CuentaVisibleEnRol>? GestoresCae { get; init; }
 
         public List<MensajeBuzonPersonalDto> BuzonPersonal { get; } = [];
 
@@ -465,7 +478,7 @@ public partial class ComunicacionesGen2Tests : BunitContext
             Services.AddScoped<INotificadorMensajesTiempoReal, NotificadorQueNadieDebeTocar>();
         }
         CoordinadorDePrueba.Registrar(Services);
-        Services.AddScoped(_ => CrearDirectorio());
+        Services.AddScoped(_ => CrearDirectorio(escenario.GestoresCae));
         // Un caso que fija el reloj lo registra antes de renderizar; el resto usa el del sistema.
         Services.TryAddSingleton(TimeProvider.System);
 
@@ -4579,6 +4592,30 @@ public partial class ComunicacionesGen2Tests : BunitContext
 #pragma warning restore BL0006
 
     [Fact]
+    public async Task Al_reasignar_se_distinguen_dos_personas_con_el_mismo_nombre()
+    {
+        var escenario = new Escenario
+        {
+            GestoresCae =
+            [
+                new(Guid.NewGuid(), "Luis Gil", "luis@example.invalid", null),
+                new(Guid.NewGuid(), "Ana Ruiz", "ana@example.invalid", null),
+                new(Guid.NewGuid(), "Luis Gil", "l.gil@example.invalid", null),
+            ],
+        };
+        var conversacion = Conversacion("Consulta de documentación", escenario.Clientes[0], "contacto@example.invalid");
+        escenario.Conversaciones.Add(conversacion);
+        escenario.Detalle = _ => DetalleDe(conversacion);
+        var (cut, _) = Renderizar(escenario);
+        await SeleccionarFila(cut, conversacion.Asunto);
+
+        var opciones = cut.FindComponent<CabeceraConversacion>().FindAll("option").Select(o => o.TextContent.Trim()).ToList();
+
+        opciones.Should().Contain(["Luis Gil (luis@example.invalid)", "Ana Ruiz", "Luis Gil (l.gil@example.invalid)"])
+            .And.NotContain("Luis Gil");
+    }
+
+    [Fact]
     public async Task La_cabecera_de_WhatsApp_conserva_la_persona_asignada_si_se_rechaza_el_cambio()
     {
         var escenario = new Escenario();
@@ -4639,9 +4676,10 @@ public partial class ComunicacionesGen2Tests : BunitContext
     }
 
     [Theory]
-    [InlineData(CanalConversacion.Correo)]
-    [InlineData(CanalConversacion.WhatsApp)]
-    public async Task Si_la_conversacion_ya_se_reasigno_la_pantalla_dice_a_quien_y_no_repite_el_cambio(CanalConversacion canal)
+    [InlineData(CanalConversacion.Correo, AsignarEjecutivoConversacionCommandHandler.CodigoYaReasignada)]
+    [InlineData(CanalConversacion.Correo, ConcurrenciaOptimista.CodigoConflicto)]
+    [InlineData(CanalConversacion.WhatsApp, AsignarEjecutivoConversacionCommandHandler.CodigoYaReasignada)]
+    public async Task Si_la_conversacion_ya_se_reasigno_la_pantalla_dice_a_quien_y_no_repite_el_cambio(CanalConversacion canal, string codigo)
     {
         var escenario = new Escenario();
         var conversacion = Conversacion("Consulta de documentación", escenario.Clientes[0], "contacto@example.invalid");
@@ -4655,7 +4693,7 @@ public partial class ComunicacionesGen2Tests : BunitContext
             FechaUltimoMensajeEntranteUtc = DateTime.UtcNow,
         };
         escenario.Interceptar = p => p is AsignarEjecutivoConversacionCommand
-            ? Ya(Result.Fallo(Error.Crear(AsignarEjecutivoConversacionCommandHandler.CodigoYaReasignada, "Ya la atiende otra persona.")))
+            ? Ya(Result.Fallo(Error.Crear(codigo, "Ya la atiende otra persona.")))
             : null;
         var (cut, mediador) = Renderizar(escenario);
         await SeleccionarFila(cut, conversacion.Asunto);

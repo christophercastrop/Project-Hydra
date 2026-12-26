@@ -6,6 +6,7 @@ using CaeManager.Web.Features.Documentos.Recursos;
 using CaeManager.Application.Common;
 using CaeManager.Web.Features.Comunicaciones.Components;
 using CaeManager.Web.Features.Comunicaciones;
+using CaeManager.Web.Features.Integraciones;
 using CaeManager.Application.Clientes.Queries.ObtenerClientePorId;
 using CaeManager.Application.Clientes.Queries.ObtenerClientesParaSelector;
 using CaeManager.Application.Comunicaciones.Commands.ActualizarDocumentoDesdeAdjunto;
@@ -60,7 +61,11 @@ using Microsoft.JSInterop;
 
 namespace CaeManager.Web.Features.Comunicaciones.Pages;
 
-public record EjecutivoSelectorDto(Guid Id, string NombreCompleto);
+public record EjecutivoSelectorDto(Guid Id, string NombreCompleto)
+{
+    /// <summary>Lo que se lee al elegir: el nombre y, si otra persona de la lista se llama igual, su correo.</summary>
+    public string Etiqueta { get; init; } = NombreCompleto;
+}
 
 /// <summary>
 /// Communication Workspace unificado (Project-Hydra-Negocio/tecnico/docs/COMUNICACIONES.md § 16, paso 2
@@ -630,8 +635,8 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         // de todas las organizaciones (AspNetUsers no tiene filtro global),
         // así que el selector listaba nombres de empleados de otros tenants.
         var gestores = await DirectorioUsuarios.ObtenerVisiblesEnRolAsync(Roles.GestorCae);
-        _ejecutivosDisponibles = gestores
-            .Select(u => new EjecutivoSelectorDto(u.Id, u.NombreCompleto))
+        _ejecutivosDisponibles = GestorParaElegir.Listar(gestores.Select(u => (u.Id, u.NombreCompleto, u.Email)))
+            .Select(g => new EjecutivoSelectorDto(g.Id, g.NombreCompleto) { Etiqueta = g.Etiqueta })
             .ToList();
 
         await CargarCompanerosAsync();
@@ -3263,9 +3268,9 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
                 _conversacionSeleccionadaId.Value, ejecutivoId, _detalle?.EjecutivoAsignadoId), _ciclo.Token);
             if (resultado.EsFallido)
             {
-                // Un correo solo vuelve atrás si otra persona ya lo reasignó.
+                // Un correo solo vuelve atrás si otra persona ya lo reasignó o lo cambió a la vez.
                 var vuelveAtras = _detalle?.Canal == CanalConversacion.WhatsApp
-                    || resultado.Error.Codigo == AsignarEjecutivoConversacionCommandHandler.CodigoYaReasignada;
+                    || resultado.Error.Codigo is AsignarEjecutivoConversacionCommandHandler.CodigoYaReasignada or ConcurrenciaOptimista.CodigoConflicto;
                 if (MismaApertura(vigencia) && vuelveAtras && _detalle is not null)
                     _ejecutivoSeleccionado = _detalle.EjecutivoAsignadoId?.ToString() ?? string.Empty;
                 await RechazarAsync(resultado.Error, vigencia);

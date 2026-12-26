@@ -148,9 +148,20 @@ public class EscriturasTrasReasignarElHiloEnOtroCircuitoTests : HiloReasignadoEn
 
         await DebeSerConflictoAsync(circuito, resultado, antes);
 
-        (await EjecutarAsync(comando, circuito, CarteraDeDos)).EsExitoso.Should().BeTrue();
-        if (comando != AsignarEjecutivo)
+        if (comando == AsignarEjecutivo)
         {
+            // El reintento desde la misma pantalla aún cree que nadie la atiende; con la pantalla releída, guarda.
+            (await EjecutarAsync(comando, circuito, CarteraDeDos)).Error.Codigo.Should().Be(AsignarEjecutivoConversacionCommandHandler.CodigoYaReasignada);
+            (await FotoAsync()).Should().Equal(antes);
+            var elegida = Guid.NewGuid();
+            (await EnviarAsync(new AsignarEjecutivoConversacionCommand(_conversacionId, elegida, ejecutivo), circuito, CarteraDeDos))
+                .EsExitoso.Should().BeTrue();
+            await using var guardada = CrearContexto(_tenant);
+            (await guardada.Conversaciones.SingleAsync(c => c.Id == _conversacionId)).EjecutivoAsignadoId.Should().Be(elegida);
+        }
+        else
+        {
+            (await EjecutarAsync(comando, circuito, CarteraDeDos)).EsExitoso.Should().BeTrue();
             await using var comprobacion = CrearContexto(_tenant);
             (await comprobacion.Conversaciones.SingleAsync(c => c.Id == ConversacionQueCambia(comando)))
                 .EjecutivoAsignadoId.Should().Be(ejecutivo, "el reintento no pisa lo que guardó la otra persona");

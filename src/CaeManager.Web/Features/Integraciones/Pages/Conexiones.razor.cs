@@ -197,7 +197,7 @@ public partial class Conexiones : CaeManager.Web.Components.PaginaIntegrableConf
 
     private string DescribirPropietario(ConexionIntegracionListaDto conexion) => conexion switch
     {
-        { GestorPropietarioId: { } gestorId } => $"Personal de {_gestores.FirstOrDefault(g => g.Id == gestorId)?.NombreCompleto ?? "—"}",
+        { GestorPropietarioId: { } gestorId } => $"Personal de {_gestores.FirstOrDefault(g => g.Id == gestorId)?.Etiqueta ?? "—"}",
         { ClienteNombre: { } clienteNombre } => clienteNombre,
         _ => "Organización propia"
     };
@@ -205,7 +205,7 @@ public partial class Conexiones : CaeManager.Web.Components.PaginaIntegrableConf
     private string DescribirAsignacion(LineaWhatsAppListaDto linea) => linea.Modo switch
     {
         ModoAsignacionLinea.GestorFijo =>
-            $"Gestor CAE fijo: {_gestores.FirstOrDefault(g => g.Id == linea.ComercialAsignadoId)?.NombreCompleto ?? "—"}",
+            $"Gestor CAE fijo: {_gestores.FirstOrDefault(g => g.Id == linea.ComercialAsignadoId)?.Etiqueta ?? "—"}",
         _ => $"Reparto equitativo ({linea.MiembrosPool.Count} Gestores CAE)",
     };
 
@@ -253,7 +253,7 @@ public partial class Conexiones : CaeManager.Web.Components.PaginaIntegrableConf
     /// <summary>El nombre de quien no está en la lista, o <c>null</c> si no se puede leer. Si alguien de la lista se llama igual, lo dice.</summary>
     private string? NombreFueraDeLaLista(Guid usuarioId) =>
         _nombresFueraDeLaLista.GetValueOrDefault(usuarioId) is not { } nombre ? null
-        : _gestores.Any(g => string.Equals(g.NombreCompleto, nombre, StringComparison.CurrentCultureIgnoreCase))
+        : _gestores.Any(g => string.Equals(g.NombreCompleto.Trim(), nombre.Trim(), StringComparison.CurrentCultureIgnoreCase))
             ? Textos["HomonimoFueraDeLaLista", nombre]
             : nombre;
 

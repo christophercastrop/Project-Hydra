@@ -83,7 +83,7 @@
                     <option value="">@TextosLista["SinAsignar"]</option>
                     @foreach (var ejecutivo in Ejecutivos)
                     {
-                        <option value="@ejecutivo.Id">@ejecutivo.NombreCompleto</option>
+                        <option value="@ejecutivo.Id">@ejecutivo.Etiqueta</option>
                     }
                     @* Sin su opción, el selector diría «Sin asignar» de una conversación que atiende alguien que no está en la lista. *@
                     @if (Guid.TryParse(EjecutivoSeleccionado, out var seleccionado) && Ejecutivos.All(e => e.Id != seleccionado))
