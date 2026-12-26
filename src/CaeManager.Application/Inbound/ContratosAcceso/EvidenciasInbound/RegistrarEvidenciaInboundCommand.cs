@@ -95,10 +95,12 @@ internal readonly record struct RegistroDelOriginal(bool Registrado, DateTime? C
 /// (<see cref="VeredictoInboundErrores.EnVentana"/>).
 /// </param>
 /// <param name="HuellaVista">
-/// SHA-256, en hexadecimal y minúsculas, del archivo que el Gestor CAE tenía descargado completo cuando eligió la conclusión, no
-/// del último que pidió: una conclusión elegida con un archivo no vale para otro. Obligatoria en un certificado de aptitud, que se registra al instante y sin Deshacer: si no es la del original que se copiaría, el Tenant de la Empresa
-/// contratista cambió el archivo sin cambiar sus fechas y responde <see cref="EvidenciaInboundErrores.OriginalNoExaminado"/>. En
-/// los demás documentos es opcional y, si viene, se compara igual.
+/// SHA-256, en hexadecimal y minúsculas, del archivo que se entregó completo al Gestor CAE antes de decidir. En un certificado de
+/// aptitud es la del que tenía descargado cuando eligió la conclusión, no la del último que pidió: una conclusión elegida con un
+/// archivo no vale para otro. Obligatoria en todo registro firme, validado o rechazado. Si falta, o si no es la del original que se
+/// copiaría porque el Tenant de la Empresa contratista cambió el archivo sin cambiar sus fechas, no se registra nada y responde
+/// <see cref="EvidenciaInboundErrores.OriginalNoExaminado"/> en el certificado y <see cref="VeredictoInboundErrores.ArchivoNoExaminado"/>
+/// en los demás. Con <paramref name="VeredictoId"/> va nula: vale la que guardó el veredicto.
 /// </param>
 [AreaDelEncargo("ContratosAcceso")]
 public record RegistrarEvidenciaInboundCommand(
@@ -159,9 +161,10 @@ public class RegistrarEvidenciaInboundCommandValidator : AbstractValidator<Regis
 /// conflicto de <see cref="ConcurrenciaOptimista"/>; si el tipo elegido no es del ámbito del sujeto del original (Trabajador o
 /// Empresa), <see cref="EvidenciaInboundErrores.TipoNoEncontrado"/>. En los dos casos, sin abrir ni copiar nada.</item>
 /// <item>Un certificado de aptitud lleva la marca «solo conclusión de aptitud» en los dos tipos, el elegido y el del original.
-/// Si solo la lleva uno, no se copia nada y el error dice qué hacer. Con las dos, exige la conclusión transcrita, el documento de
-/// identidad del Trabajador y que el archivo sea el que se descargó al elegirla (<see cref="RegistrarEvidenciaInboundCommand.HuellaVista"/>). Un
-/// Documento de Empresa no la admite.</item>
+/// Si solo la lleva uno, no se copia nada y el error dice qué hacer. Con las dos, exige la conclusión transcrita y el documento de
+/// identidad del Trabajador. Un Documento de Empresa no la admite.</item>
+/// <item>Sin veredicto previo, exige la huella del archivo que se entregó a quien decide
+/// (<see cref="RegistrarEvidenciaInboundCommand.HuellaVista"/>). Si falta, no se abre el original; si no es la suya, no se copia.</item>
 /// <item>En todos los casos se pide la apertura, y si su marca no coincide con la del listado, se aborta sin copiar.
 /// Si coincide, se lee el binario del original con la clave de su Tenant propietario, se calcula su SHA-256, se copia al
 /// almacenamiento del Tenant del Cliente empresarial y solo entonces se guarda la entidad. La copia se elimina si
@@ -296,9 +299,11 @@ public class RegistrarEvidenciaInboundCommandHandler(
         if (soloConclusion && string.IsNullOrWhiteSpace(sujeto.DocumentoIdentidad))
             return Result.Fallo<Guid>(EvidenciaInboundErrores.SinDocumentoIdentidad);
 
-        // Antes de abrir el original: quien no lo ha abierto no deja una apertura en el Tenant de la Empresa contratista.
-        if (soloConclusion && request.HuellaVista is null)
-            return Result.Fallo<Guid>(EvidenciaInboundErrores.OriginalNoExaminado);
+        // Antes de abrir el original: quien no lo ha recibido no deja una apertura en el Tenant de la Empresa contratista. La
+        // materialización no trae huella propia: más abajo se compara la que guardó su veredicto.
+        var noExaminado = soloConclusion ? EvidenciaInboundErrores.OriginalNoExaminado : VeredictoInboundErrores.ArchivoNoExaminado;
+        if (request.HuellaVista is null && (soloConclusion || request.VeredictoId is null))
+            return Result.Fallo<Guid>(noExaminado);
 
         var procedencia = new EvidenciaInbound.Procedencia(
             request.ContratoAccesoId, tenantContratista, original.DocumentoId, autorizacion.AutorizacionId);
@@ -333,7 +338,7 @@ public class RegistrarEvidenciaInboundCommandHandler(
         var huella = Convert.ToHexString(SHA256.HashData(contenido)).ToLowerInvariant();
         // La firma en campo cambia el archivo y conserva las fechas. Bajo el bloqueo se exige la misma referencia de archivo.
         if (request.HuellaVista is { } vista && vista != huella)
-            return Result.Fallo<Guid>(EvidenciaInboundErrores.OriginalNoExaminado);
+            return Result.Fallo<Guid>(noExaminado);
         // B-22: un original que cambió desde el veredicto no llega a copiarse; bajo el bloqueo se vuelve a comprobar.
         if (request.VeredictoId is { } idVeredicto
             && await veredictosContext.VeredictosInbound.AnyAsync(v => v.Id == idVeredicto && v.HuellaOriginalSha256 != huella, cancellationToken))
