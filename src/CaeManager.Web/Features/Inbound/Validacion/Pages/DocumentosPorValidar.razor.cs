@@ -1,4 +1,5 @@
 using CaeManager.Application.Common;
+using CaeManager.Web.Components;
 using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Components.Workspace;
 using CaeManager.Web.Features.Inbound.Validacion.Components;
@@ -363,8 +364,8 @@ public partial class DocumentosPorValidar : IDisposable
     }
 
     // Conserva el resto de la dirección, como la Vista rápida abierta.
-    private string DireccionSinPersona => Navegacion.GetUriWithQueryParameters(
-        new Dictionary<string, object?> { ["centro"] = null, ["trabajador"] = null });
+    private void QuitarPersonaDeLaDireccion() => Navegacion.ActualizarFiltrosEnUrl(
+        new Dictionary<string, string?> { ["centro"] = null, ["trabajador"] = null });
 
     private Task LimpiarFiltros()
     {
@@ -375,7 +376,7 @@ public partial class DocumentosPorValidar : IDisposable
             _persona = null;
             _busqueda = _req = _entidad = _empresa = _centro = _lectura = _tramo = string.Empty;
         });
-        if (conPersona) Navegacion.NavigateTo(DireccionSinPersona);
+        if (conPersona) QuitarPersonaDeLaDireccion();
         return limpiar;
     }
 
@@ -387,7 +388,7 @@ public partial class DocumentosPorValidar : IDisposable
             _direccionLeida = default;
             _persona = null;
         });
-        Navegacion.NavigateTo(DireccionSinPersona);
+        QuitarPersonaDeLaDireccion();
         return quitar;
     }
 
