@@ -665,6 +665,7 @@
   <data name="ErrorCargarCentro360" xml:space="preserve"><value>No hem pogut carregar aquest centre</value></data>
   <data name="ReintentarCentroDescripcion360" xml:space="preserve"><value>Torna-ho a provar d’aquí a uns segons.</value></data>
   <data name="ReintentarCentro360" xml:space="preserve"><value>Tornar-ho a provar</value></data>
+  <data name="BloqueosNoLeidosCentro" xml:space="preserve"><value>No hem pogut comprovar quins treballadors tenen bloquejat l'accés. Pot haver-n'hi encara que aquí no es vegin.</value></data>
   <data name="EditarCentro360" xml:space="preserve"><value>Editar centre</value></data>
   <data name="ReclamarDocumentacionCentro360" xml:space="preserve"><value>Reclamar documentació ({0})</value></data>
   <data name="ReclamarDocumentacionCentro360SinRecuento" xml:space="preserve"><value>Reclamar documentació</value></data>

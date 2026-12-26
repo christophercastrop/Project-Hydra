@@ -222,6 +222,7 @@ public partial class CentroDetalle : CaeManager.Web.Components.PaginaInteractiva
     /// los mismos datos que Mi trabajo). «Bloqueado» es un estado del Trabajador, nunca del Centro: el Centro enseña el detalle.
     /// </summary>
     private IReadOnlyList<DocumentacionBloqueantePendienteDto> _bloqueos = [];
+    private bool _errorBloqueos;
     private bool _cargando = true;
     private bool _error;
     /// <summary>
@@ -436,6 +437,7 @@ public partial class CentroDetalle : CaeManager.Web.Components.PaginaInteractiva
         _errorConversaciones = false;
         _documentosPorReclamar = 0;
         _bloqueos = [];
+        _errorBloqueos = false;
         _error = false;
         _cargandoCanales = true;
     }
@@ -489,18 +491,8 @@ public partial class CentroDetalle : CaeManager.Web.Components.PaginaInteractiva
                     _documentosPorReclamar = null;
             }
 
-            // Trabajadores bloqueados en este Centro: contexto, no el Centro. Mismo criterio de «no tumbar la página».
-            try
-            {
-                var bloqueos = await Mediator.Send(new ObtenerDocumentacionBloqueantePendienteQuery(centroId), _cancelacion);
-                if (carga != _cargaDetalle) return;
-                _bloqueos = bloqueos;
-            }
-            catch (Exception)
-            {
-                if (carga == _cargaDetalle)
-                    _bloqueos = [];
-            }
+            await CargarBloqueosAsync(carga, centroId);
+            if (carga != _cargaDetalle) return;
 
             await CargarConversacionesAsync(carga, centroId);
             if (carga != _cargaDetalle) return;
@@ -531,6 +523,29 @@ public partial class CentroDetalle : CaeManager.Web.Components.PaginaInteractiva
         if (carga == _cargaDetalle && !_error)
             await CargarLecturasFase2Async();
     }
+
+    /// <summary>
+    /// Trabajadores bloqueados en este Centro. Si falla no tumba la página, pero la lista de Trabajadores lo dice y ofrece
+    /// reintentar: una lista vacía se leería como «nadie bloqueado».
+    /// </summary>
+    private async Task CargarBloqueosAsync(int carga, Guid centroId)
+    {
+        try
+        {
+            var bloqueos = await Mediator.Send(new ObtenerDocumentacionBloqueantePendienteQuery(centroId), _cancelacion);
+            if (carga != _cargaDetalle) return;
+            _bloqueos = bloqueos;
+            _errorBloqueos = false;
+        }
+        catch (Exception)
+        {
+            if (carga != _cargaDetalle) return;
+            _bloqueos = [];
+            _errorBloqueos = true;
+        }
+    }
+
+    private Task ReintentarBloqueosAsync() => CargarBloqueosAsync(_cargaDetalle, CentroId);
 
     /// <summary>Contexto, no el Centro: si falla no tumba la página, y la pestaña ofrece reintentar.</summary>
     private async Task CargarConversacionesAsync(int carga, Guid centroId)

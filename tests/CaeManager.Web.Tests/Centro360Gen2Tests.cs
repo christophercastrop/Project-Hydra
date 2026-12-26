@@ -97,6 +97,7 @@ public partial class Centro360Gen2Tests : BunitContext
         public Dictionary<Guid, List<TrabajadorAsignadoDto>> Empleadores { get; } = [];
         public Dictionary<Guid, List<DocumentoReclamableDto>> PorReclamar { get; } = [];
         public bool FallarPorReclamar { get; set; }
+        public bool FallarBloqueos { get; set; }
 
         /// <summary>La vista «Vehículos» de Centro 360, por Centro.</summary>
         public Dictionary<Guid, List<VehiculoDocumentacionCentroDto>> Vehiculos { get; } = [];
@@ -158,6 +159,7 @@ public partial class Centro360Gen2Tests : BunitContext
                 ? new List<LoteReclamacionClienteDto> { new(Guid.NewGuid(), "Refrielectric S.A.", null, docs) }
                 : new List<LoteReclamacionClienteDto>(),
             ObtenerAsignacionesDocumentacionPorCentroQuery q => Asignaciones.GetValueOrDefault(q.CentroId) ?? [],
+            ObtenerDocumentacionBloqueantePendienteQuery when FallarBloqueos => throw new InvalidOperationException("Fallo simulado de los bloqueos."),
             ObtenerDocumentacionBloqueantePendienteQuery q => (IReadOnlyList<DocumentacionBloqueantePendienteDto>)
                 (q.CentroId is { } id ? Bloqueos.GetValueOrDefault(id) ?? [] : Bloqueos.Values.SelectMany(b => b).ToList()),
             ObtenerTrabajadoresVisitaSinAsignacionQuery q => SinAsignacion.GetValueOrDefault(q.CentroId) ?? [],
@@ -1309,7 +1311,7 @@ public partial class Centro360Gen2Tests : BunitContext
 
     /// <summary>
     /// El acordeón de la lista de Centros no recibe los bloqueos: los carga él, con el Centro de su fila, y la fila del
-    /// Trabajador dice lo mismo que en Centro 360. Si la lectura falla, la fila se pinta sin el distintivo.
+    /// Trabajador dice lo mismo que en Centro 360. Si la lectura falla, la fila se pinta sin el distintivo y la lista lo avisa.
     /// </summary>
     [Fact]
     public void El_acordeon_sin_Bloqueos_los_carga_para_su_Centro_y_marca_al_Trabajador()
@@ -1333,6 +1335,41 @@ public partial class Centro360Gen2Tests : BunitContext
             .TextContent.Should().NotContain("Bloqueado");
         mediador.Enviadas.OfType<ObtenerDocumentacionBloqueantePendienteQuery>().Should().ContainSingle()
             .Which.CentroId.Should().Be(id);
+    }
+
+    private const string AvisoBloqueosNoLeidos = "No hemos podido comprobar qué trabajadores tienen bloqueado el acceso";
+
+    /// <summary>
+    /// No poder leer los bloqueos no es que no haya ninguno: la ficha y la lista de Centros lo avisan, sin perder las filas, y
+    /// «Reintentar» relee solo los bloqueos y quita el aviso.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Si_no_se_pueden_leer_los_bloqueos_se_avisa_y_se_puede_reintentar(bool enLaFicha)
+    {
+        var id = Guid.NewGuid();
+        var mediador = Registrar(new MediatorFalso { FallarBloqueos = true });
+        mediador.Detalles[id] = Detalle(id, "Centro Norte");
+        mediador.Resumenes[id] = Resumen(id, "Centro Norte");
+        var bloqueado = Asignado("Juan Pérez", EstadoDocumento.Vigente, Documento("Formación PRL", EstadoDocumento.Vigente, new DateOnly(2027, 4, 17)));
+        mediador.Asignaciones[id] = [bloqueado];
+        mediador.Bloqueos[id] = [new(id, "Centro Norte", bloqueado.TrabajadorId, "Juan Pérez", Guid.NewGuid(), "Formación PRL")];
+
+        var cut = enLaFicha ? (IRenderedComponent<Microsoft.AspNetCore.Components.IComponent>)Renderizar(id) : RenderizarAcordeon(id);
+
+        cut.WaitForAssertion(() => cut.Find(".banda-accion").TextContent.Should().Contain(AvisoBloqueosNoLeidos));
+        cut.Find(".lista-trabajadores-acordeon .fila-relacion").TextContent.Should().Contain("Juan Pérez").And.NotContain("Bloqueado");
+
+        await cut.Find(".banda-accion-enlace").ClickAsync(new MouseEventArgs());
+        cut.Find(".banda-accion").TextContent.Should().Contain(AvisoBloqueosNoLeidos, "ha vuelto a fallar");
+
+        mediador.FallarBloqueos = false;
+        await cut.Find(".banda-accion-enlace").ClickAsync(new MouseEventArgs());
+
+        cut.WaitForAssertion(() => cut.FindAll(".banda-accion").Should().BeEmpty());
+        cut.Find(".lista-trabajadores-acordeon .fila-relacion").TextContent.Should().Contain("Bloqueado");
+        mediador.Enviadas.OfType<ObtenerAsignacionesDocumentacionPorCentroQuery>().Should().ContainSingle("reintentar no relee la lista entera");
     }
 
     /// <summary>

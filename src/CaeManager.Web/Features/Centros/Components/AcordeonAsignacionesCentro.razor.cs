@@ -211,6 +211,21 @@ public partial class AcordeonAsignacionesCentro : ComponentBase, IDisposable
         Bloqueos ?? _bloqueosPropios;
 
     /// <summary>
+    /// El llamador que pasa <see cref="Bloqueos"/> no los pudo leer: la lista vacía no significa que no haya nadie bloqueado, y se avisa.
+    /// </summary>
+    [Parameter] public bool BloqueosNoLeidos { get; set; }
+
+    /// <summary>Volver a leer los bloqueos, si los lee el llamador.</summary>
+    [Parameter] public EventCallback OnReintentarBloqueos { get; set; }
+
+    private bool _errorBloqueosPropios;
+
+    private bool FaltanBloqueos => Bloqueos is null ? _errorBloqueosPropios : BloqueosNoLeidos;
+
+    private Task ReintentarBloqueosAsync() =>
+        Bloqueos is null ? CargarBloqueosPropiosAsync(_cargaLista, CentroId) : OnReintentarBloqueos.InvokeAsync();
+
+    /// <summary>
     /// «Bloqueado» del Trabajador: un bloqueo de acceso del Centro o, en Centro 360, un documento que bloquea en la plataforma
     /// CAE del Cliente (Rechazado o Pendiente de subir, bloque 3 del 21-10). Con la misma regla cuentan la fila, su pastilla
     /// «Bloquea acceso», el orden y el filtro con su contador: un rechazo de la plataforma deja al Trabajador bloqueado.
@@ -432,6 +447,7 @@ public partial class AcordeonAsignacionesCentro : ComponentBase, IDisposable
         _trabajadores = [];
         _trabajadoresVisitaSinAsignacion = [];
         _bloqueosPropios = [];
+        _errorBloqueosPropios = false;
         _vehiculos = [];
         _errorVehiculos = false;
         _verVehiculos = false;
@@ -595,8 +611,8 @@ public partial class AcordeonAsignacionesCentro : ComponentBase, IDisposable
         EstaBloqueado(trabajador.TrabajadorId) || TieneIncidenciaEnPlataforma(trabajador.Documentos);
 
     /// <summary>
-    /// Los bloqueos son un adorno de la fila: si no se pueden leer, la fila se enseña sin el distintivo
-    /// y la lista no falla (mismo criterio que Centro 360).
+    /// Si no se pueden leer, la lista no falla y la fila se enseña sin el distintivo, pero se avisa: sin el
+    /// aviso se leería como «nadie bloqueado» (mismo criterio que Centro 360).
     /// </summary>
     private async Task CargarBloqueosPropiosAsync(int carga, Guid centroId)
     {
@@ -605,11 +621,15 @@ public partial class AcordeonAsignacionesCentro : ComponentBase, IDisposable
             var bloqueos = await Mediator.Send(new ObtenerDocumentacionBloqueantePendienteQuery(centroId), _cancelacion);
             if (carga != _cargaLista) return;
             _bloqueosPropios = bloqueos;
+            _errorBloqueosPropios = false;
             StateHasChanged();
         }
         catch (Exception)
         {
-            // Fail-soft: sin bloqueos la fila se pinta igual.
+            if (carga != _cargaLista) return;
+            _bloqueosPropios = [];
+            _errorBloqueosPropios = true;
+            StateHasChanged();
         }
     }
 
