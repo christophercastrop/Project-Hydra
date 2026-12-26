@@ -1,3 +1,4 @@
+using System.Globalization;
 using CaeManager.Application.Centros;
 using CaeManager.Application.Common;
 using CaeManager.Application.Empresas;
@@ -57,6 +58,12 @@ public class ClosedXmlPlantillaCombinadaService(ICentrosQueryContext centrosCont
     private const char SeparadorLista = ';';
 
     // Las columnas de cada hoja, tal como las escribe GenerarPlantilla.
+    private static readonly string[] RotulosClientes = ["Razón social", "CIF", "Crítico (C/N)"];
+    private static readonly string[] RotulosEmpresas = ["Razón social", "Clientes asociados (separados por ;)"];
+    private static readonly string[] RotulosCentros =
+        ["Nombre", "Cliente", "Empresa", "Código", "Dirección", "Contacto", "Contrato vigente hasta"];
+    private static readonly string[] RotulosTrabajadores =
+        ["Nombre", "Apellidos", "DNI", "Empresa", "Fecha de nacimiento", "Email"];
     private static readonly int[] ColumnasClientes = [1, 2, 3];
     private static readonly int[] ColumnasEmpresas = [1, 2];
     private static readonly int[] ColumnasCentros = [1, 2, 3, 4, 5, 6, 7];
@@ -78,9 +85,7 @@ public class ClosedXmlPlantillaCombinadaService(ICentrosQueryContext centrosCont
         using var libro = new XLWorkbook();
 
         var hojaClientes = libro.Worksheets.Add(HojaClientes);
-        hojaClientes.Cell(FilaCabecera, 1).Value = "Razón social";
-        hojaClientes.Cell(FilaCabecera, 2).Value = "CIF";
-        hojaClientes.Cell(FilaCabecera, 3).Value = "Crítico (C/N)";
+        EscribirRotulos(hojaClientes, RotulosClientes);
         hojaClientes.Row(FilaCabecera).Style.Font.Bold = true;
         hojaClientes.Cell(PrimeraFilaDatos, 1).Value = "EJEMPLO — Borra esta fila antes de importar";
         hojaClientes.Cell(PrimeraFilaDatos, 2).Value = "B12345674";
@@ -88,21 +93,14 @@ public class ClosedXmlPlantillaCombinadaService(ICentrosQueryContext centrosCont
         hojaClientes.Columns().AdjustToContents();
 
         var hojaEmpresas = libro.Worksheets.Add(HojaEmpresas);
-        hojaEmpresas.Cell(FilaCabecera, 1).Value = "Razón social";
-        hojaEmpresas.Cell(FilaCabecera, 2).Value = "Clientes asociados (separados por ;)";
+        EscribirRotulos(hojaEmpresas, RotulosEmpresas);
         hojaEmpresas.Row(FilaCabecera).Style.Font.Bold = true;
         hojaEmpresas.Cell(PrimeraFilaDatos, 1).Value = "EJEMPLO — Borra esta fila antes de importar";
         hojaEmpresas.Cell(PrimeraFilaDatos, 2).Value = "Cliente Ejemplo S.A.;Otro Cliente S.L.";
         hojaEmpresas.Columns().AdjustToContents();
 
         var hojaCentros = libro.Worksheets.Add(HojaCentros);
-        hojaCentros.Cell(FilaCabecera, 1).Value = "Nombre";
-        hojaCentros.Cell(FilaCabecera, 2).Value = "Cliente";
-        hojaCentros.Cell(FilaCabecera, 3).Value = "Empresa";
-        hojaCentros.Cell(FilaCabecera, 4).Value = "Código";
-        hojaCentros.Cell(FilaCabecera, 5).Value = "Dirección";
-        hojaCentros.Cell(FilaCabecera, 6).Value = "Contacto";
-        hojaCentros.Cell(FilaCabecera, 7).Value = "Contrato vigente hasta";
+        EscribirRotulos(hojaCentros, RotulosCentros);
         hojaCentros.Row(FilaCabecera).Style.Font.Bold = true;
         hojaCentros.Cell(PrimeraFilaDatos, 1).Value = "EJEMPLO — Borra esta fila antes de importar";
         hojaCentros.Cell(PrimeraFilaDatos, 2).Value = "Cliente Ejemplo S.A.";
@@ -110,12 +108,7 @@ public class ClosedXmlPlantillaCombinadaService(ICentrosQueryContext centrosCont
         hojaCentros.Columns().AdjustToContents();
 
         var hojaTrabajadores = libro.Worksheets.Add(HojaTrabajadores);
-        hojaTrabajadores.Cell(FilaCabecera, 1).Value = "Nombre";
-        hojaTrabajadores.Cell(FilaCabecera, 2).Value = "Apellidos";
-        hojaTrabajadores.Cell(FilaCabecera, 3).Value = "DNI";
-        hojaTrabajadores.Cell(FilaCabecera, 4).Value = "Empresa";
-        hojaTrabajadores.Cell(FilaCabecera, 5).Value = "Fecha de nacimiento";
-        hojaTrabajadores.Cell(FilaCabecera, 6).Value = "Email";
+        EscribirRotulos(hojaTrabajadores, RotulosTrabajadores);
         hojaTrabajadores.Row(FilaCabecera).Style.Font.Bold = true;
         hojaTrabajadores.Cell(PrimeraFilaDatos, 1).Value = "EJEMPLO — Borra esta fila antes de importar";
         hojaTrabajadores.Cell(PrimeraFilaDatos, 3).Value = "12345678Z";
@@ -126,6 +119,48 @@ public class ClosedXmlPlantillaCombinadaService(ICentrosQueryContext centrosCont
         libro.SaveAs(stream);
         return stream.ToArray();
     }
+
+    private static string ClaveDeCentro(Guid idDelCliente, string nombre) => idDelCliente.ToString("N") + ClaveSeparador + nombre;
+
+    private static void EscribirRotulos(IXLWorksheet hoja, string[] rotulos)
+    {
+        for (var i = 0; i < rotulos.Length; i++) hoja.Cell(FilaCabecera, i + 1).Value = rotulos[i];
+    }
+
+    /// <summary>
+    /// Las columnas se leen por posición: si un rótulo no está en la suya, no se lee la hoja. Leída igualmente, un dato
+    /// caería en otro campo y una celda «Clientes asociados» vacía por el desplazamiento cerraría, con «Reemplazar», todas
+    /// las Relaciones Empresariales de la Empresa. No cuentan mayúsculas, tildes ni la aclaración entre paréntesis,
+    /// y puede faltar una columna opcional (las que siguen a las <paramref name="obligatorias"/> primeras) si está vacía.
+    /// Una hoja vacía no tiene nada que perder y no se avisa; si solo trae la primera fila, puede ser un dato sin su cabecera.
+    /// </summary>
+    private static bool RotulosEnSuSitio(
+        IXLWorksheet hoja, string nombre, string[] rotulos, int obligatorias, List<ItemImportacionDto> omitidos)
+    {
+        if (!hoja.CellsUsed(XLCellsUsedOptions.Contents).Any()) return true;
+
+        var leidos = hoja.Row(FilaCabecera).CellsUsed(XLCellsUsedOptions.Contents)
+            .ToDictionary(c => c.Address.ColumnNumber, c => SinAclaracion(TextoCelda(c) ?? ""));
+        var malColocados = rotulos.Where((rotulo, i) =>
+        {
+            var leido = leidos.GetValueOrDefault(i + 1, "");
+            if (EsElRotulo(leido, rotulo)) return false;
+            var faltaVacia = i >= obligatorias && leido.Length == 0
+                && !leidos.Values.Any(l => EsElRotulo(l, rotulo)) && hoja.Column(i + 1).CellsUsed(XLCellsUsedOptions.Contents).All(c => TextoCelda(c) is null);
+            return !faltaVacia;
+        }).ToList();
+        if (malColocados.Count == 0) return true;
+
+        omitidos.Add(new ItemImportacionDto(nombre, FilaCabecera, "Hoja completa",
+            $"La hoja \"{nombre}\" no se ha leído: estas columnas no están donde las pone la plantilla ({string.Join(", ", malColocados)}). " +
+            "Descarga la plantilla, copia en ella los datos sin mover las columnas y vuelve a analizar el archivo."));
+        return false;
+    }
+
+    private static bool EsElRotulo(string leido, string rotulo) =>
+        string.Compare(leido, SinAclaracion(rotulo), CultureInfo.InvariantCulture, CompareOptions.IgnoreCase | CompareOptions.IgnoreNonSpace) == 0;
+
+    private static string SinAclaracion(string rotulo) => rotulo.Split('(')[0].Trim().TrimEnd('*').TrimEnd();
 
     public async Task<PlanImportacionCombinadaDto> AnalizarAsync(
         Stream archivo, ExistentesEnAmbito? ambito, CancellationToken cancellationToken = default)
@@ -148,8 +183,10 @@ public class ClosedXmlPlantillaCombinadaService(ICentrosQueryContext centrosCont
         // Subcontrata homónima pasaría el análisis como "cliente encontrado"
         // y se omitiría igualmente al confirmar — el mismo desajuste
         // análisis/escritura que la Plantilla de Clientes.
-        var nombresClientesDisponibles = new HashSet<string>(
-            clientesExistentes.Where(c => c.EsCritico != null && (ambito is null || ambito.Cliente(c.RazonSocial))).Select(c => c.RazonSocial), StringComparer.OrdinalIgnoreCase);
+        // Dentro del ámbito se filtra por Id: que haya fuera otro Cliente que se llame igual no puede cambiar lo que se ve.
+        var clientesEmpresariales = clientesExistentes.Where(c => c.EsCritico != null).ToDictionary(c => c.Id, c => c.RazonSocial);
+        var clientesVisibles = clientesEmpresariales.Where(c => ambito is null || ambito.IdsDeClientes.Contains(c.Key)).ToList();
+        var nombresClientesDisponibles = new HashSet<string>(clientesVisibles.Select(c => c.Value), StringComparer.OrdinalIgnoreCase);
 
         var nombresEmpresasExistentes = new HashSet<string>(
             (await empresasContext.Empresas.Select(e => e.RazonSocial).ToListAsync(cancellationToken))
@@ -159,7 +196,7 @@ public class ClosedXmlPlantillaCombinadaService(ICentrosQueryContext centrosCont
         var centrosExistentes = new HashSet<string>(
             (await centrosContext.Centros.ConSuClienteEmpresarial(empresasContext.Empresas).ToListAsync(cancellationToken))
             .Where(c => ambito is null || ambito.Centro(c.RazonSocialClienteEmpresarial, c.NombreCentro))
-            .Select(c => c.RazonSocialClienteEmpresarial + ClaveSeparador + c.NombreCentro),
+            .Select(c => ClaveDeCentro(c.ClienteEmpresarialId, c.NombreCentro)),
             StringComparer.OrdinalIgnoreCase);
 
         var dnisExistentes = new HashSet<string>(
@@ -172,21 +209,64 @@ public class ClosedXmlPlantillaCombinadaService(ICentrosQueryContext centrosCont
         var advertencias = new List<ItemImportacionDto>();
         var omitidos = new List<ItemImportacionDto>();
 
-        var clientesOmitidos = new List<ClienteOmitidoDto>();
-        var clientes = AnalizarClientes(libro, cifsExistentes, omitidos, clientesOmitidos);
-        foreach (var c in clientes) nombresClientesDisponibles.Add(c.RazonSocial);
-
-        var empresas = AnalizarEmpresas(libro, nombresEmpresasExistentes, nombresClientesDisponibles, advertencias, omitidos);
-        foreach (var e in empresas) nombresEmpresasDisponibles.Add(e.RazonSocial);
-
-        var centros = AnalizarCentros(libro, nombresClientesDisponibles, nombresEmpresasDisponibles, centrosExistentes, advertencias, omitidos);
-        var trabajadores = AnalizarTrabajadores(libro, nombresEmpresasDisponibles, dnisExistentes, advertencias, omitidos);
+        // Las Relaciones Empresariales que «Reemplazar» cerraría, con el mismo criterio que la escritura (de Empresa propia a
+        // Cliente empresarial): con otra que no esté en esta lista, la escritura para.
+        var relacionesExistentes = (await (
+                from r in empresasContext.RelacionesEmpresariales
+                where r.VigenciaHasta == null
+                join p in empresasContext.Empresas on r.ProveedoraId equals p.Id
+                join c in empresasContext.Empresas on r.ClienteId equals c.Id
+                where p.EsPropia
+                select new { Empresa = p.RazonSocial, IdDelCliente = c.Id })
+            .ToListAsync(cancellationToken))
+            .Where(r => clientesEmpresariales.ContainsKey(r.IdDelCliente)
+                && (ambito is null || (ambito.Empresa(r.Empresa) && ambito.IdsDeClientes.Contains(r.IdDelCliente))))
+            .ToLookup(r => r.Empresa, r => r.IdDelCliente, StringComparer.OrdinalIgnoreCase);
 
         // Cada análisis es su propia operación: el Id viaja en el plan hasta confirmar (ver PlanImportacionCombinadaDto).
-        return new PlanImportacionCombinadaDto(Guid.NewGuid(), clientes, empresas, centros, trabajadores, advertencias, omitidos, clientesOmitidos);
+        var operacionId = Guid.NewGuid();
+
+        var clientesOmitidos = new List<ClienteOmitidoDto>();
+        if (AnalizarClientes(libro, cifsExistentes, omitidos, clientesOmitidos) is not { } clientes)
+        {
+            // Sin los CIF de esa hoja, las demás se resolverían solo por nombre: un Cliente que solo está en ella se daría de alta
+            // como Empresa propia.
+            foreach (var otra in new[] { HojaEmpresas, HojaCentros, HojaTrabajadores })
+                omitidos.Add(new ItemImportacionDto(otra, 0, "Hoja completa", "No se ha leído porque la hoja \"Clientes\" tiene columnas fuera de su sitio."));
+            return new PlanImportacionCombinadaDto(operacionId, [], [], [], [], advertencias, omitidos);
+        }
+
+        foreach (var c in clientes) nombresClientesDisponibles.Add(c.RazonSocial);
+
+        // A qué Cliente existente lleva cada nombre, como en la escritura: el que declara la hoja Clientes, al de su CIF (aunque en
+        // el sistema se llame de otra forma, o su nombre solo cambie en mayúsculas del de otro); los demás, por la razón social.
+        var idsPorCif = clientesExistentes.Where(c => c.Cif is not null && cifsExistentes.Contains(c.Cif))
+            .ToDictionary(c => c.Cif!, c => c.Id, StringComparer.OrdinalIgnoreCase);
+        var declarados = clientes.ToLookup(c => c.RazonSocial, StringComparer.OrdinalIgnoreCase);
+        var porRazonSocial = clientesVisibles.ToLookup(c => c.Value, c => c.Key, StringComparer.OrdinalIgnoreCase);
+        IReadOnlyList<Guid> IdsDelCliente(string nombre) => declarados[nombre].LastOrDefault() is { } declarado
+            ? (idsPorCif.TryGetValue(declarado.Cif, out var id) ? [id] : [])
+            : [.. porRazonSocial[nombre]];
+
+        var empresas = AnalizarEmpresas(
+            libro, nombresEmpresasExistentes, nombresClientesDisponibles, relacionesExistentes, advertencias, omitidos);
+        foreach (var e in empresas) nombresEmpresasDisponibles.Add(e.RazonSocial);
+
+        var centros = AnalizarCentros(
+            libro, nombresClientesDisponibles, IdsDelCliente, nombresEmpresasDisponibles, centrosExistentes, advertencias, omitidos);
+        var trabajadores = AnalizarTrabajadores(libro, nombresEmpresasDisponibles, dnisExistentes, advertencias, omitidos);
+
+        // Los nombres que la escritura resolverá por el sistema, con el Cliente al que llevan ahora (Guid.Empty si hay varios).
+        var citados = empresas.SelectMany(e => e.ClientesAsociados).Concat(centros.Select(c => c.RazonSocialCliente))
+            .Where(nombre => !declarados.Contains(nombre) && IdsDelCliente(nombre).Count > 0)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(nombre => nombre, nombre => IdsDelCliente(nombre) is [var unico] ? unico : Guid.Empty, StringComparer.OrdinalIgnoreCase);
+
+        return new PlanImportacionCombinadaDto(operacionId, clientes, empresas, centros, trabajadores, advertencias, omitidos, clientesOmitidos, citados);
     }
 
-    private static List<ClienteImportadoDto> AnalizarClientes(
+    /// <returns><c>null</c> si la hoja está pero sus columnas no están en su sitio.</returns>
+    private static List<ClienteImportadoDto>? AnalizarClientes(
         XLWorkbook libro, HashSet<string> cifsExistentes, List<ItemImportacionDto> omitidos, List<ClienteOmitidoDto> clientesOmitidos)
     {
         var resultado = new List<ClienteImportadoDto>();
@@ -196,6 +276,8 @@ public class ClosedXmlPlantillaCombinadaService(ICentrosQueryContext centrosCont
             omitidos.Add(new ItemImportacionDto(HojaClientes, 0, "Hoja completa", "No se encontró la hoja \"Clientes\" en el archivo."));
             return resultado;
         }
+
+        if (!RotulosEnSuSitio(hoja, HojaClientes, RotulosClientes, obligatorias: 3, omitidos)) return null;
 
         var cifsVistos = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
@@ -259,6 +341,7 @@ public class ClosedXmlPlantillaCombinadaService(ICentrosQueryContext centrosCont
         XLWorkbook libro,
         HashSet<string> nombresEmpresasExistentes,
         HashSet<string> nombresClientesDisponibles,
+        ILookup<string, Guid> relacionesExistentes,
         List<ItemImportacionDto> advertencias,
         List<ItemImportacionDto> omitidos)
     {
@@ -270,16 +353,45 @@ public class ClosedXmlPlantillaCombinadaService(ICentrosQueryContext centrosCont
             return resultado;
         }
 
+        if (!RotulosEnSuSitio(hoja, HojaEmpresas, RotulosEmpresas, obligatorias: 2, omitidos)) return resultado;
+
         // Por cada Empresa ya leída, los Clientes de su fila y los que el archivo cita sin que se asocien (ClientesDescartados).
         var vistas = new Dictionary<string, (List<string> Asociados, List<string> Descartados)>(StringComparer.OrdinalIgnoreCase);
 
         // La última Empresa nombrada en la hoja, si se leyó: la de una fila de continuación, que solo trae Clientes.
         string? empresaAnterior = null;
 
-        foreach (var fila in ConContenido(hoja, PrimeraFilaDatos, ColumnasEmpresas))
+        var enSusColumnas = ConContenido(hoja, PrimeraFilaDatos, ColumnasEmpresas).ToHashSet();
+        string? avisadaPorFilasDeFuera = null;
+
+        foreach (var fila in hoja.RowsUsed(XLCellsUsedOptions.Contents).Select(f => f.RowNumber()).Where(f => f >= PrimeraFilaDatos).Order())
         {
-            var citados = (TextoCelda(hoja.Cell(fila, 2)) ?? "")
-                .Split(SeparadorLista, StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+            // Lo que cae fuera de las columnas de la plantilla no se lee, pero puede ser un Cliente corrido de columna o puesto
+            // en una añadida: no cuenta como quitado.
+            var fueraDeColumnas = hoja.Row(fila).CellsUsed(XLCellsUsedOptions.Contents)
+                .Where(c => c.Address.ColumnNumber > ColumnasEmpresas.Length)
+                .Select(TextoCelda).OfType<string>().Select(Resumir).ToList();
+            // En una celda combinada, Excel enseña el valor en todas las filas y lo guarda solo en la primera: en las demás se lee
+            // vacía. Sus Clientes no se asocian, pero tampoco cuentan como quitados.
+            var celdaClientes = hoja.Cell(fila, 2);
+            var deCeldaCombinada = celdaClientes.MergedRange() is { } rango && !rango.FirstCell().Address.Equals(celdaClientes.Address)
+                ? EnLista(TextoCelda(rango.FirstCell()))
+                : [];
+            List<string> citados = [.. EnLista(TextoCelda(celdaClientes)), .. deCeldaCombinada, .. fueraDeColumnas];
+
+            // Una fila que solo trae algo fuera de las columnas también puede ser de la Empresa de arriba. Un aviso por Empresa:
+            // puede ser una fórmula arrastrada muchas filas.
+            if (!enSusColumnas.Contains(fila))
+            {
+                if (empresaAnterior is not null && AnotarDescartados(vistas[empresaAnterior], citados).Count > 0
+                    && avisadaPorFilasDeFuera != empresaAnterior)
+                {
+                    avisadaPorFilasDeFuera = empresaAnterior;
+                    advertencias.Add(new ItemImportacionDto(HojaEmpresas, fila, empresaAnterior,
+                        $"Hay filas debajo de esta Empresa con datos solo fuera de las columnas de la plantilla, que no se leen. {AvisoNoSeCierraNada}"));
+                }
+                continue;
+            }
 
             var razonSocial = TextoCelda(hoja.Cell(fila, 1));
             if (razonSocial is null)
@@ -322,7 +434,7 @@ public class ClosedXmlPlantillaCombinadaService(ICentrosQueryContext centrosCont
             var clientesAsociados = new List<string>();
             var clientesDescartados = new List<string>();
 
-            foreach (var nombreCliente in citados)
+            foreach (var nombreCliente in citados.SkipLast(deCeldaCombinada.Length + fueraDeColumnas.Count))
             {
                 if (nombresClientesDisponibles.Contains(nombreCliente))
                 {
@@ -338,16 +450,37 @@ public class ClosedXmlPlantillaCombinadaService(ICentrosQueryContext centrosCont
                         + (yaExiste ? $" {AvisoNoSeCierraNada}" : "")));
             }
 
+            if (deCeldaCombinada.Length > 0)
+            {
+                clientesDescartados.AddRange(deCeldaCombinada);
+                advertencias.Add(new ItemImportacionDto(HojaEmpresas, fila, razonSocial,
+                    $"La celda de sus Clientes está combinada con otra y solo se lee en la primera ({string.Join("; ", deCeldaCombinada)}): escríbelos en su fila."
+                        + (yaExiste ? $" {AvisoNoSeCierraNada}" : "")));
+            }
+
+            if (fueraDeColumnas.Count > 0)
+            {
+                clientesDescartados.AddRange(fueraDeColumnas);
+                advertencias.Add(new ItemImportacionDto(HojaEmpresas, fila, razonSocial,
+                    $"Hay datos fuera de las columnas de la plantilla, que no se leen ({string.Join("; ", fueraDeColumnas)})."
+                        + (yaExiste ? $" {AvisoNoSeCierraNada}" : "")));
+            }
+
             vistas[razonSocial] = (clientesAsociados, clientesDescartados);
-            resultado.Add(new EmpresaCombinadaImportadaDto(razonSocial, clientesAsociados, yaExiste, fila, clientesDescartados));
+            resultado.Add(new EmpresaCombinadaImportadaDto(razonSocial, clientesAsociados, yaExiste, fila, clientesDescartados,
+                [.. relacionesExistentes[razonSocial].Distinct()]));
         }
 
         return resultado;
     }
 
+    private static string[] EnLista(string? texto) =>
+        (texto ?? "").Split(SeparadorLista, StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+
     private static List<CentroImportadoDto> AnalizarCentros(
         XLWorkbook libro,
         HashSet<string> nombresClientesDisponibles,
+        Func<string, IReadOnlyList<Guid>> idsDelCliente,
         HashSet<string> nombresEmpresasDisponibles,
         HashSet<string> centrosExistentes,
         List<ItemImportacionDto> advertencias,
@@ -360,6 +493,8 @@ public class ClosedXmlPlantillaCombinadaService(ICentrosQueryContext centrosCont
             omitidos.Add(new ItemImportacionDto(HojaCentros, 0, "Hoja completa", "No se encontró la hoja \"Centros\" en el archivo."));
             return resultado;
         }
+
+        if (!RotulosEnSuSitio(hoja, HojaCentros, RotulosCentros, obligatorias: 3, omitidos)) return resultado;
 
         var clavesVistas = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
@@ -409,8 +544,8 @@ public class ClosedXmlPlantillaCombinadaService(ICentrosQueryContext centrosCont
                 continue;
             }
 
-            var clave = cliente + ClaveSeparador + nombre;
-            if (!clavesVistas.Add(clave))
+            var idsDeEsteCliente = idsDelCliente(cliente);
+            if (!clavesVistas.Add(idsDeEsteCliente is [var unico] ? ClaveDeCentro(unico, nombre) : cliente + ClaveSeparador + nombre))
             {
                 omitidos.Add(new ItemImportacionDto(HojaCentros, fila, nombre, "Este Cliente ya tiene un centro con este nombre dentro del propio archivo."));
                 continue;
@@ -425,7 +560,8 @@ public class ClosedXmlPlantillaCombinadaService(ICentrosQueryContext centrosCont
             }
 
             resultado.Add(new CentroImportadoDto(
-                nombre, cliente, empresa, codigoCentro, direccion, contacto, resultadoContrato.Fecha, centrosExistentes.Contains(clave), fila));
+                nombre, cliente, empresa, codigoCentro, direccion, contacto, resultadoContrato.Fecha,
+                idsDeEsteCliente.Any(id => centrosExistentes.Contains(ClaveDeCentro(id, nombre))), fila));
         }
 
         return resultado;
@@ -445,6 +581,8 @@ public class ClosedXmlPlantillaCombinadaService(ICentrosQueryContext centrosCont
             omitidos.Add(new ItemImportacionDto(HojaTrabajadores, 0, "Hoja completa", "No se encontró la hoja \"Trabajadores\" en el archivo."));
             return resultado;
         }
+
+        if (!RotulosEnSuSitio(hoja, HojaTrabajadores, RotulosTrabajadores, obligatorias: 4, omitidos)) return resultado;
 
         var dnisVistos = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 

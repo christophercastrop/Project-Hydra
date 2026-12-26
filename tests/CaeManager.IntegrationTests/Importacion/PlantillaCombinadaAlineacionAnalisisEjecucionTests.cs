@@ -1,6 +1,9 @@
+using CaeManager.Application.Common;
+using CaeManager.Application.Empresas;
 using CaeManager.Application.Importacion;
 using CaeManager.Application.Importacion.Commands.EjecutarImportacionCombinada;
 using CaeManager.Domain.Centros;
+using CaeManager.Domain.Common;
 using CaeManager.Domain.Empresas;
 using CaeManager.Domain.RelacionesEmpresariales;
 using CaeManager.Domain.Trabajadores;
@@ -281,6 +284,93 @@ public class PlantillaCombinadaAlineacionAnalisisEjecucionTests : IAsyncLifetime
             .Select(r => r.ClienteId).ToListAsync()).Should().BeEquivalentTo(new[] { norte.Id, sur.Id });
     }
 
+    /// <summary>
+    /// Con el candado y la transacción reales, y una Empresa propia nueva (que toma el candado otra vez, anidado): lo escrito
+    /// se confirma una sola vez, y lo que se pide después en el mismo contexto no arrastra nada.
+    /// </summary>
+    [Fact]
+    public async Task Al_reemplazar_bajo_el_candado_real_se_escribe_una_vez_y_la_segunda_confirmacion_lo_dice()
+    {
+        using var libro = NuevoLibroBase();
+        libro.Worksheets.Worksheet("Empresas").Cell(2, 1).Value = EmpresaProveedora;
+        var plan = await AnalizarAsync(libro);
+
+        var resultados = await Task.WhenAll(
+            ConfirmarAsync(plan, reemplazar: true, conCandado: true), ConfirmarAsync(plan, reemplazar: true, conCandado: true));
+
+        resultados.Should().OnlyContain(r => r.EsExitoso);
+        resultados.Sum(r => r.Valor.EmpresasCreadas).Should().Be(1);
+        await using var verificacion = CrearContexto();
+        (await verificacion.Empresas.CountAsync(e => e.RazonSocial == EmpresaProveedora)).Should().Be(1);
+    }
+
+    /// <summary>
+    /// Dos Clientes cuyo nombre solo cambia en mayúsculas y un Centro que tiene el otro: la hoja Clientes dice por CIF a cuál se
+    /// refiere, así que el Centro se crea en ese y la carga no se para.
+    /// </summary>
+    [Fact]
+    public async Task Al_reemplazar_un_Cliente_homonimo_identificado_por_CIF_no_para_la_carga()
+    {
+        var citado = Empresa.CrearComoCliente("CLIENTE NORTE S.A.", "B12345674", esCritico: false, notas: null, ejecutivoUsuarioId: null);
+        var homonimo = Empresa.CrearComoCliente("Cliente Norte S.A.", "A58818501", esCritico: false, notas: null, ejecutivoUsuarioId: null);
+        var proveedora = new Empresa(EmpresaProveedora);
+        await SembrarAsync(citado, homonimo, proveedora);
+        await using (var seed = CrearContexto())
+        {
+            seed.Centros.Add(new Centro(homonimo.Id, proveedora.Id, NombreCentro));
+            await seed.SaveChangesAsync();
+        }
+
+        using var libro = NuevoLibroBase();
+        var hoja = libro.Worksheets.Worksheet("Clientes");
+        (hoja.Cell(2, 1).Value, hoja.Cell(2, 2).Value, hoja.Cell(2, 3).Value) = (citado.RazonSocial, citado.Cif, "N");
+        EscribirCentro(libro, citado.RazonSocial, EmpresaProveedora);
+
+        var resultado = await EjecutarAsync(await AnalizarAsync(libro), reemplazar: true);
+
+        resultado.CentrosCreados.Should().Be(1);
+        await using var verificacion = CrearContexto();
+        (await verificacion.Centros.Select(c => c.ClienteId).ToListAsync()).Should().BeEquivalentTo(new[] { citado.Id, homonimo.Id });
+    }
+
+    /// <summary>
+    /// Con «Reemplazar», del Excel a la base: la Relación que había al analizar y el archivo no cita se cierra; si entre medias
+    /// se crea otra, no se escribe nada y se pide otro análisis.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Al_reemplazar_solo_se_cierran_las_Relaciones_que_habia_al_analizar(bool nuevaTrasElAnalisis)
+    {
+        var norte = Empresa.CrearComoCliente("Cliente Norte S.A.", "B12345674", esCritico: false, notas: null, ejecutivoUsuarioId: null);
+        var sur = Empresa.CrearComoCliente("Cliente Sur S.A.", "A58818501", esCritico: false, notas: null, ejecutivoUsuarioId: null);
+        var proveedora = new Empresa(EmpresaProveedora);
+        await SembrarAsync(norte, sur, proveedora);
+        async Task RelacionarAsync(Guid clienteId)
+        {
+            await using var seed = CrearContexto();
+            seed.RelacionesEmpresariales.Add(RelacionEmpresarial.Crear(proveedora.Id, clienteId, DateTime.UtcNow.AddDays(-1)));
+            await seed.SaveChangesAsync();
+        }
+
+        await RelacionarAsync(norte.Id);
+        using var libro = NuevoLibroBase();
+        libro.Worksheets.Worksheet("Empresas").Cell(2, 1).Value = EmpresaProveedora;
+        var plan = await AnalizarAsync(libro);
+        if (nuevaTrasElAnalisis) await RelacionarAsync(sur.Id);
+
+        var resultado = await ConfirmarAsync(plan, reemplazar: true);
+
+        if (nuevaTrasElAnalisis)
+            resultado.Error.Should().Be(ErroresCargaMasiva.DatosCambiadosDesdeElAnalisis);
+        else
+            resultado.EsExitoso.Should().BeTrue();
+        await using var verificacion = CrearContexto();
+        (await verificacion.RelacionesEmpresariales.Where(r => r.VigenciaHasta == null).Select(r => r.ClienteId).ToListAsync())
+            .Should().BeEquivalentTo(nuevaTrasElAnalisis ? new[] { norte.Id, sur.Id } : []);
+        (await verificacion.OperacionesImportacion.CountAsync()).Should().Be(nuevaTrasElAnalisis ? 0 : 1);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -395,15 +485,7 @@ public class PlantillaCombinadaAlineacionAnalisisEjecucionTests : IAsyncLifetime
         hoja.Cell(2, 3).Value = razonSocialEmpresa;
     }
 
-    private static XLWorkbook NuevoLibroBase()
-    {
-        var libro = new XLWorkbook();
-        libro.Worksheets.Add("Clientes");
-        libro.Worksheets.Add("Empresas");
-        libro.Worksheets.Add("Centros");
-        libro.Worksheets.Add("Trabajadores");
-        return libro;
-    }
+    private static XLWorkbook NuevoLibroBase() => LibroCombinadoEnBlanco.Crear();
 
     private async Task<PlanImportacionCombinadaDto> AnalizarAsync(XLWorkbook libro)
     {
@@ -416,7 +498,11 @@ public class PlantillaCombinadaAlineacionAnalisisEjecucionTests : IAsyncLifetime
         return await servicio.AnalizarAsync(flujo, null);
     }
 
-    private async Task<ResultadoImportacionCombinadaDto> EjecutarAsync(PlanImportacionCombinadaDto plan, bool reemplazar = false)
+    private async Task<ResultadoImportacionCombinadaDto> EjecutarAsync(PlanImportacionCombinadaDto plan, bool reemplazar = false) =>
+        (await ConfirmarAsync(plan, reemplazar)).Valor;
+
+    private async Task<Result<ResultadoImportacionCombinadaDto>> ConfirmarAsync(
+        PlanImportacionCombinadaDto plan, bool reemplazar, bool conCandado = false)
     {
         await using var contexto = CrearContexto();
         var handler = new EjecutarImportacionCombinadaCommandHandler(
@@ -425,13 +511,14 @@ public class PlantillaCombinadaAlineacionAnalisisEjecucionTests : IAsyncLifetime
             new CentroRepository(contexto),
             new TrabajadorRepository(contexto),
             contexto, contexto, contexto, new OperacionImportacionRepository(contexto),
-            new AutorizacionEscrituraEfectivaFalsa(), new AlcanceDatosServiceFalso(), new LimiteEmpresaPropiaSinAplicar());
+            new AutorizacionEscrituraEfectivaFalsa(), new AlcanceDatosServiceFalso(),
+            conCandado
+                ? new LimiteEmpresaPropia(contexto, _tenantActual, new AlertaOperativaInerte(),
+                    new CandadoEmpresaPropia(contexto, new TransaccionDeComando(contexto), _tenantActual))
+                : new LimiteEmpresaPropiaSinAplicar());
 
-        var resultado = await handler.Handle(
+        return await handler.Handle(
             new EjecutarImportacionCombinadaCommand(plan, ReemplazarExistentes: reemplazar), CancellationToken.None);
-
-        resultado.EsExitoso.Should().BeTrue();
-        return resultado.Valor;
     }
 
     private CaeManagerDbContext CrearContexto()

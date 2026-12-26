@@ -1,5 +1,7 @@
 using CaeManager.Application.Importacion;
+using CaeManager.Domain.Centros;
 using CaeManager.Domain.Empresas;
+using CaeManager.Domain.RelacionesEmpresariales;
 using CaeManager.Infrastructure.Importacion;
 using ClosedXML.Excel;
 using FluentAssertions;
@@ -427,6 +429,259 @@ public class ClosedXmlPlantillaCombinadaServiceTests
         hoja.Cell(fila, 3).Value = "Empresa Sur S.L.";
     }
 
+    /// <summary>
+    /// Las columnas se leen por posición: con una de más, de menos o cambiada de sitio, la hoja no se lee. Si se leyera, una
+    /// Empresa que ya existe quedaría en el plan sin Clientes, que con «Reemplazar» es la orden de cerrar sus Relaciones.
+    /// </summary>
+    [Theory]
+    [InlineData("Clientes", 2)]
+    [InlineData("Empresas", 1)]
+    [InlineData("Empresas", 2)]
+    [InlineData("Centros", 4)]
+    [InlineData("Trabajadores", 5)]
+    public async Task Una_hoja_con_las_columnas_desplazadas_no_se_lee_y_se_dice(string nombreHoja, int columna)
+    {
+        using var libro = LibroDePlantillaConDatos();
+        libro.Worksheets.Worksheet(nombreHoja).Column(columna).InsertColumnsBefore(1);
+
+        var plan = await AnalizarAsync(libro, ConEmpresasExistentes());
+
+        FilasDe(plan, nombreHoja).Should().Be(0);
+        plan.Omitidos.Where(o => o.Hoja == nombreHoja).Should().ContainSingle()
+            .Which.Motivo.Should().Contain("columna");
+    }
+
+    [Fact]
+    public async Task Con_las_columnas_en_su_sitio_las_cuatro_hojas_se_leen_aunque_cambie_la_aclaracion_del_rotulo()
+    {
+        using var libro = LibroDePlantillaConDatos();
+        libro.Worksheets.Worksheet("Clientes").Cell(1, 3).Value = " critico * ";
+        libro.Worksheets.Worksheet("Empresas").Cell(1, 2).Value = "CLIENTES ASOCIADOS";
+
+        var plan = await AnalizarAsync(libro, ConEmpresasExistentes());
+
+        plan.Omitidos.Should().BeEmpty();
+        new[] { "Clientes", "Empresas", "Centros", "Trabajadores" }.Select(h => FilasDe(plan, h)).Should().Equal(1, 1, 1, 1);
+        plan.Empresas.Single().ClientesAsociados.Should().Equal("Cliente Norte S.A.");
+    }
+
+    /// <summary>Cabecera intacta y un Cliente fuera de su columna, con o sin rótulo la añadida: no cuenta como quitado.</summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData("Cliente 2")]
+    public async Task Un_dato_fuera_de_las_columnas_de_Empresas_se_avisa_y_no_cierra_nada(string? rotulo)
+    {
+        using var libro = LibroDePlantillaConDatos();
+        var hoja = libro.Worksheets.Worksheet("Empresas");
+        if (rotulo is not null) hoja.Cell(1, 3).Value = rotulo;
+        hoja.Cell(2, 2).Clear();
+        hoja.Cell(2, 3).Value = "Cliente Norte S.A.";
+
+        var plan = await AnalizarAsync(libro, ConEmpresasExistentes());
+
+        var fila = plan.Empresas.Should().ContainSingle().Subject;
+        fila.ClientesAsociados.Should().BeEmpty();
+        fila.ClientesDescartados.Should().Equal("Cliente Norte S.A.");
+        plan.Advertencias.Should().ContainSingle().Which.Fila.Should().Be(2);
+    }
+
+    /// <summary>
+    /// Excel enseña el valor de una celda combinada en todas sus filas y lo guarda en la primera: para las demás Empresas no es
+    /// una celda vacía. Vale igual combinada hacia abajo o con la razón social.
+    /// </summary>
+    [Theory]
+    [InlineData("B2:B3", "Cliente Norte S.A.")]
+    [InlineData("A3:B3", "Empresa Sur S.L.")]
+    public async Task Una_celda_de_Clientes_combinada_se_avisa_y_no_cierra_nada(string rango, string descartado)
+    {
+        using var libro = LibroDePlantillaConDatos();
+        var hoja = libro.Worksheets.Worksheet("Empresas");
+        hoja.Cell(2, 1).Value = "Empresa Este S.L.";
+        hoja.Cell(2, 2).Value = "Cliente Norte S.A.";
+        hoja.Cell(3, 1).Value = "Empresa Sur S.L.";
+        hoja.Range(rango).Merge();
+
+        var plan = await AnalizarAsync(libro, ConEmpresasExistentes());
+
+        plan.Empresas.Should().HaveCount(2);
+        plan.Empresas[0].ClientesAsociados.Should().Equal("Cliente Norte S.A.");
+        plan.Empresas[1].ClientesAsociados.Should().BeEmpty();
+        plan.Empresas[1].ClientesDescartados.Should().Equal(descartado);
+        plan.Advertencias.Should().Contain(a => a.Fila == 3 && a.Motivo.Contains("está combinada con otra"));
+    }
+
+    /// <summary>Lo mismo en una fila repetida de la Empresa o en la de debajo, que solo trae eso.</summary>
+    [Theory]
+    [InlineData("Empresa Sur S.L.", 1)]
+    [InlineData(null, 0)]
+    public async Task Un_dato_fuera_de_las_columnas_en_otra_fila_de_la_misma_Empresa_tampoco_cierra_nada(
+        string? razonSocial, int omitidas)
+    {
+        using var libro = LibroDePlantillaConDatos();
+        var hoja = libro.Worksheets.Worksheet("Empresas");
+        if (razonSocial is not null) hoja.Cell(3, 1).Value = razonSocial;
+        hoja.Cell(3, 3).Value = "Cliente Este S.A.";
+        hoja.Cell(4, 3).Value = "Cliente Este S.A.";
+
+        var plan = await AnalizarAsync(libro, ConEmpresasExistentes());
+
+        plan.Empresas.Should().ContainSingle().Which.ClientesDescartados.Should().Equal("Cliente Este S.A.");
+        plan.Omitidos.Should().HaveCount(omitidas);
+        plan.Advertencias.Should().ContainSingle("un aviso por Empresa");
+    }
+
+    /// <summary>
+    /// La hoja Clientes da otro nombre a un Cliente que ya existe con ese CIF: sus Centros se buscan por el que tiene en el
+    /// sistema, y citarlo con los dos nombres es repetir el Centro.
+    /// </summary>
+    [Fact]
+    public async Task Un_Centro_de_un_Cliente_que_el_archivo_renombra_consta_como_existente()
+    {
+        using var libro = LibroDePlantillaConDatos();
+        libro.Worksheets.Worksheet("Clientes").Cell(2, 1).Value = "Cliente Norte Renovado S.A.";
+        libro.Worksheets.Worksheet("Empresas").Cell(2, 2).Value = "Cliente Norte Renovado S.A.";
+        EscribirCentro(libro, 3, "Centro Norte");
+        libro.Worksheets.Worksheet("Centros").Cell(2, 2).Value = "Cliente Norte Renovado S.A.";
+        var empresas = ConEmpresasExistentes();
+        var centros = new CentrosQueryContextFalso();
+        centros.ListaCentros.Add(new Centro(empresas.ListaEmpresas[1].Id, empresas.ListaEmpresas[0].Id, "Centro Norte"));
+
+        var plan = await AnalizarAsync(libro, empresas, centros);
+
+        plan.Centros.Should().ContainSingle().Which.YaExiste.Should().BeTrue();
+        plan.Omitidos.Should().ContainSingle().Which.Should().Match<ItemImportacionDto>(o => o.Hoja == "Centros" && o.Fila == 3);
+    }
+
+    /// <summary>
+    /// Dos Clientes cuyo nombre solo cambia en mayúsculas: la hoja Clientes dice por CIF a cuál se refiere el archivo, y el
+    /// Centro del otro no cuenta como suyo. El que no está en ella queda en el plan con el Id al que lleva.
+    /// </summary>
+    [Theory]
+    [InlineData("B12345674", true)]
+    [InlineData("A58818501", false)]
+    public async Task Un_Centro_se_busca_en_el_Cliente_que_dice_el_CIF(string cifDelArchivo, bool yaExiste)
+    {
+        using var libro = LibroDePlantillaConDatos();
+        libro.Worksheets.Worksheet("Clientes").Cell(2, 2).Value = cifDelArchivo;
+        var empresas = ConEmpresasExistentes();
+        empresas.ListaEmpresas.Add(Empresa.CrearComoCliente("CLIENTE NORTE S.A.", "A58818501", esCritico: false, notas: null, ejecutivoUsuarioId: null));
+        var centros = new CentrosQueryContextFalso();
+        centros.ListaCentros.Add(new Centro(empresas.ListaEmpresas[1].Id, empresas.ListaEmpresas[0].Id, "Centro Norte"));
+
+        var plan = await AnalizarAsync(libro, empresas, centros);
+
+        plan.Centros.Should().ContainSingle().Which.YaExiste.Should().Be(yaExiste);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task El_plan_lleva_a_que_Cliente_del_sistema_se_refiere_cada_nombre_citado(bool hayOtroIgual)
+    {
+        using var libro = LibroDePlantillaConDatos();
+        libro.Worksheets.Worksheet("Clientes").Row(2).Clear(XLClearOptions.Contents);
+        var empresas = ConEmpresasExistentes();
+        if (hayOtroIgual)
+            empresas.ListaEmpresas.Add(Empresa.CrearComoCliente("CLIENTE NORTE S.A.", "A58818501", esCritico: false, notas: null, ejecutivoUsuarioId: null));
+
+        var plan = await AnalizarAsync(libro, empresas);
+
+        plan.ClientesCitados.Should().Equal(new Dictionary<string, Guid> { ["Cliente Norte S.A."] = hayOtroIgual ? Guid.Empty : empresas.ListaEmpresas[1].Id });
+    }
+
+    /// <summary>La hoja sin su cabecera y con un solo Cliente, en la primera fila, no pasa por vacía.</summary>
+    [Fact]
+    public async Task Un_Cliente_en_la_fila_de_los_rotulos_se_avisa()
+    {
+        using var libro = LibroDePlantillaConDatos();
+        libro.Worksheets.Worksheet("Clientes").Row(1).Delete();
+
+        var plan = await AnalizarAsync(libro, ConEmpresasExistentes());
+
+        plan.Omitidos.Should().Contain(o => o.Hoja == "Clientes" && o.Descripcion == "Hoja completa");
+        plan.Empresas.Should().BeEmpty();
+    }
+
+    /// <summary>Sin los CIF de la hoja Clientes, las demás se resolverían solo por nombre.</summary>
+    [Fact]
+    public async Task Si_la_hoja_Clientes_no_se_lee_no_se_lee_ninguna()
+    {
+        using var libro = LibroDePlantillaConDatos();
+        libro.Worksheets.Worksheet("Clientes").Column(2).InsertColumnsBefore(1);
+
+        var plan = await AnalizarAsync(libro, ConEmpresasExistentes());
+
+        string[] hojas = ["Clientes", "Empresas", "Centros", "Trabajadores"];
+        hojas.Select(h => FilasDe(plan, h)).Should().Equal(0, 0, 0, 0);
+        plan.Omitidos.Select(o => o.Hoja).Should().Equal(hojas);
+    }
+
+    /// <summary>Un archivo hecho con la plantilla publicada, con sus rótulos escritos aquí a mano, se sigue leyendo entero.</summary>
+    [Fact]
+    public async Task Los_rotulos_de_la_plantilla_publicada_se_reconocen()
+    {
+        using var libro = LibroDePlantillaConDatos();
+        foreach (var (hoja, rotulos) in new[]
+        {
+            ("Clientes", new[] { "Razón social", "CIF", "Crítico (C/N)" }),
+            ("Empresas", ["Razón social", "Clientes asociados (separados por ;)"]),
+            ("Centros", ["Nombre", "Cliente", "Empresa", "Código", "Dirección", "Contacto", "Contrato vigente hasta"]),
+            ("Trabajadores", ["Nombre", "Apellidos", "DNI", "Empresa", "Fecha de nacimiento", "Email"]),
+        })
+            for (var i = 0; i < rotulos.Length; i++) libro.Worksheets.Worksheet(hoja).Cell(1, i + 1).Value = rotulos[i];
+
+        var plan = await AnalizarAsync(libro, ConEmpresasExistentes());
+
+        plan.Omitidos.Should().BeEmpty();
+        new[] { "Clientes", "Empresas", "Centros", "Trabajadores" }.Select(h => FilasDe(plan, h)).Should().Equal(1, 1, 1, 1);
+    }
+
+    /// <summary>El plan lleva las Relaciones vigentes al analizar, que son las únicas que «Reemplazar» puede cerrar.</summary>
+    [Fact]
+    public async Task El_plan_lleva_los_Clientes_con_Relacion_vigente_al_analizar()
+    {
+        using var libro = LibroDePlantillaConDatos();
+        var empresas = ConEmpresasExistentes();
+        var (propia, cliente) = (empresas.ListaEmpresas[0], empresas.ListaEmpresas[1]);
+        empresas.ListaRelacionesEmpresariales.Add(RelacionEmpresarial.Crear(propia.Id, cliente.Id, DateTime.UtcNow));
+
+        var plan = await AnalizarAsync(libro, empresas);
+
+        plan.Empresas.Single().ClientesConRelacion.Should().Equal(cliente.Id);
+    }
+
+    private static int FilasDe(PlanImportacionCombinadaDto plan, string hoja) => hoja switch
+    {
+        "Clientes" => plan.Clientes.Count,
+        "Empresas" => plan.Empresas.Count,
+        "Centros" => plan.Centros.Count,
+        _ => plan.Trabajadores.Count
+    };
+
+    private static EmpresasQueryContextFalso ConEmpresasExistentes()
+    {
+        var empresas = new EmpresasQueryContextFalso();
+        empresas.ListaEmpresas.AddRange([
+            new Empresa("Empresa Sur S.L."),
+            Empresa.CrearComoCliente("Cliente Norte S.A.", "B12345674", esCritico: false, notas: null, ejecutivoUsuarioId: null)]);
+        return empresas;
+    }
+
+    private static XLWorkbook LibroDePlantillaConDatos()
+    {
+        var libro = NuevoLibroBase();
+        EscribirClienteValido(libro, 2, "Cliente Norte S.A.");
+        EscribirEmpresaValida(libro, 2, "Empresa Sur S.L.");
+        libro.Worksheets.Worksheet("Empresas").Cell(2, 2).Value = "Cliente Norte S.A.";
+        EscribirCentro(libro, 2, "Centro Norte");
+        var trabajadores = libro.Worksheets.Worksheet("Trabajadores");
+        trabajadores.Cell(2, 1).Value = "Ana";
+        trabajadores.Cell(2, 2).Value = "Prueba";
+        trabajadores.Cell(2, 3).Value = DniValido;
+        trabajadores.Cell(2, 4).Value = "Empresa Sur S.L.";
+        return libro;
+    }
+
     [Theory]
     [InlineData("Sí")]
     [InlineData("")]
@@ -463,23 +718,16 @@ public class ClosedXmlPlantillaCombinadaServiceTests
         hoja.Cell(fila, 1).Value = razonSocial;
     }
 
-    private static XLWorkbook NuevoLibroBase()
-    {
-        var libro = new XLWorkbook();
-        libro.Worksheets.Add("Clientes");
-        libro.Worksheets.Add("Empresas");
-        libro.Worksheets.Add("Centros");
-        libro.Worksheets.Add("Trabajadores");
-        return libro;
-    }
+    private static XLWorkbook NuevoLibroBase() => LibroCombinadoEnBlanco.Crear();
 
     private static Task<PlanImportacionCombinadaDto> AnalizarAsync(XLWorkbook libro) =>
         AnalizarAsync(libro, new EmpresasQueryContextFalso());
 
-    private static async Task<PlanImportacionCombinadaDto> AnalizarAsync(XLWorkbook libro, EmpresasQueryContextFalso empresas)
+    private static async Task<PlanImportacionCombinadaDto> AnalizarAsync(
+        XLWorkbook libro, EmpresasQueryContextFalso empresas, CentrosQueryContextFalso? centros = null)
     {
         var servicio = new ClosedXmlPlantillaCombinadaService(
-            new CentrosQueryContextFalso(), empresas, new TrabajadoresQueryContextFalso());
+            centros ?? new CentrosQueryContextFalso(), empresas, new TrabajadoresQueryContextFalso());
 
         using var flujo = new MemoryStream();
         libro.SaveAs(flujo);
