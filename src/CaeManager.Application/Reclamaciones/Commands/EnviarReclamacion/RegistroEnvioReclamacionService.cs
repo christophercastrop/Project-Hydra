@@ -144,6 +144,10 @@ public class RegistroEnvioReclamacionService(
         if (usuarioId is null)
             return Result.Fallo(Error.Crear("Reclamacion.SinUsuario", "No pudimos identificar tu usuario."));
 
+        // Por lo mismo. Los comandos ya lo comprueban al preparar el envío; aquí vale para cualquiera que llame al servicio.
+        if (!DestinatariosExtraDeReclamacion.CabeEnElRegistro(destinatarios, enCopia))
+            return Result.Fallo(DestinatariosExtraDeReclamacion.NoCabenEnElRegistro);
+
         // Registro previo del envío (Z5-4, revisión de seguridad 2026-10-23). El correo a un tercero no se deshace,
         // así que el orden es: registro «en envío» guardado → correo → entrega guardada → reclamación registrada.
         // Si lo que falla es un guardado posterior al correo, el reintento de la misma reclamación (misma huella)
