@@ -553,15 +553,34 @@ public class PlantillasRequisitosPantallasTests : BunitContext
     }
 
     [Fact]
-    public void Editar_un_requisito_que_ya_era_obligatorio_no_repite_el_aviso()
+    public void Editar_para_hacerlo_obligatorio_no_promete_que_se_exija_al_guardar()
     {
         var mediador = Preparar();
         mediador.Detalle = mediador.Detalle! with
         {
-            Requisitos = mediador.Detalle.Requisitos.Select(r => r.Id == ReqPropioId ? r with { BloqueaAcceso = true } : r).ToList()
+            Requisitos = mediador.Detalle.Requisitos.Select(r => r.Id == ReqPropioId ? r with { BloqueaAcceso = false } : r).ToList()
         };
-
         var cut = AbrirEdicion("Registro de entrega de EPI");
+
+        cut.Find("input[aria-describedby='e-obligatorio']").Change(true);
+
+        cut.FindAll("[data-pieza=se-exige-al-guardar]").Should().BeEmpty("la edición solo vale para las altas posteriores");
+    }
+
+    [Fact]
+    public void El_alta_de_un_requisito_de_vehiculo_no_promete_que_impida_la_entrada()
+    {
+        Preparar();
+        var cut = Cargada(Render<RequisitosPlantilla>(p => p.Add(c => c.Id, PlantillaId)));
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain("Registro de entrega de EPI"));
+        cut.FindAll("button").First(b => b.GetAttribute("aria-label") == "Añadir requisito").Click();
+        cut.WaitForAssertion(() => cut.FindAll("button[role='option']").Should().NotBeEmpty());
+        cut.Find("input[type='search']").Input("Permiso de la grúa torre");
+        cut.WaitForAssertion(() => cut.FindAll("button[aria-label^='Crear']").Should().ContainSingle());
+        cut.Find("button[aria-label^='Crear']").Click();
+        cut.WaitForAssertion(() => cut.FindAll("[data-pieza=se-exige-al-guardar]").Should().ContainSingle());
+
+        cut.FindAll("[aria-labelledby='e-ent'] button").Last().Click();
 
         cut.FindAll("[data-pieza=se-exige-al-guardar]").Should().BeEmpty();
     }

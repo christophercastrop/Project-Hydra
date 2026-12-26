@@ -273,10 +273,11 @@
             <input type="checkbox" @bind="_obligatorio" disabled="@(Requisito is { NivelOrigen: NivelExigencia.N1, BloqueaAcceso: true })" aria-describedby="e-obligatorio" /> @Textos["ColObligatorio"]
         </label>
         <p class="cfg-ayuda" id="e-obligatorio">@Textos["ObligatorioAyuda"]</p>
-        @* Solo cuando guardar empieza a impedir la entrada: en el alta obligatoria y al marcar uno que no lo era. *@
-        @if (_obligatorio && Requisito is not { BloqueaAcceso: true })
+        @* Solo en el alta, que alcanza también a los contratos en curso: una edición vale para las altas posteriores, y un
+           vehículo o máquina no cuenta para la entrada. *@
+        @if (EsAlta && _obligatorio && EntidadActual is not EntidadRequisito.VehiculoOMaquina)
         {
-            <p class="cfg-info" data-pieza="se-exige-al-guardar">@Textos["ObligatorioSeExigeAlGuardar"]</p>
+            <p class="cfg-info" role="status" data-pieza="se-exige-al-guardar">@Textos["ObligatorioSeExigeAlGuardar"]</p>
         }
     </div>
 
