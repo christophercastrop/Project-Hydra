@@ -274,7 +274,8 @@ public partial class AltaGuiada : CaeManager.Web.Components.PaginaInteractiva
         }
         catch (ValidationException ex)
         {
-            _erroresEmpresa = ex.Errors.GroupBy(e => e.PropertyName).ToDictionary(g => g.Key, g => g.First().ErrorMessage);
+            (_erroresEmpresa, _mensajeErrorEmpresa) = ErroresDelPaso(ex, _empresaExistente ? [] :
+                [nameof(CrearEmpresaCommand.RazonSocial), nameof(CrearEmpresaCommand.Cif)]);
         }
         catch (Exception)
         {
@@ -379,7 +380,8 @@ public partial class AltaGuiada : CaeManager.Web.Components.PaginaInteractiva
         }
         catch (ValidationException ex)
         {
-            _erroresCliente = ex.Errors.GroupBy(e => e.PropertyName).ToDictionary(g => g.Key, g => g.First().ErrorMessage);
+            (_erroresCliente, _mensajeErrorCliente) = ErroresDelPaso(ex, _clienteExistente ? [] :
+                [nameof(CrearClienteCommand.RazonSocial), nameof(CrearClienteCommand.Cif), nameof(CrearClienteCommand.Notas)]);
         }
         catch (Exception)
         {
@@ -448,11 +450,11 @@ public partial class AltaGuiada : CaeManager.Web.Components.PaginaInteractiva
         _clienteNombre = _razonSocialCliente;
         _pasosCompletados.Add("cliente");
 
-        await VincularEmpresaAClienteAsync(clienteId);
+        _vinculacionEmpresaClientePendiente = true;
+        await VincularClienteCreadoAsync(clienteId);
 
         if (_mensajeErrorCliente is not null)
         {
-            _vinculacionEmpresaClientePendiente = true;
             var mensajeVinculacion = _mensajeErrorCliente;
             _mensajeErrorCliente = null;
             ToastService.Mostrar(
@@ -474,7 +476,16 @@ public partial class AltaGuiada : CaeManager.Web.Components.PaginaInteractiva
     /// </summary>
     private async Task ReintentarVinculacionClienteAsync(Guid clienteId)
     {
-        await VincularEmpresaAClienteAsync(clienteId);
+        if (_guardandoCliente || !_vinculacionEmpresaClientePendiente) return;
+        _guardandoCliente = true;
+        try
+        {
+            await VincularClienteCreadoAsync(clienteId);
+        }
+        finally
+        {
+            _guardandoCliente = false;
+        }
 
         if (_mensajeErrorCliente is not null)
         {
@@ -487,9 +498,27 @@ public partial class AltaGuiada : CaeManager.Web.Components.PaginaInteractiva
             return;
         }
 
-        _vinculacionEmpresaClientePendiente = false;
         ToastService.Mostrar(Textos["AltaGuiadaToastVinculada"], TonoToast.Exito);
         StateHasChanged();
+    }
+
+    private async Task VincularClienteCreadoAsync(Guid id)
+    {
+        _mensajeErrorCliente = null;
+        try
+        {
+            await VincularEmpresaAClienteAsync(id);
+            if (_mensajeErrorCliente is null)
+                _vinculacionEmpresaClientePendiente = false;
+        }
+        catch (ValidationException ex)
+        {
+            _mensajeErrorCliente = ex.Errors.FirstOrDefault()?.ErrorMessage ?? Textos["AltaGuiadaVinculacionSinConfirmar"];
+        }
+        catch (Exception)
+        {
+            _mensajeErrorCliente = Textos["AltaGuiadaVinculacionSinConfirmar"];
+        }
     }
 
     /// <summary>
@@ -587,7 +616,9 @@ public partial class AltaGuiada : CaeManager.Web.Components.PaginaInteractiva
         }
         catch (ValidationException ex)
         {
-            _erroresCentro = ex.Errors.GroupBy(e => e.PropertyName).ToDictionary(g => g.Key, g => g.First().ErrorMessage);
+            (_erroresCentro, _mensajeErrorCentro) = ErroresDelPaso(ex,
+                [nameof(CrearCentroCommand.Nombre), nameof(CrearCentroCommand.CodigoCentro),
+                 nameof(CrearCentroCommand.Direccion), nameof(CrearCentroCommand.Contacto)]);
         }
         catch (Exception)
         {
@@ -657,7 +688,9 @@ public partial class AltaGuiada : CaeManager.Web.Components.PaginaInteractiva
         }
         catch (ValidationException ex)
         {
-            _erroresTrabajador = ex.Errors.GroupBy(e => e.PropertyName).ToDictionary(g => g.Key, g => g.First().ErrorMessage);
+            (_erroresTrabajador, _mensajeErrorTrabajador) = ErroresDelPaso(ex,
+                [nameof(CrearTrabajadorCommand.Nombre), nameof(CrearTrabajadorCommand.Apellidos), nameof(CrearTrabajadorCommand.Dni),
+                 nameof(CrearTrabajadorCommand.Puesto), nameof(CrearTrabajadorCommand.Email)]);
         }
         catch (Exception)
         {
@@ -794,6 +827,31 @@ public partial class AltaGuiada : CaeManager.Web.Components.PaginaInteractiva
         _instantaneaCliente.Fijar(ValoresPasoCliente());
         _instantaneaCentro.Fijar(ValoresPasoCentro());
         _instantaneaTrabajador.Fijar(ValoresPasoTrabajadores());
+    }
+
+    private (Dictionary<string, string> Campos, string? Aviso) ErroresDelPaso(
+        ValidationException ex, string[] camposVisibles)
+    {
+        var campos = new Dictionary<string, string>();
+        var avisos = new List<string>();
+        foreach (var error in ex.Errors)
+        {
+            if (!camposVisibles.Contains(error.PropertyName))
+            {
+                avisos.Add(error.ErrorMessage);
+                continue;
+            }
+
+            var mensaje = error.ErrorCode switch
+            {
+                "EmailValidator" => Textos["AltaGuiadaCorreoNoValido"].Value,
+                "MaximumLengthValidator" when error.FormattedMessagePlaceholderValues?.GetValueOrDefault("MaxLength") is int maximo
+                    => Textos["AltaGuiadaLongitudMaxima", maximo].Value,
+                _ => error.ErrorMessage
+            };
+            campos.TryAdd(error.PropertyName, mensaje);
+        }
+        return (campos, avisos.Count == 0 ? null : string.Join(" ", avisos.Distinct()));
     }
 
     private static string? ObtenerError(Dictionary<string, string> errores, string campo) => errores.GetValueOrDefault(campo);

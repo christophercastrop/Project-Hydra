@@ -1233,6 +1233,31 @@ public partial class Cliente360PaginaTests : BunitContext
     // ── Acciones y lateral ────────────────────────────────────────────────
 
     [Fact]
+    public async Task El_aviso_del_Cliente_empresarial_abierto_actualiza_su_cabecera_y_conserva_la_nota_en_edicion()
+    {
+        var (id, mediador) = ClienteBase(notas: "Nota guardada");
+        Registrar(mediador);
+        var cut = Renderizar(id);
+        var servicio = Services.GetRequiredService<ContextWorkspaceService>();
+        await cut.FindAll("button").Last(b => b.TextContent.Trim() == "Editar →").ClickAsync(new MouseEventArgs());
+        await cut.Find("[role=dialog] textarea").InputAsync(new ChangeEventArgs { Value = "Borrador" });
+
+        await cut.InvokeAsync(() => servicio.NotificarEntidadGuardada(EntidadWorkspace.Cliente, Guid.NewGuid()));
+        mediador.Enviadas.OfType<ObtenerClientePorIdQuery>().Should().ContainSingle();
+
+        var actualizado = mediador.Detalles[id] with { RazonSocial = "Empresa actualizada", Version = Guid.NewGuid() };
+        mediador.Detalles[id] = actualizado;
+        await cut.InvokeAsync(() => servicio.NotificarEntidadGuardada(EntidadWorkspace.Cliente, id));
+
+        cut.WaitForAssertion(() => cut.Find("h1").TextContent.Should().Contain(actualizado.RazonSocial));
+        mediador.Enviadas.OfType<ObtenerClientePorIdQuery>().Should().HaveCount(2);
+        var modal = cut.FindComponent<CaeManager.Web.Features.Clientes.Components.ModalNotaCliente>();
+        modal.Instance.Detalle.Version.Should().Be(actualizado.Version);
+        modal.Instance.Visible.Should().BeTrue();
+        modal.FindComponent<CaeManager.Web.Components.DesignSystem.CampoTextarea>().Instance.Valor.Should().Be("Borrador");
+    }
+
+    [Fact]
     public async Task Con_escritura_Editar_cliente_y_los_Editar_del_lateral_abren_el_panel()
     {
         var (id, mediador) = ClienteBase(notas: "Llamar antes de ir.");

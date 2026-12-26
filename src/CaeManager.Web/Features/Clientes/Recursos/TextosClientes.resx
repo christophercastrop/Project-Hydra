@@ -263,6 +263,15 @@
   <data name="AltaGuiadaErrorSeleccionaCliente" xml:space="preserve">
     <value>Selecciona un Cliente.</value>
   </data>
+  <data name="AltaGuiadaVinculacionSinConfirmar" xml:space="preserve">
+    <value>No se ha podido confirmar la vinculación. Vuelve a intentarlo.</value>
+  </data>
+  <data name="AltaGuiadaCorreoNoValido" xml:space="preserve">
+    <value>Introduce un correo válido.</value>
+  </data>
+  <data name="AltaGuiadaLongitudMaxima" xml:space="preserve">
+    <value>Introduce como máximo {0} caracteres.</value>
+  </data>
   <data name="AltaGuiadaToastVinculada" xml:space="preserve">
     <value>Empresa vinculada al Cliente.</value>
   </data>

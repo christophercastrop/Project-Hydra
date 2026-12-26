@@ -621,7 +621,7 @@ else
     /// <summary>Un doble clic en «Reintentar» no lanza una segunda cadena: la primera ya puso _cargando.</summary>
     private Task ReintentarAsync() => _cargando ? Task.CompletedTask : CargarTodoAsync();
 
-    private async Task CargarCabeceraAsync()
+    private async Task CargarCabeceraAsync(string? borradorGuardado = null)
     {
         var carga = ++_cargaCabecera;
         var id = EntidadId;
@@ -632,8 +632,9 @@ else
         {
             var detalle = await Mediator.Send(new ObtenerClientePorIdQuery(id), _cancelacion);
             if (carga != _cargaCabecera) return;
+            if (_detalle is null || detalle is null || _notaEditada == (borradorGuardado ?? _detalle.Notas ?? string.Empty))
+                _notaEditada = detalle?.Notas ?? string.Empty;
             _detalle = detalle;
-            _notaEditada = detalle?.Notas ?? string.Empty;
             // Una petición de edición («e») no sobrevive a una ficha que no existe (o ya no se
             // ve): mismo motivo que abajo.
             if (detalle is null)
@@ -876,7 +877,8 @@ else
 
         try
         {
-            var nota = string.IsNullOrWhiteSpace(_notaEditada) ? null : _notaEditada;
+            var borrador = _notaEditada;
+            var nota = string.IsNullOrWhiteSpace(borrador) ? null : borrador;
             var resultado = await Mediator.Send(new EditarClienteCommand(
                 detalle.Id, detalle.RazonSocial, detalle.Cif, detalle.EsCritico, nota, detalle.Version));
 
@@ -898,9 +900,10 @@ else
                 return;
             }
 
+            WorkspaceService.NotificarEntidadGuardada(EntidadWorkspace.Cliente, detalle.Id);
             ToastService.Mostrar(Textos["NotaInternaGuardada"].Value, TonoToast.Exito);
             if (generacion != _generacion) return;
-            await CargarCabeceraAsync();
+            await CargarCabeceraAsync(borrador);
         }
         catch (ValidationException ex)
         {

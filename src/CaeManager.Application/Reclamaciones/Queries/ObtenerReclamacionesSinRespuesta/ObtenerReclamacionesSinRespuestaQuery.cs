@@ -85,9 +85,9 @@ public class ObtenerReclamacionesSinRespuestaQueryHandler(
         // Empresas del rol Cliente sale de su propio Cliente.
         var empresaIdsVisibles = await alcanceDatos.ObtenerEmpresaIdsParaGestionAsync(cancellationToken);
 
-        var candidatas = await (
+        var visibles =
             from reclamacion in reclamacionesContext.ReclamacionesDocumentales
-            where reclamacion.ConversacionId != null && reclamacion.FechaEnvioUtc <= limite
+            where reclamacion.ConversacionId != null
             // Cada ancla contra SU cartera: una reclamación a una Empresa no la
             // ve quien no tiene esa Empresa asignada, aunque sí tenga al
             // Cliente del que cuelga en otro plano.
@@ -95,12 +95,16 @@ public class ObtenerReclamacionesSinRespuestaQueryHandler(
                    (clienteIdsVisibles == null || clienteIdsVisibles.Contains(reclamacion.ClienteId!.Value)))
                || (reclamacion.EmpresaId != null &&
                    (empresaIdsVisibles == null || empresaIdsVisibles.Contains(reclamacion.EmpresaId!.Value)))
-            // Ningún entrante posterior al envío en ese hilo: la definición
-            // completa de "esperando cliente" para esta reclamación.
-            where !comunicacionesContext.Mensajes.Any(m =>
-                m.ConversacionId == reclamacion.ConversacionId!.Value &&
-                m.Direccion == DireccionMensaje.Entrante &&
-                m.FechaUtc > reclamacion.FechaEnvioUtc)
+            select reclamacion;
+
+        // Para el Cliente empresarial basta el ancla. Para la Empresa primero hay que derivar el destino de sus líneas.
+        var ultimasPorCliente = visibles
+            .Where(r => r.EmpresaId == null)
+            .GroupBy(r => r.ClienteId)
+            .Select(g => g.OrderByDescending(r => r.FechaEnvioUtc).ThenByDescending(r => r.Id).Select(r => r.Id).First());
+
+        var envios =
+            from reclamacion in visibles
             // F3b — ClienteId repunta contra Empresas, y EmpresaId también:
             // el titular se une por el ancla informada, que es exactamente una.
             join titular in empresasContext.Empresas
@@ -108,12 +112,24 @@ public class ObtenerReclamacionesSinRespuestaQueryHandler(
             select new
             {
                 ReclamacionId = reclamacion.Id,
+                TitularId = titular.Id,
                 reclamacion.ClienteId,
                 reclamacion.EmpresaId,
                 titular.RazonSocial,
                 ConversacionId = reclamacion.ConversacionId!.Value,
-                reclamacion.FechaEnvioUtc
-            })
+                reclamacion.FechaEnvioUtc,
+                Pendiente = reclamacion.FechaEnvioUtc <= limite && !comunicacionesContext.Mensajes.Any(m =>
+                    m.ConversacionId == reclamacion.ConversacionId!.Value &&
+                    m.Direccion == DireccionMensaje.Entrante &&
+                    m.FechaUtc > reclamacion.FechaEnvioUtc)
+            };
+
+        // De cada Empresa solo hacen falta los envíos desde el primer posible aviso, incluido cualquier envío
+        // posterior que pueda sustituirlo en su mismo destino.
+        var candidatas = await envios
+            .Where(c => c.EmpresaId == null
+                ? c.Pendiente && ultimasPorCliente.Contains(c.ReclamacionId)
+                : envios.Any(p => p.EmpresaId == c.EmpresaId && p.Pendiente && p.FechaEnvioUtc <= c.FechaEnvioUtc))
             .ToListAsync(cancellationToken);
 
         if (candidatas.Count == 0) return [];
@@ -126,8 +142,11 @@ public class ObtenerReclamacionesSinRespuestaQueryHandler(
 
         var ultimaPorTitular = candidatas
             .GroupBy(c => new { c.ClienteId, c.EmpresaId, Destino = destinos.GetValueOrDefault(c.ReclamacionId) })
-            .Select(g => g.OrderByDescending(c => c.FechaEnvioUtc).First())
+            .Select(g => g.OrderByDescending(c => c.FechaEnvioUtc).ThenByDescending(c => c.ReclamacionId).First())
+            .Where(c => c.Pendiente)
             .ToList();
+
+        if (ultimaPorTitular.Count == 0) return [];
 
         var reclamacionIds = ultimaPorTitular.Select(r => r.ReclamacionId).ToList();
         var totalesDocumentos = await reclamacionesContext.ReclamacionesDocumentalesDocumento
@@ -138,7 +157,7 @@ public class ObtenerReclamacionesSinRespuestaQueryHandler(
 
         return ultimaPorTitular
             .Select(r => new ReclamacionSinRespuestaDto(
-                r.ReclamacionId, r.ClienteId ?? r.EmpresaId!.Value,
+                r.ReclamacionId, r.TitularId,
                 r.ClienteId is not null ? AmbitoAplicacion.Cliente : AmbitoAplicacion.Empresa,
                 r.RazonSocial, r.ConversacionId, r.FechaEnvioUtc,
                 (int)(ahora - r.FechaEnvioUtc).TotalDays,

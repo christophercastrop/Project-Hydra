@@ -366,6 +366,25 @@ public partial class Cliente360Gen2Tests : BunitContext
     // ─────────── Notas ───────────
 
     [Fact]
+    public async Task Guardar_la_identidad_conserva_el_borrador_y_envia_solo_la_nota_vigente()
+    {
+        var id = Guid.NewGuid();
+        var mediador = Registrar(new MediatorFalso());
+        mediador.Detalles[id] = Detalle(id, "Empresa de prueba", notas: "Nota guardada");
+        mediador.Resumenes[id] = Resumen(id, 3, 42);
+        var cut = Renderizar(id, "notas");
+        await EscribirAsync(cut.Find("textarea"), "Nota en preparación");
+
+        cut.Render(p => p.Add(x => x.EntidadId, id).Add(x => x.PestanaActiva, "informacion"));
+        await Boton(cut, "Editar identidad").ClickAsync(new MouseEventArgs());
+        await Boton(cut, "Guardar").ClickAsync(new MouseEventArgs());
+        mediador.Enviadas.OfType<EditarClienteCommand>().Should().ContainSingle().Which.Notas.Should().Be("Nota guardada");
+
+        cut.Render(p => p.Add(x => x.EntidadId, id).Add(x => x.PestanaActiva, "notas"));
+        cut.Find("textarea").TextContent.Should().Be("Nota en preparación");
+    }
+
+    [Fact]
     public void Al_Usuario_de_Cliente_la_pestana_Notas_no_le_ofrece_el_editor_de_la_nota_interna()
     {
         var id = Guid.NewGuid();

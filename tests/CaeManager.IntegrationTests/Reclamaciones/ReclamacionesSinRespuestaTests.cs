@@ -125,6 +125,52 @@ public class ReclamacionesSinRespuestaTests : IAsyncLifetime
         resultado.Single(r => r.ReclamacionId != deTrabajadoresId).EmpresaEmpleadora.Should().BeNull();
     }
 
+    [Theory]
+    [InlineData(10, true)]
+    [InlineData(2, false)]
+    public async Task El_aviso_del_Cliente_empresarial_depende_del_ultimo_envio_con_conversacion(
+        int diasAtras, bool conRespuesta)
+    {
+        var (id, _) = await SembrarReclamacionAsync("Empresa de prueba", "B00000000", 20, false, 1);
+        await using (var contexto = CrearContexto())
+        {
+            var fecha = DateTime.UtcNow.AddDays(-diasAtras);
+            var hilo = new Conversacion("Segundo envío", id);
+            hilo.AgregarMensaje(DireccionMensaje.Saliente, CanalConversacion.Correo,
+                "origen@example.test", "<p>Documentación</p>", fecha);
+            if (conRespuesta)
+                hilo.AgregarMensaje(DireccionMensaje.Entrante, CanalConversacion.Correo,
+                    "destino@example.test", "<p>Recibido</p>", fecha.AddDays(1));
+            contexto.Conversaciones.Add(hilo);
+            contexto.ReclamacionesDocumentales.Add(ReclamacionDocumental.ParaCliente(
+                id, Guid.NewGuid(), "destino@example.test", fecha, [Guid.NewGuid()], hilo.Id));
+            await contexto.SaveChangesAsync();
+        }
+
+        (await EjecutarAsync()).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task El_ultimo_envio_a_la_Empresa_en_plazo_sustituye_al_anterior_del_mismo_destino()
+    {
+        await using (var contexto = CrearContexto())
+        {
+            var empresa = new Empresa("Empresa de prueba", "B00000000");
+            contexto.Empresas.Add(empresa);
+            await contexto.SaveChangesAsync();
+            foreach (var dias in new[] { 20, 2 })
+            {
+                var fecha = DateTime.UtcNow.AddDays(-dias);
+                contexto.ReclamacionesDocumentales.Add(ReclamacionDocumental.ParaEmpresa(
+                    empresa.Id, Guid.NewGuid(), "agenda@example.test", fecha, [Guid.NewGuid()],
+                    ConversacionSinRespuesta(contexto, fecha)));
+            }
+            await contexto.SaveChangesAsync();
+        }
+
+        (await EjecutarAsync()).Should().BeEmpty();
+    }
+
     private static Guid ConversacionSinRespuesta(CaeManagerDbContext contexto, DateTime fechaEnvio)
     {
         var conversacion = new Conversacion("Documentación pendiente", null);

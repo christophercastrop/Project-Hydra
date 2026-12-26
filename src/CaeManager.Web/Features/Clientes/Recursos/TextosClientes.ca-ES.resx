@@ -246,6 +246,15 @@
   <data name="AltaGuiadaErrorSeleccionaCliente" xml:space="preserve">
     <value>Selecciona un Client.</value>
   </data>
+  <data name="AltaGuiadaVinculacionSinConfirmar" xml:space="preserve">
+    <value>No s'ha pogut confirmar la vinculació. Torna-ho a provar.</value>
+  </data>
+  <data name="AltaGuiadaCorreoNoValido" xml:space="preserve">
+    <value>Introdueix una adreça electrònica vàlida.</value>
+  </data>
+  <data name="AltaGuiadaLongitudMaxima" xml:space="preserve">
+    <value>Introdueix com a màxim {0} caràcters.</value>
+  </data>
   <data name="AltaGuiadaToastVinculada" xml:space="preserve">
     <value>Empresa vinculada al Client.</value>
   </data>
