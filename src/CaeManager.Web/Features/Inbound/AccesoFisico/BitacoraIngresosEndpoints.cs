@@ -143,7 +143,8 @@ public static class BitacoraIngresosEndpoints
         string? centro = null, string? empresa = null, string? trabajador = null, string? desde = null, string? hasta = null)
     {
         var consulta = Consulta(centro, empresa, trabajador, desde, hasta) with { RegistradoHastaUtc = reloj.GetUtcNow().UtcDateTime };
-        if (!ObtenerBitacoraIngresosQuery.RangoCompleto(consulta.Desde, consulta.Hasta))
+        if (!ObtenerBitacoraIngresosQuery.RangoCompleto(consulta.Desde, consulta.Hasta)
+            || ObtenerBitacoraIngresosQuery.RangoDemasiadoAmplio(consulta.Desde, consulta.Hasta))
             return Results.BadRequest();
         var filas = await FilasAsync(mediator, consulta, textos, cancellationToken);
 
@@ -162,7 +163,8 @@ public static class BitacoraIngresosEndpoints
         string? centro = null, string? empresa = null, string? trabajador = null, string? desde = null, string? hasta = null)
     {
         var consulta = Consulta(centro, empresa, trabajador, desde, hasta) with { RegistradoHastaUtc = reloj.GetUtcNow().UtcDateTime };
-        if (!ObtenerBitacoraIngresosQuery.RangoCompleto(consulta.Desde, consulta.Hasta))
+        if (!ObtenerBitacoraIngresosQuery.RangoCompleto(consulta.Desde, consulta.Hasta)
+            || ObtenerBitacoraIngresosQuery.RangoDemasiadoAmplio(consulta.Desde, consulta.Hasta))
             return Results.BadRequest();
         var filas = await FilasAsync(mediator, consulta, textos, cancellationToken);
 

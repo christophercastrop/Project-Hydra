@@ -469,6 +469,24 @@ public class BitacoraIngresosPantallaTests : BunitContext
     }
 
     [Fact]
+    public async Task Un_rango_de_mas_de_366_dias_no_consulta_dice_por_que_y_no_ofrece_exportar()
+    {
+        var mediador = Preparar([Ingreso("Ana Pérez", DateTime.UtcNow, null)]);
+        var cut = Cargada();
+        var hoy = DiaDeNegocio.Hoy();
+        await Cambiar(cut, () => Campo(cut, "Desde").Instance.ValorChanged.InvokeAsync(BitacoraIngresosUi.Dia(hoy.AddDays(-365))));
+        cut.FindAll("[data-pieza=error-rango-amplio]").Should().BeEmpty("366 días, los dos extremos incluidos, sí se admiten");
+        var consultas = mediador.Enviadas.OfType<ObtenerBitacoraIngresosQuery>().Count();
+
+        await Cambiar(cut, () => Campo(cut, "Desde").Instance.ValorChanged.InvokeAsync(BitacoraIngresosUi.Dia(hoy.AddDays(-366))));
+
+        cut.Find("[data-pieza=error-rango-amplio]").TextContent.Should().Be("El rango no puede abarcar más de 366 días. Acerca Desde y Hasta.");
+        cut.FindAll("tbody tr").Should().BeEmpty();
+        cut.FindAll("a[download]").Should().BeEmpty();
+        mediador.Enviadas.OfType<ObtenerBitacoraIngresosQuery>().Count().Should().Be(consultas);
+    }
+
+    [Fact]
     public async Task Un_rango_imposible_no_consulta_dice_por_que_y_no_ofrece_exportar()
     {
         var mediador = Preparar([Ingreso("Ana Pérez", DateTime.UtcNow, null)]);

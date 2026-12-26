@@ -8,6 +8,7 @@
 @rendermode @(new InteractiveServerRenderMode(prerender: false))
 @inherits CaeManager.Web.Components.PaginaInteractiva
 @attribute [Authorize(Roles = $"{CaeManager.Infrastructure.Identity.Roles.Administrador},{CaeManager.Infrastructure.Identity.Roles.DireccionCae},{CaeManager.Infrastructure.Identity.Roles.CoordinadorCae},{CaeManager.Infrastructure.Identity.Roles.GestorCae},{CaeManager.Infrastructure.Identity.Roles.Consulta}")]
+@using CaeManager.Application.Inbound.AccesoFisico.Bitacora
 @using CaeManager.Web.Features.Inbound.AccesoFisico.Recursos
 @using CaeManager.Web.Recursos
 @using Microsoft.Extensions.Localization
@@ -88,6 +89,10 @@
             else if (RangoInvalido)
             {
                 <p class="campo-mensaje-error" role="alert" data-pieza="error-rango">@Textos["ErrorRango"]</p>
+            }
+            else if (!FaltaFecha && RangoDemasiadoAmplio)
+            {
+                <p class="campo-mensaje-error" role="alert" data-pieza="error-rango-amplio">@Textos["ErrorRangoAmplio", ObtenerBitacoraIngresosQuery.DiasMaximos]</p>
             }
 
             @if (HayFiltrosActivos)

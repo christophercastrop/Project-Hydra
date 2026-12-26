@@ -100,6 +100,9 @@
   <data name="VacioSinRegistrosDescripcion" xml:space="preserve">
     <value>Cambia Desde y Hasta para ver otros días.</value>
   </data>
+  <data name="ErrorRangoAmplio" xml:space="preserve">
+    <value>El rango no puede abarcar más de {0} días. Acerca Desde y Hasta.</value>
+  </data>
   <data name="ErrorCargaTitulo" xml:space="preserve">
     <value>La bitácora no está disponible</value>
   </data>

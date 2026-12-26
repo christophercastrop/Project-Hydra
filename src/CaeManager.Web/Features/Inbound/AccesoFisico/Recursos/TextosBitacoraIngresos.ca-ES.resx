@@ -100,6 +100,9 @@
   <data name="VacioSinRegistrosDescripcion" xml:space="preserve">
     <value>Canvia Des de i Fins a per veure altres dies.</value>
   </data>
+  <data name="ErrorRangoAmplio" xml:space="preserve">
+    <value>El rang no pot abastar més de {0} dies. Acosta Des de i Fins a.</value>
+  </data>
   <data name="ErrorCargaTitulo" xml:space="preserve">
     <value>La bitàcola no està disponible</value>
   </data>

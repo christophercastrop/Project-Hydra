@@ -62,7 +62,10 @@ public partial class BitacoraIngresos
 
     private bool FaltaFecha => !FechaIncompleta && !ObtenerBitacoraIngresosQuery.RangoCompleto(DiaDesde, DiaHasta);
 
-    private bool SinConsulta => FechaIncompleta || FaltaFecha || RangoInvalido;
+    // El informe de permanencia recorta el rango él mismo y lo dice; el listado y sus descargas lo rechazan.
+    private bool RangoDemasiadoAmplio => !EsResumen && ObtenerBitacoraIngresosQuery.RangoDemasiadoAmplio(DiaDesde, DiaHasta);
+
+    private bool SinConsulta => FechaIncompleta || FaltaFecha || RangoInvalido || RangoDemasiadoAmplio;
 
     // Con la carga fallida no hay tabla: exportar daría un fichero que la pantalla no enseña. Reintentar vuelve a ofrecerlo.
     private bool SinExportar => SinConsulta || _errorCarga;

@@ -1,6 +1,7 @@
 using CaeManager.Application.Centros;
 using CaeManager.Application.Common;
 using CaeManager.Application.Empresas;
+using CaeManager.Application.Inbound.AccesoFisico.Informes;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.ContratosAcceso;
 using CaeManager.Application.Tenants.Encargo;
@@ -40,11 +41,19 @@ public record ObtenerBitacoraIngresosQuery(
     /// </summary>
     public static bool RangoCompleto(DateOnly? desde, DateOnly? hasta) =>
         desde is { } d && d > DateOnly.MinValue && hasta is { } h && h < DateOnly.MaxValue;
+
+    /// <summary>Días que puede abarcar una consulta, los dos extremos incluidos: los del informe de permanencia.</summary>
+    public const int DiasMaximos = ObtenerInformePermanenciaQueryHandler.DiasMaximos;
+
+    /// <summary>¿Pasa el rango de <see cref="DiasMaximos"/>? Sin las dos fechas no hay rango que medir.</summary>
+    public static bool RangoDemasiadoAmplio(DateOnly? desde, DateOnly? hasta) =>
+        desde is { } d && hasta is { } h && h.DayNumber - d.DayNumber >= DiasMaximos;
 }
 
 /// <summary>
-/// La bitácora exige las dos fechas: sin ellas se rechaza antes de leer nada, venga de la pantalla o de una descarga. La amplitud
-/// del rango no tiene tope. Las opciones de los filtros no llevan fechas, porque no emparejan entradas y salidas.
+/// Sin las dos fechas, o con un rango de más de <see cref="ObtenerBitacoraIngresosQuery.DiasMaximos"/> días, se rechaza antes de
+/// leer nada, venga de la pantalla o de una descarga. Las opciones de los filtros no llevan fechas, porque no emparejan entradas
+/// y salidas.
 /// </summary>
 public class ObtenerBitacoraIngresosQueryValidator : AbstractValidator<ObtenerBitacoraIngresosQuery>
 {
@@ -54,6 +63,10 @@ public class ObtenerBitacoraIngresosQueryValidator : AbstractValidator<ObtenerBi
             .Must(q => q.SoloOpciones || ObtenerBitacoraIngresosQuery.RangoCompleto(q.Desde, q.Hasta))
             .WithName("Desde")
             .WithMessage("Indica las fechas Desde y Hasta.");
+        RuleFor(q => q)
+            .Must(q => q.SoloOpciones || !ObtenerBitacoraIngresosQuery.RangoDemasiadoAmplio(q.Desde, q.Hasta))
+            .WithName("Hasta")
+            .WithMessage($"El rango no puede abarcar más de {ObtenerBitacoraIngresosQuery.DiasMaximos} días.");
     }
 }
 

@@ -367,6 +367,17 @@ public class ObtenerBitacoraIngresosQueryTests
         }
     }
 
+    [Fact]
+    public void La_consulta_admite_366_dias_y_rechaza_uno_mas()
+    {
+        var validador = new ObtenerBitacoraIngresosQueryValidator();
+
+        validador.Validate(new ObtenerBitacoraIngresosQuery(Desde: Dia.AddDays(-365), Hasta: Dia)).IsValid.Should().BeTrue();
+        validador.Validate(new ObtenerBitacoraIngresosQuery(Desde: Dia.AddDays(-366), Hasta: Dia))
+            .Errors.Should().ContainSingle().Which.ErrorMessage.Should().Be("El rango no puede abarcar más de 366 días.");
+        validador.Validate(new ObtenerBitacoraIngresosQuery(Desde: Dia.AddDays(-366), Hasta: Dia) { SoloOpciones = true }).IsValid.Should().BeTrue();
+    }
+
     /// <summary>
     /// Con el registro de <c>AddApplication</c>: MediatR, el validador y el behavior que lo ejecuta. Los demás behaviors piden
     /// Infrastructure y no entran.

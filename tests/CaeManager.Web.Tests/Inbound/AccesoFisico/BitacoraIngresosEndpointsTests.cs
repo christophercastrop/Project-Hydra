@@ -172,7 +172,8 @@ public class BitacoraIngresosEndpointsTests
     [InlineData(null, "2026-11-30")]
     [InlineData("2026-11-01", "30/11")]
     [InlineData("0001-01-01", "9999-12-31")]
-    public async Task Sin_las_dos_fechas_ni_el_CSV_ni_el_Excel_leen_la_bitacora(string? desde, string? hasta)
+    [InlineData("2025-11-29", "2026-11-30")]
+    public async Task Sin_un_rango_admitido_ni_el_CSV_ni_el_Excel_leen_la_bitacora(string? desde, string? hasta)
     {
         var mediador = new MediadorFalso(1);
         var registro = new RegistroCapturador();
