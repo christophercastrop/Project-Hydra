@@ -476,7 +476,7 @@ public partial class CentroDetalle : CaeManager.Web.Components.PaginaInteractiva
             // que reclamar, y remitía al panel para que el gestor descubriera
             // allí que no había objeto. Mismo criterio de "no tumbar la
             // página" que CentroWorkspacePanel: es contexto, no el Centro. Si
-            // falla, la acción se ofrece sin recuento y el panel lo relee.
+            // falla, la acción se ofrece sin recuento y el panel lo lee al abrirse.
             try
             {
                 var lotes = await Mediator.Send(new ObtenerLoteReclamacionQuery(CentroId: centroId), _cancelacion);

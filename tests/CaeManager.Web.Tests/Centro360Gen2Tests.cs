@@ -1162,7 +1162,7 @@ public partial class Centro360Gen2Tests : BunitContext
             .Should().Contain("Reclamar documentación (2)");
     }
 
-    /// <summary>No haber podido leer lo pendiente no es que no haya nada: la acción se ofrece sin recuento y el panel lo relee.</summary>
+    /// <summary>No haber podido leer lo pendiente no es que no haya nada: la acción se ofrece sin recuento y el panel lo lee al abrirse.</summary>
     [Theory]
     [InlineData("GestorCae", true)]
     [InlineData("Consulta", false)]
@@ -1189,7 +1189,7 @@ public partial class Centro360Gen2Tests : BunitContext
         reclamar.Should().ContainSingle().Which.TextContent.Trim().Should().Be("Reclamar documentación");
         await reclamar[0].ClickAsync(new MouseEventArgs());
         var abierto = Services.GetRequiredService<ContextWorkspaceService>().FrameActual;
-        abierto!.EntidadId.Should().Be(id);
+        (abierto!.Tipo, abierto.EntidadId, abierto.PestanaActiva).Should().Be((EntidadWorkspace.Centro, id, "informacion"));
     }
 
     /// <summary>
