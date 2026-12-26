@@ -105,6 +105,30 @@ public class ClosedXmlPlantillaDocumentosServiceTests
     }
 
     [Fact]
+    public async Task La_vista_previa_solo_admite_tipos_activos_de_trabajador()
+    {
+        using var libro = NuevoLibroBase(DniValido);
+        var hoja = libro.Worksheets.Worksheet("Documentos");
+        var archivado = new TipoDocumento("Tipo anterior", null, false, 2, AmbitoAplicacion.Trabajador);
+        archivado.Archivar(null);
+        var deEmpresa = new TipoDocumento("Tipo de empresa", null, false, 3, AmbitoAplicacion.Empresa);
+        hoja.Cell(2, 2).Value = archivado.Nombre;
+        hoja.Cell(3, 2).Value = deEmpresa.Nombre;
+        hoja.Cell(4, 2).Value = TipoDocumentoConocido;
+        for (var fila = 2; fila <= 4; fila++)
+        {
+            hoja.Cell(fila, 1).Value = DniValido;
+            hoja.Cell(fila, 3).Value = new DateTime(2025, 1, 1);
+        }
+
+        var plan = await AnalizarAsync(libro, archivado, deEmpresa);
+
+        plan.Omitidos.Select(o => o.Fila).Should().Equal(2, 3);
+        plan.Omitidos.Select(o => o.Motivo).Should().OnlyHaveUniqueItems();
+        plan.Documentos.Should().ContainSingle().Which.Fila.Should().Be(4);
+    }
+
+    [Fact]
     public async Task Dni_sin_trabajador_correspondiente_queda_omitido()
     {
         var libro = NuevoLibroBase(); // Sin sembrar ningún trabajador.
@@ -130,7 +154,7 @@ public class ClosedXmlPlantillaDocumentosServiceTests
 
     private static string? _dniASembrar;
 
-    private static async Task<CaeManager.Application.Importacion.PlanImportacionDto> AnalizarAsync(XLWorkbook libro)
+    private static async Task<CaeManager.Application.Importacion.PlanImportacionDto> AnalizarAsync(XLWorkbook libro, params TipoDocumento[] adicionales)
     {
         var trabajadoresContext = new TrabajadoresQueryContextFalso();
         if (_dniASembrar is not null)
@@ -139,6 +163,7 @@ public class ClosedXmlPlantillaDocumentosServiceTests
         }
 
         var tiposDocumentoContext = new TiposDocumentoQueryContextFalso();
+        tiposDocumentoContext.ListaTiposDocumento.AddRange(adicionales);
         tiposDocumentoContext.ListaTiposDocumento.Add(new TipoDocumento(
             TipoDocumentoConocido, vigenciaMeses: null, aplicaVencimientoAutomatico: false, orden: 1, ambitoAplicacion: AmbitoAplicacion.Trabajador));
 

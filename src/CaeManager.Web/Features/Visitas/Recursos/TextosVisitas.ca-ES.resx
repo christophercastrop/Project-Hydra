@@ -651,6 +651,18 @@
   <data name="Visita360FilaVencio" xml:space="preserve">
     <value>Va vèncer el {0:dd/MM/yyyy}</value>
   </data>
+  <data name="PaquetePersonasFuera" xml:space="preserve">
+    <value>No figuren a la sol·licitud ni al paquet perquè no són de l'empresa del centre ni d'una subcontracta seva amb relació vigent: {0}.</value>
+  </data>
+  <data name="RevisarPaqueteDocumental" xml:space="preserve">
+    <value>Revisar el paquet</value>
+  </data>
+  <data name="PaqueteSinArchivoFuera" xml:space="preserve">
+    <value>No van al paquet perquè el seu fitxer no es pot obrir; torna a pujar-los: {0}.</value>
+  </data>
+  <data name="PaqueteVencidosFuera" xml:space="preserve">
+    <value>No van al paquet perquè estan vençuts: {0}.</value>
+  </data>
   <data name="DocumentoNoLlegaAlFinal" xml:space="preserve">
     <value>Termini d'aquest centre: {0:dd/MM/yyyy}, abans que acabi la visita</value>
   </data>
@@ -1031,5 +1043,8 @@
   </data>
   <data name="ComoSeEntraHilosLimite" xml:space="preserve">
     <value>Només els fils dels quals va néixer una Visita; no són totes les converses del Centre.</value>
+  </data>
+  <data name="ConflictoMarcaVisita" xml:space="preserve">
+    <value>Una altra persona ha modificat aquesta visita. Revisa la marca «Avisada» abans de tornar-la a canviar.</value>
   </data>
 </root>

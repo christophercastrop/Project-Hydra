@@ -35,7 +35,7 @@ namespace CaeManager.Domain.Inbound.EvidenciasInbound;
 /// <see cref="Validar"/> la devuelve a Aceptada. Revocar la autorización no toca la evidencia.
 /// </para>
 /// </summary>
-public class EvidenciaInbound : EntidadBase, IPropiedadesSensiblesAuditoria
+public class EvidenciaInbound : EntidadBase, IPropiedadesSensiblesAuditoria, IEvidenciaValorable
 {
     IReadOnlyCollection<string> IPropiedadesSensiblesAuditoria.PropiedadesSensiblesAuditoria =>
         [nameof(SujetoNombre), nameof(SujetoDocumentoIdentidad), nameof(ConclusionAptitud), nameof(MotivoRechazo)];

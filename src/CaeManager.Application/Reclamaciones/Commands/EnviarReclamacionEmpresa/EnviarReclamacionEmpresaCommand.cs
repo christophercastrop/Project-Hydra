@@ -57,7 +57,11 @@ public record EnviarReclamacionEmpresaCommand(
     IReadOnlyList<Guid>? ContactoIdsSeleccionados = null,
     IReadOnlyList<PendienteSinFecha>? Pendientes = null,
     IReadOnlyList<string>? CorreosAdicionales = null,
-    IReadOnlyList<string>? CorreosEnCopia = null) : ICommand<EnvioReclamacionResultado>;
+    IReadOnlyList<string>? CorreosEnCopia = null) : ICommand<EnvioReclamacionResultado>
+{
+    public IReadOnlyList<Guid>? CentrosParaPlazos { get; init; }
+    public IReadOnlyList<PlazoReclamado>? PlazosConfirmados { get; init; }
+}
 
 public class EnviarReclamacionEmpresaCommandHandler(
     IEmpresasQueryContext empresasContext,
@@ -78,7 +82,7 @@ public class EnviarReclamacionEmpresaCommandHandler(
         var p = preparada.Valor;
         var envio = await registroEnvio.EnviarYRegistrarAsync(
             new TitularReclamacion(p.TitularId, p.TitularRazonSocial, AmbitoAplicacion.Empresa),
-            p.DocumentoIds, p.CorreosParaEnviar, p.Asunto, p.CuerpoHtml, cancellationToken, p.DocumentosQueFaltan, p.EnCopia);
+            p.DocumentoIds, p.CorreosParaEnviar, p.Asunto, p.CuerpoHtml, cancellationToken, p.DocumentosQueFaltan, p.EnCopia, p.Plazos);
 
         return envio.EsFallido
             ? Result.Fallo<EnvioReclamacionResultado>(envio.Error)
@@ -113,10 +117,17 @@ public class EnviarReclamacionEmpresaCommandHandler(
         // Cliente de la misma Empresa contraparte entraría en el lote.
         var hoy = DiaDeNegocio.Hoy();
 
+        var idsParaPlazos = idsSolicitados.Concat(pedidos.Select(p => p.DocumentoId).OfType<Guid>()).Distinct().ToList();
+        var documentos = documentosContext.Documentos.Operativos()
+            .Where(d => idsParaPlazos.Contains(d.Id) && d.EmpresaId == request.EmpresaId);
+        var adelantos = await pendientesDeReclamacion.LeerAdelantosAsync(
+            null, documentos, hoy, request.CentrosParaPlazos, cancellationToken);
+        if (pedidos.Any(p => p.DocumentoId is { } id && adelantos.ContainsKey(id)))
+            return Result.Fallo<ReclamacionPreparada>(PendientesDeReclamacionService.ErrorDesactualizados());
+
         var filas = await (
-            from documento in documentosContext.Documentos.Reclamables(hoy)
+            from documento in documentos.Reclamables(hoy, adelantos)
             where idsSolicitados.Contains(documento.Id)
-            where documento.EmpresaId == request.EmpresaId
             join tipoDocumento in tiposDocumentoContext.TiposDocumento on documento.TipoDocumentoId equals tipoDocumento.Id
             where tipoDocumento.AmbitoAplicacion == AmbitoAplicacion.Empresa
             select new
@@ -124,10 +135,15 @@ public class EnviarReclamacionEmpresaCommandHandler(
                 DocumentoId = documento.Id,
                 TipoDocumentoId = tipoDocumento.Id,
                 TipoDocumentoNombre = tipoDocumento.Nombre,
-                documento.FechaVencimiento
+                documento.FechaVencimiento,
+                documento.EstadoVigencia,
+                documento.FechaEmision,
+                documento.EsRenuncia
             })
             .Distinct()
             .ToListAsync(cancellationToken);
+        if (filas.Any(f => adelantos.SeCorrigioTrasLeerElPlazo(f.DocumentoId, f.EstadoVigencia, f.FechaVencimiento, f.FechaEmision, f.EsRenuncia)))
+            return Result.Fallo<ReclamacionPreparada>(ReclamacionPreparada.ErrorPlazosDesactualizados());
 
         if (idsSolicitados.Count > 0 && filas.Count == 0)
         {
@@ -189,12 +205,21 @@ public class EnviarReclamacionEmpresaCommandHandler(
             return Result.Fallo<ReclamacionPreparada>(extra.Error);
 
         var asunto = EnviarReclamacionCommandHandler.ConstruirAsunto(empresa.RazonSocial);
+        var lineas = filas.Select(f =>
+        {
+            var centro = adelantos.ParaEmpresa(f.DocumentoId);
+            var plazo = new PlazoReclamado(f.DocumentoId, centro?.Fecha ?? f.FechaVencimiento!.Value, centro?.CentroId);
+            return (Tipo: VentanaReclamacion.RotuloDocumento(f.TipoDocumentoNombre, centro), Plazo: plazo);
+        }).ToList();
         var cuerpoHtml = ConstruirCuerpoHtml(
-            empresa.RazonSocial, filas.Select(f => (f.TipoDocumentoNombre, f.FechaVencimiento!.Value)), pendientes.Valor);
+            empresa.RazonSocial, lineas.Select(l => (l.Tipo, l.Plazo.Fecha)), pendientes.Valor);
 
-        return Result.Exito(new ReclamacionPreparada(
+        return new ReclamacionPreparada(
             request.EmpresaId, empresa.RazonSocial, documentoIds, destinatarios,
-            [.. resueltos.GroupBy(d => d.Email).Select(g => g.First())], asunto, cuerpoHtml, pendientes.Valor, extra.Valor));
+            [.. resueltos.GroupBy(d => d.Email).Select(g => g.First())], asunto, cuerpoHtml, pendientes.Valor, extra.Valor)
+        {
+            Plazos = [.. lineas.Select(l => l.Plazo)]
+        }.ValidarPlazos(request.PlazosConfirmados);
     }
 
     /// <summary>

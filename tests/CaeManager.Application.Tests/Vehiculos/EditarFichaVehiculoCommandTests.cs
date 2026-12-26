@@ -45,7 +45,7 @@ public class EditarFichaVehiculoCommandTests
         var v = Crear(); var quitar = Persona("Raúl"); var anadir = Persona("Hugo");
         v.AutorizarConductor(quitar.Id);
         var (handler, uow) = Montar(v, [quitar, anadir]);
-        var resultado = await handler.Handle(Comando(v, anadir.Id), CancellationToken.None);
+        var resultado = await handler.Handle(Comando(v, anadir.Id) with { ConductoresMostrados = [quitar.Id] }, CancellationToken.None);
         resultado.EsExitoso.Should().BeTrue();
         v.Conductores.Select(c => c.TrabajadorId).Should().Equal(anadir.Id);
         v.Tipo.Should().Be("Grúa"); v.Recibo.Should().Be("Pagado");
@@ -61,10 +61,64 @@ public class EditarFichaVehiculoCommandTests
         foreach (var t in new[] { visible, oculto, eliminado }) v.AutorizarConductor(t.Id);
         var (handler, _) = Montar(v, [visible, oculto, eliminado], new(trabajadorIdsVisibles: [visible.Id, eliminado.Id]));
         var version = v.Version;
-        var resultado = await handler.Handle(Comando(v, visible.Id), CancellationToken.None);
+        var resultado = await handler.Handle(Comando(v, visible.Id) with { ConductoresMostrados = [visible.Id] }, CancellationToken.None);
         resultado.EsExitoso.Should().BeTrue();
         v.Conductores.Select(c => c.TrabajadorId).Should().BeEquivalentTo([visible.Id, oculto.Id, eliminado.Id]);
         v.Version.Should().Be(version, "el orden o la ausencia de relaciones no visibles no causa bajas");
+    }
+
+    [Fact]
+    public async Task Un_conductor_que_el_formulario_no_mostro_se_conserva_aunque_ahora_sea_seleccionable()
+    {
+        // Al abrir estaba eliminado o fuera de cartera; al guardar ya no. La versión del Vehículo no cambia con eso.
+        var v = Crear(); var mostrado = Persona("Raúl"); var recuperado = Persona("Luis");
+        foreach (var t in new[] { mostrado, recuperado }) v.AutorizarConductor(t.Id);
+        var (handler, uow) = Montar(v, [mostrado, recuperado]);
+        var resultado = await handler.Handle(Comando(v) with { ConductoresMostrados = [mostrado.Id] }, CancellationToken.None);
+        resultado.EsExitoso.Should().BeTrue();
+        v.Conductores.Select(c => c.TrabajadorId).Should().Equal([recuperado.Id], "solo se retira lo que se vio marcado y se desmarcó");
+        v.Poliza.Should().Be("AU-1"); uow.VecesGuardado.Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Un_conductor_mostrado_que_deja_de_ser_seleccionable_no_impide_guardar_ni_se_retira(bool sigueMarcado)
+    {
+        var v = Crear(); var t = Persona("Raúl"); v.AutorizarConductor(t.Id);
+        t.MarcarComoEliminado(Guid.NewGuid());
+        var (handler, _) = Montar(v, [t]);
+        var comando = (sigueMarcado ? Comando(v, t.Id) : Comando(v)) with { ConductoresMostrados = [t.Id] };
+        var resultado = await handler.Handle(comando, CancellationToken.None);
+        resultado.EsExitoso.Should().BeTrue();
+        v.Conductores.Select(c => c.TrabajadorId).Should().Equal(t.Id);
+        v.Poliza.Should().Be("AU-1");
+    }
+
+    [Fact]
+    public async Task Sin_decir_que_se_mostro_no_se_retira_a_nadie()
+    {
+        var v = Crear(); var t = Persona("Raúl"); v.AutorizarConductor(t.Id);
+        var (handler, _) = Montar(v, [t]);
+        var resultado = await handler.Handle(Comando(v), CancellationToken.None);
+        resultado.EsExitoso.Should().BeTrue();
+        v.Conductores.Select(c => c.TrabajadorId).Should().Equal(t.Id);
+    }
+
+    [Theory]
+    [InlineData("otro-tenant")]
+    [InlineData("fuera-cartera")]
+    [InlineData("inexistente")]
+    [InlineData("conductor-oculto")]
+    public async Task Decir_que_se_mostro_una_persona_ajena_ni_cambia_los_conductores_ni_revela_si_lo_es(string caso)
+    {
+        var v = Crear(); var ajena = Persona("Hugo", caso == "otro-tenant" ? Guid.NewGuid() : Tenant);
+        if (caso == "conductor-oculto") v.AutorizarConductor(ajena.Id);
+        var antes = v.Conductores.Select(c => c.TrabajadorId).ToList();
+        var (handler, _) = Montar(v, caso == "inexistente" ? [] : [ajena], new(trabajadorIdsVisibles: []));
+        var resultado = await handler.Handle(Comando(v, ajena.Id) with { ConductoresMostrados = [ajena.Id] }, CancellationToken.None);
+        resultado.EsExitoso.Should().BeTrue("la respuesta es la misma en los cuatro casos");
+        v.Conductores.Select(c => c.TrabajadorId).Should().Equal(antes);
     }
 
     [Theory]

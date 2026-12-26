@@ -7,7 +7,15 @@ public interface IBitacoraAccesoQueryContext
 {
     IQueryable<RegistroAcceso> RegistrosAcceso { get; }
     IQueryable<Guid> EntradasConCredencialEmitida(Guid centroId);
+
+    /// <summary>
+    /// El documento de identidad copiado en esas credenciales. Lo pide solo el informe de permanencia, para los Trabajadores que
+    /// ningún otro dato distingue, y de él no saca más que las últimas cifras (minimización).
+    /// </summary>
+    IQueryable<DocumentoDeCredencial> DocumentosDeCredencial(IReadOnlyCollection<Guid> credencialIds);
 }
+
+public sealed record DocumentoDeCredencial(Guid CredencialId, string? DocumentoIdentidad);
 
 public static class OrdenRegistroAcceso
 {

@@ -511,6 +511,21 @@ public class InicioSesionMicrosoftTests
         InicioSesionMicrosoft.MfaAcreditadaPorMicrosoft(Externo(("acr", metodo), ("acr", "c1")), "c1").Should().BeFalse("acr nunca cuenta");
     }
 
+    [Fact]
+    public async Task Con_la_sesion_de_otro_Tenant_viva_se_cierra_y_se_vuelve_al_callback_con_la_identidad_externa()
+    {
+        var sesiones = new SesionesDePrueba();
+
+        var (destino, cookies) = await PedirCallbackDirectoAsync<SignInManagerCuentaDesactivada>(
+            selloVigente: true, new VigilanciaDePrueba(), sesiones, tenantDeLaSesion: Guid.NewGuid());
+
+        destino.Should().Be("/cuenta/microsoft-callback?returnUrl=%2Fdocumentos");
+        cookies.Should().ContainSingle(c => c.StartsWith(".AspNetCore.Identity.Application=;", StringComparison.Ordinal));
+        cookies.Should().NotContain(c => c.StartsWith(".AspNetCore.Identity.External", StringComparison.Ordinal),
+            "la vuelta sin sesión la necesita");
+        sesiones.Registradas.Should().Be(0, "todavía no entra nadie");
+    }
+
     private static async Task ComprobarCallbackRechazadoAsync<TSignInManager>()
         where TSignInManager : SignInManager<ApplicationUser>
     {
@@ -535,7 +550,8 @@ public class InicioSesionMicrosoftTests
     private static async Task<(string Destino, List<string> Cookies)> PedirCallbackDirectoAsync<TSignInManager>(
         bool selloVigente, VigilanciaDePrueba vigilancia, SesionesDePrueba sesiones,
         (string Tipo, string Valor)[]? token = null, bool totp = false, string? contexto = null, string? claveVinculada = null,
-        IReadOnlyDictionary<string, string>? itemsDelDesafio = null, List<ClaimsPrincipal>? emitidas = null)
+        IReadOnlyDictionary<string, string>? itemsDelDesafio = null, List<ClaimsPrincipal>? emitidas = null,
+        Guid? tenantDeLaSesion = null)
         where TSignInManager : SignInManager<ApplicationUser>
     {
         var cuenta = new ApplicationUser { TenantId = TenantDestino, SecurityStamp = "sello-cargado-antes-del-cambio" };
@@ -569,6 +585,8 @@ public class InicioSesionMicrosoftTests
         });
         builder.Services.AddSingleton<CaeManager.Infrastructure.Seguridad.IVigilanciaInicioSesion>(vigilancia);
         builder.Services.AddSingleton<IRegistroSesionesUsuario>(sesiones);
+        builder.Services.AddSingleton<CaeManager.Application.Common.ITenantActual>(
+            new CaeManager.Infrastructure.MultiTenancy.TenantActualAmbiental { TenantId = tenantDeLaSesion ?? TenantDestino });
         builder.Services.AddSingleton<ISelloSeguridadCuenta>(new SellosDePrueba(selloVigente));
         builder.Services.AddSingleton<CaeManager.Application.Tenants.IEstadoOperativoTenant>(new EstadoOperativoDePrueba(null));
         builder.Services.AddSingleton<VerificacionContrasenaFicticia>();

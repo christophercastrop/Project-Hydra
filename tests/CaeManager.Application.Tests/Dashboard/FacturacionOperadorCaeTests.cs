@@ -126,8 +126,9 @@ public class FacturacionOperadorCaeTests
     private static readonly Guid Operador = Guid.NewGuid();
     private static readonly DateTime Enero = new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
 
-    private static AsignacionOperacion Externa(Guid beneficiario, Guid operador, DateTime desde, DateTime? hasta = null) =>
-        AsignacionOperacion.Externa(beneficiario, operador, ServicioCae.Outbound, AmbitoAsignacion.Universal, desde, hasta, desde);
+    private static AsignacionOperacion Externa(Guid beneficiario, Guid operador, DateTime desde, DateTime? hasta = null,
+        ServicioCae servicio = ServicioCae.Outbound) =>
+        AsignacionOperacion.Externa(beneficiario, operador, servicio, AmbitoAsignacion.Universal, desde, hasta, desde);
 
     private static (ObtenerFacturacionOperadorCaeQueryHandler Handler, MediadorFalso Mediator) Armar(
         ConteoExtranjerosCobrablesDelMesDto conteo, SerieCuadroDireccionDto serie, IReadOnlyList<TarifaOperadorCaeDto>? tarifas,
@@ -214,6 +215,9 @@ public class FacturacionOperadorCaeTests
             [punto],
             [new SerieTenantCuadroDto(Ebro, "Ebro", [punto]), .. otrosTenants.Select(t => new SerieTenantCuadroDto(t, "Otro", [punto]))], 0);
     }
+
+    /// <summary>La serie real no trae el Tenant que quien mira alcanza solo en parte o ya no alcanza.</summary>
+    private static SerieCuadroDireccionDto SerieSinTenants() => Serie([]) with { Tenants = [] };
 
     [Fact]
     public async Task La_consulta_toma_los_extranjeros_del_conteo_y_los_precios_de_la_tarifa()
@@ -386,13 +390,16 @@ public class FacturacionOperadorCaeTests
         new(2026, mes, dia, hora, minuto, 0, DateTimeKind.Utc);
 
     private static (ObtenerExtranjerosDeEmpresasGestionadasDelMesQueryHandler Detalle, ContarExtranjerosCobrablesDelMesQueryHandler Conteo)
-        ArmarDetalle(ExtranjerosDelMesDto excel, IReadOnlyList<AsignacionOperacion> asignaciones, string? rol = "DireccionCae", bool accesoTotal = false)
+        ArmarDetalle(ExtranjerosDelMesDto excel, IReadOnlyList<AsignacionOperacion> asignaciones, string? rol = "DireccionCae", bool accesoTotal = false,
+            params Guid[] yaNoAlcanzables)
     {
         var empresas = new ObtenerEmpresasGestionadasDelMesQueryHandler(new UsuarioFalso(rol, Operador), new OperacionesFalsas(asignaciones), new PoliticaAccesoTotalFalsa(accesoTotal));
         var mediador = new MediadorPorFuncion(async request => request switch
         {
             ObtenerExtranjerosDelMesQuery => excel,
             ObtenerEmpresasGestionadasDelMesQuery q => await empresas.Handle(q, CancellationToken.None),
+            ObtenerTenantsCuadroDireccionQuery => asignaciones.Select(a => a.PropietarioTenantId).Distinct().Except(yaNoAlcanzables)
+                .Select(id => new CaeManager.Application.Tenants.Queries.ObtenerClientesAutorizados.ClienteAutorizadoDto(id, "x", false)).ToList(),
             _ => throw new NotSupportedException(request.GetType().Name),
         });
         return (new ObtenerExtranjerosDeEmpresasGestionadasDelMesQueryHandler(mediador), new ContarExtranjerosCobrablesDelMesQueryHandler(mediador));
@@ -586,7 +593,7 @@ public class FacturacionOperadorCaeTests
     {
         var noGestionado = Guid.NewGuid();
         var conteo = new ConteoExtranjerosCobrablesDelMesDto(2026, 10, [], 2, IdsSinAlcanceCompleto: [Ebro, noGestionado]);
-        var (handler, _) = Armar(conteo, Serie([]), null);
+        var (handler, _) = Armar(conteo, SerieSinTenants(), null);
 
         var dto = await handler.Handle(new ObtenerFacturacionOperadorCaeQuery(2026, 10), CancellationToken.None);
 
@@ -605,6 +612,50 @@ public class FacturacionOperadorCaeTests
 
         pedida.TenantsSinAlcanceCompleto.Should().Be(1);
         todas.TenantsSinAlcanceCompleto.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task Una_Empresa_cuya_gestion_termino_despues_del_mes_cuenta_como_ausente_en_la_Facturacion()
+    {
+        var conteo = new ConteoExtranjerosCobrablesDelMesDto(2026, 9, [], 0);
+        var (handler, _) = Armar(conteo, SerieSinTenants(), null,
+            asignaciones: [Externa(Ebro, Operador, Enero, hasta: Utc(10, 5)), Externa(Berriz, Operador, Enero, hasta: Utc(8, 31))]);
+
+        var dto = await handler.Handle(new ObtenerFacturacionOperadorCaeQuery(2026, 9), CancellationToken.None);
+
+        dto.Filas.Should().BeEmpty();
+        dto.TenantsSinAlcanceCompleto.Should().Be(1, "Ebro se gestionó en septiembre y no está; Berriz ya había terminado");
+    }
+
+    [Fact]
+    public async Task Una_Empresa_operada_solo_en_Inbound_no_es_de_la_Facturacion_ni_falta_en_ella()
+    {
+        IReadOnlyList<AsignacionOperacion> asignaciones =
+            [Externa(Ebro, Operador, Enero, hasta: Utc(10, 5)), Externa(Berriz, Operador, Enero, servicio: ServicioCae.Inbound)];
+        var (handler, _) = Armar(new ConteoExtranjerosCobrablesDelMesDto(2026, 9, [], 0), SerieSinTenants(), null, asignaciones: asignaciones);
+        var (detalle, _) = ArmarDetalle(new ExtranjerosDelMesDto(2026, 9, [], 0), asignaciones, yaNoAlcanzables: [Ebro, Berriz]);
+
+        var dto = await handler.Handle(new ObtenerFacturacionOperadorCaeQuery(2026, 9), CancellationToken.None);
+        var excel = await detalle.Handle(new ObtenerExtranjerosDeEmpresasGestionadasDelMesQuery(2026, 9), CancellationToken.None);
+
+        dto.TenantsSinAlcanceCompleto.Should().Be(1, "falta Ebro; Berriz no se factura por la vía Outbound");
+        excel.IdsSinAlcanceCompleto.Should().Equal(Ebro);
+    }
+
+    [Fact]
+    public async Task El_Excel_de_extranjeros_avisa_de_la_Empresa_cuya_gestion_termino_despues_del_mes()
+    {
+        var excel = new ExtranjerosDelMesDto(2026, 9, [FilaExcel(Ebro, new DateOnly(2026, 9, 12))], 0);
+        var (detalle, _) = ArmarDetalle(
+            excel, [Externa(Ebro, Operador, Enero), Externa(Berriz, Operador, Enero, hasta: Utc(10, 5))], yaNoAlcanzables: Berriz);
+
+        var general = await detalle.Handle(
+            new ObtenerExtranjerosDeEmpresasGestionadasDelMesQuery(2026, 9, GeneralSiNoEsOperadorCae: true), CancellationToken.None);
+        var deEbro = await detalle.Handle(new ObtenerExtranjerosDeEmpresasGestionadasDelMesQuery(2026, 9, Ebro), CancellationToken.None);
+
+        general.IdsSinAlcanceCompleto.Should().Equal(Berriz);
+        general.TenantsSinAlcanceCompleto.Should().Be(1);
+        deEbro.TenantsSinAlcanceCompleto.Should().Be(0);
     }
 
     // ------------------------------------------------ defensa en profundidad de los importes

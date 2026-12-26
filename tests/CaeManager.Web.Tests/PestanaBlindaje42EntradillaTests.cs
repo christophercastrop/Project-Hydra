@@ -13,12 +13,12 @@ namespace CaeManager.Web.Tests;
 /// </summary>
 public class PestanaBlindaje42EntradillaTests : BunitContext
 {
-    private sealed class MediatorSinEmpresas : IMediator
+    private sealed class MediatorDeEmpresas(params BlindajeEmpresaDto[] empresas) : IMediator
     {
         public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default) =>
             Task.FromResult((TResponse)(request switch
             {
-                ObtenerBlindajeEmpresasDeClienteQuery => (object)Array.Empty<BlindajeEmpresaDto>(),
+                ObtenerBlindajeEmpresasDeClienteQuery => (object)empresas,
                 _ => throw new NotSupportedException($"Petición no prevista en este test: {request.GetType().Name}.")
             }));
 
@@ -44,7 +44,7 @@ public class PestanaBlindaje42EntradillaTests : BunitContext
     public void La_pestana_abre_con_una_entradilla_que_explica_el_articulo_42_1()
     {
         JSInterop.Mode = JSRuntimeMode.Loose;
-        Services.AddScoped<IMediator>(_ => new MediatorSinEmpresas());
+        Services.AddScoped<IMediator>(_ => new MediatorDeEmpresas());
         Services.AddSingleton(TimeProvider.System);
         Services.AddLocalization();
         Services.AddScoped<CaeManager.Web.Components.DesignSystem.ToastService>();
@@ -54,5 +54,22 @@ public class PestanaBlindaje42EntradillaTests : BunitContext
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("Sin empresas"));
         cut.Find("[data-testid=blindaje42-entradilla]").TextContent
             .Should().Contain("art. 42.1 ET").And.Contain("TGSS");
+    }
+
+    [Fact]
+    public async Task El_panel_que_se_abre_desde_una_fila_lleva_el_nombre_de_esa_Empresa()
+    {
+        JSInterop.Mode = JSRuntimeMode.Loose;
+        this.AddAuthorization().SetAuthorized("gestor@prueba.test").SetRoles("GestorCae");
+        Services.AddScoped<IMediator>(_ => new MediatorDeEmpresas(new BlindajeEmpresaDto(Guid.NewGuid(), "Empresa de prueba", null, 0, null)));
+        Services.AddSingleton(TimeProvider.System);
+        Services.AddLocalization();
+        Services.AddScoped<CaeManager.Web.Components.DesignSystem.ToastService>();
+        var cut = Render<PestanaBlindaje42>(p => p.Add(c => c.EntidadId, Guid.NewGuid()));
+
+        var fila = cut.WaitForElement(".workspace-lista-entidades button");
+        await fila.ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
+
+        cut.FindComponent<DrawerBlindaje42>().Instance.EmpresaRazonSocial.Should().Be("Empresa de prueba");
     }
 }

@@ -14,13 +14,20 @@ namespace CaeManager.Application.Visitas.Antelacion;
 public interface IEvaluadorExpedienteVisitaService
 {
     /// <summary>
-    /// Evalúa una Visita concreta y sella su expediente si ya está completo. Devuelve true si esta llamada fue la que
-    /// selló <b>y lo guardó</b>. Lee la Visita con el repositorio sin recargarla (<c>ObtenerPorIdAsync</c>): así recibe
+    /// Sella el expediente completo de una Visita activa hasta su fecha de fin inclusive, según el día de negocio.
+    /// Devuelve true solo si esta llamada guardó el sello. Lee la Visita sin recargarla (<c>ObtenerPorIdAsync</c>) y recibe
     /// la instancia rastreada con los cambios en memoria de quien la llama, y su guardado los incluye. La reapertura
     /// (<c>ReabrirExpedienteVisitaCommand</c>) depende de las dos cosas para ser atómica; no cambiar a
     /// <c>ObtenerPorIdActualizadoAsync</c>, que revertiría la reapertura antes de evaluarla.
     /// </summary>
     Task<bool> EvaluarAsync(Guid visitaId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Tras un cambio ajeno a la Visita, evalúa su estado vigente. Si se conservan copias rastreadas hay que
+    /// recargar la Visita antes de evaluarla. Con una única copia basta la evaluación ordinaria.
+    /// </summary>
+    Task<bool> EvaluarActualizadaAsync(Guid visitaId, CancellationToken cancellationToken = default) =>
+        EvaluarAsync(visitaId, cancellationToken);
 
     /// <summary>
     /// Reevalúa las visitas todavía sin sellar a las que afecta un Documento — las del
@@ -59,17 +66,29 @@ public class EvaluadorExpedienteVisitaService(
     IConfiguracionQueryContext configuracionContext,
     IVisitaRepository visitaRepository,
     IUnitOfWork unitOfWork,
-    ILogger<EvaluadorExpedienteVisitaService> logger)
+    ILogger<EvaluadorExpedienteVisitaService> logger,
+    TimeProvider? reloj = null)
     : IEvaluadorExpedienteVisitaService
 {
     public async Task<bool> EvaluarAsync(Guid visitaId, CancellationToken cancellationToken = default)
     {
         var visita = await visitaRepository.ObtenerPorIdAsync(visitaId, cancellationToken);
+        return await SellarSiProcedeAsync(visita, cancellationToken);
+    }
 
+    public async Task<bool> EvaluarActualizadaAsync(Guid visitaId, CancellationToken cancellationToken = default)
+    {
+        var visita = await visitaRepository.ObtenerPorIdActualizadoAsync(visitaId, cancellationToken);
+        return await SellarSiProcedeAsync(visita, cancellationToken);
+    }
+
+    private async Task<bool> SellarSiProcedeAsync(Visita? visita, CancellationToken cancellationToken)
+    {
         // Sin solicitud de origen no hay nada que medir (visita creada a mano), y con el
         // expediente ya sellado no hay nada que rehacer. Se sale antes de consultar nada.
-        // Una cancelada tampoco (FS-11): no está vigente; al reactivarla se evalúa de nuevo.
-        if (visita is null || visita.EstaCancelada || visita.FechaHoraSolicitudUtc is null || visita.FechaHoraExpedienteCompletoUtc is not null)
+        // Una edición posterior al último día de la Visita no puede atribuirle un sello de hoy.
+        if (visita is null || !visita.EstaActiva(reloj is null ? DiaDeNegocio.Hoy() : DiaDeNegocio.Hoy(reloj))
+            || visita.FechaHoraSolicitudUtc is null || visita.FechaHoraExpedienteCompletoUtc is not null)
             return false;
 
         var parametros = await configuracionContext.ParametrosSistema.SingleAsync(cancellationToken);
@@ -77,7 +96,8 @@ public class EvaluadorExpedienteVisitaService(
         if (!await ExpedienteCompletoAsync(visita, cancellationToken))
             return false;
 
-        var ahora = DateTime.UtcNow;
+        var ahora = (reloj ?? TimeProvider.System).GetUtcNow().UtcDateTime;
+        if (!visita.EstaActiva(DiaDeNegocio.De(ahora))) return false;
         var antelacion = CalculadoraAntelacionVisita.Calcular(
             visita.ObtenerFechaHoraEntrada(parametros.HoraInicioJornada),
             visita.FechaHoraSolicitudUtc.Value,
@@ -87,15 +107,32 @@ public class EvaluadorExpedienteVisitaService(
             parametros.HoraInicioJornada,
             parametros.HoraFinJornada);
 
-        if (!visita.MarcarExpedienteCompleto(ahora, antelacion)) return false;
-
-        await unitOfWork.SaveChangesAsync(cancellationToken);
+        // Editar y reactivar ya guardaron y absorben el fallo del sello. Se conserva la
+        // instancia rastreada (incluida una reapertura explícita) tal como llegó al sellado.
+        using var instantanea = (unitOfWork as IRestauracionCambiosDeComando)?.CapturarRestauracion();
+        try
+        {
+            if (!visita.MarcarExpedienteCompleto(ahora, antelacion)) return false;
+            await unitOfWork.SaveChangesAsync(cancellationToken);
+        }
+        catch
+        {
+            instantanea?.Restaurar();
+            throw;
+        }
 
         logger.LogInformation(
             "Expediente de la visita {VisitaId} completo: antelación nominal {Nominal}h, efectiva {Efectiva}h, tramo {Tramo}, atribución {Atribucion}.",
             visita.Id, antelacion.NominalHoras, antelacion.EfectivaHoras, antelacion.Tramo, antelacion.Atribucion);
 
         return true;
+    }
+
+    internal static IQueryable<Visita> Pendientes(IVisitasQueryContext contexto)
+    {
+        var hoy = DiaDeNegocio.Hoy();
+        return contexto.Visitas
+            .Where(v => v.FechaHoraSolicitudUtc != null && v.FechaHoraExpedienteCompletoUtc == null && !v.EstaCancelada && v.FechaFin >= hoy);
     }
 
     public async Task EvaluarPorDocumentoAsync(Guid documentoId, CancellationToken cancellationToken = default)
@@ -107,13 +144,7 @@ public class EvaluadorExpedienteVisitaService(
 
         if (propietario is null) return;
 
-        var hoy = DiaDeNegocio.Hoy();
-
-        // Solo las que todavía tienen algo que sellar: con solicitud de origen, sin sello
-        // previo y sin haber pasado ya. Una visita antigua no gana nada por reevaluarse
-        // (tampoco una reabierta: la reapertura solo se admite antes de que empiece).
-        var pendientes = visitasContext.Visitas
-            .Where(v => v.FechaHoraSolicitudUtc != null && v.FechaHoraExpedienteCompletoUtc == null && !v.EstaCancelada && v.FechaFin >= hoy);
+        var pendientes = Pendientes(visitasContext);
 
         List<Guid> visitaIds;
 
@@ -146,8 +177,33 @@ public class EvaluadorExpedienteVisitaService(
             return;
         }
 
-        foreach (var visitaId in visitaIds)
-            await EvaluarAsync(visitaId, cancellationToken);
+        await ReevaluarPendientesAsync(this, visitaIds, logger, cancellationToken);
+    }
+
+    internal static async Task ReevaluarPendientesAsync(IEvaluadorExpedienteVisitaService evaluador,
+        IEnumerable<Guid> ids, ILogger? registro, CancellationToken cancellationToken)
+    {
+        foreach (var id in ids)
+        {
+            for (var intento = 0; intento < 2; intento++)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                try
+                {
+                    await evaluador.EvaluarActualizadaAsync(id, cancellationToken);
+                    break;
+                }
+                catch (DbUpdateConcurrencyException) when (intento == 0)
+                {
+                    // Una sola relectura por Visita. Otra sesión pudo cancelarla o sellarla ya.
+                }
+                catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+                {
+                    registro?.LogWarning("No se pudo reevaluar la Visita {VisitaId}. {Diagnostico}", id, DiagnosticoExcepcion.Describir(ex));
+                    break;
+                }
+            }
+        }
     }
 
     private async Task<bool> ExpedienteCompletoAsync(Visita visita, CancellationToken cancellationToken)

@@ -174,16 +174,16 @@ public partial class DividirPdf : CaeManager.Web.Components.PaginaInteractiva, I
     /// <summary>Vista de una sola pagina a tamano de lectura, bajo demanda: solo la del tramo abierto o ampliada.</summary>
     private async Task CargarVistaGrandeAsync(int pagina)
     {
-        if (_almacen is not { } almacen || _original is not { } original || !_grandesPedidas.Add(pagina))
+        if (_almacen is not { } almacen || _original is not { } original || _vistas is not { } vistas || !_grandesPedidas.Add(pagina))
             return;
 
-        var token = _ciclo.Token;
+        var token = vistas.Token;
         try
         {
             using var reserva = await PresupuestoMemoria.ReservarAsync(original.TamanoBytes, token);
             var contenido = await almacen.LeerAsync(original, token);
             var vista = await Task.Run(() => Rasterizador.RasterizarMiniatura(contenido, pagina - 1, AnchoVistaGrandePixeles, token), token);
-            if (vista.EsFallido)
+            if (token.IsCancellationRequested || vista.EsFallido)
                 return;
 
             _grandes[pagina] = Convert.ToBase64String(vista.Valor);
@@ -194,6 +194,8 @@ public partial class DividirPdf : CaeManager.Web.Components.PaginaInteractiva, I
         }
         catch (Exception ex) when (ex is PresupuestoMemoriaAgotadoException or IOException)
         {
+            if (token.IsCancellationRequested)
+                return;
             _grandesPedidas.Remove(pagina);
             Logger.LogInformation("Dividir PDF sigue sin vista grande {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
         }
@@ -246,6 +248,13 @@ public partial class DividirPdf : CaeManager.Web.Components.PaginaInteractiva, I
                 reserva?.Dispose();
             }
 
+            // Las propuestas, el catálogo y los avisos solo corresponden a la Empresa elegida al subir el PDF.
+            if (_empresaId != empresaId)
+            {
+                _almacen.Eliminar(guardado);
+                return;
+            }
+
             if (preparacion.EsFallido)
             {
                 _almacen.Eliminar(guardado);
@@ -262,15 +271,20 @@ public partial class DividirPdf : CaeManager.Web.Components.PaginaInteractiva, I
             _paso = PasoAsistente.Dividir;
             _ = GenerarVistasAsync(guardado);
         }
-        catch (ArchivoTemporalDemasiadoGrandeException)
-        {
-            _error = Textos["ErrorDemasiadoGrande", LimitesDivisionPdf.TamanoMaximoOriginalMb];
-        }
-        catch (Exception ex) when (ex is CuotaSubidaMasivaSuperadaException or PresupuestoMemoriaAgotadoException or EntradaPdfRetenidaException)
+        catch (Exception ex) when (ex is ArchivoTemporalDemasiadoGrandeException or CuotaSubidaMasivaSuperadaException
+            or PresupuestoMemoriaAgotadoException or EntradaPdfRetenidaException or IOException)
         {
             if (guardado is not null)
                 _almacen.Eliminar(guardado);
-            _error = Textos["ErrorSinEspacio"];
+            if (_empresaId != empresaId)
+                return;
+
+            _error = ex switch
+            {
+                ArchivoTemporalDemasiadoGrandeException => Textos["ErrorDemasiadoGrande", LimitesDivisionPdf.TamanoMaximoOriginalMb],
+                IOException => Textos["ErrorIlegible"],
+                _ => Textos["ErrorSinEspacio"]
+            };
         }
         finally
         {
@@ -311,6 +325,7 @@ public partial class DividirPdf : CaeManager.Web.Components.PaginaInteractiva, I
             {
                 var pagina = indice;
                 var vista = await Task.Run(() => Rasterizador.RasterizarMiniatura(contenido, pagina, AnchoMiniaturaPixeles, token), token);
+                token.ThrowIfCancellationRequested();
                 if (vista.EsFallido)
                     continue;
 

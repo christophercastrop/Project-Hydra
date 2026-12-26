@@ -287,6 +287,7 @@ public class Cliente360DocumentacionTests : BunitContext
             .ClickAsync(new MouseEventArgs());
 
         cut.FindComponent<DrawerBlindaje42>().Instance.EmpresaId.Should().Be(empresaId);
+        cut.FindComponent<DrawerBlindaje42>().Instance.EmpresaRazonSocial.Should().Be("Ibertec GmbH");
         cut.FindAll(".cliente360-documentacion button").Select(b => b.TextContent.Trim()).Should().NotContain("Gestionar");
     }
 

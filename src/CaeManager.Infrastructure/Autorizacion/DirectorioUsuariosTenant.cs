@@ -704,7 +704,7 @@ public class DirectorioUsuariosTenant(
     /// del tenant activo o con asignación delegada viva sobre él. Un Id que no pase
     /// ese filtro no aparece en el resultado en vez de resolverse igualmente.
     /// </summary>
-    public Task<IReadOnlyDictionary<Guid, string>> ObtenerNombresVisiblesAsync(
+    public virtual Task<IReadOnlyDictionary<Guid, string>> ObtenerNombresVisiblesAsync(
         IReadOnlyCollection<Guid> usuarioIds, CancellationToken cancellationToken = default) =>
         puertaAccesoDatos.EjecutarAsync<IReadOnlyDictionary<Guid, string>>(async () =>
         {

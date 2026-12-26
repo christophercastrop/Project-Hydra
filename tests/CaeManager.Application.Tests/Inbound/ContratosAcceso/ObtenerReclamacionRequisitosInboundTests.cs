@@ -99,7 +99,7 @@ public class ObtenerReclamacionRequisitosInboundTests
         else
         {
             interactiva.Comprobaciones.Should().ContainSingle().Which.Should().Be(
-                new ComprobacionDocumentalInboundDto(_centro.Id, _contrato.Id, _montajes.Id, 1, 1, 0));
+                new ComprobacionDocumentalInboundDto(_centro.Id, _contrato.Id, _montajes.Id, 1, 1, 0, _montajes.RazonSocial));
             interactiva.EmpresasContratistas.SelectMany(e => e.Pendientes).Should().NotContain(p => p.TrabajadorOrigenId == pilar);
         }
         var reclamacion = await Consultar();
@@ -130,13 +130,15 @@ public class ObtenerReclamacionRequisitosInboundTests
         var listado = await Pedir(Dia, modo: modo);
         listado.EmpresasContratistas.Should().BeEmpty();
         listado.Comprobaciones.Should().ContainSingle().Which.Should().Be(
-            new ComprobacionDocumentalInboundDto(_centro.Id, _contrato.Id, _montajes.Id, 1, 1, 0));
+            new ComprobacionDocumentalInboundDto(_centro.Id, _contrato.Id, _montajes.Id, 1, 1, 0, _montajes.RazonSocial));
         _subidos.Add(PendienteValidacionInbound.Indexar(new(_contrato.Id, Guid.NewGuid()), trabajador, _formacion.Id,
             Ahora.UtcDateTime.AddMinutes(-1)));
         var revisando = await Pedir(Dia, modo: modo);
         revisando.Comprobaciones.Should().ContainSingle().Which.Should().Be(
-            new ComprobacionDocumentalInboundDto(_centro.Id, _contrato.Id, _montajes.Id, 1, 0, 1));
+            new ComprobacionDocumentalInboundDto(_centro.Id, _contrato.Id, _montajes.Id, 1, 0, 1, _montajes.RazonSocial));
         revisando.EmpresasContratistas.Should().BeEmpty();
+        listado.ComprobacionesPorReclamar.Should().ContainSingle();
+        revisando.ComprobacionesPorReclamar.Should().BeEmpty("lo subido que espera veredicto no se reclama");
         (await Pedir(Dia.AddDays(1), modo: modo)).Comprobaciones.Should().BeEmpty();
         (await Consultar()).Comprobaciones.Should().BeEmpty();
         var visibles = new List<Guid> { _centro.Id };
@@ -144,6 +146,25 @@ public class ObtenerReclamacionRequisitosInboundTests
             alcance: new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [_cliente],
                 centroIdsVisibles: visibles, centroIdsParaGestion: visibles), invalidador: new RetirarCartera(visibles));
         (await handler.Handle(new(Dia, modo), default)).Should().BeEquivalentTo(ReclamacionRequisitosInboundDto.Vacio);
+    }
+
+    [Fact]
+    public async Task Los_recuentos_sin_evidencia_siguen_la_cartera_y_no_nombran_una_Empresa_contratista_no_legible()
+    {
+        _contratos.SembrarAsignacion(_contrato, _tenantContratista, Guid.NewGuid());
+        const ModoAvisosVencimientoInbound modo = ModoAvisosVencimientoInbound.Proximos30Dias;
+
+        var sinEmpresa = await Pedir(Dia, modo: modo, alcance: new AlcanceDatosServiceFalso(tieneAccesoTotal: false,
+            clienteIdsVisibles: [_cliente], centroIdsVisibles: [_centro.Id], empresaIdsVisibles: []));
+        sinEmpresa.Comprobaciones.Should().ContainSingle().Which.EmpresaContratista.Should().BeNull();
+
+        var otroCentro = await Pedir(Dia, modo: modo, alcance: new AlcanceDatosServiceFalso(tieneAccesoTotal: false,
+            clienteIdsVisibles: [_cliente], centroIdsVisibles: [Guid.NewGuid()], empresaIdsVisibles: [_montajes.Id]));
+        otroCentro.Comprobaciones.Should().BeEmpty();
+
+        var otroCliente = await Pedir(Dia, modo: modo, alcance: new AlcanceDatosServiceFalso(tieneAccesoTotal: false,
+            clienteIdsVisibles: [Guid.NewGuid()], centroIdsVisibles: [_centro.Id], empresaIdsVisibles: [_montajes.Id]));
+        otroCliente.Comprobaciones.Should().BeEmpty();
     }
 
     [Fact]
@@ -324,6 +345,63 @@ public class ObtenerReclamacionRequisitosInboundTests
 
         pendiente.Requisito.Should().Be("Certificado de aptitud médica");
         pendiente.Causa.Should().BeNull("no se dice por qué un certificado de aptitud no acredita");
+    }
+
+    /// <summary>
+    /// La lectura del Inicio del Cliente empresarial con el resultado escrito a mano: una versión relevada, un rechazo, una
+    /// tolerancia, un certificado que vence pronto y un «No apto» de otro contrato del Centro. Cada fila depende de un dato
+    /// distinto de la evidencia, así que ninguno puede faltar en lo que se carga.
+    /// </summary>
+    [Fact]
+    public async Task El_rango_de_30_dias_de_un_Centro_con_historial_da_exactamente_estas_filas()
+    {
+        var aptitud = Tipo("Certificado de aptitud médica", AmbitoAplicacion.Trabajador, GrupoTipoDocumento.VigilanciaDeLaSalud,
+            SensibilidadDocumental.CategoriaEspecialSalud);
+        aptitud.EstablecerSoloConclusionAptitud(true);
+        Requisito(_plantilla, aptitud, ModoVigenciaRequisito.Fija, 12);
+        var suspendido = Contrato(_centro.Id, _montajes.Id);
+        suspendido.Suspender();
+
+        // Sin la cadena de versiones contaría la póliza anterior, que vence en 2027, y no habría aviso.
+        var anterior = Dar(null, "Montajes Moncayo S.L.", _seguro, new DateOnly(2026, 1, 1), venc: new DateOnly(2027, 6, 1));
+        _evidencias.Add(EvidenciaInbound.Registrar(
+            new EvidenciaInbound.Procedencia(_contrato.Id, _tenantContratista, Guid.NewGuid(), Guid.NewGuid()), _seguro.Id,
+            new EvidenciaInbound.Sujeto(null, "Montajes Moncayo S.L.", null), new DateOnly(2026, 11, 1), new DateOnly(2026, 12, 7),
+            soloConclusionAptitud: false, conclusion: null,
+            new EvidenciaInbound.ArchivoCopiado($"{Guid.NewGuid():N}/copia.pdf", new string('b', 64)),
+            _usuario, Ahora.UtcDateTime, evidenciaAnteriorId: anterior.Id));
+        var (ana, luis, pilar) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        Dar(ana, "Ana Ruiz", _formacion, new DateOnly(2026, 6, 1))
+            .Rechazar(CausaRechazoEvidenciaInbound.Ilegible, "Escaneo ilegible", _usuario, Ahora.UtcDateTime);
+        Dar(ana, "Ana Ruiz", aptitud, new DateOnly(2026, 9, 1), conclusion: ConclusionAptitud.Apto);
+        Dar(luis, "Luis Gil", _formacion, new DateOnly(2025, 11, 10));
+        Dar(luis, "Luis Gil", aptitud, new DateOnly(2025, 12, 1), conclusion: ConclusionAptitud.Apto);
+        Dar(pilar, "Pilar Sanjuán", _formacion, new DateOnly(2026, 6, 1));
+        Dar(pilar, "Pilar Sanjuán", aptitud, new DateOnly(2026, 9, 1), conclusion: ConclusionAptitud.Apto);
+        Dar(pilar, "Pilar Sanjuán", aptitud, new DateOnly(2026, 10, 1), suspendido, conclusion: ConclusionAptitud.NoApto);
+
+        var reclamacion = await Pedir(Dia, modo: ModoAvisosVencimientoInbound.Proximos30Dias);
+
+        reclamacion.Comprobaciones.Should().BeEmpty();
+        reclamacion.ParticipacionesSinValorar.Should().Be(0);
+        var empresa = reclamacion.EmpresasContratistas.Should().ContainSingle().Which;
+        empresa.EmpresaContratistaId.Should().Be(_montajes.Id);
+        empresa.Pendientes.Should().BeEquivalentTo(new RequisitoPendienteDto[]
+        {
+            new(_contrato.Id, _centro.Id, _formacion.Id, "Carné de operador de plataforma elevadora",
+                SujetoDelRequisitoInbound.Trabajador, ana, "Ana Ruiz", false, CausaNoAptitudInbound.SinDocumentoValidado, null),
+            new(_contrato.Id, _centro.Id, _formacion.Id, "Carné de operador de plataforma elevadora",
+                SujetoDelRequisitoInbound.Trabajador, luis, "Luis Gil", true, null, new DateOnly(2026, 11, 10)),
+            new(_contrato.Id, _centro.Id, aptitud.Id, "Certificado de aptitud médica",
+                SujetoDelRequisitoInbound.Trabajador, pilar, "Pilar Sanjuán", false, null, null),
+        });
+        empresa.Avisos.Should().BeEquivalentTo(new AvisoVencimientoDto[]
+        {
+            new(_contrato.Id, _centro.Id, aptitud.Id, "Certificado de aptitud médica",
+                SujetoDelRequisitoInbound.Trabajador, luis, "Luis Gil", null, null),
+            new(_contrato.Id, _centro.Id, _seguro.Id, "Seguro de responsabilidad civil",
+                SujetoDelRequisitoInbound.EmpresaContratista, null, null, null, new DateOnly(2026, 12, 7)),
+        });
     }
 
     [Fact]
@@ -1311,6 +1389,72 @@ public class ObtenerReclamacionRequisitosInboundTests
             centroIdsParaGestion: visibles);
         (await Impacto(alcance: alcance)).Should().NotBeNull();
         (await Impacto(alcance: alcance, invalidador: new RetirarCartera(visibles))).Should().BeNull();
+    }
+
+    /// <summary>Además de la de siempre, a la que le falta el seguro, otra con el seguro al día y un Trabajador sin documentos.</summary>
+    private (Empresa Otra, ContratoAcceso Contrato) OtraEmpresaConSoloRecuentos()
+    {
+        var otra = new Empresa("Limpiezas Gállego S.L.");
+        _empresas.ListaEmpresas.Add(otra);
+        var contrato = Contrato(_centro.Id, otra.Id);
+        Dar(null, otra.RazonSocial, _seguro, Dia, contrato, venc: Dia.AddYears(1));
+        _contratos.SembrarAsignacion(contrato, _tenantContratista, Guid.NewGuid());
+        return (otra, contrato);
+    }
+
+    [Fact]
+    public async Task Una_razon_social_que_deja_de_verse_durante_la_lectura_no_vacia_la_lista()
+    {
+        var (otra, _) = OtraEmpresaConSoloRecuentos();
+        var visibles = new List<Guid> { _montajes.Id, otra.Id };
+        var alcance = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [_cliente],
+            centroIdsVisibles: [_centro.Id], empresaIdsVisibles: visibles);
+        var handler = CrearHandler(new MediatorFalso { Respuesta = true }, alcance: alcance,
+            invalidador: new AlInvalidar(() => visibles.Remove(otra.Id)));
+
+        var resultado = await handler.Handle(new(Dia, ModoAvisosVencimientoInbound.Proximos30Dias), default);
+
+        var fila = resultado!.EmpresasContratistas.Should().ContainSingle().Which;
+        fila.EmpresaContratista.Should().Be(_montajes.RazonSocial);
+        fila.Pendientes.Should().NotBeEmpty();
+        var recuento = resultado.Comprobaciones.Should().ContainSingle().Which;
+        recuento.EmpresaContratistaId.Should().Be(otra.Id);
+        recuento.EmpresaContratista.Should().BeNull("esa razón social ya no se puede presentar");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Un_contrato_que_se_suspende_durante_la_lectura_no_se_reclama_y_el_resto_se_conserva(bool elDeLosRecuentos)
+    {
+        var (_, contratoDeOtra) = OtraEmpresaConSoloRecuentos();
+        var suspendido = elDeLosRecuentos ? contratoDeOtra : _contrato;
+        var handler = CrearHandler(new MediatorFalso { Respuesta = true }, invalidador: new AlInvalidar(() => suspendido.Suspender()));
+
+        var resultado = await handler.Handle(new(Dia, ModoAvisosVencimientoInbound.Proximos30Dias), default);
+
+        resultado!.EmpresasContratistas.Should().HaveCount(elDeLosRecuentos ? 1 : 0);
+        resultado.Comprobaciones.Select(c => c.ContratoAccesoId).Should().Equal(elDeLosRecuentos ? [] : [contratoDeOtra.Id]);
+    }
+
+    [Fact]
+    public async Task Un_contrato_que_termina_durante_la_lectura_tampoco_deja_avisos_de_vencimiento()
+    {
+        Dar(null, _montajes.RazonSocial, _seguro, Dia, venc: Dia.AddDays(10));
+        const ModoAvisosVencimientoInbound modo = ModoAvisosVencimientoInbound.Proximos30Dias;
+        (await Pedir(Dia, modo: modo)).EmpresasContratistas.Should().ContainSingle().Which.Avisos.Should().ContainSingle();
+        var handler = CrearHandler(new MediatorFalso { Respuesta = true }, invalidador: new AlInvalidar(() =>
+            _contrato.Actualizar(Dia.AddDays(-1), CambioNotasContrato.Conservar, _usuario, Ahora.UtcDateTime)));
+
+        var resultado = await handler.Handle(new(Dia, modo), default);
+
+        _contrato.Estado.Should().Be(EstadoContratoAcceso.Activo, "lo que cambia es la vigencia");
+        resultado!.EmpresasContratistas.Should().BeEmpty();
+    }
+
+    private sealed class AlInvalidar(Action cambio) : IInvalidadorAlcance
+    {
+        public void Invalidar() => cambio();
     }
 
     private sealed class RetirarCartera(List<Guid> visibles) : IInvalidadorAlcance

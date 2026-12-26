@@ -151,18 +151,20 @@ else
                     {
                         <div class="alerta-formulario" role="alert">@_mensajeErrorInformacion</div>
                     }
-                    <CampoTexto Etiqueta="@Textos["RotuloRazonSocial"]" Valor="@_razonSocialInfo" ValorChanged="v => _razonSocialInfo = v" MensajeError="@ObtenerErrorInformacion(nameof(EditarSubcontrataCommand.RazonSocial))" />
-                    <CampoTexto aria-required="true" Etiqueta="@(Textos["RotuloIdentificacionFiscal"] + " *")" Placeholder="@Textos["PlaceholderIdentificacionFiscal"]" Valor="@_cifInfo" ValorChanged="v => _cifInfo = v" MensajeError="@ObtenerErrorInformacion(nameof(EditarSubcontrataCommand.Cif))" />
-                    <SelectorMultiple Etiqueta="@Textos["RotuloClientesEmpresariales"]"
-                                       Elementos="@_clientesDisponiblesSelector"
-                                       Seleccionados="@_clienteIdsInfo"
-                                       OnAlternar="args => AlternarClienteInfo(args.Id, args.Marcado)"
-                                       TextoVacio="@Textos["VacioClientesEmpresarialesSelector"]" />
-                    <SelectorMultiple Etiqueta="@Textos["EtiquetaEmpresasPrestaServicio"]"
-                                       Elementos="@_empresasDisponiblesSelector"
-                                       Seleccionados="@_empresaIdsInfo"
-                                       OnAlternar="args => AlternarEmpresaInfo(args.Id, args.Marcado)"
-                                       TextoVacio="@Textos["VacioEmpresasSelector"]" />
+                    <fieldset class="campos-edicion-informacion" disabled="@_guardandoInformacion">
+                        <CampoTexto Etiqueta="@Textos["RotuloRazonSocial"]" Valor="@_razonSocialInfo" ValorChanged="v => _razonSocialInfo = v" MensajeError="@ObtenerErrorInformacion(nameof(EditarSubcontrataCommand.RazonSocial))" />
+                        <CampoTexto aria-required="true" Etiqueta="@(Textos["RotuloIdentificacionFiscal"] + " *")" Placeholder="@Textos["PlaceholderIdentificacionFiscal"]" Valor="@_cifInfo" ValorChanged="v => _cifInfo = v" MensajeError="@ObtenerErrorInformacion(nameof(EditarSubcontrataCommand.Cif))" />
+                        <SelectorMultiple Etiqueta="@Textos["RotuloClientesEmpresariales"]"
+                                           Elementos="@_clientesDisponiblesSelector"
+                                           Seleccionados="@_clienteIdsInfo"
+                                           OnAlternar="args => AlternarClienteInfo(args.Id, args.Marcado)"
+                                           TextoVacio="@Textos["VacioClientesEmpresarialesSelector"]" />
+                        <SelectorMultiple Etiqueta="@Textos["EtiquetaEmpresasPrestaServicio"]"
+                                           Elementos="@_empresasDisponiblesSelector"
+                                           Seleccionados="@_empresaIdsInfo"
+                                           OnAlternar="args => AlternarEmpresaInfo(args.Id, args.Marcado)"
+                                           TextoVacio="@Textos["VacioEmpresasSelector"]" />
+                    </fieldset>
                     <div class="workspace-acciones-edicion">
                         <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Deshabilitado="_guardandoInformacion" OnClick="CancelarEdicionInformacion">@Textos["BotonCancelar"]</Boton>
                         <Boton Variante="VarianteBoton.Primario" Tamano="TamanoBoton.Pequeno" Cargando="_guardandoInformacion" OnClick="GuardarInformacionAsync">@Textos["BotonGuardar"]</Boton>
@@ -1482,6 +1484,8 @@ else
 
     private void AlternarClienteInfo(Guid clienteId, bool seleccionado)
     {
+        // Lo que se marque con el guardado en vuelo no va en él y se perdería al cerrar la edición.
+        if (_guardandoInformacion) return;
         if (seleccionado)
             _clienteIdsInfo.Add(clienteId);
         else
@@ -1490,6 +1494,7 @@ else
 
     private void AlternarEmpresaInfo(Guid empresaId, bool seleccionado)
     {
+        if (_guardandoInformacion) return;
         if (seleccionado)
             _empresaIdsInfo.Add(empresaId);
         else
@@ -1532,6 +1537,9 @@ else
             await CargarCabeceraAsync();
             if (generacion != _generacion) return;
             await CargarNombresRelacionesAsync();
+            // Los Centros en los que se puede verificar salen de las relaciones que se acaban de guardar.
+            if (generacion != _generacion) return;
+            await CargarSupervisionAsync();
         }
         catch (ValidationException ex)
         {

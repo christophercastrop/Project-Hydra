@@ -102,6 +102,9 @@
   <data name="EstadoNoExigido" xml:space="preserve">
     <value>No exigido en este contrato</value>
   </data>
+  <data name="EstadoSinActividadHoy" xml:space="preserve">
+    <value>Hoy no se exige: su actividad no está vigente</value>
+  </data>
   <data name="EstadoSeExige" xml:space="preserve">
     <value>Se exige</value>
   </data>

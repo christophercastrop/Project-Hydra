@@ -411,7 +411,7 @@ public class CrearRenovarDocumentoValidanArchivoAlmacenadoTests
             documentos, mundo.TiposDocumentoContexto, new AlcanceDatosServiceFalso(empresaIdsParaGestion: []),
             new ProyectosQueryContextFalso(), new CaminosDeAltaAcreditacionesTests.ColaAnalisisSinUso(), new CurrentUserServiceFalso(),
             mundo.Acreditaciones, mundo.Servicio(), new SerializacionAltasAcreditacionEmpresaFalsa(), new PublisherFalso(), new UnitOfWorkFalso(),
-            new VerificadorArchivoAlmacenado(almacen), mundo.GestionAutomatica(), new ActorAuditoriaFijoFalso());
+            new VerificadorArchivoAlmacenado(almacen), mundo.GestionAutomatica(), new ActorAuditoriaFijoFalso(), new RelevoDeteccionTrabajadoresFalso());
 
         var resultado = await handler.Handle(NuevoRenovar(documento.Id, "tenant/ajeno.pdf"), CancellationToken.None);
 
@@ -523,7 +523,7 @@ public class CrearRenovarDocumentoValidanArchivoAlmacenadoTests
             documentos, mundo.TiposDocumentoContexto, new AlcanceDatosServiceFalso(), new ProyectosQueryContextFalso(),
             new CaminosDeAltaAcreditacionesTests.ColaAnalisisSinUso(), new CurrentUserServiceFalso(), mundo.Acreditaciones,
             mundo.Servicio(), new SerializacionAltasAcreditacionEmpresaFalsa(), new PublisherFalso(), unidad ?? new UnitOfWorkFalso(),
-            new VerificadorArchivoAlmacenado(almacen), mundo.GestionAutomatica(), new ActorAuditoriaFijoFalso(actor));
+            new VerificadorArchivoAlmacenado(almacen), mundo.GestionAutomatica(), new ActorAuditoriaFijoFalso(actor), new RelevoDeteccionTrabajadoresFalso());
         return (handler, documentos, almacen, documento);
     }
 

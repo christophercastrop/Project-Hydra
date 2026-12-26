@@ -12,6 +12,11 @@ using Microsoft.EntityFrameworkCore;
 
 namespace CaeManager.Application.Empresas.Commands.EditarEmpresa;
 
+/// <summary>
+/// <paramref name="ClientesEmpresarialesMostrados"/> son los que el formulario enseñó marcados al abrirse. Solo ellos se pueden
+/// desmarcar, y uno que sigue marcado no es un alta: lo que otra persona añadió o cerró entretanto se respeta. Sin ellos, el
+/// comando solo añade.
+/// </summary>
 [AreaDelEncargo("Empresas")]
 public record EditarEmpresaCommand(
     Guid Id,
@@ -21,7 +26,8 @@ public record EditarEmpresaCommand(
     string? Cnae = null,
     string? ConvenioAplicable = null,
     bool EsActividadAnexoI = false,
-    Guid Version = default) : ICommand;
+    Guid Version = default,
+    IReadOnlyList<Guid>? ClientesEmpresarialesMostrados = null) : ICommand;
 
 public class EditarEmpresaCommandValidator : AbstractValidator<EditarEmpresaCommand>
 {
@@ -101,12 +107,14 @@ public class EditarEmpresaCommandHandler(
         // lo que existe.
         var contrapartes = await relacionEmpresarialRepositorio.ObtenerContrapartesVigentesAsync(empresa.Id, cancellationToken);
         var deseados = request.ClienteIds.Distinct().ToHashSet();
+        var mostrados = (request.ClientesEmpresarialesMostrados ?? []).ToHashSet();
         var actualesClienteIds = contrapartes.ClienteIds.ToHashSet();
 
         // Verificación de Ids ajenos — ver P0-1 de Project-Hydra-Negocio/MATURITY_REVIEW.md.
         // Solo hace falta verificar las vinculaciones NUEVAS: las que ya
         // estaban antes ya pasaron por esta comprobación cuando se crearon.
-        var clienteIdsNuevos = deseados.Except(actualesClienteIds).ToList();
+        // Y uno que el formulario ya enseñaba marcado no es nuevo: si no está vigente, otra persona lo cerró entretanto.
+        var clienteIdsNuevos = deseados.Except(actualesClienteIds).Except(mostrados).ToList();
 
         // D3 (DN-4, DN-7): una Relación Empresarial nueva con un Cliente empresarial es un alta de Outbound, cerrada al
         // Tenant TEC participante sin línea Outbound. Quitar Clientes empresariales (bajas) y editar la identidad siguen
@@ -139,10 +147,10 @@ public class EditarEmpresaCommandHandler(
         //
         // Asignación de Cartera (§ 6 de contratos, bajas por ausencia): un Cliente empresarial fuera de
         // la cartera no aparece en el selector, así que su ausencia en "deseados" no es un desmarcado
-        // y nunca cierra la arista. Las bajas se calculan sobre lo que el usuario pudo desmarcar.
+        // y nunca cierra la arista. Las bajas se calculan sobre lo que el usuario pudo desmarcar: lo que enseñó el formulario.
         var clientesVisibles = await alcanceDatos.ObtenerClienteIdsVisiblesAsync(cancellationToken);
         var bajas = actualesClienteIds
-            .Where(id => !deseados.Contains(id) && (clientesVisibles is null || clientesVisibles.Contains(id)))
+            .Where(id => mostrados.Contains(id) && !deseados.Contains(id) && (clientesVisibles is null || clientesVisibles.Contains(id)))
             .ToList();
 
         foreach (var clienteId in bajas)
