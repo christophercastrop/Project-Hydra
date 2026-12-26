@@ -4625,6 +4625,7 @@ public partial class ComunicacionesGen2Tests : BunitContext
         var (cut, mediador) = Renderizar(escenario);
         await SeleccionarFila(cut, conversacion.Asunto);
         atiende = nueva;
+        escenario.Conversaciones[0] = conversacion with { Asunto = "Consulta ya reasignada", EjecutivoAsignadoId = nueva };
         var listasAntes = mediador.Enviados.OfType<ObtenerConversacionesQuery>().Count();
 
         var cabecera = cut.FindComponent<CabeceraConversacion>();
@@ -4632,8 +4633,9 @@ public partial class ComunicacionesGen2Tests : BunitContext
 
         cut.FindComponent<CabeceraConversacion>().Instance.EjecutivoSeleccionado.Should().Be(nueva.ToString());
         cut.FindComponent<CabeceraConversacion>().FindAll($"option[value='{nueva}']").Should().ContainSingle("aunque no esté en la lista, no parece sin asignar")
-            .Which.TextContent.Should().Be("Otra persona");
+            .Which.TextContent.Should().Be("Una persona que no está en la lista");
         mediador.Enviados.OfType<ObtenerConversacionesQuery>().Should().HaveCountGreaterThan(listasAntes, "la fila también enseña a quien la atiende");
+        cut.FindComponents<FilaConversacion>().Should().ContainSingle().Which.Markup.Should().Contain("Consulta ya reasignada");
     }
 
     /// <summary>WhatsApp no lleva versión vista: el mismo código en su respuesta no relee el hilo, y lo escrito se queda.</summary>

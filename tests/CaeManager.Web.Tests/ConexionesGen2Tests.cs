@@ -195,20 +195,30 @@ public class ConexionesGen2Tests : BunitContext
         public Task<IdentityResult> UpdateAsync(ApplicationUser user, CancellationToken token) => throw new NotSupportedException();
     }
 
-    private static DirectorioUsuariosTenant Directorio()
+    private static DirectorioUsuariosTenant Directorio(IReadOnlyDictionary<Guid, string> nombres)
     {
         var tenant = new TenantActualFalso();
         var identidad = new CaeManagerDbContext(new DbContextOptionsBuilder<CaeManagerDbContext>().Options,
             DataProtectionProvider.Create(nameof(ConexionesGen2Tests)), tenant);
-        return new DirectorioUsuariosTenant(new UserManager<ApplicationUser>(new AlmacenUsuariosFalso(), null!, null!, null!, null!, null!, null!, null!, null!),
-            new ContextoTenantsFalso(), tenant, new PuertaAccesoDatos(), identidad, null!);
+        return new DirectorioConNombres(nombres, new UserManager<ApplicationUser>(new AlmacenUsuariosFalso(), null!, null!, null!, null!, null!, null!, null!, null!),
+            tenant, identidad);
     }
 
-    private IRenderedComponent<Conexiones> Renderizar(MediadorFalso? mediador = null)
+    private sealed class DirectorioConNombres(
+        IReadOnlyDictionary<Guid, string> nombres, UserManager<ApplicationUser> usuarios, TenantActualFalso tenant, CaeManagerDbContext identidad)
+        : DirectorioUsuariosTenant(usuarios, new ContextoTenantsFalso(), tenant, new PuertaAccesoDatos(), identidad, null!)
+    {
+        public override Task<IReadOnlyDictionary<Guid, string>> ObtenerNombresVisiblesAsync(
+            IReadOnlyCollection<Guid> usuarioIds, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyDictionary<Guid, string>>(
+                nombres.Where(n => usuarioIds.Contains(n.Key)).ToDictionary(n => n.Key, n => n.Value));
+    }
+
+    private IRenderedComponent<Conexiones> Renderizar(MediadorFalso? mediador = null, IReadOnlyDictionary<Guid, string>? nombres = null)
     {
         Services.AddScoped<IMediator>(_ => mediador ?? new MediadorFalso());
         Services.AddScoped<ToastService>();
-        Services.AddScoped(_ => Directorio());
+        Services.AddScoped(_ => Directorio(nombres ?? new Dictionary<Guid, string>()));
         return Render<Conexiones>();
     }
 
@@ -243,7 +253,7 @@ public class ConexionesGen2Tests : BunitContext
     {
         Services.AddScoped<IMediator>(_ => new MediadorFalso());
         Services.AddScoped<ToastService>();
-        Services.AddScoped(_ => Directorio());
+        Services.AddScoped(_ => Directorio(new Dictionary<Guid, string>()));
         // [SupplyParameterFromQuery]: se llega navegando, igual que desde el callback.
         Services.GetRequiredService<Microsoft.AspNetCore.Components.NavigationManager>()
             .NavigateTo("integraciones?error=" + Uri.EscapeDataString(codigo));
@@ -1220,11 +1230,37 @@ public class ConexionesGen2Tests : BunitContext
         mediador.PrepararEdicionDeLinea();
         var fijo = Guid.NewGuid();
         var linea = mediador.Lineas.Single() with { Modo = ModoAsignacionLinea.GestorFijo, ComercialAsignadoId = fijo, MiembrosPool = [] };
-        var cut = Renderizar(mediador);
+        mediador.Lineas = [linea];
+        var cut = Renderizar(mediador, new Dictionary<Guid, string> { [fijo] = "Ana Ruiz" });
         await cut.InvokeAsync(() => Invocar(cut.Instance, "AbrirEdicionLinea", linea));
         cut.Render();
 
-        cut.FindAll($".modal-contenido option[value='{fijo}']").Should().ContainSingle();
+        var opcion = cut.FindAll($".modal-contenido option[value='{fijo}']").Should().ContainSingle().Which;
+        opcion.TextContent.Should().Be("Ana Ruiz");
+        opcion.ParentElement!.GetAttribute("value").Should().Be(fijo.ToString());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Al_retirar_del_reparto_a_quien_no_esta_en_la_lista_sale_la_persona_de_ese_nombre(bool ordenInvertido)
+    {
+        var (ana, luis, oculta) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        var mediador = new MediadorFalso();
+        mediador.PrepararEdicionDeLinea();
+        var linea = mediador.Lineas.Single() with { MiembrosPool = ordenInvertido ? [oculta, luis, ana] : [ana, luis, oculta] };
+        mediador.Lineas = [linea];
+        var cut = Renderizar(mediador, new Dictionary<Guid, string> { [ana] = "Ana Ruiz", [luis] = "Luis Gil" });
+        await cut.InvokeAsync(() => Invocar(cut.Instance, "AbrirEdicionLinea", linea));
+        cut.Render();
+
+        var etiquetas = cut.FindAll(".opcion-pool-linea");
+        etiquetas.Select(e => e.TextContent.Trim()).Should().Contain(["Ana Ruiz", "Luis Gil"]).And.HaveCount(3);
+        await etiquetas.Single(e => e.TextContent.Trim() == "Luis Gil").QuerySelector("input")!
+            .ChangeAsync(new Microsoft.AspNetCore.Components.ChangeEventArgs { Value = false });
+        await cut.InvokeAsync(() => InvocarAsync(cut.Instance, "GuardarLineaAsync"));
+
+        mediador.EdicionesDeLinea.Should().ContainSingle().Which.MiembrosPool.Should().BeEquivalentTo([ana, oculta]);
     }
 
     private static object GestoresParaElegir(IRenderedComponent<Conexiones> cut) =>

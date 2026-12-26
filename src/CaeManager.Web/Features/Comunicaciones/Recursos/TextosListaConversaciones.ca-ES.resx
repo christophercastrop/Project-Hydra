@@ -23,7 +23,7 @@
   <data name="Estado" xml:space="preserve"><value>Estat</value></data>
   <data name="AsignadaA" xml:space="preserve"><value>Assignada a</value></data>
   <data name="SinAsignar" xml:space="preserve"><value>Sense assignar</value></data>
-  <data name="AsignadaAOtraPersona" xml:space="preserve"><value>Una altra persona</value></data>
+  <data name="AsignadaAOtraPersona" xml:space="preserve"><value>Una persona que no és a la llista</value></data>
   <data name="Asignada" xml:space="preserve"><value>Assignada</value></data>
   <data name="SinEmpresa" xml:space="preserve"><value>Sense Client empresarial assignat</value></data>
   <data name="Correo" xml:space="preserve"><value>Correu</value></data>
