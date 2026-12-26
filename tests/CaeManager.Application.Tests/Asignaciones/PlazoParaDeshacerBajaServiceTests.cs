@@ -57,6 +57,18 @@ public class PlazoParaDeshacerBajaServiceTests
         (await EstaAbierto(ActorAuditoria.SinResolver, baja)).Should().BeFalse();
     }
 
+    /// <summary>Una integración lleva identidad resuelta, pero no es una persona.</summary>
+    [Fact]
+    public async Task Una_integracion_no_deshace_aunque_su_identidad_coincida()
+    {
+        var baja = Registrar(Baja, _autor);
+
+        using (AmbitoActorAuditoria.EstablecerIntegracionExterna())
+            (await EstaAbierto(ActorAuditoria.Normal(_autor), baja)).Should().BeFalse();
+
+        (await EstaAbierto(ActorAuditoria.Normal(_autor), baja)).Should().BeTrue();
+    }
+
     [Fact]
     public async Task Con_identidad_simulada_cuentan_las_dos_personas()
     {

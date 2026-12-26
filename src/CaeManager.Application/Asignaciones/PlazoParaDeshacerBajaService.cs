@@ -47,7 +47,7 @@ public class PlazoParaDeshacerBajaService(
             || baja.UsuarioId != (actor.UsuarioSimuladoId ?? actorReal))
             return false;
 
-        // Enviar al Trabajador a la papelera también cierra sus Asignaciones: esa baja se deshace restaurándolo.
+        // Enviar al Trabajador a la papelera también cierra sus Asignaciones: mientras siga allí no se reabre ninguna.
         return await trabajadores.ObtenerPorIdAsync(asignacion.TrabajadorId, cancellationToken) is not null;
     }
 
