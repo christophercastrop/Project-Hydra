@@ -8,7 +8,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
     /// La bitácora de ingresos empareja cada entrada con el movimiento siguiente del mismo Trabajador en el mismo Centro de
     /// Trabajo; con este índice lo busca directamente. La versión anterior de la aplicación funciona igual con él y sin él.
     /// <c>CREATE INDEX</c> normal, dentro de la transacción: mientras dura, los registros de portería nuevos esperan y las
-    /// lecturas no (menos de un segundo con 196.290 registros).
+    /// lecturas no. En un banco local con 196.290 registros inventados tardó menos de un segundo.
     /// </summary>
     public partial class IndiceCronologiaRegistrosAcceso : Migration
     {

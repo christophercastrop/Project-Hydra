@@ -345,6 +345,8 @@ public class BitacoraIngresosBajoRuntimeTests : IAsyncLifetime
         bitacora.Ingresos.TotalElementos.Should().Be(1000);
         planes.Planes.Should().HaveCount(2, "la página y el recuento de entradas sin salida emparejan");
         planes.Planes.Should().OnlyContain(p => p.Contains("IX_RegistrosAcceso_CronologiaPorTrabajador", StringComparison.Ordinal));
+        planes.Planes.Should().OnlyContain(p => p.Split('\n').Any(linea => linea.Contains("Index Cond", StringComparison.Ordinal)
+            && linea.Contains("\"TrabajadorOrigenId\"", StringComparison.Ordinal) && linea.Contains("\"OcurridoEnUtc\"", StringComparison.Ordinal)));
     }
 
     /// <summary>El plan, con la misma conexión y los mismos parámetros, de cada sentencia que empareja entradas y salidas.</summary>
