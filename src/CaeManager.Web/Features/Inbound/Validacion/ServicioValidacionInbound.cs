@@ -138,7 +138,8 @@ public static class ValidacionInboundServiceCollectionExtensions
         services.Configure<OpcionesValidacionInbound>(o =>
         {
             o.Habilitado = habilitado;
-            o.AplicarEnServidor = AplicacionDecisionesEnServidor.EstaHabilitada(configuration[AplicacionDecisionesEnServidor.Clave]);
+            o.AplicarEnServidor = AplicacionDecisionesEnServidor.Completa
+                && AplicacionDecisionesEnServidor.EstaHabilitada(configuration[AplicacionDecisionesEnServidor.Clave]);
         });
         services.AddSingleton<AperturasValidacionInbound>();
         services.AddScoped<IServicioValidacionInbound, ServicioValidacionInboundConBackend>();

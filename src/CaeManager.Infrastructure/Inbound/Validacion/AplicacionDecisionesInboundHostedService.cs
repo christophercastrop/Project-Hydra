@@ -19,7 +19,7 @@ namespace CaeManager.Infrastructure.Inbound.Validacion;
 /// <summary>
 /// Aplica las decisiones de Validar cuya ventana de Deshacer ya pasó, aunque quien las tomó haya cerrado la validación
 /// (issue 761). Apagado salvo con <see cref="AplicacionDecisionesEnServidor.Clave"/> y la validación de Inbound encendidas;
-/// las dos se leen en cada ciclo.
+/// las dos se leen en cada ciclo. Con <see cref="AplicacionDecisionesEnServidor.Completa"/> en falso no arranca.
 ///
 /// <para>
 /// <b>Con qué autoridad.</b> Con la de quien decidió, comprobada otra vez ahora y solo para esa decisión: un ámbito de
@@ -70,6 +70,13 @@ public sealed class AplicacionDecisionesInboundHostedService(
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        if (!AplicacionDecisionesEnServidor.Completa)
+        {
+            if (Encendido())
+                logger.LogWarning("{Clave} está encendida, pero esta versión todavía no aplica decisiones desde el servidor.", AplicacionDecisionesEnServidor.Clave);
+            return;
+        }
+
         using var ambitoActor = AmbitoActorAuditoria.EstablecerSistema();
 
         while (!stoppingToken.IsCancellationRequested)

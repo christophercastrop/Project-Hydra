@@ -5,9 +5,11 @@ using CaeManager.Application.Tenants;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
 using CaeManager.Domain.Tenants;
+using CaeManager.Infrastructure.Coordinacion;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Infrastructure.Inbound.Validacion;
 using CaeManager.Infrastructure.Persistence;
+using CaeManager.Web.Features.Inbound.Validacion;
 using CaeManager.Web.Services;
 using FluentAssertions;
 using MediatR;
@@ -20,6 +22,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Xunit;
 
 namespace CaeManager.Web.Tests.Inbound.Validacion;
@@ -138,6 +141,34 @@ public sealed class AplicacionDecisionesInboundHostedServiceTests : IAsyncLifeti
         _configuracion[clave] = "true";
         await _servicio.ProcesarAsync(default);
         _envios.Lista.Should().ContainSingle("control: al encenderla, sin reiniciar, sí");
+    }
+
+    /// <summary>Con las dos claves encendidas, una decisión vencida y el líder disponible: mientras falten piezas, no hace nada.</summary>
+    [Fact]
+    public async Task Mientras_no_este_completa_encender_la_clave_no_aplica_nada()
+    {
+        AplicacionDecisionesEnServidor.Completa.Should().BeFalse();
+        await DecisionAsync(_tenant, await CuentaAsync(_tenant));
+        var lider = new SiempreLider();
+        using var servicio = new AplicacionDecisionesInboundHostedService(_servicios.GetRequiredService<IServiceScopeFactory>(), lider, _reloj,
+            NullLogger<AplicacionDecisionesInboundHostedService>.Instance, _configuracion);
+
+        await servicio.StartAsync(default);
+        await Task.WhenAny(servicio.ExecuteTask!, lider.PrimerCiclo.Task).WaitAsync(TimeSpan.FromSeconds(30));
+        await servicio.StopAsync(default);
+
+        _envios.Lista.Should().BeEmpty();
+        lider.PrimerCiclo.Task.IsCompleted.Should().BeFalse("el servicio acaba sin pedir el turno de líder");
+    }
+
+    [Fact]
+    public void Mientras_no_este_completa_la_pantalla_no_promete_que_se_aplica_sola()
+    {
+        using var servicios = new ServiceCollection().AddValidacionInbound(_configuracion).BuildServiceProvider();
+
+        var opciones = servicios.GetRequiredService<IOptions<OpcionesValidacionInbound>>().Value;
+
+        (opciones.Habilitado, opciones.AplicarEnServidor).Should().Be((true, false));
     }
 
     [Theory]
@@ -292,6 +323,18 @@ public sealed class AplicacionDecisionesInboundHostedServiceTests : IAsyncLifeti
 
         public IAsyncEnumerable<object?> CreateStream(object request, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
+    }
+
+    private sealed class SiempreLider : IEleccionLiderService
+    {
+        public TaskCompletionSource PrimerCiclo { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public async Task<bool> IntentarEjecutarComoLiderAsync(string clave, Func<CancellationToken, Task> trabajo, CancellationToken cancellationToken)
+        {
+            await trabajo(cancellationToken);
+            PrimerCiclo.TrySetResult();
+            return true;
+        }
     }
 
     private sealed class RelojFijable(DateTimeOffset ahora) : TimeProvider
