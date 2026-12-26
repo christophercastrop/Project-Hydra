@@ -1,3 +1,4 @@
+using CaeManager.Application.Documentos;
 using CaeManager.Application.Reclamaciones;
 using CaeManager.Domain.Documentos;
 using FluentAssertions;
@@ -38,6 +39,24 @@ public class VentanaReclamacionTests
             : Documento.DeTrabajador(Guid.NewGuid(), Guid.NewGuid(), Hoy.AddYears(-5), VigenciaDocumento.SinConfirmar);
 
         new[] { documento }.AsQueryable().Reclamables(Hoy).Any().Should().Be(esperado, porque);
+    }
+
+    [Fact]
+    public void Los_plazos_de_Centro_respetan_el_mismo_limite_inclusivo_en_consulta_y_en_memoria()
+    {
+        var limite = VentanaReclamacion.Limite(Hoy);
+        var dentro = Documento.DeTrabajador(Guid.NewGuid(), Guid.NewGuid(), Hoy.AddYears(-1), VigenciaDocumento.SinConfirmar);
+        var fuera = Documento.DeTrabajador(Guid.NewGuid(), Guid.NewGuid(), Hoy.AddYears(-1), VigenciaDocumento.SinConfirmar);
+        var adelantos = new Dictionary<Guid, VencimientoAdelantado>
+        {
+            [dentro.Id] = new(null, [new(Guid.NewGuid(), "Centro Norte", limite, Guid.NewGuid())]),
+            [fuera.Id] = new(null, [new(Guid.NewGuid(), "Centro Sur", limite.AddDays(1), Guid.NewGuid())])
+        };
+
+        var documentos = new[] { dentro, fuera };
+        var ofrecidos = documentos.AsQueryable().Reclamables(Hoy, adelantos).ToList();
+        ofrecidos.Should().Equal(dentro);
+        ofrecidos.Should().Equal(documentos.Where(d => VentanaReclamacion.EsReclamable(adelantos[d.Id].Fecha, Hoy)));
     }
 
     [Fact]

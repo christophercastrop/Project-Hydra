@@ -1,3 +1,4 @@
+using CaeManager.Application.Documentos;
 using CaeManager.Application.Common;
 using CaeManager.Application.Comunicaciones;
 using CaeManager.Application.Comunicaciones.Commands.EnviarMensajeNuevo;
@@ -61,6 +62,7 @@ public interface IRegistroEnvioReclamacionService
     /// La copia suelta lleva arriba una nota que dice que es una copia y a quién se envió (<see cref="CuerpoDeCopia"/>), porque por SMTP
     /// no existe la cabecera CC compartida. El registro las guarda marcadas «(CC)» (<see cref="DestinatariosExtraDeReclamacion.FormatoDeRegistro"/>).
     /// </param>
+    /// <param name="plazos">Fechas efectivas y Centros de las renovaciones incluidas en el correo.</param>
     Task<Result> EnviarYRegistrarAsync(
         TitularReclamacion titular,
         IReadOnlyList<Guid> documentoIds,
@@ -69,7 +71,8 @@ public interface IRegistroEnvioReclamacionService
         string cuerpoHtml,
         CancellationToken cancellationToken,
         IReadOnlyList<DocumentoQueFaltaPedido>? documentosQueFaltan = null,
-        IReadOnlyList<string>? enCopia = null);
+        IReadOnlyList<string>? enCopia = null,
+        IReadOnlyList<PlazoReclamado>? plazos = null);
 }
 
 public class RegistroEnvioReclamacionService(
@@ -127,7 +130,8 @@ public class RegistroEnvioReclamacionService(
         string cuerpoHtml,
         CancellationToken cancellationToken,
         IReadOnlyList<DocumentoQueFaltaPedido>? documentosQueFaltan = null,
-        IReadOnlyList<string>? enCopia = null)
+        IReadOnlyList<string>? enCopia = null,
+        IReadOnlyList<PlazoReclamado>? plazos = null)
     {
         enCopia ??= [];
         documentosQueFaltan ??= [];
@@ -145,9 +149,21 @@ public class RegistroEnvioReclamacionService(
         // Si lo que falla es un guardado posterior al correo, el reintento de la misma reclamación (misma huella)
         // reanuda este registro y no vuelve a mandar el correo a quien ya lo recibió.
         var huella = EnvioReclamacion.CalcularHuella(
-            titular.Id, titular.Ambito, titular.DocumentosDeTrabajadores, documentoIds, documentosQueFaltan, destinatarios, enCopia);
+            titular.Id, titular.Ambito, titular.DocumentosDeTrabajadores, documentoIds, documentosQueFaltan, destinatarios, enCopia,
+            plazos?.Select(p => (p.DocumentoId, p.Fecha, p.CentroId)));
         var envioPrevio = await envios.ObtenerPendienteAsync(
             usuarioId.Value, huella, DateTime.UtcNow - VentanaDeReintento, cancellationToken);
+
+        // Un envío a medias de la versión anterior no guardó los plazos: esa versión solo reclamaba por la fecha propia, así que se
+        // reconoce si ningún Centro fija el plazo. Deja de hacer falta pasada VentanaDeReintento desde el despliegue.
+        if (envioPrevio is null && (plazos is null || plazos.All(p => p.CentroId is null)))
+        {
+            envioPrevio = await envios.ObtenerPendienteAsync(
+                usuarioId.Value,
+                EnvioReclamacion.CalcularHuellaSinPlazos(
+                    titular.Id, titular.Ambito, titular.DocumentosDeTrabajadores, documentoIds, documentosQueFaltan, destinatarios, enCopia),
+                DateTime.UtcNow - VentanaDeReintento, cancellationToken);
+        }
 
         if (envioPrevio is null)
         {

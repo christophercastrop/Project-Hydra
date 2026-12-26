@@ -27,6 +27,9 @@
   <data name="BorradoresVacio" xml:space="preserve">
     <value>No tens cap esborrany obert.</value>
   </data>
+  <data name="BorradoresConflicto" xml:space="preserve">
+    <value>L’esborrany ha canviat. Revisa la llista abans de tornar-lo a descartar.</value>
+  </data>
   <data name="ModoEtiqueta" xml:space="preserve">
     <value>Què vols fer</value>
   </data>
@@ -125,6 +128,9 @@
   </data>
   <data name="Plan_TeclaEnter" xml:space="preserve">
     <value>↵ Enter</value>
+  </data>
+  <data name="Plan_Conflicto" xml:space="preserve">
+    <value>El pla ha canviat. Revisa la llista d’esborranys abans de continuar.</value>
   </data>
   <data name="Plan_Descartar" xml:space="preserve">
     <value>Cancel·lar</value>

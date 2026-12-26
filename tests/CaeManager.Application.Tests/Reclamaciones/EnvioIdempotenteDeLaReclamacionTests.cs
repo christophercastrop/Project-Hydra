@@ -1,6 +1,8 @@
+using CaeManager.Application.Documentos;
 using System.Reflection;
 using CaeManager.Application.Common;
 using CaeManager.Application.Comunicaciones.Commands.EnviarMensajeNuevo;
+using CaeManager.Application.Reclamaciones;
 using CaeManager.Application.Reclamaciones.Commands.EnviarReclamacion;
 using CaeManager.Application.Tests.Integraciones;
 using CaeManager.Domain.Common;
@@ -472,6 +474,67 @@ public class EnvioIdempotenteDeLaReclamacionTests
         reintento.EsExitoso.Should().BeTrue();
         entorno.Correo.Entregados.Should().Equal([Contacto], "lo que no salió la primera vez sí sale en el reintento");
         entorno.Base.ReclamacionesGuardadas.Should().ContainSingle().Which.DestinatarioEmail.Should().Be(Contacto);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Tras_la_primera_entrega_una_renovacion_con_otra_fecha_o_Centro_se_envia_a_ambos_destinatarios(bool cambiaFecha)
+    {
+        var entorno = Construir();
+        var plazo = new PlazoReclamado(DocumentoId, new DateOnly(2026, 11, 2), Guid.NewGuid());
+        Task<Result> EnviarPlazo(PlazoReclamado actual) => entorno.Servicio.EnviarYRegistrarAsync(
+            new TitularReclamacion(TitularId, "Empresa Norte", AmbitoAplicacion.Empresa),
+            [DocumentoId], [Contacto, Prl], "Renovación", $"<p>{actual.Fecha:dd/MM/yyyy}</p>", default, plazos: [actual]);
+
+        entorno.Correo.QueFallan.Add(Prl);
+        entorno.Base.FallarEnGuardado.Add(3);
+        (await EnviarPlazo(plazo)).Error.Codigo.Should().Be(RegistroEnvioReclamacionService.CodigoRegistroFallido);
+        entorno.Correo.Entregados.Should().Equal(Contacto);
+        entorno.Base.EnviosGuardados.Should().ContainSingle().Which.Entregados.Should().Equal(Contacto);
+
+        entorno.Correo.QueFallan.Clear();
+        var nuevo = cambiaFecha ? plazo with { Fecha = plazo.Fecha.AddDays(1) } : plazo with { CentroId = Guid.NewGuid() };
+        (await EnviarPlazo(nuevo)).EsExitoso.Should().BeTrue();
+        entorno.Correo.Entregados.Should().Equal([Contacto, Contacto, Prl]);
+
+        (await EnviarPlazo(plazo)).EsExitoso.Should().BeTrue();
+        entorno.Correo.Entregados.Should().Equal([Contacto, Contacto, Prl, Prl]);
+    }
+
+    /// <summary>Los envíos a medias guardados antes de que la huella llevara los plazos se reconocen: solo reclamaban por la fecha propia.</summary>
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task Un_envio_a_medias_sin_plazos_en_su_huella_se_reanuda_si_ningun_Centro_fija_el_plazo(bool conCentro, bool seReanuda)
+    {
+        var entorno = Construir();
+        var anterior = EnvioReclamacion.Iniciar(UsuarioPorDefecto, EnvioReclamacion.CalcularHuellaSinPlazos(
+            TitularId, AmbitoAplicacion.Empresa, false, [DocumentoId], [], [Contacto], []), DateTime.UtcNow.AddMinutes(-5));
+        anterior.RegistrarEntrega(Contacto, enCopia: false);
+        ((IEnvioReclamacionRepository)entorno.Base).Agregar(anterior);
+        await ((IUnitOfWork)entorno.Base).SaveChangesAsync(default);
+
+        var resultado = await entorno.Servicio.EnviarYRegistrarAsync(
+            new TitularReclamacion(TitularId, "Empresa Norte", AmbitoAplicacion.Empresa), [DocumentoId], [Contacto], "Renovación", "<p>Renovación</p>",
+            default, plazos: [new(DocumentoId, new DateOnly(2026, 11, 2), conCentro ? Guid.NewGuid() : null)]);
+
+        resultado.EsExitoso.Should().BeTrue();
+        entorno.Correo.Entregados.Should().HaveCount(seReanuda ? 0 : 1);
+        entorno.Base.EnviosGuardados.Should().HaveCount(seReanuda ? 1 : 2);
+        entorno.Base.ReclamacionesGuardadas.Should().ContainSingle();
+    }
+
+    [Fact]
+    public void La_huella_sin_plazos_no_coincide_con_ninguna_de_las_que_se_guardan_ahora()
+    {
+        EnvioReclamacion.CalcularHuella(TitularId, AmbitoAplicacion.Empresa, false, [DocumentoId], [], [Contacto], [])
+            .Should().NotBe(EnvioReclamacion.CalcularHuellaSinPlazos(TitularId, AmbitoAplicacion.Empresa, false, [DocumentoId], [], [Contacto], []));
+        // La forma guardada por la versión anterior no puede cambiar: es lo que hay en la base.
+        EnvioReclamacion.CalcularHuellaSinPlazos(
+                new Guid("11111111-1111-1111-1111-111111111111"), AmbitoAplicacion.Cliente, false,
+                [new Guid("22222222-2222-2222-2222-222222222222")], [], ["Agenda@cliente.test"], [])
+            .Should().Be("eeea2e44ed0572858a6e3003d2e54397cc12120f95f8ba0f8dbcfd4d43cbcd4d");
     }
 
     [Fact]

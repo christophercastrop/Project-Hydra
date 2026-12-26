@@ -120,10 +120,22 @@
   <data name="DocumentoARenovarOpcion" xml:space="preserve">
     <value>Emitido el {0} · {1} · Subido el {2}</value>
   </data>
+  <data name="DocumentoARenovarOpcionRepetida" xml:space="preserve">
+    <value>{0} · {1} de {2}</value>
+  </data>
   <data name="DocumentoARenovarFalta" xml:space="preserve">
     <value>Hay varios documentos vigentes de este tipo. Elige cuál renuevas.</value>
   </data>
   <data name="DocumentoARenovarNoCargado" xml:space="preserve">
     <value>No se ha guardado nada: hay varios documentos vigentes de este tipo y no pudimos cargar la lista para elegir. Vuelve a aplicarlo.</value>
+  </data>
+  <data name="DocumentoARenovarOtraVez" xml:space="preserve">
+    <value>No se ha guardado nada: los datos han cambiado desde que elegiste. Elige otra vez qué documento renuevas.</value>
+  </data>
+  <data name="DocumentoARenovarNinguno" xml:space="preserve">
+    <value>No se ha guardado nada: el documento que elegiste ha cambiado y ya no queda ninguno vigente de este tipo. Si vuelves a aplicar, este archivo será el documento en uso.</value>
+  </data>
+  <data name="DocumentoARenovarNoReleido" xml:space="preserve">
+    <value>No se ha guardado nada: los datos han cambiado desde que elegiste y no pudimos cargar la lista para elegir otra vez. Vuelve a aplicarlo para cargarla.</value>
   </data>
 </root>

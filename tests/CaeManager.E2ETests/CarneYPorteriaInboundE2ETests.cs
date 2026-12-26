@@ -364,7 +364,7 @@ public sealed class CarneYPorteriaInboundE2ETests(WebAppFixtureAccesoFisico fixt
             await Expect(zaragoza).Not.ToBeCheckedAsync();
             await teruel.CheckAsync();
             await Boton(dialogo, "Guardar").ClickAsync();
-            await administracion.WaitForURLAsync($"{fixture.BaseUrl}/usuarios");
+            await Expect(administracion).ToHaveURLAsync($"{fixture.BaseUrl}/usuarios", new() { Timeout = EsperaMs });
 
             _paso = "Cambiar Teruel por Zaragoza y cancelar";
             await AbrirAsignacionAsync(administracion, correo);
@@ -378,7 +378,7 @@ public sealed class CarneYPorteriaInboundE2ETests(WebAppFixtureAccesoFisico fixt
             var descarte = administracion.GetByRole(AriaRole.Dialog, new() { Name = "¿Descartar cambios?", Exact = true });
             await Expect(descarte).ToBeVisibleAsync(new() { Timeout = EsperaMs });
             await Boton(descarte, "Descartar cambios").ClickAsync();
-            await administracion.WaitForURLAsync($"{fixture.BaseUrl}/usuarios");
+            await Expect(administracion).ToHaveURLAsync($"{fixture.BaseUrl}/usuarios", new() { Timeout = EsperaMs });
 
             _paso = "Comprobar que Mis Centros conserva únicamente Teruel";
             await AbrirAsync(porteria, "inbound/control-acceso");

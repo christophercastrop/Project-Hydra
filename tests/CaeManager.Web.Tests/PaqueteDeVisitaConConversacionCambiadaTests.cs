@@ -1125,10 +1125,10 @@ public sealed class PaqueteDeVisitaConConversacionCambiadaTests : IAsyncLifetime
             return motivo;
         }
 
-        public Task<PaqueteDocumentalZip?> ConstruirAsync(Guid visitaId, CancellationToken cancellationToken = default) =>
-            real.ConstruirAsync(visitaId, cancellationToken);
+        public Task<PaqueteDocumentalZip?> ConstruirAsync(Guid visitaId, bool conIndiceDeNoIncluidos = false, CancellationToken cancellationToken = default) =>
+            real.ConstruirAsync(visitaId, conIndiceDeNoIncluidos, cancellationToken);
 
-        public Task<IReadOnlyList<VencidoFueraDelPaquete>> VencidosQueNoViajanAsync(Guid visitaId, CancellationToken cancellationToken = default) =>
+        public Task<IReadOnlyList<DocumentoFueraDelPaquete>> VencidosQueNoViajanAsync(Guid visitaId, CancellationToken cancellationToken = default) =>
             real.VencidosQueNoViajanAsync(visitaId, cancellationToken);
     }
 
