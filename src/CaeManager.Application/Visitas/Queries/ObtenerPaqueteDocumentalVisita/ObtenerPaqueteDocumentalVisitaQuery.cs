@@ -56,10 +56,15 @@ namespace CaeManager.Application.Visitas.Queries.ObtenerPaqueteDocumentalVisita;
 /// entró y no deja registro.
 /// </para>
 /// </summary>
+/// <param name="VisitaId">La Visita.</param>
+/// <param name="ParaDescargar">
+/// La descarga directa no tiene pantalla que avise: lo que no se pudo abrir va en un índice dentro del zip. «Enviar por correo» lo
+/// dice en el compositor y el zip sale sin él.
+/// </param>
 [AreaDelEncargo("Visitas")]
-public record ObtenerPaqueteDocumentalVisitaQuery(Guid VisitaId) : IRequest<Result<PaqueteDocumentalDescargaDto>>;
+public record ObtenerPaqueteDocumentalVisitaQuery(Guid VisitaId, bool ParaDescargar = false) : IRequest<Result<PaqueteDocumentalDescargaDto>>;
 
-public record PaqueteDocumentalDescargaDto(string NombreArchivo, byte[] Contenido);
+public record PaqueteDocumentalDescargaDto(string NombreArchivo, byte[] Contenido, LoQueNoViaja? Fuera = null);
 
 public class ObtenerPaqueteDocumentalVisitaQueryHandler(
     IVisitasQueryContext visitasContext,
@@ -73,6 +78,10 @@ public class ObtenerPaqueteDocumentalVisitaQueryHandler(
     public static readonly Error SinDocumentos = Error.Crear(
         "PaqueteDocumental.SinDocumentos",
         "No hay documentación vigente que descargar para esta visita.");
+
+    public static readonly Error SinArchivos = Error.Crear(
+        "PaqueteDocumental.SinArchivos",
+        "No se puede abrir el archivo de ningún documento de este paquete. Vuelve a subirlos.");
 
     public static readonly Error RolSinDescarga = Error.Crear(
         "PaqueteDocumental.RolSinDescarga",
@@ -126,7 +135,7 @@ public class ObtenerPaqueteDocumentalVisitaQueryHandler(
         PaqueteDocumentalZip? paquete;
         try
         {
-            paquete = await paqueteDocumental.ConstruirAsync(request.VisitaId, cancellationToken);
+            paquete = await paqueteDocumental.ConstruirAsync(request.VisitaId, request.ParaDescargar, cancellationToken);
         }
         catch (PaqueteDocumentalDemasiadoGrandeException)
         {
@@ -136,10 +145,14 @@ public class ObtenerPaqueteDocumentalVisitaQueryHandler(
         {
             return Result.Fallo<PaqueteDocumentalDescargaDto>(DemasiadoPesado);
         }
+        catch (PaqueteDocumentalSinArchivosException)
+        {
+            return Result.Fallo<PaqueteDocumentalDescargaDto>(SinArchivos);
+        }
 
         if (paquete is null)
             return Result.Fallo<PaqueteDocumentalDescargaDto>(SinDocumentos);
 
-        return Result.Exito(new PaqueteDocumentalDescargaDto(paquete.NombreArchivo, paquete.Contenido));
+        return Result.Exito(new PaqueteDocumentalDescargaDto(paquete.NombreArchivo, paquete.Contenido, paquete.Fuera));
     }
 }

@@ -650,7 +650,7 @@ public partial class VisitasGen2Tests : BunitContext
 
 
     private async Task<(IRenderedComponent<Visitas> Cut, MediatorVisitas Mediator)> AbrirCajonPorCorreoAsync(
-        Result<PaqueteDocumentalDescargaDto>? paquete = null, IReadOnlyList<VencidoFueraDelPaquete>? vencidos = null)
+        Result<PaqueteDocumentalDescargaDto>? paquete = null, IReadOnlyList<DocumentoFueraDelPaquete>? vencidos = null)
     {
         var norte = Visita("Centro Norte");
         var mediator = new MediatorVisitas();
@@ -677,13 +677,18 @@ public partial class VisitasGen2Tests : BunitContext
     [Fact]
     public async Task El_cajon_senala_lo_que_el_paquete_deja_fuera_por_vencido()
     {
-        var (cut, _) = await AbrirCajonPorCorreoAsync(vencidos: [new("Seguro RC", "Montajes Demo SL"), new("Entrega de EPI", "Ana Garcia")]);
+        var (cut, _) = await AbrirCajonPorCorreoAsync(
+            Result.Exito(new PaqueteDocumentalDescargaDto("paquete.zip", new byte[16],
+                new LoQueNoViaja([], [new("Seguro RC", "Montajes Demo SL")], [new("Formación 60h", "Luis Perez")]))),
+            vencidos: [new("Seguro RC", "Montajes Demo SL"), new("Entrega de EPI", "Ana Garcia")]);
 
         cut.Find("[data-pieza=vencidos-fuera]").TextContent.Should()
             .Be("No van en el paquete por estar vencidos: Seguro RC - Montajes Demo SL; Entrega de EPI - Ana Garcia.");
 
         await BotonEnviarPorCorreo(cut).ClickAsync(new MouseEventArgs());
-        cut.WaitForAssertion(() => cut.Find("[data-pieza=nota-adjunto]").TextContent.Should().Contain("Seguro RC - Montajes Demo SL"));
+        cut.WaitForAssertion(() => cut.Find("[data-pieza=nota-adjunto]").TextContent.Should()
+            .Contain("por estar vencidos: Seguro RC - Montajes Demo SL.").And.Contain("su archivo no se puede abrir; vuelve a subirlos: Formación 60h - Luis Perez.")
+            .And.NotContain("Entrega de EPI", "manda lo que dejó fuera el ZIP que se adjunta, no lo que se leyó al abrir la Visita"));
     }
 
     private static IElement BotonEnviarPorCorreo(IRenderedComponent<Visitas> cut) =>

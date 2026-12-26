@@ -115,6 +115,8 @@ public partial class VisitaDetalle : CaeManager.Web.Components.PaginaInteractiva
     private string? _avisoEnvioPaquete;
     private bool _composerPaqueteVisible;
     private AdjuntoParaEnviarDto? _adjuntoPaquete;
+    // Lo que dejó fuera el ZIP adjunto, dicho por el propio ZIP: una lectura aparte podría no coincidir con él.
+    private LoQueNoViaja? _fueraDelAdjunto;
 
     private bool _marcandoNotificado;
     private bool _marcandoDocumentacionGestionada;
@@ -282,6 +284,7 @@ public partial class VisitaDetalle : CaeManager.Web.Components.PaginaInteractiva
         _avisoEnvioPaquete = null;
         _composerPaqueteVisible = false;
         _adjuntoPaquete = null;
+        _fueraDelAdjunto = null;
         _estadosMarcados = new HashSet<string>();
 
         try
@@ -635,7 +638,7 @@ public partial class VisitaDetalle : CaeManager.Web.Components.PaginaInteractiva
                 return;
             }
 
-            // Lo que se queda fuera y a quién nombra el correo pueden haber cambiado desde que se abrió la ficha: se releen con el ZIP.
+            // A quién nombra el correo puede haber cambiado desde que se abrió la ficha: se relee con el ZIP.
             var solicitud = await Mediator.Send(new ObtenerSolicitudAccesoCorreoQuery(detalle.Id));
             if (carga != _cargaDetalle) return;
             if (solicitud.EsFallido)
@@ -645,6 +648,7 @@ public partial class VisitaDetalle : CaeManager.Web.Components.PaginaInteractiva
             }
 
             _solicitudCorreo = solicitud.Valor;
+            _fueraDelAdjunto = paquete.Fuera;
             _adjuntoPaquete = new AdjuntoParaEnviarDto(paquete.NombreArchivo, "application/zip", paquete.Contenido);
             _visitaDelPaquete = (detalle.Id, detalle.Version);
             _composerPaqueteVisible = true;
