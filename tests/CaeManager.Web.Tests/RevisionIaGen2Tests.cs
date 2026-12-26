@@ -371,7 +371,10 @@ public partial class RevisionIaGen2Tests : BunitContext
         var fallo = Result.Fallo(Error.Crear(CodigosRevisionIa.CodigoLecturaModificada, "La lectura ha cambiado."));
         var mediador = new MediadorFalso
         {
-            Revisiones = [antes, otra], AlAplicar = _ => fallo, AlCorregir = _ => fallo, AlResolver = _ => fallo
+            Revisiones = [antes, otra],
+            AlAplicar = _ => fallo,
+            AlCorregir = _ => fallo,
+            AlResolver = _ => fallo
         };
         var cut = Renderizar(mediador);
         await ElegirFiltroAsync(cut, "confirmables");

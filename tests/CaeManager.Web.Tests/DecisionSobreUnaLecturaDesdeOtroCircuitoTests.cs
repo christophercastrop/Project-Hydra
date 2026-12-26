@@ -84,9 +84,9 @@ public class DecisionSobreUnaLecturaDesdeOtroCircuitoTests : IAsyncLifetime
         {
             var casos = new TheoryData<string, bool, bool>();
             foreach (var decision in new[] { "aceptar", "corregir", "descartar" })
-            foreach (var conFecha in new[] { true, false })
-            foreach (var yaLeida in new[] { true, false })
-                casos.Add(decision, conFecha, yaLeida);
+                foreach (var conFecha in new[] { true, false })
+                    foreach (var yaLeida in new[] { true, false })
+                        casos.Add(decision, conFecha, yaLeida);
             return casos;
         }
     }
