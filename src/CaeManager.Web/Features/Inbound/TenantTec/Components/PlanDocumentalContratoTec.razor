@@ -27,9 +27,10 @@
     }
     else
     {
+        var clavesDeGrupo = new ClavesDeHermanos();
         @foreach (var grupo in _colectivos)
         {
-            <fieldset @key="grupo" disabled="@_descargando">
+            <fieldset @key="clavesDeGrupo.De(grupo)" disabled="@_descargando">
                 <legend>@grupo.TipoDocumento · @Textos["PlanColectivo", Idioma(grupo.Opcion)]</legend>
                 @foreach (var persona in grupo.Personas)
                 {
@@ -57,9 +58,10 @@
                 }
             </fieldset>
         }
+        var clavesDeSujeto = new ClavesDeHermanos();
         @foreach (var sujeto in _plan.Sujetos)
         {
-            <article @key="(sujeto.Sujeto, sujeto.SujetoId)">
+            <article @key="clavesDeSujeto.De((sujeto.Sujeto, sujeto.SujetoId))">
                 <h3>@Textos[sujeto.Sujeto == SujetoRequerimientoTec.Trabajador ? "EntidadTrabajador" : "EntidadEmpresa"] · @sujeto.Nombre</h3>
                 @if (sujeto.FaltaConfirmarAsignacion)
                 {
@@ -131,7 +133,7 @@
         }
         catch (Exception excepcion)
         {
-            Registro.LogWarning(excepcion, "No se han podido consultar las tareas documentales del contrato.");
+            Registro.LogWarning("No se han podido consultar las tareas documentales del contrato. {Diagnostico}", DiagnosticoExcepcion.Describir(excepcion));
         }
         finally
         {
@@ -236,7 +238,7 @@
         }
         catch (Exception excepcion)
         {
-            Registro.LogWarning(excepcion, "No se ha podido descargar el formulario del Centro.");
+            Registro.LogWarning("No se ha podido descargar el formulario del Centro. {Diagnostico}", DiagnosticoExcepcion.Describir(excepcion));
             _aviso = Textos["PlanErrorDescarga"];
         }
         finally

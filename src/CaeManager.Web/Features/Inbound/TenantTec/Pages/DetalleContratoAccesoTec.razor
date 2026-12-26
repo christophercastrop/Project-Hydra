@@ -151,7 +151,8 @@
 
         @if (!_cargando)
         {
-            <PlanDocumentalContratoTec @key="(_generacion, d)" ContratoAccesoId="d.ContratoAccesoId" CentroId="d.CentroId" />
+            var claves = new ClavesDeHermanos();
+            <PlanDocumentalContratoTec @key="claves.De((_generacion, d))" ContratoAccesoId="d.ContratoAccesoId" CentroId="d.CentroId" />
         }
 
         @if (d.PuedeAsignar)

@@ -8,6 +8,7 @@ using CaeManager.Web.Features.Inbound.TenantTec.Servicios;
 using FluentAssertions;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.JSInterop;
 using Xunit;
 
@@ -100,8 +101,8 @@ public sealed partial class InboundAsignacionesContratoTecTests
         var copia = new PdfFormularioCentroTec(esperado.ToArray(), [], [], []);
         var presupuesto = Presupuesto();
         using var descarga = CrearDescarga(catalan, tarea, copia, presupuesto);
-        var modulo = JSInterop.SetupModule("./js/descarga-pdf-unido.js");
-        var lectura = modulo.Setup<IJSObjectReference>("prepararPdf", _ => true);
+        var modulo = ConModuloDePdf();
+        var lectura = modulo.Lectura;
         var mediador = new MediadorFijo
         {
             Descarga = descarga,
@@ -118,7 +119,7 @@ public sealed partial class InboundAsignacionesContratoTecTests
         consulta.Idioma.Should().Be("ca");
         consulta.Trabajadores.Should().BeEmpty();
         consulta.Ediciones.Should().BeEmpty();
-        LeerPdf(modulo.Invocations["prepararPdf"].Single().Arguments.Single()).Should().Equal(esperado);
+        LeerPdf(modulo.Argumentos.Single()).Should().Equal(esperado);
         presupuesto.Reservado.Should().Be(esperado.Length);
         var preparado = new PdfPreparado();
         lectura.SetResult(preparado);
@@ -150,8 +151,8 @@ public sealed partial class InboundAsignacionesContratoTecTests
     [Fact]
     public void El_pdf_del_trabajador_conserva_la_reserva_durante_la_descarga_y_avisa_de_los_campos_vacios()
     {
-        var modulo = JSInterop.SetupModule("./js/descarga-pdf-unido.js");
-        var lectura = modulo.Setup<IJSObjectReference>("prepararPdf", _ => true);
+        var modulo = ConModuloDePdf();
+        var lectura = modulo.Lectura;
         var opcion = new OpcionFormularioCentroTec(Guid.NewGuid(), Guid.NewGuid(), "es", true);
         var tarea = Tarea("Registro", TareaDocumentalTec.Subir, opcion);
         var presupuesto = Presupuesto();
@@ -171,7 +172,7 @@ public sealed partial class InboundAsignacionesContratoTecTests
         consulta.Trabajadores.Should().Equal(LuciaId);
         consulta.PublicacionId.Should().Be(opcion.PublicacionId);
         consulta.Ediciones.Should().BeEmpty();
-        LeerPdf(modulo.Invocations["prepararPdf"].Single().Arguments.Single()).Should().Equal(esperado);
+        LeerPdf(modulo.Argumentos.Single()).Should().Equal(esperado);
         presupuesto.Reservado.Should().Be(copia.Pdf.Length);
         var preparado = new PdfPreparado();
         lectura.SetResult(preparado);
@@ -194,8 +195,8 @@ public sealed partial class InboundAsignacionesContratoTecTests
         var copia = new PdfFormularioCentroTec(CrearPdf(), [LuciaId, MarcosId], [], []);
         using var descarga = CrearDescarga(opcion, tarea, copia, Presupuesto());
         var preparado = new PdfPreparado();
-        var modulo = JSInterop.SetupModule("./js/descarga-pdf-unido.js");
-        modulo.Setup<IJSObjectReference>("prepararPdf", _ => true).SetResult(preparado);
+        var modulo = ConModuloDePdf();
+        modulo.Lectura.SetResult(preparado);
         var mediador = new MediadorFijo
         {
             Descarga = descarga,
@@ -226,8 +227,8 @@ public sealed partial class InboundAsignacionesContratoTecTests
     [Fact]
     public async Task Al_recargar_se_termina_de_leer_el_pdf_y_se_descarta_la_descarga_del_plan_anterior()
     {
-        var modulo = JSInterop.SetupModule("./js/descarga-pdf-unido.js");
-        var lectura = modulo.Setup<IJSObjectReference>("prepararPdf", _ => true);
+        var modulo = ConModuloDePdf();
+        var lectura = modulo.Lectura;
         var opcion = new OpcionFormularioCentroTec(Guid.NewGuid(), Guid.NewGuid(), "es", false);
         var tarea = Tarea("Ficha", TareaDocumentalTec.Subir, opcion);
         var presupuesto = Presupuesto();
@@ -242,7 +243,7 @@ public sealed partial class InboundAsignacionesContratoTecTests
         var cut = Pintar(new AsignacionesDoble(Detalle()), mediador);
         cut.Find(".plan button").TextContent.Should().Contain("Descargar formulario individual");
         var pendiente = cut.Find(".plan button").ClickAsync(new());
-        cut.WaitForAssertion(() => modulo.Invocations["prepararPdf"].Should().ContainSingle());
+        cut.WaitForAssertion(() => modulo.Argumentos.Should().ContainSingle());
         var solicitud = mediador.Recibidos.OfType<GenerarFormularioCentroTecCommand>().Single().Solicitud;
         solicitud.Trabajadores.Should().Equal(LuciaId);
         solicitud.PublicacionId.Should().Be(opcion.PublicacionId);
@@ -250,7 +251,7 @@ public sealed partial class InboundAsignacionesContratoTecTests
         Recargar(cut).Find("button").Click();
         cut.Find(".plan").TextContent.Should().Contain("No hay requerimientos visibles");
         presupuesto.Reservado.Should().Be(esperado.Length);
-        LeerPdf(modulo.Invocations["prepararPdf"].Single().Arguments.Single()).Should().Equal(esperado);
+        LeerPdf(modulo.Argumentos.Single()).Should().Equal(esperado);
         var preparado = new PdfPreparado();
         lectura.SetResult(preparado);
         await pendiente;
@@ -260,6 +261,43 @@ public sealed partial class InboundAsignacionesContratoTecTests
         preparado.Nombre.Should().BeNull();
         copia.Pdf.Should().OnlyContain(b => b == 0);
         cut.FindAll(".plan [role=status]").Should().BeEmpty();
+    }
+
+    private ModuloPdf ConModuloDePdf()
+    {
+        var modulo = new ModuloPdf();
+        Services.AddSingleton<IJSRuntime>(new JsConModuloPdf(JSInterop.JSRuntime, modulo));
+        return modulo;
+    }
+
+    private sealed class JsConModuloPdf(IJSRuntime resto, ModuloPdf modulo) : IJSRuntime
+    {
+        public ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args) =>
+            InvokeAsync<TValue>(identifier, CancellationToken.None, args);
+
+        public ValueTask<TValue> InvokeAsync<TValue>(string identifier, CancellationToken cancellationToken, object?[]? args) =>
+            identifier == "import" && args is ["./js/descarga-pdf-unido.js"]
+                ? ValueTask.FromResult((TValue)(object)modulo)
+                : resto.InvokeAsync<TValue>(identifier, cancellationToken, args);
+    }
+
+    private sealed class ModuloPdf : IJSObjectReference
+    {
+        public TaskCompletionSource<IJSObjectReference> Lectura { get; } = new();
+        public List<object?> Argumentos { get; } = [];
+
+        public ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args) =>
+            InvokeAsync<TValue>(identifier, CancellationToken.None, args);
+
+        public async ValueTask<TValue> InvokeAsync<TValue>(string identifier, CancellationToken cancellationToken, object?[]? args)
+        {
+            if (identifier != "prepararPdf" || args is not [var referencia])
+                throw new InvalidOperationException(identifier);
+            Argumentos.Add(referencia);
+            return (TValue)await Lectura.Task;
+        }
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 
     private static byte[] CrearPdf()
