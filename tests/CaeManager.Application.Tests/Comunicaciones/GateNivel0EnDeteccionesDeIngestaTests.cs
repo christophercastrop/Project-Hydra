@@ -213,6 +213,38 @@ public class GateNivel0EnDeteccionesDeIngestaTests
         repositorio.Sugerencias.Should().ContainSingle().Which.Resumen.Should().Be(esperado);
     }
 
+    /// <summary>Un correo que se termina de procesar en otro intento conserva la sugerencia que ya tenía, sin repetir la consulta a la IA.</summary>
+    [Fact]
+    public async Task Repetir_un_correo_no_duplica_su_sugerencia_de_visita()
+    {
+        var mensaje = MensajeEntrante();
+        var repositorio = new SugerenciaVisitaCorreoRepositorioFalso();
+        SugerenciaVisitaCorreoService Con(IDeteccionVisitaCorreoService deteccion) => new(
+            new CentrosQueryContextEspia(CentroDelCliente()), deteccion, repositorio,
+            new InstruccionTratamientoIaFalsa(habilitada: true), new TenantActualFalso(TenantId),
+            new LoggerRecolector<SugerenciaVisitaCorreoService>());
+        await Con(new DeteccionVisitaFija("Visita")).ProcesarAsync(mensaje, ClienteId, CancellationToken.None);
+
+        await Con(new DeteccionVisitaQueLanzaSiSeInvoca()).ProcesarAsync(mensaje, ClienteId, CancellationToken.None);
+
+        repositorio.Sugerencias.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task Repetir_un_correo_devuelve_la_sugerencia_de_gestion_que_ya_tenia()
+    {
+        var centro = CentroDelCliente();
+        var trabajador = Trabajador.DeEmpresa(Guid.NewGuid(), "Ana", "Pérez", "12345678Z");
+        var mensaje = MensajeEntrante();
+        var guardada = new SugerenciaGestionCorreo(mensaje.Id, "Renovar un documento", 80);
+        // La detección lanza si se invoca.
+        var servicio = ServicioDeGestion(new CentrosQueryContextEspia(centro), true, new LoggerRecolector<SugerenciaGestionCorreoService>(),
+            new AsignacionesDePrueba(new Asignacion(trabajador.Id, centro.Id, DiaDeNegocio.Hoy())), new TrabajadoresDePrueba(trabajador),
+            new TiposDocumentoQueryContextConUno(), guardada: guardada);
+
+        (await servicio.ProcesarAsync(mensaje, ClienteId)).Sugerencia.Should().BeSameAs(guardada);
+    }
+
     /// <summary>Lo que devuelve el detector, sin pasar por la IA.</summary>
     private sealed class DeteccionVisitaFija(string resumenIa, Guid? centroId = null) : IDeteccionVisitaCorreoService
     {
@@ -342,13 +374,14 @@ public class GateNivel0EnDeteccionesDeIngestaTests
         ITrabajadoresQueryContext? trabajadores = null,
         ITiposDocumentoQueryContext? tiposDocumento = null,
         IDeteccionGestionCorreoService? deteccion = null,
-        bool? vigente = null) =>
+        bool? vigente = null,
+        SugerenciaGestionCorreo? guardada = null) =>
         new(centros,
             asignaciones ?? new AsignacionesQueryContextQueLanzaSiSeInvoca(),
             trabajadores ?? new TrabajadoresQueryContextQueLanzaSiSeInvoca(),
             tiposDocumento ?? new TiposDocumentoQueryContextQueLanzaSiSeInvoca(),
             deteccion ?? new DeteccionGestionQueLanzaSiSeInvoca(),
-            new SugerenciaGestionRepositorioQueLanzaSiSeInvoca(),
+            new SugerenciaGestionRepositorioQueLanzaSiSeInvoca(guardada),
             new InstruccionTratamientoIaFalsa(habilitada, vigente),
             new TenantActualFalso(TenantId),
             registro);
@@ -514,14 +547,19 @@ public class GateNivel0EnDeteccionesDeIngestaTests
         public Task<SugerenciaVisitaCorreo?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken = default) =>
             throw new InvalidOperationException("No hay sugerencia que leer en este flujo.");
 
+        public Task<bool> ExisteDelMensajeAsync(Guid mensajeId, CancellationToken cancellationToken = default) => Task.FromResult(false);
+
         public void Agregar(SugerenciaVisitaCorreo sugerencia) =>
             throw new InvalidOperationException("Sin detección no puede crearse ninguna sugerencia.");
     }
 
-    private sealed class SugerenciaGestionRepositorioQueLanzaSiSeInvoca : ISugerenciaGestionCorreoRepository
+    private sealed class SugerenciaGestionRepositorioQueLanzaSiSeInvoca(SugerenciaGestionCorreo? guardada = null) : ISugerenciaGestionCorreoRepository
     {
         public Task<SugerenciaGestionCorreo?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken = default) =>
             throw new InvalidOperationException("No hay sugerencia que leer en este flujo.");
+
+        public Task<SugerenciaGestionCorreo?> ObtenerDelMensajeAsync(Guid mensajeId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(guardada?.MensajeId == mensajeId ? guardada : null);
 
         public void Agregar(SugerenciaGestionCorreo sugerencia) =>
             throw new InvalidOperationException("Sin detección no puede crearse ninguna sugerencia.");

@@ -147,6 +147,12 @@
   <data name="FaltanArchivosDelCorreo" xml:space="preserve">
     <value>Faltan archivos de este correo: no se han podido guardar aquí. Ábrelo en el buzón o pide que te los envíen de nuevo.</value>
   </data>
+  <data name="CorreoSinCompletar" xml:space="preserve">
+    <value>Este correo no se ha terminado de procesar: pueden faltar participantes y propuestas. Revísalo tú antes de darlo por atendido.</value>
+  </data>
+  <data name="CorreoSinCompletarCierre" xml:space="preserve">
+    <value>Comprobar un correo que no se ha terminado de procesar</value>
+  </data>
   <data name="FaltanArchivosCierre" xml:space="preserve">
     <value>Comprobar los archivos que faltan de un correo</value>
   </data>

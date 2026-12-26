@@ -134,8 +134,15 @@ public interface IConversacionRepository
     Task<(Conversacion Conversacion, Mensaje Mensaje, IReadOnlyList<EntidadConTenant> Avisos)?> ObtenerConArchivosSinGuardarAsync(
         string mensajeExternoId, CancellationToken cancellationToken = default);
 
-    /// <summary>Retira avisos ya leídos, en la misma unidad de trabajo.</summary>
+    /// <summary>Retira avisos que ha devuelto este repositorio, en la misma unidad de trabajo. Otro tipo de entidad lanza.</summary>
     void RetirarAvisos(IEnumerable<EntidadConTenant> avisos);
+
+    /// <summary>Deja en el historial, con la fecha del correo, que no se terminó de procesar.</summary>
+    void AvisarDeCorreoSinCompletar(Mensaje mensaje);
+
+    /// <summary>El correo ya recibido con ese Id externo, en su conversación con mensajes y participantes, si tiene ese aviso; si no, null.</summary>
+    Task<(Conversacion Conversacion, Mensaje Mensaje, IReadOnlyList<EntidadConTenant> Avisos)?> ObtenerConCorreoSinCompletarAsync(
+        string mensajeExternoId, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Reserva el acuse automático de este buzón a este remitente, sin distinguir mayúsculas, y devuelve si la obtuvo:
