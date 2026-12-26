@@ -1,8 +1,9 @@
 namespace CaeManager.Application.Visitas.PaqueteDocumental;
 
 /// <summary>
-/// Genera un zip con la documentación vigente de la Empresa y de los
-/// Trabajadores de una Visita, y lo deja adjunto en un mensaje saliente
+/// Genera un zip con la documentación vigente de la Empresa del Centro, de los Trabajadores
+/// asistentes y de sus Empresas subcontratistas con Relación Empresarial vigente con la
+/// Empresa del Centro. Lo deja adjunto en un mensaje saliente
 /// automático dentro de la conversación de correo que originó la solicitud
 /// — cierra "cuando se programe una visita que no es por plataforma sino
 /// por correo se cree un ticket que adjunte automáticamente en un zip los
@@ -15,7 +16,8 @@ namespace CaeManager.Application.Visitas.PaqueteDocumental;
 /// <para>
 /// El zip sale hacia el Cliente empresarial, así que solo lleva documentos
 /// <b>vigentes</b> y <b>uno por titular y tipo</b> (el de emisión más reciente): ni vencidos
-/// ni copias repetidas. Un tipo del que solo hay copias vencidas no se envía y
+/// ni copias repetidas. «Vencido» es para el Centro de la Visita: si exige renovar un tipo
+/// antes, manda su plazo. Un tipo del que solo hay copias vencidas no se envía y
 /// queda registrado en el log. Detalle en <c>PaqueteDocumentalVisitaService</c>.
 /// </para>
 /// </summary>
@@ -78,7 +80,8 @@ public interface IPaqueteDocumentalVisitaService
     /// conversación. Lo usa la descarga manual de un Centro gestionado por correo (P1-X1).
     /// Decisión del 2026-12-07: la documentación de Trabajadores se limita a los vinculados a la Visita
     /// que cumplen la comprobación de Empresa del Centro (<see cref="TrabajadoresAdmisiblesEnVisita.DeLaEmpresa"/>),
-    /// con independencia de la Asignación de Cartera. Quien lo llame comprueba antes la autorización
+    /// con independencia de la Asignación de Cartera, y la de Empresa, a la Empresa del Centro y a las Subcontratas de esos
+    /// Trabajadores. Quien lo llame comprueba antes la autorización
     /// sobre la Visita, incluido el acceso de gestión al Centro. Registra el acceso a cada
     /// documento de <see cref="PaqueteDocumentalZip.Documentos"/> que sea sensible antes de devolver el paquete;
     /// si el registro falla, no lo devuelve. Null si no hay nada que empaquetar o el Centro no requiere
@@ -92,7 +95,18 @@ public interface IPaqueteDocumentalVisitaService
     /// </para>
     /// </summary>
     Task<PaqueteDocumentalZip?> ConstruirAsync(Guid visitaId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Lo que <see cref="ConstruirAsync"/> deja fuera por tener solo copias vencidas, también para el plazo del Centro de la
+    /// Visita, con la misma selección: quien envía el paquete lo ve antes (decisión de Chris, 2026-12-26: «dejar fuera y
+    /// señalar como vencido»). No abre archivos ni registra accesos. Quien lo llame comprueba antes la autorización sobre la
+    /// Visita, como en <see cref="ConstruirAsync"/>.
+    /// </summary>
+    Task<IReadOnlyList<VencidoFueraDelPaquete>> VencidosQueNoViajanAsync(Guid visitaId, CancellationToken cancellationToken = default);
 }
+
+/// <summary>Un Tipo que un titular solo tiene vencido, y por eso no viaja.</summary>
+public record VencidoFueraDelPaquete(string TipoDocumento, string Titular);
 
 /// <summary>Un documento que entró de verdad en el zip (su archivo se pudo abrir).</summary>
 public record DocumentoEnPaquete(Guid DocumentoId, Guid TipoDocumentoId);

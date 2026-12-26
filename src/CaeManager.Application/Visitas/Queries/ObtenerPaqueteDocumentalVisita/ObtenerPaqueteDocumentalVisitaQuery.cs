@@ -27,7 +27,7 @@ namespace CaeManager.Application.Visitas.Queries.ObtenerPaqueteDocumentalVisita;
 /// sobre el Centro, como <c>CrearVisita</c> (#889); fuera de alcance, lo mismo que una
 /// Visita inexistente. Decisión del 2026-12-07: se incluye la documentación de los Trabajadores
 /// vinculados a la Visita que cumplen la comprobación de Empresa del Centro, con independencia
-/// de la Asignación de Cartera sobre cada Trabajador. El filtro de consulta y RLS imponen
+/// de la Asignación de Cartera sobre cada Trabajador, y los documentos de Empresa de sus Subcontratas. El filtro de consulta y RLS imponen
 /// el aislamiento del Tenant propietario.
 /// </para>
 ///

@@ -320,6 +320,9 @@ public class CrearVisitaCommandTests : IAsyncLifetime
 
         public Task<PaqueteDocumentalZip?> ConstruirAsync(Guid visitaId, CancellationToken cancellationToken = default) =>
             Task.FromResult<PaqueteDocumentalZip?>(null);
+
+        public Task<IReadOnlyList<VencidoFueraDelPaquete>> VencidosQueNoViajanAsync(Guid visitaId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<VencidoFueraDelPaquete>>([]);
     }
 
     private class EvaluadorExpedienteDeMentira : IEvaluadorExpedienteVisitaService

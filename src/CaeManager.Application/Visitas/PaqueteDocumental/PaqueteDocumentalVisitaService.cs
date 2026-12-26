@@ -35,7 +35,13 @@ public class PaqueteDocumentalVisitaService(
 {
     private const string CambioDeDestino = "cambió de Cliente empresarial, de Empresa o de conexión desde que se autorizó";
 
-    private record TrabajadorNombreDto(string Nombre, string Apellidos);
+    private sealed record Asistente(Guid Id, Guid? SubcontrataId, string Nombre, string Apellidos);
+
+    /// <summary>Qué viajaría hoy y qué no, sin abrir ningún archivo.</summary>
+    private sealed record SeleccionDeVisita(
+        string CentroNombre, DateOnly FechaInicio, DateOnly FechaFin, int VinculadosExcluidos,
+        Dictionary<Guid, Asistente> Asistentes, Dictionary<Guid, string> RazonesSociales,
+        IReadOnlyList<ArmadoPaqueteDocumental.Candidato> Candidatos, ArmadoPaqueteDocumental.Seleccion Seleccion);
 
     /// <inheritdoc/>
     public async Task GenerarYEnviarAsync(Guid visitaId, DestinoPaqueteVisita destino, CancellationToken cancellationToken = default)
@@ -206,7 +212,36 @@ public class PaqueteDocumentalVisitaService(
     }
 
     /// <inheritdoc/>
-    public async Task<PaqueteDocumentalZip?> ConstruirAsync(Guid visitaId, CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyList<VencidoFueraDelPaquete>> VencidosQueNoViajanAsync(Guid visitaId, CancellationToken cancellationToken = default)
+    {
+        if (await SeleccionarAsync(visitaId, cancellationToken) is not { } deLaVisita)
+            return [];
+
+        // Una renuncia tampoco viaja, pero no es un vencimiento: la pantalla no puede decir de una persona que lo es.
+        var conCopia = deLaVisita.Candidatos.Where(c => !c.EsRenuncia)
+            .Select(c => (c.TrabajadorId, c.EmpresaId, c.TipoDocumentoId)).ToHashSet();
+        var vencidos = deLaVisita.Seleccion.SoloVencidos.Where(conCopia.Contains).ToList();
+        if (vencidos.Count == 0)
+            return [];
+
+        var tipoIds = vencidos.Select(v => v.TipoDocumentoId).Distinct().ToList();
+        var tipos = await tiposDocumentoContext.TiposDocumento
+            .Where(t => tipoIds.Contains(t.Id))
+            .Select(t => new { t.Id, t.Nombre })
+            .ToDictionaryAsync(t => t.Id, t => t.Nombre, cancellationToken);
+
+        return vencidos
+            .Select(v => new VencidoFueraDelPaquete(
+                tipos.GetValueOrDefault(v.TipoDocumentoId, string.Empty),
+                v.TrabajadorId is { } trabajadorId && deLaVisita.Asistentes.TryGetValue(trabajadorId, out var asistente)
+                    ? $"{asistente.Nombre} {asistente.Apellidos}"
+                    : deLaVisita.RazonesSociales.GetValueOrDefault(v.EmpresaId ?? Guid.Empty, string.Empty)))
+            .OrderBy(v => v.Titular, StringComparer.CurrentCulture).ThenBy(v => v.TipoDocumento, StringComparer.CurrentCulture)
+            .ToList();
+    }
+
+    /// <summary>La única selección: la usan el zip y el aviso de lo que se queda fuera, para que no puedan discrepar.</summary>
+    private async Task<SeleccionDeVisita?> SeleccionarAsync(Guid visitaId, CancellationToken cancellationToken)
     {
         var visita = await visitasContext.Visitas
             .Where(v => v.Id == visitaId)
@@ -238,22 +273,51 @@ public class PaqueteDocumentalVisitaService(
 
         // Decisión del 2026-12-07: el vínculo con la Visita define quién asiste, con independencia
         // de la Asignación de Cartera. Se conserva la comprobación de Empresa para cada vinculado.
-        List<Guid> trabajadorIds = trabajadorIdsDeLaVisita.Count == 0
+        Dictionary<Guid, Asistente> asistentes = trabajadorIdsDeLaVisita.Count == 0
             ? []
             : await trabajadoresContext.Trabajadores
                 .Where(t => trabajadorIdsDeLaVisita.Contains(t.Id))
                 .DeLaEmpresa(centro.EmpresaId, empresasContext)
-                .Select(t => t.Id)
-                .ToListAsync(cancellationToken);
-        if (trabajadorIds.Count < trabajadorIdsDeLaVisita.Count)
-            logger.LogWarning(
-                "Visita {VisitaId}: {Cantidad} trabajador(es) quedan fuera del paquete documental por no cumplir la comprobación de Empresa de la Visita.",
-                visitaId, trabajadorIdsDeLaVisita.Count - trabajadorIds.Count);
+                .Select(t => new Asistente(t.Id, t.SubcontrataId, t.Nombre, t.Apellidos))
+                .ToDictionaryAsync(t => t.Id, cancellationToken);
+
+        var trabajadorIds = asistentes.Keys.ToList();
+        var empresasDeLaVisita = asistentes.Values.Select(t => t.SubcontrataId).OfType<Guid>()
+            .Append(centro.EmpresaId).Distinct().ToList();
+        var razonesSociales = await empresasContext.Empresas
+            .Where(e => empresasDeLaVisita.Contains(e.Id))
+            .Select(e => new { e.Id, e.RazonSocial })
+            .ToDictionaryAsync(e => e.Id, e => e.RazonSocial, cancellationToken);
+        var empresaIds = razonesSociales.Keys.ToList();
 
         var candidatos = await documentosContext.Documentos.Operativos()
-            .Where(d => d.ArchivoUrl != null && (d.EmpresaId == centro.EmpresaId || (d.TrabajadorId != null && trabajadorIds.Contains(d.TrabajadorId.Value))))
-            .Select(d => new ArmadoPaqueteDocumental.Candidato(d.Id, d.TrabajadorId, d.TipoDocumentoId, d.ArchivoUrl!, d.FechaEmision, d.EstadoVigencia, d.FechaVencimiento, d.CreadoEnUtc, d.EsRenuncia))
+            .Where(d => d.ArchivoUrl != null
+                && ((d.EmpresaId != null && empresaIds.Contains(d.EmpresaId.Value) && d.TrabajadorId == null && d.VehiculoId == null)
+                    || (d.TrabajadorId != null && trabajadorIds.Contains(d.TrabajadorId.Value))))
+            .Select(d => new ArmadoPaqueteDocumental.Candidato(
+                d.Id, d.TrabajadorId, d.EmpresaId, d.TipoDocumentoId, d.ArchivoUrl!, d.FechaEmision, d.EstadoVigencia, d.FechaVencimiento, d.CreadoEnUtc, d.EsRenuncia))
             .ToListAsync(cancellationToken);
+
+        var hoy = DiaDeNegocio.Hoy();
+        return new SeleccionDeVisita(
+            centro.Nombre, visita.FechaInicio, visita.FechaFin, trabajadorIdsDeLaVisita.Count - asistentes.Count,
+            asistentes, razonesSociales, candidatos,
+            ArmadoPaqueteDocumental.Seleccionar(await ConElPlazoDelCentroAsync(candidatos, centro.Id, hoy, cancellationToken), hoy));
+    }
+
+    /// <inheritdoc/>
+    public async Task<PaqueteDocumentalZip?> ConstruirAsync(Guid visitaId, CancellationToken cancellationToken = default)
+    {
+        if (await SeleccionarAsync(visitaId, cancellationToken) is not { } deLaVisita)
+            return null;
+
+        var (asistentes, razonesSociales, candidatos, seleccion) =
+            (deLaVisita.Asistentes, deLaVisita.RazonesSociales, deLaVisita.Candidatos, deLaVisita.Seleccion);
+
+        if (deLaVisita.VinculadosExcluidos > 0)
+            logger.LogWarning(
+                "Visita {VisitaId}: {Cantidad} trabajador(es) quedan fuera del paquete documental por no cumplir la comprobación de Empresa de la Visita.",
+                visitaId, deLaVisita.VinculadosExcluidos);
 
         if (candidatos.Count == 0)
         {
@@ -261,7 +325,6 @@ public class PaqueteDocumentalVisitaService(
             return null;
         }
 
-        var seleccion = ArmadoPaqueteDocumental.Seleccionar(candidatos, DiaDeNegocio.Hoy());
         var gruposAEnviar = seleccion.Enviar;
 
         if (seleccion.SoloVencidos.Count > 0)
@@ -273,7 +336,7 @@ public class PaqueteDocumentalVisitaService(
                 "Visita {VisitaId}: {Cantidad} documento(s) del paquete documental no se envían porque solo existen copias vencidas (tipo/titular): {Omitidos}.",
                 visitaId,
                 seleccion.SoloVencidos.Count,
-                string.Join(", ", seleccion.SoloVencidos.Select(o => $"{o.TipoDocumentoId}/{(o.TrabajadorId is { } t ? t.ToString() : "empresa")}")));
+                string.Join(", ", seleccion.SoloVencidos.Select(o => $"{o.TipoDocumentoId}/{o.TrabajadorId ?? o.EmpresaId}")));
         }
 
         if (gruposAEnviar.Count == 0)
@@ -292,17 +355,7 @@ public class PaqueteDocumentalVisitaService(
             .Select(t => new { t.Id, t.Nombre })
             .ToDictionaryAsync(t => t.Id, t => t.Nombre, cancellationToken);
 
-        var empresa = await empresasContext.Empresas
-            .Where(e => e.Id == centro.EmpresaId)
-            .Select(e => new { e.RazonSocial })
-            .FirstOrDefaultAsync(cancellationToken);
-
-        var trabajadoresPorId = await trabajadoresContext.Trabajadores
-            .Where(t => trabajadorIds.Contains(t.Id))
-            .Select(t => new { t.Id, t.Nombre, t.Apellidos })
-            .ToDictionaryAsync(t => t.Id, t => new TrabajadorNombreDto(t.Nombre, t.Apellidos), cancellationToken);
-
-        var zip = await ConstruirZipAsync(gruposAEnviar, nombresTipoDocumento, empresa?.RazonSocial, trabajadoresPorId, cancellationToken);
+        var zip = await ConstruirZipAsync(gruposAEnviar, nombresTipoDocumento, razonesSociales, asistentes, cancellationToken);
         if (zip is null) return null; // ningún archivo pudo abrirse — no tiene sentido ofrecer un zip vacío.
         var (zipBytes, incluidos) = zip.Value;
 
@@ -320,18 +373,47 @@ public class PaqueteDocumentalVisitaService(
                 "Visita {VisitaId}: {Cantidad} documento(s) del paquete documental se envían sin vigencia confirmada (tipo/titular): {SinConfirmar}.",
                 visitaId,
                 sinConfirmarEnviados.Count,
-                string.Join(", ", sinConfirmarEnviados.Select(o => $"{o.TipoDocumentoId}/{(o.TrabajadorId is { } t ? t.ToString() : "empresa")}")));
+                string.Join(", ", sinConfirmarEnviados.Select(o => $"{o.TipoDocumentoId}/{o.TrabajadorId ?? o.EmpresaId}")));
         }
 
-        var nombreZip = $"documentacion-visita-{centro.Nombre.Replace(' ', '-')}-{visita.FechaInicio:yyyyMMdd}.zip";
+        var nombreZip = $"documentacion-visita-{deLaVisita.CentroNombre.Replace(' ', '-')}-{deLaVisita.FechaInicio:yyyyMMdd}.zip";
         // DEC-36: solo los documentos incorporados cuentan como aperturas. El registro es
         // obligatorio antes de poner el paquete a disposición de cualquiera de las dos vías.
         foreach (var documento in incluidos)
             await registroAcceso.RegistrarSiSensibleAsync(documento.DocumentoId, TipoAccesoDocumentoSensible.Apertura, cancellationToken);
 
-        return new PaqueteDocumentalZip(nombreZip, zipBytes, incluidos, centro.Nombre, visita.FechaInicio, visita.FechaFin);
+        return new PaqueteDocumentalZip(nombreZip, zipBytes, incluidos, deLaVisita.CentroNombre, deLaVisita.FechaInicio, deLaVisita.FechaFin);
     }
 
+    /// <summary>
+    /// Marca como vencido lo que ya lo está para el Centro de la Visita (decisión de Chris, 2026-12-26): si ese Centro
+    /// exige renovar el Tipo antes, no viaja, aunque el Documento siga vigente o valga en otro
+    /// Centro. La fecha la decide <see cref="ReglaBloqueoDeAcceso.VencimientoEfectivo"/>, la misma que el acceso,
+    /// sin la tolerancia: el paquete nunca lleva vencidos.
+    /// Lo que sigue valiendo conserva su vigencia: entre copias válidas se elige como siempre. Un Tipo excluido en el Centro
+    /// no acorta nada, aunque su fila conserve la periodicidad.
+    /// </summary>
+    private async Task<IReadOnlyList<ArmadoPaqueteDocumental.Candidato>> ConElPlazoDelCentroAsync(
+        IReadOnlyList<ArmadoPaqueteDocumental.Candidato> candidatos, Guid centroId, DateOnly hoy, CancellationToken cancellationToken)
+    {
+        var periodicidades = await tiposDocumentoContext.TiposDocumentoCentros
+            .Where(tc => tc.CentroId == centroId && tc.Incluido && tc.PeriodicidadEspecialMeses != null)
+            .Select(tc => new { tc.TipoDocumentoId, tc.PeriodicidadEspecialMeses })
+            .ToDictionaryAsync(tc => tc.TipoDocumentoId, tc => tc.PeriodicidadEspecialMeses, cancellationToken);
+
+        return candidatos
+            .Select(c =>
+            {
+                if (!periodicidades.TryGetValue(c.TipoDocumentoId, out var meses))
+                    return c;
+
+                var documento = new DocumentoParaAcceso(VigenciaDocumento.Rehidratar(c.EstadoVigencia, c.FechaVencimiento), c.FechaEmision);
+                return ReglaBloqueoDeAcceso.VencimientoEfectivo(documento, meses) is { } vence && vence < hoy
+                    ? c with { EstadoVigencia = EstadoVigenciaDocumento.VenceEnFecha, FechaVencimiento = vence }
+                    : c;
+            })
+            .ToList();
+    }
 
     /// <summary>
     /// La regla de selección (vigentes, uno por titular y tipo, el de emisión más reciente, nunca vencidos) y el armado del
@@ -343,18 +425,21 @@ public class PaqueteDocumentalVisitaService(
     private async Task<(byte[] Bytes, IReadOnlyList<DocumentoEnPaquete> Documentos)?> ConstruirZipAsync(
         IReadOnlyList<IReadOnlyList<ArmadoPaqueteDocumental.Copia>> grupos,
         IReadOnlyDictionary<Guid, string> nombresTipoDocumento,
-        string? razonSocialEmpresa,
-        IReadOnlyDictionary<Guid, TrabajadorNombreDto> trabajadoresPorId,
+        IReadOnlyDictionary<Guid, string> razonesSociales,
+        IReadOnlyDictionary<Guid, Asistente> asistentes,
         CancellationToken cancellationToken)
     {
         var zip = await ArmadoPaqueteDocumental.ConstruirZipAsync(grupos, documento =>
         {
             var tipoNombre = nombresTipoDocumento.GetValueOrDefault(documento.TipoDocumentoId, "Documento");
-            var carpeta = documento.TrabajadorId is not null ? "Trabajadores" : "Empresa";
-            var titular = documento.TrabajadorId is not null && trabajadoresPorId.TryGetValue(documento.TrabajadorId.Value, out var trabajador)
-                ? $"{trabajador.Nombre} {trabajador.Apellidos}"
-                : razonSocialEmpresa ?? "Empresa";
-            return (carpeta, $"{tipoNombre} - {titular}");
+            if (documento.TrabajadorId is { } trabajadorId)
+            {
+                var trabajador = asistentes[trabajadorId];
+                return ("Trabajadores", $"{tipoNombre} - {trabajador.Nombre} {trabajador.Apellidos}");
+            }
+
+            var empresa = documento.EmpresaId is { } empresaId ? razonesSociales[empresaId] : "Empresa";
+            return ("Empresa", $"{tipoNombre} - {empresa}");
         }, almacenamiento, logger, cancellationToken, MaximoBytesZip);
 
         if (zip is null) return null;

@@ -975,6 +975,21 @@ public partial class Visitas : CaeManager.Web.Components.PaginaInteractiva
     private static string TextoSolicitudParaCopiar(SolicitudAccesoCorreoDto solicitud) =>
         solicitud.Asunto + "\n\n" + solicitud.Cuerpo;
 
+    /// <summary>
+    /// Lo que el paquete no lleva, para decirlo donde se envía o se descarga: las personas que no admite y los documentos
+    /// vencidos. Null si viaja todo.
+    /// </summary>
+    internal static string? AvisoFueraDelPaquete(
+        SolicitudAccesoCorreoDto? solicitud, Microsoft.Extensions.Localization.IStringLocalizer<Recursos.TextosVisitas> textos)
+    {
+        List<string> avisos = [];
+        if (solicitud?.PersonasFueraDelPaquete is { Count: > 0 } personas)
+            avisos.Add(textos["PaquetePersonasFuera", string.Join("; ", personas)].Value);
+        if (solicitud?.VencidosFueraDelPaquete is { Count: > 0 } vencidos)
+            avisos.Add(textos["PaqueteVencidosFuera", string.Join("; ", vencidos.Select(v => $"{v.TipoDocumento} - {v.Titular}"))].Value);
+        return avisos.Count == 0 ? null : string.Join(" ", avisos);
+    }
+
     private static string RutaPaqueteDocumental(Guid visitaId) => $"/visitas/{visitaId}/paquete-documental.zip";
 
     /// <summary>
@@ -985,7 +1000,7 @@ public partial class Visitas : CaeManager.Web.Components.PaginaInteractiva
     /// </summary>
     private async Task AbrirEnviarPaquetePorCorreoAsync()
     {
-        if (_detalle is not { } detalle || _solicitudCorreo is not { } solicitud || _preparandoEnvioPaquete)
+        if (_detalle is not { } detalle || _solicitudCorreo is null || _preparandoEnvioPaquete)
             return;
 
         var carga = _cargaDetalle;
@@ -1011,6 +1026,16 @@ public partial class Visitas : CaeManager.Web.Components.PaginaInteractiva
                 return;
             }
 
+            // Lo que se queda fuera y a quién nombra el correo pueden haber cambiado desde que se abrió la ficha: se releen con el ZIP.
+            var solicitud = await Mediator.Send(new ObtenerSolicitudAccesoCorreoQuery(detalle.Id));
+            if (carga != _cargaDetalle) return;
+            if (solicitud.EsFallido)
+            {
+                _avisoEnvioPaquete = solicitud.Error.Mensaje;
+                return;
+            }
+
+            _solicitudCorreo = solicitud.Valor;
             _adjuntoPaquete = new AdjuntoParaEnviarDto(paquete.NombreArchivo, "application/zip", paquete.Contenido);
             _visitaDelPaquete = (detalle.Id, detalle.Version);
             _composerPaqueteVisible = true;

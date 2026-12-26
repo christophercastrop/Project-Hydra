@@ -26,11 +26,11 @@ internal static class ArmadoPaqueteDocumental
 
     /// <summary>Un Documento operativo con archivo que puede viajar.</summary>
     internal sealed record Candidato(
-        Guid Id, Guid? TrabajadorId, Guid TipoDocumentoId, string ArchivoUrl, DateOnly FechaEmision,
+        Guid Id, Guid? TrabajadorId, Guid? EmpresaId, Guid TipoDocumentoId, string ArchivoUrl, DateOnly FechaEmision,
         EstadoVigenciaDocumento EstadoVigencia, DateOnly? FechaVencimiento, DateTime CreadoEnUtc, bool EsRenuncia);
 
     /// <summary>Una copia vigente de un (titular, tipo), en orden de preferencia dentro de su grupo.</summary>
-    internal sealed record Copia(Guid Id, Guid? TrabajadorId, Guid TipoDocumentoId, string ArchivoUrl);
+    internal sealed record Copia(Guid Id, Guid? TrabajadorId, Guid TipoDocumentoId, string ArchivoUrl, Guid? EmpresaId = null);
 
     /// <summary>
     /// Un grupo por (titular, tipo) con al menos una copia no vencida —sus copias en orden de preferencia, de las que viajará
@@ -38,7 +38,7 @@ internal static class ArmadoPaqueteDocumental
     /// </summary>
     internal sealed record Seleccion(
         IReadOnlyList<IReadOnlyList<Copia>> Enviar,
-        IReadOnlyList<(Guid? TrabajadorId, Guid TipoDocumentoId)> SoloVencidos);
+        IReadOnlyList<(Guid? TrabajadorId, Guid? EmpresaId, Guid TipoDocumentoId)> SoloVencidos);
 
     /// <summary>
     /// Reglas del propietario (2026-09-20 y precisión del 2026-10-01): al Cliente empresarial se le envían los documentos
@@ -69,9 +69,9 @@ internal static class ArmadoPaqueteDocumental
     internal static Seleccion Seleccionar(IReadOnlyList<Candidato> candidatos, DateOnly hoy)
     {
         var enviar = new List<IReadOnlyList<Copia>>();
-        var soloVencidos = new List<(Guid? TrabajadorId, Guid TipoDocumentoId)>();
+        var soloVencidos = new List<(Guid? TrabajadorId, Guid? EmpresaId, Guid TipoDocumentoId)>();
 
-        foreach (var grupo in candidatos.GroupBy(d => (d.TrabajadorId, d.TipoDocumentoId)))
+        foreach (var grupo in candidatos.GroupBy(d => (d.TrabajadorId, d.EmpresaId, d.TipoDocumentoId)))
         {
             // El documento efectivo del grupo (entre los que tienen archivo: si el efectivo de las pantallas no lo tiene, viaja
             // el siguiente) es el primero (DocumentoEfectivo, el mismo orden que el estado y el cumplimiento) y solo viaja si es
@@ -88,7 +88,7 @@ internal static class ArmadoPaqueteDocumental
                 continue;
             }
 
-            enviar.Add(vigentes.Select(d => new Copia(d.Id, d.TrabajadorId, d.TipoDocumentoId, d.ArchivoUrl)).ToList());
+            enviar.Add(vigentes.Select(d => new Copia(d.Id, d.TrabajadorId, d.TipoDocumentoId, d.ArchivoUrl, d.EmpresaId)).ToList());
         }
 
         return new Seleccion(enviar, soloVencidos);

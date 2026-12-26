@@ -79,8 +79,14 @@ public partial class VisitaDetalle : CaeManager.Web.Components.PaginaInteractiva
                 item.TrabajadorId is null ? documentacion.EmpresaId : null) ?? Task.CompletedTask
             : Task.CompletedTask;
 
-    private Task DocumentoGuardadoAsync() =>
-        CompruebaDocumentacion ? CargarDocumentacionAsync() : Task.CompletedTask;
+    private async Task DocumentoGuardadoAsync()
+    {
+        if (CompruebaDocumentacion)
+            await CargarDocumentacionAsync();
+        // Lo que se acaba de renovar puede entrar ya en el paquete.
+        if (EsPorCorreo)
+            await CargarSolicitudCorreoAsync(_cargaDetalle);
+    }
 
     /// <summary>
     /// Visita que esta instancia tiene cargada: Blazor reutiliza la instancia al pasar de una
@@ -348,6 +354,10 @@ public partial class VisitaDetalle : CaeManager.Web.Components.PaginaInteractiva
         }
     }
 
+    /// <summary>Consta que el paquete lo lleva todo. Con la solicitud sin cargar, fallida o releyéndose no consta.</summary>
+    private bool PaqueteViajaEntero =>
+        !_cargandoSolicitudCorreo && _solicitudCorreo is not null && Visitas.AvisoFueraDelPaquete(_solicitudCorreo, Textos) is null;
+
     private async Task CargarSolicitudCorreoAsync(int carga)
     {
         _cargandoSolicitudCorreo = true;
@@ -356,15 +366,14 @@ public partial class VisitaDetalle : CaeManager.Web.Components.PaginaInteractiva
             var resultado = await Mediator.Send(new ObtenerSolicitudAccesoCorreoQuery(VisitaId));
             if (carga != _cargaDetalle) return;
 
-            if (resultado.EsFallido)
-                _errorSolicitudCorreo = resultado.Error.Mensaje;
-            else
-                _solicitudCorreo = resultado.Valor;
+            // Al releerla tras guardar un documento, un fallo no deja a la vista la anterior.
+            _errorSolicitudCorreo = resultado.EsFallido ? resultado.Error.Mensaje : null;
+            _solicitudCorreo = resultado.EsFallido ? null : resultado.Valor;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             if (carga == _cargaDetalle)
-                _errorSolicitudCorreo = null;
+                (_solicitudCorreo, _errorSolicitudCorreo) = (null, null);
         }
         finally
         {
@@ -626,6 +635,16 @@ public partial class VisitaDetalle : CaeManager.Web.Components.PaginaInteractiva
                 return;
             }
 
+            // Lo que se queda fuera y a quién nombra el correo pueden haber cambiado desde que se abrió la ficha: se releen con el ZIP.
+            var solicitud = await Mediator.Send(new ObtenerSolicitudAccesoCorreoQuery(detalle.Id));
+            if (carga != _cargaDetalle) return;
+            if (solicitud.EsFallido)
+            {
+                AvisarDelEnvio(solicitud.Error.Mensaje);
+                return;
+            }
+
+            _solicitudCorreo = solicitud.Valor;
             _adjuntoPaquete = new AdjuntoParaEnviarDto(paquete.NombreArchivo, "application/zip", paquete.Contenido);
             _visitaDelPaquete = (detalle.Id, detalle.Version);
             _composerPaqueteVisible = true;
