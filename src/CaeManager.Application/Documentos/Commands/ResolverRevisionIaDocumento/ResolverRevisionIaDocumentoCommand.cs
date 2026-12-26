@@ -1,5 +1,6 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Documentos;
+using CaeManager.Application.Documentos.Commands.AplicarDeteccionIaDocumento;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
@@ -17,9 +18,12 @@ namespace CaeManager.Application.Documentos.Commands.ResolverRevisionIaDocumento
 /// AuditoriaExtraccionIa ligada al Documento sin decisión todavía, queda
 /// registrada como <see cref="DecisionHumanaIa.DescartadaManual"/>
 /// (MACRO_PLAN § 6.6, "¿qué hizo la IA y quién lo confirmó?").
+///
+/// Un Documento ya sustituido también se puede descartar: es la única salida de su revisión.
 /// </summary>
+/// <param name="VersionMostrada">Si se envía, solo se descarta la lectura que se estaba viendo.</param>
 [AreaDelEncargo("Documentos")]
-public record ResolverRevisionIaDocumentoCommand(Guid RevisionId) : ICommand;
+public record ResolverRevisionIaDocumentoCommand(Guid RevisionId, VersionLecturaIa? VersionMostrada = null) : ICommand;
 
 public class ResolverRevisionIaDocumentoCommandHandler(
     IRevisionIaDocumentoRepository revisionRepositorio,
@@ -39,7 +43,7 @@ public class ResolverRevisionIaDocumentoCommandHandler(
 
         var propietario = await dbContext.Documentos
             .Where(d => d.Id == revision.DocumentoId)
-            .Select(d => new { d.TrabajadorId, d.EmpresaId, d.ClienteId, d.VehiculoId, d.ProyectoId })
+            .Select(d => new { d.TrabajadorId, d.EmpresaId, d.ClienteId, d.VehiculoId, d.ProyectoId, d.Version })
             .FirstOrDefaultAsync(cancellationToken);
 
         // Como en la cola de Revisión IA: visibilidad por cartera para Documentos de Trabajador
@@ -56,6 +60,10 @@ public class ResolverRevisionIaDocumentoCommandHandler(
         // Tras el alcance: fuera de cartera, «ya resuelta» revelaría que la revisión existe y su estado.
         if (revision.Resuelta)
             return Result.Fallo(Error.Crear("RevisionIa.YaResuelta", "Esta revisión ya fue gestionada."));
+
+        // Visible implica que el Documento existe.
+        if (request.VersionMostrada?.Comprobar(revision, propietario!.Version) is { } cambiado)
+            return Result.Fallo(cambiado);
 
         var usuarioId = await currentUserService.ObtenerUsuarioActualIdAsync();
         if (usuarioId is null)
