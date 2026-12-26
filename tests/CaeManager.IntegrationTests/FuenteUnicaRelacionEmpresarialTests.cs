@@ -934,7 +934,8 @@ public class FuenteUnicaRelacionEmpresarialTests : IAsyncLifetime
             new CentroRepository(contexto),
             new TrabajadorRepository(contexto),
             contexto, contexto, contexto, new OperacionImportacionRepository(contexto),
-            new AutorizacionEscrituraEfectivaFalsa(), new AlcanceDatosServiceFalso(), new LimiteEmpresaPropiaSinAplicar());
+            new AutorizacionEscrituraEfectivaFalsa(), new AlcanceDatosServiceFalso(), new LimiteEmpresaPropiaSinAplicar(),
+            new CaeManager.Application.Centros.RequisitosMinimosDeCentro(contexto, new TipoDocumentoCentroRepository(contexto)));
 
         var resultado = await handler.Handle(new EjecutarImportacionCombinadaCommand(plan, ReemplazarExistentes: false), CancellationToken.None);
         return resultado.Valor;

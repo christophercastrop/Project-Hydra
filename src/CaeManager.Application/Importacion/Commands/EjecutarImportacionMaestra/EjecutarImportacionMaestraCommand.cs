@@ -195,7 +195,8 @@ public class EjecutarImportacionMaestraCommandHandler(
     ISerializacionAltasAcreditacionEmpresa serializacionAltas,
     IHistorialImportacionRepository historialRepositorio,
     ICurrentUserService usuarioActual,
-    ILimiteEmpresaPropia limiteEmpresaPropia)
+    ILimiteEmpresaPropia limiteEmpresaPropia,
+    IRequisitosMinimosDeCentro requisitosMinimos)
     : IRequestHandler<EjecutarImportacionMaestraCommand, Result<ResultadoImportacionMaestraDto>>,
       IRequestHandler<PrevisualizarImportacionMaestraCommand, Result<ResultadoImportacionMaestraDto>>
 {
@@ -338,6 +339,7 @@ public class EjecutarImportacionMaestraCommandHandler(
         if (marca is not null) operacionImportacionRepositorio.Agregar(marca);
 
         var omitidos = new List<ItemImportacionDto>();
+        var advertencias = new List<ItemImportacionDto>();
         var sobrescritos = new List<ValorPrevioDto>();
         var rellenados = new List<CampoRellenadoDto>();
         // Cada alta, actualización y Relación Empresarial, con su clave natural: identifica lo que hay detrás de cada cifra.
@@ -616,6 +618,7 @@ public class EjecutarImportacionMaestraCommandHandler(
         var centrosPorClave = CatalogoPorNombre<Centro>.De(
             await centroRepositorio.ListarActualizadosAsync(cancellationToken), c => ClaveCentro(c.ClienteId, c.Nombre), c => c);
         var centrosCreados = 0;
+        var idsDeCentrosCreados = new List<Guid>();
         var centrosActualizados = 0;
         var centrosQueVuelvenAGestionCae = new List<Centro>();
 
@@ -697,7 +700,11 @@ public class EjecutarImportacionMaestraCommandHandler(
             {
                 var centro = new Centro(cliente.Id, gestionada.Id, fila.Nombre, fila.CodigoCentro, fila.Direccion, fila.Contacto, fila.ContratoVigenteHasta);
                 if (fila.SinGestionCae) centro.EstablecerGestionCae(ModalidadGestionCae.SinGestionCae);
-                if (escribir) centroRepositorio.Agregar(centro);
+                if (escribir)
+                {
+                    centroRepositorio.Agregar(centro);
+                    idsDeCentrosCreados.Add(centro.Id);
+                }
                 centrosPorClave.Agregar(ClaveCentro(cliente.Id, fila.Nombre), centro);
                 centrosCreados++;
                 Escrita(EscrituraImportacionDto.Alta, HojaCentros, fila.Fila, ClaveNaturalCentro(fila));
@@ -752,18 +759,40 @@ public class EjecutarImportacionMaestraCommandHandler(
                 var telefono = Texto(HojaTrabajadores, fila.Fila, "Teléfono", existente.Telefono, fila.Telefono);
                 var puesto = Texto(HojaTrabajadores, fila.Fila, "Categoría / Puesto", existente.Puesto, fila.Puesto);
                 var observaciones = Texto(HojaTrabajadores, fila.Fila, "Observaciones", existente.Observaciones, fila.Observaciones);
+                var tipo = existente.TipoContratacion;
+                if (reemplazar && tipo != fila.TipoContratacion)
+                {
+                    sobrescritos.Add(new ValorPrevioDto(HojaTrabajadores, fila.Fila, RotulosTipoContratacion.Campo,
+                        RotulosTipoContratacion.De(tipo), RotulosTipoContratacion.De(fila.TipoContratacion)));
+                    tipo = fila.TipoContratacion;
+                }
+                else if (tipo != fila.TipoContratacion)
+                {
+                    // Nunca está vacío, así que «Completar» no lo cambia: sin aviso, el dato del archivo se perdería en silencio.
+                    advertencias.Add(new(HojaTrabajadores, fila.Fila, descripcion,
+                        $"El archivo dice «{RotulosTipoContratacion.De(fila.TipoContratacion)}» en «{RotulosTipoContratacion.Campo}» y el Trabajador tiene «{RotulosTipoContratacion.De(tipo)}»: se conserva el que tiene."));
+                }
 
                 if (nombre != existente.Nombre || apellidos != existente.Apellidos || nacimiento != existente.FechaNacimiento
                     || email != existente.Email || telefono != existente.Telefono || puesto != existente.Puesto
-                    || observaciones != existente.Observaciones)
+                    || observaciones != existente.Observaciones || tipo != existente.TipoContratacion)
                 {
                     string? telefonoPersistido = null;
                     var cambioReal = false;
+                    var tipo0 = existente.TipoContratacion;
                     var (nombre0, apellidos0, nacimiento0, email0, observaciones0, telefono0, puesto0) =
                         (existente.Nombre, existente.Apellidos, existente.FechaNacimiento, existente.Email, existente.Observaciones, existente.Telefono, existente.Puesto);
                     if (IntentarActualizar(
-                            () => existente.Actualizar(nombre, apellidos, nacimiento, email, observaciones, existente.Alias, telefono, puesto),
-                            () => existente.Actualizar(nombre0, apellidos0, nacimiento0, email0, observaciones0, existente.Alias, telefono0, puesto0),
+                            () =>
+                            {
+                                existente.Actualizar(nombre, apellidos, nacimiento, email, observaciones, existente.Alias, telefono, puesto);
+                                existente.CambiarTipoContratacion(tipo);
+                            },
+                            () =>
+                            {
+                                existente.Actualizar(nombre0, apellidos0, nacimiento0, email0, observaciones0, existente.Alias, telefono0, puesto0);
+                                existente.CambiarTipoContratacion(tipo0);
+                            },
                             out var error,
                             // El dominio normaliza el teléfono: N14 informa el valor realmente persistido, no el de la celda.
                             trasAplicar: () =>
@@ -772,7 +801,7 @@ public class EjecutarImportacionMaestraCommandHandler(
                                 cambioReal = existente.Nombre != nombre0 || existente.Apellidos != apellidos0
                                     || existente.FechaNacimiento != nacimiento0 || existente.Email != email0
                                     || existente.Puesto != puesto0 || existente.Observaciones != observaciones0
-                                    || telefonoPersistido != telefono0;
+                                    || existente.TipoContratacion != tipo0 || telefonoPersistido != telefono0;
                             }))
                     {
                         AjustarTelefonoSobrescrito(fila.Fila, sobrescritosAntes, telefono0, telefonoPersistido);
@@ -795,6 +824,7 @@ public class EjecutarImportacionMaestraCommandHandler(
             {
                 var trabajador = Trabajador.DeEmpresa(empresa.Id, fila.Nombre, fila.Apellidos, fila.Identidad, fila.FechaNacimiento,
                     fila.Email, fila.Observaciones, alias: null, fila.Telefono, fila.Puesto);
+                trabajador.CambiarTipoContratacion(fila.TipoContratacion);
                 if (escribir) trabajadorRepositorio.Agregar(trabajador);
                 trabajadoresPorIdentidad[fila.Identidad] = trabajador;
                 trabajadoresCreados++;
@@ -813,7 +843,7 @@ public class EjecutarImportacionMaestraCommandHandler(
         var resultado = new ResultadoImportacionMaestraDto(
             empresasCreadas, empresasActualizadas, clientesCreados, clientesActualizados, relacionesCreadas,
             centrosCreados, centrosActualizados, trabajadoresCreados, trabajadoresActualizados, rellenados.Count,
-            sobrescritos, plan.Advertencias, [.. plan.Omitidos, .. omitidos])
+            sobrescritos, [.. plan.Advertencias, .. advertencias], [.. plan.Omitidos, .. omitidos])
         {
             DetalleCamposRellenados = rellenados,
             DetalleEscrituras = escrituras
@@ -828,6 +858,8 @@ public class EjecutarImportacionMaestraCommandHandler(
             operacionImportacionRepositorio.DescartarPendientes();
             return Result.Fallo<ResultadoImportacionMaestraDto>(ErroresImportacionMaestra.VistaPreviaCambiada);
         }
+
+        await requisitosMinimos.AgregarAsync(idsDeCentrosCreados, cancellationToken);
 
         // Un Centro que vuelve a gestión CAE: sus accesos de plataforma reciben los Documentos de Empresa que exige
         // (regla A-1), en el mismo guardado. Solo los de Empresa: los Documentos de Trabajador no cambian.

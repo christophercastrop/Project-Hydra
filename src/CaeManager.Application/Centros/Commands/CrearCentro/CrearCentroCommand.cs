@@ -1,10 +1,8 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Empresas;
 using CaeManager.Application.Tenants.Encargo;
-using CaeManager.Application.TiposDocumento;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Common;
-using CaeManager.Domain.Documentos;
 using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -45,39 +43,9 @@ public class CrearCentroCommandValidator : AbstractValidator<CrearCentroCommand>
 
 public class CrearCentroCommandHandler(
     ICentroRepository repositorio, IEmpresasQueryContext empresasContext,
-    ITiposDocumentoQueryContext tiposDocumentoContext, ITipoDocumentoCentroRepository tipoDocumentoCentroRepositorio,
-    IAlcanceDatosService alcanceDatos, IUnitOfWork unitOfWork)
+    IRequisitosMinimosDeCentro requisitosMinimos, IAlcanceDatosService alcanceDatos, IUnitOfWork unitOfWork)
     : IRequestHandler<CrearCentroCommand, Result<Guid>>
 {
-    /// <summary>
-    /// Catálogo mínimo por defecto de todo Centro nuevo (Project-Hydra-Negocio/tecnico/docs/ux-audit/PLAN-EJECUCION-UX.md
-    /// § 0.4) — se busca por Nombre, no por Id fijo: los Id de
-    /// <c>TipoDocumentoSeedData</c> son del catálogo semilla del tenant #1
-    /// únicamente (cada tenant recibe su propia copia editable al
-    /// aprovisionarse, ver Project-Hydra-Negocio/tecnico/docs/MULTITENANCY.md § 7), así que referenciarlos
-    /// por Id aquí crearía una fila cruzando tenants. Si un TENANT concreto
-    /// no tiene (o renombró) alguno de estos tipos para su propio catálogo,
-    /// simplemente no se añade esa fila — degradación silenciosa deliberada,
-    /// no un error de alta de Centro: personalizar el catálogo es legítimo.
-    ///
-    /// Lo que esto NO cubre (auditoría Módulo 5, hueco arquitectónico): si el
-    /// CATÁLOGO SEMILLA (<see cref="TipoDocumentoSeedData"/>) renombra uno de
-    /// estos cuatro nombres en una futura limpieza (como ya pasó con la T3,
-    /// ver su doc-comment), todo tenant aprovisionado DESPUÉS de ese cambio
-    /// nacería con el catálogo mínimo incompleto para siempre, en silencio —
-    /// nadie personalizó nada, es la propia semilla la que dejó de casar.
-    /// CatalogoMinimoCentroCasaConSemillaTests (CaeManager.Architecture.Tests)
-    /// es el ratchet que falla en CI si eso ocurre — este campo es público a
-    /// propósito para que ese test pueda referenciarlo.
-    /// </summary>
-    public static readonly string[] NombresCatalogoMinimo =
-    [
-        "Certificado de aptitud médica",
-        "Entrega de EPI",
-        "Formación PRL del puesto",
-        "Información de riesgos del puesto"
-    ];
-
     public async Task<Result<Guid>> Handle(CrearCentroCommand request, CancellationToken cancellationToken)
     {
         // Verificación de Ids ajenos — ver P0-1 de Project-Hydra-Negocio/MATURITY_REVIEW.md. Centro.ClienteId
@@ -104,13 +72,7 @@ public class CrearCentroCommandHandler(
 
         repositorio.Agregar(centro);
 
-        var tipoIdsCatalogoMinimo = await tiposDocumentoContext.TiposDocumento
-            .Where(t => t.AmbitoAplicacion == AmbitoAplicacion.Trabajador && NombresCatalogoMinimo.Contains(t.Nombre))
-            .Select(t => t.Id)
-            .ToListAsync(cancellationToken);
-
-        foreach (var tipoDocumentoId in tipoIdsCatalogoMinimo)
-            tipoDocumentoCentroRepositorio.Agregar(new TipoDocumentoCentro(tipoDocumentoId, centro.Id, incluido: true));
+        await requisitosMinimos.AgregarAsync([centro.Id], cancellationToken);
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
 

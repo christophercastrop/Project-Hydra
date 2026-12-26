@@ -1,11 +1,11 @@
-using CaeManager.Application.Centros.Commands.CrearCentro;
+using CaeManager.Application.Centros;
 using CaeManager.Infrastructure.Persistence.Seed;
 using FluentAssertions;
 
 namespace CaeManager.Architecture.Tests;
 
 /// <summary>
-/// Auditoría Módulo 5, hueco arquitectónico: <c>CrearCentroCommandHandler</c>
+/// Auditoría Módulo 5, hueco arquitectónico: <c>RequisitosMinimosDeCentro</c>
 /// busca el catálogo mínimo por defecto de un Centro nuevo por Nombre, no por
 /// Id fijo — los Id de <see cref="TipoDocumentoSeedData"/> son solo del
 /// catálogo semilla del tenant #1, así que referenciarlos por Id crearía una
@@ -28,13 +28,13 @@ public class CatalogoMinimoCentroCasaConSemillaTests
     {
         var nombresDeLaSemilla = TipoDocumentoSeedData.Datos.Select(d => d.Nombre).ToHashSet();
 
-        var faltantes = CrearCentroCommandHandler.NombresCatalogoMinimo
+        var faltantes = RequisitosMinimosDeCentro.Nombres
             .Where(nombre => !nombresDeLaSemilla.Contains(nombre))
             .ToList();
 
         faltantes.Should().BeEmpty(
             "si el catálogo semilla renombró alguno de estos tipos, todo tenant aprovisionado " +
             "después de ese cambio nacería con el catálogo mínimo de Centro incompleto en silencio — " +
-            "actualiza CrearCentroCommandHandler.NombresCatalogoMinimo con el nombre nuevo");
+            "actualiza RequisitosMinimosDeCentro.Nombres con el nombre nuevo");
     }
 }

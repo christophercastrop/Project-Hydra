@@ -347,6 +347,7 @@ public static class ApplicationServiceCollectionExtensions
         services.AddScoped<CaeManager.Application.Common.Archivos.IVerificadorArchivoAlmacenado, CaeManager.Application.Common.Archivos.VerificadorArchivoAlmacenado>();
         services.AddScoped<IPaqueteDocumentalVisitaService, PaqueteDocumentalVisitaService>();
         services.AddScoped<CaeManager.Application.Empresas.PaqueteDocumental.IPaqueteDocumentalEmpresaService, CaeManager.Application.Empresas.PaqueteDocumental.PaqueteDocumentalEmpresaService>();
+        services.AddScoped<CaeManager.Application.Centros.IRequisitosMinimosDeCentro, CaeManager.Application.Centros.RequisitosMinimosDeCentro>();
         // D-P11: el límite de una sola Empresa propia por Tenant propietario, el mismo para todos sus escritores.
         services.AddScoped<CaeManager.Application.Empresas.ILimiteEmpresaPropia, CaeManager.Application.Empresas.LimiteEmpresaPropia>();
         services.AddScoped<CaeManager.Application.Tenants.Commands.CrearTenantPropietario.IAltaEmpresaPropiaDeTenant,
