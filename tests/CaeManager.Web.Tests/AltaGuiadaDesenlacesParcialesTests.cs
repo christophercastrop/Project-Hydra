@@ -302,7 +302,7 @@ public class AltaGuiadaDesenlacesParcialesTests : BunitContext
     }
 
     [Fact]
-    public async Task Un_doble_clic_en_reintentar_la_vinculacion_manda_un_solo_comando()
+    public async Task Reintentar_a_la_vez_desde_el_boton_y_el_aviso_manda_un_solo_comando()
     {
         var empresaId = Guid.NewGuid();
         var mediador = new MediadorControlado
@@ -310,7 +310,7 @@ public class AltaGuiadaDesenlacesParcialesTests : BunitContext
             Empresa = new EmpresaDetalleDto(empresaId, "Empresa de prueba", "B10380186", DateTime.UtcNow, [], Guid.NewGuid()),
             AlEditarEmpresa = _ => throw new InvalidOperationException()
         };
-        var (cut, _, _) = Renderizar($"clientes/alta-guiada?empresaId={empresaId}", mediador);
+        var (cut, _, toasts) = Renderizar($"clientes/alta-guiada?empresaId={empresaId}", mediador);
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("2. Cliente</h2>"));
         await RellenarCampoTextoAsync(cut, 0, "Organización de prueba");
         await RellenarCampoTextoAsync(cut, 1, "B00000000");
@@ -320,7 +320,8 @@ public class AltaGuiadaDesenlacesParcialesTests : BunitContext
         mediador.Interceptar = p => p is EditarEmpresaCommand ? retenida.Task : null;
         var boton = Boton(cut, "Reintentar vinculación");
         var primero = boton.ClickAsync(new MouseEventArgs());
-        var segundo = boton.ClickAsync(new MouseEventArgs());
+        // El botón se deshabilita solo; el aviso, que ofrece la misma acción, no.
+        var segundo = cut.InvokeAsync(toasts.Mensajes.Last(m => m.Tono == TonoToast.Advertencia).OnAccion!);
         retenida.SetResult(Result.Exito());
         await Task.WhenAll(primero, segundo);
 
