@@ -137,7 +137,9 @@ public sealed class RequerimientosTenantTecConBackend(IMediator mediator, IStrin
             RevisionParaElPago: revision,
             Original: f.OriginalParaCotejo,
             OtroOriginalVigente: f.OtroOriginalVigente,
-            ProblemaTipo: puedeSubir ? f.ProblemaTipoPropio : null,
+            // A la espera de validación también se dice: sin el motivo, no se entendería por qué no se ofrece «Subir otro».
+            ProblemaTipo: puedeSubir || estado is EstadoRequerimientoTec.PendienteDeValidar or EstadoRequerimientoTec.Guardado
+                ? f.ProblemaTipoPropio : null,
             // Ya validado y sin nada que entregar, pedir que se retire un documento solo arriesgaría el validado. En salud no se
             // distingue, para que la ficha no diga nada del veredicto.
             Impedimento: estado == EstadoRequerimientoTec.Validado && !puedeSubir && !f.EsAptitudMedica ? null : ImpedimentoDe(f),

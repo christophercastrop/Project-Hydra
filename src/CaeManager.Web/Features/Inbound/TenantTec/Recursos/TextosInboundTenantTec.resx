@@ -739,7 +739,7 @@
     <value>No se puede subir todavía: falta el tipo de documento «{0}» en tu catálogo. Pide a Soporte TALVEG que lo añada.</value>
   </data>
   <data name="ReqTipoNoUtilizable" xml:space="preserve">
-    <value>No se puede subir desde aquí: en tu catálogo, «{0}» está archivado, repetido o no es para este sujeto.</value>
+    <value>No se puede subir desde aquí: en tu catálogo, «{0}» está archivado, repetido o no es para este sujeto. Pide a Soporte TALVEG que lo revise.</value>
   </data>
   <data name="ReqTitulo" xml:space="preserve">
     <value>Requerimientos</value>

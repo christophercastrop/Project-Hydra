@@ -14,9 +14,9 @@ internal sealed class CatalogoValidacionInbound(IEnumerable<TipoValidacionInboun
     private readonly Dictionary<AmbitoAplicacion, Dictionary<string, TipoValidacionInbound>> _tipos = activos
         .GroupBy(t => t.AmbitoAplicacion)
         .ToDictionary(ambito => ambito.Key, ambito => ambito
-            .GroupBy(t => t.Nombre.Trim(), StringComparer.OrdinalIgnoreCase)
+            .GroupBy(t => t.Nombre, NombreTipoDocumento.Comparador)
             .Where(nombre => nombre.Count() == 1)
-            .ToDictionary(nombre => nombre.Key, nombre => nombre.Single(), StringComparer.OrdinalIgnoreCase));
+            .ToDictionary(nombre => nombre.Key, nombre => nombre.Single(), NombreTipoDocumento.Comparador));
 
     public static async Task<CatalogoValidacionInbound> LeerAsync(ITiposDocumentoQueryContext contexto, CancellationToken ct) =>
         new(await contexto.TiposDocumento
@@ -28,5 +28,5 @@ internal sealed class CatalogoValidacionInbound(IEnumerable<TipoValidacionInboun
 
     public TipoValidacionInbound? Resolver(DocumentoInboundDto documento) =>
         _tipos.GetValueOrDefault(documento.TrabajadorId is null ? AmbitoAplicacion.Empresa : AmbitoAplicacion.Trabajador)
-            ?.GetValueOrDefault(documento.TipoDocumentoNombre.Trim());
+            ?.GetValueOrDefault(documento.TipoDocumentoNombre);
 }

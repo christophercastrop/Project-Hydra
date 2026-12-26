@@ -37,7 +37,7 @@ namespace CaeManager.Application.Tests.Inbound.AutorizacionesLectura;
 /// La subida del Tenant TEC a un requerimiento (demo Inbound, P2): la clave (contrato de acceso, tipo de documento del Tenant
 /// TCE, sujeto) se revalida contra la lectura inversa X-2 y contra
 /// los sujetos que asigna <see cref="ObtenerRequerimientosTecQuery"/> (la real, con los mismos datos), el tipo propio sale
-/// del catálogo por el nombre exacto (D1) y el documento se crea o se renueva con los comandos de siempre, que aquí solo se
+/// del catálogo por el nombre y el documento se crea o se renueva con los comandos de siempre, que aquí solo se
 /// anotan. Que X-2 solo dé contratos del Tenant TEC del contexto firmado lo mide la integración (solo en CI).
 /// </summary>
 public class SubirDocumentoRequerimientoTecCommandTests
@@ -2405,9 +2405,9 @@ public class SubirDocumentoRequerimientoTecCommandTests
     }
 
     [Fact]
-    public async Task Sin_un_tipo_propio_del_mismo_nombre_exacto_falla_sin_buscar_por_parecido()
+    public async Task Sin_un_tipo_propio_que_corresponda_falla_sin_buscar_por_parecido()
     {
-        var requisito = Requisito("formación en altura");
+        var requisito = Requisito("Formacion en altura");
         Asignar(_asignado);
         var (handler, mediador, _) = Montar();
 
@@ -2417,6 +2417,139 @@ public class SubirDocumentoRequerimientoTecCommandTests
         fila.AdmiteSubida.Should().BeFalse();
         resultado.Error.Codigo.Should().Be("RequerimientoTec.TipoSinCorrespondencia");
         resultado.Error.Mensaje.Should().Contain("pide a Soporte TALVEG que lo añada");
+        mediador.Enviados.Should().BeEmpty();
+    }
+
+    private TipoDocumento OtroTipo(string nombre, int? meses = null, bool automatico = false)
+    {
+        var tipo = new TipoDocumento(nombre, meses, automatico, 3, AmbitoAplicacion.Trabajador,
+            sensibilidad: SensibilidadDocumental.DatosPersonales);
+        _tipos.ListaTiposDocumento.Add(tipo);
+        return tipo;
+    }
+
+    [Fact]
+    public async Task El_documento_se_crea_con_el_tipo_propio_que_corresponde_aunque_cambien_las_mayusculas()
+    {
+        var requisito = Requisito("FORMACIÓN EN ALTURA");
+        Asignar(_asignado);
+        var (handler, mediador, _) = Montar();
+
+        var resultado = await handler.Handle(await ComoLaPantallaAsync(mediador, Subida(requisito, _asignado.Id)), CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue(resultado.EsFallido ? resultado.Error.Codigo : string.Empty);
+        mediador.Enviados.Should().ContainSingle().Which.Should().BeOfType<CrearDocumentoCommand>()
+            .Which.TipoDocumentoId.Should().Be(_formacion.Id);
+    }
+
+    [Fact]
+    public async Task Entre_varios_tipos_que_corresponden_se_crea_con_el_de_nombre_identico()
+    {
+        var requisito = Requisito("Formación en altura");
+        Asignar(_asignado);
+        _tipos.ListaTiposDocumento.Insert(0, new TipoDocumento("FORMACIÓN EN ALTURA", null, false, 3, AmbitoAplicacion.Trabajador,
+            sensibilidad: SensibilidadDocumental.DatosPersonales));
+        var (handler, mediador, _) = Montar();
+
+        var resultado = await handler.Handle(await ComoLaPantallaAsync(mediador, Subida(requisito, _asignado.Id)), CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue(resultado.EsFallido ? resultado.Error.Codigo : string.Empty);
+        mediador.Enviados.Should().ContainSingle().Which.Should().BeOfType<CrearDocumentoCommand>()
+            .Which.TipoDocumentoId.Should().Be(_formacion.Id);
+    }
+
+    [Fact]
+    public async Task Con_varios_tipos_que_corresponden_y_ninguno_identico_pide_dejar_uno()
+    {
+        var requisito = Requisito("formación en altura");
+        Asignar(_asignado);
+        OtroTipo("FORMACIÓN EN ALTURA");
+        var (handler, mediador, _) = Montar();
+
+        var fila = (await mediador.Send(new ObtenerRequerimientosTecQuery())).Should().ContainSingle().Subject;
+        var resultado = await handler.Handle(Subida(requisito, _asignado.Id), CancellationToken.None);
+
+        (fila.AdmiteSubida, fila.ProblemaTipoPropio).Should().Be((false, ProblemaTipoPropioTec.NoUtilizable));
+        resultado.Error.Codigo.Should().Be("RequerimientoTec.TipoSinCorrespondencia");
+        resultado.Error.Mensaje.Should().Contain("2 tipos");
+        mediador.Enviados.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(-2, true)]
+    [InlineData(-7, false)]
+    public async Task El_original_de_otro_tipo_que_corresponde_se_sustituye_con_la_vigencia_de_su_tipo(int mesesEmision, bool admite)
+    {
+        var requisito = Requisito("Formación en altura");
+        Asignar(_asignado);
+        var otro = OtroTipo("FORMACIÓN EN ALTURA", meses: 6, automatico: true);
+        var original = Documento.DeTrabajador(
+            _asignado.Id, otro.Id, _hoy.AddMonths(-5), VigenciaDocumento.VenceEl(_hoy.AddMonths(1)), "clave-original");
+        _documentos.ListaDocumentos.Add(original);
+        var (handler, mediador, _) = Montar();
+
+        var resultado = await handler.Handle(
+            await ComoLaPantallaAsync(mediador, Subida(requisito, _asignado.Id) with { FechaEmision = _hoy.AddMonths(mesesEmision) }),
+            CancellationToken.None);
+
+        resultado.EsExitoso.Should().Be(admite, resultado.EsFallido ? resultado.Error.Codigo : string.Empty);
+        if (admite)
+            mediador.Enviados.Should().ContainSingle().Which.Should().BeOfType<RenovarDocumentoCommand>().Which.Id.Should().Be(original.Id);
+        else
+            mediador.Enviados.Should().BeEmpty();
+        _bloqueo.Originales.Should().Equal(
+            new[] { _formacion.Id, otro.Id }.Order().Select(tipo => (_asignado.Id, tipo)),
+            "otro requerimiento puede resolver el otro tipo, y los candados se piden siempre en el mismo orden");
+    }
+
+    [Theory]
+    [InlineData("vigente")]
+    [InlineData("rechazado")]
+    [InlineData("aceptado vencido")]
+    [InlineData("registro sin archivo")]
+    public async Task Con_el_original_en_un_tipo_archivado_no_se_ofrece_la_subida_aunque_haya_otro_activo(string caso)
+    {
+        var requisito = Requisito("Formación en altura");
+        Asignar(_asignado);
+        var archivado = OtroTipo("FORMACIÓN EN ALTURA");
+        archivado.Archivar(null);
+        var vencido = caso == "aceptado vencido";
+        var original = Documento.DeTrabajador(_asignado.Id, archivado.Id, _hoy.AddMonths(-13),
+            VigenciaDocumento.VenceEl(vencido ? _hoy.AddDays(-1) : _hoy.AddMonths(1)), caso == "registro sin archivo" ? null : "clave-original");
+        _documentos.ListaDocumentos.Add(original);
+        var lector = _veredictosCorreccion = new LectorVeredictosTecFalso();
+        if (vencido || caso == "rechazado")
+            lector.Filas.Add(new VeredictoTecDto(_contrato, original.Id, requisito.TipoDocumentoId,
+                vencido ? EstadoVeredictoTec.Aceptada : EstadoVeredictoTec.Rechazada, vencido ? null : CaeManager.Domain.Inbound.EvidenciasInbound.CausaRechazoEvidenciaInbound.Incompleto, null,
+                DateTime.UtcNow, original.FechaEmision, original.FechaVencimiento, false));
+        var (handler, mediador, _) = Montar();
+
+        var fila = (await mediador.Send(new ObtenerRequerimientosTecQuery())).Should().ContainSingle().Subject;
+        var resultado = await handler.Handle(await ComoLaPantallaAsync(mediador, Subida(requisito, _asignado.Id)), CancellationToken.None);
+
+        (fila.AdmiteSubida, fila.ProblemaTipoPropio).Should().Be((false, ProblemaTipoPropioTec.NoUtilizable));
+        fila.OriginalParaCotejo.Should().BeNull();
+        if (caso == "vigente")
+            fila.PendienteDeValidacion!.DocumentoId.Should().Be(original.Id, "la fila sigue nombrando el documento que espera");
+        resultado.Error.Codigo.Should().Be("RequerimientoTec.TipoSinCorrespondencia");
+        resultado.Error.Mensaje.Should().Contain("archivado").And.Contain("Soporte TALVEG");
+        mediador.Enviados.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Una_variante_del_nombre_del_certificado_de_aptitud_no_se_sube()
+    {
+        var requisito = Requisito("CERTIFICADO DE APTITUD MÉDICA");
+        Asignar(_asignado);
+        OtroTipo(TipoDocumento.NombreCertificadoAptitud);
+        var (handler, mediador, _) = Montar();
+
+        var fila = (await mediador.Send(new ObtenerRequerimientosTecQuery())).Should().ContainSingle().Subject;
+        var resultado = await handler.Handle(Subida(requisito, _asignado.Id), CancellationToken.None);
+
+        (fila.AdmiteSubida, fila.ProblemaTipoPropio).Should().Be((false, ProblemaTipoPropioTec.Falta), "una variante no es ese tipo");
+        resultado.Error.Codigo.Should().Be("RequerimientoTec.TipoSinCorrespondencia");
+        resultado.Error.Mensaje.Should().Contain("Soporte TALVEG");
         mediador.Enviados.Should().BeEmpty();
     }
 

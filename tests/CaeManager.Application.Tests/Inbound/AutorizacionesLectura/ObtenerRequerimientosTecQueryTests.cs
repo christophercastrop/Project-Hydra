@@ -1544,17 +1544,59 @@ public partial class ObtenerRequerimientosTecQueryTests
         tarea.MotivoBloqueoSubida.Should().BeNull();
     }
 
-    [Fact]
-    public async Task El_documento_se_empareja_por_el_nombre_exacto_del_catalogo()
+    [Theory]
+    [InlineData("Formación en altura", true)]
+    [InlineData("FORMACIÓN en altura", true)]
+    [InlineData(" formación en altura ", true)]
+    [InlineData("Formacion en altura", false)]
+    [InlineData("Formación  en altura", false)]
+    public async Task El_documento_se_empareja_por_el_nombre_del_catalogo_sin_distinguir_mayusculas(string pedido, bool corresponde)
     {
-        _requisitos.Add(Requisito("formación en altura"));
+        _requisitos.Add(Requisito(pedido));
         Asignar(trabajadores: [_asignado]);
         DocumentoDe(_asignado, _formacion, VigenciaDocumento.NoCaduca);
 
         var fila = (await Leer()).Should().ContainSingle().Subject;
 
-        fila.Estado.Should().Be(EstadoRequerimientoTecSinVeredicto.PendienteDeSubir, "D1: el nombre es exacto, no se normaliza");
-        fila.AdmiteSubida.Should().BeFalse();
+        (fila.Estado != EstadoRequerimientoTecSinVeredicto.PendienteDeSubir).Should().Be(corresponde);
+        fila.AdmiteSubida.Should().Be(corresponde);
+        fila.TipoDocumentoNombre.Should().Be(pedido, "D1: se enseña el nombre del catálogo del Tenant TCE");
+    }
+
+    [Fact]
+    public async Task Cuenta_el_documento_de_cualquiera_de_los_tipos_propios_que_corresponden()
+    {
+        var otro = new TipoDocumento("FORMACIÓN EN ALTURA", null, false, 3, AmbitoAplicacion.Trabajador,
+            sensibilidad: SensibilidadDocumental.DatosPersonales);
+        _tipos.ListaTiposDocumento.Add(otro);
+        _requisitos.Add(Requisito("Formación en altura"));
+        Asignar(trabajadores: [_asignado]);
+        DocumentoDe(_asignado, otro, VigenciaDocumento.NoCaduca);
+
+        var fila = (await Leer()).Should().ContainSingle().Subject;
+
+        fila.Estado.Should().NotBe(EstadoRequerimientoTecSinVeredicto.PendienteDeSubir);
+        fila.DocumentosVigentes.Should().Be(1);
+        fila.AdmiteSubida.Should().BeTrue("se sube con el tipo de nombre idéntico");
+    }
+
+    [Theory]
+    [InlineData("CERTIFICADO DE APTITUD MÉDICA", TipoDocumento.NombreCertificadoAptitud)]
+    [InlineData(TipoDocumento.NombreCertificadoAptitud, "certificado de aptitud médica")]
+    public async Task El_certificado_de_aptitud_solo_se_empareja_por_su_nombre_exacto(string pedido, string propio)
+    {
+        var tipo = new TipoDocumento(propio, null, false, 3, AmbitoAplicacion.Trabajador,
+            sensibilidad: SensibilidadDocumental.DatosPersonales);
+        _tipos.ListaTiposDocumento.Add(tipo);
+        _requisitos.Add(Requisito(pedido));
+        Asignar(trabajadores: [_asignado]);
+        DocumentoDe(_asignado, tipo, VigenciaDocumento.NoCaduca);
+
+        var fila = (await Leer()).Should().ContainSingle().Subject;
+
+        fila.Estado.Should().Be(EstadoRequerimientoTecSinVeredicto.PendienteDeSubir);
+        fila.DocumentosVigentes.Should().Be(0);
+        (fila.AdmiteSubida, fila.ProblemaTipoPropio).Should().Be((false, ProblemaTipoPropioTec.Falta));
     }
 
     [Theory]

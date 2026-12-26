@@ -112,10 +112,14 @@ public static class PresentacionTenantTec
         : r.Vigencia == VigenciaRequerimientoTec.SinVigencia ? TonoBadge.Advertencia
         : TonoVigencia(r.Vigencia);
 
+    // El documento que hay no es lo que se pide (un registro sin archivo): decir «Vigente» parecería que ya está entregado.
+    private static bool SoloFecha(RequerimientoTec r) =>
+        r.Estado == EstadoRequerimientoTec.PendienteDeSubir && r.Vigencia == VigenciaRequerimientoTec.Vigente;
+
     /// <summary>Lo que acompaña a la fecha en la columna «Vence»: «Por vencer · 2 vigencias». Nula si no hay nada que decir.</summary>
     public static string? DetalleVigencia(IStringLocalizer<TextosInboundTenantTec> textos, RequerimientoTec r)
     {
-        if (LineaVigencia(textos, r) is null)
+        if (SoloFecha(r) || LineaVigencia(textos, r) is null)
             return null;
 
         var rotulo = ValidadoVencido(r) ? Estado(textos, r.Estado) : Vigencia(textos, r.Vigencia);
@@ -128,6 +132,9 @@ public static class PresentacionTenantTec
     {
         if (r.Hasta is null && r.Vigencia == VigenciaRequerimientoTec.SinVigencia && r.Estado != EstadoRequerimientoTec.Validado)
             return null;
+
+        if (SoloFecha(r))
+            return r.Hasta is { } vence ? $"{textos["ReqColVence"]}: {Fecha(vence)}" : null;
 
         // Lo que el rótulo ya dice no se repite debajo: en un vencido, la línea conserva que el documento estaba validado.
         var rotulo = ValidadoVencido(r) ? Estado(textos, r.Estado) : Vigencia(textos, r.Vigencia);

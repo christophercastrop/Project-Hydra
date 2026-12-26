@@ -27,8 +27,8 @@ namespace CaeManager.Application.Inbound.AutorizacionesLectura.Commands.SubirDoc
 /// que calcula <see cref="ObtenerRequerimientosTecQuery"/>, y aquí se recibe explícita y se revalida en el servidor
 /// (clave por tipo de documento, decisión del 2026-12-03). <paramref name="TipoDocumentoId"/> es el tipo del catálogo del
 /// Tenant TCE (<see cref="RequerimientoTecDto.TipoDocumentoId"/>): un documento cubre todos los niveles que lo piden. El
-/// documento es un Documento propio del Tenant TEC (su Tenant propietario), con el tipo de su catálogo del mismo nombre
-/// exacto que el del Tenant TCE (D1); la lectura del Tenant TCE se calcula al leer y, desde B-09a2, solo lo ve si el
+/// documento es un Documento propio del Tenant TEC (su Tenant propietario), con un tipo de su catálogo que corresponde
+/// por el nombre al del Tenant TCE (<see cref="NombreTipoDocumento"/>); la lectura del Tenant TCE se calcula al leer y, desde B-09a2, solo lo ve si el
 /// Tenant TEC tiene consentimiento vigente, confirmó al Tenant TCE y, para un Trabajador, lo asignó al contrato y a su
 /// Centro y el Tenant TCE confirmó esa asignación (<c>app_inbound_documentos_del_contrato</c>): subir el documento ya no
 /// basta para que se lea. Con la asignación pendiente de confirmar, el Tenant TEC sí sube (D5), pero el Tenant TCE aún no lo
@@ -39,10 +39,10 @@ namespace CaeManager.Application.Inbound.AutorizacionesLectura.Commands.SubirDoc
 /// contrato Activo y vinculado y línea Inbound vigente del Tenant TCE); el sujeto es uno de los que la propia Query asigna a
 /// ese tipo en ese contrato (D8), así que las reglas de asignación, la máscara y el «No aplica» no se copian aquí; y ninguno
 /// de los niveles que el requerimiento cubre para ese sujeto pide un documento específico. El tipo propio es el
-/// único tipo no archivado del catálogo con ese nombre exacto y el ámbito del sujeto; si no hay exactamente uno, falla, sin
-/// buscar por parecido. Aquí se escribe, así que el criterio es más estrecho que el de la Query, que para leer el estado
+/// tipo no archivado del catálogo con el ámbito del sujeto que <see cref="CriterioSubidaRequerimientoTec.ResolverTipoPropio"/>
+/// elige por el nombre; si no hay exactamente uno, falla, sin buscar por parecido. Aquí se escribe, así que el criterio es más estrecho que el de la Query, que para leer el estado
 /// cuenta también los tipos archivados y no mira el ámbito: un documento de un tipo archivado sigue cubriendo el
-/// requerimiento, pero con ese tipo no se crea ninguno nuevo. Un tipo de salud que la lectura del Tenant TCE no puede ver (todo el de categoría especial salvo el
+/// requerimiento, pero con ese tipo no se crea ni se sustituye ninguno. Un tipo de salud que la lectura del Tenant TCE no puede ver (todo el de categoría especial salvo el
 /// de solo conclusión de aptitud) no se sube por aquí: no llegaría a la cola del Tenant TCE.
 /// </para>
 ///
@@ -165,9 +165,9 @@ public static class SubirDocumentoRequerimientoTecErrores
         encontrados switch
         {
             0 when existeNoUtilizable =>
-                $"Tu catálogo tiene un tipo de documento llamado \"{nombre}\", pero está archivado o no es para este sujeto: no se puede subir desde aquí.",
+                $"Tu catálogo tiene un tipo de documento llamado \"{nombre}\", pero está archivado o no es para este sujeto: no se puede subir desde aquí. Pide a Soporte TALVEG que lo revise.",
             0 => $"Tu catálogo no tiene un tipo de documento activo llamado \"{nombre}\" para este sujeto: pide a Soporte TALVEG que lo añada.",
-            _ => $"Tu catálogo tiene {encontrados} tipos de documento activos llamados \"{nombre}\" para este sujeto: deja solo uno.",
+            _ => $"Tu catálogo tiene {encontrados} tipos de documento activos llamados \"{nombre}\" para este sujeto: pide a Soporte TALVEG que deje solo uno.",
         });
 }
 
@@ -322,22 +322,29 @@ public class SubirDocumentoRequerimientoTecCommandHandler(
         if (!CriterioSubidaRequerimientoTec.AdmiteDocumentoGeneral(requerimiento.Niveles.Select(n => n.AmbitoDocumento)))
             return Result.Fallo<Guid>(SubirDocumentoRequerimientoTecErrores.RequisitoEspecifico);
 
-        // D1 y D7: se revalida el catálogo propio con el mismo criterio que proyecta la lectura.
+        // D7: se revalida el catálogo propio con el mismo criterio que proyecta la lectura.
         var nombreTipo = requerimiento.TipoDocumentoNombre;
-        var candidatos = await tiposDocumentoContext.TiposDocumento
-            .Where(t => t.Nombre == nombreTipo)
+        var candidatos = (await tiposDocumentoContext.TiposDocumento
             .Select(TipoPropioParaRequerimientoTec.Proyeccion)
-            .ToListAsync(cancellationToken);
+            .ToListAsync(cancellationToken))
+            .Where(t => NombreTipoDocumento.Corresponden(t.Nombre, nombreTipo)).ToList();
         var tipo = CriterioSubidaRequerimientoTec.ResolverTipoPropio(candidatos, nombreTipo, request.Sujeto);
         if (!tipo.EsExitoso)
             return tipo;
 
-        // Otra subida del mismo original pudo confirmarse después de la instantánea: se espera y se lee lo que dejó.
-        await bloqueoAsignacion.SerializarOriginalAsync(request.SujetoId, tipo.Valor, cancellationToken);
-        var vigentes = await OriginalesParaSubidaAsync(tipo.Valor, request, requerimiento, cancellationToken);
+        // La fila tampoco admite la subida si el original que habría que sustituir es de un tipo archivado.
+        if (requerimiento.ProblemaTipoPropio == ProblemaTipoPropioTec.NoUtilizable)
+            return Result.Fallo<Guid>(SubirDocumentoRequerimientoTecErrores.TipoSinCorrespondencia(nombreTipo, 0, existeNoUtilizable: true));
+
+        // Otra subida del mismo original pudo confirmarse después de la instantánea: se espera y se lee lo que dejó. Se bloquean
+        // todos los tipos que cuentan, siempre en el mismo orden: otro requerimiento puede resolver uno distinto de ellos.
+        var tiposDelOriginal = candidatos.Where(t => t.EsLegiblePara(nombreTipo)).Select(t => t.Id).Order().ToList();
+        foreach (var tipoDelOriginal in tiposDelOriginal)
+            await bloqueoAsignacion.SerializarOriginalAsync(request.SujetoId, tipoDelOriginal, cancellationToken);
+        var vigentes = await OriginalesParaSubidaAsync(tiposDelOriginal, request, requerimiento, cancellationToken);
         if (vigentes.Count > 1 || requerimiento.DocumentosVigentes > 1)
             return Result.Fallo<Guid>(SubirDocumentoRequerimientoTecErrores.OriginalCambiado);
-        (Guid Id, Guid Version)? vigente = vigentes.Count == 1 ? vigentes[0] : null;
+        (Guid Id, Guid Version, Guid TipoId)? vigente = vigentes.Count == 1 ? vigentes[0] : null;
         if (request.EsperabaAlta && (vigente is not null || requerimiento.DocumentosVigentes > 0))
             return Result.Fallo<Guid>(SubirDocumentoRequerimientoTecErrores.OriginalCambiado);
         // La referencia solo puede venir de quien sube: la fila de su pantalla o la observación de su circuito. Lo leído
@@ -353,8 +360,10 @@ public class SubirDocumentoRequerimientoTecCommandHandler(
         // Con vencimiento automático, una emisión antigua daría un documento ya vencido, que el requerimiento no muestra como
         // entregado: se rechaza en la primera subida y al sustituir. La tolerancia del Tenant TCE no cuenta al subir.
         // Aquí y no en el alta o la renovación de Documentos, que usa Outbound.
+        // El original que se sustituye conserva su tipo, que puede ser otro de los que corresponden.
+        var tipoDelDocumento = vigente?.TipoId ?? tipo.Valor;
         var regla = await tiposDocumentoContext.TiposDocumento
-            .Where(t => t.Id == tipo.Valor)
+            .Where(t => t.Id == tipoDelDocumento)
             .Select(t => new { t.AplicaVencimientoAutomatico, t.VigenciaMeses })
             .SingleAsync(cancellationToken);
         if (regla.AplicaVencimientoAutomatico
@@ -440,15 +449,15 @@ public class SubirDocumentoRequerimientoTecCommandHandler(
     /// <summary>
     /// Con dos originales vigentes ya se sabe que la renovación sería ambigua.
     /// </summary>
-    private async Task<List<(Guid Id, Guid Version)>> OriginalesParaSubidaAsync(
-        Guid tipoId, SubirDocumentoRequerimientoTecCommand request, RequerimientoTecDto requerimiento,
+    private async Task<List<(Guid Id, Guid Version, Guid TipoId)>> OriginalesParaSubidaAsync(
+        List<Guid> tipoIds, SubirDocumentoRequerimientoTecCommand request, RequerimientoTecDto requerimiento,
         CancellationToken cancellationToken)
     {
         var esTrabajador = request.Sujeto == SujetoRequerimientoTec.Trabajador;
         var candidatos = await documentosContext.Documentos.Operativos()
-            .Where(d => d.TipoDocumentoId == tipoId && d.AnonimizadoEnUtc == null)
+            .Where(d => tipoIds.Contains(d.TipoDocumentoId) && d.AnonimizadoEnUtc == null)
             .Where(d => esTrabajador ? d.TrabajadorId == request.SujetoId : d.TrabajadorId == null && d.EmpresaId == request.SujetoId)
-            .Select(d => new { d.Id, d.Version, d.EstadoVigencia, d.FechaVencimiento, d.FechaEmision, d.CreadoEnUtc, d.EsRenuncia, TieneArchivo = d.ArchivoUrl != null })
+            .Select(d => new { d.Id, d.Version, d.TipoDocumentoId, d.EstadoVigencia, d.FechaVencimiento, d.FechaEmision, d.CreadoEnUtc, d.EsRenuncia, TieneArchivo = d.ArchivoUrl != null })
             .ToListAsync(cancellationToken);
 
         var hoy = DiaDeNegocio.Hoy();
@@ -462,7 +471,7 @@ public class SubirDocumentoRequerimientoTecCommandHandler(
             .Where(d => d.Id == requerimiento.OriginalDeLaAccion
                 || (d.TieneArchivo || d.Id == requerimiento.OriginalParaCotejo?.DocumentoId)
                     && DocumentoEfectivo.ValidoHoy(d.EstadoVigencia, d.FechaVencimiento, hoy, d.EsRenuncia))
-            .Select(d => (d.Id, d.Version)).Take(2).ToList();
+            .Select(d => (d.Id, d.Version, d.TipoDocumentoId)).Take(2).ToList();
     }
 
     // D-12: el autor de la versión no se pasa aquí. Lo resuelven CrearDocumentoCommandHandler y

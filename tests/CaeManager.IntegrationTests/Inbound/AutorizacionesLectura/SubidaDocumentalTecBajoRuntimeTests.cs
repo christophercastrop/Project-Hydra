@@ -1056,6 +1056,17 @@ public partial class SubidaDocumentalTecBajoRuntimeTests : EscenarioAccesoInboun
         var tipo = await db.TiposDocumento.SingleAsync(t => t.Nombre == fila.TipoDocumentoNombre);
         var propio = Documento.DeTrabajador(sujeto.Id, tipo.Id, Hoy, VigenciaDocumento.NoCaduca, $"{Tec.Id:N}/uno.pdf");
         db.Documentos.AddRange(propio, Documento.DeTrabajador(otro.Id, tipo.Id, Hoy, VigenciaDocumento.NoCaduca, $"{Tec.Id:N}/dos.pdf"));
+        // Otro tipo propio que corresponde al mismo requisito: sus documentos también son del requerimiento.
+        var otroTipo = new TipoDocumento(tipo.Nombre.ToUpperInvariant(), null, false, 9, AmbitoAplicacion.Trabajador,
+            sensibilidad: SensibilidadDocumental.DatosPersonales);
+        db.TiposDocumento.Add(otroTipo);
+        var delOtroTipo = Documento.DeTrabajador(sujeto.Id, otroTipo.Id, Hoy, VigenciaDocumento.NoCaduca, $"{Tec.Id:N}/tres.pdf");
+        // Y otro que corresponde por el nombre, pero de salud: no sale aunque la fila admita la subida.
+        var deSalud = new TipoDocumento(tipo.Nombre.ToLowerInvariant(), null, false, 9, AmbitoAplicacion.Trabajador,
+            sensibilidad: SensibilidadDocumental.CategoriaEspecialSalud);
+        db.TiposDocumento.Add(deSalud);
+        db.Documentos.AddRange(delOtroTipo,
+            Documento.DeTrabajador(sujeto.Id, deSalud.Id, Hoy, VigenciaDocumento.NoCaduca, $"{Tec.Id:N}/cuatro.pdf"));
         await db.SaveChangesAsync();
         await using var proveedor = Aplicacion(Tec);
         await using var ambito = proveedor.CreateAsyncScope();
@@ -1064,7 +1075,7 @@ public partial class SubidaDocumentalTecBajoRuntimeTests : EscenarioAccesoInboun
         if (salud)
             filas.Should().BeEmpty();
         else
-            filas.Select(v => v.DocumentoId).Should().Equal(propio.Id);
+            filas.Select(v => v.DocumentoId).Should().BeEquivalentTo([propio.Id, delOtroTipo.Id]);
     }
 
     /// <summary>
@@ -1072,13 +1083,15 @@ public partial class SubidaDocumentalTecBajoRuntimeTests : EscenarioAccesoInboun
     /// Tenant TCE; el de nombre médico nace protegido en los dos y la fila lo dice en vez de ofrecer la subida.
     /// </summary>
     [Theory]
-    [InlineData("Curso de andamios", true)]
-    [InlineData("Analítica anual", false)]
-    public async Task Un_tipo_creado_a_mano_en_cada_Tenant_se_pide_se_sube_y_se_lee_salvo_si_es_medico(string nombre, bool legible)
+    [InlineData("Curso de andamios", "Curso de andamios", true)]
+    [InlineData("Curso de andamios", "CURSO DE ANDAMIOS", true)]
+    [InlineData("Analítica anual", "Analítica anual", false)]
+    public async Task Un_tipo_creado_a_mano_en_cada_Tenant_se_pide_se_sube_y_se_lee_salvo_si_es_medico(
+        string nombre, string propio, bool legible)
     {
         var inicial = await PrepararAsync(Tce, Tec, "Norte", "Ana");
         var tipoTce = await CrearTipoAManoAsync(Tce with { Rol = Roles.Administrador }, nombre);
-        await CrearTipoAManoAsync(Tec, nombre);
+        await CrearTipoAManoAsync(Tec, propio);
         await using (var destino = Runtime(Tce))
         {
             var plantilla = await destino.PlantillasRequisitos.Include(p => p.Requisitos).SingleAsync();
@@ -1102,7 +1115,9 @@ public partial class SubidaDocumentalTecBajoRuntimeTests : EscenarioAccesoInboun
 
         await using var lector = Runtime(Tce);
         var leidos = await new LectorDocumentosInboundEnBase(lector).DocumentosAutorizadosAsync(inicial.ContratoAccesoId);
-        leidos.Select(d => d.TipoDocumentoNombre).Should().Equal(legible ? [nombre] : []);
+        leidos.Select(d => d.TipoDocumentoNombre).Should().Equal(legible ? [propio] : []);
+        if (legible)
+            CaeManager.Application.Inbound.NombreTipoDocumento.Corresponden(leidos.Single().TipoDocumentoNombre, nombre).Should().BeTrue("el Tenant TCE lo empareja con su tipo");
     }
 
     private async Task<Guid> CrearTipoAManoAsync(Sesion administrador, string nombre)

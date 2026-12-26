@@ -119,7 +119,9 @@ public sealed record RequerimientoTecDto(
     public bool AdmiteSubida { get; init; }
     /// <summary>
     /// Los niveles admiten la subida directa, pero el catálogo propio no da un tipo con el que subirlo: la fila dice cuál y por
-    /// qué en vez de quedarse sin acción. Nulo si hay un tipo utilizable o si el nivel pide un documento específico.
+    /// qué en vez de quedarse sin acción. También si el original que habría que sustituir es de un tipo archivado, aunque haya
+    /// otro activo; entonces la fila sigue nombrando ese original, sin referencia que enviar. Nulo si no hay nada de esto o si el
+    /// nivel pide un documento específico.
     /// </summary>
     public ProblemaTipoPropioTec? ProblemaTipoPropio { get; init; }
     internal bool BloqueadoPorVariosOriginales { get; init; }
@@ -171,7 +173,7 @@ public sealed record RequerimientoTecDto(
     /// Es el único punto que pone la decisión observada: toda acción (validar, corregir, renovar o subsanar el pago) pasa por él.
     /// </summary>
     public OriginalParaCorreccionTec? OriginalParaCotejo =>
-        OtroOriginalVigente || OriginalSustituible?.SinConservada() is not { } original ? null
+        OtroOriginalVigente || ProblemaTipoPropio is not null || OriginalSustituible?.SinConservada() is not { } original ? null
         : Veredicto is { Estado: EstadoVeredictoTec.Aceptada } aceptacion
             ? original with
             {
@@ -313,8 +315,8 @@ public sealed record VeredictoRequerimientoTecDto(
 /// Trabajador extranjero) y si un «No aplica» vigente no le quita ese nivel (<see cref="RequisitoTecDto.NoAplicaA"/>).
 /// <c>SePideA</c> no se lee en el Trabajador. En los requisitos de Empresa la máscara no acota (llega como 7 o 15) y
 /// <c>SePideA</c> ya lo aplicó la base con el país del contrato.
-/// <b>Con qué documento.</b> El documento vigente propio de un tipo del catálogo del Tenant TEC con el mismo nombre exacto
-/// (D1), no eliminado, no anonimizado, no sustituido, no vencido y que la lectura del Tenant TCE podría ver (fuera de la
+/// <b>Con qué documento.</b> El documento vigente propio de un tipo del catálogo del Tenant TEC cuyo nombre corresponde
+/// (<see cref="NombreTipoDocumento"/>; puede haber varios), no eliminado, no anonimizado, no sustituido, no vencido y que la lectura del Tenant TCE podría ver (fuera de la
 /// categoría especial de salud salvo el tipo de solo conclusión de aptitud). Si el requisito pide un documento específico
 /// del Tenant TCE o del Centro, un documento propio general no lo cubre: todavía no hay cómo marcar uno específico. Un
 /// documento de un tipo equivalente no cuenta: los equivalentes solo se nombran («Solo texto "también vale"», decisión del
@@ -434,15 +436,14 @@ public class ObtenerRequerimientosTecQueryHandler(
             .GroupBy(a => a.ContratoAccesoId)
             .ToDictionary(g => g.Key, g => g.Select(a => a.TrabajadorId).Distinct().ToList());
 
-        // D1: el tipo propio se empareja por el nombre exacto del catálogo del Tenant TCE.
-        var nombresTipo = requisitos.Select(r => r.TipoDocumentoNombre).Distinct().ToList();
-        // La base compara con su intercalación; el emparejamiento exacto se hace en memoria.
-        var tiposPropios = await tiposDocumentoContext.TiposDocumento
-            .Where(t => nombresTipo.Contains(t.Nombre))
+        // El catálogo propio se lee entero y se empareja en memoria, con la misma regla que el Tenant TCE.
+        var nombresTipo = requisitos.Select(r => r.TipoDocumentoNombre).ToHashSet(NombreTipoDocumento.Comparador);
+        var tiposPropios = (await tiposDocumentoContext.TiposDocumento
             .Select(TipoPropioParaRequerimientoTec.Proyeccion)
-            .ToListAsync(cancellationToken);
+            .ToListAsync(cancellationToken))
+            .Where(t => nombresTipo.Contains(t.Nombre)).ToList();
         var tipoIds = tiposPropios.Select(t => t.Id).ToList();
-        var tiposPorNombre = tiposPropios.ToLookup(t => t.Nombre, StringComparer.Ordinal);
+        var tiposPorNombre = tiposPropios.ToLookup(t => t.Nombre, NombreTipoDocumento.Comparador);
 
         var sujetoTrabajadorIds = trabajadoresPorId.Keys.ToList();
         var empresaPropiaId = empresaPropia?.Id;
@@ -510,6 +511,10 @@ public class ObtenerRequerimientosTecQueryHandler(
         var documentosDeTrabajador = documentos.ToLookup(d => (d.TrabajadorId, d.TipoDocumentoId));
         var documentosDeEmpresa = documentos.ToLookup(d => (d.EmpresaId, d.TipoDocumentoId));
 
+        var tiposArchivados = tiposPropios.Where(t => t.Archivado).Select(t => t.Id).ToHashSet();
+        bool EsDeTipoArchivado(Guid documentoId) =>
+            documentosPorId.TryGetValue(documentoId, out var d) && tiposArchivados.Contains(d.TipoDocumentoId);
+
         // La única forma de crear una referencia: versión y fechas salen siempre de la fila de ese mismo documento.
         OriginalParaCorreccionTec ReferenciaDe(Guid documentoId)
         {
@@ -539,7 +544,7 @@ public class ObtenerRequerimientosTecQueryHandler(
             if (!CriterioSubidaRequerimientoTec.AdmiteDocumentoGeneral(niveles.Select(n => n.AmbitoDocumento)))
                 return null;
 
-            var idsDelTipo = tiposPorNombre[niveles[0].TipoDocumentoNombre].Where(t => t.EsLegible)
+            var idsDelTipo = tiposPorNombre[niveles[0].TipoDocumentoNombre].Where(t => t.EsLegiblePara(niveles[0].TipoDocumentoNombre))
                 .Select(t => t.Id).ToHashSet();
             // IN-48: el corte afecta también a lo que esperaba validación, antes de elegir el documento efectivo.
             var participacion = niveles[0];
@@ -792,7 +797,7 @@ public class ObtenerRequerimientosTecQueryHandler(
             if (deEmpresa.Count > 0 && empresaPropia is not null)
             {
                 resultado.Add(Fila(deEmpresa, SujetoRequerimientoTec.Empresa, empresaPropia.Id, empresaPropia.RazonSocial,
-                    empresaPropia.RazonSocial, Evaluar(deEmpresa, null, empresaPropia.Id), tiposDelNombre, request.ConVeredictos, VeredictoSobre));
+                    empresaPropia.RazonSocial, Evaluar(deEmpresa, null, empresaPropia.Id), tiposDelNombre, request.ConVeredictos, VeredictoSobre, EsDeTipoArchivado));
             }
 
             var deTrabajador = porTipo.Where(r => string.Equals(r.Entidad, EntidadTrabajador, StringComparison.Ordinal)).ToList();
@@ -816,7 +821,7 @@ public class ObtenerRequerimientosTecQueryHandler(
                 var empresa = trabajador.EmpresaId is { } id ? nombresEmpresa.GetValueOrDefault(id) ?? string.Empty : string.Empty;
                 resultado.Add(Fila(niveles, SujetoRequerimientoTec.Trabajador, trabajadorId,
                     $"{trabajador.Nombre} {trabajador.Apellidos}".Trim(), empresa, Evaluar(niveles, trabajadorId, null), tiposDelNombre,
-                    request.ConVeredictos, VeredictoSobre) with
+                    request.ConVeredictos, VeredictoSobre, EsDeTipoArchivado) with
                 {
                     AsignacionSinConfirmar = !conConfirmacion.Contains((contrato, trabajadorId)),
                     AsignacionConfirmada = request.ContratoDelPlanId.HasValue && confirmados.ContainsKey((contrato, trabajadorId)),
@@ -847,7 +852,7 @@ public class ObtenerRequerimientosTecQueryHandler(
     private static RequerimientoTecDto Fila(
         IReadOnlyList<RequisitoTecDto> niveles, SujetoRequerimientoTec sujeto, Guid sujetoId, string sujetoNombre, string empresaNombre,
         Documental? documento, IEnumerable<TipoPropioParaRequerimientoTec> tiposDelNombre, bool conVeredictos,
-        Func<Guid, VeredictoTecDto?> veredictoSobre)
+        Func<Guid, VeredictoTecDto?> veredictoSobre, Func<Guid, bool> esDeTipoArchivado)
     {
         var ordenados = niveles.OrderBy(n => OrdenDeCapa(n.CapaPlantilla)).ThenBy(n => n.RequisitoId).ToList();
         var primero = ordenados[0];
@@ -903,8 +908,18 @@ public class ObtenerRequerimientosTecQueryHandler(
         };
         if (fila.OriginalSustituible is { } original)
             fila = fila with { DecisionDelOriginal = DecisionObservadaTec.De(veredictoSobre(original.DocumentoId), niveles.Select(n => n.RequisitoId)) };
-        return conVeredictos && fila.AdmiteSubida && fila.SustituiriaOtroOriginal
-            ? fila with { AdmiteSubida = false, OtroOriginalVigente = true } : fila;
+        if (!conVeredictos || !fila.AdmiteSubida)
+            return fila;
+        if (fila.SustituiriaOtroOriginal)
+            return fila with { AdmiteSubida = false, OtroOriginalVigente = true };
+        // Un tipo archivado no admite versiones nuevas y un alta con el activo dejaría dos originales. Se dice antes de subir.
+        return fila.OriginalSustituible is { } sustituible && esDeTipoArchivado(sustituible.DocumentoId)
+            ? fila with
+            {
+                AdmiteSubida = false,
+                ProblemaTipoPropio = ProblemaTipoPropioTec.NoUtilizable,
+            }
+            : fila;
     }
 
     /// <summary>
