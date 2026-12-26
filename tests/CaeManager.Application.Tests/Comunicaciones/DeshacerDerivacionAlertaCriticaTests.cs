@@ -95,12 +95,13 @@ public class DeshacerDerivacionAlertaCriticaTests
     }
 
     [Fact]
-    public async Task El_Coordinador_CAE_que_pierde_visibilidad_del_hilo_al_leer_el_ancla_conserva_la_derivacion()
+    public async Task El_Coordinador_CAE_conserva_la_derivacion_si_el_hilo_pasa_a_otro_Cliente_empresarial_fuera_de_su_cartera()
     {
-        var clientesEmpresariales = new List<Guid> { _clienteEmpresarial };
-        var cartera = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: clientesEmpresariales,
+        var cartera = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [_clienteEmpresarial],
             centroIdsVisibles: [_incidencia.CentroId], centroIdsParaGestion: [_incidencia.CentroId]);
-        _conversaciones.AlLeerAncla = _ => clientesEmpresariales.Clear();
+        var rastreada = _consultas.ListaConversaciones.Single();
+        var guardada = new Conversacion(rastreada.Asunto, clienteId: Guid.NewGuid());
+        _conversaciones.AlLeerAncla = _ => _conversaciones.DejarDesfasada(rastreada, guardada);
 
         await ComprobarRechazoAsync(Crear("CoordinadorCae", _tenant, cartera), "AlertaCritica.SinPermiso");
         _conversaciones.VecesLeidaAncla.Should().Be(1);
