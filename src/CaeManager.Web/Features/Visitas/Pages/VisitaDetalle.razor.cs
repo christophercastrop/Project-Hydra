@@ -358,7 +358,7 @@ public partial class VisitaDetalle : CaeManager.Web.Components.PaginaInteractiva
         }
     }
 
-    /// <summary>Consta que el paquete lo lleva todo. Con la solicitud sin cargar, fallida o releyéndose no consta.</summary>
+    /// <summary>No consta nada que el paquete deje fuera; un archivo que no se abre solo se sabe al armarlo. Con la solicitud sin cargar, fallida o releyéndose no consta.</summary>
     private bool PaqueteViajaEntero =>
         !_cargandoSolicitudCorreo && _solicitudCorreo is not null && Visitas.AvisoFueraDelPaquete(_solicitudCorreo, Textos) is null;
 

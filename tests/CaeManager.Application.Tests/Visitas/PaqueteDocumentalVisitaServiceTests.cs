@@ -942,6 +942,8 @@ public class PaqueteDocumentalVisitaServiceTests
         var descarga = await DescargarAsync(new AlcanceDatosServiceFalso(tieneAccesoTotal: true));
 
         descarga.Error.Should().Be(ObtenerPaqueteDocumentalVisitaQueryHandler.SinArchivos);
+        await FluentActions.Awaiting(() => GenerarAsync()).Should().ThrowAsync<PaqueteDocumentalSinArchivosException>();
+        _conversacion.Mensajes.Should().BeEmpty("un paquete sin ningún documento no se adjunta al hilo");
         _registro.Registrados.Should().BeEmpty();
     }
 

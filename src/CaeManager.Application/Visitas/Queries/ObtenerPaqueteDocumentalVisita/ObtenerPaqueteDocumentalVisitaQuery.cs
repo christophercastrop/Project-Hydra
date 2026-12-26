@@ -18,7 +18,7 @@ namespace CaeManager.Application.Visitas.Queries.ObtenerPaqueteDocumentalVisita;
 /// Zip con la documentación de una Visita para descargarlo y adjuntarlo a mano al
 /// correo de solicitud de acceso (P1-X1). Misma selección que el paquete que se adjunta
 /// a una conversación de buzón (<see cref="IPaqueteDocumentalVisitaService"/>): solo
-/// vigentes, uno por titular y tipo, el más reciente, nunca vencidos.
+/// vigentes, uno por titular y tipo, el más reciente, nunca vencidos ni de un tipo que el Centro excluye.
 ///
 /// <para>
 /// Solo para una Visita a un Centro que requiere gestión CAE y se gestiona por correo
@@ -77,7 +77,7 @@ public class ObtenerPaqueteDocumentalVisitaQueryHandler(
 {
     public static readonly Error SinDocumentos = Error.Crear(
         "PaqueteDocumental.SinDocumentos",
-        "No hay documentación vigente que descargar para esta visita.");
+        "No hay documentación vigente de los tipos que pide el Centro para esta visita.");
 
     public static readonly Error SinArchivos = Error.Crear(
         "PaqueteDocumental.SinArchivos",
