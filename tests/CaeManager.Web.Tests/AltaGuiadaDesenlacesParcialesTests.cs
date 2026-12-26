@@ -222,10 +222,11 @@ public class AltaGuiadaDesenlacesParcialesTests : BunitContext
     [Fact]
     public async Task Si_falla_la_vinculacion_el_aviso_dice_que_el_Cliente_empresarial_ya_se_creo_y_el_reintento_no_lo_repite()
     {
-        var empresaId = Guid.NewGuid();
+        var empresaId = Guid.NewGuid(); var clienteId = Guid.NewGuid();
         var mediador = new MediadorControlado
         {
-            Empresa = new EmpresaDetalleDto(empresaId, "Montajes Ebro S.L.", "B10380186", DateTime.UtcNow, [], Guid.NewGuid()),
+            Empresa = new EmpresaDetalleDto(empresaId, "Montajes Ebro S.L.", "B10380186", DateTime.UtcNow, [Guid.NewGuid()], Guid.NewGuid()),
+            AlCrearCliente = _ => Result.Exito(clienteId),
             AlEditarEmpresa = _ => Result.Fallo(Error.Crear("Empresa.Concurrencia", "La empresa cambió mientras tanto.")),
         };
 
@@ -261,7 +262,9 @@ public class AltaGuiadaDesenlacesParcialesTests : BunitContext
 
         mediador.Enviadas.OfType<CrearClienteCommand>().Should().ContainSingle(
             "el reintento resuelve solo la vinculación pendiente — nunca vuelve a crear el Cliente");
-        mediador.Enviadas.OfType<EditarEmpresaCommand>().Should().HaveCount(2, "primer intento fallido más el reintento");
+        mediador.Enviadas.OfType<EditarEmpresaCommand>().Should().HaveCount(2, "primer intento fallido más el reintento")
+            .And.OnlyContain(c => c.ClienteIds.SequenceEqual(new[] { clienteId }) && c.ClientesEmpresarialesMostrados == null,
+                "solo pide añadir este Cliente empresarial: los que ya tenía la Empresa no se tocan");
 
         cut.Markup.Should().Contain("Vinculado a la Empresa", "el resumen refleja el nuevo estado tras el reintento");
         toasts.Mensajes.Should().Contain(m => m.Tono == TonoToast.Exito && m.Mensaje == "Empresa vinculada al Cliente.");
