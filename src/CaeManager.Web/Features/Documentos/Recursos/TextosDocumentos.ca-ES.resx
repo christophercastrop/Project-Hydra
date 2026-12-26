@@ -188,7 +188,7 @@
     <value>Aquest document és a l'historial: un altre el va substituir el {0}.</value>
   </data>
   <data name="Documento360VencimientoAutomaticoAyuda" xml:space="preserve">
-    <value>Aquest tipus de document calcula el venciment des de l&apos;emissió, i aquesta data és la màxima. Escriu-ne una altra només si el document venç abans.</value>
+    <value>Aquest tipus de document calcula el venciment des de l&apos;emissió, i aquesta data és la màxima. Escriu-ne una altra només si el document venç abans. Si la del camp és posterior, val la calculada.</value>
   </data>
   <data name="Documento360VerVigente" xml:space="preserve">
     <value>Veure el document vigent</value>

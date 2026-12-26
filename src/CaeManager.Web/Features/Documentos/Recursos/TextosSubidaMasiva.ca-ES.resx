@@ -294,6 +294,9 @@
   <data name="VencimientoCalculado" xml:space="preserve">
     <value>{0} (emissió + {1} mesos)</value>
   </data>
+  <data name="VencimientoCalculadoUno" xml:space="preserve">
+    <value>{0} (emissió + {1} mes)</value>
+  </data>
   <data name="VencimientoSinVigencia" xml:space="preserve">
     <value>Sense venciment</value>
   </data>

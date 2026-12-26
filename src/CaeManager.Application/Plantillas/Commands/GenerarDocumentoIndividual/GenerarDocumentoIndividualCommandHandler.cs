@@ -100,7 +100,8 @@ public class GenerarDocumentoIndividualCommandHandler(
         if (!propietarioVisible)
             return Fallo("Plantilla.PropietarioNoEncontrado", "No encontramos a quién pertenece este documento.");
 
-        var tipoDocumento = await tiposDocumentoContext.TiposDocumento
+        // Sin rastrear: la vigencia se calcula con el plazo que tiene el tipo ahora, no con el que ya leyó este circuito.
+        var tipoDocumento = await tiposDocumentoContext.TiposDocumento.AsNoTracking()
             .FirstOrDefaultAsync(t => t.Id == plantilla.TipoDocumentoId, cancellationToken);
         if (tipoDocumento is null)
             return Fallo("Plantilla.TipoDocumentoNoEncontrado", "No encontramos el tipo de documento de esta plantilla.");

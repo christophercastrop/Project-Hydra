@@ -101,14 +101,32 @@ public static class CalculadoraEstadoDocumento
 
     /// <summary>
     /// La fecha de vencimiento propia de un Documento ya guardado cuyo tipo vence
-    /// automáticamente: la guardada, si llega antes que la calculada con su
-    /// emisión. Quien corrige el mismo registro sin volver a escribirla se la
+    /// automáticamente: la guardada, si no es la calculada con su emisión y el
+    /// plazo de ahora. Quien corrige el mismo registro sin volver a escribirla se la
     /// pasa a <see cref="ResolverVigencia"/>, para que mover la emisión no alargue
-    /// un vencimiento que constaba. <c>null</c> si la guardada es la calculada.
+    /// un vencimiento que constaba. También cuenta la posterior a la calculada: si
+    /// el plazo del tipo se acortó, la fecha escrita sigue siendo un límite. La que
+    /// se calculó con el plazo anterior no se distingue de una escrita.
     /// </summary>
     public static DateOnly? FechaVencimientoPropia(
         DateOnly fechaEmision, DateOnly? fechaVencimiento, int? vigenciaMeses) =>
-        fechaVencimiento >= CalcularFechaVencimiento(fechaEmision, vigenciaMeses) ? null : fechaVencimiento;
+        fechaVencimiento == CalcularFechaVencimiento(fechaEmision, vigenciaMeses) ? null : fechaVencimiento;
+
+    /// <summary>
+    /// Si al tomar la emisión leída la vigencia la sigue fijando solo el plazo del tipo: ni el vencimiento leído ni el
+    /// propio del Documento (<see cref="FechaVencimientoPropia"/>) llegan antes que el calculado. Es la condición para
+    /// aceptar una lectura sin que una persona mire sus fechas.
+    /// </summary>
+    public static bool LaVigenciaLaFijaElPlazo(
+        DateOnly fechaEmision, DateOnly? fechaVencimiento, DateOnly? emisionLeida, DateOnly? vencimientoLeido, int? vigenciaMeses)
+    {
+        var propia = FechaVencimientoPropia(fechaEmision, fechaVencimiento, vigenciaMeses);
+        if (propia < CalcularFechaVencimiento(fechaEmision, vigenciaMeses))
+            return false;
+
+        return emisionLeida is not { } leida
+            || !(propia < CalcularFechaVencimiento(leida, vigenciaMeses) || vencimientoLeido < CalcularFechaVencimiento(leida, vigenciaMeses));
+    }
 
     private static DateOnly? LaQueLlegaAntes(DateOnly? una, DateOnly? otra) =>
         una is null || otra < una ? otra ?? una : una;

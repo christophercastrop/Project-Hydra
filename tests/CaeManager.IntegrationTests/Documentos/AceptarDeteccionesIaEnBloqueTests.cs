@@ -310,7 +310,8 @@ public class AceptarDeteccionesIaEnBloqueTests : IAsyncLifetime
     [Theory]
     [InlineData(-1, false)]
     [InlineData(0, true)]
-    [InlineData(1, true)]
+    [InlineData(1, false)] // consta otra fecha y limitaría la vigencia de la emisión leída: lo ve una persona
+    [InlineData(400, true)] // posterior también a la calculada con la emisión leída: no cambia nada
     public async Task La_consulta_y_el_bloque_coinciden_segun_el_vencimiento_del_documento_frente_al_calculado(int dias, bool entraEnBloque)
     {
         using var reloj = RelojDePrueba.FijarEn(_instante);
