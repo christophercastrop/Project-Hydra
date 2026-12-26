@@ -521,7 +521,7 @@ public class IngestaWebhookService(
 
     /// <summary>
     /// Un correo que ya entró, con avisos de que le faltan archivos: se guardan los que faltan y se retira un aviso por cada uno,
-    /// sin dejar nunca menos avisos que archivos por guardar.
+    /// salvo que quedaran menos avisos que archivos por guardar.
     /// Si Microsoft 365 ya no lo tiene (se borró), se queda como entró, con sus avisos. La conversación renueva su versión si recibe
     /// alguno, pero no cambia de estado: como con un correo atrasado, no se deshace lo que el Gestor CAE resolvió con el aviso a la vista.
     /// Cualquier fallo deja archivos por completar, nunca un correo sin leer: este ya consta.
