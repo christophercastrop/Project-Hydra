@@ -242,9 +242,23 @@ public class DestinatariosExtraDeLaReclamacionTests
     }
 
     [Fact]
-    public void Los_contactos_de_la_agenda_solos_no_impiden_preparar_el_envio_para_poder_desmarcarlos()
+    public async Task La_copia_y_su_sufijo_tambien_cuentan_para_el_tope_del_envio()
     {
-        DestinatariosExtraDeReclamacion.Resolver(null, null, ContactosQueMiden(501)).EsExitoso.Should().BeTrue();
+        // 480 + «; » + 14 + « (CC)» = 501: sin contar la copia, o sin su sufijo, cabría.
+        var entorno = Construir();
+
+        var resultado = await Enviar(entorno, ContactosQueMiden(480), [Correo("c", 14)]);
+
+        resultado.Error.Codigo.Should().Be("Reclamacion.DemasiadosDestinatarios");
+        entorno.Correo.Enviados.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Los_contactos_de_la_agenda_tienen_el_mismo_tope_aunque_no_se_anada_ninguno_a_mano()
+    {
+        DestinatariosExtraDeReclamacion.Resolver(null, null, ContactosQueMiden(501)).Error.Codigo
+            .Should().Be("Reclamacion.DemasiadosDestinatarios");
+        DestinatariosExtraDeReclamacion.Resolver(null, null, ContactosQueMiden(500)).EsExitoso.Should().BeTrue();
     }
 
     [Fact]

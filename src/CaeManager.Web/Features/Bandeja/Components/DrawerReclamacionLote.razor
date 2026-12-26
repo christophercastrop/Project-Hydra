@@ -540,6 +540,13 @@
 
         if (marcado) marcados.Add(contactoId);
         else marcados.Remove(contactoId);
+        OlvidarErrorDelTope(ExtraDe(titularId));
+    }
+
+    /// <summary>Sin un correo a medio añadir, el único error de «Otro destinatario» es el del tope, que se mide otra vez al enviar.</summary>
+    private static void OlvidarErrorDelTope(ExtraDeTitular extra)
+    {
+        if (string.IsNullOrWhiteSpace(extra.BorradorPara)) extra.ErrorPara = null;
     }
 
     /// <summary>
@@ -694,8 +701,11 @@
         return DestinatariosExtraDeReclamacion.CabeEnElRegistro(para, copia);
     }
 
-    private static void QuitarExtra(ExtraDeTitular extra, bool enCopia, string correo) =>
+    private static void QuitarExtra(ExtraDeTitular extra, bool enCopia, string correo)
+    {
         (enCopia ? extra.Copia : extra.Para).Remove(correo);
+        OlvidarErrorDelTope(extra);
+    }
 
     private EnvioPendiente? _envioPendiente;
 

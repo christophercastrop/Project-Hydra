@@ -397,9 +397,9 @@ public class DrawerReclamacionLoteConfirmacionEnvioTests : BunitContext
         cut.Find(".reclamacion-extra .campo-mensaje-error").TextContent.Should().Contain("Hay demasiados destinatarios");
 
         await cut.FindAll(".reclamacion-destinatarios input[type=checkbox]")[0].ChangeAsync(new ChangeEventArgs { Value = false });
+        cut.FindAll(".reclamacion-extra .campo-mensaje-error").Should().BeEmpty("al corregirlo, el aviso se va");
         await BotonEnviar(cut).ClickAsync(new MouseEventArgs());
 
-        cut.FindAll(".reclamacion-extra .campo-mensaje-error").Should().BeEmpty();
         await BotonDelDialogo(cut, "Enviar reclamación").ClickAsync(new MouseEventArgs());
         _mediator.Recibidas.OfType<EnviarReclamacionCommand>().Should().ContainSingle()
             .Which.ContactoIdsSeleccionados.Should().BeEquivalentTo(contactos.Skip(1).Select(c => c.ContactoId));

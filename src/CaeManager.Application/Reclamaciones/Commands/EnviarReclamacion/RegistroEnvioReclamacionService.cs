@@ -144,7 +144,7 @@ public class RegistroEnvioReclamacionService(
         if (usuarioId is null)
             return Result.Fallo(Error.Crear("Reclamacion.SinUsuario", "No pudimos identificar tu usuario."));
 
-        // Por lo mismo: aquí pasan los tres comandos, vengan los destinatarios de la agenda o añadidos a mano.
+        // Por lo mismo. Los comandos ya lo comprueban al preparar el envío; aquí vale para cualquiera que llame al servicio.
         if (!DestinatariosExtraDeReclamacion.CabeEnElRegistro(destinatarios, enCopia))
             return Result.Fallo(DestinatariosExtraDeReclamacion.NoCabenEnElRegistro);
 
