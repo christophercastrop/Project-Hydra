@@ -18,4 +18,7 @@
   <data name="AriaDescargarJustificante" xml:space="preserve">
     <value>Descarregar el justificant de la sol·licitud del {0}</value>
   </data>
+  <data name="ErrorLeerJustificante" xml:space="preserve">
+    <value>No s'ha pogut llegir el fitxer. Tria'n un altre, o prem «Cancelar» i torna a obrir la resposta per registrar-la sense justificant.</value>
+  </data>
 </root>

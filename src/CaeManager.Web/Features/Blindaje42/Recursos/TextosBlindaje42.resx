@@ -18,4 +18,7 @@
   <data name="AriaDescargarJustificante" xml:space="preserve">
     <value>Descargar justificante de la solicitud del {0}</value>
   </data>
+  <data name="ErrorLeerJustificante" xml:space="preserve">
+    <value>No se pudo leer el archivo. Elige otro, o pulsa «Cancelar» y vuelve a abrir la respuesta para registrarla sin justificante.</value>
+  </data>
 </root>
