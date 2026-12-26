@@ -1380,6 +1380,21 @@ public class ObtenerReclamacionRequisitosInboundTests
         resultado.Comprobaciones.Select(c => c.ContratoAccesoId).Should().Equal(elDeLosRecuentos ? [] : [contratoDeOtra.Id]);
     }
 
+    [Fact]
+    public async Task Un_contrato_que_termina_durante_la_lectura_tampoco_deja_avisos_de_vencimiento()
+    {
+        Dar(null, _montajes.RazonSocial, _seguro, Dia, venc: Dia.AddDays(10));
+        const ModoAvisosVencimientoInbound modo = ModoAvisosVencimientoInbound.Proximos30Dias;
+        (await Pedir(Dia, modo: modo)).EmpresasContratistas.Should().ContainSingle().Which.Avisos.Should().ContainSingle();
+        var handler = CrearHandler(new MediatorFalso { Respuesta = true }, invalidador: new AlInvalidar(() =>
+            _contrato.Actualizar(Dia.AddDays(-1), CambioNotasContrato.Conservar, _usuario, Ahora.UtcDateTime)));
+
+        var resultado = await handler.Handle(new(Dia, modo), default);
+
+        _contrato.Estado.Should().Be(EstadoContratoAcceso.Activo, "lo que cambia es la vigencia");
+        resultado!.EmpresasContratistas.Should().BeEmpty();
+    }
+
     private sealed class AlInvalidar(Action cambio) : IInvalidadorAlcance
     {
         public void Invalidar() => cambio();
