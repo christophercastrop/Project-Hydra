@@ -273,6 +273,11 @@
             <input type="checkbox" @bind="_obligatorio" disabled="@(Requisito is { NivelOrigen: NivelExigencia.N1, BloqueaAcceso: true })" aria-describedby="e-obligatorio" /> @Textos["ColObligatorio"]
         </label>
         <p class="cfg-ayuda" id="e-obligatorio">@Textos["ObligatorioAyuda"]</p>
+        @* Solo cuando guardar empieza a impedir la entrada: en el alta obligatoria y al marcar uno que no lo era. *@
+        @if (_obligatorio && Requisito is not { BloqueaAcceso: true })
+        {
+            <p class="cfg-info" data-pieza="se-exige-al-guardar">@Textos["ObligatorioSeExigeAlGuardar"]</p>
+        }
     </div>
 
     <div class="campo">

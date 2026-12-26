@@ -585,6 +585,9 @@
   <data name="ObligatorioAria" xml:space="preserve">
     <value>Obligatori: {0}</value>
   </data>
+  <data name="ObligatorioSeExigeAlGuardar" xml:space="preserve">
+    <value>S&apos;exigeix tan bon punt el desis: qui hi estigui subjecte i no tingui aquest document validat no podrà entrar.</value>
+  </data>
   <data name="ObligatorioAyuda" xml:space="preserve">
     <value>Obligatori: sense el document no es pot entrar. Sense marcar, no impedeix per si sol l'entrada. El canvi val per al que es demani a partir d'ara.</value>
   </data>
