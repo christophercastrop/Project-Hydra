@@ -206,17 +206,18 @@ public partial class ConfigurarPlantillaEditorGen2Tests
 
         CajaDe(cut, "Razón social").GetAttribute("style").Should().Be("left:31.5px;top:42px;width:120px;height:18px");
         CajaDe(cut, "Razón social").GetAttribute("aria-pressed").Should().Be("true");
+        await cut.SalirYComprobarQuePreguntaAsync(Navegacion);
         await Boton(cut, "Guardar cambios").ClickAsync(new MouseEventArgs());
         var guardado = mediador.Enviadas.OfType<GuardarElementosPlantillaCommand>().Should().ContainSingle()
             .Which.Elementos.Should().ContainSingle().Subject;
         (guardado.X, guardado.Y, guardado.Ancho, guardado.Alto).Should().Be((31.5, 42d, 120d, 18d));
     }
 
-    /// <summary>La hoja de la segunda página mide 200 × 200 y la caja llega a ella con 200 de ancho.</summary>
+    /// <summary>La hoja de la segunda página mide 200 × 200 y la caja llega a ella en X = 0 y con 200 de ancho.</summary>
     [Theory]
-    [InlineData("Desde la izquierda", "9999", "0")]
+    [InlineData("Desde arriba", "9999", "178")]
+    [InlineData("Alto", "9999", "72")]
     [InlineData("Desde arriba", "-5", "0")]
-    [InlineData("Ancho", "9999", "200")]
     [InlineData("Ancho", "1", "15")]
     [InlineData("Alto", "1", "12")]
     [InlineData("Ancho", "", "200")]

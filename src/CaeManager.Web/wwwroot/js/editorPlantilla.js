@@ -36,9 +36,13 @@ export function iniciar(referencia, idContenedor) {
         if (caja.dataset.editable === 'false') return;
 
         evento.preventDefault();
+        // preventDefault deja el foco donde estaba. Con un campo del panel a medio escribir, su cambio llegaría después
+        // de seleccionar otra caja: al llevar el foco a la caja, el campo confirma antes lo escrito en la suya.
+        caja.focus({ preventScroll: true });
         caja.setPointerCapture(evento.pointerId);
 
         arrastre = {
+            movido: false,
             modo: handle ? 'redimensionar' : 'mover',
             caja,
             inicioX: evento.clientX,
@@ -55,6 +59,8 @@ export function iniciar(referencia, idContenedor) {
 
         const deltaX = evento.clientX - arrastre.inicioX;
         const deltaY = evento.clientY - arrastre.inicioY;
+        if (deltaX === 0 && deltaY === 0 && !arrastre.movido) return;
+        arrastre.movido = true;
         const pagina = arrastre.caja.parentElement;
         const anchoPagina = pagina.clientWidth;
         const altoPagina = pagina.clientHeight;
@@ -77,8 +83,11 @@ export function iniciar(referencia, idContenedor) {
     const terminarArrastre = evento => {
         if (!arrastre) return;
 
-        const caja = arrastre.caja;
+        const { caja, movido } = arrastre;
         arrastre = null;
+
+        // Una pulsación sin mover solo selecciona: enviar offsetLeft redondearía a enteros la posición guardada.
+        if (!movido) return;
 
         referencia.invokeMethodAsync(
             'ActualizarPosicionAsync',

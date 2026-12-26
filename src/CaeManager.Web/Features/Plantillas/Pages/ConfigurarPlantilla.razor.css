@@ -188,6 +188,33 @@
     align-items: end;
 }
 
+/* El .campo-input de CampoTexto es CSS aislado y no llega aquí: mismas declaraciones, con el ancho puesto a mano
+   para que no desborde su columna. */
+.editor-plantilla-medidas .campo-input {
+    width: 100%;
+    min-height: 48px;
+    padding: 0 var(--space-4);
+    border-radius: var(--radius-md);
+    border: var(--border-control);
+    background-color: var(--color-surface);
+    color: var(--color-text);
+    font: var(--font-body-md);
+    transition: border-color var(--motion-fast) var(--ease-standard), box-shadow var(--motion-fast) var(--ease-standard);
+}
+
+.editor-plantilla-medidas .campo-input:focus {
+    outline: var(--border-focus);
+    outline-offset: -1px;
+    box-shadow: 0 0 0 4px var(--color-primary-100);
+}
+
+/* iOS hace zoom al enfocar un input con letra < 16px: mismo ajuste que CampoTexto. */
+@media (max-width: 767px) {
+    .editor-plantilla-medidas .campo-input {
+        font-size: 1rem;
+    }
+}
+
 .editor-plantilla-aviso-campo {
     margin: 0;
     font: var(--font-caption);
