@@ -142,6 +142,21 @@ public class ValidacionInboundConBackendTests : BunitContext
         justo.Valor.Deshacible.Should().BeTrue();
     }
 
+    /// <summary>De esos dos identificadores depende la cola de una persona en un Centro.</summary>
+    [Fact]
+    public async Task Cada_fila_de_la_cola_lleva_su_contrato_y_su_Trabajador()
+    {
+        _mediador.Cola.Clear();
+        var otroContrato = Guid.NewGuid();
+        _mediador.Cola.Add(Pendiente(DocA, "Ana Pérez"));
+        _mediador.Cola.Add(Pendiente(DocB, "Montajes Moncayo S.L.") with { ContratoAccesoId = otroContrato, TrabajadorId = null });
+
+        var cola = await Services.GetRequiredService<IServicioValidacionInbound>().ObtenerColaAsync();
+
+        cola.Valor!.Documentos.Select(d => (d.ContratoAccesoId, d.TrabajadorId)).Should().BeEquivalentTo(
+            [((Guid?)Contrato, _mediador.Cola[0].TrabajadorId), (otroContrato, null)]);
+    }
+
     [Fact]
     public async Task Incompleto_guarda_la_opcion_en_catalan_y_Deshacer_devuelve_el_documento_a_la_cola()
     {
@@ -275,6 +290,9 @@ public class ValidacionInboundConBackendTests : BunitContext
 
     private void Confirmar(IRenderedComponent<ValidacionDocumento> cut) =>
         cut.FindAll("button").Last(b => b.TextContent.Contains("Validar")).Click();
+
+    private static Task ConfirmarYEsperar(IRenderedComponent<ValidacionDocumento> cut) =>
+        cut.FindAll("button").Last(b => b.TextContent.Contains("Validar")).ClickAsync(new());
 
     private Guid[] PrepararEmpate(int cantidad)
     {
@@ -1825,11 +1843,11 @@ public class ValidacionInboundConBackendTests : BunitContext
     public async Task La_huella_recibida_sigue_valiendo_al_deshacer()
     {
         var cut = Detalle(DocA);
-        Pulsar(cut, "Validar documento");
-        Confirmar(cut);
+        await PulsarYEsperar(cut, "Validar documento");
+        await ConfirmarYEsperar(cut);
         await DeshacerAviso(cut);
-        Pulsar(cut, "Validar documento");
-        Confirmar(cut);
+        await PulsarYEsperar(cut, "Validar documento");
+        await ConfirmarYEsperar(cut);
 
         _mediador.Comandos.Select(c => c.HuellaVista).Should().Equal(HuellaDe([1]), HuellaDe([1]));
     }
