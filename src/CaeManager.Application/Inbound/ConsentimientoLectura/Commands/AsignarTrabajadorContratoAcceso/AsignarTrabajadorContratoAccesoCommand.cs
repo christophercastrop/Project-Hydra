@@ -35,7 +35,8 @@ public class AsignarTrabajadorContratoAccesoCommandValidator : AbstractValidator
 }
 
 /// <summary>
-/// Autoridad en <see cref="AutoridadDecisionTenantTec"/>, antes de leer nada. Lo demás (contrato vinculado y no propio, su
+/// Autoridad en <see cref="AutoridadDecisionTenantTec"/>, antes de leer nada y otra vez antes de confirmar.
+/// Lo demás (contrato vinculado y no propio, su
 /// Centro, el Trabajador propio y vivo releído con su fila bloqueada, y ninguna asignación vigente al contrato) es el criterio
 /// de <see cref="AsignacionTrabajadoresTec"/>, el mismo que el del lote. Una Rechazada no ocupa el hueco y se puede volver a
 /// asignar (otra fila, que nace pendiente).
@@ -58,8 +59,7 @@ public class AsignarTrabajadorContratoAccesoCommandHandler(
 {
     public async Task<Result<Guid>> Handle(AsignarTrabajadorContratoAccesoCommand request, CancellationToken cancellationToken)
     {
-        var autoridad = await AutoridadDecisionTenantTec.ComprobarAsync(
-            autorizacionInbound, sesionPrivilegiada, actorAuditoria, currentUserService, tenantActual, administradorDelTenant, cancellationToken);
+        var autoridad = await ComprobarAutoridadAsync(cancellationToken);
         if (autoridad.EsFallido)
             return Result.Fallo<Guid>(autoridad.Error);
 
@@ -67,8 +67,12 @@ public class AsignarTrabajadorContratoAccesoCommandHandler(
             return Result.Fallo<Guid>(DecisionesTenantTecErrores.ContratoNoEncontrado);
 
         var asignadas = await AsignacionTrabajadoresTec.AsignarAsync(
-            autoridad.Valor, tenantPropio, request.ContratoAccesoId, request.CentroId, [request.TrabajadorId], contratosVinculados,
+            autoridad.Valor, ComprobarAutoridadAsync, tenantPropio, request.ContratoAccesoId, request.CentroId, [request.TrabajadorId], contratosVinculados,
             trabajadoresContext, repositorio, unitOfWork, descarteCambios, bloqueo, reloj, cancellationToken);
         return asignadas.EsFallido ? Result.Fallo<Guid>(asignadas.Error) : Result.Exito(asignadas.Valor.Single());
     }
+
+    private Task<Result<Guid>> ComprobarAutoridadAsync(CancellationToken cancellationToken) =>
+        AutoridadDecisionTenantTec.ComprobarAsync(
+            autorizacionInbound, sesionPrivilegiada, actorAuditoria, currentUserService, tenantActual, administradorDelTenant, cancellationToken);
 }
