@@ -264,6 +264,42 @@ public class DrawerReclamacionLoteAperturasTests : BunitContext
         _cambiosDeVisible.Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData(-1, true)]
+    [InlineData(0, false)]
+    [InlineData(1, false)]
+    public async Task Una_renovacion_se_sigue_ofreciendo_solo_si_ahora_vence_antes_que_en_el_correo(int meses, bool seOfrece)
+    {
+        var entregada = LoteA.Documentos[0];
+        var fecha = entregada.FechaVencimiento.AddMonths(meses);
+        var nueva = entregada with { FechaVencimiento = fecha, Centro = new(Guid.NewGuid(), "Planta Norte", fecha, Guid.NewGuid()) };
+        var (cut, envio) = await EnviarYReabrirConLotesAsync(LoteA with { Documentos = [nueva] });
+
+        await SoltarAsync(cut, () => _mediador.Envio.SetResult(Entregado()), envio);
+
+        TitularesEnRevision(cut).Should().Equal(seOfrece ? [LoteA.TitularNombre] : Array.Empty<string>());
+    }
+
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(30, true)]
+    public async Task La_fila_dice_que_se_reclama_por_otro_vencimiento_solo_si_no_es_el_que_se_pulso(int diasDespues, bool avisa)
+    {
+        var elegido = LoteA.Documentos[0].FechaVencimiento.AddDays(diasDespues);
+        var cut = Render<DrawerReclamacionLote>(p =>
+        {
+            ConDocumentos(p, LoteA.TitularId, DocumentoA);
+            p.Add(x => x.VencimientosElegidos, new[] { elegido }.ToLookup(_ => DocumentoA));
+        });
+        await cut.InvokeAsync(() => _mediador.Cargas[0].SetResult([LoteA]));
+        cut.WaitForAssertion(() => TitularesEnRevision(cut).Should().Equal(LoteA.TitularNombre));
+
+        cut.FindAll(".lote-reclamacion-elegido").Select(e => e.TextContent).Should().Equal(
+            avisa ? ["En el Calendario vence el 02/12/2026. Se reclama por el más próximo que se puede reclamar."] : Array.Empty<string>());
+        CasillaDeDocumento(cut, LoteA).GetAttribute("aria-describedby").Should().Be(
+            avisa ? cut.Find(".lote-reclamacion-elegido").Id : null, "quien va por las casillas también se entera");
+    }
+
     [Fact]
     public async Task De_un_titular_reabierto_solo_sale_lo_entregado_y_lo_que_no_se_pidio_sigue_ofreciendose()
     {

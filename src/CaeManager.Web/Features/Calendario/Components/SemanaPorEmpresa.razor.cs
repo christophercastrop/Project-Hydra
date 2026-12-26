@@ -46,7 +46,7 @@ public partial class SemanaPorEmpresa
 
     // Solo lo que «Reclamar» puede pedir a los contactos de ESTA Empresa (ver DocumentoSemanaDto.Reclamable).
     private static IReadOnlyList<DocumentoSemanaDto> Reclamables(SemanaEmpresaDto empresa) =>
-        empresa.Documentos.Where(d => d.Reclamable).DistinctBy(d => d.DocumentoId).ToArray();
+        empresa.Documentos.Where(d => d.Reclamable).GroupBy(d => d.DocumentoId).Select(dias => dias.MinBy(d => d.Fecha)!).ToArray();
 
     // Una Empresa que solo emplea Trabajadores de subcontrata tiene su ficha en Subcontrata 360.
     private static string RutaFicha(SemanaEmpresaDto empresa) =>
@@ -82,9 +82,9 @@ public partial class SemanaPorEmpresa
     // Reclamar desde el día acota la revisión a esos Documentos de ESTA Empresa; el cajón no ofrece otro titular.
     private async Task ReclamarDelDiaAsync(IReadOnlyList<Guid> documentoIds)
     {
-        if (_empresa is not { } empresa) return;
-        // Solo lo reclamable: nunca se pasa al cajón un documento que no se puede pedir a esta Empresa.
-        var acotada = empresa with { Documentos = [.. Reclamables(empresa).Where(d => documentoIds.Contains(d.DocumentoId))] };
+        if (_empresa is not { } empresa || _dia is not { } dia) return;
+        // Solo lo reclamable y con el vencimiento de este día: nunca se pasa al cajón un documento que no se puede pedir a esta Empresa.
+        var acotada = empresa with { Documentos = [.. Reclamables(empresa with { Documentos = DocumentosDelDia(empresa, dia) }).Where(d => documentoIds.Contains(d.DocumentoId))] };
         _dia = null;
         if (acotada.Documentos.Count == 0) return;
         await OnReclamar.InvokeAsync(acotada);

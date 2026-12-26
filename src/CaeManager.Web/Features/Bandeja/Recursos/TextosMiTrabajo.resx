@@ -416,6 +416,7 @@
   <data name="ReclamacionReintentar" xml:space="preserve"><value>Reintentar</value></data>
   <data name="ReclamacionFueraTrabajadores" xml:space="preserve"><value>{0} de {1} documentos son de Trabajadores de Subcontrata y se reclaman al Cliente, no a esta Empresa: usa «Gestionar» en la ficha de cada Trabajador.</value></data>
   <data name="ReclamacionFueraVentana" xml:space="preserve"><value>{0} de {1} documentos están fuera de la ventana de reclamación o ya no son reclamables.</value></data>
+  <data name="ReclamacionOtroVencimiento" xml:space="preserve"><value>En el Calendario vence el {0}. Se reclama por el más próximo que se puede reclamar.</value></data>
   <data name="ReclamacionEnvioSinConfirmar" xml:space="preserve"><value>No sabemos si la reclamación a {0} llegó a enviarse. Compruébalo en sus reclamaciones antes de repetirla.</value></data>
   <data name="ReclamacionOtroEnvioEnCurso" xml:space="preserve"><value>Se está enviando otra reclamación. Podrás continuar cuando termine.</value></data>
   <data name="ReclamacionNadaTitulo" xml:space="preserve"><value>Nada que reclamar a esta Empresa</value></data>
