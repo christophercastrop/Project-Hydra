@@ -188,7 +188,7 @@
     <value>Este documento está en el historial: lo sustituyó otro el {0}.</value>
   </data>
   <data name="Documento360VencimientoAutomaticoAyuda" xml:space="preserve">
-    <value>Este tipo de documento calcula el vencimiento desde la emisión, y esa fecha es la máxima. Escribe otra solo si el documento vence antes.</value>
+    <value>Este tipo de documento calcula el vencimiento desde la emisión, y esa fecha es la máxima. Escribe otra solo si el documento vence antes. Si la del campo es posterior, vale la calculada.</value>
   </data>
   <data name="Documento360VerVigente" xml:space="preserve">
     <value>Ver el documento vigente</value>

@@ -230,7 +230,7 @@ public class ObtenerRevisionesIaPendientesQueryHandler(
     /// </summary>
     private static bool LaVigenciaLaFijaElTipo(RevisionIaDocumentoDto revision, DateOnly fechaEmision, int? vigenciaMeses) =>
         vigenciaMeses is not null
-        && CalculadoraEstadoDocumento.FechaVencimientoPropia(fechaEmision, revision.FechaVencimientoIntroducida, vigenciaMeses) is null
-        && (revision.FechaEmisionDetectada is not { } emisionLeida
-            || CalculadoraEstadoDocumento.FechaVencimientoPropia(emisionLeida, revision.FechaVencimientoDetectada, vigenciaMeses) is null);
+        && CalculadoraEstadoDocumento.LaVigenciaLaFijaElPlazo(
+            fechaEmision, revision.FechaVencimientoIntroducida,
+            revision.FechaEmisionDetectada, revision.FechaVencimientoDetectada, vigenciaMeses);
 }
