@@ -9,7 +9,7 @@ namespace CaeManager.Application.Empresas;
 /// lote). Las tres dan de baja la misma fila, así que comparten lo que la impide: una Empresa con Vehículos no se da de baja, ni
 /// la Empresa propia mientras sea titular de Centros (issue 748).
 /// <para>
-/// El alta y la restauración de un Vehículo, el alta de un Centro propio y la restauración de cualquier Centro leen la Empresa y
+/// El alta y la restauración de un Vehículo, y el alta y la restauración de cualquier Centro, leen la Empresa y
 /// guardan bajo el candado de <see cref="ILimiteEmpresaPropia.SerializarAsync"/>. La baja toma el mismo: si no, las dos podrían
 /// confirmar a la vez sin que ninguna viera lo que comprueba de la otra.
 /// </para>
