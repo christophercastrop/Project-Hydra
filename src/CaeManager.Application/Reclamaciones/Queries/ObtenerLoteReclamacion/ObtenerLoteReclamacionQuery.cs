@@ -124,6 +124,16 @@ public record DocumentoReclamableDto(
     /// <summary>El Tipo de documento con el Centro que adelanta la fecha, como lo nombra el correo.</summary>
     public string Rotulo => VentanaReclamacion.RotuloDocumento(TipoDocumentoNombre, Centro);
 
+    /// <summary>
+    /// El estado a <paramref name="plazo"/>. Un documento sin fecha propia sigue «Sin confirmar» hasta que el plazo del Centro
+    /// está por vencer: nadie ha confirmado que valga, así que no se da por «Vigente» y la reclamación por acceso lo pide.
+    /// </summary>
+    internal static EstadoDocumento EstadoAl(DateOnly plazo, DateOnly? fechaPropia, DateOnly hoy, int umbralAmbarDias, int umbralRojoDias)
+    {
+        var estado = CalculadoraEstadoDocumento.Calcular(VigenciaDocumento.VenceEl(plazo), hoy, umbralAmbarDias, umbralRojoDias);
+        return fechaPropia is null && estado == EstadoDocumento.Vigente ? EstadoDocumento.SinConfirmar : estado;
+    }
+
     internal static IReadOnlyList<PlazoReclamado> PlazosDe(
         IReadOnlyList<DocumentoReclamableDto> documentos, IReadOnlyCollection<Guid> documentoIds) =>
         [.. documentos.Where(d => documentoIds.Contains(d.DocumentoId))
@@ -241,8 +251,8 @@ public class ObtenerLoteReclamacionQueryHandler(
                         var fecha = x.Centro?.Fecha ?? f.FechaVencimiento!.Value;
                         return new DocumentoReclamableDto(
                             f.DocumentoId, f.TrabajadorId, f.TrabajadorNombre, f.TipoDocumentoId, f.TipoDocumentoNombre, fecha,
-                            CalculadoraEstadoDocumento.Calcular(
-                                VigenciaDocumento.VenceEl(fecha), hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias), x.Centro);
+                            DocumentoReclamableDto.EstadoAl(
+                                fecha, f.FechaVencimiento, hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias), x.Centro);
                     })
                     .OrderBy(d => d.FechaVencimiento)
                     .ToList()))

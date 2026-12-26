@@ -241,10 +241,12 @@ public class AusentesDeEmpresaEnLaReclamacionTests
 
     // ---- Flujo 1: el lote de reclamación de la Empresa ----
 
-    [Fact]
-    public async Task El_lote_y_el_envio_de_Empresa_usan_el_plazo_visible_tambien_sin_fecha_propia()
+    [Theory]
+    [InlineData(6, EstadoDocumento.Vencido)]
+    [InlineData(14, EstadoDocumento.SinConfirmar)]
+    public async Task El_lote_y_el_envio_de_Empresa_usan_el_plazo_visible_tambien_sin_fecha_propia(int meses, EstadoDocumento estado)
     {
-        _tipos.ListaTiposDocumentoCentros.Add(new TipoDocumentoCentro(_plan.Id, _centro.Id, periodicidadEspecialMeses: 6));
+        _tipos.ListaTiposDocumentoCentros.Add(new TipoDocumentoCentro(_plan.Id, _centro.Id, periodicidadEspecialMeses: meses));
         var documento = Documento.DeEmpresa(_contratista.Id, _plan.Id, DiaDeNegocio.Hoy().AddYears(-1), VigenciaDocumento.SinConfirmar);
         _documentos.ListaDocumentos.Add(documento);
         var configuracion = new ConfiguracionQueryContextFalso();
@@ -254,8 +256,10 @@ public class AusentesDeEmpresaEnLaReclamacionTests
             configuracion, _documentos, _tipos, _empresas, new ReclamacionesQueryContextFalso(), alcance, _agenda, Servicio(alcance));
         var lote = (await consulta.Handle(new(_contratista.Id, IncluirPendientesSinFecha: true), default)).Single();
 
-        var plazo = documento.FechaEmision.AddMonths(6);
-        lote.Documentos.Should().ContainSingle().Which.FechaVencimiento.Should().Be(plazo);
+        var plazo = documento.FechaEmision.AddMonths(meses);
+        var linea = lote.Documentos.Should().ContainSingle().Which;
+        linea.FechaVencimiento.Should().Be(plazo);
+        linea.Estado.Should().Be(estado);
         lote.PendientesSinFecha.Should().BeEmpty();
         var pedido = new EnviarReclamacionEmpresaCommand(_contratista.Id, [documento.Id]);
         var envio = new EnviarReclamacionEmpresaCommandHandler(_empresas, _documentos, _tipos, alcance, _agenda, _registro, Servicio(alcance));

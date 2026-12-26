@@ -9,6 +9,7 @@ using CaeManager.Application.Reclamaciones.Commands.EnviarReclamacionEmpresaEmpl
 using CaeManager.Application.Reclamaciones.Commands.PrepararVistaPreviaReclamacion;
 using CaeManager.Application.Reclamaciones.Queries.ObtenerLoteReclamacion;
 using CaeManager.Application.Reclamaciones.Queries.ObtenerLoteReclamacionPorFiltro;
+using CaeManager.Application.Reclamaciones.Queries.ObtenerReclamacionAEmpresaEmpleadora;
 using CaeManager.Application.Reclamaciones.Queries.ObtenerUltimaReclamacionCliente;
 using CaeManager.Application.Tests.Clientes;
 using CaeManager.Application.Tests.Common;
@@ -280,6 +281,27 @@ public class ReclamacionEmpresaEmpleadoraTests
         desdeCentro.EsExitoso.Should().BeTrue();
         desdeCentro.Valor.CuerpoHtml.Should().Contain(_centro.Nombre).And.NotContain(oeste.Nombre)
             .And.Contain(acotado.Documentos.Single().FechaVencimiento.ToString("dd/MM/yyyy"));
+    }
+
+    [Theory]
+    [InlineData(14, EstadoDocumento.SinConfirmar)]
+    [InlineData(12, EstadoDocumento.Urgente)]
+    [InlineData(6, EstadoDocumento.Vencido)]
+    public async Task Un_documento_sin_fecha_propia_se_reclama_por_acceso_en_todo_el_plazo_del_Centro(int meses, EstadoDocumento estado)
+    {
+        _tipos.ListaTiposDocumentoCentros.Add(new TipoDocumentoCentro(_tipo.Id, _centro.Id, periodicidadEspecialMeses: meses));
+        var emision = Hoy.AddYears(-1);
+        var sinConfirmar = Documento.DeTrabajador(_anaSevilla.Id, _tipo.Id, emision, VigenciaDocumento.SinConfirmar);
+        var confirmado = Documento.DeTrabajador(_beaSevilla.Id, _tipo.Id, emision, VigenciaDocumento.VenceEl(Hoy.AddYears(2)));
+        _documentos.ListaDocumentos.AddRange([sinConfirmar, confirmado]);
+
+        var documentos = (await LoteDeTrabajador().Handle(new(IncluirPendientesSinFecha: true), default)).Single().Documentos;
+
+        var deAna = documentos.Single(d => d.DocumentoId == sinConfirmar.Id);
+        deAna.Estado.Should().Be(estado);
+        DocumentoReclamablePorAcceso.SeReclama(deAna).Should().BeTrue("ya no está entre los pendientes sin fecha");
+        documentos.Single(d => d.DocumentoId == confirmado.Id).Estado.Should()
+            .Be(estado == EstadoDocumento.SinConfirmar ? EstadoDocumento.Vigente : estado, "con fecha propia manda el plazo");
     }
 
     [Fact]

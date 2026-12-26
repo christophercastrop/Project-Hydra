@@ -155,8 +155,8 @@ public class ObtenerLoteReclamacionEmpresaQueryHandler(
                         var fecha = centro?.Fecha ?? f.FechaVencimiento!.Value;
                         return new DocumentoReclamableDto(
                             f.DocumentoId, null, null, f.TipoDocumentoId, f.TipoDocumentoNombre, fecha,
-                            CalculadoraEstadoDocumento.Calcular(
-                                VigenciaDocumento.VenceEl(fecha), hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias), centro);
+                            DocumentoReclamableDto.EstadoAl(
+                                fecha, f.FechaVencimiento, hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias), centro);
                     })
                     .OrderBy(d => d.FechaVencimiento)
                     .ToList()))

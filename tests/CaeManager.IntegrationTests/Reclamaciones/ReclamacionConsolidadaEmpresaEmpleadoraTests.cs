@@ -218,6 +218,38 @@ public partial class ReclamacionConsolidadaEmpresaEmpleadoraTests : IAsyncLifeti
     }
 
     [Fact]
+    public async Task Por_acceso_pide_lo_que_no_tiene_fecha_propia_aunque_el_plazo_del_Centro_no_este_por_vencer()
+    {
+        var emision = DiaDeNegocio.Hoy().AddYears(-1);
+        var tipoEmpresa = new TipoDocumento("Certificación de empresa", 24, true, 7, AmbitoAplicacion.Empresa);
+        var tipoTrabajador = new TipoDocumento("Autorización de tareas", 24, true, 8, AmbitoAplicacion.Trabajador);
+        var deEmpresa = Documento.DeEmpresa(_a.EmpresaId, tipoEmpresa.Id, emision, VigenciaDocumento.SinConfirmar);
+        var deAna = Documento.DeTrabajador(_a.AnaId, tipoTrabajador.Id, emision, VigenciaDocumento.SinConfirmar);
+        using (AmbitoTenantExplicito.Establecer(_tenantA))
+        {
+            _propietario.TiposDocumento.AddRange(tipoEmpresa, tipoTrabajador);
+            await _propietario.SaveChangesAsync();
+            _propietario.TiposDocumentoCentros.AddRange(
+                new TipoDocumentoCentro(tipoEmpresa.Id, _a.CentroId, periodicidadEspecialMeses: 14),
+                new TipoDocumentoCentro(tipoTrabajador.Id, _a.CentroId, periodicidadEspecialMeses: 14));
+            _propietario.Documentos.AddRange(deEmpresa, deAna);
+            await _propietario.SaveChangesAsync();
+        }
+
+        var arnes = new Arnes(Runtime(_tenantA), new AlcanceDatosServiceFalso());
+        var lote = (await arnes.PorAcceso.Handle(new(_a.EmpresaId, _a.CentroId, [_a.AnaId]), default)).Single();
+
+        lote.Documentos.Where(d => d.Estado == EstadoDocumento.SinConfirmar).Select(d => d.DocumentoId)
+            .Should().BeEquivalentTo([deEmpresa.Id, deAna.Id]);
+        var ids = lote.Documentos.Select(d => d.DocumentoId).ToList();
+        (await arnes.Envio.PrepararAsync(new(_a.EmpresaId, lote.EmpresaEmpleadora!.DelegacionEmpresaId, ids)
+        {
+            CentrosParaPlazos = lote.CentrosParaPlazos,
+            PlazosConfirmados = lote.PlazosDe(ids)
+        }, default)).EsExitoso.Should().BeTrue("lo que se ofrece se puede enviar");
+    }
+
+    [Fact]
     public async Task Por_acceso_devuelve_en_un_unico_lote_lo_que_el_Centro_exige_de_la_Empresa_y_del_Trabajador_elegido()
     {
         var arnes = new Arnes(Runtime(_tenantA), new AlcanceDatosServiceFalso());
