@@ -32,6 +32,9 @@ public partial class IngestaRepetidaTrasUnChoqueTests
     /// <summary>La respuesta del COMMIT se pierde y se sabe después que se confirmó.</summary>
     private bool _seRecuperaLaConfirmacion;
 
+    /// <summary>Cuántas veces un corte transitorio deshace el guardado y la operación se vuelve a ejecutar con el contexto vacío.</summary>
+    private int _cortesDelGuardado;
+
     /// <summary>Alguien está cambiando el acceso de quien iba a atender la conversación, y no termina.</summary>
     private bool _elAccesoEstaCambiando;
 
@@ -458,6 +461,81 @@ public partial class IngestaRepetidaTrasUnChoqueTests
         (await lectura.Conversaciones.SingleAsync(c => c.TelefonoContacto == Telefono)).EjecutivoAsignadoId.Should().BeNull();
         (await lectura.AlertasCriticasConversacion.CountAsync()).Should().Be(laAlertaSeGuarda ? 1 : 0);
         _avisosDeWhatsApp.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Si_un_corte_deshace_el_guardado_se_repite_la_ingesta_y_el_mensaje_entra_una_vez()
+    {
+        await SembrarLineaAsync(conRespuestaDeTriaje: true);
+        _cortesDelGuardado = 1;
+
+        await EjecutarUnCicloAsync(ServicioDeWhatsApp);
+
+        Meta.Recibidos.Should().Be(2, "control: se repite la ingesta y no solo el guardado");
+        (await LeerIngestaAsync()).Should().Be(new Ingesta(EstadoEventoWebhook.Completado, Intentos: 0, Entrantes: 1, Salientes: 1, Adjuntos: 1));
+        _avisosDeWhatsApp.Should().Be(1);
+        Meta.Aceptados.Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public async Task Dos_mensajes_de_un_telefono_nuevo_en_el_mismo_evento_abren_una_sola_conversacion(int fallosPrevios)
+    {
+        await SembrarLineaAsync(conRespuestaDeTriaje: false);
+        await using (var contexto = CrearContexto(_tenant))
+        {
+            await contexto.Conversaciones.Where(c => c.Id == _hiloId).ExecuteDeleteAsync();
+            await contexto.EventosWebhook.ExecuteUpdateAsync(s => s.SetProperty(e => e.Intentos, fallosPrevios));
+        }
+        Meta.LlegaOtroDocumento = true;
+
+        await EjecutarUnCicloAsync(ServicioDeWhatsApp);
+
+        (await LeerIngestaAsync()).Should().Be(new Ingesta(
+            EstadoEventoWebhook.Completado, fallosPrevios, Entrantes: 2, Salientes: 0, Adjuntos: 2));
+        await using var lectura = CrearContexto(_tenant);
+        (await lectura.Conversaciones.CountAsync(c => c.TelefonoContacto == Telefono)).Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData(23, 1)]
+    [InlineData(25, 0)]
+    public async Task La_respuesta_automatica_solo_se_envia_dentro_de_las_24_horas(int horas, int respuestas)
+    {
+        await SembrarLineaAsync(conRespuestaDeTriaje: true);
+        Meta.FechaUtc = DateTime.UtcNow.AddHours(-horas);
+
+        await EjecutarUnCicloAsync(ServicioDeWhatsApp);
+
+        (await LeerIngestaAsync()).Should().Be(new Ingesta(
+            EstadoEventoWebhook.Completado, Intentos: 0, Entrantes: 1, Salientes: respuestas, Adjuntos: 1));
+        Meta.Aceptados.Should().Be(respuestas);
+    }
+
+    /// <summary>Como la real tras un corte transitorio: la primera vez se deshace y se vacía el contexto; después se ejecuta otra vez.</summary>
+    private sealed class GuardadoRepetido(CaeManagerDbContext contexto, Func<bool> seCorta) : ITransaccionDeComando
+    {
+        private readonly TransaccionDeComando _real = new(contexto);
+
+        public Task<Result> EjecutarAsync(Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken = default) =>
+            _real.EjecutarAsync(operacion, cancellationToken);
+
+        public async Task<Result> EjecutarConRecuperacionAsync(
+            Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken = default)
+        {
+            if (seCorta())
+            {
+                await using (var transaccion = await contexto.Database.BeginTransactionAsync(cancellationToken))
+                {
+                    await operacion(cancellationToken);
+                    await transaccion.RollbackAsync(cancellationToken);
+                }
+                contexto.ChangeTracker.Clear();
+            }
+
+            return await _real.EjecutarConRecuperacionAsync(operacion, cancellationToken);
+        }
     }
 
     /// <summary>Como la real cuando recupera la confirmación: devuelve lo guardado y deja el contexto vacío.</summary>

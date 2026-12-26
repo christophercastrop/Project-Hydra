@@ -1530,7 +1530,9 @@ public partial class IngestaRepetidaTrasUnChoqueTests : HiloReasignadoEnOtroCirc
             .AddScoped(sp => IngestaEnUnaConversacionCargadaTests.IngestaDeWhatsApp(
                 sp.GetRequiredService<CaeManagerDbContext>(), _meta, _almacen, new Registro<IngestaWebhookWhatsAppService>(AlRegistrarLaIngesta),
                 _hayUnCasoCritico ? new ApuntaUnCasoCritico(sp.GetRequiredService<CaeManagerDbContext>(), _tenant) : null,
-                _seRecuperaLaConfirmacion ? new ConfirmacionRecuperada(sp.GetRequiredService<CaeManagerDbContext>()) : null,
+                _seRecuperaLaConfirmacion ? new ConfirmacionRecuperada(sp.GetRequiredService<CaeManagerDbContext>())
+                    : _cortesDelGuardado > 0 ? new GuardadoRepetido(sp.GetRequiredService<CaeManagerDbContext>(), () => _cortesDelGuardado-- > 0)
+                    : null,
                 _elAccesoEstaCambiando ? new AccesoCambiando() : null))
             .AddScoped(sp => AcusesDelLoteTrasUnChoqueTests.Servicio(sp.GetRequiredService<CaeManagerDbContext>(), _tenant, _graph))
             .BuildServiceProvider();
@@ -1848,12 +1850,15 @@ public partial class IngestaRepetidaTrasUnChoqueTests : HiloReasignadoEnOtroCirc
 
         public Error? ErrorDelPrimerDocumento { get; set; }
 
+        /// <summary>Cuándo se escribió el primero; nulo, ahora.</summary>
+        public DateTime? FechaUtc { get; set; }
+
         private NotificacionWhatsAppDto Recibir()
         {
             Recibidos++;
             AlRecibir?.Invoke();
             var documento = new MensajeEntranteWhatsAppDto(
-                Wamid, Telefono, "Contacto", "document", null, "media-1", "informe.pdf", "application/pdf", DateTime.UtcNow);
+                Wamid, Telefono, "Contacto", "document", null, "media-1", "informe.pdf", "application/pdf", FechaUtc ?? DateTime.UtcNow);
             if (LlegaOtroDocumento)
                 return new("111222333", [documento, documento with { Wamid = "wamid-2", MediaId = "media-2" }], []);
             return new("111222333", LlegaOtro
