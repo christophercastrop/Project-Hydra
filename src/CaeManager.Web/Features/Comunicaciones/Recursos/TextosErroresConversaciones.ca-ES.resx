@@ -123,4 +123,7 @@
   <data name="DocumentoARenovarFalta" xml:space="preserve">
     <value>Hi ha diversos documents vigents d'aquest tipus. Tria quin renoves.</value>
   </data>
+  <data name="DocumentoARenovarNoCargado" xml:space="preserve">
+    <value>No s'ha desat res: hi ha diversos documents vigents d'aquest tipus i no hem pogut carregar la llista per triar. Torna a aplicar-ho.</value>
+  </data>
 </root>

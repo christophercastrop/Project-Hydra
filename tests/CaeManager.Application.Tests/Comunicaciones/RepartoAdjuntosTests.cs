@@ -720,6 +720,56 @@ public class RepartoAdjuntosTests
         alta.Recibido.Should().BeOfType<RenovarDocumentoCommand>().Which.Id.Should().Be(vigente.Id).And.NotBe(vencido.Id);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Con_solo_vencidos_renueva_siempre_el_emitido_mas_tarde(bool elAntiguoVaPrimero)
+    {
+        var adjunto = await SembrarConArchivo();
+        var (empresaId, tipoId) = (Guid.NewGuid(), Guid.NewGuid());
+        Vencido(empresaId, tipoId, emitidoHaceDias: 300);
+        var reciente = Vencido(empresaId, tipoId, emitidoHaceDias: 50);
+        if (!elAntiguoVaPrimero) _documentos.ListaDocumentos.Reverse();
+        var alta = new AltaDeDocumentoFalsa();
+
+        await Handler(alta).Handle(Comando(adjunto, null, empresaId, tipoId), CancellationToken.None);
+
+        alta.Recibido.Should().BeOfType<RenovarDocumentoCommand>().Which.Id.Should().Be(reciente.Id);
+    }
+
+    /// <summary>Otra sesión lo sustituye entre la elección y la renovación: es el mismo conflicto que si ya no estuviera al elegir.</summary>
+    [Fact]
+    public async Task Si_el_Documento_se_sustituye_antes_de_renovarlo_es_conflicto()
+    {
+        var adjunto = await SembrarConArchivo();
+        var (empresaId, tipoId) = (Guid.NewGuid(), Guid.NewGuid());
+        Vigente(empresaId, tipoId, deTrabajador: false, emitidoHaceDias: 200);
+
+        var resultado = await Handler(new AltaDeDocumentoFalsa { Fallo = DocumentoEnHistorial.NuevoError() })
+            .Handle(Comando(adjunto, null, empresaId, tipoId), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be(ActualizarDocumentoDesdeAdjuntoCommandHandler.CodigoConflicto);
+        _almacen.ArchivosGuardados.Should().Be(1, "la copia se borra: solo queda el archivo del adjunto");
+    }
+
+    [Theory]
+    [InlineData(true, 2)]
+    [InlineData(false, 0)]
+    public async Task Las_opciones_a_renovar_de_un_Trabajador_exigen_que_este_en_la_cartera(bool enCartera, int esperadas)
+    {
+        var adjunto = Sembrar();
+        var (trabajadorId, tipoId) = (Guid.NewGuid(), Guid.NewGuid());
+        Vigente(trabajadorId, tipoId, deTrabajador: true, emitidoHaceDias: 200);
+        Vigente(trabajadorId, tipoId, deTrabajador: true, emitidoHaceDias: 100);
+        var alcance = new AlcanceDatosServiceFalso(tieneAccesoTotal: false,
+            trabajadorIdsVisibles: enCartera ? [trabajadorId] : [], empresaIdsVisibles: [_empresaConversacionId]);
+
+        var opciones = await Opciones(alcance).Handle(
+            new ObtenerDocumentosARenovarDesdeAdjuntoQuery(adjunto.Id, tipoId, trabajadorId, null), CancellationToken.None);
+
+        opciones.Should().HaveCount(esperadas);
+    }
+
     [Fact]
     public async Task Con_dos_Documentos_vigentes_renueva_el_que_elige_la_persona()
     {

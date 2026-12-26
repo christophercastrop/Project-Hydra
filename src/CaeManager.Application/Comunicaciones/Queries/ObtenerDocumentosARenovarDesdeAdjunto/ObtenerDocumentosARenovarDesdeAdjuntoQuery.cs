@@ -15,9 +15,10 @@ public record DocumentoARenovarDto(
 /// <summary>
 /// Los Documentos vigentes entre los que la persona elige cuál renueva el adjunto, cuando
 /// <see cref="ActualizarDocumentoDesdeAdjuntoCommand"/> responde
-/// <see cref="ActualizarDocumentoDesdeAdjuntoCommandHandler.CodigoVariosVigentes"/>. Exige lo mismo que él para leerlos: el
-/// adjunto alcanzable y el destino en la Asignación de Cartera. Lo que no se alcanza y lo que no existe dan la misma lista
-/// vacía. La elección no autoriza nada: el alta vuelve a comprobar que el Documento es de ese destino y ese tipo.
+/// <see cref="ActualizarDocumentoDesdeAdjuntoCommandHandler.CodigoVariosVigentes"/>. Mira el hilo y el destino con el mismo
+/// alcance que él. El rol es otra puerta: aquí, la lista de <see cref="AccesoATriage"/>, que incluye a quien solo consulta;
+/// allí, la autorización de escritura de los Commands. Lo que no se alcanza y lo que no existe dan la misma lista vacía. La
+/// elección no autoriza nada: el alta vuelve a comprobar que el Documento es de ese destino y ese tipo.
 /// </summary>
 [AreaDelEncargo("Comunicaciones")]
 public record ObtenerDocumentosARenovarDesdeAdjuntoQuery(Guid AdjuntoId, Guid TipoDocumentoId, Guid? TrabajadorId, Guid? EmpresaId)

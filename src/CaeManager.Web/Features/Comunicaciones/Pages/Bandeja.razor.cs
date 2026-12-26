@@ -3580,6 +3580,14 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
 
             var empresas = await Mediator.Send(new ObtenerEmpresasParaSelectorQuery(clienteEmpresas), _ciclo.Token);
             if (!Vigente()) return;
+            // Primero las relacionadas con el Cliente empresarial del hilo y detrás el resto de la cartera: el reparto de adjuntos deja
+            // fijar cualquiera de ellas, y lo que allí queda pendiente se resuelve aquí. El alta comprueba el alcance en el servidor.
+            if (clienteEmpresas is not null)
+            {
+                var cartera = await Mediator.Send(new ObtenerEmpresasParaSelectorQuery(), _ciclo.Token);
+                if (!Vigente()) return;
+                empresas = [.. empresas.UnionBy(cartera, e => e.Id)];
+            }
             _empresasSelector = empresas;
 
             var deteccion = await Mediator.Send(new DetectarActualizacionDocumentoDesdeAdjuntoQuery(adjuntoId), _ciclo.Token);
@@ -3681,6 +3689,24 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
     private (string, string, string, string) DestinoActualizarDocumento() =>
         (_tipoDocumentoIdFormulario, _propietarioDocumentoFormulario, _trabajadorDocumentoIdFormulario, _empresaDocumentoIdFormulario);
 
+    // Un fallo de esta lectura no es un fallo del alta, que ya respondió sin guardar nada: vuelve vacía y el modal lo dice así.
+    private async Task<IReadOnlyList<DocumentoARenovarDto>> LeerDocumentosARenovarAsync(
+        Guid adjuntoId, Guid tipoDocumentoId, Guid? trabajadorId, Guid? empresaId)
+    {
+        try
+        {
+            return await Mediator.Send(
+                new ObtenerDocumentosARenovarDesdeAdjuntoQuery(adjuntoId, tipoDocumentoId, trabajadorId, empresaId), _ciclo.Token);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Logger.LogError(
+                "Error al leer los documentos que puede renovar el adjunto {AdjuntoId}. {Diagnostico}",
+                adjuntoId, DiagnosticoExcepcion.Describir(ex));
+            return [];
+        }
+    }
+
     // La fecha de alta va siempre: dos documentos pueden coincidir en emisión y caducidad.
     private string TextoDocumentoARenovar(DocumentoARenovarDto documento) =>
         ErroresTextos["DocumentoARenovarOpcion", documento.FechaEmision.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture), documento.EstadoVigencia switch
@@ -3769,13 +3795,12 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
 
                 if (resultado.Error.Codigo == ActualizarDocumentoDesdeAdjuntoCommandHandler.CodigoVariosVigentes)
                 {
-                    var opciones = await Mediator.Send(
-                        new ObtenerDocumentosARenovarDesdeAdjuntoQuery(adjuntoId, tipoDocumentoId, trabajadorId, empresaId), _ciclo.Token);
+                    var opciones = await LeerDocumentosARenovarAsync(adjuntoId, tipoDocumentoId, trabajadorId, empresaId);
                     // Mientras viajaba la lectura se pudo cerrar el modal o cambiar el tipo o el destino: esas opciones ya no son las suyas.
-                    if (opciones.Count > 0 && solicitud == _solicitudActualizarDocumentoVigente && destino == DestinoActualizarDocumento())
+                    if (solicitud == _solicitudActualizarDocumentoVigente && destino == DestinoActualizarDocumento())
                     {
                         _documentosARenovar = opciones;
-                        _errorActualizarDocumento = ErroresTextos["DocumentoARenovarFalta"].Value;
+                        _errorActualizarDocumento = ErroresTextos[opciones.Count > 0 ? "DocumentoARenovarFalta" : "DocumentoARenovarNoCargado"].Value;
                     }
                 }
 

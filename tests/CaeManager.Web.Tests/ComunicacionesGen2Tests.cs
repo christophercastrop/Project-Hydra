@@ -3972,6 +3972,65 @@ public partial class ComunicacionesGen2Tests : BunitContext
         (SelectorDeDocumento(cut) is null).Should().Be(cambia, "sin cambiar el destino sí se ofrecen (control)");
     }
 
+    [Fact]
+    public async Task Las_opciones_que_llegan_con_el_modal_reabierto_no_se_ofrecen_en_el()
+    {
+        var retenida = Retenida();
+        var (cut, mediador) = await AplicarConDosVigentesAsync(opciones: retenida.Task);
+        cut.WaitForAssertion(() => mediador.Enviados.OfType<ObtenerDocumentosARenovarDesdeAdjuntoQuery>().Should().ContainSingle());
+        // Mismo tipo y destino que antes: lo que distingue las opciones viejas es la apertura del modal, no el formulario.
+        var (tipo, empresa) = (CampoPrivado<string>(cut, "_tipoDocumentoIdFormulario"), CampoPrivado<string>(cut, "_empresaDocumentoIdFormulario"));
+        await InvocarPrivado(cut, "AbrirActualizarDocumentoAsync", AdjuntoId);
+        FijarCampoPrivado(cut, "_tipoDocumentoIdFormulario", tipo);
+        FijarCampoPrivado(cut, "_propietarioDocumentoFormulario", "Empresa");
+        FijarCampoPrivado(cut, "_empresaDocumentoIdFormulario", empresa);
+
+        await cut.InvokeAsync(() => retenida.SetResult(DosVigentes));
+        cut.Render();
+
+        SelectorDeDocumento(cut).Should().BeNull();
+        CampoPrivado<string?>(cut, "_errorActualizarDocumento").Should().BeNull();
+    }
+
+    /// <summary>El alta ya respondió sin guardar: si no llegan las opciones, el modal lo dice así, sin sugerir que pudo guardarse.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Si_no_llegan_las_opciones_el_modal_dice_que_no_se_guardo_nada(bool falla)
+    {
+        var opciones = falla ? Task.FromException<object?>(new InvalidOperationException("Sin conexión.")) : Ya(Array.Empty<DocumentoARenovarDto>());
+        var (cut, mediador) = await AplicarConDosVigentesAsync(opciones: opciones);
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain("No se ha guardado nada: hay varios documentos vigentes"));
+
+        SelectorDeDocumento(cut).Should().BeNull();
+        await InvocarPrivado(cut, "AplicarActualizacionDocumentoAsync");
+        mediador.Enviados.OfType<ActualizarDocumentoDesdeAdjuntoCommand>().Should().HaveCount(2, "se puede volver a intentar");
+    }
+
+    /// <summary>
+    /// El reparto deja fijar cualquier Empresa de la cartera, también una sin relación con el Cliente empresarial del hilo: el
+    /// modal la ofrece, porque es donde se resuelve lo que el lote deja pendiente. Las relacionadas van primero y no se repiten.
+    /// </summary>
+    [Fact]
+    public async Task El_modal_ofrece_toda_la_cartera_de_Empresas_con_las_del_Cliente_del_hilo_primero()
+    {
+        var relacionada = new EmpresaSelectorDto(Guid.NewGuid(), "Zócalos Norte S.L.");
+        var otra = new EmpresaSelectorDto(Guid.NewGuid(), "Andamios Ebro S.L.");
+        var (escenario, a, _, _) = TresConversacionesConAdjunto();
+        escenario.Interceptar = p => p switch
+        {
+            ObtenerEmpresasParaSelectorQuery { ClienteId: not null } => Ya(new List<EmpresaSelectorDto> { relacionada }),
+            ObtenerEmpresasParaSelectorQuery => Ya(new List<EmpresaSelectorDto> { otra, relacionada }),
+            _ => InterceptarDocumento(p),
+        };
+        var (cut, _) = Renderizar(escenario);
+        await SeleccionarFila(cut, a.Asunto);
+
+        await AbrirYRellenarModalDocumentoAsync(cut);
+
+        CampoPrivado<IReadOnlyList<EmpresaSelectorDto>>(cut, "_empresasSelector").Should().Equal(relacionada, otra);
+    }
+
     // --- Pedir prioridad: la solicitud del Drawer (EnviarPrioridadAsync) ---
 
     private static async Task ElegirCentroYAbrirDrawerPrioridadAsync(IRenderedComponent<Bandeja> cut)

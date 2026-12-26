@@ -260,7 +260,9 @@ public class ActualizarDocumentoDesdeAdjuntoCommandHandler(
                     return Result.Fallo<Guid>(EstadoIndeterminado());
 
                 await EliminarCopiaHuerfanaAsync(request.AdjuntoId, archivoUrlDocumento, cancellationToken);
-                return Result.Fallo<Guid>(alta.Error.Codigo == ConcurrenciaOptimista.CodigoConflicto ? Conflicto() : alta.Error);
+                // «EnHistorial»: otra sesión sustituyó el Documento después de elegirlo aquí. Para quien asigna es el mismo conflicto.
+                return Result.Fallo<Guid>(
+                    alta.Error.Codigo is ConcurrenciaOptimista.CodigoConflicto or DocumentoEnHistorial.Codigo ? Conflicto() : alta.Error);
             }
 
             logger.LogWarning("El alta del documento {DocumentoId} se confirmó, pero un paso posterior falló ({Codigo}).",

@@ -123,4 +123,7 @@
   <data name="DocumentoARenovarFalta" xml:space="preserve">
     <value>Hay varios documentos vigentes de este tipo. Elige cuál renuevas.</value>
   </data>
+  <data name="DocumentoARenovarNoCargado" xml:space="preserve">
+    <value>No se ha guardado nada: hay varios documentos vigentes de este tipo y no pudimos cargar la lista para elegir. Vuelve a aplicarlo.</value>
+  </data>
 </root>
