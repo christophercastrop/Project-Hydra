@@ -1161,6 +1161,8 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddScoped<EjecutorAvisosInternosInbound>();
         services.AddScoped<CaeManager.Application.Inbound.Caducidades.ICanalAvisosInternosInbound, CorreoAvisosInternosInbound>();
         services.AddHostedService<CaducidadesInboundHostedService>();
+        services.AddScoped<CaeManager.Infrastructure.Inbound.Veredictos.IdentidadParaUnaDecision>();
+        services.AddScoped<CaeManager.Infrastructure.Inbound.Veredictos.AperturaIdentidadParaUnaDecision>();
 
         // Cola y relleno del estado materializado (PR 4b del plan): una sola ranura la procesa, por elección de líder.
         services.AddHostedService<CaeManager.Infrastructure.EstadoMaterializado.ColaEstadoMaterializadoHostedService>();

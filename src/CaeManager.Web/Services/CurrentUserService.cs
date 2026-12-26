@@ -5,6 +5,7 @@ using CaeManager.Application.Tenants;
 using CaeManager.Application.Tenants.Commands.AbrirAccesoSoporte;
 using CaeManager.Domain.Tenants;
 using CaeManager.Infrastructure.Identity;
+using CaeManager.Infrastructure.Inbound.Veredictos;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -507,9 +508,14 @@ public class CurrentUserService(
     // tienen circuito pero sí HttpContext.User ya autenticado por la cookie
     // de Identity — hace falta el fallback a IHttpContextAccessor; si tampoco
     // hay HttpContext (migraciones/siembra al arrancar, jobs en segundo
-    // plano), no hay usuario que auditar.
+    // plano), no hay usuario que auditar. La excepción es el ámbito que aplica
+    // una decisión ya tomada: su usuario es quien la tomó, o ninguno si no se
+    // concedió (ver IdentidadParaUnaDecision).
     private async Task<ClaimsPrincipal?> ObtenerUsuarioAsync()
     {
+        if (serviceProvider.GetService<IdentidadParaUnaDecision>() is { Pedida: true } decision)
+            return decision.Principal;
+
         try
         {
             var estado = await authenticationStateProvider.GetAuthenticationStateAsync();
