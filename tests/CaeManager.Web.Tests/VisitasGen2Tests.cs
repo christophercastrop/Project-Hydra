@@ -800,9 +800,10 @@ public partial class VisitasGen2Tests : BunitContext
     [Fact]
     public async Task Sin_buzon_conectado_el_compositor_tambien_dice_lo_que_el_paquete_deja_fuera()
     {
-        var (cut, mediator) = await AbrirCajonPorCorreoAsync();
+        var (cut, mediator) = await AbrirCajonPorCorreoAsync(
+            Result.Exito(new PaqueteDocumentalDescargaDto("paquete.zip", new byte[16],
+                new LoQueNoViaja([], [new("Seguro RC", "Montajes Demo SL")], []))));
         mediator.SinBuzon = true;
-        mediator.Solicitud = mediator.Solicitud with { VencidosFueraDelPaquete = [new("Seguro RC", "Montajes Demo SL")] };
 
         await BotonEnviarPorCorreo(cut).ClickAsync(new MouseEventArgs());
 
