@@ -482,6 +482,7 @@ public class ExportacionCompletaTenantBajoRuntimeTests : IAsyncLifetime
         }
 
         corte.BytesYaEscritos.Should().BePositive("el fallo tiene que llegar con el primer zip empezado");
+        destino.Length.Should().BeLessThan(CorteAlLeerUsuarios.Relleno, "del primer intento no queda ni la cola");
         Encoding.Latin1.GetString(destino.ToArray()).Split("datos/Tenant.json").Should().HaveCount(3,
             "un zip nombra cada fichero dos veces, en su cabecera y en el índice: nada del primer intento sigue ahí");
 
@@ -679,6 +680,8 @@ public class ExportacionCompletaTenantBajoRuntimeTests : IAsyncLifetime
     /// <summary>Un corte transitorio, una sola vez, al leer los Usuarios: las demás tablas ya están en el zip.</summary>
     private sealed class CorteAlLeerUsuarios(Stream destino) : DbCommandInterceptor
     {
+        public const int Relleno = 1024 * 1024;
+
         public long BytesYaEscritos { get; private set; }
 
         public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
@@ -687,6 +690,8 @@ public class ExportacionCompletaTenantBajoRuntimeTests : IAsyncLifetime
             if (BytesYaEscritos == 0 && command.CommandText.Contains("\"AspNetUsers\""))
             {
                 BytesYaEscritos = destino.Length;
+                // El primer intento queda más largo que el segundo: sin recortar el destino, su cola seguiría en el zip.
+                destino.Write(new byte[Relleno]);
                 throw new TimeoutException("corte simulado");
             }
 
