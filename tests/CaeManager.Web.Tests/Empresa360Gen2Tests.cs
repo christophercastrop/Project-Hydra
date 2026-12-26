@@ -36,6 +36,7 @@ public partial class Empresa360Gen2Tests : BunitContext
         public Dictionary<Guid, EmpresaDetalleDto?> Detalles { get; } = [];
         public Dictionary<Guid, int?> Cumplimientos { get; } = [];
         public Dictionary<Guid, IReadOnlyList<ClienteDeEmpresaDto>> Clientes { get; } = [];
+        public IReadOnlyList<ClienteSelectorDto> ClientesDelSelector { get; set; } = [];
         public Result Edicion { get; set; } = Result.Exito();
         public Result Credenciales { get; set; } = Result.Exito();
         public Func<object, Task?>? Retener { get; set; }
@@ -64,7 +65,7 @@ public partial class Empresa360Gen2Tests : BunitContext
                 ObtenerEmpresaPorIdQuery q => Detalles.GetValueOrDefault(q.Id),
                 ObtenerCumplimientoEmpresaQuery q => Cumplimientos.GetValueOrDefault(q.EmpresaId),
                 ObtenerClientesDeEmpresaQuery q => Clientes.GetValueOrDefault(q.EmpresaId) ?? [],
-                ObtenerClientesParaSelectorQuery => (IReadOnlyList<ClienteSelectorDto>)[],
+                ObtenerClientesParaSelectorQuery => ClientesDelSelector,
                 ObtenerCredencialAccesoEmpresaSinContrasenaQuery => CredencialGuardada,
                 EditarEmpresaCommand => Edicion,
                 GuardarCredencialAccesoEmpresaCommand => Credenciales,
@@ -101,6 +102,97 @@ public partial class Empresa360Gen2Tests : BunitContext
         cut.Find("input[aria-required='true']").Should().NotBeNull();
         cut.FindAll(".campo-mensaje-error").Should().Contain(e => e.TextContent == "La identificación fiscal es obligatoria.");
         m.Enviadas.OfType<EditarEmpresaCommand>().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Guardar_dice_que_Clientes_empresariales_enseno_marcados_el_formulario()
+    {
+        var id = Guid.NewGuid(); var m = Registrar(new MediadorFalso());
+        ClienteSelectorDto norte = new(Guid.NewGuid(), "Cliente empresarial Norte"), sur = new(Guid.NewGuid(), "Cliente empresarial Sur");
+        m.ClientesDelSelector = [norte, sur];
+        m.Detalles[id] = Detalle(id, "Montajes Ebro S.L.");
+        var cut = Renderizar(id);
+        // Cambia con la ficha ya abierta: cuenta lo leído al entrar en la edición. El segundo no sale en el selector: quien edita
+        // no puede desmarcarlo y no se envía.
+        var actual = Detalle(id, "Montajes Ebro S.L.") with { ClienteIds = [norte.Id, Guid.NewGuid()] };
+        m.Detalles[id] = actual;
+        await Boton(cut, "Editar identidad").ClickAsync(new MouseEventArgs());
+        Marcada(cut, norte.RazonSocial).Should().BeTrue("ya era Cliente empresarial de la Empresa al abrir la edición");
+        Marcada(cut, sur.RazonSocial).Should().BeFalse();
+
+        foreach (var (nombre, marcado) in new[] { (norte.RazonSocial, false), (sur.RazonSocial, true) })
+            await cut.FindAll("label.campo-checkbox").Single(l => l.TextContent.Trim() == nombre)
+                .QuerySelector("input[type=checkbox]")!.ChangeAsync(new ChangeEventArgs { Value = marcado });
+        await Boton(cut, "Guardar").ClickAsync(new MouseEventArgs());
+
+        var comando = m.Enviadas.OfType<EditarEmpresaCommand>().Should().ContainSingle().Subject;
+        comando.ClienteIds.Should().Equal(sur.Id);
+        comando.ClientesEmpresarialesMostrados.Should().Equal(norte.Id);
+        comando.Version.Should().Be(actual.Version);
+    }
+
+    private static bool Marcada(IRenderedComponent<EmpresaWorkspacePanel> cut, string cliente) =>
+        cut.FindAll("label.campo-checkbox").Single(l => l.TextContent.Trim() == cliente)
+            .QuerySelector("input[type=checkbox]")!.HasAttribute("checked");
+
+    [Fact]
+    public async Task Dos_pulsaciones_en_Editar_abren_la_edicion_una_sola_vez()
+    {
+        var id = Guid.NewGuid(); var m = Registrar(new MediadorFalso());
+        m.Detalles[id] = Detalle(id, "Montajes Ebro S.L.");
+        var cut = Renderizar(id);
+        var selector = new TaskCompletionSource();
+        m.Retener = p => p is ObtenerClientesParaSelectorQuery ? selector.Task : null;
+
+        var primera = Boton(cut, "Editar identidad").ClickAsync(new MouseEventArgs());
+        var segunda = Boton(cut, "Editar identidad").ClickAsync(new MouseEventArgs());
+        await cut.InvokeAsync(() => selector.SetResult());
+        await Task.WhenAll(primera, segunda);
+
+        m.Enviadas.OfType<ObtenerClientesParaSelectorQuery>().Should().ContainSingle();
+        cut.FindAll("fieldset.campos-edicion-informacion").Should().ContainSingle();
+    }
+
+    /// <summary>Cancelar deja la ficha como estaba: el nombre leído al abrir la edición no se mezcla con los recuentos de antes.</summary>
+    [Fact]
+    public async Task Cancelar_la_edicion_no_cambia_la_cabecera()
+    {
+        var id = Guid.NewGuid(); var m = Registrar(new MediadorFalso());
+        m.Detalles[id] = Detalle(id, "Montajes Ebro S.L.");
+        var cut = Renderizar(id);
+        m.Detalles[id] = Detalle(id, "Montajes Ebro Norte S.L.");
+
+        await Boton(cut, "Editar identidad").ClickAsync(new MouseEventArgs());
+        Control(cut, "Razón social").GetAttribute("value").Should().Be("Montajes Ebro Norte S.L.");
+        await Boton(cut, "Cancelar").ClickAsync(new MouseEventArgs());
+
+        cut.Markup.Should().Contain("Montajes Ebro S.L.").And.NotContain("Montajes Ebro Norte S.L.");
+    }
+
+    [Fact]
+    public async Task Mientras_se_guarda_no_se_cambian_los_Clientes_empresariales()
+    {
+        var id = Guid.NewGuid(); var guardado = new TaskCompletionSource();
+        var m = Registrar(new MediadorFalso
+        {
+            Edicion = Result.Fallo(Error.Crear("Prueba", "No se pudo guardar.")),
+            Retener = p => p is EditarEmpresaCommand ? guardado.Task : null
+        });
+        ClienteSelectorDto norte = new(Guid.NewGuid(), "Cliente empresarial Norte");
+        m.ClientesDelSelector = [norte];
+        m.Detalles[id] = Detalle(id, "Montajes Ebro S.L.");
+        var cut = Renderizar(id);
+        await Boton(cut, "Editar identidad").ClickAsync(new MouseEventArgs());
+
+        var primero = Boton(cut, "Guardar").ClickAsync(new MouseEventArgs());
+        cut.Find("fieldset.campos-edicion-informacion").HasAttribute("disabled").Should().BeTrue();
+        await cut.FindAll("label.campo-checkbox").Single(l => l.TextContent.Trim() == norte.RazonSocial)
+            .QuerySelector("input[type=checkbox]")!.ChangeAsync(new ChangeEventArgs { Value = true });
+        await cut.InvokeAsync(() => guardado.SetResult());
+        await primero;
+
+        Marcada(cut, norte.RazonSocial).Should().BeFalse("no iba en el guardado");
+        cut.Find("fieldset.campos-edicion-informacion").HasAttribute("disabled").Should().BeFalse();
     }
 
     [Fact]

@@ -186,7 +186,13 @@
                         @foreach (var fila in filas)
                         {
                             <tr data-resumen="@(fila.Nombre ?? SinDato)">
-                                <td>@(fila.Nombre ?? NombreNoDisponible)</td>
+                                <td>
+                                    @(fila.Nombre ?? NombreNoDisponible)
+                                    @if (BitacoraIngresosUi.Procedencia(fila, Textos) is { } procedencia)
+                                    {
+                                        <div class="inbound-secundario" data-pieza="procedencia">@procedencia</div>
+                                    }
+                                </td>
                                 <td>@fila.Dias <span class="inbound-secundario">@Textos["ResDeLaborables", informe.DiasLaborables]</span></td>
                                 <td>@BitacoraIngresosUi.Frecuencia(fila.Frecuencia)</td>
                                 <td>@BitacoraIngresosUi.HorasTotales(fila)</td>

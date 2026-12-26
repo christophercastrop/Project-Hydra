@@ -43,8 +43,6 @@ public class LecturasDelRastreadorDeEfEstanCatalogadasTests
             (1, "encuentra la clasificación añadida en la misma unidad de trabajo; el Id de la conversación es de un solo Tenant y solo la llama la ingesta, con un contexto por evento"),
         ["src/CaeManager.Infrastructure/Persistence/Repositories/UltimoResumenNotificacionPlataformaRepository.cs"] =
             (1, "encuentra el resumen añadido en la misma unidad de trabajo; el Id del Cliente empresarial es de un solo Tenant y solo la llama la ingesta, con un contexto por evento"),
-        ["src/CaeManager.Infrastructure/Persistence/Repositories/RelacionEmpresarialRepository.cs"] =
-            (1, "solo devuelve un booleano (alta pendiente del mismo par de Empresas, cuyos Ids son de un solo Tenant)"),
         ["src/CaeManager.Infrastructure/Persistence/Repositories/AceptacionContractualTenantRepository.cs"] =
             (1, "solo devuelve un booleano: si esta unidad de trabajo ya añadió las aceptaciones de la Solicitud de alta (idempotencia, #2009)"),
         ["src/CaeManager.Infrastructure/Persistence/Seed/PilotoOutboundSeeder.cs"] = (1, "siembra, sin circuito"),

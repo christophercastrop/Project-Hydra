@@ -11,6 +11,7 @@ using CaeManager.Domain.Inbound.AccesoFisico;
 using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
+using System.Runtime.CompilerServices;
 
 namespace CaeManager.Application.Inbound.AccesoFisico.Bitacora;
 
@@ -18,22 +19,21 @@ namespace CaeManager.Application.Inbound.AccesoFisico.Bitacora;
 /// <param name="Desde">Primer día de negocio (hora peninsular) de la entrada, incluido. Obligatorio salvo con <see cref="SoloOpciones"/>.</param>
 /// <param name="Hasta">Último día de negocio de la entrada, incluido. Obligatorio salvo con <see cref="SoloOpciones"/>.</param>
 /// <param name="ConRecuentos">Calcula las entradas sin salida del universo; la exportación no lo necesita.</param>
-/// <param name="RegistradoHastaUtc">
-/// Corte de registro: solo cuentan los registros que el servidor guardó hasta ese instante (<c>RegistradoEnUtc</c>, que
-/// la tabla de solo inserción no cambia). La exportación lo fija al empezar y lo repite en cada página, lo que acota lo que la
-/// portería registre entre dos páginas. No es una instantánea estricta: <c>RegistradoEnUtc</c> lo pone la aplicación antes de
-/// confirmar, y una entrada sellada antes del corte y confirmada después de leída una página va primera por orden y desplaza el
-/// OFFSET (el fichero repite una fila en el salto de página y no la incluye); una salida así puede cerrar una fila posterior.
-/// </param>
 [AreaDelEncargo("ContratosAcceso")]
 public record ObtenerBitacoraIngresosQuery(
     Guid? CentroId = null, Guid? EmpresaContratistaId = null, string? Trabajador = null,
-    DateOnly? Desde = null, DateOnly? Hasta = null, int Pagina = 1, int TamanoPagina = 25, bool ConRecuentos = true,
-    DateTime? RegistradoHastaUtc = null)
+    DateOnly? Desde = null, DateOnly? Hasta = null, int Pagina = 1, int TamanoPagina = 25, bool ConRecuentos = true)
     : IRequest<BitacoraIngresosDto>
 {
     /// <summary>Solo los valores distintos de los filtros de todos los ingresos visibles, sin paginar.</summary>
     public bool SoloOpciones { get; init; }
+
+    /// <summary>
+    /// Todas las filas en una sola lectura, sin página ni recuento: lo pide la descarga. Se leen por lotes dentro de una misma
+    /// instantánea de la base, así que lo que la portería registre mientras tanto no repite, quita ni cierra ninguna fila. Con
+    /// más filas que este máximo, la lectura falla en vez de entregar una parte.
+    /// </summary>
+    public int? MaximoSinPaginar { get; init; }
 
     /// <summary>
     /// ¿Acotan las dos fechas la lectura? Los extremos del calendario no acotan nada (el handler los ignora), así que cuentan
@@ -83,6 +83,7 @@ public sealed record IngresoBitacoraDto
     /// <summary>Identidad del Trabajador (Tenant TEC y Trabajador de origen) para agrupar sin fiarse del nombre; no sale de Application (minimización).</summary>
     internal Guid TenantOrigenId { get; init; }
     internal Guid TrabajadorOrigenId { get; init; }
+    internal Guid CredencialId { get; init; }
     public Guid EmpresaContratistaId { get; init; }
     public string? EmpresaContratista { get; init; }
     public Guid CentroId { get; init; }
@@ -130,6 +131,12 @@ public class ObtenerBitacoraIngresosQueryHandler(
         if (!await autorizacionInbound.TieneAsync(CapacidadInbound.LeerInbound, cancellationToken))
             return new BitacoraIngresosDto(new ResultadoPaginado<IngresoBitacoraDto>([], 0, pagina, tamano), 0);
 
+        if (request.MaximoSinPaginar is { } maximo)
+        {
+            var filas = await contratos.EnInstantaneaDeLecturaAsync(ct => LeerTodosAsync(request, maximo, ct), cancellationToken);
+            return new BitacoraIngresosDto(new ResultadoPaginado<IngresoBitacoraDto>(filas, filas.Count, 1, Math.Max(filas.Count, 1)), 0);
+        }
+
         var (universo, presentables) = await UniversoVisibleAsync(
             bitacora, contratos, centros, empresas, alcanceDatos, usuario, request, cancellationToken);
         if (request.SoloOpciones)
@@ -164,6 +171,54 @@ public class ObtenerBitacoraIngresosQueryHandler(
         return new BitacoraIngresosDto(new ResultadoPaginado<IngresoBitacoraDto>(elementos, total, pagina, tamano), sinSalida);
     }
 
+    private async Task<List<IngresoBitacoraDto>> LeerTodosAsync(
+        ObtenerBitacoraIngresosQuery request, int maximo, CancellationToken cancellationToken)
+    {
+        // Cada intento vuelve a leer la Asignación de Cartera en la misma instantánea que los ingresos.
+        (alcanceDatos as IInvalidadorAlcance)?.Invalidar();
+        var (universo, _) = await UniversoVisibleAsync(
+            bitacora, contratos, centros, empresas, alcanceDatos, usuario, request, cancellationToken);
+        var filas = new List<IngresoBitacoraDto>();
+        await foreach (var ingreso in LeerPorLotesAsync(universo, cancellationToken))
+        {
+            if (filas.Count == maximo)
+                throw new InvalidOperationException(
+                    $"La exportación supera el máximo de {maximo} filas. Acota el filtro antes de exportar.");
+            filas.Add(ingreso);
+        }
+
+        return filas;
+    }
+
+    // Con reintentos EF puede almacenar el resultado de cada consulta, incluso al enumerar de forma asíncrona.
+    // El cursor sigue el orden de la bitácora y distingue entradas del mismo instante sin usar desplazamientos.
+    internal static async IAsyncEnumerable<IngresoBitacoraDto> LeerPorLotesAsync(
+        IQueryable<IngresoBitacoraDto> universo, [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        const int tamano = 512;
+        var restantes = universo;
+        while (true)
+        {
+            var lote = restantes.OrderByDescending(i => i.EntradaUtc).ThenByDescending(i => i.EntradaId).Take(tamano);
+            var leidos = 0;
+            IngresoBitacoraDto? ultimo = null;
+            await foreach (var ingreso in lote.AsAsyncEnumerable().WithCancellation(cancellationToken))
+            {
+                ultimo = ingreso;
+                leidos++;
+                yield return ingreso;
+            }
+
+            if (leidos < tamano || ultimo is null)
+                yield break;
+
+            var fecha = ultimo.EntradaUtc;
+            var id = ultimo.EntradaId;
+            restantes = universo.Where(i => i.EntradaUtc <= fecha
+                && (i.EntradaUtc < fecha || (i.EntradaUtc == fecha && i.EntradaId.CompareTo(id) < 0)));
+        }
+    }
+
     /// <summary>
     /// El universo de la bitácora acotado por la Asignación de Cartera. Lo comparten la bitácora y el informe de permanencia
     /// (AF-11): una sola definición de qué es un ingreso, cómo se empareja con su salida y a quién se le muestra. La capacidad
@@ -185,9 +240,6 @@ public class ObtenerBitacoraIngresosQueryHandler(
         IQueryable<Empresa> empresas, ObtenerBitacoraIngresosQuery request, IReadOnlyList<Guid>? clientesEmpresarialesVisibles)
     {
         var registros = bitacora.RegistrosAcceso;
-        // El corte vale para las entradas y para las salidas y entradas intermedias del emparejado: el mismo corte en todas.
-        if (request.RegistradoHastaUtc is { } corte)
-            registros = registros.Where(r => r.RegistradoEnUtc <= corte);
         var entradas = registros.Where(r => r.Tipo == TipoRegistroAcceso.Entrada);
 
         if (clientesEmpresarialesVisibles is not null)
@@ -236,6 +288,7 @@ public class ObtenerBitacoraIngresosQueryHandler(
             Trabajador = e.SujetoNombre,
             TenantOrigenId = e.TenantOrigenId,
             TrabajadorOrigenId = e.TrabajadorOrigenId,
+            CredencialId = e.CredencialId,
             EmpresaContratistaId = e.EmpresaContratistaId,
             EmpresaContratista = empresas.Where(x => x.Id == e.EmpresaContratistaId).Select(x => x.RazonSocial).FirstOrDefault(),
             CentroId = e.CentroId,

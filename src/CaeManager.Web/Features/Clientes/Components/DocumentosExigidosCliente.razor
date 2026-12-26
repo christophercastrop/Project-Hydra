@@ -117,7 +117,7 @@ else
 }
 
 <DrawerBlindaje42 Visible="_drawerVisible" VisibleChanged="v => _drawerVisible = v"
-                  ClienteId="_cliente" EmpresaId="_empresaId" EmpresaRazonSocial="_empresaNombre"
+                  ClienteId="_cliente" EmpresaId="_empresaId" EmpresaRazonSocial="@_empresaNombre"
                   OnCambio="RecargarEmpresasAsync" />
 
 @code {

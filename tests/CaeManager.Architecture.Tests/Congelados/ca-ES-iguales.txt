@@ -293,7 +293,6 @@ src/CaeManager.Web/Features/Importacion/Recursos/TextosImportacion.resx :: QueHa
 src/CaeManager.Web/Features/Importacion/Recursos/TextosImportacion.resx :: QueHaceCrea = 1
 src/CaeManager.Web/Features/Importacion/Recursos/TextosImportacion.resx :: QueHaceCruza = 1
 src/CaeManager.Web/Features/Importacion/Recursos/TextosImportacion.resx :: ReglaHojaCentros = 1
-src/CaeManager.Web/Features/Importacion/Recursos/TextosImportacion.resx :: ReglaHojaClientes = 1
 src/CaeManager.Web/Features/Importacion/Recursos/TextosImportacion.resx :: ReglaHojaEmpresas = 1
 src/CaeManager.Web/Features/Importacion/Recursos/TextosImportacion.resx :: ReglaHojaTrabajadores = 1
 src/CaeManager.Web/Features/Importacion/Recursos/TextosImportacion.resx :: SinNadaNuevoUno = 1

@@ -53,7 +53,7 @@ public class MensajeConfiguration : IEntityTypeConfiguration<Mensaje>
         //    distintos del mismo tenant (ni con wamid de WhatsApp, ligado a
         //    la numeración interna de Meta). El riesgo de colisión real es
         //    despreciable frente al coste de la migración.
-        // El aislamiento por conexión que sí hace falta (dos buzones del
+        // El aislamiento por buzón que sí hace falta (dos buzones del
         // mismo tenant no deben deduplicarse ni resolverse el uno contra el
         // Mensaje del otro) se aplica en la CONSULTA, no en el índice — ver
         // IConversacionRepository.ExisteMensajeExternoAsync/ObtenerMensajePorExternoIdAsync.

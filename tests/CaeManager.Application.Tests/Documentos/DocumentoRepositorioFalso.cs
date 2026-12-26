@@ -12,6 +12,9 @@ public class DocumentoRepositorioFalso : IDocumentoRepository
     public Task<Documento?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken = default) =>
         Task.FromResult(Documentos.FirstOrDefault(d => d.Id == id));
 
+    public Task<Documento?> ObtenerPorIdActualizadoAsync(Guid id, CancellationToken cancellationToken = default) =>
+        ObtenerPorIdAsync(id, cancellationToken);
+
     /// <summary>Si se establece, <see cref="PodriaExistirAsync"/> la lanza: para probar que una comprobación fallida no autoriza borrar.</summary>
     public Exception? ExcepcionAlComprobar { get; set; }
 

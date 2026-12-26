@@ -54,7 +54,7 @@ public sealed class PaqueteDeVisitaConConversacionCambiadaTests : IAsyncLifetime
 {
     private static readonly string[] Tablas =
     [
-        "Empresas", "RelacionesEmpresariales", "Centros", "Trabajadores", "TiposDocumento", "Documentos", "Visitas",
+        "Empresas", "RelacionesEmpresariales", "Centros", "Trabajadores", "TiposDocumento", "TiposDocumentoCentros", "Documentos", "Visitas",
         "VisitasTrabajadores", "Conversaciones", "Mensajes", "AdjuntosMensaje", "ParticipantesConversacion",
         "CambiosEstadoConversacion", "EventosConversacion", "SugerenciasVisitaCorreo", "Asignaciones", "Gestiones",
         "AsignacionesOperacion", "AsignacionesCartera", "DelegacionesTenant"
@@ -1128,8 +1128,11 @@ public sealed class PaqueteDeVisitaConConversacionCambiadaTests : IAsyncLifetime
             return motivo;
         }
 
-        public Task<PaqueteDocumentalZip?> ConstruirAsync(Guid visitaId, CancellationToken cancellationToken = default) =>
-            real.ConstruirAsync(visitaId, cancellationToken);
+        public Task<PaqueteDocumentalZip?> ConstruirAsync(Guid visitaId, bool conIndiceDeNoIncluidos = false, CancellationToken cancellationToken = default) =>
+            real.ConstruirAsync(visitaId, conIndiceDeNoIncluidos, cancellationToken);
+
+        public Task<IReadOnlyList<DocumentoFueraDelPaquete>> VencidosQueNoViajanAsync(Guid visitaId, CancellationToken cancellationToken = default) =>
+            real.VencidosQueNoViajanAsync(visitaId, cancellationToken);
     }
 
     private sealed class AlmacenamientoEnMemoria : IFileStorageService

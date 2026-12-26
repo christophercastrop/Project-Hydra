@@ -48,6 +48,18 @@
             </Accion>
         </EstadoVacio>
     }
+    else if (_terminado && _errorSelector)
+    {
+        @* La decisión está registrada, pero sin releer la cola no se sabe si queda algo. *@
+        <div role="alert" data-pieza="cola-sin-comprobar">
+            <EstadoVacio Titulo="@TextosValidacion["ErrorCargaPendientes"]" Descripcion="@TextosValidacion["ReintentoCarga"]">
+                <Accion>
+                    <Boton Variante="VarianteBoton.Secundario" OnClick="ReintentarSelectorAsync">@TextosValidacion["Reintentar"]</Boton>
+                    <Boton Variante="VarianteBoton.Secundario" Href="/inbound/validacion">@TextosValidacion["VolverACola"]</Boton>
+                </Accion>
+            </EstadoVacio>
+        </div>
+    }
     else if (_terminado)
     {
         var (titulo, detalle) = FinDelRecorrido();
@@ -395,7 +407,7 @@
                             }
                         </div>
                         <label class="vd-etiqueta" for="vd-explicacion-rechazo">@TextosValidacion["QueCorregir"]</label>
-                        <textarea id="vd-explicacion-rechazo" class="vd-campo vd-area" rows="3" maxlength="@ServicioValidacionInboundConBackend.LongitudMaximaExplicacion" value="@_explicacion" @oninput="e => _explicacion = e.Value?.ToString() ?? string.Empty"></textarea>
+                        <textarea id="vd-explicacion-rechazo" class="vd-campo vd-area" rows="3" maxlength="@ServicioValidacionInboundConBackend.LongitudMaximaExplicacion" value="@_explicacion" @oninput="e => _explicacion = e.Value?.ToString() ?? string.Empty" @onkeydown="TeclaEnExplicacionAsync"></textarea>
                     </section>
                 }
                 else if (_modo == ModoVeredicto.Incompleto)
@@ -526,7 +538,7 @@
 }
 
 @* El aviso común de salida, para la explicación de Rechazar y de Marcar incompleto. *@
-<AvisoCambiosSinGuardar HayCambios="() => HayBorradorQuePerder" AlDescartar="DescartarAlSalir" />
+<AvisoCambiosSinGuardar @ref="_avisoSalida" HayCambios="() => HayBorradorQuePerder" AlDescartar="DescartarAlSalir" />
 
 <DialogoConfirmacion @bind-Visible="_confirmandoValidar" Titulo="@TituloConfirmacion"
                      Mensaje="@(_doc is { SoloConclusionAptitud: true } ? TextosValidacion["AyudaTranscripcion"] : TextosValidacion["RevisarLectura"])"
@@ -550,6 +562,7 @@
             {
                 <dt><kbd>R</kbd></dt><dd>@TextosValidacion["AtajoRechazar"]</dd>
                 <dt><kbd>1</kbd>–<kbd>@MotivosRechazo.Length</kbd></dt><dd>@TextosValidacion["AtajoMotivo"]</dd>
+                <dt><kbd>Ctrl</kbd> <kbd>@TextosValidacion["Intro"]</kbd></dt><dd>@TextosValidacion["AtajoEnviarRechazo"]</dd>
                 <dt><kbd>I</kbd></dt><dd>@TextosValidacion["AtajoIncompleto"]</dd>
             }
             <dt><kbd>J</kbd> <kbd>K</kbd></dt><dd>@TextosValidacion["AtajoNavegar"]</dd>

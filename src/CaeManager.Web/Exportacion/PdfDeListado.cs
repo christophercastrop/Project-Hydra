@@ -38,7 +38,8 @@ public static class PdfDeListado
         XGraphics? graficos = null;
         double y = 0;
 
-        // En los informes cada celda conserva el texto completo. En permanencia se abrevia solo el nombre.
+        // En los informes cada celda conserva el texto completo. En permanencia se abrevia solo el nombre,
+        // que es la primera línea de su celda; lo que lo distingue de otro igual va debajo y se dibuja entero.
         string[][] PrepararFila(string[] celdas, XFont fuente, bool recortarNombre = false)
         {
             double Medir(string texto) => graficos!.MeasureString(texto, fuente).Width;
@@ -49,7 +50,10 @@ public static class PdfDeListado
                 if (ajustarTabla && Medir(celdas[i]) > ancho)
                     lineas[i] = Partir(celdas[i], ancho, Medir).ToArray();
                 else if (recortarNombre && i == 0)
-                    lineas[i] = [Recortar(celdas[i], ancho, Medir)];
+                {
+                    var partes = celdas[i].Split('\n');
+                    lineas[i] = [Recortar(partes[0], ancho, Medir), .. partes.Skip(1).SelectMany(parte => Partir(parte, ancho, Medir))];
+                }
                 else
                     lineas[i] = [celdas[i]];
             }

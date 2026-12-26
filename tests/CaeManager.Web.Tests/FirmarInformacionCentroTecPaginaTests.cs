@@ -683,6 +683,51 @@ public sealed class FirmarInformacionCentroTecPaginaTests : BunitContext
     }
 
     [Fact]
+    public async Task Reintentar_tras_el_fallo_inicial_carga_el_documento_y_sincroniza_el_formulario_con_su_version()
+    {
+        _servicio.FallaLaLectura = true;
+        var cut = Render<FirmarInformacionCentro>();
+        const string reintentar = "[data-accion=reintentar]";
+        await cut.WaitForAssertionAsync(() => cut.Find(reintentar).TextContent.Trim().Should().Be("Reintentar"), Plazo);
+
+        var fila = Fila();
+        _servicio.FallaLaLectura = false;
+        _servicio.Filas = [fila];
+        var lectura = new TaskCompletionSource<IReadOnlyList<InformacionCentroTecFilaDto>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _servicio.Puerta = lectura;
+        var clic = cut.Find(reintentar).ClickAsync(new MouseEventArgs());
+        await cut.WaitForAssertionAsync(() => cut.Find(".esqueleto-lista[aria-busy=true]").Should().NotBeNull(), Plazo);
+        cut.FindAll(reintentar).Should().BeEmpty();
+        lectura.SetResult([fila]);
+        await clic;
+
+        cut.Markup.Should().NotContain("No se han podido cargar los datos");
+        cut.Find("[data-version]").GetAttribute("data-version").Should().Be(fila.VersionId.ToString());
+        _servicio.Acuses.Should().BeEmpty();
+
+        // Si el formulario no quedó sincronizado, releer la misma versión borraría el nombre y el cargo.
+        _servicio.ErrorAlAcusar = "fallo";
+        await EscribirAsync(cut, "input[data-campo=nombre]", "Ana López");
+        await EscribirAsync(cut, "input[data-campo=cargo]", "Técnica");
+        cut.Find("input[data-campo=leido]").Change(true);
+        await cut.Find("[data-accion=acusar]").ClickAsync(new MouseEventArgs());
+        cut.Find("[data-pieza=error-acuse]");
+        cut.Find("input[data-campo=leido]").Change(true);
+        cut.Find("[data-accion=acusar]").HasAttribute("disabled").Should().BeFalse();
+    }
+
+    [Fact]
+    public void En_catalan_el_fallo_inicial_ofrece_reintentar()
+    {
+        EnCatalan(() =>
+        {
+            _servicio.FallaLaLectura = true;
+            var cut = Render<FirmarInformacionCentro>();
+            cut.WaitForAssertion(() => cut.Find("[data-accion=reintentar]").TextContent.Trim().Should().Be("Tornar-ho a provar"), Plazo);
+        });
+    }
+
+    [Fact]
     public void Si_la_carga_falla_lo_dice_sin_detalle_del_error_ni_formulario()
     {
         _servicio.FallaLaLectura = true;
