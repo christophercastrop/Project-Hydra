@@ -1766,18 +1766,27 @@ public partial class EvidenciasInboundTests
     [Fact]
     public async Task Si_el_contrato_sale_de_la_cartera_durante_la_lectura_la_cola_se_entrega_sin_el()
     {
+        // Los dos contratos siguen existiendo: lo único que deja fuera al otro en la relectura es la Asignación de Cartera.
         var otro = ContratoDeOtroClienteEmpresarial();
-        var retirado = false;
-        _lector.AlListar = () =>
-        {
-            if (!retirado) _contratos.ListaContratos.Remove(otro);
-            retirado = true;
-        };
+        var cartera = new CarteraQueCambia { Clientes = [_cliente, otro.ClienteEmpresarialId] };
+        _lector.AlListar = () => cartera.Clientes = [_cliente];
 
-        var cola = await ColaCon(new AlcanceDatosServiceFalso(tieneAccesoTotal: true))
-            .Handle(new ObtenerColaValidacionInboundQuery(), CancellationToken.None);
+        var cola = await ColaCon(cartera).Handle(new ObtenerColaValidacionInboundQuery(), CancellationToken.None);
 
         cola.Should().NotBeEmpty().And.OnlyContain(d => d.ContratoAccesoId == _contrato.Id);
+        _lector.Llamadas.Should().Equal("ListadoAgrupado", "ListadoAgrupado");
+        _lector.ContratosLeidos.Should().HaveCount(3);
+        _lector.ContratosLeidos.Take(2).Should().BeEquivalentTo([_contrato.Id, otro.Id]);
+        _lector.ContratosLeidos[2].Should().Be(_contrato.Id, "la relectura no pide ni deja traza del contrato fuera de cartera");
+    }
+
+    /// <summary>Una Asignación de Cartera que puede cambiar entre dos lecturas; cada una recibe la lista de ese momento.</summary>
+    private sealed class CarteraQueCambia() : AlcanceDatosServiceFalso(tieneAccesoTotal: false)
+    {
+        public IReadOnlyList<Guid> Clientes { get; set; } = [];
+
+        public override Task<IReadOnlyList<Guid>?> ObtenerClienteIdsVisiblesAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<Guid>?>(Clientes);
     }
 
     [Fact]

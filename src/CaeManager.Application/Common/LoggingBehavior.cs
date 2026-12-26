@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerColaValidacionInbound;
 using CaeManager.Domain.Common;
 using MediatR;
 using Microsoft.Extensions.Logging;
@@ -168,6 +169,21 @@ public class LoggingBehavior<TRequest, TResponse> : IPipelineBehavior<TRequest, 
                 nombre, codigo, cronometro.ElapsedMilliseconds);
             Observabilidad.RegistrarDuracionComando(nombre, cronometro.ElapsedMilliseconds, Observabilidad.ResultadoFallo);
             ContarEnVentanaSalud(fallo: true, lento: cronometro.ElapsedMilliseconds >= UmbralLentitudMs);
+            throw;
+        }
+        catch (ColaValidacionCambianteException)
+        {
+            // Desenlace esperado: los contratos cambiaron mientras se leía la cola y quien la pidió ofrece reintentar. Aviso con
+            // código; no suma fallo a la ventana de salud, porque el sistema ha funcionado (la lentitud sí cuenta).
+            cronometro.Stop();
+            const string codigo = "Inbound.ColaValidacionCambiante";
+            actividad?.SetTag("DuracionMs", cronometro.ElapsedMilliseconds);
+            actividad?.SetTag("CodigoError", codigo);
+            _logger.LogWarning(
+                "{Request} no se completó por {CodigoError} en {DuracionMs} ms",
+                nombre, codigo, cronometro.ElapsedMilliseconds);
+            Observabilidad.RegistrarDuracionComando(nombre, cronometro.ElapsedMilliseconds, Observabilidad.ResultadoFallo);
+            ContarEnVentanaSalud(fallo: false, lento: cronometro.ElapsedMilliseconds >= UmbralLentitudMs);
             throw;
         }
         catch (Exception ex)
