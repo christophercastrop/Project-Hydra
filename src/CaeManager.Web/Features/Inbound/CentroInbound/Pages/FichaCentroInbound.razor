@@ -252,6 +252,10 @@
                                                     @(string.IsNullOrWhiteSpace(fila.RequisitoQueBloquea) ? Textos["SinRequisitosQueImpidanLaEntrada"].Value : fila.RequisitoQueBloquea)
                                                     <div class="inbound-secundario">@fila.Detalle</div>
                                                 }
+                                                @if (fila.Estado == EstadoAptitudHoy.NoApto)
+                                                {
+                                                    <div><a href="@($"/inbound/validacion?centro={CentroId}&trabajador={fila.TrabajadorId}")">@Textos["VerDocumentosPorValidar"]</a></div>
+                                                }
                                             </td>
                                         }
                                     </tr>

@@ -499,7 +499,7 @@
     <value>El vencimiento no puede ser anterior a la emisión.</value>
   </data>
   <data name="AyudaRechazar" xml:space="preserve">
-    <value>Elige un motivo por su número, revisa el texto y pulsa «Rechazar documento» para confirmar.</value>
+    <value>Elige un motivo por su número, revisa el texto y pulsa Ctrl+Intro para rechazar.</value>
   </data>
   <data name="AyudaIncompleto" xml:space="preserve">
     <value>Elige qué falta y pulsa Marcar incompleto otra vez (I) para confirmar.</value>
@@ -789,13 +789,37 @@
   <data name="TextoFormato" xml:space="preserve">
     <value>Sube el documento en PDF.</value>
   </data>
+  <data name="Intro" xml:space="preserve">
+    <value>Intro</value>
+  </data>
   <data name="AtajoMotivo" xml:space="preserve">
     <value>Elegir el motivo del rechazo</value>
+  </data>
+  <data name="AtajoEnviarRechazo" xml:space="preserve">
+    <value>Rechazar documento desde el texto</value>
   </data>
   <data name="AyudaConfirmarValidar" xml:space="preserve">
     <value>Intro para validar, Esc para cancelar.</value>
   </data>
   <data name="AyudaConfirmarCertificado" xml:space="preserve">
     <value>Pulsa «Validar documento» para confirmar o Esc para cancelar.</value>
+  </data>
+  <data name="FiltroPersona" xml:space="preserve">
+    <value>Solo los documentos de {0} en {1}.</value>
+  </data>
+  <data name="FiltroPersonaYEmpresa" xml:space="preserve">
+    <value>Solo los documentos de {0} y de {1} en {2}.</value>
+  </data>
+  <data name="FiltroPersonaDesconocida" xml:space="preserve">
+    <value>Cola filtrada por Trabajador.</value>
+  </data>
+  <data name="QuitarFiltroPersona" xml:space="preserve">
+    <value>Quitar filtro</value>
+  </data>
+  <data name="SinDocumentosDePersona" xml:space="preserve">
+    <value>{0} no tiene documentos por validar en {1}.</value>
+  </data>
+  <data name="SinDocumentosConEsteFiltro" xml:space="preserve">
+    <value>No hay documentos por validar con este filtro.</value>
   </data>
 </root>

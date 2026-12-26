@@ -69,6 +69,7 @@ public class ValidacionInboundConBackendTests : BunitContext
         Services.AddSingleton<CaeManager.Application.Common.ICurrentUserService>(new UsuarioFijo());
         Services.AddScoped<ColaEnCursoValidacion>();
         Services.AddScoped<FilasPorValidarEnPantalla>();
+        Services.AddScoped<IPersonaEnCentroPorValidar, PersonaEnCentroFalsa>();
         Services.AddSingleton<CaeManager.Application.Common.ITenantActual>(new TenantEfectivoDePrueba(Guid.NewGuid()));
         Services.AddScoped<ContextWorkspaceService>();
         _mediador.Cola.AddRange([Pendiente(DocA, "Ana Pérez"), Pendiente(DocB, "Luis Gil")]);

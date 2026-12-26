@@ -389,4 +389,7 @@
   <data name="TrabajadoresAsignados" xml:space="preserve"><value>Trabajadores asignados</value></data>
   <data name="SinAsignar" xml:space="preserve"><value>Sin asignar</value></data>
   <data name="CopiarCif" xml:space="preserve"><value>Copiar el CIF de {0}</value></data>
+  <data name="VerDocumentosPorValidar" xml:space="preserve">
+    <value>Ver documentos por validar</value>
+  </data>
 </root>

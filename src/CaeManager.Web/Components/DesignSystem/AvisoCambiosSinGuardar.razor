@@ -102,6 +102,9 @@
 
     private bool _preguntando;
 
+    /// <summary>La pregunta está abierta, aunque el navegador todavía no la haya pintado.</summary>
+    internal bool Preguntando => _preguntando;
+
     /// <summary>
     /// Las salidas que ya se respondieron «Salir y descartar» y aún se están resolviendo (AlDescartar, los avisos adheridos, la
     /// repetición del recorrido), por circuito (la clave es su NavigationManager, como <see cref="Montados"/>). Cuentan como

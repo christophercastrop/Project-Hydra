@@ -16,6 +16,16 @@ public partial class DocumentosPorValidar : IDisposable
     [Inject] private ContextWorkspaceService Workspace { get; set; } = default!;
     [Inject] private FilasPorValidarEnPantalla EnPantalla { get; set; } = default!;
     [Inject] private ITenantActual Tenant { get; set; } = default!;
+    [Inject] private IPersonaEnCentroPorValidar PersonasEnCentro { get; set; } = default!;
+
+    // Solo identificadores: nunca el nombre ni el DNI en la dirección.
+    [SupplyParameterFromQuery(Name = "centro")] public string? CentroDeLaPersona { get; set; }
+    [SupplyParameterFromQuery(Name = "trabajador")] public string? TrabajadorFiltrado { get; set; }
+
+    private PersonaEnCentro? _persona;
+    private (string? Centro, string? Trabajador) _direccionLeida;
+    // «Actualizar la lista» vuelve a averiguar también la persona: sus contratos y lo que la bloquea pueden haber cambiado.
+    private bool _releerPersona;
 
     [CascadingParameter] private Task<AuthenticationState>? EstadoAutenticacion { get; set; }
 
@@ -55,12 +65,33 @@ public partial class DocumentosPorValidar : IDisposable
 
     private bool HayDatos => !_error && !_noDisponible && _hayBase && _cola is not null;
 
-    private FiltrosCola Filtros => new(
+    private FiltrosCola Filtros => FiltrosCon(_persona);
+
+    private FiltrosCola FiltrosCon(PersonaEnCentro? persona) => new(
         _busqueda, _req,
         Enum.TryParse<EntidadValidable>(_entidad, out var entidad) ? entidad : null,
         _empresa, _centro,
         Enum.TryParse<ResultadoLectura>(_lectura, out var lectura) ? lectura : null,
-        Enum.TryParse<TramoAntiguedad>(_tramo, out var tramo) ? tramo : null);
+        Enum.TryParse<TramoAntiguedad>(_tramo, out var tramo) ? tramo : null,
+        persona?.Filtro);
+
+    private bool FiltraPorPersona => _direccionLeida != default;
+
+    private string TextoFiltroPersona => _persona switch
+    {
+        { Trabajador: { } trabajador, Centro: { } centro, Empresa: { } empresa } =>
+            TextosValidacion["FiltroPersonaYEmpresa", trabajador, empresa, centro],
+        { Trabajador: { } trabajador, Centro: { } centro } => TextosValidacion["FiltroPersona", trabajador, centro],
+        _ => TextosValidacion["FiltroPersonaDesconocida"]
+    };
+
+    private string TextoSinDocumentosDePersona => _persona is { Trabajador: { } trabajador, Centro: { } centro }
+        ? TextosValidacion["SinDocumentosDePersona", trabajador, centro]
+        : TextosValidacion["SinDocumentosConEsteFiltro"];
+
+    // Lo que no tiene la persona, no lo que ocultan los demás filtros: con otros filtros puestos se dice lo de siempre.
+    private bool SinDocumentosDeLaPersona => _persona is not null && _cola is { } cola
+        && LogicaValidacionInbound.Paginar(cola, new(1, 1, new FiltrosCola(Persona: _persona.Filtro)), cola.Ahora).Ids.Count == 0;
 
     private bool HayFiltrosActivos => Filtros.Hay;
 
@@ -87,7 +118,12 @@ public partial class DocumentosPorValidar : IDisposable
         _agrupar = Enum.TryParse<AgrupacionCola>(clave, out var agrupacion) ? agrupacion : AgrupacionCola.SinAgrupar);
 
     // Vuelve a leer la cola con la página, los filtros y la agrupación vigentes, sin reabrir la pantalla.
-    private Task ActualizarAsync() => _cargando ? Task.CompletedTask : CargarAsync();
+    private Task ActualizarAsync()
+    {
+        if (_cargando) return Task.CompletedTask;
+        _releerPersona = true;
+        return CargarAsync();
+    }
 
     // Se traduce el rótulo una vez formado el grupo para conservar su clave y su orden.
     private string TituloGrupo(string titulo, DocumentoPorValidar primero) => _agrupar switch
@@ -148,13 +184,25 @@ public partial class DocumentosPorValidar : IDisposable
         Workspace.OnCambio += AlCambiarVistaRapida;
         if (Tenant is IAvisoSeleccionRetirada seleccion) seleccion.TenantSeleccionadoRetirado += AlRetirarSeleccion;
         _identidadCargada = EstadoAutenticacion;
+        _direccionLeida = (CentroDeLaPersona, TrabajadorFiltrado);
         return CargarAsync();
     }
 
-    protected override void OnParametersSet()
+    protected override async Task OnParametersSetAsync()
     {
-        if (ReferenceEquals(_identidadCargada, EstadoAutenticacion)) return;
+        if (ReferenceEquals(_identidadCargada, EstadoAutenticacion))
+        {
+            // Otra dirección en la misma pantalla (un enlace a otro Trabajador): se resuelve y se lee de nuevo.
+            if (_direccionLeida == (CentroDeLaPersona, TrabajadorFiltrado)) return;
+            // Lo de la dirección anterior no queda a la vista ni se puede empezar mientras tanto.
+            _direccionLeida = (CentroDeLaPersona, TrabajadorFiltrado);
+            VaciarLista();
+            _numeroPagina = 1;
+            await CargarAsync();
+            return;
+        }
         _identidadCargada = EstadoAutenticacion;
+        _direccionLeida = (CentroDeLaPersona, TrabajadorFiltrado);
         SoltarLoLeido();
     }
 
@@ -178,11 +226,18 @@ public partial class DocumentosPorValidar : IDisposable
     {
         _lecturaCola?.Cancel();
         _cargando = false;
-        _cola = null;
+        VaciarLista();
         _error = true;
+        _loteHecho = null;
+    }
+
+    // Filas, marcas y persona salen juntas: ninguna acción puede partir de una lista que ya no es la de la pantalla.
+    private void VaciarLista()
+    {
+        _cola = null;
+        _persona = null;
         _marcados.Clear();
         _confirmarLote = false;
-        _loteHecho = null;
         EnPantalla.Vaciar();
     }
 
@@ -202,7 +257,26 @@ public partial class DocumentosPorValidar : IDisposable
         _error = false;
         try
         {
-            var respuesta = await Servicio.ObtenerColaAsync(new(_numeroPagina, _tamanoPagina, Filtros, _agrupar), lectura.Token);
+            // La persona y su cola se publican a la vez: hasta entonces sigue a la vista la pareja anterior, si es de esta dirección.
+            var persona = FiltraPorPersona ? _persona : null;
+            if (FiltraPorPersona && (persona is null || _releerPersona))
+            {
+                persona = await PersonasEnCentro.ResolverAsync(_direccionLeida.Centro, _direccionLeida.Trabajador, lectura.Token);
+                if (lectura.IsCancellationRequested) return;
+                if (retiradas != _retiradas)
+                {
+                    SoltarLoLeido();
+                    return;
+                }
+                if (persona is null)
+                {
+                    VaciarLista();
+                    _error = true;
+                    return;
+                }
+            }
+
+            var respuesta = await Servicio.ObtenerColaAsync(new(_numeroPagina, _tamanoPagina, FiltrosCon(persona), _agrupar), lectura.Token);
             // Cancelada: otra lectura, un cambio de filtro o el desecho ya mandan sobre la pantalla.
             if (lectura.IsCancellationRequested) return;
             if (retiradas != _retiradas)
@@ -216,6 +290,8 @@ public partial class DocumentosPorValidar : IDisposable
             // Una cola rechazada por el servidor (Mensaje) no es una cola vacía: se dice como error, no como «no te queda nada».
             _error = respuesta.Disponible && respuesta.Valor is null;
             _cola = respuesta.Valor;
+            _persona = _cola is null ? null : persona;
+            _releerPersona = false;
             _hayBase = _cola is { Requerimientos.Count: > 0 };
             _numeroPagina = _cola?.Numero ?? 1;
             PodarMarcas();
@@ -231,9 +307,8 @@ public partial class DocumentosPorValidar : IDisposable
                 }
                 else
                 {
-                    _cola = null;
+                    VaciarLista();
                     _error = true;
-                    PublicarEnPantalla();
                 }
             }
         }
@@ -267,6 +342,8 @@ public partial class DocumentosPorValidar : IDisposable
         _lecturaCola?.Cancel();
         _cargando = false;
         _numeroPagina = 1;
+        // Sin lista porque se estaba leyendo: esa lectura se ha cancelado y hace falta otra, ya con el cambio.
+        if (_cola is null && !_error && !_noDisponible) return CargarAsync();
         if (_cola is not null)
         {
             _cola = LogicaValidacionInbound.Paginar(_cola, new(1, _tamanoPagina, Filtros, _agrupar), _cola.Ahora);
@@ -285,8 +362,30 @@ public partial class DocumentosPorValidar : IDisposable
         EnPantalla.Retirar();
     }
 
-    private Task LimpiarFiltros() => Cambiar(() =>
-        _busqueda = _req = _entidad = _empresa = _centro = _lectura = _tramo = string.Empty);
+    private Task LimpiarFiltros()
+    {
+        var conPersona = FiltraPorPersona;
+        var limpiar = Cambiar(() =>
+        {
+            _direccionLeida = default;
+            _persona = null;
+            _busqueda = _req = _entidad = _empresa = _centro = _lectura = _tramo = string.Empty;
+        });
+        if (conPersona) Navegacion.NavigateTo("/inbound/validacion");
+        return limpiar;
+    }
+
+    // Quita solo el filtro de la persona; los demás se conservan.
+    private Task QuitarFiltroDePersona()
+    {
+        var quitar = Cambiar(() =>
+        {
+            _direccionLeida = default;
+            _persona = null;
+        });
+        Navegacion.NavigateTo("/inbound/validacion");
+        return quitar;
+    }
 
     // Las filas que entran en un lote ahora mismo: las que el Gestor CAE ve con los filtros de ahora y que son elegibles.
     // Es la única definición del lote: marcar, podar y enviar parten de ella.
@@ -303,7 +402,8 @@ public partial class DocumentosPorValidar : IDisposable
 
     private Task EmpezarAsync(IReadOnlyList<Guid> ids)
     {
-        ColaEnCurso.AbrirPrimero(ids, Navegacion);
+        // Un clic que ya venía de camino cuando la lista se retiró no abre nada.
+        if (ids.Count > 0) ColaEnCurso.AbrirPrimero(ids, Navegacion);
         return Task.CompletedTask;
     }
 
