@@ -85,7 +85,7 @@ public sealed record AntecedenteValidacionInboundDto(DateTime DecisionEnUtc, Est
 /// fallida que se puede reintentar.
 /// </summary>
 public sealed class ColaValidacionCambianteException()
-    : Exception("Los contratos de acceso cambiaron mientras se leía la cola de validación.");
+    : LecturaCambianteException("Inbound.ColaValidacionCambiante", "Los contratos de acceso cambiaron mientras se leía la cola de validación.");
 
 public class ObtenerColaValidacionInboundQueryHandler(
     IContratosAccesoQueryContext contratosContext,

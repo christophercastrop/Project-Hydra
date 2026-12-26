@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerColaValidacionInbound;
 using CaeManager.Domain.Common;
 using MediatR;
 using Microsoft.Extensions.Logging;
@@ -42,7 +41,8 @@ namespace CaeManager.Application.Common;
 /// <see cref="VentanaSaludOperativa"/> (tasa de error y latencia degradada,
 /// las dos alertas por tasa del plan) — reutiliza exactamente la misma
 /// clasificación fallo/lento que ya se calculaba aquí para el log, sin
-/// duplicar lógica.
+/// duplicar lógica. La excepción es <see cref="LecturaCambianteException"/>:
+/// sale como fallo en el log y en la métrica, y no en la ventana.
 /// </summary>
 public class LoggingBehavior<TRequest, TResponse> : IPipelineBehavior<TRequest, TResponse>
     where TRequest : notnull
@@ -171,17 +171,17 @@ public class LoggingBehavior<TRequest, TResponse> : IPipelineBehavior<TRequest, 
             ContarEnVentanaSalud(fallo: true, lento: cronometro.ElapsedMilliseconds >= UmbralLentitudMs);
             throw;
         }
-        catch (ColaValidacionCambianteException)
+        catch (LecturaCambianteException ex)
         {
-            // Desenlace esperado: los contratos cambiaron mientras se leía la cola y quien la pidió ofrece reintentar. Aviso con
-            // código; no suma fallo a la ventana de salud, porque el sistema ha funcionado (la lentitud sí cuenta).
+            // Desenlace esperado: los datos cambiaron mientras se leían y quien los pidió puede reintentar. Aviso con código, como
+            // un Result fallido, pero no suma fallo a la ventana de salud, porque el sistema ha funcionado (la lentitud sí cuenta).
             cronometro.Stop();
-            const string codigo = "Inbound.ColaValidacionCambiante";
             actividad?.SetTag("DuracionMs", cronometro.ElapsedMilliseconds);
-            actividad?.SetTag("CodigoError", codigo);
+            actividad?.SetTag("CodigoError", ex.Codigo);
+            actividad?.SetStatus(ActivityStatusCode.Error, ex.Codigo);
             _logger.LogWarning(
-                "{Request} no se completó por {CodigoError} en {DuracionMs} ms",
-                nombre, codigo, cronometro.ElapsedMilliseconds);
+                "{Request} falló con {CodigoError} en {DuracionMs} ms",
+                nombre, ex.Codigo, cronometro.ElapsedMilliseconds);
             Observabilidad.RegistrarDuracionComando(nombre, cronometro.ElapsedMilliseconds, Observabilidad.ResultadoFallo);
             ContarEnVentanaSalud(fallo: false, lento: cronometro.ElapsedMilliseconds >= UmbralLentitudMs);
             throw;

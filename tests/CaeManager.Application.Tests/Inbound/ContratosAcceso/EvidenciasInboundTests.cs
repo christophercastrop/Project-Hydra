@@ -1780,13 +1780,17 @@ public partial class EvidenciasInboundTests
         _lector.ContratosLeidos[2].Should().Be(_contrato.Id, "la relectura no pide ni deja traza del contrato fuera de cartera");
     }
 
-    /// <summary>Una Asignación de Cartera que puede cambiar entre dos lecturas; cada una recibe la lista de ese momento.</summary>
-    private sealed class CarteraQueCambia() : AlcanceDatosServiceFalso(tieneAccesoTotal: false)
+    /// <summary>Una Asignación de Cartera que cambia entre dos lecturas y, como el servicio real, recuerda la suya hasta que la invalidan.</summary>
+    private sealed class CarteraQueCambia() : AlcanceDatosServiceFalso(tieneAccesoTotal: false), IInvalidadorAlcance
     {
+        private IReadOnlyList<Guid>? _recordada;
+
         public IReadOnlyList<Guid> Clientes { get; set; } = [];
 
+        public void Invalidar() => _recordada = null;
+
         public override Task<IReadOnlyList<Guid>?> ObtenerClienteIdsVisiblesAsync(CancellationToken cancellationToken = default) =>
-            Task.FromResult<IReadOnlyList<Guid>?>(Clientes);
+            Task.FromResult<IReadOnlyList<Guid>?>(_recordada ??= Clientes);
     }
 
     [Fact]

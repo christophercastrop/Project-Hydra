@@ -406,6 +406,15 @@ public class LoggingBehaviorTests
     }
 
     [Fact]
+    public async Task Una_cola_que_cambia_mientras_se_lee_se_mide_como_fallo_y_no_como_excepcion()
+    {
+        var medidas = await MedirAsync(b => b.Handle(
+            new RequestMedido(), _ => throw new ColaValidacionCambianteException(), CancellationToken.None));
+
+        medidas.Should().ContainSingle().Which.Resultado.Should().Be("fallo");
+    }
+
+    [Fact]
     public async Task Una_cancelacion_no_entra_en_el_histograma_de_latencia()
     {
         var medidas = await MedirAsync(b => b.Handle(new RequestMedido(), _ => throw new OperationCanceledException(), CancellationToken.None));
