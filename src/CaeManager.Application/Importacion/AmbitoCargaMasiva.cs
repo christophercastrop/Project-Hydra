@@ -261,4 +261,12 @@ public static class ErroresCargaMasiva
     public static readonly Error AmbitoCambiadoAlConfirmar = Error.Crear(
         "Importacion.AmbitoCambiadoAlConfirmar",
         "Las empresas que tienes asignadas han cambiado mientras se confirmaba la carga y parte de lo que el archivo escribe ha quedado fuera de tu ámbito: no se ha escrito nada. Vuelve a cargar el archivo.");
+
+    /// <summary>
+    /// Con «Reemplazar», lo que hay al confirmar ya no es lo que anunció el análisis: un registro dado por nuevo ya existe, uno
+    /// dado por existente ya no está, o se cerraría una Relación Empresarial que entonces no estaba. No se escribe nada.
+    /// </summary>
+    public static readonly Error DatosCambiadosDesdeElAnalisis = Error.Crear(
+        "Importacion.DatosCambiadosDesdeElAnalisis",
+        "Los datos han cambiado desde que se analizó el archivo y «Reemplazar» ya no haría lo que se mostró: no se ha escrito nada. Vuelve a analizar el archivo y revisa el resultado antes de confirmar.");
 }
