@@ -41,7 +41,7 @@ public sealed class AlertaCriticaConversacion : EntidadConTenant, IVersionable, 
             throw new ArgumentException("El Operador CAE debe tener un Tenant de origen válido.", nameof(operadorCaeTenantId));
         ConversacionId = mensaje.ConversacionId;
         MensajeId = mensaje.Id;
-        TextoDisparador = textoDisparador;
+        TextoDisparador = TextoGuardable.De(textoDisparador);
         ExpresionDetectada = expresionDetectada;
         OperadorCaeTenantId = operadorCaeTenantId;
         DetectadaEnUtc = ahora;

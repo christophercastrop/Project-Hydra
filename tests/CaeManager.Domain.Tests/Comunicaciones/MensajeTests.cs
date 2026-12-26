@@ -30,6 +30,15 @@ public class MensajeTests
     }
 
     [Fact]
+    public void Un_cuerpo_que_se_trunca_no_deja_medio_caracter()
+    {
+        var mensaje = CrearMensaje(new string('a', Mensaje.LongitudMaximaCuerpoHtml - 1) + "😀");
+
+        mensaje.CuerpoHtml.Should().HaveLength(Mensaje.LongitudMaximaCuerpoHtml - 1);
+        char.IsSurrogate(mensaje.CuerpoHtml[^1]).Should().BeFalse();
+    }
+
+    [Fact]
     public void Un_cuerpo_exactamente_en_el_limite_no_se_trunca()
     {
         var cuerpoEnElLimite = new string('a', Mensaje.LongitudMaximaCuerpoHtml);

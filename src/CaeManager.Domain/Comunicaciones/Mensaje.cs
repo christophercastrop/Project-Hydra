@@ -104,7 +104,7 @@ public class Mensaje : EntidadConTenant
         Direccion = direccion;
         Canal = canal;
         Remitente = remitente.Trim();
-        CuerpoHtml = cuerpoHtml.Length > LongitudMaximaCuerpoHtml ? cuerpoHtml[..LongitudMaximaCuerpoHtml] : cuerpoHtml;
+        CuerpoHtml = AdjuntoMensaje.CortarSinPartirCaracter(cuerpoHtml, LongitudMaximaCuerpoHtml);
         FechaUtc = fechaUtc;
         EsAutomatico = esAutomatico;
         MensajeExternoId = mensajeExternoId;
