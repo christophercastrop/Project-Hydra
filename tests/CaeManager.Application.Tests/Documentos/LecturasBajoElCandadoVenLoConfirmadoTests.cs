@@ -182,7 +182,7 @@ public class LecturasBajoElCandadoVenLoConfirmadoTests
                 repositorio.Asignaciones.Add(new Asignacion(trabajador.Id, acceso.CentroId, Hoy));
             }
         };
-        var handler = new ReactivarAsignacionCommandHandler(repositorio, new AutoridadTotal(), mundo.Servicio(), new UnitOfWorkFalso(), serializacion);
+        var handler = new ReactivarAsignacionCommandHandler(repositorio, new AutoridadTotal(), mundo.Servicio(), new UnitOfWorkFalso(), serializacion, new CaeManager.Application.Tests.Asignaciones.PlazoParaDeshacerBajaFalso(), TimeProvider.System);
 
         var resultado = await handler.Handle(new ReactivarAsignacionCommand(cerrada.Id), CancellationToken.None);
 
@@ -238,9 +238,6 @@ public class LecturasBajoElCandadoVenLoConfirmadoTests
 
         public Task<IReadOnlyList<Guid>> FiltrarCentrosConAutoridadAsync(IReadOnlyList<Guid> centroIds, CancellationToken cancellationToken = default) =>
             Task.FromResult(centroIds);
-
-        public Task<bool> PuedeModificarAsignacionesDelTrabajadorAsync(Guid trabajadorId, CancellationToken cancellationToken = default) =>
-            Task.FromResult(true);
 
         public Task<IReadOnlyList<Guid>> FiltrarTrabajadoresConAutoridadAsync(IReadOnlyList<Guid> trabajadorIds, CancellationToken cancellationToken = default) =>
             Task.FromResult(trabajadorIds);

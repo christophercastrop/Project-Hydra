@@ -91,13 +91,13 @@ public partial class Proyecto360PaginaTests
 
     [Theory]
     [InlineData("es-ES", "empresas", "Empresas con técnicos en el proyecto · documentación de empresa y subcontratas")]
-    [InlineData("es-ES", "vehiculos", "Vehículos con acceso a Centro de prueba para este proyecto")]
+    [InlineData("es-ES", "vehiculos", "Vehículos de las Empresas con técnicos en este proyecto. La lista no indica si tienen acceso a Centro de prueba.")]
     [InlineData("es-ES", "documentos", "Documentos propios del proyecto")]
-    [InlineData("es-ES", "visitas", "Visitas del proyecto, la más reciente primero")]
+    [InlineData("es-ES", "visitas", "Visitas del Centro durante el proyecto, la más reciente primero")]
     [InlineData("ca-ES", "empresas", "Empreses amb tècnics al projecte · documentació d’empresa i subcontractes")]
-    [InlineData("ca-ES", "vehiculos", "Vehicles amb accés a Centro de prueba per a aquest projecte")]
+    [InlineData("ca-ES", "vehiculos", "Vehicles de les Empreses amb tècnics en aquest projecte. La llista no indica si tenen accés a Centro de prueba.")]
     [InlineData("ca-ES", "documentos", "Documents propis del projecte")]
-    [InlineData("ca-ES", "visitas", "Visites del projecte, la més recent primer")]
+    [InlineData("ca-ES", "visitas", "Visites del Centre durant el projecte, la més recent primer")]
     public void Las_introducciones_de_la_maqueta_se_localizan_y_Vehiculos_usa_el_Centro_del_Proyecto(string cultura, string pestana, string texto)
     {
         var anterior = CultureInfo.CurrentUICulture;
@@ -114,10 +114,10 @@ public partial class Proyecto360PaginaTests
 
     [Theory]
     [InlineData("es-ES", "empresas", "Sin empresas en el proyecto", "Aquí aparecerán la Empresa y las subcontratas con técnicos en el proyecto.")]
-    [InlineData("es-ES", "vehiculos", "Sin vehículos asignados", "Aquí aparecerán los vehículos de las Empresas con técnicos en el proyecto.")]
+    [InlineData("es-ES", "vehiculos", "Sin vehículos de esas Empresas", "Aquí aparecerán los vehículos de las Empresas con técnicos en el proyecto.")]
     [InlineData("es-ES", "visitas", "Sin visitas en este periodo", "Aquí aparecerán las visitas del Centro dentro de las fechas del proyecto.")]
     [InlineData("ca-ES", "empresas", "Sense empreses al projecte", "Aquí apareixeran l’Empresa i les subcontractes amb tècnics al projecte.")]
-    [InlineData("ca-ES", "vehiculos", "Sense vehicles assignats", "Aquí apareixeran els vehicles de les Empreses amb tècnics al projecte.")]
+    [InlineData("ca-ES", "vehiculos", "Sense vehicles d’aquestes Empreses", "Aquí apareixeran els vehicles de les Empreses amb tècnics al projecte.")]
     [InlineData("ca-ES", "visitas", "Sense visites en aquest període", "Aquí apareixeran les visites del Centre dins de les dates del projecte.")]
     public void Las_listas_vacias_usan_EstadoVacio_con_titulo_y_descripcion_localizados(string cultura, string pestana, string titulo, string descripcion)
     {

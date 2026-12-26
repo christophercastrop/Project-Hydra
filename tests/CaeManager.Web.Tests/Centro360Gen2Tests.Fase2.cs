@@ -1,4 +1,5 @@
 using Bunit;
+using CaeManager.Application.Centros.Queries.ObtenerCentroPorId;
 using CaeManager.Application.Centros.Queries.ObtenerDocumentacionEmpresasDeCentro;
 using CaeManager.Application.Centros.Queries.ObtenerDocumentacionRequeridaDeCentro;
 using CaeManager.Domain.Documentos;
@@ -15,6 +16,94 @@ namespace CaeManager.Web.Tests;
 
 public partial class Centro360Gen2Tests
 {
+    [Fact]
+    public async Task Reintentar_la_ficha_carga_tambien_los_requisitos_de_la_pestana_activa()
+    {
+        var id = Guid.NewGuid();
+        var mediador = Registrar(new MediatorFalso
+        {
+            Retener = p => p is ObtenerCentroPorIdQuery ? Task.FromException(new InvalidOperationException()) : null
+        });
+        mediador.Detalles[id] = Detalle(id, "Centro Sur");
+        mediador.Requisitos[id] = [RequisitoDeFormacion(Guid.NewGuid(), bloquea: true)];
+        Services.GetRequiredService<NavigationManager>().NavigateTo($"centros/{id}?pestana=requisitos");
+        var cut = Renderizar(id);
+
+        mediador.Retener = null;
+        await cut.Find(".estado-vacio button").ClickAsync(new MouseEventArgs());
+
+        cut.Find(".centro-requisito-nombre").TextContent.Should().Contain("Formación");
+        mediador.Enviadas.OfType<ObtenerDocumentacionRequeridaDeCentroQuery>().Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task Reintentar_la_documentacion_recupera_la_tabla_y_conserva_la_ficha()
+    {
+        var id = Guid.NewGuid();
+        var mediador = Registrar(new MediatorFalso
+        {
+            Retener = p => p is ObtenerDocumentacionEmpresasDeCentroQuery ? Task.FromException(new InvalidOperationException()) : null
+        });
+        mediador.Detalles[id] = Detalle(id, "Centro Sur");
+        mediador.DocumentacionEmpresas[id] = [new(Guid.NewGuid(), "Empresa Sur", false,
+            [new(Guid.NewGuid(), "Seguro", Guid.NewGuid(), EstadoDocumento.Vigente, new(2027, 1, 1), false)])];
+        Services.GetRequiredService<NavigationManager>().NavigateTo($"centros/{id}?pestana=documentacion-centro");
+        var cut = Renderizar(id);
+
+        mediador.Retener = null;
+        await cut.FindAll(".estado-vacio").Single(e => e.TextContent.Contains("No se pudo cargar la documentación"))
+            .QuerySelector("button")!.ClickAsync(new MouseEventArgs());
+
+        cut.Find(".centro-documentacion-fila").TextContent.Should().Contain("Seguro");
+        mediador.Enviadas.OfType<ObtenerDocumentacionEmpresasDeCentroQuery>().Should().HaveCount(2);
+        mediador.Enviadas.OfType<ObtenerCentroPorIdQuery>().Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task Volver_a_una_pestana_cuya_lectura_fallo_la_vuelve_a_leer()
+    {
+        var id = Guid.NewGuid();
+        var mediador = Registrar(new MediatorFalso
+        {
+            Retener = p => p is ObtenerDocumentacionEmpresasDeCentroQuery ? Task.FromException(new InvalidOperationException()) : null
+        });
+        mediador.Detalles[id] = Detalle(id, "Centro Sur");
+        mediador.Requisitos[id] = [RequisitoDeFormacion(Guid.NewGuid(), bloquea: true)];
+        mediador.DocumentacionEmpresas[id] = [new(Guid.NewGuid(), "Empresa Sur", false,
+            [new(Guid.NewGuid(), "Seguro", Guid.NewGuid(), EstadoDocumento.Vigente, new(2027, 1, 1), false)])];
+        Services.GetRequiredService<NavigationManager>().NavigateTo($"centros/{id}?pestana=documentacion-centro");
+        var cut = Renderizar(id);
+
+        await cut.Find("[role=tab][aria-controls$='-requisitos']").ClickAsync(new MouseEventArgs());
+        cut.Find(".centro-requisito-nombre").TextContent.Should().Contain("Formación");
+        mediador.Retener = null;
+        await cut.Find("[role=tab][aria-controls$='-documentacion-centro']").ClickAsync(new MouseEventArgs());
+
+        cut.Find(".centro-documentacion-fila").TextContent.Should().Contain("Seguro");
+    }
+
+    [Fact]
+    public async Task Requisitos_conserva_sus_filas_al_terminar_la_lectura_de_otra_pestana()
+    {
+        var id = Guid.NewGuid();
+        var pendiente = new TaskCompletionSource();
+        var mediador = Registrar(new MediatorFalso
+        {
+            Retener = p => p is ObtenerDocumentacionEmpresasDeCentroQuery ? pendiente.Task : null
+        });
+        mediador.Detalles[id] = Detalle(id, "Centro Sur");
+        mediador.Requisitos[id] = [RequisitoDeFormacion(Guid.NewGuid(), bloquea: true)];
+        Services.GetRequiredService<NavigationManager>().NavigateTo($"centros/{id}?pestana=documentacion-centro");
+        var cut = Renderizar(id);
+        mediador.Enviadas.OfType<ObtenerDocumentacionEmpresasDeCentroQuery>().Should().ContainSingle();
+
+        await cut.Find("[role=tab][aria-controls$='-requisitos']").ClickAsync(new MouseEventArgs());
+        cut.Find(".centro-requisito-nombre").TextContent.Should().Contain("Formación");
+        await cut.InvokeAsync(() => pendiente.SetException(new InvalidOperationException()));
+
+        cut.Find(".centro-requisito-nombre").TextContent.Should().Contain("Formación");
+    }
+
     [Fact]
     public async Task Documentacion_del_Centro_lee_solo_al_abrir_y_presenta_las_filas_del_peor_al_mejor()
     {
