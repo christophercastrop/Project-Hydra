@@ -29,6 +29,14 @@ public class AlertaCriticaRepository(CaeManagerDbContext db, ITenantActual tenan
             .ThenByDescending(a => a.Id)
             .FirstOrDefaultAsync(cancellationToken);
 
+    public async Task<IReadOnlyList<string>> ObtenerCuerposResueltosAsync(Guid conversacionId, Guid mensajeActualId, CancellationToken cancellationToken) =>
+        await db.AlertasCriticasConversacion.AsNoTracking()
+            .Where(a => a.ConversacionId == conversacionId && a.MensajeId != mensajeActualId
+                && a.OperadorCaeTenantId == tenant.TenantId
+                && (a.Estado == EstadoAlertaCritica.Descartada || a.Estado == EstadoAlertaCritica.ConfirmadaYDerivada))
+            .Join(db.Mensajes, a => a.MensajeId, m => m.Id, (_, m) => m.CuerpoHtml)
+            .ToListAsync(cancellationToken);
+
     public Task<AlertaCriticaConversacion?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken) =>
         db.AlertasCriticasConversacion.FirstOrDefaultAsync(a => a.Id == id, cancellationToken);
 
