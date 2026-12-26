@@ -40,6 +40,10 @@ public partial class BitacoraIngresos
     private int _tamanoPagina = 20;
     private int _solicitud;
 
+    // La consulta de la que se avisa «hay entradas sin salida anteriores». Se pone cuando el listado ya se ha leído, sin página: pasar
+    // de página no la cambia y no vuelve a contar.
+    private ObtenerBitacoraIngresosQuery? _consultaAnteriores;
+
     private string _trabajador = string.Empty;
     private string _centro = string.Empty;
     private string _empresa = string.Empty;
@@ -126,6 +130,7 @@ public partial class BitacoraIngresos
             return Task.CompletedTask;
         EsResumen = resumen;
         _informe = null;
+        _consultaAnteriores = null;
         _pagina = 1;
         return CargarAsync();
     }
@@ -193,6 +198,7 @@ public partial class BitacoraIngresos
             // Sin consulta: el mensaje de la fecha o del rango ocupa su lugar.
             _ingresos = [];
             _informe = null;
+            _consultaAnteriores = null;
             _total = _sinSalida = 0;
             _cargando = false;
             return;
@@ -222,6 +228,7 @@ public partial class BitacoraIngresos
             _totalPaginas = Math.Max(1, resultado.Ingresos.TotalPaginas);
             _pagina = resultado.Ingresos.Pagina;
             _sinSalida = resultado.EntradasSinSalida;
+            _consultaAnteriores = consulta with { Pagina = 1, TamanoPagina = 1 };
 
             // Una página que ya no existe (el total bajó entre dos lecturas) no deja la pantalla en «sin registros» sin paginador:
             // se vuelve a pedir la última.
@@ -234,7 +241,10 @@ public partial class BitacoraIngresos
         catch (Exception)
         {
             if (solicitud == _solicitud)
+            {
                 _errorCarga = true;
+                _consultaAnteriores = null;
+            }
         }
         finally
         {
@@ -276,6 +286,7 @@ public partial class BitacoraIngresos
     {
         cambio();
         _pagina = 1;
+        _consultaAnteriores = null;
         return CargarAsync();
     }
 

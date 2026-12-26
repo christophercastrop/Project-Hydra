@@ -1,0 +1,142 @@
+@using CaeManager.Application.Inbound.AccesoFisico.Bitacora
+@using CaeManager.Web.Features.Inbound.AccesoFisico.Recursos
+@using MediatR
+@using Microsoft.Extensions.Localization
+@implements IDisposable
+@inject IStringLocalizer<TextosEntradasSinSalidaAnteriores> Textos
+@inject IStringLocalizer<TextosBitacoraIngresos> Bitacora
+@inject IMediator Mediador
+
+@* El recuento de la bitácora es del periodo. Aquí se dice si quedan entradas sin salida anteriores, cuántas, y se pueden ver. Se
+   cuenta después de pintar el listado y aparte: si falla, el listado sigue. *@
+<div class="entradas-anteriores" data-pieza="entradas-anteriores">
+    @* Región permanente: un lector de pantalla anuncia el cambio de texto, no una región que aparece ya escrita. *@
+    <div role="status">
+        @if (_fallo)
+        {
+            <p data-estado="error">@Textos["Error", Dia]</p>
+        }
+        else if (_total is not { } total)
+        {
+            <p class="inbound-secundario" data-estado="buscando">@Textos["Buscando", Dia]</p>
+        }
+        else if (total > 0)
+        {
+            <p data-estado="hay">@(total == 1 ? Textos["Una", Dia, Dias] : Textos["Varias", Dia, Dias, total])</p>
+        }
+    </div>
+    @if (_fallo)
+    {
+        <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" OnClick="ReintentarAsync">@Textos["Reintentar"]</Boton>
+    }
+    else if (_total > 0)
+    {
+        <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Cargando="_cargandoEntradas" OnClick="AlternarAsync"
+               aria-expanded="@(_entradas is null ? "false" : "true")">@(_entradas is null ? Textos["Ver"] : Textos["Ocultar"])</Boton>
+    }
+</div>
+@if (!_fallo && _entradas is { } entradas)
+{
+    <p class="inbound-secundario" data-pieza="alcance-anteriores">
+        @Textos["Alcance"]
+        @if (_total > entradas.Count)
+        {
+            @(" " + Textos["Recientes", entradas.Count])
+        }
+    </p>
+    <TarjetaListado>
+        <Contenido>
+            <table class="tabla-datos" aria-label="@Textos["Tabla"]">
+                <thead><tr>
+                    <th scope="col">@Bitacora["ColFecha"]</th>
+                    <th scope="col">@Bitacora["ColEntrada"]</th>
+                    <th scope="col">@Bitacora["ColTrabajador"]</th>
+                    <th scope="col">@Bitacora["ColEmpresa"]</th>
+                    <th scope="col">@Bitacora["ColCentro"]</th>
+                </tr></thead>
+                <tbody>
+                @foreach (var entrada in entradas)
+                {
+                    <tr @key="entrada.EntradaId" data-anterior="@entrada.EntradaId">
+                        <td>@BitacoraIngresosUi.Fecha(entrada.EntradaUtc)</td>
+                        <td>@BitacoraIngresosUi.Hora(entrada.EntradaUtc)</td>
+                        <td>@entrada.Trabajador</td>
+                        <td>@(entrada.EmpresaContratista ?? Bitacora["EmpresaNoDisponible"].Value)</td>
+                        <td>@(entrada.Centro ?? Bitacora["CentroNoDisponible"].Value)</td>
+                    </tr>
+                }
+                </tbody>
+            </table>
+        </Contenido>
+    </TarjetaListado>
+}
+
+@code {
+    private const int Dias = ObtenerEntradasSinSalidaAnterioresQuery.DiasAtras;
+
+    /// <summary>La consulta del listado ya leído. Con otra, se vuelve a contar; con la misma, no.</summary>
+    [Parameter, EditorRequired] public ObtenerBitacoraIngresosQuery Listado { get; set; } = default!;
+
+    private ObtenerBitacoraIngresosQuery? _contado;
+    private CancellationTokenSource? _lectura;
+    private int? _total;
+    private bool _fallo;
+    private bool _cargandoEntradas;
+    private IReadOnlyList<IngresoBitacoraDto>? _entradas;
+
+    private string Dia => BitacoraIngresosUi.DiaLegible(Listado.Desde!.Value);
+
+    protected override Task OnParametersSetAsync() => Listado == _contado ? Task.CompletedTask : LeerAsync(conEntradas: false);
+
+    private Task ReintentarAsync() => LeerAsync(conEntradas: false);
+
+    private Task AlternarAsync()
+    {
+        if (_entradas is null)
+            return LeerAsync(conEntradas: true);
+        _entradas = null;
+        return Task.CompletedTask;
+    }
+
+    private async Task LeerAsync(bool conEntradas)
+    {
+        _lectura?.Cancel();
+        _lectura?.Dispose();
+        var token = (_lectura = new CancellationTokenSource()).Token;
+        _contado = Listado;
+        _fallo = false;
+        _cargandoEntradas = conEntradas;
+        if (!conEntradas)
+        {
+            _total = null;
+            _entradas = null;
+        }
+
+        try
+        {
+            var anteriores = await Mediador.Send(new ObtenerEntradasSinSalidaAnterioresQuery(Listado, conEntradas), token);
+            if (token.IsCancellationRequested)
+                return;
+            _total = anteriores.Total;
+            _entradas = conEntradas && anteriores.Total > 0 ? anteriores.Entradas : null;
+        }
+        catch (Exception) when (token.IsCancellationRequested)
+        {
+            // Se cambió el filtro o se salió de la pantalla: la respuesta ya no es de nadie.
+            return;
+        }
+        catch (Exception)
+        {
+            _fallo = true;
+            _entradas = null;
+        }
+
+        _cargandoEntradas = false;
+    }
+
+    public void Dispose()
+    {
+        _lectura?.Cancel();
+        _lectura?.Dispose();
+    }
+}

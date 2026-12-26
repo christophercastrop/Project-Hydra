@@ -9,6 +9,7 @@
 @inherits CaeManager.Web.Components.PaginaInteractiva
 @attribute [Authorize(Roles = $"{CaeManager.Infrastructure.Identity.Roles.Administrador},{CaeManager.Infrastructure.Identity.Roles.DireccionCae},{CaeManager.Infrastructure.Identity.Roles.CoordinadorCae},{CaeManager.Infrastructure.Identity.Roles.GestorCae},{CaeManager.Infrastructure.Identity.Roles.Consulta}")]
 @using CaeManager.Application.Inbound.AccesoFisico.Bitacora
+@using CaeManager.Web.Features.Inbound.AccesoFisico.Components
 @using CaeManager.Web.Features.Inbound.AccesoFisico.Recursos
 @using CaeManager.Web.Recursos
 @using Microsoft.Extensions.Localization
@@ -128,6 +129,11 @@
                 </div>
             }
         </section>
+    }
+
+    @if (_consultaAnteriores is { } consultaAnteriores)
+    {
+        <EntradasSinSalidaAnteriores Listado="consultaAnteriores" />
     }
 
     @if (_cargando)
