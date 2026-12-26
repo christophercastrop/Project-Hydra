@@ -211,6 +211,19 @@ public class CentroWorkspacePanelCanalDireccionOcultaTests : BunitContext
         mediador.Enviadas.OfType<EditarCanalGestionCommand>().Should().ContainSingle().Which.MotivoDelCambio.Should().BeNull();
     }
 
+    /// <summary>Al guardar el acceso, la pantalla que hay detrás vuelve a leer: sus acreditaciones pueden haber cambiado.</summary>
+    [Fact]
+    public async Task Guardar_el_acceso_avisa_a_la_pantalla_de_detras()
+    {
+        var (cut, _) = await AbrirEdicionAsync(Guardada, oculta: false);
+        var avisos = new List<EntidadWorkspace>();
+        Services.GetRequiredService<ContextWorkspaceService>().OnEntidadGuardada += (tipo, _) => avisos.Add(tipo);
+
+        await Boton(cut, "Guardar").ClickAsync(new MouseEventArgs());
+
+        avisos.Should().Equal(EntidadWorkspace.Centro);
+    }
+
     private static string TextoDe(IRenderedComponent<CentroWorkspacePanel> cut) => string.Concat(cut.Nodes.Select(n => n.TextContent));
 
     private static Task MarcarQuitarAsync(IRenderedComponent<CentroWorkspacePanel> cut) =>

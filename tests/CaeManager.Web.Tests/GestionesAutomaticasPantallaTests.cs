@@ -802,7 +802,7 @@ public partial class GestionesAutomaticasPantallaTests : BunitContext
 
         cut.WaitForAssertion(() => m.Enviados.OfType<MarcarAcreditacionRechazadaCommand>().Should().ContainSingle()
             .Which.Should().BeEquivalentTo(new MarcarAcreditacionRechazadaCommand(
-                pasos[0].AcreditacionId, CausaRechazoAcreditacion.Ilegible, "No se lee la fecha de emisión")));
+                pasos[0].AcreditacionId, CausaRechazoAcreditacion.Ilegible, "No se lee la fecha de emisión", pasos[0].VersionAcreditacion)));
     }
 
     [Fact]

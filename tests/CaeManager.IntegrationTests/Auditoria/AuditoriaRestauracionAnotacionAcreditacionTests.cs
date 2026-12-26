@@ -119,7 +119,9 @@ public class AuditoriaRestauracionAnotacionAcreditacionTests : IAsyncLifetime
         var alcance = new AlcanceDatosServiceFalso();
 
         var anotada = await new MarcarAcreditacionAceptadaCommandHandler(repositorio, documentos, alcance, circuitoA, circuitoA, circuitoA)
-            .Handle(new MarcarAcreditacionAceptadaCommand(acreditacionId, VigenciaEnPlataforma.VenceEl(new DateOnly(2027, 3, 14))), CancellationToken.None);
+            .Handle(new MarcarAcreditacionAceptadaCommand(
+                acreditacionId, VigenciaEnPlataforma.VenceEl(new DateOnly(2027, 3, 14)),
+                (await circuitoA.AcreditacionesDocumentoPlataforma.AsNoTracking().SingleAsync(a => a.Id == acreditacionId)).Version), CancellationToken.None);
         anotada.EsExitoso.Should().BeTrue();
         var recibo = anotada.Valor;
         recibo.EstadoPrevio.Should().Be(EstadoAcreditacion.Subida);

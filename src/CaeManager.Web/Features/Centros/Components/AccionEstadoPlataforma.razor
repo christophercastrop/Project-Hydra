@@ -118,6 +118,7 @@
     private bool _enCurso;
     private bool _modalVisible;
     private bool _guardando;
+    private Guid _versionDelModal;
     private EstadoAcreditacion _estadoElegido;
     private string _fecha = string.Empty;
     private string _motivo = string.Empty;
@@ -188,6 +189,7 @@
         _errorMotivo = null;
         _errorFecha = null;
         _errorServidor = null;
+        _versionDelModal = Acreditacion.Version;
         _modalVisible = true;
     }
 
@@ -214,10 +216,12 @@
             var resultado = await Mediator.Send(new CambiarEstadoAcreditacionEnCentroCommand(
                 CentroId, Acreditacion.Id, _estadoElegido, fecha,
                 _estadoElegido == EstadoAcreditacion.Rechazada ? _motivo : null,
-                string.IsNullOrWhiteSpace(_nota) ? null : _nota));
+                string.IsNullOrWhiteSpace(_nota) ? null : _nota, _versionDelModal));
             if (resultado.EsFallido)
             {
                 _errorServidor = resultado.Error.Mensaje;
+                if (resultado.Error.Codigo == ConcurrenciaOptimista.CodigoConflicto)
+                    await OnCambio.InvokeAsync();
                 return;
             }
 
@@ -241,10 +245,12 @@
         {
             var acreditacionId = Acreditacion.Id;
             var resultado = await Mediator.Send(new CambiarEstadoAcreditacionEnCentroCommand(
-                CentroId, acreditacionId, destino, DiaDeNegocio.Hoy(), null, null));
+                CentroId, acreditacionId, destino, DiaDeNegocio.Hoy(), null, null, Acreditacion.Version));
             if (resultado.EsFallido)
             {
                 ToastService.MostrarError(resultado.Error);
+                if (resultado.Error.Codigo == ConcurrenciaOptimista.CodigoConflicto)
+                    await OnCambio.InvokeAsync();
                 return;
             }
 
