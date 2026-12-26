@@ -1,3 +1,4 @@
+using System.Data.Common;
 using CaeManager.Application.Common;
 using CaeManager.Application.Comunicaciones.Deteccion;
 using CaeManager.Application.Integraciones;
@@ -6,8 +7,10 @@ using CaeManager.Domain.Comunicaciones;
 using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Integraciones;
 using CaeManager.Domain.Tenants;
+using CaeManager.Infrastructure.Autorizacion;
 using CaeManager.Infrastructure.Configuracion;
 using CaeManager.Infrastructure.Coordinacion;
+using CaeManager.Infrastructure.Identity;
 using CaeManager.Infrastructure.Integraciones;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
@@ -16,7 +19,9 @@ using CaeManager.IntegrationTests.Arranque;
 using FluentAssertions;
 using MediatR;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -118,6 +123,48 @@ public class CompensacionWhatsAppBajoRlsTests
         almacen.Subidas.Should().Equal("confirmado.pdf");
         almacen.Borradas.Should().Equal(conRespuestaAutomatica ? Array.Empty<string>() : new[] { "confirmado.pdf" });
         avisos.Publicados.Should().Be(conRespuestaAutomatica ? 1 : 0);
+        whatsApp.Envios.Should().Be(conRespuestaAutomatica ? 1 : 0);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Un_corte_al_abrir_la_transaccion_repite_la_ingesta_y_los_dos_mensajes_quedan_guardados(bool conRespuestaAutomatica)
+    {
+        var propietario = new Tenant("Tenant propietario de la línea");
+        var almacen = new AlmacenamientoFalso { ConClavesUnicas = true };
+        var automatizaciones = new RegistroDeFallos();
+        var whatsApp = new WhatsAppFalso();
+        var avisos = new AvisosPublicados();
+        var corte = new CorteAlAbrirLaTransaccion();
+        await using var arnes = await ArnesDeArranqueRuntime.CrearAsync(datosDePruebaActivos: false, serviciosAdicionales: servicios =>
+        {
+            RegistrarConsulta(servicios);
+            RegistrarIngesta(servicios, almacen, whatsApp, automatizaciones, avisos);
+            servicios.AddScoped<IUnitOfWork>(sp => sp.GetRequiredService<CaeManagerDbContext>());
+            servicios.ConfigureDbContext<CaeManagerDbContext>(opciones => opciones.AddInterceptors(corte));
+        });
+        await CrearTenantsAsync(arnes, propietario);
+        var administrador = await CrearAdministradorAsync(arnes, propietario.Id);
+        var evento = await CrearEventoAsync(arnes, propietario.Id, conRespuestaAutomatica, administrador);
+
+        var ambitoFactory = arnes.Servicios.GetRequiredService<IServiceScopeFactory>();
+        await EjecutarUnCicloAsync(ambitoFactory, new RegistroDeAvisos());
+
+        corte.Cortes.Should().Be(1, "control: la transacción se repitió");
+        automatizaciones.Fallo.Should().BeNull();
+        using var coordenada = AmbitoTenantExplicito.Establecer(propietario.Id);
+        await using var verificacion = ambitoFactory.CreateAsyncScope();
+        var bd = verificacion.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
+        var guardado = await bd.EventosWebhook.SingleAsync(e => e.Id == evento.Id);
+        (guardado.Estado, guardado.Intentos).Should().Be((EstadoEventoWebhook.Completado, 0));
+        (await bd.Mensajes.Select(m => m.MensajeExternoId).ToListAsync()).Should().BeEquivalentTo(
+            conRespuestaAutomatica ? new[] { "wamid.1", "wamid.2", "wamid.respuesta" } : new[] { "wamid.1", "wamid.2" });
+        (await bd.Conversaciones.SingleAsync()).EjecutivoAsignadoId.Should().Be(administrador);
+        almacen.Subidas.Should().Equal("1-confirmado.pdf", "2-confirmado.pdf", "3-huerfano.pdf");
+        (await bd.AdjuntosMensaje.Select(a => a.ArchivoUrl).ToListAsync()).Should().BeEquivalentTo("2-confirmado.pdf", "3-huerfano.pdf");
+        almacen.Borradas.Should().Equal("1-confirmado.pdf");
+        avisos.Publicados.Should().Be(2);
         whatsApp.Envios.Should().Be(conRespuestaAutomatica ? 1 : 0);
     }
 
@@ -293,15 +340,43 @@ public class CompensacionWhatsAppBajoRlsTests
         await contexto.SaveChangesAsync();
     }
 
+    private static async Task<Guid> CrearAdministradorAsync(ArnesDeArranqueRuntime arnes, Guid tenantPropietarioId)
+    {
+        var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>().UseNpgsql(arnes.CadenaPropietario).Options;
+        await using var contexto = new CaeManagerDbContext(opciones, new EphemeralDataProtectionProvider(), new TenantActualAmbiental());
+        var id = Guid.NewGuid();
+        contexto.Users.Add(new ApplicationUser
+        {
+            Id = id,
+            TenantId = tenantPropietarioId,
+            UserName = $"{id:N}@caemanager.local",
+            NormalizedUserName = $"{id:N}@CAEMANAGER.LOCAL",
+            Email = $"{id:N}@caemanager.local",
+            NormalizedEmail = $"{id:N}@CAEMANAGER.LOCAL",
+            NombreCompleto = "Administrador de prueba",
+            EmailConfirmed = true,
+            SecurityStamp = Guid.NewGuid().ToString(),
+            ConcurrencyStamp = Guid.NewGuid().ToString(),
+        });
+        contexto.UserRoles.Add(new IdentityUserRole<Guid>
+        {
+            UserId = id,
+            RoleId = await contexto.Roles.Where(r => r.Name == Roles.Administrador).Select(r => r.Id).SingleAsync(),
+        });
+        await contexto.SaveChangesAsync();
+        return id;
+    }
+
     private static async Task<EventoWebhook> CrearEventoAsync(
-        ArnesDeArranqueRuntime arnes, Guid tenantPropietarioId, bool conRespuestaAutomatica = true)
+        ArnesDeArranqueRuntime arnes, Guid tenantPropietarioId, bool conRespuestaAutomatica = true, Guid? gestorFijo = null)
     {
         using var coordenada = AmbitoTenantExplicito.Establecer(tenantPropietarioId);
         await using var ambito = arnes.Servicios.CreateAsyncScope();
         var bd = ambito.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
         var conexion = new ConexionIntegracion("+34600000001", "Línea de prueba", proveedor: ProveedorIntegracion.WhatsApp);
         var linea = new LineaWhatsApp(conexion.Id, "123", "456", "+34600000001", "token-de-prueba",
-            ModoAsignacionLinea.PoolInbound, mensajeAutoTriage: conRespuestaAutomatica ? "¿De qué empresa nos escribes?" : null);
+            gestorFijo is null ? ModoAsignacionLinea.PoolInbound : ModoAsignacionLinea.GestorFijo, gestorFijo,
+            mensajeAutoTriage: conRespuestaAutomatica ? "¿De qué empresa nos escribes?" : null);
         var evento = new EventoWebhook(conexion.Id, "{}");
         bd.ConexionesIntegracion.Add(conexion);
         bd.LineasWhatsApp.Add(linea);
@@ -322,6 +397,22 @@ public class CompensacionWhatsAppBajoRlsTests
             bd.EventosWebhook.Local.Any(e => falloIntermedio || e.Estado == EstadoEventoWebhook.Completado)
                 ? Task.FromException<int>(fallo)
                 : bd.SaveChangesAsync(cancellationToken);
+    }
+
+    /// <summary>La primera transacción del comando se corta con un fallo transitorio antes de llegar a su operación.</summary>
+    private sealed class CorteAlAbrirLaTransaccion : DbCommandInterceptor
+    {
+        public int Cortes { get; private set; }
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            if (Cortes > 0 || !command.CommandText.Contains("pg_current_xact_id", StringComparison.Ordinal))
+                return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
+
+            Cortes++;
+            throw new PostgresException("Corte simulado.", "ERROR", "ERROR", PostgresErrorCodes.DeadlockDetected);
+        }
     }
 
     private sealed class LiderDeUnCiclo : IEleccionLiderService
@@ -374,10 +465,14 @@ public class CompensacionWhatsAppBajoRlsTests
         public List<string> Subidas { get; } = [];
         public List<string> Borradas { get; } = [];
 
+        /// <summary>Como el almacén real: cada subida devuelve otra clave, aunque el nombre se repita.</summary>
+        public bool ConClavesUnicas { get; init; }
+
         public Task<string> GuardarAsync(Stream contenido, string nombreArchivoOriginal, CancellationToken cancellationToken = default)
         {
-            Subidas.Add(nombreArchivoOriginal);
-            return Task.FromResult(nombreArchivoOriginal);
+            var clave = ConClavesUnicas ? $"{Subidas.Count + 1}-{nombreArchivoOriginal}" : nombreArchivoOriginal;
+            Subidas.Add(clave);
+            return Task.FromResult(clave);
         }
 
         public Task EliminarAsync(string identificador, CancellationToken cancellationToken = default)

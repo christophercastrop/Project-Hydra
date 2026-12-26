@@ -120,8 +120,7 @@ public partial class Conexiones : CaeManager.Web.Components.PaginaIntegrableConf
         {
             var opciones = await OpcionesPropietarioBuzon.CargarAsync(Mediator, DirectorioUsuarios, token);
             if (generacion != _generacionInicializacion || token.IsCancellationRequested) return;
-            _empresas = opciones.Empresas;
-            _gestores = opciones.Gestores;
+            MostrarOpciones(opciones);
 
             await CargarConexionesAsync(token);
         }
@@ -144,6 +143,12 @@ public partial class Conexiones : CaeManager.Web.Components.PaginaIntegrableConf
             if (generacion == _generacionInicializacion && !_dispuesto)
                 _cargando = false;
         }
+    }
+
+    private void MostrarOpciones(OpcionesPropietarioBuzon opciones)
+    {
+        _empresas = opciones.Empresas;
+        _gestores = opciones.Gestores;
     }
 
     private async Task CargarConexionesAsync(CancellationToken cancellationToken = default)
@@ -270,9 +275,10 @@ public partial class Conexiones : CaeManager.Web.Components.PaginaIntegrableConf
             if (resultadoError is not null)
             {
                 _errorLinea = resultadoError.Mensaje;
-                // El aviso pide volver a abrir la línea: sin releer el listado se abriría otra vez con la versión antigua.
+                // El aviso pide volver a abrir la línea: sin releer el listado se abriría otra vez con la versión antigua, y
+                // sin releer los Gestores CAE no se vería a quien la otra persona acaba de incorporar.
                 if (resultadoError.Codigo == ConcurrenciaOptimista.CodigoConflicto)
-                    await RecargarSinPropagarAsync();
+                    await RecargarConAvisoAsync(conOpciones: true);
                 return;
             }
 
@@ -360,11 +366,22 @@ public partial class Conexiones : CaeManager.Web.Components.PaginaIntegrableConf
     /// no se pudo actualizar (Codex, ronda 18, hallazgo medio). El listado anterior no queda a la vista: la carga fallida
     /// lo vacía y la página muestra el aviso sin acciones (Codex, ronda 19).
     /// </summary>
-    private async Task RecargarSinPropagarAsync()
+    private Task RecargarSinPropagarAsync() => RecargarConAvisoAsync(conOpciones: false);
+
+    /// <param name="conOpciones">
+    /// Relee antes las Empresas y los Gestores CAE entre los que se elige. Si eso falla, el listado se queda con la versión
+    /// antigua, y guardar con ella vuelve a dar el conflicto.
+    /// </param>
+    private async Task RecargarConAvisoAsync(bool conOpciones)
     {
         try
         {
+            if (conOpciones)
+                MostrarOpciones(await OpcionesPropietarioBuzon.CargarAsync(Mediator, DirectorioUsuarios, _cancelacionCarga.Token));
             await CargarConexionesAsync();
+        }
+        catch (OperationCanceledException) when (_cancelacionCarga.IsCancellationRequested)
+        {
         }
         catch (Exception ex)
         {
