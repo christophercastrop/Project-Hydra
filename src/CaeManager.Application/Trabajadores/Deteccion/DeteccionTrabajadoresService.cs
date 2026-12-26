@@ -166,7 +166,7 @@ public class DeteccionTrabajadoresService(
 
         var dnisExtraidos = extraidos.Select(NormalizarDni).ToHashSet();
 
-        var trabajadoresActivos = await trabajadoresContext.Trabajadores.AsNoTracking()
+        var trabajadoresActivos = await trabajadoresContext.Trabajadores
             .Where(t => t.EmpresaId == empresaId && !t.EstaEliminado)
             .ToListAsync(cancellationToken);
 
