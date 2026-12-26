@@ -214,7 +214,8 @@ public partial class CentroDetalle : CaeManager.Web.Components.PaginaInteractiva
     private PestanaConversacionesDeCentro? PestanaHablado => PestanasHablado.FirstOrDefault();
     private BloqueComoSeEntraDeCentro? BloqueComoSeEntra => BloquesComoSeEntra.FirstOrDefault();
     private bool _errorConversaciones;
-    private int _documentosPorReclamar;
+    /// <summary><c>null</c>: no se ha podido leer. No equivale a que no haya nada que reclamar.</summary>
+    private int? _documentosPorReclamar = 0;
 
     /// <summary>
     /// Por qué cada Trabajador está bloqueado en ESTE Centro (<see cref="IEvaluacionDeAccesoPorCentroService"/>, la misma regla y
@@ -474,8 +475,8 @@ public partial class CentroDetalle : CaeManager.Web.Components.PaginaInteractiva
             // recuento: antes aparecía siempre, también cuando no había nada
             // que reclamar, y remitía al panel para que el gestor descubriera
             // allí que no había objeto. Mismo criterio de "no tumbar la
-            // página" que CentroWorkspacePanel: si esto falla, el botón
-            // simplemente no aparece — es contexto, no el Centro.
+            // página" que CentroWorkspacePanel: es contexto, no el Centro. Si
+            // falla, la acción se ofrece sin recuento y el panel lo relee.
             try
             {
                 var lotes = await Mediator.Send(new ObtenerLoteReclamacionQuery(CentroId: centroId), _cancelacion);
@@ -485,7 +486,7 @@ public partial class CentroDetalle : CaeManager.Web.Components.PaginaInteractiva
             catch (Exception)
             {
                 if (carga == _cargaDetalle)
-                    _documentosPorReclamar = 0;
+                    _documentosPorReclamar = null;
             }
 
             // Trabajadores bloqueados en este Centro: contexto, no el Centro. Mismo criterio de «no tumbar la página».

@@ -667,6 +667,7 @@
   <data name="ReintentarCentro360" xml:space="preserve"><value>Tornar-ho a provar</value></data>
   <data name="EditarCentro360" xml:space="preserve"><value>Editar centre</value></data>
   <data name="ReclamarDocumentacionCentro360" xml:space="preserve"><value>Reclamar documentació ({0})</value></data>
+  <data name="ReclamarDocumentacionCentro360SinRecuento" xml:space="preserve"><value>Reclamar documentació</value></data>
   <data name="GenerarInformeCentro360" xml:space="preserve"><value>Generar informe del centre</value></data>
   <data name="DarBajaCentro360" xml:space="preserve"><value>Donar de baixa</value></data>
   <data name="LimpiarFiltrosCentro360" xml:space="preserve"><value>Netejar filtres</value></data>

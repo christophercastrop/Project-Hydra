@@ -96,6 +96,7 @@ public partial class Centro360Gen2Tests : BunitContext
         /// <summary>Empresa empleadora por Trabajador asignado (la fila de Centro 360 la enseña junto al nombre).</summary>
         public Dictionary<Guid, List<TrabajadorAsignadoDto>> Empleadores { get; } = [];
         public Dictionary<Guid, List<DocumentoReclamableDto>> PorReclamar { get; } = [];
+        public bool FallarPorReclamar { get; set; }
 
         /// <summary>La vista «Vehículos» de Centro 360, por Centro.</summary>
         public Dictionary<Guid, List<VehiculoDocumentacionCentroDto>> Vehiculos { get; } = [];
@@ -152,6 +153,7 @@ public partial class Centro360Gen2Tests : BunitContext
             ObtenerCanalesGestionDeCentroQuery when FallarCanales => throw new InvalidOperationException("Fallo simulado de los canales."),
             ObtenerCanalesGestionDeCentroQuery q => Canales.GetValueOrDefault(q.CentroId) ?? [],
             ObtenerCredencialCanalGestionQuery q => Credenciales.GetValueOrDefault((q.CentroId, q.CanalId)),
+            ObtenerLoteReclamacionQuery when FallarPorReclamar => throw new InvalidOperationException("Fallo simulado de lo pendiente de reclamar."),
             ObtenerLoteReclamacionQuery q => q.CentroId is { } id && PorReclamar.TryGetValue(id, out var docs)
                 ? new List<LoteReclamacionClienteDto> { new(Guid.NewGuid(), "Refrielectric S.A.", null, docs) }
                 : new List<LoteReclamacionClienteDto>(),
@@ -1158,6 +1160,36 @@ public partial class Centro360Gen2Tests : BunitContext
 
         cut.FindAll("[role=menuitem]").Select(i => i.TextContent.Trim())
             .Should().Contain("Reclamar documentación (2)");
+    }
+
+    /// <summary>No haber podido leer lo pendiente no es que no haya nada: la acción se ofrece sin recuento y el panel lo relee.</summary>
+    [Theory]
+    [InlineData("GestorCae", true)]
+    [InlineData("Consulta", false)]
+    public async Task Si_falla_la_lectura_de_lo_pendiente_se_ofrece_reclamar_sin_recuento(string rol, bool seOfrece)
+    {
+        this.ConRolDeEscritura(rol);
+        var id = Guid.NewGuid();
+        var mediador = Registrar(new MediatorFalso { FallarPorReclamar = true });
+        mediador.Detalles[id] = Detalle(id, "Centro Norte");
+        mediador.Resumenes[id] = Resumen(id, "Centro Norte");
+
+        var cut = Renderizar(id);
+        await cut.Find(".menu-acciones-disparador").ClickAsync(new MouseEventArgs());
+
+        var items = cut.FindAll("[role=menuitem]").ToList();
+        items.Select(i => i.TextContent.Trim()).Should().Contain("Generar informe del centro", "el resto de la ficha no se cae");
+        var reclamar = items.Where(i => i.TextContent.Trim().StartsWith("Reclamar", StringComparison.Ordinal)).ToList();
+        if (!seOfrece)
+        {
+            reclamar.Should().BeEmpty();
+            return;
+        }
+
+        reclamar.Should().ContainSingle().Which.TextContent.Trim().Should().Be("Reclamar documentación");
+        await reclamar[0].ClickAsync(new MouseEventArgs());
+        var abierto = Services.GetRequiredService<ContextWorkspaceService>().FrameActual;
+        abierto!.EntidadId.Should().Be(id);
     }
 
     /// <summary>
