@@ -226,6 +226,10 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         // Rastro agregado de la API v1: suma atómica con ON CONFLICT, bajo RLS.
         [("src/CaeManager.Infrastructure/Persistence/Repositories/RastroUsoApi.cs",
             "dbContext.Database.ExecuteSqlAsync($\"\"\"")] = 1,
+        // Anota la clave de un archivo que se va a escribir, con la hora de la base y sin arrastrar lo que el contexto tenga
+        // a medias. Un INSERT en ArchivosPendientesDeReferencia con TenantId parametrizado, bajo su RLS.
+        [("src/CaeManager.Infrastructure/Persistence/Repositories/RegistroArchivosPendientes.cs",
+            "dbContext.Database.ExecuteSqlAsync($\"\"\"")] = 1,
         // Reserva del acuse automático por buzón: ON CONFLICT atómico confirmado antes de enviar, bajo RLS.
         [("src/CaeManager.Infrastructure/Persistence/Repositories/ConversacionRepository.cs",
             "return await dbContext.Database.ExecuteSqlAsync($\"\"\"")] = 1,
