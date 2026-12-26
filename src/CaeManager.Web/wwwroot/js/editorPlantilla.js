@@ -14,6 +14,8 @@
 // según edita el gestor, así que atar un listener por caja obligaría a
 // re-inicializar en cada cambio.
 
+const UMBRAL_ARRASTRE = 3;
+
 function idNumerico(elemento) {
     return parseInt(elemento.dataset.idLocal, 10);
 }
@@ -22,7 +24,7 @@ export function iniciar(referencia, idContenedor) {
     const contenedor = document.getElementById(idContenedor);
     if (!contenedor) return;
 
-    let arrastre = null; // { modo: 'mover'|'redimensionar', caja, inicioX, inicioY, left, top, width, height }
+    let arrastre = null; // { modo: 'mover'|'redimensionar', caja, movido, inicioX, inicioY, y al moverse: left, top, width, height }
 
     contenedor.addEventListener('pointerdown', evento => {
         const handle = evento.target.closest('.editor-plantilla-handle');
@@ -47,10 +49,6 @@ export function iniciar(referencia, idContenedor) {
             caja,
             inicioX: evento.clientX,
             inicioY: evento.clientY,
-            left: caja.offsetLeft,
-            top: caja.offsetTop,
-            width: caja.offsetWidth,
-            height: caja.offsetHeight,
         };
     });
 
@@ -59,8 +57,16 @@ export function iniciar(referencia, idContenedor) {
 
         const deltaX = evento.clientX - arrastre.inicioX;
         const deltaY = evento.clientY - arrastre.inicioY;
-        if (deltaX === 0 && deltaY === 0 && !arrastre.movido) return;
-        arrastre.movido = true;
+        if (!arrastre.movido) {
+            // Un temblor del puntero al pulsar no es un arrastre.
+            if (Math.hypot(deltaX, deltaY) < UMBRAL_ARRASTRE) return;
+            // Las medidas se toman aquí y no al pulsar: el foco acaba de confirmar lo escrito en el panel, y el servidor
+            // puede haber colocado ya la caja en otro sitio.
+            const { caja } = arrastre;
+            Object.assign(arrastre, {
+                movido: true, left: caja.offsetLeft, top: caja.offsetTop, width: caja.offsetWidth, height: caja.offsetHeight,
+            });
+        }
         const pagina = arrastre.caja.parentElement;
         const anchoPagina = pagina.clientWidth;
         const altoPagina = pagina.clientHeight;

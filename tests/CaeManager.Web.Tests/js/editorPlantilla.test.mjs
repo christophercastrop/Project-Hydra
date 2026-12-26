@@ -20,9 +20,13 @@ beforeEach(() => {
         dataset: { idLocal: '7', editable: 'true' },
         style: {},
         parentElement: { clientWidth: 595, clientHeight: 842 },
-        offsetLeft: 32, offsetTop: 40, offsetWidth: 200, offsetHeight: 20,
+        get offsetLeft() { return parseInt(this.style.left ?? 32, 10); },
+        get offsetTop() { return parseInt(this.style.top ?? 40, 10); },
+        get offsetWidth() { return parseInt(this.style.width ?? 200, 10); },
+        get offsetHeight() { return parseInt(this.style.height ?? 20, 10); },
+        enElTirador: false,
         enfocada: 0,
-        closest: selector => selector === '.editor-plantilla-caja' ? caja : null,
+        closest: selector => selector === '.editor-plantilla-caja' || caja.enElTirador ? caja : null,
         focus: () => { caja.enfocada++; },
         setPointerCapture() {},
     };
@@ -43,10 +47,10 @@ test('una caja de una versión confirmada no toma el foco ni se mueve', () => {
     assert.deepEqual([caja.style, llamadas], [{}, []]);
 });
 
-test('pulsar sin mover no envía la posición', () => {
+test('pulsar con un temblor del puntero no envía la posición', () => {
     pulsar('pointerdown', 100, 100);
-    pulsar('pointermove', 100, 100);
-    pulsar('pointerup', 100, 100);
+    pulsar('pointermove', 101, 101);
+    pulsar('pointerup', 101, 101);
     assert.deepEqual([caja.style, llamadas], [{}, []]);
 });
 
@@ -55,5 +59,27 @@ test('arrastrar mueve la caja y envía la posición una vez', () => {
     pulsar('pointermove', 110, 95);
     assert.deepEqual(caja.style, { left: '42px', top: '35px' });
     pulsar('pointerup', 110, 95);
-    assert.deepEqual(llamadas, [['ActualizarPosicionAsync', 7, 32, 40, 200, 20]]);
+    assert.deepEqual(llamadas, [['ActualizarPosicionAsync', 7, 42, 35, 200, 20]]);
+});
+
+test('un arrastre cancelado también envía dónde quedó la caja', () => {
+    pulsar('pointerdown', 100, 100);
+    pulsar('pointermove', 110, 95);
+    pulsar('pointercancel', 110, 95);
+    assert.deepEqual(llamadas, [['ActualizarPosicionAsync', 7, 42, 35, 200, 20]]);
+});
+
+test('desde el tirador cambia el tamaño', () => {
+    caja.enElTirador = true;
+    pulsar('pointerdown', 230, 60);
+    pulsar('pointermove', 210, 65);
+    pulsar('pointerup', 210, 65);
+    assert.deepEqual(llamadas, [['ActualizarPosicionAsync', 7, 32, 40, 180, 25]]);
+});
+
+test('el arrastre parte de donde el servidor colocó la caja después de pulsarla', () => {
+    pulsar('pointerdown', 100, 100);
+    caja.style = { left: '120px' };
+    pulsar('pointermove', 105, 100);
+    assert.equal(caja.style.left, '125px');
 });

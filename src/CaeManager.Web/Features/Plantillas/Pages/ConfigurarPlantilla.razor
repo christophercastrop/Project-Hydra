@@ -253,9 +253,8 @@
                                         }
 
                                         @* Lo mismo que arrastrar la caja o su esquina, sin puntero. Con bind, si el valor se
-                                           ajusta a la hoja, el campo muestra el ajustado y no pierde el foco. Con key, los campos
-                                           de una caja no se reutilizan para otra con algo a medio escribir. *@
-                                        <div @key="sel.IdLocal" class="editor-plantilla-medidas" role="group" aria-label="@TextosDocumentos["PlantillasMedidasCampoGrupo"]">
+                                           ajusta a la hoja, el campo muestra el ajustado y no pierde el foco. *@
+                                        <div class="editor-plantilla-medidas" role="group" aria-label="@TextosDocumentos["PlantillasMedidasCampoGrupo"]">
                                             @foreach (var medida in Enum.GetValues<MedidaCampo>())
                                             {
                                                 var idMedida = $"medida-campo-{medida}";
