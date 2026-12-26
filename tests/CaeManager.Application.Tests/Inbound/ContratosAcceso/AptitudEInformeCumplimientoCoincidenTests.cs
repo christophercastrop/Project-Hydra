@@ -121,6 +121,39 @@ public class AptitudEInformeCumplimientoCoincidenTests
     }
 
     [Theory]
+    [InlineData(false, EstadoAptitudInbound.Apto)]
+    [InlineData(true, EstadoAptitudInbound.NoApto)]
+    public async Task Un_Apto_posterior_levanta_el_No_apto_en_el_cumplimiento_y_solo_acredita_en_su_contrato(
+        bool enOtroContrato, EstadoAptitudInbound esperado)
+    {
+        var aptitud = Tipo("Certificado de aptitud médica", GrupoTipoDocumento.VigilanciaDeLaSalud, SensibilidadDocumental.CategoriaEspecialSalud);
+        aptitud.EstablecerSoloConclusionAptitud(true);
+        Requisito(_delCentro, aptitud, 12);
+        var otro = ContratoAcceso.Crear(_cliente, _centro.Id, _contrato.EmpresaContratistaId, new DateOnly(2026, 2, 1), null, null);
+        otro.VincularTenantContratista(_tenantContratista);
+        otro.Suspender();
+        _contratos.ListaContratos.Add(otro);
+        Dar(_formacion, new DateOnly(2026, 6, 1));
+        Dar(aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.NoApto);
+        await Comprobar(EstadoAptitudInbound.NoApto);
+
+        Dar(aptitud, new DateOnly(2026, 9, 2), ConclusionAptitud.Apto, contrato: enOtroContrato ? otro : null);
+        await Comprobar(esperado);
+
+        async Task Comprobar(EstadoAptitudInbound estado)
+        {
+            var (evaluacion, informe) = await EvaluarYInformar();
+            evaluacion.Trabajadores.Should().ContainSingle().Which.Dto.Estado.Should().Be(estado);
+            informe.Total.RequisitosTrabajadorNoAlDia.Should().Be(estado == EstadoAptitudInbound.Apto ? 0 : 1);
+            var contexto = new CumplimientoEnMemoria();
+            await new SuscriptorCumplimientoInbound(contexto, contexto, _contratos, new EvidenciasQueryContextFalso(_evidencias),
+                _plantillasConsulta, _tipos, new RelojFijo(Ahora)).ProcesarAsync(new EventoBandejaSalidaLeido(
+                    Guid.NewGuid(), RecalcularCumplimientoInbound.TipoEstable, 1, _contrato.Id, "{}", Ahora.UtcDateTime), CancellationToken.None);
+            contexto.Estados.Single(e => e.TipoDocumentoId == aptitud.Id).Estado.Should().Be(estado.ToString());
+        }
+    }
+
+    [Theory]
     [InlineData(TratamientoRequisitosReingreso.Conservar, EstadoAptitudInbound.Apto, 1)]
     [InlineData(TratamientoRequisitosReingreso.Rechazar, EstadoAptitudInbound.NoApto, 1)]
     [InlineData(TratamientoRequisitosReingreso.Limpiar, EstadoAptitudInbound.NoApto, 1)]

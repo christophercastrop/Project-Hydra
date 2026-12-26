@@ -589,7 +589,7 @@
     <value>Se exige en cuanto lo guardes: a quien se le aplique y no tenga este documento validado no podrá entrar por ese contrato.</value>
   </data>
   <data name="ObligatorioAyuda" xml:space="preserve">
-    <value>Obligatorio: sin el documento no se puede entrar por ese contrato. Sin marcar, no impide por sí solo la entrada, salvo un «No apto» vigente. El cambio vale para lo que se pida a partir de ahora.</value>
+    <value>Obligatorio: sin el documento no se puede entrar por ese contrato. Sin marcar, no impide por sí solo la entrada, salvo un «No apto» vigente sin un «Apto» posterior. El cambio vale para lo que se pida a partir de ahora.</value>
   </data>
   <data name="ObligatorioAyudaVehiculo" xml:space="preserve">
     <value>Los documentos de un vehículo o máquina no impiden la entrada, aunque estén marcados como obligatorios.</value>

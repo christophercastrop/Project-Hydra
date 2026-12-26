@@ -2285,7 +2285,16 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
     {
         var (_, portero, credencial) = await PrepararEntradaAutorizadaAsync();
         await InsertarMedicaAsync(ConclusionAptitud.NoApto, _ana, 2);
-        await InsertarMedicaAsync(ConclusionAptitud.Apto, _ana, mesesDelApto, Guid.NewGuid(), _hoy.AddMonths(1));
+        Documento nuevo;
+        await using (var tec = Contexto(_contratista.Id, _usuarioContratista))
+        {
+            var tipo = await tec.Documentos.Where(d => d.Id == _aptitudMarcada).Select(d => d.TipoDocumentoId).SingleAsync();
+            nuevo = Documento.DeTrabajador(_ana, tipo, _hoy.AddMonths(-mesesDelApto), VigenciaDocumento.VenceEl(_hoy.AddMonths(1)),
+                $"{_contratista.Id:N}/{Guid.NewGuid():N}.pdf");
+            tec.Documentos.Add(nuevo);
+            await tec.SaveChangesAsync();
+        }
+        await InsertarMedicaAsync(ConclusionAptitud.Apto, _ana, mesesDelApto, nuevo.Id, nuevo.FechaVencimiento);
 
         await using var gestion = Contexto(_lector.Id, _usuarioLector);
         (await new EvaluadorAptitudInbound(gestion, gestion, gestion, gestion, Alcance()).EvaluarAsync(_contrato.CentroId, null, default))

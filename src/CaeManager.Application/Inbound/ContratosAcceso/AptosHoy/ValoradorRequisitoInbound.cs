@@ -490,9 +490,11 @@ internal static class ValoradorRequisitoInbound
             return aceptadas[true].ToList();
 
         var ids = aptos.Select(e => e.ContratoAccesoId).Distinct().ToList();
+        // Como en el dominio, una Participación anulada no deja corte.
         var participaciones = (await contratosContext.ContratosAcceso.AsNoTracking().Include(c => c.Participaciones)
                 .Where(c => ids.Contains(c.Id)).ToListAsync(cancellationToken))
-            .SelectMany(c => c.Participaciones.Select(p => (Contrato: c.Id, Participacion: p)))
+            .SelectMany(c => c.Participaciones.Where(p => p.Estado != EstadoParticipacionContrato.Anulada)
+                .Select(p => (Contrato: c.Id, Participacion: p)))
             .ToLookup(p => (p.Contrato, p.Participacion.TenantContratistaId), p => p.Participacion);
         return [.. aceptadas[true], .. aptos.Where(e =>
             participaciones[(e.ContratoAccesoId, e.TenantOrigenId)] is var suyas && suyas.Any() && suyas.All(p => p.AdmiteSubida(e.SubidoEnUtc)))];
@@ -1024,7 +1026,7 @@ internal static class ValoradorRequisitoInbound
     /// Tenant TEC, emitido después de todos sus «No apto» Aceptados, y vigente sin tolerancia con las mismas vigencias que miden el
     /// «No apto». El mismo día no basta. «Apto con restricciones» cuenta como «Apto», igual que al acreditar. Se calcula en cada
     /// lectura: si el «Apto» se rechaza, se retira o vence con el «No apto» aún vigente, este vuelve a bloquear. Falla cerrado
-    /// donde falta una fecha: si ninguna vigencia dice que no vence, el «Apto» tiene que traerla.
+    /// donde falta una fecha: si alguna vigencia la toma del documento, o ninguna está fijada, el «Apto» tiene que traerla.
     /// </summary>
     internal static bool EstaRelevado(IReadOnlyList<VigenciaNivel> vigencias, IEvidenciaValorable noApto,
         IReadOnlyCollection<IEvidenciaValorable> conclusiones, DateOnly hoy)

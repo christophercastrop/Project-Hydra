@@ -86,6 +86,7 @@ public sealed partial class EvaluadorAptitudInboundTests
     [InlineData("de otro Tenant TEC", EstadoAptitudInbound.NoApto)]
     [InlineData("de otro Centro", EstadoAptitudInbound.NoApto)]
     [InlineData("subido antes de la reincorporación", EstadoAptitudInbound.NoApto)]
+    [InlineData("subido antes de una reincorporación anulada", EstadoAptitudInbound.Apto)]
     public async Task Un_Apto_posterior_y_vigente_levanta_el_No_apto(string caso, EstadoAptitudInbound esperado)
     {
         foreach (var suspendido in new[] { false, true })
@@ -119,12 +120,15 @@ public sealed partial class EvaluadorAptitudInboundTests
             if (caso is "entre dos No apto" or "seguido de un No apto ya vencido")
                 Dar(_persona, "Pilar Sanjuán", _aptitud, delNoApto.AddDays(2), ConclusionAptitud.NoApto, otro,
                     venc: caso == "entre dos No apto" ? null : delNoApto.AddDays(10));
-            if (caso == "subido antes de la reincorporación")
+            if (caso.StartsWith("subido antes"))
             {
                 otro.AnadirParticipacion(Guid.NewGuid(), new DateOnly(2026, 11, 1));
                 otro.RetirarParticipacion(otro.EmpresaContratistaId, HoyDelCentro.AddDays(-2), _usuario, Ahora.UtcDateTime.AddDays(-2));
-                otro.AnadirParticipacion(otro.EmpresaContratistaId, HoyDelCentro.AddDays(-1), TratamientoRequisitosReingreso.Rechazar, _usuario,
-                    Ahora.UtcDateTime.AddDays(-1));
+                var anulada = caso.EndsWith("anulada");
+                otro.AnadirParticipacion(otro.EmpresaContratistaId, HoyDelCentro.AddDays(anulada ? 5 : -1), TratamientoRequisitosReingreso.Rechazar,
+                    _usuario, Ahora.UtcDateTime.AddDays(-1));
+                if (anulada)
+                    otro.AnularParticipacion(otro.EmpresaContratistaId, _usuario, Ahora.UtcDateTime);
             }
             if (suspendido)
                 otro.Suspender();

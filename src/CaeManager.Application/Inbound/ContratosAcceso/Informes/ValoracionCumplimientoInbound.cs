@@ -186,7 +186,7 @@ internal static class ValoracionCumplimientoInbound
                 registroVinculos.LogWarning("Reclamación Inbound con evidencias sin vínculo de procedencia en el contrato {ContratoId}.", contratoId);
         }
 
-        // Los «No apto» se reparten por Centro antes de filtrar las asignaciones. También cuentan los de
+        // Los «No apto», y los «Apto» que pueden levantarlos, se reparten por Centro antes de filtrar las asignaciones. También cuentan los de
         // contratos visibles que no generan filas, pero solo en Centros con algún contrato que sí cuenta.
         var porCentro = contratos.ToLookup(c => c.CentroId);
         var conContratos = porCentro.Select(g => g.Key).ToList();
@@ -282,7 +282,7 @@ internal static class ValoracionCumplimientoInbound
             ? asignados[(tec, contrato.Id)] : porTrabajador.Select(g => g.Key);
         foreach (var trabajador in trabajadores)
         {
-            // Como el gate: lo propio del contrato más los «No apto» Aceptados de los demás contratos del Centro.
+            // Como el gate: lo propio del contrato más los «No apto» Aceptados de los demás contratos del Centro. Sus «Apto» solo levantan.
             var propias = porTrabajador[trabajador].ToList();
             var conclusiones = datos.ConclusionesDelCentro[trabajador].ToList();
             var ajenas = conclusiones.Where(e => e.ContratoAccesoId != contrato.Id && ValoradorRequisitoInbound.EsNoApto(e)).ToList();
