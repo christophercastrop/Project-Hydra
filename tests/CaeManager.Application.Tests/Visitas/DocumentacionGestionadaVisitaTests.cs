@@ -321,6 +321,26 @@ public class DocumentacionGestionadaVisitaTests
         escenario.Emisor.Enviados.Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData(true, "Visita.Cancelada")]
+    [InlineData(false, Application.Common.ConcurrenciaOptimista.CodigoConflicto)]
+    public async Task Enviar_el_paquete_mira_la_visita_guardada_y_no_la_copia_que_ya_estaba_cargada(bool cancelada, string codigo)
+    {
+        var escenario = new Escenario();
+        escenario.Visitas.CambioDeOtraPersona = visita =>
+        {
+            if (cancelada)
+                visita.Cancelar(DateTime.UtcNow, null);
+            else
+                visita.RegistrarCambioDeTrabajadores();
+        };
+
+        var resultado = await escenario.EnviarPaqueteAsync();
+
+        resultado.Error.Codigo.Should().Be(codigo);
+        escenario.Emisor.Enviados.Should().BeEmpty("un correo enviado no se puede retirar");
+    }
+
     /// <summary>
     /// El paquete se preparó para quienes entraban entonces. Si la Visita cambió, el adjunto
     /// saldría sin el Trabajador nuevo: no se envía.
