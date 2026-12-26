@@ -73,19 +73,23 @@ public partial class EvidenciasInboundBajoRuntimeTests
     [InlineData("cuenta desactivada", false)]
     [InlineData("rol de solo lectura", false)]
     [InlineData("lectura revocada", false)]
+    [InlineData("lectura revocada, un día después", false)]
     [InlineData("rechazo", false)]
     public async Task El_servidor_solo_aplica_lo_que_quien_decidio_todavia_podria_aplicar(string caso, bool seAplica)
     {
         if (caso != "sin cartera")
             await DarCarteraAsync();
+        // Un día después, lo que ya no se lista se cierra. Sin autorización tampoco se lista, pero puede volver: no se cierra.
+        var espera = PlazoDelServidor
+            + (caso == "lectura revocada, un día después" ? RegistrarEvidenciaInboundCommandHandler.PlazoSinOriginal : TimeSpan.Zero);
         var reloj = await RelojDeVeredictos.FijarAsync(_cadena);
-        await reloj.AvanzarAsync(-PlazoDelServidor);
+        await reloj.AvanzarAsync(-espera);
         await using var contexto = AbrirContexto();
         var alta = await RegistroPrevio(contexto, Alcance(), reloj: reloj).Handle(new RegistrarVeredictoInboundCommand(
             _contrato.Id, _formacion, _tipoFormacionX, Vistas(_formacion), HuellaOriginal,
             caso == "rechazo" ? new RechazoInicialEvidenciaInbound(CausaRechazoEvidenciaInbound.Ilegible, "No se lee.") : null), CancellationToken.None);
         alta.EsExitoso.Should().BeTrue();
-        await reloj.AvanzarAsync(PlazoDelServidor);
+        await reloj.AvanzarAsync(espera);
         await using (var cambio = Contexto(_lector.Id))
         {
             if (caso == "cuenta desactivada")
@@ -97,7 +101,7 @@ public partial class EvidenciasInboundBajoRuntimeTests
             }
             await cambio.SaveChangesAsync();
         }
-        if (caso == "lectura revocada")
+        if (caso.StartsWith("lectura revocada", StringComparison.Ordinal))
         {
             await using var propietario = Contexto(_contratista.Id, _usuarioContratista);
             (await propietario.ConsentimientosLecturaDocumental.SingleAsync(c => c.Id == _consentimiento)).Revocar(_usuarioContratista, DateTime.UtcNow);
