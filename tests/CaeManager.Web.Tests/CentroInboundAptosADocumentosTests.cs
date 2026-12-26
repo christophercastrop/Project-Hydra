@@ -63,6 +63,20 @@ public partial class CentroInboundPantallasTests
         (persona.Empresa is not null).Should().Be(porSuEmpresa);
     }
 
+    [Fact]
+    public async Task Un_contrato_de_otra_Empresa_contratista_en_el_que_la_suya_participa_no_aporta_documentos_de_Empresa()
+    {
+        var fila = NoApto(porSuEmpresa: true);
+        var deOtra = Contrato() with { Id = Guid.NewGuid(), EmpresaContratistaId = Guid.NewGuid() };
+        Preparar(aptos: [fila], contratos: [Contrato(), deOtra]);
+
+        var persona = await Resolutor([fila]).ResolverAsync(CentroId.ToString(), fila.TrabajadorId.ToString());
+
+        deOtra.Participaciones.Should().Contain(p => p.EmpresaContratistaId == EmpresaId);
+        persona!.Filtro.ContratosDeSuEmpresa.Should().Equal(ContratoId);
+        persona.Filtro.ContratosDelCentro.Should().BeEquivalentTo([ContratoId, deOtra.Id], "los documentos del Trabajador sí cuentan en los dos");
+    }
+
     [Theory]
     [InlineData("no-es-un-identificador", "propio")]
     [InlineData("ajeno", "propio")]

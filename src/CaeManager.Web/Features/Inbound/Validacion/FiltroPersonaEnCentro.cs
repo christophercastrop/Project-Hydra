@@ -59,8 +59,8 @@ public sealed class PersonaEnCentroPorValidar(IMediator mediator, IAptosHoyDelCe
         var contratos = await mediator.Send(new ObtenerContratosAccesoQuery(centroId), cancellationToken);
         var deLaEmpresa = new HashSet<Guid>();
         if (fila.BloqueaLaEmpresaContratista && fila.EmpresasContratistaIds is [var empresa, ..])
-            deLaEmpresa = contratos.Where(c => c.EmpresaContratistaId == empresa
-                    || c.Participaciones.Any(p => p.EmpresaContratistaId == empresa))
+            // Solo donde es la Empresa contratista del contrato: la cola trae los documentos de esa, no los de las demás Participaciones.
+            deLaEmpresa = contratos.Where(c => c.EmpresaContratistaId == empresa)
                 .Select(c => c.Id).ToHashSet();
 
         return new PersonaEnCentro(

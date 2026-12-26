@@ -362,6 +362,10 @@ public partial class DocumentosPorValidar : IDisposable
         EnPantalla.Retirar();
     }
 
+    // Conserva el resto de la dirección, como la Vista rápida abierta.
+    private string DireccionSinPersona => Navegacion.GetUriWithQueryParameters(
+        new Dictionary<string, object?> { ["centro"] = null, ["trabajador"] = null });
+
     private Task LimpiarFiltros()
     {
         var conPersona = FiltraPorPersona;
@@ -371,7 +375,7 @@ public partial class DocumentosPorValidar : IDisposable
             _persona = null;
             _busqueda = _req = _entidad = _empresa = _centro = _lectura = _tramo = string.Empty;
         });
-        if (conPersona) Navegacion.NavigateTo("/inbound/validacion");
+        if (conPersona) Navegacion.NavigateTo(DireccionSinPersona);
         return limpiar;
     }
 
@@ -383,7 +387,7 @@ public partial class DocumentosPorValidar : IDisposable
             _direccionLeida = default;
             _persona = null;
         });
-        Navegacion.NavigateTo("/inbound/validacion");
+        Navegacion.NavigateTo(DireccionSinPersona);
         return quitar;
     }
 

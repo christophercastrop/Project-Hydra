@@ -348,6 +348,19 @@ public partial class ValidacionInboundTests
     }
 
     [Fact]
+    public async Task Quitar_el_filtro_conserva_el_resto_de_la_direccion()
+    {
+        Personas.Respuesta = new PersonaEnCentro(Filtro(false), "Ana Pérez", "Planta Norte");
+        var cut = ColaDeLaPersona(DeTrabajador(IdA, "Ana Pérez", Persona, ContratoAqui));
+        var navegacion = Services.GetRequiredService<NavigationManager>();
+        navegacion.NavigateTo(navegacion.GetUriWithQueryParameter("otro", "1"));
+
+        await cut.Find("[data-filtro-persona] button").ClickAsync(new());
+
+        navegacion.Uri.Should().EndWith("/inbound/validacion?otro=1");
+    }
+
+    [Fact]
     public async Task Buscar_mientras_se_averigua_de_quien_se_trata_no_deja_la_cola_entera()
     {
         Personas.Respuesta = new PersonaEnCentro(Filtro(false), "Ana Pérez", "Planta Norte");
