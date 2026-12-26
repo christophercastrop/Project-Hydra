@@ -8,6 +8,7 @@ using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Comunicaciones;
 using CaeManager.Domain.Integraciones;
 using FluentAssertions;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
@@ -30,9 +31,10 @@ public class IngestaWebhookWhatsAppServiceTests
 
     public IngestaWebhookWhatsAppServiceTests() => _descarte = new(_conversaciones);
 
-    private IngestaWebhookWhatsAppService CrearServicio(IUnitOfWork? unitOfWork = null) =>
+    private IngestaWebhookWhatsAppService CrearServicio(
+        IUnitOfWork? unitOfWork = null, ILogger<IngestaWebhookWhatsAppService>? registro = null) =>
         new(_conexiones, _lineas, _conversaciones, _contactos, _clientes, _whatsApp,
-            new FileStorageServiceFalso(), unitOfWork ?? _unitOfWork, new CaeManager.Application.Tests.Comunicaciones.AlertaCriticaServiceFalso(), NullLogger<IngestaWebhookWhatsAppService>.Instance, new CaeManager.Application.Tests.Comunicaciones.IntencionConversacionServiceFalso(),
+            new FileStorageServiceFalso(), unitOfWork ?? _unitOfWork, new CaeManager.Application.Tests.Comunicaciones.AlertaCriticaServiceFalso(), registro ?? NullLogger<IngestaWebhookWhatsAppService>.Instance, new CaeManager.Application.Tests.Comunicaciones.IntencionConversacionServiceFalso(),
             _descarte, _eventos, ResponsableBuzonElegibleDePrueba.ConCuentas(new CuentasActivasSalvo()),
             ResponsableBuzonElegibleDePrueba.Reteniendo(
                 new CuentasActivasSalvo(), ResponsableBuzonElegibleDePrueba.ConCuentas(new CuentasActivasSalvo())),
@@ -306,6 +308,32 @@ public class IngestaWebhookWhatsAppServiceTests
         var adjunto = mensaje.Adjuntos.Should().ContainSingle().Subject;
         adjunto.TipoContenido.Should().Be("image/jpeg");
         adjunto.FechaIngestaUtc.Should().BeCloseTo(DateTime.UtcNow, TimeSpan.FromMinutes(1), "la ventana de la lectura por Vega se mide con la hora de ingesta (DN-K)");
+    }
+
+    [Theory]
+    [InlineData("Integraciones.WhatsApp.ErrorMedia", EstadoEventoWebhook.Completado)]
+    [InlineData(CodigosErrorWhatsApp.ErrorRed, EstadoEventoWebhook.Pendiente)]
+    public async Task El_registro_de_un_adjunto_sin_descargar_identifica_el_mensaje_por_su_Id_propio(string codigo, EstadoEventoWebhook final)
+    {
+        const string wamid = "wamid.prueba-registro";
+        _whatsApp.CodigoErrorMedia = codigo;
+        var registro = new RegistroQueCapturaTodo<IngestaWebhookWhatsAppService>();
+        var conexion = CrearLinea(ModoAsignacionLinea.GestorFijo, comercialId: Guid.NewGuid());
+        ConfigurarNotificacion([
+            new MensajeEntranteWhatsAppDto(
+                wamid, Telefono, "Chris", "image", null, "media-1", null, "image/jpeg", DateTime.UtcNow),
+        ]);
+        var evento = new EventoWebhook(conexion.Id, "{}");
+
+        await CrearServicio(registro: registro).ProcesarAsync(evento, CancellationToken.None);
+
+        evento.Estado.Should().Be(final);
+        var textos = registro.Entradas.Select(e => e.Contenido).ToList();
+        textos.Should().NotContain(t => t.Contains(wamid));
+        var aviso = textos.Should().ContainSingle(t => t.Contains("media-1")).Subject;
+        aviso.Should().Contain(evento.Id.ToString(), "si el mensaje no queda guardado, se sigue por su evento");
+        if (final == EstadoEventoWebhook.Completado)
+            aviso.Should().Contain(_conversaciones.Conversaciones.Single().Mensajes.Single().Id.ToString());
     }
 
     [Theory]
