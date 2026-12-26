@@ -64,6 +64,20 @@ public class CorregirRevisionIaDocumentoCommandHandlerTests
         revision.Resuelta.Should().BeTrue();
     }
 
+    /// <summary>
+    /// La fecha que se calculó con un plazo más largo no se distingue de una escrita: también limita, y si la emisión
+    /// nueva la supera, se pide resolverlo en la ficha en vez de alargarla.
+    /// </summary>
+    [Fact]
+    public async Task Corregir_la_emision_mas_alla_de_la_fecha_calculada_con_el_plazo_anterior_se_rechaza()
+    {
+        var (documento, revision, resultado) = await CorregirConVencimientoGuardadoAsync("2026-12-05", emision: new DateOnly(2026, 12, 10));
+
+        resultado.Error.Codigo.Should().Be("Documento.VencimientoAnteriorALaEmision");
+        documento.FechaEmision.Should().Be(new DateOnly(2025, 12, 1));
+        revision.Resuelta.Should().BeFalse();
+    }
+
     [Fact]
     public async Task Corregir_la_emision_a_un_dia_posterior_al_vencimiento_propio_se_rechaza_sin_resolver_la_revision()
     {

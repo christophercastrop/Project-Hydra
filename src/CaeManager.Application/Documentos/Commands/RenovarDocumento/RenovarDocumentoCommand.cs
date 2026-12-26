@@ -44,7 +44,8 @@ namespace CaeManager.Application.Documentos.Commands.RenovarDocumento;
 ///
 /// <paramref name="VencimientoSinTocar"/>: quien corrige no ha cambiado el vencimiento ni «no caduca» desde que abrió el
 /// formulario, así que lo que llega en esos campos es lo que se le enseñó y no una decisión suya. Con el Tipo de Documento
-/// cambiado entretanto, cambiar solo la nota conserva la vigencia guardada.
+/// cambiado entretanto, cambiar solo la nota conserva la vigencia guardada; si el tipo no calcula el vencimiento, basta con
+/// que tampoco cambie la emisión.
 /// </summary>
 [AreaDelEncargo("Documentos")]
 public record RenovarDocumentoCommand(
@@ -151,10 +152,10 @@ public class RenovarDocumentoCommandHandler(
             && (request.VencimientoSinTocar || (!request.NoCaduca && !retiraLaPropia
                 && (request.FechaVencimientoManual is null || request.FechaVencimientoManual == documento.FechaVencimiento)));
         // Si el tipo no calcula el vencimiento, el que no se ha tocado es el guardado, aunque el formulario se abriera
-        // cuando el tipo todavía lo calculaba y no lo enseñara.
+        // cuando el tipo todavía lo calculaba y no lo enseñara. Con otra emisión no: esa fecha salía de la anterior.
         var conservaLaGuardada = tipoDocumento.AplicaVencimientoAutomatico
             ? soloComentarios
-            : request.VencimientoSinTocar && !hayArchivoNuevo;
+            : request.VencimientoSinTocar && !hayArchivoNuevo && request.FechaEmision == documento.FechaEmision;
         var vigencia = conservaLaGuardada
             ? documento.Vigencia
             : CalculadoraEstadoDocumento.ResolverVigencia(
