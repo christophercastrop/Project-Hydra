@@ -160,6 +160,26 @@ public partial class IngestaRepetidaTrasUnChoqueTests : HiloReasignadoEnOtroCirc
         (await lectura.EventosWebhook.SingleAsync()).Estado.Should().Be(EstadoEventoWebhook.Procesando, "lo recupera el camino de siempre");
     }
 
+    /// <summary>Los correos ya pueden entrar: que falte un archivo no los hace esperar a que el evento se dé por estancado.</summary>
+    [Fact]
+    public async Task Si_solo_falta_un_archivo_el_choque_se_repite_y_los_correos_entran_enseguida()
+    {
+        await SembrarBuzonAsync();
+        Graph.FallaElArchivo = true;
+        _alGuardarLoIngerido = () => _guardados.Count == 1 ? CambiarElHiloAsync() : Task.CompletedTask;
+
+        await EjecutarUnCicloAsync(ServicioDeCorreo);
+
+        _guardados.Should().Equal(EstadoEventoWebhook.Pendiente, EstadoEventoWebhook.Pendiente);
+        Graph.Respondidos.Should().Equal(DosCorreos.ConAcuse);
+        await using var lectura = CrearContexto(_tenant);
+        (await IngeridosAsync(lectura)).Should().BeEquivalentTo([DosCorreos.DelHilo, DosCorreos.ConAcuse]);
+        var evento = await lectura.EventosWebhook.SingleAsync();
+        evento.Estado.Should().Be(EstadoEventoWebhook.Pendiente, "queda completar el archivo");
+        evento.Intentos.Should().Be(1);
+        (await lectura.EventosConversacion.CountAsync(e => e.Tipo == TipoEventoConversacion.AdjuntosSinGuardar)).Should().Be(1);
+    }
+
     /// <summary>La primera ingesta casi agota el plazo: sin renovarlo, otro proceso recuperaría el evento a mitad de la segunda.</summary>
     [Theory]
     [InlineData(false)]
@@ -1530,9 +1550,11 @@ public partial class IngestaRepetidaTrasUnChoqueTests : HiloReasignadoEnOtroCirc
             .AddScoped(sp => IngestaEnUnaConversacionCargadaTests.IngestaDeWhatsApp(
                 sp.GetRequiredService<CaeManagerDbContext>(), _meta, _almacen, new Registro<IngestaWebhookWhatsAppService>(AlRegistrarLaIngesta),
                 _hayUnCasoCritico ? new ApuntaUnCasoCritico(sp.GetRequiredService<CaeManagerDbContext>(), _tenant) : null,
-                _seDeshaceElPrimerGuardado ? new PrimerGuardadoDeshecho(sp.GetRequiredService<CaeManagerDbContext>(), () => _guardadosDeshechos++ == 0) :
-                _noSeSabeSiSeGuardo ? new ResultadoDesconocido(sp.GetRequiredService<CaeManagerDbContext>()) :
-                _seRecuperaLaConfirmacion ? new ConfirmacionRecuperada(sp.GetRequiredService<CaeManagerDbContext>()) : null,
+                _seDeshaceElPrimerGuardado ? new PrimerGuardadoDeshecho(sp.GetRequiredService<CaeManagerDbContext>(), () => _guardadosDeshechos++ == 0)
+                    : _noSeSabeSiSeGuardo ? new ResultadoDesconocido(sp.GetRequiredService<CaeManagerDbContext>())
+                    : _seRecuperaLaConfirmacion ? new ConfirmacionRecuperada(sp.GetRequiredService<CaeManagerDbContext>())
+                    : _cortesDelGuardado > 0 ? new GuardadoRepetido(sp.GetRequiredService<CaeManagerDbContext>(), () => _cortesDelGuardado-- > 0)
+                    : null,
                 _noSeSabeQuienPuedeAtender ? new AccesoSinRespuesta() : _elAccesoEstaCambiando ? new AccesoCambiando() : null))
             .AddScoped(sp => AcusesDelLoteTrasUnChoqueTests.Servicio(sp.GetRequiredService<CaeManagerDbContext>(), _tenant, _graph))
             .BuildServiceProvider();
@@ -1798,6 +1820,8 @@ public partial class IngestaRepetidaTrasUnChoqueTests : HiloReasignadoEnOtroCirc
 
         public bool FallaElSegundo { get; set; }
 
+        public bool FallaElArchivo { get; set; }
+
         /// <summary>Al pedir el segundo correo, con el primero ya ingerido y sin guardar.</summary>
         public Action? AlLeerElSegundo { get; set; }
 
@@ -1820,7 +1844,9 @@ public partial class IngestaRepetidaTrasUnChoqueTests : HiloReasignadoEnOtroCirc
                         : new MensajeGraphDto(ConAcuse, "hilo-2", "Consulta", "otra@ejemplo.es", "Hola", DateTime.UtcNow, [], [],
                             [new("Authentication-Results", "mx.ejemplo.es; dmarc=pass header.from=ejemplo.es")])));
                 case nameof(IMicrosoft365GraphClient.ObtenerContenidoAdjuntoAsync):
-                    return Task.FromResult(Result.Exito(new byte[] { 1 }));
+                    return Task.FromResult(FallaElArchivo
+                        ? Result.Fallo<byte[]>(Error.Crear("Prueba.NoDisponible", "Microsoft 365 no responde."))
+                        : Result.Exito(new byte[] { 1 }));
                 default:
                     return base.Invoke(metodo, argumentos);
             }
@@ -1842,6 +1868,9 @@ public partial class IngestaRepetidaTrasUnChoqueTests : HiloReasignadoEnOtroCirc
         /// <summary>Lo que llega detrás es otro documento.</summary>
         public bool LlegaOtroDocumento { get; set; }
 
+        /// <summary>Entre los dos documentos escribe otro teléfono.</summary>
+        public string? OtroTelefonoEnMedio { get; set; }
+
         /// <summary>Al descargar el segundo documento, con el primero ya ingerido y sin guardar.</summary>
         public Action? AlDescargarElSegundo { get; set; }
 
@@ -1850,14 +1879,20 @@ public partial class IngestaRepetidaTrasUnChoqueTests : HiloReasignadoEnOtroCirc
 
         public Error? ErrorDelPrimerDocumento { get; set; }
 
+        /// <summary>Cuándo se escribió el primero; nulo, ahora.</summary>
+        public DateTime? FechaUtc { get; set; }
+
         private NotificacionWhatsAppDto Recibir()
         {
             Recibidos++;
             AlRecibir?.Invoke();
             var documento = new MensajeEntranteWhatsAppDto(
-                Wamid, Telefono, "Contacto", "document", null, "media-1", "informe.pdf", "application/pdf", DateTime.UtcNow);
+                Wamid, Telefono, "Contacto", "document", null, "media-1", "informe.pdf", "application/pdf", FechaUtc ?? DateTime.UtcNow);
+            var otro = documento with { Wamid = "wamid-2", MediaId = "media-2" };
+            if (OtroTelefonoEnMedio is { } telefono)
+                return new("111222333", [documento, documento with { Wamid = "wamid-3", MediaId = "media-3", Telefono = telefono }, otro], []);
             if (LlegaOtroDocumento)
-                return new("111222333", [documento, documento with { Wamid = "wamid-2", MediaId = "media-2" }], []);
+                return new("111222333", [documento, otro], []);
             return new("111222333", LlegaOtro
                 ? [documento, new("wamid-2", Telefono, "Contacto", "text", "Es de la obra", null, null, null, DateTime.UtcNow)]
                 : [documento], []);

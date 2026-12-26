@@ -42,6 +42,9 @@
   <data name="CentroNoDisponible" xml:space="preserve">
     <value>Centre no disponible</value>
   </data>
+  <data name="DocumentoAcabadoEn" xml:space="preserve">
+    <value>document acabat en {0}</value>
+  </data>
   <data name="EmpresaNoDisponible" xml:space="preserve">
     <value>Empresa no disponible</value>
   </data>

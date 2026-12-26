@@ -3,8 +3,10 @@ using CaeManager.Application.Common;
 using CaeManager.Application.Documentos.Verificacion;
 using CaeManager.Application.Tenants;
 using CaeManager.Application.Tests.Comercial;
+using CaeManager.Application.Trabajadores.Deteccion;
 using CaeManager.Domain.DocumentosIa;
 using CaeManager.Domain.Notificaciones;
+using CaeManager.Domain.Trabajadores;
 using CaeManager.Infrastructure.Coordinacion;
 using CaeManager.Infrastructure.DocumentosIa;
 using CaeManager.Infrastructure.MultiTenancy;
@@ -16,6 +18,7 @@ using FluentAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
@@ -40,7 +43,7 @@ public class IntentoAntiguoDeAnalisisIaTests : IAsyncLifetime
         await _conexion.OpenAsync();
         await using var contexto = CrearContexto();
         var guion = contexto.Database.GenerateCreateScript();
-        foreach (var tabla in new[] { "TrabajosAnalisisDocumento", "NotificacionesUsuario" })
+        foreach (var tabla in new[] { "TrabajosAnalisisDocumento", "NotificacionesUsuario", "DeteccionesTrabajador" })
         {
             var inicio = guion.IndexOf($"CREATE TABLE \"{tabla}\"", StringComparison.Ordinal);
             inicio.Should().BeGreaterThanOrEqualTo(0, $"el guion generado debe incluir la tabla {tabla}");
@@ -74,6 +77,51 @@ public class IntentoAntiguoDeAnalisisIaTests : IAsyncLifetime
         trabajo.Estado.Should().Be(EstadoTrabajoAnalisisDocumento.Completado);
         campanas.Should().ContainSingle();
         contados.Should().Be(1);
+    }
+
+    /// <summary>El servicio de detección no guarda: sus propuestas se confirman con el cierre del trabajo.</summary>
+    [Fact]
+    public async Task Una_deteccion_completada_deja_guardadas_sus_propuestas()
+    {
+        var (trabajo, campanas, contados) = await ProcesarAsync(null, () => Task.CompletedTask, TipoAnalisisDocumento.DeteccionTrabajadores);
+
+        trabajo.Estado.Should().Be(EstadoTrabajoAnalisisDocumento.Completado);
+        campanas.Should().ContainSingle();
+        contados.Should().Be(1);
+        (await LeerDeteccionesAsync()).Should().ContainSingle().Which.DocumentoId.Should().Be(trabajo.DocumentoId);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Las_propuestas_de_un_intento_que_otro_recupero_no_se_guardan(bool elOtroTermina)
+    {
+        var (trabajo, campanas, contados) = await ProcesarAsync(
+            null, () => RecuperarDesdeOtroContextoAsync(elOtroTermina), TipoAnalisisDocumento.DeteccionTrabajadores);
+
+        trabajo.Estado.Should().Be(elOtroTermina ? EstadoTrabajoAnalisisDocumento.Completado : EstadoTrabajoAnalisisDocumento.Procesando);
+        campanas.Should().HaveCount(elOtroTermina ? 1 : 0);
+        contados.Should().Be(0);
+        (await LeerDeteccionesAsync()).Should().BeEmpty("son del intento que ya no tenía el trabajo");
+    }
+
+    [Fact]
+    public async Task Si_falla_el_guardado_de_una_deteccion_el_reintento_no_duplica_sus_propuestas()
+    {
+        var (trabajo, campanas, contados) = await ProcesarAsync(
+            null, () => Task.CompletedTask, TipoAnalisisDocumento.DeteccionTrabajadores, new FalloDelPrimerGuardadoDeDetecciones());
+
+        trabajo.Estado.Should().Be(EstadoTrabajoAnalisisDocumento.Completado);
+        trabajo.Intentos.Should().Be(1, "el primer intento consta como fallido");
+        campanas.Should().ContainSingle("solo avisa el intento que se guardó");
+        contados.Should().Be(1);
+        (await LeerDeteccionesAsync()).Should().ContainSingle();
+    }
+
+    private async Task<List<DeteccionTrabajador>> LeerDeteccionesAsync()
+    {
+        await using var lectura = CrearContexto();
+        return await lectura.DeteccionesTrabajador.AsNoTracking().ToListAsync();
     }
 
     [Fact]
@@ -144,11 +192,12 @@ public class IntentoAntiguoDeAnalisisIaTests : IAsyncLifetime
     }
 
     private async Task<(TrabajoAnalisisDocumento Trabajo, List<NotificacionUsuario> Campanas, long Contados)> ProcesarAsync(
-        string? motivo, Func<Task> mientrasEstabaSuspendido)
+        string? motivo, Func<Task> mientrasEstabaSuspendido, TipoAnalisisDocumento tipo = TipoAnalisisDocumento.VerificacionIa,
+        IInterceptor? alGuardar = null)
     {
         await using (var siembra = CrearContexto())
         {
-            siembra.TrabajosAnalisisDocumento.Add(new TrabajoAnalisisDocumento(Guid.NewGuid(), _solicitante, TipoAnalisisDocumento.VerificacionIa));
+            siembra.TrabajosAnalisisDocumento.Add(new TrabajoAnalisisDocumento(Guid.NewGuid(), _solicitante, tipo));
             await siembra.SaveChangesAsync();
         }
 
@@ -156,7 +205,7 @@ public class IntentoAntiguoDeAnalisisIaTests : IAsyncLifetime
         tenants.ListaTenants.Add(_tenant);
         await using var proveedor = new ServiceCollection()
             .AddSingleton<ITenantsQueryContext>(tenants)
-            .AddScoped(_ => CrearContexto())
+            .AddScoped(_ => CrearContexto(alGuardar))
             .AddScoped<IUnitOfWork>(sp => sp.GetRequiredService<CaeManagerDbContext>())
             .AddScoped<INotificacionUsuarioRepository, NotificacionUsuarioRepository>()
             .AddScoped(sp =>
@@ -166,6 +215,8 @@ public class IntentoAntiguoDeAnalisisIaTests : IAsyncLifetime
                     m.Name == nameof(ITrabajoAnalisisDocumentoRepository.ReclamarSiguientePendienteAsync) ? ReclamarAsync(contexto) : null);
             })
             .AddSingleton<IVerificacionIaDocumentoService>(new VerificacionSuspendida(motivo, mientrasEstabaSuspendido))
+            .AddScoped<IDeteccionTrabajadoresService>(sp =>
+                new DeteccionSinGuardar(sp.GetRequiredService<CaeManagerDbContext>(), mientrasEstabaSuspendido))
             .BuildServiceProvider();
 
         var marca = Guid.NewGuid();
@@ -209,11 +260,12 @@ public class IntentoAntiguoDeAnalisisIaTests : IAsyncLifetime
         return trabajo;
     }
 
-    private CaeManagerDbContext CrearContexto()
+    private CaeManagerDbContext CrearContexto(IInterceptor? alGuardar = null)
     {
         var tenant = new TenantActualAmbiental { TenantId = _tenant.Id };
-        return new CaeManagerDbContext(
-            new DbContextOptionsBuilder<CaeManagerDbContext>().UseSqlite(_conexion).AddInterceptors(new TenantSelladoInterceptor(tenant)).Options,
+        var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>().UseSqlite(_conexion).AddInterceptors(new TenantSelladoInterceptor(tenant));
+        if (alGuardar is not null) opciones.AddInterceptors(alGuardar);
+        return new CaeManagerDbContext(opciones.Options,
             new EphemeralDataProtectionProvider(), tenant);
     }
 
@@ -223,6 +275,32 @@ public class IntentoAntiguoDeAnalisisIaTests : IAsyncLifetime
         {
             await mientras();
             return motivo;
+        }
+    }
+
+    /// <summary>Como el servicio real: propone en el contexto que recibe y no guarda.</summary>
+    private sealed class DeteccionSinGuardar(CaeManagerDbContext contexto, Func<Task> mientras) : IDeteccionTrabajadoresService
+    {
+        public async Task<string?> ProcesarDocumentoAsync(Guid documentoId, CancellationToken cancellationToken = default)
+        {
+            await mientras();
+            contexto.DeteccionesTrabajador.Add(DeteccionTrabajador.Nuevo(documentoId, Guid.NewGuid(), "Persona", "Nueva", "12345678Z"));
+            return null;
+        }
+    }
+
+    private sealed class FalloDelPrimerGuardadoDeDetecciones : SaveChangesInterceptor
+    {
+        private bool _fallado;
+
+        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            if (_fallado || !eventData.Context!.ChangeTracker.Entries<DeteccionTrabajador>().Any(e => e.State == EntityState.Added))
+                return ValueTask.FromResult(result);
+
+            _fallado = true;
+            throw new InvalidOperationException("Primer guardado interrumpido.");
         }
     }
 

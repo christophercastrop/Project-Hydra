@@ -35,8 +35,15 @@ public partial class DocumentacionPendiente
     private IReadOnlyList<EmpresaConDocumentacionPendiente> Visibles =>
         [.. _empresas.Where(e => LogicaDocumentacionPendiente.Coincide(NombreEmpresa(e), _busqueda))];
 
-    private string NombreEmpresa(EmpresaConDocumentacionPendiente empresa) =>
-        empresa.EmpresaContratista ?? TextosContrato["EmpresaNoDisponible"].Value;
+    // Con varias sin razón social legible, un número las distingue en pantalla y en los nombres accesibles sin decir nada de ellas.
+    private string NombreEmpresa(EmpresaConDocumentacionPendiente empresa)
+    {
+        if (empresa.EmpresaContratista is { } nombre)
+            return nombre;
+        var sinNombre = _empresas.Where(e => e.EmpresaContratista is null).ToList();
+        return sinNombre.Count == 1 ? TextosContrato["EmpresaNoDisponible"].Value
+            : $"{TextosContrato["EmpresaNoDisponible"].Value} ({sinNombre.IndexOf(empresa) + 1})";
+    }
 
     // Los totales son los de todas las Empresas contratistas, no los del filtro: el filtro solo encuentra una fila.
     private int TotalPendientes => _empresas.Sum(e => e.Pendientes.Count);

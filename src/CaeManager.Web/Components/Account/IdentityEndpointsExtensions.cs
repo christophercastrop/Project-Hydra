@@ -112,6 +112,12 @@ public static class IdentityEndpointsExtensions
             if (infoExterna is null)
                 return Results.LocalRedirect("/cuenta/iniciar-sesion?errorSso=fallo");
 
+            // La identidad solo abre cuentas del Tenant destino. Si hay viva una sesión de otro Tenant, se
+            // cierra y se vuelve aquí, con la identidad externa todavía firmada.
+            if (opcionesAzureAd.Value.TenantDestino is { } destinoDeLaCuenta
+                && await CierreSesionEnServidor.CerrarSesionDeOtroTenantAsync(httpContext, destinoDeLaCuenta, logger))
+                return Results.LocalRedirect(httpContext.Request.Path + httpContext.Request.QueryString);
+
             // Cuenta invitada B2B del directorio (acct = 1): se rechaza salvo
             // AzureAd:PermitirInvitados, antes de buscar la cuenta, así que el
             // rechazo no depende de si existe en TALVEG ni lo revela. Sin cuenta

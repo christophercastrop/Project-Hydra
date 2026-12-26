@@ -64,8 +64,12 @@ public class ReclamacionEmpresaEmpleadoraService(
     /// <summary>El motivo con el que se enseña el contacto de la Delegación junto a los de la agenda.</summary>
     public static string MotivoDelegacionEmpresa(string nombreDelegacionEmpresa) => $"Contacto de reclamación de la Delegación {nombreDelegacionEmpresa}";
 
+    /// <param name="centroId">
+    /// El Centro con el que se pidieron los lotes, o <c>null</c>. Su agenda decide a quién va lo que le queda al Cliente
+    /// empresarial, igual que en los lotes de partida y en el envío.
+    /// </param>
     public async Task<ReagrupacionPorEmpresaEmpleadora> ReagruparAsync(
-        IReadOnlyList<LoteReclamacionClienteDto> lotesCliente, CancellationToken cancellationToken)
+        IReadOnlyList<LoteReclamacionClienteDto> lotesCliente, Guid? centroId, CancellationToken cancellationToken)
     {
         var trabajadorIds = lotesCliente
             .SelectMany(l => l.Documentos.Select(d => d.TrabajadorId).Concat((l.PendientesSinFecha ?? []).Select(p => p.TrabajadorId)))
@@ -95,7 +99,7 @@ public class ReclamacionEmpresaEmpleadoraService(
         if (deEmpresa.Count == 0)
             return new([], [.. restos.Select(x => x.Resto)]);
 
-        var restoCliente = await ConDestinatariosDeLoQueQuedaAsync(restos, cancellationToken);
+        var restoCliente = await ConDestinatariosDeLoQueQuedaAsync(restos, centroId, cancellationToken);
 
         var empresaIdsGestion = await alcanceDatos.ObtenerEmpresaIdsParaGestionAsync(cancellationToken);
         var empresaIds = deEmpresa.Values.Select(t => t.EmpresaId).Distinct()
@@ -120,11 +124,19 @@ public class ReclamacionEmpresaEmpleadoraService(
                 trabajador.DelegacionEmpresaId is { } delegacionId && delegaciones.ContainsKey(delegacionId) ? delegacionId : null);
         }
 
-        var documentos = lotesCliente.SelectMany(l => l.Documentos).DistinctBy(d => d.DocumentoId)
+        IReadOnlyList<Guid>? centrosParaPlazos = lotesCliente.Any(l => l.CentrosParaPlazos is null)
+            ? null : lotesCliente.SelectMany(l => l.CentrosParaPlazos!).Distinct().ToList();
+        var documentos = lotesCliente.SelectMany(l => l.Documentos)
+            .GroupBy(d => d.DocumentoId)
+            .Select(g => g.OrderBy(d => d.FechaVencimiento)
+                .ThenBy(d => d.Centro?.CentroNombre, StringComparer.Ordinal).ThenBy(d => d.Centro?.CentroId).First())
             .Select(d => (Destino: Destino(d.TrabajadorId), Documento: d))
             .Where(x => x.Destino is not null)
             .ToList();
-        var pendientes = lotesCliente.SelectMany(l => l.PendientesSinFecha ?? []).DistinctBy(p => p.Clave)
+        var conVencimiento = documentos.Select(x => x.Documento.DocumentoId).ToHashSet();
+        var pendientes = lotesCliente.SelectMany(l => l.PendientesSinFecha ?? [])
+            .Where(p => p.DocumentoId is not { } id || !conVencimiento.Contains(id))
+            .DistinctBy(p => p.Clave)
             .Select(p => (Destino: Destino(p.TrabajadorId), Pendiente: p))
             .Where(x => x.Destino is not null)
             .ToList();
@@ -162,7 +174,10 @@ public class ReclamacionEmpresaEmpleadoraService(
                         ultima?.ConversacionId,
                         destinatarios,
                         [.. pendientes.Where(x => x.Destino == c).Select(x => x.Pendiente)],
-                        new DestinoEmpresaEmpleadoraDto(delegacion?.Id, delegacion?.Nombre));
+                        new DestinoEmpresaEmpleadoraDto(delegacion?.Id, delegacion?.Nombre))
+                    {
+                        CentrosParaPlazos = centrosParaPlazos
+                    };
                 })
                 .OrderByDescending(l => l.Documentos.Any(d => d.Estado == EstadoDocumento.Vencido))
                 .ThenBy(l => l.TitularNombre)
@@ -174,10 +189,10 @@ public class ReclamacionEmpresaEmpleadoraService(
     /// <summary>
     /// Un lote del Cliente empresarial que cede lo de los Trabajadores de Empresa se dirige a quien recibe los Tipos que le
     /// quedan, con la misma resolución que <c>EnviarReclamacionCommand</c>; uno que no cede nada conserva sus destinatarios.
-    /// Se resuelve para el Cliente empresarial entero, sin Centro, que es como se ofrecen y se envían los lotes reagrupados.
+    /// Se resuelve con el mismo Centro con el que se pidieron los lotes; sin él, para el Cliente empresarial entero.
     /// </summary>
     private async Task<IReadOnlyList<LoteReclamacionClienteDto>> ConDestinatariosDeLoQueQuedaAsync(
-        IReadOnlyList<(LoteReclamacionClienteDto Original, LoteReclamacionClienteDto Resto)> lotes, CancellationToken cancellationToken)
+        IReadOnlyList<(LoteReclamacionClienteDto Original, LoteReclamacionClienteDto Resto)> lotes, Guid? centroId, CancellationToken cancellationToken)
     {
         var tiposPorTitular = lotes
             .Where(x => x.Resto.Documentos.Count < x.Original.Documentos.Count
@@ -187,7 +202,7 @@ public class ReclamacionEmpresaEmpleadoraService(
                 IReadOnlyList<Guid> (x) => x.Resto.Documentos.Select(d => d.TipoDocumentoId)
                     .Concat(x.Resto.PendientesSinFecha!.Select(p => p.TipoDocumentoId))
                     .Distinct().ToList());
-        var destinatarios = await resolucionDestinatarios.ResolverParaClientesAsync(centroId: null, tiposPorTitular, cancellationToken);
+        var destinatarios = await resolucionDestinatarios.ResolverParaClientesAsync(centroId, tiposPorTitular, cancellationToken);
 
         return [.. lotes.Select(x => destinatarios.TryGetValue(x.Resto.ClienteId, out var suyos) ? x.Resto with { Destinatarios = suyos } : x.Resto)];
     }

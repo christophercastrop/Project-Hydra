@@ -25,6 +25,10 @@ public class RelacionEmpresarialConfiguration : IEntityTypeConfiguration<Relacio
         builder.Property(r => r.VigenciaDesde).IsRequired();
         builder.Property(r => r.CreadoEnUtc).IsRequired();
 
+        // El cierre solo se guarda si la relación sigue como se leyó: si otra persona ya la cerró, su fecha no se pisa y el
+        // guardado responde como cualquier otra edición simultánea.
+        builder.Property(r => r.VigenciaHasta).IsConcurrencyToken();
+
         // Prerequisito de la FK compuesta de EnmarcadaEnId — mismo patrón que
         // Empresas (P0-1 de Project-Hydra-Negocio/MATURITY_REVIEW.md).
         builder.HasIndex(r => new { r.TenantId, r.Id }).IsUnique();

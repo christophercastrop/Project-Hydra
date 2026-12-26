@@ -44,7 +44,7 @@ public partial class ObtenerPresentesAhoraQueryTests
         var fila = resumen.Incidencias.Should().ContainSingle().Subject;
         fila.AlEntrar.Should().Be(VeredictoRegistroAcceso.Autorizado);
         fila.VinculoActual.Should().Be(EstadoVinculoEntrada.ContratoFinalizado);
-        fila.AptitudAcreditadaEnContrato.Should().BeFalse();
+        fila.AptitudAcreditadaEnElCentro.Should().BeFalse();
         _registros.Should().HaveCount(4);
     }
 
