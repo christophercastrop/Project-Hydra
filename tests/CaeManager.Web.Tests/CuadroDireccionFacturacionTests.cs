@@ -178,7 +178,7 @@ public partial class CuadroDireccionTests
 
         var aviso = cut.Find("[data-facturacion=operador] [data-fact=sin-alcance]");
         aviso.TextContent.Trim().Should().Be("Faltan 2 empresas que no alcanzas por completo");
-        aviso.GetAttribute("title").Should().Be("No entran en las cifras porque solo tienes asignada una parte de ellas.");
+        aviso.GetAttribute("title").Should().Be("No entran en las cifras porque no tienes acceso a todos sus datos: solo tienes asignada una parte o su gestión ya terminó.");
     }
 
     [Fact]

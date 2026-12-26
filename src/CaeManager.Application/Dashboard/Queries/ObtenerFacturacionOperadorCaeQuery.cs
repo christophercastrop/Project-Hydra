@@ -182,10 +182,8 @@ public class ObtenerFacturacionOperadorCaeQueryHandler(
             usuario, operaciones, request.Anyo, request.Mes, cancellationToken)).Tramos;
 
         var extranjeros = await mediator.Send(new ContarExtranjerosCobrablesDelMesQuery(request.Anyo, request.Mes, tramos), cancellationToken);
-        // El aviso de «Empresas sin alcance completo» cuenta solo las Empresas gestionadas: las demás no son de esta Facturación.
-        var sinAlcance = (extranjeros.IdsSinAlcanceCompleto ?? []).Count(tramos.ContainsKey);
         if (extranjeros.SinCifras is { } motivo)
-            return Vacia(request.Anyo, request.Mes, motivo, sinAlcance);
+            return Vacia(request.Anyo, request.Mes, motivo, (extranjeros.IdsSinAlcanceCompleto ?? []).Count(tramos.ContainsKey));
 
         var serie = await mediator.Send(new ObtenerSerieCuadroDireccionQuery(request.Anyo, request.Mes, 1, ConFacturacion: true), cancellationToken);
         var tarifas = await mediator.Send(new ObtenerTarifasOperadorCaeQuery(), cancellationToken);
@@ -224,6 +222,8 @@ public class ObtenerFacturacionOperadorCaeQueryHandler(
 
         return new FacturacionOperadorCaeDto(
             request.Anyo, request.Mes, tarifas is not null, filas, CalculosFacturacionOperadorCae.Total(filas), porCliente,
-            sinAlcance);
+            // El aviso cuenta las Empresas gestionadas en el mes que no tienen fila, también aquellas cuya gestión terminó
+            // después. Un Tenant que el Operador no gestionó no es de esta Facturación.
+            tramos.Count - filas.Count);
     }
 }

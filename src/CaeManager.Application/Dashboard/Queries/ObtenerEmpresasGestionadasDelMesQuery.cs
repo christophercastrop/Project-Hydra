@@ -91,7 +91,8 @@ public record ObtenerExtranjerosDeEmpresasGestionadasDelMesQuery(
 /// Misma autorización y mismo alcance que <see cref="ObtenerExtranjerosDelMesQuery"/> (de la que sale cada fila), y mismo
 /// criterio de vigencia que <see cref="ContarExtranjerosCobrablesDelMesQuery"/> (<see cref="ContarExtranjerosCobrablesDelMesQueryHandler.EnAlgunTramo"/>),
 /// así que el número de la pestaña, el detalle y el Excel por Empresa no pueden divergir.
-/// <see cref="ExtranjerosDelMesDto.TenantsSinAlcanceCompleto"/> cuenta solo las Empresas gestionadas (la pedida, si se pidió una).
+/// <see cref="ExtranjerosDelMesDto.TenantsSinAlcanceCompleto"/> cuenta solo las Empresas gestionadas (la pedida, si se pidió una),
+/// también las que quien mira ya no alcanza porque la gestión terminó.
 /// </summary>
 public class ObtenerExtranjerosDeEmpresasGestionadasDelMesQueryHandler(IMediator mediator)
     : IRequestHandler<ObtenerExtranjerosDeEmpresasGestionadasDelMesQuery, ExtranjerosDelMesDto>
@@ -116,7 +117,11 @@ public class ObtenerExtranjerosDeEmpresasGestionadasDelMesQueryHandler(IMediator
                         && tramos.TryGetValue(f.TenantId, out var delTenant)
                         && ContarExtranjerosCobrablesDelMesQueryHandler.EnAlgunTramo(f.FechaIngreso, delTenant))
             .ToList();
-        var sinAlcance = (extranjeros.IdsSinAlcanceCompleto ?? []).Where(id => Pedida(id) && tramos.ContainsKey(id)).ToList();
+        // Faltan las gestionadas que solo se alcanzan en parte y las que ya no están entre los Tenants de quien mira porque la
+        // gestión terminó después: esas el listado ni las recorre.
+        var alcanzables = (await mediator.Send(new ObtenerTenantsCuadroDireccionQuery(), cancellationToken)).Select(t => t.TenantId).ToHashSet();
+        var parciales = extranjeros.IdsSinAlcanceCompleto ?? [];
+        var sinAlcance = tramos.Keys.Where(id => Pedida(id) && (parciales.Contains(id) || !alcanzables.Contains(id))).ToList();
 
         return extranjeros with { Filas = filas, TenantsSinAlcanceCompleto = sinAlcance.Count, IdsSinAlcanceCompleto = sinAlcance };
     }

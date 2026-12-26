@@ -73,7 +73,7 @@
     <value>Falten {0} empreses que no abastes per complet</value>
   </data>
   <data name="AlcanceParcialAyuda" xml:space="preserve">
-    <value>No entren a les xifres perquè només en tens assignada una part.</value>
+    <value>No entren a les xifres perquè no tens accés a totes les seves dades: només en tens assignada una part o la seva gestió ja ha acabat.</value>
   </data>
   <data name="ExportarExcel" xml:space="preserve">
     <value>Exportar a Excel</value>

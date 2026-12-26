@@ -73,7 +73,7 @@
     <value>Faltan {0} empresas que no alcanzas por completo</value>
   </data>
   <data name="AlcanceParcialAyuda" xml:space="preserve">
-    <value>No entran en las cifras porque solo tienes asignada una parte de ellas.</value>
+    <value>No entran en las cifras porque no tienes acceso a todos sus datos: solo tienes asignada una parte o su gestión ya terminó.</value>
   </data>
   <data name="ExportarExcel" xml:space="preserve">
     <value>Exportar a Excel</value>
