@@ -43,8 +43,8 @@ public enum TipoEventoConversacion
     AdjuntoDividido = 8,
 
     /// <summary>
-    /// <c>ReferenciaId</c> identifica el Mensaje recibido al que le falta algún archivo que traía. Se retira si un reintento los
-    /// completa.
+    /// <c>ReferenciaId</c> identifica el Mensaje recibido al que le falta un archivo que traía. Hay uno por archivo, y se retira uno
+    /// por cada archivo que un reintento guarda; el detalle de la conversación los enseña como uno solo.
     /// </summary>
     AdjuntosSinGuardar = 9
 }

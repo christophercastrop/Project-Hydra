@@ -118,19 +118,19 @@ public interface IConversacionRepository
     Task<bool> ExisteMensajeExternoAsync(Guid conexionIntegracionId, string mensajeExternoId, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Deja en la conversación el aviso <see cref="TipoEventoConversacion.AdjuntosSinGuardar"/> de un mensaje recibido. Se guarda
-    /// con él, en la misma unidad de trabajo.
+    /// Deja en la conversación un aviso <see cref="TipoEventoConversacion.AdjuntosSinGuardar"/> por cada archivo que falta de un
+    /// mensaje recibido. Se guardan con él, en la misma unidad de trabajo.
     /// </summary>
-    void AvisarDeArchivosSinGuardar(Mensaje mensaje);
+    void AvisarDeArchivosSinGuardar(Mensaje mensaje, int cuantos);
 
     /// <summary>
-    /// El correo ya recibido con ese Id externo, con sus adjuntos, si tiene el aviso de que le faltan archivos; si no, null. El Id
-    /// es el de Microsoft 365, único en su buzón: no hace falta saber por qué conexión entró.
+    /// El correo ya recibido con ese Id externo si tiene avisos de que le faltan archivos; si no, null. El Id es el de Microsoft
+    /// 365, único en su buzón: no hace falta saber por qué conexión entró.
     /// </summary>
-    Task<Mensaje?> ObtenerConArchivosSinGuardarAsync(string mensajeExternoId, CancellationToken cancellationToken = default);
+    Task<CorreoPorCompletar?> ObtenerConArchivosSinGuardarAsync(string mensajeExternoId, CancellationToken cancellationToken = default);
 
-    /// <summary>Retira ese aviso: el mensaje ya tiene todos sus archivos.</summary>
-    Task RetirarAvisoDeArchivosSinGuardarAsync(Mensaje mensaje, CancellationToken cancellationToken = default);
+    /// <summary>Retira avisos ya leídos, en la misma unidad de trabajo.</summary>
+    void RetirarAvisos(IEnumerable<EventoConversacion> avisos);
 
     /// <summary>
     /// Reserva el acuse automático de este buzón a este remitente, sin distinguir mayúsculas, y devuelve si la obtuvo:

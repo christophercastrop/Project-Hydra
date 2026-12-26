@@ -256,8 +256,10 @@ public class LecturasDeConversacionEnUnaInstantaneaTests
     [Fact]
     public async Task El_detalle_avisa_de_los_archivos_de_un_correo_que_no_se_pudieron_guardar()
     {
-        _comunicaciones.ListaEventosConversacion.Add(new EventoConversacion(
-            _conversacion.Id, TipoEventoConversacion.AdjuntosSinGuardar, _comunicaciones.ListaMensajes.Single().Id, DateTime.UtcNow));
+        // Dos archivos del mismo correo: un aviso guardado por cada uno y una sola línea en el detalle.
+        for (var archivo = 0; archivo < 2; archivo++)
+            _comunicaciones.ListaEventosConversacion.Add(new EventoConversacion(
+                _conversacion.Id, TipoEventoConversacion.AdjuntosSinGuardar, _comunicaciones.ListaMensajes.Single().Id, DateTime.UtcNow));
 
         var detalle = await DetalleAsync(
             new LecturaConVisibilidad(_comunicaciones, new InvalidadorAlcanceInerte(), [], _sesion, _sesion, MemoriasDePrueba.Crear()));

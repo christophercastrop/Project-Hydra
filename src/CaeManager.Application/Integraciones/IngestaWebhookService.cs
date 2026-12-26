@@ -397,10 +397,9 @@ public class IngestaWebhookService(
             conversacion.AgregarParticipante(participante.Email, participante.Rol, tipoOrigen, entidadRelacionadaId);
         }
 
-        var archivos = await GuardarArchivosAsync(
+        var (archivos, guardados) = await GuardarArchivosAsync(
             mensajeCreado, mensaje.Adjuntos, mensaje, accessToken, BuzonGraph.De(conexion), esUltimoIntento, cancellationToken);
-        if (archivos != Archivos.Todos)
-            conversacionRepositorio.AvisarDeArchivosSinGuardar(mensajeCreado);
+        conversacionRepositorio.AvisarDeArchivosSinGuardar(mensajeCreado, mensaje.Adjuntos.Count - guardados);
 
         // Gate compartido por todos los patrones de ruido de esta ronda — solo Correo tiene
         // dominio en el remitente (WhatsApp es un teléfono). Se calcula una vez aquí y queda
@@ -521,15 +520,32 @@ public class IngestaWebhookService(
     }
 
     /// <summary>
-    /// Un correo que ya entró, con el aviso de que le faltan archivos: se guardan los que faltan y, si están todos, se retira el
-    /// aviso. Si Microsoft 365 ya no lo tiene (se borró), se queda como entró, con su aviso. La conversación no cambia de estado:
-    /// como con un correo atrasado, no se deshace lo que el Gestor CAE resolvió con el aviso a la vista.
+    /// Un correo que ya entró, con avisos de que le faltan archivos: se guardan los que faltan y se retira un aviso por cada uno.
+    /// Si Microsoft 365 ya no lo tiene (se borró), se queda como entró, con sus avisos. La conversación renueva su versión si recibe
+    /// alguno, pero no cambia de estado: como con un correo atrasado, no se deshace lo que el Gestor CAE resolvió con el aviso a la vista.
+    /// Cualquier fallo deja archivos por completar, nunca un correo sin leer: este ya consta.
     /// </summary>
     private async Task<string?> CompletarArchivosAsync(
         ConexionIntegracion conexion, string accessToken, string mensajeId, bool esUltimoIntento, CancellationToken cancellationToken)
     {
-        var guardado = await conversacionRepositorio.ObtenerConArchivosSinGuardarAsync(mensajeId, cancellationToken);
-        if (guardado is null)
+        try
+        {
+            return await CompletarArchivosDelCorreoAsync(conexion, accessToken, mensajeId, esUltimoIntento, cancellationToken);
+        }
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            logger.LogWarning(
+                "No se pudieron completar los archivos del mensaje {MensajeId} de la conexión {ConexionId}. {Diagnostico}",
+                mensajeId, conexion.Id, DiagnosticoExcepcion.Describir(ex));
+            return esUltimoIntento ? null : ResultadoArchivosPorCompletar;
+        }
+    }
+
+    private async Task<string?> CompletarArchivosDelCorreoAsync(
+        ConexionIntegracion conexion, string accessToken, string mensajeId, bool esUltimoIntento, CancellationToken cancellationToken)
+    {
+        var porCompletar = await conversacionRepositorio.ObtenerConArchivosSinGuardarAsync(mensajeId, cancellationToken);
+        if (porCompletar is null)
             return null;
 
         var lectura = await graphClient.ObtenerMensajeAsync(accessToken, BuzonGraph.De(conexion), mensajeId, cancellationToken);
@@ -541,15 +557,16 @@ public class IngestaWebhookService(
             return esUltimoIntento || lectura.Error.Codigo == CodigosErrorMicrosoft365.MensajeNoEncontrado ? null : ResultadoArchivosPorCompletar;
         }
 
-        var (faltan, hayDudosos) = SinGuardar(guardado, lectura.Valor.Adjuntos);
-        // El que faltaba ya no está en el correo o no se sabe cuál es: el aviso se queda.
-        if (faltan.Count == 0)
-            return null;
+        // El aviso del que ya no está en el correo, o del que no se sabe cuál es, se queda: no se guarda nada por él.
+        var (archivos, guardados) = await GuardarArchivosAsync(
+            porCompletar.Mensaje, SinGuardar(porCompletar.Mensaje, lectura.Valor.Adjuntos), lectura.Valor, accessToken,
+            BuzonGraph.De(conexion), esUltimoIntento, cancellationToken);
+        if (guardados > 0)
+        {
+            conversacionRepositorio.RetirarAvisos(porCompletar.Avisos.Take(guardados));
+            porCompletar.Conversacion.RegistrarArchivosCompletados();
+        }
 
-        var archivos = await GuardarArchivosAsync(
-            guardado, faltan, lectura.Valor, accessToken, BuzonGraph.De(conexion), esUltimoIntento, cancellationToken);
-        if (archivos == Archivos.Todos && !hayDudosos)
-            await conversacionRepositorio.RetirarAvisoDeArchivosSinGuardarAsync(guardado, cancellationToken);
         return archivos == Archivos.SeRepiten ? ResultadoArchivosPorCompletar : null;
     }
 
@@ -557,10 +574,9 @@ public class IngestaWebhookService(
     /// Los archivos del correo que no constan en el mensaje guardado, por nombre y, si hay varios con el mismo, por tamaño. Si de
     /// varios iguales consta solo una parte, no se puede saber cuál falta: no se pide ninguno, para no guardar uno dos veces.
     /// </summary>
-    private static (List<AdjuntoGraphDto> Faltan, bool HayDudosos) SinGuardar(Mensaje guardado, IReadOnlyList<AdjuntoGraphDto> delCorreo)
+    private static List<AdjuntoGraphDto> SinGuardar(Mensaje guardado, IReadOnlyList<AdjuntoGraphDto> delCorreo)
     {
         var faltan = new List<AdjuntoGraphDto>();
-        var hayDudosos = false;
         // Sin espacios en los extremos, que es como los guarda el adjunto.
         foreach (var mismoNombre in delCorreo.GroupBy(a => AdjuntoMensaje.NormalizarNombreArchivoRecibido(a.NombreArchivo).Trim()))
         {
@@ -570,41 +586,34 @@ public class IngestaWebhookService(
 
             if (constan.Count == 0)
                 faltan.AddRange(mismoNombre);
-            else if (mismoNombre.Any(a => a.TamanoBytes < 0))
-                hayDudosos = true;
-            else
-            {
-                foreach (var iguales in mismoNombre.GroupBy(a => a.TamanoBytes))
-                {
-                    var cuantos = constan.Count(a => a.TamanoBytes == iguales.Key);
-                    if (cuantos == 0)
-                        faltan.AddRange(iguales);
-                    else if (cuantos < iguales.Count())
-                        hayDudosos = true;
-                }
-            }
+            else if (mismoNombre.All(a => a.TamanoBytes >= 0))
+                faltan.AddRange(mismoNombre.GroupBy(a => a.TamanoBytes)
+                    .Where(iguales => constan.All(a => a.TamanoBytes != iguales.Key)).SelectMany(iguales => iguales));
         }
 
-        return (faltan, hayDudosos);
+        return faltan;
     }
 
     /// <summary>
     /// Descarga y guarda archivos de un correo ya incorporado. Uno que falla no detiene a los demás ni impide que entre el mensaje:
-    /// quien llama deja el aviso de que faltan.
+    /// quien llama deja o conserva un aviso por cada uno que falta.
     /// </summary>
-    private async Task<Archivos> GuardarArchivosAsync(
+    private async Task<(Archivos Resultado, int Guardados)> GuardarArchivosAsync(
         Mensaje mensaje, IReadOnlyList<AdjuntoGraphDto> archivos, MensajeGraphDto correo, string accessToken, BuzonGraph buzon,
         bool esUltimoIntento, CancellationToken cancellationToken)
     {
         var resultado = Archivos.Todos;
+        var guardados = 0;
         foreach (var archivo in archivos)
         {
             var uno = await DescargarYGuardarAdjuntoAsync(mensaje, accessToken, buzon, correo, archivo, esUltimoIntento, cancellationToken);
-            if (uno > resultado)
+            if (uno == Archivos.Todos)
+                guardados++;
+            else if (uno > resultado)
                 resultado = uno;
         }
 
-        return resultado == Archivos.SeRepiten && esUltimoIntento ? Archivos.Faltan : resultado;
+        return (resultado == Archivos.SeRepiten && esUltimoIntento ? Archivos.Faltan : resultado, guardados);
     }
 
     private async Task<Archivos> DescargarYGuardarAdjuntoAsync(
