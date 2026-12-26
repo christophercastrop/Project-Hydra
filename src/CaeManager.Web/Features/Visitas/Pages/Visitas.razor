@@ -777,6 +777,10 @@
                         <p class="visitas-aviso-destinatarios">@Textos["SolicitudAccesoCorreoPara"] @_solicitudCorreo.Destinatarios</p>
                         <p class="visitas-aviso-asunto">@_solicitudCorreo.Asunto</p>
                         <pre class="visitas-aviso-cuerpo">@_solicitudCorreo.Cuerpo</pre>
+                        @if (_solicitudCorreo.VencidosFueraDelPaquete is { Count: > 0 } vencidos)
+                        {
+                            <p class="visitas-celda-secundaria" role="status" data-pieza="vencidos-fuera">@Textos["PaqueteVencidosFuera", string.Join("; ", vencidos.Select(v => $"{v.TipoDocumento} - {v.Titular}"))]</p>
+                        }
                         <div class="visitas-aviso-acciones">
                             <BotonCopiar Valor="@TextoSolicitudParaCopiar(_solicitudCorreo)" Etiqueta="@Textos["SolicitudAccesoCorreoEtiquetaCopiar"]" Texto="@Textos["SolicitudAccesoCorreoCopiar"]" />
                             @* Decisión del 2026-10-08: el rol Consulta conserva «Copiar solicitud»; enviar y

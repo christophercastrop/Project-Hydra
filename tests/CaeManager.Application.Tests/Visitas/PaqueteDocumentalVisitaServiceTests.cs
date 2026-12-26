@@ -948,6 +948,32 @@ public class PaqueteDocumentalVisitaServiceTests
         });
     }
 
+    /// <summary>Quien envía el paquete ve antes qué no lleva: también lo que solo vence para el Centro y lo de la Subcontrata.</summary>
+    [Fact]
+    public async Task Lo_que_no_viaja_por_vencido_se_senala_con_su_titular_y_sin_registrar_accesos()
+    {
+        var montajes = new Empresa("Montajes Demo SL");
+        _empresas.ListaEmpresas.Add(montajes);
+        _empresas.ListaRelacionesEmpresariales.Add(RelacionEmpresarial.Crear(montajes.Id, _centro.EmpresaId, DateTime.UtcNow.AddDays(-30)));
+        var elena = Trabajador.DeSubcontrata(montajes.Id, "Elena", "Mora", "00000005M");
+        _trabajadores.ListaTrabajadores.Add(elena);
+        _visitas.ListaVisitasTrabajadores.Add(new VisitaTrabajador(_visita.Id, elena.Id));
+        _documentos.ListaDocumentos.Add(Documento.DeEmpresa(
+            montajes.Id, _seguro.Id, Hoy.AddDays(-400), VigenciaDocumento.VenceEl(Hoy.AddDays(-35)), Guardar("seguro-vencido")));
+        _tipos.ListaTiposDocumentoCentros.Add(
+            new TipoDocumentoCentro(_reconocimiento.Id, _centro.Id, incluido: true, periodicidadEspecialMeses: 6));
+        DocumentoDeTrabajador(_ana, _reconocimiento, Hoy.AddDays(-240), VigenciaDocumento.VenceEl(Hoy.AddDays(125)), "vencido-en-el-centro");
+        DocumentoDeTrabajador(_luis, _reconocimiento, Hoy.AddDays(-30), VigenciaDocumento.VenceEl(Hoy.AddDays(335)), "dentro-del-plazo");
+
+        var fuera = await CrearServicio().VencidosQueNoViajanAsync(_visita.Id);
+
+        fuera.Should().BeEquivalentTo([
+            new VencidoFueraDelPaquete(_reconocimiento.Nombre, "Ana Garcia"),
+            new VencidoFueraDelPaquete(_seguro.Nombre, "Montajes Demo SL")
+        ]);
+        _registro.Registrados.Should().BeEmpty("mirar qué falta no abre ningún documento");
+    }
+
     [Fact]
     public async Task La_descarga_excluye_al_Trabajador_que_sigue_vinculado_tras_cerrar_la_Relacion_Empresarial_de_su_Subcontrata()
     {

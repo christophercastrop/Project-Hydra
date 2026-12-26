@@ -5,6 +5,7 @@ using CaeManager.Application.Empresas;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Application.Trabajadores;
 using CaeManager.Application.Visitas.GestionPorCorreo;
+using CaeManager.Application.Visitas.PaqueteDocumental;
 using CaeManager.Application.Visitas.Queries.ObtenerAvisoVisita;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Common;
@@ -37,7 +38,12 @@ namespace CaeManager.Application.Visitas.Queries.ObtenerSolicitudAccesoCorreo;
 [AreaDelEncargo("Visitas")]
 public record ObtenerSolicitudAccesoCorreoQuery(Guid VisitaId) : IRequest<Result<SolicitudAccesoCorreoDto>>;
 
-public record SolicitudAccesoCorreoDto(string Destinatarios, string Asunto, string Cuerpo);
+/// <param name="Destinatarios">El contacto del Centro.</param>
+/// <param name="Asunto">El asunto propuesto.</param>
+/// <param name="Cuerpo">El texto propuesto.</param>
+/// <param name="VencidosFueraDelPaquete">Lo que el zip no lleva por estar vencido. Para la pantalla: no va en el texto del correo.</param>
+public record SolicitudAccesoCorreoDto(
+    string Destinatarios, string Asunto, string Cuerpo, IReadOnlyList<VencidoFueraDelPaquete>? VencidosFueraDelPaquete = null);
 
 public record DatosSolicitudAccesoCorreo(
     string CentroNombre,
@@ -53,7 +59,8 @@ public class ObtenerSolicitudAccesoCorreoQueryHandler(
     ICentrosQueryContext centrosContext,
     IEmpresasQueryContext empresasContext,
     ITrabajadoresQueryContext trabajadoresContext,
-    IAlcanceDatosService alcanceDatos)
+    IAlcanceDatosService alcanceDatos,
+    IPaqueteDocumentalVisitaService paqueteDocumental)
     : IRequestHandler<ObtenerSolicitudAccesoCorreoQuery, Result<SolicitudAccesoCorreoDto>>
 {
     public static readonly Error NoEncontrada = ObtenerAvisoVisitaQueryHandler.NoEncontrada;
@@ -111,7 +118,9 @@ public class ObtenerSolicitudAccesoCorreoQueryHandler(
             visita.CentroNombre, canal.NombreContacto, visita.FechaInicio, visita.FechaFin,
             visita.HoraEstimadaAcceso, trabajadores, visita.EmpresaRazonSocial));
 
-        return Result.Exito(new SolicitudAccesoCorreoDto(canal.EmailsDestinatarios, asunto, cuerpo));
+        return Result.Exito(new SolicitudAccesoCorreoDto(
+            canal.EmailsDestinatarios, asunto, cuerpo,
+            await paqueteDocumental.VencidosQueNoViajanAsync(request.VisitaId, cancellationToken)));
     }
 
     /// <summary>

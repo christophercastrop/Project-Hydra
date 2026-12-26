@@ -533,6 +533,10 @@
                     <p><b>@Textos["Visita360Asunto"]</b> @_solicitudCorreo.Asunto</p>
                     <p class="visita360-caja-cuerpo">@_solicitudCorreo.Cuerpo</p>
                 </div>
+                @if (_solicitudCorreo.VencidosFueraDelPaquete is { Count: > 0 } vencidos)
+                {
+                    <p class="visita360-nota" role="status" data-pieza="vencidos-fuera">@Textos["PaqueteVencidosFuera", string.Join("; ", vencidos.Select(v => $"{v.TipoDocumento} - {v.Titular}"))]</p>
+                }
                 <div class="visita360-botones">
                     @* Enviar y Descargar ZIP son de quien escribe; a Consulta le queda copiar.
                        Lo decide ObtenerPaqueteDocumentalVisitaQuery, no este @if. *@

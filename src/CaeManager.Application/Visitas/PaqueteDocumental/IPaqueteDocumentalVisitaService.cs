@@ -95,7 +95,18 @@ public interface IPaqueteDocumentalVisitaService
     /// </para>
     /// </summary>
     Task<PaqueteDocumentalZip?> ConstruirAsync(Guid visitaId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Lo que <see cref="ConstruirAsync"/> deja fuera por tener solo copias vencidas, también para el plazo del Centro de la
+    /// Visita, con la misma selección: quien envía el paquete lo ve antes (decisión de Chris, 2026-12-26: «dejar fuera y
+    /// señalar como vencido»). No abre archivos ni registra accesos. Quien lo llame comprueba antes la autorización sobre la
+    /// Visita, como en <see cref="ConstruirAsync"/>.
+    /// </summary>
+    Task<IReadOnlyList<VencidoFueraDelPaquete>> VencidosQueNoViajanAsync(Guid visitaId, CancellationToken cancellationToken = default);
 }
+
+/// <summary>Un Tipo que un titular solo tiene vencido, y por eso no viaja.</summary>
+public record VencidoFueraDelPaquete(string TipoDocumento, string Titular);
 
 /// <summary>Un documento que entró de verdad en el zip (su archivo se pudo abrir).</summary>
 public record DocumentoEnPaquete(Guid DocumentoId, Guid TipoDocumentoId);

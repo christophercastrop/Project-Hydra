@@ -1127,6 +1127,9 @@ public sealed class PaqueteDeVisitaConConversacionCambiadaTests : IAsyncLifetime
 
         public Task<PaqueteDocumentalZip?> ConstruirAsync(Guid visitaId, CancellationToken cancellationToken = default) =>
             real.ConstruirAsync(visitaId, cancellationToken);
+
+        public Task<IReadOnlyList<VencidoFueraDelPaquete>> VencidosQueNoViajanAsync(Guid visitaId, CancellationToken cancellationToken = default) =>
+            real.VencidosQueNoViajanAsync(visitaId, cancellationToken);
     }
 
     private sealed class AlmacenamientoEnMemoria : IFileStorageService

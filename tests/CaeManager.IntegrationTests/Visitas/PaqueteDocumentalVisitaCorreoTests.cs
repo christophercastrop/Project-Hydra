@@ -372,11 +372,7 @@ public class PaqueteDocumentalVisitaCorreoTests
             contexto, contexto, _usuario,
             new RegistroAccesoDocumentoSensibleRepository(contexto, NullLogger<RegistroAccesoDocumentoSensibleRepository>.Instance));
         var alcance = Alcance(contexto);
-        var paquete = new PaqueteDocumentalVisitaService(
-            contexto, contexto, contexto, contexto, contexto, contexto, new ConversacionRepository(contexto), _almacenamiento,
-            registroAlternativo ?? registro, alcance,
-            new MemoriasDeAutorizacion(alcance, [], _usuario, new CriterioDeOutbound(scope.ServiceProvider)),
-            contexto, contexto, contexto, NullLogger<PaqueteDocumentalVisitaService>.Instance);
+        var paquete = Paquete(scope.ServiceProvider, contexto, registroAlternativo ?? registro, alcance);
 
         var handler = new ObtenerPaqueteDocumentalVisitaQueryHandler(
             contexto, contexto, alcance, paquete, _usuario, sesionPrivilegiada ?? new SesionPrivilegiadaAusente());
@@ -390,9 +386,20 @@ public class PaqueteDocumentalVisitaCorreoTests
         await using var scope = arnes.Servicios.CreateAsyncScope();
         var contexto = scope.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
 
-        var handler = new ObtenerSolicitudAccesoCorreoQueryHandler(contexto, contexto, contexto, contexto, Alcance(contexto));
+        var alcance = Alcance(contexto);
+        var registro = new RegistroAccesoDocumentoSensibleService(
+            contexto, contexto, _usuario,
+            new RegistroAccesoDocumentoSensibleRepository(contexto, NullLogger<RegistroAccesoDocumentoSensibleRepository>.Instance));
+        var handler = new ObtenerSolicitudAccesoCorreoQueryHandler(
+            contexto, contexto, contexto, contexto, alcance, Paquete(scope.ServiceProvider, contexto, registro, alcance));
         return await handler.Handle(new ObtenerSolicitudAccesoCorreoQuery(visitaId), CancellationToken.None);
     }
+
+    private PaqueteDocumentalVisitaService Paquete(
+        IServiceProvider servicios, CaeManagerDbContext contexto, IRegistroAccesoDocumentoSensibleService registro, IAlcanceDatosService alcance) =>
+        new(contexto, contexto, contexto, contexto, contexto, contexto, new ConversacionRepository(contexto), _almacenamiento,
+            registro, alcance, new MemoriasDeAutorizacion(alcance, [], _usuario, new CriterioDeOutbound(servicios)),
+            contexto, contexto, contexto, NullLogger<PaqueteDocumentalVisitaService>.Instance);
 
     private async Task<DetalleVisitaDto?> DetalleAsync(ArnesDeArranqueRuntime arnes, Guid visitaId)
     {

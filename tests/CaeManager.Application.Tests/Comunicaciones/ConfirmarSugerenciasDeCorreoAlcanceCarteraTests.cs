@@ -415,6 +415,9 @@ public class ConfirmarSugerenciasDeCorreoAlcanceCarteraTests
 
         public Task<PaqueteDocumentalZip?> ConstruirAsync(Guid visitaId, CancellationToken cancellationToken = default) =>
             Task.FromResult<PaqueteDocumentalZip?>(null);
+
+        public Task<IReadOnlyList<VencidoFueraDelPaquete>> VencidosQueNoViajanAsync(Guid visitaId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<VencidoFueraDelPaquete>>([]);
     }
 
     private sealed class EvaluadorQueNoSella : IEvaluadorExpedienteVisitaService

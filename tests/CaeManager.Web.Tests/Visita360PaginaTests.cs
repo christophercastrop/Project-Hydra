@@ -21,6 +21,7 @@ using CaeManager.Application.Visitas.Queries.ObtenerDetalleVisita;
 using CaeManager.Application.Visitas.Queries.ObtenerDocumentacionVisita;
 using CaeManager.Application.Visitas.Queries.ObtenerPaqueteDocumentalVisita;
 using CaeManager.Application.Visitas.Queries.ObtenerSolicitudAccesoCorreo;
+using CaeManager.Application.Visitas.PaqueteDocumental;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Visitas;
@@ -90,6 +91,7 @@ public partial class Visita360PaginaTests : BunitContext
         public Dictionary<Guid, DetalleVisitaDto> Detalles { get; } = [];
         public Dictionary<Guid, TaskCompletionSource<DetalleVisitaDto?>> DetallesDiferidos { get; } = [];
         public DocumentacionVisitaDto Documentacion { get; set; } = new(Guid.NewGuid(), new(EstadoDocumento.Vigente, []), []);
+        public IReadOnlyList<VencidoFueraDelPaquete> VencidosFueraDelPaquete { get; init; } = [];
         public ListaSegura<object> Enviadas { get; } = [];
 
         public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
@@ -123,7 +125,8 @@ public partial class Visita360PaginaTests : BunitContext
                         d.TipoDocumentoId, d.TipoDocumentoNombre, 12, true, 0, q.AmbitoAplicacion ?? AmbitoAplicacion.Trabajador,
                         default, default, null, null, null, null, false, false, false, default, [])).ToList();
                 case ObtenerSolicitudAccesoCorreoQuery:
-                    return Result.Exito(new SolicitudAccesoCorreoDto("accesos@centro.example", "Solicitud de acceso — Sede Sevilla", "Buenos días"));
+                    return Result.Exito(new SolicitudAccesoCorreoDto(
+                        "accesos@centro.example", "Solicitud de acceso — Sede Sevilla", "Buenos días", VencidosFueraDelPaquete));
                 case ObtenerAvisoVisitaQuery:
                     return Result.Exito(new AvisoVisitaDto("Aviso de visita — Sede Sevilla", "Mañana acuden dos técnicos."));
                 case ObtenerPaqueteDocumentalVisitaQuery:
@@ -223,9 +226,10 @@ public partial class Visita360PaginaTests : BunitContext
         ]);
 
     private (IRenderedComponent<VisitaDetalle> Cut, MediatorFalso Mediador) Montar(
-        DetalleVisitaDto? detalle, string rol = Roles.GestorCae, DocumentacionVisitaDto? documentacion = null, string? pestana = null)
+        DetalleVisitaDto? detalle, string rol = Roles.GestorCae, DocumentacionVisitaDto? documentacion = null, string? pestana = null,
+        IReadOnlyList<VencidoFueraDelPaquete>? vencidosFuera = null)
     {
-        var mediador = new MediatorFalso();
+        var mediador = new MediatorFalso { VencidosFueraDelPaquete = vencidosFuera ?? [] };
         if (detalle is not null)
             mediador.Detalles[detalle.Id] = detalle;
         if (documentacion is not null)
@@ -542,6 +546,18 @@ public partial class Visita360PaginaTests : BunitContext
     }
 
     // ── Ramas ─────────────────────────────────────────────────────────────
+
+    [Fact]
+    public void La_ficha_senala_lo_que_el_paquete_deja_fuera_por_vencido()
+    {
+        var (sinVencidos, _) = Montar(Detalle());
+        sinVencidos.FindAll("[data-pieza=vencidos-fuera]").Should().BeEmpty();
+
+        var (cut, _) = Montar(Detalle(), vencidosFuera: [new("Seguro RC", "Montajes Demo SL")]);
+
+        cut.Find("[data-pieza=vencidos-fuera]").TextContent.Should()
+            .Be("No van en el paquete por estar vencidos: Seguro RC - Montajes Demo SL.");
+    }
 
     [Fact]
     public void Centro_gestionado_por_correo_pinta_comprobacion_y_paquete_con_enviar_como_accion_principal()
