@@ -609,6 +609,7 @@ public class AceptacionContractualTenantTests
         public Task<Result> ActualizarDatosAsync(Guid id, DatosCuentaUsuario datos, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<ResultadoCambioRol> CambiarRolAsync(Guid id, string rolNuevo, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<Result> CambiarActivacionAsync(Guid id, bool activar, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Result> LevantarBloqueoTemporalAsync(Guid id, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<Result> EliminarAsync(Guid id, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<Result<string>> GenerarTokenActivacionAsync(Guid id, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<Result<string>> CorregirCorreoPendienteAsync(Guid id, string correoNuevo, CancellationToken cancellationToken = default) => throw new NotSupportedException();

@@ -241,9 +241,9 @@ public static class ApplicationServiceCollectionExtensions
         // Va por fuera de AutorizacionEscrituraBehavior y del handler: ambos autorizan con el
         // alcance recién resuelto, no con el que memoizó el circuito.
         services.AddTransient(typeof(MediatR.IPipelineBehavior<,>), typeof(InvalidacionAlcanceBehavior<,>));
-        // D-4 (#2005): tras una orden de Acreditación con éxito, reevalúa el sello de las Visitas de su Documento. Dentro
-        // de la serialización (usa el DbContext del scope) y por fuera de la restauración, la autorización y el handler:
-        // solo actúa cuando la orden ya pasó todas las guardas y guardó; una orden rechazada no reevalúa nada.
+        // D-4 (#2005). Tras guardar la Acreditación, ajustar requisitos o retirar la gestión CAE del Centro de Trabajo,
+        // reevalúa las Visitas pendientes dentro de la serialización y fuera de la restauración de la orden.
+        // Cada reevaluación protege su propio guardado. Una orden rechazada no reevalúa nada.
         services.AddTransient(typeof(MediatR.IPipelineBehavior<,>), typeof(Visitas.Antelacion.ReevaluarExpedientesTrasCambioDeAcreditacionBehavior<,>));
         // La instantánea queda dentro de la puerta y envuelve todos los resultados de fallo.
         services.AddTransient(typeof(MediatR.IPipelineBehavior<,>), typeof(RestauracionCambiosDeComandoBehavior<,>));
@@ -337,6 +337,7 @@ public static class ApplicationServiceCollectionExtensions
         services.AddScoped<IClasificacionRuidoMensajeService, ClasificacionRuidoMensajeService>();
         services.AddScoped<IRelevanciaCaeService, RelevanciaCaeService>();
         services.AddScoped<IMotorCoincidenciaConversacionesService, MotorCoincidenciaConversacionesService>();
+        services.AddScoped<Asignaciones.IPlazoParaDeshacerBajaService, Asignaciones.PlazoParaDeshacerBajaService>();
         services.AddScoped<IAltaAcreditacionesPlataformaService, AltaAcreditacionesPlataformaService>();
         services.AddScoped<IReinicioTrasFirmaEnCampo, ReinicioAcreditacionesTrasFirmaEnCampo>();
         services.AddScoped<IConciliacionAcreditacionesEmpresaService, ConciliacionAcreditacionesEmpresaService>();

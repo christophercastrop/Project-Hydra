@@ -158,6 +158,23 @@ public class EmpresasYVisitasProyectoBajoRuntimeTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Un_Proyecto_cerrado_a_mano_conserva_las_Empresas_y_los_Vehiculos_de_quien_estaba_al_cerrarlo()
+    {
+        await using (var siembra = Contexto(_propietario.Id))
+        {
+            var hoy = DiaDeNegocio.Hoy();
+            (await siembra.Proyectos.SingleAsync(p => p.Id == _proyecto)).Cerrar(hoy);
+            foreach (var tecnico in await siembra.ProyectosTecnicos.Where(t => t.ProyectoId == _proyecto).ToListAsync())
+                tecnico.DarDeBajaPorCierre(hoy, MotivoBajaProyectoTecnico.CierreDelProyecto);
+            await siembra.SaveChangesAsync();
+        }
+
+        (await Leer(_proyecto, _administrador, Roles.Administrador)).Empresas.Select(e => e.Id).Should().BeEquivalentTo([_directa, _contraparte]);
+        (await LeerVehiculos(_proyecto, _administrador, Roles.Administrador)).Select(v => v.Id)
+            .Should().BeEquivalentTo([_vehiculoDirecta, _vehiculoContraparte]);
+    }
+
+    [Fact]
     public async Task Ambos_lectores_ocultan_el_Tenant_ajeno_y_RLS_se_ejecuta_bajo_runtime()
     {
         var positivo = await Leer(_proyecto, _administrador, Roles.Administrador);

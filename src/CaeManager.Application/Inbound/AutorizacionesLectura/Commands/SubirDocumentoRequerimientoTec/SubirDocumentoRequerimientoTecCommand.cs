@@ -133,7 +133,7 @@ public static class SubirDocumentoRequerimientoTecErrores
 
     public static readonly Error EmisionDaDocumentoVencido = Error.Crear(
         "RequerimientoTec.EmisionDaDocumentoVencido",
-        "Con esta fecha de emisión el documento ya estaría vencido: no puede sustituir al que hay.");
+        "Con esta fecha de emisión el documento ya estaría vencido. Sube uno que siga vigente.");
 
     public static readonly Error ArchivoYaUtilizado = Error.Crear(
         "RequerimientoTec.ArchivoYaUtilizado",
@@ -350,18 +350,16 @@ public class SubirDocumentoRequerimientoTecCommandHandler(
              actual.Id != visto.DocumentoId || actual.Version != visto.Version))
             return Result.Fallo<Guid>(SubirDocumentoRequerimientoTecErrores.OriginalCambiado);
 
-        // Con vencimiento automático, una emisión antigua daría un documento ya vencido, que no puede sustituir al que hay.
-        // Aquí y no en RenovarDocumento, que también usa Outbound.
-        if (vigente is not null)
-        {
-            var regla = await tiposDocumentoContext.TiposDocumento
-                .Where(t => t.Id == tipo.Valor)
-                .Select(t => new { t.AplicaVencimientoAutomatico, t.VigenciaMeses })
-                .SingleAsync(cancellationToken);
-            if (regla.AplicaVencimientoAutomatico
-                && CalculadoraEstadoDocumento.CalcularFechaVencimiento(request.FechaEmision, regla.VigenciaMeses) < DiaDeNegocio.Hoy())
-                return Result.Fallo<Guid>(SubirDocumentoRequerimientoTecErrores.EmisionDaDocumentoVencido);
-        }
+        // Con vencimiento automático, una emisión antigua daría un documento ya vencido, que el requerimiento no muestra como
+        // entregado: se rechaza en la primera subida y al sustituir. La tolerancia del Tenant TCE no cuenta al subir.
+        // Aquí y no en el alta o la renovación de Documentos, que usa Outbound.
+        var regla = await tiposDocumentoContext.TiposDocumento
+            .Where(t => t.Id == tipo.Valor)
+            .Select(t => new { t.AplicaVencimientoAutomatico, t.VigenciaMeses })
+            .SingleAsync(cancellationToken);
+        if (regla.AplicaVencimientoAutomatico
+            && CalculadoraEstadoDocumento.CalcularFechaVencimiento(request.FechaEmision, regla.VigenciaMeses) < DiaDeNegocio.Hoy())
+            return Result.Fallo<Guid>(SubirDocumentoRequerimientoTecErrores.EmisionDaDocumentoVencido);
 
         // También cuentan el historial y los demás sujetos. Con la propia clave vigente, RenovarDocumento
         // corregiría fechas en vez de crear una versión. Si la clave es la del Documento que confirmó un intento

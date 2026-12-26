@@ -11,9 +11,9 @@ namespace CaeManager.Architecture.Tests;
 ///
 /// <para>
 /// <b>Contrato efectivo.</b> El detector es sintáctico: cuenta las invocaciones cuyo miembro se llama
-/// <c>WaitForLoadStateAsync</c> o <c>WaitForNavigationAsync</c>. NO ve el grupo de método pasado como delegado, ni
-/// <c>WaitForURLAsync</c>, que con la URL ya alcanzada acaba en la misma espera: esa tiene su propia advertencia en la guía de
-/// <c>EsperasFijasDeE2ECongeladasTests</c> y no está cubierta aquí.
+/// <c>WaitForLoadStateAsync</c>, <c>WaitForNavigationAsync</c> o <c>RunAndWaitForNavigationAsync</c>. NO ve el grupo de
+/// método pasado como delegado, ni <c>WaitForURLAsync</c>: esa la congela <c>PatronesFragilesDeE2ECongeladosTests</c>
+/// (<c>EsperaDeUrlConCarrera</c>).
 /// </para>
 /// </summary>
 public class EsperasDeCargaPorElAyudanteTests
@@ -25,7 +25,7 @@ public class EsperasDeCargaPorElAyudanteTests
         CSharpSyntaxTree.ParseText(texto).GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>()
             .Count(i => i.Expression is MemberAccessExpressionSyntax
             {
-                Name.Identifier.ValueText: "WaitForLoadStateAsync" or "WaitForNavigationAsync",
+                Name.Identifier.ValueText: "WaitForLoadStateAsync" or "WaitForNavigationAsync" or "RunAndWaitForNavigationAsync",
             });
 
     [Fact]
@@ -49,6 +49,7 @@ public class EsperasDeCargaPorElAyudanteTests
     [InlineData("await pagina.WaitForLoadStateAsync();", 1)]
     [InlineData("await contexto.Pages[0].WaitForLoadStateAsync(LoadState.NetworkIdle);", 1)]
     [InlineData("await page.WaitForNavigationAsync();", 1)]
+    [InlineData("await page.RunAndWaitForNavigationAsync(() => boton.ClickAsync());", 1)]
     [InlineData("await Ayudas.EsperarCargaAsync(page, LoadState.Load);", 0)]
     [InlineData("// await page.WaitForLoadStateAsync(LoadState.Load);", 0)]
     public void El_detector_ve_la_llamada_directa(string cuerpo, int esperadas)

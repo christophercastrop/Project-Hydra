@@ -1,5 +1,7 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Plataforma;
+using CaeManager.Application.Proyectos.Commands.CerrarProyecto;
+using CaeManager.Application.Proyectos.Commands.ReabrirProyecto;
 using CaeManager.Application.Proyectos.Queries.ObtenerProyectoPorId;
 using CaeManager.Application.Proyectos.Queries.ObtenerProyectos;
 using CaeManager.Application.Proyectos.Queries.ObtenerTecnicosProyecto;
@@ -313,6 +315,211 @@ public class TecnicosDeProyectoDentroDelAlcanceBajoRuntimeTests : IAsyncLifetime
         lectura.NombradosEnLaLista.Should().Equal(_tecnicoDeLaEmpresaPropia);
         lectura.NombradosEnElPanel.Should().Equal(_tecnicoDeLaEmpresaPropia);
         lectura.TecnicosActivosEnDetalle.Should().Be(1);
+    }
+
+    /// <summary>
+    /// Cerrar a mano da de baja a todos los técnicos del Proyecto, también a los que quien cierra no alcanza en su cartera, y
+    /// reabrir los reactiva. Con los repositorios reales y RLS: una baja previa, el Proyecto de otro Tenant y la Asignación
+    /// al Centro no cambian.
+    /// </summary>
+    [Fact]
+    public async Task Cerrar_da_de_baja_a_todos_los_tecnicos_y_reabrir_los_reactiva_bajo_una_operacion_acotada()
+    {
+        var bajaPrevia = Inicio.AddDays(4);
+        await using (var siembra = ContextoDeSiembra(_propietario.Id))
+        {
+            var previo = await siembra.ProyectosTecnicos
+                .SingleAsync(pt => pt.ProyectoId == _proyectoA && pt.TrabajadorId == _tecnicoDeSubcontrataSinAsignacion);
+            previo.DarDeBaja(bajaPrevia);
+            await siembra.SaveChangesAsync();
+        }
+
+        async Task<Dictionary<Guid, (DateOnly? Baja, MotivoBajaProyectoTecnico? Motivo)>> BajasAsync(Guid tenant, Guid proyecto)
+        {
+            await using var lectura = ContextoDeSiembra(tenant);
+            return await lectura.ProyectosTecnicos.AsNoTracking().Where(pt => pt.ProyectoId == proyecto)
+                .ToDictionaryAsync(pt => pt.TrabajadorId, pt => (pt.FechaBaja, pt.MotivoBaja));
+        }
+
+        var cierre = Inicio.AddDays(30);
+        // Un solo contexto para cerrar y reabrir, como el circuito de Blazor Server: los repositorios releen lo rastreado.
+        await using var contexto = ContextoRuntime(_gestorBajoOperacionAcotada, Roles.GestorCae, _propietario.Id);
+        var alcance = Alcance(contexto, _gestorBajoOperacionAcotada, Roles.GestorCae, _propietario.Id);
+        (await alcance.ObtenerTrabajadorIdsVisiblesAsync()).Should().Equal([_tecnicoDeLaEmpresaPropia], "precondición: su cartera no alcanza a los demás técnicos");
+        var proyectos = new ProyectoRepository(contexto);
+        var tecnicos = new ProyectoTecnicoRepository(contexto);
+
+        (await new CerrarProyectoCommandHandler(proyectos, tecnicos, alcance, contexto)
+            .Handle(new CerrarProyectoCommand(_proyectoA, cierre), CancellationToken.None)).EsExitoso.Should().BeTrue();
+
+        var cerrado = await BajasAsync(_propietario.Id, _proyectoA);
+        cerrado[_tecnicoDeLaEmpresaPropia].Should().Be(((DateOnly?)cierre, (MotivoBajaProyectoTecnico?)MotivoBajaProyectoTecnico.CierreDelProyecto));
+        cerrado[_tecnicoDeSubcontrataAsignadoAOtroCliente].Should().Be(((DateOnly?)cierre, (MotivoBajaProyectoTecnico?)MotivoBajaProyectoTecnico.CierreDelProyecto));
+        cerrado[_tecnicoDeSubcontrataSinAsignacion].Should().Be(((DateOnly?)bajaPrevia, (MotivoBajaProyectoTecnico?)MotivoBajaProyectoTecnico.Desasignado));
+        (await BajasAsync(_otroPropietario.Id, _proyectoDelOtroTenant)).Values.Should().OnlyContain(b => b.Baja == null);
+        await using (var lectura = ContextoDeSiembra(_propietario.Id))
+            (await lectura.Asignaciones.AsNoTracking().SingleAsync(a => a.TrabajadorId == _tecnicoDeSubcontrataAsignadoAOtroCliente))
+                .FechaBaja.Should().BeNull("la Asignación al Centro es otra relación");
+
+        (await new CerrarProyectoCommandHandler(proyectos, tecnicos, alcance, contexto)
+            .Handle(new CerrarProyectoCommand(_proyectoDelOtroTenant, cierre), CancellationToken.None))
+            .Error.Codigo.Should().Be("Proyecto.NoEncontrado");
+
+        (await new ReabrirProyectoCommandHandler(proyectos, tecnicos, alcance, contexto)
+            .Handle(new ReabrirProyectoCommand(_proyectoA), CancellationToken.None)).EsExitoso.Should().BeTrue();
+
+        var reabierto = await BajasAsync(_propietario.Id, _proyectoA);
+        reabierto[_tecnicoDeLaEmpresaPropia].Baja.Should().BeNull();
+        reabierto[_tecnicoDeSubcontrataAsignadoAOtroCliente].Baja.Should().BeNull();
+        reabierto[_tecnicoDeSubcontrataSinAsignacion].Baja.Should().Be(bajaPrevia);
+    }
+
+    /// <summary>
+    /// Al reabrir no vuelve el técnico cuyo Trabajador se eliminó mientras el Proyecto estuvo cerrado, ni el que ya tiene otra
+    /// fila activa (el índice único de activos lo rechazaría y con él la reapertura entera).
+    /// </summary>
+    [Fact]
+    public async Task Reabrir_no_reactiva_a_un_Trabajador_eliminado_ni_duplica_a_un_tecnico_activo()
+    {
+        var cierre = Inicio.AddDays(30);
+        await using (var siembra = ContextoDeSiembra(_propietario.Id))
+        {
+            (await siembra.Proyectos.SingleAsync(p => p.Id == _proyectoA)).Cerrar(cierre);
+            foreach (var tecnico in await siembra.ProyectosTecnicos.Where(pt => pt.ProyectoId == _proyectoA).ToListAsync())
+                tecnico.DarDeBajaPorCierre(cierre, MotivoBajaProyectoTecnico.CierreDelProyecto);
+            await siembra.SaveChangesAsync();
+            (await siembra.Trabajadores.SingleAsync(t => t.Id == _tecnicoDeSubcontrataSinAsignacion)).MarcarComoEliminado(_administrador);
+            siembra.ProyectosTecnicos.Add(new ProyectoTecnico(_proyectoA, _tecnicoDeSubcontrataAsignadoAOtroCliente, cierre));
+            await siembra.SaveChangesAsync();
+        }
+
+        await using (var contexto = ContextoRuntime(_administrador, Roles.Administrador, _propietario.Id))
+            (await new ReabrirProyectoCommandHandler(new ProyectoRepository(contexto), new ProyectoTecnicoRepository(contexto),
+                    Alcance(contexto, _administrador, Roles.Administrador, _propietario.Id), contexto)
+                .Handle(new ReabrirProyectoCommand(_proyectoA), CancellationToken.None)).EsExitoso.Should().BeTrue();
+
+        await using var lectura = ContextoDeSiembra(_propietario.Id);
+        (await lectura.ProyectosTecnicos.AsNoTracking().Where(pt => pt.ProyectoId == _proyectoA && pt.FechaBaja == null)
+            .Select(pt => pt.TrabajadorId).ToListAsync())
+            .Should().BeEquivalentTo([_tecnicoDeLaEmpresaPropia, _tecnicoDeSubcontrataAsignadoAOtroCliente]);
+        (await lectura.ProyectosTecnicos.AsNoTracking()
+            .AnyAsync(pt => pt.ProyectoId == _proyectoA && pt.MotivoBaja == MotivoBajaProyectoTecnico.CierreDelProyecto))
+            .Should().BeFalse("la reapertura no deja ninguna baja marcada como del cierre");
+    }
+
+    /// <summary>
+    /// El Trabajador se elimina con el Proyecto cerrado y se restaura y se vuelve a asignar con él abierto: cerrar y reabrir
+    /// otra vez reactiva solo su última fila. Con las dos, el índice único de activos rechazaría la reapertura.
+    /// </summary>
+    [Fact]
+    public async Task Un_Trabajador_restaurado_y_asignado_de_nuevo_no_impide_reabrir_el_Proyecto()
+    {
+        async Task MarcarTrabajadorAsync(bool eliminado)
+        {
+            await using var siembra = ContextoDeSiembra(_propietario.Id);
+            var trabajador = await siembra.Trabajadores.IgnoreQueryFilters().SingleAsync(t => t.Id == _tecnicoDeLaEmpresaPropia);
+            if (eliminado) trabajador.MarcarComoEliminado(_administrador);
+            else trabajador.Restaurar();
+            await siembra.SaveChangesAsync();
+        }
+
+        async Task EjecutarAsync(bool cerrar)
+        {
+            await using var contexto = ContextoRuntime(_administrador, Roles.Administrador, _propietario.Id);
+            var alcance = Alcance(contexto, _administrador, Roles.Administrador, _propietario.Id);
+            var resultado = cerrar
+                ? await new CerrarProyectoCommandHandler(new ProyectoRepository(contexto), new ProyectoTecnicoRepository(contexto), alcance, contexto)
+                    .Handle(new CerrarProyectoCommand(_proyectoA, Inicio.AddDays(30)), CancellationToken.None)
+                : await new ReabrirProyectoCommandHandler(new ProyectoRepository(contexto), new ProyectoTecnicoRepository(contexto), alcance, contexto)
+                    .Handle(new ReabrirProyectoCommand(_proyectoA), CancellationToken.None);
+            resultado.EsExitoso.Should().BeTrue();
+        }
+
+        await EjecutarAsync(cerrar: true);
+        await MarcarTrabajadorAsync(eliminado: true);
+        await EjecutarAsync(cerrar: false);
+        await MarcarTrabajadorAsync(eliminado: false);
+        await using (var siembra = ContextoDeSiembra(_propietario.Id))
+        {
+            siembra.ProyectosTecnicos.Add(new ProyectoTecnico(_proyectoA, _tecnicoDeLaEmpresaPropia, Inicio.AddDays(40)));
+            await siembra.SaveChangesAsync();
+        }
+        await EjecutarAsync(cerrar: true);
+        await EjecutarAsync(cerrar: false);
+
+        await using var lectura = ContextoDeSiembra(_propietario.Id);
+        (await lectura.ProyectosTecnicos.AsNoTracking()
+            .Where(pt => pt.ProyectoId == _proyectoA && pt.TrabajadorId == _tecnicoDeLaEmpresaPropia && pt.FechaBaja == null)
+            .Select(pt => pt.FechaAlta).ToListAsync())
+            .Should().Equal(Inicio.AddDays(40));
+    }
+
+    /// <summary>
+    /// El contexto del circuito ya tenía rastreados a los técnicos cuando otra persona dio de baja a uno; además, el
+    /// Trabajador de otro está eliminado. El cierre respeta la baja ajena y no deja a ninguno activo.
+    /// </summary>
+    [Fact]
+    public async Task Cerrar_relee_lo_rastreado_y_alcanza_al_tecnico_de_un_Trabajador_eliminado()
+    {
+        await using var contexto = ContextoRuntime(_administrador, Roles.Administrador, _propietario.Id);
+        (await contexto.ProyectosTecnicos.Where(pt => pt.ProyectoId == _proyectoA).ToListAsync()).Should().HaveCount(3);
+
+        var bajaAjena = Inicio.AddDays(4);
+        var altaCorregida = Inicio.AddDays(35);
+        await using (var otra = ContextoDeSiembra(_propietario.Id))
+        {
+            (await otra.ProyectosTecnicos.SingleAsync(pt => pt.ProyectoId == _proyectoA && pt.TrabajadorId == _tecnicoDeLaEmpresaPropia))
+                .DarDeBaja(bajaAjena);
+            (await otra.Trabajadores.SingleAsync(t => t.Id == _tecnicoDeSubcontrataSinAsignacion)).MarcarComoEliminado(_administrador);
+            await otra.SaveChangesAsync();
+            await otra.ProyectosTecnicos
+                .Where(pt => pt.ProyectoId == _proyectoA && pt.TrabajadorId == _tecnicoDeSubcontrataAsignadoAOtroCliente)
+                .ExecuteUpdateAsync(c => c.SetProperty(pt => pt.FechaAlta, altaCorregida));
+        }
+
+        (await new CerrarProyectoCommandHandler(new ProyectoRepository(contexto), new ProyectoTecnicoRepository(contexto),
+                Alcance(contexto, _administrador, Roles.Administrador, _propietario.Id), contexto)
+            .Handle(new CerrarProyectoCommand(_proyectoA, Inicio.AddDays(30)), CancellationToken.None)).EsExitoso.Should().BeTrue();
+
+        await using var lectura = ContextoDeSiembra(_propietario.Id);
+        var bajas = await lectura.ProyectosTecnicos.AsNoTracking().Where(pt => pt.ProyectoId == _proyectoA)
+            .ToDictionaryAsync(pt => pt.TrabajadorId, pt => pt.FechaBaja);
+        bajas[_tecnicoDeLaEmpresaPropia].Should().Be(bajaAjena);
+        bajas[_tecnicoDeSubcontrataSinAsignacion].Should().Be(Inicio.AddDays(30));
+        bajas[_tecnicoDeSubcontrataAsignadoAOtroCliente].Should().Be(altaCorregida, "la baja se calcula con el alta vigente, no con la rastreada");
+    }
+
+    /// <summary>
+    /// El contexto de quien reabre rastreaba a los técnicos activos y el Proyecto lo cerró otra persona. Además hay dos bajas
+    /// del cierre del mismo Trabajador: vuelve solo la de alta más reciente.
+    /// </summary>
+    [Fact]
+    public async Task Reabrir_relee_lo_rastreado_y_devuelve_una_sola_fila_por_Trabajador()
+    {
+        await using var contexto = ContextoRuntime(_administrador, Roles.Administrador, _propietario.Id);
+        (await contexto.ProyectosTecnicos.Where(pt => pt.ProyectoId == _proyectoA).ToListAsync()).Should().HaveCount(3);
+
+        var cierre = Inicio.AddDays(30);
+        await using (var otra = ContextoDeSiembra(_propietario.Id))
+        {
+            (await otra.Proyectos.SingleAsync(p => p.Id == _proyectoA)).Cerrar(cierre);
+            foreach (var tecnico in await otra.ProyectosTecnicos.Where(pt => pt.ProyectoId == _proyectoA).ToListAsync())
+                tecnico.DarDeBajaPorCierre(cierre, MotivoBajaProyectoTecnico.CierreDelProyecto);
+            var repetida = new ProyectoTecnico(_proyectoA, _tecnicoDeLaEmpresaPropia, Inicio.AddDays(10));
+            repetida.DarDeBajaPorCierre(cierre, MotivoBajaProyectoTecnico.CierreDelProyecto);
+            otra.ProyectosTecnicos.Add(repetida);
+            await otra.SaveChangesAsync();
+        }
+
+        (await new ReabrirProyectoCommandHandler(new ProyectoRepository(contexto), new ProyectoTecnicoRepository(contexto),
+                Alcance(contexto, _administrador, Roles.Administrador, _propietario.Id), contexto)
+            .Handle(new ReabrirProyectoCommand(_proyectoA), CancellationToken.None)).EsExitoso.Should().BeTrue();
+
+        await using var lectura = ContextoDeSiembra(_propietario.Id);
+        var activas = await lectura.ProyectosTecnicos.AsNoTracking()
+            .Where(pt => pt.ProyectoId == _proyectoA && pt.FechaBaja == null).ToListAsync();
+        activas.Select(pt => pt.TrabajadorId).Should().BeEquivalentTo(LosTresTecnicos);
+        activas.Single(pt => pt.TrabajadorId == _tecnicoDeLaEmpresaPropia).FechaAlta.Should().Be(Inicio.AddDays(10));
     }
 
     // ── Arnés ─────────────────────────────────────────────────────────────

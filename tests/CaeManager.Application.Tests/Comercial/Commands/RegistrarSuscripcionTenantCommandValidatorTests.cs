@@ -19,7 +19,7 @@ public class RegistrarSuscripcionTenantCommandValidatorTests
     [Fact]
     public void Acepta_un_id_con_el_prefijo_sub_()
     {
-        var resultado = _validator.Validate(new RegistrarSuscripcionTenantCommand(Guid.NewGuid(), "sub_123"));
+        var resultado = _validator.Validate(new RegistrarSuscripcionTenantCommand(Guid.NewGuid(), "sub_123", null));
 
         resultado.IsValid.Should().BeTrue();
     }
@@ -30,7 +30,7 @@ public class RegistrarSuscripcionTenantCommandValidatorTests
     [InlineData("SUB_123")]
     public void Rechaza_un_id_sin_el_prefijo_sub_(string idSinPrefijo)
     {
-        var resultado = _validator.Validate(new RegistrarSuscripcionTenantCommand(Guid.NewGuid(), idSinPrefijo));
+        var resultado = _validator.Validate(new RegistrarSuscripcionTenantCommand(Guid.NewGuid(), idSinPrefijo, null));
 
         resultado.IsValid.Should().BeFalse();
         resultado.Errors.Should().Contain(e => e.PropertyName == nameof(RegistrarSuscripcionTenantCommand.StripeSubscriptionId));
@@ -39,7 +39,7 @@ public class RegistrarSuscripcionTenantCommandValidatorTests
     [Fact]
     public void Un_id_vacio_falla_por_NotEmpty_sin_lanzar_por_el_chequeo_de_prefijo()
     {
-        var resultado = _validator.Validate(new RegistrarSuscripcionTenantCommand(Guid.NewGuid(), ""));
+        var resultado = _validator.Validate(new RegistrarSuscripcionTenantCommand(Guid.NewGuid(), "", null));
 
         resultado.IsValid.Should().BeFalse();
     }

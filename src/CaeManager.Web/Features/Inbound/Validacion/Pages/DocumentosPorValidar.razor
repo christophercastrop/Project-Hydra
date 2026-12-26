@@ -29,7 +29,7 @@
     @* El aviso de Deshacer vive fuera de las ramas de carga: recargar la cola tras el lote no lo destruye ni reinicia sus 10 s. *@
     @if (_loteHecho is { } hecho)
     {
-        <AvisoDeshacer @key="hecho.LoteId" Mensaje="@TextoLoteValidado(hecho.Documentos)"
+        <AvisoDeshacer @key="hecho.LoteId" @ref="_avisoLote" Mensaje="@TextoLoteValidado(hecho.Documentos)"
                        Detalle="@TextosValidacion["DetalleLoteValidado", hecho.ParaRevision]"
                        OnDeshacer="DeshacerLoteAsync" OnVencido="CerrarAvisoLote" />
     }

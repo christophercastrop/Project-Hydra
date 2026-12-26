@@ -75,8 +75,9 @@ public class Proyecto : EntidadBase
     /// los cuentan: el resumen de facturación por Cliente empresarial y la facturación estimada del catálogo de KPI.
     ///
     /// <para>
-    /// Una obra cuenta en todos los meses hasta el de su cierre, ese incluido, aunque sus técnicos sigan sin fecha de baja;
-    /// desde el mes siguiente ya no. Reabrirla borra la fecha de cierre y vuelve a contar. Un Proyecto de tipo Evento no se
+    /// Una obra cuenta en todos los meses hasta el de su cierre, ese incluido, aunque sus técnicos sigan sin fecha de baja
+    /// (las cerradas antes de que el cierre los diera de baja); desde el mes siguiente ya no. Reabrirla borra la fecha de
+    /// cierre y vuelve a contar. Un Proyecto de tipo Evento no se
     /// factura (decisión de producto de 2026-10-15).
     /// </para>
     /// </summary>
@@ -152,7 +153,8 @@ public class Proyecto : EntidadBase
     /// prevista de <paramref name="hoy"/> o posterior: con la fecha ya pasada, el cierre automático
     /// (<see cref="CerrarEventoTerminado"/>) lo volvería a cerrar en su siguiente pase. La nueva fecha llega en el mismo
     /// paso (<paramref name="nuevaFechaFinPrevista"/>, solo para eventos) o se cambia antes editando el proyecto cerrado.
-    /// Los participantes dados de baja por el cierre no se reactivan: se vuelven a asignar.
+    /// Los participantes dados de baja por el cierre automático no se reactivan: se vuelven a asignar. Los técnicos que dio
+    /// de baja el cierre a mano sí vuelven a estar activos (<see cref="MotivoBajaProyectoTecnico.CierreDelProyecto"/>).
     /// </summary>
     public void Reabrir(DateOnly hoy, DateOnly? nuevaFechaFinPrevista = null)
     {

@@ -20,14 +20,19 @@ public class ResolverDeteccionNuevoCommandHandler(
     IDeteccionTrabajadorRepository deteccionRepositorio,
     ITrabajadorRepository trabajadorRepositorio,
     IAlcanceDatosService alcanceDatos,
+    ITransaccionDeComando transaccion,
     IUnitOfWork unitOfWork)
     : IRequestHandler<ResolverDeteccionNuevoCommand, Result>
 {
     private const string MensajeDuplicado = "Ya existe un trabajador con este DNI — revisa el listado de trabajadores.";
 
-    public async Task<Result> Handle(ResolverDeteccionNuevoCommand request, CancellationToken cancellationToken)
+    // En una transacción que bloquea la detección y su Documento, como ResolverDeteccionAusenteCommandHandler.
+    public Task<Result> Handle(ResolverDeteccionNuevoCommand request, CancellationToken cancellationToken) =>
+        transaccion.EjecutarAsync(ct => ResolverAsync(request, ct), cancellationToken);
+
+    private async Task<Result> ResolverAsync(ResolverDeteccionNuevoCommand request, CancellationToken cancellationToken)
     {
-        var deteccion = await deteccionRepositorio.ObtenerPorIdAsync(request.DeteccionId, cancellationToken);
+        var deteccion = await deteccionRepositorio.ObtenerParaResolverAsync(request.DeteccionId, cancellationToken);
         if (deteccion is null || deteccion.Tipo != TipoDeteccion.Nuevo)
             return Result.Fallo(Error.Crear("Deteccion.NoEncontrada", "No encontramos esta detección."));
 

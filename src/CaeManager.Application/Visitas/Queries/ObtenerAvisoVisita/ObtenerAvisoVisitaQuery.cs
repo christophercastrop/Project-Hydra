@@ -6,6 +6,7 @@ using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Application.Trabajadores;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Common;
+using CaeManager.Domain.Trabajadores;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 
@@ -109,13 +110,26 @@ public class ObtenerAvisoVisitaQueryHandler(
         Guid visitaId,
         CancellationToken cancellationToken)
     {
+        return await Nombrar(DeLaVisita(visitasContext, trabajadoresContext, visitaId), empresasContext, cancellationToken);
+    }
+
+    /// <summary>Los Trabajadores vinculados a la Visita.</summary>
+    internal static IQueryable<Trabajador> DeLaVisita(
+        IVisitasQueryContext visitasContext, ITrabajadoresQueryContext trabajadoresContext, Guid visitaId)
+    {
         var trabajadorIds = visitasContext.VisitasTrabajadores
             .Where(vt => vt.VisitaId == visitaId)
             .Select(vt => vt.TrabajadorId);
 
+        return trabajadoresContext.Trabajadores.Where(t => trabajadorIds.Contains(t.Id));
+    }
+
+    /// <summary>Nombre y razón social de cada uno, por apellidos.</summary>
+    internal static async Task<IReadOnlyList<TrabajadorAvisoVisita>> Nombrar(
+        IQueryable<Trabajador> trabajadores, IEmpresasQueryContext empresasContext, CancellationToken cancellationToken)
+    {
         return await (
-            from trabajador in trabajadoresContext.Trabajadores
-            where trabajadorIds.Contains(trabajador.Id)
+            from trabajador in trabajadores
             join empresa in empresasContext.Empresas on trabajador.EmpresaId equals empresa.Id into empresasCoincidentes
             from empresa in empresasCoincidentes.DefaultIfEmpty()
             join subcontrata in empresasContext.Empresas on trabajador.SubcontrataId equals subcontrata.Id into subcontratasCoincidentes

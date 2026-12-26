@@ -1,4 +1,5 @@
 using CaeManager.Application.Common;
+using CaeManager.Application.Empresas;
 using CaeManager.Application.Vehiculos.Commands.CrearVehiculo;
 using CaeManager.Application.Vehiculos.Commands.EditarVehiculo;
 using CaeManager.Domain.Common;
@@ -114,8 +115,14 @@ public class MatriculaEnPapeleraTests : IAsyncLifetime
         var alcance = new AlcanceDatosServiceFalso(
             empresaIds: [_empresa], subcontrataIds: [], vehiculoIds: [_editado], empresaIdsParaGestion: [_empresa]);
         if (!edicion)
-            return await new CrearVehiculoCommandHandler(repositorio, contexto, alcance, contexto).Handle(
-                new CrearVehiculoCommand(_empresa, null, "Furgoneta", "Transit", matricula), CancellationToken.None);
+        {
+            // Con el candado y la transacción reales: tras el choque del índice, PostgreSQL no admite más consultas en ella.
+            var actual = new TenantActualAmbiental { TenantId = _tenant };
+            var limite = new LimiteEmpresaPropia(contexto, actual, new AlertaOperativaInerte(),
+                new CandadoEmpresaPropia(contexto, new TransaccionDeComando(contexto), actual));
+            return await new CrearVehiculoCommandHandler(repositorio, contexto, alcance, contexto, limite, new InvalidadorAlcanceInerte())
+                .Handle(new CrearVehiculoCommand(_empresa, null, "Furgoneta", "Transit", matricula), CancellationToken.None);
+        }
 
         var version = await contexto.Vehiculos.Where(v => v.Id == _editado).Select(v => v.Version).SingleAsync();
         return await new EditarVehiculoCommandHandler(repositorio, alcance, contexto).Handle(
@@ -162,16 +169,16 @@ public class MatriculaEnPapeleraTests : IAsyncLifetime
         public Task<bool> ExisteConMatriculaAsync(string numeroPlaca, Guid? excluirId = null, CancellationToken cancellationToken = default) =>
             interior.ExisteConMatriculaAsync(numeroPlaca, excluirId, cancellationToken);
 
-        public async Task<PertenenciaVehiculoEnPapelera?> ObtenerPertenenciaEnPapeleraAsync(
+        public async Task<VehiculoEnPapelera?> ObtenerEnPapeleraAsync(
             string numeroPlaca, CancellationToken cancellationToken = default)
         {
-            var pertenencia = await interior.ObtenerPertenenciaEnPapeleraAsync(numeroPlaca, cancellationToken);
+            var eliminado = await interior.ObtenerEnPapeleraAsync(numeroPlaca, cancellationToken);
             if (!_hecha)
             {
                 _hecha = true;
                 await otraOperacion();
             }
-            return pertenencia;
+            return eliminado;
         }
 
         public void Agregar(Vehiculo vehiculo) => interior.Agregar(vehiculo);

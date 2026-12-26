@@ -224,7 +224,7 @@ strong.cabecera-gestor-cae-fila-nombre {
     color: var(--color-primary-700);
 }
 
-/* Pie: dónde se da o se quita acceso. Escritorio, texto con enlace; en móvil, botón de 44 px. Mismo estilo que
+/* Pie de Solicitudes de cartera. En escritorio lleva texto con enlace y en móvil un botón de 44 px. Mismo estilo que
    .ventana-contexto-pie de la ventana interactiva (VentanaContexto.razor.css): margen 4, relleno 12/16 y raya arriba. */
 .cabecera-gestor-cae-pie {
     display: block;
@@ -240,7 +240,7 @@ strong.cabecera-gestor-cae-fila-nombre {
     white-space: nowrap;
 }
 
-/* El texto del enlace de móvil («…en la ficha») solo existe en la hoja inferior. */
+/* El texto del enlace de móvil solo existe en la hoja inferior. */
 .cabecera-gestor-cae-pie-enlace-movil {
     display: none;
 }
@@ -436,7 +436,7 @@ strong.cabecera-gestor-cae-fila-nombre {
         white-space: normal;
     }
 
-    /* Pie de la hoja: solo el botón de 44 px («Dar acceso o desasignarte en la ficha»), sin el texto de escritorio. */
+    /* En el pie de la hoja solo se ve el botón de 44 px. */
     .cabecera-gestor-cae-pie {
         margin-top: var(--space-3);
         padding: 0;

@@ -46,10 +46,36 @@ public class CrearVehiculoCommandValidator : AbstractValidator<CrearVehiculoComm
 
 public class CrearVehiculoCommandHandler(
     IVehiculoRepository repositorio, IEmpresasQueryContext empresasContext, IAlcanceDatosService alcanceDatos,
-    IUnitOfWork unitOfWork)
+    IUnitOfWork unitOfWork, ILimiteEmpresaPropia empresaPropia, IInvalidadorAlcance invalidadorAlcance)
     : IRequestHandler<CrearVehiculoCommand, Result<Guid>>
 {
     public async Task<Result<Guid>> Handle(CrearVehiculoCommand request, CancellationToken cancellationToken)
+    {
+        // Bajo el mismo candado que la baja de su Empresa (BajaDeEmpresa): la que se lee activa aquí sigue activa al confirmar.
+        var vehiculoId = Guid.Empty;
+        Result resultado;
+        try
+        {
+            resultado = await empresaPropia.SerializarAsync(async ct =>
+            {
+                invalidadorAlcance.Invalidar();
+                var alta = await CrearAsync(request, ct);
+                if (alta.EsExitoso)
+                    vehiculoId = alta.Valor;
+                return alta;
+            }, cancellationToken);
+        }
+        catch (IdentidadDuplicadaException choque) when (choque.Identidad == IdentidadUnica.MatriculaVehiculo)
+        {
+            // Fuera del candado: la transacción del alta ya está deshecha y se puede volver a consultar.
+            return Result.Fallo<Guid>(await MatriculaDuplicada.TrasChoqueAsync(
+                repositorio, alcanceDatos, request.NumeroPlaca, cancellationToken));
+        }
+
+        return resultado.EsExitoso ? Result.Exito(vehiculoId) : Result.Fallo<Guid>(resultado.Error);
+    }
+
+    private async Task<Result<Guid>> CrearAsync(CrearVehiculoCommand request, CancellationToken cancellationToken)
     {
         // Verificación de Ids ajenos — ver P0-1 de Project-Hydra-Negocio/MATURITY_REVIEW.md —, y
         // Asignación de Cartera: un Vehículo nuevo es una escritura sobre la Empresa o Subcontrata a la que
@@ -73,15 +99,7 @@ public class CrearVehiculoCommandHandler(
             : Vehiculo.DeSubcontrata(request.SubcontrataId!.Value, request.Nombre, request.Modelo, request.NumeroPlaca);
 
         repositorio.Agregar(vehiculo);
-        try
-        {
-            await unitOfWork.SaveChangesAsync(cancellationToken);
-        }
-        catch (IdentidadDuplicadaException choque) when (choque.Identidad == IdentidadUnica.MatriculaVehiculo)
-        {
-            return Result.Fallo<Guid>(await MatriculaDuplicada.TrasChoqueAsync(
-                repositorio, alcanceDatos, request.NumeroPlaca, cancellationToken));
-        }
+        await unitOfWork.SaveChangesAsync(cancellationToken);
 
         return Result.Exito(vehiculo.Id);
     }

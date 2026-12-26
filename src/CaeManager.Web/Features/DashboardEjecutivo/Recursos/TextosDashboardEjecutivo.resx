@@ -138,9 +138,6 @@
   <data name="PistaResolucionPonderada" xml:space="preserve">
     <value>Ponderado por las incidencias resueltas de cada organización</value>
   </data>
-  <data name="PistaFacturacionTarifas" xml:space="preserve">
-    <value>Solo los Clientes con tarifas configuradas</value>
-  </data>
   <data name="PistaTonoInvertido" xml:space="preserve">
     <value>Tono invertido: un porcentaje alto es el problema</value>
   </data>
@@ -269,18 +266,6 @@
   </data>
   <data name="DetalleCosteIaExcedido" xml:space="preserve">
     <value>{0:F2} USD de coste estimado de IA documental (OCR más extracción) en el periodo consultado, sumando las {1} de este panel; {2} por encima de su presupuesto mensual en algún mes, contado entero.</value>
-  </data>
-  <data name="PulsoEtiquetaFacturacion" xml:space="preserve">
-    <value>Facturación estimada</value>
-  </data>
-  <data name="DetalleFacturacionPeriodo" xml:space="preserve">
-    <value>{0:F2} € de facturación estimada del periodo consultado, sumando solo los Clientes con tarifas configuradas de las {1} de este panel.</value>
-  </data>
-  <data name="DetalleFacturacionSinPermiso" xml:space="preserve">
-    <value>Los importes de facturación los ven solo Administrador y Dirección CAE.</value>
-  </data>
-  <data name="EnlaceVerFacturas" xml:space="preserve">
-    <value>Ver facturación →</value>
   </data>
   <data name="SinMedirTitulo" xml:space="preserve">
     <value>Estos indicadores aparecerán con la actividad</value>

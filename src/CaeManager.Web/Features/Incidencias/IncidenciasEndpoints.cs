@@ -60,7 +60,9 @@ public static class IncidenciasEndpoints
                 new ObtenerIncidenciasQuery(Busqueda: null, SoloSinResolver: false, Pagina: pagina, TamanoPagina: tamanoPagina),
                 cancellationToken)))
         {
-            hoja.Cell(fila, 1).Value = incidencia.CentroNombre;
+            hoja.Cell(fila, 1).Value = incidencia.CentroEliminado
+                ? textos["CentroConMarcaEliminado", incidencia.CentroNombre].Value
+                : incidencia.CentroNombre;
             hoja.Cell(fila, 2).Value = incidencia.TrabajadorNombre;
             hoja.Cell(fila, 3).Value = TextoTipo(incidencia.Tipo, textos);
             hoja.Cell(fila, 4).Value = TextoGravedad(incidencia.Gravedad, textos);

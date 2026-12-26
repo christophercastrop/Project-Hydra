@@ -107,7 +107,7 @@ public class ObtenerVehiculoPorIdQueryHandler(
 
         if (vehiculo is null) return null;
 
-        // La baja de una Empresa no da de baja sus Vehículos: la ficha sigue abriendo aunque la Empresa ya no salga.
+        // Una Empresa con Vehículos ya no se puede dar de baja, pero hay bajas anteriores a esa regla: la ficha sigue abriendo.
         var empleadorId = vehiculo.EmpresaId ?? vehiculo.SubcontrataId;
         var empleadorNombre = await empresasContext.Empresas
             .Where(e => e.Id == empleadorId).Select(e => e.RazonSocial).FirstOrDefaultAsync(cancellationToken);

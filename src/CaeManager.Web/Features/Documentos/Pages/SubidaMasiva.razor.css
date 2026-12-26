@@ -38,6 +38,7 @@
 .item-subida-masiva-badges { align-items: center; display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .item-subida-masiva-acciones { align-items: center; display: flex; flex: 0 0 auto; gap: var(--space-2); }
 .item-subida-masiva-propuesta, .ayuda-fecha-subida, .ayuda-vista-subida, .ayuda-tipo-subida, .detalle-item-subida-masiva { color: var(--color-text-muted); font: var(--font-caption); }
+.anuncios-subida-masiva { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .item-subida-masiva-error, .error-campo-subida { color: var(--color-danger-700); font: var(--font-caption); }
 .enlace-gestionar-subida { font: var(--font-label); }
 .barra-archivo-subida { align-items: center; display: flex; gap: 10px; max-width: 460px; }

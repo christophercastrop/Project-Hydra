@@ -71,14 +71,10 @@ public sealed class ServicioValidacionInboundConBackend(
     // Va en el enlace de descarga de este circuito: distingue lo que abrió esta pantalla de lo que se abrió en otra.
     private readonly Guid _apertura = Guid.NewGuid();
 
-    // Por Documento original y mientras viva el circuito: el recuerdo de AperturasValidacionInbound caduca, y sin él no se
-    // distinguiría a quien recibió un archivo de quien no pidió ninguno. Un conflicto tampoco lo borra: hasta recibir el archivo
+    // Por Documento original y mientras viva el circuito: el recuerdo de AperturasValidacionInbound caduca, y sin él habría que
+    // volver a pedir un archivo que esta pantalla ya recibió. Un conflicto tampoco lo borra: hasta recibir el archivo
     // nuevo, quien decide sigue teniendo el anterior.
     private readonly Dictionary<Guid, string> _entregadas = [];
-    private readonly HashSet<Guid> _pedidas = [];
-
-    // El Documento original de cada ficha abierta: tras un veredicto su fila ya no está, y el enlace de descarga sí.
-    private readonly Dictionary<Guid, Guid> _originales = [];
 
     // Qué decía cada veredicto registrado en este circuito, para contestar al Deshacer; no da autoridad.
     private readonly Dictionary<Guid, VeredictoValidacion> _veredictos = [];
@@ -160,7 +156,6 @@ public sealed class ServicioValidacionInboundConBackend(
             await ObtenerColaAsync(new(Localizar: id), cancellationToken);
         if (!_filas.TryGetValue(id, out var fila))
             return RespuestaValidacion<DocumentoAValidar>.Rechazada(textos["NoEncontrado"]);
-        _originales[id] = fila.DocumentoOrigenId;
         var criterio = await EnContextoAsync(() => LeerCriterioAsync(fila, cancellationToken), cancellationToken);
         return RespuestaValidacion<DocumentoAValidar>.Correcta(ADocumento(id, fila, criterio));
     }
@@ -186,31 +181,21 @@ public sealed class ServicioValidacionInboundConBackend(
     public async Task<string?> ObtenerHuellaDescargadaAsync(Guid id) =>
         _filas.TryGetValue(id, out var fila) ? await HuellaDescargadaAsync(fila) : null;
 
-    public async Task<ArchivoEntregado> ObtenerArchivoEntregadoAsync(Guid id) =>
-        _filas.TryGetValue(id, out var fila) ? await ArchivoEntregadoAsync(fila) : default;
+    public async Task<string?> ObtenerHuellaPedidaAsync(Guid id) =>
+        _filas.TryGetValue(id, out var fila) && await usuarioActual.ObtenerUsuarioActualIdAsync() is { } usuarioId
+            ? aperturas.HuellaPedida(usuarioId, _apertura, fila.DocumentoOrigenId)
+            : null;
 
-    public async Task AnotarDescargaPedidaAsync(Guid id)
-    {
-        if (!_originales.TryGetValue(id, out var documento))
-            return;
-        _pedidas.Add(documento);
-        if (await usuarioActual.ObtenerUsuarioActualIdAsync() is { } usuarioId)
-            aperturas.AnotarPedida(usuarioId, documento);
-    }
+    public async Task<string?> ObtenerHuellaEntregadaAsync(Guid id) =>
+        _filas.TryGetValue(id, out var fila) ? await HuellaEntregadaAsync(fila) : null;
 
-    private async Task<ArchivoEntregado> ArchivoEntregadoAsync(DocumentoPendienteInboundDto fila)
+    private async Task<string?> HuellaEntregadaAsync(DocumentoPendienteInboundDto fila)
     {
         var documento = fila.DocumentoOrigenId;
-        if (await usuarioActual.ObtenerUsuarioActualIdAsync() is { } usuarioId)
-        {
-            if (aperturas.Entregada(usuarioId, _apertura, documento) is { } completa)
-                _entregadas[documento] = completa;
-            else if (aperturas.Pedida(usuarioId, documento))
-                _pedidas.Add(documento);
-        }
-
-        var huella = _entregadas.GetValueOrDefault(documento);
-        return new(huella, SinTerminar: huella is null && _pedidas.Contains(documento));
+        if (await usuarioActual.ObtenerUsuarioActualIdAsync() is { } usuarioId
+            && aperturas.Entregada(usuarioId, _apertura, documento) is { } completa)
+            _entregadas[documento] = completa;
+        return _entregadas.GetValueOrDefault(documento);
     }
 
     public IDisposable AlCambiarDescarga(Action aviso) => aperturas.AlCambiar(_apertura, aviso);
@@ -374,14 +359,14 @@ public sealed class ServicioValidacionInboundConBackend(
         // La conclusión solo vale para el archivo con el que se eligió. Si después se empezó a descargar otro, se vuelve a elegir.
         if (fila.SoloConclusionAptitud && (huellaConclusion is null || huellaConclusion != await HuellaDescargadaAsync(fila)))
             return RepetirConclusion();
-        // El veredicto ordinario, igual: solo vale para el último archivo entregado a esta pantalla, si se pidió alguno.
+        // El veredicto ordinario, igual: solo vale para el último archivo que esta pantalla recibió completo.
         if (!fila.SoloConclusionAptitud)
         {
-            var entregado = await ArchivoEntregadoAsync(fila);
-            if (entregado.SinTerminar)
+            var entregada = await HuellaEntregadaAsync(fila);
+            if (entregada is null)
                 return RespuestaValidacion<VeredictoRegistrado>.Rechazada(textos["DescargaSinTerminar"]);
             // Ha llegado otro archivo y la pantalla todavía no lo sabía al decidir.
-            if (entregado.Huella != huellaVista)
+            if (entregada != huellaVista)
                 return RespuestaValidacion<VeredictoRegistrado>.Rechazada(textos["ArchivoNuevo"]);
         }
 

@@ -64,8 +64,8 @@
        una vez configurado, el login local deja de dar rol de edición a las
        cuentas del Tenant propietario declarado para el inicio con Microsoft (ver
        AzureAdOptions; las de otros Tenants
-       conservan su rol), y la nota lo dice antes de que alguien entre y no pueda
-       editar. *@
+       conservan su rol, igual que Control de acceso), y la nota lo dice antes de
+       que alguien entre y no pueda editar. *@
     @if (OpcionesAzureAd.Value.EstaConfigurado)
     {
         @* Botón de inicio de sesión con Microsoft según la guía de marca de Microsoft
@@ -82,7 +82,7 @@
             </svg>
             <span>@Textos["LoginMicrosoftIniciarSesion"]</span>
         </a>
-        <p class="acceso-nota">Con correo y contraseña, el acceso es solo de consulta.</p>
+        <p class="acceso-nota">@Textos["LoginMicrosoftNotaContrasena"]</p>
     }
 
     <p class="acceso-olvido"><a href="/cuenta/olvide-contrasena">¿Olvidaste tu contraseña?</a></p>

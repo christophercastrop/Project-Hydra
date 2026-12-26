@@ -180,6 +180,23 @@ public sealed class FirmaEnCampoSobrePdfFirmadoTests : IAsyncLifetime
         System.Text.Encoding.Latin1.GetString(unido.Contenido).Should().NotContain("/ByteRange");
     }
 
+    [Fact]
+    public async Task Un_unico_PDF_firmado_sigue_validando_despues_de_subirlo_y_guardarlo()
+    {
+        using var certificado = VerificadorFirmaPdfServiceTests.CrearCertificadoAutofirmado("CN=Firmante de prueba");
+        var firmado = VerificadorFirmaPdfServiceTests.CrearPdfFirmado(certificado);
+        var combinador = new CombinadorPdfSubida(_opciones, _turnos, _lanzador, NullLogger<CombinadorPdfSubida>.Instance);
+
+        var subido = await ConversorArchivosPdf.UnificarAsync([(firmado, "certificado.pdf")], conversorWord: null!, combinador, exigirPaginas: true);
+        var url = await ArchivoVigenteAsync(await CrearDocumentoAsync(subido.Contenido));
+
+        _almacen.Archivos[url].Should().Equal(firmado);
+        var verificacion = await VerificadorFirmaPdfServiceTests.CrearServicio([certificado]).VerificarAsync(_almacen.Archivos[url]);
+        var firma = verificacion.Valor.Firmas.Should().ContainSingle().Subject;
+        firma.Estado.Should().Be(EstadoFirmaPdf.Valida);
+        firma.CubreDocumentoCompleto.Should().BeTrue();
+    }
+
     private async Task<Guid> CrearDocumentoAsync(byte[] pdf)
     {
         await using var contexto = CrearContexto();

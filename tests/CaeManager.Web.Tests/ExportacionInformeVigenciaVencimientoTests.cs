@@ -1,19 +1,16 @@
-using System.Text;
 using CaeManager.Application.Reportes.Queries;
 using CaeManager.Domain.Documentos;
 using CaeManager.Web.Reportes;
 using ClosedXML.Excel;
 using FluentAssertions;
 using PdfSharp.Fonts;
-using PdfSharp.Pdf.Content;
-using PdfSharp.Pdf.Content.Objects;
-using PdfSharp.Pdf.IO;
+using UglyToad.PdfPig;
 
 namespace CaeManager.Web.Tests;
 
 /// <summary>
 /// Lee el CONTENIDO de un PDF o un Excel de «Informe de vigencia documental» ya generado (no solo que no falle):
-/// el PDF dibuja cada celda con un <c>Tj</c> en una fuente TrueType WinAnsi, y el Excel se abre con ClosedXML.
+/// el PDF se lee por posiciones y el Excel se abre con ClosedXML.
 /// </summary>
 public static class LectorInformeVigenciaExportado
 {
@@ -34,23 +31,32 @@ public static class LectorInformeVigenciaExportado
     {
         RegistrarFuente();
         var pdf = ConstructorInformeArchivos.PdfVigencia(informe, incluirVigentes: true);
-        Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
-        var winAnsi = Encoding.GetEncoding(1252);
+        using var documento = PdfDocument.Open(pdf);
+        documento.NumberOfPages.Should().Be(1, "este lector solo cuenta con la cabecera de la primera página");
+        var lineas = documento.GetPage(1).GetWords()
+            .GroupBy(p => Math.Round(p.Letters[0].StartBaseLine.Y))
+            .OrderByDescending(l => l.Key)
+            .SkipWhile(l => !l.Any(p => p.Text == "Estado" && Math.Round(p.Letters[0].StartBaseLine.X) == 40));
 
-        using var flujo = new MemoryStream(pdf);
-        using var documento = PdfReader.Open(flujo, PdfDocumentOpenMode.Import);
-        documento.PageCount.Should().Be(1, "este lector solo cuenta con la cabecera de la primera página");
-
-        var textos = ContentReader.ReadContent(documento.Pages[0]).OfType<COperator>()
-            .Where(o => o.OpCode.Name == "Tj")
-            .Select(o => (CString)o.Operands[0])
-            .Select(c => winAnsi.GetString(c.Value.Select(ch => (byte)ch).ToArray()))
-            .ToList();
-
-        const int columnas = 5;
-        textos.Skip(2).Take(columnas).Should().Equal(["Estado", "Trabajador", "Empresa", "Tipo de documento", "Vencimiento"],
-            "tras el título y el subtítulo va la cabecera de la tabla");
-        return textos.Skip(2 + columnas).Chunk(columnas).ToList();
+        // Las líneas de una celda están a 12 pt. La primera fila empieza 16 pt bajo la cabecera y las demás a 20 pt.
+        double[] inicios = [40, 95, 225, 345, 475];
+        var filas = new List<string[]>();
+        double anterior = double.PositiveInfinity;
+        foreach (var linea in lineas)
+        {
+            if (anterior - linea.Key > 12)
+                filas.Add(new string[inicios.Length]);
+            anterior = linea.Key;
+            foreach (var palabra in linea.OrderBy(p => p.Letters[0].StartBaseLine.X))
+            {
+                var columna = Array.FindLastIndex(inicios, x => x <= Math.Round(palabra.Letters[0].StartBaseLine.X));
+                var texto = filas[^1][columna];
+                filas[^1][columna] = string.IsNullOrEmpty(texto) ? palabra.Text : texto + " " + palabra.Text;
+            }
+        }
+        filas.Should().HaveCount(informe.Filas.Count + 1);
+        filas[0].Should().Equal(["Estado", "Trabajador", "Empresa", "Tipo de documento", "Vencimiento"]);
+        return filas.Skip(1).ToList();
     }
 
     /// <summary>La hoja «Informe» del Excel de vigencia.</summary>

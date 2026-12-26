@@ -258,7 +258,10 @@ public class VehiculosConcurrenciaTests : BunitContext
         var deFiltrosGuardados = cut.FindComponent<FiltrosGuardadosDeListado>()
             .FindComponents<DialogoConfirmacion>().Select(d => d.Instance).ToList();
         deFiltrosGuardados.Should().ContainSingle();
-        cut.FindComponents<DialogoConfirmacion>().Where(d => !deFiltrosGuardados.Contains(d.Instance))
+        // Y el del formulario de alta ofrece restaurar un vehículo eliminado: tampoco es una baja.
+        var delAlta = cut.FindComponent<DrawerFormulario>().FindComponents<DialogoConfirmacion>().Select(d => d.Instance).ToList();
+        delAlta.Should().ContainSingle().Which.Titulo.Should().Be("¿Restaurar el vehículo eliminado?");
+        cut.FindComponents<DialogoConfirmacion>().Where(d => !deFiltrosGuardados.Contains(d.Instance) && !delAlta.Contains(d.Instance))
             .Should().ContainSingle("de baja solo queda el diálogo del lote");
 
         await cut.Find("button[aria-label='Selección múltiple']").ClickAsync(new MouseEventArgs());

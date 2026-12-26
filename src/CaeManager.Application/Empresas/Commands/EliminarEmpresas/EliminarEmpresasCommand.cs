@@ -23,8 +23,8 @@ public class EliminarEmpresasCommandHandler(
     : IRequestHandler<EliminarEmpresasCommand, Result<ResultadoEliminacionLoteDto>>
 {
     public Task<Result<ResultadoEliminacionLoteDto>> Handle(EliminarEmpresasCommand request, CancellationToken cancellationToken) =>
-        BajaDeEmpresaPropia.EjecutarLoteAsync(
-            request.Ids, repositorio, empresaPropia, invalidadorAlcance, ct => EliminarAsync(request, ct), cancellationToken);
+        BajaDeEmpresa.EjecutarLoteAsync(
+            empresaPropia, invalidadorAlcance, ct => EliminarAsync(request, ct), cancellationToken);
 
     private async Task<Result<ResultadoEliminacionLoteDto>> EliminarAsync(
         EliminarEmpresasCommand request, CancellationToken cancellationToken)
@@ -56,9 +56,15 @@ public class EliminarEmpresasCommandHandler(
                 continue;
             }
 
-            if (await BajaDeEmpresaPropia.TieneCentrosAsync(empresa, repositorio, cancellationToken))
+            if (await BajaDeEmpresa.TieneCentrosAsync(empresa, repositorio, cancellationToken))
             {
                 errores.Add($"{empresa.RazonSocial}: tiene centros activos.");
+                continue;
+            }
+
+            if (await repositorio.TieneVehiculosAsync(id, cancellationToken))
+            {
+                errores.Add($"{empresa.RazonSocial}: {BajaDeEmpresa.MotivoVehiculosEnLote}");
                 continue;
             }
 

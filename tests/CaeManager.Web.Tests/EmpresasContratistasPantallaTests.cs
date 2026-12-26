@@ -21,7 +21,15 @@ public class EmpresasContratistasPantallaTests : BunitContext
     private static readonly Guid ConContrato = Guid.Parse("cccccccc-0000-0000-0000-000000000001");
     private static readonly Guid SinContrato = Guid.Parse("cccccccc-0000-0000-0000-000000000002");
 
-    private sealed class Mediador(IReadOnlyList<EmpresaContratistaListadoDto> empresas, bool vinculado, InformeCumplimientoInboundDto? informe, bool vigente, bool principal, string? centro) : IMediator
+    // La participación de ConContrato en el contrato; por defecto, dentro desde 2020.
+    private ParticipacionContratoAccesoDto _participacion =
+        new(Guid.NewGuid(), ConContrato, EstadoParticipacionContrato.Activa, new DateOnly(2020, 1, 1), null);
+
+    private EstadoContratoAcceso _estadoContrato = EstadoContratoAcceso.Activo;
+    private bool _vencidoSinCierre;
+    private DateOnly _inicioContrato = new(2020, 1, 1);
+
+    private sealed class Mediador(IReadOnlyList<EmpresaContratistaListadoDto> empresas, bool vinculado, InformeCumplimientoInboundDto? informe, bool vigente, bool principal, string? centro, ParticipacionContratoAccesoDto participacion, EstadoContratoAcceso estado, DateOnly inicio, bool vencidoSinCierre) : IMediator
     {
         public async Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
@@ -31,10 +39,10 @@ public class EmpresasContratistasPantallaTests : BunitContext
                 ObtenerListadoEmpresasContratistasQuery => (object)empresas,
                 ObtenerContratosAccesoQuery => (IReadOnlyList<ContratoAccesoDto>)
                 [
-                    new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), principal ? ConContrato : Guid.NewGuid(), new DateOnly(2020, 1, 1), new DateOnly(2099, 12, 31),
-                        null, true, vigente, null, Guid.NewGuid(), EstadoContratoAcceso.Activo, TipoContratoAcceso.Recurrente,
+                    new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), principal ? ConContrato : Guid.NewGuid(), inicio, new DateOnly(2099, 12, 31),
+                        null, true, vigente, null, Guid.NewGuid(), estado, TipoContratoAcceso.Recurrente,
                         PropiaActividadContrato.Si, 1, 10, null, null,
-                        [new ParticipacionContratoAccesoDto(Guid.NewGuid(), ConContrato, EstadoParticipacionContrato.Activa, new DateOnly(2020, 1, 1), null)], vinculado),
+                        [participacion], vinculado) { VencidoSinCierre = vencidoSinCierre },
                 ],
                 ObtenerDatosDeFilasContratoAccesoQuery q => q.ContratoIds.Select(id => new DatosFilaContratoAccesoDto(
                     id, "Montajes Moncayo S.L.", "B12345674", centro, "Logística Delta Sur S.A.")).ToList(),
@@ -66,7 +74,7 @@ public class EmpresasContratistasPantallaTests : BunitContext
         JSInterop.Mode = JSRuntimeMode.Loose;
         Services.AddLocalization();
         this.ConRolDeEscritura();
-        Services.AddScoped<IMediator>(_ => new Mediador(empresas, vinculado, informe, vigente, principal, centro));
+        Services.AddScoped<IMediator>(_ => new Mediador(empresas, vinculado, informe, vigente, principal, centro, _participacion, _estadoContrato, _inicioContrato, _vencidoSinCierre));
         Services.AddScoped<ResolutorContratosAcceso>();
         Services.AddScoped<CaeManager.Web.Components.DesignSystem.ToastService>();
         Services.AddScoped<CaeManager.Application.Common.ITenantActual>(_ => new SeleccionEmpresaGestionadaDePrueba());
@@ -148,10 +156,102 @@ public class EmpresasContratistasPantallaTests : BunitContext
         var cut = Pintar();
 
         await cut.FindAll("button").First(b => b.TextContent.Contains("Dar de alta Empresa contratista")).ClickAsync(new MouseEventArgs());
-        await cut.FindAll("button").First(b => b.TextContent.Trim() == "Dar de alta").ClickAsync(new MouseEventArgs());
+        await cut.Find("[role=dialog]").QuerySelectorAll("button").Single(b => b.TextContent.Trim() == "Dar de alta Empresa contratista")
+            .ClickAsync(new MouseEventArgs());
 
         cut.WaitForAssertion(() => cut.Find("[data-pieza=alta-empresa-actividad] .campo-mensaje-error").Should().NotBeNull());
         cut.Find("[data-pieza=alta-empresa-spa] .campo-mensaje-error").Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task El_nombre_abre_la_ficha_con_sus_contratos_de_acceso()
+    {
+        var cut = Pintar(Empresa(ConContrato, "Montajes Moncayo S.L."));
+        cut.WaitForAssertion(() => cut.FindAll("tr[data-empresa]").Should().HaveCount(1));
+        cut.Find("tr[data-empresa]").TextContent.Should().Contain("1 contrato");
+
+        await cut.Find("tr[data-empresa] button.nombre-abre-vista-rapida").ClickAsync(new MouseEventArgs());
+
+        var ficha = cut.Find("[role=dialog]");
+        ficha.QuerySelector("[data-pieza=ficha-empresa-contratista]")!.TextContent.Should().Contain("B12345674").And.Contain("No tiene SPA");
+        ficha.QuerySelector("[data-pieza=fila]")!.TextContent.Should()
+            .Contain("Planta Zaragoza Norte").And.Contain("Del ").And.Contain("Activo");
+        ficha.TextContent.Should().NotContain("Solo consulta");
+    }
+
+    [Theory]
+    [InlineData(EstadoParticipacionContrato.Retirada, 2020, "Retirada")]
+    [InlineData(EstadoParticipacionContrato.Anulada, 2020, "Anulada")]
+    [InlineData(EstadoParticipacionContrato.Activa, 2098, "Futura")]
+    public async Task La_ficha_no_presenta_como_activo_un_contrato_en_el_que_la_Empresa_no_esta(
+        EstadoParticipacionContrato estado, int alta, string etiqueta)
+    {
+        _participacion = _participacion with { Estado = estado, FechaAlta = new DateOnly(alta, 1, 1) };
+        var cut = Pintar(Empresa(ConContrato, "Montajes Moncayo S.L."));
+        cut.WaitForAssertion(() => cut.FindAll("tr[data-empresa]").Should().HaveCount(1));
+
+        await cut.Find("tr[data-empresa] button.nombre-abre-vista-rapida").ClickAsync(new MouseEventArgs());
+
+        cut.Find("[role=dialog] [data-pieza=fila]").TextContent.Should().Contain(etiqueta).And.NotContain("Activo");
+    }
+
+    [Theory]
+    [InlineData(EstadoContratoAcceso.PendienteDeConfirmar, 2098, 2098, "Pendiente de confirmar")]
+    [InlineData(EstadoContratoAcceso.Rechazado, 2098, 2098, "Rechazado")]
+    [InlineData(EstadoContratoAcceso.Cancelado, 2098, 2098, "Cancelado")]
+    [InlineData(EstadoContratoAcceso.PendienteDeConfirmar, 2020, 2098, "Pendiente de confirmar")]
+    [InlineData(EstadoContratoAcceso.Activo, 2098, 2098, "Activo")]
+    public async Task La_ficha_dice_el_estado_del_contrato_aunque_la_participacion_aun_no_haya_empezado(
+        EstadoContratoAcceso estado, int inicio, int alta, string etiqueta)
+    {
+        _estadoContrato = estado;
+        _inicioContrato = new DateOnly(inicio, 1, 1);
+        _participacion = _participacion with { FechaAlta = new DateOnly(alta, 1, 1) };
+        var cut = Pintar(Empresa(ConContrato, "Montajes Moncayo S.L."));
+        cut.WaitForAssertion(() => cut.FindAll("tr[data-empresa]").Should().HaveCount(1));
+
+        await cut.Find("tr[data-empresa] button.nombre-abre-vista-rapida").ClickAsync(new MouseEventArgs());
+
+        cut.Find("[role=dialog] [data-pieza=fila]").TextContent.Should().Contain(etiqueta).And.NotContain("Futura");
+    }
+
+    [Theory]
+    [InlineData(true, "Activo · Fin superado sin cerrar", "badge-advertencia")]
+    [InlineData(false, "Activo", "badge-exito")]
+    public async Task La_ficha_avisa_de_un_contrato_abierto_con_el_fin_ya_pasado(bool vencido, string etiqueta, string tono)
+    {
+        _vencidoSinCierre = vencido;
+        var cut = Pintar(Empresa(ConContrato, "Montajes Moncayo S.L."));
+        cut.WaitForAssertion(() => cut.FindAll("tr[data-empresa]").Should().HaveCount(1));
+
+        await cut.Find("tr[data-empresa] button.nombre-abre-vista-rapida").ClickAsync(new MouseEventArgs());
+
+        var estado = cut.Find("[role=dialog] [data-pieza=fila] .badge");
+        estado.TextContent.Trim().Should().Be(etiqueta);
+        estado.ClassList.Should().Contain(tono);
+    }
+
+    [Fact]
+    public void Sin_contratos_en_vigor_la_celda_dice_Ninguno_con_su_rotulo_para_movil()
+    {
+        var cut = Pintar(Empresa(SinContrato, "Pinturas Ebro S.L."));
+        cut.WaitForAssertion(() => cut.FindAll("tr[data-empresa]").Should().HaveCount(1));
+
+        var celda = cut.Find("tr[data-empresa] td[data-rotulo='Contratos en vigor']");
+        celda.TextContent.Trim().Should().Be("Ninguno");
+    }
+    // En móvil la fila se recoloca como ficha (ListasInboundEnMovilCssTests): el CSS se apoya en estas clases y rótulos.
+    [Fact]
+    public async Task La_fila_marca_la_celda_del_boton_de_ficha_y_rotula_las_cifras_sin_cabecera()
+    {
+        var cut = Pintar(Empresa(ConContrato, "Montajes Moncayo S.L."));
+        cut.WaitForAssertion(() => cut.FindAll("tr[data-empresa]").Should().HaveCount(1));
+
+        cut.Find("table").ClassList.Should().Contain("ec-tabla");
+        cut.FindAll("tr[data-empresa] td[data-rotulo]").Select(td => td.GetAttribute("data-rotulo"))
+            .Should().Equal("Trabajadores", "Cumplimiento", "Estado documental");
+        await cut.Find("tr[data-empresa] td.ec-ficha button").ClickAsync(new MouseEventArgs());
+        cut.Find("[role=dialog] [data-pieza=ficha-empresa-contratista]").Should().NotBeNull();
     }
 
     [Fact]

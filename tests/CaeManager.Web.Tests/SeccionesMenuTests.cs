@@ -146,11 +146,11 @@ public class CatalogoSeccionesMenuTests
     // --- «Configuración» de la validación de contratistas: panel lateral -----------------------------
 
     [Theory]
-    [InlineData(Roles.Administrador, "configuracion-requisitos configuracion-contratos configuracion-trabajadores configuracion-centros configuracion-usuarios")]
-    [InlineData(Roles.DireccionCae, "configuracion-requisitos configuracion-contratos configuracion-trabajadores configuracion-centros configuracion-usuarios")]
-    [InlineData(Roles.CoordinadorCae, "configuracion-requisitos configuracion-contratos configuracion-trabajadores configuracion-centros configuracion-usuarios")]
-    [InlineData(Roles.GestorCae, "configuracion-requisitos configuracion-contratos configuracion-trabajadores configuracion-centros")]
-    [InlineData(Roles.Consulta, "configuracion-contratos configuracion-centros")]
+    [InlineData(Roles.Administrador, "configuracion-requisitos configuracion-contratos configuracion-trabajadores configuracion-centros configuracion-empresas-contratistas configuracion-usuarios")]
+    [InlineData(Roles.DireccionCae, "configuracion-requisitos configuracion-contratos configuracion-trabajadores configuracion-centros configuracion-empresas-contratistas configuracion-usuarios")]
+    [InlineData(Roles.CoordinadorCae, "configuracion-requisitos configuracion-contratos configuracion-trabajadores configuracion-centros configuracion-empresas-contratistas configuracion-usuarios")]
+    [InlineData(Roles.GestorCae, "configuracion-requisitos configuracion-contratos configuracion-trabajadores configuracion-centros configuracion-empresas-contratistas")]
+    [InlineData(Roles.Consulta, "configuracion-contratos configuracion-centros configuracion-empresas-contratistas")]
     public void Configuracion_ofrece_a_cada_rol_solo_los_apartados_cuya_pantalla_le_abre(string rol, string esperados)
     {
         var seccion = CatalogoSeccionesMenu.Resolver("inbound/centros", null, Contexto(rol));
@@ -178,6 +178,7 @@ public class CatalogoSeccionesMenuTests
     [InlineData("configuracion-contratos", typeof(Features.Inbound.ContratosAcceso.Pages.ContratosAccesoLista))]
     [InlineData("configuracion-trabajadores", typeof(Features.Inbound.TrabajadoresContratistas.Pages.TrabajadoresContratistas))]
     [InlineData("configuracion-centros", typeof(Features.Inbound.CentroInbound.Pages.CentrosInbound))]
+    [InlineData("configuracion-empresas-contratistas", typeof(Features.Inbound.EmpresaContratista.Pages.EmpresasContratistas))]
     [InlineData("configuracion-usuarios", typeof(Features.Usuarios.Pages.Usuarios))]
     public void Los_roles_de_cada_pestana_son_exactamente_los_del_Authorize_de_su_pantalla(string id, Type pagina)
     {
@@ -185,6 +186,23 @@ public class CatalogoSeccionesMenuTests
 
         RolesDe(pestana.Roles).Should().Equal(RolesDe(pagina),
             "la pestaña no puede ofrecer lo que la pantalla niega ni esconder lo que permite");
+    }
+
+    [Theory]
+    [InlineData("inbound-config-requisitos", "configuracion-requisitos")]
+    [InlineData("inbound-config-contratos", "configuracion-contratos")]
+    [InlineData("inbound-config-centros", "configuracion-centros")]
+    [InlineData("inbound-config-empresas-contratistas", "configuracion-empresas-contratistas")]
+    public void La_lupa_ofrece_cada_apartado_de_Configuracion_con_la_ruta_el_rotulo_y_los_roles_de_su_pestana(string subopcionId, string pestanaId)
+    {
+        var subopcion = CatalogoMenuLateral.Subopciones.Single(s => s.Id == subopcionId);
+        var pestana = CatalogoSeccionesMenu.Secciones.SelectMany(s => s.Pestanas).Single(p => p.Id == pestanaId);
+
+        subopcion.EnlaceId.Should().Be("inbound-configuracion");
+        subopcion.Ruta.Should().Be(pestana.Ruta);
+        subopcion.ClaveRotulo.Should().Be(pestana.ClaveRotulo);
+        foreach (var rol in Roles.Todos)
+            subopcion.Condicion!(Contexto(rol)).Should().Be(RolesDe(pestana.Roles).Contains(rol), "la lupa ofrece al rol {0} lo mismo que el panel", rol);
     }
 
     [Fact]

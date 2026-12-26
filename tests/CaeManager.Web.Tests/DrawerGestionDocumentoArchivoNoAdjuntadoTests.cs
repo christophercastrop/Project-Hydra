@@ -355,7 +355,7 @@ public class DrawerGestionDocumentoArchivoNoAdjuntadoTests : BunitContext
             InputFileContent.CreateFromBinary(archivo.Contenido, archivo.Nombre, contentType: "application/pdf"))]);
 
     private static IRenderedComponent<DialogoConfirmacion> AvisoDeFirmas(IRenderedComponent<DrawerGestionDocumento> cut) =>
-        cut.FindComponents<DialogoConfirmacion>().Single(dialogo => dialogo.Instance.TextoBotonConfirmar == "Unir igualmente");
+        cut.FindComponents<DialogoConfirmacion>().Single(dialogo => dialogo.Instance.TextoBotonConfirmar is "Unir igualmente" or "Adjuntar igualmente");
 
     private static byte[] Firmado() => HerramientasPdf.UnionSobrePdfRealTests.ConCampoDeFirma(CrearPdf());
 
@@ -522,12 +522,41 @@ public class DrawerGestionDocumentoArchivoNoAdjuntadoTests : BunitContext
         var cut = await AbrirAltaListaParaGuardarAsync();
         _almacen.Respuestas.Enqueue("blob-bueno");
 
-        SubirVarios(cut, [.. Enumerable.Range(1, cantidad).Select(n => (firmado ? Firmado() : CrearPdf(), $"archivo-{n}.pdf"))]);
+        var original = firmado ? HerramientasPdf.PdfFirmadoDePrueba.Crear() : CrearPdf();
+        SubirVarios(cut, [.. Enumerable.Range(1, cantidad).Select(n => (original, $"archivo-{n}.pdf"))]);
 
         cut.WaitForAssertion(() => _mediator.Detectados.Should().ContainSingle());
         AvisoDeFirmas(cut).Instance.Visible.Should().BeFalse();
+        if (firmado)
+            _almacen.ContenidoGuardado.Should().Equal(original, "un único PDF con una firma comprobada se guarda como llegó");
         await PulsarGuardarAsync(cut);
         _mediator.Creados.Should().ContainSingle().Which.ArchivoUrl.Should().Be("blob-bueno");
+    }
+
+    [Theory]
+    [InlineData(true, "«uno.pdf» lleva firma electrónica, pero el PDF que se guarda no la conserva")]
+    [InlineData(false, "No hemos podido comprobar si «uno.pdf» lleva firma electrónica. Si la lleva, el PDF que se guarda no la conserva.")]
+    public async Task Un_unico_PDF_cuya_firma_no_se_conserva_se_adjunta_solo_tras_confirmar_el_aviso(bool firmado, string mensaje)
+    {
+        var cut = await AbrirAltaListaParaGuardarAsync();
+        _almacen.Respuestas.Enqueue("blob-reescrito");
+        var original = firmado ? Firmado() : HerramientasPdf.UnionSobrePdfRealTests.PdfConFirmaIndeterminada();
+
+        SubirVarios(cut, (original, "uno.pdf"));
+
+        cut.WaitForAssertion(() => AvisoDeFirmas(cut).Instance.Visible.Should().BeTrue());
+        var aviso = AvisoDeFirmas(cut).Instance;
+        aviso.Titulo.Should().Be("Firma electrónica del archivo");
+        aviso.TextoBotonConfirmar.Should().Be("Adjuntar igualmente");
+        aviso.Mensaje.Should().StartWith(mensaje);
+        _almacen.ContenidoGuardado.Should().NotEqual(original);
+        await PulsarGuardarAsync(cut);
+        _mediator.Creados.Should().BeEmpty();
+
+        await cut.InvokeAsync(() => aviso.OnConfirmar.InvokeAsync());
+        await PulsarGuardarAsync(cut);
+
+        _mediator.Creados.Should().ContainSingle().Which.ArchivoUrl.Should().Be("blob-reescrito");
     }
 
     /// <summary>La detección IA es de mejor esfuerzo: sin hueco para ella, el archivo ya guardado sigue adjunto.</summary>

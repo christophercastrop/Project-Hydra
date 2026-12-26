@@ -166,7 +166,17 @@ public class VigilanciaNormativaBoeHostedService(
         }
 
         if (huboNuevos)
-            await unitOfWork.SaveChangesAsync(stoppingToken);
+        {
+            // El aviso es del catálogo global y no tiene Tenant propietario, pero su registro de auditoría sí necesita uno:
+            // el de plataforma, donde también queda la revisión de quien mantiene el catálogo. Solo decide dónde se audita,
+            // no autoriza a nadie. Sin él, o con más de uno, el ciclo falla y se publica como fallo.
+            var tenantDePlataforma = await ambito.ServiceProvider.GetRequiredService<ITenantsQueryContext>()
+                .Tenants.Where(t => t.EsPlataforma)
+                .Select(t => t.Id)
+                .SingleAsync(stoppingToken);
+            using (AmbitoTenantExplicito.Establecer(tenantDePlataforma))
+                await unitOfWork.SaveChangesAsync(stoppingToken);
+        }
 
         return publicaciones.Count;
     }

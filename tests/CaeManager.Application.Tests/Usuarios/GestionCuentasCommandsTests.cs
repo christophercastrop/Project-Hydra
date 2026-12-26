@@ -2287,6 +2287,12 @@ public partial class GestionCuentasCommandsTests
             return Task.FromResult(Result.Exito());
         }
 
+        public Task<Result> LevantarBloqueoTemporalAsync(Guid usuarioId, CancellationToken cancellationToken = default)
+        {
+            Escrituras.Add($"desbloquear:{usuarioId}");
+            return Task.FromResult(Result.Exito());
+        }
+
         public Task<Result> EliminarAsync(Guid usuarioId, CancellationToken cancellationToken = default)
         {
             Escrituras.Add($"eliminar:{usuarioId}");
