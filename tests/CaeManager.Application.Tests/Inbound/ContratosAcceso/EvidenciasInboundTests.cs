@@ -36,7 +36,7 @@ namespace CaeManager.Application.Tests.Inbound.ContratosAcceso;
 public partial class EvidenciasInboundTests
 {
     private readonly Requisitos.PlantillaRequisitosRepositorioFalso _plantillas = new();
-    private static readonly byte[] Contenido = [0x25, 0x50, 0x44, 0x46, 1, 2, 3];
+    private static readonly byte[] Contenido = [0x25, 0x50, 0x44, 0x46, 0x2D, 1, 2, 3];
 
     private readonly Guid _cliente = Guid.NewGuid();
     private readonly Guid _tenantContratista = Guid.NewGuid();
