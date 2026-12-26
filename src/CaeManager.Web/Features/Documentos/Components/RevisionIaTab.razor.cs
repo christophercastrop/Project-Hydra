@@ -1,9 +1,11 @@
 using System.Security.Claims;
+using CaeManager.Application.Common;
 using CaeManager.Application.Documentos.Commands.AceptarDeteccionesIaEnBloque;
 using CaeManager.Application.Documentos.Commands.AplicarDeteccionIaDocumento;
 using CaeManager.Application.Documentos.Commands.CorregirRevisionIaDocumento;
 using CaeManager.Application.Documentos.Commands.ResolverRevisionIaDocumento;
 using CaeManager.Application.Documentos.Queries.ObtenerRevisionesIaPendientes;
+using CaeManager.Domain.Common;
 using CaeManager.Web.Components.DesignSystem;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Authorization;
@@ -421,6 +423,28 @@ public partial class RevisionIaTab : ComponentBase, IDisposable
         await CargarAsync(silenciosa: true);
     }
 
+    /// <summary>
+    /// Lo que se está enseñando de esta revisión. Vuelve en cada Command que escribe las fechas del Documento, para que no se
+    /// decida sobre una lectura o unas fechas que otra persona ya cambió.
+    /// </summary>
+    private static VersionLecturaIa Mostrada(RevisionIaDocumentoDto revision) =>
+        new(revision.Motivo, revision.FechaEmisionDetectada, revision.FechaVencimientoDetectada, revision.VersionDocumento);
+
+    /// <summary>
+    /// Si la revisión o su Documento cambiaron desde que se enseñaron, vuelve a leer la cola: repetir con lo que hay delante
+    /// fallaría siempre. La corrección a medio escribir se cierra, porque se escribió mirando las fechas de antes.
+    /// </summary>
+    private async Task RecargarSiCambioAsync(Error error)
+    {
+        if (error.Codigo is not (ConcurrenciaOptimista.CodigoConflicto or CodigosRevisionIa.CodigoLecturaModificada))
+        {
+            return;
+        }
+
+        _correccionManualVisible = false;
+        await CargarAsync(silenciosa: true);
+    }
+
     private async Task AceptarDeteccionAsync(Guid revisionId)
     {
         if (_operacionEnCurso || _revisiones.FirstOrDefault(r => r.Id == revisionId) is not { } revision)
@@ -435,12 +459,13 @@ public partial class RevisionIaTab : ComponentBase, IDisposable
 
         try
         {
-            var resultado = await Mediator.Send(new AplicarDeteccionIaDocumentoCommand(revisionId));
+            var resultado = await Mediator.Send(new AplicarDeteccionIaDocumentoCommand(revisionId, VersionMostrada: Mostrada(revision)));
             if (resultado.EsFallido)
             {
                 if (!_dispose && generacionEntidad == _generacionEntidad)
                 {
                     ToastService.MostrarError(resultado.Error);
+                    await RecargarSiCambioAsync(resultado.Error);
                 }
 
                 return;
@@ -531,13 +556,14 @@ public partial class RevisionIaTab : ComponentBase, IDisposable
 
         try
         {
-            var resultado = await Mediator.Send(new CorregirRevisionIaDocumentoCommand(revisionId, fechaEmision));
+            var resultado = await Mediator.Send(new CorregirRevisionIaDocumentoCommand(revisionId, fechaEmision, Mostrada(revision)));
             if (resultado.EsFallido)
             {
                 _mensajeErrorCorreccion = resultado.Error.Mensaje;
                 if (!_dispose && generacionEntidad == _generacionEntidad)
                 {
                     ToastService.MostrarError(resultado.Error);
+                    await RecargarSiCambioAsync(resultado.Error);
                 }
 
                 return;
@@ -583,7 +609,8 @@ public partial class RevisionIaTab : ComponentBase, IDisposable
 
         try
         {
-            var resultado = await Mediator.Send(new AceptarDeteccionesIaEnBloqueCommand(seleccionadas.Select(r => r.Id).ToList()));
+            var resultado = await Mediator.Send(new AceptarDeteccionesIaEnBloqueCommand(
+                seleccionadas.Select(r => r.Id).ToList(), seleccionadas.ToDictionary(r => r.Id, Mostrada)));
             if (_dispose)
             {
                 return;

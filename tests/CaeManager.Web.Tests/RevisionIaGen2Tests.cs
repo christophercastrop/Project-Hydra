@@ -1,5 +1,6 @@
 using AngleSharp.Dom;
 using Bunit;
+using CaeManager.Application.Common;
 using CaeManager.Application.Documentos.Commands.AceptarDeteccionesIaEnBloque;
 using CaeManager.Application.Documentos.Commands.AplicarDeteccionIaDocumento;
 using CaeManager.Application.Documentos.Commands.CorregirRevisionIaDocumento;
@@ -263,6 +264,83 @@ public partial class RevisionIaGen2Tests : BunitContext
         espera.SetResult();
         await primera.WaitAsync(TimeSpan.FromSeconds(10));
         await segunda.WaitAsync(TimeSpan.FromSeconds(10));
+    }
+
+    private static RevisionIaDocumentoDto ConVersion(DateOnly emision) => Revision("Persona", 99, emision) with
+    {
+        FechaEmisionIntroducida = new DateOnly(2026, 8, 1),
+        FechaVencimientoDetectada = new DateOnly(2027, 9, 1),
+        VersionDocumento = Guid.NewGuid()
+    };
+
+    private static VersionLecturaIa LoQueSeEnsena(RevisionIaDocumentoDto r) =>
+        new(r.Motivo, r.FechaEmisionDetectada, r.FechaVencimientoDetectada, r.VersionDocumento);
+
+    private static async Task DecidirAsync(IRenderedComponent<RevisionIaTab> cut, string como)
+    {
+        switch (como)
+        {
+            case "aceptar":
+                await Boton(cut, "Aceptar detección").ClickAsync(new MouseEventArgs());
+                break;
+            case "corregir":
+                await Boton(cut, "Corregir a mano…").ClickAsync(new MouseEventArgs());
+                await Boton(cut, "Guardar y cerrar el aviso").ClickAsync(new MouseEventArgs());
+                break;
+            default:
+                await Boton(cut, "Confirmar todos los ≥95 % (1)").ClickAsync(new MouseEventArgs());
+                await ConfirmarBloqueAsync(cut);
+                break;
+        }
+    }
+
+    [Theory]
+    [InlineData("aceptar")]
+    [InlineData("corregir")]
+    [InlineData("en bloque")]
+    public async Task Cada_decision_envia_lo_que_se_estaba_ensenando(string como)
+    {
+        var revision = ConVersion(new DateOnly(2026, 9, 1));
+        var mediador = new MediadorFalso { Revisiones = [revision] };
+        var cut = Renderizar(mediador);
+
+        await DecidirAsync(cut, como);
+
+        var enviada = como switch
+        {
+            "aceptar" => mediador.Enviadas.OfType<AplicarDeteccionIaDocumentoCommand>().Single().VersionMostrada,
+            "corregir" => mediador.Enviadas.OfType<CorregirRevisionIaDocumentoCommand>().Single().VersionMostrada,
+            _ => mediador.Enviadas.OfType<AceptarDeteccionesIaEnBloqueCommand>().Single().VersionesMostradas![revision.Id],
+        };
+        enviada.Should().Be(LoQueSeEnsena(revision));
+    }
+
+    [Theory]
+    [InlineData("aceptar", ConcurrenciaOptimista.CodigoConflicto)]
+    [InlineData("aceptar", CodigosRevisionIa.CodigoLecturaModificada)]
+    [InlineData("corregir", ConcurrenciaOptimista.CodigoConflicto)]
+    public async Task Si_cambio_lo_que_se_ensenaba_avisa_ensena_lo_de_ahora_y_deja_decidir_otra_vez(string como, string codigo)
+    {
+        var antes = ConVersion(new DateOnly(2026, 9, 1));
+        var ahora = antes with { FechaEmisionIntroducida = new DateOnly(2026, 8, 15), VersionDocumento = Guid.NewGuid() };
+        var mediador = new MediadorFalso { Revisiones = [antes] };
+        Result Responder(VersionLecturaIa? mostrada) => mostrada == LoQueSeEnsena(ahora)
+            ? Result.Exito()
+            : Result.Fallo(Error.Crear(codigo, "Otra persona lo cambió."));
+        mediador.AlAplicar = c => Responder(c.VersionMostrada);
+        mediador.AlCorregir = c => Responder(c.VersionMostrada);
+        var cut = Renderizar(mediador);
+        if (como == "corregir")
+            await Boton(cut, "Corregir a mano…").ClickAsync(new MouseEventArgs());
+        mediador.Revisiones = [ahora];
+
+        await Boton(cut, como == "corregir" ? "Guardar y cerrar el aviso" : "Aceptar detección").ClickAsync(new MouseEventArgs());
+
+        Services.GetRequiredService<ToastService>().Mensajes.Should().ContainSingle(m => m.Mensaje.Contains("Otra persona lo cambió."));
+        cut.FindComponents<Drawer>().Should().OnlyContain(d => !d.Instance.Visible, "lo escrito se decidió mirando las fechas de antes");
+        cut.WaitForAssertion(() => Boton(cut, "Aceptar detección"));
+        await DecidirAsync(cut, como);
+        Services.GetRequiredService<ToastService>().Mensajes.Should().ContainSingle(m => m.Tono == TonoToast.Exito);
     }
 
     /// <summary>La aceptación individual sigue permitida porque el Gestor CAE tiene el motivo delante del botón.</summary>

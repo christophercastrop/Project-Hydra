@@ -71,6 +71,22 @@ public class AceptarDeteccionesIaEnBloqueCommandHandlerTests
     }
 
     [Fact]
+    public async Task Cada_comando_lleva_lo_que_se_enseno_de_su_revision()
+    {
+        var (a, b) = (Guid.NewGuid(), Guid.NewGuid());
+        var mostradas = new Dictionary<Guid, VersionLecturaIa>
+        {
+            [a] = new("Sin incidencias", new DateOnly(2026, 3, 1), null, Guid.NewGuid()),
+            [b] = new("Sin incidencias", new DateOnly(2026, 4, 1), null, Guid.NewGuid()),
+        };
+        var mediador = new MediadorFalso(_ => Result.Exito());
+
+        await Crear(mediador).Handle(new AceptarDeteccionesIaEnBloqueCommand([a, b], mostradas), CancellationToken.None);
+
+        mediador.Aplicadas.Should().HaveCount(2).And.OnlyContain(c => c.VersionMostrada == mostradas[c.RevisionId]);
+    }
+
+    [Fact]
     public async Task Un_resultado_fallido_tambien_descarta_lo_pendiente_para_no_contaminar_al_siguiente()
     {
         var a = Guid.NewGuid();

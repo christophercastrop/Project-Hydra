@@ -11,8 +11,28 @@ using Microsoft.EntityFrameworkCore;
 
 namespace CaeManager.Application.Documentos.Commands.AplicarDeteccionIaDocumento;
 
-/// <summary>Valores de la revisión pendiente mostrados al Gestor CAE al abrir la pestaña.</summary>
-public sealed record VersionLecturaIa(string Motivo, DateOnly? FechaEmisionDetectada);
+/// <summary>
+/// Lo que el Gestor CAE tenía delante al decidir: la lectura de la revisión pendiente y la versión del Documento. Con
+/// <see cref="Guid.Empty"/> el Documento no se compara (<see cref="ConcurrenciaOptimista.Verificar"/>).
+/// </summary>
+public sealed record VersionLecturaIa(
+    string Motivo, DateOnly? FechaEmisionDetectada, DateOnly? FechaVencimientoDetectada = null, Guid VersionDocumento = default)
+{
+    /// <summary>
+    /// El error si la lectura o el Documento ya no son los que se enseñaron, o <c>null</c> si se puede seguir. Aceptar o
+    /// corregir una lectura escribe las fechas del Documento, así que hacerlo desde una pantalla anterior pisaría lo que
+    /// otra persona corrigió después.
+    /// </summary>
+    internal Error? Comprobar(RevisionIaDocumento revision, Documento documento)
+    {
+        if (Motivo != revision.Motivo || FechaEmisionDetectada != revision.FechaEmisionDetectada
+            || FechaVencimientoDetectada != revision.FechaVencimientoDetectada)
+            return Error.Crear(CodigosRevisionIa.CodigoLecturaModificada,
+                "La lectura ha cambiado. Vuelve a abrir la revisión antes de aceptarla.");
+
+        return ConcurrenciaOptimista.Verificar(documento, VersionDocumento, "este documento");
+    }
+}
 
 /// <summary>
 /// Fase D ("Aceptar lo detectado por la IA"): a diferencia de
@@ -63,6 +83,7 @@ public static class CodigosRevisionIa
     public const string CodigoVigenciaARevisarIndividualmente = "RevisionIa.VigenciaARevisarIndividualmente";
     public const string CodigoAlertaARevisarIndividualmente = "RevisionIa.AlertaARevisarIndividualmente";
     public const string CodigoTitularSinCotejarARevisarIndividualmente = "RevisionIa.TitularSinCotejarARevisarIndividualmente";
+    public const string CodigoLecturaModificada = "RevisionIa.LecturaModificada";
     public const string CodigoArchivoNoDisponible = "RevisionIa.ArchivoNoDisponible";
 }
 
@@ -86,7 +107,7 @@ public class AplicarDeteccionIaDocumentoCommandHandler(
 
         // El alcance va antes que cualquier otra respuesta: una revisión fuera de la cartera del Gestor CAE responde
         // «no encontrada», sin decir si ya se gestionó, si tiene fecha o de quién es el documento.
-        var documento = await documentoRepositorio.ObtenerPorIdAsync(revision.DocumentoId, cancellationToken);
+        var documento = await documentoRepositorio.ObtenerPorIdActualizadoAsync(revision.DocumentoId, cancellationToken);
         if (documento is null)
             return Result.Fallo(Error.Crear("RevisionIa.NoEncontrada", "No encontramos esta revisión."));
 
@@ -103,18 +124,17 @@ public class AplicarDeteccionIaDocumentoCommandHandler(
         if (revision.Resuelta)
             return Result.Fallo(Error.Crear("RevisionIa.YaResuelta", "Esta revisión ya fue gestionada."));
 
-        if (request.VersionMostrada is { } mostrada &&
-            (mostrada.Motivo != revision.Motivo || mostrada.FechaEmisionDetectada != revision.FechaEmisionDetectada))
-            return Result.Fallo(Error.Crear("RevisionIa.LecturaModificada",
-                "La lectura ha cambiado. Vuelve a abrir la revisión antes de aceptarla."));
-
         if (revision.FechaEmisionDetectada is null)
             return Result.Fallo(Error.Crear(
                 "RevisionIa.SinFechaDetectada", "La IA no detectó una fecha de emisión que aplicar — corrige el documento a mano."));
 
-        // El historial es inmutable: la lectura de la IA sobre un documento que otro ya sustituyó no se aplica.
+        // El historial es inmutable: la lectura de la IA sobre un documento que otro ya sustituyó no se aplica. Antes de
+        // comparar versiones: sustituirlo también la cambia y este aviso explica mejor qué ha pasado.
         if (!DocumentoOperativo.Es(documento))
             return Result.Fallo(DocumentoEnHistorial.NuevoError());
+
+        if (request.VersionMostrada?.Comprobar(revision, documento) is { } cambiado)
+            return Result.Fallo(cambiado);
 
         if (request.SoloSinAlertaDeterminista && revision.TieneAlertaDeterminista)
             return Result.Fallo(Error.Crear(

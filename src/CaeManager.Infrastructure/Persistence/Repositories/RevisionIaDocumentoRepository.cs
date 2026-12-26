@@ -5,8 +5,8 @@ namespace CaeManager.Infrastructure.Persistence.Repositories;
 
 public class RevisionIaDocumentoRepository(CaeManagerDbContext dbContext) : IRevisionIaDocumentoRepository
 {
-    public Task<RevisionIaDocumento?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken = default) =>
-        dbContext.RevisionesIaDocumento.FirstOrDefaultAsync(r => r.Id == id, cancellationToken);
+    public async Task<RevisionIaDocumento?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken = default) =>
+        (await dbContext.ListarActualesAsync(dbContext.RevisionesIaDocumento, r => r.Id == id, cancellationToken)).FirstOrDefault();
 
     public void Agregar(RevisionIaDocumento revision) => dbContext.RevisionesIaDocumento.Add(revision);
 }

@@ -301,6 +301,7 @@ public class AceptarDeteccionesIaEnBloqueTests : IAsyncLifetime
         foreach (var (revision, tipo) in new[]
             { (automatico.Revision, _tipoAutomatico), (manual.Revision, _tipoManual), (manualConMeses.Revision, tipoManualConMeses) })
             revisiones.Single(r => r.Id == revision.Id).VigenciaLaFijaElTipo.Should().Be(tipo.FijaVigenciaDesdeLaEmision, tipo.Nombre);
+        revisiones.Single(r => r.Id == automatico.Revision.Id).VersionDocumento.Should().Be(automatico.Documento.Version, "es la que vuelve al aceptar o corregir");
         revisiones.Single(r => r.Id == automatico.Revision.Id).VigenciaLaFijaElTipo.Should().BeTrue();
         revisiones.Single(r => r.Id == manual.Revision.Id).VigenciaLaFijaElTipo.Should().BeFalse();
         revisiones.Single(r => r.Id == manualConMeses.Revision.Id).VigenciaLaFijaElTipo.Should().BeFalse();
