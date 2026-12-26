@@ -105,8 +105,8 @@ public class ObtenerReclamacionesSinRespuestaQueryHandler(
 
         var envios =
             from reclamacion in visibles
-            // F3b — ClienteId repunta contra Empresas, y EmpresaId también:
-            // el titular se une por el ancla informada, que es exactamente una.
+                // F3b — ClienteId repunta contra Empresas, y EmpresaId también:
+                // el titular se une por el ancla informada, que es exactamente una.
             join titular in empresasContext.Empresas
                 on (reclamacion.ClienteId ?? reclamacion.EmpresaId) equals titular.Id
             select new
