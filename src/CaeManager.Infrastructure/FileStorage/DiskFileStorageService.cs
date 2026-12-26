@@ -447,10 +447,25 @@ public class DiskFileStorageService : IFileStorageService
             throw new FileNotFoundException("No encontramos el archivo solicitado.", identificador);
 
         var rutaCompleta = ResolverRutaSegura(identificador, tenantPropietarioId);
-        if (rutaCompleta is null || !File.Exists(rutaCompleta))
+        if (rutaCompleta is null)
             throw new FileNotFoundException("No encontramos el archivo solicitado.");
 
-        return await AbrirReservandoAsync(rutaCompleta, identificador, tenantPropietarioId, maximoBytes, cancellationToken);
+        // Sin File.Exists: responde «no» igual si falta el archivo, si falta la carpeta o si no hay permiso. La apertura los
+        // distingue, y solo que falte el archivo es «no existe».
+        try
+        {
+            return await AbrirReservandoAsync(rutaCompleta, identificador, tenantPropietarioId, maximoBytes, cancellationToken);
+        }
+        catch (FileNotFoundException)
+        {
+            throw new FileNotFoundException("No encontramos el archivo solicitado.");
+        }
+        catch (Exception error) when (error is DirectoryNotFoundException or UnauthorizedAccessException)
+        {
+            // Quien responde a una persona lo cuenta como «no existe»: aquí queda constancia de que es del almacén.
+            _logger.LogError("El almacén no pudo abrir un archivo guardado. {Diagnostico}", DiagnosticoExcepcion.Describir(error));
+            throw;
+        }
     }
 
     /// <summary>
@@ -463,7 +478,10 @@ public class DiskFileStorageService : IFileStorageService
     private async Task<Stream> AbrirReservandoAsync(
         string ruta, string identificador, Guid tenantId, long? maximoBytes, CancellationToken cancellationToken)
     {
-        var longitud = new FileInfo(ruta).Length;
+        // Se mide abriéndolo, no con FileInfo: sin carpeta, FileInfo responde que no existe el archivo.
+        long longitud;
+        using (var medida = File.OpenHandle(ruta))
+            longitud = RandomAccess.GetLength(medida);
         if (longitud > Array.MaxLength)
             throw new InvalidOperationException("El archivo es demasiado grande para abrirse.");
         if (longitud > maximoBytes + MargenCifradoBytes)

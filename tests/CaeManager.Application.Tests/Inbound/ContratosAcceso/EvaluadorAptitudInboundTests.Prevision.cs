@@ -105,6 +105,16 @@ public partial class EvaluadorAptitudInboundTests
     }
 
     [Fact]
+    public async Task Prevision_parte_del_estado_menos_favorable_de_todos_los_contratos_asignados()
+    {
+        var pilar = PilarAcreditada();
+        (await Prever(1))!.ConAptitudHoy.Should().Be(1, "control");
+        _contratos.SembrarAsignacion(OtroContratoDelCentro(), _tenantContratista, pilar);
+
+        (await Prever(1))!.ConAptitudHoy.Should().Be(0);
+    }
+
+    [Fact]
     public async Task Prevision_respeta_el_ultimo_dia_de_tolerancia_y_cuenta_solo_la_primera_perdida()
     {
         var pilar = Guid.NewGuid();

@@ -12,6 +12,7 @@ using CaeManager.Application.Tests.TiposDocumento;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Inbound.AccesoFisico;
+using CaeManager.Domain.Inbound.ConsentimientoLectura;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
 using CaeManager.Domain.Inbound.Requisitos;
@@ -1164,6 +1165,7 @@ public class AptosHoyDelCentroTests
         public IQueryable<RegistroAcceso> RegistrosAcceso => new TestAsyncQueryable<RegistroAcceso>(new[] { entrada }.AsQueryable());
         public IQueryable<Guid> EntradasConCredencialEmitida(Guid centroId) =>
             RegistrosAcceso.Where(r => r.CentroId == centroId).Select(r => r.Id);
+        public IQueryable<DocumentoDeCredencial> DocumentosDeCredencial(IReadOnlyCollection<Guid> credencialIds) => throw new NotSupportedException();
     }
 
     [Theory]
@@ -1259,6 +1261,88 @@ public class AptosHoyDelCentroTests
         _contratos.DocumentosActuales[(_tenantContratista, persona)] = "87654321X";
         (await Consultar()).Single().Causa.Should().Be(CausaNoAptitudInbound.RequiereReemision);
         (await Contar()).Should().Be(0);
+    }
+
+    // Decisión del 2026-11-17 (P3, punto 4): manda el estado menos favorable de todos los contratos del Centro donde el Trabajador
+    // tiene la asignación confirmada, también donde aún no hay ninguna evidencia suya. Los que no cuentan no bloquean.
+    [Theory]
+    [InlineData("vigente", false)]
+    [InlineData("vigente y más antiguo", false)]
+    [InlineData("suspendido", true)]
+    [InlineData("finalizado", true)]
+    [InlineData("cancelado", true)]
+    [InlineData("no_empezado", true)]
+    [InlineData("participación retirada", true)]
+    [InlineData("asignación pendiente", true)]
+    [InlineData("asignación rechazada", true)]
+    [InlineData("asignación retirada", true)]
+    [InlineData("sin asignación", true)]
+    public async Task La_lista_la_copia_impresa_el_recuento_y_la_conciliacion_cuentan_todos_los_contratos_asignados(string segundo, bool autorizado)
+    {
+        var persona = Guid.NewGuid();
+        Dar(persona, "Pilar Sanjuán", _formacion, new DateOnly(2026, 6, 1));
+        Dar(persona, "Pilar Sanjuán", _aptitud, new DateOnly(2026, 9, 1), conclusion: ConclusionAptitud.Apto);
+        var otro = segundo is "suspendido" or "finalizado" or "cancelado" or "no_empezado" ? ContratoQueNoCuenta(segundo)
+            : ContratoDesde(segundo == "vigente y más antiguo" ? new DateOnly(2025, 6, 1) : new DateOnly(2026, 6, 1));
+        if (segundo == "participación retirada")
+        {
+            otro.AnadirParticipacion(Guid.NewGuid(), new DateOnly(2026, 6, 1));
+            otro.RetirarParticipacion(otro.EmpresaContratistaId, new DateOnly(2026, 11, 10), _usuario, Ahora.UtcDateTime);
+        }
+        if (segundo != "sin asignación")
+        {
+            var asignacion = _contratos.SembrarAsignacion(otro, _tenantContratista, persona, segundo switch
+            {
+                "asignación pendiente" => EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar,
+                "asignación rechazada" => EstadoAsignacionTrabajadorContrato.Rechazada,
+                _ => EstadoAsignacionTrabajadorContrato.Confirmada
+            });
+            if (segundo == "asignación retirada")
+                asignacion.Retirar(_usuario, Ahora.UtcDateTime);
+        }
+
+        var estado = autorizado ? EstadoAptitudInbound.Apto : EstadoAptitudInbound.NoApto;
+        var fila = (await Consultar()).Should().ContainSingle().Subject;
+        (fila.Estado, fila.ContratoAccesoId, fila.Nombre).Should().Be((estado, autorizado ? _contrato.Id : otro.Id, "Pilar Sanjuán"));
+        if (!autorizado)
+            fila.Causa.Should().Be(CausaNoAptitudInbound.SinDocumentoValidado);
+        var impresa = (await Consultar(diaImpresion: DiaDeNegocio.De(Ahora.UtcDateTime))).Should().ContainSingle().Subject;
+        (impresa.Estado, impresa.ContratoAccesoId).Should().Be((estado, _contrato.Id), "la copia cita el contrato que acredita la identidad");
+
+        using var reloj = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojFijo(Ahora));
+        (await new ContarAutorizacionesHoyQueryHandler(_contratos, new EvidenciasQueryContextFalso(_evidencias),
+            new PlantillasRequisitosQueryContextFalso(_plantillas), _tipos, new AlcanceDatosServiceFalso(), new AutorizacionInboundQuePermite(),
+            new MediatorFalso { Respuesta = true }, new TenantDelRecuento(), new CurrentUserServiceFalso(_usuario),
+            new InvalidadorAlcanceInerte()).Handle(new(), default)).Should().Be(autorizado ? 1 : 0);
+
+        var participacion = _contrato.ParticipacionVigenteDe(_tenantContratista, DiaDeNegocio.Hoy())!;
+        var entrada = RegistroAcceso.Registrar(TipoRegistroAcceso.Entrada, MedioRegistroAcceso.PorteriaWeb,
+            new(_centro, _contrato.Id, participacion.EmpresaContratistaId, participacion.Id),
+            new(Guid.NewGuid(), _tenantContratista, persona, "Pilar Sanjuán"), VeredictoRegistroAcceso.Autorizado,
+            Ahora.UtcDateTime, Ahora.UtcDateTime, _usuario, null, Guid.NewGuid());
+        var conciliacion = await new ObtenerConciliacionAccesoQueryHandler(new BitacoraConciliacion(entrada), _contratos,
+            new EvidenciasQueryContextFalso(_evidencias), new PlantillasRequisitosQueryContextFalso(_plantillas), _tipos,
+            new AlcanceDatosServiceFalso(), new AutorizacionInboundQuePermite(), new MediatorFalso { Respuesta = true },
+            new InvalidadorAlcanceInerte(), new TenantDelRecuento(), new CurrentUserServiceFalso(_usuario)).Handle(new(_centro), default);
+        conciliacion!.Incidencias.Should().HaveCount(autorizado ? 0 : 1);
+    }
+
+    [Fact]
+    public async Task Un_contrato_asignado_de_un_Cliente_empresarial_fuera_de_la_cartera_no_se_lee_ni_suma_su_Empresa()
+    {
+        var persona = Guid.NewGuid();
+        Dar(persona, "Pilar Sanjuán", _formacion, new DateOnly(2026, 6, 1));
+        Dar(persona, "Pilar Sanjuán", _aptitud, new DateOnly(2026, 9, 1), conclusion: ConclusionAptitud.Apto);
+        var ajeno = NuevoContratoDeOtroCliente();
+        _contratos.ListaContratos.Add(ajeno);
+        _contratos.SembrarAsignacion(ajeno, _tenantContratista, persona);
+        (await Consultar()).Should().ContainSingle().Which.Estado.Should().Be(EstadoAptitudInbound.NoApto, "control: con todo a la vista cuenta");
+
+        var fila = (await Consultar(new AlcanceDatosServiceFalso(tieneAccesoTotal: false, centroIdsVisibles: [_centro],
+            clienteIdsVisibles: [_cliente]))).Should().ContainSingle().Subject;
+
+        fila.Estado.Should().Be(EstadoAptitudInbound.Apto, "la autorización de lectura no cambia");
+        fila.EmpresasContratistaIds.Should().Equal(_contrato.EmpresaContratistaId);
     }
 
     private ContratoAcceso NuevoContrato(Guid empresa)

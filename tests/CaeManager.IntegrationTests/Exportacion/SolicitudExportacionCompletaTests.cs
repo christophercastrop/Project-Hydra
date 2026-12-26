@@ -858,6 +858,60 @@ public class SolicitudExportacionCompletaTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task El_barrido_de_cada_Tenant_propietario_solo_caduca_sus_solicitudes_y_limpia_su_carpeta()
+    {
+        var protector = new ProtectorContrasenaExportacion(new EphemeralDataProtectionProvider());
+        var reloj = new RelojAjustable(DateTimeOffset.UtcNow);
+        var (servicio, _) = CrearServicio(protector, reloj);
+        var temporal = $"{Guid.NewGuid():N}.zip.tmp-{Guid.NewGuid():N}";
+        var huerfano = $"{Guid.NewGuid():N}.zip";
+
+        async Task<(SolicitudExportacionCompleta Solicitud, string Zip, string Temporal, string Huerfano)> PrepararAsync(Guid tenant)
+        {
+            var id = await SembrarAsync(tenant, reloj.GetUtcNow().UtcDateTime, _ => { },
+                protector.Proteger("contrasena-de-prueba-de-limpieza"));
+            await servicio.ProcesarTenantAsync(tenant, CancellationToken.None);
+            var solicitud = await LeerAsync(tenant, id);
+            solicitud.Estado.Should().Be(EstadoSolicitudExportacionCompleta.Lista);
+            solicitud.UbicacionFichero.Should().Be(AlmacenExportacionesCompletasEnDisco.UbicacionPara(tenant, id));
+            var zip = Path.Combine(_carpetaZips, solicitud.UbicacionFichero!);
+            File.Exists(zip).Should().BeTrue();
+            var carpeta = Path.Combine(_carpetaZips, tenant.ToString("N"));
+            var tmp = Path.Combine(carpeta, temporal);
+            var sinSolicitud = Path.Combine(carpeta, huerfano);
+            foreach (var ruta in new[] { tmp, sinSolicitud })
+            {
+                await File.WriteAllTextAsync(ruta, tenant.ToString("N"));
+                File.SetLastWriteTimeUtc(ruta, reloj.GetUtcNow().UtcDateTime
+                    - GeneradorExportacionCompletaHostedService.UmbralEstancada - TimeSpan.FromHours(1));
+            }
+            return (solicitud, zip, tmp, sinSolicitud);
+        }
+
+        var a = await PrepararAsync(_tenantA);
+        var b = await PrepararAsync(_tenantB);
+        foreach (var ruta in new[] { a.Zip, a.Temporal, a.Huerfano })
+            File.Exists(ruta).Should().BeTrue("el barrido inicial del segundo Tenant propietario conserva {0}", ruta);
+        var contenidoB = await File.ReadAllBytesAsync(b.Zip);
+        contenidoB.Should().NotBeEmpty();
+        reloj.Avanzar(SolicitudExportacionCompleta.Vigencia + TimeSpan.FromMinutes(1));
+        await servicio.ProcesarTenantAsync(_tenantA, CancellationToken.None);
+
+        var caducada = await LeerAsync(_tenantA, a.Solicitud.Id);
+        caducada.Estado.Should().Be(EstadoSolicitudExportacionCompleta.Caducada);
+        caducada.UbicacionFichero.Should().BeNull();
+        foreach (var ruta in new[] { a.Zip, a.Temporal, a.Huerfano })
+            File.Exists(ruta).Should().BeFalse("el barrido ya procesó {0}", ruta);
+
+        var conservada = await LeerAsync(_tenantB, b.Solicitud.Id);
+        conservada.Estado.Should().Be(EstadoSolicitudExportacionCompleta.Lista);
+        conservada.UbicacionFichero.Should().Be(b.Solicitud.UbicacionFichero);
+        (await File.ReadAllBytesAsync(b.Zip)).Should().Equal(contenidoB);
+        foreach (var ruta in new[] { b.Temporal, b.Huerfano })
+            (await File.ReadAllTextAsync(ruta)).Should().Be(_tenantB.ToString("N"));
+    }
+
+    [Fact]
     public async Task El_barrido_borra_temporales_y_zips_huerfanos_antiguos_y_conserva_el_de_la_lista_y_lo_reciente()
     {
         var protector = new ProtectorContrasenaExportacion(new EphemeralDataProtectionProvider());

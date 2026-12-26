@@ -190,4 +190,31 @@ public class AgendaYBlindaje42SoloLecturaTests : BunitContext
         cut.FindAll("button").Select(b => b.TextContent.Trim())
             .Should().Contain(["Registrar solicitud", "Registrar respuesta"]);
     }
+
+    [Theory]
+    [InlineData(Roles.Cliente)]
+    [InlineData(Roles.Consulta)]
+    [InlineData(Roles.GestorCae)]
+    public void Quien_ve_el_historial_del_blindaje_42_puede_descargar_el_justificante_de_cada_solicitud(string rol)
+    {
+        this.ConRolDeEscritura(rol);
+        var mediador = Registrar(new MediatorFalso());
+        var conJustificante = Guid.NewGuid();
+        mediador.Historial.Add(new SolicitudCertificacionTgssDto(
+            conJustificante, new DateOnly(2026, 9, 1), new DateOnly(2026, 10, 1), ResultadoCertificacionTgss.SinDescubiertos,
+            new DateOnly(2026, 9, 10), EstadoBlindaje42.ExoneradaPorCertificacion, null, true, "evidencia.pdf"));
+        mediador.Historial.Add(new SolicitudCertificacionTgssDto(
+            Guid.NewGuid(), new DateOnly(2026, 3, 1), new DateOnly(2026, 3, 31), ResultadoCertificacionTgss.SinDescubiertos,
+            new DateOnly(2026, 3, 10), EstadoBlindaje42.ExoneradaPorCertificacion, null, false, null));
+
+        var cut = Render<DrawerBlindaje42>(p => p
+            .Add(x => x.Visible, true)
+            .Add(x => x.ClienteId, Guid.NewGuid())
+            .Add(x => x.EmpresaId, Guid.NewGuid()));
+
+        var enlace = cut.FindAll("a[href^='/blindaje42/']").Should().ContainSingle("la otra solicitud no tiene justificante").Subject;
+        enlace.GetAttribute("href").Should().Be($"/blindaje42/certificaciones/{conJustificante}/justificante");
+        enlace.GetAttribute("aria-label").Should().Contain("01/09/2026", "el nombre accesible distingue cada solicitud");
+        enlace.TextContent.Should().Be("Descargar justificante");
+    }
 }

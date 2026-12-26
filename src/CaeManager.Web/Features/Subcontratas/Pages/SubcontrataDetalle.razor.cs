@@ -226,7 +226,12 @@ public partial class SubcontrataDetalle : CaeManager.Web.Components.PaginaIntera
     {
         _gestionLeida = false;
         _errorGestion = false;
+        // En el panel se editan las relaciones: de ellas salen los nombres de la ficha y los Centros en los que se puede verificar.
+        var teniaSupervision = _supervision is not null;
         await RecargarCabeceraAsync();
+        await CargarNombresRelacionesAsync();
+        if (teniaSupervision && _detalle is not null && !EsGestionada)
+            await CargarSupervisionAsync();
         StateHasChanged();
     }
 

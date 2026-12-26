@@ -138,7 +138,8 @@ public static class DecisionesTenantTecErrores
 }
 
 /// <summary>
-/// La autoridad de los Commands del Tenant TEC de B-09b, PR 2, en este orden y antes de leer nada:
+/// La autoridad de los Commands del Tenant TEC de B-09b, PR 2, en este orden y antes de leer nada. Asignar, retirar y decidir
+/// (el par o un contrato) la repiten al final, antes de confirmar:
 /// <list type="number">
 /// <item>la capacidad ParticipanteTec de <see cref="IAutorizacionInbound"/> (DN-2);</item>
 /// <item>ninguna Sesión Privilegiada de plataforma, revalidada (<see cref="ISesionPrivilegiadaActual.RevalidarAsync"/>, que

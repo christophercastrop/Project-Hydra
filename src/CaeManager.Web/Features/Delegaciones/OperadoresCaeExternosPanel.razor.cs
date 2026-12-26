@@ -150,8 +150,9 @@ public partial class OperadoresCaeExternosPanel : ComponentBase, IDisposable
                     return;
                 }
 
-                var alta = await Mediator.Send(
-                    new CrearOperadorCaeExternoCommand(_nombre, _emailAdministrador, _nombreAdministrador));
+                // El formulario sigue editable mientras se crea: el resumen dice lo que se envió.
+                var comando = new CrearOperadorCaeExternoCommand(_nombre, _emailAdministrador, _nombreAdministrador);
+                var alta = await Mediator.Send(comando);
                 if (_desechado) return;
 
                 if (alta.EsFallido)
@@ -170,9 +171,9 @@ public partial class OperadoresCaeExternosPanel : ComponentBase, IDisposable
                     return;
                 }
                 _activacion = new ActivacionPrimerAdministrador(
-                    _nombre.Trim(),
-                    _nombreAdministrador.Trim(),
-                    _emailAdministrador.Trim(),
+                    comando.NombreTenantOperador.Trim(),
+                    comando.NombrePrimerAdministrador.Trim(),
+                    comando.EmailPrimerAdministrador.Trim(),
                     enlace);
                 ToastService.Mostrar("Operador CAE externo creado.", TonoToast.Exito);
             }

@@ -10,11 +10,21 @@ using MediatR;
 namespace CaeManager.Application.Inbound.ContratosAcceso.Informes;
 
 /// <summary>IN-35. Lectura interactiva. La cola deja la misma traza en el Tenant propietario que abrir su listado.</summary>
+/// <param name="Parte">
+/// Cada parte es una lectura aparte, con las mismas comprobaciones: contar los documentos lee la cola entera, y lo demás no espera.
+/// </param>
 [AreaDelEncargo("ContratosAcceso")]
-public sealed record ObtenerInicioInboundQuery : IRequest<InicioInboundDto?>;
+public sealed record ObtenerInicioInboundQuery(ParteInicioInbound Parte) : IRequest<InicioInboundDto?>;
+
+public enum ParteInicioInbound
+{
+    Reclamaciones,
+    DocumentosPorValidar,
+}
 
 /// <summary>
-/// Los valores nulos significan que el contador no está disponible. Cada contador de más se paga en cada visita.
+/// Los valores nulos significan que el contador no está disponible o que no es el de la parte pedida. Cada contador de más se paga
+/// en cada visita.
 /// </summary>
 public sealed record InicioInboundDto(DateOnly Dia, int? DocumentosPorValidar, ReclamacionesInicioInboundDto? Reclamaciones);
 
@@ -50,17 +60,25 @@ public sealed class ObtenerInicioInboundQueryHandler(
         var validar = await autorizacion.TieneAsync(CapacidadInbound.ValidarInbound, ct);
         int? documentos = null;
         ReclamacionesInicioInboundDto? reclamaciones = null;
-        if (validar)
+        if (validar && request.Parte == ParteInicioInbound.DocumentosPorValidar && disponibilidad.Habilitada)
         {
-            if (disponibilidad.Habilitada)
+            // Que la cola cambie mientras se cuenta no es un fallo: el Inicio dice que no tiene la cifra, sin alerta de error.
+            try
+            {
                 documentos = (await mediador.Send(new ObtenerColaValidacionInboundQuery { SinAntecedentesNiLotes = true }, ct)).Count;
+            }
+            catch (ColaValidacionCambianteException) { }
+        }
 
+        if (validar && request.Parte == ParteInicioInbound.Reclamaciones)
+        {
             var listado = await mediador.Send(new ObtenerReclamacionRequisitosInboundQuery(
                 Modo: ModoAvisosVencimientoInbound.Proximos30Dias), ct);
             if (listado is null)
                 return null;
             var pendientes = listado.EmpresasContratistas.Where(e => e.Pendientes.Count > 0)
-                .Select(e => e.EmpresaContratistaId).ToHashSet();
+                .Select(e => e.EmpresaContratistaId)
+                .Concat(listado.ComprobacionesPorReclamar.Select(c => c.EmpresaContratistaId)).ToHashSet();
             var avisos = listado.EmpresasContratistas.Where(e => e.Avisos.Count > 0)
                 .Select(e => e.EmpresaContratistaId).ToHashSet();
             reclamaciones = new(pendientes.Count, avisos.Count, pendientes.Union(avisos).Count(), listado.ParticipacionesSinValorar);

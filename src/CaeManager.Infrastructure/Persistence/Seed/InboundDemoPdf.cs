@@ -5,8 +5,8 @@ namespace CaeManager.Infrastructure.Persistence.Seed;
 
 /// <summary>
 /// El PDF de prueba que <see cref="InboundDemoSeeder"/> adjunta a cada Documento del Tenant TEC de la demo, para que el Gestor
-/// CAE del Tenant TCE pueda validarlo en directo (sin archivo, <c>RegistrarEvidenciaInboundCommand</c> devuelve
-/// <c>OriginalSinArchivo</c> y nada llega a «Apto»). Una página con una sola línea de texto, sin fuentes incrustadas, sin
+/// CAE del Tenant TCE pueda validarlo en directo (sin archivo, <c>RegistrarEvidenciaInboundCommand</c> no registra
+/// nada y nada llega a «Apto»). Una página con una sola línea de texto, sin fuentes incrustadas, sin
 /// imágenes y sin ninguna dependencia: la escritura es a mano para que no dependa del <c>FontResolver</c> que registra la
 /// aplicación al arrancar (como sí lo hace <c>PilotoOutboundPdf</c>) y salga igual en cualquier arnés.
 ///

@@ -2,6 +2,8 @@ using System.Globalization;
 using CaeManager.Application.Inbound.AccesoFisico.Bitacora;
 using CaeManager.Application.Inbound.AccesoFisico.Informes;
 using CaeManager.Domain.Common;
+using CaeManager.Web.Features.Inbound.AccesoFisico.Recursos;
+using Microsoft.Extensions.Localization;
 
 namespace CaeManager.Web.Features.Inbound.AccesoFisico;
 
@@ -66,6 +68,19 @@ public static class BitacoraIngresosUi
         Agrupacion.Centro => informe.PorCentro,
         _ => informe.PorTrabajador,
     };
+
+    /// <summary>
+    /// Las Empresas contratistas y los Centros que distinguen a un Trabajador de otro con su mismo nombre, o nulo si nadie más se
+    /// llama igual en el informe. Si coinciden también en eso, las últimas cifras de su documento. La comparten la tabla y el PDF.
+    /// </summary>
+    public static string? Procedencia(ResumenPermanenciaDto resumen, IStringLocalizer<TextosBitacoraIngresos> textos) =>
+        resumen.Procedencia is { } p
+            ? $"{Lista(p.EmpresasContratistas, textos["EmpresaNoDisponible"].Value)} · {Lista(p.Centros, textos["CentroNoDisponible"].Value)}"
+                + (p.UltimasCifrasDocumento is { } cifras ? $" · {textos["DocumentoAcabadoEn", cifras].Value}" : string.Empty)
+            : null;
+
+    private static string Lista(IReadOnlyList<string?> nombres, string noDisponible) =>
+        string.Join(", ", nombres.Select(n => n ?? noDisponible).Distinct());
 
     public static DateOnly? LeerDia(string? valor) =>
         DateOnly.TryParseExact(valor, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var dia) ? dia : null;

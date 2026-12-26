@@ -278,7 +278,7 @@
                                 @* FS-11: reactivar se ofrece a los mismos roles que cancelar; la autorización
                                    real, con el alcance de cartera, está en AutorizacionCancelacionVisita. *@
                                 <SoloConEscritura>
-                                    <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno"
+                                    <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Deshabilitado="_cargando"
                                            aria-label="@Textos["AriaReactivarVisita", context.CentroNombre, TextoFechas(context.FechaInicio, context.FechaFin)]"
                                            OnClick="() => AbrirReactivar(context.Id, context.Version, context.CentroNombre)">@Textos["AccionReactivar"]</Boton>
                                 </SoloConEscritura>
@@ -328,7 +328,7 @@
                                 <input type="checkbox" role="switch" class="visitas-interruptor" checked="@context.NotificadoCliente"
                                        title="@Textos["AyudaNotificadaSoloMarca"]"
                                        aria-label="@Textos["AriaNotificadaTitular", context.CentroNombre, TextoFechas(context.FechaInicio, context.FechaFin)]"
-                                       disabled="@(context.EstaCancelada || _marcandoNotificado.Contains(context.Id))"
+                                       disabled="@(_cargando || context.EstaCancelada || _marcandoNotificado.Contains(context.Id))"
                                        @onchange="e => AlternarNotificadoAsync(context.Id, e.Value is bool marcado && marcado, context.Version)" />
                             </Authorized>
                             <NotAuthorized>
@@ -777,6 +777,10 @@
                         <p class="visitas-aviso-destinatarios">@Textos["SolicitudAccesoCorreoPara"] @_solicitudCorreo.Destinatarios</p>
                         <p class="visitas-aviso-asunto">@_solicitudCorreo.Asunto</p>
                         <pre class="visitas-aviso-cuerpo">@_solicitudCorreo.Cuerpo</pre>
+                        @if (AvisoFueraDelPaquete(_solicitudCorreo, Textos) is { } vencidosFuera)
+                        {
+                            <p class="visitas-celda-secundaria" role="status" data-pieza="vencidos-fuera">@vencidosFuera</p>
+                        }
                         <div class="visitas-aviso-acciones">
                             <BotonCopiar Valor="@TextoSolicitudParaCopiar(_solicitudCorreo)" Etiqueta="@Textos["SolicitudAccesoCorreoEtiquetaCopiar"]" Texto="@Textos["SolicitudAccesoCorreoCopiar"]" />
                             @* Decisión del 2026-10-08: el rol Consulta conserva «Copiar solicitud»; enviar y
@@ -896,7 +900,7 @@
                 @(string.IsNullOrWhiteSpace(_detalle.MotivoCancelacion) ? Textos["DetalleCancelada"].Value : Textos["DetalleCanceladaMotivo", _detalle.MotivoCancelacion].Value)
             </span>
             <SoloConEscritura>
-                <Boton Variante="VarianteBoton.Primario" OnClick="() => AbrirReactivar(_detalle.Id, _detalle.Version, _detalle.CentroNombre)">@Textos["AccionReactivar"]</Boton>
+                <Boton Variante="VarianteBoton.Primario" Deshabilitado="_cargando" OnClick="() => AbrirReactivar(_detalle.Id, _detalle.Version, _detalle.CentroNombre)">@Textos["AccionReactivar"]</Boton>
             </SoloConEscritura>
             <Boton Variante="VarianteBoton.Secundario" OnClick="() => _detalleVisible = false">@Textos["BotonCerrar"]</Boton>
         }
@@ -908,7 +912,7 @@
                Consulta: no se le ofrecen, y el pie no queda vacío, le queda Cerrar. *@
             <AuthorizeView Roles="@CaeManager.Infrastructure.Identity.Roles.ConEscrituraCsv" Context="autorizacionPie">
                 <Authorized>
-                    <Boton Variante="VarianteBoton.Primario" Cargando="_marcandoNotificadoDetalle" OnClick="AlternarNotificadoDesdeDetalleAsync">
+                    <Boton Variante="VarianteBoton.Primario" Deshabilitado="_cargando" Cargando="_marcandoNotificadoDetalle" OnClick="AlternarNotificadoDesdeDetalleAsync">
                         @(_detalle.NotificadoCliente ? Textos["BotonQuitarMarcaNotificada"].Value : Textos["BotonMarcarNotificada"].Value)
                     </Boton>
                     <Boton Variante="VarianteBoton.Secundario" OnClick="EditarDesdeDetalleAsync">@Textos["AccionEditar"]</Boton>
@@ -950,6 +954,7 @@
     TextoBotonDescartar="@Textos["BotonVolver"]"
     VarianteConfirmar="VarianteBoton.Primario"
     EnProgreso="_reactivando"
+    ConfirmarDeshabilitado="_cargando"
     OnConfirmar="ConfirmarReactivarAsync">
     <CampoTextarea Etiqueta="@Textos["EtiquetaMotivoOpcional"]" Valor="@_motivoReactivacion" ValorChanged="v => _motivoReactivacion = v" Filas="2" />
 </DialogoConfirmacion>
@@ -987,6 +992,7 @@
 <RedactarMensajeDrawer Visible="_composerPaqueteVisible" VisibleChanged="v => _composerPaqueteVisible = v"
                        DestinatariosIniciales="@_solicitudCorreo?.Destinatarios" AsuntoInicial="@_solicitudCorreo?.Asunto"
                        CuerpoInicial="@_solicitudCorreo?.Cuerpo" Adjunto="_adjuntoPaquete"
+                       NotaAdjunto="@AvisoFueraDelPaquete(_fueraDelAdjunto, Textos)"
                        RutaDescargaAdjunto="@(_detalle is null ? null : RutaPaqueteDocumental(_detalle.Id))"
                        EnviarCon="EnviarPaqueteDeLaVisitaAsync" OnEnviado="AlEnviarPaqueteAsync" />
 

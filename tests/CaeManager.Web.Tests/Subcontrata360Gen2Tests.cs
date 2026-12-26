@@ -1358,6 +1358,53 @@ public partial class Subcontrata360Gen2Tests : BunitContext
         escena.Mediador.Enviadas.OfType<EditarSubcontrataCommand>().Should().ContainSingle();
     }
 
+    /// <summary>Lo que se marcara con el guardado en vuelo no iría en él: los campos se deshabilitan hasta que responde.</summary>
+    [Fact]
+    public async Task Mientras_se_guarda_la_edicion_no_se_cambian_las_relaciones()
+    {
+        var edicion = new TaskCompletionSource();
+        var escena = PrepararEdicion(new MediatorFalso
+        {
+            ResultadoEditar = Result.Fallo(Error.Crear("Prueba", "No se pudo guardar.")),
+            Retener = p => p is EditarSubcontrataCommand ? edicion.Task : null
+        });
+        var cut = await AbrirEdicionAsync(escena);
+        cut.Find("fieldset.campos-edicion-informacion").HasAttribute("disabled").Should().BeFalse();
+
+        var guardado = Boton(cut, "Guardar").ClickAsync(new MouseEventArgs());
+        cut.Find("fieldset.campos-edicion-informacion").HasAttribute("disabled").Should().BeTrue();
+        await Casilla(cut, "Talleres Arrasate S.Coop.").ChangeAsync(new ChangeEventArgs { Value = true });
+        await Casilla(cut, "Montajes Ebro S.L.").ChangeAsync(new ChangeEventArgs { Value = true });
+        await cut.InvokeAsync(() => edicion.SetResult());
+        await guardado;
+
+        // El servidor lo rechazó: el formulario sigue abierto, editable y con lo que se envió.
+        cut.Find("fieldset.campos-edicion-informacion").HasAttribute("disabled").Should().BeFalse();
+        escena.Mediador.Retener = null;
+        await Boton(cut, "Guardar").ClickAsync(new MouseEventArgs());
+        var comandos = escena.Mediador.Enviadas.OfType<EditarSubcontrataCommand>().ToList();
+        comandos.Should().HaveCount(2);
+        comandos[1].ClienteIds.Should().Equal(comandos[0].ClienteIds);
+        comandos[1].EmpresaIds.Should().Equal(comandos[0].EmpresaIds);
+    }
+
+    /// <summary>Los Centros en los que se puede verificar salen de las relaciones: al guardarlas, se vuelven a pedir.</summary>
+    [Fact]
+    public async Task Al_guardar_las_relaciones_se_releen_los_Centros_verificables()
+    {
+        var escena = PrepararEdicion(new MediatorFalso());
+        var id = escena.Original.Id;
+        escena.Mediador.Supervisiones[id] = new([], [new(Guid.NewGuid(), "Planta Zaragoza", "Refrielectric S.A.")]);
+        var cut = await AbrirEdicionAsync(escena);
+        await Casilla(cut, "Refrielectric S.A.").ChangeAsync(new ChangeEventArgs { Value = false });
+        escena.Mediador.Supervisiones[id] = new([], []);
+
+        await Boton(cut, "Guardar").ClickAsync(new MouseEventArgs());
+        cut.Render(p => p.Add(x => x.EntidadId, id).Add(x => x.PestanaActiva, "supervision"));
+
+        Boton(cut, "+ Registrar verificación").HasAttribute("disabled").Should().BeTrue("ya no queda ningún Centro en el que verificar");
+    }
+
     /// <summary>
     /// No afirma nada de la contraseña: cómo se precarga en la edición es un
     /// contrato que se decide en otra parte, y este test no debe fijarlo.
