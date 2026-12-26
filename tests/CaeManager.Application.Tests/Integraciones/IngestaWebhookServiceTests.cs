@@ -92,7 +92,8 @@ public class IngestaWebhookServiceTests
             new RelevanciaCaeServiceFalso(),
             new AlertaCriticaServiceFalso(),
             logger ?? NullLogger<IngestaWebhookService>.Instance, new CaeManager.Application.Tests.Comunicaciones.IntencionConversacionServiceFalso(),
-            ResponsableBuzonElegibleDePrueba.Con(responsable, operaciones, tenantActual, empresas: empresas));
+            ResponsableBuzonElegibleDePrueba.Con(responsable, operaciones, tenantActual, empresas: empresas),
+            new DescarteCambiosPendientesFalso(), new EventoWebhookRepositorioFalso());
 
     private static ConexionIntegracion ConexionHabilitada(Guid? clienteId = null)
     {

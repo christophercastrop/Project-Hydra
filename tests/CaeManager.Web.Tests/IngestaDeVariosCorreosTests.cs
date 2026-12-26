@@ -282,7 +282,7 @@ public class IngestaDeVariosCorreosTests : HiloReasignadoEnOtroCircuito, IDetecc
         await IngerirAsync();
         await ComprobarAsync(EstadoEventoWebhook.Pendiente, avisos: 0);
 
-        await PasarElPlazoDeArchivosAsync();
+        await PasarElPlazoAsync();
 
         await IngerirAsync();
         await ComprobarAsync(EstadoEventoWebhook.Pendiente, avisos: 1, ("msg-1", ""));
@@ -298,7 +298,7 @@ public class IngestaDeVariosCorreosTests : HiloReasignadoEnOtroCircuito, IDetecc
         Graph.Entrega(ConArchivos("msg-1", "a"));
         Graph.Fallos["msg-1"] = espera;
         await IngerirAsync();
-        await PasarElPlazoDeArchivosAsync();
+        await PasarElPlazoAsync();
 
         Graph.Fallos.Clear();
         Graph.Fallos["a"] = "Integraciones.Microsoft365.ErrorApi";
@@ -310,28 +310,90 @@ public class IngestaDeVariosCorreosTests : HiloReasignadoEnOtroCircuito, IDetecc
         await ComprobarAsync(EstadoEventoWebhook.Completado, avisos: 0, ("msg-1", "a"));
     }
 
-    private async Task PasarElPlazoDeArchivosAsync()
+    private async Task PasarElPlazoAsync()
     {
         await using var contexto = CrearContexto(_tenant);
-        var recibido = DateTime.UtcNow - IngestaWebhookService.PlazoArchivos;
+        var recibido = DateTime.UtcNow - IngestaWebhookService.PlazoCorreoEntero;
         await contexto.EventosWebhook.ExecuteUpdateAsync(e => e.SetProperty(x => x.FechaRecepcionUtc, recibido));
     }
 
-    /// <summary>Tras incorporar el correo, un fallo de la ingesta no lo deja fuera: el aviso tiene que ir ya con él.</summary>
+    /// <summary>
+    /// Un correo entra con todo lo suyo o espera: guardado a medias, el reintento lo descartaría por duplicado. Los demás del
+    /// aviso, también los del mismo hilo, entran sin él y con su acuse.
+    /// </summary>
     [Fact]
-    public async Task El_aviso_de_archivos_sin_guardar_no_se_pierde_si_la_ingesta_falla_despues()
+    public async Task Un_correo_que_falla_a_medias_entra_entero_al_proximo_intento_y_no_frena_a_los_demas()
     {
         await SembrarBuzonAsync();
-        Graph.Entrega(ConArchivos("msg-1", "a") with { Participantes = [new("otra@ejemplo.es", RolParticipante.Para)] });
+        Graph.Entrega(ConArchivos("msg-1", "a"), DeOtraPersona("msg-2", "b"), Correo("msg-3", "hilo-3"));
+        _participantes = new ParticipantesCaidos();
+        var almacen = new Almacen();
+
+        var ingesta = await IngerirAsync(almacen);
+
+        await ComprobarAsync(EstadoEventoWebhook.Pendiente, avisos: 0, ("msg-1", "a"), ("msg-3", ""));
+        ingesta.AcusesPendientes.Select(a => a.MensajeExternoId).Should().Equal("msg-1", "msg-3");
+        almacen.Guardados.Should().ContainSingle("lo que se soltó no queda en el almacén").Which.Should().EndWith("-a");
+        ingesta.ArchivosGuardados.Should().Equal(almacen.Guardados);
+
+        _participantes = Doble.De<IResolucionParticipanteConversacionService>();
+        await IngerirAsync(almacen);
+
+        await ComprobarAsync(EstadoEventoWebhook.Completado, avisos: 0, ("msg-1", "a"), ("msg-2", "b"), ("msg-3", ""));
+        await ComprobarEnteroAsync("msg-2", entero: true);
+    }
+
+    /// <summary>En el último intento nadie más leerá el correo: entra con lo que tenga, su aviso incluido, y los siguientes también.</summary>
+    [Fact]
+    public async Task En_el_ultimo_intento_un_correo_que_falla_a_medias_entra_con_lo_que_tenga()
+    {
+        await SembrarBuzonAsync();
+        Graph.Entrega(DeOtraPersona("msg-1", "a"), Correo("msg-2", "hilo-2"));
         Graph.Fallos["a"] = CodigosErrorMicrosoft365.AdjuntoNoDescargable;
+        Graph.Fallos["msg-2"] = "Integraciones.Microsoft365.ErrorApi";
+        _participantes = new ParticipantesCaidos();
+        for (var intento = 1; intento < EventoWebhook.MaximoIntentos; intento++)
+        {
+            await IngerirAsync();
+            await ComprobarAsync(EstadoEventoWebhook.Pendiente, avisos: 0);
+        }
+
+        Graph.Fallos.Remove("msg-2");
+        await IngerirAsync();
+
+        await ComprobarAsync(EstadoEventoWebhook.DescartadoDefinitivo, avisos: 1, ("msg-1", ""), ("msg-2", ""));
+        await ComprobarEnteroAsync("msg-1", entero: false);
+        await using var lectura = CrearContexto(_tenant);
+        (await lectura.ConexionesIntegracion.SingleAsync()).HuecoPendienteDesdeUtc.Should().NotBeNull("Conexiones lo avisa");
+    }
+
+    /// <summary>La espera por otro correo no gasta intentos: pasado el plazo, el que falla a medias entra con lo que tenga.</summary>
+    [Fact]
+    public async Task Un_correo_que_falla_a_medias_no_espera_sin_limite_porque_otro_del_evento_siga_incompleto()
+    {
+        await SembrarBuzonAsync();
+        Graph.Entrega(Correo("msg-incompleto", "hilo-2"), DeOtraPersona("msg-1", "a"));
+        Graph.Fallos["msg-incompleto"] = CodigosErrorMicrosoft365.MensajeIncompleto;
         _participantes = new ParticipantesCaidos();
 
         await IngerirAsync();
-        await ComprobarAsync(EstadoEventoWebhook.Pendiente, avisos: 1, ("msg-1", ""));
+        await ComprobarAsync(EstadoEventoWebhook.Pendiente, avisos: 0);
 
-        _participantes = Doble.De<IResolucionParticipanteConversacionService>();
+        await PasarElPlazoAsync();
         await IngerirAsync();
-        await ComprobarAsync(EstadoEventoWebhook.Completado, avisos: 1, ("msg-1", ""));
+        await ComprobarAsync(EstadoEventoWebhook.Pendiente, avisos: 0, ("msg-1", "a"));
+    }
+
+    private static MensajeGraphDto DeOtraPersona(string id, params string[] archivos) =>
+        ConArchivos(id, archivos) with { Participantes = [new("otra@ejemplo.es", RolParticipante.Para)] };
+
+    /// <summary>Lo que se guarda después de incorporar el correo: a quién iba y su clasificación.</summary>
+    private async Task ComprobarEnteroAsync(string correo, bool entero)
+    {
+        await using var lectura = CrearContexto(_tenant);
+        var mensaje = await lectura.Mensajes.SingleAsync(m => m.MensajeExternoId == correo);
+        (await lectura.Set<ParticipanteConversacion>().AnyAsync(p => p.Email == "otra@ejemplo.es")).Should().Be(entero);
+        (await lectura.Set<ClasificacionRuidoMensaje>().AnyAsync(c => c.MensajeId == mensaje.Id)).Should().Be(entero);
     }
 
     /// <summary>Los archivos van antes que el correo: si este no vale, no quedan sueltos en el almacén.</summary>
@@ -400,12 +462,13 @@ public class IngestaDeVariosCorreosTests : HiloReasignadoEnOtroCircuito, IDetecc
     private Task<List<Conversacion>> HilosAsync(CaeManagerDbContext contexto) => contexto.Conversaciones
         .Include(c => c.Mensajes).Where(c => c.ConexionIntegracionId == _buzonId).ToListAsync();
 
-    /// <summary>Como el servicio en segundo plano: un contexto por ingesta y un único guardado al final.</summary>
+    /// <summary>Como el servicio en segundo plano: un contexto por ingesta y, tras el reclamo, un único guardado al final.</summary>
     private async Task<IngestaWebhookService> IngerirAsync(IFileStorageService? almacen = null)
     {
         await using var contexto = CrearContexto(new TenantActualAmbiental { TenantId = _tenant });
         var evento = await contexto.EventosWebhook.SingleAsync();
         evento.MarcarEnProceso();
+        await contexto.SaveChangesAsync(); // el reclamo se confirma antes de ingerir.
         var ingesta = Ingesta(contexto, almacen ?? new Almacen());
         await ingesta.ProcesarAsync(evento, CancellationToken.None);
         await contexto.SaveChangesAsync();
@@ -428,7 +491,7 @@ public class IngestaDeVariosCorreosTests : HiloReasignadoEnOtroCircuito, IDetecc
         new RelevanciaCaeService(this, new ClasificacionRelevanciaCaeRepository(contexto), Doble.De<IInstruccionTratamientoIaService>(true),
             new TenantActualAmbiental { TenantId = _tenant }, NullLogger<RelevanciaCaeService>.Instance),
         SinEfecto.De<IAlertaCriticaService>(), NullLogger<IngestaWebhookService>.Instance, SinEfecto.De<IIntencionConversacionService>(),
-        elegibilidadResponsable: null!);
+        elegibilidadResponsable: null!, contexto, new EventoWebhookRepository(contexto));
 
     Task<Result<DeteccionRelevanciaCaeDto>> IDeteccionRelevanciaCaeService.DetectarAsync(string cuerpoConversacion, CancellationToken cancellationToken)
     {
