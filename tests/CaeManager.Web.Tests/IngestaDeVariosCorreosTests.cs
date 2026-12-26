@@ -198,7 +198,7 @@ public class IngestaDeVariosCorreosTests : HiloReasignadoEnOtroCircuito, IDetecc
 
         Graph.Descargados.Should().Equal(["a"], "si el almacén acaba de fallar, no se descarga más");
         ingesta.AcusesPendientes.Select(a => a.MensajeExternoId).Should().Equal("msg-1", "msg-3");
-        await ComprobarAsync(EstadoEventoWebhook.Pendiente, ["msg-1", "msg-2"], ("msg-1", ""), ("msg-2", ""), ("msg-3", ""));
+        await ComprobarAsync(EstadoEventoWebhook.Pendiente, ["msg-1", "msg-1", "msg-2"], ("msg-1", ""), ("msg-2", ""), ("msg-3", ""));
 
         ingesta = await IngerirAsync();
 
@@ -225,7 +225,7 @@ public class IngestaDeVariosCorreosTests : HiloReasignadoEnOtroCircuito, IDetecc
         Graph.Fallos["a2"] = Graph.Fallos["a5"] = "Integraciones.Microsoft365.ErrorApi";
 
         await IngerirAsync();
-        await ComprobarAsync(EstadoEventoWebhook.Pendiente, ["msg-1"], ("msg-1", "firma.png informe.pdf sin-tamano.pdf"));
+        await ComprobarAsync(EstadoEventoWebhook.Pendiente, ["msg-1", "msg-1"], ("msg-1", "firma.png informe.pdf sin-tamano.pdf"));
 
         Graph.Fallos.Clear();
         Graph.Descargados.Clear();
@@ -257,6 +257,73 @@ public class IngestaDeVariosCorreosTests : HiloReasignadoEnOtroCircuito, IDetecc
         await IngerirAsync();
 
         await ComprobarAsync(EstadoEventoWebhook.Completado, ["msg-1"], ("msg-1", "a b"));
+    }
+
+    /// <summary>Hay un aviso por archivo: guardar uno de los que faltaban retira el suyo, aunque el otro ya no esté en el correo.</summary>
+    [Fact]
+    public async Task De_dos_archivos_que_faltaban_llega_uno_y_queda_el_aviso_del_otro()
+    {
+        await SembrarBuzonAsync();
+        Graph.Entrega(ConArchivos("msg-1", "a", "b"));
+        Graph.Fallos["a"] = Graph.Fallos["b"] = "Integraciones.Microsoft365.ErrorApi";
+        await IngerirAsync();
+        await ComprobarAsync(EstadoEventoWebhook.Pendiente, ["msg-1", "msg-1"], ("msg-1", ""));
+
+        Graph.Fallos.Clear();
+        Graph.Entrega(ConArchivos("msg-1", "b"));
+        await IngerirAsync();
+
+        await ComprobarAsync(EstadoEventoWebhook.Completado, ["msg-1"], ("msg-1", "b"));
+    }
+
+    /// <summary>Un archivo añadido al correo entre dos intentos se guarda, pero no ocupa el sitio del que faltaba.</summary>
+    [Fact]
+    public async Task Un_archivo_anadido_al_correo_no_retira_el_aviso_del_que_falta()
+    {
+        await SembrarBuzonAsync();
+        Graph.Entrega(ConArchivos("msg-1", "a"));
+        Graph.Fallos["a"] = "Integraciones.Microsoft365.ErrorApi";
+        await IngerirAsync();
+
+        Graph.Entrega(ConArchivos("msg-1", "a", "c"));
+        await IngerirAsync();
+        await ComprobarAsync(EstadoEventoWebhook.Pendiente, ["msg-1"], ("msg-1", "c"));
+
+        Graph.Fallos.Clear();
+        await IngerirAsync();
+        await ComprobarAsync(EstadoEventoWebhook.Completado, [], ("msg-1", "a c"));
+    }
+
+    /// <summary>Quien respondía sin ver los archivos nuevos vuelve a abrir la conversación. Si no llega ninguno, no cambia nada.</summary>
+    [Fact]
+    public async Task La_conversacion_cambia_de_version_solo_si_recibe_archivos_y_conserva_su_estado()
+    {
+        await SembrarBuzonAsync();
+        Graph.Entrega(ConArchivos("msg-1", "a"));
+        Graph.Fallos["a"] = "Integraciones.Microsoft365.ErrorApi";
+        await IngerirAsync();
+        await using (var resolver = CrearContexto(_tenant))
+        {
+            (await resolver.Conversaciones.SingleAsync(c => c.ConexionIntegracionId == _buzonId)).CambiarEstado(EstadoConversacion.Resuelta, DateTime.UtcNow);
+            await resolver.SaveChangesAsync();
+        }
+        var antes = await LeerAsync();
+
+        await IngerirAsync();
+        (await LeerAsync()).Should().Be(antes, "no ha llegado ningún archivo");
+
+        Graph.Fallos.Clear();
+        await IngerirAsync();
+        var despues = await LeerAsync();
+        despues.Version.Should().NotBe(antes.Version);
+        despues.Estado.Should().Be(EstadoConversacion.Resuelta);
+
+        async Task<(Guid Version, EstadoConversacion Estado)> LeerAsync()
+        {
+            await using var lectura = CrearContexto(_tenant);
+            var conversacion = await lectura.Conversaciones.SingleAsync(c => c.ConexionIntegracionId == _buzonId);
+            return (conversacion.Version, conversacion.Estado);
+        }
     }
 
     /// <summary>Quitar del correo el archivo que faltaba no lo completa: aquí no llegó nunca.</summary>
@@ -291,15 +358,16 @@ public class IngestaDeVariosCorreosTests : HiloReasignadoEnOtroCircuito, IDetecc
 
     /// <summary>Agotados los intentos, el correo ya estaba: el evento se da por resuelto y queda el aviso.</summary>
     [Theory]
-    [InlineData("a")]
-    [InlineData("msg-1")]
-    public async Task Agotados_los_intentos_el_correo_se_queda_con_su_aviso(string falla)
+    [InlineData("a", "Integraciones.Microsoft365.ErrorApi")]
+    [InlineData("msg-1", "Integraciones.Microsoft365.ErrorApi")]
+    [InlineData("msg-1", Buzon.QueLanza)]
+    public async Task Agotados_los_intentos_el_correo_se_queda_con_su_aviso(string falla, string codigo)
     {
         await SembrarBuzonAsync();
         Graph.Entrega(ConArchivos("msg-1", "a"));
         Graph.Fallos["a"] = "Integraciones.Microsoft365.ErrorApi";
         await IngerirAsync();
-        Graph.Fallos[falla] = "Integraciones.Microsoft365.ErrorApi";
+        Graph.Fallos[falla] = codigo;
         for (var intento = 2; intento < EventoWebhook.MaximoIntentos; intento++)
         {
             await IngerirAsync();
@@ -308,9 +376,11 @@ public class IngestaDeVariosCorreosTests : HiloReasignadoEnOtroCircuito, IDetecc
 
         await IngerirAsync();
         await ComprobarAsync(EstadoEventoWebhook.Completado, ["msg-1"], ("msg-1", ""));
+        await using var lectura = CrearContexto(_tenant);
+        (await lectura.ConexionesIntegracion.SingleAsync()).HuecoPendienteDesdeUtc.Should().BeNull("el correo consta: no se ha perdido ninguno");
     }
 
-    /// <summary>Si repetirlo no sirve, no se repite: un solo aviso aunque falten varios archivos.</summary>
+    /// <summary>Si repetirlo no sirve, no se repite: queda un aviso por cada uno.</summary>
     [Fact]
     public async Task Un_archivo_que_no_se_podra_guardar_nunca_no_se_reintenta()
     {
@@ -328,7 +398,7 @@ public class IngestaDeVariosCorreosTests : HiloReasignadoEnOtroCircuito, IDetecc
 
         await IngerirAsync();
 
-        await ComprobarAsync(EstadoEventoWebhook.Completado, ["msg-1"], ("msg-1", "d"));
+        await ComprobarAsync(EstadoEventoWebhook.Completado, ["msg-1", "msg-1", "msg-1"], ("msg-1", "d"));
     }
 
     /// <summary>La espera por otro correo del aviso no retiene a este, y sus archivos se completan en cuanto se puede.</summary>
@@ -617,10 +687,10 @@ public class IngestaDeVariosCorreosTests : HiloReasignadoEnOtroCircuito, IDetecc
         /// <summary>Cada archivo pedido, en orden.</summary>
         public List<string> Descargados { get; } = [];
 
-        /// <summary>Al descargar este archivo sale una excepción, no un código de error.</summary>
+        /// <summary>Al descargar este archivo, o al leer el correo que falla con él, sale una excepción, no un código de error.</summary>
         public const string QueLanza = "lanza";
 
-        /// <summary>El código de error con que responde a un correo o a un archivo.</summary>
+        /// <summary>El código de error con que responde a un correo o a un archivo; con <see cref="QueLanza"/>, el correo da una excepción.</summary>
         public Dictionary<string, string> Fallos { get; } = [];
 
         public void Entrega(params MensajeGraphDto[] correos) => _correos = correos;
@@ -634,6 +704,8 @@ public class IngestaDeVariosCorreosTests : HiloReasignadoEnOtroCircuito, IDetecc
                 case nameof(IMicrosoft365GraphClient.ObtenerMensajeAsync):
                     var id = argumentos!.OfType<string>().Last();
                     Leidos.Add(id);
+                    if (Fallos.GetValueOrDefault(id) == QueLanza)
+                        throw new InvalidOperationException("El circuito está abierto.");
                     return Task.FromResult(Fallos.TryGetValue(id, out var fallo)
                         ? Result.Fallo<MensajeGraphDto>(Error.Crear(fallo, "No se pudo leer."))
                         : Result.Exito(_correos.First(c => c.MensajeExternoId == id)));

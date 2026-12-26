@@ -258,8 +258,10 @@ public class LecturasDeConversacionEnUnaInstantaneaTests
     [InlineData(TipoEventoConversacion.CorreoSinCompletar, "Un correo recibido no se ha terminado de procesar: pueden faltar participantes y propuestas.")]
     public async Task El_detalle_avisa_de_lo_que_le_falta_a_un_correo(TipoEventoConversacion tipo, string esperado)
     {
-        _comunicaciones.ListaEventosConversacion.Add(new EventoConversacion(
-            _conversacion.Id, tipo, _comunicaciones.ListaMensajes.Single().Id, DateTime.UtcNow));
+        // Dos archivos del mismo correo: un aviso guardado por cada uno y una sola línea en el detalle.
+        for (var aviso = 0; aviso < (tipo == TipoEventoConversacion.AdjuntosSinGuardar ? 2 : 1); aviso++)
+            _comunicaciones.ListaEventosConversacion.Add(new EventoConversacion(
+                _conversacion.Id, tipo, _comunicaciones.ListaMensajes.Single().Id, DateTime.UtcNow));
 
         var detalle = await DetalleAsync(
             new LecturaConVisibilidad(_comunicaciones, new InvalidadorAlcanceInerte(), [], _sesion, _sesion, MemoriasDePrueba.Crear()));

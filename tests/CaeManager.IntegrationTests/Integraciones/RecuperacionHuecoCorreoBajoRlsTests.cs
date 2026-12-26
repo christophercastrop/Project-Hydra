@@ -224,17 +224,32 @@ public class RecuperacionHuecoCorreoBajoRlsTests : IAsyncLifetime
         await SembrarMensajeAsync(_tenantAjeno, _buzonAjeno, "msg-ajeno", sinCompletar: true);
 
         using var ambito = AmbitoTenantExplicito.Establecer(_tenantPropio);
+        Guid version;
         await using (var runtime = CrearRuntime())
         {
             var conversaciones = new ConversacionRepository(runtime);
             (await conversaciones.ObtenerConArchivosSinGuardarAsync("msg-ajeno")).Should().BeNull();
-            var mensaje = await conversaciones.ObtenerConArchivosSinGuardarAsync("msg-propio");
-            mensaje!.AgregarAdjunto("informe.pdf", "application/pdf", 1, "clave-informe").RegistrarIngesta(DateTime.UtcNow);
-            await conversaciones.RetirarAvisoDeArchivosSinGuardarAsync(mensaje);
+            var correo = (await conversaciones.ObtenerConArchivosSinGuardarAsync("msg-propio"))!.Value;
+            version = correo.Conversacion.Version;
+            correo.Avisos.Should().HaveCount(2, "uno por archivo");
+            correo.Mensaje.AgregarAdjunto("informe.pdf", "application/pdf", 1, "clave-informe").RegistrarIngesta(DateTime.UtcNow);
+            conversaciones.RetirarAvisos(correo.Avisos.Take(1));
+            correo.Conversacion.RegistrarArchivosCompletados();
             (await conversaciones.ObtenerConCorreoSinCompletarAsync("msg-ajeno")).Should().BeNull();
-            var conversacion = await conversaciones.ObtenerConCorreoSinCompletarAsync("msg-propio");
-            conversacion!.AgregarParticipante("otra@ejemplo.com", RolParticipante.Para, TipoParticipanteOrigen.Desconocido);
-            conversaciones.RetirarAvisoDeCorreoSinCompletar(conversacion.Mensajes.Single());
+            var sinTratar = (await conversaciones.ObtenerConCorreoSinCompletarAsync("msg-propio"))!.Value;
+            sinTratar.Conversacion.AgregarParticipante("otra@ejemplo.com", RolParticipante.Para, TipoParticipanteOrigen.Desconocido);
+            conversaciones.RetirarAvisos(sinTratar.Avisos);
+            await runtime.SaveChangesAsync();
+        }
+
+        await using (var runtime = CrearRuntime())
+        {
+            var conversaciones = new ConversacionRepository(runtime);
+            var correo = (await conversaciones.ObtenerConArchivosSinGuardarAsync("msg-propio"))!.Value;
+            correo.Conversacion.Version.Should().NotBe(version);
+            correo.Avisos.Should().ContainSingle("falta el otro archivo");
+            correo.Mensaje.AgregarAdjunto("plano.pdf", "application/pdf", 1, "clave-plano").RegistrarIngesta(DateTime.UtcNow);
+            conversaciones.RetirarAvisos(correo.Avisos);
             await runtime.SaveChangesAsync();
         }
 
@@ -242,12 +257,12 @@ public class RecuperacionHuecoCorreoBajoRlsTests : IAsyncLifetime
         {
             (await new ConversacionRepository(runtime).ObtenerConArchivosSinGuardarAsync("msg-propio")).Should().BeNull("ya no le falta nada");
             (await new ConversacionRepository(runtime).ObtenerConCorreoSinCompletarAsync("msg-propio")).Should().BeNull();
-            (await runtime.AdjuntosMensaje.SingleAsync()).NombreArchivo.Should().Be("informe.pdf");
+            (await runtime.AdjuntosMensaje.Select(a => a.NombreArchivo).ToListAsync()).Should().BeEquivalentTo("informe.pdf", "plano.pdf");
             (await runtime.Set<ParticipanteConversacion>().SingleAsync()).Email.Should().Be("otra@ejemplo.com");
         }
 
-        (await _propietario.EventosConversacion.IgnoreQueryFilters().AsNoTracking().ToListAsync()).Should().HaveCount(2)
-            .And.OnlyContain(e => e.TenantId == _tenantAjeno);
+        (await _propietario.EventosConversacion.IgnoreQueryFilters().AsNoTracking().Select(e => e.TenantId).ToListAsync())
+            .Should().Equal(_tenantAjeno, _tenantAjeno, _tenantAjeno);
     }
 
     private async Task<Guid> SembrarBuzonConMarcaAsync(Guid tenantId, string email)
@@ -280,7 +295,7 @@ public class RecuperacionHuecoCorreoBajoRlsTests : IAsyncLifetime
         if (sinCompletar)
         {
             var conversaciones = new ConversacionRepository(_propietario);
-            conversaciones.AvisarDeArchivosSinGuardar(mensaje);
+            conversaciones.AvisarDeArchivosSinGuardar(mensaje, 2);
             conversaciones.AvisarDeCorreoSinCompletar(mensaje);
         }
 

@@ -546,7 +546,9 @@ public class ObtenerConversacionPorIdQueryHandler(
         if (!await politicaNotaInterna.PuedeLeerAsync(cancellationToken))
             eventosCrudos.RemoveAll(e => e.Tipo is TipoEventoConversacion.AdjuntoRechazado or TipoEventoConversacion.AdjuntoDescartado
                 or TipoEventoConversacion.AdjuntoReabierto or TipoEventoConversacion.AdjuntoDividido);
-        return eventosCrudos;
+
+        // Hay un aviso por cada archivo que falta de un correo: se enseña uno por correo.
+        return [.. eventosCrudos.DistinctBy(e => e.Tipo == TipoEventoConversacion.AdjuntosSinGuardar ? e.ReferenciaId : e.Id)];
     }
 
     /// <summary>El historial y las Visitas del hilo salen de la misma lectura de Visitas, ya acotada a los Centros visibles.</summary>

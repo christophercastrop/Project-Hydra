@@ -1,3 +1,5 @@
+using CaeManager.Domain.Common;
+
 namespace CaeManager.Domain.Comunicaciones;
 
 public interface IConversacionRepository
@@ -118,28 +120,28 @@ public interface IConversacionRepository
     Task<bool> ExisteMensajeExternoAsync(Guid conexionIntegracionId, string mensajeExternoId, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Deja en la conversación el aviso <see cref="TipoEventoConversacion.AdjuntosSinGuardar"/> de un mensaje recibido. Se guarda
-    /// con él, en la misma unidad de trabajo.
+    /// Deja en la conversación un aviso <see cref="TipoEventoConversacion.AdjuntosSinGuardar"/> por cada archivo que falta de un
+    /// mensaje recibido. Se guardan con él, en la misma unidad de trabajo.
     /// </summary>
-    void AvisarDeArchivosSinGuardar(Mensaje mensaje);
+    void AvisarDeArchivosSinGuardar(Mensaje mensaje, int cuantos);
 
     /// <summary>
-    /// El correo ya recibido con ese Id externo, con sus adjuntos, si tiene el aviso de que le faltan archivos; si no, null. El Id
-    /// es el de Microsoft 365, único en su buzón: no hace falta saber por qué conexión entró.
+    /// El correo ya recibido con ese Id externo si tiene avisos de que le faltan archivos; si no, null. Trae su conversación, el
+    /// mensaje con los adjuntos que constan y sus avisos, que solo sirven para retirarlos con <see cref="RetirarAvisos"/>. El Id
+    /// externo es el de Microsoft 365, único en su buzón: no hace falta saber por qué conexión entró.
     /// </summary>
-    Task<Mensaje?> ObtenerConArchivosSinGuardarAsync(string mensajeExternoId, CancellationToken cancellationToken = default);
+    Task<(Conversacion Conversacion, Mensaje Mensaje, IReadOnlyList<EntidadConTenant> Avisos)?> ObtenerConArchivosSinGuardarAsync(
+        string mensajeExternoId, CancellationToken cancellationToken = default);
 
-    /// <summary>Retira ese aviso: el mensaje ya tiene todos sus archivos.</summary>
-    Task RetirarAvisoDeArchivosSinGuardarAsync(Mensaje mensaje, CancellationToken cancellationToken = default);
+    /// <summary>Retira avisos ya leídos, en la misma unidad de trabajo.</summary>
+    void RetirarAvisos(IEnumerable<EntidadConTenant> avisos);
 
     /// <summary>Deja en el historial, con la fecha del correo, que no se terminó de procesar.</summary>
     void AvisarDeCorreoSinCompletar(Mensaje mensaje);
 
-    /// <summary>La conversación del correo con ese Id externo, con sus mensajes y participantes, si tiene ese aviso; si no, null.</summary>
-    Task<Conversacion?> ObtenerConCorreoSinCompletarAsync(string mensajeExternoId, CancellationToken cancellationToken = default);
-
-    /// <summary>Retira el aviso que cargó <see cref="ObtenerConCorreoSinCompletarAsync"/>: el correo ya está procesado.</summary>
-    void RetirarAvisoDeCorreoSinCompletar(Mensaje mensaje);
+    /// <summary>El correo ya recibido con ese Id externo, en su conversación con mensajes y participantes, si tiene ese aviso; si no, null.</summary>
+    Task<(Conversacion Conversacion, Mensaje Mensaje, IReadOnlyList<EntidadConTenant> Avisos)?> ObtenerConCorreoSinCompletarAsync(
+        string mensajeExternoId, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Reserva el acuse automático de este buzón a este remitente, sin distinguir mayúsculas, y devuelve si la obtuvo:

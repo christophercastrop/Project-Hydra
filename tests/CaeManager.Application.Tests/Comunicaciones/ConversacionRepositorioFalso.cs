@@ -1,3 +1,4 @@
+using CaeManager.Domain.Common;
 using CaeManager.Domain.Comunicaciones;
 using CaeManager.Domain.Integraciones;
 
@@ -165,27 +166,39 @@ public class ConversacionRepositorioFalso : IConversacionRepository, IMensajesEx
         return Task.FromResult(true);
     }
 
+    /// <summary>Un elemento por cada archivo que falta.</summary>
     public List<Mensaje> ConArchivosSinGuardar { get; } = [];
 
-    public void AvisarDeArchivosSinGuardar(Mensaje mensaje) => ConArchivosSinGuardar.Add(mensaje);
+    public void AvisarDeArchivosSinGuardar(Mensaje mensaje, int cuantos) => ConArchivosSinGuardar.AddRange(Enumerable.Repeat(mensaje, cuantos));
 
-    public Task<Mensaje?> ObtenerConArchivosSinGuardarAsync(string mensajeExternoId, CancellationToken cancellationToken = default) =>
-        Task.FromResult(ConArchivosSinGuardar.FirstOrDefault(m => m.MensajeExternoId == mensajeExternoId));
-
-    public Task RetirarAvisoDeArchivosSinGuardarAsync(Mensaje mensaje, CancellationToken cancellationToken = default)
+    public Task<(Conversacion Conversacion, Mensaje Mensaje, IReadOnlyList<EntidadConTenant> Avisos)?> ObtenerConArchivosSinGuardarAsync(
+        string mensajeExternoId, CancellationToken cancellationToken = default)
     {
-        ConArchivosSinGuardar.Remove(mensaje);
-        return Task.CompletedTask;
+        var avisos = ConArchivosSinGuardar.Where(m => m.MensajeExternoId == mensajeExternoId).ToList();
+        return Task.FromResult<(Conversacion, Mensaje, IReadOnlyList<EntidadConTenant>)?>(avisos.Count == 0
+            ? null
+            : (Conversaciones.Single(c => c.Id == avisos[0].ConversacionId), avisos[0],
+                [.. avisos.Select(m => new EventoConversacion(m.ConversacionId, TipoEventoConversacion.AdjuntosSinGuardar, m.Id, m.FechaUtc))]));
+    }
+
+    public void RetirarAvisos(IEnumerable<EntidadConTenant> avisos)
+    {
+        foreach (var aviso in avisos.Cast<EventoConversacion>())
+        {
+            var correos = aviso.Tipo == TipoEventoConversacion.AdjuntosSinGuardar ? ConArchivosSinGuardar : SinCompletar;
+            correos.Remove(correos.First(m => m.Id == aviso.ReferenciaId));
+        }
     }
 
     public List<Mensaje> SinCompletar { get; } = [];
 
     public void AvisarDeCorreoSinCompletar(Mensaje mensaje) => SinCompletar.Add(mensaje);
 
-    public Task<Conversacion?> ObtenerConCorreoSinCompletarAsync(string mensajeExternoId, CancellationToken cancellationToken = default) =>
-        Task.FromResult(Conversaciones.FirstOrDefault(c => c.Mensajes.Any(m => m.MensajeExternoId == mensajeExternoId && SinCompletar.Contains(m))));
-
-    public void RetirarAvisoDeCorreoSinCompletar(Mensaje mensaje) => SinCompletar.Remove(mensaje);
+    public Task<(Conversacion Conversacion, Mensaje Mensaje, IReadOnlyList<EntidadConTenant> Avisos)?> ObtenerConCorreoSinCompletarAsync(
+        string mensajeExternoId, CancellationToken cancellationToken = default) =>
+        Task.FromResult<(Conversacion, Mensaje, IReadOnlyList<EntidadConTenant>)?>(SinCompletar.FirstOrDefault(m => m.MensajeExternoId == mensajeExternoId) is not { } mensaje ? null : (
+            Conversaciones.Single(c => c.Id == mensaje.ConversacionId), mensaje,
+            [new EventoConversacion(mensaje.ConversacionId, TipoEventoConversacion.CorreoSinCompletar, mensaje.Id, mensaje.FechaUtc)]));
 
     public Task<bool> ExisteMensajeExternoAsync(Guid conexionIntegracionId, string mensajeExternoId, CancellationToken cancellationToken = default) =>
         Task.FromResult(Conversaciones
