@@ -339,7 +339,7 @@ public sealed class DividirPdfPantallaTests : BunitContext
         var cut = Renderizar(logger: registro);
         await SubirAsync(cut);
 
-        Pulsar(cut, "Descargar 3 PDF");
+        await PulsarAsync(cut, "Descargar 3 PDF");
         cut.WaitForAssertion(() => descarga.Invocations.Should().ContainSingle());
         await cut.InvokeAsync(() => descarga.SetException(
             new Microsoft.JSInterop.JSException(ComprobacionDeRegistroM9.CorreoDePrueba)));
@@ -368,7 +368,7 @@ public sealed class DividirPdfPantallaTests : BunitContext
         await SubirAsync(cut);
         await EsperarSinReservaAsync(() => _presupuesto.Reservado, "las vistas previas ya soltaron su reserva");
 
-        Pulsar(cut, "Descargar 3 PDF");
+        await PulsarAsync(cut, "Descargar 3 PDF");
 
         cut.WaitForAssertion(() => cut.Find(".salida-descargada").TextContent.Should().Contain("PDF enviados al navegador: 3. No se ha guardado nada en TALVEG."));
         _mediador.Extracciones.Select(e => (e.PaginaInicial, e.PaginaFinal)).Should().Equal((1, 2), (3, 3), (4, 4));
@@ -386,7 +386,7 @@ public sealed class DividirPdfPantallaTests : BunitContext
         var cut = Renderizar();
         await SubirAsync(cut);
 
-        Pulsar(cut, "Descargar 3 PDF");
+        var primeraAccion = PulsarAsync(cut, "Descargar 3 PDF");
         cut.WaitForAssertion(() => pendiente.Llamadas.Should().ContainSingle());
         _presupuesto.Reservado.Should().BeGreaterThan(0, "el tramo en curso tiene su reserva mientras el navegador lo recibe");
 
@@ -398,6 +398,7 @@ public sealed class DividirPdfPantallaTests : BunitContext
         while (_presupuesto.Reservado > 0 && DateTime.UtcNow < plazo)
             await Task.Delay(20);
         _presupuesto.Reservado.Should().Be(0, "la descarga se corta con la pantalla y nadie más devolvería la reserva");
+        await primeraAccion;
     }
 
     [Fact]
@@ -409,7 +410,7 @@ public sealed class DividirPdfPantallaTests : BunitContext
         var cut = Renderizar();
         await SubirAsync(cut);
 
-        Pulsar(cut, "Descargar 3 PDF");
+        await PulsarAsync(cut, "Descargar 3 PDF");
 
         cut.WaitForAssertion(() => cut.Find(".aviso-error").TextContent.Should().Contain("No se han podido descargar las páginas 3 a 3, ni las siguientes."));
         _mediador.Extracciones.Select(e => e.PaginaInicial).Should().Equal(1, 3);
@@ -426,7 +427,7 @@ public sealed class DividirPdfPantallaTests : BunitContext
         await SubirAsync(cut);
         await EsperarSinReservaAsync(() => _presupuesto.Reservado, "las vistas previas ya soltaron su reserva");
 
-        Pulsar(cut, "Descargar 3 PDF");
+        await PulsarAsync(cut, "Descargar 3 PDF");
 
         cut.WaitForAssertion(() => cut.Find(".aviso-error").TextContent.Should().Contain("No se han podido descargar las páginas 1 a 2"));
         cut.FindAll(".salida-descargada").Should().BeEmpty();
@@ -442,7 +443,7 @@ public sealed class DividirPdfPantallaTests : BunitContext
         var cut = Renderizar();
         await SubirAsync(cut);
 
-        Pulsar(cut, "Descargar 3 PDF");
+        await PulsarAsync(cut, "Descargar 3 PDF");
 
         cut.WaitForAssertion(() => _mediador.Extracciones.Should().HaveCount(3));
         _mediador.Extracciones.Should().OnlyContain(e => e.TenantEsperadoId == TenantAId);
@@ -458,7 +459,7 @@ public sealed class DividirPdfPantallaTests : BunitContext
         var cut = Renderizar();
         await SubirAsync(cut);
 
-        Pulsar(cut, "Descargar 3 PDF");
+        await PulsarAsync(cut, "Descargar 3 PDF");
 
         cut.WaitForAssertion(() => cut.Find(".aviso-error").TextContent.Should().Contain("La Empresa del selector ha cambiado desde que subiste el PDF."));
         cut.Find(".aviso-error").TextContent.Should().NotContain("Inténtalo de nuevo", "reintentar con otro Tenant no sirve");
@@ -478,7 +479,7 @@ public sealed class DividirPdfPantallaTests : BunitContext
         await SubirAsync(cut);
         await EsperarSinReservaAsync(() => _presupuesto.Reservado, "las vistas previas ya soltaron su reserva");
 
-        Pulsar(cut, "Descargar 3 PDF");
+        await PulsarAsync(cut, "Descargar 3 PDF");
 
         cut.WaitForAssertion(() => cut.Find(".aviso-error").TextContent.Should().Contain("Las páginas 3 a 3 ocupan demasiado al separarlas"));
         cut.Find(".aviso-error").TextContent.Should().NotContain("Inténtalo de nuevo")
@@ -497,7 +498,7 @@ public sealed class DividirPdfPantallaTests : BunitContext
         var cut = Renderizar();
         await SubirAsync(cut);
 
-        Pulsar(cut, "Descargar 3 PDF");
+        await PulsarAsync(cut, "Descargar 3 PDF");
 
         cut.WaitForAssertion(() => cut.Find(".aviso-error").TextContent.Should().Contain(
             "La Empresa del selector ha cambiado desde que subiste el PDF. No se ha descargado ninguno. Vuelve a subirlo."));
@@ -514,7 +515,7 @@ public sealed class DividirPdfPantallaTests : BunitContext
         var cut = Renderizar();
         await SubirAsync(cut);
 
-        Pulsar(cut, "Descargar 3 PDF");
+        await PulsarAsync(cut, "Descargar 3 PDF");
 
         cut.WaitForAssertion(() => cut.Find(".aviso-error").TextContent.Should().Contain("El PDF es demasiado complejo para procesarlo"));
         cut.Find(".aviso-error").TextContent.Should().Contain("Volver a intentarlo no lo arregla").And.NotContain("Inténtalo de nuevo");
@@ -531,7 +532,7 @@ public sealed class DividirPdfPantallaTests : BunitContext
         var cut = Renderizar();
         await SubirAsync(cut);
 
-        Pulsar(cut, "Descargar 3 PDF");
+        await PulsarAsync(cut, "Descargar 3 PDF");
 
         cut.WaitForAssertion(() => cut.Find(".aviso-error").TextContent.Should().Contain(
             "La Empresa ya no existe o ha salido de tu cartera. Se han descargado 1 de 3 PDF y los demás no."));
@@ -554,7 +555,7 @@ public sealed class DividirPdfPantallaTests : BunitContext
         await SubirAsync(cut);
         await EsperarSinReservaAsync(() => _presupuesto.Reservado, "las vistas previas ya soltaron su reserva");
 
-        Pulsar(cut, "Descargar 3 PDF");
+        await PulsarAsync(cut, "Descargar 3 PDF");
 
         cut.WaitForAssertion(() => cut.Find(".aviso-error").TextContent.Should().Contain("La Empresa del selector ha cambiado desde que subiste el PDF."));
         descarga.Invocations.Select(i => i.Arguments[0]).Should().Equal(["paquete-pag-1-2.pdf"], "el tramo extraído tras el cambio no sale");
@@ -580,7 +581,7 @@ public sealed class DividirPdfPantallaTests : BunitContext
         await SubirAsync(cut);
         await EsperarSinReservaAsync(() => _presupuesto.Reservado, "las vistas previas ya soltaron su reserva");
 
-        Pulsar(cut, "Descargar 3 PDF");
+        await PulsarAsync(cut, "Descargar 3 PDF");
 
         cut.WaitForAssertion(() => cut.Find(".aviso-error").TextContent.Should().Contain("La Empresa del selector ha cambiado desde que subiste el PDF."));
         descarga.Invocations.Should().BeEmpty("ningún tramo sale tras cambiar el Tenant durante la importación");
@@ -597,7 +598,7 @@ public sealed class DividirPdfPantallaTests : BunitContext
         await SubirAsync(cut);
         await EsperarSinReservaAsync(() => _presupuesto.Reservado, "las vistas previas ya soltaron su reserva");
 
-        Pulsar(cut, "Descargar 3 PDF");
+        await PulsarAsync(cut, "Descargar 3 PDF");
 
         cut.WaitForAssertion(() => cut.Find(".aviso-error").TextContent.Should().Contain("Ahora mismo no hay espacio para preparar las páginas 1 a 2"));
         descarga.Invocations.Should().BeEmpty();
@@ -616,18 +617,18 @@ public sealed class DividirPdfPantallaTests : BunitContext
         cut.WaitForAssertion(() => cut.FindAll(".zona-soltar-archivo").Should().ContainSingle());
         await SubirAsync(cut);
         await EsperarSinReservaAsync(() => _presupuesto.Reservado, "las vistas previas ya soltaron su reserva");
-        cut.Find("button.tijera[aria-label='Quitar la división tras la página 3']").Click();
-        Pulsar(cut, "Guardar en TALVEG");
-        PonerEmision(cut);
-        Pulsar(cut, "Siguiente documento");
+        await cut.Find("button.tijera[aria-label='Quitar la división tras la página 3']").ClickAsync();
+        await PulsarAsync(cut, "Guardar en TALVEG");
+        await PonerEmisionAsync(cut);
+        await PulsarAsync(cut, "Siguiente documento");
         cut.WaitForAssertion(() => cut.FindAll(".marca-omitir input").Should().NotBeEmpty());
-        cut.Find(".marca-omitir input").Change(true);
-        Pulsar(cut, "Revisar y crear");
+        await cut.Find(".marca-omitir input").ChangeAsync(true);
+        await PulsarAsync(cut, "Revisar y crear");
         // El paso Asignar pide además la vista a tamaño de lectura de cada tramo, con su propia reserva del original y sin
         // que la pantalla la espere. Revisar ya no pide más.
         await EsperarSinReservaAsync(() => _presupuesto.Reservado, "las vistas a tamaño de lectura ya soltaron su reserva");
 
-        Pulsar(cut, "Crear 1 documento");
+        await PulsarAsync(cut, "Crear 1 documento");
 
         // El resultado del lote se muestra también cuando se cortó.
         cut.WaitForAssertion(() => cut.Markup.Should().Contain(retenida ? "0 documentos creados" : "1 documento creado"));
@@ -653,15 +654,15 @@ public sealed class DividirPdfPantallaTests : BunitContext
             cut.WaitForAssertion(() => cut.FindAll(".zona-soltar-archivo").Should().ContainSingle());
             await SubirAsync(cut);
             await EsperarSinReservaAsync(() => _presupuesto.Reservado, "las vistas previas ya soltaron su reserva");
-            cut.Find("button.tijera[aria-label='Quitar la división tras la página 3']").Click();
-            Pulsar(cut, "Guardar en TALVEG");
-            PonerEmision(cut);
-            Pulsar(cut, "Siguiente documento");
+            await cut.Find("button.tijera[aria-label='Quitar la división tras la página 3']").ClickAsync();
+            await PulsarAsync(cut, "Guardar en TALVEG");
+            await PonerEmisionAsync(cut);
+            await PulsarAsync(cut, "Siguiente documento");
             cut.WaitForAssertion(() => cut.FindAll(".marca-omitir input").Should().NotBeEmpty());
-            cut.Find(".marca-omitir input").Change(true);
-            Pulsar(cut, "Revisar y crear");
+            await cut.Find(".marca-omitir input").ChangeAsync(true);
+            await PulsarAsync(cut, "Revisar y crear");
 
-            Pulsar(cut, "Crear 1 documento");
+            await PulsarAsync(cut, "Crear 1 documento");
 
             cut.WaitForAssertion(() => cut.Markup.Should().Contain("1 documento creado"));
             _mediador.Creaciones.Should().ContainSingle();
@@ -690,7 +691,7 @@ public sealed class DividirPdfPantallaTests : BunitContext
             Entradas.Enqueue((logLevel, formatter(state, exception)));
     }
 
-    private async Task<IRenderedComponent<DividirPdf>> EmpezarLoteDeGuardarRetenidoAsync(ILogger<DividirPdf>? logger = null,
+    private async Task<(IRenderedComponent<DividirPdf> Cut, Task Creacion)> EmpezarLoteDeGuardarRetenidoAsync(ILogger<DividirPdf>? logger = null,
         bool dosTramos = false)
     {
         _mediador.CreacionRetenida = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -700,34 +701,35 @@ public sealed class DividirPdfPantallaTests : BunitContext
         await EsperarSinReservaAsync(() => _presupuesto.Reservado, "las vistas previas ya soltaron su reserva");
         // Con dos tramos se dejan los tres cortes detectados (1-2, 3 y 4) y se omite el último, que no tiene titular.
         if (!dosTramos)
-            cut.Find("button.tijera[aria-label='Quitar la división tras la página 3']").Click();
-        Pulsar(cut, "Guardar en TALVEG");
-        PonerEmision(cut);
-        Pulsar(cut, "Siguiente documento");
+            await cut.Find("button.tijera[aria-label='Quitar la división tras la página 3']").ClickAsync();
+        await PulsarAsync(cut, "Guardar en TALVEG");
+        await PonerEmisionAsync(cut);
+        await PulsarAsync(cut, "Siguiente documento");
         if (dosTramos)
         {
-            PonerEmision(cut);
-            Pulsar(cut, "Siguiente documento");
+            await PonerEmisionAsync(cut);
+            await PulsarAsync(cut, "Siguiente documento");
         }
         cut.WaitForAssertion(() => cut.FindAll(".marca-omitir input").Should().NotBeEmpty());
-        cut.Find(".marca-omitir input").Change(true);
-        Pulsar(cut, "Revisar y crear");
-        Pulsar(cut, dosTramos ? "Crear 2 documentos" : "Crear 1 documento");
+        await cut.Find(".marca-omitir input").ChangeAsync(true);
+        await PulsarAsync(cut, "Revisar y crear");
+        var creacion = PulsarAsync(cut, dosTramos ? "Crear 2 documentos" : "Crear 1 documento");
         cut.WaitForAssertion(() => _mediador.TokenCreacion.Should().NotBeNull("el lote ya se envió"));
-        return cut;
+        return (cut, creacion);
     }
 
     [Fact]
     public async Task Salir_de_la_pantalla_a_mitad_del_lote_de_Guardar_no_lo_corta()
     {
         var registro = new RegistroEspia();
-        await EmpezarLoteDeGuardarRetenidoAsync(registro);
+        var (_, creacion) = await EmpezarLoteDeGuardarRetenidoAsync(registro);
 
         await DisposeComponentsAsync();
 
         _mediador.TokenCreacion!.Value.IsCancellationRequested.Should().BeFalse(
             "el resultado parcial solo viviría en la pantalla: cortado, la persona no vería lo creado y lo duplicaría al repetir");
         _mediador.CreacionRetenida!.SetResult();
+        await creacion;
         await EsperarSinReservaAsync(() => _presupuesto.Reservado, "el lote termina tras salir y devuelve la reserva del original");
         _mediador.Creaciones.Should().ContainSingle().Which.Indice.Should().Be(0,
             "la pantalla envía un Command por tramo (CreacionDivisionPdfPorTramos), no el lote entero, para no retener la puerta");
@@ -747,10 +749,11 @@ public sealed class DividirPdfPantallaTests : BunitContext
         _mediador.ResultadoDe = t => new ResultadoTramoCreado(t.PaginaInicial, t.PaginaFinal, EstadoTramoCreado.Rechazado, null,
             "Texto que no va al registro.", CodigoError: "Prueba.Rechazo");
         var registro = new RegistroEspia();
-        await EmpezarLoteDeGuardarRetenidoAsync(registro);
+        var (_, creacion) = await EmpezarLoteDeGuardarRetenidoAsync(registro);
 
         await DisposeComponentsAsync();
         _mediador.CreacionRetenida!.SetResult();
+        await creacion;
 
         var plazo = DateTime.UtcNow.AddSeconds(5);
         while (!registro.Entradas.Any(e => e.Mensaje.Contains("pantalla ya cerrada")) && DateTime.UtcNow < plazo)
@@ -788,10 +791,11 @@ public sealed class DividirPdfPantallaTests : BunitContext
                 _ => new InvalidOperationException("Texto que no va al registro."),
             };
         var registro = new RegistroEspia();
-        await EmpezarLoteDeGuardarRetenidoAsync(registro, dosTramos: true);
+        var (_, creacion) = await EmpezarLoteDeGuardarRetenidoAsync(registro, dosTramos: true);
 
         await DisposeComponentsAsync();
         _mediador.CreacionRetenida!.SetResult();
+        await creacion;
 
         var codigo = CrearDocumentosDesdeDivisionCommandHandler.PrefijoNoIntentado + causa;
         var plazo = DateTime.UtcNow.AddSeconds(5);
@@ -821,10 +825,11 @@ public sealed class DividirPdfPantallaTests : BunitContext
             _ => null,
         };
         var registro = new RegistroEspia();
-        await EmpezarLoteDeGuardarRetenidoAsync(registro, dosTramos: true);
+        var (_, creacion) = await EmpezarLoteDeGuardarRetenidoAsync(registro, dosTramos: true);
 
         await Services.GetRequiredService<PuertaAccesoDatos>().CerrarAsync(TimeSpan.FromSeconds(1));
         _mediador.CreacionRetenida!.SetResult();
+        await creacion;
 
         var plazo = DateTime.UtcNow.AddSeconds(5);
         while (registro.Entradas.Count(e => e.Mensaje.Contains("pantalla ya cerrada: páginas")) < 2 && DateTime.UtcNow < plazo)
@@ -843,13 +848,14 @@ public sealed class DividirPdfPantallaTests : BunitContext
     [Fact]
     public async Task Al_cerrarse_el_circuito_el_lote_de_Guardar_se_corta()
     {
-        await EmpezarLoteDeGuardarRetenidoAsync();
+        var (_, creacion) = await EmpezarLoteDeGuardarRetenidoAsync();
 
         await Services.GetRequiredService<PuertaAccesoDatos>().CerrarAsync(TimeSpan.FromSeconds(1));
 
         _mediador.TokenCreacion!.Value.IsCancellationRequested.Should().BeTrue(
             "con el circuito cerrándose, el lote tiene que terminar antes de que su DbContext se disponga");
         _mediador.CreacionRetenida!.SetResult();
+        await creacion;
     }
 
     [Fact]
@@ -862,7 +868,7 @@ public sealed class DividirPdfPantallaTests : BunitContext
         await SubirAsync(cut);
         await EsperarSinReservaAsync(() => _presupuesto.Reservado, "las vistas previas ya soltaron su reserva");
 
-        Pulsar(cut, "Descargar 3 PDF");
+        await PulsarAsync(cut, "Descargar 3 PDF");
 
         // Su propio aviso: lo que lanza el divisor es de la instancia, y la pantalla no dice que el PDF esté dañado.
         cut.WaitForAssertion(() => cut.Find(".aviso-error").TextContent.Should()
@@ -887,7 +893,7 @@ public sealed class DividirPdfPantallaTests : BunitContext
         await EsperarSinReservaAsync(() => _presupuesto.Reservado, "las vistas previas ya soltaron su reserva");
         var peticionesAntes = contado.Peticiones;
 
-        Pulsar(cut, "Descargar 3 PDF");
+        var envio = PulsarAsync(cut, "Descargar 3 PDF");
         cut.WaitForAssertion(() => pendiente.Invocations.Should().ContainSingle());
 
         reservadoAlExtraer.Should().Equal([LimitesDivisionPdf.MemoriaExtraccionTramo(3)],
@@ -895,6 +901,8 @@ public sealed class DividirPdfPantallaTests : BunitContext
         _presupuesto.Reservado.Should().Be(1, "mientras el navegador recibe el tramo solo queda reservado el tramo");
         (contado.Peticiones - peticionesAntes).Should().Be(1,
             "la reserva de la extracción se reduce al tramo: soltarla y pedir otra dejaría el tramo vivo fuera del presupuesto");
+            pendiente.SetVoidResult();
+        await envio;
     }
 
     [Fact]
@@ -906,10 +914,11 @@ public sealed class DividirPdfPantallaTests : BunitContext
         await SubirAsync(cut);
         var antes = cut.FindAll("button.tijera").Select(b => b.GetAttribute("aria-pressed")).ToList();
 
-        Pulsar(cut, "Descargar 3 PDF");
+        var primeraAccion = PulsarAsync(cut, "Descargar 3 PDF");
         cut.WaitForAssertion(() => pendiente.Invocations.Should().ContainSingle());
-        cut.FindAll("button.tijera")[0].Click();
+        await cut.FindAll("button.tijera")[0].ClickAsync();
         pendiente.SetVoidResult();
+        await primeraAccion;
 
         cut.WaitForAssertion(() => cut.Find(".salida-descargada").TextContent.Should().Contain("PDF enviados al navegador: 3."));
         cut.FindAll("button.tijera").Select(b => b.GetAttribute("aria-pressed")).Should().Equal(antes);
@@ -929,7 +938,7 @@ public sealed class DividirPdfPantallaTests : BunitContext
             foreach (var fichero in Directory.GetFiles(directorio))
                 File.Delete(fichero);
 
-        Pulsar(cut, "Descargar 3 PDF");
+        await PulsarAsync(cut, "Descargar 3 PDF");
 
         cut.WaitForAssertion(() => cut.Find(".aviso-error").TextContent.Should().Contain("No se han podido descargar las páginas 1 a 2, ni las siguientes."));
         _mediador.Extracciones.Should().BeEmpty();
@@ -950,7 +959,7 @@ public sealed class DividirPdfPantallaTests : BunitContext
         // Una reserva ajena de todo el presupuesto: la del primer tramo espera y agota el plazo.
         using var ocupado = await corto.ReservarAsync(corto.Maximo);
 
-        Pulsar(cut, "Descargar 3 PDF");
+        await PulsarAsync(cut, "Descargar 3 PDF");
 
         cut.WaitForAssertion(() => cut.Find(".aviso-error").TextContent.Should()
             .Contain("Ahora mismo no hay espacio para preparar las páginas 1 a 2, ni las siguientes."));
@@ -973,7 +982,7 @@ public sealed class DividirPdfPantallaTests : BunitContext
         var cut = Renderizar(presupuesto: corto);
         await SubirAsync(cut);
 
-        Pulsar(cut, "Descargar 3 PDF");
+        await PulsarAsync(cut, "Descargar 3 PDF");
 
         cut.WaitForAssertion(() => cut.Find(".aviso-error").TextContent.Should().Contain(AvisoExcedePresupuesto));
         _mediador.Extracciones.Should().BeEmpty();
@@ -993,15 +1002,15 @@ public sealed class DividirPdfPantallaTests : BunitContext
         var cut = Renderizar(presupuesto: PresupuestoDe(maximo));
         cut.WaitForAssertion(() => cut.FindAll(".zona-soltar-archivo").Should().ContainSingle());
         await SubirAsync(cut);
-        cut.Find("button.tijera[aria-label='Quitar la división tras la página 3']").Click();
-        Pulsar(cut, "Guardar en TALVEG");
-        PonerEmision(cut);
-        Pulsar(cut, "Siguiente documento");
+        await cut.Find("button.tijera[aria-label='Quitar la división tras la página 3']").ClickAsync();
+        await PulsarAsync(cut, "Guardar en TALVEG");
+        await PonerEmisionAsync(cut);
+        await PulsarAsync(cut, "Siguiente documento");
         cut.WaitForAssertion(() => cut.FindAll(".marca-omitir input").Should().NotBeEmpty());
-        cut.Find(".marca-omitir input").Change(true);
-        Pulsar(cut, "Revisar y crear");
+        await cut.Find(".marca-omitir input").ChangeAsync(true);
+        await PulsarAsync(cut, "Revisar y crear");
 
-        Pulsar(cut, "Crear 1 documento");
+        await PulsarAsync(cut, "Crear 1 documento");
 
         cut.WaitForAssertion(() => cut.Markup.Should().Contain(AvisoExcedePresupuesto));
         _mediador.Creaciones.Should().BeEmpty();
@@ -1014,7 +1023,7 @@ public sealed class DividirPdfPantallaTests : BunitContext
         await SubirAsync(cut);
 
         cut.Find(".cabecera-dividir").TextContent.Should().Contain("Empresa:").And.NotContain("gestionada");
-        Pulsar(cut, "Guardar en TALVEG");
+        await PulsarAsync(cut, "Guardar en TALVEG");
         cut.WaitForAssertion(() => cut.FindAll("label").Should().Contain(l => l.TextContent.Trim() == "Empresa", "«Es de» ofrece «Empresa», no «Empresa gestionada»"));
         cut.Markup.Should().NotContain("Empresa gestionada");
     }
@@ -1026,18 +1035,19 @@ public sealed class DividirPdfPantallaTests : BunitContext
         cut.WaitForAssertion(() => cut.FindAll("button.tijera").Should().NotBeEmpty());
     }
 
-    private static void Pulsar(IRenderedComponent<DividirPdf> cut, string texto)
+    private static async Task PulsarAsync(IRenderedComponent<DividirPdf> cut, string texto)
     {
         cut.WaitForAssertion(() => cut.FindAll("button").Should().Contain(b => b.TextContent.Trim() == texto));
-        cut.FindAll("button").First(b => b.TextContent.Trim() == texto).Click();
+        await cut.FindAll("button").First(b => b.TextContent.Trim() == texto).ClickAsync();
     }
 
-    private static void PonerEmision(IRenderedComponent<DividirPdf> cut)
+    private static async Task PonerEmisionAsync(IRenderedComponent<DividirPdf> cut)
     {
         cut.WaitForAssertion(() => cut.FindAll("input[placeholder=\"dd/mm/aaaa\"]").Should().NotBeEmpty());
-        cut.FindAll("input[placeholder=\"dd/mm/aaaa\"]")[0].Input("15/01/2026");
+        var tecleo = cut.FindAll("input[placeholder=\"dd/mm/aaaa\"]")[0].InputAsync("15/01/2026");
         // CampoTexto retiene 300 ms lo tecleado y lo entrega al perder el foco, que en el navegador va antes del clic.
-        cut.FindAll("input[placeholder=\"dd/mm/aaaa\"]")[0].Blur();
+        await cut.FindAll("input[placeholder=\"dd/mm/aaaa\"]")[0].BlurAsync();
+        await tecleo;
     }
 
     [Fact]
@@ -1075,7 +1085,7 @@ public sealed class DividirPdfPantallaTests : BunitContext
     }
 
     [Fact]
-    public void Con_varias_Empresas_propias_y_sin_selector_lateral_se_elige_en_la_pagina_antes_de_subir()
+    public async Task Con_varias_Empresas_propias_y_sin_selector_lateral_se_elige_en_la_pagina_antes_de_subir()
     {
         var otra = new EmpresaSelectorDto(Guid.NewGuid(), "Otra Empresa S.L.");
         _mediador.Empresas = [new EmpresaSelectorDto(EmpresaId, "Montajes Norte S.L."), otra];
@@ -1085,7 +1095,7 @@ public sealed class DividirPdfPantallaTests : BunitContext
         cut.WaitForAssertion(() => cut.FindAll(".zona-bloqueada").Should().ContainSingle());
         cut.FindAll(".zona-soltar-archivo").Should().BeEmpty();
 
-        cut.Find("select").Change(EmpresaId.ToString());
+        await cut.Find("select").ChangeAsync(EmpresaId.ToString());
 
         cut.WaitForAssertion(() => cut.FindAll(".zona-soltar-archivo").Should().ContainSingle());
         cut.Find(".cabecera-dividir").TextContent.Should().Contain("Montajes Norte S.L.").And.NotContain("barra lateral");
@@ -1182,11 +1192,11 @@ public sealed class DividirPdfPantallaTests : BunitContext
         var cut = Renderizar();
         cut.WaitForAssertion(() => cut.FindAll(".zona-soltar-archivo").Should().ContainSingle());
         await SubirAsync(cut);
-        Pulsar(cut, "Guardar en TALVEG");
-        PonerEmision(cut);
+        await PulsarAsync(cut, "Guardar en TALVEG");
+        await PonerEmisionAsync(cut);
         // Ir y volver: el campo nace de nuevo con la fecha guardada y Blazor la pinta en «value».
-        Pulsar(cut, "Volver a dividir");
-        Pulsar(cut, "Guardar en TALVEG");
+        await PulsarAsync(cut, "Volver a dividir");
+        await PulsarAsync(cut, "Guardar en TALVEG");
         cut.WaitForAssertion(() => cut.FindAll("input[placeholder=\"dd/mm/aaaa\"]")[0].GetAttribute("value").Should().Be("15/01/2026"));
 
         // CampoFecha no tiene retardo: lo tecleado a medias no se notifica y la pantalla no se re-renderiza con un vacío.
@@ -1211,7 +1221,7 @@ public sealed class DividirPdfPantallaTests : BunitContext
         var cut = Renderizar();
         cut.WaitForAssertion(() => cut.FindAll(".zona-soltar-archivo").Should().ContainSingle());
         await SubirAsync(cut);
-        Pulsar(cut, "Guardar en TALVEG");
+        await PulsarAsync(cut, "Guardar en TALVEG");
         cut.WaitForAssertion(() => cut.FindAll("input[placeholder=\"dd/mm/aaaa\"]").Should().HaveCountGreaterThanOrEqualTo(2));
         var caducidad = () => cut.FindAll("input[placeholder=\"dd/mm/aaaa\"]")[1];
 
@@ -1235,14 +1245,14 @@ public sealed class DividirPdfPantallaTests : BunitContext
         var cut = Renderizar();
         cut.WaitForAssertion(() => cut.FindAll(".zona-soltar-archivo").Should().ContainSingle());
         await SubirAsync(cut);
-        Pulsar(cut, "Guardar en TALVEG");
+        await PulsarAsync(cut, "Guardar en TALVEG");
         cut.WaitForAssertion(() => cut.FindAll("input[placeholder=\"dd/mm/aaaa\"]").Should().NotBeEmpty());
 
         await cut.FindAll("input[placeholder=\"dd/mm/aaaa\"]")[0].InputAsync(new ChangeEventArgs { Value = "15/0" });
         await cut.FindAll("input[placeholder=\"dd/mm/aaaa\"]")[0].BlurAsync(new FocusEventArgs());
         cut.FindAll(".campos-tramo .campo-mensaje-error").Should().ContainSingle("control positivo: «15/0» se señala en el tramo 1");
 
-        Pulsar(cut, "Siguiente documento");
+        await PulsarAsync(cut, "Siguiente documento");
 
         cut.WaitForAssertion(() => cut.Find(".cabecera-tramo h1").TextContent.Should().Contain("2"));
         cut.FindAll(".campos-tramo .campo-mensaje-error").Should().BeEmpty("el tramo 2 no hereda el texto del 1");
@@ -1261,7 +1271,7 @@ public sealed class DividirPdfPantallaTests : BunitContext
         var cut = Renderizar();
         cut.WaitForAssertion(() => cut.FindAll(".zona-soltar-archivo").Should().ContainSingle());
         await SubirAsync(cut);
-        Pulsar(cut, "Guardar en TALVEG");
+        await PulsarAsync(cut, "Guardar en TALVEG");
         cut.WaitForAssertion(() => cut.Find(".barra-en-ficha button"));
 
         var antes = cut.FindComponents<Boton>()
@@ -1269,7 +1279,7 @@ public sealed class DividirPdfPantallaTests : BunitContext
             .Select(b => b.Instance).ToList();
         antes.Should().HaveCount(2, "control positivo: Volver a dividir y Siguiente documento del tramo 1");
 
-        Pulsar(cut, "Siguiente documento");
+        await PulsarAsync(cut, "Siguiente documento");
 
         cut.WaitForAssertion(() => cut.Find(".cabecera-tramo h1").TextContent.Should().Contain("2"));
         var despues = cut.FindComponents<Boton>().Select(b => b.Instance).ToList();
@@ -1286,17 +1296,17 @@ public sealed class DividirPdfPantallaTests : BunitContext
         var cut = Renderizar();
         cut.WaitForAssertion(() => cut.FindAll(".zona-soltar-archivo").Should().ContainSingle());
         await SubirAsync(cut);
-        cut.Find("button.tijera[aria-label='Quitar la división tras la página 3']").Click();
-        Pulsar(cut, "Guardar en TALVEG");
-        PonerEmision(cut);
+        await cut.Find("button.tijera[aria-label='Quitar la división tras la página 3']").ClickAsync();
+        await PulsarAsync(cut, "Guardar en TALVEG");
+        await PonerEmisionAsync(cut);
         cut.WaitForAssertion(() => cut.FindAll("input[placeholder=\"dd/mm/aaaa\"]").Should().HaveCountGreaterThanOrEqualTo(2));
         await cut.FindAll("input[placeholder=\"dd/mm/aaaa\"]")[1].InputAsync(new ChangeEventArgs { Value = "15/0" });
         await cut.FindAll("input[placeholder=\"dd/mm/aaaa\"]")[1].BlurAsync(new FocusEventArgs());
 
-        Pulsar(cut, "Siguiente documento");
+        await PulsarAsync(cut, "Siguiente documento");
         cut.WaitForAssertion(() => cut.FindAll(".marca-omitir input").Should().NotBeEmpty());
-        cut.Find(".marca-omitir input").Change(true);
-        Pulsar(cut, "Revisar y crear");
+        await cut.Find(".marca-omitir input").ChangeAsync(true);
+        await PulsarAsync(cut, "Revisar y crear");
 
         cut.WaitForAssertion(() => cut.FindAll("[data-caducidad-no-valida]").Should().ContainSingle());
         cut.FindAll("[data-caducidad-no-valida-tramo]").Should().ContainSingle("la fila del tramo dice que su caducidad no vale");
@@ -1316,24 +1326,24 @@ public sealed class DividirPdfPantallaTests : BunitContext
         var cut = Renderizar();
         cut.WaitForAssertion(() => cut.FindAll(".zona-soltar-archivo").Should().ContainSingle());
         await SubirAsync(cut);
-        cut.Find("button.tijera[aria-label='Quitar la división tras la página 3']").Click();
-        Pulsar(cut, "Guardar en TALVEG");
-        PonerEmision(cut);
+        await cut.Find("button.tijera[aria-label='Quitar la división tras la página 3']").ClickAsync();
+        await PulsarAsync(cut, "Guardar en TALVEG");
+        await PonerEmisionAsync(cut);
         cut.WaitForAssertion(() => cut.FindAll("input[placeholder=\"dd/mm/aaaa\"]").Should().HaveCountGreaterThanOrEqualTo(2));
         await cut.FindAll("input[placeholder=\"dd/mm/aaaa\"]")[1].InputAsync(new ChangeEventArgs { Value = "15/0" });
         await cut.FindAll("input[placeholder=\"dd/mm/aaaa\"]")[1].BlurAsync(new FocusEventArgs());
 
-        Pulsar(cut, "Siguiente documento");
+        await PulsarAsync(cut, "Siguiente documento");
         cut.WaitForAssertion(() => cut.FindAll(".marca-omitir input").Should().NotBeEmpty());
-        cut.Find(".marca-omitir input").Change(true);
-        Pulsar(cut, "Anterior");
+        await cut.Find(".marca-omitir input").ChangeAsync(true);
+        await PulsarAsync(cut, "Anterior");
 
         cut.WaitForAssertion(() => cut.Find(".cabecera-tramo h1").TextContent.Should().Contain("1"));
         cut.FindAll("input[placeholder=\"dd/mm/aaaa\"]")[1].GetAttribute("value").Should().BeEmpty("el texto a medias se perdió con el campo anterior");
         cut.FindAll(".campos-tramo .campo-mensaje-error").Should().ContainSingle("la persona ve por qué el tramo está bloqueado");
 
-        Pulsar(cut, "Siguiente documento");
-        Pulsar(cut, "Revisar y crear");
+        await PulsarAsync(cut, "Siguiente documento");
+        await PulsarAsync(cut, "Revisar y crear");
 
         cut.WaitForAssertion(() => cut.FindAll("[data-caducidad-no-valida]").Should().ContainSingle());
         cut.FindAll("[data-caducidad-no-valida-tramo]").Should().ContainSingle();
@@ -1353,25 +1363,25 @@ public sealed class DividirPdfPantallaTests : BunitContext
         var cut = Renderizar();
         cut.WaitForAssertion(() => cut.FindAll(".zona-soltar-archivo").Should().ContainSingle());
         await SubirAsync(cut);
-        cut.Find("button.tijera[aria-label='Quitar la división tras la página 3']").Click();
-        Pulsar(cut, "Guardar en TALVEG");
-        PonerEmision(cut);
+        await cut.Find("button.tijera[aria-label='Quitar la división tras la página 3']").ClickAsync();
+        await PulsarAsync(cut, "Guardar en TALVEG");
+        await PonerEmisionAsync(cut);
         cut.WaitForAssertion(() => cut.FindAll("input[placeholder=\"dd/mm/aaaa\"]").Should().HaveCountGreaterThanOrEqualTo(2));
         await cut.FindAll("input[placeholder=\"dd/mm/aaaa\"]")[1].InputAsync(new ChangeEventArgs { Value = "20/01/2027" });
         await cut.FindAll("input[placeholder=\"dd/mm/aaaa\"]")[1].BlurAsync(new FocusEventArgs());
         await cut.FindAll("input[placeholder=\"dd/mm/aaaa\"]")[1].InputAsync(new ChangeEventArgs { Value = "20/01/202" });
 
-        Pulsar(cut, "Siguiente documento");
+        await PulsarAsync(cut, "Siguiente documento");
         cut.WaitForAssertion(() => cut.FindAll(".marca-omitir input").Should().NotBeEmpty());
-        cut.Find(".marca-omitir input").Change(true);
-        Pulsar(cut, "Anterior");
+        await cut.Find(".marca-omitir input").ChangeAsync(true);
+        await PulsarAsync(cut, "Anterior");
 
         cut.WaitForAssertion(() => cut.Find(".cabecera-tramo h1").TextContent.Should().Contain("1"));
         cut.FindAll("input[placeholder=\"dd/mm/aaaa\"]")[1].GetAttribute("value").Should().BeEmpty("ni el texto a medias ni la caducidad anterior a la edición");
         cut.FindAll(".campos-tramo .campo-mensaje-error").Should().ContainSingle("la persona ve por qué el tramo está bloqueado");
 
-        Pulsar(cut, "Siguiente documento");
-        Pulsar(cut, "Revisar y crear");
+        await PulsarAsync(cut, "Siguiente documento");
+        await PulsarAsync(cut, "Revisar y crear");
 
         cut.WaitForAssertion(() => cut.FindAll("[data-caducidad-no-valida]").Should().ContainSingle());
         cut.FindAll("button").Single(b => b.TextContent.Contains("Crear 1 documento")).HasAttribute("disabled").Should().BeTrue();
@@ -1388,22 +1398,22 @@ public sealed class DividirPdfPantallaTests : BunitContext
         var cut = Renderizar();
         cut.WaitForAssertion(() => cut.FindAll(".zona-soltar-archivo").Should().ContainSingle());
         await SubirAsync(cut);
-        cut.Find("button.tijera[aria-label='Quitar la división tras la página 3']").Click();
-        Pulsar(cut, "Guardar en TALVEG");
-        PonerEmision(cut);
+        await cut.Find("button.tijera[aria-label='Quitar la división tras la página 3']").ClickAsync();
+        await PulsarAsync(cut, "Guardar en TALVEG");
+        await PonerEmisionAsync(cut);
         await cut.FindAll("input[placeholder=\"dd/mm/aaaa\"]")[0].InputAsync(new ChangeEventArgs { Value = "15/01/202" });
 
-        Pulsar(cut, "Siguiente documento");
+        await PulsarAsync(cut, "Siguiente documento");
         cut.WaitForAssertion(() => cut.FindAll(".marca-omitir input").Should().NotBeEmpty());
-        cut.Find(".marca-omitir input").Change(true);
-        Pulsar(cut, "Anterior");
+        await cut.Find(".marca-omitir input").ChangeAsync(true);
+        await PulsarAsync(cut, "Anterior");
 
         cut.WaitForAssertion(() => cut.Find(".cabecera-tramo h1").TextContent.Should().Contain("1"));
         cut.FindAll("input[placeholder=\"dd/mm/aaaa\"]")[0].GetAttribute("value").Should().BeEmpty("ni el texto a medias ni la emisión anterior a la edición");
         cut.FindAll(".campos-tramo .campo-mensaje-error").Should().ContainSingle("la persona ve por qué el tramo está bloqueado");
 
-        Pulsar(cut, "Siguiente documento");
-        Pulsar(cut, "Revisar y crear");
+        await PulsarAsync(cut, "Siguiente documento");
+        await PulsarAsync(cut, "Revisar y crear");
 
         cut.WaitForAssertion(() => cut.FindAll("[data-caducidad-no-valida]").Should().ContainSingle("el aviso de corregir la fecha antes de crear"));
         cut.FindAll("button").Where(b => b.TextContent.Contains("crear", StringComparison.OrdinalIgnoreCase)).Should().NotBeEmpty("control: el botón principal existe")
@@ -1421,19 +1431,19 @@ public sealed class DividirPdfPantallaTests : BunitContext
         var cut = Renderizar();
         cut.WaitForAssertion(() => cut.FindAll(".zona-soltar-archivo").Should().ContainSingle());
         await SubirAsync(cut);
-        cut.Find("button.tijera[aria-label='Quitar la división tras la página 3']").Click();
-        Pulsar(cut, "Guardar en TALVEG");
-        PonerEmision(cut);
+        await cut.Find("button.tijera[aria-label='Quitar la división tras la página 3']").ClickAsync();
+        await PulsarAsync(cut, "Guardar en TALVEG");
+        await PonerEmisionAsync(cut);
         cut.WaitForAssertion(() => cut.FindAll("input[placeholder=\"dd/mm/aaaa\"]").Should().HaveCountGreaterThanOrEqualTo(2));
         await cut.FindAll("input[placeholder=\"dd/mm/aaaa\"]")[1].InputAsync(new ChangeEventArgs { Value = "15/0" });
         await cut.FindAll("input[placeholder=\"dd/mm/aaaa\"]")[1].BlurAsync(new FocusEventArgs());
 
-        cut.FindAll(".campos-tramo select").Single(s => s.QuerySelector($"option[value='{AutomaticoId}']") is not null).Change(AutomaticoId.ToString());
+        await cut.FindAll(".campos-tramo select").Single(s => s.QuerySelector($"option[value='{AutomaticoId}']") is not null).ChangeAsync(AutomaticoId.ToString());
         cut.WaitForAssertion(() => cut.FindAll("input[placeholder=\"dd/mm/aaaa\"]").Should().ContainSingle("el campo de caducidad desaparece: solo queda el de emisión"));
-        Pulsar(cut, "Siguiente documento");
+        await PulsarAsync(cut, "Siguiente documento");
         cut.WaitForAssertion(() => cut.FindAll(".marca-omitir input").Should().NotBeEmpty());
-        cut.Find(".marca-omitir input").Change(true);
-        Pulsar(cut, "Revisar y crear");
+        await cut.Find(".marca-omitir input").ChangeAsync(true);
+        await PulsarAsync(cut, "Revisar y crear");
 
         cut.WaitForAssertion(() => cut.FindAll("button").Should().Contain(b => b.TextContent.Contains("Crear 1 documento")));
         cut.FindAll("[data-caducidad-no-valida]").Should().BeEmpty("la caducidad de este tipo es automática: no hay nada que corregir");
@@ -1448,17 +1458,17 @@ public sealed class DividirPdfPantallaTests : BunitContext
         cut.WaitForAssertion(() => cut.FindAll(".zona-soltar-archivo").Should().ContainSingle());
         await SubirAsync(cut);
 
-        cut.Find("button.tijera[aria-label='Quitar la división tras la página 3']").Click();
+        await cut.Find("button.tijera[aria-label='Quitar la división tras la página 3']").ClickAsync();
         cut.WaitForAssertion(() => cut.FindAll("button.tijera-sugerida").Should().HaveCount(1));
-        Pulsar(cut, "Guardar en TALVEG");
-        PonerEmision(cut);
+        await PulsarAsync(cut, "Guardar en TALVEG");
+        await PonerEmisionAsync(cut);
 
-        Pulsar(cut, "Volver a dividir");
+        await PulsarAsync(cut, "Volver a dividir");
 
         cut.WaitForAssertion(() => cut.FindAll("button.tijera-sugerida").Should().HaveCount(1, "el corte retirado sigue retirado"));
         cut.Find("button.tijera[aria-label='Dividir tras la página 3']").Should().NotBeNull();
 
-        Pulsar(cut, "Guardar en TALVEG");
+        await PulsarAsync(cut, "Guardar en TALVEG");
 
         cut.WaitForAssertion(() => cut.FindAll("input[placeholder=\"dd/mm/aaaa\"]")[0].GetAttribute("value").Should().Be("15/01/2026"));
     }
@@ -1469,17 +1479,17 @@ public sealed class DividirPdfPantallaTests : BunitContext
         var cut = Renderizar();
         cut.WaitForAssertion(() => cut.FindAll(".zona-soltar-archivo").Should().ContainSingle());
         await SubirAsync(cut);
-        cut.Find("button.tijera[aria-label='Quitar la división tras la página 3']").Click();
-        Pulsar(cut, "Guardar en TALVEG");
+        await cut.Find("button.tijera[aria-label='Quitar la división tras la página 3']").ClickAsync();
+        await PulsarAsync(cut, "Guardar en TALVEG");
 
-        PonerEmision(cut);
-        Pulsar(cut, "Siguiente documento");
+        await PonerEmisionAsync(cut);
+        await PulsarAsync(cut, "Siguiente documento");
         cut.WaitForAssertion(() => cut.FindAll(".marca-omitir input").Should().NotBeEmpty());
-        cut.Find(".marca-omitir input").Change(true);
-        Pulsar(cut, "Revisar y crear");
+        await cut.Find(".marca-omitir input").ChangeAsync(true);
+        await PulsarAsync(cut, "Revisar y crear");
 
         cut.WaitForAssertion(() => cut.Find(".fila-omitida").TextContent.Should().Contain("No se crea"));
-        Pulsar(cut, "Crear 1 documento");
+        await PulsarAsync(cut, "Crear 1 documento");
 
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("1 documento creado"));
         var comando = _mediador.Creaciones.Should().ContainSingle().Subject;
@@ -1495,14 +1505,14 @@ public sealed class DividirPdfPantallaTests : BunitContext
         var cut = Renderizar();
         cut.WaitForAssertion(() => cut.FindAll(".zona-soltar-archivo").Should().ContainSingle());
         await SubirAsync(cut);
-        Pulsar(cut, "Guardar en TALVEG");
+        await PulsarAsync(cut, "Guardar en TALVEG");
         cut.WaitForAssertion(() => cut.FindAll(".marca-omitir input").Should().NotBeEmpty());
-        cut.Find(".marca-omitir input").Change(true);
-        Pulsar(cut, "Siguiente documento");
-        Pulsar(cut, "Siguiente documento");
-        Pulsar(cut, "Revisar y crear");
+        await cut.Find(".marca-omitir input").ChangeAsync(true);
+        await PulsarAsync(cut, "Siguiente documento");
+        await PulsarAsync(cut, "Siguiente documento");
+        await PulsarAsync(cut, "Revisar y crear");
 
-        Pulsar(cut, "Restaurar");
+        await PulsarAsync(cut, "Restaurar");
 
         cut.WaitForAssertion(() => cut.FindAll(".fila-omitida").Should().BeEmpty());
     }
@@ -1513,10 +1523,10 @@ public sealed class DividirPdfPantallaTests : BunitContext
         var cut = Renderizar();
         cut.WaitForAssertion(() => cut.FindAll(".zona-soltar-archivo").Should().ContainSingle());
         await SubirAsync(cut);
-        Pulsar(cut, "Guardar en TALVEG");
-        Pulsar(cut, "Siguiente documento");
-        Pulsar(cut, "Siguiente documento");
-        Pulsar(cut, "Revisar y crear");
+        await PulsarAsync(cut, "Guardar en TALVEG");
+        await PulsarAsync(cut, "Siguiente documento");
+        await PulsarAsync(cut, "Siguiente documento");
+        await PulsarAsync(cut, "Revisar y crear");
 
         cut.WaitForAssertion(() => cut.FindAll("button").First(b => b.TextContent.Contains("No hay documentos que crear")).HasAttribute("disabled").Should().BeTrue());
         cut.FindAll(".falta-dato").Should().HaveCount(3);
@@ -1529,22 +1539,22 @@ public sealed class DividirPdfPantallaTests : BunitContext
         var cut = Renderizar();
         cut.WaitForAssertion(() => cut.FindAll(".zona-soltar-archivo").Should().ContainSingle());
         await SubirAsync(cut);
-        Pulsar(cut, "Guardar en TALVEG");
-        Pulsar(cut, "Siguiente documento");
-        Pulsar(cut, "Siguiente documento");
+        await PulsarAsync(cut, "Guardar en TALVEG");
+        await PulsarAsync(cut, "Siguiente documento");
+        await PulsarAsync(cut, "Siguiente documento");
 
         cut.WaitForAssertion(() => cut.Find(".cabecera-tramo").TextContent.Should().Contain("Documento 3 de 3"));
-        cut.FindAll(".es-de input")[2].Change(true);
+        await cut.FindAll(".es-de input")[2].ChangeAsync(true);
         cut.WaitForAssertion(() => cut.Find(".campos-tramo").TextContent.Should().Contain("Elige un Trabajador"));
-        cut.FindAll(".campos-tramo select")[1].Change(AnaId.ToString());
+        await cut.FindAll(".campos-tramo select")[1].ChangeAsync(AnaId.ToString());
         cut.WaitForAssertion(() => cut.FindAll(".campos-tramo select")[1].GetAttribute("value").Should().Be(AnaId.ToString()));
-        cut.FindAll(".campos-tramo select")[2].Change(FormacionId.ToString());
+        await cut.FindAll(".campos-tramo select")[2].ChangeAsync(FormacionId.ToString());
         cut.WaitForAssertion(() => cut.FindAll(".campos-tramo select")[2].GetAttribute("value").Should().Be(FormacionId.ToString()));
-        PonerEmision(cut);
+        await PonerEmisionAsync(cut);
         cut.WaitForAssertion(() => cut.Find(".campos-tramo").TextContent.Should().NotContain("Falta:"));
-        Pulsar(cut, "Revisar y crear");
+        await PulsarAsync(cut, "Revisar y crear");
 
-        Pulsar(cut, "Crear 1 documento");
+        await PulsarAsync(cut, "Crear 1 documento");
 
         cut.WaitForAssertion(() => _mediador.Creaciones.Should().ContainSingle());
         _mediador.Creaciones[0].Tramos.Should().ContainSingle().Which.Should().Be(

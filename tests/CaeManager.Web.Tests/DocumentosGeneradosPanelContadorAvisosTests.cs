@@ -102,7 +102,7 @@ public class DocumentosGeneradosPanelContadorAvisosTests : BunitContext
     }
 
     [Fact]
-    public void Filtrar_la_tabla_no_cambia_el_total_de_avisos_pendientes_notificado()
+    public async Task Filtrar_la_tabla_no_cambia_el_total_de_avisos_pendientes_notificado()
     {
         // La tabla, filtrada, muestra un documento SIN avisos con esta plantilla;
         // el total de avisos pendientes (3) es del ámbito completo del panel, no
@@ -115,7 +115,7 @@ public class DocumentosGeneradosPanelContadorAvisosTests : BunitContext
         var cut = Render<DocumentosGeneradosPanel>(parametros => parametros
             .Add(p => p.AvisosPendientesCambiado, v => valoresNotificados.Add(v)));
 
-        cut.FindAll(".barra-filtros select")[0].Change(PlantillaId.ToString());
+        await cut.FindAll(".barra-filtros select")[0].ChangeAsync(PlantillaId.ToString());
 
         valoresNotificados.Should().ContainSingle().Which.Should().Be(3,
             "AvisosPendientesCambiado se pide una sola vez al iniciar — filtrar la tabla no debe volver a dispararlo ni cambiar el valor");

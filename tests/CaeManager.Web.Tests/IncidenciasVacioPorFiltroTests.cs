@@ -135,12 +135,12 @@ public class IncidenciasVacioPorFiltroTests : BunitContext
     }
 
     [Fact]
-    public void Quitar_los_filtros_devuelve_la_lista_completa()
+    public async Task Quitar_los_filtros_devuelve_la_lista_completa()
     {
         var cut = Renderizar(estado: "SinResolver");
         cut.Markup.Should().Contain("Ninguna incidencia con estos filtros", "es el punto de partida de este caso");
 
-        cut.Find(".estado-vacio button").Click();
+        await cut.Find(".estado-vacio button").ClickAsync();
 
         cut.Markup.Should().NotContain("Ninguna incidencia con estos filtros");
         cut.Markup.Should().Contain("Todavía no hay incidencias");

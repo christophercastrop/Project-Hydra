@@ -34,7 +34,7 @@ public partial class DelegacionesGen2Tests
     [Fact]
     public async Task Aviso_el_acceso_de_Soporte_TALVEG_recien_abierto_no_pregunta_y_con_motivo_si()
     {
-        var (cut, _, _) = Renderizar(esAdministradorPlataforma: false, Delegacion(soporte: true, activa: false));
+        var (cut, _, _) = await RenderizarAsync(esAdministradorPlataforma: false, Delegacion(soporte: true, activa: false));
         await BotonConTexto(cut, "Abrir acceso").ClickAsync(new MouseEventArgs());
         cut.FindAll("[role=dialog]").Should().NotBeEmpty("el test necesita el modal de acceso abierto");
 
@@ -48,7 +48,7 @@ public partial class DelegacionesGen2Tests
     [Fact]
     public async Task Aviso_la_nueva_delegacion_con_nombre_pregunta_y_creada_ya_no()
     {
-        var (cut, mediador, _) = Renderizar(Delegacion());
+        var (cut, mediador, _) = await RenderizarAsync(Delegacion());
         await BotonConTexto(cut, "Nueva delegación").ClickAsync(new MouseEventArgs());
         await cut.SalirYComprobarQueNoPreguntaAsync(Navegacion, "sin nombre no hay nada que perder");
 
@@ -70,7 +70,7 @@ public partial class DelegacionesGen2Tests
     [Fact]
     public async Task El_error_de_validacion_del_acceso_de_Soporte_sale_en_el_aviso_fijo_y_escribir_de_nuevo_lo_retira()
     {
-        var (cut, mediador, _) = Renderizar(esAdministradorPlataforma: false, Delegacion(soporte: true, activa: false));
+        var (cut, mediador, _) = await RenderizarAsync(esAdministradorPlataforma: false, Delegacion(soporte: true, activa: false));
         await BotonConTexto(cut, "Abrir acceso").ClickAsync(new MouseEventArgs());
         var horas = cut.FindAll("[role=dialog] input")[1];
         await horas.InputAsync(new ChangeEventArgs { Value = "no-es-un-numero" });
@@ -93,7 +93,7 @@ public partial class DelegacionesGen2Tests
     [Fact]
     public async Task El_acceso_de_Soporte_se_abre_siempre_en_solo_lectura_sin_elegir_permisos()
     {
-        var (cut, mediador, _) = Renderizar(esAdministradorPlataforma: false, Delegacion(soporte: true, activa: false));
+        var (cut, mediador, _) = await RenderizarAsync(esAdministradorPlataforma: false, Delegacion(soporte: true, activa: false));
         await BotonConTexto(cut, "Abrir acceso").ClickAsync(new MouseEventArgs());
 
         cut.FindAll("[role=dialog] select").Should().BeEmpty("no hay permisos que elegir");
@@ -109,7 +109,7 @@ public partial class DelegacionesGen2Tests
     [Fact]
     public async Task El_rechazo_de_Nueva_delegacion_sale_en_el_aviso_fijo_y_lo_escrito_no_se_pierde()
     {
-        var (cut, mediador, _) = Renderizar(Delegacion());
+        var (cut, mediador, _) = await RenderizarAsync(Delegacion());
         mediador.ResultadoCreacion = Result.Fallo<Guid>(Error.Crear("Cliente.NombreEnUso", "Ya existe una organización con ese nombre."));
         await BotonConTexto(cut, "Nueva delegación").ClickAsync(new MouseEventArgs());
         await EscribirEnElModalAsync(cut, "Organización nueva");
@@ -131,7 +131,7 @@ public partial class DelegacionesGen2Tests
     {
         var arcoSpa = new OperadorCaeExternoAutorizableDto(Guid.NewGuid(), "ArcoSPA");
         ComoAdministradorDelTenantPropietario(_ => arcoSpa);
-        var (cut, mediador, _) = Renderizar(esAdministradorPlataforma: false);
+        var (cut, mediador, _) = await RenderizarAsync(esAdministradorPlataforma: false);
         mediador.ResultadoAutorizacion = Result.Fallo<Guid>(Error.Crear("DelegacionTenant.OtroOperadorVigente",
             "Tu organización ya tiene otro Operador CAE externo activo."));
         await BotonConTexto(cut, "Autorizar un Operador CAE externo").ClickAsync(new MouseEventArgs());
@@ -155,7 +155,7 @@ public partial class DelegacionesGen2Tests
     [Fact]
     public async Task Cancelar_el_acceso_de_Soporte_TALVEG_con_motivo_pregunta_y_sin_motivo_cierra()
     {
-        var (cut, _, _) = Renderizar(esAdministradorPlataforma: false, Delegacion(soporte: true, activa: false));
+        var (cut, _, _) = await RenderizarAsync(esAdministradorPlataforma: false, Delegacion(soporte: true, activa: false));
         await BotonConTexto(cut, "Abrir acceso").ClickAsync(new MouseEventArgs());
         await BotonConTexto(cut, "Cancelar").ClickAsync(new MouseEventArgs());
         cut.FindAll("[role=dialog]").Should().BeEmpty("las horas por defecto no son un cambio: Cancelar cierra");
@@ -173,7 +173,7 @@ public partial class DelegacionesGen2Tests
     [Fact]
     public async Task Cancelar_la_nueva_delegacion_con_nombre_pregunta_y_sin_nombre_cierra()
     {
-        var (cut, _, _) = Renderizar(Delegacion());
+        var (cut, _, _) = await RenderizarAsync(Delegacion());
         await BotonConTexto(cut, "Nueva delegación").ClickAsync(new MouseEventArgs());
         await BotonConTexto(cut, "Cancelar").ClickAsync(new MouseEventArgs());
         cut.FindAll("[role=dialog]").Should().BeEmpty("sin nombre no hay nada que perder");
@@ -191,7 +191,7 @@ public partial class DelegacionesGen2Tests
     [Fact]
     public async Task Crear_Operador_CAE_externo_sin_campos_esta_deshabilitado_con_motivo()
     {
-        var (cut, _, _) = Renderizar(esAdministradorPlataforma: true);
+        var (cut, _, _) = await RenderizarAsync(esAdministradorPlataforma: true);
         await BotonConTexto(cut, "Nuevo Operador CAE externo").ClickAsync(new MouseEventArgs());
         var boton = BotonConTexto(cut, "Crear");
         boton.HasAttribute("disabled").Should().BeTrue();
@@ -201,7 +201,7 @@ public partial class DelegacionesGen2Tests
     [Fact]
     public async Task Crear_Operador_CAE_externo_sin_correo_ni_nombre_del_Administrador_sigue_deshabilitado_y_con_ellos_se_habilita()
     {
-        var (cut, _, _) = Renderizar(esAdministradorPlataforma: true);
+        var (cut, _, _) = await RenderizarAsync(esAdministradorPlataforma: true);
         await BotonConTexto(cut, "Nuevo Operador CAE externo").ClickAsync(new MouseEventArgs());
         await EscribirEnElModalAsync(cut, "ArcoSPA");
         BotonConTexto(cut, "Crear").HasAttribute("disabled").Should().BeTrue("con solo el nombre el servidor lo rechazaría");
@@ -216,7 +216,7 @@ public partial class DelegacionesGen2Tests
     [Fact]
     public async Task Cancelar_el_alta_de_Operador_CAE_externo_con_nombre_pregunta_y_sin_nombre_cierra()
     {
-        var (cut, _, _) = Renderizar(esAdministradorPlataforma: true);
+        var (cut, _, _) = await RenderizarAsync(esAdministradorPlataforma: true);
         await BotonConTexto(cut, "Nuevo Operador CAE externo").ClickAsync(new MouseEventArgs());
         await BotonConTexto(cut, "Cancelar").ClickAsync(new MouseEventArgs());
         cut.FindAll("[role=dialog]").Should().BeEmpty("sin nombre no hay nada que perder");
@@ -238,7 +238,7 @@ public partial class DelegacionesGen2Tests
     {
         var arcoSpa = new OperadorCaeExternoAutorizableDto(Guid.NewGuid(), "ArcoSPA");
         ComoAdministradorDelTenantPropietario(q => q.OperadorId == arcoSpa.TenantId ? arcoSpa : null);
-        var (cut, _, _) = Renderizar(esAdministradorPlataforma: false);
+        var (cut, _, _) = await RenderizarAsync(esAdministradorPlataforma: false);
         await BotonConTexto(cut, "Autorizar un Operador CAE externo").ClickAsync(new MouseEventArgs());
         await BotonConTexto(cut, "Cancelar").ClickAsync(new MouseEventArgs());
         cut.FindAll("[role=dialog]").Should().BeEmpty("sin nada escrito, Cancelar cierra directamente");
@@ -260,7 +260,7 @@ public partial class DelegacionesGen2Tests
         var arcoSpa = new OperadorCaeExternoAutorizableDto(Guid.NewGuid(), "ArcoSPA");
         ComoAdministradorDelTenantPropietario(q => q.OperadorId == arcoSpa.TenantId ? arcoSpa : null);
         _urlInicial = $"delegaciones?autorizar={arcoSpa.TenantId}";
-        var (cut, _, _) = Renderizar(esAdministradorPlataforma: false);
+        var (cut, _, _) = await RenderizarAsync(esAdministradorPlataforma: false);
         cut.WaitForAssertion(() => cut.Find("[role=option]").GetAttribute("aria-selected").Should().Be("true"));
 
         await cut.SalirYComprobarQueNoPreguntaAsync(Navegacion, "la preselección del enlace no es un cambio de quien autoriza");
@@ -274,7 +274,7 @@ public partial class DelegacionesGen2Tests
     [Fact]
     public async Task Aviso_el_alta_de_Operador_CAE_externo_con_nombre_pregunta_y_creada_ya_no()
     {
-        var (cut, mediador, _) = Renderizar(esAdministradorPlataforma: true);
+        var (cut, mediador, _) = await RenderizarAsync(esAdministradorPlataforma: true);
         await BotonConTexto(cut, "Nuevo Operador CAE externo").ClickAsync(new MouseEventArgs());
         await cut.SalirYComprobarQueNoPreguntaAsync(Navegacion, "sin nombre no hay nada que perder");
 
@@ -300,7 +300,7 @@ public partial class DelegacionesGen2Tests
     [InlineData("Nombre del primer Administrador", "Marta Ruiz")]
     public async Task Aviso_el_alta_de_Operador_CAE_externo_solo_con_un_dato_del_primer_Administrador_pregunta(string etiqueta, string valor)
     {
-        var (cut, _, _) = Renderizar(esAdministradorPlataforma: true);
+        var (cut, _, _) = await RenderizarAsync(esAdministradorPlataforma: true);
         await BotonConTexto(cut, "Nuevo Operador CAE externo").ClickAsync(new MouseEventArgs());
         await cut.SalirYComprobarQueNoPreguntaAsync(Navegacion, "control: recién abierto no hay nada que perder");
 

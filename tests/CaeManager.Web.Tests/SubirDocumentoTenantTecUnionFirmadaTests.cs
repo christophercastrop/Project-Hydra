@@ -47,40 +47,40 @@ public sealed class SubirDocumentoTenantTecUnionFirmadaTests : BunitContext
         "Ana Pérez", null, "Centro Uno", EstadoRequerimientoTec.PendienteDeSubir, VigenciaRequerimientoTec.SinVigencia, null, 0,
         null, null, null, AccionRequerimientoTec.Subir, AdmiteSubida: true, HayDocumento: false, EsAptitudMedica: false, [], [], []);
 
-    private static void Rellenar(IRenderedComponent<SubirDocumento> cut)
+    private static async Task RellenarAsync(IRenderedComponent<SubirDocumento> cut)
     {
         cut.FindComponent<InputFile>().UploadFiles(
             InputFileContent.CreateFromText("%PDF", "uno.pdf"), InputFileContent.CreateFromText("%PDF", "dos.pdf"));
-        cut.FindAll(".sub-campos input")[0].Input("02/01/2024");
-        ConfirmarMismoDocumento(cut);
+        await cut.FindAll(".sub-campos input")[0].InputAsync("02/01/2024");
+        await ConfirmarMismoDocumentoAsync(cut);
     }
 
     // Con varios archivos no se envía sin confirmar que son un mismo documento, y cambiar la lista retira la confirmación.
-    private static void ConfirmarMismoDocumento(IRenderedComponent<SubirDocumento> cut) => cut.Find("#sub-mismo-documento").Change(true);
+    private static async Task ConfirmarMismoDocumentoAsync(IRenderedComponent<SubirDocumento> cut) => await cut.Find("#sub-mismo-documento").ChangeAsync(true);
 
-    private IRenderedComponent<SubirDocumento> Abrir()
+    private async Task<IRenderedComponent<SubirDocumento>> AbrirAsync()
     {
         var cut = Render<SubirDocumento>(p => p.Add(x => x.Requerimiento, Requerimiento(Guid.NewGuid())).Add(x => x.Visible, true));
-        Rellenar(cut);
+        await RellenarAsync(cut);
         return cut;
     }
 
     private static IElement Boton(IRenderedComponent<SubirDocumento> cut, string texto) =>
         cut.FindAll("[role=dialog] button").First(b => b.TextContent.Trim() == texto && !b.HasAttribute("disabled"));
 
-    private static void Subir(IRenderedComponent<SubirDocumento> cut) => Boton(cut, "Subir documento").Click();
+    private static async Task SubirAsync(IRenderedComponent<SubirDocumento> cut) => await Boton(cut, "Subir documento").ClickAsync();
 
     private static void DebeAvisar(IRenderedComponent<SubirDocumento> cut) =>
         cut.WaitForAssertion(() => cut.Find("[role=dialog] [role=alert]").TextContent.Should().Contain(Aviso));
 
     [Fact]
-    public void Repetir_el_envio_tras_ver_el_aviso_lo_confirma()
+    public async Task Repetir_el_envio_tras_ver_el_aviso_lo_confirma()
     {
-        var cut = Abrir();
+        var cut = await AbrirAsync();
 
-        Subir(cut);
+        await SubirAsync(cut);
         DebeAvisar(cut);
-        Subir(cut);
+        await SubirAsync(cut);
 
         _subida.Confirmaciones.Should().Equal(null, Confirmacion);
     }
@@ -89,19 +89,19 @@ public sealed class SubirDocumentoTenantTecUnionFirmadaTests : BunitContext
     [InlineData("quitar")]
     [InlineData("ordenar")]
     [InlineData("añadir")]
-    public void Cambiar_los_archivos_olvida_el_aviso(string cambio)
+    public async Task Cambiar_los_archivos_olvida_el_aviso(string cambio)
     {
-        var cut = Abrir();
-        Subir(cut);
+        var cut = await AbrirAsync();
+        await SubirAsync(cut);
         DebeAvisar(cut);
 
         switch (cambio)
         {
             case "quitar":
-                Boton(cut, "Quitar").Click();
+                await Boton(cut, "Quitar").ClickAsync();
                 break;
             case "ordenar":
-                Boton(cut, "Mover después").Click();
+                await Boton(cut, "Mover después").ClickAsync();
                 break;
             default:
                 cut.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText("%PDF", "tres.pdf"));
@@ -110,25 +110,25 @@ public sealed class SubirDocumentoTenantTecUnionFirmadaTests : BunitContext
 
         // Al quitar queda un solo archivo y ya no hay nada que confirmar.
         if (cambio != "quitar")
-            ConfirmarMismoDocumento(cut);
-        Subir(cut);
+            await ConfirmarMismoDocumentoAsync(cut);
+        await SubirAsync(cut);
 
         _subida.Confirmaciones.Should().Equal(null, null);
     }
 
     [Fact]
-    public void Otro_resultado_entre_medias_olvida_el_aviso()
+    public async Task Otro_resultado_entre_medias_olvida_el_aviso()
     {
         _subida.Respuestas.Enqueue(Task.FromResult(Avisa));
         _subida.Respuestas.Enqueue(Task.FromResult(new RespuestaSubidaTec(ResultadoSubidaTec.Error, Mensaje: "Servidor ocupado.")));
         _subida.Respuestas.Enqueue(Task.FromException<RespuestaSubidaTec>(new InvalidOperationException()));
-        var cut = Abrir();
+        var cut = await AbrirAsync();
 
-        Subir(cut);
+        await SubirAsync(cut);
         DebeAvisar(cut);
-        Subir(cut);
-        Subir(cut);
-        Subir(cut);
+        await SubirAsync(cut);
+        await SubirAsync(cut);
+        await SubirAsync(cut);
 
         _subida.Confirmaciones.Should().Equal(null, Confirmacion, null, null);
     }
@@ -140,8 +140,9 @@ public sealed class SubirDocumentoTenantTecUnionFirmadaTests : BunitContext
     {
         var enCurso = new TaskCompletionSource<RespuestaSubidaTec>();
         _subida.Respuestas.Enqueue(enCurso.Task);
-        var cut = Abrir();
-        Subir(cut);
+        var cut = await AbrirAsync();
+        var primeraAccion = SubirAsync(cut);
+        await cut.WaitForStateAsync(() => _subida.Confirmaciones.Count > 0);
 
         await cut.InvokeAsync(() => cut.FindComponent<DrawerFormulario>().Instance.VisibleChanged.InvokeAsync(false));
         cut.Render(p => p.Add(x => x.Visible, false));
@@ -152,26 +153,27 @@ public sealed class SubirDocumentoTenantTecUnionFirmadaTests : BunitContext
             p.Add(x => x.Visible, true);
         });
         await cut.InvokeAsync(() => enCurso.SetResult(Avisa));
+        await primeraAccion;
         cut.WaitForAssertion(() => cut.FindAll("[role=dialog] input[type=file]").Should().Contain(i => !i.HasAttribute("disabled")));
         cut.FindAll(".sub-archivos li").Should().BeEmpty("el formulario se cerró y vuelve a empezar");
-        Rellenar(cut);
+        await RellenarAsync(cut);
 
-        Subir(cut);
+        await SubirAsync(cut);
 
         _subida.Confirmaciones.Should().Equal(null, null);
         DebeAvisar(cut);
     }
 
     [Fact]
-    public void Cambiar_de_requerimiento_con_el_aviso_a_la_vista_lo_olvida()
+    public async Task Cambiar_de_requerimiento_con_el_aviso_a_la_vista_lo_olvida()
     {
-        var cut = Abrir();
-        Subir(cut);
+        var cut = await AbrirAsync();
+        await SubirAsync(cut);
         DebeAvisar(cut);
 
         cut.Render(p => p.Add(x => x.Requerimiento, Requerimiento(Guid.NewGuid())));
-        Rellenar(cut);
-        Subir(cut);
+        await RellenarAsync(cut);
+        await SubirAsync(cut);
 
         _subida.Confirmaciones.Should().Equal(null, null);
     }

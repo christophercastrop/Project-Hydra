@@ -904,7 +904,7 @@ public class ReclamacionesTabTests : BunitContext
         cut.Markup.Should().Contain("Se reclama a la Delegación Sevilla").And.Contain("Se reclama a la Empresa que emplea a estos Trabajadores");
 
         var primeraTarjeta = cut.FindAll(".tarjeta-reclamacion")[0];
-        primeraTarjeta.QuerySelector("tbody input[type=checkbox]")!.Change(false);
+        await primeraTarjeta.QuerySelector("tbody input[type=checkbox]")!.ChangeAsync(false);
         cut.FindAll("button").Select(b => b.TextContent.Trim()).Where(t => t.StartsWith("Enviar reclamación"))
             .Should().Equal("Enviar reclamación (0)", "Enviar reclamación (1)");
 

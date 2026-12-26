@@ -171,16 +171,16 @@ public class AlertasGen2Tests : BunitContext
 
     // ---------------------------------------------------------------- Procedencia de «Pendiente» (Faltante)
 
-    private static void AbrirProcedencia(IRenderedComponent<Features.Alertas.Pages.Alertas> cut) =>
-        cut.FindAll(".seccion-colapsable-cabecera")
-            .Single(b => b.TextContent.Contains("¿De dónde sale esta lista?")).Click();
+    private static async Task AbrirProcedenciaAsync(IRenderedComponent<Features.Alertas.Pages.Alertas> cut) =>
+        await cut.FindAll(".seccion-colapsable-cabecera")
+            .Single(b => b.TextContent.Contains("¿De dónde sale esta lista?")).ClickAsync();
 
     /// <summary>
     /// D-33: la procedencia ocupaba cuatro líneas antes de la primera fila. Plegada por defecto:
     /// el texto no está en el marcado hasta que se abre, y abrirla lo muestra.
     /// </summary>
     [Fact]
-    public void La_procedencia_va_plegada_por_defecto_y_se_abre_a_demanda()
+    public async Task La_procedencia_va_plegada_por_defecto_y_se_abre_a_demanda()
     {
         var cut = RenderizarLista();
 
@@ -189,7 +189,7 @@ public class AlertasGen2Tests : BunitContext
         cabecera.GetAttribute("aria-expanded").Should().Be("false");
         cut.FindAll(".alertas-procedencia").Should().BeEmpty("plegada, la ayuda no empuja la primera fila");
 
-        cabecera.Click();
+        await cabecera.ClickAsync();
 
         cut.FindAll(".alertas-procedencia").Should().ContainSingle();
     }
@@ -201,10 +201,10 @@ public class AlertasGen2Tests : BunitContext
     /// configurado nada. Y es configuración, no norma: nada de «obligatorio».
     /// </summary>
     [Fact]
-    public void La_procedencia_nombra_la_configuracion_del_centro_y_el_valor_general_del_tipo()
+    public async Task La_procedencia_nombra_la_configuracion_del_centro_y_el_valor_general_del_tipo()
     {
         var cut = RenderizarLista();
-        AbrirProcedencia(cut);
+        await AbrirProcedenciaAsync(cut);
 
         var procedencia = cut.Find(".alertas-procedencia").TextContent;
         procedencia.Should().Contain("los que ese centro tiene configurados")

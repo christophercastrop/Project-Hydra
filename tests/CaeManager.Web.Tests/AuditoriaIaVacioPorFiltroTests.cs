@@ -95,12 +95,12 @@ public class AuditoriaIaVacioPorFiltroTests : BunitContext
     }
 
     [Fact]
-    public void Quitar_el_filtro_devuelve_la_pagina_al_estado_sin_filtrar()
+    public async Task Quitar_el_filtro_devuelve_la_pagina_al_estado_sin_filtrar()
     {
         var cut = Renderizar(proveedor: "ninguno");
         cut.Markup.Should().Contain("Ningún registro con este filtro", "es el punto de partida de este caso");
 
-        cut.Find(".estado-vacio button").Click();
+        await cut.Find(".estado-vacio button").ClickAsync();
 
         cut.Markup.Should().Contain("Sin registros de procesamiento IA");
         cut.Markup.Should().NotContain("Ningún registro con este filtro");

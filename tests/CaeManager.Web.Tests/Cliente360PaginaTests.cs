@@ -445,17 +445,17 @@ public partial class Cliente360PaginaTests : BunitContext
         cut.Find("li.fila-relacion").TextContent.Should().Contain("1 trabajador bloqueado");
 
         // Maqueta 17-10: la tolerancia se abre desde «Editar →» de la tarjeta de la pestaña Ficha, o desde el menú «⋯».
-        await cut.InvokeAsync(() => cut.Find(".menu-acciones-disparador").Click());
-        await cut.InvokeAsync(() => cut.FindAll("button").Single(b => b.TextContent.Trim() == "Tolerancia de documentos").Click());
+        await cut.InvokeAsync(() => cut.Find(".menu-acciones-disparador").ClickAsync());
+        await cut.InvokeAsync(() => cut.FindAll("button").Single(b => b.TextContent.Trim() == "Tolerancia de documentos").ClickAsync());
         cut.WaitForAssertion(() => cut.FindAll("select").Should().NotBeEmpty());
-        cut.FindAll("select")[0].Change("30");
-        await cut.InvokeAsync(() => cut.FindAll("button").Single(b => b.TextContent.Trim() == "Guardar").Click());
+        await cut.FindAll("select")[0].ChangeAsync("30");
+        await cut.InvokeAsync(() => cut.FindAll("button").Single(b => b.TextContent.Trim() == "Guardar").ClickAsync());
 
         cut.WaitForAssertion(() => cut.Find("li.fila-relacion").TextContent.Should().NotContain("trabajador bloqueado"));
     }
 
     [Fact]
-    public void Si_falla_la_lectura_del_Gestor_CAE_la_pagina_sigue_viva_y_cambia_de_pestana()
+    public async Task Si_falla_la_lectura_del_Gestor_CAE_la_pagina_sigue_viva_y_cambia_de_pestana()
     {
         var (id, mediador) = ClienteBase();
         mediador.Centros.Add(Centro("Planta Barakaldo", EstadoCentro.Bloqueado));
@@ -470,7 +470,7 @@ public partial class Cliente360PaginaTests : BunitContext
         mediador.Enviadas.OfType<ObtenerPersonasConCarteraQuery>().Should().ContainSingle("control: la lectura que falla se lanzó");
         cut.Find("h1").TextContent.Should().Contain("Refrielectric S.A.", "el fallo se queda en la fila: no sube a LimiteDeErrores");
 
-        cut.FindAll("[role=tab]").First(t => t.TextContent.Trim().StartsWith("Centros", StringComparison.Ordinal)).Click();
+        await cut.FindAll("[role=tab]").First(t => t.TextContent.Trim().StartsWith("Centros", StringComparison.Ordinal)).ClickAsync();
 
         cut.WaitForAssertion(() => cut.Find(".pestanas-boton-activa").TextContent.Should().Contain("Centros"));
     }
@@ -820,7 +820,7 @@ public partial class Cliente360PaginaTests : BunitContext
     }
 
     [Fact]
-    public void La_pestana_activa_se_lee_de_la_URL_y_se_escribe_en_ella()
+    public async Task La_pestana_activa_se_lee_de_la_URL_y_se_escribe_en_ella()
     {
         var (id, mediador) = ClienteBase();
         mediador.Subcontratas.Add(new SubcontrataDeClienteDto(Guid.NewGuid(), "Andamios Cantábrico S.L."));
@@ -828,7 +828,7 @@ public partial class Cliente360PaginaTests : BunitContext
         var cut = Renderizar(id, "?pestana=subcontratas");
         cut.Find(".pestanas-boton-activa").TextContent.Should().StartWith("Subcontratas");
 
-        cut.FindAll("[role=tab]").Single(t => t.TextContent.StartsWith("Empresas")).Click();
+        await cut.FindAll("[role=tab]").Single(t => t.TextContent.StartsWith("Empresas")).ClickAsync();
 
         cut.WaitForAssertion(() => cut.Find(".pestanas-boton-activa").TextContent.Should().StartWith("Empresas"));
         new Uri(Services.GetRequiredService<NavigationManager>().Uri).Query.Should().Be("?pestana=empresas");
@@ -1055,7 +1055,7 @@ public partial class Cliente360PaginaTests : BunitContext
     [InlineData(Roles.GestorCae, true)]
     [InlineData(Roles.Consulta, false)]
     [InlineData(Roles.Cliente, false)]
-    public void Editar_Cliente_es_la_accion_principal_y_el_menu_lleva_la_tolerancia_solo_con_escritura(string rol, bool puedeEscribir)
+    public async Task Editar_Cliente_es_la_accion_principal_y_el_menu_lleva_la_tolerancia_solo_con_escritura(string rol, bool puedeEscribir)
     {
         var (id, mediador) = ClienteBase();
         Registrar(mediador, rol);
@@ -1067,7 +1067,7 @@ public partial class Cliente360PaginaTests : BunitContext
         acciones.QuerySelectorAll(".menu-acciones-disparador").Should().HaveCount(puedeEscribir ? 1 : 0, "a Consulta no se le deja un menú vacío");
         if (puedeEscribir)
         {
-            acciones.QuerySelector(".menu-acciones-disparador")!.Click();
+            await acciones.QuerySelector(".menu-acciones-disparador")!.ClickAsync();
             Textos(cut.FindAll("[role=menuitem]")).Should().Equal(["Tolerancia de documentos", "Dar de baja"]);
         }
     }
@@ -1109,7 +1109,7 @@ public partial class Cliente360PaginaTests : BunitContext
     }
 
     [Fact]
-    public void Cada_centro_enlaza_a_su_pagina_y_su_boton_360_abre_su_panel()
+    public async Task Cada_centro_enlaza_a_su_pagina_y_su_boton_360_abre_su_panel()
     {
         var (id, mediador) = ClienteBase();
         var bloqueado = Centro("Planta Barakaldo", EstadoCentro.Bloqueado, vencidas: 3, proximas: 1, cumplimiento: 40,
@@ -1136,7 +1136,7 @@ public partial class Cliente360PaginaTests : BunitContext
         filas[1].QuerySelector(".cliente360-cumplimiento")!.TextContent.Trim().Should().Be("Sin requisitos");
         filas[0].QuerySelector(".badge")!.TextContent.Trim().Should().Be(Features.Centros.EstadoCentroUi.Texto(EstadoCentro.Bloqueado));
 
-        filas[0].QuerySelector("button.fila-relacion-nombre")!.Click();
+        await filas[0].QuerySelector("button.fila-relacion-nombre")!.ClickAsync();
 
         Services.GetRequiredService<ContextWorkspaceService>().FrameActual.Should().Be(
             new WorkspaceFrame(EntidadWorkspace.Centro, bloqueado.Id, "Planta Barakaldo", "informacion"));
@@ -1158,7 +1158,7 @@ public partial class Cliente360PaginaTests : BunitContext
     }
 
     [Fact]
-    public void Cada_empresa_enlaza_a_su_pagina_con_su_CIF_y_su_boton_360_abre_su_panel()
+    public async Task Cada_empresa_enlaza_a_su_pagina_con_su_CIF_y_su_boton_360_abre_su_panel()
     {
         var (id, mediador) = ClienteBase();
         var empresa = new EmpresaDeClienteDto(Guid.NewGuid(), "Ibertec GmbH", "B-12345678");
@@ -1172,14 +1172,14 @@ public partial class Cliente360PaginaTests : BunitContext
         fila.QuerySelector("a.fila-relacion-nombre").Should().BeNull("el nombre abre la consulta rápida; el icono 360 lleva a la página");
         fila.QuerySelector(".fila-relacion-detalle")!.TextContent.Should().Be("B-12345678");
 
-        fila.QuerySelector("button.fila-relacion-nombre")!.Click();
+        await fila.QuerySelector("button.fila-relacion-nombre")!.ClickAsync();
 
         Services.GetRequiredService<ContextWorkspaceService>().FrameActual.Should().Be(
             new WorkspaceFrame(EntidadWorkspace.Empresa, empresa.Id, "Ibertec GmbH", "informacion"));
     }
 
     [Fact]
-    public void El_nombre_de_una_subcontrata_abre_el_panel_y_el_boton_360_enlaza_a_su_pagina()
+    public async Task El_nombre_de_una_subcontrata_abre_el_panel_y_el_boton_360_enlaza_a_su_pagina()
     {
         var (id, mediador) = ClienteBase();
         var subcontrata = new SubcontrataDeClienteDto(Guid.NewGuid(), "Andamios Cantábrico S.L.");
@@ -1189,7 +1189,7 @@ public partial class Cliente360PaginaTests : BunitContext
 
         cut.Find("li.fila-relacion a.boton-360").GetAttribute("href").Should().Be($"/subcontratas/{subcontrata.Id}");
 
-        cut.Find("li.fila-relacion button.fila-relacion-nombre").Click();
+        await cut.Find("li.fila-relacion button.fila-relacion-nombre").ClickAsync();
 
         Services.GetRequiredService<ContextWorkspaceService>().FrameActual.Should().Be(
             new WorkspaceFrame(EntidadWorkspace.Subcontrata, subcontrata.Id, "Andamios Cantábrico S.L.", "informacion"));

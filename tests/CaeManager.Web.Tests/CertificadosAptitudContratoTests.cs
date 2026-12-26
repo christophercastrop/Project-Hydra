@@ -51,7 +51,7 @@ public class CertificadosAptitudContratoTests : BunitContext
     }
 
     [Fact]
-    public void Lista_los_certificados_solo_al_pedirlo_y_enlaza_la_copia_de_los_que_la_tienen()
+    public async Task Lista_los_certificados_solo_al_pedirlo_y_enlaza_la_copia_de_los_que_la_tienen()
     {
         var anterior = Guid.NewGuid();
         var formacion = Guid.NewGuid();
@@ -64,7 +64,7 @@ public class CertificadosAptitudContratoTests : BunitContext
         var cut = Panel(mediador);
         mediador.Peticiones.Should().BeEmpty("no se lee nada hasta pedirlo");
 
-        cut.Find("button").Click();
+        await cut.Find("button").ClickAsync();
         cut.WaitForElement("table");
 
         mediador.Peticiones.Should().Equal(new ObtenerEvidenciasInboundQuery(Contrato));
@@ -84,20 +84,20 @@ public class CertificadosAptitudContratoTests : BunitContext
     public void Sin_un_rol_que_valida_no_se_ofrece(string rol) => Panel(new MediadorFalso(null), rol).Markup.Trim().Should().BeEmpty();
 
     [Fact]
-    public void Si_la_lectura_falla_o_se_niega_lo_dice_y_deja_reintentar()
+    public async Task Si_la_lectura_falla_o_se_niega_lo_dice_y_deja_reintentar()
     {
         var mediador = new MediadorFalso(new InvalidOperationException("fallo de prueba"));
         var cut = Panel(mediador);
-        cut.Find("button").Click();
+        await cut.Find("button").ClickAsync();
         cut.WaitForElement("[role=alert]");
 
         mediador.Respuesta = null;
-        cut.Find("button").Click();
+        await cut.Find("button").ClickAsync();
         cut.WaitForAssertion(() => mediador.Peticiones.Should().HaveCount(2));
         cut.WaitForElement("[role=alert]");
 
         mediador.Respuesta = (IReadOnlyList<EvidenciaInboundDto>)[];
-        cut.Find("button").Click();
+        await cut.Find("button").ClickAsync();
         cut.WaitForElement("[role=status]").TextContent.Should().Contain("no hay certificados");
     }
 

@@ -76,7 +76,7 @@ public partial class VisitasGen2Tests
     {
         var mediator = new MediatorVisitas { Visitas = { Visita("Centro Norte") } };
         var cut = Renderizar(mediator);
-        FiltrosVisitasDePrueba.Pastilla(cut, "Agrupar").Click();
+        await (await FiltrosVisitasDePrueba.PastillaAsync(cut, "Agrupar")).ClickAsync();
         await cut.FindAll("[role=menuitemradio]").Single(b => b.TextContent.Trim() == "Por Cliente").ClickAsync(new MouseEventArgs());
         mediator.ConsultasDeLista.Last().AgruparPorCliente.Should().BeTrue();
         cut.Find(".visitas-grupo").TextContent.Should().Contain("Iberojet S.A.");
@@ -92,7 +92,7 @@ public partial class VisitasGen2Tests
     {
         var mediator = new MediatorVisitas { Visitas = { Visita("Centro Norte") } };
         var cut = Renderizar(mediator);
-        FiltrosVisitasDePrueba.Pastilla(cut, "Agrupar").Click();
+        await (await FiltrosVisitasDePrueba.PastillaAsync(cut, "Agrupar")).ClickAsync();
         await cut.FindAll("[role=menuitemradio]").Single(b => b.TextContent.Trim() == "Por Cliente").ClickAsync(new MouseEventArgs());
 
         mediator.ConsultasDeLista.Last().TamanoPagina.Should().BeGreaterThan(100, "agrupada se piden todas las filas filtradas");

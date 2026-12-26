@@ -12,22 +12,22 @@ namespace CaeManager.Web.Tests;
 public partial class TrabajadoresListaGen2Tests
 {
     [Fact]
-    public void Chevron_abre_y_cierra_un_detalle_independiente_con_estado_motivo_y_fecha()
+    public async Task Chevron_abre_y_cierra_un_detalle_independiente_con_estado_motivo_y_fecha()
     {
         var incidencia = IncidenciaDe("Aptitud médica", EstadoDocumento.Vencido, -3);
         var cut = Renderizar(new MediatorFalso { Almacen = { ConDesglose(Trabajador("Ana", "Alonso", estado: EstadoDocumento.Vencido), 1, 0, incidencia) } });
         cut.FindAll(".tarjeta-fila-acordeon-contenido").Should().BeEmpty();
-        var detalle = AbrirIncidencias(cut);
+        var detalle = await AbrirIncidenciasAsync(cut);
         detalle.ClassList.Should().NotContain("fila-pulsable");
         detalle.QuerySelector(".documento-pendiente-nombre")!.TextContent.Should().Be("Aptitud médica");
         detalle.QuerySelector(".badge")!.TextContent.Should().Be("Vencido");
         detalle.QuerySelector(".documento-pendiente-detalle")!.TextContent.Should().Be("Desde el " + incidencia.FechaVencimiento!.Value.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture));
-        cut.Find(".boton-expandir-fila").Click();
+        await cut.Find(".boton-expandir-fila").ClickAsync();
         cut.FindAll(".tarjeta-fila-acordeon-contenido").Should().BeEmpty();
     }
 
     [Fact]
-    public void Expandir_todo_omite_filas_sin_incidencia_y_contraer_cierra_las_abiertas()
+    public async Task Expandir_todo_omite_filas_sin_incidencia_y_contraer_cierra_las_abiertas()
     {
         var cut = Renderizar(new MediatorFalso
         {
@@ -36,10 +36,10 @@ public partial class TrabajadoresListaGen2Tests
             ConDesglose(Trabajador("Bea", "Moreno"), 1, 0, IncidenciaDe("Aptitud", EstadoDocumento.SinConfirmar)), Trabajador("Zoe", "Zamora") }
         });
         cut.FindAll(".boton-expandir-fila").Should().HaveCount(2);
-        cut.Find("button[data-keytip=E]").Click();
+        await cut.Find("button[data-keytip=E]").ClickAsync();
         cut.FindAll(".tarjeta-fila-acordeon-contenido").Should().HaveCount(2);
         cut.Find("button[data-keytip=E]").TextContent.Should().Contain("Contraer todo");
-        cut.Find("button[data-keytip=E]").Click();
+        await cut.Find("button[data-keytip=E]").ClickAsync();
         cut.FindAll(".tarjeta-fila-acordeon-contenido").Should().BeEmpty();
     }
 
@@ -50,11 +50,11 @@ public partial class TrabajadoresListaGen2Tests
         cut.FindAll(".tarjeta-fila-acordeon-contenido").Should().ContainSingle();
         cut.Find(".coincidencia-incidencia .documento-pendiente-nombre mark").TextContent.Should().Be("Formación");
         cut.Find("button[data-keytip=E]").TextContent.Should().Contain("Contraer todo");
-        cut.Find(".boton-expandir-fila").Click();
+        await cut.Find(".boton-expandir-fila").ClickAsync();
         cut.FindAll(".tarjeta-fila-acordeon-contenido").Should().BeEmpty();
-        cut.Find(".boton-expandir-fila").Click();
+        await cut.Find(".boton-expandir-fila").ClickAsync();
         cut.FindAll(".tarjeta-fila-acordeon-contenido").Should().ContainSingle();
-        cut.Find("button[data-keytip=E]").Click();
+        await cut.Find("button[data-keytip=E]").ClickAsync();
         cut.FindAll(".tarjeta-fila-acordeon-contenido").Should().BeEmpty();
         await cut.InvokeAsync(() => CajaDeBusqueda(cut).Instance.ValorChanged.InvokeAsync("Formación"));
         cut.FindAll(".tarjeta-fila-acordeon-contenido").Should().ContainSingle("otra búsqueda limpia el cierre manual");
@@ -69,7 +69,7 @@ public partial class TrabajadoresListaGen2Tests
         var mediador = new MediatorFalso();
         for (var i = 0; i < 21; i++) mediador.Almacen.Add(ConDesglose(Trabajador($"Persona{i:00}", "Alonso"), 1, 0, IncidenciaDe("Contrato", EstadoDocumento.Vencido, -2)));
         var cut = Renderizar(mediador);
-        AbrirIncidencias(cut);
+        await AbrirIncidenciasAsync(cut);
         cut.Find(".paginador-texto").TextContent.Should().EndWith("Mostrando 20 de 21");
         FilasDeDatos(cut).Should().HaveCount(20);
         await cut.Find("button[aria-label='Siguiente']").ClickAsync(new MouseEventArgs());
@@ -85,7 +85,7 @@ public partial class TrabajadoresListaGen2Tests
         var ana = ConDesglose(Trabajador("Ana", "Alonso"), 1, 0, IncidenciaDe("Contrato", EstadoDocumento.Vencido, -2));
         var bea = ConDesglose(Trabajador("Bea", "Moreno"), 1, 0, IncidenciaDe("Aptitud", EstadoDocumento.Vencido, -1));
         var cut = Renderizar(new MediatorFalso { Almacen = { ana, bea } }, "trabajadores?orden=trabajador");
-        cut.Find("button[data-keytip=E]").Click();
+        await cut.Find("button[data-keytip=E]").ClickAsync();
         cut.FindAll(".tarjeta-fila-acordeon-contenido").Should().HaveCount(2);
         var teclado = cut.FindComponent<AtajosListaTeclado>();
         await cut.InvokeAsync(() => teclado.Instance.OnAtajo.InvokeAsync("j"));
@@ -104,7 +104,7 @@ public partial class TrabajadoresListaGen2Tests
         var ana = ConDesglose(Trabajador("Ana", "Alonso"), 1, 0, IncidenciaDe("Contrato", EstadoDocumento.Vencido, -2));
         var mediador = new MediatorFalso { Almacen = { ana } };
         var cut = Renderizar(mediador);
-        AbrirIncidencias(cut);
+        await AbrirIncidenciasAsync(cut);
         mediador.Almacen[0] = ConDesglose(ana, 1, 0, IncidenciaDe("Aptitud médica", EstadoDocumento.SinConfirmar));
         await AvisarGuardadoAsync(cut, EntidadWorkspace.Trabajador, ana.Dto.Id);
         cut.FindAll(".tarjeta-fila-acordeon-contenido").Should().ContainSingle();

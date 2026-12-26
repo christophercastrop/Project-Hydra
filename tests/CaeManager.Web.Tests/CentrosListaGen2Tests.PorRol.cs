@@ -169,7 +169,7 @@ public partial class CentrosListaGen2Tests
 
     [Theory]
     [MemberData(nameof(TodosLosRoles))]
-    public void Agrupada_cada_titulo_de_grupo_lleva_el_Cliente_y_su_recuento_para_todos_los_roles(string rol)
+    public async Task Agrupada_cada_titulo_de_grupo_lleva_el_Cliente_y_su_recuento_para_todos_los_roles(string rol)
     {
         this.ConRolDeEscritura(rol);
 
@@ -183,7 +183,7 @@ public partial class CentrosListaGen2Tests
         titulos.Select(t => t.QuerySelector(".cabecera-grupo-centros-recuento")!.TextContent.Trim()).Should().Equal("· 2", "· 1");
         cut.FindAll(".tarjeta-fila-acordeon").Should().BeEmpty("los grupos nacen cerrados");
         while (cut.FindAll("button.cabecera-grupo-centros[aria-expanded=false]") is { Count: > 0 } cerrados)
-            cerrados[0].Click();
+            await cerrados[0].ClickAsync();
         cut.FindAll(".tarjeta-fila-acordeon").Should().HaveCount(3);
     }
 

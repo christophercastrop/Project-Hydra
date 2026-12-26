@@ -1078,7 +1078,7 @@ public partial class Centro360Gen2Tests : BunitContext
     /// nombre.
     /// </summary>
     [Fact]
-    public void Las_contrapartes_de_la_cabecera_enlazan_a_sus_paginas_360_y_sus_botones_abren_el_panel()
+    public async Task Las_contrapartes_de_la_cabecera_enlazan_a_sus_paginas_360_y_sus_botones_abren_el_panel()
     {
         var id = Guid.NewGuid();
         var mediador = Registrar(new MediatorFalso());
@@ -1096,7 +1096,7 @@ public partial class Centro360Gen2Tests : BunitContext
 
         var workspace = Services.GetRequiredService<ContextWorkspaceService>();
 
-        entradilla.QuerySelector("button.enlace-nombre-fila")!.Click();
+        await entradilla.QuerySelector("button.enlace-nombre-fila")!.ClickAsync();
         workspace.FrameActual.Should().Be(new WorkspaceFrame(EntidadWorkspace.Cliente, detalle.ClienteId, "Refrielectric S.A.", "informacion"));
         entradilla.QuerySelectorAll("button").Should().ContainSingle("solo el nombre del Cliente es botón; el icono 360 es un enlace");
     }
@@ -1674,7 +1674,7 @@ public partial class Centro360Gen2Tests : BunitContext
     }
 
     [Fact]
-    public void La_pestana_Conversaciones_enlaza_cada_hilo_y_dice_su_limite()
+    public async Task La_pestana_Conversaciones_enlaza_cada_hilo_y_dice_su_limite()
     {
         var id = Guid.NewGuid();
         var conversacion = Guid.NewGuid();
@@ -1688,7 +1688,7 @@ public partial class Centro360Gen2Tests : BunitContext
         ];
 
         var cut = Renderizar(id);
-        cut.FindAll("[role=tab]").Single(t => t.TextContent.Trim() == "Conversaciones").Click();
+        await cut.FindAll("[role=tab]").Single(t => t.TextContent.Trim() == "Conversaciones").ClickAsync();
 
         var enlace = cut.Find($"a[href='/comunicaciones?conversacion={conversacion}']");
         enlace.TextContent.Should().Be("Acceso del lunes");
@@ -1696,7 +1696,7 @@ public partial class Centro360Gen2Tests : BunitContext
     }
 
     [Fact]
-    public void Sin_hilos_vinculados_la_pestana_lo_dice_con_su_limite()
+    public async Task Sin_hilos_vinculados_la_pestana_lo_dice_con_su_limite()
     {
         var id = Guid.NewGuid();
         var mediador = Registrar(new MediatorFalso());
@@ -1705,7 +1705,7 @@ public partial class Centro360Gen2Tests : BunitContext
         mediador.Conversaciones[id] = [];
 
         var cut = Renderizar(id);
-        cut.FindAll("[role=tab]").Single(t => t.TextContent.Trim() == "Conversaciones").Click();
+        await cut.FindAll("[role=tab]").Single(t => t.TextContent.Trim() == "Conversaciones").ClickAsync();
 
         cut.Markup.Should().Contain("Sin conversaciones vinculadas").And.Contain("Una conversación sin vincular no aparece aquí.");
     }
@@ -1725,7 +1725,7 @@ public partial class Centro360Gen2Tests : BunitContext
         mediador.Conversaciones[id] = [];
 
         var cut = Renderizar(id);
-        cut.FindAll("[role=tab]").Single(t => t.TextContent.Trim() == "Conversaciones").Click();
+        await cut.FindAll("[role=tab]").Single(t => t.TextContent.Trim() == "Conversaciones").ClickAsync();
         cut.Markup.Should().Contain("No se pudieron cargar las conversaciones");
 
         mediador.FallarConversaciones = false;
@@ -2096,7 +2096,7 @@ public partial class Centro360Gen2Tests : BunitContext
         var cut = Renderizar(id);
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("Almacén Sur"));
 
-        cut.Find(".menu-acciones-disparador").Click();
+        await cut.Find(".menu-acciones-disparador").ClickAsync();
         await cut.FindAll(".menu-acciones-item").Single(i => i.TextContent.Trim() == "Dar de baja").ClickAsync(new MouseEventArgs());
         cut.Find("[role=dialog]").TextContent.Should().Contain("¿Eliminar el centro «Almacén Sur»?");
         mediador.Enviadas.OfType<EliminarCentroCommand>().Should().BeEmpty("hasta confirmar no se elimina nada");

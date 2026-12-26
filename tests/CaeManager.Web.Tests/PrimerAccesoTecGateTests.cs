@@ -69,19 +69,19 @@ public class PrimerAccesoTecGateTests : BunitContext
     }
 
     [Fact]
-    public void Sin_marcar_continua_y_marcada_autoriza_con_lo_que_se_mostro()
+    public async Task Sin_marcar_continua_y_marcada_autoriza_con_lo_que_se_mostro()
     {
         // Mutante: enviar siempre la autorización, o perder el origen de la ventana.
         var cut = Render<PrimerAccesoTecGate>();
-        Boton(cut, "Continuar sin autorizar").Click();
+        await Boton(cut, "Continuar sin autorizar").ClickAsync();
         _mediador.Enviados.Should().Equal(new ContinuarSinAutorizarLecturaCommand(Pendiente.VersionTexto, Pendiente.Autorizante));
         cut.FindAll("[role=dialog]").Should().BeEmpty();
         Toast().Should().Contain("Has continuado sin autorizar");
 
         _mediador.Enviados.Clear();
         var otra = Render<PrimerAccesoTecGate>();
-        otra.Find(".au-casilla input").Change(true);
-        Boton(otra, "Dar permiso").Click();
+        await otra.Find(".au-casilla input").ChangeAsync(true);
+        await Boton(otra, "Dar permiso").ClickAsync();
         _mediador.Enviados.Should().Equal(new DarConsentimientoLecturaCommand(Pendiente.VersionTexto, Pendiente.Autorizante, DesdePrimerAcceso: true));
         otra.FindAll("[role=dialog]").Should().BeEmpty();
         Toast().Should().Contain("Autorización guardada");
@@ -90,11 +90,11 @@ public class PrimerAccesoTecGateTests : BunitContext
     [Theory]
     [InlineData("Decidir más tarde")]
     [InlineData("X")]
-    public void Cerrarla_no_responde_nada_y_no_vuelve_al_navegar_en_la_misma_sesion_abierta(string como)
+    public async Task Cerrarla_no_responde_nada_y_no_vuelve_al_navegar_en_la_misma_sesion_abierta(string como)
     {
         // Mutante: contar el cierre como una negativa.
         var cut = Render<PrimerAccesoTecGate>();
-        (como == "X" ? cut.Find(".modal-cerrar") : Boton(cut, como)).Click();
+        await (como == "X" ? cut.Find(".modal-cerrar") : Boton(cut, como)).ClickAsync();
 
         cut.FindAll("[role=dialog]").Should().BeEmpty();
         Navegar();
@@ -115,7 +115,7 @@ public class PrimerAccesoTecGateTests : BunitContext
         _mediador.Responder = () => seGuarda ? Result.Exito() : Result.Fallo(Error.Crear("Otro", "texto interno"));
         var cut = Render<PrimerAccesoTecGate>();
         if (marcada)
-            cut.Find(".au-casilla input").Change(true);
+            await cut.Find(".au-casilla input").ChangeAsync(true);
         var guardado = Boton(cut, marcada ? "Dar permiso" : "Continuar sin autorizar").ClickAsync(new MouseEventArgs());
 
         // La X no cierra mientras guarda (salvo que tarde); un cierre que llegue por otra vía tampoco puede callar el resultado.
@@ -149,14 +149,14 @@ public class PrimerAccesoTecGateTests : BunitContext
     }
 
     [Fact]
-    public void Con_la_ventana_contractual_bloqueada_por_un_fallo_no_sale_aunque_la_base_ya_no_tenga_nada_pendiente()
+    public async Task Con_la_ventana_contractual_bloqueada_por_un_fallo_no_sale_aunque_la_base_ya_no_tenga_nada_pendiente()
     {
         // Mutante: preguntar solo a la base. La primera consulta falla y la segunda, la de esta ventana, ya dice que no queda nada.
         _mediador.FallosContractuales = 1;
         var cut = RenderEntrada();
         Dialogos(cut).Should().ContainSingle().Which.Should().NotContain("Autorización única");
 
-        cut.FindAll("[role=dialog] button, [role=alertdialog] button").Single(b => b.TextContent.Trim() == "Reintentar").Click();
+        await cut.FindAll("[role=dialog] button, [role=alertdialog] button").Single(b => b.TextContent.Trim() == "Reintentar").ClickAsync();
 
         cut.WaitForAssertion(() => Dialogos(cut).Should().ContainSingle().Which.Should().Contain("Autorización única"));
     }
@@ -227,7 +227,7 @@ public class PrimerAccesoTecGateTests : BunitContext
     [InlineData("guardada")]
     [InlineData("incierta")]
     [InlineData("ya la dio otra cuenta")]
-    public void Al_autorizar_con_Quien_lee_mis_documentos_abierta_la_pagina_se_actualiza(string respuesta)
+    public async Task Al_autorizar_con_Quien_lee_mis_documentos_abierta_la_pagina_se_actualiza(string respuesta)
     {
         // Mutante: no avisar. La página seguía diciendo «Sin conceder» y ofreciendo autorizar hasta recargar.
         Services.AddScoped<IQuienLeeTenantTec, QuienLeeTenantTecConBackend>();
@@ -245,8 +245,8 @@ public class PrimerAccesoTecGateTests : BunitContext
         pagina.Find(".ql-autorizacion").TextContent.Should().Contain("Sin conceder");
         var ventana = Render<PrimerAccesoTecGate>();
 
-        ventana.Find(".au-casilla input").Change(true);
-        Boton(ventana, "Dar permiso").Click();
+        await ventana.Find(".au-casilla input").ChangeAsync(true);
+        await Boton(ventana, "Dar permiso").ClickAsync();
 
         pagina.WaitForAssertion(() =>
         {
@@ -256,7 +256,7 @@ public class PrimerAccesoTecGateTests : BunitContext
     }
 
     [Fact]
-    public void Mientras_relee_no_deja_abrir_la_autorizacion_con_los_datos_de_antes()
+    public async Task Mientras_relee_no_deja_abrir_la_autorizacion_con_los_datos_de_antes()
     {
         // Mutantes: repintar solo al terminar, o dejar abrir el diálogo durante la lectura.
         Services.AddScoped<IQuienLeeTenantTec, QuienLeeTenantTecConBackend>();
@@ -268,9 +268,9 @@ public class PrimerAccesoTecGateTests : BunitContext
 
         pagina.FindAll(".ql-autorizacion button").Should().BeEmpty("está leyendo");
         // El clic que el navegador mandó antes de enterarse.
-        pagina.InvokeAsync(() => autorizar.InvokeAsync());
+        await pagina.InvokeAsync(() => autorizar.InvokeAsync());
         pagina.FindAll("[role=dialog]").Should().BeEmpty("lo que enseñaría es de la lectura anterior");
-        pagina.InvokeAsync(() => segunda.SetResult(MediatorFalso.Panorama(concedida: true)));
+        await pagina.InvokeAsync(() => segunda.SetResult(MediatorFalso.Panorama(concedida: true)));
         pagina.WaitForAssertion(() => pagina.Find(".ql-autorizacion").TextContent.Should().NotContain("Sin conceder"));
         pagina.FindAll("[role=dialog]").Should().BeEmpty();
     }
@@ -280,7 +280,7 @@ public class PrimerAccesoTecGateTests : BunitContext
     [InlineData("la autorización", "continuar")]
     [InlineData("el contrato", "cerrar")]
     [InlineData("el contrato", "continuar")]
-    public void En_Inicio_sale_primero_la_autorizacion_y_al_cerrarla_la_confirmacion_del_Cliente(string primeroResponde, string como)
+    public async Task En_Inicio_sale_primero_la_autorizacion_y_al_cerrarla_la_confirmacion_del_Cliente(string primeroResponde, string como)
     {
         // Mutante: que cada una se abra cuando llega su consulta; con las dos pendientes se veían a la vez.
         var contratos = new AvisosFalsos();
@@ -290,20 +290,20 @@ public class PrimerAccesoTecGateTests : BunitContext
 
         if (primeroResponde == "la autorización")
         {
-            cut.InvokeAsync(() => acceso.SetResult(Pendiente));
+            await cut.InvokeAsync(() => acceso.SetResult(Pendiente));
             cut.WaitForAssertion(() => Dialogos(cut).Should().ContainSingle());
-            cut.InvokeAsync(contratos.Responder);
+            await cut.InvokeAsync(contratos.Responder);
         }
         else
         {
-            cut.InvokeAsync(contratos.Responder);
+            await cut.InvokeAsync(contratos.Responder);
             cut.Render();
             Dialogos(cut).Should().BeEmpty("todavía no se sabe si hay que ofrecer la autorización");
-            cut.InvokeAsync(() => acceso.SetResult(Pendiente));
+            await cut.InvokeAsync(() => acceso.SetResult(Pendiente));
         }
 
         cut.WaitForAssertion(() => Dialogos(cut).Should().ContainSingle().Which.Should().Contain("Autorización única"));
-        cut.FindAll("button").First(b => b.TextContent.Trim() == (como == "cerrar" ? "Decidir más tarde" : "Continuar sin autorizar")).Click();
+        await cut.FindAll("button").First(b => b.TextContent.Trim() == (como == "cerrar" ? "Decidir más tarde" : "Continuar sin autorizar")).ClickAsync();
 
         cut.WaitForAssertion(() => Dialogos(cut).Should().ContainSingle().Which.Should().Contain("Cliente de prueba")
             .And.NotContain("Autorización única"));
@@ -312,14 +312,14 @@ public class PrimerAccesoTecGateTests : BunitContext
     [Theory]
     [InlineData("falla")]
     [InlineData("no le toca")]
-    public void Si_la_autorizacion_no_sale_el_aviso_de_contrato_no_se_queda_esperando(string caso)
+    public async Task Si_la_autorizacion_no_sale_el_aviso_de_contrato_no_se_queda_esperando(string caso)
     {
         // Mutante: no ceder el turno cuando la consulta falla.
         var contratos = new AvisosFalsos();
         Services.AddSingleton<IAvisoContratoTenantTec>(contratos);
         var acceso = _mediador.PrimerAccesoEnVuelo = new TaskCompletionSource<PrimerAccesoTecDto?>();
         var cut = RenderInicio();
-        cut.InvokeAsync(contratos.Responder);
+        await cut.InvokeAsync(contratos.Responder);
         cut.Render();
         Dialogos(cut).Should().BeEmpty();
 
@@ -332,14 +332,14 @@ public class PrimerAccesoTecGateTests : BunitContext
     }
 
     [Fact]
-    public void Si_la_ventana_de_terminos_no_pudo_leer_no_sale_nada_opcional()
+    public async Task Si_la_ventana_de_terminos_no_pudo_leer_no_sale_nada_opcional()
     {
         // Mutante: tomar el fallo por términos aceptados.
         var contratos = new AvisosFalsos();
         Services.AddSingleton<IAvisoContratoTenantTec>(contratos);
         _mediador.FallosTerminos = 1;
         var cut = RenderEntradaEnInicio();
-        cut.InvokeAsync(contratos.Responder);
+        await cut.InvokeAsync(contratos.Responder);
         cut.Render();
         Dialogos(cut).Should().BeEmpty();
 
@@ -349,16 +349,16 @@ public class PrimerAccesoTecGateTests : BunitContext
     }
 
     [Fact]
-    public void Con_los_terminos_resueltos_las_mismas_ventanas_si_salen_por_turno()
+    public async Task Con_los_terminos_resueltos_las_mismas_ventanas_si_salen_por_turno()
     {
         // Control de la prueba anterior.
         var contratos = new AvisosFalsos();
         Services.AddSingleton<IAvisoContratoTenantTec>(contratos);
         var cut = RenderEntradaEnInicio();
-        cut.InvokeAsync(contratos.Responder);
+        await cut.InvokeAsync(contratos.Responder);
 
         cut.WaitForAssertion(() => Dialogos(cut).Should().ContainSingle().Which.Should().Contain("Autorización única"));
-        cut.FindAll("button").First(b => b.TextContent.Trim() == "Decidir más tarde").Click();
+        await cut.FindAll("button").First(b => b.TextContent.Trim() == "Decidir más tarde").ClickAsync();
         cut.WaitForAssertion(() => Dialogos(cut).Should().ContainSingle().Which.Should().Contain("Cliente de prueba"));
     }
 
@@ -366,7 +366,7 @@ public class PrimerAccesoTecGateTests : BunitContext
     [InlineData("entrada directa")]
     [InlineData("navega con la consulta en curso")]
     [InlineData("navega con la ventana abierta")]
-    public void En_Quien_lee_mis_documentos_no_hay_dos_dialogos_de_autorizacion(string caso)
+    public async Task En_Quien_lee_mis_documentos_no_hay_dos_dialogos_de_autorizacion(string caso)
     {
         // Mutantes: no mirar la ruta, o conservar lo leído allí: al salir se vería una oferta que la página pudo dejar respondida.
         Services.AddScoped<IQuienLeeTenantTec, QuienLeeTenantTecConBackend>();
@@ -379,9 +379,9 @@ public class PrimerAccesoTecGateTests : BunitContext
         if (caso != "entrada directa")
             navegacion.NavigateTo("/inbound/quien-lee");
         var pagina = Render<QuienLeeMisDocumentos>();
-        pagina.Find(".ql-autorizacion button").Click();
+        await pagina.Find(".ql-autorizacion button").ClickAsync();
 
-        ventana.InvokeAsync(() => acceso?.TrySetResult(Pendiente));
+        await ventana.InvokeAsync(() => acceso?.TrySetResult(Pendiente));
         ventana.Render();
 
         ventana.FindAll("[role=dialog]").Should().BeEmpty();
@@ -391,7 +391,7 @@ public class PrimerAccesoTecGateTests : BunitContext
         Navegar();
         ventana.Render();
         ventana.FindAll("[role=dialog]").Should().BeEmpty("todavía no se sabe si la página ya lo resolvió");
-        ventana.InvokeAsync(() => alSalir.SetResult(Pendiente));
+        await ventana.InvokeAsync(() => alSalir.SetResult(Pendiente));
         ventana.WaitForAssertion(() => ventana.FindAll("[role=dialog]").Should().ContainSingle("al salir se vuelve a ofrecer"));
     }
 
@@ -430,7 +430,7 @@ public class PrimerAccesoTecGateTests : BunitContext
         if (respuesta == "guardada")
             Toast().Should().Contain(mensaje);
 
-        pagina.Find(".ql-autorizacion button").Click();
+        await pagina.Find(".ql-autorizacion button").ClickAsync();
         pagina.FindAll("[role=dialog]").Should().ContainSingle("resuelta la primera, la página ya deja autorizar");
         _mediador.Enviados.Should().ContainSingle();
         if (respuesta == "guardada")
@@ -461,7 +461,7 @@ public class PrimerAccesoTecGateTests : BunitContext
         enVuelo.SetResult();
         await guardado;
 
-        pagina.Find(".ql-autorizacion button").Click();
+        await pagina.Find(".ql-autorizacion button").ClickAsync();
         pagina.FindAll("[role=dialog]").Should().ContainSingle();
     }
 
@@ -470,7 +470,7 @@ public class PrimerAccesoTecGateTests : BunitContext
     [InlineData(false, true)]
     [InlineData(true, false)]
     [InlineData(true, true)]
-    public void Lo_obligatorio_sin_resolver_solo_lo_libera_una_lectura_favorable_aunque_ya_no_haya_oferta(
+    public async Task Lo_obligatorio_sin_resolver_solo_lo_libera_una_lectura_favorable_aunque_ya_no_haya_oferta(
         bool noSePuedeComprobar, bool fallaLaOferta)
     {
         // Mutante: no volver a mirar lo obligatorio si la segunda consulta no trae nada que ofrecer.
@@ -479,7 +479,7 @@ public class PrimerAccesoTecGateTests : BunitContext
         _mediador.DebeAceptarTerminos = !noSePuedeComprobar;
         _mediador.FallosTerminos = noSePuedeComprobar ? int.MaxValue : 0;
         var cut = RenderInicio();
-        cut.InvokeAsync(contratos.Responder);
+        await cut.InvokeAsync(contratos.Responder);
         cut.Render();
         Dialogos(cut).Should().BeEmpty();
 
@@ -501,7 +501,7 @@ public class PrimerAccesoTecGateTests : BunitContext
     [InlineData("no se pueden comprobar")]
     [InlineData("faltan los documentos contractuales")]
     [InlineData("no se pueden comprobar los documentos contractuales")]
-    public void Con_una_oferta_que_no_puede_salir_el_aviso_de_contrato_tampoco_se_adelanta(string caso)
+    public async Task Con_una_oferta_que_no_puede_salir_el_aviso_de_contrato_tampoco_se_adelanta(string caso)
     {
         // Mutante: ceder el turno. Al navegar se vuelve a mirar, y con lo obligatorio resuelto salen por orden en esta misma carga.
         var contratos = new AvisosFalsos();
@@ -512,7 +512,7 @@ public class PrimerAccesoTecGateTests : BunitContext
             _mediador.Contractuales = [new("Condiciones", "Condiciones generales", "1.0", new string('a', 64))];
         _mediador.FallosContractuales = caso == "no se pueden comprobar los documentos contractuales" ? 1 : 0;
         var cut = RenderInicio();
-        cut.InvokeAsync(contratos.Responder);
+        await cut.InvokeAsync(contratos.Responder);
         cut.Render();
         Dialogos(cut).Should().BeEmpty();
 
@@ -524,7 +524,7 @@ public class PrimerAccesoTecGateTests : BunitContext
     }
 
     [Fact]
-    public void Dos_respuestas_contractuales_en_orden_inverso_solo_cuenta_la_vigente()
+    public async Task Dos_respuestas_contractuales_en_orden_inverso_solo_cuenta_la_vigente()
     {
         // Mutante: que la respuesta antigua, con documentos pendientes, retire la oferta o retenga el turno.
         var antigua = _mediador.ContractualEnVuelo = new TaskCompletionSource<IReadOnlyList<DocumentoContractualPendienteDto>>();
@@ -532,24 +532,24 @@ public class PrimerAccesoTecGateTests : BunitContext
         Navegar();
         cut.WaitForAssertion(() => cut.FindAll("[role=dialog]").Should().ContainSingle());
 
-        cut.InvokeAsync(() => antigua.SetResult([new("Condiciones", "Condiciones generales", "1.0", new string('a', 64))]));
+        await cut.InvokeAsync(() => antigua.SetResult([new("Condiciones", "Condiciones generales", "1.0", new string('a', 64))]));
         cut.Render();
         cut.FindAll("[role=dialog]").Should().ContainSingle();
         _obligatorias.HayObligatoria.Should().BeFalse();
-        Boton(cut, "Decidir más tarde").Click();
+        await Boton(cut, "Decidir más tarde").ClickAsync();
         cut.WaitForAssertion(() => _obligatorias.HayAlguna.Should().BeFalse("nadie más retiene el turno"));
     }
 
     [Fact]
-    public void Tras_aceptar_los_terminos_la_autorizacion_sale_en_la_misma_carga()
+    public async Task Tras_aceptar_los_terminos_la_autorizacion_sale_en_la_misma_carga()
     {
         _mediador.DebeAceptarTerminos = true;
         var cut = RenderEntrada();
         Dialogos(cut).Should().ContainSingle().Which.Should().NotContain("Autorización única");
 
-        cut.Find("label.campo-checkbox input[type=checkbox]").Change(true);
+        await cut.Find("label.campo-checkbox input[type=checkbox]").ChangeAsync(true);
         _mediador.DebeAceptarTerminos = false;
-        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Aceptar y continuar").Click();
+        await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Aceptar y continuar").ClickAsync();
 
         cut.WaitForAssertion(() => Dialogos(cut).Should().ContainSingle().Which.Should().Contain("Autorización única"));
     }
@@ -569,7 +569,7 @@ public class PrimerAccesoTecGateTests : BunitContext
     }
 
     [Fact]
-    public void Una_consulta_anterior_no_cede_el_turno_mientras_hay_una_obligatoria()
+    public async Task Una_consulta_anterior_no_cede_el_turno_mientras_hay_una_obligatoria()
     {
         // Mutante: no dar por vieja la consulta en vuelo al abrirse la obligatoria. Al cerrarse esta, un aviso se adelantaría.
         var alCerrarse = new List<bool>();
@@ -581,8 +581,8 @@ public class PrimerAccesoTecGateTests : BunitContext
         var anterior = _mediador.PrimerAccesoEnVuelo = new TaskCompletionSource<PrimerAccesoTecDto?>();
         var cut = Render<PrimerAccesoTecGate>();
         _obligatorias.Marcar(this, abierta: true);
-        cut.InvokeAsync(() => anterior.SetResult(null));
-        cut.InvokeAsync(() => { });
+        await cut.InvokeAsync(() => anterior.SetResult(null));
+        await cut.InvokeAsync(() => { });
         alCerrarse.Clear();
 
         _obligatorias.Marcar(this, abierta: false);
@@ -593,7 +593,7 @@ public class PrimerAccesoTecGateTests : BunitContext
     }
 
     [Fact]
-    public void Si_la_seleccion_se_retira_durante_la_primera_lectura_la_contractual_sigue_contando_hasta_releer()
+    public async Task Si_la_seleccion_se_retira_durante_la_primera_lectura_la_contractual_sigue_contando_hasta_releer()
     {
         // Mutante: que la primera lectura, ya vieja, la dé por cerrada al terminar.
         var tenant = new TenantConAviso();
@@ -603,12 +603,12 @@ public class PrimerAccesoTecGateTests : BunitContext
         var segunda = _mediador.ContractualEnVuelo = new TaskCompletionSource<IReadOnlyList<DocumentoContractualPendienteDto>>();
         tenant.Retirar();
 
-        cut.InvokeAsync(() => primera.SetResult([]));
-        cut.InvokeAsync(() => { });
+        await cut.InvokeAsync(() => primera.SetResult([]));
+        await cut.InvokeAsync(() => { });
 
         _obligatorias.HayObligatoria.Should().BeTrue("falta saber qué le falta al Tenant al que se ha vuelto");
         Dialogos(cut).Should().BeEmpty();
-        cut.InvokeAsync(() => segunda.SetResult([]));
+        await cut.InvokeAsync(() => segunda.SetResult([]));
         cut.WaitForAssertion(() => Dialogos(cut).Should().ContainSingle().Which.Should().Contain("Autorización única"));
     }
 
@@ -661,14 +661,14 @@ public class PrimerAccesoTecGateTests : BunitContext
     }
 
     [Fact]
-    public void El_aviso_de_contrato_espera_tambien_a_las_obligatorias()
+    public async Task El_aviso_de_contrato_espera_tambien_a_las_obligatorias()
     {
         var contratos = new AvisosFalsos();
         Services.AddSingleton<IAvisoContratoTenantTec>(contratos);
         _mediador.Pendiente = null;
         _obligatorias.Marcar(this, abierta: true);
         var cut = RenderInicio();
-        cut.InvokeAsync(contratos.Responder);
+        await cut.InvokeAsync(contratos.Responder);
         cut.Render();
         Dialogos(cut).Should().BeEmpty();
 
@@ -678,7 +678,7 @@ public class PrimerAccesoTecGateTests : BunitContext
     }
 
     [Fact]
-    public void Una_lectura_anterior_que_llega_tarde_no_pisa_la_de_despues_de_autorizar()
+    public async Task Una_lectura_anterior_que_llega_tarde_no_pisa_la_de_despues_de_autorizar()
     {
         // Mutante: guardar cada lectura al llegar, sin mirar si ya hay una posterior.
         Services.AddScoped<IQuienLeeTenantTec, QuienLeeTenantTecConBackend>();
@@ -688,19 +688,19 @@ public class PrimerAccesoTecGateTests : BunitContext
         _mediador.Concedida = true;
         Services.GetRequiredService<AvisoAutorizacionUnica>().Avisar();
         pagina.WaitForAssertion(() => pagina.Find(".ql-autorizacion").TextContent.Should().NotContain("Sin conceder"));
-        pagina.InvokeAsync(() => lenta.SetResult(MediatorFalso.Panorama(concedida: false)));
+        await pagina.InvokeAsync(() => lenta.SetResult(MediatorFalso.Panorama(concedida: false)));
 
         pagina.Render();
         pagina.Find(".ql-autorizacion").TextContent.Should().NotContain("Sin conceder");
     }
 
     [Fact]
-    public void Al_poder_haber_cambiado_se_cierra_el_dialogo_que_la_pagina_tenia_abierto()
+    public async Task Al_poder_haber_cambiado_se_cierra_el_dialogo_que_la_pagina_tenia_abierto()
     {
         // Mutante: dejarlo abierto, con una oferta de antes de la respuesta.
         Services.AddScoped<IQuienLeeTenantTec, QuienLeeTenantTecConBackend>();
         var pagina = Render<QuienLeeMisDocumentos>();
-        pagina.Find(".ql-autorizacion button").Click();
+        await pagina.Find(".ql-autorizacion button").ClickAsync();
         pagina.FindAll("[role=dialog]").Should().ContainSingle("control: el diálogo está abierto");
 
         Services.GetRequiredService<AvisoAutorizacionUnica>().Avisar();
@@ -736,13 +736,13 @@ public class PrimerAccesoTecGateTests : BunitContext
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void Si_el_guardado_lanza_no_dice_que_se_guardo_ni_que_no(bool marcada)
+    public async Task Si_el_guardado_lanza_no_dice_que_se_guardo_ni_que_no(bool marcada)
     {
         _mediador.Responder = () => throw new InvalidOperationException("conexión perdida");
         var cut = Render<PrimerAccesoTecGate>();
         if (marcada)
-            cut.Find(".au-casilla input").Change(true);
-        Boton(cut, marcada ? "Dar permiso" : "Continuar sin autorizar").Click();
+            await cut.Find(".au-casilla input").ChangeAsync(true);
+        await Boton(cut, marcada ? "Dar permiso" : "Continuar sin autorizar").ClickAsync();
 
         cut.Find("[role=dialog]").TextContent.Should().Contain("No hemos podido confirmar el resultado");
         cut.Find("[role=dialog]").TextContent.Should().NotContain("conexión perdida");
@@ -760,11 +760,11 @@ public class PrimerAccesoTecGateTests : BunitContext
 
     [Theory]
     [MemberData(nameof(Rechazos))]
-    public void Un_rechazo_se_explica_sin_atribuirse_la_respuesta(Error error, bool cierra, string mensaje)
+    public async Task Un_rechazo_se_explica_sin_atribuirse_la_respuesta(Error error, bool cierra, string mensaje)
     {
         _mediador.Responder = () => Result.Fallo(error);
         var cut = Render<PrimerAccesoTecGate>();
-        Boton(cut, "Continuar sin autorizar").Click();
+        await Boton(cut, "Continuar sin autorizar").ClickAsync();
 
         cut.FindAll("[role=dialog]").Should().HaveCount(cierra ? 0 : 1);
         var visto = cierra ? Toast() : cut.Find("[role=dialog]").TextContent;
@@ -774,7 +774,7 @@ public class PrimerAccesoTecGateTests : BunitContext
     }
 
     [Fact]
-    public void Si_cambia_la_Empresa_la_casilla_marcada_se_pierde()
+    public async Task Si_cambia_la_Empresa_la_casilla_marcada_se_pierde()
     {
         // Mutante: conservar la marca hecha en nombre de otra razón social.
         _mediador.Responder = () =>
@@ -783,8 +783,8 @@ public class PrimerAccesoTecGateTests : BunitContext
             return Result.Fallo(ConsentimientoLecturaErrores.TextoCambiado);
         };
         var cut = Render<PrimerAccesoTecGate>();
-        cut.Find(".au-casilla input").Change(true);
-        Boton(cut, "Dar permiso").Click();
+        await cut.Find(".au-casilla input").ChangeAsync(true);
+        await Boton(cut, "Dar permiso").ClickAsync();
 
         cut.Find("[role=dialog]").TextContent.Should().Contain("Razón social nueva S.L.");
         Boton(cut, "Continuar sin autorizar").HasAttribute("disabled").Should().BeFalse();

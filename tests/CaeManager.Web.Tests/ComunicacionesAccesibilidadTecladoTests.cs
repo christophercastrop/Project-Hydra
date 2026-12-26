@@ -37,7 +37,7 @@ public class ComunicacionesAccesibilidadTecladoTests : BunitContext
     [Theory]
     [InlineData("button.fila-abrir")]
     [InlineData(".bandeja-fila-avatar")]
-    public void Pulsar_el_boton_o_el_resto_de_la_fila_de_conversacion_la_abre_una_sola_vez(string donde)
+    public async Task Pulsar_el_boton_o_el_resto_de_la_fila_de_conversacion_la_abre_una_sola_vez(string donde)
     {
         var conversacion = Conversacion();
         var abiertas = new List<Guid>();
@@ -45,13 +45,13 @@ public class ComunicacionesAccesibilidadTecladoTests : BunitContext
             .Add(c => c.Conversacion, conversacion)
             .Add(c => c.OnSeleccionar, id => abiertas.Add(id)));
 
-        fila.Find(donde).Click();
+        await fila.Find(donde).ClickAsync();
 
         abiertas.Should().Equal(conversacion.Id);
     }
 
     [Fact]
-    public void Revisar_propuesta_queda_fuera_del_boton_de_la_fila_y_tambien_abre_una_sola_vez()
+    public async Task Revisar_propuesta_queda_fuera_del_boton_de_la_fila_y_tambien_abre_una_sola_vez()
     {
         var conversacion = Conversacion() with { RecordatorioPropuesto = true };
         var abiertas = new List<Guid>();
@@ -60,7 +60,7 @@ public class ComunicacionesAccesibilidadTecladoTests : BunitContext
             .Add(c => c.OnSeleccionar, id => abiertas.Add(id)));
 
         fila.FindAll(".fila-abrir [data-testid=revisar-propuesta]").Should().BeEmpty();
-        fila.Find("[data-testid=revisar-propuesta]").Click();
+        await fila.Find("[data-testid=revisar-propuesta]").ClickAsync();
 
         abiertas.Should().Equal(conversacion.Id);
     }
@@ -90,7 +90,7 @@ public class ComunicacionesAccesibilidadTecladoTests : BunitContext
     [Theory]
     [InlineData("button.fila-abrir")]
     [InlineData(".bandeja-fila-avatar")]
-    public void Pulsar_el_boton_o_el_resto_de_la_fila_del_buzon_personal_la_abre_una_sola_vez(string donde)
+    public async Task Pulsar_el_boton_o_el_resto_de_la_fila_del_buzon_personal_la_abre_una_sola_vez(string donde)
     {
         var mensaje = Mensaje();
         var abiertas = new List<Guid>();
@@ -98,7 +98,7 @@ public class ComunicacionesAccesibilidadTecladoTests : BunitContext
             .Add(c => c.Mensaje, mensaje)
             .Add(c => c.OnSeleccionar, id => abiertas.Add(id)));
 
-        fila.Find(donde).Click();
+        await fila.Find(donde).ClickAsync();
 
         abiertas.Should().Equal(mensaje.ConversacionId);
     }

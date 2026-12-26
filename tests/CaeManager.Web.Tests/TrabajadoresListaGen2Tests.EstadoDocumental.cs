@@ -45,11 +45,11 @@ public partial class TrabajadoresListaGen2Tests
     private static AngleSharp.Dom.IElement CeldaDeEstado(IRenderedComponent<Trabajadores> cut, int fila = 0) =>
         FilasDeDatos(cut)[fila].QuerySelector(".col-estado")!;
 
-    private static AngleSharp.Dom.IElement AbrirIncidencias(IRenderedComponent<Trabajadores> cut, int fila = 0)
+    private static async Task<AngleSharp.Dom.IElement> AbrirIncidenciasAsync(IRenderedComponent<Trabajadores> cut, int fila = 0)
     {
         var propietario = FilasDeDatos(cut)[fila];
         var chevron = propietario.QuerySelector(".boton-expandir-fila")!;
-        if (chevron.GetAttribute("aria-expanded") != "true") chevron.Click();
+        if (chevron.GetAttribute("aria-expanded") != "true") await chevron.ClickAsync();
         var detalle = FilasDeDatos(cut)[fila].QuerySelector(".tarjeta-fila-acordeon-contenido")!;
         return detalle;
     }
@@ -181,7 +181,7 @@ public partial class TrabajadoresListaGen2Tests
     }
 
     [Fact]
-    public void Con_varias_incidencias_el_motivo_las_cuenta_por_clase_y_el_desglose_lleva_una_linea_por_documento()
+    public async Task Con_varias_incidencias_el_motivo_las_cuenta_por_clase_y_el_desglose_lleva_una_linea_por_documento()
     {
         var javier = ConDesglose(Trabajador("Javier", "Salas Moreno", estado: EstadoDocumento.Vencido), 10, 7,
             IncidenciaDe("Aptitud médica", EstadoDocumento.Vencido, -12),
@@ -194,12 +194,12 @@ public partial class TrabajadoresListaGen2Tests
         celda.QuerySelector(".badge")!.TextContent.Trim().Should().Be("Vencido");
         celda.QuerySelector(".estado-fila-motivo")!.TextContent.Trim()
             .Should().Be("2 vencidos · 1 por vencer · 1 sin confirmar");
-        AbrirIncidencias(cut).QuerySelectorAll("li.documento-pendiente-trabajador .documento-pendiente-nombre").Select(e => e.TextContent.Trim())
+        (await AbrirIncidenciasAsync(cut)).QuerySelectorAll("li.documento-pendiente-trabajador .documento-pendiente-nombre").Select(e => e.TextContent.Trim())
             .Should().Equal("Aptitud médica", "Contrato", "Formación Art. 19", "Entrega de EPI");
     }
 
     [Fact]
-    public void Las_filas_con_incidencias_no_comparten_claves_aunque_haya_varias_en_la_pagina()
+    public async Task Las_filas_con_incidencias_no_comparten_claves_aunque_haya_varias_en_la_pagina()
     {
         // Dos filas con desglose a la vez: un @key repetido entre hermanos tumba el circuito («wrong pooled»).
         var ana = ConDesglose(Trabajador("Ana", "Alonso", estado: EstadoDocumento.Vencido), 2, 0,
@@ -210,12 +210,12 @@ public partial class TrabajadoresListaGen2Tests
         var cut = Renderizar(new MediatorFalso { Almacen = { ana, bea } });
 
         FilasDeDatos(cut).Should().HaveCount(2);
-        cut.Find("button[data-keytip=E]").Click();
+        await cut.Find("button[data-keytip=E]").ClickAsync();
         cut.FindAll(".tarjeta-fila-acordeon-contenido button.documento-pendiente-gestionar").Should().HaveCount(4);
     }
 
     [Fact]
-    public void Quien_solo_consulta_ve_el_desglose_sin_botones()
+    public async Task Quien_solo_consulta_ve_el_desglose_sin_botones()
     {
         this.ConRolDeEscritura(Roles.Consulta);
         var javier = ConDesglose(Trabajador("Javier", "Salas Moreno", estado: EstadoDocumento.Vencido), 3, 1,
@@ -226,7 +226,7 @@ public partial class TrabajadoresListaGen2Tests
         var celda = CeldaDeEstado(cut);
         celda.QuerySelector(".estado-fila-motivo")!.TextContent.Trim().Should().Be("1 vencido · 1 sin confirmar",
             "control positivo: el motivo se ve igual");
-        var desglose = AbrirIncidencias(cut);
+        var desglose = await AbrirIncidenciasAsync(cut);
         desglose.QuerySelectorAll("li.documento-pendiente-trabajador").Should().HaveCount(2, "control positivo: el desglose se sigue viendo");
         desglose.QuerySelectorAll("button").Should().BeEmpty("no se ofrece un formulario que el comando va a denegar");
     }
@@ -241,7 +241,7 @@ public partial class TrabajadoresListaGen2Tests
         ConFormularioDeCorreccion(mediador);
         var cut = Renderizar(mediador);
         var consultasDeListaAntes = mediador.Enviadas.OfType<ObtenerTrabajadoresQuery>().Count();
-        var botones = AbrirIncidencias(cut).QuerySelectorAll("button.documento-pendiente-gestionar");
+        var botones = (await AbrirIncidenciasAsync(cut)).QuerySelectorAll("button.documento-pendiente-gestionar");
         botones.Should().HaveCount(2);
         var boton = botones[1];
         boton.Closest(".tarjeta-fila-acordeon-contenido")!.ClassList.Should().NotContain("fila-pulsable",

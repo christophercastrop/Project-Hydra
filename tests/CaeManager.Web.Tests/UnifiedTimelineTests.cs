@@ -237,7 +237,7 @@ public class UnifiedTimelineTests : BunitContext
     }
 
     [Fact]
-    public void Un_adjunto_muestra_el_boton_actualizar_documentacion_y_dispara_el_callback_con_su_id()
+    public async Task Un_adjunto_muestra_el_boton_actualizar_documentacion_y_dispara_el_callback_con_su_id()
     {
         var adjuntoId = Guid.NewGuid();
         Guid? adjuntoRecibido = null;
@@ -248,7 +248,7 @@ public class UnifiedTimelineTests : BunitContext
             .Add(p => p.Participantes, [])
             .Add(p => p.OnActualizarDocumentoDesdeAdjunto, id => adjuntoRecibido = id));
 
-        cut.Find(".timeline-adjunto-actualizar-documento").Click();
+        await cut.Find(".timeline-adjunto-actualizar-documento").ClickAsync();
 
         adjuntoRecibido.Should().Be(adjuntoId);
     }
@@ -349,7 +349,7 @@ public class UnifiedTimelineTests : BunitContext
     }
 
     [Fact]
-    public void Clicar_esto_si_importa_dispara_OnConfirmarRuido_con_el_id_del_mensaje()
+    public async Task Clicar_esto_si_importa_dispara_OnConfirmarRuido_con_el_id_del_mensaje()
     {
         var mensajeId = Guid.NewGuid();
         Guid? confirmadoId = null;
@@ -362,7 +362,7 @@ public class UnifiedTimelineTests : BunitContext
             .Add(p => p.Participantes, [])
             .Add(p => p.OnConfirmarRuido, id => confirmadoId = id));
 
-        cut.Find(".timeline-ruido-confirmar").Click();
+        await cut.Find(".timeline-ruido-confirmar").ClickAsync();
 
         confirmadoId.Should().Be(mensajeId);
     }

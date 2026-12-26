@@ -115,8 +115,8 @@ public class MacrosVacioPorFiltroTests : BunitContext
     }
 
     /// <summary>El selector de cliente es el único control de la barra.</summary>
-    private static void FiltrarPorCliente(IRenderedComponent<Macros> cut)
-        => cut.Find(".barra-filtros-lista select").Change(ClienteDePrueba.Id.ToString());
+    private static async Task FiltrarPorClienteAsync(IRenderedComponent<Macros> cut)
+        => await cut.Find(".barra-filtros-lista select").ChangeAsync(ClienteDePrueba.Id.ToString());
 
     [Fact]
     public void Sin_cliente_elegido_no_se_afirma_que_no_haya_ninguna_macro()
@@ -132,12 +132,12 @@ public class MacrosVacioPorFiltroTests : BunitContext
     }
 
     [Fact]
-    public void Elegir_ese_cliente_hace_aparecer_su_macro()
+    public async Task Elegir_ese_cliente_hace_aparecer_su_macro()
     {
         var cut = Renderizar(Macro("Reclamación de TC2", ClienteDePrueba.Id));
         cut.Markup.Should().Contain("No hay macros genéricas", "es el punto de partida de este caso");
 
-        FiltrarPorCliente(cut);
+        await FiltrarPorClienteAsync(cut);
 
         // La prueba de que el filtro ENSANCHA: el mismo tenant, un filtro más,
         // y ahora sí se ve. En cualquier otra lista esto sería al revés.
@@ -146,11 +146,11 @@ public class MacrosVacioPorFiltroTests : BunitContext
     }
 
     [Fact]
-    public void Con_cliente_elegido_y_nada_que_ver_la_copia_afirma_las_dos_ausencias()
+    public async Task Con_cliente_elegido_y_nada_que_ver_la_copia_afirma_las_dos_ausencias()
     {
         var cut = Renderizar();
 
-        FiltrarPorCliente(cut);
+        await FiltrarPorClienteAsync(cut);
 
         cut.Markup.Should().Contain("Ni macros genéricas ni de este Cliente");
         cut.Markup.Should().NotContain("No hay macros genéricas",
@@ -163,11 +163,11 @@ public class MacrosVacioPorFiltroTests : BunitContext
     /// con-filtro, así que quitarlo enseñaría menos. La única acción es crear.
     /// </summary>
     [Fact]
-    public void El_vacio_con_cliente_no_ofrece_quitar_el_filtro_porque_ensenaria_menos()
+    public async Task El_vacio_con_cliente_no_ofrece_quitar_el_filtro_porque_ensenaria_menos()
     {
         var cut = Renderizar();
 
-        FiltrarPorCliente(cut);
+        await FiltrarPorClienteAsync(cut);
 
         cut.Markup.Should().Contain("Ni macros genéricas ni de este Cliente", "es la barrera de este caso");
         cut.Find(".estado-vacio button").TextContent.Should().Contain("Nueva macro");

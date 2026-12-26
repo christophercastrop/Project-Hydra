@@ -136,7 +136,7 @@ public class PanelDarAccesoTests : BunitContext
         _mediador.Destinatarios = [lucia, new DestinatarioDeApoyoDto(Guid.NewGuid(), "Pau")];
         var cut = Render<PanelDarAcceso>();
 
-        await cut.InvokeAsync(() => cut.Find("[data-dar-acceso-operacion] > button").Click());
+        await cut.InvokeAsync(() => cut.Find("[data-dar-acceso-operacion] > button").ClickAsync());
 
         _mediador.Enviadas.OfType<ObtenerDestinatariosDeApoyoQuery>().Should().ContainSingle()
             .Which.AsignacionOperacionId.Should().Be(mia.AsignacionOperacionId);
@@ -145,8 +145,8 @@ public class PanelDarAccesoTests : BunitContext
             .Which.GetAttribute("value").Should().BeNullOrEmpty("sin fecha, el apoyo no caduca");
         cut.FindAll("select").Should().ContainSingle("solo se elige a quién: el rol no es parámetro de quien propone");
 
-        cut.Find("select").Change(lucia.UsuarioId.ToString());
-        await cut.InvokeAsync(() => Boton(cut, "Proponer").Click());
+        await cut.Find("select").ChangeAsync(lucia.UsuarioId.ToString());
+        await cut.InvokeAsync(() => Boton(cut, "Proponer").ClickAsync());
 
         _mediador.Enviadas.OfType<ProponerApoyoCarteraCommand>().Should().ContainSingle()
             .Which.Should().Be(new ProponerApoyoCarteraCommand(mia.AsignacionOperacionId, lucia.UsuarioId));
@@ -159,9 +159,9 @@ public class PanelDarAccesoTests : BunitContext
         _mediador.Operaciones = [Operacion("Empresa Mía", Yo)];
         _mediador.Destinatarios = [new DestinatarioDeApoyoDto(Guid.NewGuid(), "Lucía")];
         var cut = Render<PanelDarAcceso>();
-        await cut.InvokeAsync(() => cut.Find("[data-dar-acceso-operacion] > button").Click());
+        await cut.InvokeAsync(() => cut.Find("[data-dar-acceso-operacion] > button").ClickAsync());
 
-        await cut.InvokeAsync(() => Boton(cut, "Proponer").Click());
+        await cut.InvokeAsync(() => Boton(cut, "Proponer").ClickAsync());
 
         _mediador.Enviadas.OfType<ProponerApoyoCarteraCommand>().Should().BeEmpty();
         cut.FindComponent<DrawerFormulario>().Instance.MensajeError.Should().Be("Elige a quién se lo propones.");
@@ -175,10 +175,10 @@ public class PanelDarAccesoTests : BunitContext
         _mediador.Destinatarios = [lucia];
         _mediador.AlProponer = Result.Fallo<Guid>(ErroresPropuestaApoyo.NoEresElPrincipal);
         var cut = Render<PanelDarAcceso>();
-        await cut.InvokeAsync(() => cut.Find("[data-dar-acceso-operacion] > button").Click());
-        cut.Find("select").Change(lucia.UsuarioId.ToString());
+        await cut.InvokeAsync(() => cut.Find("[data-dar-acceso-operacion] > button").ClickAsync());
+        await cut.Find("select").ChangeAsync(lucia.UsuarioId.ToString());
 
-        await cut.InvokeAsync(() => Boton(cut, "Proponer").Click());
+        await cut.InvokeAsync(() => Boton(cut, "Proponer").ClickAsync());
 
         var drawer = cut.FindComponent<DrawerFormulario>().Instance;
         drawer.Visible.Should().BeTrue();
@@ -192,7 +192,7 @@ public class PanelDarAccesoTests : BunitContext
         _mediador.Destinatarios = [];
         var cut = Render<PanelDarAcceso>();
 
-        await cut.InvokeAsync(() => cut.Find("[data-dar-acceso-operacion] > button").Click());
+        await cut.InvokeAsync(() => cut.Find("[data-dar-acceso-operacion] > button").ClickAsync());
 
         cut.FindAll("select").Should().BeEmpty();
         cut.Markup.Should().Contain("No hay ningún otro Gestor CAE de tu organización");
@@ -210,7 +210,7 @@ public class PanelDarAccesoTests : BunitContext
         _mediador.MisPropuestas = [propuesta];
         var cut = Render<PanelDarAcceso>();
 
-        await cut.InvokeAsync(() => Boton(cut, "Retirar propuesta").Click());
+        await cut.InvokeAsync(() => Boton(cut, "Retirar propuesta").ClickAsync());
 
         _mediador.Enviadas.OfType<RetirarPropuestaApoyoCarteraCommand>().Should().BeEmpty();
         var dialogo = cut.FindComponent<DialogoConfirmacion>();
@@ -235,11 +235,11 @@ public class PanelDarAccesoTests : BunitContext
         _mediador.Operaciones = [mia];
         _mediador.Destinatarios = [lucia];
         var cut = Render<PanelDarAcceso>();
-        await cut.InvokeAsync(() => cut.Find("[data-dar-acceso-operacion] > button").Click());
+        await cut.InvokeAsync(() => cut.Find("[data-dar-acceso-operacion] > button").ClickAsync());
 
-        cut.Find("select").Change(lucia.UsuarioId.ToString());
+        await cut.Find("select").ChangeAsync(lucia.UsuarioId.ToString());
         await cut.Find("input[data-campo-fecha]").InputAsync(new Microsoft.AspNetCore.Components.ChangeEventArgs { Value = ultimoDia.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) });
-        await cut.InvokeAsync(() => Boton(cut, "Proponer").Click());
+        await cut.InvokeAsync(() => Boton(cut, "Proponer").ClickAsync());
 
         _mediador.Enviadas.OfType<ProponerApoyoCarteraCommand>().Should().ContainSingle()
             .Which.Should().Be(new ProponerApoyoCarteraCommand(mia.AsignacionOperacionId, lucia.UsuarioId, ultimoDia));
@@ -252,11 +252,11 @@ public class PanelDarAccesoTests : BunitContext
         _mediador.Operaciones = [Operacion("Empresa Mía", Yo)];
         _mediador.Destinatarios = [lucia];
         var cut = Render<PanelDarAcceso>();
-        await cut.InvokeAsync(() => cut.Find("[data-dar-acceso-operacion] > button").Click());
+        await cut.InvokeAsync(() => cut.Find("[data-dar-acceso-operacion] > button").ClickAsync());
 
-        cut.Find("select").Change(lucia.UsuarioId.ToString());
+        await cut.Find("select").ChangeAsync(lucia.UsuarioId.ToString());
         await cut.Find("input[data-campo-fecha]").InputAsync(new Microsoft.AspNetCore.Components.ChangeEventArgs { Value = DiaDeNegocio.Hoy().AddDays(-1).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) });
-        await cut.InvokeAsync(() => Boton(cut, "Proponer").Click());
+        await cut.InvokeAsync(() => Boton(cut, "Proponer").ClickAsync());
 
         _mediador.Enviadas.OfType<ProponerApoyoCarteraCommand>().Should().BeEmpty();
         cut.FindComponent<DrawerFormulario>().Instance.MensajeError.Should().Be("La fecha de fin del apoyo no puede ser anterior a hoy.");
@@ -275,12 +275,12 @@ public class PanelDarAccesoTests : BunitContext
         _mediador.Operaciones = [Operacion("Empresa Mía", Yo)];
         _mediador.Destinatarios = [lucia];
         var cut = Render<PanelDarAcceso>();
-        await cut.InvokeAsync(() => cut.Find("[data-dar-acceso-operacion] > button").Click());
+        await cut.InvokeAsync(() => cut.Find("[data-dar-acceso-operacion] > button").ClickAsync());
 
-        cut.Find("select").Change(lucia.UsuarioId.ToString());
+        await cut.Find("select").ChangeAsync(lucia.UsuarioId.ToString());
         await cut.Find("input[data-campo-fecha]").InputAsync(new Microsoft.AspNetCore.Components.ChangeEventArgs { Value = tecleado });
         await cut.Find("input[data-campo-fecha]").BlurAsync(new Microsoft.AspNetCore.Components.Web.FocusEventArgs());
-        await cut.InvokeAsync(() => Boton(cut, "Proponer").Click());
+        await cut.InvokeAsync(() => Boton(cut, "Proponer").ClickAsync());
 
         _mediador.Enviadas.OfType<ProponerApoyoCarteraCommand>().Should().BeEmpty();
         cut.FindComponent<DrawerFormulario>().Instance.MensajeError.Should().StartWith("El último día no es una fecha");
@@ -288,7 +288,7 @@ public class PanelDarAccesoTests : BunitContext
         // Control: al corregirlo a una fecha entera, la propuesta sale con ese día.
         var ultimoDia = DiaDeNegocio.Hoy().AddDays(10);
         await cut.Find("input[data-campo-fecha]").InputAsync(new Microsoft.AspNetCore.Components.ChangeEventArgs { Value = ultimoDia.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture) });
-        await cut.InvokeAsync(() => Boton(cut, "Proponer").Click());
+        await cut.InvokeAsync(() => Boton(cut, "Proponer").ClickAsync());
         _mediador.Enviadas.OfType<ProponerApoyoCarteraCommand>().Should().ContainSingle()
             .Which.UltimoDia.Should().Be(ultimoDia);
     }
@@ -302,13 +302,13 @@ public class PanelDarAccesoTests : BunitContext
         _mediador.Operaciones = [Operacion("Empresa Mía", Yo)];
         _mediador.Destinatarios = [lucia];
         var cut = Render<PanelDarAcceso>();
-        await cut.InvokeAsync(() => cut.Find("[data-dar-acceso-operacion] > button").Click());
-        cut.Find("select").Change(lucia.UsuarioId.ToString());
+        await cut.InvokeAsync(() => cut.Find("[data-dar-acceso-operacion] > button").ClickAsync());
+        await cut.Find("select").ChangeAsync(lucia.UsuarioId.ToString());
         var ultimoDia = DiaDeNegocio.Hoy().AddDays(10);
         await cut.Find("input[data-campo-fecha]").InputAsync(new Microsoft.AspNetCore.Components.ChangeEventArgs { Value = ultimoDia.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture) });
 
         await cut.Find("input[data-campo-fecha]").InputAsync(new Microsoft.AspNetCore.Components.ChangeEventArgs { Value = "mañana" });
-        await cut.InvokeAsync(() => Boton(cut, "Proponer").Click());
+        await cut.InvokeAsync(() => Boton(cut, "Proponer").ClickAsync());
 
         _mediador.Enviadas.OfType<ProponerApoyoCarteraCommand>().Should().BeEmpty("ni sin fin ni con el día anterior, que ya no está a la vista");
         cut.FindComponent<DrawerFormulario>().Instance.MensajeError.Should().StartWith("El último día no es una fecha");
@@ -323,12 +323,12 @@ public class PanelDarAccesoTests : BunitContext
         _mediador.Operaciones = [Operacion("Empresa Mía", Yo)];
         _mediador.Destinatarios = [lucia];
         var cut = Render<PanelDarAcceso>();
-        await cut.InvokeAsync(() => cut.Find("[data-dar-acceso-operacion] > button").Click());
+        await cut.InvokeAsync(() => cut.Find("[data-dar-acceso-operacion] > button").ClickAsync());
 
-        cut.Find("select").Change(lucia.UsuarioId.ToString());
+        await cut.Find("select").ChangeAsync(lucia.UsuarioId.ToString());
         await cut.Find("input[data-campo-fecha]").InputAsync(new Microsoft.AspNetCore.Components.ChangeEventArgs { Value = "31/12/9999" });
         await cut.Find("input[data-campo-fecha]").BlurAsync(new Microsoft.AspNetCore.Components.Web.FocusEventArgs());
-        await cut.InvokeAsync(() => Boton(cut, "Proponer").Click());
+        await cut.InvokeAsync(() => Boton(cut, "Proponer").ClickAsync());
 
         _mediador.Enviadas.OfType<ProponerApoyoCarteraCommand>().Should().BeEmpty();
         cut.FindComponent<DrawerFormulario>().Instance.MensajeError.Should().StartWith("Elige un último día anterior al 31/12/9999");
@@ -343,11 +343,11 @@ public class PanelDarAccesoTests : BunitContext
         _mediador.Operaciones = [Operacion("Empresa Mía", Yo)];
         _mediador.Destinatarios = [lucia];
         var cut = Render<PanelDarAcceso>();
-        await cut.InvokeAsync(() => cut.Find("[data-dar-acceso-operacion] > button").Click());
-        cut.Find("select").Change(lucia.UsuarioId.ToString());
+        await cut.InvokeAsync(() => cut.Find("[data-dar-acceso-operacion] > button").ClickAsync());
+        await cut.Find("select").ChangeAsync(lucia.UsuarioId.ToString());
         await cut.Find("input[data-campo-fecha]").InputAsync(new Microsoft.AspNetCore.Components.ChangeEventArgs { Value = "15/03" });
         await cut.Find("input[data-campo-fecha]").BlurAsync(new Microsoft.AspNetCore.Components.Web.FocusEventArgs());
-        await cut.InvokeAsync(() => Boton(cut, "Proponer").Click());
+        await cut.InvokeAsync(() => Boton(cut, "Proponer").ClickAsync());
         cut.FindComponent<DrawerFormulario>().Instance.MensajeError.Should().StartWith("El último día no es una fecha", "control positivo: el aviso estaba");
 
         await cut.Find("input[data-campo-fecha]").InputAsync(new Microsoft.AspNetCore.Components.ChangeEventArgs { Value = "" });
@@ -372,7 +372,7 @@ public class PanelDarAccesoTests : BunitContext
         _mediador.Operaciones = [Operacion("Empresa Mía", Yo)];
         _mediador.Destinatarios = [new DestinatarioDeApoyoDto(Guid.NewGuid(), "Lucía")];
         var cut = Render<PanelDarAcceso>();
-        await cut.InvokeAsync(() => cut.Find("[data-dar-acceso-operacion] > button").Click());
+        await cut.InvokeAsync(() => cut.Find("[data-dar-acceso-operacion] > button").ClickAsync());
         cut.Find("input[data-campo-fecha]").HasAttribute("min").Should().BeFalse("en un input de texto «min» no hace nada");
 
         await cut.Find("button[data-campo-fecha-boton]").ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
@@ -428,7 +428,7 @@ public class PanelDarAccesoTests : BunitContext
         cut.FindAll("[data-dar-acceso-operacion]").Should().BeEmpty("no es principal de nada: no puede dar acceso");
         cut.Find($"[data-mi-apoyo='{mio.PropuestaId}']").TextContent.Should().Contain("Empresa Ajena");
 
-        await cut.InvokeAsync(() => Boton(cut, "Desasignarme").Click());
+        await cut.InvokeAsync(() => Boton(cut, "Desasignarme").ClickAsync());
 
         _mediador.Enviadas.OfType<DesasignarmeDeApoyoCommand>().Should().BeEmpty("quitarse un Tenant no se deshace: pregunta antes");
         var dialogo = cut.FindComponents<DialogoConfirmacion>().Single(d => d.Instance.Visible);
@@ -459,7 +459,7 @@ public class PanelDarAccesoTests : BunitContext
             .Which.GetAttribute("data-retirar-apoyo").Should().Be(concedido.PropuestaId.ToString());
         cut.Find($"[data-apoyo-de='{pau}']").QuerySelectorAll("button").Should().BeEmpty();
 
-        await cut.InvokeAsync(() => cut.Find("[data-retirar-apoyo]").Click());
+        await cut.InvokeAsync(() => cut.Find("[data-retirar-apoyo]").ClickAsync());
         var dialogo = cut.FindComponents<DialogoConfirmacion>().Single(d => d.Instance.Visible);
         dialogo.Instance.Mensaje.Should().Contain("Lucía").And.Contain("Empresa Mía");
         _mediador.Enviadas.OfType<RetirarApoyoConcedidoCommand>().Should().BeEmpty();
@@ -484,7 +484,7 @@ public class PanelDarAccesoTests : BunitContext
         cut.Find($"[data-apoyo-revocable='{revocable.PropuestaId}']").TextContent
             .Should().Contain("Empresa Ajena").And.Contain("Lucía · Apoyo, a propuesta de Marta");
 
-        await cut.InvokeAsync(() => Boton(cut, "Revocar").Click());
+        await cut.InvokeAsync(() => Boton(cut, "Revocar").ClickAsync());
         var dialogo = cut.FindComponents<DialogoConfirmacion>().Single(d => d.Instance.Visible);
         await cut.InvokeAsync(() => dialogo.Instance.OnConfirmar.InvokeAsync());
 
@@ -503,7 +503,7 @@ public class PanelDarAccesoTests : BunitContext
         var cut = Render<PanelDarAcceso>();
         var lecturasAntes = _mediador.Enviadas.OfType<ObtenerApoyosDeCarteraQuery>().Count();
 
-        await cut.InvokeAsync(() => Boton(cut, "Desasignarme").Click());
+        await cut.InvokeAsync(() => Boton(cut, "Desasignarme").ClickAsync());
         await cut.InvokeAsync(() => cut.FindComponents<DialogoConfirmacion>().Single(d => d.Instance.Visible).Instance.OnConfirmar.InvokeAsync());
 
         cut.FindAll("[data-mi-apoyo]").Should().ContainSingle("el handler lo rechazó: el acceso sigue ahí");
@@ -639,7 +639,7 @@ public class PanelDarAccesoTests : BunitContext
         var desasignaciones = 0;
         var cut = Render<PanelDarAcceso>(p => p.Add(c => c.AlCambiar, () => cambios++).Add(c => c.AlDesasignarme, () => desasignaciones++));
 
-        await cut.InvokeAsync(() => Boton(cut, accion).Click());
+        await cut.InvokeAsync(() => Boton(cut, accion).ClickAsync());
         desasignaciones.Should().Be(0, "preguntar no es desasignarse");
         await cut.InvokeAsync(() => cut.FindComponents<DialogoConfirmacion>().Single(d => d.Instance.Visible).Instance.OnConfirmar.InvokeAsync());
 
@@ -680,7 +680,7 @@ public class PanelDarAccesoTests : BunitContext
 
         avisos.Should().Be(0, "cargar no es cambiar");
 
-        await cut.InvokeAsync(() => cut.Find("[data-desasignarme-cabecera]").Click());
+        await cut.InvokeAsync(() => cut.Find("[data-desasignarme-cabecera]").ClickAsync());
         avisos.Should().Be(0, "preguntar tampoco");
         await cut.InvokeAsync(() => cut.FindComponents<DialogoConfirmacion>().Single(d => d.Instance.Visible).Instance.OnConfirmar.InvokeAsync());
 
@@ -700,10 +700,10 @@ public class PanelDarAccesoTests : BunitContext
         var cut = Render<PanelDarAcceso>(p => p.Add(c => c.EnCabecera, true)
             .Add(c => c.AlCambiar, () => avisos++).Add(c => c.AlDesasignarme, () => desasignaciones++));
 
-        await cut.InvokeAsync(() => cut.Find("[data-dar-acceso-cabecera]").Click());
-        cut.Find("select").Change(lucia.UsuarioId.ToString());
+        await cut.InvokeAsync(() => cut.Find("[data-dar-acceso-cabecera]").ClickAsync());
+        await cut.Find("select").ChangeAsync(lucia.UsuarioId.ToString());
         avisos.Should().Be(0, "abrir el formulario y elegir no es cambiar");
-        await cut.InvokeAsync(() => Boton(cut, "Proponer").Click());
+        await cut.InvokeAsync(() => Boton(cut, "Proponer").ClickAsync());
 
         _mediador.Enviadas.OfType<ProponerApoyoCarteraCommand>().Should().ContainSingle()
             .Which.Should().Be(new ProponerApoyoCarteraCommand(mia.AsignacionOperacionId, lucia.UsuarioId));

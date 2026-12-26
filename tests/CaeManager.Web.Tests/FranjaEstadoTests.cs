@@ -31,20 +31,20 @@ public class FranjaEstadoTests : BunitContext
     }
 
     [Fact]
-    public void El_campo_desplegable_conserva_la_seleccion_multiple_y_resume_los_estados()
+    public async Task El_campo_desplegable_conserva_la_seleccion_multiple_y_resume_los_estados()
     {
         var cut = Render<FranjaEstado>(p => p.Add(c => c.PresentacionCampo, true)
             .Add(c => c.Opciones, Opciones).Add(c => c.Valor, "Vencido")
             .Add(c => c.ValorChanged, (string? valor) => _emitidos.Add(valor)));
 
         cut.Find("summary").GetAttribute("aria-label").Should().Be("Documentación: Vencidos");
-        cut.Find("button[data-estado='Urgente,Proximo']").Click();
+        await cut.Find("button[data-estado='Urgente,Proximo']").ClickAsync();
         _emitidos.Should().ContainSingle().Which.Should().Contain("Vencido").And.Contain("Urgente").And.Contain("Proximo");
         cut.Render(p => p.Add(c => c.Valor, _emitidos.Single()));
         cut.Find("summary").TextContent.Should().Contain("Vencidos").And.Contain("Por vencer");
         cut.Find("button[data-estado=Vencido]").GetAttribute("aria-pressed").Should().Be("true");
         cut.Find("button[data-estado='Urgente,Proximo']").GetAttribute("aria-pressed").Should().Be("true");
-        cut.Find(".franja-estado button").Click();
+        await cut.Find(".franja-estado button").ClickAsync();
         _emitidos.Last().Should().BeNull();
     }
 
@@ -112,61 +112,61 @@ public class FranjaEstadoTests : BunitContext
     }
 
     [Fact]
-    public void Todos_borra_la_seleccion_emitiendo_null()
+    public async Task Todos_borra_la_seleccion_emitiendo_null()
     {
         var cut = Renderizar("Vencido,Urgente,Proximo");
 
-        cut.BotonDeFranja("Todos").Click();
+        await cut.BotonDeFranja("Todos").ClickAsync();
 
         _emitidos.Should().Equal([null]);
     }
 
     [Fact]
-    public void Todos_no_emite_nada_si_ya_no_hay_seleccion()
+    public async Task Todos_no_emite_nada_si_ya_no_hay_seleccion()
     {
         var cut = Renderizar();
 
-        cut.BotonDeFranja("Todos").Click();
+        await cut.BotonDeFranja("Todos").ClickAsync();
 
         _emitidos.Should().BeEmpty("pulsar «Todos» sin filtro puesto no es un cambio: avisar recargaría la lista para nada");
     }
 
     [Fact]
-    public void Marcar_un_boton_anade_su_valor_a_la_seleccion_que_habia()
+    public async Task Marcar_un_boton_anade_su_valor_a_la_seleccion_que_habia()
     {
         var cut = Renderizar("Vigente");
 
-        cut.BotonDeFranja("Vencidos").Click();
+        await cut.BotonDeFranja("Vencidos").ClickAsync();
 
         _emitidos.Should().Equal("Vigente,Vencido");
     }
 
     [Fact]
-    public void Marcar_un_boton_agrupado_anade_todos_sus_valores()
+    public async Task Marcar_un_boton_agrupado_anade_todos_sus_valores()
     {
         var cut = Renderizar("Vencido");
 
-        cut.BotonDeFranja("Por vencer").Click();
+        await cut.BotonDeFranja("Por vencer").ClickAsync();
 
         _emitidos.Should().Equal("Vencido,Urgente,Proximo");
     }
 
     [Fact]
-    public void Desmarcar_un_boton_quita_solo_sus_valores()
+    public async Task Desmarcar_un_boton_quita_solo_sus_valores()
     {
         var cut = Renderizar("Vencido,Urgente,Proximo");
 
-        cut.BotonDeFranja("Por vencer").Click();
+        await cut.BotonDeFranja("Por vencer").ClickAsync();
 
         _emitidos.Should().Equal("Vencido");
     }
 
     [Fact]
-    public void Desmarcar_el_unico_boton_marcado_emite_null()
+    public async Task Desmarcar_el_unico_boton_marcado_emite_null()
     {
         var cut = Renderizar("Vencido");
 
-        cut.BotonDeFranja("Vencidos").Click();
+        await cut.BotonDeFranja("Vencidos").ClickAsync();
 
         _emitidos.Should().Equal([null]);
     }
@@ -177,12 +177,12 @@ public class FranjaEstadoTests : BunitContext
     /// segundo clic para desmarcar lo que ya se veía marcado.
     /// </summary>
     [Fact]
-    public void Un_boton_agrupado_con_solo_uno_de_sus_valores_esta_marcado_y_desmarcarlo_los_quita_todos()
+    public async Task Un_boton_agrupado_con_solo_uno_de_sus_valores_esta_marcado_y_desmarcarlo_los_quita_todos()
     {
         var cut = Renderizar("Vencido,Urgente");
         cut.MarcadosEnFranja().Should().Equal("Vencidos", "Por vencer");
 
-        cut.BotonDeFranja("Por vencer").Click();
+        await cut.BotonDeFranja("Por vencer").ClickAsync();
 
         _emitidos.Should().Equal("Vencido");
     }
@@ -192,13 +192,13 @@ public class FranjaEstadoTests : BunitContext
     /// alternar. Descartarlo es decisión de la página (que valida la selección), no del componente.
     /// </summary>
     [Fact]
-    public void Los_valores_desconocidos_se_conservan_al_marcar_y_al_desmarcar()
+    public async Task Los_valores_desconocidos_se_conservan_al_marcar_y_al_desmarcar()
     {
         var cut = Renderizar("Inventado,Vencido");
         cut.MarcadosEnFranja().Should().Equal("Vencidos");
 
-        cut.BotonDeFranja("Vigentes").Click();
-        cut.BotonDeFranja("Vencidos").Click();
+        await cut.BotonDeFranja("Vigentes").ClickAsync();
+        await cut.BotonDeFranja("Vencidos").ClickAsync();
 
         _emitidos.Should().Equal("Inventado,Vencido,Vigente", "Inventado");
     }
@@ -216,14 +216,14 @@ public class FranjaEstadoTests : BunitContext
     // -------------------------------------------------------------- Recuentos
 
     [Fact]
-    public void Sin_recuentos_no_hay_cifras_y_los_botones_filtran_igual()
+    public async Task Sin_recuentos_no_hay_cifras_y_los_botones_filtran_igual()
     {
         var cut = Renderizar();
 
         cut.FindAll(".franja-estado-recuento").Should().BeEmpty();
         cut.FindAll(".franja-estado-boton-vacio").Should().BeEmpty("sin cifras no se sabe si un botón está vacío");
 
-        cut.BotonDeFranja("Vencidos").Click();
+        await cut.BotonDeFranja("Vencidos").ClickAsync();
 
         _emitidos.Should().Equal("Vencido");
     }
@@ -299,11 +299,11 @@ public class FranjaEstadoTests : BunitContext
     }
 
     [Fact]
-    public void Un_boton_vacio_sigue_pudiendose_marcar()
+    public async Task Un_boton_vacio_sigue_pudiendose_marcar()
     {
         var cut = Renderizar(recuentos: new Dictionary<string, int> { ["Vencido"] = 0 });
 
-        cut.BotonDeFranja("Vencidos").Click();
+        await cut.BotonDeFranja("Vencidos").ClickAsync();
 
         _emitidos.Should().Equal("Vencido");
     }

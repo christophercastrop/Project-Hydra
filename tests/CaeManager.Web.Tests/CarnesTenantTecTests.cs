@@ -180,7 +180,7 @@ public sealed class CarnesTenantTecTests : BunitContext
     }
 
     [Fact]
-    public void Descargar_un_carne_disponible_entrega_el_PDF_al_navegador()
+    public async Task Descargar_un_carne_disponible_entrega_el_PDF_al_navegador()
     {
         var modulo = JSInterop.SetupModule("./js/descarga-pdf-unido.js");
         modulo.SetupVoid("descargarPdf", _ => true);
@@ -188,7 +188,7 @@ public sealed class CarnesTenantTecTests : BunitContext
 
         var cut = Render<Credenciales>();
         cut.WaitForAssertion(() => cut.FindAll("tbody tr button").Should().ContainSingle());
-        cut.Find("tbody tr button").Click();
+        await cut.Find("tbody tr button").ClickAsync();
 
         cut.WaitForAssertion(() => modulo.Invocations["descargarPdf"].Should().ContainSingle());
         var invocacion = modulo.Invocations["descargarPdf"].Single();
@@ -198,7 +198,7 @@ public sealed class CarnesTenantTecTests : BunitContext
     }
 
     [Fact]
-    public void La_descarga_no_usa_el_QR_que_quedo_en_pantalla_si_el_carne_ya_no_sale_en_la_consulta()
+    public async Task La_descarga_no_usa_el_QR_que_quedo_en_pantalla_si_el_carne_ya_no_sale_en_la_consulta()
     {
         var modulo = JSInterop.SetupModule("./js/descarga-pdf-unido.js");
         modulo.SetupVoid("descargarPdf", _ => true);
@@ -208,14 +208,14 @@ public sealed class CarnesTenantTecTests : BunitContext
         var cut = Render<Credenciales>();
         cut.WaitForAssertion(() => cut.FindAll("tbody tr button").Should().ContainSingle());
         carnes.Filas = [];
-        cut.Find("tbody tr button").Click();
+        await cut.Find("tbody tr button").ClickAsync();
 
         cut.WaitForAssertion(() => cut.FindAll("tbody tr button").Should().BeEmpty());
         modulo.Invocations["descargarPdf"].Should().BeEmpty();
     }
 
     [Fact]
-    public void Si_se_agota_el_tiempo_al_revalidar_el_carne_avisa_y_permite_volver_a_descargar()
+    public async Task Si_se_agota_el_tiempo_al_revalidar_el_carne_avisa_y_permite_volver_a_descargar()
     {
         var doble = new CarnesDoble([Carne("Luis Gómez Ara", "Logística Delta Sur", true, TokenSecreto)]);
         Services.AddScoped<ICarnesTenantTec>(_ => doble);
@@ -223,7 +223,7 @@ public sealed class CarnesTenantTecTests : BunitContext
         doble.ProximaLectura = Task.FromException<IReadOnlyList<CarneTecDto>>(
             new TaskCanceledException("Tiempo agotado", new TimeoutException()));
 
-        cut.Find("tbody tr button").Click();
+        await cut.Find("tbody tr button").ClickAsync();
 
         cut.Find("[role=alert]").TextContent.Should().Contain("No se ha podido descargar el carné");
         cut.Find("tbody tr button").HasAttribute("disabled").Should().BeFalse();
@@ -232,7 +232,7 @@ public sealed class CarnesTenantTecTests : BunitContext
     }
 
     [Fact]
-    public void Si_la_descarga_falla_avisa_sin_detalle_del_error_y_deja_reintentar()
+    public async Task Si_la_descarga_falla_avisa_sin_detalle_del_error_y_deja_reintentar()
     {
         var modulo = JSInterop.SetupModule("./js/descarga-pdf-unido.js");
         modulo.SetupVoid("descargarPdf", _ => true).SetException(new InvalidOperationException("detalle-interno-del-fallo"));
@@ -240,7 +240,7 @@ public sealed class CarnesTenantTecTests : BunitContext
 
         var cut = Render<Credenciales>();
         cut.WaitForAssertion(() => cut.FindAll("tbody tr button").Should().ContainSingle());
-        cut.Find("tbody tr button").Click();
+        await cut.Find("tbody tr button").ClickAsync();
 
         cut.WaitForAssertion(() => cut.Find("[role=alert]").TextContent.Should().Contain("No se ha podido descargar el carné"));
         cut.Markup.Should().NotContain("detalle-interno-del-fallo").And.NotContain(TokenSecreto);
@@ -371,7 +371,7 @@ public sealed class CarnesTenantTecTests : BunitContext
     }
 
     [Fact]
-    public void La_pantalla_y_el_PDF_descargado_muestran_la_misma_validez_firmada_y_solo_la_pantalla_el_fin_del_contrato()
+    public async Task La_pantalla_y_el_PDF_descargado_muestran_la_misma_validez_firmada_y_solo_la_pantalla_el_fin_del_contrato()
     {
         var carne = CarneConDistintasFechas(TokenSecreto);
         Services.AddScoped<ICarnesTenantTec>(_ => new CarnesDoble([carne]));
@@ -386,7 +386,7 @@ public sealed class CarnesTenantTecTests : BunitContext
 
         var cut = Render<Credenciales>();
         cut.WaitForAssertion(() => cut.FindAll("tbody tr button").Should().ContainSingle());
-        cut.Find("tbody tr button").Click();
+        await cut.Find("tbody tr button").ClickAsync();
 
         cut.WaitForAssertion(() => modulo.Invocations["descargarPdf"].Should().ContainSingle());
         string[] enPantalla =
@@ -710,7 +710,7 @@ public sealed class CarnesTenantTecTests : BunitContext
     [InlineData("persona")]
     [InlineData("puesto")]
     [InlineData("Empresa contratista")]
-    public void Un_nombre_un_puesto_o_una_Empresa_contratista_de_la_longitud_maxima_se_descargan_sin_aviso(string caso)
+    public async Task Un_nombre_un_puesto_o_una_Empresa_contratista_de_la_longitud_maxima_se_descargan_sin_aviso(string caso)
     {
         var carne = CarneFirmado(1);
         carne = caso switch
@@ -724,7 +724,7 @@ public sealed class CarnesTenantTecTests : BunitContext
         modulo.SetupVoid("descargarPdf", _ => true).SetVoidResult();
 
         var cut = Render<Credenciales>();
-        cut.WaitForElement("tbody tr button").Click();
+        await cut.WaitForElement("tbody tr button").ClickAsync();
 
         cut.WaitForAssertion(() => modulo.Invocations["descargarPdf"].Should().ContainSingle());
         cut.FindAll("[role=alert]").Should().BeEmpty();
@@ -733,7 +733,7 @@ public sealed class CarnesTenantTecTests : BunitContext
     [Theory]
     [InlineData("es-ES", "No se ha generado el carné porque el nombre de la persona no cabe en la tarjeta.")]
     [InlineData("ca-ES", "No s'ha generat el carnet perquè el nom de la persona no cap a la targeta.")]
-    public void Si_un_nombre_mas_largo_de_lo_que_admite_el_dominio_no_cabe_la_pantalla_lo_dice_y_no_descarga_nada(string cultura, string aviso)
+    public async Task Si_un_nombre_mas_largo_de_lo_que_admite_el_dominio_no_cabe_la_pantalla_lo_dice_y_no_descarga_nada(string cultura, string aviso)
     {
         var anterior = (System.Globalization.CultureInfo.CurrentCulture, System.Globalization.CultureInfo.CurrentUICulture);
         try
@@ -745,7 +745,7 @@ public sealed class CarnesTenantTecTests : BunitContext
             var modulo = JSInterop.SetupModule("./js/descarga-pdf-unido.js");
 
             var cut = Render<Credenciales>();
-            cut.WaitForElement("tbody tr button").Click();
+            await cut.WaitForElement("tbody tr button").ClickAsync();
 
             cut.WaitForElement("[role=alert]").TextContent.Should().StartWith(aviso);
             modulo.Invocations.Where(i => i.Identifier == "descargarPdf").Should().BeEmpty();
@@ -759,7 +759,7 @@ public sealed class CarnesTenantTecTests : BunitContext
     [Theory]
     [InlineData("es-ES", "Empresa contratista", "Lleva siempre tu documento de identidad.", "Si lo pierdes, avisa a tu empresa.")]
     [InlineData("ca-ES", "Empresa contractista", "Porta sempre el teu document d'identitat.", "Si el perds, avisa la teva empresa.")]
-    public void Los_textos_reales_de_cada_idioma_caben_en_la_tarjeta_con_tres_Centros_y_la_Empresa_detras(
+    public async Task Los_textos_reales_de_cada_idioma_caben_en_la_tarjeta_con_tres_Centros_y_la_Empresa_detras(
         string cultura, string empresa, string documento, string pie)
     {
         var anterior = (System.Globalization.CultureInfo.CurrentCulture, System.Globalization.CultureInfo.CurrentUICulture);
@@ -778,7 +778,7 @@ public sealed class CarnesTenantTecTests : BunitContext
             }).SetVoidResult();
 
             var cut = Render<Credenciales>();
-            cut.WaitForElement("tbody tr button").Click();
+            await cut.WaitForElement("tbody tr button").ClickAsync();
 
             cut.WaitForAssertion(() => modulo.Invocations["descargarPdf"].Should().ContainSingle());
             cut.FindAll("[role=alert]").Should().BeEmpty();

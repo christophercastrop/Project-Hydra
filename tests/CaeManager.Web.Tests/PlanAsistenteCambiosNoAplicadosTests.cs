@@ -159,12 +159,12 @@ public class PlanAsistenteCambiosNoAplicadosTests : BunitContext
 
     private static string TenantDelChip(IRenderedComponent<AsistenteIa> instancia) => instancia.Find(".plan .plan-chip").TextContent;
 
-    private IRenderedComponent<AsistenteIa> ConPlan()
+    private async Task<IRenderedComponent<AsistenteIa>> ConPlanAsync()
     {
         var panel = Render<AsistenteIa>();
-        panel.InvokeAsync(() => Services.GetRequiredService<AsistenteIaService>().Abrir());
-        panel.WaitForElement("textarea.asistente-textarea").Input("da de alta un Centro");
-        panel.Find("button.asistente-boton-enviar").Click();
+        await panel.InvokeAsync(() => Services.GetRequiredService<AsistenteIaService>().Abrir());
+        await panel.WaitForElement("textarea.asistente-textarea").InputAsync("da de alta un Centro");
+        await panel.Find("button.asistente-boton-enviar").ClickAsync();
         panel.WaitForElement(Selector(TiposDatoPlan.CampoNombre));
         return panel;
     }
@@ -200,12 +200,12 @@ public class PlanAsistenteCambiosNoAplicadosTests : BunitContext
         (Clave(panel, TiposDatoPlan.CampoNombre), Clave(panel, Direccion), Clave(panel, VistaPlanAsistente.ControlTenant));
 
     [Fact]
-    public void Un_cambio_admitido_no_recrea_ningun_control_ni_avisa()
+    public async Task Un_cambio_admitido_no_recrea_ningun_control_ni_avisa()
     {
-        var panel = ConPlan();
+        var panel = await ConPlanAsync();
         var antes = Claves(panel);
 
-        panel.Find(Selector(TiposDatoPlan.CampoNombre)).Change("Planta Sagunto");
+        await panel.Find(Selector(TiposDatoPlan.CampoNombre)).ChangeAsync("Planta Sagunto");
 
         panel.WaitForAssertion(() => panel.Find(Selector(TiposDatoPlan.CampoNombre)).GetAttribute("value").Should().Be("Planta Sagunto"));
         Claves(panel).Should().Be(antes);
@@ -213,14 +213,14 @@ public class PlanAsistenteCambiosNoAplicadosTests : BunitContext
     }
 
     [Fact]
-    public void Un_dato_que_el_servidor_no_admite_se_recrea_y_los_demas_no()
+    public async Task Un_dato_que_el_servidor_no_admite_se_recrea_y_los_demas_no()
     {
         _mediador.Guion[typeof(CompletarPlanTareaAsistenteCommand)] =
             _ => Result.Fallo<PlanCompletadoDto>(Error.Crear("Prueba.Rechazo", "Ese nombre no vale."));
-        var panel = ConPlan();
+        var panel = await ConPlanAsync();
         var antes = Claves(panel);
 
-        panel.Find(Selector(TiposDatoPlan.CampoNombre)).Change("Planta Sagunto");
+        await panel.Find(Selector(TiposDatoPlan.CampoNombre)).ChangeAsync("Planta Sagunto");
 
         panel.WaitForAssertion(() => panel.Markup.Should().Contain("Ese nombre no vale."));
         var despues = Claves(panel);
@@ -233,15 +233,15 @@ public class PlanAsistenteCambiosNoAplicadosTests : BunitContext
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void Un_Tenant_que_el_motor_no_propone_recrea_el_desplegable_y_no_los_datos(bool fallo)
+    public async Task Un_Tenant_que_el_motor_no_propone_recrea_el_desplegable_y_no_los_datos(bool fallo)
     {
-        var panel = ConPlan();
+        var panel = await ConPlanAsync();
         var antes = Claves(panel);
         _mediador.Guion[typeof(ProponerPlanDeTareaAsistenteCommand)] = _ => fallo
             ? Result.Fallo<PlanPropuestoDto>(Error.Crear("Prueba.Rechazo", "Ese Tenant no vale."))
             : Result.Exito(new PlanPropuestoDto(SituacionPlan.NoEntendido, null, 0, [], null, false, null));
 
-        panel.Find(Selector(VistaPlanAsistente.ControlTenant)).Change(B.TenantId.ToString());
+        await panel.Find(Selector(VistaPlanAsistente.ControlTenant)).ChangeAsync(B.TenantId.ToString());
 
         panel.WaitForAssertion(() => panel.Markup.Should().Contain(fallo ? "Ese Tenant no vale." : "No he reconocido una gestión"));
         var despues = Claves(panel);
@@ -262,7 +262,7 @@ public class PlanAsistenteCambiosNoAplicadosTests : BunitContext
     [InlineData(VistaPlanAsistente.ControlTenant, true)]
     public async Task Un_cambio_con_otro_en_curso_se_descarta_avisa_y_recrea_solo_su_control(string control, bool directoAlPanel)
     {
-        var panel = ConPlan();
+        var panel = await ConPlanAsync();
         var antes = Claves(panel);
         var enCurso = new TaskCompletionSource();
         _mediador.Retener = (typeof(CompletarPlanTareaAsistenteCommand), enCurso.Task);
@@ -309,7 +309,7 @@ public class PlanAsistenteCambiosNoAplicadosTests : BunitContext
     public async Task Con_el_cambio_de_Tenant_en_camino_en_el_panel_la_pantalla_completa_no_confirma_y_acaba_ensenando_el_Tenant_elegido()
     {
         GuionConfirmable();
-        var panel = ConPlan();
+        var panel = await ConPlanAsync();
         var enCurso = new TaskCompletionSource();
         _mediador.Retener = (typeof(ProponerPlanDeTareaAsistenteCommand), enCurso.Task);
         var cambio = panel.Find(Selector(VistaPlanAsistente.ControlTenant)).ChangeAsync(B.TenantId.ToString());
@@ -317,9 +317,10 @@ public class PlanAsistenteCambiosNoAplicadosTests : BunitContext
         var pantalla = AbrirPantallaCompleta();
         TenantDelChip(pantalla).Should().Contain(A.Nombre);
         var confirmarActivo = pantalla.Find(".plan-confirmar").GetAttribute("aria-disabled") == "false";
-        pantalla.Find(".plan-confirmar").Click();
-        pantalla.Find("textarea.asistente-textarea").KeyDown("Enter");
+        var primeraAccion = pantalla.Find(".plan-confirmar").ClickAsync();
+        await pantalla.Find("textarea.asistente-textarea").KeyDownAsync("Enter");
         enCurso.SetResult();
+        await primeraAccion;
         await cambio;
         Services.GetRequiredService<NavigationManager>().NavigateTo("centros");
         panel.WaitForElement(".plan");
@@ -343,7 +344,7 @@ public class PlanAsistenteCambiosNoAplicadosTests : BunitContext
     public async Task Con_una_operacion_en_curso_en_una_instancia_la_otra_no_empieza_ninguna(Type retenida)
     {
         GuionConfirmable();
-        var panel = ConPlan();
+        var panel = await ConPlanAsync();
         var enCurso = new TaskCompletionSource();
         _mediador.Retener = (retenida, enCurso.Task);
         // Guardar va dentro de elegir Tenant, y la ejecución, dentro de confirmar.
@@ -370,7 +371,7 @@ public class PlanAsistenteCambiosNoAplicadosTests : BunitContext
     public async Task Un_plan_confirmado_conserva_el_Tenant_con_el_que_se_ejecuto()
     {
         GuionConfirmable();
-        var panel = ConPlan();
+        var panel = await ConPlanAsync();
         var pantalla = AbrirPantallaCompleta();
         await Pedir(pantalla, typeof(ConfirmarPlanTareaAsistenteCommand));
         var recibidos = _mediador.Recibidos.Where(EsOperacion).ToList();
@@ -391,7 +392,7 @@ public class PlanAsistenteCambiosNoAplicadosTests : BunitContext
     [InlineData(SituacionTenantDestino.Mezcla)]
     public async Task Si_el_plan_no_queda_en_el_Tenant_elegido_el_desplegable_se_recrea_con_el_que_marca_el_plan(SituacionTenantDestino situacion)
     {
-        var panel = ConPlan();
+        var panel = await ConPlanAsync();
         var antes = Clave(panel, VistaPlanAsistente.ControlTenant);
         _mediador.Guion[typeof(ProponerPlanDeTareaAsistenteCommand)] = _ =>
             Result.Exito(Plan() with { Destino = new TenantDestinoDto(situacion, null, [], "La orden nombra otro Tenant.") });

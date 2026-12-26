@@ -341,10 +341,10 @@ public class InformacionDelCentroPaginaTests : BunitContext
         cut.Markup.Should().Contain("Falta el título.").And.Contain("Falta el documento PDF.");
         _servicio.Altas.Should().BeEmpty();
 
-        cut.Find("[data-campo=centro] select").Change(CentroNorte.ToString());
+        await cut.Find("[data-campo=centro] select").ChangeAsync(CentroNorte.ToString());
         await EscribirAsync(cut, "input[data-campo=titulo]", "  Plan de evacuación  ");
-        cut.Find("[data-campo=tipo] select").Change(nameof(TipoInformacion.OtraInstruccion));
-        cut.FindAll("input[name=modalidad-informacion]")[1].Change(true);
+        await cut.Find("[data-campo=tipo] select").ChangeAsync(nameof(TipoInformacion.OtraInstruccion));
+        await cut.FindAll("input[name=modalidad-informacion]")[1].ChangeAsync(true);
         await SubirAsync(cut);
         cut.Markup.Should().Contain("normas.pdf");
 

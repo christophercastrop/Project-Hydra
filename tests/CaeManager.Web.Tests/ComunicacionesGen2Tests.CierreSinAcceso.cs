@@ -638,7 +638,7 @@ public partial class ComunicacionesGen2Tests
         await RecargarElHiloAsync(cut);
         await PerderElAccesoAsync(cut, escenario);
         TextoRescatado(cut, "nota").Should().Be("Y", "control: es la que heredó el editor nuevo");
-        cut.Find(".hilo-sin-acceso-nota textarea").Input("X");
+        await cut.Find(".hilo-sin-acceso-nota textarea").InputAsync("X");
 
         await cut.InvokeAsync(() => alGuardarElAntiguo.InvokeAsync("X"));
 
@@ -1028,8 +1028,8 @@ public partial class ComunicacionesGen2Tests
             operacion = cut.Find(".composer-nota-interna .composer-acciones button").ClickAsync(new MouseEventArgs());
         }
         await PerderElAccesoAsync(cut, escenario);
-        cut.Find($".hilo-sin-acceso-{que} textarea").Input("Otra cosa");
-        cut.Find($".hilo-sin-acceso-{que} textarea").Input("En camino");
+        await cut.Find($".hilo-sin-acceso-{que} textarea").InputAsync("Otra cosa");
+        await cut.Find($".hilo-sin-acceso-{que} textarea").InputAsync("En camino");
 
         await cut.InvokeAsync(() => retenida.SetResult(que == "respuesta" ? Result.Exito() : Result.Exito(Guid.NewGuid())));
         await operacion;
@@ -1269,7 +1269,7 @@ public partial class ComunicacionesGen2Tests
         var navegacion = Services.GetRequiredService<NavigationManager>();
         var url = navegacion.Uri;
         url.Should().Contain(conversacion.Id.ToString(), "control: la conversación está en la URL");
-        Elegir(cut, "Construcciones Ebro");
+        await ElegirAsync(cut, "Construcciones Ebro");
         cut.WaitForAssertion(() => cut.FindAll(".modal-pie button").Should().Contain(x => x.TextContent.Trim() == "Salir y descartar"));
 
         await cut.InvokeAsync(async () => await cut.Instance.DisposeAsync());

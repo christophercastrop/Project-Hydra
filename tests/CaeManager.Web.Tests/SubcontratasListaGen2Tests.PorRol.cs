@@ -116,7 +116,7 @@ public partial class SubcontratasListaGen2Tests
         this.ConRolDeEscritura(rol);
         var cut = Renderizar(new MediatorFalso { Subcontratas = [Completa(Guid.NewGuid())] });
 
-        cut.Find("button[aria-label='Selección múltiple']").Click();
+        await cut.Find("button[aria-label='Selección múltiple']").ClickAsync();
         await cut.Find("input[aria-label='Seleccionar la empresa Andamios Bidasoa S.L.']").ChangeAsync(new ChangeEventArgs { Value = true });
 
         cut.Find(".barra-acciones-lote").TextContent.Should().Contain("Eliminar seleccionados");
@@ -129,7 +129,7 @@ public partial class SubcontratasListaGen2Tests
         this.ConRolDeEscritura(rol);
         var cut = Renderizar(new MediatorFalso { Subcontratas = [Completa(Guid.NewGuid())] });
 
-        cut.Find("button[aria-label='Selección múltiple']").Click();
+        await cut.Find("button[aria-label='Selección múltiple']").ClickAsync();
         await cut.Find("input[aria-label='Seleccionar la empresa Andamios Bidasoa S.L.']").ChangeAsync(new ChangeEventArgs { Value = true });
 
         cut.FindAll(".barra-acciones-lote").Should().BeEmpty();
@@ -162,7 +162,7 @@ public partial class SubcontratasListaGen2Tests
         this.ConServiciosDelFormularioDeDocumento();
         var mediador = new MediatorFalso { Subcontratas = [Completa(Guid.NewGuid())] };
         var cut = Renderizar(mediador);
-        cut.Find(".boton-expandir-fila").Click();
+        await cut.Find(".boton-expandir-fila").ClickAsync();
 
         await cut.Find("button.documento-pendiente-gestionar").ClickAsync(new MouseEventArgs());
 
@@ -171,11 +171,11 @@ public partial class SubcontratasListaGen2Tests
 
     [Theory]
     [MemberData(nameof(RolesDeLectura))]
-    public void Sin_escritura_el_documento_del_desglose_se_lee_pero_no_se_corrige(string rol)
+    public async Task Sin_escritura_el_documento_del_desglose_se_lee_pero_no_se_corrige(string rol)
     {
         this.ConRolDeEscritura(rol);
         var cut = Renderizar(new MediatorFalso { Subcontratas = [Completa(Guid.NewGuid())] });
-        cut.Find(".boton-expandir-fila").Click();
+        await cut.Find(".boton-expandir-fila").ClickAsync();
 
         cut.Find(".tarjeta-fila-acordeon-contenido").TextContent.Should().Contain("Aptitud médica — Sonia Cano", "control positivo: el desglose se ve");
         cut.FindAll(".tarjeta-fila-acordeon-contenido button").Should().BeEmpty();

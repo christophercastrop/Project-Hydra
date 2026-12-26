@@ -90,7 +90,7 @@ public sealed class MisIngresosTenantTecTests : BunitContext
         });
 
     [Fact]
-    public void Al_cambiar_de_fechas_se_suelta_el_Centro_que_el_rango_nuevo_no_trae()
+    public async Task Al_cambiar_de_fechas_se_suelta_el_Centro_que_el_rango_nuevo_no_trae()
     {
         IngresoTecDto[] ingresos = [Ingreso(), Ingreso(trabajador: "Marta Ruiz", centro: "Plataforma Teruel")];
         var doble = Registrar(ingresos);
@@ -98,36 +98,36 @@ public sealed class MisIngresosTenantTecTests : BunitContext
         EsperarCarga(cut, doble);
         var pastilla = cut.FindComponent<PastillaFiltro>().Instance;
         var teruel = pastilla.Opciones.Single(o => o.Texto == "Plataforma Teruel").Valor;
-        cut.InvokeAsync(() => pastilla.ValorChanged.InvokeAsync(teruel));
+        await cut.InvokeAsync(() => pastilla.ValorChanged.InvokeAsync(teruel));
         cut.FindAll("tr[data-ingreso]").Should().ContainSingle();
 
         ingresos[1] = Ingreso(trabajador: "Marta Ruiz", centro: "Nave Huesca");
-        Mostrar(cut).Click();
+        await Mostrar(cut).ClickAsync();
 
         cut.WaitForAssertion(() => cut.FindAll("tr[data-ingreso]").Should().HaveCount(2));
         cut.FindAll(".chip-filtro").Should().BeEmpty();
     }
 
     [Fact]
-    public void Buscar_y_elegir_Centro_filtran_lo_traido_sin_volver_a_consultar()
+    public async Task Buscar_y_elegir_Centro_filtran_lo_traido_sin_volver_a_consultar()
     {
         var doble = Registrar(Ingreso(), Ingreso(trabajador: "Marta Ruiz", centro: "Plataforma Teruel"));
         var cut = Render<MisIngresos>();
         EsperarCarga(cut, doble);
 
-        cut.Find("input[type=search]").Input("marta");
+        await cut.Find("input[type=search]").InputAsync("marta");
         cut.WaitForAssertion(() => cut.FindAll("tr[data-ingreso]").Should().ContainSingle(), TimeSpan.FromSeconds(3));
-        cut.Find(".limpiar-filtros-barra").Click();
+        await cut.Find(".limpiar-filtros-barra").ClickAsync();
         cut.WaitForAssertion(() => cut.FindAll("tr[data-ingreso]").Should().HaveCount(2), TimeSpan.FromSeconds(3));
         var pastilla = cut.FindComponent<PastillaFiltro>().Instance;
         var teruel = pastilla.Opciones.Single(o => o.Texto == "Plataforma Teruel").Valor;
 
-        cut.InvokeAsync(() => pastilla.ValorChanged.InvokeAsync(teruel));
+        await cut.InvokeAsync(() => pastilla.ValorChanged.InvokeAsync(teruel));
 
         cut.FindAll("tr[data-ingreso]").Should().ContainSingle().Which.TextContent.Should().Contain("Marta Ruiz");
         cut.Find(".chip-filtro").TextContent.Trim().Should().Be("Centro: Plataforma Teruel");
 
-        cut.Find(".chip-filtro-quitar").Click();
+        await cut.Find(".chip-filtro-quitar").ClickAsync();
 
         cut.WaitForAssertion(() => cut.FindAll("tr[data-ingreso]").Should().HaveCount(2), TimeSpan.FromSeconds(3));
         doble.Consultas.Should().ContainSingle();
@@ -164,21 +164,21 @@ public sealed class MisIngresosTenantTecTests : BunitContext
     // Un texto a medias no es una fecha: el campo lo dice como «sin fecha» y la pantalla avisa y no consulta, igual que con el
     // campo vacío; al completarlo, vuelve a consultar.
     [Fact]
-    public void Una_fecha_a_medias_avisa_y_no_consulta_hasta_completarla()
+    public async Task Una_fecha_a_medias_avisa_y_no_consulta_hasta_completarla()
     {
         var doble = Registrar(Ingreso());
         var cut = Render<MisIngresos>();
         EsperarCarga(cut, doble);
 
-        Fechas(cut)[0].Input("15/03");
-        Mostrar(cut).Click();
+        await Fechas(cut)[0].InputAsync("15/03");
+        await Mostrar(cut).ClickAsync();
 
         cut.WaitForAssertion(() => cut.Find("[role=alert]").TextContent.Should().Contain("Indica las dos fechas"));
         cut.FindAll("table").Should().BeEmpty();
         doble.Consultas.Should().ContainSingle("con una fecha a medias no se consulta");
 
-        Fechas(cut)[0].Input("15/11/2026");
-        Mostrar(cut).Click();
+        await Fechas(cut)[0].InputAsync("15/11/2026");
+        await Mostrar(cut).ClickAsync();
 
         cut.WaitForAssertion(() => doble.Consultas.Should().HaveCount(2));
         doble.Consultas[1].Should().Be((new DateOnly(2026, 11, 15), new DateOnly(2026, 11, 23)));
@@ -201,36 +201,36 @@ public sealed class MisIngresosTenantTecTests : BunitContext
     }
 
     [Fact]
-    public void Cambiar_el_rango_y_mostrar_envia_el_rango_elegido_a_la_consulta()
+    public async Task Cambiar_el_rango_y_mostrar_envia_el_rango_elegido_a_la_consulta()
     {
         var doble = Registrar();
         var cut = Render<MisIngresos>();
         EsperarCarga(cut, doble);
 
-        Fechas(cut)[0].Input("01/11/2026");
-        Fechas(cut)[1].Input("15/11/2026");
-        Mostrar(cut).Click();
+        await Fechas(cut)[0].InputAsync("01/11/2026");
+        await Fechas(cut)[1].InputAsync("15/11/2026");
+        await Mostrar(cut).ClickAsync();
 
         cut.WaitForAssertion(() => doble.Consultas.Should().HaveCount(2));
         doble.Consultas[1].Should().Be((new DateOnly(2026, 11, 1), new DateOnly(2026, 11, 15)));
     }
 
     [Fact]
-    public void Un_rango_al_reves_o_incompleto_avisa_y_no_consulta()
+    public async Task Un_rango_al_reves_o_incompleto_avisa_y_no_consulta()
     {
         var doble = Registrar(Ingreso());
         var cut = Render<MisIngresos>();
         EsperarCarga(cut, doble);
 
-        Fechas(cut)[0].Input("01/12/2026");
-        Mostrar(cut).Click();
+        await Fechas(cut)[0].InputAsync("01/12/2026");
+        await Mostrar(cut).ClickAsync();
 
         cut.WaitForAssertion(() => cut.Find("[role=alert]").TextContent.Should().Contain("«Desde» no puede ser posterior a «Hasta»"));
         cut.FindAll("table").Should().BeEmpty();
         doble.Consultas.Should().ContainSingle("con el rango al revés no se consulta");
 
-        Fechas(cut)[0].Input("");
-        Mostrar(cut).Click();
+        await Fechas(cut)[0].InputAsync("");
+        await Mostrar(cut).ClickAsync();
 
         cut.WaitForAssertion(() => cut.Find("[role=alert]").TextContent.Should().Contain("Indica las dos fechas"));
         doble.Consultas.Should().ContainSingle("con una fecha vacía tampoco");
@@ -383,22 +383,22 @@ public sealed class MisIngresosTenantTecTests : BunitContext
     // ------------------------------------------------------------ Amplitud del rango y cancelación
 
     [Fact]
-    public void Un_rango_de_93_dias_avisa_y_no_consulta_y_uno_de_92_si()
+    public async Task Un_rango_de_93_dias_avisa_y_no_consulta_y_uno_de_92_si()
     {
         var doble = Registrar(Ingreso());
         var cut = Render<MisIngresos>();
         EsperarCarga(cut, doble);
 
         // Del 23/8 al 23/11 de 2026 son 93 días contando los dos.
-        Fechas(cut)[0].Input("23/08/2026");
-        Mostrar(cut).Click();
+        await Fechas(cut)[0].InputAsync("23/08/2026");
+        await Mostrar(cut).ClickAsync();
 
         cut.WaitForAssertion(() => cut.Find("[role=alert]").TextContent.Should().Contain("como mucho 92 días"));
         cut.FindAll("table").Should().BeEmpty();
         doble.Consultas.Should().ContainSingle("con 93 días no se consulta");
 
-        Fechas(cut)[0].Input("24/08/2026");
-        Mostrar(cut).Click();
+        await Fechas(cut)[0].InputAsync("24/08/2026");
+        await Mostrar(cut).ClickAsync();
 
         cut.WaitForAssertion(() => doble.Consultas.Should().HaveCount(2));
         doble.Consultas[1].Should().Be((new DateOnly(2026, 8, 24), new DateOnly(2026, 11, 23)), "92 días sí se consultan");
@@ -407,7 +407,7 @@ public sealed class MisIngresosTenantTecTests : BunitContext
     }
 
     [Fact]
-    public void El_aviso_de_amplitud_sale_en_catalan()
+    public async Task El_aviso_de_amplitud_sale_en_catalan()
     {
         var anterior = (System.Globalization.CultureInfo.CurrentCulture, System.Globalization.CultureInfo.CurrentUICulture);
         try
@@ -423,8 +423,8 @@ public sealed class MisIngresosTenantTecTests : BunitContext
                 Boton().HasAttribute("disabled").Should().BeFalse();
             });
 
-            Fechas(cut)[0].Input("01/01/2026");
-            Boton().Click();
+            await Fechas(cut)[0].InputAsync("01/01/2026");
+            await Boton().ClickAsync();
 
             cut.WaitForAssertion(() => cut.Find("[role=alert]").TextContent.Should().Contain("com a màxim 92 dies"));
         }
@@ -435,7 +435,7 @@ public sealed class MisIngresosTenantTecTests : BunitContext
     }
 
     [Fact]
-    public void Si_se_agota_el_tiempo_se_puede_repetir_la_consulta_con_las_mismas_fechas_sin_cerrar_la_pagina()
+    public async Task Si_se_agota_el_tiempo_se_puede_repetir_la_consulta_con_las_mismas_fechas_sin_cerrar_la_pagina()
     {
         var doble = Registrar(Ingreso());
         var consulta = new TaskCompletionSource<IReadOnlyList<IngresoTecDto>>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -450,7 +450,7 @@ public sealed class MisIngresosTenantTecTests : BunitContext
         cut.Markup.Should().Contain("No se han podido cargar los datos");
         cut.Markup.Should().NotContain("No hay ingresos en estas fechas");
         Mostrar(cut).HasAttribute("disabled").Should().BeFalse();
-        Mostrar(cut).Click();
+        await Mostrar(cut).ClickAsync();
 
         cut.WaitForAssertion(() => cut.Find("tbody tr").TextContent.Should().Contain("Luis Gómez Ara"));
         doble.Consultas.Should().HaveCount(2);

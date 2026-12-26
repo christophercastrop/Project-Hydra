@@ -122,11 +122,11 @@ public class DocumentosGeneradosPanelVacioPorFiltroTests : BunitContext
     /// <c>onchange</c> recarga en el acto. El panel no tiene buscador de texto,
     /// así que aquí no aplica la trampa del rebote de <c>CampoTexto</c>.
     /// </summary>
-    private static void FiltrarPorPlantilla(IRenderedComponent<DocumentosGeneradosPanel> cut, Guid plantillaId)
-        => cut.FindAll(".barra-filtros select")[0].Change(plantillaId.ToString());
+    private static async Task FiltrarPorPlantillaAsync(IRenderedComponent<DocumentosGeneradosPanel> cut, Guid plantillaId)
+        => await cut.FindAll(".barra-filtros select")[0].ChangeAsync(plantillaId.ToString());
 
-    private static void FiltrarPorTrabajador(IRenderedComponent<DocumentosGeneradosPanel> cut, Guid trabajadorId)
-        => cut.FindAll(".barra-filtros select")[1].Change(trabajadorId.ToString());
+    private static async Task FiltrarPorTrabajadorAsync(IRenderedComponent<DocumentosGeneradosPanel> cut, Guid trabajadorId)
+        => await cut.FindAll(".barra-filtros select")[1].ChangeAsync(trabajadorId.ToString());
 
     private static readonly Guid TrabajadorId = Guid.Parse("77777777-7777-7777-7777-777777777777");
     private static readonly Guid OtroTrabajadorId = Guid.Parse("88888888-8888-8888-8888-888888888888");
@@ -141,11 +141,11 @@ public class DocumentosGeneradosPanelVacioPorFiltroTests : BunitContext
         => cut.Find(".estado-vacio").TextContent;
 
     [Fact]
-    public void Filtrando_por_una_plantilla_sin_generados_no_se_dice_que_no_se_genero_nada()
+    public async Task Filtrando_por_una_plantilla_sin_generados_no_se_dice_que_no_se_genero_nada()
     {
         var cut = Renderizar(Generado(OtraPlantillaId));
 
-        FiltrarPorPlantilla(cut, PlantillaId);
+        await FiltrarPorPlantillaAsync(cut, PlantillaId);
 
         cut.Markup.Should().Contain("Ningún documento generado con este filtro");
         cut.Markup.Should().Contain("Quitar los filtros");
@@ -164,13 +164,13 @@ public class DocumentosGeneradosPanelVacioPorFiltroTests : BunitContext
     }
 
     [Fact]
-    public void Quitar_los_filtros_los_limpia_en_la_consulta_y_devuelve_la_lista()
+    public async Task Quitar_los_filtros_los_limpia_en_la_consulta_y_devuelve_la_lista()
     {
         var cut = Renderizar(Generado(OtraPlantillaId));
-        FiltrarPorPlantilla(cut, PlantillaId);
+        await FiltrarPorPlantillaAsync(cut, PlantillaId);
         cut.Markup.Should().Contain("Ningún documento generado con este filtro", "es el punto de partida de este caso");
 
-        cut.Find(".estado-vacio button").Click();
+        await cut.Find(".estado-vacio button").ClickAsync();
 
         _mediator.UltimaConsulta!.PlantillaDocumentoId.Should().BeNull(
             "«Quitar los filtros» tiene que limpiar el filtro de verdad, no solo repintar el estado");
@@ -184,22 +184,22 @@ public class DocumentosGeneradosPanelVacioPorFiltroTests : BunitContext
     /// La barrera va delante — una aserción de ausencia sola sería verde vacío.
     /// </summary>
     [Fact]
-    public void La_copia_no_afirma_cuantos_documentos_hay_generados()
+    public async Task La_copia_no_afirma_cuantos_documentos_hay_generados()
     {
         var cut = Renderizar(Generado(OtraPlantillaId));
 
-        FiltrarPorPlantilla(cut, PlantillaId);
+        await FiltrarPorPlantillaAsync(cut, PlantillaId);
 
         cut.Markup.Should().Contain("Ningún documento generado con este filtro");
         cut.Markup.Should().NotContain("Hay documentos generados");
     }
 
     [Fact]
-    public void Con_resultados_no_se_pinta_ningun_estado_vacio()
+    public async Task Con_resultados_no_se_pinta_ningun_estado_vacio()
     {
         var cut = Renderizar(Generado(PlantillaId));
 
-        FiltrarPorPlantilla(cut, PlantillaId);
+        await FiltrarPorPlantillaAsync(cut, PlantillaId);
 
         cut.Markup.Should().NotContain("Ningún documento generado con este filtro");
         cut.Markup.Should().NotContain("Todavía no se ha generado ningún documento");
@@ -211,34 +211,34 @@ public class DocumentosGeneradosPanelVacioPorFiltroTests : BunitContext
     /// («ni al trabajador seleccionado») aunque solo hubiera uno puesto.
     /// </summary>
     [Fact]
-    public void Con_solo_la_plantilla_filtrada_el_vacio_no_nombra_un_trabajador_que_nadie_eligio()
+    public async Task Con_solo_la_plantilla_filtrada_el_vacio_no_nombra_un_trabajador_que_nadie_eligio()
     {
         var cut = RenderizarCon(Trabajadores, Generado(OtraPlantillaId, OtroTrabajadorId));
 
-        FiltrarPorPlantilla(cut, PlantillaId);
+        await FiltrarPorPlantillaAsync(cut, PlantillaId);
 
         DescripcionDelVacio(cut).Should().Contain("Ninguno corresponde a la plantilla seleccionada.")
             .And.NotContain("trabajador", "no hay ningún trabajador elegido que pueda dejar fuera a nadie");
     }
 
     [Fact]
-    public void Con_solo_el_trabajador_filtrado_el_vacio_no_nombra_una_plantilla_que_nadie_eligio()
+    public async Task Con_solo_el_trabajador_filtrado_el_vacio_no_nombra_una_plantilla_que_nadie_eligio()
     {
         var cut = RenderizarCon(Trabajadores, Generado(PlantillaId, OtroTrabajadorId));
 
-        FiltrarPorTrabajador(cut, TrabajadorId);
+        await FiltrarPorTrabajadorAsync(cut, TrabajadorId);
 
         DescripcionDelVacio(cut).Should().Contain("Ninguno corresponde al trabajador seleccionado.")
             .And.NotContain("plantilla seleccionada");
     }
 
     [Fact]
-    public void Con_los_dos_filtros_puestos_el_vacio_nombra_los_dos()
+    public async Task Con_los_dos_filtros_puestos_el_vacio_nombra_los_dos()
     {
         var cut = RenderizarCon(Trabajadores, Generado(OtraPlantillaId, OtroTrabajadorId));
 
-        FiltrarPorPlantilla(cut, PlantillaId);
-        FiltrarPorTrabajador(cut, TrabajadorId);
+        await FiltrarPorPlantillaAsync(cut, PlantillaId);
+        await FiltrarPorTrabajadorAsync(cut, TrabajadorId);
 
         DescripcionDelVacio(cut).Should().Contain("Ninguno corresponde a la plantilla ni al trabajador seleccionados.");
     }

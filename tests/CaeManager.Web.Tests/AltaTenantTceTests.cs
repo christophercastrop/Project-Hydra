@@ -47,17 +47,17 @@ public class AltaTenantTceTests : BunitContext
         return Render<AltaTenantTce>();
     }
 
-    private static void Pulsar(IRenderedComponent<AltaTenantTce> cut, string texto) =>
-        cut.FindAll("button").First(b => b.TextContent.Trim() == texto).Click();
+    private static async Task PulsarAsync(IRenderedComponent<AltaTenantTce> cut, string texto) =>
+        await cut.FindAll("button").First(b => b.TextContent.Trim() == texto).ClickAsync();
 
     /// <summary>Opción A' (DECISION_LOG e496f33): el Actor de Plataforma TALVEG marca la declaración opcional «solo Inbound».</summary>
-    private static void DeclararSoloInbound(IRenderedComponent<AltaTenantTce> cut) =>
-        cut.Find("[data-campo='declara-solo-inbound'] input[type='checkbox']").Change(true);
+    private static async Task DeclararSoloInboundAsync(IRenderedComponent<AltaTenantTce> cut) =>
+        await cut.Find("[data-campo='declara-solo-inbound'] input[type='checkbox']").ChangeAsync(true);
 
-    private static void IrAlPasoProducto(IRenderedComponent<AltaTenantTce> cut, string continuar = "Continuar")
+    private static async Task IrAlPasoProductoAsync(IRenderedComponent<AltaTenantTce> cut, string continuar = "Continuar")
     {
-        Pulsar(cut, continuar);
-        Pulsar(cut, continuar);
+        await PulsarAsync(cut, continuar);
+        await PulsarAsync(cut, continuar);
     }
 
     private static readonly System.Text.RegularExpressions.Regex Jerga = new(
@@ -73,7 +73,7 @@ public class AltaTenantTceTests : BunitContext
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void Si_falla_la_identidad_o_el_Tenant_objetivo_el_alta_espera_y_revalida_la_sesion_al_reintentar(bool fallaIdentidad)
+    public async Task Si_falla_la_identidad_o_el_Tenant_objetivo_el_alta_espera_y_revalida_la_sesion_al_reintentar(bool fallaIdentidad)
     {
         var consulta = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var tipo = fallaIdentidad ? typeof(ObtenerIdentidadPlataformaQuery) : typeof(ObtenerTenantObjetivoSesionQuery);
@@ -87,7 +87,7 @@ public class AltaTenantTceTests : BunitContext
         cut.WaitForAssertion(() => cut.Find("[role=alert]").TextContent.Should().Contain("No pudimos comprobar la Sesión Privilegiada"),
             TimeSpan.FromSeconds(5));
         cut.FindAll(".esqueleto-lista, [data-estado], [data-campo=tenant]").Should().BeEmpty();
-        Pulsar(cut, "Reintentar");
+        await PulsarAsync(cut, "Reintentar");
 
         cut.WaitForAssertion(() => cut.Find("[data-campo=tenant]").TextContent.Should().Contain("Logística Delta Sur S.A."));
         cut.FindAll("[role=alert]").Should().BeEmpty();
@@ -99,7 +99,7 @@ public class AltaTenantTceTests : BunitContext
     [Theory]
     [InlineData("es-ES", "Continuar", "Dar de alta", "Editar", "Organización")]
     [InlineData("ca-ES", "Continua", "Donar d'alta", "Editar-ho", "Organització")]
-    public void Lo_que_pinta_la_pantalla_de_principio_a_fin_no_dice_jerga_interna_ni_valores_de_enum(
+    public async Task Lo_que_pinta_la_pantalla_de_principio_a_fin_no_dice_jerga_interna_ni_valores_de_enum(
         string cultura, string continuar, string alta, string editar, string organizacion)
     {
         var anterior = System.Globalization.CultureInfo.CurrentUICulture;
@@ -109,21 +109,21 @@ public class AltaTenantTceTests : BunitContext
             _mediator.RespuestaContratar = Result.Exito(ProductoId);
             var cut = RenderConSesion();
             var visibles = new List<(string Donde, string Texto)> { ("paso 1", TextoPantalla(cut)) };
-            Pulsar(cut, continuar);
+            await PulsarAsync(cut, continuar);
             visibles.Add(("paso 2", TextoPantalla(cut)));
-            Pulsar(cut, continuar);
+            await PulsarAsync(cut, continuar);
             visibles.Add(("paso 3", TextoPantalla(cut)));
-            cut.Find("#alta-pagador").Input("cus_Delta123");
-            cut.Find("#alta-tramo").Change(nameof(TramoTrabajadoresActivos.De11A40));
-            cut.Find("#alta-modalidad").Change(nameof(ModalidadSuscripcionAlta.Mensual));
-            Pulsar(cut, continuar);
+            await cut.Find("#alta-pagador").InputAsync("cus_Delta123");
+            await cut.Find("#alta-tramo").ChangeAsync(nameof(TramoTrabajadoresActivos.De11A40));
+            await cut.Find("#alta-modalidad").ChangeAsync(nameof(ModalidadSuscripcionAlta.Mensual));
+            await PulsarAsync(cut, continuar);
             visibles.Add(("paso 4", TextoPantalla(cut)));
-            Pulsar(cut, continuar);
+            await PulsarAsync(cut, continuar);
             visibles.Add(("resumen", TextoPantalla(cut)));
-            Pulsar(cut, alta);
+            await PulsarAsync(cut, alta);
             cut.WaitForAssertion(() => cut.Find(".alta-tce-ok"));
             visibles.Add(("confirmación", TextoPantalla(cut)));
-            PulsarEnLinea(cut, editar);
+            await PulsarEnLineaAsync(cut, editar);
             visibles.Add(("corrección", TextoPantalla(cut)));
             foreach (var (donde, texto) in visibles)
                 DebeEstarLimpio(texto, donde);
@@ -141,7 +141,7 @@ public class AltaTenantTceTests : BunitContext
     [Theory]
     [InlineData("es-ES", "Continuar", "Dar de alta")]
     [InlineData("ca-ES", "Continua", "Donar d'alta")]
-    public void Los_errores_de_los_comandos_salen_en_la_lengua_de_la_pantalla_con_Valida(string cultura, string continuar, string alta)
+    public async Task Los_errores_de_los_comandos_salen_en_la_lengua_de_la_pantalla_con_Valida(string cultura, string continuar, string alta)
     {
         var anterior = System.Globalization.CultureInfo.CurrentUICulture;
         System.Globalization.CultureInfo.CurrentUICulture = System.Globalization.CultureInfo.GetCultureInfo(cultura);
@@ -158,13 +158,13 @@ public class AltaTenantTceTests : BunitContext
             {
                 _mediator.RespuestaContratar = Result.Fallo<Guid>(error);
                 var cut = RenderConSesion();
-                IrAlPasoProducto(cut, continuar);
-                cut.Find("#alta-pagador").Input("cus_Delta123");
-                cut.Find("#alta-tramo").Change(nameof(TramoTrabajadoresActivos.De11A40));
-                cut.Find("#alta-modalidad").Change(nameof(ModalidadSuscripcionAlta.Mensual));
-                Pulsar(cut, continuar);
-                Pulsar(cut, continuar);
-                Pulsar(cut, alta);
+                await IrAlPasoProductoAsync(cut, continuar);
+                await cut.Find("#alta-pagador").InputAsync("cus_Delta123");
+                await cut.Find("#alta-tramo").ChangeAsync(nameof(TramoTrabajadoresActivos.De11A40));
+                await cut.Find("#alta-modalidad").ChangeAsync(nameof(ModalidadSuscripcionAlta.Mensual));
+                await PulsarAsync(cut, continuar);
+                await PulsarAsync(cut, continuar);
+                await PulsarAsync(cut, alta);
 
                 var mostrado = cut.Find(".alta-tce-cuerpo [role='alert']").TextContent;
                 DebeEstarLimpio(mostrado, error.Codigo);
@@ -184,7 +184,7 @@ public class AltaTenantTceTests : BunitContext
     [InlineData("ca-ES", "Editar-ho", "Desar", "Donar de baixa",
         "Només una sessió d'aprovisionament de la plataforma sobre aquesta organització pot corregir la línia de Valida.",
         "Aquesta organització no té la línia de Valida contractada i vigent.")]
-    public void Los_errores_de_correccion_y_de_baja_salen_con_su_texto_localizado_exacto(
+    public async Task Los_errores_de_correccion_y_de_baja_salen_con_su_texto_localizado_exacto(
         string cultura, string editar, string guardar, string baja, string textoCorregir, string textoBaja)
     {
         var anterior = System.Globalization.CultureInfo.CurrentUICulture;
@@ -195,19 +195,19 @@ public class AltaTenantTceTests : BunitContext
             _mediator.RespuestaBaja = Result.Fallo<Guid>(ErroresDarDeBajaLineaInbound.SinLineaVigente);
             var cut = RenderConSesion();
 
-            PulsarEnLinea(cut, editar);
-            cut.Find("#corr-pagador").Input("cus_Nuevo9");
-            cut.Find("#corr-tramo").Change(nameof(TramoTrabajadoresActivos.De41A80));
-            cut.Find("#corr-modalidad").Change(nameof(ModalidadSuscripcionAlta.Anual));
-            ElegirDeclaracionCorreccion(cut, "conserva");
-            PulsarEnLinea(cut, guardar);
+            await PulsarEnLineaAsync(cut, editar);
+            await cut.Find("#corr-pagador").InputAsync("cus_Nuevo9");
+            await cut.Find("#corr-tramo").ChangeAsync(nameof(TramoTrabajadoresActivos.De41A80));
+            await cut.Find("#corr-modalidad").ChangeAsync(nameof(ModalidadSuscripcionAlta.Anual));
+            await ElegirDeclaracionCorreccionAsync(cut, "conserva");
+            await PulsarEnLineaAsync(cut, guardar);
             var corregir = cut.Find(".alta-tce-linea [role='alert']").TextContent;
             corregir.Should().Contain(textoCorregir).And.NotContain(ErroresCorregirLineaInbound.NoAutorizado.Mensaje);
             DebeEstarLimpio(corregir, "error de corrección");
 
-            PulsarEnLinea(cut, cultura == "ca-ES" ? "Cancel·lar" : "Cancelar");
-            PulsarEnLinea(cut, baja);
-            cut.FindAll("button").Last(b => b.TextContent.Trim() == baja).Click();
+            await PulsarEnLineaAsync(cut, cultura == "ca-ES" ? "Cancel·lar" : "Cancelar");
+            await PulsarEnLineaAsync(cut, baja);
+            await cut.FindAll("button").Last(b => b.TextContent.Trim() == baja).ClickAsync();
             var texto = cut.Find(".alta-tce-linea [role='alert']").TextContent;
             texto.Should().Contain(textoBaja).And.NotContain(ErroresDarDeBajaLineaInbound.SinLineaVigente.Mensaje);
             DebeEstarLimpio(texto, "error de baja");
@@ -259,39 +259,40 @@ public class AltaTenantTceTests : BunitContext
     [InlineData("999")]
     [InlineData("2")]
     [InlineData("x")]
-    public void Un_valor_de_tramo_que_no_es_un_nombre_del_enum_cuenta_como_sin_elegir(string valorDelDom)
+    public async Task Un_valor_de_tramo_que_no_es_un_nombre_del_enum_cuenta_como_sin_elegir(string valorDelDom)
     {
         var cut = RenderConSesion();
-        IrAlPasoProducto(cut);
-        cut.Find("#alta-pagador").Input("cus_Delta123");
-        cut.Find("#alta-modalidad").Change(nameof(ModalidadSuscripcionAlta.Mensual));
+        await IrAlPasoProductoAsync(cut);
+        await cut.Find("#alta-pagador").InputAsync("cus_Delta123");
+        await cut.Find("#alta-modalidad").ChangeAsync(nameof(ModalidadSuscripcionAlta.Mensual));
 
-        cut.Find("#alta-tramo").Change(valorDelDom);
-        Pulsar(cut, "Continuar");
+        await cut.Find("#alta-tramo").ChangeAsync(valorDelDom);
+        await PulsarAsync(cut, "Continuar");
 
         cut.Find("[role='alert']").TextContent.Should().Contain("Elige el tramo y la modalidad");
     }
 
     [Fact]
-    public void Con_el_alta_en_vuelo_el_resumen_no_se_edita_y_la_confirmacion_cuenta_lo_enviado()
+    public async Task Con_el_alta_en_vuelo_el_resumen_no_se_edita_y_la_confirmacion_cuenta_lo_enviado()
     {
         var respuesta = new TaskCompletionSource<Result<Guid>>();
         _mediator.RespuestaContratarTarea = respuesta.Task;
         var cut = RenderConSesion();
-        IrAlPasoProducto(cut);
-        cut.Find("#alta-pagador").Input("cus_Delta123");
-        cut.Find("#alta-tramo").Change(nameof(TramoTrabajadoresActivos.De11A40));
-        cut.Find("#alta-modalidad").Change(nameof(ModalidadSuscripcionAlta.Mensual));
-        Pulsar(cut, "Continuar");
-        Pulsar(cut, "Continuar");
+        await IrAlPasoProductoAsync(cut);
+        await cut.Find("#alta-pagador").InputAsync("cus_Delta123");
+        await cut.Find("#alta-tramo").ChangeAsync(nameof(TramoTrabajadoresActivos.De11A40));
+        await cut.Find("#alta-modalidad").ChangeAsync(nameof(ModalidadSuscripcionAlta.Mensual));
+        await PulsarAsync(cut, "Continuar");
+        await PulsarAsync(cut, "Continuar");
 
-        DeclararSoloInbound(cut);
-        Pulsar(cut, "Dar de alta");
+        await DeclararSoloInboundAsync(cut);
+        var primeraAccion = PulsarAsync(cut, "Dar de alta");
 
-        cut.FindAll(".alta-tce-seccion button").Should().HaveCount(4)
-            .And.OnlyContain(b => b.HasAttribute("disabled"), "mientras se contrata no se vuelve a editar lo enviado");
+        await cut.WaitForAssertionAsync(() => cut.FindAll(".alta-tce-seccion button").Should().HaveCount(4)
+            .And.OnlyContain(b => b.HasAttribute("disabled"), "mientras se contrata no se vuelve a editar lo enviado"));
 
         respuesta.SetResult(Result.Exito(ProductoId));
+        await primeraAccion;
         cut.WaitForAssertion(() => cut.Find(".alta-tce-ok").TextContent.Should()
             .Contain("Pagador TALVEG: cus_Delta123").And.Contain("De 11 a 40 Trabajadores activos").And.Contain("Mensual"));
     }
@@ -309,7 +310,7 @@ public class AltaTenantTceTests : BunitContext
     }
 
     [Fact]
-    public void Con_sesion_pinta_rotulos_pasos_y_shortcuts_de_B04_y_B04b()
+    public async Task Con_sesion_pinta_rotulos_pasos_y_shortcuts_de_B04_y_B04b()
     {
         var cut = RenderConSesion();
 
@@ -320,45 +321,45 @@ public class AltaTenantTceTests : BunitContext
         cut.Find("[data-shortcut='B-04']").Should().NotBeNull();
         cut.FindAll("button").Select(b => b.TextContent.Trim()).Should().Contain(["Cancelar", "Continuar"]).And.NotContain("Atrás");
 
-        Pulsar(cut, "Continuar");
+        await PulsarAsync(cut, "Continuar");
         cut.Find("[data-shortcut='B-04b']").Should().NotBeNull();
         cut.FindAll("input[name='alta-tce-operacion']").Should().OnlyContain(i => i.HasAttribute("disabled"));
 
-        Pulsar(cut, "Continuar");
+        await PulsarAsync(cut, "Continuar");
         cut.Markup.Should().Contain("pagarlo no le da acceso a los datos de la organización").And.Contain("Desde que se da de alta");
         cut.FindAll("#alta-tramo option").Should().HaveCount(6, "cinco tramos y «Elige una opción», sin tramo por defecto");
         cut.FindAll("#alta-modalidad option").Select(o => o.TextContent).Should().Equal("Elige una opción", "Mensual", "Anual");
     }
 
     [Fact]
-    public void No_pasa_del_Producto_Contratado_sin_un_Customer_de_Stripe_valido()
+    public async Task No_pasa_del_Producto_Contratado_sin_un_Customer_de_Stripe_valido()
     {
         var cut = RenderConSesion();
-        IrAlPasoProducto(cut);
+        await IrAlPasoProductoAsync(cut);
 
-        cut.Find("#alta-pagador").Input("cus con espacios");
-        Pulsar(cut, "Continuar");
+        await cut.Find("#alta-pagador").InputAsync("cus con espacios");
+        await PulsarAsync(cut, "Continuar");
 
         cut.Find("[role='alert']").TextContent.Should().Contain("Indica el Customer de Stripe del Pagador TALVEG");
         cut.Find("#alta-pagador").Should().NotBeNull("sigue en el paso del Producto Contratado");
     }
 
     [Fact]
-    public void Dar_de_alta_manda_ContratarLineaInbound_con_lo_introducido_y_confirma()
+    public async Task Dar_de_alta_manda_ContratarLineaInbound_con_lo_introducido_y_confirma()
     {
         _mediator.RespuestaContratar = Result.Exito(ProductoId);
         var cut = RenderConSesion();
-        IrAlPasoProducto(cut);
-        cut.Find("#alta-pagador").Input("cus_Delta123");
-        cut.Find("#alta-tramo").Change(nameof(TramoTrabajadoresActivos.De41A80));
-        cut.Find("#alta-modalidad").Change(nameof(ModalidadSuscripcionAlta.Anual));
-        Pulsar(cut, "Continuar");
-        Pulsar(cut, "Continuar");
+        await IrAlPasoProductoAsync(cut);
+        await cut.Find("#alta-pagador").InputAsync("cus_Delta123");
+        await cut.Find("#alta-tramo").ChangeAsync(nameof(TramoTrabajadoresActivos.De41A80));
+        await cut.Find("#alta-modalidad").ChangeAsync(nameof(ModalidadSuscripcionAlta.Anual));
+        await PulsarAsync(cut, "Continuar");
+        await PulsarAsync(cut, "Continuar");
 
         cut.Markup.Should().Contain("De 41 a 80 Trabajadores activos").And.Contain("cus_Delta123");
         cut.FindAll("button").Select(b => b.TextContent.Trim()).Should().Contain(["Atrás", "Dar de alta", "Editar"]).And.NotContain("Continuar");
-        DeclararSoloInbound(cut);
-        Pulsar(cut, "Dar de alta");
+        await DeclararSoloInboundAsync(cut);
+        await PulsarAsync(cut, "Dar de alta");
 
         _mediator.Enviados.OfType<ContratarLineaInboundCommand>().Should().ContainSingle()
             .Which.Should().Be(new ContratarLineaInboundCommand("cus_Delta123", TramoTrabajadoresActivos.De41A80, ModalidadSuscripcionAlta.Anual, DeclaraSoloInbound: true));
@@ -370,22 +371,22 @@ public class AltaTenantTceTests : BunitContext
     /// alta se manda igual con la declaración en false, y el Tenant conserva Outbound.
     /// </summary>
     [Fact]
-    public void Sin_marcar_la_declaracion_solo_Inbound_el_alta_se_manda_sin_ella()
+    public async Task Sin_marcar_la_declaracion_solo_Inbound_el_alta_se_manda_sin_ella()
     {
         _mediator.RespuestaContratar = Result.Exito(ProductoId);
         var cut = RenderConSesion();
-        IrAlPasoProducto(cut);
-        cut.Find("#alta-pagador").Input("cus_Delta123");
-        cut.Find("#alta-tramo").Change(nameof(TramoTrabajadoresActivos.De41A80));
-        cut.Find("#alta-modalidad").Change(nameof(ModalidadSuscripcionAlta.Anual));
-        Pulsar(cut, "Continuar");
-        Pulsar(cut, "Continuar");
+        await IrAlPasoProductoAsync(cut);
+        await cut.Find("#alta-pagador").InputAsync("cus_Delta123");
+        await cut.Find("#alta-tramo").ChangeAsync(nameof(TramoTrabajadoresActivos.De41A80));
+        await cut.Find("#alta-modalidad").ChangeAsync(nameof(ModalidadSuscripcionAlta.Anual));
+        await PulsarAsync(cut, "Continuar");
+        await PulsarAsync(cut, "Continuar");
 
         var casilla = cut.Find("[data-campo='declara-solo-inbound'] input[type='checkbox']");
         casilla.HasAttribute("checked").Should().BeFalse("la declaración nunca viene marcada");
         cut.Find("[data-campo='declara-solo-inbound']").TextContent.Should().Contain("Declaro que esta organización no usa Acredita (solo Valida)")
             .And.Contain("Opcional").And.Contain("Sin marcar, conserva Acredita");
-        Pulsar(cut, "Dar de alta");
+        await PulsarAsync(cut, "Dar de alta");
 
         _mediator.Enviados.OfType<ContratarLineaInboundCommand>().Should().ContainSingle()
             .Which.Should().Be(new ContratarLineaInboundCommand("cus_Delta123", TramoTrabajadoresActivos.De41A80, ModalidadSuscripcionAlta.Anual, DeclaraSoloInbound: false));
@@ -394,30 +395,30 @@ public class AltaTenantTceTests : BunitContext
     }
 
     [Fact]
-    public void Si_la_linea_ya_esta_contratada_muestra_el_error_del_comando_y_la_pista_de_editar()
+    public async Task Si_la_linea_ya_esta_contratada_muestra_el_error_del_comando_y_la_pista_de_editar()
     {
         _mediator.RespuestaContratar = Result.Fallo<Guid>(ErroresContratarLineaInbound.YaContratada);
         var cut = RenderConSesion();
-        IrAlPasoProducto(cut);
-        cut.Find("#alta-pagador").Input("cus_Delta123");
-        cut.Find("#alta-tramo").Change(nameof(TramoTrabajadoresActivos.De1A10));
-        cut.Find("#alta-modalidad").Change(nameof(ModalidadSuscripcionAlta.Mensual));
-        Pulsar(cut, "Continuar");
-        Pulsar(cut, "Continuar");
-        DeclararSoloInbound(cut);
-        Pulsar(cut, "Dar de alta");
+        await IrAlPasoProductoAsync(cut);
+        await cut.Find("#alta-pagador").InputAsync("cus_Delta123");
+        await cut.Find("#alta-tramo").ChangeAsync(nameof(TramoTrabajadoresActivos.De1A10));
+        await cut.Find("#alta-modalidad").ChangeAsync(nameof(ModalidadSuscripcionAlta.Mensual));
+        await PulsarAsync(cut, "Continuar");
+        await PulsarAsync(cut, "Continuar");
+        await DeclararSoloInboundAsync(cut);
+        await PulsarAsync(cut, "Dar de alta");
 
         cut.Find(".alta-tce-cuerpo [role='alert']").TextContent.Should()
             .Contain("Esta organización ya tiene la línea de Valida contratada y vigente.").And.Contain("edita la línea de Valida vigente").And.NotContain("Inbound");
     }
 
     [Fact]
-    public void Cancelar_vuelve_al_primer_paso_sin_mandar_nada()
+    public async Task Cancelar_vuelve_al_primer_paso_sin_mandar_nada()
     {
         var cut = RenderConSesion();
-        IrAlPasoProducto(cut);
+        await IrAlPasoProductoAsync(cut);
 
-        Pulsar(cut, "Cancelar");
+        await PulsarAsync(cut, "Cancelar");
 
         cut.Markup.Should().Contain("Alta cancelada: no se ha creado ningún Producto Contratado.");
         cut.Find("[data-campo='tenant']").Should().NotBeNull();
@@ -425,40 +426,40 @@ public class AltaTenantTceTests : BunitContext
     }
 
     [Fact]
-    public void Editar_y_Guardar_mandan_CorregirLineaInbound()
+    public async Task Editar_y_Guardar_mandan_CorregirLineaInbound()
     {
         _mediator.RespuestaCorregir = Result.Exito(ProductoId);
         var cut = RenderConSesion();
 
         cut.Find(".alta-tce-linea").TextContent.Should().Contain("Línea de Valida vigente");
-        cut.FindAll(".alta-tce-linea button").First(b => b.TextContent.Trim() == "Editar").Click();
-        cut.Find("#corr-pagador").Input("cus_Nuevo9");
-        cut.Find("#corr-modalidad").Change(nameof(ModalidadSuscripcionAlta.Anual));
-        cut.FindAll(".alta-tce-linea button").First(b => b.TextContent.Trim() == "Guardar").Click();
+        await cut.FindAll(".alta-tce-linea button").First(b => b.TextContent.Trim() == "Editar").ClickAsync();
+        await cut.Find("#corr-pagador").InputAsync("cus_Nuevo9");
+        await cut.Find("#corr-modalidad").ChangeAsync(nameof(ModalidadSuscripcionAlta.Anual));
+        await cut.FindAll(".alta-tce-linea button").First(b => b.TextContent.Trim() == "Guardar").ClickAsync();
 
         _mediator.Enviados.OfType<CorregirLineaInboundCommand>().Should().BeEmpty("sin tramo elegido no se manda ninguno por defecto");
         cut.Find(".alta-tce-linea [role='alert']").TextContent.Should().Contain("Elige el tramo y la modalidad");
 
-        cut.Find("#corr-tramo").Change(nameof(TramoTrabajadoresActivos.De41A80));
-        ElegirDeclaracionCorreccion(cut, "conserva");
-        cut.FindAll(".alta-tce-linea button").First(b => b.TextContent.Trim() == "Guardar").Click();
+        await cut.Find("#corr-tramo").ChangeAsync(nameof(TramoTrabajadoresActivos.De41A80));
+        await ElegirDeclaracionCorreccionAsync(cut, "conserva");
+        await cut.FindAll(".alta-tce-linea button").First(b => b.TextContent.Trim() == "Guardar").ClickAsync();
 
         _mediator.Enviados.OfType<CorregirLineaInboundCommand>().Should().ContainSingle()
             .Which.Should().Be(new CorregirLineaInboundCommand("cus_Nuevo9", TramoTrabajadoresActivos.De41A80, ModalidadSuscripcionAlta.Anual, DeclaraSoloInbound: false));
         cut.Find(".alta-tce-linea [role='status']").TextContent.Should().Contain("Línea de Valida corregida");
     }
 
-    private static void ElegirDeclaracionCorreccion(IRenderedComponent<AltaTenantTce> cut, string valor) =>
-        cut.Find($"[data-campo='declara-solo-inbound-corr'] input[type='radio'][value='{valor}']").Change(valor);
+    private static async Task ElegirDeclaracionCorreccionAsync(IRenderedComponent<AltaTenantTce> cut, string valor) =>
+        await cut.Find($"[data-campo='declara-solo-inbound-corr'] input[type='radio'][value='{valor}']").ChangeAsync(valor);
 
-    private static void GuardarCorreccion(IRenderedComponent<AltaTenantTce> cut) =>
-        cut.FindAll(".alta-tce-linea button").First(b => b.TextContent.Trim() == "Guardar").Click();
+    private static async Task GuardarCorreccionAsync(IRenderedComponent<AltaTenantTce> cut) =>
+        await cut.FindAll(".alta-tce-linea button").First(b => b.TextContent.Trim() == "Guardar").ClickAsync();
 
-    private static void RellenarLineaCorreccion(IRenderedComponent<AltaTenantTce> cut)
+    private static async Task RellenarLineaCorreccionAsync(IRenderedComponent<AltaTenantTce> cut)
     {
-        cut.Find("#corr-pagador").Input("cus_Nuevo9");
-        cut.Find("#corr-tramo").Change(nameof(TramoTrabajadoresActivos.De41A80));
-        cut.Find("#corr-modalidad").Change(nameof(ModalidadSuscripcionAlta.Anual));
+        await cut.Find("#corr-pagador").InputAsync("cus_Nuevo9");
+        await cut.Find("#corr-tramo").ChangeAsync(nameof(TramoTrabajadoresActivos.De41A80));
+        await cut.Find("#corr-modalidad").ChangeAsync(nameof(ModalidadSuscripcionAlta.Anual));
     }
 
     /// <summary>
@@ -467,41 +468,41 @@ public class AltaTenantTceTests : BunitContext
     /// defecto: Guardar no envía nada mientras no se elija, y lo elegido viaja tal cual en el comando.
     /// </summary>
     [Fact]
-    public void La_correccion_exige_elegir_la_declaracion_solo_Inbound()
+    public async Task La_correccion_exige_elegir_la_declaracion_solo_Inbound()
     {
         _mediator.RespuestaCorregir = Result.Exito(ProductoId);
         var cut = RenderConSesion();
 
-        cut.FindAll(".alta-tce-linea button").First(b => b.TextContent.Trim() == "Editar").Click();
+        await cut.FindAll(".alta-tce-linea button").First(b => b.TextContent.Trim() == "Editar").ClickAsync();
         cut.FindAll("[data-campo='declara-solo-inbound-corr'] input[type='radio']").Should().HaveCount(2);
         cut.FindAll("[data-campo='declara-solo-inbound-corr'] input[type='radio']")
             .Should().OnlyContain(r => !r.HasAttribute("checked"), "ninguna opción viene elegida");
-        RellenarLineaCorreccion(cut);
+        await RellenarLineaCorreccionAsync(cut);
 
-        GuardarCorreccion(cut);
+        await GuardarCorreccionAsync(cut);
 
         _mediator.Enviados.OfType<CorregirLineaInboundCommand>().Should().BeEmpty("sin elegir la declaración no se envía el comando");
         cut.Find(".alta-tce-linea [role='alert']").TextContent.Should().Contain("solo Valida");
 
-        ElegirDeclaracionCorreccion(cut, "solo");
-        GuardarCorreccion(cut);
+        await ElegirDeclaracionCorreccionAsync(cut, "solo");
+        await GuardarCorreccionAsync(cut);
 
         _mediator.Enviados.OfType<CorregirLineaInboundCommand>().Should().ContainSingle()
             .Which.DeclaraSoloInbound.Should().BeTrue();
 
-        cut.FindAll(".alta-tce-linea button").First(b => b.TextContent.Trim() == "Editar").Click();
+        await cut.FindAll(".alta-tce-linea button").First(b => b.TextContent.Trim() == "Editar").ClickAsync();
         cut.FindAll("[data-campo='declara-solo-inbound-corr'] input[type='radio']")
             .Should().OnlyContain(r => !r.HasAttribute("checked"), "cada edición empieza sin elegir");
-        RellenarLineaCorreccion(cut);
-        ElegirDeclaracionCorreccion(cut, "conserva");
-        GuardarCorreccion(cut);
+        await RellenarLineaCorreccionAsync(cut);
+        await ElegirDeclaracionCorreccionAsync(cut, "conserva");
+        await GuardarCorreccionAsync(cut);
 
         _mediator.Enviados.OfType<CorregirLineaInboundCommand>().Should().HaveCount(2)
             .And.Subject.Last().DeclaraSoloInbound.Should().BeFalse();
     }
 
-    private static void PulsarEnLinea(IRenderedComponent<AltaTenantTce> cut, string texto) =>
-        cut.FindAll(".alta-tce-linea button").First(b => b.TextContent.Trim() == texto).Click();
+    private static async Task PulsarEnLineaAsync(IRenderedComponent<AltaTenantTce> cut, string texto) =>
+        await cut.FindAll(".alta-tce-linea button").First(b => b.TextContent.Trim() == texto).ClickAsync();
 
     private static void DebeEmpezarSinElegir(IRenderedComponent<AltaTenantTce> cut, string porque) =>
         cut.FindAll("[data-campo='declara-solo-inbound-corr'] input[type='radio']")
@@ -512,35 +513,35 @@ public class AltaTenantTceTests : BunitContext
     /// con Cancelar no se hereda en la edición siguiente (un «solo Inbound» olvidado se enviaría sin que nadie lo decida).
     /// </summary>
     [Fact]
-    public void Cancelar_la_edicion_descarta_la_declaracion_elegida()
+    public async Task Cancelar_la_edicion_descarta_la_declaracion_elegida()
     {
         var cut = RenderConSesion();
 
-        PulsarEnLinea(cut, "Editar");
-        ElegirDeclaracionCorreccion(cut, "solo");
+        await PulsarEnLineaAsync(cut, "Editar");
+        await ElegirDeclaracionCorreccionAsync(cut, "solo");
         cut.Find("[data-campo='declara-solo-inbound-corr'] input[value='solo']").HasAttribute("checked")
             .Should().BeTrue("la elección se refleja mientras se edita");
-        PulsarEnLinea(cut, "Cancelar");
-        PulsarEnLinea(cut, "Editar");
+        await PulsarEnLineaAsync(cut, "Cancelar");
+        await PulsarEnLineaAsync(cut, "Editar");
 
         DebeEmpezarSinElegir(cut, "tras Cancelar, la edición siguiente empieza sin elegir");
     }
 
     [Fact]
-    public void Un_fallo_del_comando_no_deja_la_declaracion_elegida_para_la_edicion_siguiente()
+    public async Task Un_fallo_del_comando_no_deja_la_declaracion_elegida_para_la_edicion_siguiente()
     {
         _mediator.RespuestaCorregir = Result.Fallo<Guid>(ErroresCorregirLineaInbound.SinLineaVigente);
         var cut = RenderConSesion();
 
-        PulsarEnLinea(cut, "Editar");
-        RellenarLineaCorreccion(cut);
-        ElegirDeclaracionCorreccion(cut, "solo");
-        GuardarCorreccion(cut);
+        await PulsarEnLineaAsync(cut, "Editar");
+        await RellenarLineaCorreccionAsync(cut);
+        await ElegirDeclaracionCorreccionAsync(cut, "solo");
+        await GuardarCorreccionAsync(cut);
 
         _mediator.Enviados.OfType<CorregirLineaInboundCommand>().Should().ContainSingle();
         cut.Find(".alta-tce-linea [role='alert']").Should().NotBeNull("el comando falló y la edición sigue abierta");
-        PulsarEnLinea(cut, "Cancelar");
-        PulsarEnLinea(cut, "Editar");
+        await PulsarEnLineaAsync(cut, "Cancelar");
+        await PulsarEnLineaAsync(cut, "Editar");
 
         DebeEmpezarSinElegir(cut, "tras un fallo del comando y Cancelar, la edición siguiente empieza sin elegir");
     }
@@ -551,22 +552,22 @@ public class AltaTenantTceTests : BunitContext
     /// anuncia como radiogroup obligatorio.
     /// </summary>
     [Fact]
-    public void El_error_de_declaracion_marca_el_grupo_de_radios_como_invalido_y_lo_describe()
+    public async Task El_error_de_declaracion_marca_el_grupo_de_radios_como_invalido_y_lo_describe()
     {
         var cut = RenderConSesion();
-        PulsarEnLinea(cut, "Editar");
+        await PulsarEnLineaAsync(cut, "Editar");
         var grupo = cut.Find("[data-campo='declara-solo-inbound-corr']");
         grupo.HasAttribute("aria-invalid").Should().BeFalse("antes de guardar no hay error");
         grupo.HasAttribute("aria-describedby").Should().BeFalse();
 
-        PulsarEnLinea(cut, "Guardar");
+        await PulsarEnLineaAsync(cut, "Guardar");
         cut.Find(".alta-tce-linea [role='alert']").TextContent.Should().Contain("Indica el Customer de Stripe");
         grupo = cut.Find("[data-campo='declara-solo-inbound-corr']");
         grupo.HasAttribute("aria-invalid").Should().BeFalse("el error es de otros campos, no de la declaración");
         grupo.HasAttribute("aria-describedby").Should().BeFalse("el error de otro campo no describe el grupo de radios");
 
-        RellenarLineaCorreccion(cut);
-        GuardarCorreccion(cut);
+        await RellenarLineaCorreccionAsync(cut);
+        await GuardarCorreccionAsync(cut);
 
         var error = cut.Find(".alta-tce-linea [role='alert']");
         error.TextContent.Should().Contain("solo Valida");
@@ -579,7 +580,7 @@ public class AltaTenantTceTests : BunitContext
         grupo.QuerySelector("legend .campo-obligatorio")!.TextContent.Should().Be("*");
         grupo.QuerySelector("legend")!.TextContent.Should().NotContain("obligatoria");
 
-        ElegirDeclaracionCorreccion(cut, "solo");
+        await ElegirDeclaracionCorreccionAsync(cut, "solo");
         grupo = cut.Find("[data-campo='declara-solo-inbound-corr']");
         grupo.HasAttribute("aria-invalid").Should().BeFalse("al elegir se retira el error y el grupo deja de marcarse inválido");
         grupo.HasAttribute("aria-describedby").Should().BeFalse("al elegir el grupo deja de apuntar al error");
@@ -593,11 +594,11 @@ public class AltaTenantTceTests : BunitContext
     [Theory]
     [InlineData("solo", "Solo Valida: la organización no usa Acredita", "Con esta declaración y sin línea de Acredita, se le cierra Acredita.")]
     [InlineData("conserva", "Conserva Acredita", "No se declara «solo Valida»: la organización conserva Acredita.")]
-    public void El_nombre_accesible_del_radio_de_la_declaracion_es_solo_su_titulo_y_la_ayuda_lo_describe(
+    public async Task El_nombre_accesible_del_radio_de_la_declaracion_es_solo_su_titulo_y_la_ayuda_lo_describe(
         string valor, string titulo, string ayuda)
     {
         var cut = RenderConSesion();
-        PulsarEnLinea(cut, "Editar");
+        await PulsarEnLineaAsync(cut, "Editar");
 
         DebeNombrarseSoloPorSuTitulo(cut,
             $"[data-campo='declara-solo-inbound-corr'] input[type='radio'][value='{valor}']", titulo, ayuda);
@@ -608,10 +609,10 @@ public class AltaTenantTceTests : BunitContext
     /// alta: el nombre accesible es solo el título y el texto de ayuda lo describe.
     /// </summary>
     [Fact]
-    public void Los_radios_de_la_operacion_y_la_casilla_de_la_declaracion_se_nombran_solo_por_su_titulo()
+    public async Task Los_radios_de_la_operacion_y_la_casilla_de_la_declaracion_se_nombran_solo_por_su_titulo()
     {
         var cut = RenderConSesion();
-        Pulsar(cut, "Continuar");
+        await PulsarAsync(cut, "Continuar");
 
         var radios = cut.FindAll("input[name='alta-tce-operacion']");
         radios.Should().HaveCount(2);
@@ -620,12 +621,12 @@ public class AltaTenantTceTests : BunitContext
         DebeNombrarseSoloPorSuTitulo(cut, $"#{radios[1].Id}", "Sin Operador CAE externo: la opera ella misma",
             "Su Administrador hace la operación; no hay encargo.");
 
-        Pulsar(cut, "Continuar");
-        cut.Find("#alta-pagador").Input("cus_Delta123");
-        cut.Find("#alta-tramo").Change(nameof(TramoTrabajadoresActivos.De41A80));
-        cut.Find("#alta-modalidad").Change(nameof(ModalidadSuscripcionAlta.Anual));
-        Pulsar(cut, "Continuar");
-        Pulsar(cut, "Continuar");
+        await PulsarAsync(cut, "Continuar");
+        await cut.Find("#alta-pagador").InputAsync("cus_Delta123");
+        await cut.Find("#alta-tramo").ChangeAsync(nameof(TramoTrabajadoresActivos.De41A80));
+        await cut.Find("#alta-modalidad").ChangeAsync(nameof(ModalidadSuscripcionAlta.Anual));
+        await PulsarAsync(cut, "Continuar");
+        await PulsarAsync(cut, "Continuar");
 
         DebeNombrarseSoloPorSuTitulo(cut, "[data-campo='declara-solo-inbound'] input[type='checkbox']",
             "Declaro que esta organización no usa Acredita (solo Valida).",
@@ -655,58 +656,59 @@ public class AltaTenantTceTests : BunitContext
     }
 
     [Fact]
-    public void Dar_de_baja_pide_confirmacion_y_manda_DarDeBajaLineaInbound()
+    public async Task Dar_de_baja_pide_confirmacion_y_manda_DarDeBajaLineaInbound()
     {
         _mediator.RespuestaBaja = Result.Fallo<Guid>(ErroresDarDeBajaLineaInbound.SinLineaVigente);
         var cut = RenderConSesion();
 
-        cut.FindAll(".alta-tce-linea button").First(b => b.TextContent.Trim() == "Dar de baja").Click();
+        await cut.FindAll(".alta-tce-linea button").First(b => b.TextContent.Trim() == "Dar de baja").ClickAsync();
         _mediator.Enviados.OfType<DarDeBajaLineaInboundCommand>().Should().BeEmpty("primero pide confirmación");
         cut.Markup.Should().Contain("La línea de Valida de Logística Delta Sur S.A. deja de estar vigente desde ahora.");
-        cut.FindAll("button").Last(b => b.TextContent.Trim() == "Dar de baja").Click();
+        await cut.FindAll("button").Last(b => b.TextContent.Trim() == "Dar de baja").ClickAsync();
 
         _mediator.Enviados.OfType<DarDeBajaLineaInboundCommand>().Should().ContainSingle();
         cut.Find(".alta-tce-linea [role='alert']").TextContent.Should().Contain("Esta organización no tiene la línea de Valida contratada y vigente.").And.NotContain("Inbound");
     }
 
     [Fact]
-    public void Con_el_alta_en_vuelo_la_linea_no_se_edita_ni_se_da_de_baja()
+    public async Task Con_el_alta_en_vuelo_la_linea_no_se_edita_ni_se_da_de_baja()
     {
         var respuesta = new TaskCompletionSource<Result<Guid>>();
         _mediator.RespuestaContratarTarea = respuesta.Task;
         var cut = RenderConSesion();
-        IrAlPasoProducto(cut);
-        cut.Find("#alta-pagador").Input("cus_Delta123");
-        cut.Find("#alta-tramo").Change(nameof(TramoTrabajadoresActivos.De11A40));
-        cut.Find("#alta-modalidad").Change(nameof(ModalidadSuscripcionAlta.Mensual));
-        Pulsar(cut, "Continuar");
-        Pulsar(cut, "Continuar");
+        await IrAlPasoProductoAsync(cut);
+        await cut.Find("#alta-pagador").InputAsync("cus_Delta123");
+        await cut.Find("#alta-tramo").ChangeAsync(nameof(TramoTrabajadoresActivos.De11A40));
+        await cut.Find("#alta-modalidad").ChangeAsync(nameof(ModalidadSuscripcionAlta.Mensual));
+        await PulsarAsync(cut, "Continuar");
+        await PulsarAsync(cut, "Continuar");
 
-        DeclararSoloInbound(cut);
-        Pulsar(cut, "Dar de alta");
+        await DeclararSoloInboundAsync(cut);
+        var primeraAccion = PulsarAsync(cut, "Dar de alta");
 
-        cut.FindAll(".alta-tce-linea button").Should().HaveCount(2)
-            .And.OnlyContain(b => b.HasAttribute("disabled"), "un solo envío a la vez en toda la pantalla");
+        await cut.WaitForAssertionAsync(() => cut.FindAll(".alta-tce-linea button").Should().HaveCount(2)
+            .And.OnlyContain(b => b.HasAttribute("disabled"), "un solo envío a la vez en toda la pantalla"));
         respuesta.SetResult(Result.Exito(ProductoId));
+        await primeraAccion;
         cut.WaitForAssertion(() => cut.FindAll(".alta-tce-linea button").Should().OnlyContain(b => !b.HasAttribute("disabled")));
     }
 
     [Fact]
-    public void Tras_dar_de_baja_la_confirmacion_del_alta_deja_de_pintarse()
+    public async Task Tras_dar_de_baja_la_confirmacion_del_alta_deja_de_pintarse()
     {
         var cut = RenderConSesion();
-        IrAlPasoProducto(cut);
-        cut.Find("#alta-pagador").Input("cus_Delta123");
-        cut.Find("#alta-tramo").Change(nameof(TramoTrabajadoresActivos.De11A40));
-        cut.Find("#alta-modalidad").Change(nameof(ModalidadSuscripcionAlta.Mensual));
-        Pulsar(cut, "Continuar");
-        Pulsar(cut, "Continuar");
-        DeclararSoloInbound(cut);
-        Pulsar(cut, "Dar de alta");
+        await IrAlPasoProductoAsync(cut);
+        await cut.Find("#alta-pagador").InputAsync("cus_Delta123");
+        await cut.Find("#alta-tramo").ChangeAsync(nameof(TramoTrabajadoresActivos.De11A40));
+        await cut.Find("#alta-modalidad").ChangeAsync(nameof(ModalidadSuscripcionAlta.Mensual));
+        await PulsarAsync(cut, "Continuar");
+        await PulsarAsync(cut, "Continuar");
+        await DeclararSoloInboundAsync(cut);
+        await PulsarAsync(cut, "Dar de alta");
         cut.FindAll(".alta-tce-ok").Should().ContainSingle();
 
-        cut.FindAll(".alta-tce-linea button").First(b => b.TextContent.Trim() == "Dar de baja").Click();
-        cut.FindAll("button").Last(b => b.TextContent.Trim() == "Dar de baja").Click();
+        await cut.FindAll(".alta-tce-linea button").First(b => b.TextContent.Trim() == "Dar de baja").ClickAsync();
+        await cut.FindAll("button").Last(b => b.TextContent.Trim() == "Dar de baja").ClickAsync();
 
         cut.FindAll(".alta-tce-ok").Should().BeEmpty("la línea ya no está vigente");
     }
@@ -718,38 +720,38 @@ public class AltaTenantTceTests : BunitContext
     [Theory]
     [InlineData("cancelar")]
     [InlineData("dar de baja")]
-    public void La_declaracion_solo_Inbound_no_sobrevive_al_alta_en_la_que_se_hizo(string camino)
+    public async Task La_declaracion_solo_Inbound_no_sobrevive_al_alta_en_la_que_se_hizo(string camino)
     {
         var cut = RenderConSesion();
-        LlenarYIrAlResumen(cut);
-        DeclararSoloInbound(cut);
+        await LlenarYIrAlResumenAsync(cut);
+        await DeclararSoloInboundAsync(cut);
 
         if (camino == "cancelar")
         {
-            Pulsar(cut, "Cancelar");
+            await PulsarAsync(cut, "Cancelar");
         }
         else
         {
-            Pulsar(cut, "Dar de alta");
+            await PulsarAsync(cut, "Dar de alta");
             cut.FindAll(".alta-tce-ok").Should().ContainSingle();
-            cut.FindAll(".alta-tce-linea button").First(b => b.TextContent.Trim() == "Dar de baja").Click();
-            cut.FindAll("button").Last(b => b.TextContent.Trim() == "Dar de baja").Click();
+            await cut.FindAll(".alta-tce-linea button").First(b => b.TextContent.Trim() == "Dar de baja").ClickAsync();
+            await cut.FindAll("button").Last(b => b.TextContent.Trim() == "Dar de baja").ClickAsync();
             cut.FindAll(".alta-tce-ok").Should().BeEmpty();
         }
 
-        LlenarYIrAlResumen(cut);
+        await LlenarYIrAlResumenAsync(cut);
         cut.Find("[data-campo='declara-solo-inbound'] input[type='checkbox']").HasAttribute("checked")
             .Should().BeFalse($"tras {camino} la declaración se pide otra vez");
     }
 
-    private static void LlenarYIrAlResumen(IRenderedComponent<AltaTenantTce> cut)
+    private static async Task LlenarYIrAlResumenAsync(IRenderedComponent<AltaTenantTce> cut)
     {
-        IrAlPasoProducto(cut);
-        cut.Find("#alta-pagador").Input("cus_Delta123");
-        cut.Find("#alta-tramo").Change(nameof(TramoTrabajadoresActivos.De11A40));
-        cut.Find("#alta-modalidad").Change(nameof(ModalidadSuscripcionAlta.Mensual));
-        Pulsar(cut, "Continuar");
-        Pulsar(cut, "Continuar");
+        await IrAlPasoProductoAsync(cut);
+        await cut.Find("#alta-pagador").InputAsync("cus_Delta123");
+        await cut.Find("#alta-tramo").ChangeAsync(nameof(TramoTrabajadoresActivos.De11A40));
+        await cut.Find("#alta-modalidad").ChangeAsync(nameof(ModalidadSuscripcionAlta.Mensual));
+        await PulsarAsync(cut, "Continuar");
+        await PulsarAsync(cut, "Continuar");
         cut.FindAll("button").Select(b => b.TextContent.Trim()).Should().Contain("Dar de alta", "está en el Resumen");
     }
 

@@ -63,15 +63,15 @@ public partial class ComunicacionesGen2Tests
         });
     }
 
-    private static void ElegirBuzon(IRenderedComponent<Bandeja> cut, string nombre)
+    private static async Task ElegirBuzonAsync(IRenderedComponent<Bandeja> cut, string nombre)
     {
-        cut.Find(".bz-boton").Click();
+        await cut.Find(".bz-boton").ClickAsync();
         cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll(".bz-grupo")));
-        cut.FindAll(".bz-fila").Single(o => o.QuerySelector(".bz-n")!.TextContent == nombre).Click();
+        await cut.FindAll(".bz-fila").Single(o => o.QuerySelector(".bz-n")!.TextContent == nombre).ClickAsync();
     }
 
     [Fact]
-    public void El_desplegable_lista_todos_personal_y_los_buzones_por_Empresa_gestionada_con_abiertas_o_con_error()
+    public async Task El_desplegable_lista_todos_personal_y_los_buzones_por_Empresa_gestionada_con_abiertas_o_con_error()
     {
         var (cut, mediador) = RenderizarConBuzones();
         cut.WaitForElement(".eg-boton");
@@ -79,7 +79,7 @@ public partial class ComunicacionesGen2Tests
         // Carga perezosa: hasta abrir el desplegable no se pide ningún buzón de otra Empresa gestionada.
         Assert.DoesNotContain(mediador.Enviados, p => p is ObtenerBuzonesVistaUnificadaQuery);
 
-        cut.Find(".bz-boton").Click();
+        await cut.Find(".bz-boton").ClickAsync();
         cut.WaitForAssertion(() => Assert.Equal(2, cut.FindAll(".bz-cab").Count));
 
         Assert.Equal("dialog", cut.Find(".bz-boton").GetAttribute("aria-haspopup"));
@@ -110,30 +110,30 @@ public partial class ComunicacionesGen2Tests
     }
 
     [Fact]
-    public void La_busqueda_del_desplegable_estrecha_por_buzon_o_por_Empresa_gestionada_y_avisa_si_no_coincide_ninguno()
+    public async Task La_busqueda_del_desplegable_estrecha_por_buzon_o_por_Empresa_gestionada_y_avisa_si_no_coincide_ninguno()
     {
         var (cut, _) = RenderizarConBuzones();
-        cut.WaitForElement(".bz-boton").Click();
+        await cut.WaitForElement(".bz-boton").ClickAsync();
         cut.WaitForAssertion(() => Assert.Equal(2, cut.FindAll(".bz-cab").Count));
 
-        cut.Find(".bz-buscar").Input("ebro");
+        await cut.Find(".bz-buscar").InputAsync("ebro");
         Assert.Equal(["CAE Ebro"], cut.FindAll(".bz-grupo .bz-fila").Select(f => f.QuerySelector(".bz-n")!.TextContent).ToList());
         Assert.Single(cut.FindAll(".bz-cab"));
 
-        cut.Find(".bz-buscar").Input("zzz");
+        await cut.Find(".bz-buscar").InputAsync("zzz");
         Assert.Empty(cut.FindAll(".bz-fila"));
         Assert.Contains(cut.FindAll(".bz-pop-t"), t => t.TextContent == "Ningún buzón coincide con «zzz»");
     }
 
     [Fact]
-    public void Elegir_un_buzon_del_Tenant_activo_filtra_la_lista_y_sus_recuentos_por_esa_conexion_y_Todos_lo_quita()
+    public async Task Elegir_un_buzon_del_Tenant_activo_filtra_la_lista_y_sus_recuentos_por_esa_conexion_y_Todos_lo_quita()
     {
         var (cut, mediador) = RenderizarConBuzones();
         cut.WaitForElement(".eg-boton");
         var antes = mediador.Enviados.Count;
         Assert.All(mediador.Enviados.OfType<ObtenerConversacionesQuery>(), q => Assert.Null(q.ConexionIntegracionId));
 
-        ElegirBuzon(cut, "CAE Norte");
+        await ElegirBuzonAsync(cut, "CAE Norte");
 
         cut.WaitForAssertion(() => Assert.Contains(mediador.Enviados.Skip(antes), p => p is ObtenerConversacionesQuery));
         Assert.All(mediador.Enviados.Skip(antes).OfType<ObtenerConversacionesQuery>(), q => Assert.Equal(BuzonNorte, q.ConexionIntegracionId));
@@ -141,7 +141,7 @@ public partial class ComunicacionesGen2Tests
         Assert.Empty(cut.FindAll(".eu-lista"));
 
         var antesDeTodos = mediador.Enviados.Count;
-        ElegirBuzon(cut, "Todos los buzones");
+        await ElegirBuzonAsync(cut, "Todos los buzones");
 
         cut.WaitForAssertion(() => Assert.Contains(mediador.Enviados.Skip(antesDeTodos), p => p is ObtenerConversacionesQuery));
         Assert.All(mediador.Enviados.Skip(antesDeTodos).OfType<ObtenerConversacionesQuery>(), q => Assert.Null(q.ConexionIntegracionId));
@@ -149,12 +149,12 @@ public partial class ComunicacionesGen2Tests
     }
 
     [Fact]
-    public void Elegir_un_buzon_de_otra_Empresa_gestionada_abre_su_vista_unificada_filtrada_y_el_selector_la_nombra()
+    public async Task Elegir_un_buzon_de_otra_Empresa_gestionada_abre_su_vista_unificada_filtrada_y_el_selector_la_nombra()
     {
         var (cut, mediador) = RenderizarConBuzones();
         cut.WaitForElement(".eg-boton");
 
-        ElegirBuzon(cut, "CAE Ebro");
+        await ElegirBuzonAsync(cut, "CAE Ebro");
 
         cut.WaitForElement(".eu-fila");
         var consulta = mediador.Enviados.OfType<ObtenerConversacionesUnificadasQuery>().Last();
@@ -165,14 +165,14 @@ public partial class ComunicacionesGen2Tests
         Assert.Empty(cut.FindAll("button[aria-label='Redactar correo']"));
 
         // Cambiar de Empresa gestionada en el selector no arrastra el buzón de la anterior.
-        Elegir(cut, "Todas las Empresas gestionadas");
+        await ElegirAsync(cut, "Todas las Empresas gestionadas");
 
         cut.WaitForAssertion(() => Assert.Null(mediador.Enviados.OfType<ObtenerConversacionesUnificadasQuery>().Last().TenantIds));
         Assert.Null(mediador.Enviados.OfType<ObtenerConversacionesUnificadasQuery>().Last().ConexionIntegracionId);
         Assert.Equal("Todos los buzones", cut.Find(".bz-nom").TextContent);
 
         // Volver a la misma Empresa gestionada desde su selector la abre entera: el buzón elegido antes no reaparece.
-        Elegir(cut, "Construcciones Ebro");
+        await ElegirAsync(cut, "Construcciones Ebro");
 
         cut.WaitForAssertion(() => Assert.Equal([TenantOtro], mediador.Enviados.OfType<ObtenerConversacionesUnificadasQuery>().Last().TenantIds!));
         Assert.Null(mediador.Enviados.OfType<ObtenerConversacionesUnificadasQuery>().Last().ConexionIntegracionId);
@@ -189,11 +189,11 @@ public partial class ComunicacionesGen2Tests
         cut.WaitForElement(".eg-boton");
         await cut.InvokeAsync(() => cut.FindComponent<PaginadorSimple>().Instance.PaginaActualChanged.InvokeAsync(2));
         cut.WaitForAssertion(() => Assert.Contains(mediador.Enviados, p => p is ObtenerConversacionesQuery { Pagina: 2 }));
-        ElegirBuzon(cut, "Mi buzón personal");
+        await ElegirBuzonAsync(cut, "Mi buzón personal");
         cut.WaitForAssertion(() => Assert.Contains(mediador.Enviados, p => p is ObtenerMensajesBuzonPersonalQuery));
         var antes = mediador.Enviados.Count;
 
-        ElegirBuzon(cut, "CAE Norte");
+        await ElegirBuzonAsync(cut, "CAE Norte");
 
         cut.WaitForAssertion(() => Assert.Contains(mediador.Enviados.Skip(antes), p => p is ObtenerConversacionesQuery));
         var lista = mediador.Enviados.Skip(antes).OfType<ObtenerConversacionesQuery>().First(q => q.TamanoPagina > 1);
@@ -202,14 +202,14 @@ public partial class ComunicacionesGen2Tests
     }
 
     [Fact]
-    public void Un_buzon_sin_conversaciones_en_Abiertas_dice_Sin_resultados_y_no_Al_dia()
+    public async Task Un_buzon_sin_conversaciones_en_Abiertas_dice_Sin_resultados_y_no_Al_dia()
     {
         var vacia = new ResultadoPaginado<ConversacionListaDto>([], 0, 1, 20);
         var (cut, _) = RenderizarConBuzones(p => p is ObtenerConversacionesQuery { ConexionIntegracionId: not null }
             ? Task.FromResult<object?>(vacia) : null);
         cut.WaitForElement(".eg-boton");
 
-        ElegirBuzon(cut, "Avisos Norte");
+        await ElegirBuzonAsync(cut, "Avisos Norte");
 
         cut.WaitForAssertion(() => Assert.Equal("Sin resultados", TituloDelVacio(cut)));
         Assert.Empty(cut.FindAll(".bandeja-al-dia"));
@@ -217,15 +217,15 @@ public partial class ComunicacionesGen2Tests
     }
 
     [Fact]
-    public void Desde_la_vista_unificada_un_buzon_del_Tenant_activo_vuelve_a_su_lista_filtrada()
+    public async Task Desde_la_vista_unificada_un_buzon_del_Tenant_activo_vuelve_a_su_lista_filtrada()
     {
         var (cut, mediador) = RenderizarConBuzones();
         cut.WaitForElement(".eg-boton");
-        ElegirBuzon(cut, "CAE Ebro");
+        await ElegirBuzonAsync(cut, "CAE Ebro");
         cut.WaitForElement(".eu-fila");
         var antes = mediador.Enviados.Count;
 
-        ElegirBuzon(cut, "CAE Norte");
+        await ElegirBuzonAsync(cut, "CAE Norte");
 
         cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".eu-lista")));
         Assert.Equal("Talleres Norte", cut.Find(".eg-nom").TextContent);
@@ -235,22 +235,22 @@ public partial class ComunicacionesGen2Tests
     }
 
     [Fact]
-    public void Mi_buzon_personal_abre_la_vista_personal_y_el_boton_lo_nombra()
+    public async Task Mi_buzon_personal_abre_la_vista_personal_y_el_boton_lo_nombra()
     {
         var (cut, mediador) = RenderizarConBuzones();
         cut.WaitForElement(".eg-boton");
 
-        ElegirBuzon(cut, "Mi buzón personal");
+        await ElegirBuzonAsync(cut, "Mi buzón personal");
 
         cut.WaitForAssertion(() => Assert.Contains(mediador.Enviados, p => p is ObtenerMensajesBuzonPersonalQuery));
         Assert.Equal("Mi buzón personal", cut.Find(".bz-nom").TextContent);
     }
 
     [Fact]
-    public void Una_Empresa_gestionada_cuyos_buzones_no_se_pueden_leer_no_sale_y_el_resto_si()
+    public async Task Una_Empresa_gestionada_cuyos_buzones_no_se_pueden_leer_no_sale_y_el_resto_si()
     {
         var (cut, _) = RenderizarConBuzones(p => p is ObtenerBuzonesVistaUnificadaQuery ? Task.FromResult<object?>(null) : null);
-        cut.WaitForElement(".bz-boton").Click();
+        await cut.WaitForElement(".bz-boton").ClickAsync();
 
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".bz-cab")));
         Assert.Equal("Talleres Norte2 buzones", cut.Find(".bz-cab").TextContent.Trim());
@@ -264,29 +264,29 @@ public partial class ComunicacionesGen2Tests
     /// el historial.
     /// </summary>
     [Fact]
-    public void Con_el_Origen_Reclamaciones_el_desplegable_Buzon_se_oculta_pero_vuelve_en_la_vista_unificada_de_otra_Empresa_gestionada()
+    public async Task Con_el_Origen_Reclamaciones_el_desplegable_Buzon_se_oculta_pero_vuelve_en_la_vista_unificada_de_otra_Empresa_gestionada()
     {
         var (cut, mediador) = RenderizarConBuzones(p => p is ObtenerReclamacionesEnviadasQuery q
             ? Task.FromResult<object?>(new ResultadoPaginado<ReclamacionEnviadaDto>([], 0, q.Pagina, q.TamanoPagina)) : null);
         cut.WaitForElement(".eg-boton");
         Assert.NotEmpty(cut.FindAll(".bz-boton"));
 
-        cut.FindAll(".menu-acciones-disparador-pastilla")
-            .Single(b => b.GetAttribute("aria-label") is { } nombre && nombre.StartsWith("Origen", StringComparison.Ordinal)).Click();
-        cut.FindAll("[role=menuitemradio]").Single(i => i.TextContent.Trim() == "Reclamaciones").Click();
+        await cut.FindAll(".menu-acciones-disparador-pastilla")
+            .Single(b => b.GetAttribute("aria-label") is { } nombre && nombre.StartsWith("Origen", StringComparison.Ordinal)).ClickAsync();
+        await cut.FindAll("[role=menuitemradio]").Single(i => i.TextContent.Trim() == "Reclamaciones").ClickAsync();
 
         cut.WaitForAssertion(() => Assert.Contains(mediador.Enviados, p => p is ObtenerReclamacionesEnviadasQuery));
         Assert.Empty(cut.FindAll(".bz-boton"));
 
-        Elegir(cut, "Construcciones Ebro");
+        await ElegirAsync(cut, "Construcciones Ebro");
 
         cut.WaitForElement(".eu-fila");
         Assert.NotEmpty(cut.FindAll(".bz-boton"));
-        ElegirBuzon(cut, "CAE Ebro");
+        await ElegirBuzonAsync(cut, "CAE Ebro");
         cut.WaitForAssertion(() => Assert.Equal(BuzonEbro, mediador.Enviados.OfType<ObtenerConversacionesUnificadasQuery>().Last().ConexionIntegracionId));
 
         // Al volver al Tenant activo desde el selector, el Origen sigue puesto y el historial vuelve: el desplegable se oculta otra vez.
-        Elegir(cut, "Talleres Norte");
+        await ElegirAsync(cut, "Talleres Norte");
 
         cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".eu-lista")));
         Assert.Empty(cut.FindAll(".bz-boton"));
@@ -296,14 +296,14 @@ public partial class ComunicacionesGen2Tests
 
     /// <summary>BAJA 2: con «Todas» elegida, el monograma del botón es el icono «empresas», no unas iniciales.</summary>
     [Fact]
-    public void Con_Todas_elegida_el_monograma_del_boton_es_el_icono_de_empresas()
+    public async Task Con_Todas_elegida_el_monograma_del_boton_es_el_icono_de_empresas()
     {
         var (cut, _) = RenderizarConEmpresas(new Escenario(), Responde(ConjuntoDeEmpresas(EmpresaActiva, EmpresaOtra)));
         cut.WaitForElement(".eg-boton");
         Assert.Equal("TN", cut.Find(".eg-boton .eg-mono").TextContent);
         Assert.Null(cut.Find(".eg-boton .eg-mono").QuerySelector("svg"));
 
-        Elegir(cut, "Todas las Empresas gestionadas");
+        await ElegirAsync(cut, "Todas las Empresas gestionadas");
 
         var mono = cut.Find(".eg-boton .eg-mono");
         Assert.Equal(string.Empty, mono.TextContent.Trim());
@@ -313,12 +313,12 @@ public partial class ComunicacionesGen2Tests
 
     /// <summary>BAJA 5: el aviso de recuento parcial (role="status") queda fuera del listbox, que solo contiene opciones.</summary>
     [Fact]
-    public void El_listbox_del_selector_de_Empresa_gestionada_solo_contiene_opciones_y_el_aviso_queda_fuera()
+    public async Task El_listbox_del_selector_de_Empresa_gestionada_solo_contiene_opciones_y_el_aviso_queda_fuera()
     {
         var conjunto = new TenantsBeneficiariosVistaUnificadaDto([EmpresaActiva, EmpresaOtra],
             [new TenantNoConsultadoDto(Guid.Parse("e5e5e5e5-0000-0000-0000-000000000005"), "Montajes Sur", false)]);
         var (cut, _) = RenderizarConEmpresas(new Escenario(), Responde(conjunto));
-        cut.WaitForElement(".eg-boton").Click();
+        await cut.WaitForElement(".eg-boton").ClickAsync();
 
         Assert.Equal("dialog", cut.Find(".eg-boton").GetAttribute("aria-haspopup"));
         Assert.Equal("dialog", cut.Find(".eg-pop").GetAttribute("role"));
@@ -333,7 +333,7 @@ public partial class ComunicacionesGen2Tests
     [Theory]
     [InlineData(true, "Lista incompleta")]
     [InlineData(false, "No quedan conversaciones")]
-    public void La_lista_unificada_vacia_con_Empresas_sin_leer_dice_que_esta_incompleta(bool conSinLeer, string titulo)
+    public async Task La_lista_unificada_vacia_con_Empresas_sin_leer_dice_que_esta_incompleta(bool conSinLeer, string titulo)
     {
         var sinLeer = conSinLeer ? new[] { new TenantNoConsultadoDto(TenantOtro, "Construcciones Ebro", false) } : [];
         var (cut, _) = RenderizarConEmpresas(new Escenario(), peticion => peticion switch
@@ -345,7 +345,7 @@ public partial class ComunicacionesGen2Tests
         });
         cut.WaitForElement(".eg-boton");
 
-        Elegir(cut, "Todas las Empresas gestionadas");
+        await ElegirAsync(cut, "Todas las Empresas gestionadas");
 
         cut.WaitForElement(".eu-vacio");
         Assert.Equal(titulo, cut.Find(".eu-vacio .estado-vacio h3").TextContent.Trim());

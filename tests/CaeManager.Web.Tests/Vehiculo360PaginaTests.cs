@@ -192,11 +192,11 @@ public partial class Vehiculo360PaginaTests : BunitContext
         Registrar(mediador);
         var cut = Renderizar(id);
 
-        cut.Find(".cabecera-identidad .menu-acciones-disparador").Click();
-        cut.FindAll(".cabecera-identidad .menu-acciones-item").Single(b => b.TextContent.Trim() == "Eliminar vehículo").Click();
+        await cut.Find(".cabecera-identidad .menu-acciones-disparador").ClickAsync();
+        await cut.FindAll(".cabecera-identidad .menu-acciones-item").Single(b => b.TextContent.Trim() == "Eliminar vehículo").ClickAsync();
         mediador.Enviadas.Should().NotContain(p => p is CaeManager.Application.Vehiculos.Commands.EliminarVehiculo.EliminarVehiculoCommand,
             "eliminar pregunta antes");
-        cut.FindAll("button").Last(b => b.ClassList.Any(c => c.Contains("destructivo"))).Click();
+        await cut.FindAll("button").Last(b => b.ClassList.Any(c => c.Contains("destructivo"))).ClickAsync();
 
         cut.WaitForAssertion(() => mediador.Enviadas.OfType<CaeManager.Application.Vehiculos.Commands.EliminarVehiculo.EliminarVehiculoCommand>()
             .Should().ContainSingle().Which.Id.Should().Be(id));
@@ -238,17 +238,17 @@ public partial class Vehiculo360PaginaTests : BunitContext
     }
 
     [Fact]
-    public void Centros_se_cargan_solo_al_abrir_su_pestana_y_se_conservan_los_parametros()
+    public async Task Centros_se_cargan_solo_al_abrir_su_pestana_y_se_conservan_los_parametros()
     {
         var (id, mediador) = CamionGrua();
         Registrar(mediador);
         var cut = Renderizar(id, "?extra=conservar");
         mediador.Enviadas.OfType<ObtenerCentrosConActividadDeEmpresaQuery>().Should().BeEmpty();
-        cut.FindAll("[role=tab]").Single(t => t.TextContent.Contains("Centros de su empleador")).Click();
+        await cut.FindAll("[role=tab]").Single(t => t.TextContent.Contains("Centros de su empleador")).ClickAsync();
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("Sin actividad en Centros visibles de su Empresa empleadora"));
         new Uri(Services.GetRequiredService<NavigationManager>().Uri).Query.Should().Contain("pestana=centros").And.Contain("extra=conservar");
-        cut.FindAll("[role=tab]").Single(t => t.TextContent.StartsWith("Documentación")).Click();
-        cut.FindAll("[role=tab]").Single(t => t.TextContent.Contains("Centros de su empleador")).Click();
+        await cut.FindAll("[role=tab]").Single(t => t.TextContent.StartsWith("Documentación")).ClickAsync();
+        await cut.FindAll("[role=tab]").Single(t => t.TextContent.Contains("Centros de su empleador")).ClickAsync();
         mediador.Enviadas.OfType<ObtenerCentrosConActividadDeEmpresaQuery>().Should().ContainSingle();
     }
 
@@ -260,15 +260,16 @@ public partial class Vehiculo360PaginaTests : BunitContext
         mediador.DocumentosPendientes = documentos;
         Registrar(mediador);
         var cut = Renderizar(id);
-        cut.FindAll("[role=tab]").Single(t => t.TextContent.Contains("Centros de su empleador")).Click();
+        var primeraAccion = cut.FindAll("[role=tab]").Single(t => t.TextContent.Contains("Centros de su empleador")).ClickAsync();
         mediador.Enviadas.OfType<ObtenerCentrosConActividadDeEmpresaQuery>().Should().BeEmpty();
         documentos.SetResult();
+        await primeraAccion;
         await cut.InvokeAsync(() => Task.CompletedTask);
         cut.WaitForAssertion(() => mediador.Enviadas.OfType<ObtenerCentrosConActividadDeEmpresaQuery>().Should().ContainSingle());
     }
 
     [Fact]
-    public void Error_de_Centros_no_se_disfraza_de_vacio_y_se_puede_reintentar()
+    public async Task Error_de_Centros_no_se_disfraza_de_vacio_y_se_puede_reintentar()
     {
         var (id, mediador) = CamionGrua();
         mediador.FallaCentros = true;
@@ -277,7 +278,7 @@ public partial class Vehiculo360PaginaTests : BunitContext
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("No pudimos cargar los Centros de su Empresa empleadora"));
         cut.Markup.Should().NotContain("Sin actividad en Centros visibles de su Empresa empleadora");
         mediador.FallaCentros = false;
-        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Reintentar").Click();
+        await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Reintentar").ClickAsync();
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("Sin actividad en Centros visibles de su Empresa empleadora"));
     }
 
@@ -665,7 +666,7 @@ public partial class Vehiculo360PaginaTests : BunitContext
     }
 
     [Fact]
-    public void Documentos_sin_coincidencias_conserva_el_filtro_y_explica_el_vacio()
+    public async Task Documentos_sin_coincidencias_conserva_el_filtro_y_explica_el_vacio()
     {
         var (id, mediador) = CamionGrua();
         Registrar(mediador);
@@ -673,7 +674,7 @@ public partial class Vehiculo360PaginaTests : BunitContext
         cut.FindAll(".lista-relaciones-tarjeta .fila-relacion-nombre").Should().BeEmpty();
         cut.Find(".franja-estado").Should().NotBeNull();
         cut.Find(".lista-relaciones-pie").TextContent.Should().Contain("Ninguno con ese filtro.");
-        cut.Find(".lista-relaciones-pie button").Click();
+        await cut.Find(".lista-relaciones-pie button").ClickAsync();
         cut.WaitForAssertion(() => cut.FindAll(".lista-relaciones-tarjeta .fila-relacion-nombre").Count.Should().Be(4));
         new Uri(Services.GetRequiredService<NavigationManager>().Uri).Query.Should().NotContain("estado=");
     }
@@ -903,9 +904,9 @@ public partial class Vehiculo360PaginaTests : BunitContext
     private static bool EditorNotaAbierto(IRenderedComponent<VehiculoDetalle> cut) =>
         cut.FindAll("[role=dialog]").Any(d => d.QuerySelector("h2")?.TextContent.Trim() == "Nota interna");
 
-    private static IRenderedComponent<VehiculoDetalle> AbrirEditorNota(IRenderedComponent<VehiculoDetalle> cut)
+    private static async Task<IRenderedComponent<VehiculoDetalle>> AbrirEditorNotaAsync(IRenderedComponent<VehiculoDetalle> cut)
     {
-        TarjetaNota(cut)!.QuerySelectorAll("button").Single(b => b.TextContent.Trim() == "Editar →").Click();
+        await TarjetaNota(cut)!.QuerySelectorAll("button").Single(b => b.TextContent.Trim() == "Editar →").ClickAsync();
         cut.WaitForAssertion(() => EditorNotaAbierto(cut).Should().BeTrue());
         return cut;
     }
@@ -968,43 +969,43 @@ public partial class Vehiculo360PaginaTests : BunitContext
     }
 
     [Fact]
-    public void Editar_abre_el_editor_con_la_nota_actual_y_guardar_manda_solo_la_nota_con_la_version_leida()
+    public async Task Editar_abre_el_editor_con_la_nota_actual_y_guardar_manda_solo_la_nota_con_la_version_leida()
     {
         var (id, mediador) = CamionGruaConNota();
         var versionLeida = mediador.Detalles[id].Version;
         var versionNueva = Guid.NewGuid();
         mediador.DetalleTrasGuardarNota = mediador.Detalles[id] with { Notas = "Ahora aparca fuera.", Version = versionNueva };
         Registrar(mediador);
-        var cut = AbrirEditorNota(Renderizar(id));
+        var cut = await AbrirEditorNotaAsync(Renderizar(id));
 
         var campo = EditorNota(cut).QuerySelector("textarea")!;
         campo.TextContent.Should().Be(NotaGuardada);
-        campo.Input("Ahora aparca fuera.");
-        EditorNota(cut).QuerySelector(".drawer-pie .boton-primario")!.Click();
+        await campo.InputAsync("Ahora aparca fuera.");
+        await EditorNota(cut).QuerySelector(".drawer-pie .boton-primario")!.ClickAsync();
 
         cut.WaitForAssertion(() => EditorNotaAbierto(cut).Should().BeFalse());
         mediador.Enviadas.OfType<GuardarNotaInternaVehiculoCommand>().Should().ContainSingle()
             .Which.Should().Be(new GuardarNotaInternaVehiculoCommand(id, "Ahora aparca fuera.", versionLeida));
         // La ficha se relee: la tarjeta enseña lo guardado y la siguiente orden lleva la versión nueva.
         TarjetaNota(cut)!.TextContent.Should().Contain("Ahora aparca fuera.").And.NotContain(NotaGuardada);
-        AbrirEditorNota(cut);
-        EditorNota(cut).QuerySelector("textarea")!.Input("Otra vez.");
-        EditorNota(cut).QuerySelector(".drawer-pie .boton-primario")!.Click();
+        await AbrirEditorNotaAsync(cut);
+        await EditorNota(cut).QuerySelector("textarea")!.InputAsync("Otra vez.");
+        await EditorNota(cut).QuerySelector(".drawer-pie .boton-primario")!.ClickAsync();
         cut.WaitForAssertion(() => mediador.Enviadas.OfType<GuardarNotaInternaVehiculoCommand>().Should().HaveCount(2));
         mediador.Enviadas.OfType<GuardarNotaInternaVehiculoCommand>().Last().Version.Should().Be(versionNueva);
     }
 
     [Fact]
-    public void Si_el_servidor_rechaza_la_nota_el_editor_sigue_abierto_con_el_motivo_y_lo_escrito()
+    public async Task Si_el_servidor_rechaza_la_nota_el_editor_sigue_abierto_con_el_motivo_y_lo_escrito()
     {
         var rechazo = Error.Crear("Vehiculo.NotaRechazada", "La nota no se puede guardar ahora.");
         var (id, mediador) = CamionGruaConNota();
         mediador.ResultadoNota = Result.Fallo(rechazo);
         Registrar(mediador);
-        var cut = AbrirEditorNota(Renderizar(id));
+        var cut = await AbrirEditorNotaAsync(Renderizar(id));
 
-        EditorNota(cut).QuerySelector("textarea")!.Input("Lo mío.");
-        EditorNota(cut).QuerySelector(".drawer-pie .boton-primario")!.Click();
+        await EditorNota(cut).QuerySelector("textarea")!.InputAsync("Lo mío.");
+        await EditorNota(cut).QuerySelector(".drawer-pie .boton-primario")!.ClickAsync();
 
         cut.WaitForAssertion(() => EditorNota(cut).QuerySelector(".drawer-aviso")!.TextContent.Should().Contain(rechazo.Mensaje));
         mediador.Enviadas.OfType<GuardarNotaInternaVehiculoCommand>().Should().ContainSingle();
@@ -1016,17 +1017,17 @@ public partial class Vehiculo360PaginaTests : BunitContext
     /// texto propio queda como borrador: el usuario lo ve sobre la nota nueva antes de reaplicarlo.
     /// </summary>
     [Fact]
-    public void Tras_un_conflicto_el_editor_se_cierra_y_la_nota_de_la_otra_persona_se_ve_antes_de_reaplicar()
+    public async Task Tras_un_conflicto_el_editor_se_cierra_y_la_nota_de_la_otra_persona_se_ve_antes_de_reaplicar()
     {
         var (id, mediador) = CamionGruaConNota();
         mediador.ResultadoNota = Result.Fallo(Error.Crear(ConcurrenciaOptimista.CodigoConflicto, "Otra persona modificó este vehículo mientras lo editabas."));
         Registrar(mediador);
-        var cut = AbrirEditorNota(Renderizar(id));
+        var cut = await AbrirEditorNotaAsync(Renderizar(id));
         // Lo que otra persona guardó entre medias: es lo que la ficha encontrará al releer.
         mediador.Detalles[id] = mediador.Detalles[id] with { Notas = "La de otra persona.", Version = Guid.NewGuid() };
 
-        EditorNota(cut).QuerySelector("textarea")!.Input("Lo mío.");
-        EditorNota(cut).QuerySelector(".drawer-pie .boton-primario")!.Click();
+        await EditorNota(cut).QuerySelector("textarea")!.InputAsync("Lo mío.");
+        await EditorNota(cut).QuerySelector(".drawer-pie .boton-primario")!.ClickAsync();
 
         cut.WaitForAssertion(() => TarjetaNota(cut)!.TextContent.Should().Contain("La de otra persona."));
         cut.WaitForAssertion(() => EditorNotaAbierto(cut).Should().BeFalse());
@@ -1034,7 +1035,7 @@ public partial class Vehiculo360PaginaTests : BunitContext
         mediador.Enviadas.OfType<GuardarNotaInternaVehiculoCommand>().Should().HaveCount(1);
 
         // El borrador propio sobrevive al conflicto: el usuario lo reaplica sobre la nota nueva, no se pierde.
-        AbrirEditorNota(cut);
+        await AbrirEditorNotaAsync(cut);
         EditorNota(cut).QuerySelector("textarea")!.TextContent.Should().Be("Lo mío.");
     }
 
@@ -1052,15 +1053,15 @@ public partial class Vehiculo360PaginaTests : BunitContext
         var cut = Renderizar(id);
         var panel = Services.GetRequiredService<ContextWorkspaceService>();
         await cut.InvokeAsync(() => panel.AbrirAsync(EntidadWorkspace.Vehiculo, id, "Camión grúa", "informacion"));
-        AbrirEditorNota(cut);
+        await AbrirEditorNotaAsync(cut);
 
         var versionDeOtraPersona = Guid.NewGuid();
         mediador.Detalles[id] = mediador.Detalles[id] with { Notas = "La de otra persona.", Version = versionDeOtraPersona };
         await cut.InvokeAsync(panel.CerrarAsync);
         cut.WaitForAssertion(() => TarjetaNota(cut)!.TextContent.Should().Contain("La de otra persona."));
 
-        EditorNota(cut).QuerySelector("textarea")!.Input("Lo mío.");
-        EditorNota(cut).QuerySelector(".drawer-pie .boton-primario")!.Click();
+        await EditorNota(cut).QuerySelector("textarea")!.InputAsync("Lo mío.");
+        await EditorNota(cut).QuerySelector(".drawer-pie .boton-primario")!.ClickAsync();
 
         cut.WaitForAssertion(() => mediador.Enviadas.OfType<GuardarNotaInternaVehiculoCommand>().Should().ContainSingle());
         mediador.Enviadas.OfType<GuardarNotaInternaVehiculoCommand>().Single().Version
@@ -1069,17 +1070,17 @@ public partial class Vehiculo360PaginaTests : BunitContext
 
     /// <summary>La nota demasiado larga la rechaza el validador del servidor (ValidationBehavior lanza): el motivo va al campo.</summary>
     [Fact]
-    public void Si_el_validador_rechaza_la_nota_el_motivo_se_ve_en_el_campo_y_el_editor_sigue_abierto()
+    public async Task Si_el_validador_rechaza_la_nota_el_motivo_se_ve_en_el_campo_y_el_editor_sigue_abierto()
     {
         const string motivo = "La nota interna no puede superar 2000 caracteres.";
         var (id, mediador) = CamionGruaConNota();
         mediador.ExcepcionAlGuardarNota = new FluentValidation.ValidationException(
             [new FluentValidation.Results.ValidationFailure(nameof(GuardarNotaInternaVehiculoCommand.Notas), motivo)]);
         Registrar(mediador);
-        var cut = AbrirEditorNota(Renderizar(id));
+        var cut = await AbrirEditorNotaAsync(Renderizar(id));
 
-        EditorNota(cut).QuerySelector("textarea")!.Input("Demasiado larga.");
-        EditorNota(cut).QuerySelector(".drawer-pie .boton-primario")!.Click();
+        await EditorNota(cut).QuerySelector("textarea")!.InputAsync("Demasiado larga.");
+        await EditorNota(cut).QuerySelector(".drawer-pie .boton-primario")!.ClickAsync();
 
         cut.WaitForAssertion(() => EditorNota(cut).QuerySelector(".campo-mensaje-error")!.TextContent.Should().Be(motivo));
         EditorNota(cut).QuerySelectorAll(".drawer-aviso").Should().BeEmpty("el error es del campo, no del formulario");
@@ -1090,13 +1091,13 @@ public partial class Vehiculo360PaginaTests : BunitContext
     {
         var (id, mediador) = CamionGruaConNota();
         Registrar(mediador);
-        var cut = AbrirEditorNota(Renderizar(id));
+        var cut = await AbrirEditorNotaAsync(Renderizar(id));
 
         await EditorNota(cut).QuerySelector(".drawer-pie .boton-secundario")!.ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
         cut.WaitForAssertion(() => EditorNotaAbierto(cut).Should().BeFalse("sin cambios no hay nada que preguntar"));
 
-        AbrirEditorNota(cut);
-        EditorNota(cut).QuerySelector("textarea")!.Input("A medio escribir.");
+        await AbrirEditorNotaAsync(cut);
+        await EditorNota(cut).QuerySelector("textarea")!.InputAsync("A medio escribir.");
         await EditorNota(cut).QuerySelector(".drawer-pie .boton-secundario")!.ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
 
         cut.WaitForAssertion(() => cut.FindAll("button").Any(b => b.TextContent.Trim() == "Descartar cambios").Should().BeTrue());

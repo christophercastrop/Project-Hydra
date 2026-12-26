@@ -12,7 +12,7 @@ public class TablaConversacionesTests : BunitContext
     public TablaConversacionesTests() => Services.AddLocalization();
 
     [Fact]
-    public void La_tabla_muestra_empresa_estado_y_persona_asignada_y_abre_el_hilo()
+    public async Task La_tabla_muestra_empresa_estado_y_persona_asignada_y_abre_el_hilo()
     {
         var usuarioId = Guid.NewGuid();
         var conversacion = CrearConversacion() with { EjecutivoAsignadoId = usuarioId };
@@ -28,7 +28,7 @@ public class TablaConversacionesTests : BunitContext
         celdas[4].TextContent.Should().Be("Marta Olano");
         // Un botón nativo se activa con Intro/Espacio y emite click; no depende de un li con onclick.
         cut.Find("button").GetAttribute("type").Should().Be("button");
-        cut.Find("button").Click();
+        await cut.Find("button").ClickAsync();
         abierta.Should().Be(conversacion.Id);
     }
 

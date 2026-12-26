@@ -25,20 +25,20 @@ public partial class SubcontratasListaGen2Tests
         Subcontrata("Andamios Bidasoa S.L.", cumplimiento: 60,
             vencidas: [Corregible("Aptitud médica — Sonia Cano", EstadoDocumento.Vencido), Corregible("Contrato — Luis Sanz", EstadoDocumento.Vencido)]);
 
-    private IElement AbrirDocumentosPendientes(IRenderedComponent<CaeManager.Web.Features.Subcontratas.Pages.Subcontratas> cut)
+    private async Task<IElement> AbrirDocumentosPendientesAsync(IRenderedComponent<CaeManager.Web.Features.Subcontratas.Pages.Subcontratas> cut)
     {
-        cut.Find(".boton-expandir-fila").Click();
+        await cut.Find(".boton-expandir-fila").ClickAsync();
         return cut.Find(".tarjeta-fila-acordeon-contenido");
     }
 
     [Theory]
     [MemberData(nameof(RolesDeEscritura))]
-    public void Con_escritura_cada_documento_pendiente_ofrece_un_unico_Gestionar(string rol)
+    public async Task Con_escritura_cada_documento_pendiente_ofrece_un_unico_Gestionar(string rol)
     {
         this.ConRolDeEscritura(rol);
         var cut = Renderizar(new MediatorFalso { Subcontratas = [ConDocumentosPendientes()] });
 
-        var detalle = AbrirDocumentosPendientes(cut);
+        var detalle = await AbrirDocumentosPendientesAsync(cut);
 
         var lineas = detalle.QuerySelectorAll("li.documento-pendiente-subcontrata");
         lineas.Should().HaveCount(2);
@@ -55,12 +55,12 @@ public partial class SubcontratasListaGen2Tests
 
     [Theory]
     [MemberData(nameof(RolesDeLectura))]
-    public void Sin_escritura_el_desglose_se_ve_pero_no_ofrece_Gestionar(string rol)
+    public async Task Sin_escritura_el_desglose_se_ve_pero_no_ofrece_Gestionar(string rol)
     {
         this.ConRolDeEscritura(rol);
         var cut = Renderizar(new MediatorFalso { Subcontratas = [ConDocumentosPendientes()] });
 
-        var detalle = AbrirDocumentosPendientes(cut);
+        var detalle = await AbrirDocumentosPendientesAsync(cut);
 
         detalle.QuerySelectorAll("li.documento-pendiente-subcontrata").Should().HaveCount(2, "control positivo: los documentos se ven");
         detalle.QuerySelectorAll("li.documento-pendiente-subcontrata .badge").Should().HaveCount(2);
@@ -73,7 +73,7 @@ public partial class SubcontratasListaGen2Tests
     /// absoluta, nunca «hace N días») que ocupa el resto y, solo con escritura, el «Gestionar».
     /// </summary>
     [Fact]
-    public void La_fila_expandida_pinta_cada_documento_en_una_linea_con_nombre_pastilla_fecha_y_Gestionar()
+    public async Task La_fila_expandida_pinta_cada_documento_en_una_linea_con_nombre_pastilla_fecha_y_Gestionar()
     {
         var vencida = CorregibleCon("Aptitud médica — Sonia Cano", EstadoDocumento.Vencido, new DateOnly(2026, 9, 30));
         var porVencer = CorregibleCon("Formación Art. 19 — Luis Sanz", EstadoDocumento.Urgente, new DateOnly(2026, 10, 28));
@@ -81,7 +81,7 @@ public partial class SubcontratasListaGen2Tests
         var fila = Subcontrata("Andamios Bidasoa S.L.", cumplimiento: 60, vencidas: [vencida], proximas: [porVencer], sinConfirmar: [sinConfirmar]);
         var cut = Renderizar(new MediatorFalso { Subcontratas = [fila] });
 
-        var detalle = AbrirDocumentosPendientes(cut);
+        var detalle = await AbrirDocumentosPendientesAsync(cut);
 
         detalle.QuerySelectorAll("ul.documentos-pendientes-subcontrata").Should().ContainSingle();
         var lineas = detalle.QuerySelectorAll("li.documento-pendiente-subcontrata");
@@ -105,12 +105,12 @@ public partial class SubcontratasListaGen2Tests
 
     [Theory]
     [MemberData(nameof(RolesDeLectura))]
-    public void Sin_escritura_la_fila_expandida_deja_la_linea_de_tres_celdas_sin_Gestionar(string rol)
+    public async Task Sin_escritura_la_fila_expandida_deja_la_linea_de_tres_celdas_sin_Gestionar(string rol)
     {
         this.ConRolDeEscritura(rol);
         var cut = Renderizar(new MediatorFalso { Subcontratas = [ConDocumentosPendientes()] });
 
-        foreach (var linea in AbrirDocumentosPendientes(cut).QuerySelectorAll("li.documento-pendiente-subcontrata"))
+        foreach (var linea in (await AbrirDocumentosPendientesAsync(cut)).QuerySelectorAll("li.documento-pendiente-subcontrata"))
             linea.Children.Select(h => h.LocalName).Should().Equal("span", "span", "span");
     }
 
@@ -126,7 +126,7 @@ public partial class SubcontratasListaGen2Tests
             "Aptitud médica — Sonia Cano", EstadoDocumento.Vencido, Guid.NewGuid(), Guid.NewGuid(), null, Guid.NewGuid());
         var mediador = new MediatorFalso { Subcontratas = [Subcontrata("Andamios Bidasoa S.L.", cumplimiento: 60, vencidas: [vencida])] };
         var cut = Renderizar(mediador);
-        AbrirDocumentosPendientes(cut);
+        await AbrirDocumentosPendientesAsync(cut);
 
         await cut.Find("button.documento-pendiente-gestionar").ClickAsync(new MouseEventArgs());
 
@@ -136,7 +136,7 @@ public partial class SubcontratasListaGen2Tests
     }
 
     [Fact]
-    public void Una_incidencia_sin_trabajador_ni_documento_se_ve_pero_no_ofrece_Gestionar()
+    public async Task Una_incidencia_sin_trabajador_ni_documento_se_ve_pero_no_ofrece_Gestionar()
     {
         var mediador = new MediatorFalso
         {
@@ -145,7 +145,7 @@ public partial class SubcontratasListaGen2Tests
         };
         var cut = Renderizar(mediador);
 
-        var detalle = AbrirDocumentosPendientes(cut);
+        var detalle = await AbrirDocumentosPendientesAsync(cut);
 
         detalle.QuerySelector(".documento-pendiente-nombre")!.TextContent.Should().Be("Aptitud médica — Sonia Cano");
         detalle.QuerySelectorAll("button").Should().BeEmpty();
@@ -156,7 +156,7 @@ public partial class SubcontratasListaGen2Tests
     /// desglose es el tono de gravedad —rojo para lo urgente— y, para quien no ve el color, el título de la pastilla.
     /// </summary>
     [Fact]
-    public void El_desglose_distingue_Urgente_de_Proximo_por_el_tono_y_el_titulo_de_su_pastilla()
+    public async Task El_desglose_distingue_Urgente_de_Proximo_por_el_tono_y_el_titulo_de_su_pastilla()
     {
         var cut = Renderizar(new MediatorFalso
         {
@@ -170,7 +170,7 @@ public partial class SubcontratasListaGen2Tests
             ]
         });
 
-        var lineas = AbrirDocumentosPendientes(cut).QuerySelectorAll("li.documento-pendiente-subcontrata");
+        var lineas = (await AbrirDocumentosPendientesAsync(cut)).QuerySelectorAll("li.documento-pendiente-subcontrata");
 
         var urgente = lineas.Single(l => l.TextContent.Contains("EPIs — Iñaki Otaegi")).QuerySelector(".badge")!;
         urgente.TextContent.Trim().Should().Be("Por vencer");

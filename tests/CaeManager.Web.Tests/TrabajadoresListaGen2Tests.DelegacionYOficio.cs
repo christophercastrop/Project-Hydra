@@ -370,13 +370,13 @@ public partial class TrabajadoresListaGen2Tests
     }
 
     [Fact]
-    public void Los_Trabajadores_de_Subcontrata_caen_en_Sin_delegacion_y_Sin_oficio()
+    public async Task Los_Trabajadores_de_Subcontrata_caen_en_Sin_delegacion_y_Sin_oficio()
     {
         var cut = Renderizar(ConCatalogos(), "trabajadores?agrupar=oficio");
 
         var sinOficio = cut.FindAll("[data-grupo]").Single(g => g.GetAttribute("data-grupo") == "Sin oficio");
         sinOficio.QuerySelector(".grupo-lista-contador")!.TextContent.Trim().Should().Be("· 3", "Carla, Dani y Eva, la de la Subcontrata");
-        cut.AbrirGrupos();
+        await cut.AbrirGruposAsync();
         FilasDeDatos(cut).Select(f => TextoDelNombre(f)).Should().Contain("Eva Esteban");
     }
 

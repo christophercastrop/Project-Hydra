@@ -34,9 +34,9 @@ public class DesplegableAgruparTests : BunitContext
 
     private static IElement Disparador(IRenderedComponent<DesplegableAgrupar> cut) => cut.Find(".menu-acciones-disparador");
 
-    private static IReadOnlyList<IElement> Items(IRenderedComponent<DesplegableAgrupar> cut)
+    private static async Task<IReadOnlyList<IElement>> ItemsAsync(IRenderedComponent<DesplegableAgrupar> cut)
     {
-        Disparador(cut).Click();
+        await Disparador(cut).ClickAsync();
         return cut.FindAll("[role=menuitemradio]");
     }
 
@@ -72,23 +72,23 @@ public class DesplegableAgruparTests : BunitContext
     [InlineData(null, "Sin agrupar")]
     [InlineData("cliente", "Por Cliente")]
     [InlineData("empresa", "Por Empresa")]
-    public void El_menu_ofrece_Sin_agrupar_y_una_opcion_por_campo_con_la_vigente_marcada(string? valor, string marcada)
+    public async Task El_menu_ofrece_Sin_agrupar_y_una_opcion_por_campo_con_la_vigente_marcada(string? valor, string marcada)
     {
         var cut = Renderizar(valor);
 
-        var items = Items(cut);
+        var items = await ItemsAsync(cut);
 
         items.Select(i => i.TextContent.Trim()).Should().Equal("Sin agrupar", "Por Cliente", "Por Empresa");
         items.Where(i => i.GetAttribute("aria-checked") == "true").Select(i => i.TextContent.Trim()).Should().Equal(marcada);
     }
 
     [Fact]
-    public void Elegir_un_campo_avisa_con_su_clave_y_Sin_agrupar_avisa_con_null()
+    public async Task Elegir_un_campo_avisa_con_su_clave_y_Sin_agrupar_avisa_con_null()
     {
         var cut = Renderizar("cliente");
 
-        Items(cut).Single(i => i.TextContent.Trim() == "Por Empresa").Click();
-        Items(cut).Single(i => i.TextContent.Trim() == "Sin agrupar").Click();
+        await (await ItemsAsync(cut)).Single(i => i.TextContent.Trim() == "Por Empresa").ClickAsync();
+        await (await ItemsAsync(cut)).Single(i => i.TextContent.Trim() == "Sin agrupar").ClickAsync();
 
         _elegidos.Should().Equal("empresa", null);
     }
@@ -96,23 +96,23 @@ public class DesplegableAgruparTests : BunitContext
     [Theory]
     [InlineData(null, "Sin agrupar")]
     [InlineData("cliente", "Por Cliente")]
-    public void Elegir_la_opcion_vigente_no_avisa(string? valor, string opcion)
+    public async Task Elegir_la_opcion_vigente_no_avisa(string? valor, string opcion)
     {
         var cut = Renderizar(valor);
 
-        Items(cut).Single(i => i.TextContent.Trim() == opcion).Click();
+        await (await ItemsAsync(cut)).Single(i => i.TextContent.Trim() == opcion).ClickAsync();
 
         _elegidos.Should().BeEmpty();
     }
 
     /// <summary>Una clave que la pantalla no ofrece no puede rotularse: se lee como «sin agrupar».</summary>
     [Fact]
-    public void Una_clave_que_no_esta_entre_las_opciones_se_pinta_como_sin_agrupar()
+    public async Task Una_clave_que_no_esta_entre_las_opciones_se_pinta_como_sin_agrupar()
     {
         var cut = Renderizar("inventada");
 
         Disparador(cut).TextContent.Trim().Should().Be("Agrupar: no");
-        Items(cut).Single(i => i.GetAttribute("aria-checked") == "true").TextContent.Trim().Should().Be("Sin agrupar");
+        (await ItemsAsync(cut)).Single(i => i.GetAttribute("aria-checked") == "true").TextContent.Trim().Should().Be("Sin agrupar");
     }
 
     // ------------------------------------------------- la agrupación en la URL (AgrupacionDeLista)

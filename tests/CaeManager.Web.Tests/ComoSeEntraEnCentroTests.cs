@@ -157,7 +157,7 @@ public class ComoSeEntraEnCentroTests : BunitContext
     }
 
     [Fact]
-    public void Muchos_ficheros_se_recortan_hasta_pedir_el_resto()
+    public async Task Muchos_ficheros_se_recortan_hasta_pedir_el_resto()
     {
         var enviados = Enumerable.Range(1, 14)
             .Select(i => new AdjuntoEnviadoDto($"documento-{i:00}.pdf", new DateTime(2026, 8, 25, 9, 0, 0, DateTimeKind.Utc))).ToList();
@@ -165,7 +165,7 @@ public class ComoSeEntraEnCentroTests : BunitContext
 
         var cut = Renderizar();
         cut.FindAll("[data-enviados='lista'] li").Should().HaveCount(10);
-        cut.Find("[data-accion='ver-restantes']").Click();
+        await cut.Find("[data-accion='ver-restantes']").ClickAsync();
 
         cut.FindAll("[data-enviados='lista'] li").Should().HaveCount(14);
     }
@@ -192,7 +192,7 @@ public class ComoSeEntraEnCentroTests : BunitContext
     }
 
     [Fact]
-    public void Un_fallo_de_carga_se_dice_y_se_puede_reintentar()
+    public async Task Un_fallo_de_carga_se_dice_y_se_puede_reintentar()
     {
         _mediador.Fallar = true;
         Responder([Canal()]);
@@ -201,7 +201,7 @@ public class ComoSeEntraEnCentroTests : BunitContext
         cut.Markup.Should().Contain("No se ha podido cargar cómo se entra aquí");
 
         _mediador.Fallar = false;
-        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Reintentar").Click();
+        await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Reintentar").ClickAsync();
 
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("CTAIMA"));
         _mediador.Enviadas.Should().HaveCount(2);

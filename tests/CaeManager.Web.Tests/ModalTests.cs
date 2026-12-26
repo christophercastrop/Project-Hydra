@@ -16,7 +16,7 @@ namespace CaeManager.Web.Tests;
 public class ModalTests : BunitContext
 {
     [Fact]
-    public void Escape_cierra_el_modal_cuando_CerrarAlHacerClicFuera_es_true()
+    public async Task Escape_cierra_el_modal_cuando_CerrarAlHacerClicFuera_es_true()
     {
         bool? valorNotificado = null;
         var cut = Render<Modal>(parametros => parametros
@@ -25,13 +25,13 @@ public class ModalTests : BunitContext
             .Add(p => p.Titulo, "Prueba")
             .AddChildContent("<p>Contenido</p>"));
 
-        cut.Find(".modal-contenido").KeyDown(new KeyboardEventArgs { Key = "Escape" });
+        await cut.Find(".modal-contenido").KeyDownAsync(new KeyboardEventArgs { Key = "Escape" });
 
         valorNotificado.Should().BeFalse();
     }
 
     [Fact]
-    public void Escape_no_cierra_el_modal_con_trabajo_sin_guardar()
+    public async Task Escape_no_cierra_el_modal_con_trabajo_sin_guardar()
     {
         bool? valorNotificado = null;
         var cut = Render<Modal>(parametros => parametros
@@ -41,13 +41,13 @@ public class ModalTests : BunitContext
             .Add(p => p.CerrarAlHacerClicFuera, false)
             .AddChildContent("<p>Contenido</p>"));
 
-        cut.Find(".modal-contenido").KeyDown(new KeyboardEventArgs { Key = "Escape" });
+        await cut.Find(".modal-contenido").KeyDownAsync(new KeyboardEventArgs { Key = "Escape" });
 
         valorNotificado.Should().BeNull();
     }
 
     [Fact]
-    public void Otras_teclas_no_cierran_el_modal()
+    public async Task Otras_teclas_no_cierran_el_modal()
     {
         bool? valorNotificado = null;
         var cut = Render<Modal>(parametros => parametros
@@ -56,7 +56,7 @@ public class ModalTests : BunitContext
             .Add(p => p.Titulo, "Prueba")
             .AddChildContent("<p>Contenido</p>"));
 
-        cut.Find(".modal-contenido").KeyDown(new KeyboardEventArgs { Key = "Enter" });
+        await cut.Find(".modal-contenido").KeyDownAsync(new KeyboardEventArgs { Key = "Enter" });
 
         valorNotificado.Should().BeNull();
     }
@@ -74,7 +74,7 @@ public class ModalTests : BunitContext
     }
 
     [Fact]
-    public void Bloqueante_no_cierra_con_Escape_aunque_CerrarAlHacerClicFuera_sea_true()
+    public async Task Bloqueante_no_cierra_con_Escape_aunque_CerrarAlHacerClicFuera_sea_true()
     {
         bool? valorNotificado = null;
         var cut = Render<Modal>(parametros => parametros
@@ -84,13 +84,13 @@ public class ModalTests : BunitContext
             .Add(p => p.Bloqueante, true)
             .AddChildContent("<p>Contenido</p>"));
 
-        cut.Find(".modal-contenido").KeyDown(new KeyboardEventArgs { Key = "Escape" });
+        await cut.Find(".modal-contenido").KeyDownAsync(new KeyboardEventArgs { Key = "Escape" });
 
         valorNotificado.Should().BeNull();
     }
 
     [Fact]
-    public void Bloqueante_no_cierra_al_clicar_fuera()
+    public async Task Bloqueante_no_cierra_al_clicar_fuera()
     {
         bool? valorNotificado = null;
         var cut = Render<Modal>(parametros => parametros
@@ -100,7 +100,7 @@ public class ModalTests : BunitContext
             .Add(p => p.Bloqueante, true)
             .AddChildContent("<p>Contenido</p>"));
 
-        cut.Find(".modal-superposicion").Click();
+        await cut.Find(".modal-superposicion").ClickAsync();
 
         valorNotificado.Should().BeNull();
     }

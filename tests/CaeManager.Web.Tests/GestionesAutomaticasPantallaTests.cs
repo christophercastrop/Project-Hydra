@@ -160,7 +160,7 @@ public partial class GestionesAutomaticasPantallaTests : BunitContext
     }
 
     [Fact]
-    public void Listado_filtra_por_estado_con_en_curso_por_defecto_y_cada_boton_dice_cuantas_hay()
+    public async Task Listado_filtra_por_estado_con_en_curso_por_defecto_y_cada_boton_dice_cuantas_hay()
     {
         var m = Montar();
         var cerrada = Guid.NewGuid();
@@ -178,10 +178,10 @@ public partial class GestionesAutomaticasPantallaTests : BunitContext
         Franja(cut).Should().Equal("Todas 3", "2 En curso", "0 Pendiente de validar", "1 Cerrada", "0 Sustituida");
         cut.Find(".franja-estado [data-estado='EnCurso']").GetAttribute("aria-pressed").Should().Be("true");
 
-        cut.Find(".franja-estado [data-estado='EnCurso']").Click();
+        await cut.Find(".franja-estado [data-estado='EnCurso']").ClickAsync();
         cut.FindAll("tbody tr").Count.Should().Be(3, "sin ningún estado marcado se ven todas");
 
-        cut.Find(".franja-estado [data-estado='Cerrada']").Click();
+        await cut.Find(".franja-estado [data-estado='Cerrada']").ClickAsync();
         cut.Find("tbody tr").GetAttribute("data-gestion-id").Should().Be(cerrada.ToString());
         cut.FindAll("tbody tr").Count.Should().Be(1);
     }
@@ -223,7 +223,7 @@ public partial class GestionesAutomaticasPantallaTests : BunitContext
 
         await cut.InvokeAsync(() => barra.Instance.BusquedaChanged.InvokeAsync("no está"));
         cut.Find("[data-estado='vacio']").TextContent.Should().Contain("Ninguna Gestión con estos filtros").And.NotContain("Sin Gestiones");
-        cut.Find("[data-estado='vacio'] button").Click();
+        await cut.Find("[data-estado='vacio'] button").ClickAsync();
         cut.FindAll("tbody tr").Count.Should().Be(2);
     }
 
@@ -296,7 +296,7 @@ public partial class GestionesAutomaticasPantallaTests : BunitContext
     }
 
     [Fact]
-    public void Listado_si_falla_la_consulta_enseña_el_error_con_reintento_y_reintentar_recarga()
+    public async Task Listado_si_falla_la_consulta_enseña_el_error_con_reintento_y_reintentar_recarga()
     {
         var m = Montar();
         m.FallaListado = true;
@@ -306,7 +306,7 @@ public partial class GestionesAutomaticasPantallaTests : BunitContext
 
         m.FallaListado = false;
         m.Listado = new ListadoGestionesAutomaticasDto([Fila(Guid.NewGuid(), EstadoGestionAutomatica.EnCurso)], Recuentos());
-        cut.Find("[data-estado='error'] button").Click();
+        await cut.Find("[data-estado='error'] button").ClickAsync();
 
         cut.WaitForAssertion(() => cut.FindAll("tbody tr").Count.Should().Be(1));
     }
@@ -403,7 +403,7 @@ public partial class GestionesAutomaticasPantallaTests : BunitContext
     }
 
     [Fact]
-    public void Detalle_filtro_Por_hacer_y_Todos_con_sus_recuentos_y_oculta_los_hechos()
+    public async Task Detalle_filtro_Por_hacer_y_Todos_con_sus_recuentos_y_oculta_los_hechos()
     {
         var pasos = SeisPasosNuevos();
         pasos[0] = pasos[0] with { Estado = EstadoAcreditacion.Aceptada, Hecho = true, FechaVencimientoEnPlataforma = new DateOnly(2027, 10, 14) };
@@ -415,7 +415,7 @@ public partial class GestionesAutomaticasPantallaTests : BunitContext
         cut.Find("[data-filtro-pasos='por-hacer']").GetAttribute("aria-pressed").Should().Be("true");
         cut.FindAll(".gp-paso").Count.Should().Be(5, "por defecto solo los por hacer");
 
-        cut.Find("[data-filtro-pasos='todos']").Click();
+        await cut.Find("[data-filtro-pasos='todos']").ClickAsync();
 
         cut.FindAll(".gp-paso").Count.Should().Be(6);
         var hecho = cut.Find($"[data-paso='{pasos[0].AcreditacionId}']");
@@ -460,13 +460,13 @@ public partial class GestionesAutomaticasPantallaTests : BunitContext
     }
 
     [Fact]
-    public void Detalle_clic_en_un_paso_lo_abre()
+    public async Task Detalle_clic_en_un_paso_lo_abre()
     {
         var pasos = SeisPasosNuevos();
         var m = Montar();
         var cut = Detallar(m, Detalle(pasos));
 
-        cut.Find($"[data-paso='{pasos[3].AcreditacionId}']").Click();
+        await cut.Find($"[data-paso='{pasos[3].AcreditacionId}']").ClickAsync();
 
         cut.Find("[data-paso-abierto]").GetAttribute("data-paso-abierto").Should().Be(pasos[3].AcreditacionId.ToString());
         cut.Find("[data-donde]").TextContent.Should().Contain("Dokify").And.Contain("Planta Norte");
@@ -493,11 +493,11 @@ public partial class GestionesAutomaticasPantallaTests : BunitContext
     }
 
     [Fact]
-    public void Paso_abierto_sin_notas_no_pinta_el_bloque_y_sin_archivo_el_boton_de_descarga_esta_deshabilitado()
+    public async Task Paso_abierto_sin_notas_no_pinta_el_bloque_y_sin_archivo_el_boton_de_descarga_esta_deshabilitado()
     {
         var m = Montar();
         var cut = Detallar(m, Detalle(SeisPasosNuevos(), conArchivo: false));
-        cut.Find($"[data-paso='{SeisPasosNuevos()[1].AcreditacionId}']").Click();
+        await cut.Find($"[data-paso='{SeisPasosNuevos()[1].AcreditacionId}']").ClickAsync();
 
         cut.FindAll("[data-notas]").Should().BeEmpty();
         cut.Find("[data-descargar]").HasAttribute("disabled").Should().BeTrue();
@@ -606,7 +606,7 @@ public partial class GestionesAutomaticasPantallaTests : BunitContext
     }
 
     [Fact]
-    public void Sin_elegir_opcion_el_boton_primario_dice_Siguiente_y_abre_el_siguiente_por_hacer()
+    public async Task Sin_elegir_opcion_el_boton_primario_dice_Siguiente_y_abre_el_siguiente_por_hacer()
     {
         var pasos = SeisPasosNuevos();
         var m = Montar();
@@ -616,34 +616,34 @@ public partial class GestionesAutomaticasPantallaTests : BunitContext
         cut.FindAll("[data-accion='guardar']").Should().BeEmpty();
         cut.Find("[data-accion='anterior']").HasAttribute("disabled").Should().BeTrue("es el primer paso");
 
-        cut.Find("[data-accion='primario']").Click();
+        await cut.Find("[data-accion='primario']").ClickAsync();
 
         cut.Find("[data-paso-abierto]").GetAttribute("data-paso-abierto").Should().Be(pasos[1].AcreditacionId.ToString());
         cut.Find("[data-accion='anterior']").HasAttribute("disabled").Should().BeFalse();
-        cut.Find("[data-accion='anterior']").Click();
+        await cut.Find("[data-accion='anterior']").ClickAsync();
         cut.Find("[data-paso-abierto]").GetAttribute("data-paso-abierto").Should().Be(pasos[0].AcreditacionId.ToString());
     }
 
     [Fact]
-    public void Siguiente_se_salta_los_pasos_hechos()
+    public async Task Siguiente_se_salta_los_pasos_hechos()
     {
         var pasos = SeisPasosNuevos();
         pasos[1] = pasos[1] with { Estado = EstadoAcreditacion.Subida, Hecho = true };
         var m = Montar();
         var cut = Detallar(m, Detalle(pasos));
 
-        cut.Find("[data-accion='primario']").Click();
+        await cut.Find("[data-accion='primario']").ClickAsync();
 
         cut.Find("[data-paso-abierto]").GetAttribute("data-paso-abierto").Should().Be(pasos[2].AcreditacionId.ToString());
     }
 
     [Fact]
-    public void Elegir_una_opcion_cambia_el_primario_a_Guardar_y_siguiente_y_enseña_Guardar_a_secas()
+    public async Task Elegir_una_opcion_cambia_el_primario_a_Guardar_y_siguiente_y_enseña_Guardar_a_secas()
     {
         var m = Montar();
         var cut = Detallar(m, Detalle(SeisPasosNuevos()));
 
-        cut.Find("[data-opcion='subido']").Click();
+        await cut.Find("[data-opcion='subido']").ClickAsync();
 
         cut.Find("[data-opcion='subido']").GetAttribute("aria-checked").Should().Be("true");
         cut.Find("[data-accion='primario']").TextContent.Should().Be("Guardar y siguiente");
@@ -651,14 +651,14 @@ public partial class GestionesAutomaticasPantallaTests : BunitContext
     }
 
     [Fact]
-    public void Guardar_Subido_envia_MarcarAcreditacionSubida_enseña_el_aviso_y_abre_el_siguiente()
+    public async Task Guardar_Subido_envia_MarcarAcreditacionSubida_enseña_el_aviso_y_abre_el_siguiente()
     {
         var pasos = SeisPasosNuevos();
         var m = Montar();
         var cut = Detallar(m, Detalle(pasos));
 
-        cut.Find("[data-opcion='subido']").Click();
-        cut.Find("[data-accion='primario']").Click();
+        await cut.Find("[data-opcion='subido']").ClickAsync();
+        await cut.Find("[data-accion='primario']").ClickAsync();
 
         cut.WaitForAssertion(() => m.Enviados.OfType<MarcarAcreditacionSubidaCommand>().Should().ContainSingle()
             .Which.AcreditacionId.Should().Be(pasos[0].AcreditacionId));
@@ -670,33 +670,33 @@ public partial class GestionesAutomaticasPantallaTests : BunitContext
     }
 
     [Fact]
-    public void Guardar_a_secas_se_queda_en_el_paso()
+    public async Task Guardar_a_secas_se_queda_en_el_paso()
     {
         var pasos = SeisPasosNuevos();
         var m = Montar();
         var cut = Detallar(m, Detalle(pasos));
 
-        cut.Find("[data-opcion='subido']").Click();
-        cut.Find("[data-accion='guardar']").Click();
+        await cut.Find("[data-opcion='subido']").ClickAsync();
+        await cut.Find("[data-accion='guardar']").ClickAsync();
 
         cut.WaitForAssertion(() => m.Enviados.OfType<MarcarAcreditacionSubidaCommand>().Should().ContainSingle());
         cut.Find("[data-paso-abierto]").GetAttribute("data-paso-abierto").Should().Be(pasos[0].AcreditacionId.ToString());
     }
 
     [Fact]
-    public void Validado_exige_fecha_o_No_lo_se_y_envia_la_vigencia_elegida()
+    public async Task Validado_exige_fecha_o_No_lo_se_y_envia_la_vigencia_elegida()
     {
         var pasos = SeisPasosNuevos();
         var m = Montar();
         var cut = Detallar(m, Detalle(pasos));
 
-        cut.Find("[data-opcion='validado']").Click();
+        await cut.Find("[data-opcion='validado']").ClickAsync();
         cut.Find("[data-campos-opcion='validado']").TextContent.Should().Contain("Válido en la plataforma hasta").And.Contain("No lo sé");
         cut.Find("[data-accion='primario']").HasAttribute("disabled").Should().BeTrue("sin fecha ni «No lo sé» no se guarda");
 
-        cut.Find("[data-campos-opcion='validado'] input[data-campo-fecha]").Input("2027-10-14");
+        await cut.Find("[data-campos-opcion='validado'] input[data-campo-fecha]").InputAsync("2027-10-14");
         cut.Find("[data-accion='primario']").HasAttribute("disabled").Should().BeFalse();
-        cut.Find("[data-accion='guardar']").Click();
+        await cut.Find("[data-accion='guardar']").ClickAsync();
 
         cut.WaitForAssertion(() => m.Enviados.OfType<MarcarAcreditacionAceptadaCommand>().Should().ContainSingle()
             .Which.Vigencia.Should().Be(VigenciaEnPlataforma.VenceEl(new DateOnly(2027, 10, 14))));
@@ -708,16 +708,16 @@ public partial class GestionesAutomaticasPantallaTests : BunitContext
     // Antes de salir del campo, _hasta seguía siendo la fecha anterior y Guardar quedaba
     // habilitado con ella. La bandera del campo bloquea ya mientras se escribe, sin esperar al blur.
     [Fact]
-    public void Validado_con_la_fecha_a_medias_bloquea_guardar_antes_de_salir_del_campo()
+    public async Task Validado_con_la_fecha_a_medias_bloquea_guardar_antes_de_salir_del_campo()
     {
         var m = Montar();
         var cut = Detallar(m, Detalle(SeisPasosNuevos()));
-        cut.Find("[data-opcion='validado']").Click();
+        await cut.Find("[data-opcion='validado']").ClickAsync();
         var campo = () => cut.Find("[data-campos-opcion='validado'] input[data-campo-fecha]");
-        campo().Input("2027-10-14");
+        await campo().InputAsync("2027-10-14");
         cut.Find("[data-accion='guardar']").HasAttribute("disabled").Should().BeFalse("control positivo: con fecha se puede guardar");
 
-        campo().Input("14/10/202");
+        await campo().InputAsync("14/10/202");
 
         cut.Find("[data-accion='primario']").HasAttribute("disabled").Should().BeTrue("sin blur: la fecha anterior no vale");
         cut.Find("[data-accion='guardar']").HasAttribute("disabled").Should().BeTrue();
@@ -728,38 +728,39 @@ public partial class GestionesAutomaticasPantallaTests : BunitContext
     // el campo nuevo (vacío y válido) no la retiraba: Guardar quedaba bloqueado con una fecha entera a la vista. El campo
     // recién creado dice su estado.
     [Fact]
-    public void Cambiar_de_opcion_con_la_fecha_a_medias_no_deja_Guardar_bloqueado_al_volver()
+    public async Task Cambiar_de_opcion_con_la_fecha_a_medias_no_deja_Guardar_bloqueado_al_volver()
     {
         var m = Montar();
         var cut = Detallar(m, Detalle(SeisPasosNuevos()));
-        cut.Find("[data-opcion='validado']").Click();
-        cut.Find("[data-campos-opcion='validado'] input[data-campo-fecha]").Input("14/10/202");
+        await cut.Find("[data-opcion='validado']").ClickAsync();
+        await cut.Find("[data-campos-opcion='validado'] input[data-campo-fecha]").InputAsync("14/10/202");
         cut.Find("[data-accion='guardar']").HasAttribute("disabled").Should().BeTrue("control positivo: a medias no se guarda");
 
-        cut.Find("[data-opcion='subido']").Click();
-        cut.Find("[data-opcion='validado']").Click();
-        cut.Find("[data-campos-opcion='validado'] input[data-campo-fecha]").Input("2027-10-14");
+        await cut.Find("[data-opcion='subido']").ClickAsync();
+        await cut.Find("[data-opcion='validado']").ClickAsync();
+        await cut.Find("[data-campos-opcion='validado'] input[data-campo-fecha]").InputAsync("2027-10-14");
 
         cut.Find("[data-accion='guardar']").HasAttribute("disabled").Should().BeFalse();
     }
 
     [Fact]
-    public void Validado_con_la_fecha_a_medias_no_se_guarda_y_No_lo_se_limpia_el_campo()
+    public async Task Validado_con_la_fecha_a_medias_no_se_guarda_y_No_lo_se_limpia_el_campo()
     {
         var m = Montar();
         var cut = Detallar(m, Detalle(SeisPasosNuevos()));
-        cut.Find("[data-opcion='validado']").Click();
+        await cut.Find("[data-opcion='validado']").ClickAsync();
         var campo = () => cut.Find("[data-campos-opcion='validado'] input[data-campo-fecha]");
-        campo().Input("2027-10-14");
+        await campo().InputAsync("2027-10-14");
         cut.Find("[data-accion='primario']").HasAttribute("disabled").Should().BeFalse("control positivo: con fecha se puede guardar");
 
-        campo().Input("1/2/26");
-        campo().Blur();
+        var tecleo = campo().InputAsync("1/2/26");
+        await campo().BlurAsync();
+        await tecleo;
 
         cut.Find("[data-accion='primario']").HasAttribute("disabled").Should().BeTrue("«1/2/26» no es la fecha 01/02/2026");
         cut.Find("[data-campos-opcion='validado'] .campo-mensaje-error").TextContent.Should().Contain("dd/mm/aaaa");
 
-        cut.Find("[data-campos-opcion='validado'] input[type='checkbox']").Change(true);
+        await cut.Find("[data-campos-opcion='validado'] input[type='checkbox']").ChangeAsync(true);
 
         cut.FindAll("[data-campos-opcion='validado'] .campo-mensaje-error").Should().BeEmpty("el campo apagado vuelve a su valor");
         campo().GetAttribute("value").Should().BeNullOrEmpty();
@@ -767,38 +768,38 @@ public partial class GestionesAutomaticasPantallaTests : BunitContext
     }
 
     [Fact]
-    public void Validado_con_No_lo_se_guarda_la_vigencia_sin_confirmar()
+    public async Task Validado_con_No_lo_se_guarda_la_vigencia_sin_confirmar()
     {
         var m = Montar();
         var cut = Detallar(m, Detalle(SeisPasosNuevos()));
 
-        cut.Find("[data-opcion='validado']").Click();
-        cut.Find("[data-campos-opcion='validado'] input[type='checkbox']").Change(true);
+        await cut.Find("[data-opcion='validado']").ClickAsync();
+        await cut.Find("[data-campos-opcion='validado'] input[type='checkbox']").ChangeAsync(true);
         cut.Find("[data-campos-opcion='validado'] input[data-campo-fecha]").HasAttribute("disabled").Should().BeTrue();
-        cut.Find("[data-accion='guardar']").Click();
+        await cut.Find("[data-accion='guardar']").ClickAsync();
 
         cut.WaitForAssertion(() => m.Enviados.OfType<MarcarAcreditacionAceptadaCommand>().Should().ContainSingle()
             .Which.Vigencia.Should().Be(VigenciaEnPlataforma.SinConfirmar));
     }
 
     [Fact]
-    public void Rechazado_exige_causa_y_motivo_y_envia_ambos()
+    public async Task Rechazado_exige_causa_y_motivo_y_envia_ambos()
     {
         var pasos = SeisPasosNuevos();
         var m = Montar();
         var cut = Detallar(m, Detalle(pasos));
 
-        cut.Find("[data-opcion='rechazado']").Click();
+        await cut.Find("[data-opcion='rechazado']").ClickAsync();
         var campos = cut.Find("[data-campos-opcion='rechazado']");
         campos.QuerySelectorAll("option").Select(o => o.TextContent).Should().Equal(
             "Elige una causa", "Documento ilegible", "Documento caducado", "No corresponde al puesto", "Datos incorrectos", "Otra");
         campos.TextContent.Should().Contain("Motivo que da la plataforma").And.Contain("(obligatorio)");
         cut.Find("[data-accion='primario']").HasAttribute("disabled").Should().BeTrue();
 
-        campos.QuerySelector("select")!.Change(nameof(CausaRechazoAcreditacion.Ilegible));
+        await campos.QuerySelector("select")!.ChangeAsync(nameof(CausaRechazoAcreditacion.Ilegible));
         cut.Find("[data-accion='primario']").HasAttribute("disabled").Should().BeTrue("falta el motivo");
-        cut.Find("[data-campos-opcion='rechazado'] textarea").Input("No se lee la fecha de emisión");
-        cut.Find("[data-accion='guardar']").Click();
+        await cut.Find("[data-campos-opcion='rechazado'] textarea").InputAsync("No se lee la fecha de emisión");
+        await cut.Find("[data-accion='guardar']").ClickAsync();
 
         cut.WaitForAssertion(() => m.Enviados.OfType<MarcarAcreditacionRechazadaCommand>().Should().ContainSingle()
             .Which.Should().BeEquivalentTo(new MarcarAcreditacionRechazadaCommand(
@@ -806,14 +807,14 @@ public partial class GestionesAutomaticasPantallaTests : BunitContext
     }
 
     [Fact]
-    public void Si_el_comando_falla_el_aviso_dice_que_no_se_ha_guardado_y_conserva_lo_escrito()
+    public async Task Si_el_comando_falla_el_aviso_dice_que_no_se_ha_guardado_y_conserva_lo_escrito()
     {
         var m = Montar();
         m.FalloAlMarcar = "Acreditación fuera de tu cartera";
         var cut = Detallar(m, Detalle(SeisPasosNuevos()));
 
-        cut.Find("[data-opcion='subido']").Click();
-        cut.Find("[data-accion='guardar']").Click();
+        await cut.Find("[data-opcion='subido']").ClickAsync();
+        await cut.Find("[data-accion='guardar']").ClickAsync();
 
         cut.WaitForAssertion(() => cut.Find("[data-aviso='error-guardado']").TextContent
             .Should().Contain("No se ha guardado el paso.").And.Contain("Acreditación fuera de tu cartera"));
@@ -822,18 +823,18 @@ public partial class GestionesAutomaticasPantallaTests : BunitContext
     }
 
     [Fact]
-    public void Deshacer_tras_Validado_restaura_la_anotacion_con_la_version_devuelta()
+    public async Task Deshacer_tras_Validado_restaura_la_anotacion_con_la_version_devuelta()
     {
         var pasos = SeisPasosNuevos();
         var m = Montar();
         var cut = Detallar(m, Detalle(pasos));
 
-        cut.Find("[data-opcion='validado']").Click();
-        cut.Find("[data-campos-opcion='validado'] input[type='checkbox']").Change(true);
-        cut.Find("[data-accion='guardar']").Click();
+        await cut.Find("[data-opcion='validado']").ClickAsync();
+        await cut.Find("[data-campos-opcion='validado'] input[type='checkbox']").ChangeAsync(true);
+        await cut.Find("[data-accion='guardar']").ClickAsync();
         cut.WaitForAssertion(() => Toasts.Mensajes.Should().ContainSingle().Which.OnAccion.Should().NotBeNull());
 
-        PulsarDeshacer(cut);
+        await PulsarDeshacerAsync(cut);
 
         cut.WaitForAssertion(() => m.Enviados.OfType<CaeManager.Application.Documentos.Commands.RestaurarAnotacionAcreditacion.RestaurarAnotacionAcreditacionCommand>()
             .Should().ContainSingle().Which.Should().Match<CaeManager.Application.Documentos.Commands.RestaurarAnotacionAcreditacion.RestaurarAnotacionAcreditacionCommand>(
@@ -842,7 +843,7 @@ public partial class GestionesAutomaticasPantallaTests : BunitContext
     }
 
     [Fact]
-    public void En_el_ultimo_paso_por_hacer_el_boton_se_convierte_en_Siguiente_Gestion_y_navega_a_la_siguiente_en_curso()
+    public async Task En_el_ultimo_paso_por_hacer_el_boton_se_convierte_en_Siguiente_Gestion_y_navega_a_la_siguiente_en_curso()
     {
         var pasos = SeisPasosNuevos().Select(p => p with { Estado = EstadoAcreditacion.Aceptada, Hecho = true }).ToList();
         pasos[5] = pasos[5] with { Estado = EstadoAcreditacion.PendienteDeSubir, Hecho = false };
@@ -852,15 +853,15 @@ public partial class GestionesAutomaticasPantallaTests : BunitContext
         var cut = Detallar(m, Detalle(pasos));
 
         cut.Find("[data-accion='primario']").TextContent.Should().Be("Siguiente Gestión");
-        cut.Find("[data-opcion='subido']").Click();
+        await cut.Find("[data-opcion='subido']").ClickAsync();
         cut.Find("[data-accion='primario']").TextContent.Should().Be("Guardar · Siguiente Gestión");
-        cut.Find("[data-accion='primario']").Click();
+        await cut.Find("[data-accion='primario']").ClickAsync();
 
         cut.WaitForAssertion(() => Services.GetRequiredService<NavigationManager>().Uri.Should().EndWith($"gestiones/{otra}"));
     }
 
     [Fact]
-    public void Sin_otra_Gestion_en_curso_Siguiente_Gestion_vuelve_a_Mi_trabajo()
+    public async Task Sin_otra_Gestion_en_curso_Siguiente_Gestion_vuelve_a_Mi_trabajo()
     {
         var pasos = SeisPasosNuevos().Select(p => p with { Estado = EstadoAcreditacion.Aceptada, Hecho = true }).ToList();
         pasos[5] = pasos[5] with { Estado = EstadoAcreditacion.PendienteDeSubir, Hecho = false };
@@ -868,7 +869,7 @@ public partial class GestionesAutomaticasPantallaTests : BunitContext
         m.Listado = new ListadoGestionesAutomaticasDto([Fila(GestionId, EstadoGestionAutomatica.EnCurso)], Recuentos());
         var cut = Detallar(m, Detalle(pasos));
 
-        cut.Find("[data-accion='primario']").Click();
+        await cut.Find("[data-accion='primario']").ClickAsync();
 
         cut.WaitForAssertion(() => Services.GetRequiredService<NavigationManager>().Uri.Should().EndWith("mi-trabajo"));
     }
@@ -918,37 +919,37 @@ public partial class GestionesAutomaticasPantallaTests : BunitContext
     }
 
     [Fact]
-    public void Rechazar_el_ultimo_paso_con_Guardar_y_siguiente_reabre_y_se_queda_en_la_Gestion()
+    public async Task Rechazar_el_ultimo_paso_con_Guardar_y_siguiente_reabre_y_se_queda_en_la_Gestion()
     {
         var pasos = SeisPasosNuevos().Select(p => p with { Estado = EstadoAcreditacion.Subida, Hecho = true }).ToList();
         var m = Montar();
         var cut = Detallar(m, Detalle(pasos));
         m.AlMarcar = () => m.Detalle = Detalle(pasos.Select((p, i) => i == 0 ? p with { Estado = EstadoAcreditacion.Rechazada, Hecho = false } : p).ToList());
 
-        cut.Find("[data-filtro-pasos='todos']").Click();
-        cut.Find($"[data-paso='{pasos[0].AcreditacionId}']").Click();
-        cut.Find("[data-opcion='rechazado']").Click();
-        cut.Find("[data-campos-opcion='rechazado'] select").Change(nameof(CausaRechazoAcreditacion.Otro));
-        cut.Find("[data-campos-opcion='rechazado'] textarea").Input("Motivo");
-        cut.Find("[data-accion='primario']").Click();
+        await cut.Find("[data-filtro-pasos='todos']").ClickAsync();
+        await cut.Find($"[data-paso='{pasos[0].AcreditacionId}']").ClickAsync();
+        await cut.Find("[data-opcion='rechazado']").ClickAsync();
+        await cut.Find("[data-campos-opcion='rechazado'] select").ChangeAsync(nameof(CausaRechazoAcreditacion.Otro));
+        await cut.Find("[data-campos-opcion='rechazado'] textarea").InputAsync("Motivo");
+        await cut.Find("[data-accion='primario']").ClickAsync();
 
         cut.WaitForAssertion(() => cut.Find("[data-aviso='reabierta']").Should().NotBeNull());
         Services.GetRequiredService<NavigationManager>().Uri.Should().NotContain("gestiones/").And.NotContain("mi-trabajo");
     }
 
     [Fact]
-    public void Cambiar_de_Gestion_en_la_misma_instancia_no_arrastra_el_aviso_de_reapertura_y_consulta_la_nueva()
+    public async Task Cambiar_de_Gestion_en_la_misma_instancia_no_arrastra_el_aviso_de_reapertura_y_consulta_la_nueva()
     {
         var pasos = SeisPasosNuevos().Select(p => p with { Estado = EstadoAcreditacion.Subida, Hecho = true }).ToList();
         var m = Montar();
         var cut = Detallar(m, Detalle(pasos));
         m.AlMarcar = () => m.Detalle = Detalle(pasos.Select((p, i) => i == 0 ? p with { Estado = EstadoAcreditacion.Rechazada, Hecho = false } : p).ToList());
-        cut.Find("[data-filtro-pasos='todos']").Click();
-        cut.Find($"[data-paso='{pasos[0].AcreditacionId}']").Click();
-        cut.Find("[data-opcion='rechazado']").Click();
-        cut.Find("[data-campos-opcion='rechazado'] select").Change(nameof(CausaRechazoAcreditacion.Otro));
-        cut.Find("[data-campos-opcion='rechazado'] textarea").Input("Motivo");
-        cut.Find("[data-accion='guardar']").Click();
+        await cut.Find("[data-filtro-pasos='todos']").ClickAsync();
+        await cut.Find($"[data-paso='{pasos[0].AcreditacionId}']").ClickAsync();
+        await cut.Find("[data-opcion='rechazado']").ClickAsync();
+        await cut.Find("[data-campos-opcion='rechazado'] select").ChangeAsync(nameof(CausaRechazoAcreditacion.Otro));
+        await cut.Find("[data-campos-opcion='rechazado'] textarea").InputAsync("Motivo");
+        await cut.Find("[data-accion='guardar']").ClickAsync();
         cut.WaitForAssertion(() => cut.FindAll("[data-aviso='reabierta']").Should().ContainSingle("control positivo: el aviso estaba"));
 
         var otra = Guid.NewGuid();
@@ -968,7 +969,7 @@ public partial class GestionesAutomaticasPantallaTests : BunitContext
     }
 
     [Fact]
-    public void Deshacer_tras_Siguiente_Gestion_vuelve_a_la_Gestion_del_paso_con_ese_paso_abierto()
+    public async Task Deshacer_tras_Siguiente_Gestion_vuelve_a_la_Gestion_del_paso_con_ese_paso_abierto()
     {
         var pasos = SeisPasosNuevos().Select(p => p with { Estado = EstadoAcreditacion.Aceptada, Hecho = true }).ToList();
         pasos[5] = pasos[5] with { Estado = EstadoAcreditacion.PendienteDeSubir, Hecho = false };
@@ -976,15 +977,15 @@ public partial class GestionesAutomaticasPantallaTests : BunitContext
         var otra = Guid.NewGuid();
         m.Listado = new ListadoGestionesAutomaticasDto([Fila(otra, EstadoGestionAutomatica.EnCurso)], Recuentos());
         var cut = Detallar(m, Detalle(pasos));
-        cut.Find("[data-opcion='validado']").Click();
-        cut.Find("[data-campos-opcion='validado'] input[type='checkbox']").Change(true);
-        cut.Find("[data-accion='primario']").Click();
+        await cut.Find("[data-opcion='validado']").ClickAsync();
+        await cut.Find("[data-campos-opcion='validado'] input[type='checkbox']").ChangeAsync(true);
+        await cut.Find("[data-accion='primario']").ClickAsync();
         var navegacion = Services.GetRequiredService<NavigationManager>();
         cut.WaitForAssertion(() => navegacion.Uri.Should().EndWith($"gestiones/{otra}"));
         cut.Render(p => p.Add(x => x.Id, otra));
 
         Toasts.Mensajes.Should().ContainSingle("el aviso con Deshacer sobrevive a Siguiente Gestión");
-        PulsarDeshacer(cut);
+        await PulsarDeshacerAsync(cut);
 
         cut.WaitForAssertion(() => navegacion.Uri.Should().EndWith($"gestiones/{GestionId}?paso={pasos[5].AcreditacionId}"));
         m.Enviados.OfType<CaeManager.Application.Documentos.Commands.RestaurarAnotacionAcreditacion.RestaurarAnotacionAcreditacionCommand>()
@@ -992,7 +993,7 @@ public partial class GestionesAutomaticasPantallaTests : BunitContext
     }
 
     [Fact]
-    public void Un_paso_rechazado_no_ofrece_Subido_y_explica_que_hace_falta_una_version_corregida()
+    public async Task Un_paso_rechazado_no_ofrece_Subido_y_explica_que_hace_falta_una_version_corregida()
     {
         var pasos = SeisPasosNuevos();
         pasos[0] = pasos[0] with { Estado = EstadoAcreditacion.Rechazada };
@@ -1004,13 +1005,13 @@ public partial class GestionesAutomaticasPantallaTests : BunitContext
         cut.Find("[data-opcion='validado']").HasAttribute("disabled").Should().BeFalse();
         cut.Find("[data-aviso-subido-rechazado]").TextContent.Should().Contain("versión corregida del documento");
 
-        cut.Find($"[data-paso='{pasos[1].AcreditacionId}']").Click();
+        await cut.Find($"[data-paso='{pasos[1].AcreditacionId}']").ClickAsync();
         cut.Find("[data-opcion='subido']").HasAttribute("disabled").Should().BeFalse("control: un paso por subir sí lo ofrece");
         cut.FindAll("[data-aviso-subido-rechazado]").Should().BeEmpty();
     }
 
     [Fact]
-    public void Siguiente_Gestion_prefiere_la_de_la_misma_Empresa_gestionada_aunque_no_sea_la_primera()
+    public async Task Siguiente_Gestion_prefiere_la_de_la_misma_Empresa_gestionada_aunque_no_sea_la_primera()
     {
         var pasos = SeisPasosNuevos().Select(p => p with { Estado = EstadoAcreditacion.Aceptada, Hecho = true }).ToList();
         pasos[5] = pasos[5] with { Estado = EstadoAcreditacion.PendienteDeSubir, Hecho = false };
@@ -1022,13 +1023,13 @@ public partial class GestionesAutomaticasPantallaTests : BunitContext
              Fila(deLaMisma, EstadoGestionAutomatica.EnCurso)], Recuentos());
         var cut = Detallar(m, Detalle(pasos));
 
-        cut.Find("[data-accion='primario']").Click();
+        await cut.Find("[data-accion='primario']").ClickAsync();
 
         cut.WaitForAssertion(() => Services.GetRequiredService<NavigationManager>().Uri.Should().EndWith($"gestiones/{deLaMisma}"));
     }
 
     [Fact]
-    public void Sin_Empresa_gestionada_visible_el_detalle_se_pinta_y_Siguiente_Gestion_toma_la_primera()
+    public async Task Sin_Empresa_gestionada_visible_el_detalle_se_pinta_y_Siguiente_Gestion_toma_la_primera()
     {
         var pasos = SeisPasosNuevos().Select(p => p with { Estado = EstadoAcreditacion.Aceptada, Hecho = true }).ToList();
         pasos[5] = pasos[5] with { Estado = EstadoAcreditacion.PendienteDeSubir, Hecho = false };
@@ -1042,32 +1043,32 @@ public partial class GestionesAutomaticasPantallaTests : BunitContext
         var cut = Detallar(m, d);
 
         cut.Markup.Should().NotContain("Construcciones Ebro S.L.");
-        cut.Find("[data-accion='primario']").Click();
+        await cut.Find("[data-accion='primario']").ClickAsync();
 
         cut.WaitForAssertion(() => Services.GetRequiredService<NavigationManager>().Uri.Should().EndWith($"gestiones/{primera}"));
     }
 
     private ToastService Toasts => Services.GetRequiredService<ToastService>();
 
-    private void PulsarDeshacer(IRenderedComponent<GestionAutomaticaDetalle> cut)
+    private async Task PulsarDeshacerAsync(IRenderedComponent<GestionAutomaticaDetalle> cut)
     {
         var toast = Toasts.Mensajes.Should().ContainSingle().Subject;
         toast.TextoAccion.Should().Be("Deshacer");
-        cut.InvokeAsync(() => Toasts.EjecutarAccionAsync(toast.Id)).GetAwaiter().GetResult();
+        await cut.InvokeAsync(() => Toasts.EjecutarAccionAsync(toast.Id));
     }
 
     [Fact]
-    public void Deshacer_reabre_el_paso_restaurado()
+    public async Task Deshacer_reabre_el_paso_restaurado()
     {
         var pasos = SeisPasosNuevos();
         var m = Montar();
         var cut = Detallar(m, Detalle(pasos));
-        cut.Find("[data-opcion='validado']").Click();
-        cut.Find("[data-campos-opcion='validado'] input[type='checkbox']").Change(true);
-        cut.Find("[data-accion='primario']").Click();
+        await cut.Find("[data-opcion='validado']").ClickAsync();
+        await cut.Find("[data-campos-opcion='validado'] input[type='checkbox']").ChangeAsync(true);
+        await cut.Find("[data-accion='primario']").ClickAsync();
         cut.WaitForAssertion(() => cut.Find("[data-paso-abierto]").GetAttribute("data-paso-abierto").Should().Be(pasos[1].AcreditacionId.ToString()));
 
-        PulsarDeshacer(cut);
+        await PulsarDeshacerAsync(cut);
 
         cut.WaitForAssertion(() => cut.Find("[data-paso-abierto]").GetAttribute("data-paso-abierto").Should().Be(pasos[0].AcreditacionId.ToString()));
     }
@@ -1083,7 +1084,7 @@ public partial class GestionesAutomaticasPantallaTests : BunitContext
     }
 
     [Fact]
-    public void Un_rechazo_sobre_una_Gestion_pendiente_de_validar_la_reabre_y_lo_dice()
+    public async Task Un_rechazo_sobre_una_Gestion_pendiente_de_validar_la_reabre_y_lo_dice()
     {
         var pasos = SeisPasosNuevos().Select(p => p with { Estado = EstadoAcreditacion.Subida, Hecho = true }).ToList();
         var m = Montar();
@@ -1091,12 +1092,12 @@ public partial class GestionesAutomaticasPantallaTests : BunitContext
         cut.Find("[data-estado-gestion]").TextContent.Should().Be("Pendiente de validar");
         m.AlMarcar = () => m.Detalle = Detalle(pasos.Select((p, i) => i == 0 ? p with { Estado = EstadoAcreditacion.Rechazada, Hecho = false } : p).ToList());
 
-        cut.Find("[data-filtro-pasos='todos']").Click();
-        cut.Find($"[data-paso='{pasos[0].AcreditacionId}']").Click();
-        cut.Find("[data-opcion='rechazado']").Click();
-        cut.Find("[data-campos-opcion='rechazado'] select").Change(nameof(CausaRechazoAcreditacion.DatosErroneos));
-        cut.Find("[data-campos-opcion='rechazado'] textarea").Input("El DNI no coincide");
-        cut.Find("[data-accion='guardar']").Click();
+        await cut.Find("[data-filtro-pasos='todos']").ClickAsync();
+        await cut.Find($"[data-paso='{pasos[0].AcreditacionId}']").ClickAsync();
+        await cut.Find("[data-opcion='rechazado']").ClickAsync();
+        await cut.Find("[data-campos-opcion='rechazado'] select").ChangeAsync(nameof(CausaRechazoAcreditacion.DatosErroneos));
+        await cut.Find("[data-campos-opcion='rechazado'] textarea").InputAsync("El DNI no coincide");
+        await cut.Find("[data-accion='guardar']").ClickAsync();
 
         cut.WaitForAssertion(() => cut.Find("[data-aviso='reabierta']").TextContent
             .Should().Contain("La Gestión se ha reabierto.").And.Contain("Nalanda ha rechazado el paso de Planta Norte."));
@@ -1105,14 +1106,14 @@ public partial class GestionesAutomaticasPantallaTests : BunitContext
     }
 
     [Fact]
-    public void Menu_mas_acciones_lleva_al_Centro_360_del_paso_abierto_y_a_la_ficha_del_titular()
+    public async Task Menu_mas_acciones_lleva_al_Centro_360_del_paso_abierto_y_a_la_ficha_del_titular()
     {
         var pasos = SeisPasosNuevos();
         var m = Montar();
         var cut = Detallar(m, Detalle(pasos));
 
         cut.FindAll("[role='menu']").Should().BeEmpty();
-        cut.Find(".acciones-cabecera .menu-acciones-disparador").Click();
+        await cut.Find(".acciones-cabecera .menu-acciones-disparador").ClickAsync();
 
         cut.Find(".gp-menu-centro").GetAttribute("href").Should().Be($"centros/{pasos[0].CentroId}");
         cut.Find(".gp-menu-centro").TextContent.Should().Be("Ver en Centro 360 · Planta Norte");
@@ -1121,7 +1122,7 @@ public partial class GestionesAutomaticasPantallaTests : BunitContext
     }
 
     [Fact]
-    public void Gestion_de_Empresa_enlaza_la_ficha_de_la_Empresa_y_el_identificador_es_un_CIF()
+    public async Task Gestion_de_Empresa_enlaza_la_ficha_de_la_Empresa_y_el_identificador_es_un_CIF()
     {
         var d = Detalle(SeisPasosNuevos());
         d = d with { Documento = d.Documento with { TrabajadorId = null, EmpresaId = EmpresaId, IdentificadorTitular = "B50331406" } };
@@ -1129,7 +1130,7 @@ public partial class GestionesAutomaticasPantallaTests : BunitContext
         var cut = Detallar(m, d);
 
         cut.Find("[data-campo='GpCampoCif']").TextContent.Should().Contain("CIF del titular").And.Contain("B50331406");
-        cut.Find(".acciones-cabecera .menu-acciones-disparador").Click();
+        await cut.Find(".acciones-cabecera .menu-acciones-disparador").ClickAsync();
         cut.Find(".gp-menu-titular").GetAttribute("href").Should().Be($"empresas/{EmpresaId}");
     }
 
@@ -1148,7 +1149,7 @@ public partial class GestionesAutomaticasPantallaTests : BunitContext
     }
 
     [Fact]
-    public void Error_de_carga_enseña_el_aviso_con_Reintentar_y_Volver_a_Mi_trabajo_y_reintentar_recarga()
+    public async Task Error_de_carga_enseña_el_aviso_con_Reintentar_y_Volver_a_Mi_trabajo_y_reintentar_recarga()
     {
         var m = Montar();
         m.FallaDetalle = true;
@@ -1159,7 +1160,7 @@ public partial class GestionesAutomaticasPantallaTests : BunitContext
         cut.Find("[data-estado='error'] a[href='mi-trabajo']").TextContent.Should().Be("Volver a Mi trabajo");
 
         m.FallaDetalle = false;
-        cut.Find("[data-estado='error'] button").Click();
+        await cut.Find("[data-estado='error'] button").ClickAsync();
 
         cut.WaitForAssertion(() => cut.Find(".gp-resumen h1").TextContent.Should().Contain("Reconocimiento médico"));
     }

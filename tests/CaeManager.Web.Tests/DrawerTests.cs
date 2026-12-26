@@ -30,7 +30,7 @@ namespace CaeManager.Web.Tests;
 public class DrawerTests : BunitContext
 {
     [Fact]
-    public void Mousedown_en_el_panel_seguido_de_click_en_la_superposicion_no_cierra_el_drawer()
+    public async Task Mousedown_en_el_panel_seguido_de_click_en_la_superposicion_no_cierra_el_drawer()
     {
         var visible = true;
         var cut = Render<Drawer>(parametros => parametros
@@ -46,13 +46,13 @@ public class DrawerTests : BunitContext
         // El click que el navegador termina disparando sobre la superposición
         // (el ancestro común del mousedown/mouseup reales) no debe cerrar el
         // drawer, porque _mouseDownEnSuperposicion sigue en false.
-        cut.Find(".drawer-superposicion").Click(new MouseEventArgs());
+        await cut.Find(".drawer-superposicion").ClickAsync(new MouseEventArgs());
 
         visible.Should().BeTrue("seleccionar texto dentro del panel no debe cerrar el drawer");
     }
 
     [Fact]
-    public void Mousedown_y_click_en_la_superposicion_si_cierra_el_drawer()
+    public async Task Mousedown_y_click_en_la_superposicion_si_cierra_el_drawer()
     {
         bool? valorNotificado = null;
         var cut = Render<Drawer>(parametros => parametros
@@ -64,13 +64,13 @@ public class DrawerTests : BunitContext
         // Un clic genuino fuera del panel: tanto el mousedown como el click
         // ocurren sobre la propia superposición, sin pasar por el panel.
         cut.Find(".drawer-superposicion").MouseDown(new MouseEventArgs());
-        cut.Find(".drawer-superposicion").Click(new MouseEventArgs());
+        await cut.Find(".drawer-superposicion").ClickAsync(new MouseEventArgs());
 
         valorNotificado.Should().BeFalse("un clic fuera del panel sí debe cerrar el drawer");
     }
 
     [Fact]
-    public void CerrarAlHacerClicFuera_en_false_ignora_el_clic_fuera()
+    public async Task CerrarAlHacerClicFuera_en_false_ignora_el_clic_fuera()
     {
         bool? valorNotificado = null;
         var cut = Render<Drawer>(parametros => parametros
@@ -84,7 +84,7 @@ public class DrawerTests : BunitContext
         // CerrarAlHacerClicFuera="@(_mensajeErrorFormulario is null && ...)")
         // ni siquiera un clic fuera genuino debe cerrar el drawer.
         cut.Find(".drawer-superposicion").MouseDown(new MouseEventArgs());
-        cut.Find(".drawer-superposicion").Click(new MouseEventArgs());
+        await cut.Find(".drawer-superposicion").ClickAsync(new MouseEventArgs());
 
         valorNotificado.Should().BeNull("CerrarAlHacerClicFuera=false debe ignorar cualquier clic fuera");
     }
@@ -94,7 +94,7 @@ public class DrawerTests : BunitContext
     /// prometía "Escape para cerrar overlays" y Drawer no lo implementaba.
     /// </summary>
     [Fact]
-    public void Escape_cierra_el_drawer_cuando_CerrarAlHacerClicFuera_es_true()
+    public async Task Escape_cierra_el_drawer_cuando_CerrarAlHacerClicFuera_es_true()
     {
         bool? valorNotificado = null;
         var cut = Render<Drawer>(parametros => parametros
@@ -103,13 +103,13 @@ public class DrawerTests : BunitContext
             .Add(p => p.Titulo, "Prueba")
             .AddChildContent("<p>Contenido</p>"));
 
-        cut.Find(".drawer-panel").KeyDown(new KeyboardEventArgs { Key = "Escape" });
+        await cut.Find(".drawer-panel").KeyDownAsync(new KeyboardEventArgs { Key = "Escape" });
 
         valorNotificado.Should().BeFalse();
     }
 
     [Fact]
-    public void Escape_no_cierra_el_drawer_con_trabajo_sin_guardar()
+    public async Task Escape_no_cierra_el_drawer_con_trabajo_sin_guardar()
     {
         bool? valorNotificado = null;
         var cut = Render<Drawer>(parametros => parametros
@@ -119,7 +119,7 @@ public class DrawerTests : BunitContext
             .Add(p => p.CerrarAlHacerClicFuera, false)
             .AddChildContent("<p>Contenido</p>"));
 
-        cut.Find(".drawer-panel").KeyDown(new KeyboardEventArgs { Key = "Escape" });
+        await cut.Find(".drawer-panel").KeyDownAsync(new KeyboardEventArgs { Key = "Escape" });
 
         valorNotificado.Should().BeNull();
     }

@@ -26,7 +26,7 @@ public class PlantillasRespuestaComposerTests : BunitContext
     [InlineData(6)]
     [InlineData(7)]
     [InlineData(8)]
-    public void Cada_plantilla_se_ofrece_y_su_seleccion_pide_aplicarla(int indice)
+    public async Task Cada_plantilla_se_ofrece_y_su_seleccion_pide_aplicarla(int indice)
     {
         var plantilla = PlantillasRespuestaPredefinidas.Crear(Guid.NewGuid())[indice];
         string? seleccionada = null;
@@ -34,7 +34,7 @@ public class PlantillasRespuestaComposerTests : BunitContext
             .Add(c => c.Macros, new[] { new MacroListaDto(plantilla.Id, null, null, plantilla.Titulo, plantilla.CuerpoHtml, plantilla.Version) })
             .Add(c => c.OnAplicarMacro, (string id) => seleccionada = id));
         cut.Find($"option[value='{plantilla.Id}']").TextContent.Should().Be(plantilla.Titulo);
-        cut.Find("select").Change(plantilla.Id.ToString());
+        await cut.Find("select").ChangeAsync(plantilla.Id.ToString());
         seleccionada.Should().Be(plantilla.Id.ToString());
     }
 
@@ -109,7 +109,7 @@ public class PlantillasRespuestaComposerTests : BunitContext
     }
 
     [Fact]
-    public void Las_variables_pendientes_se_resaltan_y_bloquean_boton_y_atajo()
+    public async Task Las_variables_pendientes_se_resaltan_y_bloquean_boton_y_atajo()
     {
         var envios = 0;
         var cut = Render<ComposerBar>(p => p.Add(c => c.Canal, CanalConversacion.Correo)
@@ -117,13 +117,13 @@ public class PlantillasRespuestaComposerTests : BunitContext
             .Add(c => c.OnEnviar, () => envios++));
         cut.FindAll("[role=alert] mark").Select(e => e.TextContent).Should().Equal("{{Empresa}}", "{{documentos pendientes}}");
         cut.Find(".composer-acciones button").HasAttribute("disabled").Should().BeTrue();
-        cut.Find(".composer-correo").KeyDown(new Microsoft.AspNetCore.Components.Web.KeyboardEventArgs { Key = "Enter", CtrlKey = true });
+        await cut.Find(".composer-correo").KeyDownAsync(new Microsoft.AspNetCore.Components.Web.KeyboardEventArgs { Key = "Enter", CtrlKey = true });
         envios.Should().Be(0);
 
         cut.Render(p => p.Add(c => c.Texto, "Hola Empresa Norte, falta el A1"));
         cut.FindAll("mark").Should().BeEmpty();
         cut.Find(".composer-acciones button").HasAttribute("disabled").Should().BeFalse();
-        cut.Find(".composer-correo").KeyDown(new Microsoft.AspNetCore.Components.Web.KeyboardEventArgs { Key = "Enter", CtrlKey = true });
+        await cut.Find(".composer-correo").KeyDownAsync(new Microsoft.AspNetCore.Components.Web.KeyboardEventArgs { Key = "Enter", CtrlKey = true });
         envios.Should().Be(1);
     }
 }

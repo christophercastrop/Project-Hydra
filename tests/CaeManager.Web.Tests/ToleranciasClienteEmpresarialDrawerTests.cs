@@ -133,8 +133,8 @@ public class ToleranciasClienteEmpresarialDrawerTests : BunitContext
         var guardado = false;
         var cut = Abrir(v => visible = v, () => guardado = true);
 
-        cut.FindAll("select")[1].Change("20");
-        await cut.InvokeAsync(() => Guardar(cut).Click());
+        await cut.FindAll("select")[1].ChangeAsync("20");
+        await cut.InvokeAsync(() => Guardar(cut).ClickAsync());
 
         mediador.Enviadas.OfType<EstablecerToleranciaClienteEmpresarialCommand>().Should().ContainSingle()
             .Which.Should().Be(new EstablecerToleranciaClienteEmpresarialCommand(ClienteEmpresarial, TipoSeguro, 20));
@@ -150,13 +150,14 @@ public class ToleranciasClienteEmpresarialDrawerTests : BunitContext
         var mediador = Registrar();
         var cut = Abrir();
 
-        cut.FindAll("select")[0].Change("personalizado");
+        await cut.FindAll("select")[0].ChangeAsync("personalizado");
         // El campo tiene rebote: sin perder el foco el valor no llega a la pantalla y el test pasaría por una razón falsa
         // (campo vacío = inválido). Blur lo entrega, como el clic real en «Guardar».
         var campo = cut.Find("input[type=number]");
-        campo.Input((TipoDocumentoCentro.ToleranciaMaximaDias + 1).ToString());
-        campo.Blur();
-        await cut.InvokeAsync(() => Guardar(cut).Click());
+        var tecleo = campo.InputAsync((TipoDocumentoCentro.ToleranciaMaximaDias + 1).ToString());
+        await campo.BlurAsync();
+        await tecleo;
+        await cut.InvokeAsync(() => Guardar(cut).ClickAsync());
 
         mediador.Enviadas.OfType<EstablecerToleranciaClienteEmpresarialCommand>().Should().BeEmpty(
             "la cota es la del comando; la pantalla no manda un valor que el servidor rechazaría");
@@ -173,8 +174,8 @@ public class ToleranciasClienteEmpresarialDrawerTests : BunitContext
         bool? visible = null;
         var cut = Abrir(v => visible = v);
 
-        cut.FindAll("select")[1].Change("5");
-        await cut.InvokeAsync(() => Guardar(cut).Click());
+        await cut.FindAll("select")[1].ChangeAsync("5");
+        await cut.InvokeAsync(() => Guardar(cut).ClickAsync());
 
         cut.Markup.Should().Contain("No tienes acceso a este Cliente.");
         visible.Should().BeNull("un guardado fallido no cierra el panel");
@@ -195,9 +196,9 @@ public class ToleranciasClienteEmpresarialDrawerTests : BunitContext
         });
         var cut = Abrir();
 
-        cut.FindAll("select")[0].Change("30");
-        cut.FindAll("select")[1].Change("15");
-        await cut.InvokeAsync(() => Guardar(cut).Click());
+        await cut.FindAll("select")[0].ChangeAsync("30");
+        await cut.FindAll("select")[1].ChangeAsync("15");
+        await cut.InvokeAsync(() => Guardar(cut).ClickAsync());
 
         cut.Markup.Should().Contain("No se pudo guardar el Seguro.");
         mediador.Enviadas.OfType<ObtenerToleranciasClienteEmpresarialQuery>().Should().ContainSingle("un fallo no recarga el formulario");
@@ -205,7 +206,7 @@ public class ToleranciasClienteEmpresarialDrawerTests : BunitContext
         cut.FindAll("select")[1].GetAttribute("value").Should().Be("15", "lo que se estaba editando se conserva");
 
         mediador.Resultado = Result.Exito();
-        await cut.InvokeAsync(() => Guardar(cut).Click());
+        await cut.InvokeAsync(() => Guardar(cut).ClickAsync());
 
         var enviadas = mediador.Enviadas.OfType<EstablecerToleranciaClienteEmpresarialCommand>().ToList();
         enviadas.Should().HaveCount(3, "primer intento: PRL y Seguro; reintento: solo el Seguro");

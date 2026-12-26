@@ -160,12 +160,12 @@ public class CentrosVacioPorFiltroTests : BunitContext
     /// dentro de la propia página.
     /// </summary>
     [Fact]
-    public void Quitar_los_filtros_limpia_los_dos_y_tambien_la_url()
+    public async Task Quitar_los_filtros_limpia_los_dos_y_tambien_la_url()
     {
         var cut = Renderizar(busqueda: "Zorrotzaurre", estado: nameof(EstadoCentro.Vencido));
         cut.Markup.Should().Contain("Ningún resultado con estos filtros", "es el punto de partida de este caso");
 
-        cut.Find(".estado-vacio button").Click();
+        await cut.Find(".estado-vacio button").ClickAsync();
 
         var uri = Services.GetRequiredService<NavigationManager>().Uri;
         uri.Should().NotContain("q=Zorrotzaurre").And.NotContain("estado=");

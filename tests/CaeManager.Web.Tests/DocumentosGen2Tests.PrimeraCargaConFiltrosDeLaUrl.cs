@@ -16,7 +16,7 @@ public partial class DocumentosGen2Tests
     /// carrera que Vehículos (#1621); aquí se retiene la consulta de filtros guardados para fijarla.
     /// </summary>
     [Fact]
-    public void Con_filtros_en_la_url_y_las_consultas_de_apoyo_en_vuelo_la_lista_nunca_se_pide_sin_filtro()
+    public async Task Con_filtros_en_la_url_y_las_consultas_de_apoyo_en_vuelo_la_lista_nunca_se_pide_sin_filtro()
     {
         var filtradoPorLaUrl = Documento("Certificado con filtro");
         var mediador = new MediadorControlado
@@ -28,7 +28,7 @@ public partial class DocumentosGen2Tests
 
         var (cut, _) = Renderizar(mediador,
             url: $"documentos?q=Salas&Estado=Vencido&Ambito=Trabajador&Tipo={TipoSeguroId}&orden=vencimiento-desc");
-        cut.InvokeAsync(() => apoyoLiberado.SetResult(Array.Empty<FiltroGuardadoDto>()));
+        await cut.InvokeAsync(() => apoyoLiberado.SetResult(Array.Empty<FiltroGuardadoDto>()));
 
         // Espera a que la lista pinte algo (con o sin filtro) para que el fallo sea del filtro y no de un tiempo agotado.
         cut.WaitForState(() => cut.Markup.Contains("Certificado ", StringComparison.Ordinal));

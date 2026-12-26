@@ -42,12 +42,12 @@ public partial class TrabajadoresListaGen2Tests
 
     [Theory]
     [MemberData(nameof(RolesDeEscritura))]
-    public void Con_escritura_cada_documento_pendiente_ofrece_un_unico_Gestionar(string rol)
+    public async Task Con_escritura_cada_documento_pendiente_ofrece_un_unico_Gestionar(string rol)
     {
         this.ConRolDeEscritura(rol);
         var cut = Renderizar(new MediatorFalso { Almacen = { ConIncidencias() } });
 
-        var detalle = AbrirIncidencias(cut);
+        var detalle = await AbrirIncidenciasAsync(cut);
 
         var lineas = detalle.QuerySelectorAll("li.documento-pendiente-trabajador");
         lineas.Should().HaveCount(2);
@@ -63,12 +63,12 @@ public partial class TrabajadoresListaGen2Tests
 
     [Theory]
     [MemberData(nameof(RolesDeLectura))]
-    public void Sin_escritura_el_desglose_se_ve_pero_no_ofrece_Gestionar(string rol)
+    public async Task Sin_escritura_el_desglose_se_ve_pero_no_ofrece_Gestionar(string rol)
     {
         this.ConRolDeEscritura(rol);
         var cut = Renderizar(new MediatorFalso { Almacen = { ConIncidencias() } });
 
-        var detalle = AbrirIncidencias(cut);
+        var detalle = await AbrirIncidenciasAsync(cut);
 
         detalle.QuerySelectorAll("li.documento-pendiente-trabajador").Should().HaveCount(2, "control positivo: los documentos se ven");
         detalle.QuerySelectorAll("li.documento-pendiente-trabajador .badge").Should().HaveCount(2);
@@ -84,14 +84,14 @@ public partial class TrabajadoresListaGen2Tests
     /// aparte debajo, sin segunda línea y sin más acción.
     /// </summary>
     [Fact]
-    public void La_fila_expandida_pinta_cada_documento_en_una_linea_con_nombre_pastilla_fecha_y_Gestionar()
+    public async Task La_fila_expandida_pinta_cada_documento_en_una_linea_con_nombre_pastilla_fecha_y_Gestionar()
     {
         var vencido = IncidenciaDe("Aptitud médica", EstadoDocumento.Vencido, -80);
         var porVencer = IncidenciaDe("Formación Art. 19", EstadoDocumento.Urgente, 5);
         var sinConfirmar = IncidenciaDe("Contrato de trabajo", EstadoDocumento.SinConfirmar);
         var cut = Renderizar(new MediatorFalso { Almacen = { ConDesglose(Trabajador("Javier", "Salas Moreno", estado: EstadoDocumento.Vencido), 6, 3, vencido, porVencer, sinConfirmar) } });
 
-        var detalle = AbrirIncidencias(cut);
+        var detalle = await AbrirIncidenciasAsync(cut);
 
         detalle.QuerySelectorAll("ul.documentos-pendientes-trabajador").Should().ContainSingle();
         var lineas = detalle.QuerySelectorAll("li.documento-pendiente-trabajador");
@@ -115,11 +115,11 @@ public partial class TrabajadoresListaGen2Tests
 
     /// <summary>Un «sin confirmar» que no es el contrato sigue diciendo «Falta la fecha de vencimiento» (maqueta, fila de Formación PRL).</summary>
     [Fact]
-    public void Un_sin_confirmar_que_no_es_el_contrato_pide_la_fecha_de_vencimiento()
+    public async Task Un_sin_confirmar_que_no_es_el_contrato_pide_la_fecha_de_vencimiento()
     {
         var cut = Renderizar(new MediatorFalso { Almacen = { ConDesglose(Trabajador("Javier", "Salas Moreno", estado: EstadoDocumento.SinConfirmar), 2, 0, IncidenciaDe("Formación PRL", EstadoDocumento.SinConfirmar)) } });
 
-        AbrirIncidencias(cut).QuerySelector(".documento-pendiente-detalle")!.TextContent.Trim().Should().Be("Falta la fecha de vencimiento");
+        (await AbrirIncidenciasAsync(cut)).QuerySelector(".documento-pendiente-detalle")!.TextContent.Trim().Should().Be("Falta la fecha de vencimiento");
     }
 
     /// <summary>
@@ -127,7 +127,7 @@ public partial class TrabajadoresListaGen2Tests
     /// </summary>
     [Theory]
     [MemberData(nameof(TodosLosRoles))]
-    public void El_texto_de_vigencia_de_cada_estado_no_depende_del_rol(string rol)
+    public async Task El_texto_de_vigencia_de_cada_estado_no_depende_del_rol(string rol)
     {
         this.ConRolDeEscritura(rol);
         var vencido = IncidenciaDe("Aptitud médica", EstadoDocumento.Vencido, -80);
@@ -135,7 +135,7 @@ public partial class TrabajadoresListaGen2Tests
         var sinConfirmar = IncidenciaDe("Formación PRL", EstadoDocumento.SinConfirmar);
         var cut = Renderizar(new MediatorFalso { Almacen = { ConDesglose(Trabajador("Javier", "Salas Moreno", estado: EstadoDocumento.Vencido), 6, 3, vencido, porVencer, sinConfirmar) } });
 
-        AbrirIncidencias(cut).QuerySelectorAll(".documento-pendiente-detalle").Select(d => d.TextContent.Trim()).Should().Equal(
+        (await AbrirIncidenciasAsync(cut)).QuerySelectorAll(".documento-pendiente-detalle").Select(d => d.TextContent.Trim()).Should().Equal(
             "Desde el " + vencido.FechaVencimiento!.Value.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture),
             "Caduca el " + porVencer.FechaVencimiento!.Value.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture),
             "Falta la fecha de vencimiento");
@@ -143,12 +143,12 @@ public partial class TrabajadoresListaGen2Tests
 
     [Theory]
     [MemberData(nameof(RolesDeLectura))]
-    public void Sin_escritura_la_fila_expandida_deja_la_linea_de_tres_celdas_sin_Gestionar(string rol)
+    public async Task Sin_escritura_la_fila_expandida_deja_la_linea_de_tres_celdas_sin_Gestionar(string rol)
     {
         this.ConRolDeEscritura(rol);
         var cut = Renderizar(new MediatorFalso { Almacen = { ConIncidencias() } });
 
-        foreach (var linea in AbrirIncidencias(cut).QuerySelectorAll("li.documento-pendiente-trabajador"))
+        foreach (var linea in (await AbrirIncidenciasAsync(cut)).QuerySelectorAll("li.documento-pendiente-trabajador"))
             linea.Children.Select(h => h.LocalName).Should().Equal("span", "span", "span");
     }
 
@@ -249,7 +249,7 @@ public partial class TrabajadoresListaGen2Tests
 
     [Theory]
     [MemberData(nameof(TodosLosRoles))]
-    public void Agrupar_por_Empresa_pone_una_cabecera_por_empleador_con_su_recuento_y_las_filas_debajo(string rol)
+    public async Task Agrupar_por_Empresa_pone_una_cabecera_por_empleador_con_su_recuento_y_las_filas_debajo(string rol)
     {
         this.ConRolDeEscritura(rol);
         var mediador = ConTresEmpresas();
@@ -261,7 +261,7 @@ public partial class TrabajadoresListaGen2Tests
         cabeceras.Select(c => c.QuerySelector(".grupo-lista-nombre")!.TextContent.Trim()).Should().Equal("Dexter Industrial S.A.", "Montajes Ebro S.L.");
         cabeceras.Select(c => c.QuerySelector(".grupo-lista-contador")!.TextContent.Trim()).Should().Equal("· 1", "· 2");
         FilasDeDatos(cut).Should().BeEmpty("los grupos nacen plegados: sus filas no se pintan");
-        cut.AbrirGrupos();
+        await cut.AbrirGruposAsync();
         FilasDeDatos(cut).Select(f => f.QuerySelector(".enlace-nombre-fila")!.TextContent.Trim())
             .Should().Equal("Bea Moreno", "Ana Alonso", "Carla Navas");
         UltimaConsulta(mediador).OrdenarPor.Should().Be(nameof(TrabajadorListaDto.EmpleadorNombre),
@@ -270,7 +270,7 @@ public partial class TrabajadoresListaGen2Tests
     }
 
     [Fact]
-    public void Agrupada_se_pide_una_sola_pagina_con_todas_las_filas_y_el_recuento_del_grupo_es_el_total()
+    public async Task Agrupada_se_pide_una_sola_pagina_con_todas_las_filas_y_el_recuento_del_grupo_es_el_total()
     {
         // Agrupada, la pantalla pide todas las filas filtradas: con 21 Trabajadores el grupo no se corta en dos páginas
         // y su recuento es el total de la Empresa, sin «en esta página».
@@ -281,7 +281,7 @@ public partial class TrabajadoresListaGen2Tests
 
         UltimaConsulta(mediador).TamanoPagina.Should().Be(AgrupacionDeLista.TamanoPaginaAgrupada);
         cut.Find("[data-grupo] .grupo-lista-contador").TextContent.Trim().Should().Be("· 21");
-        cut.AbrirGrupos();
+        await cut.AbrirGruposAsync();
         FilasDeDatos(cut).Should().HaveCount(21, "el grupo trae todas sus filas aunque el tamaño de página sea menor");
     }
 

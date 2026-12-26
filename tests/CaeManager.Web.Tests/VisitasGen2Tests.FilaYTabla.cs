@@ -46,14 +46,14 @@ public partial class VisitasGen2Tests
     [InlineData(NivelUrgenciaVisita.Urgente, "Urgente", true)]
     [InlineData(NivelUrgenciaVisita.EnCurso, "En curso", true)]
     [InlineData(NivelUrgenciaVisita.Normal, "Normal", false)]
-    public void La_urgencia_es_el_estado_de_la_fila_y_solo_lo_que_pide_atencion_lleva_pastilla(
+    public async Task La_urgencia_es_el_estado_de_la_fila_y_solo_lo_que_pide_atencion_lleva_pastilla(
         NivelUrgenciaVisita nivel, string rotulo, bool conPastilla)
     {
         var mediator = new MediatorVisitas { Visitas = { Visita("Centro Norte", urgencia: nivel) } };
         var cut = Renderizar(mediator);
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("Centro Norte"));
 
-        Fila(cut, "Centro Norte").QuerySelector(".visitas-expandir")!.Click();
+        await Fila(cut, "Centro Norte").QuerySelector(".visitas-expandir")!.ClickAsync();
         var estado = Fila(cut, "Centro Norte").NextElementSibling!.QuerySelector("[data-pieza=estado-operativo] .estado-fila")!;
         estado.TextContent.Trim().Should().Be(rotulo);
         estado.QuerySelectorAll(".badge").Should().HaveCount(conPastilla ? 1 : 0);

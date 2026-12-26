@@ -184,7 +184,7 @@ public class Piezas360CompartidasTests : BunitContext
     }
 
     [Fact]
-    public void El_enlace_de_la_banda_llama_a_su_accion()
+    public async Task El_enlace_de_la_banda_llama_a_su_accion()
     {
         var pulsado = 0;
         var cut = Render<BandaAccion>(p => p
@@ -193,7 +193,7 @@ public class Piezas360CompartidasTests : BunitContext
 
         var enlace = cut.Find("button.banda-accion-enlace");
         enlace.TextContent.Should().Be("Renovar ITV");
-        enlace.Click();
+        await enlace.ClickAsync();
 
         pulsado.Should().Be(1);
     }
@@ -237,7 +237,7 @@ public class Piezas360CompartidasTests : BunitContext
     }
 
     [Fact]
-    public void Marcar_un_estado_lo_suma_a_la_seleccion_y_volver_a_marcarlo_lo_quita()
+    public async Task Marcar_un_estado_lo_suma_a_la_seleccion_y_volver_a_marcarlo_lo_quita()
     {
         IReadOnlySet<string>? emitida = null;
         var cut = RenderFiltro(new HashSet<string> { "Vencido" }, s => emitida = s);
@@ -245,20 +245,20 @@ public class Piezas360CompartidasTests : BunitContext
         cut.FindAll("button").Select(b => b.GetAttribute("aria-pressed"))
             .Should().Equal("false", "true", "false", "false");
 
-        cut.FindAll("button")[2].Click();
+        await cut.FindAll("button")[2].ClickAsync();
         emitida.Should().BeEquivalentTo(["Vencido", "PorVencer"]);
 
-        cut.FindAll("button")[1].Click();
+        await cut.FindAll("button")[1].ClickAsync();
         emitida.Should().BeEmpty();
     }
 
     [Fact]
-    public void Todos_borra_la_seleccion()
+    public async Task Todos_borra_la_seleccion()
     {
         IReadOnlySet<string>? emitida = null;
         var cut = RenderFiltro(new HashSet<string> { "Vencido", "Vigente" }, s => emitida = s);
 
-        cut.FindAll("button")[0].Click();
+        await cut.FindAll("button")[0].ClickAsync();
 
         emitida.Should().NotBeNull().And.BeEmpty();
     }
@@ -291,7 +291,7 @@ public class Piezas360CompartidasTests : BunitContext
     }
 
     [Fact]
-    public void En_rejilla_el_boton_360_va_al_final_de_la_columna_de_acciones()
+    public async Task En_rejilla_el_boton_360_va_al_final_de_la_columna_de_acciones()
     {
         var abiertos = 0;
         var cut = Render<FilaRelacion>(p => p
@@ -302,7 +302,7 @@ public class Piezas360CompartidasTests : BunitContext
         var acciones = cut.Find(".fila-relacion-acciones");
         acciones.Children.Select(c => string.IsNullOrEmpty(c.Id) ? c.ClassName : c.Id).Should().Equal("renovar", "boton-360");
 
-        cut.Find("button.boton-360").Click();
+        await cut.Find("button.boton-360").ClickAsync();
         abiertos.Should().Be(1);
     }
 
@@ -345,7 +345,7 @@ public class Piezas360CompartidasTests : BunitContext
     }
 
     [Fact]
-    public void La_fila_desplegable_avisa_con_aria_expanded_y_solo_pinta_el_bloque_desplegada()
+    public async Task La_fila_desplegable_avisa_con_aria_expanded_y_solo_pinta_el_bloque_desplegada()
     {
         bool? pedido = null;
         var cut = Render<FilaRelacion>(p => p
@@ -359,7 +359,7 @@ public class Piezas360CompartidasTests : BunitContext
         boton.GetAttribute("aria-label").Should().Be("Desplegar Reconocimiento médico");
         cut.FindAll(".fila-relacion-desplegado").Should().BeEmpty();
 
-        boton.Click();
+        await boton.ClickAsync();
         pedido.Should().BeTrue();
 
         cut.Render(p => p.Add(x => x.Desplegada, true));

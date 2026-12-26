@@ -20,7 +20,7 @@ public partial class Centro360Gen2Tests
     /// se enteraba solo al recargar. Ahora el panel avisa por <see cref="ContextWorkspaceService.OnEntidadGuardada"/>.
     /// </summary>
     [Fact]
-    public void Requisitos_se_recarga_cuando_el_panel_guarda_un_requisito_de_este_Centro()
+    public async Task Requisitos_se_recarga_cuando_el_panel_guarda_un_requisito_de_este_Centro()
     {
         var id = Guid.NewGuid();
         var tipo = Guid.NewGuid();
@@ -35,7 +35,7 @@ public partial class Centro360Gen2Tests
 
         // El panel guarda (en la base ya no bloquea) y avisa.
         mediador.Requisitos[id] = [RequisitoDeFormacion(tipo, bloquea: false)];
-        cut.InvokeAsync(() => Services.GetRequiredService<ContextWorkspaceService>()
+        await cut.InvokeAsync(() => Services.GetRequiredService<ContextWorkspaceService>()
             .NotificarEntidadGuardada(EntidadWorkspace.Centro, id));
 
         cut.WaitForAssertion(() => cut.Find(".centro-requisito [data-estado]").TextContent.Should().Contain("No bloquea el acceso"));
@@ -45,7 +45,7 @@ public partial class Centro360Gen2Tests
     }
 
     [Fact]
-    public void Requisitos_no_se_recarga_cuando_el_aviso_es_de_otro_Centro_ni_de_otra_entidad()
+    public async Task Requisitos_no_se_recarga_cuando_el_aviso_es_de_otro_Centro_ni_de_otra_entidad()
     {
         var id = Guid.NewGuid();
         var mediador = Registrar(new MediatorFalso());
@@ -55,7 +55,7 @@ public partial class Centro360Gen2Tests
         var cut = Renderizar(id);
         var consultas = mediador.Enviadas.Count;
 
-        cut.InvokeAsync(() =>
+        await cut.InvokeAsync(() =>
         {
             var servicio = Services.GetRequiredService<ContextWorkspaceService>();
             servicio.NotificarEntidadGuardada(EntidadWorkspace.Centro, Guid.NewGuid());

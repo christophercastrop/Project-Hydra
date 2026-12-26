@@ -31,36 +31,36 @@ public partial class Trabajador360Gen2Tests
         return (id, mediador, centro);
     }
 
-    private static void AbrirCentroYSusDocumentos(IRenderedComponent<TrabajadorDetalle> cut)
+    private static async Task AbrirCentroYSusDocumentosAsync(IRenderedComponent<TrabajadorDetalle> cut)
     {
-        cut.FindAll("[role=tab]").Single(t => t.FirstChild!.TextContent.Trim() is "Centros" or "Centres").Click();
-        cut.Find(".trabajador360-centros .fila-relacion-desplegar").Click();
+        await cut.FindAll("[role=tab]").Single(t => t.FirstChild!.TextContent.Trim() is "Centros" or "Centres").ClickAsync();
+        await cut.Find(".trabajador360-centros .fila-relacion-desplegar").ClickAsync();
     }
 
     [Fact]
-    public void La_ficha_dice_el_fin_de_tolerancia_del_Centro_con_el_texto_de_las_pantallas_del_Centro()
+    public async Task La_ficha_dice_el_fin_de_tolerancia_del_Centro_con_el_texto_de_las_pantallas_del_Centro()
     {
         var (id, _, _) = ConBloqueo(SituacionDeRequisitoBloqueante.Vencido, EstadoDocumento.Vencido, 15, new DateOnly(2026, 9, 2));
 
         var cut = Renderizar(id);
-        AbrirCentroYSusDocumentos(cut);
+        await AbrirCentroYSusDocumentosAsync(cut);
 
         cut.Find(".trabajador360-bloqueo-acceso").TextContent.Should().Be("venció el 02/09/2026 y la tolerancia (15 d) terminó");
     }
 
     [Fact]
-    public void La_ficha_dice_que_el_documento_esta_sin_subir_a_la_plataforma_del_Centro()
+    public async Task La_ficha_dice_que_el_documento_esta_sin_subir_a_la_plataforma_del_Centro()
     {
         var (id, _, _) = ConBloqueo(SituacionDeRequisitoBloqueante.PendienteDeSubirAPlataforma, EstadoDocumento.Vigente, 0, null);
 
         var cut = Renderizar(id);
-        AbrirCentroYSusDocumentos(cut);
+        await AbrirCentroYSusDocumentosAsync(cut);
 
         cut.Find(".trabajador360-bloqueo-acceso").TextContent.Should().Be("sin subir a la plataforma del Centro");
     }
 
     [Fact]
-    public void La_ficha_dice_el_bloqueo_en_catalan_con_el_texto_de_las_pantallas_del_Centro()
+    public async Task La_ficha_dice_el_bloqueo_en_catalan_con_el_texto_de_las_pantallas_del_Centro()
     {
         var anterior = CultureInfo.CurrentUICulture;
         try
@@ -69,7 +69,7 @@ public partial class Trabajador360Gen2Tests
             var (id, _, _) = ConBloqueo(SituacionDeRequisitoBloqueante.Vencido, EstadoDocumento.Vencido, 15, new DateOnly(2026, 9, 2));
 
             var cut = Renderizar(id);
-            AbrirCentroYSusDocumentos(cut);
+            await AbrirCentroYSusDocumentosAsync(cut);
 
             cut.Find(".trabajador360-bloqueo-acceso").TextContent.Should().Be("va vèncer el 02/09/2026 i la tolerància (15 d) ha acabat");
         }
@@ -85,7 +85,7 @@ public partial class Trabajador360Gen2Tests
             Ambito: ambito, Situacion: SituacionDeRequisitoBloqueante.PendienteDeSubirAPlataforma);
 
     [Fact]
-    public void Solo_se_pinta_el_bloqueo_de_este_Trabajador_en_este_Centro_para_este_Tipo_y_ambito_Trabajador()
+    public async Task Solo_se_pinta_el_bloqueo_de_este_Trabajador_en_este_Centro_para_este_Tipo_y_ambito_Trabajador()
     {
         var (id, mediador, centro) = ConBloqueo(SituacionDeRequisitoBloqueante.Ausente, EstadoDocumento.Faltante, 0, null);
         var tipo = centro.Documentos[0].TipoDocumentoId;
@@ -97,7 +97,7 @@ public partial class Trabajador360Gen2Tests
         mediador.Bloqueos.Add(BloqueoAjeno(centro.CentroId, id, tipo, AmbitoAplicacion.Empresa));
 
         var cut = Renderizar(id);
-        AbrirCentroYSusDocumentos(cut);
+        await AbrirCentroYSusDocumentosAsync(cut);
 
         cut.FindAll(".trabajador360-bloqueo-acceso").Should().BeEmpty();
     }
@@ -113,20 +113,20 @@ public partial class Trabajador360Gen2Tests
     }
 
     [Fact]
-    public void Si_la_consulta_de_bloqueos_falla_la_ficha_se_pinta_igual_sin_esa_linea()
+    public async Task Si_la_consulta_de_bloqueos_falla_la_ficha_se_pinta_igual_sin_esa_linea()
     {
         var (id, mediador, _) = ConBloqueo(SituacionDeRequisitoBloqueante.Vencido, EstadoDocumento.Vencido, 15, new DateOnly(2026, 9, 2));
         mediador.FallarBloqueos = true;
 
         var cut = Renderizar(id);
-        AbrirCentroYSusDocumentos(cut);
+        await AbrirCentroYSusDocumentosAsync(cut);
 
         cut.Markup.Should().Contain("Formación PRL");
         cut.FindAll(".trabajador360-bloqueo-acceso").Should().BeEmpty();
     }
 
     [Fact]
-    public void Un_documento_que_no_bloquea_en_ese_Centro_no_lleva_texto_de_bloqueo()
+    public async Task Un_documento_que_no_bloquea_en_ese_Centro_no_lleva_texto_de_bloqueo()
     {
         var id = Guid.NewGuid();
         var mediador = Registrar(new MediatorFalso());
@@ -134,7 +134,7 @@ public partial class Trabajador360Gen2Tests
         mediador.Centros[id] = [Centro("Centro Norte", "Refrielectric S.A.", EstadoDocumento.Vigente, Documento("Formación PRL", EstadoDocumento.Vigente))];
 
         var cut = Renderizar(id);
-        AbrirCentroYSusDocumentos(cut);
+        await AbrirCentroYSusDocumentosAsync(cut);
 
         cut.FindAll(".trabajador360-bloqueo-acceso").Should().BeEmpty();
     }

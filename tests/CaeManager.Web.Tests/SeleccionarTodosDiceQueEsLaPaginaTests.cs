@@ -87,7 +87,7 @@ public class SeleccionarTodosDiceQueEsLaPaginaTests : BunitContext
     private static EmpresaListaDto Empresa(string razonSocial) =>
         new(Guid.NewGuid(), razonSocial, "B-48.220.917", DateTime.UtcNow);
 
-    private IRenderedComponent<Empresas> Renderizar(int totalFiltrado, params EmpresaListaDto[] pagina)
+    private async Task<IRenderedComponent<Empresas>> RenderizarAsync(int totalFiltrado, params EmpresaListaDto[] pagina)
     {
         Services.AddScoped<IMediator>(_ => new MediatorPorTipo { Pagina = pagina, TotalFiltrado = totalFiltrado });
         Services.AddScoped<ToastService>();
@@ -103,14 +103,14 @@ public class SeleccionarTodosDiceQueEsLaPaginaTests : BunitContext
 
         // La casilla solo existe con la selección múltiple encendida.
         // Rediseño de listados, fase 1: el conmutador es el icono ☑ de la cabecera, con el mismo nombre accesible.
-        cut.FindAll("button").First(b => b.GetAttribute("aria-label") == "Selección múltiple").Click();
+        await cut.FindAll("button").First(b => b.GetAttribute("aria-label") == "Selección múltiple").ClickAsync();
         return cut;
     }
 
     [Fact]
-    public void La_casilla_no_promete_seleccionar_todos()
+    public async Task La_casilla_no_promete_seleccionar_todos()
     {
-        var cut = Renderizar(totalFiltrado: 2, Empresa("Montajes Ebro S.L."), Empresa("Aislamientos Nervión S.L."));
+        var cut = await RenderizarAsync(totalFiltrado: 2, Empresa("Montajes Ebro S.L."), Empresa("Aislamientos Nervión S.L."));
 
         cut.Markup.Should().Contain("Seleccionar los de esta página");
         cut.Markup.Should().NotContain("Seleccionar todos",
@@ -119,18 +119,18 @@ public class SeleccionarTodosDiceQueEsLaPaginaTests : BunitContext
     }
 
     [Fact]
-    public void Con_mas_coincidencias_que_las_de_la_pagina_dice_cuantas_hay_en_total()
+    public async Task Con_mas_coincidencias_que_las_de_la_pagina_dice_cuantas_hay_en_total()
     {
-        var cut = Renderizar(totalFiltrado: 137, Empresa("Montajes Ebro S.L."), Empresa("Aislamientos Nervión S.L."));
+        var cut = await RenderizarAsync(totalFiltrado: 137, Empresa("Montajes Ebro S.L."), Empresa("Aislamientos Nervión S.L."));
 
         cut.Markup.Should().Contain("137 en total con estos filtros",
             "sin el total, nada indica que la selección se queda corta");
     }
 
     [Fact]
-    public void Cuando_la_pagina_ya_es_todo_no_se_dice_ningun_total()
+    public async Task Cuando_la_pagina_ya_es_todo_no_se_dice_ningun_total()
     {
-        var cut = Renderizar(totalFiltrado: 2, Empresa("Montajes Ebro S.L."), Empresa("Aislamientos Nervión S.L."));
+        var cut = await RenderizarAsync(totalFiltrado: 2, Empresa("Montajes Ebro S.L."), Empresa("Aislamientos Nervión S.L."));
 
         cut.Markup.Should().NotContain("en total con estos filtros",
             "con todo en una página el aviso sobraría, y un aviso que sobra se aprende a ignorar");

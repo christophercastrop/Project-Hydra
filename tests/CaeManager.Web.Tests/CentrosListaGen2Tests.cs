@@ -369,7 +369,7 @@ public partial class CentrosListaGen2Tests : BunitContext
     /// entra en el bloque de la Empresa del Centro, que lo enseñaría como suyo. Los dos documentos son del mismo tipo.
     /// </summary>
     [Fact]
-    public void El_vencido_de_otra_Empresa_esta_en_la_ventana_del_motivo_y_no_en_el_bloque_de_la_Empresa_del_Centro()
+    public async Task El_vencido_de_otra_Empresa_esta_en_la_ventana_del_motivo_y_no_en_el_bloque_de_la_Empresa_del_Centro()
     {
         var tipoId = Guid.NewGuid();
         var delCentro = new IncidenciaCentroDto(
@@ -384,7 +384,7 @@ public partial class CentrosListaGen2Tests : BunitContext
         cut.FindAll(".ranura-recuento button.ventana-contexto-elemento").Select(b => b.TextContent.Trim())
             .Should().Equal("Seguro RC — Empresa", "Seguro RC — Subcontrata Demo SL");
 
-        cut.Find(".boton-expandir-fila").Click();
+        await cut.Find(".boton-expandir-fila").ClickAsync();
 
         cut.FindComponent<Bunit.TestDoubles.Stub<AcordeonAsignacionesCentro>>().Instance
             .Parameters.Get(x => x.IncidenciasEmpresa).Should().Equal(delCentro);
@@ -396,7 +396,7 @@ public partial class CentrosListaGen2Tests : BunitContext
     /// montado hasta que el usuario lo pide.
     /// </summary>
     [Fact]
-    public void Con_un_unico_Centro_con_incidencias_la_lista_carga_contraida()
+    public async Task Con_un_unico_Centro_con_incidencias_la_lista_carga_contraida()
     {
         var cut = Renderizar(CentroConIncidencias("Plataforma logística de Illescas"));
 
@@ -404,7 +404,7 @@ public partial class CentrosListaGen2Tests : BunitContext
         cut.FindAll(".tarjeta-fila-acordeon-contenido").Should().BeEmpty("el detalle del Centro solo se monta al desplegar la fila");
         cut.Find("button[data-keytip=E]").TextContent.Trim().Should().Be("Expandir todo");
 
-        cut.Find(".boton-expandir-fila").Click();
+        await cut.Find(".boton-expandir-fila").ClickAsync();
 
         cut.FindAll(".tarjeta-fila-acordeon-contenido").Should().ContainSingle("el chevron sí lo despliega");
         cut.Find("button[data-keytip=E]").TextContent.Trim().Should().Be("Contraer todo");

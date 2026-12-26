@@ -98,7 +98,7 @@ public class GestorCaeClienteTests : BunitContext
 
         Botones(cut).Should().Equal(["Desasignarme"], "no soy el principal: no doy acceso; sí suelto mi apoyo");
         var lecturasAntes = _mediador.Enviadas.OfType<ObtenerPersonasConCarteraQuery>().Count();
-        await cut.InvokeAsync(() => cut.Find("[data-desasignarme-cabecera]").Click());
+        await cut.InvokeAsync(() => cut.Find("[data-desasignarme-cabecera]").ClickAsync());
         _mediador.Enviadas.OfType<DesasignarmeDeApoyoCommand>().Should().BeEmpty("primero pregunta");
         var dialogo = cut.FindComponents<DialogoConfirmacion>().Single(d => d.Instance.Visible);
         dialogo.Instance.Titulo.Should().NotBeNullOrWhiteSpace();

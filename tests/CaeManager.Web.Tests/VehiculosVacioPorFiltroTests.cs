@@ -135,13 +135,13 @@ public partial class VehiculosVacioPorFiltroTests : BunitContext
     }
 
     [Fact]
-    public void Quitar_los_filtros_borra_tambien_el_empleador_de_la_url()
+    public async Task Quitar_los_filtros_borra_tambien_el_empleador_de_la_url()
     {
         _consultaExtra = $"empresa={EmpresaId}";
         var (cut, mediador) = RenderizarConMediador();
         cut.Markup.Should().Contain("Quitar los filtros", "con la Empresa en la URL el vacío es «con estos filtros»");
 
-        cut.Find(".estado-vacio button").Click();
+        await cut.Find(".estado-vacio button").ClickAsync();
 
         Services.GetRequiredService<NavigationManager>().Uri.Should().NotContain("empresa=",
             "OnParametersSet la repondría desde la URL en la siguiente pasada de parámetros");
@@ -228,12 +228,12 @@ public partial class VehiculosVacioPorFiltroTests : BunitContext
     }
 
     [Fact]
-    public void Quitar_los_filtros_devuelve_la_lista_completa()
+    public async Task Quitar_los_filtros_devuelve_la_lista_completa()
     {
         var cut = Renderizar(busqueda: "1234-ABC");
         cut.Markup.Should().Contain("Ningún vehículo con estos filtros", "es el punto de partida de este caso");
 
-        cut.Find(".estado-vacio button").Click();
+        await cut.Find(".estado-vacio button").ClickAsync();
 
         cut.Markup.Should().NotContain("Ningún vehículo con estos filtros");
         cut.Markup.Should().Contain("Todavía no hay vehículos",
@@ -297,12 +297,12 @@ public partial class VehiculosVacioPorFiltroTests : BunitContext
     /// cuenta es lo que pide la página y no una repetición de QuickGrid.
     /// </summary>
     [Fact]
-    public void Cambiar_el_tamano_de_pagina_hace_una_sola_consulta()
+    public async Task Cambiar_el_tamano_de_pagina_hace_una_sola_consulta()
     {
         var (cut, mediador) = RenderizarConMediador(vehiculos: Enumerable.Range(1, 21)
             .Select(i => new VehiculoListaDto(Guid.NewGuid(), "Vehículo " + i, "Transit", "Placa " + i, "Montajes Ebro S.L.")).ToArray());
         var consultasAntes = ConsultasDeLista(mediador);
-        cut.FindAll(".paginador-opciones-tamano button").Single(b => b.TextContent.Trim() == "50").Click();
+        await cut.FindAll(".paginador-opciones-tamano button").Single(b => b.TextContent.Trim() == "50").ClickAsync();
         mediador.Enviadas.OfType<ObtenerVehiculosQuery>().Last().TamanoPagina.Should().Be(50);
         (ConsultasDeLista(mediador) - consultasAntes).Should().Be(1,
             "avisar a la paginación y refrescar la rejilla son dos formas de pedir lo mismo");

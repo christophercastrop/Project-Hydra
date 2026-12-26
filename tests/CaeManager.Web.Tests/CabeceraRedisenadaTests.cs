@@ -196,7 +196,7 @@ public class CabeceraRedisenadaTests : BunitContext
     }
 
     [Fact]
-    public void El_chip_muestra_la_vista_de_demo_activa_y_abre_y_cierra_su_panel()
+    public async Task El_chip_muestra_la_vista_de_demo_activa_y_abre_y_cierra_su_panel()
     {
         Autenticar(Roles.Consulta);
         RegistrarVistaDemo(disponible: true, new VistaDemoEfectiva(VistaDemo.GestorCae, Marta));
@@ -207,25 +207,25 @@ public class CabeceraRedisenadaTests : BunitContext
         cut.FindAll("form").Should().ContainSingle(f => f.GetAttribute("action") == "/cuenta/vista-demo");
         cut.Find("#panel-vistas-tecnicas").ClassList.Should().NotContain("abierto");
 
-        cut.Find("button.vistas-chip").Click();
+        await cut.Find("button.vistas-chip").ClickAsync();
         cut.Find("button.vistas-chip").GetAttribute("aria-expanded").Should().Be("true");
         cut.Find("#panel-vistas-tecnicas").ClassList.Should().Contain("abierto");
 
-        cut.Find(".panel-desplegable")
-            .KeyDown(new KeyboardEventArgs { Key = "Escape" });
+        await cut.Find(".panel-desplegable")
+            .KeyDownAsync(new KeyboardEventArgs { Key = "Escape" });
         cut.Find("button.vistas-chip").GetAttribute("aria-expanded").Should().Be("false", "Esc cierra el panel");
     }
 
     [Fact]
-    public void El_velo_de_fuera_cierra_el_panel_del_chip()
+    public async Task El_velo_de_fuera_cierra_el_panel_del_chip()
     {
         Autenticar(Roles.Consulta);
         RegistrarVistaDemo(disponible: true);
 
         var cut = Render<VistasTecnicas>();
-        cut.Find("button.vistas-chip").Click();
+        await cut.Find("button.vistas-chip").ClickAsync();
 
-        cut.Find(".panel-desplegable-velo").Click();
+        await cut.Find(".panel-desplegable-velo").ClickAsync();
 
         cut.Find("button.vistas-chip").GetAttribute("aria-expanded").Should().Be("false");
         cut.FindAll(".panel-desplegable-velo").Should().BeEmpty();
@@ -597,13 +597,13 @@ public class CabeceraRedisenadaTests : BunitContext
     }
 
     [Fact]
-    public void El_Actor_de_Plataforma_marca_revisado_y_se_envia_el_Command_de_ese_aviso()
+    public async Task El_Actor_de_Plataforma_marca_revisado_y_se_envia_el_Command_de_ese_aviso()
     {
         var aviso = Normativa(revisado: false);
         var mediador = RegistrarCampana(normativa: [aviso], esActorPlataforma: true);
         var cut = Render<CampanaAvisos>();
 
-        cut.Find("[data-aviso^=normativa] button").Click();
+        await cut.Find("[data-aviso^=normativa] button").ClickAsync();
 
         mediador.Enviadas.OfType<MarcarAvisoRevisionNormativaRevisadoCommand>().Should().ContainSingle()
             .Which.Should().Be(new MarcarAvisoRevisionNormativaRevisadoCommand(aviso.Id, null));
@@ -621,13 +621,13 @@ public class CabeceraRedisenadaTests : BunitContext
     }
 
     [Fact]
-    public void Aceptar_envia_el_Command_de_esa_solicitud_avisa_y_recarga()
+    public async Task Aceptar_envia_el_Command_de_esa_solicitud_avisa_y_recarga()
     {
         var solicitud = SolicitudDe("Marta", "Empresa Norte");
         var mediador = RegistrarCampana(esCoordinadorCae: true, solicitudes: [solicitud]);
         var cut = Render<CampanaAvisos>();
 
-        cut.Find($"[data-aviso='cartera:{solicitud.Id}'] button").Click();
+        await cut.Find($"[data-aviso='cartera:{solicitud.Id}'] button").ClickAsync();
 
         mediador.Enviadas.OfType<AceptarSolicitudIncorporacionCarteraCommand>().Should().ContainSingle()
             .Which.Should().Be(new AceptarSolicitudIncorporacionCarteraCommand(solicitud.Id));
@@ -636,32 +636,32 @@ public class CabeceraRedisenadaTests : BunitContext
     }
 
     [Fact]
-    public void Rechazar_pide_confirmacion_y_cancelar_no_envia_el_Command()
+    public async Task Rechazar_pide_confirmacion_y_cancelar_no_envia_el_Command()
     {
         var solicitud = SolicitudDe("Marta", "Empresa Norte");
         var mediador = RegistrarCampana(esCoordinadorCae: true, solicitudes: [solicitud]);
         var cut = Render<CampanaAvisos>();
 
-        cut.FindAll($"[data-aviso='cartera:{solicitud.Id}'] button").Single(b => b.TextContent.Trim() == "Rechazar").Click();
+        await cut.FindAll($"[data-aviso='cartera:{solicitud.Id}'] button").Single(b => b.TextContent.Trim() == "Rechazar").ClickAsync();
 
         mediador.Enviadas.OfType<RechazarSolicitudIncorporacionCarteraCommand>().Should().BeEmpty("se confirma antes de enviar");
         cut.FindAll(".modal-pie button").Select(b => b.TextContent.Trim()).Should().Contain("Rechazar", "control positivo: el diálogo se abrió");
 
-        cut.FindAll(".modal-pie button").Single(b => b.TextContent.Trim() == "Cancelar").Click();
+        await cut.FindAll(".modal-pie button").Single(b => b.TextContent.Trim() == "Cancelar").ClickAsync();
 
         mediador.Enviadas.OfType<RechazarSolicitudIncorporacionCarteraCommand>().Should().BeEmpty();
         cut.FindAll(".modal-pie").Should().BeEmpty();
     }
 
     [Fact]
-    public void Rechazar_y_confirmar_envia_el_Command_de_esa_solicitud()
+    public async Task Rechazar_y_confirmar_envia_el_Command_de_esa_solicitud()
     {
         var solicitud = SolicitudDe("Marta", "Empresa Norte");
         var mediador = RegistrarCampana(esCoordinadorCae: true, solicitudes: [solicitud]);
         var cut = Render<CampanaAvisos>();
 
-        cut.FindAll($"[data-aviso='cartera:{solicitud.Id}'] button").Single(b => b.TextContent.Trim() == "Rechazar").Click();
-        cut.FindAll(".modal-pie button").Single(b => b.TextContent.Trim() == "Rechazar").Click();
+        await cut.FindAll($"[data-aviso='cartera:{solicitud.Id}'] button").Single(b => b.TextContent.Trim() == "Rechazar").ClickAsync();
+        await cut.FindAll(".modal-pie button").Single(b => b.TextContent.Trim() == "Rechazar").ClickAsync();
 
         mediador.Enviadas.OfType<RechazarSolicitudIncorporacionCarteraCommand>().Should().ContainSingle()
             .Which.Should().Be(new RechazarSolicitudIncorporacionCarteraCommand(solicitud.Id));
@@ -669,20 +669,20 @@ public class CabeceraRedisenadaTests : BunitContext
     }
 
     [Fact]
-    public void Si_otro_Coordinador_CAE_ya_la_resolvio_se_explica_con_un_toast_de_error()
+    public async Task Si_otro_Coordinador_CAE_ya_la_resolvio_se_explica_con_un_toast_de_error()
     {
         var solicitud = SolicitudDe("Marta", "Empresa Norte");
         RegistrarCampana(esCoordinadorCae: true, solicitudes: [solicitud],
             resultadoDeComandos: Result.Fallo(ErroresSolicitudCartera.YaResuelta));
         var cut = Render<CampanaAvisos>();
 
-        cut.Find($"[data-aviso='cartera:{solicitud.Id}'] button").Click();
+        await cut.Find($"[data-aviso='cartera:{solicitud.Id}'] button").ClickAsync();
 
         Toasts.Mensajes.Should().ContainSingle(t => t.Tono == TonoToast.Error);
     }
 
     [Fact]
-    public void Una_notificacion_con_destino_navega_a_el_y_una_sin_destino_no_navega()
+    public async Task Una_notificacion_con_destino_navega_a_el_y_una_sin_destino_no_navega()
     {
         var conDestino = new NotificacionDto(Guid.NewGuid(), "Con destino", "m", "/documentos", null);
         var sinDestino = new NotificacionDto(Guid.NewGuid(), "Sin destino", "m", null, null);
@@ -691,10 +691,10 @@ public class CabeceraRedisenadaTests : BunitContext
         var navegacion = Services.GetRequiredService<NavigationManager>();
         var inicio = navegacion.Uri;
 
-        cut.FindAll("button.campana-item").Single(b => b.TextContent.Contains("Sin destino")).Click();
+        await cut.FindAll("button.campana-item").Single(b => b.TextContent.Contains("Sin destino")).ClickAsync();
         navegacion.Uri.Should().Be(inicio, "sin UrlAccion solo se marca leída");
 
-        cut.FindAll("button.campana-item").Single(b => b.TextContent.Contains("Con destino")).Click();
+        await cut.FindAll("button.campana-item").Single(b => b.TextContent.Contains("Con destino")).ClickAsync();
         navegacion.Uri.Should().EndWith("/documentos");
     }
 
@@ -710,13 +710,13 @@ public class CabeceraRedisenadaTests : BunitContext
     }
 
     [Fact]
-    public void Si_el_Command_de_marcar_revisado_falla_se_avisa_con_un_toast_de_error()
+    public async Task Si_el_Command_de_marcar_revisado_falla_se_avisa_con_un_toast_de_error()
     {
         RegistrarCampana(normativa: [Normativa(revisado: false)], esActorPlataforma: true,
             resultadoDeComandos: Result.Fallo(ErroresSolicitudCartera.SinPermiso));
         var cut = Render<CampanaAvisos>();
 
-        cut.Find("[data-aviso^=normativa] button").Click();
+        await cut.Find("[data-aviso^=normativa] button").ClickAsync();
 
         Toasts.Mensajes.Should().ContainSingle(t => t.Tono == TonoToast.Error);
     }
@@ -732,7 +732,7 @@ public class CabeceraRedisenadaTests : BunitContext
     }
 
     [Fact]
-    public void Tras_aceptar_la_solicitud_resuelta_desaparece_de_la_campana()
+    public async Task Tras_aceptar_la_solicitud_resuelta_desaparece_de_la_campana()
     {
         var solicitud = SolicitudDe("Marta", "Empresa Norte");
         var pendientes = new List<SolicitudIncorporacionCarteraDto> { solicitud };
@@ -758,14 +758,14 @@ public class CabeceraRedisenadaTests : BunitContext
         var cut = Render<CampanaAvisos>();
         cut.FindAll("[data-aviso^=cartera]").Should().ContainSingle("control positivo");
 
-        cut.Find($"[data-aviso='cartera:{solicitud.Id}'] button").Click();
+        await cut.Find($"[data-aviso='cartera:{solicitud.Id}'] button").ClickAsync();
 
         cut.FindAll("[data-aviso^=cartera]").Should().BeEmpty();
         cut.FindAll("[data-testid=campana-contador]").Should().BeEmpty();
     }
 
     [Fact]
-    public void El_toast_de_la_resolucion_sale_aunque_falle_la_recarga_posterior()
+    public async Task El_toast_de_la_resolucion_sale_aunque_falle_la_recarga_posterior()
     {
         var solicitud = SolicitudDe("Marta", "Empresa Norte");
         var resuelta = false;
@@ -792,7 +792,7 @@ public class CabeceraRedisenadaTests : BunitContext
         SetRendererInfo(new RendererInfo("Server", isInteractive: true));
         var cut = Render<CampanaAvisos>();
 
-        cut.Find($"[data-aviso='cartera:{solicitud.Id}'] button").Click();
+        await cut.Find($"[data-aviso='cartera:{solicitud.Id}'] button").ClickAsync();
 
         Toasts.Mensajes.Should().ContainSingle(t => t.Tono == TonoToast.Exito, "la solicitud ya se aceptó antes de la recarga rota");
     }
@@ -905,28 +905,28 @@ public class CabeceraRedisenadaTests : BunitContext
     }
 
     [Fact]
-    public void Una_notificacion_se_marca_leida_al_abrirla_y_baja_el_contador()
+    public async Task Una_notificacion_se_marca_leida_al_abrirla_y_baja_el_contador()
     {
         var notificacion = Notificacion("Aptitud médica vencida");
         var mediador = RegistrarCampana(notificaciones: [notificacion]);
         var cut = Render<CampanaAvisos>();
         cut.Find("[data-testid=campana-contador]").TextContent.Should().Be("1");
 
-        cut.Find("button.campana-item").Click();
+        await cut.Find("button.campana-item").ClickAsync();
 
         mediador.Enviadas.OfType<MarcarNotificacionLeidaCommand>().Should().ContainSingle(c => c.Id == notificacion.Id);
         cut.FindAll("[data-testid=campana-contador]").Should().BeEmpty();
     }
 
     [Fact]
-    public void Marcar_las_notificaciones_leidas_no_toca_las_normativas_ni_las_de_cartera()
+    public async Task Marcar_las_notificaciones_leidas_no_toca_las_normativas_ni_las_de_cartera()
     {
         var mediador = RegistrarCampana(
             notificaciones: [Notificacion("Una"), Notificacion("Otra")],
             normativa: [Normativa(revisado: false)]);
         var cut = Render<CampanaAvisos>();
 
-        cut.Find("button.campana-marcar").Click();
+        await cut.Find("button.campana-marcar").ClickAsync();
 
         mediador.Enviadas.OfType<MarcarNotificacionLeidaCommand>().Should().HaveCount(2);
         cut.Find("[data-testid=campana-contador]").TextContent.Should().Be("1", "queda la normativa sin revisar");
@@ -934,13 +934,13 @@ public class CabeceraRedisenadaTests : BunitContext
     }
 
     [Fact]
-    public void Abrir_el_panel_vuelve_a_leer_las_fuentes()
+    public async Task Abrir_el_panel_vuelve_a_leer_las_fuentes()
     {
         var mediador = RegistrarCampana();
         var cut = Render<CampanaAvisos>();
         var lecturasAlMontar = mediador.Enviadas.OfType<ObtenerNotificacionesPendientesQuery>().Count();
 
-        cut.Find("button.campana-boton").Click();
+        await cut.Find("button.campana-boton").ClickAsync();
 
         mediador.Enviadas.OfType<ObtenerNotificacionesPendientesQuery>().Count().Should().Be(lecturasAlMontar + 1);
         cut.Find("button.campana-boton").GetAttribute("aria-expanded").Should().Be("true");
@@ -988,19 +988,19 @@ public class CabeceraRedisenadaTests : BunitContext
     /// el Command: con una de cada, cada Aceptar envía el suyo y ninguno el del otro tipo.
     /// </summary>
     [Fact]
-    public void Con_una_solicitud_y_una_propuesta_cada_Aceptar_envia_el_Command_de_su_tipo()
+    public async Task Con_una_solicitud_y_una_propuesta_cada_Aceptar_envia_el_Command_de_su_tipo()
     {
         var solicitud = SolicitudDe("Pau", "Empresa Norte");
         var propuesta = Propuesta("Empresa Uno", "Marta");
         var mediador = RegistrarCampana(esCoordinadorCae: true, solicitudes: [solicitud], propuestas: [propuesta]);
         var cut = Render<CampanaAvisos>();
 
-        cut.Find($"[data-aviso='apoyo:{propuesta.Id}'] button").Click();
+        await cut.Find($"[data-aviso='apoyo:{propuesta.Id}'] button").ClickAsync();
 
         mediador.Enviadas.OfType<AceptarPropuestaApoyoCarteraCommand>().Should().ContainSingle(c => c.PropuestaId == propuesta.Id);
         mediador.Enviadas.OfType<AceptarSolicitudIncorporacionCarteraCommand>().Should().BeEmpty();
 
-        cut.Find($"[data-aviso='cartera:{solicitud.Id}'] button").Click();
+        await cut.Find($"[data-aviso='cartera:{solicitud.Id}'] button").ClickAsync();
 
         mediador.Enviadas.OfType<AceptarSolicitudIncorporacionCarteraCommand>().Should().ContainSingle(c => c.SolicitudId == solicitud.Id);
         mediador.Enviadas.OfType<AceptarPropuestaApoyoCarteraCommand>().Should().ContainSingle();
@@ -1015,7 +1015,7 @@ public class CabeceraRedisenadaTests : BunitContext
         var mediador = RegistrarCampana(propuestas: [propuesta]);
         var cut = Render<CampanaAvisos>();
 
-        await cut.InvokeAsync(() => BotonDe(cut, "Aceptar").Click());
+        await cut.InvokeAsync(() => BotonDe(cut, "Aceptar").ClickAsync());
 
         mediador.Enviadas.OfType<AceptarPropuestaApoyoCarteraCommand>().Should().ContainSingle()
             .Which.Should().Be(new AceptarPropuestaApoyoCarteraCommand(propuesta.Id));
@@ -1046,18 +1046,18 @@ public class CabeceraRedisenadaTests : BunitContext
         var propuesta = Propuesta();
         var mediador = RegistrarCampana(propuestas: [propuesta]);
         var cut = Render<CampanaAvisos>();
-        cut.Find("button.campana-boton").Click();
+        await cut.Find("button.campana-boton").ClickAsync();
         var lecturas = mediador.Enviadas.OfType<ObtenerPropuestasApoyoPendientesQuery>().Count();
 
-        await cut.InvokeAsync(() => BotonDe(cut, "Aceptar").Click());
+        await cut.InvokeAsync(() => BotonDe(cut, "Aceptar").ClickAsync());
 
         mediador.Enviadas.OfType<ObtenerPropuestasApoyoPendientesQuery>().Count().Should().Be(lecturas + 1, "control: hubo recarga");
         cut.FindAll($"[data-propuesta-aceptada='{propuesta.Id}']").Should().ContainSingle();
         cut.FindAll(".campana-vacio").Should().BeEmpty("con algo que abrir, el panel no dice que está vacío");
 
-        cut.Find("button.campana-boton").Click();
+        await cut.Find("button.campana-boton").ClickAsync();
         cut.Find("button.campana-boton").GetAttribute("aria-expanded").Should().Be("false", "control: el panel se cerró");
-        cut.Find("button.campana-boton").Click();
+        await cut.Find("button.campana-boton").ClickAsync();
 
         cut.FindAll("[data-propuesta-aceptada]").Should().BeEmpty();
     }
@@ -1087,7 +1087,7 @@ public class CabeceraRedisenadaTests : BunitContext
         var mediador = RegistrarCampana(propuestas: [propuesta]);
         var cut = Render<CampanaAvisos>();
 
-        await cut.InvokeAsync(() => BotonDe(cut, "Rechazar").Click());
+        await cut.InvokeAsync(() => BotonDe(cut, "Rechazar").ClickAsync());
 
         mediador.Enviadas.OfType<RechazarPropuestaApoyoCarteraCommand>().Should().BeEmpty("un clic no rechaza: no se deshace");
         var dialogo = DialogoAbierto(cut);
@@ -1112,7 +1112,7 @@ public class CabeceraRedisenadaTests : BunitContext
     {
         var mediador = RegistrarCampana(propuestas: [Propuesta()]);
         var cut = Render<CampanaAvisos>();
-        await cut.InvokeAsync(() => BotonDe(cut, "Rechazar").Click());
+        await cut.InvokeAsync(() => BotonDe(cut, "Rechazar").ClickAsync());
 
         DialogoAbierto(cut).Should().NotBeNull("control positivo: el diálogo se abrió");
 
@@ -1133,7 +1133,7 @@ public class CabeceraRedisenadaTests : BunitContext
             alAceptarPropuesta: _ => Result.Fallo(ErroresPropuestaApoyo.AnuladaProponenteYaNoEsPrincipal));
         var cut = Render<CampanaAvisos>();
 
-        await cut.InvokeAsync(() => BotonDe(cut, "Aceptar").Click());
+        await cut.InvokeAsync(() => BotonDe(cut, "Aceptar").ClickAsync());
 
         // El resultado se dice como el de cualquier otra resolución de la campana: con un toast.
         Toasts.Mensajes.Should().ContainSingle(t => t.Tono == TonoToast.Error)

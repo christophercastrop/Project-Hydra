@@ -934,14 +934,14 @@ public partial class ComunicacionesGen2Tests
     }
 
     [Fact]
-    public void El_buzon_personal_no_dibuja_el_selector_de_Vista_ni_los_chips_de_canal()
+    public async Task El_buzon_personal_no_dibuja_el_selector_de_Vista_ni_los_chips_de_canal()
     {
         var (cut, _) = RenderizarConCanalesYVistas();
 
         cut.FindAll(".bandeja-vista-sel, .bandeja-canales").Should().HaveCount(2);
 
         var personal = cut.FindAll(".bandeja-nav-item").Single(b => b.TextContent.Trim() == "Mi buzón personal");
-        personal.Click();
+        await personal.ClickAsync();
 
         cut.FindAll(".bandeja-vista-sel, .bandeja-canales, .bandeja-vista-panel").Should().BeEmpty();
     }

@@ -114,14 +114,14 @@ public class DelegacionEmpresaYOficioEmpresaUiTests : BunitContext
     }
 
     [Fact]
-    public void Eliminar_algo_con_trabajadores_asignados_muestra_el_rechazo_y_deja_el_dialogo_abierto()
+    public async Task Eliminar_algo_con_trabajadores_asignados_muestra_el_rechazo_y_deja_el_dialogo_abierto()
     {
         _mediador.ResultadoEliminar = Result.Fallo(Error.Crear("Catalogo.EnUso",
             "No se puede eliminar este oficio: 2 trabajadores lo tienen asignado."));
         var cut = RenderizarCaja(Roles.GestorCae);
 
-        cut.Find("button[aria-label='Eliminar «Soldador»']").Click();
-        cut.FindAll("button").Last(b => b.TextContent.Trim() == "Eliminar").Click();
+        await cut.Find("button[aria-label='Eliminar «Soldador»']").ClickAsync();
+        await cut.FindAll("button").Last(b => b.TextContent.Trim() == "Eliminar").ClickAsync();
 
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("No se puede eliminar este oficio: 2 trabajadores lo tienen asignado."));
         cut.Markup.Should().Contain("¿Eliminar el oficio «Soldador»?");
@@ -130,7 +130,7 @@ public class DelegacionEmpresaYOficioEmpresaUiTests : BunitContext
     }
 
     [Fact]
-    public void Gestor_puede_crear_un_oficio_desde_el_selector_y_queda_elegido()
+    public async Task Gestor_puede_crear_un_oficio_desde_el_selector_y_queda_elegido()
     {
         Registrar(Roles.GestorCae);
         string? elegido = null;
@@ -139,9 +139,9 @@ public class DelegacionEmpresaYOficioEmpresaUiTests : BunitContext
             .Add(x => x.OficioIdChanged, v => elegido = v));
         cut.WaitForAssertion(() => cut.FindAll("option").Select(o => o.TextContent).Should().Contain("Sevilla"));
 
-        cut.Find("input[role=combobox]").Input("Electricista");
+        await cut.Find("input[role=combobox]").InputAsync("Electricista");
         cut.Find("li.selector-entidad-opcion-crear").TextContent.Trim().Should().Be("+ Crear oficio «Electricista»");
-        cut.Find("li.selector-entidad-opcion-crear").Click();
+        await cut.Find("li.selector-entidad-opcion-crear").ClickAsync();
 
         cut.WaitForAssertion(() => elegido.Should().NotBeNull());
         _mediador.Enviadas.OfType<GuardarOficioEmpresaCommand>().Should().ContainSingle()
@@ -149,13 +149,13 @@ public class DelegacionEmpresaYOficioEmpresaUiTests : BunitContext
     }
 
     [Fact]
-    public void Consulta_no_ve_la_opcion_de_crear_oficio_en_el_selector()
+    public async Task Consulta_no_ve_la_opcion_de_crear_oficio_en_el_selector()
     {
         Registrar(Roles.Consulta);
         var cut = Render<SelectorDelegacionEmpresaYOficio>(p => p.Add(x => x.EmpresaId, EmpresaId));
         cut.WaitForAssertion(() => cut.FindAll("option").Select(o => o.TextContent).Should().Contain("Sevilla"));
 
-        cut.Find("input[role=combobox]").Input("Electricista");
+        await cut.Find("input[role=combobox]").InputAsync("Electricista");
 
         cut.FindAll("li.selector-entidad-opcion-crear").Should().BeEmpty();
     }
@@ -173,7 +173,7 @@ public class DelegacionEmpresaYOficioEmpresaUiTests : BunitContext
     }
 
     [Fact]
-    public void Un_doble_clic_en_crear_oficio_solo_envia_un_alta()
+    public async Task Un_doble_clic_en_crear_oficio_solo_envia_un_alta()
     {
         Registrar(Roles.GestorCae);
         _mediador.GuardarOficioPendiente = new TaskCompletionSource<Result<Guid>>();
@@ -183,16 +183,18 @@ public class DelegacionEmpresaYOficioEmpresaUiTests : BunitContext
             .Add(x => x.OficioIdChanged, v => elegidos.Add(v)));
         cut.WaitForAssertion(() => cut.FindAll("option").Select(o => o.TextContent).Should().Contain("Sevilla"));
 
-        cut.Find("input[role=combobox]").Input("Electricista");
+        await cut.Find("input[role=combobox]").InputAsync("Electricista");
         var crear = cut.Find("li.selector-entidad-opcion-crear");
-        crear.Click();
+        var primeraAccion = crear.ClickAsync();
+        await cut.WaitForElementAsync("input[role=combobox][disabled]");
         // Mientras se crea, el selector está deshabilitado y el servidor ignora lo que le llegue (CWE-602): no hay segunda fila de crear.
         cut.Find("input[role=combobox]").HasAttribute("disabled").Should().BeTrue();
-        cut.Find("input[role=combobox]").Input("Electricista");
+        await cut.Find("input[role=combobox]").InputAsync("Electricista");
         cut.FindAll("li.selector-entidad-opcion-crear").Should().BeEmpty();
 
         var nuevo = Guid.NewGuid();
-        cut.InvokeAsync(() => _mediador.GuardarOficioPendiente.SetResult(Result.Exito(nuevo)));
+        await cut.InvokeAsync(() => _mediador.GuardarOficioPendiente.SetResult(Result.Exito(nuevo)));
+        await primeraAccion;
         cut.WaitForAssertion(() => elegidos.Should().Equal(nuevo.ToString()));
         _mediador.Enviadas.OfType<GuardarOficioEmpresaCommand>().Should().ContainSingle();
     }
@@ -207,17 +209,19 @@ public class DelegacionEmpresaYOficioEmpresaUiTests : BunitContext
             .Add(x => x.EmpresaId, EmpresaId)
             .Add(x => x.OficioIdChanged, v => elegido = v));
         cut.WaitForAssertion(() => cut.FindAll("option").Select(o => o.TextContent).Should().Contain("Sevilla"));
-        cut.Find("input[role=combobox]").Input("Electricista");
-        cut.Find("li.selector-entidad-opcion-crear").Click();
+        await cut.Find("input[role=combobox]").InputAsync("Electricista");
+        var primeraAccion = cut.Find("li.selector-entidad-opcion-crear").ClickAsync();
+        await cut.WaitForElementAsync("input[role=combobox][disabled]");
 
         await CierreDePagina.CerrarPaginaAsync(cut, this);
         _mediador.GuardarOficioPendiente.SetResult(Result.Exito(Guid.NewGuid()));
+        await primeraAccion;
 
         elegido.Should().BeNull();
     }
 
     [Fact]
-    public void Si_el_catalogo_no_carga_el_selector_avisa_y_deshabilita_los_campos_sin_vaciar_el_oficio()
+    public async Task Si_el_catalogo_no_carga_el_selector_avisa_y_deshabilita_los_campos_sin_vaciar_el_oficio()
     {
         Registrar(Roles.GestorCae);
         _mediador.FallaCatalogo = true;
@@ -230,13 +234,13 @@ public class DelegacionEmpresaYOficioEmpresaUiTests : BunitContext
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("No se pudo cargar el catálogo de la empresa."));
         cut.Find("input[role=combobox]").HasAttribute("disabled").Should().BeTrue();
         cut.Find("select").HasAttribute("disabled").Should().BeTrue();
-        cut.Find("input[role=combobox]").Blur();
+        await cut.Find("input[role=combobox]").BlurAsync();
 
         elegido.Should().BeNull();
     }
 
     [Fact]
-    public void Un_conflicto_al_guardar_un_oficio_relee_el_catalogo()
+    public async Task Un_conflicto_al_guardar_un_oficio_relee_el_catalogo()
     {
         _mediador.ResultadoGuardarOficio = Result.Fallo<Guid>(Error.Crear(
             CaeManager.Application.Common.ConcurrenciaOptimista.CodigoConflicto, "Otra persona cambió este oficio."));
@@ -244,8 +248,8 @@ public class DelegacionEmpresaYOficioEmpresaUiTests : BunitContext
         var lecturas = _mediador.Enviadas.OfType<ObtenerCatalogoTrabajadoresEmpresaQuery>().Count();
         _mediador.Catalogo = _mediador.Catalogo with { Oficios = [new OficioEmpresaDto(OficioId, "Soldador TIG", Guid.NewGuid())] };
 
-        cut.Find("button[aria-label='Editar «Soldador»']").Click();
-        cut.FindAll("button").Last(b => b.TextContent.Trim() == "Guardar").Click();
+        await cut.Find("button[aria-label='Editar «Soldador»']").ClickAsync();
+        await cut.FindAll("button").Last(b => b.TextContent.Trim() == "Guardar").ClickAsync();
 
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("Otra persona cambió este oficio."));
         _mediador.Enviadas.OfType<ObtenerCatalogoTrabajadoresEmpresaQuery>().Should().HaveCount(lecturas + 1);

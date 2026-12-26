@@ -84,7 +84,7 @@ public class AltaGuiadaCatalogoEmpresasVacioTests : BunitContext
     /// Renderiza la página en el paso 1 (Empresa) con la casilla "usar una
     /// empresa que ya existe" marcada.
     /// </summary>
-    private IRenderedComponent<AltaGuiada> RenderizarEnPaso1ConCatalogo(params EmpresaSelectorDto[] catalogo)
+    private async Task<IRenderedComponent<AltaGuiada>> RenderizarEnPaso1ConCatalogoAsync(params EmpresaSelectorDto[] catalogo)
     {
         JSInterop.Mode = JSRuntimeMode.Loose; // la página monta TituloDePaginaSinPrerender, que importa un módulo JS
         Services.AddLocalization();
@@ -99,15 +99,15 @@ public class AltaGuiadaCatalogoEmpresasVacioTests : BunitContext
         var cut = Render<AltaGuiada>();
 
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("1. Empresa"));
-        cut.Find("input[type=checkbox]").Change(true);
+        await cut.Find("input[type=checkbox]").ChangeAsync(true);
         return cut;
     }
 
     [Fact]
     public async Task Sin_identificacion_fiscal_muestra_error_y_no_envia()
     {
-        var cut = RenderizarEnPaso1ConCatalogo();
-        cut.Find("input[type=checkbox]").Change(false);
+        var cut = await RenderizarEnPaso1ConCatalogoAsync();
+        await cut.Find("input[type=checkbox]").ChangeAsync(false);
         await cut.InvokeAsync(() => cut.FindComponents<CampoTexto>().First().Instance.ValorChanged.InvokeAsync("Empresa de prueba"));
         var fiscal = cut.FindComponents<CampoTexto>().Single(c => c.Instance.Placeholder == "CIF, DNI o NIE");
         await cut.InvokeAsync(() => fiscal.Instance.ValorChanged.InvokeAsync(""));
@@ -118,9 +118,9 @@ public class AltaGuiadaCatalogoEmpresasVacioTests : BunitContext
     }
 
     [Fact]
-    public void Sin_ninguna_empresa_dada_de_alta_el_paso_1_no_ofrece_un_desplegable_vacio()
+    public async Task Sin_ninguna_empresa_dada_de_alta_el_paso_1_no_ofrece_un_desplegable_vacio()
     {
-        var cut = RenderizarEnPaso1ConCatalogo();
+        var cut = await RenderizarEnPaso1ConCatalogoAsync();
 
         cut.Markup.Should().Contain("Todavía no hay ninguna empresa dada de alta",
             "con cero empresas hay que decir que el catálogo entero está vacío, no ofrecer un select donde elegir");
@@ -129,9 +129,9 @@ public class AltaGuiadaCatalogoEmpresasVacioTests : BunitContext
     }
 
     [Fact]
-    public void Sin_ninguna_empresa_el_boton_de_vincular_queda_desactivado()
+    public async Task Sin_ninguna_empresa_el_boton_de_vincular_queda_desactivado()
     {
-        var cut = RenderizarEnPaso1ConCatalogo();
+        var cut = await RenderizarEnPaso1ConCatalogoAsync();
 
         var vincular = cut.FindAll("button").First(b => b.TextContent.Contains("Vincular y continuar"));
         vincular.HasAttribute("disabled").Should().BeTrue(
@@ -139,9 +139,9 @@ public class AltaGuiadaCatalogoEmpresasVacioTests : BunitContext
     }
 
     [Fact]
-    public void Con_empresas_en_el_catalogo_el_paso_1_sigue_ofreciendo_el_desplegable()
+    public async Task Con_empresas_en_el_catalogo_el_paso_1_sigue_ofreciendo_el_desplegable()
     {
-        var cut = RenderizarEnPaso1ConCatalogo(new EmpresaSelectorDto(Guid.NewGuid(), "Montajes Ebro S.L."));
+        var cut = await RenderizarEnPaso1ConCatalogoAsync(new EmpresaSelectorDto(Guid.NewGuid(), "Montajes Ebro S.L."));
 
         cut.FindAll("select").Should().NotBeEmpty("con catálogo lleno el desplegable es lo correcto");
         cut.Markup.Should().Contain("Montajes Ebro S.L.");

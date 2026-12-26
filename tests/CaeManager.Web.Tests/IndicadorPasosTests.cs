@@ -83,7 +83,7 @@ public class IndicadorPasosTests : BunitContext
     }
 
     [Fact]
-    public void Con_PermitirVolver_un_paso_completado_dispara_OnPasoSeleccionado_al_clicar()
+    public async Task Con_PermitirVolver_un_paso_completado_dispara_OnPasoSeleccionado_al_clicar()
     {
         string? seleccionado = null;
 
@@ -94,7 +94,7 @@ public class IndicadorPasosTests : BunitContext
             .Add(p => p.PermitirVolver, true)
             .Add(p => p.OnPasoSeleccionado, v => seleccionado = v));
 
-        cut.FindAll(".indicador-pasos-item")[0].QuerySelector("button")!.Click();
+        await cut.FindAll(".indicador-pasos-item")[0].QuerySelector("button")!.ClickAsync();
 
         seleccionado.Should().Be("cliente");
     }

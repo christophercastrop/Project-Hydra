@@ -117,7 +117,7 @@ public class CabeceraGrupoListaTests : BunitContext
     }
 
     [Fact]
-    public void Contraida_es_un_boton_que_anuncia_que_esta_cerrado_y_avisa_al_pulsarlo()
+    public async Task Contraida_es_un_boton_que_anuncia_que_esta_cerrado_y_avisa_al_pulsarlo()
     {
         var cut = Renderizar(abierto: false);
 
@@ -125,7 +125,7 @@ public class CabeceraGrupoListaTests : BunitContext
         cabecera.GetAttribute("aria-expanded").Should().Be("false");
         cabecera.ClassList.Should().NotContain("grupo-lista-cabecera-abierta");
 
-        cabecera.Click();
+        await cabecera.ClickAsync();
 
         _alternancias.Should().Be(1);
     }

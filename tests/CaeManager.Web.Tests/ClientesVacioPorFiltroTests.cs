@@ -294,12 +294,12 @@ public class ClientesVacioPorFiltroTests : BunitContext
     /// bueno: solo comprueba que exista la rama, no que el botón funcione.
     /// </summary>
     [Fact]
-    public void Quitar_los_filtros_borra_los_dos_de_la_url_y_no_solo_la_busqueda()
+    public async Task Quitar_los_filtros_borra_los_dos_de_la_url_y_no_solo_la_busqueda()
     {
         var cut = Renderizar(busqueda: "Refrielectric", soloCriticos: true);
         cut.Markup.Should().Contain("Ningún Cliente con estos filtros", "es el punto de partida de este caso");
 
-        cut.Find(".estado-vacio button").Click();
+        await cut.Find(".estado-vacio button").ClickAsync();
 
         var uri = Services.GetRequiredService<NavigationManager>().Uri;
         uri.Should().NotContain("critico", "dejarlo en la URL lo devuelve en la siguiente pasada de parámetros");

@@ -13,12 +13,12 @@ namespace CaeManager.Web.Tests;
 /// </summary>
 internal static class FiltrosVisitasDePrueba
 {
-    public static IElement Pastilla(IRenderedComponent<Visitas> cut, string etiqueta)
+    public static async Task<IElement> PastillaAsync(IRenderedComponent<Visitas> cut, string etiqueta)
     {
         if (etiqueta is "Solo activas" or "Solo urgentes" or "Notificada al titular del Centro")
         {
             var mas = cut.FindAll(".menu-acciones-disparador-pastilla").Single(b => b.GetAttribute("aria-label") == "Más filtros");
-            if (mas.GetAttribute("aria-expanded") != "true") mas.Click();
+            if (mas.GetAttribute("aria-expanded") != "true") await mas.ClickAsync();
         }
         return cut.FindAll(".menu-acciones-disparador-pastilla")
             .Single(b => b.GetAttribute("aria-label") is { } nombre &&
@@ -26,17 +26,19 @@ internal static class FiltrosVisitasDePrueba
     }
 
     /// <summary>El panel del menú solo existe con la pastilla abierta: se abre si hace falta.</summary>
-    public static IElement Opcion(IRenderedComponent<Visitas> cut, string etiqueta, string opcion)
+    public static async Task<IElement> AbrirPastillaAsync(IRenderedComponent<Visitas> cut, string etiqueta)
     {
-        if (Pastilla(cut, etiqueta).GetAttribute("aria-expanded") != "true")
-            Pastilla(cut, etiqueta).Click();
-        return cut.Find("#" + Pastilla(cut, etiqueta).GetAttribute("aria-controls")).QuerySelectorAll("[role=menuitemradio], [role=menuitemcheckbox]")
-            .Single(o => o.TextContent.Trim() == opcion);
+        var boton = await PastillaAsync(cut, etiqueta);
+        if (boton.GetAttribute("aria-expanded") != "true")
+            await boton.ClickAsync();
+        return await PastillaAsync(cut, etiqueta);
     }
 
-    public static void Elegir(IRenderedComponent<Visitas> cut, string etiqueta, string opcion) =>
-        Opcion(cut, etiqueta, opcion).Click();
-
-    public static Task ElegirAsync(IRenderedComponent<Visitas> cut, string etiqueta, string opcion) =>
-        Opcion(cut, etiqueta, opcion).ClickAsync(new MouseEventArgs());
+    public static async Task ElegirAsync(IRenderedComponent<Visitas> cut, string etiqueta, string opcion)
+    {
+        var boton = await AbrirPastillaAsync(cut, etiqueta);
+        var elemento = cut.Find("#" + boton.GetAttribute("aria-controls")).QuerySelectorAll("[role=menuitemradio], [role=menuitemcheckbox]")
+            .Single(o => o.TextContent.Trim() == opcion);
+        await elemento.ClickAsync(new MouseEventArgs());
+    }
 }

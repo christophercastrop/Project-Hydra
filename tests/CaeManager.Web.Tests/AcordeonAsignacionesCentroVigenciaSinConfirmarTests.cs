@@ -272,7 +272,7 @@ public partial class AcordeonAsignacionesCentroVigenciaSinConfirmarTests : Bunit
         var cut = Render<AcordeonAsignacionesCentro>(p => p.Add(x => x.CentroId, Guid.NewGuid())
             .Add(x => x.CentroNombre, "Centro Norte").Add(x => x.SeleccionMultiple, true));
         var filas = cut.FindAll(".lista-trabajadores-acordeon [data-pieza=fila]");
-        filas[1].QuerySelector("input")!.Change(true);
+        await filas[1].QuerySelector("input")!.ChangeAsync(true);
         filas = cut.FindAll(".lista-trabajadores-acordeon [data-pieza=fila]");
         filas[0].QuerySelector("input")!.HasAttribute("checked").Should().BeFalse();
         filas[1].QuerySelector("input")!.HasAttribute("checked").Should().BeTrue();

@@ -23,7 +23,7 @@ public partial class Trabajador360Gen2Tests
     }
 
     [Fact]
-    public void Plataformas_filtra_por_acreditacion_sin_confundirla_con_la_vigencia_del_documento()
+    public async Task Plataformas_filtra_por_acreditacion_sin_confundirla_con_la_vigencia_del_documento()
     {
         var rechazado = Documento("Formación PRL", EstadoDocumento.Vigente) with
         {
@@ -39,10 +39,10 @@ public partial class Trabajador360Gen2Tests
         cut.FindAll(".plataformas-fila").Should().ContainSingle();
         cut.Markup.Should().Contain("Formación PRL").And.NotContain("Aptitud médica");
         cut.Find("a").GetAttribute("href").Should().Be($"/centros/{centro.CentroId}");
-        cut.FindAll("button")[1].Click();
+        await cut.FindAll("button")[1].ClickAsync();
         cut.FindAll(".plataformas-fila").Should().HaveCount(2);
         cut.Markup.Should().Contain("Aptitud médica").And.Contain("Validado");
-        cut.FindAll("button")[0].Click();
+        await cut.FindAll("button")[0].ClickAsync();
         cut.FindAll(".plataformas-fila").Should().ContainSingle();
     }
 

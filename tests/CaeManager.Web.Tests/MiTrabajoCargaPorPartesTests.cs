@@ -99,19 +99,19 @@ public class MiTrabajoCargaPorPartesTests : BunitContext
     private static readonly TimeSpan Espera = TimeSpan.FromSeconds(5);
 
     /// <summary>La pantalla carga con el primer grupo desplegado y «Vista y filtros» plegada: para mirar todas las filas se abre el panel y se parte de «Expandir todas».</summary>
-    private static void DesplegarTodos(IRenderedComponent<MiTrabajoPagina> cut)
+    private static async Task DesplegarTodosAsync(IRenderedComponent<MiTrabajoPagina> cut)
     {
         cut.WaitForAssertion(() => cut.Find(".mi-trabajo-vista-alternar"), Espera);
         var alternar = cut.Find(".mi-trabajo-vista-alternar");
-        if (alternar.GetAttribute("aria-expanded") != "true") alternar.Click();
+        if (alternar.GetAttribute("aria-expanded") != "true") await alternar.ClickAsync();
         cut.WaitForAssertion(() => cut.Find(".mi-trabajo-plegar-todas").HasAttribute("disabled").Should().BeFalse(), Espera);
         // Con el primer grupo desplegado el botón dice «Plegar todas»: pliega todo y luego lo despliega.
-        if (cut.Find(".mi-trabajo-plegar-todas").TextContent.Trim() == "Plegar todas") cut.Find(".mi-trabajo-plegar-todas").Click();
-        cut.Find(".mi-trabajo-plegar-todas").Click();
+        if (cut.Find(".mi-trabajo-plegar-todas").TextContent.Trim() == "Plegar todas") await cut.Find(".mi-trabajo-plegar-todas").ClickAsync();
+        await cut.Find(".mi-trabajo-plegar-todas").ClickAsync();
     }
 
     [Fact]
-    public void La_primera_Empresa_se_pinta_con_contador_y_barra_antes_de_que_termine_la_segunda()
+    public async Task La_primera_Empresa_se_pinta_con_contador_y_barra_antes_de_que_termine_la_segunda()
     {
         var mediador = new MediadorPorPasos(
             Tenant(TenantRefri, "Refrielectric", Vencido("r1", "Reconocimiento médico")),
@@ -121,7 +121,7 @@ public class MiTrabajoCargaPorPartesTests : BunitContext
         mediador.Liberar(0);
         // Con la carga en marcha «Expandir todas» está desactivado: se abre la cabecera de la Empresa que ya llegó.
         cut.WaitForAssertion(() => cut.Find(".mi-trabajo-grupo-cabecera-tenant").GetAttribute("aria-expanded").Should().Be("false"), Espera);
-        cut.Find(".mi-trabajo-grupo-cabecera-tenant").Click();
+        await cut.Find(".mi-trabajo-grupo-cabecera-tenant").ClickAsync();
 
         cut.WaitForAssertion(() =>
         {
@@ -195,7 +195,7 @@ public class MiTrabajoCargaPorPartesTests : BunitContext
     }
 
     [Fact]
-    public void Al_terminar_la_ultima_Empresa_desaparece_el_progreso_y_estan_todas()
+    public async Task Al_terminar_la_ultima_Empresa_desaparece_el_progreso_y_estan_todas()
     {
         var mediador = new MediadorPorPasos(
             Tenant(TenantRefri, "Refrielectric", Vencido("r1", "Reconocimiento médico")),
@@ -206,7 +206,7 @@ public class MiTrabajoCargaPorPartesTests : BunitContext
         cut.WaitForAssertion(() => cut.FindAll(".mi-trabajo-progreso").Should().NotBeEmpty(), Espera);
         mediador.Liberar(1);
         cut.WaitForAssertion(() => cut.FindAll(".mi-trabajo-progreso").Should().BeEmpty(), Espera);
-        DesplegarTodos(cut);
+        await DesplegarTodosAsync(cut);
 
         cut.WaitForAssertion(() =>
         {
@@ -216,7 +216,7 @@ public class MiTrabajoCargaPorPartesTests : BunitContext
     }
 
     [Fact]
-    public void Con_la_carga_en_marcha_una_cola_vacia_no_se_dice_al_dia()
+    public async Task Con_la_carga_en_marcha_una_cola_vacia_no_se_dice_al_dia()
     {
         // La primera Empresa terminó sin nada pendiente; la segunda aún no. «Al día» sería afirmar algo de una cola sin consultar.
         var mediador = new MediadorPorPasos(
@@ -235,7 +235,7 @@ public class MiTrabajoCargaPorPartesTests : BunitContext
 
         mediador.Liberar(1);
         cut.WaitForAssertion(() => cut.FindAll(".mi-trabajo-progreso").Should().BeEmpty(), Espera);
-        DesplegarTodos(cut);
+        await DesplegarTodosAsync(cut);
         cut.WaitForAssertion(() => cut.FindAll(".mi-trabajo-fila-titulo").Select(e => e.TextContent).Should().Equal("Formación PRL"), Espera);
     }
 

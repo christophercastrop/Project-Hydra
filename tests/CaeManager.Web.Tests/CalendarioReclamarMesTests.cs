@@ -39,13 +39,13 @@ public class CalendarioReclamarMesTests : BunitContext
     private static VencimientoCalendarioDto Venc(Guid empresaId, string empresa, string trabajador, bool reclamable = true) =>
         new(Guid.NewGuid(), Dia10, trabajador, "Formación PRL", EstadoDocumento.Proximo, empresaId, empresa, reclamable);
 
-    private IRenderedComponent<Calendario> Renderizar(string rol, params VencimientoCalendarioDto[] vencimientos)
+    private async Task<IRenderedComponent<Calendario>> RenderizarAsync(string rol, params VencimientoCalendarioDto[] vencimientos)
     {
         AddAuthorization().SetAuthorized("marta").SetRoles(rol);
         Services.AddScoped<IMediator>(_ => new Mediador(_recibidas, vencimientos));
         var cut = Render<Calendario>(p => p.Add(c => c.Hoy, Hoy));
-        cut.FindAll("button.calendario-celda")
-            .Single(b => b.GetAttribute("aria-label")!.StartsWith("10 de ", StringComparison.Ordinal)).Click();
+        await cut.FindAll("button.calendario-celda")
+            .Single(b => b.GetAttribute("aria-label")!.StartsWith("10 de ", StringComparison.Ordinal)).ClickAsync();
         return cut;
     }
 
@@ -61,28 +61,28 @@ public class CalendarioReclamarMesTests : BunitContext
     }
 
     [Fact]
-    public void Con_una_Empresa_cada_fila_ofrece_Reclamar_y_el_pie_es_Reclamar_los_N()
+    public async Task Con_una_Empresa_cada_fila_ofrece_Reclamar_y_el_pie_es_Reclamar_los_N()
     {
         var ana = Venc(EbroId, "Montajes Ebro", "Ana Gil");
         var luis = Venc(EbroId, "Montajes Ebro", "Luis Pardo");
-        var cut = Renderizar(Roles.GestorCae, ana, luis);
+        var cut = await RenderizarAsync(Roles.GestorCae, ana, luis);
 
         cut.FindAll("[role=dialog] .detalle-dia-reclamar").Should().HaveCount(2);
         BotonesDelPie(cut).Should().Equal("Reclamar los 2");
         cut.Find("[role=dialog]").TextContent.Should().NotContain("Montajes Ebro",
             "con una sola Empresa el día no repite su nombre en cada fila");
 
-        cut.Find(".modal-pie button").Click();
+        await cut.Find(".modal-pie button").ClickAsync();
 
         ComprobarDrawer(cut, EbroId, ana.DocumentoId, luis.DocumentoId);
     }
 
     [Fact]
-    public void Una_Empresa_visible_y_un_vencimiento_sin_Empresa_no_cuentan_como_varias_Empresas()
+    public async Task Una_Empresa_visible_y_un_vencimiento_sin_Empresa_no_cuentan_como_varias_Empresas()
     {
         var ana = Venc(EbroId, "Montajes Ebro", "Ana Gil");
         var sinEmpresa = new VencimientoCalendarioDto(Guid.NewGuid(), Dia10, "Eva Ruiz", "Formación PRL", EstadoDocumento.Proximo);
-        var cut = Renderizar(Roles.GestorCae, ana, sinEmpresa);
+        var cut = await RenderizarAsync(Roles.GestorCae, ana, sinEmpresa);
 
         BotonesDelPie(cut).Should().Equal("Reclamar el documento");
         cut.Find("[role=dialog]").TextContent.Should().NotContain("Montajes Ebro",
@@ -90,64 +90,64 @@ public class CalendarioReclamarMesTests : BunitContext
     }
 
     [Fact]
-    public void Con_dos_Empresas_el_pie_trae_un_boton_por_Empresa_con_su_recuento()
+    public async Task Con_dos_Empresas_el_pie_trae_un_boton_por_Empresa_con_su_recuento()
     {
         var ana = Venc(EbroId, "Montajes Ebro", "Ana Gil");
         var luis = Venc(EbroId, "Montajes Ebro", "Luis Pardo");
         var eva = Venc(DueroId, "Estructuras Duero", "Eva Ruiz");
-        var cut = Renderizar(Roles.CoordinadorCae, ana, luis, eva);
+        var cut = await RenderizarAsync(Roles.CoordinadorCae, ana, luis, eva);
 
         BotonesDelPie(cut).Should().Equal("Reclamar el documento · Estructuras Duero", "Reclamar los 2 · Montajes Ebro");
         cut.FindAll("[role=dialog] .detalle-dia-secundaria").Select(e => e.TextContent)
             .Should().Contain("Formación PRL · Estructuras Duero", "con varias Empresas cada fila dice de cuál es");
 
-        cut.FindAll(".modal-pie button").Single(b => b.TextContent.Contains("Montajes Ebro")).Click();
+        await cut.FindAll(".modal-pie button").Single(b => b.TextContent.Contains("Montajes Ebro")).ClickAsync();
 
         ComprobarDrawer(cut, EbroId, ana.DocumentoId, luis.DocumentoId);
     }
 
     [Fact]
-    public void Reclamar_en_una_fila_abre_el_cajon_solo_con_ese_documento_de_su_Empresa()
+    public async Task Reclamar_en_una_fila_abre_el_cajon_solo_con_ese_documento_de_su_Empresa()
     {
         var ana = Venc(EbroId, "Montajes Ebro", "Ana Gil");
         var eva = Venc(DueroId, "Estructuras Duero", "Eva Ruiz");
-        var cut = Renderizar(Roles.DireccionCae, ana, eva);
+        var cut = await RenderizarAsync(Roles.DireccionCae, ana, eva);
 
-        cut.FindAll("[role=dialog] .detalle-dia-fila")
-            .Single(f => f.TextContent.Contains("Eva Ruiz")).QuerySelector(".detalle-dia-reclamar")!.Click();
+        await cut.FindAll("[role=dialog] .detalle-dia-fila")
+            .Single(f => f.TextContent.Contains("Eva Ruiz")).QuerySelector(".detalle-dia-reclamar")!.ClickAsync();
 
         ComprobarDrawer(cut, DueroId, eva.DocumentoId);
     }
 
     [Fact]
-    public void Lo_no_reclamable_no_lleva_Reclamar_ni_cuenta_en_el_pie()
+    public async Task Lo_no_reclamable_no_lleva_Reclamar_ni_cuenta_en_el_pie()
     {
         var reclamable = Venc(EbroId, "Montajes Ebro", "Ana Gil");
         var ajeno = Venc(DueroId, "Estructuras Duero", "Eva Ruiz", reclamable: false);
-        var cut = Renderizar(Roles.GestorCae, reclamable, ajeno);
+        var cut = await RenderizarAsync(Roles.GestorCae, reclamable, ajeno);
 
         cut.FindAll("[role=dialog] .detalle-dia-fila").Single(f => f.TextContent.Contains("Eva Ruiz"))
             .QuerySelector(".detalle-dia-reclamar").Should().BeNull();
         BotonesDelPie(cut).Should().Equal("Reclamar el documento");
 
-        cut.Find(".modal-pie button").Click();
+        await cut.Find(".modal-pie button").ClickAsync();
 
         ComprobarDrawer(cut, EbroId, reclamable.DocumentoId);
     }
 
     [Fact]
-    public void Un_dia_sin_nada_reclamable_no_tiene_pie()
+    public async Task Un_dia_sin_nada_reclamable_no_tiene_pie()
     {
-        var cut = Renderizar(Roles.GestorCae, Venc(EbroId, "Montajes Ebro", "Ana Gil", reclamable: false));
+        var cut = await RenderizarAsync(Roles.GestorCae, Venc(EbroId, "Montajes Ebro", "Ana Gil", reclamable: false));
 
         cut.FindAll("[role=dialog] .detalle-dia-reclamar").Should().BeEmpty();
         cut.FindAll(".modal-pie").Should().BeEmpty();
     }
 
     [Fact]
-    public void Consulta_ve_el_dia_sin_Reclamar_ni_pie_aunque_la_consulta_diga_reclamable()
+    public async Task Consulta_ve_el_dia_sin_Reclamar_ni_pie_aunque_la_consulta_diga_reclamable()
     {
-        var cut = Renderizar(Roles.Consulta, Venc(EbroId, "Montajes Ebro", "Ana Gil"));
+        var cut = await RenderizarAsync(Roles.Consulta, Venc(EbroId, "Montajes Ebro", "Ana Gil"));
 
         cut.FindAll("[role=dialog] .detalle-dia-reclamar").Should().BeEmpty();
         cut.FindAll(".modal-pie").Should().BeEmpty();
@@ -155,7 +155,7 @@ public class CalendarioReclamarMesTests : BunitContext
 
     /// <summary>El mismo documento sale el día que vence en un Centro y el de su fecha propia; reclamar desde un día lo pide una vez.</summary>
     [Fact]
-    public void El_dia_dice_el_Centro_que_adelanta_y_reclamar_pide_el_documento_una_vez()
+    public async Task El_dia_dice_el_Centro_que_adelanta_y_reclamar_pide_el_documento_una_vez()
     {
         var porSuFecha = Venc(EbroId, "Montajes Ebro", "Ana Gil") with { FechaVencimiento = Dia10.AddDays(10) };
         var enElCentro = porSuFecha with
@@ -163,12 +163,12 @@ public class CalendarioReclamarMesTests : BunitContext
             FechaVencimiento = Dia10,
             Adelanto = new(Dia10.AddDays(10), [new(Guid.NewGuid(), "Planta Norte", Dia10, Guid.NewGuid())])
         };
-        var cut = Renderizar(Roles.GestorCae, porSuFecha, enElCentro);
+        var cut = await RenderizarAsync(Roles.GestorCae, porSuFecha, enElCentro);
 
         cut.FindAll("[role=dialog] .detalle-dia-fila").Should().ContainSingle();
         cut.FindAll("[role=dialog] .vencimiento-centros-linea").Select(e => e.TextContent)
             .Should().Equal("en Planta Norte", "Vencimiento del documento: 20/03/2026");
-        cut.Find(".modal-pie button").Click();
+        await cut.Find(".modal-pie button").ClickAsync();
         ComprobarDrawer(cut, EbroId, porSuFecha.DocumentoId);
     }
 

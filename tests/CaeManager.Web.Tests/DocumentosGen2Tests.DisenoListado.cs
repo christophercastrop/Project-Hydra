@@ -195,7 +195,7 @@ public partial class DocumentosGen2Tests
         titulos.Should().OnlyContain(t => t.GetAttribute("aria-expanded") == "false", "los grupos nacen plegados");
         cut.FindAll("tbody tr:has(button.enlace-nombre-fila)").Should().BeEmpty("las filas de un grupo plegado no se pintan");
 
-        cut.AbrirGrupos();
+        await cut.AbrirGruposAsync();
         cut.FindAll("tbody tr:has(button.enlace-nombre-fila)").Should().HaveCount(2);
 
         await cut.Find("button[aria-label='Agrupar: por ámbito']").ClickAsync(new MouseEventArgs());
@@ -229,7 +229,7 @@ public partial class DocumentosGen2Tests
         cut.ContadoresDeGrupo().Should().Equal(["· 1", "· 1"],
             "el recuento del grupo es el de sus filas (todas las pedidas), no el resumen de la consulta ni «n de N»");
         cut.FindAll(".documentos-tabla-agrupada tbody tr:has(button.enlace-nombre-fila)").Should().BeEmpty("los grupos nacen plegados");
-        cut.AbrirGrupos();
+        await cut.AbrirGruposAsync();
         cut.FindAll(".documentos-tabla-agrupada tbody tr:has(button.enlace-nombre-fila)").Should().HaveCount(2);
 
         var atajos = cut.FindComponent<AtajosListaTeclado>().Instance;

@@ -106,15 +106,15 @@ public class VegaPanelPapelYCampoTests : BunitContext
     }
 
     [Fact]
-    public void Tras_enviar_la_caja_es_otra_se_prepara_de_nuevo_y_recupera_el_foco_si_esta_libre()
+    public async Task Tras_enviar_la_caja_es_otra_se_prepara_de_nuevo_y_recupera_el_foco_si_esta_libre()
     {
         ConPapel(PapelActivo.Outbound);
         _modulo.Setup<bool>("estaAbierto", _ => true).SetResult(true);
         var panel = Render<AsistenteIa>();
         panel.WaitForAssertion(() => _modulo.Invocations["prepararCampo"].Should().ContainSingle());
 
-        panel.Find("textarea.asistente-textarea").Input("¿Qué caduca este mes?");
-        panel.Find("button.asistente-boton-enviar").Click();
+        await panel.Find("textarea.asistente-textarea").InputAsync("¿Qué caduca este mes?");
+        await panel.Find("button.asistente-boton-enviar").ClickAsync();
 
         panel.WaitForAssertion(() =>
         {

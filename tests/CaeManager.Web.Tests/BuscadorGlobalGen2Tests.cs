@@ -604,7 +604,7 @@ public class BuscadorGlobalGen2Tests : BunitContext
         var cut = await RenderizarYAbrir(new MediadorControlado());
         var esc = cut.Find("button.buscador-tecla-escape");
         esc.GetAttribute("aria-label").Should().Be("Cerrar");
-        esc.Click();
+        await esc.ClickAsync();
         cut.FindAll(".buscador-panel").Should().BeEmpty();
     }
 
@@ -1067,7 +1067,7 @@ public class BuscadorGlobalGen2Tests : BunitContext
         var cut = await RenderizarYAbrir(mediador);
         await Input(cut).EscribirAsync("juan");
 
-        await cut.InvokeAsync(() => cut.Find("a.buscador-item").Click());
+        await cut.InvokeAsync(() => cut.Find("a.buscador-item").ClickAsync());
 
         await EsperarA(() => mediador.Enviados.OfType<RegistrarUsoRecienteCommand>().Any(),
             "que el registro del reciente llegase al mediador");
@@ -1512,14 +1512,14 @@ public class BuscadorGlobalGen2Tests : BunitContext
         var cut = await RenderizarYAbrir(mediador);
         await Input(cut).EscribirAsync("refri");
 
-        await cut.InvokeAsync(() => cut.Find("a.buscador-item").Click());
+        await cut.InvokeAsync(() => cut.Find("a.buscador-item").ClickAsync());
 
         mediador.Enviados.OfType<RegistrarUsoRecienteCommand>().Should().ContainSingle();
         cut.FindAll(".buscador-panel").Should().BeEmpty("seleccionar cierra el palette");
 
         await cut.InvokeAsync(() => cut.Instance.AbrirDesdeJs());
         await Input(cut).EscribirAsync("refri");
-        await cut.InvokeAsync(() => cut.Find("a.buscador-item").Click());
+        await cut.InvokeAsync(() => cut.Find("a.buscador-item").ClickAsync());
 
         mediador.Enviados.OfType<RegistrarUsoRecienteCommand>().Should().HaveCount(2,
             "si la guarda no se reiniciase al abrir, el palette quedaría abierto pero inerte tras la primera selección");

@@ -79,11 +79,11 @@ public class GruposPlegablesDeListaTests : BunitContext
     }
 
     [Fact]
-    public void Pulsar_la_cabecera_avisa_para_alternar_el_grupo()
+    public async Task Pulsar_la_cabecera_avisa_para_alternar_el_grupo()
     {
         var cut = Renderizar();
 
-        cut.Find("button.grupo-lista-cabecera").Click();
+        await cut.Find("button.grupo-lista-cabecera").ClickAsync();
 
         _alternancias.Should().Be(1);
     }

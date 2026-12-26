@@ -651,7 +651,7 @@ public partial class ImportacionEstructuraTests : BunitContext
         var (cut, _) = await HastaValidacionAsync(new Servidor { Plan = plan });
         cut.FindAll("tr[data-gravedad]").Should().HaveCount(2);
 
-        cut.Find(".busqueda-est input").Input("talleres");
+        await cut.Find(".busqueda-est input").InputAsync("talleres");
 
         var filas = cut.FindAll("tr[data-gravedad]");
         filas.Should().ContainSingle();

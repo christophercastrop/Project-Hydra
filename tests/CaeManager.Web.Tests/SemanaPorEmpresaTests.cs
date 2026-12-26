@@ -64,10 +64,10 @@ public class SemanaPorEmpresaTests : BunitContext
     }
 
     [Fact]
-    public void Cada_celda_abre_solo_los_documentos_de_ese_dia_y_empresa()
+    public async Task Cada_celda_abre_solo_los_documentos_de_ese_dia_y_empresa()
     {
         var cut = Semana();
-        cut.Find("button.semana-celda").Click();
+        await cut.Find("button.semana-celda").ClickAsync();
         cut.FindAll(".detalle-dia-fila .detalle-dia-secundaria").Select(e => e.TextContent)
             .Should().Equal("Aptitud médica", "Formación PRL");
         var enlaces = cut.FindAll(".detalle-dia-renovar");
@@ -77,11 +77,11 @@ public class SemanaPorEmpresaTests : BunitContext
 
     /// <summary>«Detalle del día» del mockup: antetítulo, fecha larga, resumen, filas con sujeto en negrita y documento debajo, estado, Renovar y Reclamar, y pie con «Reclamar los N».</summary>
     [Fact]
-    public void El_detalle_de_la_celda_sigue_el_dialogo_Detalle_del_dia_del_mockup()
+    public async Task El_detalle_de_la_celda_sigue_el_dialogo_Detalle_del_dia_del_mockup()
     {
         var cut = Render<SemanaPorEmpresa>(p => p.Add(c => c.Lunes, Lunes).Add(c => c.Hoy, Lunes)
             .Add(c => c.Empresas, [_empresa]).Add(c => c.OnReclamar, (SemanaEmpresaDto _) => { }));
-        cut.Find("button.semana-celda").Click();
+        await cut.Find("button.semana-celda").ClickAsync();
 
         var dialogo = cut.Find("[role=dialog]");
         dialogo.QuerySelector(".modal-sobretitulo")!.TextContent.Should().Be("Lunes · Montajes Ebro");
@@ -101,27 +101,27 @@ public class SemanaPorEmpresaTests : BunitContext
     }
 
     [Fact]
-    public void Un_documento_de_un_dia_anterior_a_hoy_aparece_vencido_y_uno_posterior_con_su_fecha()
+    public async Task Un_documento_de_un_dia_anterior_a_hoy_aparece_vencido_y_uno_posterior_con_su_fecha()
     {
         var cut = Render<SemanaPorEmpresa>(p => p.Add(c => c.Lunes, Lunes).Add(c => c.Hoy, Lunes.AddDays(1))
             .Add(c => c.Empresas, [_empresa]));
         cut.Find(".semana-vencido").TextContent.Should().Be("2", "el lunes ya es pasado: rojo, igual que la pastilla");
-        cut.Find("button.semana-celda").Click();
+        await cut.Find("button.semana-celda").ClickAsync();
         cut.Find(".detalle-dia-fila .badge").TextContent.Should().Be("Vencido");
 
-        cut.FindAll("button.semana-celda")[1].Click();
+        await cut.FindAll("button.semana-celda")[1].ClickAsync();
         cut.Find(".detalle-dia-fila .badge").TextContent.Should().Be("Vence el 23 de octubre");
     }
 
     [Fact]
-    public void Reclamar_en_una_fila_del_dia_pide_solo_ese_documento_de_esa_empresa()
+    public async Task Reclamar_en_una_fila_del_dia_pide_solo_ese_documento_de_esa_empresa()
     {
         var recibido = new List<SemanaEmpresaDto>();
         var cut = Render<SemanaPorEmpresa>(p => p.Add(c => c.Lunes, Lunes).Add(c => c.Hoy, Lunes)
             .Add(c => c.Empresas, [_empresa])
             .Add(c => c.OnReclamar, (SemanaEmpresaDto e) => recibido.Add(e)));
-        cut.Find("button.semana-celda").Click();
-        cut.Find(".detalle-dia-reclamar").Click();
+        await cut.Find("button.semana-celda").ClickAsync();
+        await cut.Find(".detalle-dia-reclamar").ClickAsync();
 
         recibido.Should().ContainSingle().Which.Should().BeEquivalentTo(
             _empresa with { Documentos = [_empresa.Documentos[1]] });
@@ -129,28 +129,28 @@ public class SemanaPorEmpresaTests : BunitContext
     }
 
     [Fact]
-    public void El_pie_Reclamar_los_N_pide_todos_los_reclamables_del_dia_y_no_los_de_trabajador()
+    public async Task El_pie_Reclamar_los_N_pide_todos_los_reclamables_del_dia_y_no_los_de_trabajador()
     {
         var recibido = new List<SemanaEmpresaDto>();
         var empresa = _empresa with { Documentos = [.. _empresa.Documentos, new(Guid.NewGuid(), Lunes, false, "TC2", "Montajes Ebro", false, true)] };
         var cut = Render<SemanaPorEmpresa>(p => p.Add(c => c.Lunes, Lunes).Add(c => c.Hoy, Lunes)
             .Add(c => c.Empresas, [empresa])
             .Add(c => c.OnReclamar, (SemanaEmpresaDto e) => recibido.Add(e)));
-        cut.Find("button.semana-celda").Click();
+        await cut.Find("button.semana-celda").ClickAsync();
         cut.Find(".modal-pie").TextContent.Should().Contain("Reclamar los 2");
-        cut.Find(".modal-pie button").Click();
+        await cut.Find(".modal-pie button").ClickAsync();
 
         recibido.Single().Documentos.Select(d => d.DocumentoId).Should().Equal(empresa.Documentos[1].DocumentoId, empresa.Documentos[3].DocumentoId);
     }
 
     [Fact]
-    public void Consulta_ve_el_detalle_del_dia_sin_Reclamar_ni_pie()
+    public async Task Consulta_ve_el_detalle_del_dia_sin_Reclamar_ni_pie()
     {
         AddAuthorization().SetAuthorized("consulta").SetRoles(Roles.Consulta);
         var cut = Render<SemanaPorEmpresa>(p => p.Add(c => c.Lunes, Lunes).Add(c => c.Hoy, Lunes)
             .Add(c => c.Empresas, [_empresa])
             .Add(c => c.OnReclamar, (SemanaEmpresaDto _) => { }));
-        cut.Find("button.semana-celda").Click();
+        await cut.Find("button.semana-celda").ClickAsync();
 
         cut.FindAll(".detalle-dia-renovar").Should().HaveCount(2);
         cut.FindAll(".detalle-dia-reclamar").Should().BeEmpty();
@@ -158,7 +158,7 @@ public class SemanaPorEmpresaTests : BunitContext
     }
 
     [Fact]
-    public void Las_pestanas_exponen_aria_selected_como_true_o_false()
+    public async Task Las_pestanas_exponen_aria_selected_como_true_o_false()
     {
         _mediador.Responder = r => r switch
         {
@@ -171,13 +171,13 @@ public class SemanaPorEmpresaTests : BunitContext
         cut.FindAll("[role=tab]").Select(t => t.GetAttribute("aria-selected")).Should().Equal("true", "false");
         cut.FindAll("[role=tab][aria-selected=true]").Should().ContainSingle().Which.TextContent.Should().Be("Mes");
 
-        cut.FindAll("[role=tab]")[1].Click();
+        await cut.FindAll("[role=tab]")[1].ClickAsync();
         cut.FindAll("[role=tab]").Select(t => t.GetAttribute("aria-selected")).Should().Equal("false", "true");
         cut.FindAll("[role=tab][aria-selected=true]").Should().ContainSingle().Which.TextContent.Should().Be("Semana por Empresa");
     }
 
     [Fact]
-    public void La_leyenda_va_bajo_la_tabla_de_la_semana_igual_que_bajo_la_rejilla_del_mes()
+    public async Task La_leyenda_va_bajo_la_tabla_de_la_semana_igual_que_bajo_la_rejilla_del_mes()
     {
         _mediador.Responder = r => r switch
         {
@@ -188,7 +188,7 @@ public class SemanaPorEmpresaTests : BunitContext
         };
         var cut = Render<Calendario>(p => p.Add(c => c.Hoy, Lunes));
         cut.FindAll(".calendario-leyenda").Should().ContainSingle();
-        cut.FindAll("[role=tab]")[1].Click();
+        await cut.FindAll("[role=tab]")[1].ClickAsync();
         cut.FindAll(".semana-tabla").Should().ContainSingle();
         cut.FindAll(".calendario-leyenda").Should().ContainSingle();
         cut.Markup.IndexOf("calendario-leyenda", StringComparison.Ordinal)
@@ -221,7 +221,7 @@ public class SemanaPorEmpresaTests : BunitContext
     }
 
     [Fact]
-    public void Navega_por_semanas_cruzando_el_ano_y_hoy_vuelve_al_reloj_fijado()
+    public async Task Navega_por_semanas_cruzando_el_ano_y_hoy_vuelve_al_reloj_fijado()
     {
         _mediador.Responder = r => r switch
         {
@@ -231,18 +231,18 @@ public class SemanaPorEmpresaTests : BunitContext
             _ => throw new NotSupportedException()
         };
         var cut = Render<Calendario>(p => p.Add(c => c.Hoy, new DateOnly(2026, 12, 31)));
-        cut.FindAll("[role=tab]")[1].Click();
-        cut.Find("button[aria-label='Semana siguiente']").Click();
+        await cut.FindAll("[role=tab]")[1].ClickAsync();
+        await cut.Find("button[aria-label='Semana siguiente']").ClickAsync();
         _mediador.Recibidas.OfType<ObtenerSemanaPorEmpresaQuery>().Select(q => q.Fecha)
             .Should().Equal(new DateOnly(2026, 12, 28), new DateOnly(2027, 1, 4));
-        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Hoy").Click();
+        await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Hoy").ClickAsync();
         _mediador.Recibidas.OfType<ObtenerSemanaPorEmpresaQuery>().Last().Fecha.Should().Be(new DateOnly(2026, 12, 28));
-        cut.FindAll("[role=tab]")[0].Click();
+        await cut.FindAll("[role=tab]")[0].ClickAsync();
         cut.FindAll(".calendario-rejilla").Should().ContainSingle();
     }
 
     [Fact]
-    public void Error_semanal_permite_reintentar_la_misma_semana()
+    public async Task Error_semanal_permite_reintentar_la_misma_semana()
     {
         _mediador.Responder = r => r switch
         {
@@ -251,10 +251,10 @@ public class SemanaPorEmpresaTests : BunitContext
             _ => throw new InvalidOperationException("Fallo simulado")
         };
         var cut = Render<Calendario>(p => p.Add(c => c.Hoy, Lunes));
-        cut.FindAll("[role=tab]")[1].Click();
+        await cut.FindAll("[role=tab]")[1].ClickAsync();
         cut.Markup.Should().Contain("No pudimos cargar el calendario");
         _mediador.Responder = _ => new[] { _empresa };
-        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Reintentar").Click();
+        await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Reintentar").ClickAsync();
         cut.FindAll(".semana-empresa").Should().ContainSingle();
     }
 
@@ -280,7 +280,7 @@ public class SemanaPorEmpresaTests : BunitContext
     }
 
     [Fact]
-    public void Reclamar_abre_revision_acotada_incluso_si_el_mismo_titular_tiene_dos_ambitos()
+    public async Task Reclamar_abre_revision_acotada_incluso_si_el_mismo_titular_tiene_dos_ambitos()
     {
         var ajeno = Guid.NewGuid();
         _mediador.Responder = r => r is ObtenerLoteReclamacionPorFiltroQuery q
@@ -296,7 +296,7 @@ public class SemanaPorEmpresaTests : BunitContext
         cut.FindAll(".selector-lote-documental").Should().BeEmpty();
         _mediador.Recibidas.Should().OnlyContain(r => r is ObtenerLoteReclamacionPorFiltroQuery);
         // La selección de un ámbito no desmarca el Documento del otro ámbito del mismo titular.
-        cut.FindAll(".tabla-lote-reclamacion input[type=checkbox]")[0].Change(false);
+        await cut.FindAll(".tabla-lote-reclamacion input[type=checkbox]")[0].ChangeAsync(false);
         cut.FindAll("button").Where(b => b.TextContent.Trim().StartsWith("Enviar ("))
             .Select(b => b.TextContent.Trim()).Should().Equal("Enviar (0)", "Enviar (1)");
     }
@@ -309,7 +309,7 @@ public class SemanaPorEmpresaTests : BunitContext
     /// ofrece (y cuenta) lo reclamable a esa Empresa: el documento del Trabajador no.
     /// </summary>
     [Fact]
-    public void Reclamar_desde_la_fila_solo_ofrece_la_Empresa_de_la_fila_y_nunca_el_Cliente_del_Centro()
+    public async Task Reclamar_desde_la_fila_solo_ofrece_la_Empresa_de_la_fila_y_nunca_el_Cliente_del_Centro()
     {
         var gargamel = new SemanaEmpresaDto(Guid.NewGuid(), "Construcciones Gargamel 08 S.A.",
             [new(Guid.NewGuid(), Lunes, false, "Seguro RC", "Construcciones Gargamel 08 S.A.", DeTrabajador: false, Reclamable: true),
@@ -338,9 +338,9 @@ public class SemanaPorEmpresaTests : BunitContext
             _ => throw new NotSupportedException()
         };
         var cut = Render<Calendario>(p => p.Add(c => c.Hoy, Lunes));
-        cut.FindAll("[role=tab]")[1].Click();
+        await cut.FindAll("[role=tab]")[1].ClickAsync();
         cut.Find(".semana-reclamar").TextContent.Should().Contain("Reclamar todos (1)");
-        cut.Find(".semana-reclamar").Click();
+        await cut.Find(".semana-reclamar").ClickAsync();
 
         cut.WaitForAssertion(() => cut.FindAll(".tarjeta-reclamacion").Should().ContainSingle());
         cut.Markup.Should().Contain("Construcciones Gargamel 08 S.A.").And.Contain("gerencia@gargamel.example");
@@ -355,7 +355,7 @@ public class SemanaPorEmpresaTests : BunitContext
     /// fila el cajón ofrece el lote de la Delegación (titular: la Empresa de la fila) y deja fuera lo de Subcontrata, que va al Cliente.
     /// </summary>
     [Fact]
-    public void Reclamar_desde_la_fila_ofrece_el_documento_del_Trabajador_a_la_Delegacion_de_su_Empresa_empleadora()
+    public async Task Reclamar_desde_la_fila_ofrece_el_documento_del_Trabajador_a_la_Delegacion_de_su_Empresa_empleadora()
     {
         var deTrabajador = new DocumentoSemanaDto(Guid.NewGuid(), Lunes, false, "Ficha de riesgos", "Ana Gil", DeTrabajador: true, Reclamable: true);
         var deSubcontrata = Guid.NewGuid();
@@ -380,9 +380,9 @@ public class SemanaPorEmpresaTests : BunitContext
             _ => throw new NotSupportedException()
         };
         var cut = Render<Calendario>(p => p.Add(c => c.Hoy, Lunes));
-        cut.FindAll("[role=tab]")[1].Click();
+        await cut.FindAll("[role=tab]")[1].ClickAsync();
         cut.Find(".semana-reclamar").TextContent.Should().Contain("Reclamar todos (1)");
-        cut.Find(".semana-reclamar").Click();
+        await cut.Find(".semana-reclamar").ClickAsync();
 
         cut.WaitForAssertion(() => cut.FindAll(".tarjeta-reclamacion").Should().ContainSingle());
         cut.Markup.Should().Contain("Se reclama a la Delegación Sevilla").And.Contain("sevilla@contratista.example");
@@ -471,7 +471,7 @@ public class SemanaPorEmpresaTests : BunitContext
 
     /// <summary>Un documento que vence antes en un Centro sale en los dos días, y los recuentos de la Empresa lo cuentan una vez.</summary>
     [Fact]
-    public void Un_documento_que_sale_dos_dias_cuenta_una_vez_en_la_Empresa_y_en_cada_dia_que_vence()
+    public async Task Un_documento_que_sale_dos_dias_cuenta_una_vez_en_la_Empresa_y_en_cada_dia_que_vence()
     {
         var bloqueante = _empresa.Documentos[0];
         var reclamable = _empresa.Documentos[1];
@@ -492,10 +492,10 @@ public class SemanaPorEmpresaTests : BunitContext
         cut.Find(".semana-subtitulo").TextContent.Should().Contain("3 documentos esta semana").And.Contain("1 bloquea acceso");
         cut.Find(".semana-reclamar").TextContent.Should().Contain("Reclamar todos (2)");
 
-        cut.FindAll("button.semana-celda")[2].Click();
+        await cut.FindAll("button.semana-celda")[2].ClickAsync();
         cut.FindAll(".detalle-dia-fila .vencimiento-centros-linea").Select(e => e.TextContent)
             .Should().Equal("en Planta Norte", "Vencimiento del documento: 19/10/2026");
-        cut.Find(".detalle-dia-reclamar").Click();
+        await cut.Find(".detalle-dia-reclamar").ClickAsync();
         recibido.Should().ContainSingle().Which.Documentos.Should().ContainSingle().Which.DocumentoId.Should().Be(reclamable.DocumentoId);
     }
 

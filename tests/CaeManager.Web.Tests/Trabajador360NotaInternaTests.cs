@@ -83,18 +83,18 @@ public partial class Trabajador360Gen2Tests
     }
 
     [Fact]
-    public void Editar_y_guardar_manda_la_nota_con_la_version_leida_y_la_siguiente_usa_la_version_releida()
+    public async Task Editar_y_guardar_manda_la_nota_con_la_version_leida_y_la_siguiente_usa_la_version_releida()
     {
         var (id, mediador) = ConNotaInterna(NotaDelTrabajador);
         var versionLeida = mediador.Detalles[id].Version;
         var cut = Renderizar(id);
 
-        TarjetaNotaInterna(cut)!.QuerySelectorAll("button").Single(b => b.TextContent.Trim() == "Editar →").Click();
+        await TarjetaNotaInterna(cut)!.QuerySelectorAll("button").Single(b => b.TextContent.Trim() == "Editar →").ClickAsync();
         cut.WaitForAssertion(() => EditorNotaInternaAbierto(cut).Should().BeTrue());
         var campo = EditorNotaInterna(cut).QuerySelector("textarea")!;
         campo.TextContent.Should().Be(NotaDelTrabajador);
-        campo.Input("Llamar antes de las 10.");
-        EditorNotaInterna(cut).QuerySelector(".drawer-pie .boton-primario")!.Click();
+        await campo.InputAsync("Llamar antes de las 10.");
+        await EditorNotaInterna(cut).QuerySelector(".drawer-pie .boton-primario")!.ClickAsync();
 
         cut.WaitForAssertion(() => EditorNotaInternaAbierto(cut).Should().BeFalse());
         mediador.Enviadas.OfType<GuardarNotaInternaTrabajadorCommand>().Should().ContainSingle()
@@ -103,47 +103,47 @@ public partial class Trabajador360Gen2Tests
 
         // La relectura trajo la Version nueva: el segundo guardado no da conflicto contra la suya propia.
         var versionReleida = mediador.Detalles[id].Version;
-        TarjetaNotaInterna(cut)!.QuerySelectorAll("button").Single(b => b.TextContent.Trim() == "Editar →").Click();
+        await TarjetaNotaInterna(cut)!.QuerySelectorAll("button").Single(b => b.TextContent.Trim() == "Editar →").ClickAsync();
         cut.WaitForAssertion(() => EditorNotaInternaAbierto(cut).Should().BeTrue());
-        EditorNotaInterna(cut).QuerySelector("textarea")!.Input("Otra.");
-        EditorNotaInterna(cut).QuerySelector(".drawer-pie .boton-primario")!.Click();
+        await EditorNotaInterna(cut).QuerySelector("textarea")!.InputAsync("Otra.");
+        await EditorNotaInterna(cut).QuerySelector(".drawer-pie .boton-primario")!.ClickAsync();
 
         cut.WaitForAssertion(() => mediador.Enviadas.OfType<GuardarNotaInternaTrabajadorCommand>().Should().HaveCount(2));
         mediador.Enviadas.OfType<GuardarNotaInternaTrabajadorCommand>().Last().Version.Should().Be(versionReleida);
     }
 
     [Fact]
-    public void Un_conflicto_cierra_el_editor_relee_la_nota_ajena_y_al_reabrir_recupera_el_borrador()
+    public async Task Un_conflicto_cierra_el_editor_relee_la_nota_ajena_y_al_reabrir_recupera_el_borrador()
     {
         var (id, mediador) = ConNotaInterna(NotaDelTrabajador);
         mediador.ResultadoNota = Result.Fallo(Error.Crear(ConcurrenciaOptimista.CodigoConflicto, "Otra persona guardó antes."));
         var cut = Renderizar(id);
         mediador.Detalles[id] = mediador.Detalles[id] with { Notas = "Lo de la otra persona." };
 
-        TarjetaNotaInterna(cut)!.QuerySelectorAll("button").Single(b => b.TextContent.Trim() == "Editar →").Click();
+        await TarjetaNotaInterna(cut)!.QuerySelectorAll("button").Single(b => b.TextContent.Trim() == "Editar →").ClickAsync();
         cut.WaitForAssertion(() => EditorNotaInternaAbierto(cut).Should().BeTrue());
-        EditorNotaInterna(cut).QuerySelector("textarea")!.Input("Lo mío.");
-        EditorNotaInterna(cut).QuerySelector(".drawer-pie .boton-primario")!.Click();
+        await EditorNotaInterna(cut).QuerySelector("textarea")!.InputAsync("Lo mío.");
+        await EditorNotaInterna(cut).QuerySelector(".drawer-pie .boton-primario")!.ClickAsync();
 
         cut.WaitForAssertion(() => EditorNotaInternaAbierto(cut).Should().BeFalse());
         TarjetaNotaInterna(cut)!.TextContent.Should().Contain("Lo de la otra persona.");
 
-        TarjetaNotaInterna(cut)!.QuerySelectorAll("button").Single(b => b.TextContent.Trim() == "Editar →").Click();
+        await TarjetaNotaInterna(cut)!.QuerySelectorAll("button").Single(b => b.TextContent.Trim() == "Editar →").ClickAsync();
         cut.WaitForAssertion(() => EditorNotaInternaAbierto(cut).Should().BeTrue());
         EditorNotaInterna(cut).QuerySelector("textarea")!.TextContent.Should().Be("Lo mío.");
     }
 
     [Fact]
-    public void Un_rechazo_del_servidor_deja_el_editor_abierto_con_su_motivo()
+    public async Task Un_rechazo_del_servidor_deja_el_editor_abierto_con_su_motivo()
     {
         var (id, mediador) = ConNotaInterna(NotaDelTrabajador);
         mediador.ResultadoNota = Result.Fallo(Error.Crear("Trabajador.NoEncontrado", "No encontramos este trabajador."));
         var cut = Renderizar(id);
 
-        TarjetaNotaInterna(cut)!.QuerySelectorAll("button").Single(b => b.TextContent.Trim() == "Editar →").Click();
+        await TarjetaNotaInterna(cut)!.QuerySelectorAll("button").Single(b => b.TextContent.Trim() == "Editar →").ClickAsync();
         cut.WaitForAssertion(() => EditorNotaInternaAbierto(cut).Should().BeTrue());
-        EditorNotaInterna(cut).QuerySelector("textarea")!.Input("Lo mío.");
-        EditorNotaInterna(cut).QuerySelector(".drawer-pie .boton-primario")!.Click();
+        await EditorNotaInterna(cut).QuerySelector("textarea")!.InputAsync("Lo mío.");
+        await EditorNotaInterna(cut).QuerySelector(".drawer-pie .boton-primario")!.ClickAsync();
 
         cut.WaitForAssertion(() => EditorNotaInterna(cut).TextContent.Should().Contain("No encontramos este trabajador."));
         TarjetaNotaInterna(cut)!.TextContent.Should().Contain(NotaDelTrabajador);

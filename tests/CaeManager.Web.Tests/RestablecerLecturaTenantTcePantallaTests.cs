@@ -29,7 +29,7 @@ public sealed class RestablecerLecturaTenantTcePantallaTests : BunitContext
     [InlineData(true, true, true)]
     [InlineData(true, false, false)]
     [InlineData(false, false, false)]
-    public void La_retirada_se_agrupa_por_Tenant_TCE_y_solo_se_ofrece_con_autoridad(bool propia, bool puedeRetirar, bool cambia)
+    public async Task La_retirada_se_agrupa_por_Tenant_TCE_y_solo_se_ofrece_con_autoridad(bool propia, bool puedeRetirar, bool cambia)
     {
         JSInterop.Mode = JSRuntimeMode.Loose;
         Services.AddLocalization();
@@ -85,21 +85,21 @@ public sealed class RestablecerLecturaTenantTcePantallaTests : BunitContext
             fila.TextContent.Should().Contain(hora);
             fila.QuerySelector("button")!.GetAttribute("aria-label").Should().Contain("Ana Pérez").And.Contain(hora);
         }
-        cut.Find($"tr[data-asignacion='{ana}'] button").Click();
+        await cut.Find($"tr[data-asignacion='{ana}'] button").ClickAsync();
         cut.WaitForAssertion(() => cut.Find("[role=dialog]").TextContent.Should().Contain("Ana Pérez")
             .And.Contain("el contrato vuelva a estar disponible y la lectura esté autorizada")
             .And.Contain("02/07/2026 · 01:15:10").And.NotContain("01:15:15").And.NotContain("Nombre de otro contrato"));
         cut.FindAll("[role=dialog] dt").Should().HaveCount(2);
         mediador.Enviadas.OfType<RetirarTrabajadorContratoAccesoCommand>().Should().BeEmpty();
-        void Confirmar() => cut.FindAll("[role=dialog] button").Single(b => b.TextContent.Trim() == "Retirar asignación").Click();
+        async Task ConfirmarAsync() => await cut.FindAll("[role=dialog] button").Single(b => b.TextContent.Trim() == "Retirar asignación").ClickAsync();
         if (cambia)
         {
             filas[0] = filas[0] with { Confirmada = true };
-            Confirmar();
+            await ConfirmarAsync();
             cut.WaitForAssertion(() => cut.Find("[data-retirar-cambio]").TextContent.Should().Contain("confirma otra vez"));
             mediador.Enviadas.OfType<RetirarTrabajadorContratoAccesoCommand>().Should().BeEmpty();
         }
-        Confirmar();
+        await ConfirmarAsync();
         cut.WaitForAssertion(() =>
         {
             cut.FindAll("[data-asignacion]").Should().HaveCount(2);
@@ -113,7 +113,7 @@ public sealed class RestablecerLecturaTenantTcePantallaTests : BunitContext
     private readonly AsignacionSinContratoVisibleTecDto _fila = new(Guid.NewGuid(), Guid.NewGuid(), "Ana Pérez", false,
         new DateTime(2026, 1, 15, 9, 0, 0, DateTimeKind.Utc));
 
-    private (IRenderedComponent<QuienLeeMisDocumentos> Pantalla, MediadorPorFuncion Mediador) AbrirRetirada(
+    private async Task<(IRenderedComponent<QuienLeeMisDocumentos> Pantalla, MediadorPorFuncion Mediador)> AbrirRetiradaAsync(
         Func<int, IReadOnlyList<AsignacionSinContratoVisibleTecDto>> leer, Func<object> retirar)
     {
         JSInterop.Mode = JSRuntimeMode.Loose;
@@ -137,7 +137,7 @@ public sealed class RestablecerLecturaTenantTcePantallaTests : BunitContext
         Services.AddScoped<IAsignacionesContratoTenantTec, AsignacionesContratoTenantTecConBackend>();
         var cut = Render<QuienLeeMisDocumentos>();
         cut.WaitForAssertion(() => cut.Find("[data-asignacion]").TextContent.Should().Contain("15/01/2026 · 10:00"));
-        cut.Find("[data-asignacion] button").Click();
+        await cut.Find("[data-asignacion] button").ClickAsync();
         cut.WaitForAssertion(() => cut.Find("[role=dialog]").TextContent.Should().Contain("Ana Pérez"));
         return (cut, mediador);
     }
@@ -148,16 +148,17 @@ public sealed class RestablecerLecturaTenantTcePantallaTests : BunitContext
     public async Task El_segundo_clic_no_duplica_la_retirada_y_el_exito_sobrevive_a_la_recarga(bool fallaRecarga)
     {
         var pendiente = new TaskCompletionSource<Result>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var (cut, mediador) = AbrirRetirada(_ => !pendiente.Task.IsCompleted ? [_fila]
+        var (cut, mediador) = await AbrirRetiradaAsync(_ => !pendiente.Task.IsCompleted ? [_fila]
             : fallaRecarga ? throw new InvalidOperationException() : [], () => pendiente.Task);
         var confirmacion = cut.FindComponent<RetirarAsignacionDialogo>().Instance.OnConfirmar;
         var confirmar = cut.Find("[role=dialog] .boton-destructivo");
-        confirmar.Click();
-        confirmar.Click();
+        var primeraAccion = confirmar.ClickAsync();
+        await confirmar.ClickAsync();
         cut.WaitForAssertion(() => cut.Find("[role=dialog] [role=status]").TextContent.Should().Contain("Retirando"));
         // También puede llegar una confirmación que ya estaba en cola al deshabilitar el botón.
         var enCola = cut.InvokeAsync(() => confirmacion.InvokeAsync());
         pendiente.SetResult(Result.Exito());
+        await primeraAccion;
         await enCola;
 
         cut.WaitForAssertion(() =>
@@ -176,11 +177,11 @@ public sealed class RestablecerLecturaTenantTcePantallaTests : BunitContext
     [Theory]
     [InlineData(true, "Esta asignación ya estaba retirada. No se ha cambiado nada.")]
     [InlineData(false, "La asignación ya no está disponible en esta lista. No se ha enviado la retirada.")]
-    public void Distingue_YaRetirada_de_la_fila_que_desaparece_antes_de_confirmar(bool llegaAlComando, string aviso)
+    public async Task Distingue_YaRetirada_de_la_fila_que_desaparece_antes_de_confirmar(bool llegaAlComando, string aviso)
     {
-        var (cut, mediador) = AbrirRetirada(n => n == 1 || (n == 2 && llegaAlComando) ? [_fila] : [],
+        var (cut, mediador) = await AbrirRetiradaAsync(n => n == 1 || (n == 2 && llegaAlComando) ? [_fila] : [],
             () => Result.Fallo(DecisionesTenantTecErrores.YaRetirada));
-        cut.Find("[role=dialog] .boton-destructivo").Click();
+        await cut.Find("[role=dialog] .boton-destructivo").ClickAsync();
 
         cut.WaitForAssertion(() =>
         {
@@ -192,29 +193,29 @@ public sealed class RestablecerLecturaTenantTcePantallaTests : BunitContext
     }
 
     [Fact]
-    public void Si_falla_la_relectura_no_envia_y_permite_confirmar_de_nuevo()
+    public async Task Si_falla_la_relectura_no_envia_y_permite_confirmar_de_nuevo()
     {
-        var (cut, mediador) = AbrirRetirada(n => n switch
+        var (cut, mediador) = await AbrirRetiradaAsync(n => n switch
         {
             2 => throw new InvalidOperationException(),
             4 => [],
             _ => [_fila],
         }, () => Result.Exito());
-        cut.Find("[role=dialog] .boton-destructivo").Click();
+        await cut.Find("[role=dialog] .boton-destructivo").ClickAsync();
 
         cut.WaitForAssertion(() => cut.Find("[data-retirar-cambio]").TextContent.Should()
             .Contain("No hemos podido comprobar el estado actual de la asignación.").And.Contain("No se ha enviado la retirada"));
         mediador.Enviadas.OfType<RetirarTrabajadorContratoAccesoCommand>().Should().BeEmpty();
-        cut.Find("[role=dialog] .boton-destructivo").Click();
+        await cut.Find("[role=dialog] .boton-destructivo").ClickAsync();
         cut.WaitForAssertion(() => cut.Find("[role=status]").TextContent.Should().Contain("Has retirado a Ana Pérez"));
         mediador.Enviadas.OfType<RetirarTrabajadorContratoAccesoCommand>().Should().ContainSingle();
     }
 
     [Fact]
-    public void Si_falla_el_comando_avisa_del_resultado_incierto_y_recarga_sin_reenviar()
+    public async Task Si_falla_el_comando_avisa_del_resultado_incierto_y_recarga_sin_reenviar()
     {
-        var (cut, mediador) = AbrirRetirada(_ => [_fila], () => throw new InvalidOperationException());
-        cut.Find("[role=dialog] .boton-destructivo").Click();
+        var (cut, mediador) = await AbrirRetiradaAsync(_ => [_fila], () => throw new InvalidOperationException());
+        await cut.Find("[role=dialog] .boton-destructivo").ClickAsync();
 
         cut.WaitForAssertion(() =>
         {
@@ -281,7 +282,7 @@ public sealed class RestablecerLecturaTenantTcePantallaTests : BunitContext
     }
 
     [Fact]
-    public void Autorizar_envia_el_Tenant_TCE_elegido_con_la_revocacion_que_se_ve_y_relee_tras_denegacion()
+    public async Task Autorizar_envia_el_Tenant_TCE_elegido_con_la_revocacion_que_se_ve_y_relee_tras_denegacion()
     {
         JSInterop.Mode = JSRuntimeMode.Loose;
         Services.AddLocalization();
@@ -315,9 +316,9 @@ public sealed class RestablecerLecturaTenantTcePantallaTests : BunitContext
 
         var cut = Render<QuienLeeMisDocumentos>();
         cut.FindAll("tbody .req-accion button").Count(b => b.TextContent.Trim() == "Autorizar").Should().Be(2);
-        cut.FindAll("tbody tr").Single(f => f.TextContent.Contains("Almacenes Sur"))
-            .QuerySelector(".req-accion button")!.Click();
-        cut.Find("[role=dialog] .boton-primario, [role=alertdialog] .boton-primario").Click();
+        await cut.FindAll("tbody tr").Single(f => f.TextContent.Contains("Almacenes Sur"))
+            .QuerySelector(".req-accion button")!.ClickAsync();
+        await cut.Find("[role=dialog] .boton-primario, [role=alertdialog] .boton-primario").ClickAsync();
 
         mediador.Enviadas.Should().SatisfyRespectively(
             p => p.Should().BeOfType<ObtenerQuienLeeQuery>(),
@@ -334,7 +335,7 @@ public sealed class RestablecerLecturaTenantTcePantallaTests : BunitContext
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void Sin_nombre_las_fechas_y_el_ordinal_identifican_la_misma_fila_al_confirmar_y_al_releer(bool restablecer)
+    public async Task Sin_nombre_las_fechas_y_el_ordinal_identifican_la_misma_fila_al_confirmar_y_al_releer(bool restablecer)
     {
         JSInterop.Mode = JSRuntimeMode.Loose;
         Services.AddLocalization();
@@ -377,12 +378,12 @@ public sealed class RestablecerLecturaTenantTcePantallaTests : BunitContext
         else
             rotulo.Should().NotContain("Revocado");
 
-        cut.Find($"tr[data-cliente='{segundo}'] .req-accion button").Click();
+        await cut.Find($"tr[data-cliente='{segundo}'] .req-accion button").ClickAsync();
         mediador.Enviadas.Should().SatisfyRespectively(
             p => p.Should().BeOfType<ObtenerQuienLeeQuery>(),
             p => p.Should().BeOfType<ObtenerAsignacionesSinContratoVisibleTecQuery>());
         cut.Find("[role=dialog], [role=alertdialog]").TextContent.Should().Contain(rotulo);
-        cut.Find(restablecer ? "[role=dialog] .boton-primario" : "[role=dialog] .boton-destructivo").Click();
+        await cut.Find(restablecer ? "[role=dialog] .boton-primario" : "[role=dialog] .boton-destructivo").ClickAsync();
 
         if (restablecer)
             mediador.Enviadas.Should().ContainSingle(p => p.Equals(new RestablecerLecturaTenantTceCommand(segundo, fila.RevocacionId!.Value)));
@@ -391,12 +392,12 @@ public sealed class RestablecerLecturaTenantTcePantallaTests : BunitContext
         lecturas.Should().Be(2);
         Rotulo(segundo).Should().Be(rotulo);
         cut.Find("[role=alert]").TextContent.Should().Contain("La decisión de lectura ha cambiado");
-        cut.Find(".ql-autorizacion button").Click();
+        await cut.Find(".ql-autorizacion button").ClickAsync();
         cut.FindAll("[role=alert]").Should().BeEmpty();
     }
 
     [Fact]
-    public void Al_revocar_dos_de_tres_lecturas_sin_nombre_las_horas_siguen_identificando_a_cada_Tenant_TCE()
+    public async Task Al_revocar_dos_de_tres_lecturas_sin_nombre_las_horas_siguen_identificando_a_cada_Tenant_TCE()
     {
         JSInterop.Mode = JSRuntimeMode.Loose;
         Services.AddLocalization();
@@ -433,23 +434,23 @@ public sealed class RestablecerLecturaTenantTcePantallaTests : BunitContext
 
         foreach (var i in new[] { 1, 2 })
         {
-            cut.Find($"{Selector(i)} .req-accion button").Click();
+            await cut.Find($"{Selector(i)} .req-accion button").ClickAsync();
             cut.Find("[role=dialog]").TextContent.Should().Contain(iniciales[i]);
-            cut.Find("[role=dialog] .boton-destructivo").Click();
+            await cut.Find("[role=dialog] .boton-destructivo").ClickAsync();
         }
 
         Rotulo(0).Should().Be(iniciales[0]);
         Rotulo(1).Should().Be($"{iniciales[1]} · Revocado el 02/07/2026 · 08:30:01");
         Rotulo(2).Should().Be($"{iniciales[2]} · Revocado el 02/07/2026 · 08:30:02");
-        cut.Find($"{Selector(1)} .req-accion button").Click();
+        await cut.Find($"{Selector(1)} .req-accion button").ClickAsync();
         cut.Find("[role=dialog]").TextContent.Should().Contain(Rotulo(1));
-        cut.Find("[role=dialog] .boton-primario").Click();
+        await cut.Find("[role=dialog] .boton-primario").ClickAsync();
         mediador.Enviadas.OfType<RestablecerLecturaTenantTceCommand>().Should()
             .Equal(new RestablecerLecturaTenantTceCommand(filas[1].TenantTceId, filas[1].RevocacionId!.Value));
     }
 
     [Fact]
-    public void Sin_consentimiento_relee_y_el_error_no_se_arrastra_al_dialogo_de_otra_fila()
+    public async Task Sin_consentimiento_relee_y_el_error_no_se_arrastra_al_dialogo_de_otra_fila()
     {
         JSInterop.Mode = JSRuntimeMode.Loose;
         Services.AddLocalization();
@@ -465,19 +466,19 @@ public sealed class RestablecerLecturaTenantTcePantallaTests : BunitContext
         Services.AddScoped<IQuienLeeTenantTec, QuienLeeTenantTecConBackend>();
         var cut = Render<QuienLeeMisDocumentos>();
 
-        cut.Find(".ql-autorizacion button").Click();
-        cut.Find(".boton-destructivo").Click();
+        await cut.Find(".ql-autorizacion button").ClickAsync();
+        await cut.Find(".boton-destructivo").ClickAsync();
         mediador.Enviadas.Should().ContainSingle(p => p.Equals(new RevocarConsentimientoLecturaCommand(consentimiento.ConsentimientoId)));
         lecturas.Should().Be(2);
         cut.Find("[role=alert]").TextContent.Should().Contain("Ya no hay una autorización única");
         cut.Find("tbody .req-nombre").TextContent.Trim().Should().Be("Cliente sin nombre disponible");
-        cut.Find("tbody .req-accion button").Click();
+        await cut.Find("tbody .req-accion button").ClickAsync();
         cut.Find("[role=dialog], [role=alertdialog]").TextContent.Should().Contain("Revocar la lectura");
         cut.FindAll("[role=alert]").Should().BeEmpty();
     }
 
     [Fact]
-    public void Revocar_denegado_con_la_recarga_caida_cierra_el_dialogo_y_no_deja_reintentar()
+    public async Task Revocar_denegado_con_la_recarga_caida_cierra_el_dialogo_y_no_deja_reintentar()
     {
         // Codex 6.3 sobre 5f5469029 (P2): si el Command deniega y la recarga falla, el panorama anterior (cuenta propia) y
         // el diálogo abierto no pueden sobrevivir; se dice el motivo de la denegación y no queda ningún «Revocar» activo.
@@ -506,8 +507,8 @@ public sealed class RestablecerLecturaTenantTcePantallaTests : BunitContext
         Services.AddScoped<IQuienLeeTenantTec, QuienLeeTenantTecConBackend>();
 
         var cut = Render<QuienLeeMisDocumentos>();
-        cut.FindAll("tbody .req-accion button").Single(b => b.TextContent.Trim() == "Revocar").Click();
-        cut.Find("[role=dialog] .boton-destructivo, [role=alertdialog] .boton-destructivo").Click();
+        await cut.FindAll("tbody .req-accion button").Single(b => b.TextContent.Trim() == "Revocar").ClickAsync();
+        await cut.Find("[role=dialog] .boton-destructivo, [role=alertdialog] .boton-destructivo").ClickAsync();
 
         mediador.Enviadas.Should().SatisfyRespectively(
             p => p.Should().BeOfType<ObtenerQuienLeeQuery>(),

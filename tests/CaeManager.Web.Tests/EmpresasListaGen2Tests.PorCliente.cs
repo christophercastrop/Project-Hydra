@@ -168,7 +168,7 @@ public partial class EmpresasListaGen2Tests
         consulta.TamanoPagina.Should().Be(AgrupacionDeLista.TamanoPaginaAgrupada,
             "agrupada, la pantalla pide todas las filas filtradas: el tamaño de página no corta los grupos");
         RazonesSociales(cut).Should().BeEmpty("los grupos nacen plegados: sus Empresas no se pintan");
-        cut.AbrirGrupos();
+        await cut.AbrirGruposAsync();
         RazonesSociales(cut).Should().Equal(["Aragon Montajes S.L.", "Basauri Obras S.L.", "Castro Servicios S.L."]);
         cut.Find("header.cabecera-pagina a[data-keytip=X]").GetAttribute("href").Should().NotContain("agrupar");
 
@@ -205,7 +205,7 @@ public partial class EmpresasListaGen2Tests
 
         await ElegirEnLaPastilla(cut, "Agrupar", "Por Cliente");
         cut.WaitForAssertion(() => cut.TitulosDeGrupo().Should().Equal(["Cyberdyne Iberica S.A. · 1"]));
-        cut.AbrirGrupos();
+        await cut.AbrirGruposAsync();
         RazonesSociales(cut).Should().Equal(["Aragon Montajes S.L."]);
         cut.Markup.Should().NotContain("Basauri Obras S.L.");
     }

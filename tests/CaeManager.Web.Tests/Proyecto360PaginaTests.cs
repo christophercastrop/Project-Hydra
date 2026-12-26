@@ -238,7 +238,7 @@ public partial class Proyecto360PaginaTests : BunitContext
         navigation.Retener = true;
 
         await cut.InvokeAsync(() => CaeManager.Web.Components.NavigationManagerExtensions.ActualizarFiltroEnUrl(navigation, "hilo", "pendiente"));
-        cut.FindAll("[role=tab]").Single(p => p.TextContent.Trim() == "Ficha").Click();
+        await cut.FindAll("[role=tab]").Single(p => p.TextContent.Trim() == "Ficha").ClickAsync();
 
         var parametros = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(new Uri(navigation.Destinos[^1]).Query);
         parametros["pestana"].ToString().Should().Be("ficha");
@@ -396,11 +396,11 @@ public partial class Proyecto360PaginaTests : BunitContext
     }
 
     [Fact]
-    public void Pulsar_ficha_la_deja_en_la_url()
+    public async Task Pulsar_ficha_la_deja_en_la_url()
     {
         var cut = Renderizar(AbiertoId);
 
-        cut.FindAll("[role=tab]").Single(p => p.TextContent.Trim() == "Ficha").Click();
+        await cut.FindAll("[role=tab]").Single(p => p.TextContent.Trim() == "Ficha").ClickAsync();
 
         Navegacion.Uri.Should().EndWith($"proyectos/{AbiertoId}?pestana=ficha");
     }
@@ -473,7 +473,7 @@ public partial class Proyecto360PaginaTests : BunitContext
     [Theory]
     [InlineData(Roles.GestorCae, true)]
     [InlineData(Roles.Consulta, false)]
-    public void La_nota_interna_se_lee_una_vez_en_el_lateral_y_solo_se_edita_con_escritura(string rol, bool puedeEscribir)
+    public async Task La_nota_interna_se_lee_una_vez_en_el_lateral_y_solo_se_edita_con_escritura(string rol, bool puedeEscribir)
     {
         this.ConRolDeEscritura(rol);
         var cut = Renderizar(AbiertoId);
@@ -485,7 +485,7 @@ public partial class Proyecto360PaginaTests : BunitContext
         nota.QuerySelectorAll("button").Should().HaveCount(puedeEscribir ? 1 : 0);
         if (puedeEscribir)
         {
-            nota.QuerySelector("button")!.Click();
+            await nota.QuerySelector("button")!.ClickAsync();
             cut.Find(".drawer-panel").TextContent.Should().Contain("Notas");
         }
     }
@@ -1085,13 +1085,13 @@ public partial class Proyecto360PaginaTests : BunitContext
     }
 
     [Fact]
-    public void Vehiculos_con_la_lectura_fallida_muestra_el_error_sin_romper_las_otras_pestanas()
+    public async Task Vehiculos_con_la_lectura_fallida_muestra_el_error_sin_romper_las_otras_pestanas()
     {
         _mediador.QueLanzan.Add(typeof(ObtenerVehiculosProyectoQuery));
         var cut = Renderizar(AbiertoId, "?pestana=vehiculos");
 
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("No se han podido cargar los vehículos de las Empresas empleadoras."));
-        cut.Find("[role=tab][id$='-tab-empresas']").Click();
+        await cut.Find("[role=tab][id$='-tab-empresas']").ClickAsync();
         cut.Markup.Should().NotContain("No se han podido cargar las Empresas empleadoras.");
     }
 
@@ -1121,11 +1121,11 @@ public partial class Proyecto360PaginaTests : BunitContext
     }
 
     [Fact]
-    public void Pulsar_historial_lo_deja_en_la_url()
+    public async Task Pulsar_historial_lo_deja_en_la_url()
     {
         var cut = Renderizar(AbiertoId);
 
-        cut.FindAll("[role=tab]").Single(p => p.TextContent.Trim() == "Historial").Click();
+        await cut.FindAll("[role=tab]").Single(p => p.TextContent.Trim() == "Historial").ClickAsync();
 
         Navegacion.Uri.Should().EndWith($"proyectos/{AbiertoId}?pestana=historial");
     }
@@ -1262,7 +1262,7 @@ public partial class Proyecto360PaginaTests : BunitContext
     // ------------------------------------------------------------------ caminos de fallo
 
     [Fact]
-    public void Si_fallan_los_tecnicos_el_detalle_sigue_y_la_lista_ofrece_reintentar()
+    public async Task Si_fallan_los_tecnicos_el_detalle_sigue_y_la_lista_ofrece_reintentar()
     {
         _mediador.FallarTecnicos = true;
         var cut = Renderizar(AbiertoId);
@@ -1272,7 +1272,7 @@ public partial class Proyecto360PaginaTests : BunitContext
         cut.FindAll("[data-pieza=fila]").Should().BeEmpty();
 
         _mediador.FallarTecnicos = false;
-        BotonConTexto(cut, "button", "Reintentar").Click();
+        await BotonConTexto(cut, "button", "Reintentar").ClickAsync();
         cut.WaitForAssertion(() => cut.FindAll("[data-pieza=fila]").Should().HaveCount(2));
     }
 

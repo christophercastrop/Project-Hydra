@@ -82,18 +82,18 @@ public partial class Centro360Gen2Tests
     }
 
     [Fact]
-    public void Editar_y_guardar_manda_la_nota_con_la_version_leida_y_relee_la_ficha()
+    public async Task Editar_y_guardar_manda_la_nota_con_la_version_leida_y_relee_la_ficha()
     {
         var (id, mediador) = ConNotaInterna(NotaDelCentro);
         var versionLeida = mediador.Detalles[id].Version;
         var cut = Renderizar(id);
 
-        TarjetaNotaInterna(cut)!.QuerySelectorAll("button").Single(b => b.TextContent.Trim() == "Editar →").Click();
+        await TarjetaNotaInterna(cut)!.QuerySelectorAll("button").Single(b => b.TextContent.Trim() == "Editar →").ClickAsync();
         cut.WaitForAssertion(() => EditorNotaInternaAbierto(cut).Should().BeTrue());
         var campo = EditorNotaInterna(cut).QuerySelector("textarea")!;
         campo.TextContent.Should().Be(NotaDelCentro);
-        campo.Input("Pedir acceso por la puerta 3.");
-        EditorNotaInterna(cut).QuerySelector(".drawer-pie .boton-primario")!.Click();
+        await campo.InputAsync("Pedir acceso por la puerta 3.");
+        await EditorNotaInterna(cut).QuerySelector(".drawer-pie .boton-primario")!.ClickAsync();
 
         cut.WaitForAssertion(() => EditorNotaInternaAbierto(cut).Should().BeFalse());
         mediador.Enviadas.OfType<GuardarNotaInternaCentroCommand>().Should().ContainSingle()
@@ -104,17 +104,17 @@ public partial class Centro360Gen2Tests
     }
 
     [Fact]
-    public void Un_conflicto_cierra_el_editor_y_relee_la_nota_de_la_otra_persona()
+    public async Task Un_conflicto_cierra_el_editor_y_relee_la_nota_de_la_otra_persona()
     {
         var (id, mediador) = ConNotaInterna(NotaDelCentro);
         mediador.ResultadoNota = Result.Fallo(Error.Crear(ConcurrenciaOptimista.CodigoConflicto, "Otra persona guardó antes."));
         var cut = Renderizar(id);
         mediador.Detalles[id] = mediador.Detalles[id] with { Notas = "Lo de la otra persona." };
 
-        TarjetaNotaInterna(cut)!.QuerySelectorAll("button").Single(b => b.TextContent.Trim() == "Editar →").Click();
+        await TarjetaNotaInterna(cut)!.QuerySelectorAll("button").Single(b => b.TextContent.Trim() == "Editar →").ClickAsync();
         cut.WaitForAssertion(() => EditorNotaInternaAbierto(cut).Should().BeTrue());
-        EditorNotaInterna(cut).QuerySelector("textarea")!.Input("Lo mío.");
-        EditorNotaInterna(cut).QuerySelector(".drawer-pie .boton-primario")!.Click();
+        await EditorNotaInterna(cut).QuerySelector("textarea")!.InputAsync("Lo mío.");
+        await EditorNotaInterna(cut).QuerySelector(".drawer-pie .boton-primario")!.ClickAsync();
 
         cut.WaitForAssertion(() => EditorNotaInternaAbierto(cut).Should().BeFalse());
         TarjetaNotaInterna(cut)!.TextContent.Should().Contain("Lo de la otra persona.");

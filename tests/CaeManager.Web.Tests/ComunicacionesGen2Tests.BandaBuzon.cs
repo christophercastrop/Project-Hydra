@@ -98,7 +98,7 @@ public partial class ComunicacionesGen2Tests
     }
 
     [Fact]
-    public void El_Administrador_reconecta_el_buzon_con_ReactivarConexionCommand_y_la_banda_desaparece_al_volver_a_leer_el_estado()
+    public async Task El_Administrador_reconecta_el_buzon_con_ReactivarConexionCommand_y_la_banda_desaparece_al_volver_a_leer_el_estado()
     {
         this.ConRolDeEscritura(Roles.Administrador);
         var escenario = new Escenario();
@@ -114,14 +114,14 @@ public partial class ComunicacionesGen2Tests
         };
         var (cut, _) = Renderizar(escenario);
 
-        cut.Find("[data-testid=reconectar-buzon-banda]").Click();
+        await cut.Find("[data-testid=reconectar-buzon-banda]").ClickAsync();
 
         cut.WaitForAssertion(() => cut.FindAll("[data-testid=banda-error-buzon]").Should().BeEmpty());
         reactivadas.Should().Equal(buzon.Id);
     }
 
     [Fact]
-    public void Si_Reconectar_falla_la_banda_sigue_y_la_accion_vuelve_a_estar_disponible()
+    public async Task Si_Reconectar_falla_la_banda_sigue_y_la_accion_vuelve_a_estar_disponible()
     {
         this.ConRolDeEscritura(Roles.Administrador);
         var escenario = new Escenario();
@@ -135,7 +135,7 @@ public partial class ComunicacionesGen2Tests
         };
         var (cut, _) = Renderizar(escenario);
 
-        cut.Find("[data-testid=reconectar-buzon-banda]").Click();
+        await cut.Find("[data-testid=reconectar-buzon-banda]").ClickAsync();
 
         cut.WaitForAssertion(() => intentos.Should().Be(1));
         TextosDeBandas(cut).Should().Equal("El buzón Oficina Reus no se está leyendo.");
@@ -143,7 +143,7 @@ public partial class ComunicacionesGen2Tests
     }
 
     [Fact]
-    public void Al_reconectar_con_exito_se_avisa_con_el_nombre_del_buzon()
+    public async Task Al_reconectar_con_exito_se_avisa_con_el_nombre_del_buzon()
     {
         this.ConRolDeEscritura(Roles.Administrador);
         var escenario = new Escenario();
@@ -151,13 +151,13 @@ public partial class ComunicacionesGen2Tests
         escenario.Interceptar = p => p is ReactivarConexionCommand ? Task.FromResult<object?>(Result.Exito()) : null;
         var (cut, _) = Renderizar(escenario);
 
-        cut.Find("[data-testid=reconectar-buzon-banda]").Click();
+        await cut.Find("[data-testid=reconectar-buzon-banda]").ClickAsync();
 
         cut.WaitForAssertion(() => HayToast(this, "Buzón Oficina Reus reconectado.").Should().BeTrue());
     }
 
     [Fact]
-    public void Si_el_comando_de_reconectar_lanza_una_excepcion_se_avisa_sin_texto_tecnico_y_la_accion_vuelve_a_estar_disponible()
+    public async Task Si_el_comando_de_reconectar_lanza_una_excepcion_se_avisa_sin_texto_tecnico_y_la_accion_vuelve_a_estar_disponible()
     {
         this.ConRolDeEscritura(Roles.Administrador);
         var escenario = new Escenario();
@@ -167,7 +167,7 @@ public partial class ComunicacionesGen2Tests
             : null;
         var (cut, _) = Renderizar(escenario);
 
-        cut.Find("[data-testid=reconectar-buzon-banda]").Click();
+        await cut.Find("[data-testid=reconectar-buzon-banda]").ClickAsync();
 
         cut.WaitForAssertion(() => HayToast(this, "No pudimos reconectar el buzón. Inténtalo de nuevo.").Should().BeTrue());
         Services.GetRequiredService<ToastService>().Mensajes.Should().NotContain(m => m.Mensaje.Contains("detalle interno"));
@@ -269,7 +269,7 @@ public partial class ComunicacionesGen2Tests
     }
 
     [Fact]
-    public void En_la_vista_unificada_de_otra_Empresa_gestionada_la_banda_no_se_dibuja_y_al_volver_al_Tenant_activo_reaparece()
+    public async Task En_la_vista_unificada_de_otra_Empresa_gestionada_la_banda_no_se_dibuja_y_al_volver_al_Tenant_activo_reaparece()
     {
         this.ConRolDeEscritura(Roles.Administrador);
         var escenario = new Escenario();
@@ -278,12 +278,12 @@ public partial class ComunicacionesGen2Tests
         cut.WaitForElement(".eg-boton");
         cut.FindAll("[data-testid=banda-error-buzon]").Should().HaveCount(1);
 
-        Elegir(cut, "Construcciones Ebro");
+        await ElegirAsync(cut, "Construcciones Ebro");
 
         cut.WaitForAssertion(() => cut.FindAll("[data-testid=banda-error-buzon]").Should().BeEmpty(
             "la banda habla del Tenant activo; los buzones de la lista de otra Empresa gestionada no se leen aquí"));
 
-        Elegir(cut, "Talleres Norte");
+        await ElegirAsync(cut, "Talleres Norte");
 
         cut.WaitForAssertion(() => cut.FindAll("[data-testid=banda-error-buzon]").Should().HaveCount(1));
     }

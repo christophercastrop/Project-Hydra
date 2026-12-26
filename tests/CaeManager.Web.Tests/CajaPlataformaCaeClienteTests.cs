@@ -121,8 +121,8 @@ public partial class CajaPlataformaCaeClienteTests : BunitContext
             .Add(c => c.AlCargar, () => _avisosDeCarga++));
     }
 
-    private static void Guardar(IRenderedComponent<CajaPlataformaCaeCliente> cut) =>
-        cut.FindAll("button").Last(b => b.TextContent.Contains("Guardar", StringComparison.Ordinal)).Click();
+    private static async Task GuardarAsync(IRenderedComponent<CajaPlataformaCaeCliente> cut) =>
+        await cut.FindAll("button").Last(b => b.TextContent.Contains("Guardar", StringComparison.Ordinal)).ClickAsync();
 
     [Fact]
     public async Task Mientras_la_pagina_no_habilita_la_carga_no_consulta_nada()
@@ -172,12 +172,13 @@ public partial class CajaPlataformaCaeClienteTests : BunitContext
         var cut = Montar(mediador);
         cut.Find("[data-portal-oculto]").TextContent.Should()
             .Be("Hay una dirección del portal guardada que no mostramos porque puede incluir un usuario o una contraseña.");
-        cut.Find("[data-editar-plataforma]").Click();
-        cut.Find("input").Input("Dokify");
-        cut.Find("input").Blur();
-        if (quitar) cut.Find("[data-quitar-direccion]").Change(true);
+        await cut.Find("[data-editar-plataforma]").ClickAsync();
+        var tecleo = cut.Find("input").InputAsync("Dokify");
+        await cut.Find("input").BlurAsync();
+        await tecleo;
+        if (quitar) await cut.Find("[data-quitar-direccion]").ChangeAsync(true);
 
-        Guardar(cut);
+        await GuardarAsync(cut);
 
         await cut.WaitForAssertionAsync(() => mediador.Enviadas.OfType<GuardarPlataformaCaeClienteCommand>().Should().ContainSingle()
             .Which.Should().Match<GuardarPlataformaCaeClienteCommand>(c => c.Nombre == "Dokify" && c.UrlPortal == null && c.CambiarUrlPortal == quitar), Plazo);
@@ -188,11 +189,12 @@ public partial class CajaPlataformaCaeClienteTests : BunitContext
     {
         var mediador = ConDireccionOculta();
         var cut = Montar(mediador);
-        cut.Find("[data-editar-plataforma]").Click();
-        cut.Find("input[type=url]").Input("   ");
-        cut.Find("input[type=url]").Blur();
+        await cut.Find("[data-editar-plataforma]").ClickAsync();
+        var tecleo = cut.Find("input[type=url]").InputAsync("   ");
+        await cut.Find("input[type=url]").BlurAsync();
+        await tecleo;
 
-        Guardar(cut);
+        await GuardarAsync(cut);
 
         await cut.WaitForAssertionAsync(() => mediador.Enviadas.OfType<GuardarPlataformaCaeClienteCommand>().Should().ContainSingle()
             .Which.Should().Match<GuardarPlataformaCaeClienteCommand>(c => c.UrlPortal == null && !c.CambiarUrlPortal), Plazo);
@@ -210,11 +212,12 @@ public partial class CajaPlataformaCaeClienteTests : BunitContext
         {
             var mediador = new MediatorFalso { DireccionRechazada = true };
             var cut = Montar(mediador);
-            cut.Find("[data-editar-plataforma]").Click();
-            cut.Find("input[type=url]").Input("https://usuario-ficticio:clave-ficticia@portal.example");
-            cut.Find("input[type=url]").Blur();
+            await cut.Find("[data-editar-plataforma]").ClickAsync();
+            var tecleo = cut.Find("input[type=url]").InputAsync("https://usuario-ficticio:clave-ficticia@portal.example");
+            await cut.Find("input[type=url]").BlurAsync();
+            await tecleo;
 
-            cut.FindAll("button").Last(b => b.TextContent.Trim() is "Guardar" or "Desa").Click();
+            await cut.FindAll("button").Last(b => b.TextContent.Trim() is "Guardar" or "Desa").ClickAsync();
 
             await cut.WaitForAssertionAsync(() => cut.Find("[role=alert]").TextContent.Should().Contain(motivo), Plazo);
             cut.Find("input[type=url]").Should().NotBeNull("el formulario no se cierra");
@@ -233,12 +236,12 @@ public partial class CajaPlataformaCaeClienteTests : BunitContext
         var versionLeida = mediador.Plataforma!.Version;
         var cut = Montar(mediador);
         var lecturas = mediador.Enviadas.OfType<ObtenerPlataformaCaeClienteQuery>().Count();
-        cut.Find("[data-editar-plataforma]").Click();
-        cut.Find("input").Input("Mi edición");
+        await cut.Find("[data-editar-plataforma]").ClickAsync();
+        await cut.Find("input").InputAsync("Mi edición");
         var versionNueva = Guid.NewGuid();
         mediador.Plataforma = new(true, "Dokify", "https://dokify.example", "CLI-02") { Version = versionNueva };
 
-        Guardar(cut);
+        await GuardarAsync(cut);
 
         await cut.WaitForAssertionAsync(() =>
         {
@@ -252,10 +255,10 @@ public partial class CajaPlataformaCaeClienteTests : BunitContext
         }, Plazo);
 
         mediador.ConflictoDeVersion = false;
-        cut.Find("[data-editar-plataforma]").Click();
+        await cut.Find("[data-editar-plataforma]").ClickAsync();
         cut.Find("input").GetAttribute("value").Should().Be("Dokify");
-        cut.Find("input").Input("Mi edición sobre Dokify");
-        Guardar(cut);
+        await cut.Find("input").InputAsync("Mi edición sobre Dokify");
+        await GuardarAsync(cut);
         mediador.Enviadas.OfType<GuardarPlataformaCaeClienteCommand>().Last().Version.Should().Be(versionNueva);
     }
 
@@ -267,9 +270,9 @@ public partial class CajaPlataformaCaeClienteTests : BunitContext
         var lecturas = mediador.Enviadas.OfType<ObtenerPlataformaCaeClienteQuery>().Count();
         mediador.Plataforma = new PlataformaCaeClienteDto(true, "Dokify", "https://dokify.example", "CLI-02");
 
-        cut.Find("[data-editar-plataforma]").Click();
-        cut.Find("input").Input("Nalanda Pro");
-        Guardar(cut);
+        await cut.Find("[data-editar-plataforma]").ClickAsync();
+        await cut.Find("input").InputAsync("Nalanda Pro");
+        await GuardarAsync(cut);
 
         await cut.WaitForAssertionAsync(() =>
         {
@@ -290,27 +293,28 @@ public partial class CajaPlataformaCaeClienteTests : BunitContext
             new(EmpresaId, "Empresa Propia S.L.", "otro-usuario", true, new DateTime(2026, 10, 18, 9, 0, 0, DateTimeKind.Utc), "Otra Gestora"),
         ];
 
-        cut.Find($"[data-acceso-empresa='{EmpresaId}'] [data-editar-acceso]").Click();
-        cut.Find("input").Input("nuevo-usuario");
-        Guardar(cut);
+        await cut.Find($"[data-acceso-empresa='{EmpresaId}'] [data-editar-acceso]").ClickAsync();
+        await cut.Find("input").InputAsync("nuevo-usuario");
+        await GuardarAsync(cut);
 
         await cut.WaitForAssertionAsync(() => mediador.Enviadas.OfType<ObtenerAccesosPlataformaCaeClienteQuery>().Should().HaveCount(lecturas + 1), Plazo);
         cut.Find($"[data-acceso-empresa='{EmpresaId}']").TextContent.Should().Contain("otro-usuario");
     }
 
-    private static void AbrirAcceso(IRenderedComponent<CajaPlataformaCaeCliente> cut) =>
-        cut.Find($"[data-acceso-empresa='{EmpresaId}'] [data-editar-acceso]").Click();
+    private static async Task AbrirAccesoAsync(IRenderedComponent<CajaPlataformaCaeCliente> cut) =>
+        await cut.Find($"[data-acceso-empresa='{EmpresaId}'] [data-editar-acceso]").ClickAsync();
 
     [Fact]
     public async Task Guardar_la_contrasena_sin_tocar_el_usuario_envia_el_usuario_nulo()
     {
         var mediador = new MediatorFalso();
         var cut = Montar(mediador);
-        AbrirAcceso(cut);
-        cut.Find("input[type=password]").Input("clave-ficticia");
-        cut.Find("input[type=password]").Blur();
+        await AbrirAccesoAsync(cut);
+        var tecleo = cut.Find("input[type=password]").InputAsync("clave-ficticia");
+        await cut.Find("input[type=password]").BlurAsync();
+        await tecleo;
 
-        Guardar(cut);
+        await GuardarAsync(cut);
 
         await cut.WaitForAssertionAsync(() => mediador.Enviadas.OfType<GuardarAccesoPlataformaCaeCommand>().Should().ContainSingle()
             .Which.Should().Match<GuardarAccesoPlataformaCaeCommand>(c => c.Usuario == null && c.Contrasena == "clave-ficticia"), Plazo);
@@ -322,11 +326,12 @@ public partial class CajaPlataformaCaeClienteTests : BunitContext
         var mediador = new MediatorFalso();
         mediador.Accesos = [mediador.Accesos![0] with { Usuario = null }];
         var cut = Montar(mediador);
-        AbrirAcceso(cut);
-        cut.Find("input[type=password]").Input("clave-ficticia");
-        cut.Find("input[type=password]").Blur();
+        await AbrirAccesoAsync(cut);
+        var tecleo = cut.Find("input[type=password]").InputAsync("clave-ficticia");
+        await cut.Find("input[type=password]").BlurAsync();
+        await tecleo;
 
-        Guardar(cut);
+        await GuardarAsync(cut);
 
         await cut.WaitForAssertionAsync(() => mediador.Enviadas.OfType<GuardarAccesoPlataformaCaeCommand>().Should().ContainSingle()
             .Which.Should().Match<GuardarAccesoPlataformaCaeCommand>(c => c.Usuario == null && c.Contrasena == "clave-ficticia"), Plazo);
@@ -339,11 +344,12 @@ public partial class CajaPlataformaCaeClienteTests : BunitContext
     {
         var mediador = new MediatorFalso();
         var cut = Montar(mediador);
-        AbrirAcceso(cut);
-        cut.Find("input").Input(escrito);
-        cut.Find("input").Blur();
+        await AbrirAccesoAsync(cut);
+        var tecleo = cut.Find("input").InputAsync(escrito);
+        await cut.Find("input").BlurAsync();
+        await tecleo;
 
-        Guardar(cut);
+        await GuardarAsync(cut);
 
         await cut.WaitForAssertionAsync(() => mediador.Enviadas.OfType<GuardarAccesoPlataformaCaeCommand>().Should().ContainSingle()
             .Which.Usuario.Should().Be(escrito), Plazo);
@@ -354,17 +360,19 @@ public partial class CajaPlataformaCaeClienteTests : BunitContext
     {
         var mediador = new MediatorFalso();
         var cut = Montar(mediador);
-        AbrirAcceso(cut);
-        cut.Find("input").Input("usuario-nuevo");
-        cut.Find("input").Blur();
+        await AbrirAccesoAsync(cut);
+        var tecleo = cut.Find("input").InputAsync("usuario-nuevo");
+        await cut.Find("input").BlurAsync();
+        await tecleo;
         mediador.Accesos = [mediador.Accesos![0] with { Usuario = "usuario-nuevo" }];
-        Guardar(cut);
+        await GuardarAsync(cut);
         await cut.WaitForAssertionAsync(() => cut.Find($"[data-acceso-empresa='{EmpresaId}']").TextContent.Should().Contain("usuario-nuevo"), Plazo);
 
-        AbrirAcceso(cut);
-        cut.Find("input").Input("b12345678");
-        cut.Find("input").Blur();
-        Guardar(cut);
+        await AbrirAccesoAsync(cut);
+        var segundoTecleo = cut.Find("input").InputAsync("b12345678");
+        await cut.Find("input").BlurAsync();
+        await segundoTecleo;
+        await GuardarAsync(cut);
 
         await cut.WaitForAssertionAsync(() => mediador.Enviadas.OfType<GuardarAccesoPlataformaCaeCommand>().Should().HaveCount(2), Plazo);
         mediador.Enviadas.OfType<GuardarAccesoPlataformaCaeCommand>().Last().Usuario.Should().Be("b12345678",
@@ -472,7 +480,7 @@ public partial class CajaPlataformaCaeClienteTests : BunitContext
         var mediador = new MediatorFalso();
         var cut = Montar(mediador);
 
-        cut.Find("[data-mostrar-contrasena]").Click();
+        await cut.Find("[data-mostrar-contrasena]").ClickAsync();
 
         await cut.WaitForAssertionAsync(() => cut.Find("[data-contrasena-valor]").TextContent.Should().Be("s3cr3ta-del-portal"), Plazo);
         mediador.Enviadas.OfType<RevelarContrasenaAccesoPlataformaCaeQuery>().Should().ContainSingle()
@@ -492,9 +500,9 @@ public partial class CajaPlataformaCaeClienteTests : BunitContext
         var mediador = new MediatorFalso();
         var cut = Montar(mediador);
 
-        cut.Find("[data-mostrar-contrasena]").Click();
+        await cut.Find("[data-mostrar-contrasena]").ClickAsync();
         await cut.WaitForAssertionAsync(() => cut.Find("[data-contrasena-valor]").TextContent.Should().Be("s3cr3ta-del-portal"), Plazo);
-        cut.Find("[data-mostrar-contrasena]").Click();
+        await cut.Find("[data-mostrar-contrasena]").ClickAsync();
 
         cut.Find("[data-contrasena-valor]").TextContent.Should().Be("••••••••••");
         mediador.Enviadas.OfType<RevelarContrasenaAccesoPlataformaCaeQuery>().Should().ContainSingle();
@@ -507,7 +515,7 @@ public partial class CajaPlataformaCaeClienteTests : BunitContext
         var mediador = new MediatorFalso();
         var cut = Montar(mediador);
 
-        cut.Find("[data-contrasena] .boton-copiar").Click();
+        await cut.Find("[data-contrasena] .boton-copiar").ClickAsync();
 
         await cut.WaitForAssertionAsync(() => mediador.Enviadas.OfType<RevelarContrasenaAccesoPlataformaCaeQuery>().Should().ContainSingle(), Plazo);
         cut.Find("[data-contrasena-valor]").TextContent.Should().Be("••••••••••", "copiar no la deja a la vista");

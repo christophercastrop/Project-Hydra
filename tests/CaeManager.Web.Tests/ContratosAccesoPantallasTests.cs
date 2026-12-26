@@ -347,7 +347,7 @@ public partial class ContratosAccesoPantallasTests : BunitContext
 
     /// <summary>La fila enseña el estado del conjunto; el de una Empresa contratista en otro no se pierde.</summary>
     [Fact]
-    public void Un_contrato_general_avisa_de_la_Empresa_contratista_que_esta_en_otro_estado()
+    public async Task Un_contrato_general_avisa_de_la_Empresa_contratista_que_esta_en_otro_estado()
     {
         var (primero, segundo) = GeneralDeDosEmpresas();
         var mediador = Preparar(primero, segundo with { Estado = EstadoContratoAcceso.Suspendido });
@@ -360,9 +360,9 @@ public partial class ContratosAccesoPantallasTests : BunitContext
         var franja = cut.FindComponent<FranjaEstado>().Instance;
         franja.TotalTodos.Should().Be(1, "es un solo contrato aunque cuente en dos estados");
         franja.Recuentos.Should().BeEquivalentTo(new Dictionary<string, int> { ["Activo"] = 1, ["Suspendido"] = 1 });
-        cut.InvokeAsync(() => franja.ValorChanged.InvokeAsync(nameof(EstadoContratoAcceso.Suspendido)));
+        await cut.InvokeAsync(() => franja.ValorChanged.InvokeAsync(nameof(EstadoContratoAcceso.Suspendido)));
         cut.WaitForAssertion(() => cut.FindAll("tbody tr").Should().ContainSingle("se encuentra por el estado de cualquiera de ellas"));
-        cut.InvokeAsync(() => franja.ValorChanged.InvokeAsync(nameof(EstadoContratoAcceso.PendienteDeConfirmar)));
+        await cut.InvokeAsync(() => franja.ValorChanged.InvokeAsync(nameof(EstadoContratoAcceso.PendienteDeConfirmar)));
         cut.WaitForAssertion(() => cut.FindAll("tbody tr").Should().BeEmpty());
     }
 

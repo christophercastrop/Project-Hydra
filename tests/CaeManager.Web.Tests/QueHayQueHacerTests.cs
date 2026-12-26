@@ -292,7 +292,7 @@ public class QueHayQueHacerTests : BunitContext
     }
 
     [Fact]
-    public void Un_fallo_se_dice_y_se_puede_reintentar()
+    public async Task Un_fallo_se_dice_y_se_puede_reintentar()
     {
         _mediador.Responder = _ => throw new InvalidOperationException("boom");
         var cut = Renderizar();
@@ -301,7 +301,7 @@ public class QueHayQueHacerTests : BunitContext
         cut.Markup.Should().NotContain("boom");
 
         Devuelve(Tarea(TipoTareaPorHacer.ContestarMensaje));
-        cut.Find("button").Click();
+        await cut.Find("button").ClickAsync();
 
         cut.FindAll("[role=alert]").Should().BeEmpty();
         cut.FindAll("[data-tarea]").Should().ContainSingle();
@@ -309,7 +309,7 @@ public class QueHayQueHacerTests : BunitContext
     }
 
     [Fact]
-    public void Con_mas_tareas_que_el_tope_se_ven_las_primeras_y_el_total()
+    public async Task Con_mas_tareas_que_el_tope_se_ven_las_primeras_y_el_total()
     {
         Devuelve(Enumerable.Range(1, 7)
             .Select(i => Tarea(TipoTareaPorHacer.PedirDocumento, documento: $"Documento {i}"))
@@ -319,7 +319,7 @@ public class QueHayQueHacerTests : BunitContext
         cut.FindAll("[data-tarea]").Should().HaveCount(5);
         Texto(cut, "[data-accion=ver-todas]").Should().Be("Ver todas (7)");
 
-        cut.Find("[data-accion=ver-todas]").Click();
+        await cut.Find("[data-accion=ver-todas]").ClickAsync();
 
         cut.FindAll("[data-tarea]").Should().HaveCount(7);
         Texto(cut, "[data-accion=ver-todas]").Should().Be("Ver menos");

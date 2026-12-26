@@ -24,13 +24,13 @@ public class SelectorEntidadTests : BunitContext
     ];
 
     [Fact]
-    public void Escribir_filtra_las_opciones_por_coincidencia_de_texto()
+    public async Task Escribir_filtra_las_opciones_por_coincidencia_de_texto()
     {
         var cut = Render<SelectorEntidad>(parametros => parametros
             .Add(p => p.Opciones, TresClientes)
             .Add(p => p.Valor, string.Empty));
 
-        cut.Find("input").Input("iberia");
+        await cut.Find("input").InputAsync("iberia");
 
         var filas = cut.FindAll(".selector-entidad-opcion");
         filas.Should().HaveCount(2);
@@ -39,13 +39,13 @@ public class SelectorEntidadTests : BunitContext
     }
 
     [Fact]
-    public void Escribir_filtra_sin_mayusculas_ni_tildes_como_el_combobox_del_kit()
+    public async Task Escribir_filtra_sin_mayusculas_ni_tildes_como_el_combobox_del_kit()
     {
         var cut = Render<SelectorEntidad>(parametros => parametros
             .Add(p => p.Opciones, [new OpcionBuscable("1", "Construcciones Peñíscola S.L."), new OpcionBuscable("2", "Bebidas del Norte S.A.")])
             .Add(p => p.Valor, string.Empty));
 
-        cut.Find("input").Input("PENISCOLA");
+        await cut.Find("input").InputAsync("PENISCOLA");
 
         cut.FindAll(".selector-entidad-opcion").Should().ContainSingle()
             .Which.TextContent.Should().Contain("Construcciones Peñíscola S.L.");
@@ -89,7 +89,7 @@ public class SelectorEntidadTests : BunitContext
     }
 
     [Fact]
-    public void Clicar_una_opcion_notifica_su_Id_y_muestra_su_texto()
+    public async Task Clicar_una_opcion_notifica_su_Id_y_muestra_su_texto()
     {
         string? valorNotificado = null;
 
@@ -98,15 +98,15 @@ public class SelectorEntidadTests : BunitContext
             .Add(p => p.Valor, string.Empty)
             .Add(p => p.ValorChanged, v => valorNotificado = v));
 
-        cut.Find("input").Input("Bebidas");
-        cut.Find(".selector-entidad-opcion").Click();
+        await cut.Find("input").InputAsync("Bebidas");
+        await cut.Find(".selector-entidad-opcion").ClickAsync();
 
         valorNotificado.Should().Be("2");
         cut.Find("input").GetAttribute("value").Should().Be("Bebidas del Norte S.A.");
     }
 
     [Fact]
-    public void Con_PermiteVaciar_borrar_el_texto_y_salir_deja_el_valor_sin_elegir()
+    public async Task Con_PermiteVaciar_borrar_el_texto_y_salir_deja_el_valor_sin_elegir()
     {
         string? valorNotificado = null;
         var cut = Render<SelectorEntidad>(parametros => parametros
@@ -115,14 +115,15 @@ public class SelectorEntidadTests : BunitContext
             .Add(p => p.PermiteVaciar, true)
             .Add(p => p.ValorChanged, v => valorNotificado = v));
 
-        cut.Find("input").Input(string.Empty);
-        cut.Find("input").Blur();
+        var tecleo = cut.Find("input").InputAsync(string.Empty);
+        await cut.Find("input").BlurAsync();
+        await tecleo;
 
         valorNotificado.Should().Be(string.Empty);
     }
 
     [Fact]
-    public void Con_PermiteVaciar_salir_de_un_campo_vacio_porque_no_llegaron_las_opciones_no_toca_el_valor()
+    public async Task Con_PermiteVaciar_salir_de_un_campo_vacio_porque_no_llegaron_las_opciones_no_toca_el_valor()
     {
         // Un catálogo que no cargó: el campo se ve vacío aunque tiene valor. Entrar y salir sin escribir no lo borra.
         string? valorNotificado = null;
@@ -133,14 +134,14 @@ public class SelectorEntidadTests : BunitContext
             .Add(p => p.ValorChanged, v => valorNotificado = v));
         cut.Find("input").GetAttribute("value").Should().BeEmpty();
 
-        cut.Find("input").Focus();
-        cut.Find("input").Blur();
+        await cut.Find("input").FocusAsync();
+        await cut.Find("input").BlurAsync();
 
         valorNotificado.Should().BeNull();
     }
 
     [Fact]
-    public void Con_PermiteVaciar_escribir_y_volver_a_escribir_no_vacia_si_el_texto_final_no_esta_vacio()
+    public async Task Con_PermiteVaciar_escribir_y_volver_a_escribir_no_vacia_si_el_texto_final_no_esta_vacio()
     {
         string? valorNotificado = null;
         var cut = Render<SelectorEntidad>(parametros => parametros
@@ -149,16 +150,17 @@ public class SelectorEntidadTests : BunitContext
             .Add(p => p.PermiteVaciar, true)
             .Add(p => p.ValorChanged, v => valorNotificado = v));
 
-        cut.Find("input").Input(string.Empty);
-        cut.Find("input").Input("Beb");
-        cut.Find("input").Blur();
+        await cut.Find("input").InputAsync(string.Empty);
+        var tecleo = cut.Find("input").InputAsync("Beb");
+        await cut.Find("input").BlurAsync();
+        await tecleo;
 
         valorNotificado.Should().BeNull();
         cut.Find("input").GetAttribute("value").Should().Be("Bebidas del Norte S.A.");
     }
 
     [Fact]
-    public void Sin_PermiteVaciar_borrar_el_texto_y_salir_vuelve_a_la_opcion_elegida()
+    public async Task Sin_PermiteVaciar_borrar_el_texto_y_salir_vuelve_a_la_opcion_elegida()
     {
         string? valorNotificado = null;
         var cut = Render<SelectorEntidad>(parametros => parametros
@@ -166,54 +168,55 @@ public class SelectorEntidadTests : BunitContext
             .Add(p => p.Valor, "2")
             .Add(p => p.ValorChanged, v => valorNotificado = v));
 
-        cut.Find("input").Input(string.Empty);
-        cut.Find("input").Blur();
+        var tecleo = cut.Find("input").InputAsync(string.Empty);
+        await cut.Find("input").BlurAsync();
+        await tecleo;
 
         valorNotificado.Should().BeNull();
         cut.Find("input").GetAttribute("value").Should().Be("Bebidas del Norte S.A.");
     }
 
     [Fact]
-    public void Sin_PermiteCrear_no_aparece_ninguna_fila_de_creacion()
+    public async Task Sin_PermiteCrear_no_aparece_ninguna_fila_de_creacion()
     {
         var cut = Render<SelectorEntidad>(parametros => parametros
             .Add(p => p.Opciones, TresClientes)
             .Add(p => p.Valor, string.Empty)
             .Add(p => p.PermiteCrear, false));
 
-        cut.Find("input").Input("Empresa que no existe");
+        await cut.Find("input").InputAsync("Empresa que no existe");
 
         cut.FindAll(".selector-entidad-opcion-crear").Should().BeEmpty();
     }
 
     [Fact]
-    public void Con_PermiteCrear_y_sin_coincidencia_exacta_aparece_la_fila_de_creacion()
+    public async Task Con_PermiteCrear_y_sin_coincidencia_exacta_aparece_la_fila_de_creacion()
     {
         var cut = Render<SelectorEntidad>(parametros => parametros
             .Add(p => p.Opciones, TresClientes)
             .Add(p => p.Valor, string.Empty)
             .Add(p => p.PermiteCrear, true));
 
-        cut.Find("input").Input("Grúas del Levante");
+        await cut.Find("input").InputAsync("Grúas del Levante");
 
         cut.Find(".selector-entidad-opcion-crear").TextContent.Should().Contain("Grúas del Levante");
     }
 
     [Fact]
-    public void Con_coincidencia_exacta_no_se_ofrece_crear_de_nuevo()
+    public async Task Con_coincidencia_exacta_no_se_ofrece_crear_de_nuevo()
     {
         var cut = Render<SelectorEntidad>(parametros => parametros
             .Add(p => p.Opciones, TresClientes)
             .Add(p => p.Valor, string.Empty)
             .Add(p => p.PermiteCrear, true));
 
-        cut.Find("input").Input("Bebidas del Norte S.A.");
+        await cut.Find("input").InputAsync("Bebidas del Norte S.A.");
 
         cut.FindAll(".selector-entidad-opcion-crear").Should().BeEmpty();
     }
 
     [Fact]
-    public void Clicar_crear_dispara_OnCrearSolicitado_con_el_texto_escrito()
+    public async Task Clicar_crear_dispara_OnCrearSolicitado_con_el_texto_escrito()
     {
         string? textoSolicitado = null;
 
@@ -223,14 +226,14 @@ public class SelectorEntidadTests : BunitContext
             .Add(p => p.PermiteCrear, true)
             .Add(p => p.OnCrearSolicitado, v => textoSolicitado = v));
 
-        cut.Find("input").Input("  Grúas del Levante  ");
-        cut.Find(".selector-entidad-opcion-crear").Click();
+        await cut.Find("input").InputAsync("  Grúas del Levante  ");
+        await cut.Find(".selector-entidad-opcion-crear").ClickAsync();
 
         textoSolicitado.Should().Be("Grúas del Levante");
     }
 
     [Fact]
-    public void FlechaAbajo_resalta_la_primera_opcion_y_Enter_la_selecciona()
+    public async Task FlechaAbajo_resalta_la_primera_opcion_y_Enter_la_selecciona()
     {
         string? valorNotificado = null;
 
@@ -240,9 +243,9 @@ public class SelectorEntidadTests : BunitContext
             .Add(p => p.ValorChanged, v => valorNotificado = v));
 
         var input = cut.Find("input");
-        input.Input("Iberia");
-        input.KeyDown(new KeyboardEventArgs { Key = "ArrowDown" });
-        input.KeyDown(new KeyboardEventArgs { Key = "Enter" });
+        await input.InputAsync("Iberia");
+        await input.KeyDownAsync(new KeyboardEventArgs { Key = "ArrowDown" });
+        await input.KeyDownAsync(new KeyboardEventArgs { Key = "Enter" });
 
         valorNotificado.Should().Be("1");
     }
@@ -275,30 +278,31 @@ public class SelectorEntidadTests : BunitContext
     }
 
     [Fact]
-    public void Escape_cierra_la_lista_y_restaura_el_texto_del_valor_actual()
+    public async Task Escape_cierra_la_lista_y_restaura_el_texto_del_valor_actual()
     {
         var cut = Render<SelectorEntidad>(parametros => parametros
             .Add(p => p.Opciones, TresClientes)
             .Add(p => p.Valor, "2"));
 
         var input = cut.Find("input");
-        input.Input("algo escrito a medias");
-        input.KeyDown(new KeyboardEventArgs { Key = "Escape" });
+        await input.InputAsync("algo escrito a medias");
+        await input.KeyDownAsync(new KeyboardEventArgs { Key = "Escape" });
 
         cut.FindAll(".selector-entidad-lista").Should().BeEmpty();
         cut.Find("input").GetAttribute("value").Should().Be("Bebidas del Norte S.A.");
     }
 
     [Fact]
-    public void Perder_el_foco_sin_elegir_nada_restaura_el_texto_del_valor_actual()
+    public async Task Perder_el_foco_sin_elegir_nada_restaura_el_texto_del_valor_actual()
     {
         var cut = Render<SelectorEntidad>(parametros => parametros
             .Add(p => p.Opciones, TresClientes)
             .Add(p => p.Valor, "3"));
 
         var input = cut.Find("input");
-        input.Input("texto sin confirmar");
-        input.Blur();
+        var tecleo = input.InputAsync("texto sin confirmar");
+        await input.BlurAsync();
+        await tecleo;
 
         cut.Find("input").GetAttribute("value").Should().Be("Retail Iberia S.A.");
     }

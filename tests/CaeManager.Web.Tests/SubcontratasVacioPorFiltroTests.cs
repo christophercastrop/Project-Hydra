@@ -170,12 +170,12 @@ public class SubcontratasVacioPorFiltroTests : BunitContext
     }
 
     [Fact]
-    public void Quitar_la_busqueda_devuelve_al_estado_sin_filtrar()
+    public async Task Quitar_la_busqueda_devuelve_al_estado_sin_filtrar()
     {
         var cut = Renderizar(busqueda: "Aislamientos Nervión");
         cut.Markup.Should().Contain("Ninguna subcontrata con estos filtros", "es el punto de partida de este caso");
 
-        cut.Find(".estado-vacio button").Click();
+        await cut.Find(".estado-vacio button").ClickAsync();
 
         cut.Markup.Should().NotContain("Ninguna subcontrata con estos filtros");
         cut.Markup.Should().Contain("Todavía no hay subcontratas");

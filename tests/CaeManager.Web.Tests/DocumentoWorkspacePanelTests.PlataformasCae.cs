@@ -54,10 +54,10 @@ public partial class DocumentoWorkspacePanelTests
     /// El Documento abierto pasa al historial con el panel abierto: «Renovar» → guardar, y la relectura de la cabecera (el doble
     /// devuelve <see cref="MediatorDocumento.DetalleTrasRenovar"/>) ya trae su SustitutoId.
     /// </summary>
-    private static void PasarAlHistorial(IRenderedComponent<DocumentoWorkspacePanel> cut)
+    private static async Task PasarAlHistorialAsync(IRenderedComponent<DocumentoWorkspacePanel> cut)
     {
-        cut.FindAll("button").First(b => b.TextContent.Trim() == "Renovar").Click();
-        cut.FindAll("button").First(b => b.TextContent.Contains("Guardar fechas y comentarios")).Click();
+        await cut.FindAll("button").First(b => b.TextContent.Trim() == "Renovar").ClickAsync();
+        await cut.FindAll("button").First(b => b.TextContent.Contains("Guardar fechas y comentarios")).ClickAsync();
         cut.WaitForAssertion(() => cut.FindAll(".aviso-historial-documento-360").Should().ContainSingle());
     }
 
@@ -68,7 +68,7 @@ public partial class DocumentoWorkspacePanelTests
     }
 
     [Fact]
-    public void Tras_firmar_en_campo_la_seccion_de_plataformas_vuelve_a_leerse()
+    public async Task Tras_firmar_en_campo_la_seccion_de_plataformas_vuelve_a_leerse()
     {
         var subida = Acreditacion("Nalanda", "Refrigeración Alcor S.A.", "Centro Norte", EstadoAcreditacion.Subida);
         var mediador = new MediatorDocumento
@@ -87,7 +87,7 @@ public partial class DocumentoWorkspacePanelTests
 
         cut.Render(p => p.Add(x => x.PestanaActiva, "firma"));
         cut.WaitForAssertion(() => cut.FindAll("button").Should().Contain(b => b.TextContent.Trim() == "Firmar"));
-        cut.FindAll("button").First(b => b.TextContent.Trim() == "Firmar").Click();
+        await cut.FindAll("button").First(b => b.TextContent.Trim() == "Firmar").ClickAsync();
         cut.WaitForAssertion(() => mediador.LecturasAcreditaciones.Should().Be(2));
 
         cut.Render(p => p.Add(x => x.PestanaActiva, "informacion"));
@@ -113,7 +113,7 @@ public partial class DocumentoWorkspacePanelTests
     // ------------------------------------------------------------- D-24: «Descargar PDF» y «Ver»
 
     [Fact]
-    public void Archivo_ofrece_Descargar_PDF_primero_y_Ver_despues_y_Ver_abre_el_visor_del_listado()
+    public async Task Archivo_ofrece_Descargar_PDF_primero_y_Ver_despues_y_Ver_abre_el_visor_del_listado()
     {
         var detalle = Detalle() with { ArchivoUrl = "documentos/certificado.pdf" };
         var cut = RenderInformacion(detalle, null);
@@ -125,17 +125,17 @@ public partial class DocumentoWorkspacePanelTests
         archivo.Children[1].GetAttribute("aria-label").Should().Contain("Certificado TGSS").And.Contain("Refrielectric S.A.");
         cut.FindComponents<VisorDocumento>().Should().BeEmpty("el visor solo se monta mientras está abierto");
 
-        cut.Find("[data-accion=ver-pdf]").Click();
+        await cut.Find("[data-accion=ver-pdf]").ClickAsync();
 
         cut.FindComponents<VisorDocumento>().Should().ContainSingle().Which.Instance.DocumentoId.Should().Be(detalle.Id);
     }
 
     [Fact]
-    public void Ver_de_un_Documento_vigente_ofrece_Actualizar_documento_como_el_listado()
+    public async Task Ver_de_un_Documento_vigente_ofrece_Actualizar_documento_como_el_listado()
     {
         var cut = RenderInformacion(Detalle() with { ArchivoUrl = "documentos/certificado.pdf" }, null);
 
-        cut.Find("[data-accion=ver-pdf]").Click();
+        await cut.Find("[data-accion=ver-pdf]").ClickAsync();
 
         var visor = cut.FindComponent<VisorDocumento>();
         visor.Instance.PermiteActualizar.Should().BeTrue();
@@ -143,11 +143,11 @@ public partial class DocumentoWorkspacePanelTests
     }
 
     [Fact]
-    public void Ver_desde_el_historial_abre_el_visor_sin_Actualizar_documento()
+    public async Task Ver_desde_el_historial_abre_el_visor_sin_Actualizar_documento()
     {
         var cut = RenderInformacion(Detalle() with { ArchivoUrl = "documentos/certificado.pdf", SustitutoId = Guid.NewGuid() }, null);
 
-        cut.Find("[data-accion=ver-pdf]").Click();
+        await cut.Find("[data-accion=ver-pdf]").ClickAsync();
 
         var visor = cut.FindComponent<VisorDocumento>();
         visor.Instance.PermiteActualizar.Should().BeFalse("el historial no se gestiona");
@@ -302,7 +302,7 @@ public partial class DocumentoWorkspacePanelTests
         await cut.InvokeAsync(() => cut.FindComponents<MenuAcreditacion>()[0].Instance.OnAccion.InvokeAsync(AccionAcreditacion.Gestionar));
         cut.FindComponents<PanelGestionarAcreditacion>().Should().ContainSingle("«Gestionar acreditación…» abre el panel");
 
-        PasarAlHistorial(cut);
+        await PasarAlHistorialAsync(cut);
 
         cut.FindComponents<PanelGestionarAcreditacion>().Should().BeEmpty("el historial no se gestiona");
     }
@@ -313,7 +313,7 @@ public partial class DocumentoWorkspacePanelTests
         var cut = RenderInformacion(MediadorQuePasaAlHistorial());
         var opcionDelMenuAnterior = cut.FindComponents<MenuAcreditacion>()[0].Instance.OnAccion;
 
-        PasarAlHistorial(cut);
+        await PasarAlHistorialAsync(cut);
         cut.FindAll("[data-menu-acreditacion]").Should().BeEmpty();
         await cut.InvokeAsync(() => opcionDelMenuAnterior.InvokeAsync(AccionAcreditacion.SubirVersionCorregida));
 

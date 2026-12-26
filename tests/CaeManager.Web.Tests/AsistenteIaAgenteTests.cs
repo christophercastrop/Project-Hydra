@@ -124,7 +124,7 @@ public class AsistenteIaAgenteTests : BunitContext
     [InlineData(true, "es-ES", "El asistente no está disponible en una sesión de soporte.")]
     [InlineData(false, "ca-ES", "L'assistent no està disponible en una sessió de suport.")]
     [InlineData(true, "ca-ES", "L'assistent no està disponible en una sessió de suport.")]
-    public void Una_Sesion_Privilegiada_desactiva_la_pregunta_en_panel_y_pantalla(bool pantallaCompleta, string cultura, string mensaje)
+    public async Task Una_Sesion_Privilegiada_desactiva_la_pregunta_en_panel_y_pantalla(bool pantallaCompleta, string cultura, string mensaje)
     {
         var anterior = CultureInfo.CurrentUICulture;
         try
@@ -136,16 +136,16 @@ public class AsistenteIaAgenteTests : BunitContext
 
             var panel = pantallaCompleta
                 ? Render<AsistenteIa>(p => p.Add(c => c.PantallaCompleta, true))
-                : Abrir();
+                : await AbrirAsync();
 
             panel.Find("textarea.asistente-textarea").HasAttribute("disabled").Should().BeTrue();
             panel.Find("button.asistente-boton-enviar").HasAttribute("disabled").Should().BeTrue();
             panel.FindAll("[role=note]").Should().Contain(n => n.TextContent == mensaje);
             var ejemplos = panel.FindAll("button.vega-ejemplo");
             ejemplos.Should().NotBeEmpty().And.OnlyContain(e => e.HasAttribute("disabled"));
-            ejemplos.First().Click();
-            Enviar(panel, "Pregunta de prueba");
-            panel.Find("textarea.asistente-textarea").KeyDown(new Microsoft.AspNetCore.Components.Web.KeyboardEventArgs { Key = "Enter" });
+            await ejemplos.First().ClickAsync();
+            await EnviarAsync(panel, "Pregunta de prueba");
+            await panel.Find("textarea.asistente-textarea").KeyDownAsync(new Microsoft.AspNetCore.Components.Web.KeyboardEventArgs { Key = "Enter" });
             _mediador.De<PreguntarAlAsistenteQuery>().Should().BeEmpty();
         }
         finally
@@ -204,17 +204,17 @@ public class AsistenteIaAgenteTests : BunitContext
         _mediador.Guion[typeof(ObtenerClientesAutorizadosQuery)] = _ => (IReadOnlyList<ClienteAutorizadoDto>)
             [new ClienteAutorizadoDto(TenantA, "Hotel Mirador", EsOrigen: false, EsGestionadoPorOperacion: true), new ClienteAutorizadoDto(TenantB, "Industrias Norte", EsOrigen: true)];
 
-    private IRenderedComponent<AsistenteIa> Abrir()
+    private async Task<IRenderedComponent<AsistenteIa>> AbrirAsync()
     {
         var panel = Render<AsistenteIa>();
-        panel.InvokeAsync(() => Services.GetRequiredService<AsistenteIaService>().Abrir());
+        await panel.InvokeAsync(() => Services.GetRequiredService<AsistenteIaService>().Abrir());
         return panel;
     }
 
-    private static void Enviar(IRenderedComponent<AsistenteIa> panel, string texto)
+    private static async Task EnviarAsync(IRenderedComponent<AsistenteIa> panel, string texto)
     {
-        panel.Find("textarea.asistente-textarea").Input(texto);
-        panel.Find("button.asistente-boton-enviar").Click();
+        await panel.Find("textarea.asistente-textarea").InputAsync(texto);
+        await panel.Find("button.asistente-boton-enviar").ClickAsync();
     }
 
     // ---- Papel: el asistente es de Outbound ----------------------------------------------------
@@ -222,13 +222,13 @@ public class AsistenteIaAgenteTests : BunitContext
     [Theory]
     [InlineData(PapelActivo.Inbound)]
     [InlineData(PapelActivo.OperacionQueYaNoAutoriza)]
-    public void Con_un_papel_que_no_admite_Outbound_el_panel_del_asistente_no_se_pinta(PapelActivo papel)
+    public async Task Con_un_papel_que_no_admite_Outbound_el_panel_del_asistente_no_se_pinta(PapelActivo papel)
     {
         Configurar(anthropic: true, agenteReal: false);
         GuionDeEmpresa();
         Services.AddSingleton<ICurrentUserService>(new UsuarioDeVegaDePrueba(TenantB, papel));
 
-        var panel = Abrir();
+        var panel = await AbrirAsync();
 
         panel.FindAll("textarea.asistente-textarea").Should().BeEmpty(
             "el asistente es de Outbound (registro de ADR-013) y se niega con el mismo criterio que sus páginas");
@@ -238,13 +238,13 @@ public class AsistenteIaAgenteTests : BunitContext
     [InlineData(PapelActivo.Outbound)]
     [InlineData(PapelActivo.TenantDeOrigen)]
     [InlineData(PapelActivo.SinPapel)]
-    public void Con_un_papel_que_admite_Outbound_el_panel_del_asistente_se_pinta(PapelActivo papel)
+    public async Task Con_un_papel_que_admite_Outbound_el_panel_del_asistente_se_pinta(PapelActivo papel)
     {
         Configurar(anthropic: true, agenteReal: false);
         GuionDeEmpresa();
         Services.AddSingleton<ICurrentUserService>(new UsuarioDeVegaDePrueba(TenantB, papel));
 
-        var panel = Abrir();
+        var panel = await AbrirAsync();
 
         panel.FindAll("textarea.asistente-textarea").Should().ContainSingle("control positivo del test de arriba");
     }
@@ -252,11 +252,11 @@ public class AsistenteIaAgenteTests : BunitContext
     // ---- Disponibilidad: el doble de consultas --------------------------------------------------
 
     [Fact]
-    public void Con_el_doble_de_consultas_el_panel_avisa_y_solo_ofrece_las_consultas()
+    public async Task Con_el_doble_de_consultas_el_panel_avisa_y_solo_ofrece_las_consultas()
     {
         Configurar(anthropic: true, agenteReal: false);
 
-        var panel = Abrir();
+        var panel = await AbrirAsync();
 
         panel.Find(".asistente-nota").TextContent.Should().Be("Pedir gestiones al asistente no está disponible en este entorno.");
         panel.FindAll(".asistente-modos").Should().BeEmpty("sin agente no hay nada entre lo que elegir");
@@ -265,13 +265,13 @@ public class AsistenteIaAgenteTests : BunitContext
     }
 
     [Fact]
-    public void Con_el_doble_de_consultas_una_pregunta_nunca_toca_el_agente()
+    public async Task Con_el_doble_de_consultas_una_pregunta_nunca_toca_el_agente()
     {
         Configurar(anthropic: true, agenteReal: false);
         _mediador.Guion[typeof(PreguntarAlAsistenteQuery)] = _ => Result.Exito("Respuesta normativa.");
 
-        var panel = Abrir();
-        Enviar(panel, "¿Qué es un plan de seguridad?");
+        var panel = await AbrirAsync();
+        await EnviarAsync(panel, "¿Qué es un plan de seguridad?");
 
         panel.Find(".asistente-mensaje-markdown").TextContent.Should().Contain("Respuesta normativa.");
         _mediador.Recibidos.Where(r => r is not ObtenerClientesAutorizadosQuery).Should().ContainSingle().Which.Should().BeOfType<PreguntarAlAsistenteQuery>(
@@ -291,12 +291,12 @@ public class AsistenteIaAgenteTests : BunitContext
     }
 
     [Fact]
-    public void Con_la_clave_y_sin_el_interruptor_Vega_abre_en_Consulta_y_no_ofrece_el_agente()
+    public async Task Con_la_clave_y_sin_el_interruptor_Vega_abre_en_Consulta_y_no_ofrece_el_agente()
     {
         Configurar(anthropic: true, agenteReal: true, agenteActivo: false);
         GuionDeEmpresa();
 
-        var panel = Abrir();
+        var panel = await AbrirAsync();
 
         panel.FindAll(".asistente-modos").Should().BeEmpty("sin el agente no hay modos que elegir");
         panel.FindAll("p.asistente-nota").Should().ContainSingle("se avisa de que el agente no está disponible");
@@ -305,13 +305,13 @@ public class AsistenteIaAgenteTests : BunitContext
     // ---- Plan: mostrar, confirmar, descartar -------------------------------------------------
 
     [Fact]
-    public void Una_orden_se_guarda_antes_de_pedir_el_plan_y_el_plan_se_muestra()
+    public async Task Una_orden_se_guarda_antes_de_pedir_el_plan_y_el_plan_se_muestra()
     {
         Configurar(anthropic: true, agenteReal: true);
         GuionDeAgente(PlanConfirmable());
 
-        var panel = Abrir();
-        Enviar(panel, "reclama la documentación a Montajes Ebro");
+        var panel = await AbrirAsync();
+        await EnviarAsync(panel, "reclama la documentación a Montajes Ebro");
 
         var orden = _mediador.Recibidos.Select(r => r.GetType()).ToList();
         orden.IndexOf(typeof(CrearTareaAsistenteCommand)).Should().BeLessThan(orden.IndexOf(typeof(ProponerPlanDeTareaAsistenteCommand)),
@@ -327,14 +327,14 @@ public class AsistenteIaAgenteTests : BunitContext
     }
 
     [Fact]
-    public void Confirmar_manda_la_version_que_la_persona_ve_y_despues_ejecuta_el_plan()
+    public async Task Confirmar_manda_la_version_que_la_persona_ve_y_despues_ejecuta_el_plan()
     {
         Configurar(anthropic: true, agenteReal: true);
         GuionDeAgente(PlanConfirmable());
-        var panel = Abrir();
-        Enviar(panel, "reclama");
+        var panel = await AbrirAsync();
+        await EnviarAsync(panel, "reclama");
 
-        panel.Find(".plan-confirmar").Click();
+        await panel.Find(".plan-confirmar").ClickAsync();
 
         var confirmacion = _mediador.De<ConfirmarPlanTareaAsistenteCommand>().Single();
         confirmacion.TareaId.Should().Be(TareaId);
@@ -347,25 +347,25 @@ public class AsistenteIaAgenteTests : BunitContext
     }
 
     [Fact]
-    public void Enter_con_la_caja_vacia_confirma_el_plan_pendiente()
+    public async Task Enter_con_la_caja_vacia_confirma_el_plan_pendiente()
     {
         Configurar(anthropic: true, agenteReal: true);
         GuionDeAgente(PlanConfirmable());
-        var panel = Abrir();
-        Enviar(panel, "reclama");
+        var panel = await AbrirAsync();
+        await EnviarAsync(panel, "reclama");
 
-        panel.Find("textarea.asistente-textarea").KeyDown(new Microsoft.AspNetCore.Components.Web.KeyboardEventArgs { Key = "Enter" });
+        await panel.Find("textarea.asistente-textarea").KeyDownAsync(new Microsoft.AspNetCore.Components.Web.KeyboardEventArgs { Key = "Enter" });
 
         _mediador.De<ConfirmarPlanTareaAsistenteCommand>().Should().ContainSingle();
     }
 
     [Fact]
-    public void Los_controles_del_plan_detienen_el_teclado_para_que_Enter_sobre_ellos_no_confirme()
+    public async Task Los_controles_del_plan_detienen_el_teclado_para_que_Enter_sobre_ellos_no_confirme()
     {
         Configurar(anthropic: true, agenteReal: true);
         GuionDeAgente(PlanConfirmable());
-        var panel = Abrir();
-        Enviar(panel, "reclama");
+        var panel = await AbrirAsync();
+        await EnviarAsync(panel, "reclama");
 
         // bUnit no reproduce el burbujeo detenido por :stopPropagation; lo que se puede
         // demostrar aquí es que todos los controles del plan lo declaran, que es lo que
@@ -377,48 +377,48 @@ public class AsistenteIaAgenteTests : BunitContext
     }
 
     [Fact]
-    public void Un_plan_que_mezcla_dos_Tenants_se_ve_bloqueado_y_ni_el_clic_ni_el_Enter_lo_confirman()
+    public async Task Un_plan_que_mezcla_dos_Tenants_se_ve_bloqueado_y_ni_el_clic_ni_el_Enter_lo_confirman()
     {
         Configurar(anthropic: true, agenteReal: true);
         GuionDeAgente(PlanMezcla());
-        var panel = Abrir();
-        Enviar(panel, "alta de centro");
+        var panel = await AbrirAsync();
+        await EnviarAsync(panel, "alta de centro");
 
         panel.Find(".plan-aviso-peligro").TextContent.Should().Contain("mezcla datos de dos organizaciones");
         panel.Find(".plan-pastilla").TextContent.Should().Be("Bloqueado");
         panel.Find(".plan-confirmar").GetAttribute("aria-disabled").Should().Be("true");
 
-        panel.Find(".plan-confirmar").Click();
-        panel.Find(".plan").KeyDown(new Microsoft.AspNetCore.Components.Web.KeyboardEventArgs { Key = "Enter" });
-        panel.Find("textarea.asistente-textarea").KeyDown(new Microsoft.AspNetCore.Components.Web.KeyboardEventArgs { Key = "Enter" });
+        await panel.Find(".plan-confirmar").ClickAsync();
+        await panel.Find(".plan").KeyDownAsync(new Microsoft.AspNetCore.Components.Web.KeyboardEventArgs { Key = "Enter" });
+        await panel.Find("textarea.asistente-textarea").KeyDownAsync(new Microsoft.AspNetCore.Components.Web.KeyboardEventArgs { Key = "Enter" });
 
         _mediador.De<ConfirmarPlanTareaAsistenteCommand>().Should().BeEmpty();
     }
 
     [Fact]
-    public void Un_plan_que_no_se_pudo_guardar_no_se_puede_confirmar()
+    public async Task Un_plan_que_no_se_pudo_guardar_no_se_puede_confirmar()
     {
         Configurar(anthropic: true, agenteReal: true);
         GuionDeAgente(PlanConfirmable());
         _mediador.Guion[typeof(GuardarPlanTareaAsistenteCommand)] = _ => Result.Fallo(Error.Crear("X.Guardar", "No se pudo guardar el plan."));
-        var panel = Abrir();
-        Enviar(panel, "reclama");
+        var panel = await AbrirAsync();
+        await EnviarAsync(panel, "reclama");
 
         panel.Find(".plan-aviso-peligro").TextContent.Should().Contain("No se pudo guardar el plan.");
         panel.Find(".plan-confirmar").GetAttribute("aria-disabled").Should().Be("true");
-        panel.Find(".plan-confirmar").Click();
+        await panel.Find(".plan-confirmar").ClickAsync();
         _mediador.De<ConfirmarPlanTareaAsistenteCommand>().Should().BeEmpty();
     }
 
     [Fact]
-    public void Cambiar_el_Tenant_en_el_desplegable_vuelve_a_pedir_el_plan_con_ese_Tenant_y_lo_guarda_en_la_misma_Tarea()
+    public async Task Cambiar_el_Tenant_en_el_desplegable_vuelve_a_pedir_el_plan_con_ese_Tenant_y_lo_guarda_en_la_misma_Tarea()
     {
         Configurar(anthropic: true, agenteReal: true);
         GuionDeAgente(PlanConfirmable());
-        var panel = Abrir();
-        Enviar(panel, "reclama");
+        var panel = await AbrirAsync();
+        await EnviarAsync(panel, "reclama");
 
-        panel.Find(".plan-tenants select").Change(TenantB.ToString());
+        await panel.Find(".plan-tenants select").ChangeAsync(TenantB.ToString());
 
         var peticiones = _mediador.De<ProponerPlanDeTareaAsistenteCommand>().ToList();
         peticiones.Should().HaveCount(2);
@@ -428,14 +428,14 @@ public class AsistenteIaAgenteTests : BunitContext
     }
 
     [Fact]
-    public void Descartar_el_plan_descarta_la_Tarea()
+    public async Task Descartar_el_plan_descarta_la_Tarea()
     {
         Configurar(anthropic: true, agenteReal: true);
         GuionDeAgente(PlanConfirmable());
-        var panel = Abrir();
-        Enviar(panel, "reclama");
+        var panel = await AbrirAsync();
+        await EnviarAsync(panel, "reclama");
 
-        panel.Find(".plan-descartar").Click();
+        await panel.Find(".plan-descartar").ClickAsync();
 
         _mediador.De<DescartarTareaAsistenteCommand>().Should().ContainSingle().Which.TareaId.Should().Be(TareaId);
         panel.Find(".plan-cerrado").TextContent.Should().Contain("No se ha hecho nada");
@@ -444,27 +444,27 @@ public class AsistenteIaAgenteTests : BunitContext
     // ---- Fallos y control por Tenant ---------------------------------------------------------
 
     [Fact]
-    public void Sin_autorizacion_para_guardar_la_Tarea_el_texto_no_sale_hacia_el_proveedor()
+    public async Task Sin_autorizacion_para_guardar_la_Tarea_el_texto_no_sale_hacia_el_proveedor()
     {
         Configurar(anthropic: true, agenteReal: true);
         GuionDeAgente(PlanConfirmable());
         _mediador.Guion[typeof(CrearTareaAsistenteCommand)] = _ => Result.Fallo<Guid>(Error.Crear("Autorizacion.Denegada", "No tienes permiso."));
-        var panel = Abrir();
-        Enviar(panel, "reclama");
+        var panel = await AbrirAsync();
+        await EnviarAsync(panel, "reclama");
 
         panel.Find(".asistente-mensaje-error").TextContent.Should().Be("No tienes permiso.");
         _mediador.De<ProponerPlanDeTareaAsistenteCommand>().Should().BeEmpty();
     }
 
     [Fact]
-    public void Sin_instruccion_de_IA_vigente_se_dice_y_no_queda_ningun_borrador()
+    public async Task Sin_instruccion_de_IA_vigente_se_dice_y_no_queda_ningun_borrador()
     {
         Configurar(anthropic: true, agenteReal: true);
         GuionDeAgente(PlanConfirmable());
         _mediador.Guion[typeof(ProponerPlanDeTareaAsistenteCommand)] = _ => Result.Fallo<PlanPropuestoDto>(
             Error.Crear("AsistenteIa.SinInstruccion", "Esta organización todavía no tiene una instrucción de tratamiento con IA vigente."));
-        var panel = Abrir();
-        Enviar(panel, "reclama");
+        var panel = await AbrirAsync();
+        await EnviarAsync(panel, "reclama");
 
         panel.Find(".asistente-mensaje-error").TextContent.Should().Contain("instrucción de tratamiento con IA");
         panel.FindAll(".plan").Should().BeEmpty();
@@ -472,14 +472,14 @@ public class AsistenteIaAgenteTests : BunitContext
     }
 
     [Fact]
-    public void Una_orden_no_entendida_avisa_y_descarta_la_Tarea()
+    public async Task Una_orden_no_entendida_avisa_y_descarta_la_Tarea()
     {
         Configurar(anthropic: true, agenteReal: true);
         GuionDeAgente(PlanConfirmable());
         _mediador.Guion[typeof(ProponerPlanDeTareaAsistenteCommand)] =
             _ => Result.Exito(new PlanPropuestoDto(SituacionPlan.NoEntendido, null, 5, [], null, false, null));
-        var panel = Abrir();
-        Enviar(panel, "qué tiempo hace");
+        var panel = await AbrirAsync();
+        await EnviarAsync(panel, "qué tiempo hace");
 
         panel.Find(".asistente-mensaje-aviso[role=status]").TextContent.Should().Be(
             "No tengo una respuesta segura para eso en Hotel Mirador. Prueba a decirlo de otra forma o búscalo con Ctrl+K.");
@@ -490,20 +490,20 @@ public class AsistenteIaAgenteTests : BunitContext
     // ---- Historial de borradores -------------------------------------------------------------
 
     [Fact]
-    public void El_historial_lista_los_borradores_abiertos_y_permite_descartarlos()
+    public async Task El_historial_lista_los_borradores_abiertos_y_permite_descartarlos()
     {
         Configurar(anthropic: true, agenteReal: true);
         GuionDeAgente(PlanConfirmable());
         var borrador = new ResumenTareaAsistenteDto(TareaId, EstadoTareaAsistente.PlanEnBorrador, "alta de un centro", DateTime.UtcNow);
         _mediador.Guion[typeof(ListarTareasAsistenteQuery)] = _ => Result.Exito<IReadOnlyList<ResumenTareaAsistenteDto>>([borrador]);
-        var panel = Abrir();
+        var panel = await AbrirAsync();
 
-        panel.Find("button[aria-label='Borradores y conversaciones anteriores']").Click();
+        await panel.Find("button[aria-label='Borradores y conversaciones anteriores']").ClickAsync();
 
         panel.Find(".asistente-borrador-texto").TextContent.Should().Be("alta de un centro");
         panel.Find(".asistente-borrador-estado").TextContent.Should().Be("Borrador: falta algo");
 
-        panel.Find(".asistente-borrador-descartar").Click();
+        await panel.Find(".asistente-borrador-descartar").ClickAsync();
         _mediador.De<DescartarTareaAsistenteCommand>().Should().ContainSingle().Which.TareaId.Should().Be(TareaId);
     }
 
@@ -514,8 +514,8 @@ public class AsistenteIaAgenteTests : BunitContext
         GuionDeAgente(PlanConfirmable());
         var borrador = new ResumenTareaAsistenteDto(TareaId, EstadoTareaAsistente.PlanEnBorrador, "alta de un centro", DateTime.UtcNow);
         _mediador.Guion[typeof(ListarTareasAsistenteQuery)] = _ => Result.Exito<IReadOnlyList<ResumenTareaAsistenteDto>>([borrador]);
-        var panel = Abrir();
-        panel.Find("button[aria-label='Borradores y conversaciones anteriores']").Click();
+        var panel = await AbrirAsync();
+        await panel.Find("button[aria-label='Borradores y conversaciones anteriores']").ClickAsync();
         var enVuelo = new TaskCompletionSource();
         _mediador.Retener = enVuelo.Task;
 
@@ -531,7 +531,7 @@ public class AsistenteIaAgenteTests : BunitContext
     }
 
     [Fact]
-    public void Un_plan_confirmado_que_quedo_a_medias_se_reintenta_desde_el_historial()
+    public async Task Un_plan_confirmado_que_quedo_a_medias_se_reintenta_desde_el_historial()
     {
         Configurar(anthropic: true, agenteReal: true);
         GuionDeAgente(PlanConfirmable());
@@ -539,25 +539,25 @@ public class AsistenteIaAgenteTests : BunitContext
         _mediador.Guion[typeof(ListarTareasAsistenteQuery)] = _ => Result.Exito<IReadOnlyList<ResumenTareaAsistenteDto>>([aMedias]);
         _mediador.Guion[typeof(EjecutarPlanTareaAsistenteCommand)] = _ => Result.Exito(new EjecucionPlanAsistenteDto(false,
             [new PasoEjecutadoDto(Guid.NewGuid(), 2, "CrearAsignacionCommand", EstadoPasoTareaAsistente.Fallido, null, "El centro no es de tu cartera.")]));
-        var panel = Abrir();
+        var panel = await AbrirAsync();
 
-        panel.Find("button[aria-label='Borradores y conversaciones anteriores']").Click();
-        panel.Find(".asistente-borrador-reintentar").Click();
+        await panel.Find("button[aria-label='Borradores y conversaciones anteriores']").ClickAsync();
+        await panel.Find(".asistente-borrador-reintentar").ClickAsync();
 
         _mediador.De<EjecutarPlanTareaAsistenteCommand>().Should().ContainSingle().Which.TareaId.Should().Be(TareaId);
         panel.Find(".asistente-mensaje-error").TextContent.Should().Be("El centro no es de tu cartera.");
     }
 
     [Fact]
-    public void Un_borrador_sin_confirmar_no_ofrece_reintentar()
+    public async Task Un_borrador_sin_confirmar_no_ofrece_reintentar()
     {
         Configurar(anthropic: true, agenteReal: true);
         GuionDeAgente(PlanConfirmable());
         var borrador = new ResumenTareaAsistenteDto(TareaId, EstadoTareaAsistente.PlanEnBorrador, "alta de un centro", DateTime.UtcNow);
         _mediador.Guion[typeof(ListarTareasAsistenteQuery)] = _ => Result.Exito<IReadOnlyList<ResumenTareaAsistenteDto>>([borrador]);
-        var panel = Abrir();
+        var panel = await AbrirAsync();
 
-        panel.Find("button[aria-label='Borradores y conversaciones anteriores']").Click();
+        await panel.Find("button[aria-label='Borradores y conversaciones anteriores']").ClickAsync();
 
         panel.FindAll(".asistente-borrador-reintentar").Should().BeEmpty();
     }
@@ -565,12 +565,12 @@ public class AsistenteIaAgenteTests : BunitContext
     // ---- Accesibilidad -----------------------------------------------------------------------
 
     [Fact]
-    public void Todos_los_controles_del_panel_con_agente_tienen_nombre_accesible()
+    public async Task Todos_los_controles_del_panel_con_agente_tienen_nombre_accesible()
     {
         Configurar(anthropic: true, agenteReal: true);
         GuionDeAgente(PlanConfirmable());
-        var panel = Abrir();
-        Enviar(panel, "reclama");
+        var panel = await AbrirAsync();
+        await EnviarAsync(panel, "reclama");
 
         panel.Find("textarea.asistente-textarea").GetAttribute("aria-label").Should().Be("Mensaje para Vega");
         foreach (var boton in panel.FindAll("button"))
@@ -582,12 +582,12 @@ public class AsistenteIaAgenteTests : BunitContext
     // ---- Vega: panel, atajos, modos y contexto -------------------------------------------
 
     [Fact]
-    public void El_panel_es_complementario_y_no_modal()
+    public async Task El_panel_es_complementario_y_no_modal()
     {
         Configurar(anthropic: true, agenteReal: true);
         GuionDeEmpresa();
 
-        var panel = Abrir();
+        var panel = await AbrirAsync();
 
         var aside = panel.Find("aside.vega-panel");
         aside.GetAttribute("role").Should().Be("complementary");
@@ -598,18 +598,18 @@ public class AsistenteIaAgenteTests : BunitContext
     }
 
     [Fact]
-    public void Ctrl_I_abre_y_pliega_Vega_y_al_plegar_el_foco_vuelve_al_boton()
+    public async Task Ctrl_I_abre_y_pliega_Vega_y_al_plegar_el_foco_vuelve_al_boton()
     {
         Configurar(anthropic: true, agenteReal: true);
         GuionDeEmpresa();
         var panel = Render<AsistenteIa>();
         panel.FindAll("aside.vega-panel").Should().BeEmpty("Vega empieza plegado");
 
-        panel.InvokeAsync(() => panel.Instance.AlternarDesdeJs());
+        await panel.InvokeAsync(() => panel.Instance.AlternarDesdeJs());
         panel.WaitForAssertion(() => panel.FindAll("aside.vega-panel").Should().ContainSingle());
         JSInterop.VerifyInvoke("marcarAbierto");
 
-        panel.InvokeAsync(() => panel.Instance.AlternarDesdeJs());
+        await panel.InvokeAsync(() => panel.Instance.AlternarDesdeJs());
         panel.WaitForAssertion(() => panel.FindAll("aside.vega-panel").Should().BeEmpty());
         JSInterop.VerifyInvoke("enfocarBoton");
     }
@@ -625,13 +625,13 @@ public class AsistenteIaAgenteTests : BunitContext
     }
 
     [Fact]
-    public void Esc_dentro_del_panel_pliega_Vega()
+    public async Task Esc_dentro_del_panel_pliega_Vega()
     {
         Configurar(anthropic: true, agenteReal: true);
         GuionDeEmpresa();
-        var panel = Abrir();
+        var panel = await AbrirAsync();
 
-        panel.Find("textarea.asistente-textarea").KeyDown(new Microsoft.AspNetCore.Components.Web.KeyboardEventArgs { Key = "Escape" });
+        await panel.Find("textarea.asistente-textarea").KeyDownAsync(new Microsoft.AspNetCore.Components.Web.KeyboardEventArgs { Key = "Escape" });
 
         panel.WaitForAssertion(() => panel.FindAll("aside.vega-panel").Should().BeEmpty());
         Services.GetRequiredService<AsistenteIaService>().Abierto.Should().BeFalse();
@@ -639,7 +639,7 @@ public class AsistenteIaAgenteTests : BunitContext
     }
 
     [Fact]
-    public void En_la_pantalla_completa_Esc_y_Ctrl_I_no_pliegan_nada()
+    public async Task En_la_pantalla_completa_Esc_y_Ctrl_I_no_pliegan_nada()
     {
         Configurar(anthropic: true, agenteReal: true);
         GuionDeEmpresa();
@@ -650,8 +650,8 @@ public class AsistenteIaAgenteTests : BunitContext
         servicio.Abrir();
 
         var pantalla = Render<AsistenteIa>(p => p.Add(c => c.PantallaCompleta, true));
-        pantalla.Find("textarea.asistente-textarea").KeyDown(new Microsoft.AspNetCore.Components.Web.KeyboardEventArgs { Key = "Escape" });
-        pantalla.InvokeAsync(() => pantalla.Instance.AlternarDesdeJs());
+        await pantalla.Find("textarea.asistente-textarea").KeyDownAsync(new Microsoft.AspNetCore.Components.Web.KeyboardEventArgs { Key = "Escape" });
+        await pantalla.InvokeAsync(() => pantalla.Instance.AlternarDesdeJs());
 
         servicio.Abierto.Should().BeTrue("ni Esc ni Ctrl+I pliegan Vega en la pantalla completa");
         JSInterop.VerifyNotInvoke("enfocarBoton");
@@ -663,16 +663,16 @@ public class AsistenteIaAgenteTests : BunitContext
     }
 
     [Fact]
-    public void Cada_respuesta_lleva_la_etiqueta_de_su_modo_con_su_explicacion()
+    public async Task Cada_respuesta_lleva_la_etiqueta_de_su_modo_con_su_explicacion()
     {
         Configurar(anthropic: true, agenteReal: true);
         GuionDeAgente(PlanConfirmable());
         _mediador.Guion[typeof(PreguntarAlAsistenteQuery)] = _ => Result.Exito("La formación del art. 19.");
-        var panel = Abrir();
+        var panel = await AbrirAsync();
 
-        Enviar(panel, "reclama la documentación a Montajes Ebro");
-        panel.FindAll(".asistente-modo")[1].Click();
-        Enviar(panel, "¿Qué formación hace falta?");
+        await EnviarAsync(panel, "reclama la documentación a Montajes Ebro");
+        await panel.FindAll(".asistente-modo")[1].ClickAsync();
+        await EnviarAsync(panel, "¿Qué formación hace falta?");
 
         var modos = panel.FindAll(".vega-a .vega-modo");
         modos.Should().HaveCount(2);
@@ -684,12 +684,12 @@ public class AsistenteIaAgenteTests : BunitContext
     }
 
     [Fact]
-    public void La_pastilla_Trabajando_en_muestra_la_Empresa_gestionada_actual()
+    public async Task La_pastilla_Trabajando_en_muestra_la_Empresa_gestionada_actual()
     {
         Configurar(anthropic: true, agenteReal: true);
         GuionDeEmpresa();
 
-        var panel = Abrir();
+        var panel = await AbrirAsync();
 
         panel.WaitForAssertion(() => panel.Find(".vega-contexto").TextContent.Should().Contain("Trabajando en"));
         var chip = panel.Find(".vega-chip");
@@ -702,7 +702,7 @@ public class AsistenteIaAgenteTests : BunitContext
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void Una_pregunta_rechazada_en_Consulta_no_se_queda_en_el_historial_que_se_reenvia(bool porValidacion)
+    public async Task Una_pregunta_rechazada_en_Consulta_no_se_queda_en_el_historial_que_se_reenvia(bool porValidacion)
     {
         Configurar(anthropic: true, agenteReal: false);
         GuionDeEmpresa();
@@ -710,14 +710,14 @@ public class AsistenteIaAgenteTests : BunitContext
             ? throw new FluentValidation.ValidationException(
                 [new FluentValidation.Results.ValidationFailure("Historial", "La pregunta no puede superar los 4000 caracteres.")])
             : Result.Fallo<string>(Error.Crear("AsistenteIa.CuotaUsuario", "Has agotado tu cuota de preguntas al asistente."));
-        var panel = Abrir();
+        var panel = await AbrirAsync();
 
-        Enviar(panel, "Pregunta rechazada");
+        await EnviarAsync(panel, "Pregunta rechazada");
         panel.Find(".asistente-mensaje-error").TextContent.Should().NotBeEmpty();
         Services.GetRequiredService<AsistenteIaService>().Historial.Should().BeEmpty("la rechazada no es un turno de la conversación");
 
         _mediador.Guion[typeof(PreguntarAlAsistenteQuery)] = _ => Result.Exito("Respuesta normativa.");
-        Enviar(panel, "Pregunta aceptada");
+        await EnviarAsync(panel, "Pregunta aceptada");
 
         _mediador.De<PreguntarAlAsistenteQuery>().Last().Historial.Should().ContainSingle()
             .Which.Should().Be(new MensajeChatDto(RolMensajeChat.Usuario, "Pregunta aceptada"));
@@ -731,7 +731,7 @@ public class AsistenteIaAgenteTests : BunitContext
     [InlineData("es-ES", false, "Empresa gestionada de esta sesión: Hotel Mirador.")]
     [InlineData("ca-ES", true, "La teva organització en aquesta sessió: Industrias Norte.")]
     [InlineData("ca-ES", false, "Empresa gestionada d'aquesta sessió: Hotel Mirador.")]
-    public void Textos_del_contexto_distinguen_el_Tenant_de_origen_del_gestionado(string idioma, bool enOrigen, string inicioTooltip)
+    public async Task Textos_del_contexto_distinguen_el_Tenant_de_origen_del_gestionado(string idioma, bool enOrigen, string inicioTooltip)
     {
         var anterior = CultureInfo.CurrentUICulture;
         try
@@ -741,7 +741,7 @@ public class AsistenteIaAgenteTests : BunitContext
             GuionDeEmpresa();
             _tenantEfectivo.TenantId = enOrigen ? TenantB : TenantA;
 
-            var panel = Abrir();
+            var panel = await AbrirAsync();
 
             panel.WaitForAssertion(() =>
             {
@@ -763,7 +763,7 @@ public class AsistenteIaAgenteTests : BunitContext
     [InlineData("es-ES", false, "La Empresa gestionada ha cambiado")]
     [InlineData("ca-ES", true, "Ara estàs treballant a la teva organització")]
     [InlineData("ca-ES", false, "L'Empresa gestionada ha canviat")]
-    public void Aviso_al_cambiar_el_Tenant_efectivo_distingue_el_destino(string idioma, bool volverAlOrigen, string inicioAviso)
+    public async Task Aviso_al_cambiar_el_Tenant_efectivo_distingue_el_destino(string idioma, bool volverAlOrigen, string inicioAviso)
     {
         var anterior = CultureInfo.CurrentUICulture;
         try
@@ -772,11 +772,11 @@ public class AsistenteIaAgenteTests : BunitContext
             Configurar(anthropic: true, agenteReal: false);
             GuionDeEmpresa();
             _tenantEfectivo.TenantId = volverAlOrigen ? TenantA : TenantB;
-            var panel = Abrir();
-            panel.Find("textarea.asistente-textarea").Input("¿Qué formación hace falta?");
+            var panel = await AbrirAsync();
+            await panel.Find("textarea.asistente-textarea").InputAsync("¿Qué formación hace falta?");
 
             _tenantEfectivo.TenantId = volverAlOrigen ? TenantB : TenantA;
-            panel.Find("button.asistente-boton-enviar").Click();
+            await panel.Find("button.asistente-boton-enviar").ClickAsync();
 
             var aviso = panel.Find(".asistente-mensaje-error").TextContent;
             aviso.Should().StartWith(inicioAviso);
@@ -793,20 +793,20 @@ public class AsistenteIaAgenteTests : BunitContext
     }
 
     [Fact]
-    public void Nueva_conversacion_vacia_el_hilo_y_la_conversacion_sobrevive_a_volver_a_montar_el_panel()
+    public async Task Nueva_conversacion_vacia_el_hilo_y_la_conversacion_sobrevive_a_volver_a_montar_el_panel()
     {
         Configurar(anthropic: true, agenteReal: false);
         GuionDeEmpresa();
         _mediador.Guion[typeof(PreguntarAlAsistenteQuery)] = _ => Result.Exito("Respuesta normativa.");
-        var panel = Abrir();
-        Enviar(panel, "¿Qué es un plan de seguridad?");
+        var panel = await AbrirAsync();
+        await EnviarAsync(panel, "¿Qué es un plan de seguridad?");
         panel.FindAll(".vega-u").Should().ContainSingle();
 
         // Otra pantalla del mismo circuito: el hilo vive en AsistenteIaService, no en el componente.
         var otra = Render<AsistenteIa>(p => p.Add(c => c.PantallaCompleta, true));
         otra.WaitForAssertion(() => otra.FindAll(".vega-u").Should().ContainSingle());
 
-        otra.Find(".vega-nueva").Click();
+        await otra.Find(".vega-nueva").ClickAsync();
         otra.FindAll(".vega-u").Should().BeEmpty();
         otra.FindAll(".vega-bienvenida").Should().ContainSingle();
     }
@@ -814,21 +814,21 @@ public class AsistenteIaAgenteTests : BunitContext
     // ---- Tenant efectivo: la conversación no cruza de Tenant -------------------------------
 
     [Fact]
-    public void Si_el_Tenant_efectivo_cambia_en_el_circuito_no_se_reenvia_nada_del_anterior_al_proveedor()
+    public async Task Si_el_Tenant_efectivo_cambia_en_el_circuito_no_se_reenvia_nada_del_anterior_al_proveedor()
     {
         Configurar(anthropic: true, agenteReal: false);
         GuionDeEmpresa();
         _mediador.Guion[typeof(PreguntarAlAsistenteQuery)] = _ => Result.Exito("Respuesta con datos del primer Tenant.");
-        var panel = Abrir();
-        Enviar(panel, "¿Qué le falta a la primera?");
+        var panel = await AbrirAsync();
+        await EnviarAsync(panel, "¿Qué le falta a la primera?");
         panel.FindAll(".vega-u").Should().ContainSingle();
 
         // El texto se escribe con el primer Tenant; entre la última tecla y el envío, la
         // revalidación del circuito revoca la delegación y el Tenant efectivo pasa a ser otro
         // sin recargar la página (sin un pintado de por medio: lo que prueba es la guarda del envío).
-        panel.Find("textarea.asistente-textarea").Input("¿Y la siguiente?");
+        await panel.Find("textarea.asistente-textarea").InputAsync("¿Y la siguiente?");
         _tenantEfectivo.TenantId = TenantB;
-        panel.Find("button.asistente-boton-enviar").Click();
+        await panel.Find("button.asistente-boton-enviar").ClickAsync();
 
         _mediador.De<PreguntarAlAsistenteQuery>().Should().ContainSingle("con el Tenant cambiado no sale ningún envío");
         panel.FindAll(".vega-u, .vega-a").Should().BeEmpty("el hilo del Tenant anterior ya no se enseña");
@@ -837,7 +837,7 @@ public class AsistenteIaAgenteTests : BunitContext
         panel.WaitForAssertion(() => panel.Find(".vega-chip").TextContent.Should().Contain("Industrias Norte"));
 
         // El texto sigue en la caja; al enviarlo de nuevo, al proveedor solo llega lo del Tenant nuevo.
-        panel.Find("button.asistente-boton-enviar").Click();
+        await panel.Find("button.asistente-boton-enviar").ClickAsync();
 
         _mediador.De<PreguntarAlAsistenteQuery>().Should().HaveCount(2);
         _mediador.De<PreguntarAlAsistenteQuery>().Last().Historial.Should().ContainSingle()
@@ -845,19 +845,19 @@ public class AsistenteIaAgenteTests : BunitContext
     }
 
     [Fact]
-    public void Si_el_Tenant_efectivo_cambia_el_plan_anterior_deja_de_pintarse_y_Enter_no_lo_confirma()
+    public async Task Si_el_Tenant_efectivo_cambia_el_plan_anterior_deja_de_pintarse_y_Enter_no_lo_confirma()
     {
         Configurar(anthropic: true, agenteReal: true);
         GuionDeAgente(PlanConfirmable());
-        var panel = Abrir();
-        Enviar(panel, "reclama la documentación a Montajes Ebro");
+        var panel = await AbrirAsync();
+        await EnviarAsync(panel, "reclama la documentación a Montajes Ebro");
         panel.FindAll(".plan").Should().ContainSingle();
 
         _tenantEfectivo.TenantId = TenantB;
-        panel.InvokeAsync(() => Services.GetRequiredService<AsistenteIaService>().Notificar());
+        await panel.InvokeAsync(() => Services.GetRequiredService<AsistenteIaService>().Notificar());
 
         panel.WaitForAssertion(() => panel.FindAll(".plan, .vega-u").Should().BeEmpty());
-        panel.Find("textarea.asistente-textarea").KeyDown(new Microsoft.AspNetCore.Components.Web.KeyboardEventArgs { Key = "Enter" });
+        await panel.Find("textarea.asistente-textarea").KeyDownAsync(new Microsoft.AspNetCore.Components.Web.KeyboardEventArgs { Key = "Enter" });
         _mediador.De<ConfirmarPlanTareaAsistenteCommand>().Should().BeEmpty();
     }
 
@@ -867,18 +867,18 @@ public class AsistenteIaAgenteTests : BunitContext
     /// en pantalla (y se podía descartar) cuando el Tenant efectivo pasaba a ser otro.
     /// </summary>
     [Fact]
-    public void Si_el_Tenant_efectivo_cambia_los_borradores_del_anterior_dejan_de_verse()
+    public async Task Si_el_Tenant_efectivo_cambia_los_borradores_del_anterior_dejan_de_verse()
     {
         Configurar(anthropic: true, agenteReal: true);
         GuionDeAgente(PlanConfirmable());
         var borradorDeA = new ResumenTareaAsistenteDto(TareaId, EstadoTareaAsistente.PlanEnBorrador, "alta del centro de Hotel Mirador", DateTime.UtcNow);
         _mediador.Guion[typeof(ListarTareasAsistenteQuery)] = _ => Result.Exito<IReadOnlyList<ResumenTareaAsistenteDto>>([borradorDeA]);
-        var panel = Abrir();
-        panel.Find("button[aria-label='Borradores y conversaciones anteriores']").Click();
+        var panel = await AbrirAsync();
+        await panel.Find("button[aria-label='Borradores y conversaciones anteriores']").ClickAsync();
         panel.Find(".asistente-borrador-texto").TextContent.Should().Be("alta del centro de Hotel Mirador");
 
         _tenantEfectivo.TenantId = TenantB;
-        panel.InvokeAsync(() => Services.GetRequiredService<AsistenteIaService>().Notificar());
+        await panel.InvokeAsync(() => Services.GetRequiredService<AsistenteIaService>().Notificar());
 
         panel.WaitForAssertion(() => panel.Markup.Should().NotContain("alta del centro de Hotel Mirador"));
         panel.FindAll(".asistente-borrador-descartar").Should().BeEmpty();
@@ -887,16 +887,16 @@ public class AsistenteIaAgenteTests : BunitContext
 
     /// <summary>Sensibilidad del anterior: con el mismo Tenant efectivo, la lista se sigue viendo tras el mismo aviso.</summary>
     [Fact]
-    public void Con_el_mismo_Tenant_efectivo_los_borradores_siguen_a_la_vista()
+    public async Task Con_el_mismo_Tenant_efectivo_los_borradores_siguen_a_la_vista()
     {
         Configurar(anthropic: true, agenteReal: true);
         GuionDeAgente(PlanConfirmable());
         var borradorDeA = new ResumenTareaAsistenteDto(TareaId, EstadoTareaAsistente.PlanEnBorrador, "alta del centro de Hotel Mirador", DateTime.UtcNow);
         _mediador.Guion[typeof(ListarTareasAsistenteQuery)] = _ => Result.Exito<IReadOnlyList<ResumenTareaAsistenteDto>>([borradorDeA]);
-        var panel = Abrir();
-        panel.Find("button[aria-label='Borradores y conversaciones anteriores']").Click();
+        var panel = await AbrirAsync();
+        await panel.Find("button[aria-label='Borradores y conversaciones anteriores']").ClickAsync();
 
-        panel.InvokeAsync(() => Services.GetRequiredService<AsistenteIaService>().Notificar());
+        await panel.InvokeAsync(() => Services.GetRequiredService<AsistenteIaService>().Notificar());
 
         panel.WaitForAssertion(() => panel.Find(".asistente-borrador-texto").TextContent.Should().Be("alta del centro de Hotel Mirador"));
     }
@@ -907,27 +907,27 @@ public class AsistenteIaAgenteTests : BunitContext
     /// tiene que darse cuenta por su cuenta de que lo suyo se leyó con otro Tenant.
     /// </summary>
     [Fact]
-    public void Si_otra_instancia_se_entera_antes_del_cambio_de_Tenant_el_panel_tampoco_ensena_los_borradores()
+    public async Task Si_otra_instancia_se_entera_antes_del_cambio_de_Tenant_el_panel_tampoco_ensena_los_borradores()
     {
         Configurar(anthropic: true, agenteReal: true);
         GuionDeAgente(PlanConfirmable());
         var borradorDeA = new ResumenTareaAsistenteDto(TareaId, EstadoTareaAsistente.PlanEnBorrador, "alta del centro de Hotel Mirador", DateTime.UtcNow);
         _mediador.Guion[typeof(ListarTareasAsistenteQuery)] = _ => Result.Exito<IReadOnlyList<ResumenTareaAsistenteDto>>([borradorDeA]);
-        var panel = Abrir();
-        panel.Find("button[aria-label='Borradores y conversaciones anteriores']").Click();
+        var panel = await AbrirAsync();
+        await panel.Find("button[aria-label='Borradores y conversaciones anteriores']").ClickAsync();
         panel.Find(".asistente-borrador-texto").TextContent.Should().Be("alta del centro de Hotel Mirador");
 
         _tenantEfectivo.TenantId = TenantB;
         var pantalla = Render<AsistenteIa>(p => p.Add(c => c.PantallaCompleta, true));
         pantalla.WaitForAssertion(() => pantalla.Find(".vega-chip").TextContent.Should().Contain("Industrias Norte"));
-        panel.InvokeAsync(() => Services.GetRequiredService<AsistenteIaService>().Notificar());
+        await panel.InvokeAsync(() => Services.GetRequiredService<AsistenteIaService>().Notificar());
 
         panel.WaitForAssertion(() => panel.Markup.Should().NotContain("alta del centro de Hotel Mirador"));
     }
 
     /// <summary>Una lista de borradores que vuelve cuando el Tenant efectivo ya es otro no se pinta.</summary>
     [Fact]
-    public void Los_borradores_que_vuelven_con_otro_Tenant_efectivo_no_se_pintan()
+    public async Task Los_borradores_que_vuelven_con_otro_Tenant_efectivo_no_se_pintan()
     {
         Configurar(anthropic: true, agenteReal: true);
         GuionDeAgente(PlanConfirmable());
@@ -939,9 +939,9 @@ public class AsistenteIaAgenteTests : BunitContext
             Services.GetRequiredService<AsistenteIaService>().AsegurarTenant(TenantB);
             return Result.Exito<IReadOnlyList<ResumenTareaAsistenteDto>>([borradorDeA]);
         };
-        var panel = Abrir();
+        var panel = await AbrirAsync();
 
-        panel.Find("button[aria-label='Borradores y conversaciones anteriores']").Click();
+        await panel.Find("button[aria-label='Borradores y conversaciones anteriores']").ClickAsync();
 
         panel.Markup.Should().NotContain("alta del centro de Hotel Mirador");
         panel.FindAll(".asistente-borrador-descartar").Should().BeEmpty();
@@ -949,7 +949,7 @@ public class AsistenteIaAgenteTests : BunitContext
 
     /// <summary>Una respuesta de la Consulta PRL que vuelve cuando el Tenant efectivo ya es otro no entra en el hilo nuevo.</summary>
     [Fact]
-    public void La_respuesta_que_vuelve_con_otro_Tenant_efectivo_no_entra_en_el_hilo_nuevo()
+    public async Task La_respuesta_que_vuelve_con_otro_Tenant_efectivo_no_entra_en_el_hilo_nuevo()
     {
         Configurar(anthropic: true, agenteReal: false);
         GuionDeEmpresa();
@@ -959,9 +959,9 @@ public class AsistenteIaAgenteTests : BunitContext
             Services.GetRequiredService<AsistenteIaService>().AsegurarTenant(TenantB);
             return Result.Exito("Respuesta con datos del primer Tenant.");
         };
-        var panel = Abrir();
+        var panel = await AbrirAsync();
 
-        Enviar(panel, "¿Qué le falta a la primera?");
+        await EnviarAsync(panel, "¿Qué le falta a la primera?");
 
         panel.Markup.Should().NotContain("Respuesta con datos del primer Tenant.");
         Services.GetRequiredService<AsistenteIaService>().Historial.Should().BeEmpty();
@@ -970,31 +970,31 @@ public class AsistenteIaAgenteTests : BunitContext
     // ---- Teclado, foco y borrador ------------------------------------------------------------
 
     [Fact]
-    public void Sin_ningun_proveedor_configurado_ni_Ctrl_I_ni_el_estado_abren_Vega()
+    public async Task Sin_ningun_proveedor_configurado_ni_Ctrl_I_ni_el_estado_abren_Vega()
     {
         Configurar(anthropic: false, agenteReal: false);
         var panel = Render<AsistenteIa>();
 
-        panel.InvokeAsync(() => panel.Instance.AlternarDesdeJs());
+        await panel.InvokeAsync(() => panel.Instance.AlternarDesdeJs());
         Services.GetRequiredService<AsistenteIaService>().Abierto.Should().BeFalse("Ctrl+I no hace nada sin proveedor");
 
-        panel.InvokeAsync(() => Services.GetRequiredService<AsistenteIaService>().Abrir());
+        await panel.InvokeAsync(() => Services.GetRequiredService<AsistenteIaService>().Abrir());
         panel.FindAll("aside.vega-panel").Should().BeEmpty();
         JSInterop.VerifyNotInvoke("registrarAtajo");
     }
 
     [Fact]
-    public void Al_reabrir_Vega_el_borrador_que_quedo_se_ve_en_la_caja()
+    public async Task Al_reabrir_Vega_el_borrador_que_quedo_se_ve_en_la_caja()
     {
         Configurar(anthropic: true, agenteReal: false);
         GuionDeEmpresa();
-        var panel = Abrir();
-        panel.Find("textarea.asistente-textarea").Input("borrador a medias");
+        var panel = await AbrirAsync();
+        await panel.Find("textarea.asistente-textarea").InputAsync("borrador a medias");
         var servicio = Services.GetRequiredService<AsistenteIaService>();
 
-        panel.InvokeAsync(servicio.Plegar);
+        await panel.InvokeAsync(servicio.Plegar);
         panel.WaitForAssertion(() => panel.FindAll("aside.vega-panel").Should().BeEmpty());
-        panel.InvokeAsync(servicio.Abrir);
+        await panel.InvokeAsync(servicio.Abrir);
 
         panel.WaitForAssertion(() =>
         {
@@ -1005,34 +1005,34 @@ public class AsistenteIaAgenteTests : BunitContext
     }
 
     [Fact]
-    public void Esc_con_el_foco_en_Confirmar_tambien_pliega_Vega_y_no_confirma()
+    public async Task Esc_con_el_foco_en_Confirmar_tambien_pliega_Vega_y_no_confirma()
     {
         Configurar(anthropic: true, agenteReal: true);
         GuionDeAgente(PlanConfirmable());
-        var panel = Abrir();
-        Enviar(panel, "reclama la documentación a Montajes Ebro");
+        var panel = await AbrirAsync();
+        await EnviarAsync(panel, "reclama la documentación a Montajes Ebro");
 
-        panel.Find(".plan-confirmar").KeyDown(new Microsoft.AspNetCore.Components.Web.KeyboardEventArgs { Key = "Escape" });
+        await panel.Find(".plan-confirmar").KeyDownAsync(new Microsoft.AspNetCore.Components.Web.KeyboardEventArgs { Key = "Escape" });
 
         panel.WaitForAssertion(() => panel.FindAll("aside.vega-panel").Should().BeEmpty());
         _mediador.De<ConfirmarPlanTareaAsistenteCommand>().Should().BeEmpty();
     }
 
     [Fact]
-    public void Un_plan_viejo_no_roba_el_foco_al_volver_a_montar_el_panel()
+    public async Task Un_plan_viejo_no_roba_el_foco_al_volver_a_montar_el_panel()
     {
         Configurar(anthropic: true, agenteReal: true);
         GuionDeAgente(PlanConfirmable());
-        var panel = Abrir();
-        Enviar(panel, "reclama la documentación a Montajes Ebro");
+        var panel = await AbrirAsync();
+        await EnviarAsync(panel, "reclama la documentación a Montajes Ebro");
         var foco = JSInterop.Invocations["enfocarSiEstaLibre"].Where(i => Equals(i.Arguments[1], true)).Should().ContainSingle().Subject;
         foco.Arguments[0].Should().BeOfType<Microsoft.AspNetCore.Components.ElementReference>().Which.Id
             .Should().Be(panel.Find(".plan-acciones .plan-confirmar").GetAttribute("blazor:elementreference"), "el foco del plan va a Confirmar");
 
         var servicio = Services.GetRequiredService<AsistenteIaService>();
-        panel.InvokeAsync(servicio.Plegar);
+        await panel.InvokeAsync(servicio.Plegar);
         panel.WaitForAssertion(() => panel.FindAll("aside.vega-panel").Should().BeEmpty());
-        panel.InvokeAsync(servicio.Abrir);
+        await panel.InvokeAsync(servicio.Abrir);
         panel.WaitForAssertion(() => panel.FindAll(".plan").Should().ContainSingle());
 
         JSInterop.Invocations["enfocarSiEstaLibre"].Count(i => Equals(i.Arguments[1], true)).Should().Be(1);

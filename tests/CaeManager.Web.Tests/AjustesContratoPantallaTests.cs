@@ -94,7 +94,7 @@ public class AjustesContratoPantallaTests : BunitContext
     [Theory]
     [InlineData("es-ES", "Días de tolerancia: 1")]
     [InlineData("ca-ES", "Dies de tolerància: 1")]
-    public void Un_dia_de_tolerancia_se_indica_en_el_nivel_el_ajuste_y_la_plantilla(string idioma, string texto)
+    public async Task Un_dia_de_tolerancia_se_indica_en_el_nivel_el_ajuste_y_la_plantilla(string idioma, string texto)
     {
         var anterior = CultureInfo.CurrentUICulture;
         try
@@ -106,7 +106,7 @@ public class AjustesContratoPantallaTests : BunitContext
 
             panel.Find("[data-pieza=nivel-hoy]").TextContent.Should().Contain(texto);
             panel.Find("[data-ajuste]").TextContent.Should().Contain(texto);
-            panel.Find("[data-accion=cambiar-ajuste]").Click();
+            await panel.Find("[data-accion=cambiar-ajuste]").ClickAsync();
             panel.FindComponent<DrawerFormulario>().Find("p.inbound-secundario").TextContent.Should().Contain(texto);
         }
         finally { CultureInfo.CurrentUICulture = anterior; }
@@ -131,9 +131,9 @@ public class AjustesContratoPantallaTests : BunitContext
         var pendiente = new TaskCompletionSource<Result<Guid>>(TaskCreationOptions.RunContinuationsAsynchronously);
         _mediador.Alta = pendiente.Task;
         var panel = Panel(Lectura());
-        panel.Find("[data-accion=crear-ajuste]").Click();
-        panel.FindAll("select").Last().Change("no");
-        panel.Find("textarea").Input("Solo aviso");
+        await panel.Find("[data-accion=crear-ajuste]").ClickAsync();
+        await panel.FindAll("select").Last().ChangeAsync("no");
+        await panel.Find("textarea").InputAsync("Solo aviso");
 
         var primero = GuardarAsync(panel);
         try
@@ -156,15 +156,15 @@ public class AjustesContratoPantallaTests : BunitContext
     {
         var legal = _fila with { Origen = OrigenRequisito.LegalN1, NivelOrigen = NivelExigencia.N1, AdmiteNoAplica = false };
         var panel = Panel(Lectura() with { Requisitos = [legal] });
-        panel.Find("[data-accion=crear-ajuste]").Click();
-        panel.FindAll("select").Last().Change("no");
-        panel.Find("textarea").Input("Revisión legal");
+        await panel.Find("[data-accion=crear-ajuste]").ClickAsync();
+        await panel.FindAll("select").Last().ChangeAsync("no");
+        await panel.Find("textarea").InputAsync("Revisión legal");
         panel.FindComponent<DrawerFormulario>().Instance.MotivoGuardarDeshabilitado.Should().Contain("requisito legal");
         await GuardarAsync(panel);
         _mediador.Enviados.OfType<CrearAjusteRequisitoContratoCommand>().Should().BeEmpty();
 
-        panel.FindAll("select").Last().Change("");
-        panel.FindAll("select").First().Change(nameof(ModoVigenciaRequisito.Fija));
+        await panel.FindAll("select").Last().ChangeAsync("");
+        await panel.FindAll("select").First().ChangeAsync(nameof(ModoVigenciaRequisito.Fija));
         var meses = panel.FindComponents<CampoTexto>().Single(c => c.Instance.Etiqueta == "Meses de vigencia");
         await meses.Find("input").InputAsync(new ChangeEventArgs { Value = "6" });
         await GuardarAsync(panel);
@@ -199,9 +199,9 @@ public class AjustesContratoPantallaTests : BunitContext
         {
             CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(idioma);
             var panel = Panel(Lectura());
-            panel.Find("[data-accion=crear-ajuste]").Click();
-            panel.FindAll("select").Last().Change("no");
-            panel.Find("textarea").Input("Solo aviso");
+            await panel.Find("[data-accion=crear-ajuste]").ClickAsync();
+            await panel.FindAll("select").Last().ChangeAsync("no");
+            await panel.Find("textarea").InputAsync("Solo aviso");
             foreach (var mensaje in new[] { tolerancia.Message, fecha.Message })
             {
                 _mediador.Alta = Task.FromResult(Result.Fallo<Guid>(AjusteRequisitoContratoErrores.Invalido(mensaje)));
@@ -223,8 +223,8 @@ public class AjustesContratoPantallaTests : BunitContext
     public async Task El_cambio_de_dia_antes_o_durante_el_guardado_obliga_a_reabrir_con_las_fechas_actuales(bool antes)
     {
         var panel = Panel(Lectura(Ajuste(Hoy)));
-        panel.Find("[data-accion=cambiar-ajuste]").Click();
-        panel.Find("textarea").Input("Cambio de condiciones");
+        await panel.Find("[data-accion=cambiar-ajuste]").ClickAsync();
+        await panel.Find("textarea").InputAsync("Cambio de condiciones");
         var manana = Hoy.AddDays(1);
         _mediador.Datos = _mediador.Datos with { Hoy = manana };
         if (antes) _reloj.Dia = manana;
@@ -234,7 +234,7 @@ public class AjustesContratoPantallaTests : BunitContext
         _mediador.Enviados.OfType<CambiarAjusteRequisitoContratoCommand>().Should().HaveCount(antes ? 0 : 1);
         panel.Find("[role=alert]").TextContent.Should().Contain("Ha cambiado el día").And.Contain("Vuelve a abrirlo");
         panel.FindAll("textarea").Should().BeEmpty();
-        panel.Find("[data-accion=cambiar-ajuste]").Click();
+        await panel.Find("[data-accion=cambiar-ajuste]").ClickAsync();
         panel.FindComponent<CampoFecha>().Instance.Minimo.Should().Be(manana.AddDays(1));
     }
 
@@ -242,9 +242,9 @@ public class AjustesContratoPantallaTests : BunitContext
     public async Task Al_cerrarse_el_contrato_se_relee_y_no_se_ofrece_otro_guardado()
     {
         var panel = Panel(Lectura());
-        panel.Find("[data-accion=crear-ajuste]").Click();
-        panel.FindAll("select").Last().Change("no");
-        panel.Find("textarea").Input("Solo aviso");
+        await panel.Find("[data-accion=crear-ajuste]").ClickAsync();
+        await panel.FindAll("select").Last().ChangeAsync("no");
+        await panel.Find("textarea").InputAsync("Solo aviso");
         _mediador.Datos = Lectura() with { ContratoCerrado = true };
         _mediador.Alta = Task.FromResult(Result.Fallo<Guid>(ContratoAccesoErrores.TransicionNoPermitida(
             "Un contrato de acceso en estado Finalizado no se puede cambiar en sus requisitos ni en sus Actividades.")));
@@ -258,7 +258,7 @@ public class AjustesContratoPantallaTests : BunitContext
     public async Task Un_fin_sin_cambios_deja_el_dialogo_abierto_para_elegir_otro_dia()
     {
         var panel = Panel(Lectura(Ajuste(Hoy)));
-        panel.Find("[data-accion=acabar-ajuste]").Click();
+        await panel.Find("[data-accion=acabar-ajuste]").ClickAsync();
         _mediador.ErrorAlAcabar = AjusteRequisitoContratoErrores.SinCambios;
         await ConfirmarAsync(panel);
         panel.FindComponent<ModalFormulario>().Instance.MensajeError.Should().Be("Elige una fecha de fin distinta de la actual.");
@@ -270,9 +270,9 @@ public class AjustesContratoPantallaTests : BunitContext
     {
         var inicio = Hoy.AddDays(3);
         var panel = Panel(Lectura() with { FechaInicio = inicio });
-        panel.Find("[data-accion=crear-ajuste]").Click();
-        panel.FindAll("select").Last().Change("no");
-        panel.Find("textarea").Input("Solo aviso");
+        await panel.Find("[data-accion=crear-ajuste]").ClickAsync();
+        await panel.FindAll("select").Last().ChangeAsync("no");
+        await panel.Find("textarea").InputAsync("Solo aviso");
         var fecha = panel.FindComponents<CampoFecha>().First();
         fecha.Instance.Minimo.Should().Be(inicio);
         await panel.InvokeAsync(() => fecha.Instance.ValorChanged.InvokeAsync(Hoy));
@@ -301,8 +301,8 @@ public class AjustesContratoPantallaTests : BunitContext
         var vigente = anterior with { Version = Guid.NewGuid(), Motivo = "Otro motivo" };
         var panel = Panel(Lectura(anterior));
         panel.FindAll("[data-accion=anular-ajuste]").Should().BeEmpty();
-        panel.Find("[data-accion=cambiar-ajuste]").Click();
-        panel.Find("textarea").Input("Cambio de condiciones");
+        await panel.Find("[data-accion=cambiar-ajuste]").ClickAsync();
+        await panel.Find("textarea").InputAsync("Cambio de condiciones");
         _mediador.Datos = Lectura(vigente);
         await GuardarAsync(panel);
 
@@ -311,8 +311,8 @@ public class AjustesContratoPantallaTests : BunitContext
                 Hoy.AddDays(1), null, anterior.Version));
         panel.Find("[role=alert]").TextContent.Should().Contain("Otra persona ha cambiado el ajuste");
         panel.FindAll("textarea").Should().BeEmpty();
-        panel.Find("[data-accion=cambiar-ajuste]").Click();
-        panel.Find("textarea").Input("Cambio revisado");
+        await panel.Find("[data-accion=cambiar-ajuste]").ClickAsync();
+        await panel.Find("textarea").InputAsync("Cambio revisado");
         await GuardarAsync(panel);
         _mediador.Enviados.OfType<CambiarAjusteRequisitoContratoCommand>().Last().Version.Should().Be(vigente.Version);
     }
@@ -323,7 +323,7 @@ public class AjustesContratoPantallaTests : BunitContext
         var inicio = Hoy.AddDays(4);
         var futuro = Ajuste(Hoy.AddDays(8)) with { VigenteHasta = Hoy.AddDays(10) };
         var panel = Panel(Lectura(futuro) with { FechaInicio = inicio });
-        panel.Find("[data-accion=cambiar-ajuste]").Click();
+        await panel.Find("[data-accion=cambiar-ajuste]").ClickAsync();
         var campos = panel.FindComponents<CampoFecha>();
         await panel.InvokeAsync(() => campos.First().Instance.ValorChanged.InvokeAsync(inicio.AddDays(-1)));
         await GuardarAsync(panel);
@@ -342,7 +342,7 @@ public class AjustesContratoPantallaTests : BunitContext
     {
         var actual = Ajuste(Hoy.AddDays(-3));
         var panel = Panel(Lectura(actual));
-        panel.Find("[data-accion=acabar-ajuste]").Click();
+        await panel.Find("[data-accion=acabar-ajuste]").ClickAsync();
         _mediador.Datos = Lectura(actual with { VigenteHasta = Hoy });
         await ConfirmarAsync(panel);
 
@@ -357,10 +357,10 @@ public class AjustesContratoPantallaTests : BunitContext
     {
         var futuro = Ajuste(Hoy.AddDays(5));
         var panel = Panel(Lectura(futuro));
-        panel.Find("[data-accion=anular-ajuste]").Click();
+        await panel.Find("[data-accion=anular-ajuste]").ClickAsync();
         await ConfirmarAsync(panel);
         _mediador.Enviados.OfType<AnularAjusteRequisitoContratoCommand>().Should().BeEmpty();
-        panel.Find("textarea").Input("Ya no hace falta");
+        await panel.Find("textarea").InputAsync("Ya no hace falta");
         _mediador.Datos = Lectura();
         await ConfirmarAsync(panel);
 
@@ -385,9 +385,9 @@ public class AjustesContratoPantallaTests : BunitContext
         var ajuste = new AjusteContratoDto(Guid.NewGuid(), Guid.NewGuid(), Hoy, null, "Exigencia local", null, Atributos(null));
         var inclusion = new InclusionContratoDto(tipo.Id, tipo.Nombre, EntidadRequisito.Empresa, ajuste) { AdmiteTolerancia = admite };
         var panel = Panel(Lectura() with { Requisitos = [], Inclusiones = editar ? [inclusion] : [] });
-        panel.Find(editar ? "[data-accion=cambiar-ajuste]" : "[data-accion=incluir-requisito]").Click();
-        if (!editar) panel.FindAll("select").First().Change(tipo.Id.ToString());
-        panel.FindAll("textarea").Last().Input("Control adicional");
+        await panel.Find(editar ? "[data-accion=cambiar-ajuste]" : "[data-accion=incluir-requisito]").ClickAsync();
+        if (!editar) await panel.FindAll("select").First().ChangeAsync(tipo.Id.ToString());
+        await panel.FindAll("textarea").Last().InputAsync("Control adicional");
         await panel.FindComponent<CampoTexto>().Find("input").InputAsync(new ChangeEventArgs { Value = "3" });
         await GuardarAsync(panel);
 
@@ -411,12 +411,12 @@ public class AjustesContratoPantallaTests : BunitContext
         var otro = new TipoDocumentoParaIncluirDto(Guid.NewGuid(), "Acreditación", AmbitoAplicacion.Trabajador, true);
         _mediador.Tipos = [tipo, otro];
         var panel = Panel(Lectura() with { Requisitos = [] });
-        panel.Find("[data-accion=incluir-requisito]").Click();
+        await panel.Find("[data-accion=incluir-requisito]").ClickAsync();
         _mediador.Enviados.OfType<ObtenerTiposDocumentoParaIncluirQuery>().Single().ContratoAccesoId.Should().Be(_contrato);
         var selector = panel.FindAll("select").First();
         selector.QuerySelectorAll("option").Skip(1).Select(o => o.TextContent).Should().Equal(tipo.Nombre, otro.Nombre);
-        selector.Change(tipo.Id.ToString());
-        panel.FindAll("textarea").Last().Input("Exigencia local");
+        await selector.ChangeAsync(tipo.Id.ToString());
+        await panel.FindAll("textarea").Last().InputAsync("Exigencia local");
         var atributos = Atributos(null);
         var incluido = new InclusionContratoDto(tipo.Id, tipo.Nombre, EntidadRequisito.Empresa,
             new AjusteContratoDto(Guid.NewGuid(), Guid.NewGuid(), Hoy, null, "Exigencia local", null, atributos));
@@ -462,9 +462,9 @@ public class AjustesContratoPantallaTests : BunitContext
         {
             CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(idioma);
             var panel = Panel(Lectura());
-            panel.Find("[data-accion=crear-ajuste]").Click();
-            panel.FindAll("select").Last().Change("no");
-            panel.Find("textarea").Input("Solo aviso");
+            await panel.Find("[data-accion=crear-ajuste]").ClickAsync();
+            await panel.FindAll("select").Last().ChangeAsync("no");
+            await panel.Find("textarea").InputAsync("Solo aviso");
             _mediador.Gestionable = false;
             _mediador.Alta = Task.FromResult(Result.Fallo<Guid>(AutorizacionInboundErrores.SinCapacidad));
             await GuardarAsync(panel);
@@ -481,7 +481,8 @@ public class AjustesContratoPantallaTests : BunitContext
         var pendiente = new TaskCompletionSource<IReadOnlyList<TipoDocumentoParaIncluirDto>?>(TaskCreationOptions.RunContinuationsAsynchronously);
         _mediador.TiposPendientes = pendiente.Task;
         var panel = Panel(Lectura());
-        panel.Find("[data-accion=incluir-requisito]").Click();
+        var primeraAccion = panel.Find("[data-accion=incluir-requisito]").ClickAsync();
+        await panel.WaitForStateAsync(() => _mediador.Enviados.OfType<ObtenerTiposDocumentoParaIncluirQuery>().Any());
         _mediador.Enviados.OfType<ObtenerTiposDocumentoParaIncluirQuery>().Should().ContainSingle();
 
         var fin = Hoy.AddDays(10);
@@ -489,6 +490,7 @@ public class AjustesContratoPantallaTests : BunitContext
         panel.Render(p => p.Add(c => c.FechaFin, fin));
         _mediador.Enviados.OfType<ObtenerRequisitosNoAplicaContratoQuery>().Should().ContainSingle();
         pendiente.SetResult(null);
+        await primeraAccion;
 
         await panel.WaitForAssertionAsync(() =>
         {
@@ -504,9 +506,9 @@ public class AjustesContratoPantallaTests : BunitContext
     {
         var tipo = _mediador.Tipos.Single();
         var panel = Panel(Lectura());
-        panel.Find("[data-accion=incluir-requisito]").Click();
-        panel.Find("select").Change(tipo.Id.ToString());
-        panel.FindAll("textarea").Last().Input("Exigencia local");
+        await panel.Find("[data-accion=incluir-requisito]").ClickAsync();
+        await panel.Find("select").ChangeAsync(tipo.Id.ToString());
+        await panel.FindAll("textarea").Last().InputAsync("Exigencia local");
 
         var fin = Hoy.AddDays(10);
         _mediador.Datos = Lectura() with { FechaFin = fin };
@@ -525,9 +527,9 @@ public class AjustesContratoPantallaTests : BunitContext
     public async Task Volver_al_mismo_contrato_durante_el_alta_o_su_relectura_no_recarga_ni_anuncia_la_visita_anterior(bool duranteElAlta)
     {
         var panel = Panel(Lectura());
-        panel.Find("[data-accion=crear-ajuste]").Click();
-        panel.FindAll("select").Last().Change("no");
-        panel.Find("textarea").Input("Solo aviso");
+        await panel.Find("[data-accion=crear-ajuste]").ClickAsync();
+        await panel.FindAll("select").Last().ChangeAsync("no");
+        await panel.Find("textarea").InputAsync("Solo aviso");
         var alta = new TaskCompletionSource<Result<Guid>>(TaskCreationOptions.RunContinuationsAsynchronously);
         var relectura = new TaskCompletionSource<RequisitosNoAplicaContratoDto?>(TaskCreationOptions.RunContinuationsAsynchronously);
         if (duranteElAlta) _mediador.Alta = alta.Task;
@@ -555,23 +557,23 @@ public class AjustesContratoPantallaTests : BunitContext
     }
 
     [Fact]
-    public void Si_se_pierde_la_gestion_antes_de_abrir_el_selector_se_avisa_y_se_releen_las_acciones()
+    public async Task Si_se_pierde_la_gestion_antes_de_abrir_el_selector_se_avisa_y_se_releen_las_acciones()
     {
         var panel = Panel(Lectura());
         _mediador.Gestionable = false;
-        panel.Find("[data-accion=incluir-requisito]").Click();
+        await panel.Find("[data-accion=incluir-requisito]").ClickAsync();
 
         panel.Find("[role=alert]").TextContent.Should().Be("No tienes permiso para cambiar los requisitos de este contrato de acceso.");
         panel.FindAll("textarea, [data-accion=crear-ajuste], [data-accion=incluir-requisito]").Should().BeEmpty();
     }
 
     [Fact]
-    public void Si_el_contrato_se_cierra_antes_de_abrir_el_selector_se_avisa_del_cierre_y_no_de_un_permiso()
+    public async Task Si_el_contrato_se_cierra_antes_de_abrir_el_selector_se_avisa_del_cierre_y_no_de_un_permiso()
     {
         var panel = Panel(Lectura());
         _mediador.Gestionable = false;
         _mediador.Datos = Lectura() with { ContratoCerrado = true };
-        panel.Find("[data-accion=incluir-requisito]").Click();
+        await panel.Find("[data-accion=incluir-requisito]").ClickAsync();
 
         panel.Find("[role=alert]").TextContent.Should().Be("El contrato se ha cerrado y ya no admite este cambio.");
         panel.FindAll("textarea, [data-accion=crear-ajuste], [data-accion=incluir-requisito]").Should().BeEmpty();

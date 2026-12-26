@@ -119,10 +119,10 @@ public class AuditoriaVacioPorFiltroTests : BunitContext
     }
 
     [Fact]
-    public void Sin_filtro_ni_rango_y_sin_registros_sigue_diciendo_que_no_hay_ninguno()
+    public async Task Sin_filtro_ni_rango_y_sin_registros_sigue_diciendo_que_no_hay_ninguno()
     {
         var cut = Renderizar();
-        cut.FindAll("input[data-campo-fecha]")[0].Input("");
+        await cut.FindAll("input[data-campo-fecha]")[0].InputAsync("");
 
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("No hay registros de auditoría"));
         cut.Markup.Should().NotContain("Ningún registro con este filtro");
@@ -148,22 +148,22 @@ public class AuditoriaVacioPorFiltroTests : BunitContext
     /// aserción de ausencia sin ella es verde vacío.
     /// </summary>
     [Fact]
-    public void El_estado_sin_filtro_ya_no_habla_de_un_filtro_que_no_existe()
+    public async Task El_estado_sin_filtro_ya_no_habla_de_un_filtro_que_no_existe()
     {
         var cut = Renderizar();
-        cut.FindAll("input[data-campo-fecha]")[0].Input("");
+        await cut.FindAll("input[data-campo-fecha]")[0].InputAsync("");
 
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("No hay registros de auditoría"));
         cut.Markup.Should().NotContain("con este filtro");
     }
 
     [Fact]
-    public void Quitar_el_filtro_devuelve_la_pagina_al_estado_sin_filtrar()
+    public async Task Quitar_el_filtro_devuelve_la_pagina_al_estado_sin_filtrar()
     {
         var cut = Renderizar(entidad: "Documento");
         cut.Markup.Should().Contain("Ningún registro con este filtro", "es el punto de partida de este caso");
 
-        cut.Find(".estado-vacio button").Click();
+        await cut.Find(".estado-vacio button").ClickAsync();
 
         cut.Markup.Should().Contain("No hay registros de auditoría");
         cut.Markup.Should().NotContain("Ningún registro con este filtro");

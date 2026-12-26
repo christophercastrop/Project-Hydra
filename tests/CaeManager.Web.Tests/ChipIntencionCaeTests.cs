@@ -12,24 +12,24 @@ public class ChipIntencionCaeTests : BunitContext
     public ChipIntencionCaeTests() => Services.AddLocalization();
 
     [Fact]
-    public void Confirmar_en_un_clic_envia_la_intencion_propuesta()
+    public async Task Confirmar_en_un_clic_envia_la_intencion_propuesta()
     {
         var intencion = new IntencionConversacion(Guid.NewGuid(), Guid.NewGuid(), IntencionCae.UrgenciaAcceso, ConfianzaIntencion.Media);
         IntencionCae? confirmada = null;
         var cut = Render<ChipIntencionCae>(p => p.Add(c => c.Intencion, IntencionConversacionDto.Desde(intencion, true)).Add(c => c.OnConfirmar, i => confirmada = i));
         cut.Markup.Should().Contain("Urgencia de acceso").And.Contain("Confianza media");
-        cut.Find("button").Click();
+        await cut.Find("button").ClickAsync();
         confirmada.Should().Be(IntencionCae.UrgenciaAcceso);
         intencion.ConfirmadaPorPersona.Should().BeFalse("el componente solicita la escritura al comando");
     }
 
     [Fact]
-    public void Cambiar_el_selector_envia_la_correccion_sin_otro_boton()
+    public async Task Cambiar_el_selector_envia_la_correccion_sin_otro_boton()
     {
         var intencion = new IntencionConversacion(Guid.NewGuid(), Guid.NewGuid(), IntencionCae.Otras, ConfianzaIntencion.Baja);
         IntencionCae? confirmada = null;
         var cut = Render<ChipIntencionCae>(p => p.Add(c => c.Intencion, IntencionConversacionDto.Desde(intencion, true)).Add(c => c.OnConfirmar, i => confirmada = i));
-        cut.Find("select").Change(nameof(IntencionCae.ConsultaRequisitos));
+        await cut.Find("select").ChangeAsync(nameof(IntencionCae.ConsultaRequisitos));
         confirmada.Should().Be(IntencionCae.ConsultaRequisitos);
         cut.FindAll("option").Should().HaveCount(7);
     }

@@ -103,10 +103,10 @@ public class AlertaCriticaConversacionPanelTests : BunitContext
             .Add(c => c.ConversacionId, ConversacionId)
             .Add(c => c.Asunto, "Obra Centro Norte"));
 
-    private void ElegirCentroYRegistrar(IRenderedComponent<AlertaCriticaConversacionPanel> cut)
+    private async Task ElegirCentroYRegistrarAsync(IRenderedComponent<AlertaCriticaConversacionPanel> cut)
     {
-        cut.FindAll("select")[0].Change(CentroId.ToString());
-        cut.Find(".modal-pie .boton-primario").Click();
+        await cut.FindAll("select")[0].ChangeAsync(CentroId.ToString());
+        await cut.Find(".modal-pie .boton-primario").ClickAsync();
     }
 
     [Fact]
@@ -120,7 +120,7 @@ public class AlertaCriticaConversacionPanelTests : BunitContext
     }
 
     [Fact]
-    public void Una_recarga_del_hilo_trae_la_alerta_nueva_y_no_toca_el_modal_que_ya_esta_abierto()
+    public async Task Una_recarga_del_hilo_trae_la_alerta_nueva_y_no_toca_el_modal_que_ya_esta_abierto()
     {
         var pendiente = _mediator.Alerta;
         _mediator.Alerta = pendiente with { Estado = EstadoAlertaCritica.Descartada, PuedeResolver = false };
@@ -130,7 +130,7 @@ public class AlertaCriticaConversacionPanelTests : BunitContext
         _mediator.Alerta = pendiente;
         cut.Render(p => p.Add(c => c.Recarga, new object()));
         cut.Find("h2").TextContent.Trim().Should().Be("Alerta crítica");
-        cut.FindAll("select")[0].Change(CentroId.ToString());
+        await cut.FindAll("select")[0].ChangeAsync(CentroId.ToString());
         var modal = cut.FindComponent<AlertaCriticaModal>().Instance;
 
         _mediator.Alerta = pendiente with { Texto = "Otra" };
@@ -138,12 +138,12 @@ public class AlertaCriticaConversacionPanelTests : BunitContext
 
         cut.FindComponent<AlertaCriticaModal>().Instance.Should().BeSameAs(modal);
         _mediator.Enviados.OfType<ObtenerAlertaCriticaQuery>().Should().HaveCount(2, "con el modal abierto no se vuelve a preguntar");
-        cut.Find(".modal-pie .boton-primario").Click();
+        await cut.Find(".modal-pie .boton-primario").ClickAsync();
         _mediator.Enviados.OfType<CrearIncidenciaCommand>().Should().ContainSingle().Which.CentroId.Should().Be(CentroId);
     }
 
     [Fact]
-    public void Si_falla_la_consulta_de_una_recarga_se_dice_y_la_persona_puede_repetirla()
+    public async Task Si_falla_la_consulta_de_una_recarga_se_dice_y_la_persona_puede_repetirla()
     {
         var pendiente = _mediator.Alerta;
         _mediator.Alerta = pendiente with { Estado = EstadoAlertaCritica.Descartada, PuedeResolver = false };
@@ -158,10 +158,10 @@ public class AlertaCriticaConversacionPanelTests : BunitContext
         cut.Render(p => p.Add(c => c.Recarga, recarga));
         Consultas().Should().Be(2, "volver a pintar no repite la consulta");
 
-        cut.Find(".banda-accion button").Click();
+        await cut.Find(".banda-accion button").ClickAsync();
         cut.FindAll(".banda-accion").Should().ContainSingle("ha vuelto a fallar");
         _mediator.ConsultaFalla = false;
-        cut.Find(".banda-accion button").Click();
+        await cut.Find(".banda-accion button").ClickAsync();
 
         cut.Find("h2").TextContent.Trim().Should().Be("Alerta crítica");
         cut.FindAll(".banda-accion").Should().BeEmpty();
@@ -172,7 +172,7 @@ public class AlertaCriticaConversacionPanelTests : BunitContext
     public async Task Otra_consulta_que_responde_quita_el_aviso_de_que_no_se_pudo_comprobar()
     {
         var cut = Renderizar();
-        ElegirCentroYRegistrar(cut);
+        await ElegirCentroYRegistrarAsync(cut);
         cut.WaitForAssertion(() => _toasts.Mensajes.Should().ContainSingle());
         _mediator.ConsultaFalla = true;
         cut.Render(p => p.Add(c => c.Recarga, new object()));
@@ -198,11 +198,11 @@ public class AlertaCriticaConversacionPanelTests : BunitContext
     }
 
     [Fact]
-    public void Registrar_incidencia_crea_la_incidencia_confirma_la_alerta_y_ofrece_deshacer()
+    public async Task Registrar_incidencia_crea_la_incidencia_confirma_la_alerta_y_ofrece_deshacer()
     {
         var cut = Renderizar();
 
-        ElegirCentroYRegistrar(cut);
+        await ElegirCentroYRegistrarAsync(cut);
 
         cut.WaitForAssertion(() => cut.FindAll("h2").Should().BeEmpty());
         var crear = _mediator.Enviados.OfType<CrearIncidenciaCommand>().Should().ContainSingle().Subject;
@@ -223,7 +223,7 @@ public class AlertaCriticaConversacionPanelTests : BunitContext
     public async Task Deshacer_elimina_la_incidencia_registrada_y_devuelve_la_alerta_a_Pendiente()
     {
         var cut = Renderizar();
-        ElegirCentroYRegistrar(cut);
+        await ElegirCentroYRegistrarAsync(cut);
         cut.WaitForAssertion(() => _toasts.Mensajes.Should().ContainSingle());
 
         await cut.InvokeAsync(() => _toasts.Mensajes[0].OnAccion!());
@@ -243,7 +243,7 @@ public class AlertaCriticaConversacionPanelTests : BunitContext
     {
         _mediator.OtraPendiente = true;
         var cut = Renderizar();
-        ElegirCentroYRegistrar(cut);
+        await ElegirCentroYRegistrarAsync(cut);
         cut.WaitForAssertion(() => _toasts.Mensajes.Should().ContainSingle());
 
         await cut.InvokeAsync(() => _toasts.Mensajes[0].OnAccion!());
@@ -254,12 +254,12 @@ public class AlertaCriticaConversacionPanelTests : BunitContext
     }
 
     [Fact]
-    public void Si_confirmar_la_alerta_falla_se_retira_la_incidencia_recien_creada_y_el_modal_sigue()
+    public async Task Si_confirmar_la_alerta_falla_se_retira_la_incidencia_recien_creada_y_el_modal_sigue()
     {
         _mediator.ResolverFalla = true;
         var cut = Renderizar();
 
-        ElegirCentroYRegistrar(cut);
+        await ElegirCentroYRegistrarAsync(cut);
 
         cut.WaitForAssertion(() => _mediator.Enviados.OfType<EliminarIncidenciaCommand>().Should().ContainSingle());
         cut.Find("h2").TextContent.Trim().Should().Be("Alerta crítica");
@@ -268,12 +268,12 @@ public class AlertaCriticaConversacionPanelTests : BunitContext
     }
 
     [Fact]
-    public void Si_confirmar_la_alerta_lanza_una_excepcion_tambien_se_retira_la_incidencia()
+    public async Task Si_confirmar_la_alerta_lanza_una_excepcion_tambien_se_retira_la_incidencia()
     {
         _mediator.ResolverLanza = true;
         var cut = Renderizar();
 
-        ElegirCentroYRegistrar(cut);
+        await ElegirCentroYRegistrarAsync(cut);
 
         cut.WaitForAssertion(() => _mediator.Enviados.OfType<EliminarIncidenciaCommand>().Should().ContainSingle());
         cut.Markup.Should().Contain("No se pudo resolver la alerta");
@@ -281,24 +281,24 @@ public class AlertaCriticaConversacionPanelTests : BunitContext
     }
 
     [Fact]
-    public void Si_la_incidencia_no_se_puede_retirar_el_aviso_lo_dice()
+    public async Task Si_la_incidencia_no_se_puede_retirar_el_aviso_lo_dice()
     {
         _mediator.ResolverFalla = true;
         _mediator.EliminarFalla = true;
         var cut = Renderizar();
 
-        ElegirCentroYRegistrar(cut);
+        await ElegirCentroYRegistrarAsync(cut);
 
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("no se pudo retirar").And.Contain("Revísala en Incidencias"));
     }
 
     [Fact]
-    public void Si_otra_persona_ya_resolvio_la_alerta_el_error_sale_en_un_toast_porque_el_modal_desaparece()
+    public async Task Si_otra_persona_ya_resolvio_la_alerta_el_error_sale_en_un_toast_porque_el_modal_desaparece()
     {
         _mediator.OtraPersonaResolvio = true;
         var cut = Renderizar();
 
-        ElegirCentroYRegistrar(cut);
+        await ElegirCentroYRegistrarAsync(cut);
 
         cut.WaitForAssertion(() => cut.FindAll("h2").Should().BeEmpty());
         _toasts.Mensajes.Should().ContainSingle().Which.Tono.Should().Be(TonoToast.Error);
@@ -306,14 +306,14 @@ public class AlertaCriticaConversacionPanelTests : BunitContext
     }
 
     [Fact]
-    public void La_descripcion_no_pasa_de_2000_caracteres_ni_parte_un_par_sustituto()
+    public async Task La_descripcion_no_pasa_de_2000_caracteres_ni_parte_un_par_sustituto()
     {
         const string prefijo = "Alerta crítica detectada en la conversación «Obra Centro Norte»: ";
         // El primer sustituto del emoji cae justo en el carácter 2000: cortar ahí dejaría un sustituto huérfano.
         _mediator.Alerta = _mediator.Alerta with { Texto = new string('a', Incidencia.LongitudMaximaDescripcion - 1 - prefijo.Length) + "😀zzz" };
         var cut = Renderizar();
 
-        ElegirCentroYRegistrar(cut);
+        await ElegirCentroYRegistrarAsync(cut);
 
         cut.WaitForAssertion(() => _mediator.Enviados.OfType<CrearIncidenciaCommand>().Should().ContainSingle());
         var descripcion = _mediator.Enviados.OfType<CrearIncidenciaCommand>().Single().Descripcion;
@@ -322,10 +322,10 @@ public class AlertaCriticaConversacionPanelTests : BunitContext
     }
 
     [Fact]
-    public void Refrescarse_el_asunto_no_desmonta_el_modal_ni_borra_el_Centro_elegido()
+    public async Task Refrescarse_el_asunto_no_desmonta_el_modal_ni_borra_el_Centro_elegido()
     {
         var cut = Renderizar();
-        cut.FindAll("select")[0].Change(CentroId.ToString());
+        await cut.FindAll("select")[0].ChangeAsync(CentroId.ToString());
 
         cut.Render(p => p
             .Add(c => c.ConversacionId, ConversacionId)
@@ -336,11 +336,11 @@ public class AlertaCriticaConversacionPanelTests : BunitContext
     }
 
     [Fact]
-    public void No_es_critica_descarta_la_alerta_sin_crear_incidencia()
+    public async Task No_es_critica_descarta_la_alerta_sin_crear_incidencia()
     {
         var cut = Renderizar();
 
-        cut.FindAll(".modal-pie button")[0].Click();
+        await cut.FindAll(".modal-pie button")[0].ClickAsync();
 
         cut.WaitForAssertion(() => cut.FindAll("h2").Should().BeEmpty());
         _mediator.Enviados.OfType<ResolverAlertaCriticaCommand>().Should().ContainSingle().Which.ConfirmarYDerivar.Should().BeFalse();

@@ -9,7 +9,7 @@ namespace CaeManager.Web.Tests;
 public partial class MiTrabajoGen2Tests
 {
     [Fact]
-    public void PropagacionesConservaDestinosDelMismoDocumentoSinEnviarNiCompletar()
+    public async Task PropagacionesConservaDestinosDelMismoDocumentoSinEnviarNiCompletar()
     {
         var documento = Guid.NewGuid();
         var pendientes = new[] { "Norte", "Sur" }.Select(centro =>
@@ -21,7 +21,7 @@ public partial class MiTrabajoGen2Tests
                 EsPropagacionPendiente = true
             }).ToArray();
         var datos = new MiTrabajoAgregadoDto([Tenant(TenantRefri, "Refrielectric", false, pendientes)]);
-        var cut = Renderizar(() => datos);
+        var cut = await RenderizarAsync(() => datos);
 
         cut.Find(".propagaciones h2").TextContent.Should().Contain("Propagaciones pendientes · 2");
         foreach (var pendiente in pendientes)
@@ -62,12 +62,12 @@ public partial class MiTrabajoGen2Tests
 
     /// <summary>Maqueta: el panel enseña 3 filas. El resto sigue a un clic en el mismo panel: ninguna fila se pierde y el total no se recorta.</summary>
     [Fact]
-    public void PropagacionesMuestraTresFilasYElRestoQuedaTrasVerTodasSinPerderNinguna()
+    public async Task PropagacionesMuestraTresFilasYElRestoQuedaTrasVerTodasSinPerderNinguna()
     {
         var datos = new MiTrabajoAgregadoDto([Tenant(TenantRefri, "Refrielectric", false, Pendientes(5, Guid.NewGuid()))]);
         var todas = new MiTrabajoVista(datos).Propagaciones(new()).Select(f => f.Item.CentroNombre!).ToList();
         todas.Should().HaveCount(5);
-        var cut = Renderizar(() => datos);
+        var cut = await RenderizarAsync(() => datos);
 
         cut.Find(".propagaciones h2").TextContent.Should().Contain("Propagaciones pendientes · 5", "el total cuenta todas las filas");
         string[] Centros() => cut.FindAll(".propagaciones-fila").Select(f => todas.Single(c => f.TextContent.Contains(c))).ToArray();
@@ -77,7 +77,7 @@ public partial class MiTrabajoGen2Tests
         verTodas.TextContent.Trim().Should().Be("Ver todas (5)");
         verTodas.GetAttribute("aria-expanded").Should().Be("false");
 
-        verTodas.Click();
+        await verTodas.ClickAsync();
 
         cut.FindAll(".propagaciones-fila").Should().HaveCount(5);
         Centros().Should().Equal(todas, "no se pierde ninguna fila");
@@ -85,24 +85,24 @@ public partial class MiTrabajoGen2Tests
         cut.Find(".propagaciones-ver-todas").TextContent.Trim().Should().Be("Ver menos");
         cut.Find(".propagaciones-ver-todas").GetAttribute("aria-expanded").Should().Be("true");
 
-        cut.Find(".propagaciones-ver-todas").Click();
+        await cut.Find(".propagaciones-ver-todas").ClickAsync();
 
         cut.FindAll(".propagaciones-fila").Should().HaveCount(3);
         cut.Find(".propagaciones-ver-todas").TextContent.Trim().Should().Be("Ver todas (5)");
     }
 
     [Fact]
-    public void PropagacionesConTresFilasOMenosNoDibujaVerTodas()
+    public async Task PropagacionesConTresFilasOMenosNoDibujaVerTodas()
     {
         var datos = new MiTrabajoAgregadoDto([Tenant(TenantRefri, "Refrielectric", false, Pendientes(3, Guid.NewGuid()))]);
-        var cut = Renderizar(() => datos);
+        var cut = await RenderizarAsync(() => datos);
 
         cut.FindAll(".propagaciones-fila").Should().HaveCount(3);
         cut.FindAll(".propagaciones-ver-todas").Should().BeEmpty();
     }
 
     [Fact]
-    public void PropagacionesExcluyeOrigenYEstadosQueNoSonPendientes()
+    public async Task PropagacionesExcluyeOrigenYEstadosQueNoSonPendientes()
     {
         var pendiente = Item("p", TipoItemBandeja.PlataformaPendiente, "RNT", documentoId: Guid.NewGuid())
             with
@@ -114,7 +114,7 @@ public partial class MiTrabajoGen2Tests
                 seguimiento: [pendiente with { Tipo = TipoItemBandeja.EnPlataformaSeguimiento, EsPropagacionPendiente = false }])
         ]);
         new MiTrabajoVista(datos).Propagaciones(new()).Should().BeEmpty();
-        var cut = Renderizar(() => datos);
+        var cut = await RenderizarAsync(() => datos);
         cut.Find(".propagaciones-vacio").TextContent.Should().Be("Todo actualizado en los Centros y plataformas.");
     }
 
@@ -127,9 +127,9 @@ public partial class MiTrabajoGen2Tests
     }
 
     [Fact]
-    public void PropagacionesFiltradasNoAfirmaQueTodoEsteActualizado()
+    public async Task PropagacionesFiltradasNoAfirmaQueTodoEsteActualizado()
     {
-        var cut = Renderizar(url: "/mi-trabajo?q=inexistente");
+        var cut = await RenderizarAsync(url: "/mi-trabajo?q=inexistente");
         cut.Find(".propagaciones-vacio").TextContent.Should().Be("No hay propagaciones con estos filtros.");
     }
 

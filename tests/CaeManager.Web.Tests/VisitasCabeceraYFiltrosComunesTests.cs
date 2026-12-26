@@ -132,7 +132,7 @@ public class VisitasCabeceraYFiltrosComunesTests : BunitContext
 
     /// <summary>Inventario: los cinco controles de la barra antigua siguen estando, uno por uno.</summary>
     [Fact]
-    public void La_barra_conserva_todos_los_filtros_que_tenia_la_antigua()
+    public async Task La_barra_conserva_todos_los_filtros_que_tenia_la_antigua()
     {
         var cut = Renderizar();
 
@@ -143,29 +143,28 @@ public class VisitasCabeceraYFiltrosComunesTests : BunitContext
                 ["Cliente", "Empresa", "Ventana", "Más filtros", "Filtros guardados", "Agrupar: no"],
                 "«Solo activas» nace marcado; el orden vive en «Más filtros»");
 
-        OpcionesDe(cut, "Solo activas").Should().Equal("No", "Sí");
-        OpcionesDe(cut, "Solo urgentes").Should().Equal("No", "Sí");
-        OpcionesDe(cut, "Notificada al titular del Centro").Should().Equal("Todas", "Sí", "No");
-        OpcionesDe(cut, "Más filtros").Should().Equal("Por fechas", "Documentación por gestionar primero", "Por origen", "Por aviso al titular del Centro");
+        (await OpcionesDeAsync(cut, "Solo activas")).Should().Equal("No", "Sí");
+        (await OpcionesDeAsync(cut, "Solo urgentes")).Should().Equal("No", "Sí");
+        (await OpcionesDeAsync(cut, "Notificada al titular del Centro")).Should().Equal("Todas", "Sí", "No");
+        (await OpcionesDeAsync(cut, "Más filtros")).Should().Equal("Por fechas", "Documentación por gestionar primero", "Por origen", "Por aviso al titular del Centro");
     }
 
-    private static IEnumerable<string> OpcionesDe(IRenderedComponent<Visitas> cut, string pastilla)
+    private static async Task<IEnumerable<string>> OpcionesDeAsync(IRenderedComponent<Visitas> cut, string pastilla)
     {
-        if (FiltrosVisitasDePrueba.Pastilla(cut, pastilla).GetAttribute("aria-expanded") != "true")
-            FiltrosVisitasDePrueba.Pastilla(cut, pastilla).Click();
-        return cut.Find("#" + FiltrosVisitasDePrueba.Pastilla(cut, pastilla).GetAttribute("aria-controls"))
+        var boton = await FiltrosVisitasDePrueba.AbrirPastillaAsync(cut, pastilla);
+        return cut.Find("#" + boton.GetAttribute("aria-controls"))
             .QuerySelectorAll(":scope > [role=menuitemradio]").Select(o => o.TextContent.Trim()).ToList();
     }
 
     [Fact]
-    public void Cada_filtro_viaja_en_la_url_y_llega_a_la_consulta()
+    public async Task Cada_filtro_viaja_en_la_url_y_llega_a_la_consulta()
     {
         var cut = Renderizar();
 
-        FiltrosVisitasDePrueba.Elegir(cut, "Solo activas", "No");
-        FiltrosVisitasDePrueba.Elegir(cut, "Solo urgentes", "Sí");
-        FiltrosVisitasDePrueba.Elegir(cut, "Notificada al titular del Centro", "No");
-        FiltrosVisitasDePrueba.Elegir(cut, "Más filtros", "Documentación por gestionar primero");
+        await FiltrosVisitasDePrueba.ElegirAsync(cut, "Solo activas", "No");
+        await FiltrosVisitasDePrueba.ElegirAsync(cut, "Solo urgentes", "Sí");
+        await FiltrosVisitasDePrueba.ElegirAsync(cut, "Notificada al titular del Centro", "No");
+        await FiltrosVisitasDePrueba.ElegirAsync(cut, "Más filtros", "Documentación por gestionar primero");
 
         Navegacion.Uri.Should().Contain("activas=false").And.Contain("urgentes=true")
             .And.Contain("notificado=no").And.Contain("orden=documentacion");
@@ -213,14 +212,14 @@ public class VisitasCabeceraYFiltrosComunesTests : BunitContext
     }
 
     [Fact]
-    public void Marcar_estados_en_la_franja_los_escribe_en_la_url_y_filtra_la_consulta()
+    public async Task Marcar_estados_en_la_franja_los_escribe_en_la_url_y_filtra_la_consulta()
     {
         _mediador.Visitas.Add(Visita("Planta Zaragoza"));
         var cut = Renderizar();
         _mediador.Consultas.Last().EstadosDocumentacion.Should().BeEmpty("sin selección no se filtra por estado");
 
-        cut.Find(".franja-estado button[data-estado=PorGestionar]").Click();
-        cut.Find(".franja-estado button[data-estado=Cancelada]").Click();
+        await cut.Find(".franja-estado button[data-estado=PorGestionar]").ClickAsync();
+        await cut.Find(".franja-estado button[data-estado=Cancelada]").ClickAsync();
 
         Navegacion.Uri.Should().Contain("estado=PorGestionar%2CCancelada");
         _mediador.Consultas.Last().EstadosDocumentacion.Should()
@@ -237,12 +236,12 @@ public class VisitasCabeceraYFiltrosComunesTests : BunitContext
     }
 
     [Fact]
-    public void El_estado_de_la_franja_cuenta_como_filtro_y_quitar_los_filtros_lo_borra_de_la_url()
+    public async Task El_estado_de_la_franja_cuenta_como_filtro_y_quitar_los_filtros_lo_borra_de_la_url()
     {
         var cut = Renderizar("visitas?estado=Gestionada");
 
         cut.Markup.Should().Contain("Ninguna visita con estos filtros");
-        cut.Find(".estado-vacio button").Click();
+        await cut.Find(".estado-vacio button").ClickAsync();
 
         Navegacion.Uri.Should().NotContain("estado", "dejarlo en la URL lo devuelve en la siguiente pasada de parámetros");
         _mediador.Consultas.Last().EstadosDocumentacion.Should().BeEmpty();

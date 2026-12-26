@@ -124,7 +124,7 @@ public sealed class FirmarInformacionCentroTecPaginaTests : BunitContext
             await EscribirAsync(cut, "input[data-campo=nombre]", "Javier Lacasa Pérez");
             await EscribirAsync(cut, "input[data-campo=cargo]", "Administrador");
         }
-        cut.Find("input[data-campo=leido]").Change(true);
+        await cut.Find("input[data-campo=leido]").ChangeAsync(true);
         _servicio.FallaLaLectura = true;
 
         await cut.Find("[data-accion=acusar]").ClickAsync(new MouseEventArgs());
@@ -165,7 +165,7 @@ public sealed class FirmarInformacionCentroTecPaginaTests : BunitContext
         await EscribirAsync(cut, "input[data-campo=cargo]", "Administrador");
         cut.Find("[data-accion=acusar]").HasAttribute("disabled").Should().BeTrue("falta marcar «He leído y recibido la información»");
 
-        cut.Find("input[data-campo=leido]").Change(true);
+        await cut.Find("input[data-campo=leido]").ChangeAsync(true);
         cut.Find("[data-accion=acusar]").HasAttribute("disabled").Should().BeFalse();
         await cut.Find("[data-accion=acusar]").ClickAsync(new MouseEventArgs());
 
@@ -305,7 +305,7 @@ public sealed class FirmarInformacionCentroTecPaginaTests : BunitContext
 
         await EscribirAsync(cut, "input[data-campo=nombre]", "Javier Lacasa Pérez");
         await EscribirAsync(cut, "input[data-campo=cargo]", "Administrador");
-        cut.Find("input[data-campo=leido]").Change(true);
+        await cut.Find("input[data-campo=leido]").ChangeAsync(true);
         await cut.Find("[data-accion=acusar]").ClickAsync(new MouseEventArgs());
 
         await cut.WaitForAssertionAsync(() => _servicio.Acuses.Should().ContainSingle().Which.Version.Should().Be(fila.VersionId), Plazo);
@@ -324,7 +324,7 @@ public sealed class FirmarInformacionCentroTecPaginaTests : BunitContext
         cut.Find("[data-accion=acusar]").TextContent.Trim().Should().Be("Firmar información", "la modalidad de lectura reutiliza el verbo aprobado; solo cambia el estado resultante");
         cut.Find("[data-accion=acusar]").HasAttribute("disabled").Should().BeTrue();
 
-        cut.Find("input[data-campo=leido]").Change(true);
+        await cut.Find("input[data-campo=leido]").ChangeAsync(true);
         await cut.Find("[data-accion=acusar]").ClickAsync(new MouseEventArgs());
 
         await cut.WaitForAssertionAsync(() => _servicio.Acuses.Should().ContainSingle(), Plazo);
@@ -341,7 +341,7 @@ public sealed class FirmarInformacionCentroTecPaginaTests : BunitContext
 
         await EscribirAsync(cut, "input[data-campo=nombre]", "Javier Lacasa Pérez");
         await EscribirAsync(cut, "input[data-campo=cargo]", "Administrador");
-        cut.Find("input[data-campo=leido]").Change(true);
+        await cut.Find("input[data-campo=leido]").ChangeAsync(true);
         await cut.Find("[data-accion=acusar]").ClickAsync(new MouseEventArgs());
 
         await cut.WaitForAssertionAsync(() => cut.Find("[data-pieza=error-acuse]").TextContent.Should().Contain("No pudimos guardar los cambios"), Plazo);
@@ -353,7 +353,7 @@ public sealed class FirmarInformacionCentroTecPaginaTests : BunitContext
     public async Task Firmar_exige_nombre_y_cargo_con_texto_cada_uno_ademas_de_la_casilla()
     {
         var cut = Mostrar(Fila());
-        cut.Find("input[data-campo=leido]").Change(true);
+        await cut.Find("input[data-campo=leido]").ChangeAsync(true);
 
         await EscribirAsync(cut, "input[data-campo=nombre]", "Javier Lacasa Pérez");
         cut.Find("[data-accion=acusar]").HasAttribute("disabled").Should().BeTrue("falta el cargo");
@@ -380,9 +380,9 @@ public sealed class FirmarInformacionCentroTecPaginaTests : BunitContext
         cut.WaitForAssertion(() => cut.FindAll("[role=tab]").Should().HaveCount(2));
         await EscribirAsync(cut, "input[data-campo=nombre]", "Javier Lacasa Pérez");
         await EscribirAsync(cut, "input[data-campo=cargo]", "Administrador");
-        cut.Find("input[data-campo=leido]").Change(true);
+        await cut.Find("input[data-campo=leido]").ChangeAsync(true);
 
-        cut.FindAll("[role=tab]").Single(p => p.TextContent.Contains("Medidas de emergencia")).Click();
+        await cut.FindAll("[role=tab]").Single(p => p.TextContent.Contains("Medidas de emergencia")).ClickAsync();
 
         cut.WaitForAssertion(() => cut.Find("section.ic-documento").GetAttribute("aria-label").Should().Be("Medidas de emergencia"));
         cut.Find("input[data-campo=nombre]").GetAttribute("value").Should().BeNullOrEmpty();
@@ -397,7 +397,7 @@ public sealed class FirmarInformacionCentroTecPaginaTests : BunitContext
         var cut = Mostrar(Fila(numero: 1));
         await EscribirAsync(cut, "input[data-campo=nombre]", "Javier Lacasa Pérez");
         await EscribirAsync(cut, "input[data-campo=cargo]", "Administrador");
-        cut.Find("input[data-campo=leido]").Change(true);
+        await cut.Find("input[data-campo=leido]").ChangeAsync(true);
 
         // Mientras tanto se publicó la v2: el Command rechaza la v1 y la lectura ya devuelve la v2.
         _servicio.ErrorAlAcusar = "Esta versión ya no está vigente.";
@@ -418,7 +418,7 @@ public sealed class FirmarInformacionCentroTecPaginaTests : BunitContext
         cut.WaitForAssertion(() => cut.FindAll("[role=tab]").Should().HaveCount(2));
         await EscribirAsync(cut, "input[data-campo=nombre]", "Javier Lacasa Pérez");
         await EscribirAsync(cut, "input[data-campo=cargo]", "Administrador");
-        cut.Find("input[data-campo=leido]").Change(true);
+        await cut.Find("input[data-campo=leido]").ChangeAsync(true);
 
         // El acuse se registra, pero la recarga posterior queda en vuelo; entretanto se publica la v2 del mismo documento.
         var recarga = new TaskCompletionSource<IReadOnlyList<InformacionCentroTecFilaDto>>();
@@ -426,7 +426,7 @@ public sealed class FirmarInformacionCentroTecPaginaTests : BunitContext
         var clic = cut.Find("[data-accion=acusar]").ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() => cut.Find("input[data-campo=leido]").HasAttribute("disabled").Should().BeTrue("con una operación en curso la casilla no cambia"), Plazo);
 
-        cut.FindAll("[role=tab]").Single(p => p.TextContent.Contains("Medidas de emergencia")).Click();
+        await cut.FindAll("[role=tab]").Single(p => p.TextContent.Contains("Medidas de emergencia")).ClickAsync();
         cut.Find("section.ic-documento").GetAttribute("aria-label").Should().Be("Información de riesgos", "con una operación en curso no se cambia de pestaña");
 
         recarga.SetResult([riesgos with { VersionId = Guid.NewGuid(), Numero = 2 }, Fila("Medidas de emergencia", documento: emergencia, tipo: TipoInformacionCentro.MedidasEmergencia)]);
@@ -446,11 +446,11 @@ public sealed class FirmarInformacionCentroTecPaginaTests : BunitContext
         var cut = Mostrar(Fila("Información de riesgos"),
             Fila("Medidas de emergencia", documento: emergencia, tipo: TipoInformacionCentro.MedidasEmergencia));
         cut.WaitForAssertion(() => cut.FindAll("[role=tab]").Should().HaveCount(2));
-        cut.FindAll("[role=tab]").Single(p => p.TextContent.Contains("Medidas de emergencia")).Click();
+        await cut.FindAll("[role=tab]").Single(p => p.TextContent.Contains("Medidas de emergencia")).ClickAsync();
         cut.WaitForAssertion(() => cut.Find("section.ic-documento").GetAttribute("aria-label").Should().Be("Medidas de emergencia"));
         await EscribirAsync(cut, "input[data-campo=nombre]", "Javier Lacasa Pérez");
         await EscribirAsync(cut, "input[data-campo=cargo]", "Administrador");
-        cut.Find("input[data-campo=leido]").Change(true);
+        await cut.Find("input[data-campo=leido]").ChangeAsync(true);
 
         // Se publica la v2 de «Medidas de emergencia»: otro VersionId, mismo documento, y la lectura ya no devuelve la v1.
         _servicio.ErrorAlAcusar = "Esta versión ya no está vigente.";
@@ -468,7 +468,7 @@ public sealed class FirmarInformacionCentroTecPaginaTests : BunitContext
     public async Task Si_se_agota_el_tiempo_de_recarga_tras_registrar_el_acuse_no_avisa_de_un_fallo_al_guardar()
     {
         var cut = Mostrar(Fila(modalidad: ModalidadAcuseInformacion.Leido));
-        cut.Find("input[data-campo=leido]").Change(true);
+        await cut.Find("input[data-campo=leido]").ChangeAsync(true);
         var recarga = new TaskCompletionSource<IReadOnlyList<InformacionCentroTecFilaDto>>(TaskCreationOptions.RunContinuationsAsynchronously);
         _servicio.Puerta = recarga;
         recarga.SetException(new TaskCanceledException("Tiempo agotado", new TimeoutException()));
@@ -487,7 +487,7 @@ public sealed class FirmarInformacionCentroTecPaginaTests : BunitContext
         var cut = Mostrar(Fila());
         await EscribirAsync(cut, "input[data-campo=nombre]", "Javier Lacasa Pérez");
         await EscribirAsync(cut, "input[data-campo=cargo]", "Administrador");
-        cut.Find("input[data-campo=leido]").Change(true);
+        await cut.Find("input[data-campo=leido]").ChangeAsync(true);
 
         _servicio.ErrorAlAcusar = "fallo";
         _servicio.FallaLaLectura = true;
@@ -499,7 +499,7 @@ public sealed class FirmarInformacionCentroTecPaginaTests : BunitContext
     }
 
     [Fact]
-    public void Con_varios_documentos_hay_una_pestana_por_documento_y_cada_uno_conserva_su_estado()
+    public async Task Con_varios_documentos_hay_una_pestana_por_documento_y_cada_uno_conserva_su_estado()
     {
         var riesgos = Fila("Información de riesgos", acusadoEnUtc: Acusada, firmante: "Javier Lacasa Pérez", cargo: "Administrador");
         var emergencia = Fila("Medidas de emergencia", modalidad: ModalidadAcuseInformacion.Leido, tipo: TipoInformacionCentro.MedidasEmergencia);
@@ -512,7 +512,7 @@ public sealed class FirmarInformacionCentroTecPaginaTests : BunitContext
             "Medidas de emergencia · versión 1 · publicada el 03/12/2026");
         cut.Find("[data-pieza=estado-acuse]").TextContent.Trim().Should().Be("Firmado 05/12/2026 por Javier Lacasa Pérez, Administrador");
 
-        pestanas.Single(p => p.TextContent.Contains("Medidas de emergencia")).Click();
+        await pestanas.Single(p => p.TextContent.Contains("Medidas de emergencia")).ClickAsync();
 
         cut.WaitForAssertion(() => cut.Find("[data-pieza=estado-acuse]").TextContent.Should().Contain("Acuse pendiente"));
     }
@@ -547,7 +547,7 @@ public sealed class FirmarInformacionCentroTecPaginaTests : BunitContext
     }
 
     [Fact]
-    public void El_visor_incrusta_el_PDF_de_la_version_exacta_y_sigue_a_la_pestana()
+    public async Task El_visor_incrusta_el_PDF_de_la_version_exacta_y_sigue_a_la_pestana()
     {
         var riesgos = Fila("Información de riesgos");
         var emergencia = Fila("Medidas de emergencia", tipo: TipoInformacionCentro.MedidasEmergencia);
@@ -557,14 +557,14 @@ public sealed class FirmarInformacionCentroTecPaginaTests : BunitContext
         visor.GetAttribute("src").Should().Be($"/inbound/informacion-centro-tec/versiones/{riesgos.VersionId}/archivo");
         visor.GetAttribute("title").Should().Be("Información de riesgos");
 
-        cut.FindAll("[role=tab]").Single(p => p.TextContent.Contains("Medidas de emergencia")).Click();
+        await cut.FindAll("[role=tab]").Single(p => p.TextContent.Contains("Medidas de emergencia")).ClickAsync();
 
         cut.WaitForAssertion(() => cut.Find("iframe[data-pieza=visor]").GetAttribute("src").Should()
             .Be($"/inbound/informacion-centro-tec/versiones/{emergencia.VersionId}/archivo"));
     }
 
     [Fact]
-    public void Dos_documentos_iguales_de_Centros_distintos_se_distinguen_por_el_Centro()
+    public async Task Dos_documentos_iguales_de_Centros_distintos_se_distinguen_por_el_Centro()
     {
         var norte = Fila(version: Guid.NewGuid());
         var huesca = new InformacionCentroTecFilaDto(
@@ -573,7 +573,7 @@ public sealed class FirmarInformacionCentroTecPaginaTests : BunitContext
         var cut = Mostrar(norte, huesca);
 
         cut.WaitForAssertion(() => cut.Find("[data-pieza=centro]").TextContent.Trim().Should().Be("Centro · Planta Zaragoza Norte"));
-        cut.FindAll("[role=tab]").Last().Click();
+        await cut.FindAll("[role=tab]").Last().ClickAsync();
         cut.WaitForAssertion(() => cut.Find("[data-pieza=centro]").TextContent.Trim().Should().Be("Centro · Planta Huesca"));
     }
 
@@ -595,7 +595,7 @@ public sealed class FirmarInformacionCentroTecPaginaTests : BunitContext
         var cut = Mostrar(Fila());
         cut.Find("input[data-campo=nombre]").GetAttribute("maxlength").Should().Be("200");
         cut.Find("input[data-campo=cargo]").GetAttribute("maxlength").Should().Be("200");
-        cut.Find("input[data-campo=leido]").Change(true);
+        await cut.Find("input[data-campo=leido]").ChangeAsync(true);
         await EscribirAsync(cut, "input[data-campo=cargo]", "Administrador");
 
         await EscribirAsync(cut, "input[data-campo=nombre]", new string('n', 201));
@@ -617,7 +617,7 @@ public sealed class FirmarInformacionCentroTecPaginaTests : BunitContext
         var cut = Mostrar(Fila());
         await EscribirAsync(cut, "input[data-campo=nombre]", "Javier Lacasa Pérez");
         await EscribirAsync(cut, "input[data-campo=cargo]", "Administrador");
-        cut.Find("input[data-campo=leido]").Change(true);
+        await cut.Find("input[data-campo=leido]").ChangeAsync(true);
         _servicio.AgotarTiempoAcuse = true;
 
         await cut.Find("[data-accion=acusar]").ClickAsync(new MouseEventArgs());

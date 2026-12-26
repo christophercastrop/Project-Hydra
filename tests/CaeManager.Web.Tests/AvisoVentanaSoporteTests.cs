@@ -111,14 +111,14 @@ public class AvisoVentanaSoporteTests : BunitContext
     }
 
     [Fact]
-    public void El_reloj_del_componente_pasa_de_aviso_previo_a_terminada()
+    public async Task El_reloj_del_componente_pasa_de_aviso_previo_a_terminada()
     {
         var (_, reloj) = Preparar(Ahora.AddMinutes(5));
         var celda = Render<AvisoVentanaSoporte>();
         celda.Markup.Should().Contain("termina en 5 minutos");
 
         reloj.Ahora = Ahora.AddMinutes(5).AddSeconds(1);
-        celda.InvokeAsync(reloj.Tic);
+        await celda.InvokeAsync(reloj.Tic);
 
         celda.WaitForAssertion(() =>
             celda.Markup.Should().Contain("La ventana de soporte terminó"));
@@ -126,7 +126,7 @@ public class AvisoVentanaSoporteTests : BunitContext
     }
 
     [Fact]
-    public void Si_la_revalidacion_retira_la_seleccion_lo_dice_sin_esperar_al_reloj()
+    public async Task Si_la_revalidacion_retira_la_seleccion_lo_dice_sin_esperar_al_reloj()
     {
         // El reloj marca 3 h de margen: lo único que puede producir «terminó»
         // aquí es el evento de la selección retirada. Es la prueba que un E2E
@@ -135,21 +135,21 @@ public class AvisoVentanaSoporteTests : BunitContext
         var celda = Render<AvisoVentanaSoporte>();
         celda.Markup.Should().NotContain("--terminada");
 
-        celda.InvokeAsync(seleccion.Invalidar);
+        await celda.InvokeAsync(seleccion.Invalidar);
 
         celda.WaitForAssertion(() =>
             celda.Markup.Should().Contain("La ventana de soporte terminó"));
     }
 
     [Fact]
-    public void Una_seleccion_retirada_que_no_era_de_soporte_no_habla_de_ventana_de_soporte()
+    public async Task Una_seleccion_retirada_que_no_era_de_soporte_no_habla_de_ventana_de_soporte()
     {
         // Delegación revocada, cartera cerrada...: sin caducidad de soporte el
         // texto es el general. Decir «ventana de soporte» aquí sería falso.
         var (seleccion, _) = Preparar(expira: null);
         var celda = Render<AvisoVentanaSoporte>();
 
-        celda.InvokeAsync(seleccion.Invalidar);
+        await celda.InvokeAsync(seleccion.Invalidar);
 
         celda.WaitForAssertion(() =>
             celda.Markup.Should().Contain("ya no está vigente"));

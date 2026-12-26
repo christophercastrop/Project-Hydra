@@ -35,7 +35,7 @@ public class MaquetacionPaginas360Tests : BunitContext
     // ── Boton360 ───────────────────────────────────────────────────────────
 
     [Fact]
-    public void El_boton_360_nombra_la_entidad_dibuja_el_icono_y_avisa_al_pulsarlo()
+    public async Task El_boton_360_nombra_la_entidad_dibuja_el_icono_y_avisa_al_pulsarlo()
     {
         var pulsado = 0;
         var cut = Render<Boton360>(p => p
@@ -50,7 +50,7 @@ public class MaquetacionPaginas360Tests : BunitContext
         boton.QuerySelectorAll("svg path, svg circle").Should().NotBeEmpty(
             "un nombre de icono desconocido pinta un svg vacío y el botón quedaría en blanco");
 
-        boton.Click();
+        await boton.ClickAsync();
 
         pulsado.Should().Be(1);
     }
@@ -212,7 +212,7 @@ public class MaquetacionPaginas360Tests : BunitContext
     // ── ListaRelaciones / FilaRelacion ─────────────────────────────────────
 
     [Fact]
-    public void La_fila_enlaza_el_nombre_a_la_pagina_360_y_su_boton_360_abre_el_panel()
+    public async Task La_fila_enlaza_el_nombre_a_la_pagina_360_y_su_boton_360_abre_el_panel()
     {
         var abiertos = 0;
         var cut = Render<ListaRelaciones>(p => p
@@ -239,7 +239,7 @@ public class MaquetacionPaginas360Tests : BunitContext
         derecha.QuerySelector("button.boton-360")!.GetAttribute("aria-label")
             .Should().Be("Consultar Planta Barakaldo de un vistazo");
 
-        cut.Find("button.boton-360").Click();
+        await cut.Find("button.boton-360").ClickAsync();
 
         abiertos.Should().Be(1);
     }
@@ -260,7 +260,7 @@ public class MaquetacionPaginas360Tests : BunitContext
     /// su nombre es un botón que lo llama, no un enlace ni texto muerto.
     /// </summary>
     [Fact]
-    public void Con_OnNombre_y_sin_ruta_el_nombre_es_un_boton_que_lo_llama()
+    public async Task Con_OnNombre_y_sin_ruta_el_nombre_es_un_boton_que_lo_llama()
     {
         var pulsados = 0;
         var cut = Render<FilaRelacion>(p => p
@@ -272,7 +272,7 @@ public class MaquetacionPaginas360Tests : BunitContext
         nombre.GetAttribute("type").Should().Be("button", "dentro de un formulario no debe enviarlo");
         nombre.TextContent.Should().Be("Andamios Cantábrico S.L.");
 
-        nombre.Click();
+        await nombre.ClickAsync();
 
         pulsados.Should().Be(1);
     }

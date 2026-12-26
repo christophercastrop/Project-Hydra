@@ -197,12 +197,12 @@ public partial class VehiculosEstadoDocumentalTests : BunitContext
     private static string? Motivo(IRenderedComponent<Vehiculos> cut, int fila = 0) =>
         CeldaDeEstado(cut, fila).QuerySelector(".estado-fila-motivo")?.TextContent.Trim();
 
-    private static IElement AbrirIncidencias(IRenderedComponent<Vehiculos> cut, int fila = 0)
+    private static async Task<IElement> AbrirIncidenciasAsync(IRenderedComponent<Vehiculos> cut, int fila = 0)
     {
         var propietario = Filas(cut)[fila];
         var chevron = propietario.QuerySelector(".boton-expandir-incidencias");
         chevron.Should().NotBeNull();
-        if (chevron!.GetAttribute("aria-expanded") != "true") chevron.Click();
+        if (chevron!.GetAttribute("aria-expanded") != "true") await chevron.ClickAsync();
         var detalle = Filas(cut)[fila].NextElementSibling;
         detalle.Should().NotBeNull();
         detalle!.ClassList.Should().Contain("vehiculo-detalle-incidencias");
@@ -261,7 +261,7 @@ public partial class VehiculosEstadoDocumentalTests : BunitContext
     }
 
     [Fact]
-    public void Agrupar_por_Empresa_titula_cada_grupo_con_su_recuento_y_pide_el_orden_por_Empresa()
+    public async Task Agrupar_por_Empresa_titula_cada_grupo_con_su_recuento_y_pide_el_orden_por_Empresa()
     {
         var mediador = new MediadorFalso
         {
@@ -279,7 +279,7 @@ public partial class VehiculosEstadoDocumentalTests : BunitContext
 
         // Los grupos nacen plegados: sus Vehículos no se pintan hasta abrirlos.
         Filas(cut).Should().BeEmpty();
-        cut.FindAll("tr.vehiculo-grupo button.grupo-lista-cabecera")[0].Click();
+        await cut.FindAll("tr.vehiculo-grupo button.grupo-lista-cabecera")[0].ClickAsync();
         Filas(cut).Should().HaveCount(2);
     }
 
@@ -331,7 +331,7 @@ public partial class VehiculosEstadoDocumentalTests : BunitContext
     }
 
     [Fact]
-    public void Con_varias_incidencias_el_motivo_las_cuenta_por_clase_y_el_desglose_lleva_una_linea_por_documento()
+    public async Task Con_varias_incidencias_el_motivo_las_cuenta_por_clase_y_el_desglose_lleva_una_linea_por_documento()
     {
         var grua = Vehiculo("Camión grúa", EstadoDocumento.Vencido,
             IncidenciaDe("ITV", EstadoDocumento.Vencido, -12),
@@ -342,7 +342,7 @@ public partial class VehiculosEstadoDocumentalTests : BunitContext
         var celda = CeldaDeEstado(cut);
         celda.QuerySelector(".badge")!.TextContent.Trim().Should().Be("Vencido");
         Motivo(cut).Should().Be("2 vencidos · 1 por vencer");
-        AbrirIncidencias(cut).QuerySelectorAll("button.incidencia-corregir .incidencia-tipo").Select(e => e.TextContent.Trim())
+        (await AbrirIncidenciasAsync(cut)).QuerySelectorAll("button.incidencia-corregir .incidencia-tipo").Select(e => e.TextContent.Trim())
             .Should().Equal("ITV", "Tarjeta de transporte", "Seguro del vehículo");
     }
 
@@ -371,7 +371,7 @@ public partial class VehiculosEstadoDocumentalTests : BunitContext
     }
 
     [Fact]
-    public void Dos_filas_con_los_mismos_tipos_de_incidencia_pintan_cada_una_las_suyas()
+    public async Task Dos_filas_con_los_mismos_tipos_de_incidencia_pintan_cada_una_las_suyas()
     {
         // Dos filas con desglose a la vez y los mismos Tipos: cada una pinta sus dos incidencias. No fija la
         // unicidad de @key (Blazor la acota a cada fila y el desglose da una incidencia por documento).
@@ -387,13 +387,13 @@ public partial class VehiculosEstadoDocumentalTests : BunitContext
         });
 
         Filas(cut).Should().HaveCount(2);
-        AbrirIncidencias(cut, 0);
-        AbrirIncidencias(cut, 1);
+        await AbrirIncidenciasAsync(cut, 0);
+        await AbrirIncidenciasAsync(cut, 1);
         cut.FindAll("button.incidencia-corregir").Should().HaveCount(4);
     }
 
     [Fact]
-    public void Quien_solo_consulta_ve_el_desglose_sin_botones()
+    public async Task Quien_solo_consulta_ve_el_desglose_sin_botones()
     {
         var grua = Vehiculo("Camión grúa", EstadoDocumento.Vencido,
             IncidenciaDe("ITV", EstadoDocumento.Vencido, -12),
@@ -401,7 +401,7 @@ public partial class VehiculosEstadoDocumentalTests : BunitContext
         var cut = Renderizar(new MediadorFalso { Almacen = { grua } }, rol: Roles.Consulta);
 
         Motivo(cut).Should().Be("1 vencido · 1 sin confirmar", "control positivo: el motivo se ve igual");
-        AbrirIncidencias(cut).QuerySelectorAll(".incidencia-lectura").Should().HaveCount(2, "control positivo: el desglose se sigue viendo");
+        (await AbrirIncidenciasAsync(cut)).QuerySelectorAll(".incidencia-lectura").Should().HaveCount(2, "control positivo: el desglose se sigue viendo");
     }
 
     // --- Corrección en la misma pantalla -------------------------------------------------------
@@ -414,7 +414,7 @@ public partial class VehiculosEstadoDocumentalTests : BunitContext
         var mediador = new MediadorFalso { Almacen = { Vehiculo("Camión grúa", EstadoDocumento.Vencido, vencida, urgente) } };
         var cut = Renderizar(mediador);
         var consultasDeListaAntes = ConsultasDeLista(mediador);
-        var boton = AbrirIncidencias(cut).QuerySelectorAll("button.incidencia-corregir")[1];
+        var boton = (await AbrirIncidenciasAsync(cut)).QuerySelectorAll("button.incidencia-corregir")[1];
         boton.Closest("tr.fila-pulsable").Should().BeNull(
             "la fila de detalle no es una fila de propietario que abre la vista rápida");
 
@@ -451,7 +451,7 @@ public partial class VehiculosEstadoDocumentalTests : BunitContext
         var pregunta = UltimaConsulta(mediador);
         var consultasAntes = ConsultasDeLista(mediador);
 
-        await AbrirIncidencias(cut).QuerySelector("button.incidencia-corregir")!.ClickAsync(new MouseEventArgs());
+        await (await AbrirIncidenciasAsync(cut)).QuerySelector("button.incidencia-corregir")!.ClickAsync(new MouseEventArgs());
 
         var formulario = cut.FindComponent<DrawerGestionDocumento>();
         formulario.Markup.Should().Contain("Renovar documento", "con Documento se renueva ese, no se da de alta otro");

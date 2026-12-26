@@ -79,14 +79,14 @@ public class BandejaVacioPorFiltroTests : BunitContext
     }
 
     [Fact]
-    public void Quitar_el_filtro_devuelve_la_cola_completa_y_limpia_la_url()
+    public async Task Quitar_el_filtro_devuelve_la_cola_completa_y_limpia_la_url()
     {
         var cut = Renderizar(
             tipo: nameof(TipoItemBandeja.RevisionIa),
             Item("v1", TipoItemBandeja.Vencido, ClienteRefri, "Refrielectric S.A."));
         cut.Markup.Should().Contain("Nada con este filtro", "es el punto de partida de este caso");
 
-        cut.Find(".estado-vacio button").Click();
+        await cut.Find(".estado-vacio button").ClickAsync();
 
         cut.Markup.Should().NotContain("Nada con este filtro");
         cut.Markup.Should().NotContain("La cola está vacía");

@@ -173,12 +173,12 @@ public class TipoDocumento360UrlTests : BunitContext
     }
 
     [Fact]
-    public void Centros_exigidos_usan_agregado_completo_y_configuracion_sin_borrar_la_URL()
+    public async Task Centros_exigidos_usan_agregado_completo_y_configuracion_sin_borrar_la_URL()
     {
         var mediador = Montar();
         mediador.CentrosExigencia.Add(new(CentroId, "Centro Norte", true, 7, new(1, 2), EstadoDocumento.Faltante));
         var cut = Renderizar("?q=ninguno&estado=Vigente&extra=conservar");
-        cut.FindAll("[role=tab]").Single(t => t.TextContent == "Centros que lo exigen").Click();
+        await cut.FindAll("[role=tab]").Single(t => t.TextContent == "Centros que lo exigen").ClickAsync();
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("Centro Norte"));
         var fila = cut.Find($"a[href='/centros/{CentroId}']").Closest("li")!;
         fila.TextContent.Should().Contain("Bloquea").And.Contain("Tolerancia: 7 días").And.Contain("1 de 2 al día");

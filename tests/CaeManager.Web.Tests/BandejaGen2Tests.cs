@@ -54,10 +54,10 @@ public class BandejaGen2Tests : BunitContext
         Renderizar(new MediatorDeLaBandeja(items));
 
     /// <summary>La pantalla carga con todos los grupos plegados (decisión de producto 2026-10-16): los tests que miran filas parten de desplegarlos.</summary>
-    private static void DesplegarGrupos(IRenderedComponent<Bandeja> cut)
+    private static async Task DesplegarGruposAsync(IRenderedComponent<Bandeja> cut)
     {
         foreach (var cabecera in cut.FindAll(".grupo-cola-cabecera").Where(c => c.GetAttribute("aria-expanded") == "false"))
-            cabecera.Click();
+            await cabecera.ClickAsync();
     }
 
     // --------------------------------------------------------------- cabecera
@@ -85,7 +85,7 @@ public class BandejaGen2Tests : BunitContext
     }
 
     [Fact]
-    public void Todos_los_grupos_cargan_plegados_y_se_pueden_desplegar()
+    public async Task Todos_los_grupos_cargan_plegados_y_se_pueden_desplegar()
     {
         var (cut, _) = Renderizar(
             Item("v1", TipoItemBandeja.Vencido, Refrielectric, "Refrielectric S.A.", trabajadorId: Guid.NewGuid(), trabajadorNombre: "Ana Ruiz"),
@@ -96,7 +96,7 @@ public class BandejaGen2Tests : BunitContext
         cabeceras.Should().OnlyContain(c => c.GetAttribute("aria-expanded") == "false");
         cut.FindAll(".grupo-cola-contenido").Should().BeEmpty();
 
-        cabeceras[0].Click();
+        await cabeceras[0].ClickAsync();
 
         cut.FindAll(".grupo-cola-cabecera")[0].GetAttribute("aria-expanded").Should().Be("true");
         cut.FindAll(".grupo-cola-contenido").Should().HaveCount(1, "desplegar uno no despliega el otro");
@@ -158,13 +158,13 @@ public class BandejaGen2Tests : BunitContext
     }
 
     [Fact]
-    public void Pulsar_un_chip_escribe_el_filtro_en_la_url()
+    public async Task Pulsar_un_chip_escribe_el_filtro_en_la_url()
     {
         var (cut, _) = Renderizar(
             Item("v1", TipoItemBandeja.Vencido, Refrielectric, "Refrielectric S.A."),
             Item("r1", TipoItemBandeja.RevisionIa, Refrielectric, "Refrielectric S.A."));
 
-        Chip(cut, "Revisión IA").Click();
+        await Chip(cut, "Revisión IA").ClickAsync();
 
         Services.GetRequiredService<NavigationManager>().Uri
             .Should().Contain("tipo=" + nameof(TipoItemBandeja.RevisionIa));
@@ -174,11 +174,11 @@ public class BandejaGen2Tests : BunitContext
     // ------------------------------------------------------------------ orden
 
     [Fact]
-    public void El_orden_es_un_selector_con_las_dos_opciones_del_mockup()
+    public async Task El_orden_es_un_selector_con_las_dos_opciones_del_mockup()
     {
         var (cut, _) = Renderizar(Item("v1", TipoItemBandeja.Vencido, Refrielectric, "Refrielectric S.A."));
 
-        cut.Find("#bandeja-orden").Click();
+        await cut.Find("#bandeja-orden").ClickAsync();
         cut.TextosDeLasOpciones("bandeja-orden").Should().Equal(["Impacto", "Fecha límite"]);
         cut.Find("label[for='bandeja-orden']").TextContent.Trim().Should().Be("Ordenar por");
     }
@@ -507,14 +507,14 @@ public class BandejaGen2Tests : BunitContext
     [Theory]
     [InlineData(TipoItemBandeja.Faltante, true)]
     [InlineData(TipoItemBandeja.Vencido, false)]
-    public void Reclamar_desde_una_fila_pide_lo_que_falta_solo_si_la_fila_es_un_Faltante(TipoItemBandeja tipo, bool incluyePendientes)
+    public async Task Reclamar_desde_una_fila_pide_lo_que_falta_solo_si_la_fila_es_un_Faltante(TipoItemBandeja tipo, bool incluyePendientes)
     {
         var trabajador = Guid.NewGuid();
         var (cut, drawer) = RenderizarConUrl("bandeja", trabajador,
             Item("f1", tipo, Refrielectric, "Refrielectric S.A.", trabajadorId: trabajador, trabajadorNombre: "Ana Ruiz", tipoDocumentoId: Guid.NewGuid()));
-        DesplegarGrupos(cut);
+        await DesplegarGruposAsync(cut);
 
-        cut.FindAll("button").First(b => b.TextContent.Trim() == "Reclamar").Click();
+        await cut.FindAll("button").First(b => b.TextContent.Trim() == "Reclamar").ClickAsync();
 
         drawer.Instance.Visible.Should().BeTrue();
         drawer.Instance.EntidadIdInicial.Should().Be(trabajador);

@@ -254,7 +254,7 @@ public partial class SubcontratasListaGen2Tests : BunitContext
     /// El doble filtra por nivel: si la pantalla no lo enviara, se verían las dos.
     /// </summary>
     [Fact]
-    public void La_pastilla_Nivel_de_servicio_filtra_la_consulta_y_la_url_y_su_chip_la_quita()
+    public async Task La_pastilla_Nivel_de_servicio_filtra_la_consulta_y_la_url_y_su_chip_la_quita()
     {
         var mediador = new MediatorFalso
         {
@@ -267,15 +267,15 @@ public partial class SubcontratasListaGen2Tests : BunitContext
         var cut = Renderizar(mediador);
         var navegacion = Services.GetRequiredService<NavigationManager>();
 
-        cut.FindAll(".barra-filtros-pastillas .menu-acciones-disparador-pastilla").Single(b => b.GetAttribute("aria-label") == "Nivel").Click();
-        cut.FindAll(".barra-filtros-pastillas [role=menuitemradio]").Single(i => i.TextContent.Trim() == "Supervisada").Click();
+        await cut.FindAll(".barra-filtros-pastillas .menu-acciones-disparador-pastilla").Single(b => b.GetAttribute("aria-label") == "Nivel").ClickAsync();
+        await cut.FindAll(".barra-filtros-pastillas [role=menuitemradio]").Single(i => i.TextContent.Trim() == "Supervisada").ClickAsync();
 
         mediador.Enviadas.OfType<ObtenerSubcontratasQuery>().Last().NivelServicio.Should().Be(NivelServicioSubcontrata.Supervisada);
         navegacion.Uri.Should().Contain("nivel=Supervisada");
         cut.FindAll(".lista-filas-acordeon .enlace-nombre-fila").Select(b => b.TextContent.Trim()).Should().Equal("Pinturas Lauburu S.A.");
         cut.FindAll(".chip-filtro").Select(c => c.TextContent.Trim()).Should().Equal("Nivel: Supervisada");
 
-        cut.Find(".chip-filtro-quitar").Click();
+        await cut.Find(".chip-filtro-quitar").ClickAsync();
 
         navegacion.Uri.Should().NotContain("nivel=");
         mediador.Enviadas.OfType<ObtenerSubcontratasQuery>().Last().NivelServicio.Should().BeNull();
@@ -343,7 +343,7 @@ public partial class SubcontratasListaGen2Tests : BunitContext
 
     /// <summary>Todo arranca contraído; «Expandir todo» vive en la fila de los filtros y solo abre las filas con documentos pendientes.</summary>
     [Fact]
-    public void Todo_arranca_contraido_y_Expandir_todo_vive_en_la_barra_de_filtros()
+    public async Task Todo_arranca_contraido_y_Expandir_todo_vive_en_la_barra_de_filtros()
     {
         var cut = Renderizar(new MediatorFalso
         {
@@ -358,7 +358,7 @@ public partial class SubcontratasListaGen2Tests : BunitContext
 
         var boton = cut.FindAll(".barra-herramientas-lista button").Single(b => b.TextContent.Contains("todo", StringComparison.Ordinal));
         boton.TextContent.Trim().Should().Be("Expandir todo");
-        boton.Click();
+        await boton.ClickAsync();
 
         cut.FindAll(".boton-expandir-fila").Select(b => b.GetAttribute("aria-expanded")).Should().Equal("true", "true");
         cut.FindAll(".barra-herramientas-lista button").Select(b => b.TextContent.Trim()).Should().Contain("Contraer todo");
@@ -388,7 +388,7 @@ public partial class SubcontratasListaGen2Tests : BunitContext
     /// múltiple entra una casilla más en las dos.
     /// </summary>
     [Fact]
-    public void La_cabecera_de_columnas_y_la_fila_tienen_el_mismo_numero_de_celdas()
+    public async Task La_cabecera_de_columnas_y_la_fila_tienen_el_mismo_numero_de_celdas()
     {
         var cut = Renderizar(new MediatorFalso { Subcontratas = [Subcontrata("Andamios Bidasoa S.L.")] });
 
@@ -399,7 +399,7 @@ public partial class SubcontratasListaGen2Tests : BunitContext
         cut.Find(".tarjeta-fila-acordeon-cabecera").Children.Length.Should().Be(cabecera.Children.Length,
             "sin selección múltiple");
 
-        cut.Find("button[aria-label='Selección múltiple']").Click();
+        await cut.Find("button[aria-label='Selección múltiple']").ClickAsync();
 
         cut.Find(".tarjeta-fila-acordeon-cabecera").Children.Length
             .Should().Be(cut.Find(".cabecera-columnas-subcontratas").Children.Length,
@@ -454,7 +454,7 @@ public partial class SubcontratasListaGen2Tests : BunitContext
     /// cuántas filas hay en cada estado sin contar el propio filtro de estado, y «Todas» lo quita.
     /// </summary>
     [Fact]
-    public void La_franja_de_estado_filtra_la_consulta_y_la_url_y_cuenta_por_estado()
+    public async Task La_franja_de_estado_filtra_la_consulta_y_la_url_y_cuenta_por_estado()
     {
         var mediador = new MediatorFalso
         {
@@ -477,7 +477,7 @@ public partial class SubcontratasListaGen2Tests : BunitContext
         Botones().Should().Equal("Todos4", "1Vencidos", "0Pendiente", "1Por vencer", "1Sin confirmar", "1Sin incidencias");
         mediador.Enviadas.OfType<ObtenerSubcontratasQuery>().Last().ConRecuentosPorEstado.Should().BeTrue();
 
-        cut.Find(".franja-estado [data-estado='Vencido']").Click();
+        await cut.Find(".franja-estado [data-estado='Vencido']").ClickAsync();
 
         mediador.Enviadas.OfType<ObtenerSubcontratasQuery>().Last().EstadoDocumental.Should().Be("Vencido");
         navegacion.Uri.Should().Contain("estado=Vencido");
@@ -485,12 +485,12 @@ public partial class SubcontratasListaGen2Tests : BunitContext
         Botones().Should().Equal(["Todos4", "1Vencidos", "0Pendiente", "1Por vencer", "1Sin confirmar", "1Sin incidencias"],
             "los recuentos no cuentan el propio filtro de estado: si no, al filtrar los demás botones dirían cero");
 
-        cut.Find(".franja-estado [data-estado='SinConfirmar']").Click();
+        await cut.Find(".franja-estado [data-estado='SinConfirmar']").ClickAsync();
 
         mediador.Enviadas.OfType<ObtenerSubcontratasQuery>().Last().EstadoDocumental.Should().Be("Vencido,SinConfirmar");
         Filas().Should().Equal("Andamios Bidasoa S.L.", "Pinturas Lauburu S.A.");
 
-        cut.FindAll(".franja-estado .franja-estado-boton")[0].Click();
+        await cut.FindAll(".franja-estado .franja-estado-boton")[0].ClickAsync();
 
         mediador.Enviadas.OfType<ObtenerSubcontratasQuery>().Last().EstadoDocumental.Should().BeNull();
         navegacion.Uri.Should().NotContain("estado=");
@@ -525,17 +525,17 @@ public partial class SubcontratasListaGen2Tests : BunitContext
     /// la URL, la siguiente pasada de parámetros lo repondría.
     /// </summary>
     [Fact]
-    public void Quitar_filtros_limpia_tambien_el_estado_de_la_url()
+    public async Task Quitar_filtros_limpia_tambien_el_estado_de_la_url()
     {
         var mediador = new MediatorFalso { Subcontratas = [Subcontrata("Transportes Argia S.A.")] };
         var cut = Renderizar(mediador);
         var navegacion = Services.GetRequiredService<NavigationManager>();
 
-        cut.Find(".franja-estado [data-estado='Vencido']").Click();
+        await cut.Find(".franja-estado [data-estado='Vencido']").ClickAsync();
         cut.FindAll(".lista-filas-acordeon .enlace-nombre-fila").Should().BeEmpty();
         navegacion.Uri.Should().Contain("estado=Vencido");
 
-        cut.FindAll(".estado-vacio button").Single(b => b.TextContent.Trim() == "Quitar los filtros").Click();
+        await cut.FindAll(".estado-vacio button").Single(b => b.TextContent.Trim() == "Quitar los filtros").ClickAsync();
 
         navegacion.Uri.Should().NotContain("estado=");
         mediador.Enviadas.OfType<ObtenerSubcontratasQuery>().Last().EstadoDocumental.Should().BeNull();
@@ -732,11 +732,11 @@ public partial class SubcontratasListaGen2Tests : BunitContext
         };
         var cut = Renderizar(mediador);
 
-        cut.Find("button[aria-label='Selección múltiple']").Click();
+        await cut.Find("button[aria-label='Selección múltiple']").ClickAsync();
         await cut.Find("input[aria-label='Seleccionar la empresa Andamios Bidasoa S.L.']")
             .ChangeAsync(new ChangeEventArgs { Value = true });
-        cut.FindAll(".barra-acciones-lote button").Single(b => b.TextContent.Trim() == "Eliminar seleccionados").Click();
-        cut.FindAll("[role=dialog] button").Single(b => b.TextContent.Trim() == "Eliminar").Click();
+        await cut.FindAll(".barra-acciones-lote button").Single(b => b.TextContent.Trim() == "Eliminar seleccionados").ClickAsync();
+        await cut.FindAll("[role=dialog] button").Single(b => b.TextContent.Trim() == "Eliminar").ClickAsync();
 
         var avisos = Services.GetRequiredService<ToastService>();
         var aviso = avisos.Mensajes.Single(m => m.TextoAccion == "Deshacer");
@@ -752,7 +752,7 @@ public partial class SubcontratasListaGen2Tests : BunitContext
     /// parámetros (recargar, compartir el enlace, volver atrás) lo repondría.
     /// </summary>
     [Fact]
-    public void Quitar_la_busqueda_desde_el_chip_la_quita_tambien_de_la_url()
+    public async Task Quitar_la_busqueda_desde_el_chip_la_quita_tambien_de_la_url()
     {
         var mediador = new MediatorFalso { Subcontratas = [Subcontrata("Andamios Bidasoa S.L.")] };
         var cut = Renderizar(mediador, busqueda: "Bidasoa");
@@ -761,7 +761,7 @@ public partial class SubcontratasListaGen2Tests : BunitContext
         cut.Find(".chip-filtro").TextContent.Should().Contain("Bidasoa", "el filtro activo se ve");
         navegacion.Uri.Should().Contain("q=Bidasoa", "es el punto de partida de este caso");
 
-        cut.Find(".chip-filtro-quitar").Click();
+        await cut.Find(".chip-filtro-quitar").ClickAsync();
 
         navegacion.Uri.Should().NotContain("q=");
         cut.FindAll(".chip-filtro").Should().BeEmpty();
@@ -769,13 +769,13 @@ public partial class SubcontratasListaGen2Tests : BunitContext
     }
 
     [Fact]
-    public void Quitar_la_busqueda_desde_el_estado_vacio_la_quita_tambien_de_la_url()
+    public async Task Quitar_la_busqueda_desde_el_estado_vacio_la_quita_tambien_de_la_url()
     {
         var cut = Renderizar(new MediatorFalso(), busqueda: "Nervión");
         var navegacion = Services.GetRequiredService<NavigationManager>();
         cut.Markup.Should().Contain("Ninguna subcontrata con estos filtros", "es el punto de partida de este caso");
 
-        cut.Find(".estado-vacio button").Click();
+        await cut.Find(".estado-vacio button").ClickAsync();
 
         navegacion.Uri.Should().NotContain("q=");
     }
@@ -875,11 +875,11 @@ public partial class SubcontratasListaGen2Tests : BunitContext
             EntidadWorkspace.Subcontrata, ibaEnElLote ? elegida : otra, "Ficha abierta", "informacion"));
         workspace.EstaAbierto.Should().BeTrue("control positivo: la ficha estaba abierta");
 
-        cut.Find("button[aria-label='Selección múltiple']").Click();
+        await cut.Find("button[aria-label='Selección múltiple']").ClickAsync();
         await cut.Find("input[aria-label='Seleccionar la empresa Andamios Bidasoa S.L.']")
             .ChangeAsync(new ChangeEventArgs { Value = true });
-        cut.FindAll(".barra-acciones-lote button").Single(b => b.TextContent.Trim() == "Eliminar seleccionados").Click();
-        cut.FindAll("[role=dialog] button").Single(b => b.TextContent.Trim() == "Eliminar").Click();
+        await cut.FindAll(".barra-acciones-lote button").Single(b => b.TextContent.Trim() == "Eliminar seleccionados").ClickAsync();
+        await cut.FindAll("[role=dialog] button").Single(b => b.TextContent.Trim() == "Eliminar").ClickAsync();
 
         mediador.Enviadas.OfType<EliminarSubcontratasCommand>().Single().Ids.Should().Equal([elegida],
             "el caso solo vale si el lote pidió esa subcontrata y ninguna otra");
@@ -900,10 +900,10 @@ public partial class SubcontratasListaGen2Tests : BunitContext
         var workspace = Services.GetRequiredService<ContextWorkspaceService>();
         await cut.InvokeAsync(() => workspace.AbrirAsync(EntidadWorkspace.Subcontrata, elegida, "Andamios Bidasoa S.L.", "informacion"));
 
-        cut.Find("button[aria-label='Selección múltiple']").Click();
+        await cut.Find("button[aria-label='Selección múltiple']").ClickAsync();
         await cut.Find("input[aria-label='Seleccionar la empresa Andamios Bidasoa S.L.']").ChangeAsync(new ChangeEventArgs { Value = true });
-        cut.FindAll(".barra-acciones-lote button").Single(b => b.TextContent.Trim() == "Eliminar seleccionados").Click();
-        cut.FindAll("[role=dialog] button").Single(b => b.TextContent.Trim() == "Eliminar").Click();
+        await cut.FindAll(".barra-acciones-lote button").Single(b => b.TextContent.Trim() == "Eliminar seleccionados").ClickAsync();
+        await cut.FindAll("[role=dialog] button").Single(b => b.TextContent.Trim() == "Eliminar").ClickAsync();
 
         mediador.Enviadas.OfType<EliminarSubcontratasCommand>().Single().Ids.Should().Equal([elegida], "el caso solo vale si el lote pidió esa subcontrata");
         workspace.EstaAbierto.Should().BeTrue("no cayó nada: no hay nada muerto que retirar");
@@ -918,7 +918,7 @@ public partial class SubcontratasListaGen2Tests : BunitContext
         this.ConRolDeEscritura(Roles.Consulta);
         var cut = Renderizar(new MediatorFalso { Subcontratas = [Subcontrata("Andamios Bidasoa S.L.")] });
 
-        cut.Find("button[aria-label='Selección múltiple']").Click();
+        await cut.Find("button[aria-label='Selección múltiple']").ClickAsync();
         await cut.Find("input[aria-label='Seleccionar la empresa Andamios Bidasoa S.L.']").ChangeAsync(new ChangeEventArgs { Value = true });
 
         cut.Markup.Should().Contain("Andamios Bidasoa S.L.", "la lista es lectura: la fila se ve");
@@ -1116,7 +1116,7 @@ public partial class SubcontratasListaGen2Tests : BunitContext
             .ToList();
         var mediador = new MediatorFalso { Subcontratas = almacen };
         var cut = Renderizar(mediador);
-        cut.Find(".franja-estado [data-estado='Vencido']").Click();
+        await cut.Find(".franja-estado [data-estado='Vencido']").ClickAsync();
         await cut.FindAll(".paginador-pie-listado button").Single(b => b.GetAttribute("aria-label") == "Siguiente").ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() => cut.FindAll(".lista-filas-acordeon .enlace-nombre-fila").Select(e => e.TextContent.Trim())
             .Should().Equal(["Subcontrata 21"], "punto de partida: la página 2 tiene una sola fila"));

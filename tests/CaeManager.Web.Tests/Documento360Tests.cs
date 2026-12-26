@@ -137,7 +137,7 @@ public class Documento360Tests : BunitContext
     [Theory]
     [InlineData(false, null, "No disponible para Soporte TALVEG")]
     [InlineData(true, "CSV-123", "CSV-123")]
-    public void La_validacion_muestra_la_disponibilidad_del_codigo(bool disponible, string? codigo, string esperado)
+    public async Task La_validacion_muestra_la_disponibilidad_del_codigo(bool disponible, string? codigo, string esperado)
     {
         var mediador = Montar();
         mediador.Validacion = new ValidacionOficialDocumentoDto(
@@ -145,7 +145,7 @@ public class Documento360Tests : BunitContext
             DecisionValidacionOficial.AutoValidado, ResultadoCotejoDocumentoOficial.Coincide,
             "", codigo, null, null, null, null, DateTime.UtcNow, [], disponible);
         var cut = Renderizar();
-        cut.FindAll("[role=tab]").Single(t => t.TextContent.Contains("Validaci\u00f3n")).Click();
+        await cut.FindAll("[role=tab]").Single(t => t.TextContent.Contains("Validaci\u00f3n")).ClickAsync();
         cut.WaitForAssertion(() => cut.Markup.Should().Contain(esperado));
     }
 

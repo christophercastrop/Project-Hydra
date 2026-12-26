@@ -75,8 +75,8 @@ public sealed class EscrituraPlantillasPantallaTests : BunitContext
             cut.FindAll(selector).Single(b => b.TextContent.Trim() == texto).ClickAsync(new MouseEventArgs());
 
         await PulsarAsync("Añadir", "button");
-        cut.FindAll("input[name=alta-nivel]").Single(r => r.ParentElement!.TextContent.Trim() == "Centro").Change(true);
-        cut.Find("[role=dialog] select").Change(centro.ToString());
+        await cut.FindAll("input[name=alta-nivel]").Single(r => r.ParentElement!.TextContent.Trim() == "Centro").ChangeAsync(true);
+        await cut.Find("[role=dialog] select").ChangeAsync(centro.ToString());
         mediador.Enviadas.OfType<CrearPlantillaRequisitosCommand>().Should().BeEmpty();
         await PulsarAsync("Añadir");
 

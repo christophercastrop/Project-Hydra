@@ -350,14 +350,14 @@ public partial class CentrosListaPatronTests : BunitContext
     }
 
     [Fact]
-    public void Un_cambio_de_filtro_en_la_url_no_carga_la_lista_mientras_hay_que_elegir_empresa()
+    public async Task Un_cambio_de_filtro_en_la_url_no_carga_la_lista_mientras_hay_que_elegir_empresa()
     {
         var mediador = ConCartera(origenGestionado: false, Centro("Centro del origen"));
         var cut = Renderizar(mediador);
         cut.Markup.Should().Contain("Selecciona una empresa de tu cartera", "control positivo: estamos en el 4a");
 
         // OnParametersSetAsync re-sincroniza desde la URL: sin la guarda, esto cargaría los centros del origen.
-        cut.InvokeAsync(() => Services.GetRequiredService<NavigationManager>().NavigateTo("centros?q=origen"));
+        await cut.InvokeAsync(() => Services.GetRequiredService<NavigationManager>().NavigateTo("centros?q=origen"));
 
         cut.Markup.Should().NotContain("Centro del origen");
         mediador.Enviadas.OfType<ObtenerCentrosQuery>().Should().BeEmpty();
@@ -445,7 +445,7 @@ public partial class CentrosListaPatronTests : BunitContext
     }
 
     [Fact]
-    public void La_busqueda_sale_como_chip_el_estado_marcado_en_la_franja_y_desmarcarlo_lo_quita_de_la_url()
+    public async Task La_busqueda_sale_como_chip_el_estado_marcado_en_la_franja_y_desmarcarlo_lo_quita_de_la_url()
     {
         var mediador = ConCentros(Centro("Centro Norte"));
         var cut = Renderizar(mediador, url: "centros?q=norte&estado=Vencido");
@@ -455,7 +455,7 @@ public partial class CentrosListaPatronTests : BunitContext
         cut.MarcadosEnFranja().Should().Equal("Vencido");
         mediador.Enviadas.OfType<ObtenerCentrosQuery>().Last().Estados.Should().Equal(EstadoCentro.Vencido);
 
-        cut.BotonDeFranja("Vencido").Click();
+        await cut.BotonDeFranja("Vencido").ClickAsync();
 
         var url = Services.GetRequiredService<NavigationManager>().Uri;
         url.Should().NotContain("estado=").And.Contain("q=norte");
@@ -469,12 +469,12 @@ public partial class CentrosListaPatronTests : BunitContext
     /// (<c>estado=Urgente,Proximo</c>) y en la consulta, y admite otro estado marcado a su lado.
     /// </summary>
     [Fact]
-    public void Marcar_Por_vencer_en_la_franja_manda_Urgente_y_Proximo_en_la_url_y_en_la_consulta()
+    public async Task Marcar_Por_vencer_en_la_franja_manda_Urgente_y_Proximo_en_la_url_y_en_la_consulta()
     {
         var mediador = ConCentros(Centro("Centro Norte"));
         var cut = Renderizar(mediador);
 
-        cut.BotonDeFranja("Por vencer").Click();
+        await cut.BotonDeFranja("Por vencer").ClickAsync();
 
         var navegacion = Services.GetRequiredService<NavigationManager>();
         Uri.UnescapeDataString(navegacion.Uri).Should().EndWith("estado=Urgente,Proximo");
@@ -483,7 +483,7 @@ public partial class CentrosListaPatronTests : BunitContext
         consulta.Estado.Should().BeNull("el filtro de un solo estado ya no se usa desde la página");
         cut.MarcadosEnFranja().Should().Equal("Por vencer");
 
-        cut.BotonDeFranja("Vencido").Click();
+        await cut.BotonDeFranja("Vencido").ClickAsync();
 
         Uri.UnescapeDataString(navegacion.Uri).Should().EndWith("estado=Urgente,Proximo,Vencido");
         mediador.Enviadas.OfType<ObtenerCentrosQuery>().Last().Estados
@@ -492,7 +492,7 @@ public partial class CentrosListaPatronTests : BunitContext
     }
 
     [Fact]
-    public void Limpiar_todo_quita_los_cuatro_filtros_de_la_url_en_una_sola_navegacion()
+    public async Task Limpiar_todo_quita_los_cuatro_filtros_de_la_url_en_una_sola_navegacion()
     {
         var url = $"centros?q=norte&estado=Vencido&cliente={ClienteOrion}&empresa={EmpresaMontajes}";
         var cut = Renderizar(ConDosClientes(), url: url);
@@ -502,7 +502,7 @@ public partial class CentrosListaPatronTests : BunitContext
         var navegaciones = 0;
         navegacion.LocationChanged += (_, _) => navegaciones++;
 
-        cut.Find(".limpiar-filtros-barra").Click();
+        await cut.Find(".limpiar-filtros-barra").ClickAsync();
 
         navegacion.Uri.Should().NotContain("q=").And.NotContain("estado=").And.NotContain("cliente=").And.NotContain("empresa=");
         navegaciones.Should().Be(1);
@@ -515,12 +515,12 @@ public partial class CentrosListaPatronTests : BunitContext
     /// y lo quita. Si el estado dejara de contar como filtro activo, la franja sería el único modo de deshacerlo.
     /// </summary>
     [Fact]
-    public void Con_solo_el_estado_marcado_Limpiar_todo_aparece_y_lo_quita()
+    public async Task Con_solo_el_estado_marcado_Limpiar_todo_aparece_y_lo_quita()
     {
         var cut = Renderizar(ConCentros(Centro("Centro Norte")), url: "centros?estado=Vencido");
         cut.FindAll(".barra-filtros-pastillas .chip-filtro").Should().BeEmpty("control: el estado no pinta chip");
 
-        cut.Find(".limpiar-filtros-barra").Click();
+        await cut.Find(".limpiar-filtros-barra").ClickAsync();
 
         Services.GetRequiredService<NavigationManager>().Uri.Should().NotContain("estado=");
         cut.MarcadosEnFranja().Should().Equal("Todos");
@@ -531,13 +531,13 @@ public partial class CentrosListaPatronTests : BunitContext
     /// «clienteId» del alta encadenada—, y su chip dice cuál.
     /// </summary>
     [Fact]
-    public void La_pastilla_Cliente_empresarial_filtra_la_consulta_y_la_url()
+    public async Task La_pastilla_Cliente_empresarial_filtra_la_consulta_y_la_url()
     {
         var mediador = ConDosClientes();
         var cut = Renderizar(mediador);
 
-        Disparador(cut, "Cliente").Click();
-        cut.FindAll(".barra-filtros-pastillas [role=menuitemradio]").Single(i => i.TextContent.Trim() == "Pegaso Cliente S.L.").Click();
+        await Disparador(cut, "Cliente").ClickAsync();
+        await cut.FindAll(".barra-filtros-pastillas [role=menuitemradio]").Single(i => i.TextContent.Trim() == "Pegaso Cliente S.L.").ClickAsync();
 
         mediador.Enviadas.OfType<ObtenerCentrosQuery>().Last().ClienteId.Should().Be(ClientePegaso);
         Services.GetRequiredService<NavigationManager>().Uri.Should().Contain($"cliente={ClientePegaso}").And.NotContain("clienteId=");
@@ -547,14 +547,14 @@ public partial class CentrosListaPatronTests : BunitContext
 
     /// <summary>«Empresa» tiene pastilla propia; al aplicarla se marca activa y dice el valor.</summary>
     [Fact]
-    public void La_pastilla_Empresa_filtra_la_consulta_y_la_url()
+    public async Task La_pastilla_Empresa_filtra_la_consulta_y_la_url()
     {
         var mediador = ConDosClientes();
         var cut = Renderizar(mediador);
         Disparador(cut, "Empresa").ClassList.Should().NotContain("menu-acciones-disparador-activa");
 
-        Disparador(cut, "Empresa").Click();
-        cut.FindAll(".barra-filtros-pastillas [role=menuitemradio]").Single(i => i.TextContent.Trim() == "Montajes Norte S.L.").Click();
+        await Disparador(cut, "Empresa").ClickAsync();
+        await cut.FindAll(".barra-filtros-pastillas [role=menuitemradio]").Single(i => i.TextContent.Trim() == "Montajes Norte S.L.").ClickAsync();
 
         mediador.Enviadas.OfType<ObtenerCentrosQuery>().Last().EmpresaId.Should().Be(EmpresaMontajes);
         Services.GetRequiredService<NavigationManager>().Uri.Should().Contain($"empresa={EmpresaMontajes}");
@@ -591,17 +591,17 @@ public partial class CentrosListaPatronTests : BunitContext
     private const string AgruparPorClienteUrl = "centros?agrupar=cliente";
 
     /// <summary>Los grupos «Por Cliente» nacen cerrados (como en la maqueta): abre todos los que sigan cerrados.</summary>
-    private static void AbrirGrupos(IRenderedComponent<Centros> cut)
+    private static async Task AbrirGruposAsync(IRenderedComponent<Centros> cut)
     {
         // Cada clic repinta: se vuelve a buscar el siguiente cerrado en vez de reutilizar elementos viejos.
         while (cut.FindAll("button.cabecera-grupo-centros[aria-expanded=false]") is { Count: > 0 } cerrados)
-            cerrados[0].Click();
+            await cerrados[0].ClickAsync();
     }
 
-    private static void ElegirAgrupacion(IRenderedComponent<Centros> cut, string opcion)
+    private static async Task ElegirAgrupacionAsync(IRenderedComponent<Centros> cut, string opcion)
     {
-        DesplegableAgrupar(cut).Click();
-        cut.FindAll("[role=menuitemradio]").Single(i => i.TextContent.Trim() == opcion).Click();
+        await DesplegableAgrupar(cut).ClickAsync();
+        await cut.FindAll("[role=menuitemradio]").Single(i => i.TextContent.Trim() == opcion).ClickAsync();
     }
 
     /// <summary>
@@ -609,13 +609,13 @@ public partial class CentrosListaPatronTests : BunitContext
     /// (alcance de gestión), que para un usuario de portal va vacío aunque vea Centros con su Empresa.
     /// </summary>
     [Fact]
-    public void Las_opciones_de_Empresa_salen_de_los_Centros_visibles_y_no_del_selector_de_gestion()
+    public async Task Las_opciones_de_Empresa_salen_de_los_Centros_visibles_y_no_del_selector_de_gestion()
     {
         var mediador = ConDosClientes();
         mediador.EmpresasSelector.Should().BeEmpty("control: el selector de gestión no ofrece nada");
         var cut = Renderizar(mediador);
 
-        Disparador(cut, "Empresa").Click();
+        await Disparador(cut, "Empresa").ClickAsync();
 
         cut.FindAll(".barra-filtros-pastillas [role=menuitemradio]").Select(i => i.TextContent.Trim())
             .Should().Equal("Todas", "Montajes Norte S.L.", "Limpiezas Sur S.L.");
@@ -624,13 +624,13 @@ public partial class CentrosListaPatronTests : BunitContext
 
     /// <summary>Si las opciones de «Empresa» fallan, la pastilla «Cliente empresarial» sigue ofreciendo las suyas.</summary>
     [Fact]
-    public void Un_fallo_en_las_opciones_de_Empresa_no_vacia_las_de_Cliente_empresarial()
+    public async Task Un_fallo_en_las_opciones_de_Empresa_no_vacia_las_de_Cliente_empresarial()
     {
         var mediador = ConDosClientes();
         mediador.FallarEmpresasDeCentros = true;
         var cut = Renderizar(mediador);
 
-        Disparador(cut, "Cliente").Click();
+        await Disparador(cut, "Cliente").ClickAsync();
 
         cut.FindAll(".barra-filtros-pastillas [role=menuitemradio]").Select(i => i.TextContent.Trim())
             .Should().Contain("Orion Cliente S.L.").And.Contain("Pegaso Cliente S.L.");
@@ -642,7 +642,7 @@ public partial class CentrosListaPatronTests : BunitContext
     /// no han llegado: dice «…», y el nombre en cuanto llegan.
     /// </summary>
     [Fact]
-    public void El_chip_de_un_filtro_de_la_url_no_dice_que_no_existe_mientras_cargan_las_opciones()
+    public async Task El_chip_de_un_filtro_de_la_url_no_dice_que_no_existe_mientras_cargan_las_opciones()
     {
         var mediador = ConDosClientes();
         var retener = new TaskCompletionSource();
@@ -651,7 +651,7 @@ public partial class CentrosListaPatronTests : BunitContext
 
         cut.FindAll(".chip-filtro").Select(c => c.TextContent.Trim()).Should().Equal("Empresa: …");
 
-        cut.InvokeAsync(() => retener.SetResult());
+        await cut.InvokeAsync(() => retener.SetResult());
 
         cut.WaitForAssertion(() => cut.FindAll(".chip-filtro").Select(c => c.TextContent.Trim()).Should().Equal("Empresa: Montajes Norte S.L."));
     }
@@ -698,12 +698,12 @@ public partial class CentrosListaPatronTests : BunitContext
     /// grupos salen en el orden de su primera fila: el orden pedido no se contradice.
     /// </summary>
     [Fact]
-    public void Ordenar_por_cumplimiento_sigue_agrupando_y_los_grupos_siguen_el_orden_pedido()
+    public async Task Ordenar_por_cumplimiento_sigue_agrupando_y_los_grupos_siguen_el_orden_pedido()
     {
         var mediador = ConPegasoPrimero();
         var cut = Renderizar(mediador, AgruparPorClienteUrl);
 
-        cut.Find(".cabecera-columnas-centros .columna-cumplimiento-centro .cabecera-columna-orden").Click();
+        await cut.Find(".cabecera-columnas-centros .columna-cumplimiento-centro .cabecera-columna-orden").ClickAsync();
 
         mediador.Enviadas.OfType<ObtenerCentrosQuery>().Last().OrdenarPor.Should().Be(nameof(CentroListaDto.CumplimientoPorcentaje));
         DesplegableAgrupar(cut).TextContent.Trim().Should().Be("Agrupar: por cliente");
@@ -711,10 +711,10 @@ public partial class CentrosListaPatronTests : BunitContext
     }
 
     [Fact]
-    public void La_flecha_del_orden_no_entra_en_el_nombre_accesible()
+    public async Task La_flecha_del_orden_no_entra_en_el_nombre_accesible()
     {
         var cut = Renderizar(ConDosClientes());
-        cut.Find(".cabecera-columnas-centros .columna-cumplimiento-centro .cabecera-columna-orden").Click();
+        await cut.Find(".cabecera-columnas-centros .columna-cumplimiento-centro .cabecera-columna-orden").ClickAsync();
 
         var boton = cut.Find(".cabecera-columnas-centros .columna-cumplimiento-centro .cabecera-columna-orden");
         boton.QuerySelector("span[aria-hidden=true]")!.TextContent.Should().Be("↑");
@@ -731,19 +731,19 @@ public partial class CentrosListaPatronTests : BunitContext
         await cut.Find("header.cabecera-pagina button[aria-label='Selección múltiple']").ClickAsync(new MouseEventArgs());
         const string SeleccionarPagina = "input[aria-label='Seleccionar los centros de esta página']";
 
-        cut.Find(SeleccionarPagina).Change(true);
+        await cut.Find(SeleccionarPagina).ChangeAsync(true);
         cut.FindAll(".tarjeta-fila-acordeon input[type=checkbox]").Should().BeEmpty("todos los grupos nacen cerrados");
 
-        AbrirGrupos(cut);
+        await AbrirGruposAsync(cut);
         cut.FindAll(".tarjeta-fila-acordeon input[type=checkbox][checked]").Should().BeEmpty("lo que estaba oculto no se marcó");
-        cut.Find(SeleccionarPagina).Change(true);
+        await cut.Find(SeleccionarPagina).ChangeAsync(true);
         var filas = cut.FindAll(".tarjeta-fila-acordeon input[type=checkbox]").Count;
         cut.FindAll(".tarjeta-fila-acordeon input[type=checkbox][checked]").Should().HaveCount(filas);
 
-        cut.FindAll("button.cabecera-grupo-centros")[0].Click();
+        await cut.FindAll("button.cabecera-grupo-centros")[0].ClickAsync();
         var filasDelPrimerGrupo = filas - cut.FindAll(".tarjeta-fila-acordeon input[type=checkbox]").Count;
         filasDelPrimerGrupo.Should().BeGreaterThan(0, "control: plegar el primer grupo oculta sus filas");
-        cut.FindAll("button.cabecera-grupo-centros")[0].Click();
+        await cut.FindAll("button.cabecera-grupo-centros")[0].ClickAsync();
         cut.FindAll(".tarjeta-fila-acordeon input[type=checkbox][checked]").Should().HaveCount(filas - filasDelPrimerGrupo,
             "las filas del grupo plegado dejan de estar marcadas y las del otro grupo conservan su marca");
     }
@@ -754,11 +754,11 @@ public partial class CentrosListaPatronTests : BunitContext
     {
         var cut = Renderizar(ConDosClientes());
         await cut.Find("header.cabecera-pagina button[aria-label='Selección múltiple']").ClickAsync(new MouseEventArgs());
-        cut.Find("input[aria-label='Seleccionar los centros de esta página']").Change(true);
+        await cut.Find("input[aria-label='Seleccionar los centros de esta página']").ChangeAsync(true);
         cut.FindAll(".tarjeta-fila-acordeon input[type=checkbox][checked]").Should().NotBeEmpty("control: la página quedó marcada");
 
-        ElegirAgrupacion(cut, "Por Cliente");
-        AbrirGrupos(cut);
+        await ElegirAgrupacionAsync(cut, "Por Cliente");
+        await AbrirGruposAsync(cut);
 
         cut.FindAll(".tarjeta-fila-acordeon input[type=checkbox][checked]").Should().BeEmpty();
     }
@@ -819,10 +819,10 @@ public partial class CentrosListaPatronTests : BunitContext
 
     /// <summary>Agrupado «Por Cliente», el título del grupo ya dice el Cliente: la segunda línea es solo el código.</summary>
     [Fact]
-    public void Agrupada_la_segunda_linea_de_la_fila_es_solo_el_codigo()
+    public async Task Agrupada_la_segunda_linea_de_la_fila_es_solo_el_codigo()
     {
         var cut = Renderizar(ConDosClientes(), url: AgruparPorClienteUrl);
-        AbrirGrupos(cut);
+        await AbrirGruposAsync(cut);
 
         var meta = cut.FindAll(".tarjeta-fila-acordeon").First(f => f.TextContent.Contains("Planta Bilbao"))
             .QuerySelector(".tarjeta-fila-acordeon-meta")!;
@@ -837,11 +837,11 @@ public partial class CentrosListaPatronTests : BunitContext
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void Cabecera_y_fila_llevan_las_mismas_columnas_en_el_mismo_orden(bool seleccionMultiple)
+    public async Task Cabecera_y_fila_llevan_las_mismas_columnas_en_el_mismo_orden(bool seleccionMultiple)
     {
         var cut = Renderizar(ConDosClientes());
         if (seleccionMultiple)
-            cut.Find("header.cabecera-pagina button[aria-label='Selección múltiple']").Click();
+            await cut.Find("header.cabecera-pagina button[aria-label='Selección múltiple']").ClickAsync();
         string[] columnas = ["celda-identidad-centro", "columna-empresa-centro", "columna-cumplimiento-centro", "celda-estado-centro"];
 
         var cabecera = cut.Find(".cabecera-columnas-centros");
@@ -857,21 +857,21 @@ public partial class CentrosListaPatronTests : BunitContext
     // ----------------------------- Agrupación y orden viajan en la URL (D4, T20)
 
     [Fact]
-    public void Elegir_Por_Cliente_lo_escribe_en_la_url_y_Sin_agrupar_lo_quita()
+    public async Task Elegir_Por_Cliente_lo_escribe_en_la_url_y_Sin_agrupar_lo_quita()
     {
         var cut = Renderizar(ConDosClientes());
         var navegacion = Services.GetRequiredService<NavigationManager>();
         DesplegableAgrupar(cut).TextContent.Trim().Should().Be("Agrupar: no", "la lista nace sin agrupar, como en la maqueta");
         cut.FindAll(".cabecera-grupo-centros").Should().BeEmpty();
 
-        ElegirAgrupacion(cut, "Por Cliente");
+        await ElegirAgrupacionAsync(cut, "Por Cliente");
 
         navegacion.Uri.Should().Contain("agrupar=cliente");
         DesplegableAgrupar(cut).TextContent.Trim().Should().Be("Agrupar: por cliente",
             "la pasada de parámetros que sigue a la navegación no puede devolver la agrupación");
         cut.FindAll(".cabecera-grupo-centros").Should().HaveCount(2);
 
-        ElegirAgrupacion(cut, "Sin agrupar");
+        await ElegirAgrupacionAsync(cut, "Sin agrupar");
 
         navegacion.Uri.Should().NotContain("agrupar", "sin agrupar es la vista de fábrica: no deja rastro en la URL");
         DesplegableAgrupar(cut).TextContent.Trim().Should().Be("Agrupar: no");
@@ -889,7 +889,7 @@ public partial class CentrosListaPatronTests : BunitContext
     [InlineData("centros?agrupar=cliente", true)]
     [InlineData("centros?agrupar=inventada", false)]
     [InlineData("centros?agrupar=", false)]
-    public void La_url_decide_la_agrupacion_y_lo_desconocido_es_la_de_fabrica(string url, bool agrupada)
+    public async Task La_url_decide_la_agrupacion_y_lo_desconocido_es_la_de_fabrica(string url, bool agrupada)
     {
         var cut = Renderizar(ConDosClientes(), url);
 
@@ -898,19 +898,19 @@ public partial class CentrosListaPatronTests : BunitContext
         if (agrupada)
         {
             cut.FindAll(".tarjeta-fila-acordeon").Should().BeEmpty("los grupos nacen cerrados, como en la maqueta");
-            AbrirGrupos(cut);
+            await AbrirGruposAsync(cut);
         }
         cut.FindAll(".tarjeta-fila-acordeon").Should().HaveCount(3, "sin agrupar las filas se ven siempre; agrupada, al abrir los grupos");
     }
 
     /// <summary>Con la agrupación en la URL, «Sin agrupar» quita el parámetro: la fábrica no deja rastro.</summary>
     [Fact]
-    public void Con_la_agrupacion_en_la_url_quitarla_borra_el_parametro()
+    public async Task Con_la_agrupacion_en_la_url_quitarla_borra_el_parametro()
     {
         var cut = Renderizar(ConDosClientes(), AgruparPorClienteUrl);
         var navegacion = Services.GetRequiredService<NavigationManager>();
 
-        ElegirAgrupacion(cut, "Sin agrupar");
+        await ElegirAgrupacionAsync(cut, "Sin agrupar");
 
         navegacion.Uri.Should().EndWith("centros");
         cut.FindAll(".cabecera-grupo-centros").Should().BeEmpty();
@@ -937,12 +937,12 @@ public partial class CentrosListaPatronTests : BunitContext
 
     /// <summary>La agrupación es vista, no filtro: «Quitar filtros» limpia los filtros y la deja como estaba.</summary>
     [Fact]
-    public void Limpiar_todo_no_toca_la_agrupacion()
+    public async Task Limpiar_todo_no_toca_la_agrupacion()
     {
         var cut = Renderizar(ConDosClientes(), "centros?agrupar=cliente&q=planta");
         var navegacion = Services.GetRequiredService<NavigationManager>();
 
-        cut.Find(".limpiar-filtros-barra").Click();
+        await cut.Find(".limpiar-filtros-barra").ClickAsync();
 
         navegacion.Uri.Should().NotContain("q=", "control positivo: sí limpió el filtro");
         navegacion.Uri.Should().Contain("agrupar=cliente");
@@ -963,15 +963,15 @@ public partial class CentrosListaPatronTests : BunitContext
             "agrupar y desagrupar no vuelve a pedir la lista, así que el resumen tiene que haber venido ya");
     }
     [Fact]
-    public void El_orden_por_cumplimiento_se_escribe_en_la_url_con_su_sentido()
+    public async Task El_orden_por_cumplimiento_se_escribe_en_la_url_con_su_sentido()
     {
         var cut = Renderizar(ConDosClientes());
         var navegacion = Services.GetRequiredService<NavigationManager>();
 
-        cut.Find(".cabecera-columnas-centros .columna-cumplimiento-centro .cabecera-columna-orden").Click();
+        await cut.Find(".cabecera-columnas-centros .columna-cumplimiento-centro .cabecera-columna-orden").ClickAsync();
         navegacion.Uri.Should().EndWith("orden=cumplimiento");
 
-        cut.Find(".cabecera-columnas-centros .columna-cumplimiento-centro .cabecera-columna-orden").Click();
+        await cut.Find(".cabecera-columnas-centros .columna-cumplimiento-centro .cabecera-columna-orden").ClickAsync();
         navegacion.Uri.Should().EndWith("orden=cumplimiento-desc");
     }
 
@@ -1007,16 +1007,16 @@ public partial class CentrosListaPatronTests : BunitContext
     /// filtros; pulsarlo otra vez invierte el sentido.
     /// </summary>
     [Fact]
-    public void El_rotulo_Cumplimiento_ordena_y_volver_a_pulsarlo_invierte_el_sentido()
+    public async Task El_rotulo_Cumplimiento_ordena_y_volver_a_pulsarlo_invierte_el_sentido()
     {
         var mediador = ConDosClientes();
         var cut = Renderizar(mediador);
         cut.FindAll(".barra-filtros-pastillas button").Should().NotContain(b => b.TextContent.Contains("Cumplimiento"),
             "el orden ya no vive en la barra de filtros");
 
-        cut.Find(".cabecera-columnas-centros .columna-cumplimiento-centro .cabecera-columna-orden").Click();
+        await cut.Find(".cabecera-columnas-centros .columna-cumplimiento-centro .cabecera-columna-orden").ClickAsync();
         var primera = mediador.Enviadas.OfType<ObtenerCentrosQuery>().Last();
-        cut.Find(".cabecera-columnas-centros .columna-cumplimiento-centro .cabecera-columna-orden").Click();
+        await cut.Find(".cabecera-columnas-centros .columna-cumplimiento-centro .cabecera-columna-orden").ClickAsync();
         var segunda = mediador.Enviadas.OfType<ObtenerCentrosQuery>().Last();
 
         (primera.OrdenarPor, primera.Descendente).Should().Be((nameof(CentroListaDto.CumplimientoPorcentaje), false));
@@ -1030,7 +1030,7 @@ public partial class CentrosListaPatronTests : BunitContext
     /// esta página: no es el total de Orion.
     /// </summary>
     [Fact]
-    public void Con_dos_paginas_el_recuento_del_grupo_dice_que_es_de_esta_pagina()
+    public async Task Con_dos_paginas_el_recuento_del_grupo_dice_que_es_de_esta_pagina()
     {
         var mediador = ConCentros(
         [
@@ -1040,7 +1040,7 @@ public partial class CentrosListaPatronTests : BunitContext
         ]);
 
         var cut = Renderizar(mediador, AgruparPorClienteUrl);
-        AbrirGrupos(cut);
+        await AbrirGruposAsync(cut);
 
         NombresDeGrupo(cut).Should().Equal(["Orion Cliente S.L."], "Pegaso no tiene ninguna fila en esta página");
         RecuentosDeGrupo(cut).Should().Equal("· 20 en esta página");
@@ -1089,7 +1089,7 @@ public partial class CentrosListaPatronTests : BunitContext
     {
         var mediador = ConDosClientes();
         var cut = Renderizar(mediador);
-        cut.Find("button[data-keytip=E]").Click();
+        await cut.Find("button[data-keytip=E]").ClickAsync();
         var vencido = mediador.Centros.Single(c => c.Estado == EstadoCentro.Vencido);
         var acordeon = cut.FindComponents<Bunit.TestDoubles.Stub<AcordeonAsignacionesCentro>>()
             .Single(a => a.Instance.Parameters.Get(p => p.CentroId) == vencido.Id);
@@ -1114,7 +1114,7 @@ public partial class CentrosListaPatronTests : BunitContext
     {
         var mediador = ConDosClientes();
         var cut = Renderizar(mediador, AgruparPorClienteUrl);
-        AbrirGrupos(cut);
+        await AbrirGruposAsync(cut);
         var vencido = mediador.Centros.Single(c => c.Estado == EstadoCentro.Vencido);
         string[] CabecerasYFilas() => cut
             .FindAll(".lista-filas-acordeon .cabecera-grupo-centros, .lista-filas-acordeon .enlace-nombre-fila")
@@ -1160,7 +1160,7 @@ public partial class CentrosListaPatronTests : BunitContext
     /// en la página, y debajo sus filas. Es un botón con aria-expanded: el grupo se pliega, y nace cerrado.
     /// </summary>
     [Fact]
-    public void Agrupar_por_Cliente_pone_un_titulo_por_Cliente_con_su_recuento_y_las_filas_debajo()
+    public async Task Agrupar_por_Cliente_pone_un_titulo_por_Cliente_con_su_recuento_y_las_filas_debajo()
     {
         var cut = Renderizar(ConDosClientes(), AgruparPorClienteUrl);
 
@@ -1169,7 +1169,7 @@ public partial class CentrosListaPatronTests : BunitContext
         cut.FindAll(".cabecera-grupo-centros").Should().OnlyContain(t => t.LocalName == "button" && t.GetAttribute("aria-expanded") == "false",
             "los grupos nacen cerrados");
         cut.FindAll(".grupo-lista, .grupo-lista-cabecera").Should().BeEmpty();
-        AbrirGrupos(cut);
+        await AbrirGruposAsync(cut);
         cut.FindAll(".cabecera-grupo-centros").Should().OnlyContain(t => t.GetAttribute("aria-expanded") == "true");
         cut.FindAll(".lista-filas-acordeon .cabecera-grupo-centros, .lista-filas-acordeon .enlace-nombre-fila")
             .Select(e => e.ClassList.Contains("cabecera-grupo-centros") ? "#" + e.GetAttribute("data-grupo-cliente") : e.TextContent.Trim())
@@ -1182,7 +1182,7 @@ public partial class CentrosListaPatronTests : BunitContext
     /// «Por Cliente», con la vigente marcada.
     /// </summary>
     [Fact]
-    public void La_pastilla_Agrupar_va_antes_de_Expandir_todo_y_ofrece_Sin_agrupar_y_Por_Cliente()
+    public async Task La_pastilla_Agrupar_va_antes_de_Expandir_todo_y_ofrece_Sin_agrupar_y_Por_Cliente()
     {
         var cut = Renderizar(ConDosClientes());
 
@@ -1192,7 +1192,7 @@ public partial class CentrosListaPatronTests : BunitContext
         agrupar.Closest(".barra-filtros-pastillas").Should().NotBeNull();
         cut.FindAll(".segmentado-lista").Should().BeEmpty();
 
-        agrupar.Click();
+        await agrupar.ClickAsync();
 
         var opciones = cut.FindAll("[role=menuitemradio]");
         opciones.Select(o => o.TextContent.Trim()).Should().Equal("Sin agrupar", "Por Cliente");
@@ -1201,18 +1201,18 @@ public partial class CentrosListaPatronTests : BunitContext
 
     /// <summary>«Expandir todo» abre el desplegable de cada fila que lo tiene; «Contraer todo» lo cierra.</summary>
     [Fact]
-    public void Expandir_todo_abre_las_filas_con_desplegable_y_Contraer_todo_las_cierra()
+    public async Task Expandir_todo_abre_las_filas_con_desplegable_y_Contraer_todo_las_cierra()
     {
         var cut = Renderizar(ConDosClientes());
         cut.FindAll(".boton-expandir-fila").Should().HaveCount(2, "solo las filas con algo que desplegar llevan chevron: Bilbao está al día");
 
-        cut.Find("button[data-keytip=E]").Click();
+        await cut.Find("button[data-keytip=E]").ClickAsync();
 
         cut.FindAll(".boton-expandir-fila").Select(b => b.GetAttribute("aria-expanded")).Should().Equal("true", "true");
         cut.FindAll(".tarjeta-fila-acordeon-contenido").Should().HaveCount(2);
         cut.Find("button[data-keytip=E]").TextContent.Trim().Should().Be("Contraer todo");
 
-        cut.Find("button[data-keytip=E]").Click();
+        await cut.Find("button[data-keytip=E]").ClickAsync();
 
         cut.FindAll(".boton-expandir-fila").Select(b => b.GetAttribute("aria-expanded")).Should().Equal("false", "false");
         cut.FindAll(".tarjeta-fila-acordeon-contenido").Should().BeEmpty();
@@ -1223,11 +1223,11 @@ public partial class CentrosListaPatronTests : BunitContext
     /// página»: la barra de lote actúa sobre filas que el usuario ve.
     /// </summary>
     [Fact]
-    public void Con_seleccion_multiple_cada_fila_y_la_cabecera_llevan_su_casilla()
+    public async Task Con_seleccion_multiple_cada_fila_y_la_cabecera_llevan_su_casilla()
     {
         var cut = Renderizar(ConDosClientes());
 
-        cut.Find("header.cabecera-pagina button[aria-label='Selección múltiple']").Click();
+        await cut.Find("header.cabecera-pagina button[aria-label='Selección múltiple']").ClickAsync();
 
         cut.FindAll(".tarjeta-fila-acordeon input[type=checkbox]").Should().HaveCount(3);
         cut.FindAll(".cabecera-columnas-centros input[type=checkbox]").Should().ContainSingle();
@@ -1253,7 +1253,7 @@ public partial class CentrosListaPatronTests : BunitContext
     public async Task J_y_k_recorren_las_filas_en_el_orden_en_que_se_pintan()
     {
         var cut = Renderizar(ConDosClientes(), AgruparPorClienteUrl);
-        AbrirGrupos(cut);
+        await AbrirGruposAsync(cut);
         var atajos = cut.FindComponent<AtajosListaTeclado>();
 
         for (var i = 0; i < 3; i++)
@@ -1393,12 +1393,12 @@ public partial class CentrosListaPatronTests : BunitContext
     }
 
     [Fact]
-    public void El_pie_ofrece_tamanos_y_cambiarlos_vuelve_a_pedir_con_ese_tamano()
+    public async Task El_pie_ofrece_tamanos_y_cambiarlos_vuelve_a_pedir_con_ese_tamano()
     {
         var mediador = ConCentros(Enumerable.Range(1, 21).Select(i => Centro($"Centro {i:00}")).ToArray());
         var cut = Renderizar(mediador);
 
-        cut.FindAll(".paginador-opciones-tamano button").Single(b => b.TextContent.Trim() == "50").Click();
+        await cut.FindAll(".paginador-opciones-tamano button").Single(b => b.TextContent.Trim() == "50").ClickAsync();
 
         mediador.Enviadas.OfType<ObtenerCentrosQuery>().Last().TamanoPagina.Should().Be(50);
     }

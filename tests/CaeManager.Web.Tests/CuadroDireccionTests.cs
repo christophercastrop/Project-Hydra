@@ -226,8 +226,8 @@ public partial class CuadroDireccionTests : BunitContext
         return cut;
     }
 
-    private static void IrA(IRenderedComponent<CuadroDireccionPagina> cut, string etiqueta) =>
-        cut.FindAll("button[role=tab]").Single(b => b.TextContent.Trim().StartsWith(etiqueta, StringComparison.Ordinal)).Click();
+    private static async Task IrAAsync(IRenderedComponent<CuadroDireccionPagina> cut, string etiqueta) =>
+        await cut.FindAll("button[role=tab]").Single(b => b.TextContent.Trim().StartsWith(etiqueta, StringComparison.Ordinal)).ClickAsync();
 
     // ---------------------------------------------------------------- umbral de anonimato
 
@@ -274,7 +274,7 @@ public partial class CuadroDireccionTests : BunitContext
     }
 
     [Fact]
-    public void Un_equipo_suprimido_va_el_ultimo_aunque_se_ordene_por_su_columna()
+    public async Task Un_equipo_suprimido_va_el_ultimo_aunque_se_ordene_por_su_columna()
     {
         var cut = Render<TablaEquiposComunicaciones>(ps => ps.Add(p => p.Filas,
         [
@@ -282,42 +282,42 @@ public partial class CuadroDireccionTests : BunitContext
             new FilaEquipoComunicaciones("Outbound", 5, 412, 1.8, 1.4, 44, 5, 91, 1.2),
         ]));
 
-        cut.FindAll("th button").Single(b => b.TextContent.Contains("Conversaciones")).Click();
+        await cut.FindAll("th button").Single(b => b.TextContent.Contains("Conversaciones")).ClickAsync();
 
         cut.FindAll("tbody tr").Last().TextContent.Should().Contain("Fincas");
     }
 
     [Fact]
-    public void El_mapa_de_calor_de_una_Empresa_con_menos_de_veinte_conversaciones_no_se_muestra()
+    public async Task El_mapa_de_calor_de_una_Empresa_con_menos_de_veinte_conversaciones_no_se_muestra()
     {
         var cut = Pintar(Cuadro(EstadoCifraMensual.Parcial, solicitudes: 19), Roles.DireccionCae, out _, serie: _ => SerieDe(i => Cifras(EstadoCifraMensual.Estimado, i == 5 ? 19 : 0)));
 
-        IrA(cut, "Demanda");
+        await IrAAsync(cut, "Demanda");
 
         cut.Find("[data-suprimida=mapa-calor]").TextContent.Should().Be("No se muestra: menos de 20 conversaciones");
         cut.FindAll(".cuadro-calor-celda").Should().BeEmpty("la medida suprimida no pinta ninguna celda con su peso");
     }
 
     [Fact]
-    public void El_mapa_de_calor_con_veinte_conversaciones_se_pinta()
+    public async Task El_mapa_de_calor_con_veinte_conversaciones_se_pinta()
     {
         var cut = Pintar(Cuadro(EstadoCifraMensual.Parcial, solicitudes: 20), Roles.DireccionCae, out _, serie: _ => SerieDe(i => Cifras(EstadoCifraMensual.Estimado, i == 5 ? 20 : 0)));
 
-        IrA(cut, "Demanda");
+        await IrAAsync(cut, "Demanda");
 
         cut.FindAll("[data-suprimida]").Should().BeEmpty();
         cut.FindAll(".cuadro-calor-celda").Should().NotBeEmpty();
     }
 
     [Fact]
-    public void La_columna_de_solicitudes_de_una_Empresa_bajo_el_umbral_no_enseña_el_recuento()
+    public async Task La_columna_de_solicitudes_de_una_Empresa_bajo_el_umbral_no_enseña_el_recuento()
     {
         var cut = Pintar(Cuadro(EstadoCifraMensual.Parcial), Roles.DireccionCae, out _);
 
-        IrA(cut, "Empresas");
+        await IrAAsync(cut, "Empresas");
 
-        cut.Find($"tr[data-empresa='{TenantB}'] .cuadro-expandir").Click();
-        cut.Find($"tr[data-empresa='{TenantA}'] .cuadro-expandir").Click();
+        await cut.Find($"tr[data-empresa='{TenantB}'] .cuadro-expandir").ClickAsync();
+        await cut.Find($"tr[data-empresa='{TenantA}'] .cuadro-expandir").ClickAsync();
 
         cut.Find($"tr[data-detalle='{TenantB}']").TextContent.Should().Contain("No se muestra");
         cut.Find($"tr[data-detalle='{TenantA}']").TextContent.Should().Contain("120");
@@ -392,11 +392,11 @@ public partial class CuadroDireccionTests : BunitContext
     }
 
     [Fact]
-    public void Una_Empresa_cuyo_estado_difiere_del_del_mes_lo_lleva_en_su_fila()
+    public async Task Una_Empresa_cuyo_estado_difiere_del_del_mes_lo_lleva_en_su_fila()
     {
         var cut = Pintar(Cuadro(EstadoCifraMensual.Estimado, estadoTenantB: EstadoCifraMensual.Existe), Roles.DireccionCae, out _);
 
-        IrA(cut, "Empresas");
+        await IrAAsync(cut, "Empresas");
 
         cut.Find($"tr[data-empresa='{TenantB}'] .cuadro-estado").TextContent.Trim().Should().Be("cerrado");
         cut.FindAll($"tr[data-empresa='{TenantA}'] .cuadro-estado").Should().BeEmpty();
@@ -421,19 +421,19 @@ public partial class CuadroDireccionTests : BunitContext
     }
 
     [Fact]
-    public void Reabrir_exige_un_motivo_y_lo_envia_a_la_Empresa_elegida()
+    public async Task Reabrir_exige_un_motivo_y_lo_envia_a_la_Empresa_elegida()
     {
         var cut = Pintar(Cuadro(EstadoCifraMensual.Existe), Roles.DireccionCae, out var mediador);
 
-        cut.FindAll("button").Single(b => b.TextContent.Contains("Reabrir un mes cerrado")).Click();
+        await cut.FindAll("button").Single(b => b.TextContent.Contains("Reabrir un mes cerrado")).ClickAsync();
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("Motivo de la reapertura"));
 
-        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Reabrir mes").Click();
+        await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Reabrir mes").ClickAsync();
         mediador.Reaperturas.Should().BeEmpty("sin motivo no se envía nada");
         cut.Markup.Should().Contain("Indica el motivo de la reapertura, de hasta 500 caracteres.");
 
-        cut.Find("textarea").Input("Falta una factura de septiembre");
-        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Reabrir mes").Click();
+        await cut.Find("textarea").InputAsync("Falta una factura de septiembre");
+        await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Reabrir mes").ClickAsync();
 
         cut.WaitForAssertion(() => mediador.Reaperturas.Should().ContainSingle());
         var orden = mediador.Reaperturas.Single();
@@ -442,14 +442,14 @@ public partial class CuadroDireccionTests : BunitContext
     }
 
     [Fact]
-    public void Un_motivo_de_mas_de_quinientos_caracteres_no_se_envia()
+    public async Task Un_motivo_de_mas_de_quinientos_caracteres_no_se_envia()
     {
         var cut = Pintar(Cuadro(EstadoCifraMensual.Existe), Roles.DireccionCae, out var mediador);
 
-        cut.FindAll("button").Single(b => b.TextContent.Contains("Reabrir un mes cerrado")).Click();
+        await cut.FindAll("button").Single(b => b.TextContent.Contains("Reabrir un mes cerrado")).ClickAsync();
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("Motivo de la reapertura"));
-        cut.Find("textarea").Input(new string('x', 501));
-        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Reabrir mes").Click();
+        await cut.Find("textarea").InputAsync(new string('x', 501));
+        await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Reabrir mes").ClickAsync();
 
         mediador.Reaperturas.Should().BeEmpty();
     }
@@ -457,7 +457,7 @@ public partial class CuadroDireccionTests : BunitContext
     // ---------------------------------------------------------------- lo que no se mide
 
     [Fact]
-    public void El_cuadro_no_tiene_ocupacion_de_Gestores_CAE_en_ninguna_pestana()
+    public async Task El_cuadro_no_tiene_ocupacion_de_Gestores_CAE_en_ninguna_pestana()
     {
         var cut = Pintar(Cuadro(EstadoCifraMensual.Parcial), Roles.DireccionCae, out _);
 
@@ -467,18 +467,18 @@ public partial class CuadroDireccionTests : BunitContext
                      "Visión general", "Facturación", "Empresas", "Demanda", "Vacaciones y cobertura", "Comunicaciones", "Comparativa anual", "Cartera por Gestor CAE",
                  })
         {
-            IrA(cut, pestana);
+            await IrAAsync(cut, pestana);
             cut.Markup.Should().NotContainEquivalentOf("Ocupación de Gestores CAE", pestana);
             cut.Markup.Should().NotContainEquivalentOf("ocupación por gestor", pestana);
         }
     }
 
     [Fact]
-    public void La_Cartera_por_Gestor_CAE_cuenta_Empresas_asignadas_y_no_mide_actividad()
+    public async Task La_Cartera_por_Gestor_CAE_cuenta_Empresas_asignadas_y_no_mide_actividad()
     {
         var cut = Pintar(Cuadro(EstadoCifraMensual.Parcial), Roles.DireccionCae, out _);
 
-        IrA(cut, "Cartera por Gestor CAE");
+        await IrAAsync(cut, "Cartera por Gestor CAE");
 
         var filas = cut.FindAll("[data-tabla=cartera] tbody tr");
         filas.Should().HaveCount(2);
@@ -515,12 +515,12 @@ public partial class CuadroDireccionTests : BunitContext
     }
 
     [Fact]
-    public void Elegir_un_equipo_reduce_el_cuadro_a_las_Empresas_de_su_Gestor_CAE()
+    public async Task Elegir_un_equipo_reduce_el_cuadro_a_las_Empresas_de_su_Gestor_CAE()
     {
         var cut = Pintar(Cuadro(EstadoCifraMensual.Parcial), Roles.DireccionCae, out _);
 
-        cut.Find("select.cuadro-select").Change(cut.FindAll("select.cuadro-select option")[1].GetAttribute("value")!);
-        IrA(cut, "Empresas");
+        await cut.Find("select.cuadro-select").ChangeAsync(cut.FindAll("select.cuadro-select option")[1].GetAttribute("value")!);
+        await IrAAsync(cut, "Empresas");
 
         cut.FindAll("[data-tabla=empresas] tbody tr[data-empresa]").Select(f => f.GetAttribute("data-empresa"))
             .Should().Equal(TenantA.ToString());
@@ -599,15 +599,15 @@ public partial class CuadroDireccionTests : BunitContext
     }
 
     [Fact]
-    public void Presentar_activa_el_modo_presentacion_y_Escape_lo_cierra()
+    public async Task Presentar_activa_el_modo_presentacion_y_Escape_lo_cierra()
     {
         var cut = Pintar(Cuadro(EstadoCifraMensual.Parcial), Roles.DireccionCae, out _);
         cut.FindAll(".cuadro-presenta").Should().BeEmpty();
 
-        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Presentar").Click();
+        await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Presentar").ClickAsync();
         cut.FindAll(".cuadro-presenta").Should().HaveCount(1);
 
-        cut.Find(".cuadro").KeyDown(new Microsoft.AspNetCore.Components.Web.KeyboardEventArgs { Key = "Escape" });
+        await cut.Find(".cuadro").KeyDownAsync(new Microsoft.AspNetCore.Components.Web.KeyboardEventArgs { Key = "Escape" });
         cut.FindAll(".cuadro-presenta").Should().BeEmpty();
     }
 
@@ -640,7 +640,7 @@ public partial class CuadroDireccionTests : BunitContext
     }
 
     [Fact]
-    public void Sin_estado_de_autenticacion_el_CSV_no_se_registra_ni_se_descarga()
+    public async Task Sin_estado_de_autenticacion_el_CSV_no_se_registra_ni_se_descarga()
     {
         var modulo = ModuloPreferencias();
         var mediador = new MediatorFalso(() => Cuadro(EstadoCifraMensual.Parcial));
@@ -649,9 +649,9 @@ public partial class CuadroDireccionTests : BunitContext
         Services.AddSingleton(typeof(ILogger<>), typeof(NullLogger<>));
         var cut = Render<CuadroDireccionPagina>();
         cut.WaitForAssertion(() => cut.FindAll(".cuadro-kpi").Should().NotBeEmpty());
-        IrA(cut, "Empresas");
+        await IrAAsync(cut, "Empresas");
 
-        cut.FindAll("button").First(b => b.TextContent.Trim() == "Exportar a Excel").Click();
+        await cut.FindAll("button").First(b => b.TextContent.Trim() == "Exportar a Excel").ClickAsync();
 
         modulo.Invocations["descargar"].Should().BeEmpty("sin identidad no hay rol: fallo cerrado");
         Registro.Llamadas.Should().BeEmpty();

@@ -139,7 +139,7 @@ public class MedidorTiempoGestionRelojTests : BunitContext
     {
         var cut = Montar();
         await AvanzarAsync(30);
-        cut.Find("button").Click();
+        await cut.Find("button").ClickAsync();
         cut.WaitForAssertion(() => UltimaSincronizacion().Corriendo.Should().BeFalse());
         var antes = cut.RenderCount;
         var sincronizaciones = _moduloReloj.Invocations["sincronizar"].Count;
@@ -174,12 +174,12 @@ public class MedidorTiempoGestionRelojTests : BunitContext
     {
         var cut = Montar();
         await AvanzarAsync(30);
-        cut.Find("button").Click();
+        await cut.Find("button").ClickAsync();
         cut.WaitForAssertion(() => UltimaSincronizacion().Should().Be((SegundosPrevios + 30, false, SegundosPrevios + 30 + Tope)));
         await AvanzarAsync(20);
 
         // Los 20 s en pausa no cuentan: el navegador vuelve a avanzar desde lo ya medido.
-        cut.Find("button").Click();
+        await cut.Find("button").ClickAsync();
 
         cut.WaitForAssertion(() => UltimaSincronizacion().Should().Be((SegundosPrevios + 30, true, SegundosPrevios + 30 + Tope)));
     }

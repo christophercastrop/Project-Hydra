@@ -54,7 +54,7 @@ public class AsistenteIaMarkdownSeguroTests : BunitContext
 
     private static readonly string[] EsquemasPermitidos = ["http:", "https:", "mailto:"];
 
-    private IElement RespuestaRenderizada(string respuesta)
+    private async Task<IElement> RespuestaRenderizadaAsync(string respuesta)
     {
         Services.AddLocalization();
         Services.AddSingleton<IActorAuditoria>(new ActorDeVegaDePrueba());
@@ -71,9 +71,9 @@ public class AsistenteIaMarkdownSeguroTests : BunitContext
         JSInterop.Mode = JSRuntimeMode.Loose;
 
         var panel = Render<AsistenteIa>();
-        panel.InvokeAsync(() => Services.GetRequiredService<AsistenteIaService>().Abrir());
-        panel.Find("textarea.asistente-textarea").Input("¿Qué dice el RD 171/2004?");
-        panel.Find("button.asistente-boton-enviar").Click();
+        await panel.InvokeAsync(() => Services.GetRequiredService<AsistenteIaService>().Abrir());
+        await panel.Find("textarea.asistente-textarea").InputAsync("¿Qué dice el RD 171/2004?");
+        await panel.Find("button.asistente-boton-enviar").ClickAsync();
 
         return panel.WaitForElement(".asistente-mensaje-markdown");
     }
@@ -124,9 +124,9 @@ public class AsistenteIaMarkdownSeguroTests : BunitContext
     [InlineData("![imagen](javascript:alert(1))")]
     [InlineData("![imagen](https://ajeno.example/pixel.png?q=secreto)")]
     [InlineData("![imagen](data:image/svg+xml;base64,PHN2ZyBvbmxvYWQ9YWxlcnQoMSk+)")]
-    public void Un_enlace_o_imagen_con_esquema_no_permitido_no_llega_al_html(string respuesta)
+    public async Task Un_enlace_o_imagen_con_esquema_no_permitido_no_llega_al_html(string respuesta)
     {
-        SinNadaEjecutable(RespuestaRenderizada(respuesta));
+        SinNadaEjecutable(await RespuestaRenderizadaAsync(respuesta));
     }
 
     [Theory]
@@ -135,9 +135,9 @@ public class AsistenteIaMarkdownSeguroTests : BunitContext
     [InlineData("<script>alert(1)</script>", "<script>")]
     [InlineData("<svg onload=alert(1)>", "<svg onload=alert(1)>")]
     [InlineData("texto <b onmouseover=alert(1)>en línea</b>", "<b onmouseover=alert(1)>")]
-    public void El_html_en_bruto_se_muestra_como_texto_literal(string respuesta, string literal)
+    public async Task El_html_en_bruto_se_muestra_como_texto_literal(string respuesta, string literal)
     {
-        var html = RespuestaRenderizada(respuesta);
+        var html = await RespuestaRenderizadaAsync(respuesta);
 
         SinNadaEjecutable(html);
         // DisableHtml(): el marcado no se interpreta ni se descarta en silencio —
@@ -146,9 +146,9 @@ public class AsistenteIaMarkdownSeguroTests : BunitContext
     }
 
     [Fact]
-    public void Los_enlaces_permitidos_y_el_formato_de_la_respuesta_se_conservan()
+    public async Task Los_enlaces_permitidos_y_el_formato_de_la_respuesta_se_conservan()
     {
-        var html = RespuestaRenderizada(
+        var html = await RespuestaRenderizadaAsync(
             "## Respuesta\n\nTexto con **negrita** y `código`.\n\n- uno\n- dos\n\n" +
             "[BOE](https://www.boe.es/eli/es/rd/2004/01/30/171) · [web](http://example.com) · " +
             "[correo](mailto:prl@example.com)");

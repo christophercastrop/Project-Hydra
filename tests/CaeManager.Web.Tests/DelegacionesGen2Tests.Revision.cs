@@ -13,7 +13,7 @@ public partial class DelegacionesGen2Tests
     {
         _abrirDetalles = false;
         var fila = Delegacion(somosLaConsultora: somosLaConsultora) with { ClienteNombre = "Empresa Norte", ConsultoraNombre = "Organización Sur" };
-        var (cut, _, _) = Renderizar(fila);
+        var (cut, _, _) = await RenderizarAsync(fila);
         var barra = cut.FindComponent<BarraFiltros>();
         await cut.InvokeAsync(() => barra.Instance.BusquedaChanged.InvokeAsync(somosLaConsultora ? "SUR" : "NORTE"));
         cut.FindAll(".delegaciones-fila").Should().BeEmpty();
@@ -27,21 +27,21 @@ public partial class DelegacionesGen2Tests
     {
         _abrirDetalles = false;
         var filas = Enumerable.Range(0, 21).Select(_ => Delegacion()).ToArray();
-        var (cut, mediador, _) = Renderizar(filas);
+        var (cut, mediador, _) = await RenderizarAsync(filas);
         await cut.InvokeAsync(() => cut.FindComponent<PaginadorSimple>().Instance.PaginaActualChanged.InvokeAsync(2));
         cut.FindAll(".delegaciones-fila").Should().ContainSingle();
-        cut.Find(".delegaciones-abrir").Click();
+        await cut.Find(".delegaciones-abrir").ClickAsync();
         mediador.Delegaciones = filas.Take(20).ToArray();
-        BotonConTexto(cut, "Revocar acceso").Click();
+        await BotonConTexto(cut, "Revocar acceso").ClickAsync();
         await cut.InvokeAsync(() => cut.FindComponents<DialogoConfirmacion>().Single(d => d.Instance.Visible).Instance.OnConfirmar.InvokeAsync());
         cut.FindComponent<PaginadorSimple>().Instance.PaginaActual.Should().Be(1);
         cut.FindAll(".delegaciones-fila").Should().HaveCount(20);
     }
 
     [Fact]
-    public void No_hay_seleccion_multiple_sin_accion_en_lote()
+    public async Task No_hay_seleccion_multiple_sin_accion_en_lote()
     {
-        var (cut, _, _) = Renderizar(Delegacion());
+        var (cut, _, _) = await RenderizarAsync(Delegacion());
         cut.FindComponent<CabeceraListado>().Instance.SeleccionMultipleChanged.HasDelegate.Should().BeFalse();
         cut.FindAll(".delegaciones-lista input[type=checkbox]").Should().BeEmpty();
     }
@@ -52,11 +52,11 @@ public partial class DelegacionesGen2Tests
     [InlineData(true, false, "Acceso abierto", TonoBadge.Advertencia, true)]
     [InlineData(true, true, "Caducada", TonoBadge.Neutro, true)]
     [InlineData(true, false, "Sin acceso", TonoBadge.Neutro, false)]
-    public void Fila_detalle_y_franja_comparten_el_estado_y_su_tono(bool soporte, bool caducada, string estado, TonoBadge tono, bool activa)
+    public async Task Fila_detalle_y_franja_comparten_el_estado_y_su_tono(bool soporte, bool caducada, string estado, TonoBadge tono, bool activa)
     {
         var fila = Delegacion(soporte: soporte, activa: activa);
         if (caducada) fila = fila with { ExpiraEnUtc = DateTime.UtcNow.AddHours(-1) };
-        var (cut, _, _) = Renderizar(fila);
+        var (cut, _, _) = await RenderizarAsync(fila);
         var etiquetas = cut.FindAll(".delegaciones-fila td");
         var detalle = cut.Find(".delegaciones-tarjeta");
         detalle.TextContent.Should().Contain(etiquetas[1].TextContent.Trim()).And.Contain(estado).And.Contain("Alta");
@@ -73,7 +73,7 @@ public partial class DelegacionesGen2Tests
     [InlineData("ca-ES", 0, "0 persones autoritzades")]
     [InlineData("ca-ES", 1, "1 persona autoritzada")]
     [InlineData("ca-ES", 2, "2 persones autoritzades")]
-    public void El_recuento_de_personas_usa_singular_y_plural(string idioma, int cantidad, string texto)
+    public async Task El_recuento_de_personas_usa_singular_y_plural(string idioma, int cantidad, string texto)
     {
         var anterior = System.Globalization.CultureInfo.CurrentUICulture;
         try
@@ -82,17 +82,17 @@ public partial class DelegacionesGen2Tests
             _abrirDetalles = false;
             var fila = Delegacion();
             fila = fila with { Operadores = Enumerable.Range(0, cantidad).Select(_ => fila.Operadores[0]).ToArray() };
-            var (cut, _, _) = Renderizar(fila);
+            var (cut, _, _) = await RenderizarAsync(fila);
             cut.FindAll(".delegaciones-fila td")[2].TextContent.Should().Be(texto);
         }
         finally { System.Globalization.CultureInfo.CurrentUICulture = anterior; }
     }
 
     [Fact]
-    public void Un_acceso_sin_permiso_muestra_la_raya()
+    public async Task Un_acceso_sin_permiso_muestra_la_raya()
     {
         _abrirDetalles = false;
-        var (cut, _, _) = Renderizar(Delegacion(soporte: true) with { Operadores = [] });
+        var (cut, _, _) = await RenderizarAsync(Delegacion(soporte: true) with { Operadores = [] });
         cut.FindAll(".delegaciones-fila td")[2].TextContent.Should().Be("—");
     }
 }

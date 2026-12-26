@@ -184,21 +184,21 @@ public sealed class FotoAPdfPantallaTests : BunitContext
     private static IReadOnlyList<string> Nombres(IRenderedComponent<FotoAPdf> cut) =>
         cut.FindAll("li.foto-fila .foto-nombre").Select(n => n.TextContent.Trim()).ToList();
 
-    private static void Pulsar(IRenderedComponent<FotoAPdf> cut, string aria)
+    private static async Task PulsarAsync(IRenderedComponent<FotoAPdf> cut, string aria)
     {
         cut.WaitForAssertion(() => cut.FindAll($"button[aria-label=\"{aria}\"]").Should().ContainSingle());
-        cut.Find($"button[aria-label=\"{aria}\"]").Click();
+        await cut.Find($"button[aria-label=\"{aria}\"]").ClickAsync();
     }
 
     /// <summary>
     /// El botón sigue deshabilitado mientras la pantalla termina de añadir fotos (el renglón aparece antes de que acabe la
     /// carga): pulsarlo entonces no hace nada, y bajo carga eso hacía fallar los tests por el reloj. Se espera a que se habilite.
     /// </summary>
-    private static void PulsarDescargar(IRenderedComponent<FotoAPdf> cut, string texto)
+    private static async Task PulsarDescargarAsync(IRenderedComponent<FotoAPdf> cut, string texto)
     {
         cut.WaitForAssertion(() => cut.FindAll("button").Where(b => b.TextContent.Trim() == texto && !b.HasAttribute("disabled"))
             .Should().ContainSingle(), TimeSpan.FromSeconds(20));
-        cut.FindAll("button").First(b => b.TextContent.Trim() == texto).Click();
+        await cut.FindAll("button").First(b => b.TextContent.Trim() == texto).ClickAsync();
     }
 
     /// <summary>
@@ -313,7 +313,7 @@ public sealed class FotoAPdfPantallaTests : BunitContext
         cut.FindAll(".zona-soltar-archivo").Should().BeEmpty();
         cut.Markup.Should().Contain("Has llegado al máximo de 20 fotos");
 
-        Pulsar(cut, "Quitar f3.jpg");
+        await PulsarAsync(cut, "Quitar f3.jpg");
 
         cut.WaitForAssertion(() => cut.FindAll(".zona-soltar-archivo").Should().ContainSingle());
     }
@@ -325,13 +325,13 @@ public sealed class FotoAPdfPantallaTests : BunitContext
         await SubirAsync(cut, ("a.jpg", Jpeg(10, 10)), ("b.jpg", Jpeg(20, 20)), ("c.jpg", Jpeg(30, 30)));
         cut.WaitForAssertion(() => Nombres(cut).Should().Equal("a.jpg", "b.jpg", "c.jpg"));
 
-        Pulsar(cut, "Bajar de posición a.jpg");
+        await PulsarAsync(cut, "Bajar de posición a.jpg");
         cut.WaitForAssertion(() => Nombres(cut).Should().Equal("b.jpg", "a.jpg", "c.jpg"));
 
-        Pulsar(cut, "Subir de posición c.jpg");
+        await PulsarAsync(cut, "Subir de posición c.jpg");
         cut.WaitForAssertion(() => Nombres(cut).Should().Equal("b.jpg", "c.jpg", "a.jpg"));
 
-        Pulsar(cut, "Quitar c.jpg");
+        await PulsarAsync(cut, "Quitar c.jpg");
         cut.WaitForAssertion(() => Nombres(cut).Should().Equal("b.jpg", "a.jpg"));
     }
 
@@ -354,7 +354,7 @@ public sealed class FotoAPdfPantallaTests : BunitContext
         await SubirAsync(cut, ("a.jpg", Jpeg(10, 10)), ("b.jpg", Jpeg(20, 20)));
         cut.WaitForAssertion(() => Nombres(cut).Should().HaveCount(2));
 
-        cut.FindAll("button").First(b => b.TextContent.Trim() == "Quitar todas").Click();
+        await cut.FindAll("button").First(b => b.TextContent.Trim() == "Quitar todas").ClickAsync();
 
         cut.WaitForAssertion(() => cut.FindAll("li.foto-fila").Should().BeEmpty());
         cut.FindAll(".barra-acciones-foto").Should().BeEmpty();
@@ -370,10 +370,10 @@ public sealed class FotoAPdfPantallaTests : BunitContext
         var b = Jpeg(20, 20);
         await SubirAsync(cut, ("a.jpg", a), ("b.jpg", b));
         cut.WaitForAssertion(() => Nombres(cut).Should().Equal("a.jpg", "b.jpg"));
-        Pulsar(cut, "Bajar de posición a.jpg");
+        await PulsarAsync(cut, "Bajar de posición a.jpg");
         cut.WaitForAssertion(() => Nombres(cut).Should().Equal("b.jpg", "a.jpg"));
 
-        PulsarDescargar(cut, "Descargar PDF de 2 páginas");
+        await PulsarDescargarAsync(cut, "Descargar PDF de 2 páginas");
 
         EsperarComposicion();
         _procesador.Composiciones[0].Should().HaveCount(2);
@@ -395,7 +395,7 @@ public sealed class FotoAPdfPantallaTests : BunitContext
         await SubirAsync(cut, ("a.jpg", Jpeg(10, 10)));
         cut.WaitForAssertion(() => Nombres(cut).Should().HaveCount(1));
 
-        PulsarDescargar(cut, "Descargar PDF de 1 página");
+        await PulsarDescargarAsync(cut, "Descargar PDF de 1 página");
 
         cut.WaitForAssertion(() => modulo.Invocations["descargar"].Should().ContainSingle());
         cut.WaitForAssertion(() => _presupuesto.Reservado.Should().Be(BytesDeLaCadenaDeUnaMiniatura(3),
@@ -420,7 +420,7 @@ public sealed class FotoAPdfPantallaTests : BunitContext
         await SubirAsync(cut, ("a.jpg", Jpeg(10, 10)));
         cut.WaitForAssertion(() => Nombres(cut).Should().HaveCount(1));
 
-        PulsarDescargar(cut, "Descargar PDF de 1 página");
+        await PulsarDescargarAsync(cut, "Descargar PDF de 1 página");
 
         cut.WaitForAssertion(() => cut.Find(".aviso-error[role=alert]").TextContent.Should().Contain("no hay espacio"));
         modulo.Invocations["descargar"].Should().BeEmpty();
@@ -439,7 +439,7 @@ public sealed class FotoAPdfPantallaTests : BunitContext
         var cut = Renderizar();
         await SubirAsync(cut, ("a.jpg", Jpeg(10, 10)));
         cut.WaitForAssertion(() => Nombres(cut).Should().Equal("a.jpg"), TimeSpan.FromSeconds(20));
-        PulsarDescargar(cut, "Descargar PDF de 1 página");
+        var primeraAccion = PulsarDescargarAsync(cut, "Descargar PDF de 1 página");
         EsperarComposicion();
 
         await SubirAsync(cut, ("b.jpg", Jpeg(20, 20)));
@@ -448,6 +448,7 @@ public sealed class FotoAPdfPantallaTests : BunitContext
         // Sin el cerrojo, b.jpg habría entrado en la lista (y en la copia que ya se está componiendo no estaría).
         Nombres(cut).Should().Equal("a.jpg");
         pausa.Set();
+        await primeraAccion;
         cut.WaitForAssertion(() => modulo.Invocations["descargar"].Should().ContainSingle(), TimeSpan.FromSeconds(20));
         _procesador.Composiciones.Should().ContainSingle().Which.Should().ContainSingle();
     }
@@ -462,7 +463,7 @@ public sealed class FotoAPdfPantallaTests : BunitContext
         await SubirAsync(cut, ("a.jpg", Jpeg(10, 10)));
         cut.WaitForAssertion(() => Nombres(cut).Should().HaveCount(1));
 
-        PulsarDescargar(cut, "Descargar PDF de 1 página");
+        await PulsarDescargarAsync(cut, "Descargar PDF de 1 página");
 
         cut.WaitForAssertion(() => cut.Find(".aviso-error[role=alert]").TextContent.Should().Contain("No hemos podido crear el PDF"));
         modulo.Invocations["descargar"].Should().BeEmpty();
@@ -481,7 +482,7 @@ public sealed class FotoAPdfPantallaTests : BunitContext
         _presupuesto.Reservado.Should().Be(2 * BytesDeLaCadenaDeUnaMiniatura(100),
             "cada miniatura que vive en el circuito cuenta con lo que ocupa su cadena data: en UTF-16, no solo los bytes del JPEG");
 
-        Pulsar(cut, "Quitar a.jpg");
+        await PulsarAsync(cut, "Quitar a.jpg");
         cut.WaitForAssertion(() => _presupuesto.Reservado.Should().Be(BytesDeLaCadenaDeUnaMiniatura(100)));
 
         await DisposeComponentsAsync();
@@ -496,7 +497,7 @@ public sealed class FotoAPdfPantallaTests : BunitContext
         await SubirAsync(cut, ("a.jpg", Jpeg(10, 10)), ("b.jpg", Jpeg(20, 20)));
         cut.WaitForAssertion(() => _presupuesto.Reservado.Should().Be(2 * BytesDeLaCadenaDeUnaMiniatura(100)));
 
-        cut.FindAll("button").First(b => b.TextContent.Trim() == "Quitar todas").Click();
+        await cut.FindAll("button").First(b => b.TextContent.Trim() == "Quitar todas").ClickAsync();
 
         cut.WaitForAssertion(() => _presupuesto.Reservado.Should().Be(0));
     }
@@ -524,7 +525,7 @@ public sealed class FotoAPdfPantallaTests : BunitContext
         var alPintar = new List<(int Filas, long Reservado)>();
         cut.OnMarkupUpdated += (_, _) => alPintar.Add((FilasEn(cut.Markup), _presupuesto.Reservado));
 
-        Pulsar(cut, "Quitar a.jpg");
+        await PulsarAsync(cut, "Quitar a.jpg");
 
         cut.WaitForAssertion(() => _presupuesto.Reservado.Should().Be(BytesDeLaCadenaDeUnaMiniatura(100)));
         alPintar.Should().Contain(p => p.Filas == 1);
@@ -558,7 +559,7 @@ public sealed class FotoAPdfPantallaTests : BunitContext
         using var ocupado = await _limitador.EntrarAsync(CancellationToken.None);
         ocupado.Should().NotBeNull("instrumento: la miniatura devolvió su turno");
 
-        PulsarDescargar(cut, "Descargar PDF de 1 página");
+        await PulsarDescargarAsync(cut, "Descargar PDF de 1 página");
 
         cut.WaitForAssertion(() => cut.Find(".aviso-error[role=alert]").TextContent
             .Should().Contain("Hay muchas conversiones en curso, inténtalo en unos segundos"));
@@ -665,7 +666,7 @@ public sealed class FotoAPdfPantallaTests : BunitContext
         await SubirAsync(cut, ("a.jpg", Jpeg(10, 10)));
         cut.WaitForAssertion(() => Nombres(cut).Should().HaveCount(1));
 
-        PulsarDescargar(cut, "Descargar PDF de 1 página");
+        await PulsarDescargarAsync(cut, "Descargar PDF de 1 página");
 
         cut.WaitForAssertion(() => modulo.Invocations["descargar"].Should().ContainSingle());
         var importacion = JSInterop.Invocations.Where(i => i.Identifier == "import" && i.Arguments.Contains("./js/foto-a-pdf.js")).Should().ContainSingle().Subject;

@@ -33,11 +33,11 @@ public partial class DelegacionesGen2Tests
     [InlineData(Roles.Administrador)]
     [InlineData(Roles.DireccionCae)]
     [InlineData(Roles.CoordinadorCae)]
-    public void Sin_personas_el_Operador_CAE_externo_recibe_el_enlace_a_Usuarios(string rol)
+    public async Task Sin_personas_el_Operador_CAE_externo_recibe_el_enlace_a_Usuarios(string rol)
     {
         QuienMiraTieneRol(rol);
 
-        var (cut, _, _) = Renderizar(DelegacionSinPersonas());
+        var (cut, _, _) = await RenderizarAsync(DelegacionSinPersonas());
 
         var vacio = cut.Find("[data-testid=sin-personas-operador]");
         vacio.TextContent.Should().Contain("Organización Norte", "nombra el Tenant propietario que nadie lleva en cartera");
@@ -49,11 +49,11 @@ public partial class DelegacionesGen2Tests
     [Theory]
     [InlineData(Roles.GestorCae)]
     [InlineData(Roles.Consulta)]
-    public void Sin_personas_quien_no_puede_asignar_cartera_no_recibe_enlace_sino_a_quien_pedirlo(string rol)
+    public async Task Sin_personas_quien_no_puede_asignar_cartera_no_recibe_enlace_sino_a_quien_pedirlo(string rol)
     {
         QuienMiraTieneRol(rol);
 
-        var (cut, _, _) = Renderizar(DelegacionSinPersonas());
+        var (cut, _, _) = await RenderizarAsync(DelegacionSinPersonas());
 
         var vacio = cut.Find("[data-testid=sin-personas-operador]");
         vacio.QuerySelectorAll("a").Should().BeEmpty("/usuarios está cerrado para ese rol");
@@ -61,14 +61,14 @@ public partial class DelegacionesGen2Tests
     }
 
     [Fact]
-    public void Sin_personas_con_otro_Tenant_seleccionado_no_hay_enlace_aunque_el_rol_lo_permita()
+    public async Task Sin_personas_con_otro_Tenant_seleccionado_no_hay_enlace_aunque_el_rol_lo_permita()
     {
         // La cartera se asigna desde la organización propia: con un Tenant propietario
         // seleccionado, /usuarios actuaría sobre ese Tenant.
         QuienMiraTieneRol(Roles.Administrador);
         _tenantSeleccionado = Guid.NewGuid();
 
-        var (cut, _, _) = Renderizar(DelegacionSinPersonas());
+        var (cut, _, _) = await RenderizarAsync(DelegacionSinPersonas());
 
         var vacio = cut.Find("[data-testid=sin-personas-operador]");
         vacio.QuerySelectorAll("a").Should().BeEmpty();
@@ -76,11 +76,11 @@ public partial class DelegacionesGen2Tests
     }
 
     [Fact]
-    public void Sin_personas_el_Tenant_propietario_lee_quien_decide_y_no_recibe_enlace()
+    public async Task Sin_personas_el_Tenant_propietario_lee_quien_decide_y_no_recibe_enlace()
     {
         QuienMiraTieneRol(Roles.Administrador);
 
-        var (cut, _, _) = Renderizar(DelegacionSinPersonas(somosLaConsultora: false));
+        var (cut, _, _) = await RenderizarAsync(DelegacionSinPersonas(somosLaConsultora: false));
 
         cut.FindAll("[data-testid=sin-personas-operador]").Should().BeEmpty();
         var vacio = cut.Find("[data-testid=sin-personas-propietario]");
@@ -91,11 +91,11 @@ public partial class DelegacionesGen2Tests
     [Theory]
     [InlineData(true, true)]
     [InlineData(false, false)]
-    public void Soporte_o_delegacion_retirada_sin_personas_conservan_el_texto_neutro(bool soporte, bool activa)
+    public async Task Soporte_o_delegacion_retirada_sin_personas_conservan_el_texto_neutro(bool soporte, bool activa)
     {
         QuienMiraTieneRol(Roles.Administrador);
 
-        var (cut, _, _) = Renderizar(DelegacionSinPersonas(soporte, activa));
+        var (cut, _, _) = await RenderizarAsync(DelegacionSinPersonas(soporte, activa));
 
         cut.Markup.Should().Contain("Sin personas autorizadas todavía");
         cut.FindAll("[data-testid=sin-personas-operador]").Should().BeEmpty();

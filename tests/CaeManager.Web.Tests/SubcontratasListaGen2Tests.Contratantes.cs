@@ -14,17 +14,17 @@ public partial class SubcontratasListaGen2Tests
     [Theory]
     [InlineData(EstadoDocumento.Vigente)]
     [InlineData(EstadoDocumento.SinCaducidad)]
-    public void Gestionar_documentos_al_dia_usa_el_tono_secundario(EstadoDocumento estado)
+    public async Task Gestionar_documentos_al_dia_usa_el_tono_secundario(EstadoDocumento estado)
     {
         var fila = Subcontrata("Subcontratada", vencidas: [Corregible("Documento", estado)]);
         var cut = Renderizar(new MediatorFalso { Subcontratas = [fila] });
-        cut.Find(".boton-expandir-fila").Click();
+        await cut.Find(".boton-expandir-fila").ClickAsync();
         cut.Find("button.gestionar-secundario").TextContent.Trim().Should().Be("Gestionar");
     }
 
     [Theory]
     [MemberData(nameof(TodosLosRoles))]
-    public void Contratada_por_y_agrupar_se_ofrecen_a_todos_los_roles(string rol)
+    public async Task Contratada_por_y_agrupar_se_ofrecen_a_todos_los_roles(string rol)
     {
         this.ConRolDeEscritura(rol);
         var empresa = new EmpresaContratanteSubcontrataDto(Guid.NewGuid(), "Obras del Ebro S.L.");
@@ -33,17 +33,17 @@ public partial class SubcontratasListaGen2Tests
 
         cut.Find(".cabecera-columnas-subcontratas").TextContent.Should().Contain("Contratada por");
         cut.Find(".celda-contratada-por").TextContent.Should().Be(empresa.RazonSocial);
-        cut.Find("button[aria-label='Agrupar: no']").Click();
-        cut.FindAll("[role=menuitemradio]").Single(b => b.TextContent.Contains("Por empresa contratante")).Click();
+        await cut.Find("button[aria-label='Agrupar: no']").ClickAsync();
+        await cut.FindAll("[role=menuitemradio]").Single(b => b.TextContent.Contains("Por empresa contratante")).ClickAsync();
         cut.Find(".grupo-lista-nombre").TextContent.Should().Contain(empresa.RazonSocial);
         cut.FindAll(".tarjeta-fila-acordeon-cabecera").Should().BeEmpty("el grupo nace plegado: sus filas no se pintan");
-        cut.Find("button.grupo-lista-cabecera").Click();
+        await cut.Find("button.grupo-lista-cabecera").ClickAsync();
         cut.FindAll(".tarjeta-fila-acordeon-cabecera").Should().ContainSingle();
         cut.Find(".cabecera-listado-contador").TextContent.Trim().Should().Be("1");
     }
 
     [Fact]
-    public void La_pastilla_Contratada_por_filtra_la_consulta_y_la_url_y_su_chip_la_quita()
+    public async Task La_pastilla_Contratada_por_filtra_la_consulta_y_la_url_y_su_chip_la_quita()
     {
         var obras = new EmpresaSelectorDto(Guid.NewGuid(), "Obras del Ebro S.L.");
         var mediador = new MediatorFalso
@@ -54,14 +54,14 @@ public partial class SubcontratasListaGen2Tests
         var cut = Renderizar(mediador);
         var navegacion = Services.GetRequiredService<NavigationManager>();
 
-        cut.FindAll(".barra-filtros-pastillas .menu-acciones-disparador-pastilla").Single(b => b.GetAttribute("aria-label") == "Contratada por").Click();
-        cut.FindAll(".barra-filtros-pastillas [role=menuitemradio]").Single(i => i.TextContent.Trim() == obras.RazonSocial).Click();
+        await cut.FindAll(".barra-filtros-pastillas .menu-acciones-disparador-pastilla").Single(b => b.GetAttribute("aria-label") == "Contratada por").ClickAsync();
+        await cut.FindAll(".barra-filtros-pastillas [role=menuitemradio]").Single(i => i.TextContent.Trim() == obras.RazonSocial).ClickAsync();
 
         mediador.Enviadas.OfType<ObtenerSubcontratasQuery>().Last().ContratadaPorEmpresaId.Should().Be(obras.Id);
         navegacion.Uri.Should().Contain($"contratadapor={obras.Id}");
         cut.FindAll(".chip-filtro").Select(c => c.TextContent.Trim()).Should().Equal("Contratada por: Obras del Ebro S.L.");
 
-        cut.Find(".chip-filtro-quitar").Click();
+        await cut.Find(".chip-filtro-quitar").ClickAsync();
 
         navegacion.Uri.Should().NotContain("contratadapor=");
         mediador.Enviadas.OfType<ObtenerSubcontratasQuery>().Last().ContratadaPorEmpresaId.Should().BeNull();
@@ -79,20 +79,20 @@ public partial class SubcontratasListaGen2Tests
     [InlineData("Contratada por", "ContratadaPor", "contratadapor")]
     [InlineData("Nivel", "NivelServicio", "nivel")]
     [InlineData("Cumplimiento", "CumplimientoPorcentaje", "cumplimiento")]
-    public void Los_rotulos_de_columna_ordenan_la_consulta_y_la_url_y_un_segundo_clic_invierte(string rotulo, string propiedad, string clave)
+    public async Task Los_rotulos_de_columna_ordenan_la_consulta_y_la_url_y_un_segundo_clic_invierte(string rotulo, string propiedad, string clave)
     {
         var mediador = new MediatorFalso { Subcontratas = [Completa(Guid.NewGuid())] };
         var cut = Renderizar(mediador);
         var navegacion = Services.GetRequiredService<NavigationManager>();
         IElement Rotulo() => cut.FindAll(".cabecera-columnas-subcontratas .col-title").Single(b => b.TextContent.Trim() == rotulo);
 
-        Rotulo().Click();
+        await Rotulo().ClickAsync();
         var primera = mediador.Enviadas.OfType<ObtenerSubcontratasQuery>().Last();
         (primera.OrdenarPor, primera.Descendente).Should().Be((propiedad, false));
         navegacion.Uri.Should().Contain($"orden={clave}").And.NotContain("-desc");
         cut.Find(".col-sort-asc .col-title").TextContent.Trim().Should().Be(rotulo);
 
-        Rotulo().Click();
+        await Rotulo().ClickAsync();
         var segunda = mediador.Enviadas.OfType<ObtenerSubcontratasQuery>().Last();
         (segunda.OrdenarPor, segunda.Descendente).Should().Be((propiedad, true));
         navegacion.Uri.Should().Contain($"orden={clave}-desc");
@@ -100,7 +100,7 @@ public partial class SubcontratasListaGen2Tests
     }
 
     [Fact]
-    public void Una_empresa_subcontratada_por_dos_empresas_aparece_en_ambos_grupos_sin_inflar_el_total()
+    public async Task Una_empresa_subcontratada_por_dos_empresas_aparece_en_ambos_grupos_sin_inflar_el_total()
     {
         var fila = Completa(Guid.NewGuid()) with
         {
@@ -110,8 +110,8 @@ public partial class SubcontratasListaGen2Tests
         cut.FindAll(".grupo-lista-nombre").Select(b => b.TextContent.Trim()).Should().Equal("Empresa A", "Empresa B");
         cut.FindAll(".grupo-lista-contador").Select(b => b.TextContent.Trim()).Should().Equal("· 1", "· 1");
         cut.FindAll(".tarjeta-fila-acordeon-cabecera").Should().BeEmpty("los grupos nacen plegados");
-        cut.FindAll("button.grupo-lista-cabecera")[0].Click();
-        cut.FindAll("button.grupo-lista-cabecera")[1].Click();
+        await cut.FindAll("button.grupo-lista-cabecera")[0].ClickAsync();
+        await cut.FindAll("button.grupo-lista-cabecera")[1].ClickAsync();
         cut.FindAll(".tarjeta-fila-acordeon-cabecera").Should().HaveCount(2);
         cut.Find(".cabecera-listado-contador").TextContent.Trim().Should().Be("1");
     }

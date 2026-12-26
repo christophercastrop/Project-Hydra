@@ -35,7 +35,7 @@ public partial class MiTrabajoGen2Tests : BunitContext
     [InlineData("DireccionCae")]
     [InlineData("CoordinadorCae")]
     [InlineData("GestorCae")]
-    public void PropagacionesReutilizaColaSinModificarTotalesNiAccionesExistentes(string rol)
+    public async Task PropagacionesReutilizaColaSinModificarTotalesNiAccionesExistentes(string rol)
     {
         var documento = Guid.NewGuid();
         var pendientes = new[]
@@ -51,7 +51,7 @@ public partial class MiTrabajoGen2Tests : BunitContext
         vista.Propagaciones(new(TenantId: TenantDexter)).Should().BeEmpty();
         vista.Propagaciones(new(Severidad: SeveridadMiTrabajo.Bloqueo)).Should().BeEmpty();
 
-        var cut = Renderizar(() => datos, rol: rol);
+        var cut = await RenderizarAsync(() => datos, rol: rol);
         // Una sola acción por fila: «Gestionar»; el título es un enlace al documento, no una acción más.
         cut.FindAll(".propagaciones-fila button:not(.enlace-documento)").Should().HaveCount(2)
             .And.OnlyContain(b => b.TextContent.Trim() == "Gestionar");
@@ -75,9 +75,9 @@ public partial class MiTrabajoGen2Tests : BunitContext
     /// accesible «título · Tenant» y abre el detalle.
     /// </summary>
     [Fact]
-    public void La_fila_se_abre_con_un_boton_real_con_nombre_accesible()
+    public async Task La_fila_se_abre_con_un_boton_real_con_nombre_accesible()
     {
-        var cut = Renderizar(CarteraConFaltante);
+        var cut = await RenderizarAsync(CarteraConFaltante);
         var fila = FilaDe(cut, "Falta Formación PRL");
 
         fila.GetAttribute("role").Should().BeNull("la fila ya no es un role=button que contiene controles");
@@ -87,15 +87,15 @@ public partial class MiTrabajoGen2Tests : BunitContext
         abrir.GetAttribute("aria-label").Should().Contain("Falta Formación PRL").And.Contain(" · ");
 
         cut.FindAll(".mi-trabajo-detalle").Should().BeEmpty();
-        abrir.Click();
+        await abrir.ClickAsync();
         cut.Find(".mi-trabajo-detalle").TextContent.Should().Contain("Falta Formación PRL");
     }
 
     /// <summary>Ningún control interactivo (botón, enlace, formulario, campo) cuelga dentro de otro: ni de un role=button ni de un botón.</summary>
     [Fact]
-    public void Ninguna_fila_anida_controles_interactivos_dentro_de_otro_control()
+    public async Task Ninguna_fila_anida_controles_interactivos_dentro_de_otro_control()
     {
-        var cut = Renderizar(CarteraConFaltante);
+        var cut = await RenderizarAsync(CarteraConFaltante);
         const string interactivos = "button, a[href], input, select, textarea, form, [role=button], [tabindex]";
 
         var filas = cut.FindAll(".mi-trabajo-fila");
@@ -112,7 +112,7 @@ public partial class MiTrabajoGen2Tests : BunitContext
     }
 
     [Fact]
-    public void El_detalle_dice_en_que_Centros_vence_antes_y_la_fecha_del_documento()
+    public async Task El_detalle_dice_en_que_Centros_vence_antes_y_la_fecha_del_documento()
     {
         var fecha = new DateOnly(2026, 10, 1);
         var item = Item("v1", TipoItemBandeja.Vencido, "Reconocimiento médico", documentoId: DocumentoVencido) with
@@ -120,9 +120,9 @@ public partial class MiTrabajoGen2Tests : BunitContext
             Adelanto = new(new DateOnly(2027, 6, 30),
                 [new(Guid.NewGuid(), "Planta Norte", fecha, Guid.NewGuid()), new(Guid.NewGuid(), "Planta Sur", fecha.AddDays(9), Guid.NewGuid())])
         };
-        var cut = Renderizar(() => new MiTrabajoAgregadoDto([Tenant(TenantRefri, "Refrielectric", false, [item])]));
+        var cut = await RenderizarAsync(() => new MiTrabajoAgregadoDto([Tenant(TenantRefri, "Refrielectric", false, [item])]));
 
-        FilaDe(cut, "Reconocimiento médico").QuerySelector("button[data-fila-abrir]")!.Click();
+        await FilaDe(cut, "Reconocimiento médico").QuerySelector("button[data-fila-abrir]")!.ClickAsync();
 
         cut.FindAll(".mi-trabajo-detalle-plazo .vencimiento-centros-linea").Select(e => e.TextContent).Should().Equal(
             "en 2 Centros:", "Planta Norte · 01/10/2026", "Planta Sur · 10/10/2026", "Vencimiento del documento: 30/06/2027");
@@ -188,11 +188,11 @@ public partial class MiTrabajoGen2Tests : BunitContext
         ]),
     ]);
 
-    private static void EnCultura(string cultura, Action prueba)
+    private static async Task EnCulturaAsync(string cultura, Func<Task> prueba)
     {
         var (anterior, anteriorUi) = (CultureInfo.CurrentCulture, CultureInfo.CurrentUICulture);
         CultureInfo.CurrentCulture = CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(cultura);
-        try { prueba(); }
+        try { await prueba(); }
         finally { (CultureInfo.CurrentCulture, CultureInfo.CurrentUICulture) = (anterior, anteriorUi); }
     }
 
@@ -202,16 +202,16 @@ public partial class MiTrabajoGen2Tests : BunitContext
     [Theory]
     [InlineData("es-ES", "Rechazo anotado el 11/11/2026")]
     [InlineData("ca-ES", "Rebuig anotat el 11/11/2026")]
-    public void Una_fila_rechazada_ensena_cuando_se_anoto_el_rechazo_en_la_fila_y_en_el_detalle(string cultura, string rotulo) =>
-        EnCultura(cultura, () =>
+    public async Task Una_fila_rechazada_ensena_cuando_se_anoto_el_rechazo_en_la_fila_y_en_el_detalle(string cultura, string rotulo) =>
+        await EnCulturaAsync(cultura, async () =>
         {
-            var cut = Renderizar(CarteraConRechazos(mismoTrabajador: false, AnotadoDeNoche));
+            var cut = await RenderizarAsync(CarteraConRechazos(mismoTrabajador: false, AnotadoDeNoche));
             var fila = FilaDe(cut, "Rechazo 0");
 
             fila.QuerySelector(".mi-trabajo-fila-contexto")!.TextContent.Should().Contain(rotulo);
             fila.QuerySelector(".mi-trabajo-fila-fecha").Should().BeNull("el rechazo no es un vencimiento");
 
-            fila.Click();
+            await fila.ClickAsync();
             cut.Find(".mi-trabajo-detalle-rechazo").TextContent.Should().Be(rotulo);
             cut.FindAll(".mi-trabajo-detalle-plazo").Should().BeEmpty();
         });
@@ -219,28 +219,28 @@ public partial class MiTrabajoGen2Tests : BunitContext
     [Theory]
     [InlineData("es-ES", "anotado")]
     [InlineData("ca-ES", "anotat")]
-    public void Sin_fecha_guardada_no_se_pinta_ninguna_fecha_de_rechazo(string cultura, string palabra) =>
-        EnCultura(cultura, () =>
+    public async Task Sin_fecha_guardada_no_se_pinta_ninguna_fecha_de_rechazo(string cultura, string palabra) =>
+        await EnCulturaAsync(cultura, async () =>
         {
-            var cut = Renderizar(CarteraConRechazos(mismoTrabajador: false, [null]));
+            var cut = await RenderizarAsync(CarteraConRechazos(mismoTrabajador: false, [null]));
             var fila = FilaDe(cut, "Rechazo 0");
 
             fila.TextContent.Should().NotContain(palabra);
-            fila.Click();
+            await fila.ClickAsync();
             cut.FindAll(".mi-trabajo-detalle-rechazo").Should().BeEmpty();
         });
 
     [Fact]
-    public void La_cabecera_de_un_lote_no_ensena_una_fecha_como_si_valiera_para_todas_sus_filas() =>
-        EnCultura("es-ES", () =>
+    public async Task La_cabecera_de_un_lote_no_ensena_una_fecha_como_si_valiera_para_todas_sus_filas() =>
+        await EnCulturaAsync("es-ES", async () =>
         {
-            var cut = Renderizar(CarteraConRechazos(mismoTrabajador: true,
+            var cut = await RenderizarAsync(CarteraConRechazos(mismoTrabajador: true,
                 new DateTime(2026, 11, 2, 9, 0, 0, DateTimeKind.Utc), new DateTime(2026, 11, 3, 9, 0, 0, DateTimeKind.Utc),
                 new DateTime(2026, 11, 4, 9, 0, 0, DateTimeKind.Utc)));
 
             cut.Find(".mi-trabajo-lote").TextContent.Should().NotContain("anotado");
 
-            cut.Find(".mi-trabajo-lote").Click();
+            await cut.Find(".mi-trabajo-lote").ClickAsync();
             cut.FindAll(".mi-trabajo-fila-contexto").Select(c => c.TextContent).Should().Satisfy(
                 c => c.Contains("Rechazo anotado el 02/11/2026"),
                 c => c.Contains("Rechazo anotado el 03/11/2026"),
@@ -297,7 +297,7 @@ public partial class MiTrabajoGen2Tests : BunitContext
     /// filas y «Vista y filtros», así que abren el panel y parten de «Expandir todas», como haría el Gestor CAE; los que fijan
     /// la carga inicial usan <see cref="RenderizarPlegado"/>.
     /// </summary>
-    private IRenderedComponent<MiTrabajoPagina> Renderizar(
+    private async Task<IRenderedComponent<MiTrabajoPagina>> RenderizarAsync(
         Func<MiTrabajoAgregadoDto>? respuesta = null,
         Func<Result<IReadOnlyList<CandidatoIncorporacionCarteraDto>>>? candidatos = null,
         string? rol = null,
@@ -305,7 +305,7 @@ public partial class MiTrabajoGen2Tests : BunitContext
         bool interactivo = false)
     {
         var cut = RenderizarPlegado(respuesta, candidatos, rol, url, interactivo);
-        ExpandirTodas(cut);
+        await ExpandirTodasAsync(cut);
         return cut;
     }
 
@@ -345,32 +345,32 @@ public partial class MiTrabajoGen2Tests : BunitContext
     private static readonly string Vuelta = $"volver={Uri.EscapeDataString("/mi-trabajo")}";
 
     /// <summary>«Vista y filtros» carga plegada salvo que la URL traiga un filtro: se abre para llegar a Empresa, Agrupar por, el filtro y Expandir todas.</summary>
-    private static void AbrirVista(IRenderedComponent<MiTrabajoPagina> cut)
+    private static async Task AbrirVistaAsync(IRenderedComponent<MiTrabajoPagina> cut)
     {
         var alternar = cut.FindAll(".mi-trabajo-vista-alternar").FirstOrDefault();
-        if (alternar is not null && alternar.GetAttribute("aria-expanded") != "true") alternar.Click();
+        if (alternar is not null && alternar.GetAttribute("aria-expanded") != "true") await alternar.ClickAsync();
     }
 
     /// <summary>Los tests que miran filas parten de todo desplegado, como haría el Gestor CAE con «Expandir todas».</summary>
-    private static void ExpandirTodas(IRenderedComponent<MiTrabajoPagina> cut)
+    private static async Task ExpandirTodasAsync(IRenderedComponent<MiTrabajoPagina> cut)
     {
-        AbrirVista(cut);
+        await AbrirVistaAsync(cut);
         var boton = cut.FindAll(".mi-trabajo-plegar-todas").FirstOrDefault();
         var cabeceras = cut.FindAll(".mi-trabajo-grupo-cabecera");
         if (boton is null || cabeceras.Count == 0 || cabeceras.All(c => c.GetAttribute("aria-expanded") == "true")) return;
         // Con algún grupo desplegado el botón pliega todo (en cualquier cultura): primero pliega y después despliega.
-        if (cabeceras.Any(c => c.GetAttribute("aria-expanded") == "true")) cut.Find(".mi-trabajo-plegar-todas").Click();
-        cut.Find(".mi-trabajo-plegar-todas").Click();
+        if (cabeceras.Any(c => c.GetAttribute("aria-expanded") == "true")) await cut.Find(".mi-trabajo-plegar-todas").ClickAsync();
+        await cut.Find(".mi-trabajo-plegar-todas").ClickAsync();
     }
 
     private static IReadOnlyList<string> TitulosVisibles(IRenderedComponent<MiTrabajoPagina> cut) =>
         cut.FindAll(".mi-trabajo-fila-titulo").Select(e => e.TextContent).ToList();
 
     [Fact]
-    public void Llegar_con_sinAcceso_avisa_una_vez_de_que_ya_no_hay_acceso_al_Tenant()
+    public async Task Llegar_con_sinAcceso_avisa_una_vez_de_que_ya_no_hay_acceso_al_Tenant()
     {
         Services.AddSingleton<CaeManager.Application.Common.IAlertaOperativa>(new AlertaMudaMiTrabajo());
-        var cut = Renderizar(url: "mi-trabajo?sinAcceso=true", interactivo: true);
+        var cut = await RenderizarAsync(url: "mi-trabajo?sinAcceso=true", interactivo: true);
 
         var toasts = Services.GetRequiredService<ToastService>().Mensajes;
         toasts.Should().ContainSingle("llegar desde Desasignarme avisa de que el Tenant ya no es accesible")
@@ -381,10 +381,10 @@ public partial class MiTrabajoGen2Tests : BunitContext
     }
 
     [Fact]
-    public void Sin_sinAcceso_no_hay_aviso_de_acceso()
+    public async Task Sin_sinAcceso_no_hay_aviso_de_acceso()
     {
         Services.AddSingleton<CaeManager.Application.Common.IAlertaOperativa>(new AlertaMudaMiTrabajo());
-        Renderizar(interactivo: true);
+        await RenderizarAsync(interactivo: true);
 
         Services.GetRequiredService<ToastService>().Mensajes.Should().BeEmpty("control: la página sin el parámetro no avisa");
     }
@@ -399,9 +399,9 @@ public partial class MiTrabajoGen2Tests : BunitContext
     }
 
     [Fact]
-    public void Cada_accion_entra_por_POST_con_antiforgery_en_el_Tenant_de_su_fila_y_en_la_pantalla_exacta()
+    public async Task Cada_accion_entra_por_POST_con_antiforgery_en_el_Tenant_de_su_fila_y_en_la_pantalla_exacta()
     {
-        var cut = Renderizar();
+        var cut = await RenderizarAsync();
 
         var refri = Formulario(FilaDe(cut, "Reconocimiento médico"));
         refri.Should().Be(("/cuenta/cliente-activo", "post", TenantRefri.ToString(), $"/documentos?documentoId={DocumentoVencido}&{Vuelta}", "token-de-prueba"));
@@ -427,9 +427,9 @@ public partial class MiTrabajoGen2Tests : BunitContext
     ]);
 
     [Fact]
-    public void Una_fila_que_falta_ofrece_Pedir_que_entra_en_el_Tenant_de_su_fila_y_aterriza_en_la_cola_con_el_cajon_preseleccionado()
+    public async Task Una_fila_que_falta_ofrece_Pedir_que_entra_en_el_Tenant_de_su_fila_y_aterriza_en_la_cola_con_el_cajon_preseleccionado()
     {
-        var cut = Renderizar(CarteraConFaltante);
+        var cut = await RenderizarAsync(CarteraConFaltante);
 
         var fila = FilaDe(cut, "Falta Formación PRL");
         var pedir = fila.QuerySelector("form[data-accion-pedir]")!;
@@ -446,9 +446,9 @@ public partial class MiTrabajoGen2Tests : BunitContext
     }
 
     [Fact]
-    public void Solo_ofrece_Pedir_la_fila_de_lo_que_falta_con_Trabajador()
+    public async Task Solo_ofrece_Pedir_la_fila_de_lo_que_falta_con_Trabajador()
     {
-        var cut = Renderizar(CarteraConFaltante);
+        var cut = await RenderizarAsync(CarteraConFaltante);
 
         FilaDe(cut, "Reconocimiento médico").QuerySelectorAll("form[data-accion-pedir]").Should().BeEmpty("un vencido ya tiene su camino de renovación");
         FilaDe(cut, "Falta Seguro RC").QuerySelectorAll("form[data-accion-pedir]").Should().BeEmpty("sin Trabajador no hay a quién pedírselo desde la cola");
@@ -456,10 +456,10 @@ public partial class MiTrabajoGen2Tests : BunitContext
     }
 
     [Fact]
-    public void El_detalle_de_la_fila_que_falta_tambien_ofrece_Pedir()
+    public async Task El_detalle_de_la_fila_que_falta_tambien_ofrece_Pedir()
     {
-        var cut = Renderizar(CarteraConFaltante);
-        FilaDe(cut, "Falta Formación PRL").Click();
+        var cut = await RenderizarAsync(CarteraConFaltante);
+        await FilaDe(cut, "Falta Formación PRL").ClickAsync();
 
         var pedir = cut.Find(".mi-trabajo-detalle form[data-accion-pedir]");
         pedir.QuerySelector("input[name='returnUrl']")!.GetAttribute("value").Should().StartWith($"/bandeja?pedir={TrabajadorQueFalta}");
@@ -469,13 +469,13 @@ public partial class MiTrabajoGen2Tests : BunitContext
     [Theory]
     [InlineData("es-ES", "Reclamar")]
     [InlineData("ca-ES", "Reclamar")]
-    public void Pedir_sigue_la_cultura_de_la_interfaz(string cultura, string texto)
+    public async Task Pedir_sigue_la_cultura_de_la_interfaz(string cultura, string texto)
     {
         var (anterior, anteriorUi) = (CultureInfo.CurrentCulture, CultureInfo.CurrentUICulture);
         CultureInfo.CurrentCulture = CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(cultura);
         try
         {
-            var cut = Renderizar(CarteraConFaltante);
+            var cut = await RenderizarAsync(CarteraConFaltante);
 
             FilaDe(cut, "Falta Formación PRL").QuerySelector("form[data-accion-pedir] button")!.TextContent.Trim().Should().Be(texto);
         }
@@ -488,13 +488,13 @@ public partial class MiTrabajoGen2Tests : BunitContext
     [Theory]
     [InlineData("es-ES", "Reclama lo que falta de")]
     [InlineData("ca-ES", "Reclama el que falta de")]
-    public void El_titulo_de_Pedir_dice_a_donde_lleva_en_la_cultura_de_la_interfaz(string cultura, string inicio)
+    public async Task El_titulo_de_Pedir_dice_a_donde_lleva_en_la_cultura_de_la_interfaz(string cultura, string inicio)
     {
         var (anterior, anteriorUi) = (CultureInfo.CurrentCulture, CultureInfo.CurrentUICulture);
         CultureInfo.CurrentCulture = CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(cultura);
         try
         {
-            var cut = Renderizar(CarteraConFaltante);
+            var cut = await RenderizarAsync(CarteraConFaltante);
 
             FilaDe(cut, "Falta Formación PRL").QuerySelector("form[data-accion-pedir] button")!.GetAttribute("title").Should().StartWith(inicio).And.Contain("Refrielectric");
         }
@@ -507,14 +507,14 @@ public partial class MiTrabajoGen2Tests : BunitContext
     [Theory]
     [InlineData("es-ES", "Mi trabajo", "Todos", "1 de octubre de 2026")]
     [InlineData("ca-ES", "La meva feina", "Tots", "octubre de 2026")]
-    public void Los_textos_y_la_fecha_siguen_la_cultura_de_la_interfaz(string cultura, string titulo, string chipTodas, string fecha)
+    public async Task Los_textos_y_la_fecha_siguen_la_cultura_de_la_interfaz(string cultura, string titulo, string chipTodas, string fecha)
     {
         var (anterior, anteriorUi) = (CultureInfo.CurrentCulture, CultureInfo.CurrentUICulture);
         CultureInfo.CurrentCulture = CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(cultura);
         try
         {
-            var cut = Renderizar();
-            FilaDe(cut, "Reconocimiento médico").Click();
+            var cut = await RenderizarAsync();
+            await FilaDe(cut, "Reconocimiento médico").ClickAsync();
 
             cut.Find("h1").TextContent.Should().Contain(titulo);
             cut.Find(".mi-trabajo-chip").TextContent.Should().Contain(chipTodas);
@@ -559,24 +559,24 @@ public partial class MiTrabajoGen2Tests : BunitContext
     }
 
     [Fact]
-    public void La_fila_y_el_detalle_de_una_tarea_de_la_Empresa_propia_la_rotulan_Documentacion_de_empresa()
+    public async Task La_fila_y_el_detalle_de_una_tarea_de_la_Empresa_propia_la_rotulan_Documentacion_de_empresa()
     {
         var cartera = new MiTrabajoAgregadoDto(
         [
             Tenant(TenantRefri, "Refrielectric", esOrigen: false, [DeEmpresa("Refrielectric — Firma caducada", esPropia: true)]),
         ]);
-        var cut = Renderizar(() => cartera);
+        var cut = await RenderizarAsync(() => cartera);
 
         var fila = FilaDe(cut, "Seguro RC");
         fila.QuerySelector(".mi-trabajo-fila-sujeto")!.TextContent.Should().Be("· Documentación de empresa — Firma caducada");
-        fila.Click();
+        await fila.ClickAsync();
         cut.Find(".mi-trabajo-detalle-sujeto").TextContent.Should().Be("Documentación de empresa — Firma caducada");
     }
 
     [Fact]
-    public void RequisitoPendiente_de_otro_Tenant_aterriza_en_los_requisitos_de_su_Centro()
+    public async Task RequisitoPendiente_de_otro_Tenant_aterriza_en_los_requisitos_de_su_Centro()
     {
-        var cut = Renderizar();
+        var cut = await RenderizarAsync();
 
         var requisito = Formulario(FilaDe(cut, "Requisito del centro"));
 
@@ -585,9 +585,9 @@ public partial class MiTrabajoGen2Tests : BunitContext
     }
 
     [Fact]
-    public void El_Tenant_de_origen_del_Operador_CAE_no_aparece_en_ninguna_parte()
+    public async Task El_Tenant_de_origen_del_Operador_CAE_no_aparece_en_ninguna_parte()
     {
-        var cut = Renderizar();
+        var cut = await RenderizarAsync();
 
         TitulosVisibles(cut).Should().NotContain("Formación del origen");
         cut.FindAll(".mi-trabajo-grupo-nombre").Select(e => e.TextContent).Should().Equal("Refrielectric", "Laboratorios Dexter");
@@ -600,19 +600,19 @@ public partial class MiTrabajoGen2Tests : BunitContext
     }
 
     [Fact]
-    public void Ninguna_accion_manda_a_la_bandeja_de_un_Tenant_para_ver_su_cola_completa()
+    public async Task Ninguna_accion_manda_a_la_bandeja_de_un_Tenant_para_ver_su_cola_completa()
     {
-        var cut = Renderizar();
+        var cut = await RenderizarAsync();
 
         cut.Markup.Should().NotContain("cola completa", "contrato § 5: el resto de la cola se despliega aquí con «Ver»");
     }
 
     [Fact]
-    public void Una_busqueda_encuentra_lo_plegado_en_calendario_y_el_total_del_grupo_la_refleja()
+    public async Task Una_busqueda_encuentra_lo_plegado_en_calendario_y_el_total_del_grupo_la_refleja()
     {
-        var cut = Renderizar();
+        var cut = await RenderizarAsync();
 
-        cut.Find(".mi-trabajo-filtro").Input("EPI");
+        await cut.Find(".mi-trabajo-filtro").InputAsync("EPI");
 
         TitulosVisibles(cut).Should().Equal("EPI por vencer");
         cut.FindAll(".mi-trabajo-pliegue").Should().BeEmpty();
@@ -621,40 +621,40 @@ public partial class MiTrabajoGen2Tests : BunitContext
     }
 
     [Fact]
-    public void Una_busqueda_encuentra_lo_que_esta_en_un_Tenant_plegado()
+    public async Task Una_busqueda_encuentra_lo_que_esta_en_un_Tenant_plegado()
     {
-        var cut = Renderizar();
-        cut.FindAll(".mi-trabajo-grupo-cabecera-tenant").First(c => c.TextContent.Contains("Refrielectric")).Click();
+        var cut = await RenderizarAsync();
+        await cut.FindAll(".mi-trabajo-grupo-cabecera-tenant").First(c => c.TextContent.Contains("Refrielectric")).ClickAsync();
 
-        cut.Find(".mi-trabajo-filtro").Input("Lectura");
+        await cut.Find(".mi-trabajo-filtro").InputAsync("Lectura");
 
         TitulosVisibles(cut).Should().Equal("Lectura IA");
     }
 
     [Fact]
-    public void Proximo_y_seguimiento_se_pliegan_tras_el_resumen_de_calendario_hasta_abrirlo()
+    public async Task Proximo_y_seguimiento_se_pliegan_tras_el_resumen_de_calendario_hasta_abrirlo()
     {
-        var cut = Renderizar();
+        var cut = await RenderizarAsync();
 
         TitulosVisibles(cut).Should().NotContain(["EPI por vencer", "Enviado a plataforma"]);
         var pliegue = cut.Find(".mi-trabajo-pliegue");
         pliegue.TextContent.Should().Contain("2 vencimientos y envíos en calendario");
 
-        pliegue.Click();
+        await pliegue.ClickAsync();
 
         TitulosVisibles(cut).Should().Contain(["EPI por vencer", "Enviado a plataforma"]);
         cut.FindAll(".mi-trabajo-pliegue").Should().BeEmpty();
     }
 
     [Fact]
-    public void El_chip_Bloquea_centro_deja_solo_los_bloqueos_sin_chip_de_tipo_propio_y_los_recuentos_no_dependen_del_chip()
+    public async Task El_chip_Bloquea_centro_deja_solo_los_bloqueos_sin_chip_de_tipo_propio_y_los_recuentos_no_dependen_del_chip()
     {
-        var cut = Renderizar();
+        var cut = await RenderizarAsync();
 
         string Cuenta(string etiqueta) => cut.FindAll(".mi-trabajo-chip")
             .Single(c => c.TextContent.Trim().StartsWith(etiqueta)).QuerySelector(".mi-trabajo-chip-cuenta")!.TextContent;
 
-        cut.FindAll(".mi-trabajo-chip").Single(c => c.TextContent.Trim().StartsWith("Bloquea centro")).Click();
+        await cut.FindAll(".mi-trabajo-chip").Single(c => c.TextContent.Trim().StartsWith("Bloquea centro")).ClickAsync();
 
         TitulosVisibles(cut).Should().BeEquivalentTo("Requisito del centro", "Rechazado por la plataforma");
         (Cuenta("Todos"), Cuenta("Bloquea centro"), Cuenta("Gestiones"))
@@ -665,11 +665,11 @@ public partial class MiTrabajoGen2Tests : BunitContext
     }
 
     [Fact]
-    public void Elegir_un_Tenant_del_carril_filtra_la_cola_a_el()
+    public async Task Elegir_un_Tenant_del_carril_filtra_la_cola_a_el()
     {
-        var cut = Renderizar();
+        var cut = await RenderizarAsync();
 
-        cut.FindAll(".mi-trabajo-cartera-fila").Single(f => f.TextContent.Contains("Laboratorios Dexter")).Click();
+        await cut.FindAll(".mi-trabajo-cartera-fila").Single(f => f.TextContent.Contains("Laboratorios Dexter")).ClickAsync();
 
         TitulosVisibles(cut).Should().Equal("Rechazado por la plataforma");
         cut.FindAll(".mi-trabajo-grupo-nombre").Select(e => e.TextContent).Should().Equal("Laboratorios Dexter");
@@ -677,7 +677,7 @@ public partial class MiTrabajoGen2Tests : BunitContext
 
     /// <summary>Maqueta (decisión del 2026-11-06 para la demo del 10-11): al cargar se despliega el primer grupo; los demás quedan plegados.</summary>
     [Fact]
-    public void La_pantalla_carga_con_el_primer_grupo_desplegado_y_los_demas_plegados()
+    public async Task La_pantalla_carga_con_el_primer_grupo_desplegado_y_los_demas_plegados()
     {
         var cut = RenderizarPlegado();
 
@@ -688,13 +688,13 @@ public partial class MiTrabajoGen2Tests : BunitContext
         cabeceras.Skip(1).Should().OnlyContain(c => c.GetAttribute("aria-expanded") == "false");
         TitulosVisibles(cut).Should().NotBeEmpty("el primer grupo enseña su trabajo urgente")
             .And.NotContain("Rechazado por la plataforma", "las filas de una Empresa plegada no se pintan");
-        AbrirVista(cut);
+        await AbrirVistaAsync(cut);
         cut.Find(".mi-trabajo-plegar-todas").TextContent.Should().Be("Plegar todas", "hay un grupo desplegado");
     }
 
     /// <summary>El modo Severidad también carga con la primera cabecera desplegada, con cabeceras plegables y «Expandir/Plegar todas».</summary>
     [Fact]
-    public void El_modo_Severidad_carga_con_la_primera_cabecera_desplegada_y_se_despliegan_una_a_una_o_todas()
+    public async Task El_modo_Severidad_carga_con_la_primera_cabecera_desplegada_y_se_despliegan_una_a_una_o_todas()
     {
         var cut = RenderizarPlegado(url: "mi-trabajo?agrupar=severidad");
 
@@ -705,46 +705,46 @@ public partial class MiTrabajoGen2Tests : BunitContext
         TitulosVisibles(cut).Should().NotBeEmpty();
         cut.Find(".mi-trabajo-plegar-todas").TextContent.Should().Be("Plegar todas");
 
-        cabeceras[1].Click();
+        await cabeceras[1].ClickAsync();
 
         var tras = cut.FindAll(".mi-trabajo-grupo-cabecera-severidad");
         tras[0].GetAttribute("aria-expanded").Should().Be("true");
         tras[1].GetAttribute("aria-expanded").Should().Be("true");
         tras.Skip(2).Should().OnlyContain(c => c.GetAttribute("aria-expanded") == "false", "abrir una no abre las demás");
 
-        cut.Find(".mi-trabajo-plegar-todas").Click();
+        await cut.Find(".mi-trabajo-plegar-todas").ClickAsync();
         cut.Find(".mi-trabajo-plegar-todas").TextContent.Should().Be("Expandir todas", "con unas abiertas y otras plegadas el botón pliega todo");
         cut.FindAll(".mi-trabajo-grupo-cabecera-severidad").Should().OnlyContain(c => c.GetAttribute("aria-expanded") == "false");
 
-        cut.Find(".mi-trabajo-plegar-todas").Click();
+        await cut.Find(".mi-trabajo-plegar-todas").ClickAsync();
         cut.FindAll(".mi-trabajo-grupo-cabecera-severidad").Should().OnlyContain(c => c.GetAttribute("aria-expanded") == "true");
 
-        cut.Find(".mi-trabajo-volver-plegar").Click();
+        await cut.Find(".mi-trabajo-volver-plegar").ClickAsync();
         cut.FindAll(".mi-trabajo-grupo-cabecera-severidad").Should().OnlyContain(c => c.GetAttribute("aria-expanded") == "false");
         cut.FindAll(".mi-trabajo-volver-plegar").Should().BeEmpty();
     }
 
     [Fact]
-    public void Expandir_todas_despliega_todo_y_cambia_su_rotulo_y_Volver_a_plegar_deja_todo_plegado()
+    public async Task Expandir_todas_despliega_todo_y_cambia_su_rotulo_y_Volver_a_plegar_deja_todo_plegado()
     {
         var cut = RenderizarPlegado();
-        AbrirVista(cut);
+        await AbrirVistaAsync(cut);
         cut.FindAll(".mi-trabajo-volver-plegar").Should().ContainSingle("el primer grupo está desplegado y se puede volver a plegar");
         cut.Find(".mi-trabajo-plegar-todas").TextContent.Should().Be("Plegar todas");
 
-        cut.Find(".mi-trabajo-plegar-todas").Click();
+        await cut.Find(".mi-trabajo-plegar-todas").ClickAsync();
 
         cut.FindAll(".mi-trabajo-grupo-cabecera-tenant").Should().OnlyContain(c => c.GetAttribute("aria-expanded") == "false");
         cut.Find(".mi-trabajo-plegar-todas").TextContent.Should().Be("Expandir todas");
         TitulosVisibles(cut).Should().BeEmpty();
 
-        cut.Find(".mi-trabajo-plegar-todas").Click();
+        await cut.Find(".mi-trabajo-plegar-todas").ClickAsync();
 
         cut.FindAll(".mi-trabajo-grupo-cabecera-tenant").Should().OnlyContain(c => c.GetAttribute("aria-expanded") == "true");
         cut.Find(".mi-trabajo-plegar-todas").TextContent.Should().Be("Plegar todas");
         TitulosVisibles(cut).Should().NotBeEmpty();
 
-        cut.Find(".mi-trabajo-volver-plegar").Click();
+        await cut.Find(".mi-trabajo-volver-plegar").ClickAsync();
 
         cut.FindAll(".mi-trabajo-grupo-cabecera-tenant").Should().OnlyContain(c => c.GetAttribute("aria-expanded") == "false");
         cut.Find(".mi-trabajo-plegar-todas").TextContent.Should().Be("Expandir todas");
@@ -752,11 +752,11 @@ public partial class MiTrabajoGen2Tests : BunitContext
     }
 
     [Fact]
-    public void El_primer_grupo_desplegado_de_partida_se_puede_plegar_y_no_se_vuelve_a_abrir_al_repintar()
+    public async Task El_primer_grupo_desplegado_de_partida_se_puede_plegar_y_no_se_vuelve_a_abrir_al_repintar()
     {
         var cut = RenderizarPlegado();
 
-        cut.FindAll(".mi-trabajo-grupo-cabecera-tenant")[0].Click();
+        await cut.FindAll(".mi-trabajo-grupo-cabecera-tenant")[0].ClickAsync();
         cut.Render();
 
         cut.FindAll(".mi-trabajo-grupo-cabecera-tenant").Should().OnlyContain(c => c.GetAttribute("aria-expanded") == "false");
@@ -768,16 +768,16 @@ public partial class MiTrabajoGen2Tests : BunitContext
     /// Gestor CAE lo plegó, la recarga no se lo vuelve a abrir.
     /// </summary>
     [Fact]
-    public void Reintentar_la_consulta_no_vuelve_a_abrir_el_primer_grupo_que_el_Gestor_CAE_plego()
+    public async Task Reintentar_la_consulta_no_vuelve_a_abrir_el_primer_grupo_que_el_Gestor_CAE_plego()
     {
         var cartera = Cartera();
         var cut = RenderizarPlegado(() => new MiTrabajoAgregadoDto(cartera.Tenants, [new TenantNoConsultadoDto(Guid.NewGuid(), "Otra Empresa", false)]));
         cut.FindAll(".mi-trabajo-grupo-cabecera-tenant")[0].GetAttribute("aria-expanded").Should().Be("true");
 
-        cut.FindAll(".mi-trabajo-grupo-cabecera-tenant")[0].Click();
+        await cut.FindAll(".mi-trabajo-grupo-cabecera-tenant")[0].ClickAsync();
         cut.FindAll(".mi-trabajo-grupo-cabecera-tenant").Should().OnlyContain(c => c.GetAttribute("aria-expanded") == "false");
 
-        cut.Find(".mi-trabajo-cartera-incompleta button").Click();
+        await cut.Find(".mi-trabajo-cartera-incompleta button").ClickAsync();
 
         cut.WaitForAssertion(() => cut.FindAll(".mi-trabajo-grupo-cabecera-tenant").Should().NotBeEmpty());
         cut.FindAll(".mi-trabajo-grupo-cabecera-tenant").Should().OnlyContain(c => c.GetAttribute("aria-expanded") == "false");
@@ -789,10 +789,10 @@ public partial class MiTrabajoGen2Tests : BunitContext
     /// primer grupo desplegado aunque la anterior terminara con otro Tenant desplegado.
     /// </summary>
     [Fact]
-    public void Lo_desplegado_en_una_visita_no_se_restaura_en_la_siguiente()
+    public async Task Lo_desplegado_en_una_visita_no_se_restaura_en_la_siguiente()
     {
         var cut = RenderizarPlegado();
-        cut.FindAll(".mi-trabajo-grupo-cabecera-tenant").First(c => c.TextContent.Contains("Laboratorios Dexter")).Click();
+        await cut.FindAll(".mi-trabajo-grupo-cabecera-tenant").First(c => c.TextContent.Contains("Laboratorios Dexter")).ClickAsync();
         cut.FindAll(".mi-trabajo-grupo-cabecera-tenant").First(c => c.TextContent.Contains("Laboratorios Dexter"))
             .GetAttribute("aria-expanded").Should().Be("true", "durante la visita se puede desplegar");
         TitulosVisibles(cut).Should().Contain("Rechazado por la plataforma");
@@ -809,11 +809,11 @@ public partial class MiTrabajoGen2Tests : BunitContext
     }
 
     [Fact]
-    public void Plegar_la_cabecera_de_un_Tenant_esconde_sus_filas_y_resume_lo_que_tiene()
+    public async Task Plegar_la_cabecera_de_un_Tenant_esconde_sus_filas_y_resume_lo_que_tiene()
     {
-        var cut = Renderizar();
+        var cut = await RenderizarAsync();
 
-        cut.FindAll(".mi-trabajo-grupo-cabecera-tenant").First(c => c.TextContent.Contains("Refrielectric")).Click();
+        await cut.FindAll(".mi-trabajo-grupo-cabecera-tenant").First(c => c.TextContent.Contains("Refrielectric")).ClickAsync();
 
         TitulosVisibles(cut).Should().Equal("Rechazado por la plataforma");
         cut.Find(".mi-trabajo-grupo-resumen").TextContent.Should().Be("2 bloqueos · 1 por actuar · 2 en calendario");
@@ -821,9 +821,9 @@ public partial class MiTrabajoGen2Tests : BunitContext
 
     /// <summary>Maqueta: «Ordenar por [Impacto]» arriba a la derecha, en la cabecera; Cliente se conserva como segunda opción.</summary>
     [Fact]
-    public void Ordenar_por_esta_en_la_cabecera_con_Impacto_y_Cliente_y_ya_no_en_la_barra_de_la_cola()
+    public async Task Ordenar_por_esta_en_la_cabecera_con_Impacto_y_Cliente_y_ya_no_en_la_barra_de_la_cola()
     {
-        var cut = Renderizar();
+        var cut = await RenderizarAsync();
 
         var selector = cut.Find("select[aria-label='Ordenar por']");
         selector.Closest(".cabecera-pagina").Should().NotBeNull("la maqueta lo pone arriba a la derecha, con el título");
@@ -835,17 +835,17 @@ public partial class MiTrabajoGen2Tests : BunitContext
     }
 
     [Fact]
-    public void Ordenar_por_Cliente_agrupa_las_filas_de_cada_Empresa_por_Cliente_y_Impacto_lo_deshace()
+    public async Task Ordenar_por_Cliente_agrupa_las_filas_de_cada_Empresa_por_Cliente_y_Impacto_lo_deshace()
     {
-        var cut = Renderizar();
+        var cut = await RenderizarAsync();
         cut.FindAll(".mi-trabajo-subcabecera").Should().BeEmpty("por Impacto no hay subcabecera de Cliente");
 
-        cut.Find("select[aria-label='Ordenar por']").Change("Cliente");
+        await cut.Find("select[aria-label='Ordenar por']").ChangeAsync("Cliente");
 
         cut.FindAll(".mi-trabajo-subcabecera").Should().NotBeEmpty("por Cliente cada Empresa enseña la subcabecera de su Cliente");
         cut.Find("select[aria-label='Ordenar por']").QuerySelector("option[selected]")!.TextContent.Trim().Should().Be("Cliente");
 
-        cut.Find("select[aria-label='Ordenar por']").Change("Prioridad");
+        await cut.Find("select[aria-label='Ordenar por']").ChangeAsync("Prioridad");
 
         cut.FindAll(".mi-trabajo-subcabecera").Should().BeEmpty();
     }
@@ -865,11 +865,11 @@ public partial class MiTrabajoGen2Tests : BunitContext
 
     /// <summary>Retro: lo que la pantalla tenía en main y ahora vive tras «Vista y filtros» sigue ahí y funciona.</summary>
     [Fact]
-    public void Vista_y_filtros_conserva_Empresa_Agrupar_por_el_filtro_de_la_cola_y_Expandir_todas()
+    public async Task Vista_y_filtros_conserva_Empresa_Agrupar_por_el_filtro_de_la_cola_y_Expandir_todas()
     {
         var cut = RenderizarPlegado();
 
-        cut.Find(".mi-trabajo-vista-alternar").Click();
+        await cut.Find(".mi-trabajo-vista-alternar").ClickAsync();
 
         cut.Find(".mi-trabajo-vista-alternar").GetAttribute("aria-expanded").Should().Be("true");
         var panel = cut.Find("#mi-trabajo-vista");
@@ -880,7 +880,7 @@ public partial class MiTrabajoGen2Tests : BunitContext
         panel.QuerySelector(".mi-trabajo-plegar-todas").Should().NotBeNull();
         cut.FindAll(".mi-trabajo-cartera-fila").Should().HaveCountGreaterThan(1, "Toda mi cartera y cada Empresa");
 
-        panel.QuerySelectorAll("[role=group][aria-label='Agrupar por'] button")[1].Click();
+        await panel.QuerySelectorAll("[role=group][aria-label='Agrupar por'] button")[1].ClickAsync();
 
         cut.FindAll(".mi-trabajo-grupo-cabecera-severidad").Should().NotBeEmpty("Agrupar por Severidad sigue funcionando desde el panel");
         cut.FindAll(".mi-trabajo-grupo-cabecera-tenant").Should().BeEmpty();
@@ -898,39 +898,39 @@ public partial class MiTrabajoGen2Tests : BunitContext
     }
 
     [Fact]
-    public void Con_Vista_y_filtros_plegada_el_boton_cuenta_las_opciones_activas()
+    public async Task Con_Vista_y_filtros_plegada_el_boton_cuenta_las_opciones_activas()
     {
         var cut = RenderizarPlegado();
-        cut.Find(".mi-trabajo-vista-alternar").Click();
-        cut.FindAll("[role=group][aria-label='Agrupar por'] button")[1].Click();
-        cut.Find("input.mi-trabajo-filtro").Input("Rechazado");
+        await cut.Find(".mi-trabajo-vista-alternar").ClickAsync();
+        await cut.FindAll("[role=group][aria-label='Agrupar por'] button")[1].ClickAsync();
+        await cut.Find("input.mi-trabajo-filtro").InputAsync("Rechazado");
 
-        cut.Find(".mi-trabajo-vista-alternar").Click();
+        await cut.Find(".mi-trabajo-vista-alternar").ClickAsync();
 
         cut.Find(".mi-trabajo-vista-alternar").GetAttribute("aria-expanded").Should().Be("false");
         cut.Find(".mi-trabajo-vista-activos").TextContent.Should().Be("2", "agrupación y búsqueda activas");
     }
 
     [Fact]
-    public void Un_cambio_de_tipo_u_orden_no_reabre_Vista_y_filtros_que_el_Gestor_CAE_plego()
+    public async Task Un_cambio_de_tipo_u_orden_no_reabre_Vista_y_filtros_que_el_Gestor_CAE_plego()
     {
         var cut = RenderizarPlegado();
-        cut.Find(".mi-trabajo-vista-alternar").Click();
-        cut.Find("input.mi-trabajo-filtro").Input("Rechazado");
-        cut.Find(".mi-trabajo-vista-alternar").Click();
+        await cut.Find(".mi-trabajo-vista-alternar").ClickAsync();
+        await cut.Find("input.mi-trabajo-filtro").InputAsync("Rechazado");
+        await cut.Find(".mi-trabajo-vista-alternar").ClickAsync();
 
-        cut.FindAll(".mi-trabajo-chip").Single(c => c.TextContent.Trim().StartsWith("Bloquea centro")).Click();
-        cut.Find("select.mi-trabajo-ordenar-select").Change(nameof(OrdenMiTrabajo.Cliente));
+        await cut.FindAll(".mi-trabajo-chip").Single(c => c.TextContent.Trim().StartsWith("Bloquea centro")).ClickAsync();
+        await cut.Find("select.mi-trabajo-ordenar-select").ChangeAsync(nameof(OrdenMiTrabajo.Cliente));
 
         cut.Find(".mi-trabajo-vista-alternar").GetAttribute("aria-expanded").Should().Be("false");
         cut.Find(".mi-trabajo-vista-activos").TextContent.Should().Be("1");
     }
     [Fact]
-    public void Abrir_una_fila_pinta_el_detalle_con_Tenant_y_Cliente_empresarial_separados_y_rotulados_segun_el_contrato()
+    public async Task Abrir_una_fila_pinta_el_detalle_con_Tenant_y_Cliente_empresarial_separados_y_rotulados_segun_el_contrato()
     {
-        var cut = Renderizar();
+        var cut = await RenderizarAsync();
 
-        FilaDe(cut, "Rechazado por la plataforma").Click();
+        await FilaDe(cut, "Rechazado por la plataforma").ClickAsync();
 
         // Contrato § 14: en pantalla el Tenant propietario es «Empresa» y el
         // Cliente empresarial es «Cliente empresarial»; nunca comparten rótulo.
@@ -941,7 +941,7 @@ public partial class MiTrabajoGen2Tests : BunitContext
     }
 
     [Fact]
-    public void El_detalle_muestra_el_Centro_de_la_tarea_tras_la_Empresa_solo_si_el_item_lo_trae()
+    public async Task El_detalle_muestra_el_Centro_de_la_tarea_tras_la_Empresa_solo_si_el_item_lo_trae()
     {
         // Maqueta Flujos 11, «Detalle de la tarea»: Empresa, Centro y después Cliente.
         var datos = new MiTrabajoAgregadoDto([Tenant(TenantRefri, "Refrielectric", false,
@@ -949,21 +949,21 @@ public partial class MiTrabajoGen2Tests : BunitContext
             Item("c1", TipoItemBandeja.Vencido, "Aptitud con Centro", "Cervezas Duff Ibérica", documentoId: DocumentoVencido) with { CentroNombre = "Sede Sevilla" },
             Item("c2", TipoItemBandeja.Vencido, "Aptitud sin Centro", "Cervezas Duff Ibérica", documentoId: DocumentoVencido),
         ])]);
-        var cut = Renderizar(() => datos);
+        var cut = await RenderizarAsync(() => datos);
 
-        FilaDe(cut, "Aptitud con Centro").Click();
+        await FilaDe(cut, "Aptitud con Centro").ClickAsync();
         var detalle = cut.Find(".mi-trabajo-detalle");
         detalle.QuerySelectorAll("dt").Select(d => d.TextContent).Should().Equal("Empresa", "Centro", "Cliente");
         detalle.QuerySelectorAll("dd").Select(d => d.TextContent).Should().Equal("Refrielectric", "Sede Sevilla", "Cervezas Duff Ibérica");
 
-        FilaDe(cut, "Aptitud sin Centro").Click();
+        await FilaDe(cut, "Aptitud sin Centro").ClickAsync();
         cut.Find(".mi-trabajo-detalle").QuerySelectorAll("dt").Select(d => d.TextContent).Should().Equal("Empresa", "Cliente");
     }
 
     [Fact]
-    public void Sin_tarea_abierta_el_detalle_no_reserva_columna_y_con_tarea_abierta_si()
+    public async Task Sin_tarea_abierta_el_detalle_no_reserva_columna_y_con_tarea_abierta_si()
     {
-        var cut = Renderizar();
+        var cut = await RenderizarAsync();
 
         // Sin tarea abierta: ni panel ni tarjeta «Ninguna tarea abierta»; la
         // rejilla lleva el modificador de dos columnas y la cola gana el ancho.
@@ -972,25 +972,25 @@ public partial class MiTrabajoGen2Tests : BunitContext
         cut.Find(".mi-trabajo-paneles").ClassList.Should().Contain("mi-trabajo-paneles-sin-detalle");
 
         // Con tarea abierta: el panel existe, con nombre accesible, y la rejilla vuelve a tres columnas.
-        FilaDe(cut, "Rechazado por la plataforma").Click();
+        await FilaDe(cut, "Rechazado por la plataforma").ClickAsync();
 
         cut.Find(".mi-trabajo-detalle").GetAttribute("aria-label").Should().Be("Detalle de la tarea");
         cut.Find(".mi-trabajo-paneles").ClassList.Should().NotContain("mi-trabajo-paneles-sin-detalle");
 
         // Cerrarla lo contrae de nuevo.
-        cut.FindAll(".mi-trabajo-detalle button").Single(b => b.TextContent.Trim() == "Cerrar detalle").Click();
+        await cut.FindAll(".mi-trabajo-detalle button").Single(b => b.TextContent.Trim() == "Cerrar detalle").ClickAsync();
 
         cut.FindAll(".mi-trabajo-detalle").Should().BeEmpty();
         cut.Find(".mi-trabajo-paneles").ClassList.Should().Contain("mi-trabajo-paneles-sin-detalle");
     }
 
     [Fact]
-    public void Agrupar_por_severidad_pone_el_Tenant_en_el_contexto_de_cada_fila()
+    public async Task Agrupar_por_severidad_pone_el_Tenant_en_el_contexto_de_cada_fila()
     {
-        var cut = Renderizar();
+        var cut = await RenderizarAsync();
 
-        cut.FindAll(".mi-trabajo-pestana").Single(b => b.TextContent == "Severidad").Click();
-        ExpandirTodas(cut);
+        await cut.FindAll(".mi-trabajo-pestana").Single(b => b.TextContent == "Severidad").ClickAsync();
+        await ExpandirTodasAsync(cut);
 
         cut.FindAll(".mi-trabajo-grupo-nombre").Select(e => e.TextContent).Should().Equal("Bloqueo", "Requiere actuación", "Por vencer", "Seguimiento");
         FilaDe(cut, "Rechazado por la plataforma").QuerySelector(".mi-trabajo-fila-contexto")!.TextContent
@@ -998,19 +998,19 @@ public partial class MiTrabajoGen2Tests : BunitContext
     }
 
     [Fact]
-    public void Si_la_consulta_falla_ofrece_reintentar()
+    public async Task Si_la_consulta_falla_ofrece_reintentar()
     {
         var registro = Services.CapturarRegistroM9<MiTrabajoPagina>();
-        var cut = Renderizar(() => throw new InvalidOperationException(ComprobacionDeRegistroM9.CorreoDePrueba));
+        var cut = await RenderizarAsync(() => throw new InvalidOperationException(ComprobacionDeRegistroM9.CorreoDePrueba));
 
         cut.Markup.Should().Contain("No pudimos cargar tu trabajo");
         registro.ComprobarDiagnostico(LogLevel.Error, typeof(InvalidOperationException), "Mi trabajo no pudo cargar la vista agregada.");
     }
 
     [Fact]
-    public void Sin_trabajo_en_la_cartera_dice_que_esta_al_dia()
+    public async Task Sin_trabajo_en_la_cartera_dice_que_esta_al_dia()
     {
-        var cut = Renderizar(() => new MiTrabajoAgregadoDto([Tenant(TenantRefri, "Refrielectric", false, [])]));
+        var cut = await RenderizarAsync(() => new MiTrabajoAgregadoDto([Tenant(TenantRefri, "Refrielectric", false, [])]));
 
         cut.Markup.Should().Contain("La cola está vacía");
         cut.Markup.Should().NotContain("No tienes empresas asignadas").And.NotContain("Sin empresas asignadas");
@@ -1023,9 +1023,9 @@ public partial class MiTrabajoGen2Tests : BunitContext
     // afirmaría un cumplimiento que nadie ha mirado.
 
     [Fact]
-    public void Con_alcance_cero_en_toda_la_cartera_no_dice_al_dia_sino_que_falta_la_Asignacion_de_Cartera()
+    public async Task Con_alcance_cero_en_toda_la_cartera_no_dice_al_dia_sino_que_falta_la_Asignacion_de_Cartera()
     {
-        var cut = Renderizar(() => new MiTrabajoAgregadoDto(
+        var cut = await RenderizarAsync(() => new MiTrabajoAgregadoDto(
         [
             Tenant(TenantOrigen, "ArcoSPA", esOrigen: true, []),
             Tenant(TenantRefri, "Refrielectric", false, [], alcanceCero: true),
@@ -1043,9 +1043,9 @@ public partial class MiTrabajoGen2Tests : BunitContext
     // D-15 (residuo): al propio Coordinador CAE no se le dice «pídele una a tu Coordinador CAE»,
     // ni en la cartera entera ni con una Empresa filtrada.
     [Fact]
-    public void Al_Coordinador_CAE_sin_alcance_no_se_le_remite_a_su_propio_rol()
+    public async Task Al_Coordinador_CAE_sin_alcance_no_se_le_remite_a_su_propio_rol()
     {
-        var cut = Renderizar(() => new MiTrabajoAgregadoDto([Tenant(TenantOrigen, "ArcoSPA", esOrigen: true, [])]),
+        var cut = await RenderizarAsync(() => new MiTrabajoAgregadoDto([Tenant(TenantOrigen, "ArcoSPA", esOrigen: true, [])]),
             rol: CaeManager.Infrastructure.Identity.Roles.CoordinadorCae);
 
         var vacio = cut.Find(".mi-trabajo-cola").TextContent;
@@ -1054,24 +1054,24 @@ public partial class MiTrabajoGen2Tests : BunitContext
     }
 
     [Fact]
-    public void Al_Coordinador_CAE_con_una_Empresa_filtrada_sin_alcance_tampoco_se_le_remite_a_su_propio_rol()
+    public async Task Al_Coordinador_CAE_con_una_Empresa_filtrada_sin_alcance_tampoco_se_le_remite_a_su_propio_rol()
     {
-        var cut = Renderizar(() => new MiTrabajoAgregadoDto(
+        var cut = await RenderizarAsync(() => new MiTrabajoAgregadoDto(
         [
             Tenant(TenantOrigen, "ArcoSPA", esOrigen: true, []),
             Tenant(TenantRefri, "Refrielectric", false, [], alcanceCero: true),
         ]), rol: CaeManager.Infrastructure.Identity.Roles.CoordinadorCae);
 
-        cut.FindAll(".mi-trabajo-cartera-fila").Single(f => f.TextContent.Contains("Refrielectric")).Click();
+        await cut.FindAll(".mi-trabajo-cartera-fila").Single(f => f.TextContent.Contains("Refrielectric")).ClickAsync();
 
         var vacio = cut.Find(".mi-trabajo-cola").TextContent;
         vacio.Should().Contain("Refrielectric").And.Contain("Gestores CAE de tu equipo").And.NotContain("Pídele una").And.NotContain("Pide a tu");
     }
 
     [Fact]
-    public void Al_Gestor_CAE_sin_alcance_se_le_sigue_remitiendo_a_su_Coordinador_CAE()
+    public async Task Al_Gestor_CAE_sin_alcance_se_le_sigue_remitiendo_a_su_Coordinador_CAE()
     {
-        var cut = Renderizar(() => new MiTrabajoAgregadoDto([Tenant(TenantOrigen, "ArcoSPA", esOrigen: true, [])]),
+        var cut = await RenderizarAsync(() => new MiTrabajoAgregadoDto([Tenant(TenantOrigen, "ArcoSPA", esOrigen: true, [])]),
             rol: CaeManager.Infrastructure.Identity.Roles.GestorCae);
 
         cut.Find(".mi-trabajo-cola").TextContent.Should().Contain("Pídele una a tu Coordinador CAE");
@@ -1079,18 +1079,18 @@ public partial class MiTrabajoGen2Tests : BunitContext
     }
 
     [Fact]
-    public void Sin_ninguna_Empresa_en_cartera_tampoco_dice_al_dia()
+    public async Task Sin_ninguna_Empresa_en_cartera_tampoco_dice_al_dia()
     {
-        var cut = Renderizar(() => new MiTrabajoAgregadoDto([Tenant(TenantOrigen, "ArcoSPA", esOrigen: true, [])]));
+        var cut = await RenderizarAsync(() => new MiTrabajoAgregadoDto([Tenant(TenantOrigen, "ArcoSPA", esOrigen: true, [])]));
 
         cut.Find(".mi-trabajo-cola").TextContent.Should().Contain("No tienes empresas asignadas");
         cut.Markup.Should().NotContain("La cola está vacía");
     }
 
     [Fact]
-    public void Con_alguna_Empresa_con_alcance_y_sin_pendientes_la_cartera_si_esta_al_dia()
+    public async Task Con_alguna_Empresa_con_alcance_y_sin_pendientes_la_cartera_si_esta_al_dia()
     {
-        var cut = Renderizar(() => new MiTrabajoAgregadoDto(
+        var cut = await RenderizarAsync(() => new MiTrabajoAgregadoDto(
         [
             Tenant(TenantRefri, "Refrielectric", false, []),
             Tenant(TenantDexter, "Laboratorios Dexter", false, [], alcanceCero: true),
@@ -1101,9 +1101,9 @@ public partial class MiTrabajoGen2Tests : BunitContext
     }
 
     [Fact]
-    public void Con_pendientes_en_cartera_muestra_la_cola_y_ningun_estado_vacio()
+    public async Task Con_pendientes_en_cartera_muestra_la_cola_y_ningun_estado_vacio()
     {
-        var cut = Renderizar(() => new MiTrabajoAgregadoDto(
+        var cut = await RenderizarAsync(() => new MiTrabajoAgregadoDto(
         [
             Tenant(TenantRefri, "Refrielectric", false, [Item("r1", TipoItemBandeja.Vencido, "Reconocimiento médico", "Transportes Planet Express")]),
             Tenant(TenantDexter, "Laboratorios Dexter", false, [], alcanceCero: true),
@@ -1114,24 +1114,24 @@ public partial class MiTrabajoGen2Tests : BunitContext
     }
 
     [Fact]
-    public void Al_elegir_una_Empresa_sin_alcance_dice_que_falta_su_Asignacion_de_Cartera()
+    public async Task Al_elegir_una_Empresa_sin_alcance_dice_que_falta_su_Asignacion_de_Cartera()
     {
-        var cut = Renderizar(() => new MiTrabajoAgregadoDto(
+        var cut = await RenderizarAsync(() => new MiTrabajoAgregadoDto(
         [
             Tenant(TenantRefri, "Refrielectric", false, []),
             Tenant(TenantDexter, "Laboratorios Dexter", false, [], alcanceCero: true),
         ]));
 
-        cut.FindAll(".mi-trabajo-cartera-fila").Single(f => f.TextContent.Contains("Laboratorios Dexter")).Click();
+        await cut.FindAll(".mi-trabajo-cartera-fila").Single(f => f.TextContent.Contains("Laboratorios Dexter")).ClickAsync();
 
         cut.Find(".mi-trabajo-cola").TextContent.Should().Contain("Laboratorios Dexter, sin empresas asignadas");
         cut.Markup.Should().NotContain("Laboratorios Dexter, al día");
     }
 
     [Fact]
-    public void Con_alcance_cero_un_Gestor_CAE_puede_pedir_la_incorporacion_desde_el_estado_vacio()
+    public async Task Con_alcance_cero_un_Gestor_CAE_puede_pedir_la_incorporacion_desde_el_estado_vacio()
     {
-        var cut = Renderizar(
+        var cut = await RenderizarAsync(
             () => new MiTrabajoAgregadoDto([Tenant(TenantRefri, "Refrielectric", false, [], alcanceCero: true)]),
             () => Candidatos(CandidatoCatering));
 
@@ -1140,12 +1140,12 @@ public partial class MiTrabajoGen2Tests : BunitContext
     }
 
     [Fact]
-    public void Un_chip_de_tipo_sin_coincidencias_no_se_confunde_con_una_cartera_al_dia()
+    public async Task Un_chip_de_tipo_sin_coincidencias_no_se_confunde_con_una_cartera_al_dia()
     {
-        var cut = Renderizar(() => new MiTrabajoAgregadoDto(
+        var cut = await RenderizarAsync(() => new MiTrabajoAgregadoDto(
             [Tenant(TenantRefri, "Refrielectric", false, [Item("r1", TipoItemBandeja.Vencido, "Reconocimiento médico", "Transportes Planet Express")])]));
 
-        cut.FindAll(".mi-trabajo-chip").Single(c => c.TextContent.Trim().StartsWith("Detecciones")).Click();
+        await cut.FindAll(".mi-trabajo-chip").Single(c => c.TextContent.Trim().StartsWith("Detecciones")).ClickAsync();
 
         cut.Markup.Should().Contain("Nada con este filtro").And.NotContain("La cola está vacía");
     }
@@ -1156,9 +1156,9 @@ public partial class MiTrabajoGen2Tests : BunitContext
     /// la que falló; nunca se la da por «sin empresas asignadas» ni al día.
     /// </summary>
     [Fact]
-    public void Si_una_Empresa_de_la_cartera_no_se_pudo_consultar_se_pinta_el_resto_y_se_nombra_la_que_fallo()
+    public async Task Si_una_Empresa_de_la_cartera_no_se_pudo_consultar_se_pinta_el_resto_y_se_nombra_la_que_fallo()
     {
-        var cut = Renderizar(() => new MiTrabajoAgregadoDto(
+        var cut = await RenderizarAsync(() => new MiTrabajoAgregadoDto(
             [Tenant(TenantRefri, "Refrielectric", false, [Item("r1", TipoItemBandeja.Vencido, "Reconocimiento médico", "Transportes Planet Express")])],
             [new TenantNoConsultadoDto(Guid.NewGuid(), "Laboratorios Dexter", EsOrigen: false)]));
 
@@ -1169,9 +1169,9 @@ public partial class MiTrabajoGen2Tests : BunitContext
     }
 
     [Fact]
-    public void Si_no_se_pudo_consultar_ninguna_Empresa_de_la_cartera_no_se_dice_que_no_hay_nada_que_vigilar()
+    public async Task Si_no_se_pudo_consultar_ninguna_Empresa_de_la_cartera_no_se_dice_que_no_hay_nada_que_vigilar()
     {
-        var cut = Renderizar(() => new MiTrabajoAgregadoDto(
+        var cut = await RenderizarAsync(() => new MiTrabajoAgregadoDto(
             [], [new TenantNoConsultadoDto(Guid.NewGuid(), "Laboratorios Dexter", EsOrigen: false)]));
 
         cut.Find(".mi-trabajo-cartera-incompleta").TextContent.Should().Contain("Laboratorios Dexter");
@@ -1181,9 +1181,9 @@ public partial class MiTrabajoGen2Tests : BunitContext
     }
 
     [Fact]
-    public void Si_el_que_falla_es_el_Tenant_de_origen_la_cartera_no_esta_incompleta()
+    public async Task Si_el_que_falla_es_el_Tenant_de_origen_la_cartera_no_esta_incompleta()
     {
-        var cut = Renderizar(() => new MiTrabajoAgregadoDto(
+        var cut = await RenderizarAsync(() => new MiTrabajoAgregadoDto(
             [Tenant(TenantRefri, "Refrielectric", false, [])],
             [new TenantNoConsultadoDto(TenantOrigen, "ArcoSPA", EsOrigen: true)]));
 
@@ -1191,10 +1191,10 @@ public partial class MiTrabajoGen2Tests : BunitContext
     }
 
     [Fact]
-    public void La_pantalla_nunca_dice_tenant_al_usuario()
+    public async Task La_pantalla_nunca_dice_tenant_al_usuario()
     {
-        var cut = Renderizar();
-        FilaDe(cut, "Reconocimiento médico").Click();
+        var cut = await RenderizarAsync();
+        await FilaDe(cut, "Reconocimiento médico").ClickAsync();
 
         cut.Find(".contenedor-pagina").TextContent.Should().NotContainEquivalentOf("tenant");
     }
@@ -1209,14 +1209,14 @@ public partial class MiTrabajoGen2Tests : BunitContext
         cut.FindAll(".cabecera-pagina button").Select(b => b.TextContent.Trim()).ToList();
 
     [Fact]
-    public void Con_candidatos_la_cabecera_ofrece_anadir_a_mi_cartera_y_abre_el_dialogo_de_solicitud()
+    public async Task Con_candidatos_la_cabecera_ofrece_anadir_a_mi_cartera_y_abre_el_dialogo_de_solicitud()
     {
-        var cut = Renderizar(candidatos: () => Candidatos(CandidatoCatering));
+        var cut = await RenderizarAsync(candidatos: () => Candidatos(CandidatoCatering));
 
         AccionesCabecera(cut).Should().Contain("Añadir a mi cartera");
         cut.Markup.Should().NotContain("Solicitar incorporación a cartera");
 
-        cut.FindAll(".cabecera-pagina button").Single(b => b.TextContent.Trim() == "Añadir a mi cartera").Click();
+        await cut.FindAll(".cabecera-pagina button").Single(b => b.TextContent.Trim() == "Añadir a mi cartera").ClickAsync();
 
         // El diálogo recarga los candidatos al abrirse: una consulta la hizo la página, otra el diálogo.
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("Solicitar incorporación a cartera").And.Contain("Catering Los Pollos"));
@@ -1224,18 +1224,18 @@ public partial class MiTrabajoGen2Tests : BunitContext
     }
 
     [Fact]
-    public void Sin_candidatos_no_hay_boton_de_anadir_a_mi_cartera()
+    public async Task Sin_candidatos_no_hay_boton_de_anadir_a_mi_cartera()
     {
-        var cut = Renderizar(candidatos: () => Candidatos());
+        var cut = await RenderizarAsync(candidatos: () => Candidatos());
 
         AccionesCabecera(cut).Should().NotContain("Añadir a mi cartera");
         _mediador!.ConsultasCandidatos.Should().Be(1);
     }
 
     [Fact]
-    public void Quien_no_es_Gestor_CAE_no_ve_el_boton_ni_un_mensaje_de_error()
+    public async Task Quien_no_es_Gestor_CAE_no_ve_el_boton_ni_un_mensaje_de_error()
     {
-        var cut = Renderizar(candidatos: SinPermiso);
+        var cut = await RenderizarAsync(candidatos: SinPermiso);
 
         AccionesCabecera(cut).Should().NotContain("Añadir a mi cartera");
         cut.Markup.Should().NotContain("Tu rol no permite esta acción.");
@@ -1246,13 +1246,13 @@ public partial class MiTrabajoGen2Tests : BunitContext
     [Theory]
     [InlineData("es-ES", "Añadir a mi cartera")]
     [InlineData("ca-ES", "Afegir a la meva cartera")]
-    public void El_boton_de_anadir_a_mi_cartera_sigue_la_cultura_de_la_interfaz(string cultura, string rotulo)
+    public async Task El_boton_de_anadir_a_mi_cartera_sigue_la_cultura_de_la_interfaz(string cultura, string rotulo)
     {
         var (anterior, anteriorUi) = (CultureInfo.CurrentCulture, CultureInfo.CurrentUICulture);
         CultureInfo.CurrentCulture = CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(cultura);
         try
         {
-            var cut = Renderizar(candidatos: () => Candidatos(CandidatoCatering));
+            var cut = await RenderizarAsync(candidatos: () => Candidatos(CandidatoCatering));
 
             AccionesCabecera(cut).Should().Contain(rotulo);
         }
@@ -1273,10 +1273,10 @@ public partial class MiTrabajoGen2Tests : BunitContext
     ]);
 
     [Fact]
-    public void Las_gestiones_de_un_mismo_trabajador_se_agrupan_en_una_fila_y_el_total_no_cambia()
+    public async Task Las_gestiones_de_un_mismo_trabajador_se_agrupan_en_una_fila_y_el_total_no_cambia()
     {
         var trabajador = Guid.NewGuid();
-        var cut = Renderizar(() => CarteraConDiezPendientesPorTrabajador(trabajador));
+        var cut = await RenderizarAsync(() => CarteraConDiezPendientesPorTrabajador(trabajador));
 
         cut.FindAll(".mi-trabajo-lote").Should().ContainSingle().Which.TextContent.Should().Contain("10 gestiones").And.Contain("Zoidberg Juan");
         TitulosVisibles(cut).Should().Equal("Reconocimiento médico");
@@ -1284,45 +1284,45 @@ public partial class MiTrabajoGen2Tests : BunitContext
     }
 
     [Fact]
-    public void Abrir_el_lote_devuelve_cada_fila_con_su_accion_y_plegarlo_la_esconde()
+    public async Task Abrir_el_lote_devuelve_cada_fila_con_su_accion_y_plegarlo_la_esconde()
     {
-        var cut = Renderizar(() => CarteraConDiezPendientesPorTrabajador(Guid.NewGuid()));
+        var cut = await RenderizarAsync(() => CarteraConDiezPendientesPorTrabajador(Guid.NewGuid()));
 
-        cut.Find(".mi-trabajo-lote").Click();
+        await cut.Find(".mi-trabajo-lote").ClickAsync();
 
         TitulosVisibles(cut).Should().HaveCount(11);
         cut.FindAll(".mi-trabajo-fila-en-lote form[data-accion-cross-tenant]").Should().HaveCount(10);
         cut.Find(".mi-trabajo-lote").GetAttribute("aria-expanded").Should().Be("true");
 
-        cut.Find(".mi-trabajo-lote").Click();
+        await cut.Find(".mi-trabajo-lote").ClickAsync();
 
         TitulosVisibles(cut).Should().Equal("Reconocimiento médico");
     }
 
     [Fact]
-    public void Una_busqueda_abre_los_lotes_para_alcanzar_cada_gestion()
+    public async Task Una_busqueda_abre_los_lotes_para_alcanzar_cada_gestion()
     {
-        var cut = Renderizar(() => CarteraConDiezPendientesPorTrabajador(Guid.NewGuid()));
+        var cut = await RenderizarAsync(() => CarteraConDiezPendientesPorTrabajador(Guid.NewGuid()));
 
-        cut.Find("input.mi-trabajo-filtro").Input("Zoidberg");
+        await cut.Find("input.mi-trabajo-filtro").InputAsync("Zoidberg");
 
         TitulosVisibles(cut).Should().HaveCount(10);
     }
 
     [Fact]
-    public void Menos_de_tres_gestiones_del_trabajador_no_se_agrupan()
+    public async Task Menos_de_tres_gestiones_del_trabajador_no_se_agrupan()
     {
-        var cut = Renderizar(() => CarteraConDiezPendientesPorTrabajador(Guid.NewGuid(), cuantos: 2));
+        var cut = await RenderizarAsync(() => CarteraConDiezPendientesPorTrabajador(Guid.NewGuid(), cuantos: 2));
 
         cut.FindAll(".mi-trabajo-lote").Should().BeEmpty();
         TitulosVisibles(cut).Should().HaveCount(3);
     }
 
     [Fact]
-    public void Un_bloqueo_nunca_se_pliega_en_un_lote()
+    public async Task Un_bloqueo_nunca_se_pliega_en_un_lote()
     {
         var trabajador = Guid.NewGuid();
-        var cut = Renderizar(() => new MiTrabajoAgregadoDto(
+        var cut = await RenderizarAsync(() => new MiTrabajoAgregadoDto(
         [
             Tenant(TenantRefri, "Refrielectric", esOrigen: false,
                 Enumerable.Range(1, 4).Select(n => Item($"b{n}", TipoItemBandeja.Vencido, $"Vencido {n}", "Cliente X", trabajadorId: trabajador)).ToList()),
@@ -1333,12 +1333,12 @@ public partial class MiTrabajoGen2Tests : BunitContext
     }
 
     [Fact]
-    public void Dos_tramos_con_la_misma_clave_base_no_comparten_clave_ni_estado_de_apertura()
+    public async Task Dos_tramos_con_la_misma_clave_base_no_comparten_clave_ni_estado_de_apertura()
     {
         var trabajador = Guid.NewGuid();
         var ajeno = Guid.NewGuid();
         ItemBandejaDto P(string id, Guid quien) => Item(id, TipoItemBandeja.PlataformaPendiente, $"Doc {id}", "Cliente X", trabajadorId: quien, proveedor: "CTAIMA") with { Subtitulo = "Mismo centro" };
-        var cut = Renderizar(() => new MiTrabajoAgregadoDto(
+        var cut = await RenderizarAsync(() => new MiTrabajoAgregadoDto(
         [
             Tenant(TenantRefri, "Refrielectric", esOrigen: false,
                 [P("a1", trabajador), P("a2", trabajador), P("a3", trabajador), P("b1", ajeno), P("a4", trabajador), P("a5", trabajador), P("a6", trabajador)]),
@@ -1347,7 +1347,7 @@ public partial class MiTrabajoGen2Tests : BunitContext
         var lotes = cut.FindAll(".mi-trabajo-lote");
         lotes.Should().HaveCount(2);
 
-        lotes[0].Click();
+        await lotes[0].ClickAsync();
 
         cut.FindAll(".mi-trabajo-lote")[0].GetAttribute("aria-expanded").Should().Be("true");
         cut.FindAll(".mi-trabajo-lote")[1].GetAttribute("aria-expanded").Should().Be("false", "abrir uno no abre el otro");
@@ -1356,7 +1356,7 @@ public partial class MiTrabajoGen2Tests : BunitContext
     [Fact]
     public async Task J_sobre_un_lote_plegado_abre_el_lote_y_enfoca_su_primera_fila()
     {
-        var cut = Renderizar(() => CarteraConDiezPendientesPorTrabajador(Guid.NewGuid()));
+        var cut = await RenderizarAsync(() => CarteraConDiezPendientesPorTrabajador(Guid.NewGuid()));
         var manejar = typeof(MiTrabajoPagina).GetMethod("ManejarAtajoAsync", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
 
         // La primera fila en pantalla es el Vencido (Bloqueo); la segunda ya cae dentro del lote.
@@ -1373,9 +1373,9 @@ public partial class MiTrabajoGen2Tests : BunitContext
     private string UrlActual => Services.GetRequiredService<NavigationManager>().Uri;
 
     [Fact]
-    public void Los_filtros_de_la_URL_se_leen_al_montar()
+    public async Task Los_filtros_de_la_URL_se_leen_al_montar()
     {
-        var cut = Renderizar(url: $"/mi-trabajo?tipo=bloqueacentro&empresa={TenantRefri}&q=Requisito&agrupar=severidad&orden=cliente");
+        var cut = await RenderizarAsync(url: $"/mi-trabajo?tipo=bloqueacentro&empresa={TenantRefri}&q=Requisito&agrupar=severidad&orden=cliente");
 
         TitulosVisibles(cut).Should().BeEquivalentTo("Requisito del centro");
         cut.Find("input.mi-trabajo-filtro").GetAttribute("value").Should().Be("Requisito");
@@ -1387,34 +1387,34 @@ public partial class MiTrabajoGen2Tests : BunitContext
     }
 
     [Fact]
-    public void La_busqueda_de_la_URL_filtra_por_si_sola()
+    public async Task La_busqueda_de_la_URL_filtra_por_si_sola()
     {
-        var cut = Renderizar(url: $"/mi-trabajo?empresa={TenantRefri}&q=Requisito");
+        var cut = await RenderizarAsync(url: $"/mi-trabajo?empresa={TenantRefri}&q=Requisito");
 
         TitulosVisibles(cut).Should().BeEquivalentTo("Requisito del centro");
     }
 
     [Fact]
-    public void Un_valor_de_la_URL_que_no_se_reconoce_se_ignora()
+    public async Task Un_valor_de_la_URL_que_no_se_reconoce_se_ignora()
     {
-        var cut = Renderizar(url: "/mi-trabajo?severidad=no-existe&empresa=no-es-un-guid&agrupar=99&orden=xx");
+        var cut = await RenderizarAsync(url: "/mi-trabajo?severidad=no-existe&empresa=no-es-un-guid&agrupar=99&orden=xx");
 
         TitulosVisibles(cut).Should().HaveCount(4, "sin filtros reconocidos se ve toda la cola");
         cut.FindAll(".mi-trabajo-chip-activo").Single().TextContent.Should().Contain("Todos");
     }
 
     [Fact]
-    public void Cambiar_los_filtros_se_escribe_en_la_URL_y_el_Tenant_viaja_como_empresa()
+    public async Task Cambiar_los_filtros_se_escribe_en_la_URL_y_el_Tenant_viaja_como_empresa()
     {
-        var cut = Renderizar();
+        var cut = await RenderizarAsync();
 
-        cut.FindAll(".mi-trabajo-chip").Single(c => c.TextContent.Trim().StartsWith("Bloquea centro")).Click();
+        await cut.FindAll(".mi-trabajo-chip").Single(c => c.TextContent.Trim().StartsWith("Bloquea centro")).ClickAsync();
         UrlActual.Should().EndWith("?tipo=bloqueacentro");
 
-        cut.FindAll(".mi-trabajo-cartera-fila").Single(f => f.TextContent.Contains("Laboratorios Dexter")).Click();
-        cut.Find("input.mi-trabajo-filtro").Input("Rechazado");
-        cut.FindAll(".mi-trabajo-pestana").Single(b => b.TextContent.Trim() == "Severidad").Click();
-        cut.Find("select.mi-trabajo-ordenar-select").Change(nameof(OrdenMiTrabajo.Cliente));
+        await cut.FindAll(".mi-trabajo-cartera-fila").Single(f => f.TextContent.Contains("Laboratorios Dexter")).ClickAsync();
+        await cut.Find("input.mi-trabajo-filtro").InputAsync("Rechazado");
+        await cut.FindAll(".mi-trabajo-pestana").Single(b => b.TextContent.Trim() == "Severidad").ClickAsync();
+        await cut.Find("select.mi-trabajo-ordenar-select").ChangeAsync(nameof(OrdenMiTrabajo.Cliente));
 
         var consulta = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(new Uri(UrlActual).Query);
         consulta["tipo"].ToString().Should().Be("bloqueacentro");
@@ -1425,14 +1425,14 @@ public partial class MiTrabajoGen2Tests : BunitContext
     }
 
     [Fact]
-    public void Quitar_filtros_limpia_tambien_la_URL()
+    public async Task Quitar_filtros_limpia_tambien_la_URL()
     {
-        var cut = Renderizar();
-        cut.FindAll(".mi-trabajo-chip").Single(c => c.TextContent.Trim().StartsWith("Detecciones")).Click();
-        cut.Find("input.mi-trabajo-filtro").Input("zzz-sin-resultados");
+        var cut = await RenderizarAsync();
+        await cut.FindAll(".mi-trabajo-chip").Single(c => c.TextContent.Trim().StartsWith("Detecciones")).ClickAsync();
+        await cut.Find("input.mi-trabajo-filtro").InputAsync("zzz-sin-resultados");
         UrlActual.Should().Contain("tipo=detecciones").And.Contain("q=zzz-sin-resultados");
 
-        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Quitar filtros").Click();
+        await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Quitar filtros").ClickAsync();
 
         new Uri(UrlActual).Query.Should().BeEmpty("OnParametersSet repondría los filtros desde una URL que los conserve");
         TitulosVisibles(cut).Should().HaveCount(4);
@@ -1566,30 +1566,30 @@ public partial class MiTrabajoGen2Tests : BunitContext
         vista.Alcance(new(Tipo: tipo)).Select(f => f.Item.Titulo).ToList();
 
     [Fact]
-    public void En_pantalla_los_contadores_de_los_chips_suman_Todos_y_cada_chip_enseña_sus_filas()
+    public async Task En_pantalla_los_contadores_de_los_chips_suman_Todos_y_cada_chip_enseña_sus_filas()
     {
-        var cut = Renderizar(() => CarteraMixtaSinHuecos());
+        var cut = await RenderizarAsync(() => CarteraMixtaSinHuecos());
         string Cuenta(string etiqueta) => cut.FindAll(".mi-trabajo-chip")
             .Single(c => c.TextContent.Trim().StartsWith(etiqueta)).QuerySelector(".mi-trabajo-chip-cuenta")!.TextContent;
-        void Elegir(string etiqueta) => cut.FindAll(".mi-trabajo-chip").Single(c => c.TextContent.Trim().StartsWith(etiqueta)).Click();
+        async Task ElegirAsync(string etiqueta) => await cut.FindAll(".mi-trabajo-chip").Single(c => c.TextContent.Trim().StartsWith(etiqueta)).ClickAsync();
 
         (Cuenta("Todos"), Cuenta("Vencidos"), Cuenta("Faltantes"), Cuenta("Visitas"), Cuenta("Bloquea centro"), Cuenta("Revisión IA"), Cuenta("Detecciones"), Cuenta("Gestiones"))
             .Should().Be(("9", "2", "1", "2", "2", "1", "1", "0"));
         new[] { "Vencidos", "Faltantes", "Visitas", "Bloquea centro", "Revisión IA", "Detecciones", "Gestiones" }.Sum(c => int.Parse(Cuenta(c)))
             .Should().Be(int.Parse(Cuenta("Todos")), "la suma de los chips es «Todos»");
 
-        Elegir("Vencidos");
+        await ElegirAsync("Vencidos");
         TitulosVisibles(cut).Should().BeEquivalentTo("Vencido que bloquea", "Plataforma vencida que bloquea");
-        Elegir("Bloquea centro");
+        await ElegirAsync("Bloquea centro");
         TitulosVisibles(cut).Should().BeEquivalentTo("Requisito que bloquea", "Rechazada que bloquea");
-        Elegir("Visitas");
+        await ElegirAsync("Visitas");
         TitulosVisibles(cut).Should().BeEquivalentTo("Sugerencia de visita que bloquea", "Visita urgente");
     }
 
     [Fact]
-    public void El_chip_Gestiones_sale_inerte_y_a_cero_porque_no_hay_fuente_de_datos()
+    public async Task El_chip_Gestiones_sale_inerte_y_a_cero_porque_no_hay_fuente_de_datos()
     {
-        var cut = Renderizar();
+        var cut = await RenderizarAsync();
 
         var gestiones = cut.FindAll(".mi-trabajo-chip").Single(c => c.TextContent.Trim().StartsWith("Gestiones"));
         gestiones.HasAttribute("disabled").Should().BeTrue();
@@ -1599,9 +1599,9 @@ public partial class MiTrabajoGen2Tests : BunitContext
     }
 
     [Fact]
-    public void Un_filtro_de_severidad_de_la_URL_se_ignora_porque_la_maqueta_no_tiene_control_de_severidad()
+    public async Task Un_filtro_de_severidad_de_la_URL_se_ignora_porque_la_maqueta_no_tiene_control_de_severidad()
     {
-        var cut = Renderizar(url: "/mi-trabajo?severidad=bloqueo");
+        var cut = await RenderizarAsync(url: "/mi-trabajo?severidad=bloqueo");
 
         TitulosVisibles(cut).Should().HaveCount(4, "un filtro de severidad sin control visible escondería trabajo sin que nadie pudiera quitarlo");
         cut.FindAll(".mi-trabajo-chip-activo").Single().TextContent.Should().Contain("Todos");
@@ -1612,11 +1612,11 @@ public partial class MiTrabajoGen2Tests : BunitContext
     }
 
     [Fact]
-    public void El_primer_cambio_de_filtro_retira_de_la_URL_el_parametro_de_severidad_heredado()
+    public async Task El_primer_cambio_de_filtro_retira_de_la_URL_el_parametro_de_severidad_heredado()
     {
-        var cut = Renderizar(url: "/mi-trabajo?severidad=bloqueo");
+        var cut = await RenderizarAsync(url: "/mi-trabajo?severidad=bloqueo");
 
-        cut.Find("input.mi-trabajo-filtro").Input("Requisito");
+        await cut.Find("input.mi-trabajo-filtro").InputAsync("Requisito");
 
         var consulta = new Uri(UrlActual).Query;
         consulta.Should().Be("?q=Requisito");
@@ -1624,21 +1624,21 @@ public partial class MiTrabajoGen2Tests : BunitContext
     }
 
     [Fact]
-    public void La_fila_de_resumen_cuenta_grupos_y_tareas_visibles_y_enseña_los_atajos_que_existen()
+    public async Task La_fila_de_resumen_cuenta_grupos_y_tareas_visibles_y_enseña_los_atajos_que_existen()
     {
-        var cut = Renderizar();
+        var cut = await RenderizarAsync();
 
         var grupos = cut.FindAll(".mi-trabajo-grupo").Count;
         var tareas = cut.FindAll(".mi-trabajo-chip").Single(c => c.TextContent.Trim().StartsWith("Todos")).QuerySelector(".mi-trabajo-chip-cuenta")!.TextContent;
         cut.Find(".mi-trabajo-resumen").TextContent.Trim().Should().Be($"{grupos} grupos · {tareas} tareas visibles");
         cut.FindAll(".mi-trabajo-atajos kbd").Select(k => k.TextContent).Should().Equal("j", "k", "↵");
 
-        cut.Find("input.mi-trabajo-filtro").Input("Rechazado");
+        await cut.Find("input.mi-trabajo-filtro").InputAsync("Rechazado");
         cut.Find(".mi-trabajo-resumen").TextContent.Trim().Should().Be("1 grupo · 1 tarea visible");
     }
 
     [Fact]
-    public void El_grupo_que_bloquea_lleva_la_banda_roja_y_su_Gestionar_abre_la_primera_tarea_aunque_este_plegado()
+    public async Task El_grupo_que_bloquea_lleva_la_banda_roja_y_su_Gestionar_abre_la_primera_tarea_aunque_este_plegado()
     {
         var cut = RenderizarPlegado();
 
@@ -1648,7 +1648,7 @@ public partial class MiTrabajoGen2Tests : BunitContext
         bloquea[1].QuerySelectorAll(".mi-trabajo-fila").Should().BeEmpty("el segundo carga plegado");
         cut.FindAll(".mi-trabajo-grupo-gestionar").Select(b => b.TextContent.Trim()).Should().OnlyContain(t => t == "Gestionar");
 
-        bloquea[1].QuerySelector(".mi-trabajo-grupo-gestionar")!.Click();
+        await bloquea[1].QuerySelector(".mi-trabajo-grupo-gestionar")!.ClickAsync();
 
         cut.FindAll(".mi-trabajo-grupo-bloqueo")[1].QuerySelector(".mi-trabajo-grupo-gestionar")!.GetAttribute("aria-label").Should().StartWith("Gestionar las tareas de ");
         cut.FindAll(".mi-trabajo-fila-abierta").Should().ContainSingle("Gestionar abre una tarea del grupo en el detalle");
@@ -1658,13 +1658,13 @@ public partial class MiTrabajoGen2Tests : BunitContext
     }
 
     [Fact]
-    public void Gestionar_en_un_grupo_que_solo_tiene_calendario_abre_el_pliegue_y_la_primera_tarea()
+    public async Task Gestionar_en_un_grupo_que_solo_tiene_calendario_abre_el_pliegue_y_la_primera_tarea()
     {
-        var cut = Renderizar(() => new MiTrabajoAgregadoDto(
+        var cut = await RenderizarAsync(() => new MiTrabajoAgregadoDto(
             [Tenant(TenantRefri, "Refrielectric", false, [], [Item("r1", TipoItemBandeja.VencimientoProximo, "EPI por vencer", "Transportes Planet Express")])]));
 
         var gestionar = cut.Find(".mi-trabajo-grupo-gestionar");
-        gestionar.Click();
+        await gestionar.ClickAsync();
 
         cut.FindAll(".mi-trabajo-fila-abierta").Should().ContainSingle();
         TitulosVisibles(cut).Should().Contain("EPI por vencer");
@@ -1672,42 +1672,42 @@ public partial class MiTrabajoGen2Tests : BunitContext
     }
 
     [Fact]
-    public void Gestionar_en_el_modo_Severidad_abre_una_tarea_de_esa_severidad()
+    public async Task Gestionar_en_el_modo_Severidad_abre_una_tarea_de_esa_severidad()
     {
-        var cut = Renderizar(url: "/mi-trabajo?agrupar=severidad");
+        var cut = await RenderizarAsync(url: "/mi-trabajo?agrupar=severidad");
 
         var primera = cut.FindAll(".mi-trabajo-grupo").First();
         primera.QuerySelector(".mi-trabajo-grupo-nombre")!.TextContent.Should().Be("Bloqueo");
-        primera.QuerySelector(".mi-trabajo-grupo-gestionar")!.Click();
+        await primera.QuerySelector(".mi-trabajo-grupo-gestionar")!.ClickAsync();
 
         cut.FindAll(".mi-trabajo-fila-abierta").Should().ContainSingle();
         cut.Find(".mi-trabajo-fila-abierta").ClassList.Should().Contain("mi-trabajo-fila-bloqueo");
     }
 
     [Fact]
-    public void Gestionar_en_un_grupo_de_calendario_del_modo_Severidad_lo_despliega_y_abre_su_tarea()
+    public async Task Gestionar_en_un_grupo_de_calendario_del_modo_Severidad_lo_despliega_y_abre_su_tarea()
     {
         var cut = RenderizarPlegado(() => new MiTrabajoAgregadoDto(
             [Tenant(TenantRefri, "Refrielectric", false, [], [Item("r1", TipoItemBandeja.VencimientoProximo, "EPI por vencer", "Transportes Planet Express")])]),
             url: "/mi-trabajo?agrupar=severidad");
         cut.Find(".mi-trabajo-grupo-cabecera-severidad").GetAttribute("aria-expanded").Should().Be("true", "el único grupo carga desplegado");
-        cut.Find(".mi-trabajo-grupo-cabecera-severidad").Click();
+        await cut.Find(".mi-trabajo-grupo-cabecera-severidad").ClickAsync();
         cut.FindAll(".mi-trabajo-fila").Should().BeEmpty("el calendario, plegado");
 
-        cut.Find(".mi-trabajo-grupo-gestionar").Click();
+        await cut.Find(".mi-trabajo-grupo-gestionar").ClickAsync();
 
         cut.FindAll(".mi-trabajo-fila-abierta").Should().ContainSingle("Gestionar despliega el grupo y abre su tarea en un solo clic");
         TitulosVisibles(cut).Should().Contain("EPI por vencer");
     }
 
     [Fact]
-    public void Gestionar_dos_veces_sobre_un_grupo_que_estaba_plegado_no_lo_vuelve_a_plegar()
+    public async Task Gestionar_dos_veces_sobre_un_grupo_que_estaba_plegado_no_lo_vuelve_a_plegar()
     {
         var cut = RenderizarPlegado();
         cut.FindAll(".mi-trabajo-grupo-bloqueo")[1].QuerySelectorAll(".mi-trabajo-fila").Should().BeEmpty("el segundo grupo carga plegado");
 
-        cut.FindAll(".mi-trabajo-grupo-bloqueo")[1].QuerySelector(".mi-trabajo-grupo-gestionar")!.Click();
-        cut.FindAll(".mi-trabajo-grupo-bloqueo")[1].QuerySelector(".mi-trabajo-grupo-gestionar")!.Click();
+        await cut.FindAll(".mi-trabajo-grupo-bloqueo")[1].QuerySelector(".mi-trabajo-grupo-gestionar")!.ClickAsync();
+        await cut.FindAll(".mi-trabajo-grupo-bloqueo")[1].QuerySelector(".mi-trabajo-grupo-gestionar")!.ClickAsync();
 
         cut.FindAll(".mi-trabajo-fila-abierta").Should().ContainSingle("el segundo clic no repliega ni abre otra tarea");
     }
@@ -1730,9 +1730,9 @@ public partial class MiTrabajoGen2Tests : BunitContext
         TipoItemBandejaUi.Icono(Item("x", tipo, "t")).Should().Be(icono);
 
     [Fact]
-    public void Un_grupo_sin_Bloqueo_no_lleva_la_banda_roja()
+    public async Task Un_grupo_sin_Bloqueo_no_lleva_la_banda_roja()
     {
-        var cut = Renderizar(() => new MiTrabajoAgregadoDto(
+        var cut = await RenderizarAsync(() => new MiTrabajoAgregadoDto(
             [Tenant(TenantRefri, "Refrielectric", false, [], [Item("r1", TipoItemBandeja.VencimientoProximo, "EPI por vencer", "Transportes Planet Express")])]));
 
         cut.FindAll(".mi-trabajo-grupo").Should().NotBeEmpty();
@@ -1740,10 +1740,10 @@ public partial class MiTrabajoGen2Tests : BunitContext
     }
 
     [Fact]
-    public void Cada_fila_lleva_su_icono_y_la_severidad_a_la_derecha_en_vez_del_tipo_a_la_izquierda()
+    public async Task Cada_fila_lleva_su_icono_y_la_severidad_a_la_derecha_en_vez_del_tipo_a_la_izquierda()
     {
-        var cut = Renderizar();
-        ExpandirTodas(cut);
+        var cut = await RenderizarAsync();
+        await ExpandirTodasAsync(cut);
 
         var fila = FilaDe(cut, "Reconocimiento médico");
         fila.QuerySelector(".mi-trabajo-fila-icono")!.QuerySelector("svg").Should().NotBeNull();
@@ -1753,46 +1753,46 @@ public partial class MiTrabajoGen2Tests : BunitContext
     }
 
     [Fact]
-    public void Un_tipo_Gestiones_en_la_URL_se_ignora_porque_el_chip_es_inerte()
+    public async Task Un_tipo_Gestiones_en_la_URL_se_ignora_porque_el_chip_es_inerte()
     {
-        var cut = Renderizar(url: "/mi-trabajo?tipo=gestiones");
+        var cut = await RenderizarAsync(url: "/mi-trabajo?tipo=gestiones");
 
         TitulosVisibles(cut).Should().HaveCount(4, "Gestiones no tiene fuente de datos: filtrar por él dejaría la cola vacía");
         cut.FindAll(".mi-trabajo-chip-activo").Single().TextContent.Should().Contain("Todos");
     }
 
     [Fact]
-    public void El_control_de_cartera_se_abre_con_el_resumen_y_se_cierra_con_Escape_o_fuera_o_al_elegir_Empresa()
+    public async Task El_control_de_cartera_se_abre_con_el_resumen_y_se_cierra_con_Escape_o_fuera_o_al_elegir_Empresa()
     {
-        var cut = Renderizar();
+        var cut = await RenderizarAsync();
         bool Abierto() => cut.Find(".mi-trabajo-cartera-resumen").GetAttribute("aria-expanded") == "true";
 
         Abierto().Should().BeFalse();
         cut.Find(".mi-trabajo-cartera-lista").HasAttribute("hidden").Should().BeTrue();
 
-        cut.Find(".mi-trabajo-cartera-resumen").Click();
+        await cut.Find(".mi-trabajo-cartera-resumen").ClickAsync();
         Abierto().Should().BeTrue();
         cut.Find(".mi-trabajo-cartera-lista").HasAttribute("hidden").Should().BeFalse();
 
         // Escape con el foco en una fila de la lista: el evento burbujea hasta el contenedor.
-        cut.Find(".mi-trabajo-cartera-fila").KeyDown(new Microsoft.AspNetCore.Components.Web.KeyboardEventArgs { Key = "Escape" });
+        await cut.Find(".mi-trabajo-cartera-fila").KeyDownAsync(new Microsoft.AspNetCore.Components.Web.KeyboardEventArgs { Key = "Escape" });
         Abierto().Should().BeFalse();
 
-        cut.Find(".mi-trabajo-cartera-resumen").Click();
-        cut.Find(".mi-trabajo-cartera-fondo").Click();
+        await cut.Find(".mi-trabajo-cartera-resumen").ClickAsync();
+        await cut.Find(".mi-trabajo-cartera-fondo").ClickAsync();
         Abierto().Should().BeFalse();
 
-        cut.Find(".mi-trabajo-cartera-resumen").Click();
-        cut.FindAll(".mi-trabajo-cartera-fila").Single(f => f.TextContent.Contains("Laboratorios Dexter")).Click();
+        await cut.Find(".mi-trabajo-cartera-resumen").ClickAsync();
+        await cut.FindAll(".mi-trabajo-cartera-fila").Single(f => f.TextContent.Contains("Laboratorios Dexter")).ClickAsync();
         Abierto().Should().BeFalse();
         cut.Find(".mi-trabajo-cartera-actual").TextContent.Should().Contain("Laboratorios Dexter");
     }
 
     [Fact]
-    public void La_accion_de_una_fila_ofrece_la_vuelta_a_Mi_trabajo_con_los_filtros_vigentes()
+    public async Task La_accion_de_una_fila_ofrece_la_vuelta_a_Mi_trabajo_con_los_filtros_vigentes()
     {
-        var cut = Renderizar(url: "/mi-trabajo");
-        cut.FindAll(".mi-trabajo-chip").Single(c => c.TextContent.Trim().StartsWith("Vencidos")).Click();
+        var cut = await RenderizarAsync(url: "/mi-trabajo");
+        await cut.FindAll(".mi-trabajo-chip").Single(c => c.TextContent.Trim().StartsWith("Vencidos")).ClickAsync();
 
         var destino = Formulario(FilaDe(cut, "Reconocimiento médico")).ReturnUrl;
 

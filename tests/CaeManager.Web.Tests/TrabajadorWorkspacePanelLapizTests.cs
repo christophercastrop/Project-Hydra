@@ -72,13 +72,13 @@ public class TrabajadorWorkspacePanelLapizTests : BunitContext
 
     /// <summary>Lo que el drawer anterior enseñaba encima de sus pestañas: la documentación base del trabajador.</summary>
     [Fact]
-    public void Informacion_ensena_la_documentacion_base_y_la_edicion_la_retira()
+    public async Task Informacion_ensena_la_documentacion_base_y_la_edicion_la_retira()
     {
         var cut = Renderizar("informacion");
 
         cut.FindComponent<PanelDocumentacionBase>().Instance.TrabajadorId.Should().Be(Id);
 
-        cut.Find(Lapiz).Click();
+        await cut.Find(Lapiz).ClickAsync();
 
         EnEdicion(cut).Should().BeTrue("control positivo: se está editando");
         cut.FindComponents<PanelDocumentacionBase>().Should().BeEmpty("el formulario ocupa la pestaña");

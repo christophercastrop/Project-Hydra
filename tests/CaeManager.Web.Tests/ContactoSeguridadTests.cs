@@ -89,8 +89,9 @@ public class ContactoSeguridadTests : BunitContext
     /// </summary>
     private static async Task EscribirAsync(IElement campo, string valor)
     {
-        campo.Input(valor);
+        var tecleo = campo.InputAsync(valor);
         await campo.BlurAsync(new FocusEventArgs());
+        await tecleo;
     }
 
     private static Task PulsarAsync<T>(IRenderedComponent<T> cut, string texto) where T : IComponent =>

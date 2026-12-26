@@ -31,11 +31,11 @@ public partial class CentrosListaPatronTests
     }
 
     [Fact]
-    public void El_boton_Bloqueo_CAE_de_la_franja_sigue_filtrando_el_estado_Bloqueado()
+    public async Task El_boton_Bloqueo_CAE_de_la_franja_sigue_filtrando_el_estado_Bloqueado()
     {
         var cut = Renderizar(ConCentros(Centro("Centro Norte", EstadoCentro.Bloqueado), Centro("Centro Sur")));
 
-        cut.BotonDeFranja("Bloqueo CAE").Click();
+        await cut.BotonDeFranja("Bloqueo CAE").ClickAsync();
 
         Services.GetRequiredService<NavigationManager>().Uri.Should().Contain("estado=Bloqueado");
     }
@@ -70,11 +70,11 @@ public partial class CentrosListaPatronTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void La_fila_conserva_el_orden_de_sus_celdas_y_siempre_lleva_la_celda_del_chevron(bool seleccionMultiple)
+    public async Task La_fila_conserva_el_orden_de_sus_celdas_y_siempre_lleva_la_celda_del_chevron(bool seleccionMultiple)
     {
         var cut = Renderizar(ConDosClientes());
         if (seleccionMultiple)
-            cut.Find("header.cabecera-pagina button[aria-label='Selección múltiple']").Click();
+            await cut.Find("header.cabecera-pagina button[aria-label='Selección múltiple']").ClickAsync();
 
         foreach (var fila in cut.FindAll(".tarjeta-fila-acordeon-cabecera"))
         {
@@ -89,10 +89,10 @@ public partial class CentrosListaPatronTests
     }
 
     [Fact]
-    public void La_cabecera_conserva_los_dos_rotulos_que_ordenan_y_la_casilla_de_pagina()
+    public async Task La_cabecera_conserva_los_dos_rotulos_que_ordenan_y_la_casilla_de_pagina()
     {
         var cut = Renderizar(ConDosClientes());
-        cut.Find("header.cabecera-pagina button[aria-label='Selección múltiple']").Click();
+        await cut.Find("header.cabecera-pagina button[aria-label='Selección múltiple']").ClickAsync();
 
         var cabecera = cut.Find(".cabecera-columnas-centros");
         cabecera.QuerySelectorAll(".seleccion-centro input[type=checkbox]").Length.Should().Be(1);

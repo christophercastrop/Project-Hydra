@@ -109,12 +109,12 @@ public partial class CuadroDireccionTests
     }
 
     [Fact]
-    public void Las_etiquetas_de_datos_pintan_el_valor_de_cada_barra()
+    public async Task Las_etiquetas_de_datos_pintan_el_valor_de_cada_barra()
     {
         var cut = PintarConSerie(Cuadro(EstadoCifraMensual.Parcial), LineasDeTarifa());
         cut.Find("[data-grafico=evolucion]").QuerySelectorAll(".gs-valor").Length.Should().Be(0);
 
-        cut.Find("#cuadro-etiquetas").Click();
+        await cut.Find("#cuadro-etiquetas").ClickAsync();
 
         cut.Find("#cuadro-etiquetas").GetAttribute("aria-checked").Should().Be("true");
         cut.Find("[data-grafico=evolucion]").QuerySelectorAll(".gs-valor").Length.Should().Be(6);
@@ -209,11 +209,11 @@ public partial class CuadroDireccionTests
     }
 
     [Fact]
-    public void La_Cartera_trae_las_columnas_de_la_maqueta_con_guion_donde_no_hay_dato()
+    public async Task La_Cartera_trae_las_columnas_de_la_maqueta_con_guion_donde_no_hay_dato()
     {
         var cut = PintarConSerie(Cuadro(EstadoCifraMensual.Parcial), LineasDeTarifa());
 
-        IrA(cut, "Cartera por Gestor CAE");
+        await IrAAsync(cut, "Cartera por Gestor CAE");
 
         cut.FindAll("[data-tabla=cartera] th").Select(t => t.TextContent.Trim()).Should().Equal(
             "Gestor CAE", "Equipo", "Empresas", "Emp. tit.", "Centros", "Trabajadores", "Extranjeros", "Gestiones", "Mayor Empresa", "Índice");
@@ -233,11 +233,11 @@ public partial class CuadroDireccionTests
     }
 
     [Fact]
-    public void Exportar_a_Excel_va_en_la_fila_de_cabecera_de_la_tarjeta_a_la_derecha_del_titulo()
+    public async Task Exportar_a_Excel_va_en_la_fila_de_cabecera_de_la_tarjeta_a_la_derecha_del_titulo()
     {
         var cut = PintarConSerie(Cuadro(EstadoCifraMensual.Parcial), LineasDeTarifa());
 
-        IrA(cut, "Cartera por Gestor CAE");
+        await IrAAsync(cut, "Cartera por Gestor CAE");
 
         var exportar = cut.Find("[data-tarjeta=c-tabla] .tarjeta-header .tarjeta-acciones button.cuadro-exportar");
         exportar.TextContent.Trim().Should().Be("Exportar a Excel");
@@ -245,11 +245,11 @@ public partial class CuadroDireccionTests
     }
 
     [Fact]
-    public void Las_tarjetas_cuelgan_de_un_envoltorio_del_propio_Cuadro_para_que_el_CSS_aislado_llegue_a_Tarjeta()
+    public async Task Las_tarjetas_cuelgan_de_un_envoltorio_del_propio_Cuadro_para_que_el_CSS_aislado_llegue_a_Tarjeta()
     {
         var cut = PintarConSerie(Cuadro(EstadoCifraMensual.Parcial), LineasDeTarifa());
 
-        IrA(cut, "Cartera por Gestor CAE");
+        await IrAAsync(cut, "Cartera por Gestor CAE");
 
         var tarjeta = cut.Find("[data-tarjeta=c-tabla]");
         tarjeta.ClassList.Should().Contain("cuadro-bloque");
@@ -268,11 +268,11 @@ public partial class CuadroDireccionTests
     }
 
     [Fact]
-    public void La_Demanda_pone_los_meses_de_mas_y_menos_carga_junto_a_la_recomendacion_y_despues_las_dos_tarjetas_anchas()
+    public async Task La_Demanda_pone_los_meses_de_mas_y_menos_carga_junto_a_la_recomendacion_y_despues_las_dos_tarjetas_anchas()
     {
         var cut = PintarConSerie(Cuadro(EstadoCifraMensual.Parcial), LineasDeTarifa());
 
-        IrA(cut, "Demanda");
+        await IrAAsync(cut, "Demanda");
 
         cut.FindAll("[data-tarjeta]").Select(t => t.GetAttribute("data-tarjeta")).Should().Equal("p-franja", "p-estacional", "p-heatmap", "p-calendario");
         cut.Find("[data-tarjeta=p-franja]").ClassList.Should().NotContain("cuadro-ancha");
@@ -282,24 +282,24 @@ public partial class CuadroDireccionTests
     }
 
     [Fact]
-    public void Sin_medida_de_extranjeros_en_alguna_Empresa_de_la_cartera_la_celda_sale_con_guion()
+    public async Task Sin_medida_de_extranjeros_en_alguna_Empresa_de_la_cartera_la_celda_sale_con_guion()
     {
         var cuadro = Cuadro(EstadoCifraMensual.Parcial);
         var sinMedida = cuadro.Tenants[0] with { Cifras = cuadro.Tenants[0].Cifras with { Extranjeros = null } };
         var cut = Pintar(cuadro with { Tenants = [sinMedida, cuadro.Tenants[1]] }, Roles.DireccionCae, out _);
 
-        IrA(cut, "Cartera por Gestor CAE");
+        await IrAAsync(cut, "Cartera por Gestor CAE");
 
         cut.Find("[data-tabla=cartera] tr[data-gestor]:not([data-gestor=sin])").QuerySelectorAll("td")[6].TextContent.Trim().Should().Be("—");
     }
 
     [Fact]
-    public void La_comparativa_anual_cuenta_gestiones_de_extranjeros_y_no_Trabajadores_extranjeros()
+    public async Task La_comparativa_anual_cuenta_gestiones_de_extranjeros_y_no_Trabajadores_extranjeros()
     {
         var cut = Pintar(Cuadro(EstadoCifraMensual.Parcial), Roles.DireccionCae, out _,
             serie: q => q.Meses == 24 ? DosAnyos(true) : SerieDe(i => Cifras(EstadoCifraMensual.Estimado, 25)));
 
-        IrA(cut, "Comparativa anual");
+        await IrAAsync(cut, "Comparativa anual");
 
         cut.WaitForAssertion(() =>
         {
@@ -309,11 +309,11 @@ public partial class CuadroDireccionTests
         });
     }
     [Fact]
-    public void El_indice_de_cartera_pinta_una_barra_por_Gestor_CAE_con_la_media_marcada()
+    public async Task El_indice_de_cartera_pinta_una_barra_por_Gestor_CAE_con_la_media_marcada()
     {
         var cut = PintarConSerie(Cuadro(EstadoCifraMensual.Parcial), LineasDeTarifa());
 
-        IrA(cut, "Cartera por Gestor CAE");
+        await IrAAsync(cut, "Cartera por Gestor CAE");
 
         var indice = cut.Find("[data-grafico=indice]");
         indice.QuerySelectorAll(".cuadro-indice-fila").Length.Should().Be(1, "solo el Gestor CAE con cartera principal; las Empresas sin principal no entran");
@@ -332,11 +332,11 @@ public partial class CuadroDireccionTests
     // ---------------------------------------------------------------- Empresas
 
     [Fact]
-    public void La_tabla_de_Empresas_trae_las_columnas_de_la_maqueta_y_vacias_las_que_no_tienen_modelo()
+    public async Task La_tabla_de_Empresas_trae_las_columnas_de_la_maqueta_y_vacias_las_que_no_tienen_modelo()
     {
         var cut = PintarConSerie(Cuadro(EstadoCifraMensual.Parcial), LineasDeTarifa());
 
-        IrA(cut, "Empresas");
+        await IrAAsync(cut, "Empresas");
 
         var cabeceras = cut.FindAll("[data-tabla=empresas] th").Select(t => t.TextContent.Trim()).ToList();
         cabeceras.Should().Equal("Empresa", "Gestor CAE", "Trab.", "Centros", "Emp. tit.", "Extranj.", "Rotación", "Factura mes", "€ / gestión", "Cumpl.");
@@ -348,12 +348,12 @@ public partial class CuadroDireccionTests
     }
 
     [Fact]
-    public void Pulsar_una_cabecera_ordena_la_tabla_de_Empresas_y_marca_aria_sort()
+    public async Task Pulsar_una_cabecera_ordena_la_tabla_de_Empresas_y_marca_aria_sort()
     {
         var cut = PintarConSerie(Cuadro(EstadoCifraMensual.Parcial), LineasDeTarifa());
-        IrA(cut, "Empresas");
+        await IrAAsync(cut, "Empresas");
 
-        cut.FindAll("[data-tabla=empresas] th button").Single(b => b.TextContent.Trim() == "Empresa").Click();
+        await cut.FindAll("[data-tabla=empresas] th button").Single(b => b.TextContent.Trim() == "Empresa").ClickAsync();
 
         var orden = cut.FindAll("[data-tabla=empresas] tbody tr[data-empresa]").Select(f => f.GetAttribute("data-empresa")).ToList();
         orden.Should().Equal(TenantB.ToString(), TenantA.ToString());
@@ -361,13 +361,13 @@ public partial class CuadroDireccionTests
     }
 
     [Fact]
-    public void Una_fila_de_Empresa_se_expande_con_su_detalle_y_su_minigrafico()
+    public async Task Una_fila_de_Empresa_se_expande_con_su_detalle_y_su_minigrafico()
     {
         var cut = PintarConSerie(Cuadro(EstadoCifraMensual.Parcial), LineasDeTarifa());
-        IrA(cut, "Empresas");
+        await IrAAsync(cut, "Empresas");
         cut.FindAll($"[data-detalle='{TenantA}']").Should().BeEmpty();
 
-        cut.Find($"tr[data-empresa='{TenantA}'] .cuadro-expandir").Click();
+        await cut.Find($"tr[data-empresa='{TenantA}'] .cuadro-expandir").ClickAsync();
 
         var detalle = cut.Find($"[data-detalle='{TenantA}']");
         detalle.TextContent.Should().Contain("Altas trab.").And.Contain("Documentos");
@@ -375,11 +375,11 @@ public partial class CuadroDireccionTests
     }
 
     [Fact]
-    public void Las_tarjetas_de_Empresas_pintan_la_dispersion_la_concentracion_y_el_contrato_vacio()
+    public async Task Las_tarjetas_de_Empresas_pintan_la_dispersion_la_concentracion_y_el_contrato_vacio()
     {
         var cut = PintarConSerie(Cuadro(EstadoCifraMensual.Parcial), LineasDeTarifa());
 
-        IrA(cut, "Empresas");
+        await IrAAsync(cut, "Empresas");
 
         cut.FindAll("[data-grafico=rendimiento] .gd-punto").Count.Should().Be(2);
         cut.Find("[data-grafico=pareto]").QuerySelectorAll("polyline.gs-linea").Length.Should().Be(1);
@@ -387,10 +387,10 @@ public partial class CuadroDireccionTests
     }
 
     [Fact]
-    public void La_dispersion_lleva_ejes_con_rotulos_la_mediana_y_la_leyenda_de_la_maqueta()
+    public async Task La_dispersion_lleva_ejes_con_rotulos_la_mediana_y_la_leyenda_de_la_maqueta()
     {
         var cut = PintarConSerie(Cuadro(EstadoCifraMensual.Parcial), LineasDeTarifa());
-        IrA(cut, "Empresas");
+        await IrAAsync(cut, "Empresas");
 
         var grafico = cut.Find("[data-grafico=rendimiento]");
 
@@ -403,10 +403,10 @@ public partial class CuadroDireccionTests
     }
 
     [Fact]
-    public void La_concentracion_lleva_leyenda_de_la_maqueta_eje_doble_y_la_marca_del_ochenta_por_ciento()
+    public async Task La_concentracion_lleva_leyenda_de_la_maqueta_eje_doble_y_la_marca_del_ochenta_por_ciento()
     {
         var cut = PintarConSerie(Cuadro(EstadoCifraMensual.Parcial), LineasDeTarifa());
-        IrA(cut, "Empresas");
+        await IrAAsync(cut, "Empresas");
 
         var grafico = cut.Find("[data-grafico=pareto]");
 
@@ -420,37 +420,37 @@ public partial class CuadroDireccionTests
     // ---------------------------------------------------------------- Demanda
 
     [Fact]
-    public void El_mapa_de_calor_suma_los_seis_meses_de_la_serie_y_se_pinta_con_veinticuatro()
+    public async Task El_mapa_de_calor_suma_los_seis_meses_de_la_serie_y_se_pinta_con_veinticuatro()
     {
         var cut = Pintar(Cuadro(EstadoCifraMensual.Parcial, solicitudes: 4), Roles.DireccionCae, out _,
             serie: _ => SerieDe(i => Cifras(EstadoCifraMensual.Estimado, 4)));
 
-        IrA(cut, "Demanda");
+        await IrAAsync(cut, "Demanda");
 
         cut.FindAll("[data-suprimida=mapa-calor]").Should().BeEmpty("seis meses de cuatro solicitudes suman veinticuatro");
         cut.FindAll(".cuadro-calor-celda").Should().NotBeEmpty();
     }
 
     [Fact]
-    public void El_mapa_de_calor_se_suprime_si_los_seis_meses_suman_menos_de_veinte()
+    public async Task El_mapa_de_calor_se_suprime_si_los_seis_meses_suman_menos_de_veinte()
     {
         var cut = Pintar(Cuadro(EstadoCifraMensual.Parcial, solicitudes: 120), Roles.DireccionCae, out _,
             serie: _ => SerieDe(i => Cifras(EstadoCifraMensual.Estimado, 3)));
 
-        IrA(cut, "Demanda");
+        await IrAAsync(cut, "Demanda");
 
         cut.Find("[data-suprimida=mapa-calor]").TextContent.Should().Be("No se muestra: menos de 20 conversaciones");
     }
 
     [Fact]
-    public void El_mapa_de_calor_no_enseña_el_recuento_de_una_celda_con_menos_de_cinco_solicitudes()
+    public async Task El_mapa_de_calor_no_enseña_el_recuento_de_una_celda_con_menos_de_cinco_solicitudes()
     {
         var muchas = new[] { new FranjaSolicitudesDto(DayOfWeek.Monday, 9, 40) };
         var pocas = new[] { new FranjaSolicitudesDto(DayOfWeek.Monday, 9, 40), new FranjaSolicitudesDto(DayOfWeek.Wednesday, 11, 3) };
         var cut = Pintar(Cuadro(EstadoCifraMensual.Parcial), Roles.DireccionCae, out _,
             serie: _ => SerieDe(i => Cifras(EstadoCifraMensual.Estimado, 25, i == 0 ? pocas : muchas)));
 
-        IrA(cut, "Demanda");
+        await IrAAsync(cut, "Demanda");
 
         var titulos = cut.FindAll(".cuadro-calor-celda").Select(c => c.GetAttribute("title")!).ToList();
         titulos.Should().ContainSingle(t => t.Contains("menos de 5 solicitudes"));
@@ -460,11 +460,11 @@ public partial class CuadroDireccionTests
     }
 
     [Fact]
-    public void Las_barras_de_estados_y_canales_ponen_menor_que_cinco_en_vez_de_un_recuento_pequeño()
+    public async Task Las_barras_de_estados_y_canales_ponen_menor_que_cinco_en_vez_de_un_recuento_pequeño()
     {
         var cut = Pintar(Cuadro(EstadoCifraMensual.Parcial), Roles.DireccionCae, out _, comunicaciones: Conversaciones(40, 30, 3));
 
-        IrA(cut, "Comunicaciones");
+        await IrAAsync(cut, "Comunicaciones");
 
         static string Compacto(string texto) => System.Text.RegularExpressions.Regex.Replace(texto, "\\s+", " ");
         var canal = Compacto(cut.Find("[data-barras=canal]").TextContent);
@@ -473,7 +473,7 @@ public partial class CuadroDireccionTests
     }
 
     [Fact]
-    public void La_franja_de_refuerzo_dice_las_horas_y_los_dias_de_mas_peso()
+    public async Task La_franja_de_refuerzo_dice_las_horas_y_los_dias_de_mas_peso()
     {
         var franjas = new[]
         {
@@ -483,13 +483,13 @@ public partial class CuadroDireccionTests
         var cut = Pintar(Cuadro(EstadoCifraMensual.Parcial), Roles.DireccionCae, out _,
             serie: _ => SerieDe(i => Cifras(EstadoCifraMensual.Estimado, 25, franjas)));
 
-        IrA(cut, "Demanda");
+        await IrAAsync(cut, "Demanda");
 
         cut.Find("[data-franja=texto]").TextContent.Should().Contain("9–13 h").And.Contain("Lun");
     }
 
     [Fact]
-    public void El_calendario_de_gestiones_por_dia_pinta_un_cuadro_por_dia_laborable()
+    public async Task El_calendario_de_gestiones_por_dia_pinta_un_cuadro_por_dia_laborable()
     {
         var hoy = DiaDeNegocio.Hoy();
         // El calendario solo pinta de lunes a viernes, y el día 1 puede caer en fin de semana.
@@ -503,21 +503,21 @@ public partial class CuadroDireccionTests
         var cut = Pintar(Cuadro(EstadoCifraMensual.Parcial), Roles.DireccionCae, out _,
             serie: _ => SerieDe(i => Cifras(EstadoCifraMensual.Estimado, 25)), gestionesDia: dias);
 
-        IrA(cut, "Demanda");
+        await IrAAsync(cut, "Demanda");
 
         cut.FindAll(".cuadro-calendario-dia").Count.Should().BeGreaterThan(20);
         cut.FindAll(".cuadro-calendario-dia[title*='5 gestiones']").Should().HaveCount(1);
     }
 
     [Fact]
-    public void La_estacionalidad_pide_los_veinticuatro_meses_al_abrir_la_pestaña()
+    public async Task La_estacionalidad_pide_los_veinticuatro_meses_al_abrir_la_pestaña()
     {
         var cut = Pintar(Cuadro(EstadoCifraMensual.Parcial), Roles.DireccionCae, out var mediador,
             serie: q => SerieDe(i => Cifras(EstadoCifraMensual.Estimado, 25), null, q.Meses));
 
         mediador.SeriesPedidas.Should().ContainSingle(q => q.Meses == 36 && q.ConFacturacion);
 
-        IrA(cut, "Demanda");
+        await IrAAsync(cut, "Demanda");
 
         cut.WaitForAssertion(() => mediador.SeriesPedidas.Should().Contain(q => q.Meses == 24 && !q.ConFacturacion));
     }
@@ -533,11 +533,11 @@ public partial class CuadroDireccionTests
         ], 0);
 
     [Fact]
-    public void Comunicaciones_enseña_estados_y_canales_con_modelo_y_estado_vacio_sin_el()
+    public async Task Comunicaciones_enseña_estados_y_canales_con_modelo_y_estado_vacio_sin_el()
     {
         var cut = Pintar(Cuadro(EstadoCifraMensual.Parcial), Roles.DireccionCae, out _, comunicaciones: Conversaciones(40, 30, 12));
 
-        IrA(cut, "Comunicaciones");
+        await IrAAsync(cut, "Comunicaciones");
 
         var estados = cut.Find("[data-barras=estados]");
         estados.TextContent.Should().Contain("Abierta").And.Contain("40").And.Contain("En espera de tercero").And.Contain("Esperando respuesta externa");
@@ -556,11 +556,11 @@ public partial class CuadroDireccionTests
     }
 
     [Fact]
-    public void Comunicaciones_suprime_estados_y_canales_bajo_veinte_conversaciones()
+    public async Task Comunicaciones_suprime_estados_y_canales_bajo_veinte_conversaciones()
     {
         var cut = Pintar(Cuadro(EstadoCifraMensual.Parcial), Roles.DireccionCae, out _, comunicaciones: Conversaciones(10, 8, 5));
 
-        IrA(cut, "Comunicaciones");
+        await IrAAsync(cut, "Comunicaciones");
 
         cut.Find("[data-suprimida=estados]").TextContent.Should().Be("No se muestra: menos de 20 conversaciones");
         cut.Find("[data-suprimida=canal]").TextContent.Should().Be("No se muestra: menos de 20 conversaciones");
@@ -570,11 +570,11 @@ public partial class CuadroDireccionTests
     // ---------------------------------------------------------------- Vacaciones
 
     [Fact]
-    public void Vacaciones_y_cobertura_sale_con_sus_dos_tarjetas_agregadas_en_estado_vacio()
+    public async Task Vacaciones_y_cobertura_sale_con_sus_dos_tarjetas_agregadas_en_estado_vacio()
     {
         var cut = Pintar(Cuadro(EstadoCifraMensual.Parcial), Roles.DireccionCae, out _);
 
-        IrA(cut, "Vacaciones y cobertura");
+        await IrAAsync(cut, "Vacaciones y cobertura");
 
         cut.FindAll("[data-sin-modelo=vacaciones]").Count.Should().Be(3, "cobertura, saldo y «Vacaciones del año por Gestor CAE», las tres sin modelo de vacaciones");
         cut.Markup.Should().Contain("Capacidad del equipo ausente por vacaciones").And.Contain("Saldo de vacaciones").And.Contain("Vacaciones del año por Gestor CAE");
@@ -601,12 +601,12 @@ public partial class CuadroDireccionTests
     }
 
     [Fact]
-    public void La_comparativa_anual_pide_veinticuatro_meses_con_facturacion_y_pinta_una_linea_por_año()
+    public async Task La_comparativa_anual_pide_veinticuatro_meses_con_facturacion_y_pinta_una_linea_por_año()
     {
         var cut = Pintar(Cuadro(EstadoCifraMensual.Parcial), Roles.DireccionCae, out var mediador,
             serie: q => q.Meses == 24 ? DosAnyos(true) : SerieDe(i => Cifras(EstadoCifraMensual.Estimado, 25)));
 
-        IrA(cut, "Comparativa anual");
+        await IrAAsync(cut, "Comparativa anual");
 
         cut.WaitForAssertion(() => mediador.SeriesPedidas.Should().Contain(q => q.Meses == 24 && q.ConFacturacion));
         cut.WaitForAssertion(() => cut.Find("[data-grafico=comparativa]").QuerySelectorAll("polyline.gs-linea").Length.Should().BeGreaterThanOrEqualTo(2));
@@ -616,38 +616,38 @@ public partial class CuadroDireccionTests
     }
 
     [Fact]
-    public void El_selector_de_metrica_de_la_comparativa_ofrece_Extranjeros_y_no_Documentos_gestionados()
+    public async Task El_selector_de_metrica_de_la_comparativa_ofrece_Extranjeros_y_no_Documentos_gestionados()
     {
         var cut = Pintar(Cuadro(EstadoCifraMensual.Parcial), Roles.DireccionCae, out _,
             serie: q => q.Meses == 24 ? DosAnyos(true) : SerieDe(i => Cifras(EstadoCifraMensual.Estimado, 25)));
 
-        IrA(cut, "Comparativa anual");
+        await IrAAsync(cut, "Comparativa anual");
 
         cut.WaitForAssertion(() => cut.FindAll(".cuadro-seg button").Should().NotBeEmpty());
         var botones = cut.FindAll(".cuadro-seg button");
         botones.Select(b => b.TextContent.Trim()).Should().Contain("Extranjeros").And.NotContain("Documentos gestionados");
-        botones.First(b => b.TextContent.Trim() == "Extranjeros").Click();
+        await botones.First(b => b.TextContent.Trim() == "Extranjeros").ClickAsync();
         cut.FindAll(".cuadro-seg button").First(b => b.TextContent.Trim() == "Extranjeros").GetAttribute("aria-pressed").Should().Be("true");
     }
 
     [Fact]
-    public void Sin_un_mismo_mes_en_dos_años_la_comparativa_dice_que_aparece_a_partir_del_mes_trece()
+    public async Task Sin_un_mismo_mes_en_dos_años_la_comparativa_dice_que_aparece_a_partir_del_mes_trece()
     {
         var cut = Pintar(Cuadro(EstadoCifraMensual.Parcial), Roles.DireccionCae, out _,
             serie: q => q.Meses == 24 ? DosAnyos(false) : SerieDe(i => Cifras(EstadoCifraMensual.Estimado, 25)));
 
-        IrA(cut, "Comparativa anual");
+        await IrAAsync(cut, "Comparativa anual");
 
         cut.WaitForAssertion(() => cut.Find("[data-tarjeta=cmp-linea] [data-sin-modelo=historico]").TextContent.Should().Contain("trece meses"));
     }
 
     [Fact]
-    public void Con_menos_de_trece_meses_de_operacion_la_comparativa_solo_dice_que_falta_historia_sin_fila_de_ceros()
+    public async Task Con_menos_de_trece_meses_de_operacion_la_comparativa_solo_dice_que_falta_historia_sin_fila_de_ceros()
     {
         var cut = Pintar(Cuadro(EstadoCifraMensual.Parcial), Roles.DireccionCae, out _,
             serie: q => q.Meses == 24 ? SerieDe(i => Cifras(EstadoCifraMensual.Estimado, 25), LineasDeTarifa(), 8) : SerieDe(i => Cifras(EstadoCifraMensual.Estimado, 25)));
 
-        IrA(cut, "Comparativa anual");
+        await IrAAsync(cut, "Comparativa anual");
 
         cut.WaitForAssertion(() => cut.Find("[data-tarjeta=cmp-linea] [data-sin-modelo=historico]").TextContent.Should().Contain("trece meses"));
         cut.Find("[data-tarjeta=cmp-tabla] [data-sin-modelo=historico]").Should().NotBeNull();
@@ -665,14 +665,14 @@ public partial class CuadroDireccionTests
     }
 
     [Fact]
-    public void Ocultar_una_tarjeta_la_quita_de_la_pestaña_y_se_recuerda_en_el_navegador()
+    public async Task Ocultar_una_tarjeta_la_quita_de_la_pestaña_y_se_recuerda_en_el_navegador()
     {
         var modulo = ModuloPreferencias();
         var cut = Pintar(Cuadro(EstadoCifraMensual.Parcial), Roles.DireccionCae, out _);
         cut.FindAll("[data-kpi=extranjeros]").Should().HaveCount(1);
 
-        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Personalizar esta pestaña").Click();
-        cut.Find("[data-tarjeta-lista=k-ext] input[type=checkbox]").Change(false);
+        await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Personalizar esta pestaña").ClickAsync();
+        await cut.Find("[data-tarjeta-lista=k-ext] input[type=checkbox]").ChangeAsync(false);
 
         cut.FindAll("[data-kpi=extranjeros]").Should().BeEmpty();
         var guardado = modulo.Invocations["guardar"].Last().Arguments[1]!.ToString()!;
@@ -685,21 +685,21 @@ public partial class CuadroDireccionTests
     [Theory]
     [InlineData(Roles.DireccionCae)]
     [InlineData(Roles.CoordinadorCae)]
-    public void Una_pestaña_sin_tarjetas_ofrece_recuperarlas_sin_escribir_datos_de_negocio(string rol)
+    public async Task Una_pestaña_sin_tarjetas_ofrece_recuperarlas_sin_escribir_datos_de_negocio(string rol)
     {
         ModuloPreferencias();
         var cut = Pintar(Cuadro(EstadoCifraMensual.Parcial), rol, out var mediador);
-        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Personalizar esta pestaña").Click();
+        await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Personalizar esta pestaña").ClickAsync();
         var tarjetas = cut.FindAll("[data-tarjeta-lista]").Select(e => e.GetAttribute("data-tarjeta-lista")).ToList();
         foreach (var tarjeta in tarjetas)
-            cut.Find($"[data-tarjeta-lista='{tarjeta}'] input[type=checkbox]").Change(false);
+            await cut.Find($"[data-tarjeta-lista='{tarjeta}'] input[type=checkbox]").ChangeAsync(false);
 
         cut.Find("[data-vacio=personalizacion]").TextContent.Should().Be(
             "Esta pestaña está vacía. Usa «Personalizar esta pestaña» para elegir qué ver.");
         cut.FindAll(".cuadro-kpi, .cuadro-bloque").Should().BeEmpty();
         mediador.Reaperturas.Should().BeEmpty();
 
-        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Restablecer esta pestaña").Click();
+        await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Restablecer esta pestaña").ClickAsync();
         cut.FindAll("[data-vacio=personalizacion]").Should().BeEmpty();
         cut.FindAll(".cuadro-kpi").Should().HaveCount(6);
     }
@@ -707,7 +707,7 @@ public partial class CuadroDireccionTests
     [Theory]
     [InlineData(Roles.DireccionCae)]
     [InlineData(Roles.CoordinadorCae)]
-    public void Personalizar_identifica_la_pestaña_y_expone_su_estado_sin_enviar_comandos(string rol)
+    public async Task Personalizar_identifica_la_pestaña_y_expone_su_estado_sin_enviar_comandos(string rol)
     {
         var cut = Pintar(Cuadro(EstadoCifraMensual.Parcial), rol, out var mediador);
         var boton = cut.FindAll("button").Single(b => b.TextContent.Trim() == "Personalizar esta pestaña");
@@ -721,16 +721,16 @@ public partial class CuadroDireccionTests
         cut.FindAll("button").Should().Contain(b => b.TextContent.Trim() == "Presentar");
         cut.Find("button[role=switch]").TextContent.Should().Contain("Etiquetas de datos");
 
-        boton.Click();
+        await boton.ClickAsync();
 
         cut.Find("#cuadro-pers-titulo").TextContent.Should().Be("Personalizar: Visión general");
         cut.Find("button[aria-controls=cuadro-panel-personalizar]").GetAttribute("aria-pressed").Should().Be("true");
         cut.FindAll("button").Should().Contain(b => b.TextContent.Trim() == "Restablecer esta pestaña");
         mediador.Reaperturas.Should().BeEmpty();
 
-        IrA(cut, "Demanda");
+        await IrAAsync(cut, "Demanda");
         cut.FindAll("[data-panel=personalizar]").Should().BeEmpty();
-        cut.Find("button[aria-controls=cuadro-panel-personalizar]").Click();
+        await cut.Find("button[aria-controls=cuadro-panel-personalizar]").ClickAsync();
         cut.Find("#cuadro-pers-titulo").TextContent.Should().Be("Personalizar: Demanda");
     }
 
@@ -766,40 +766,40 @@ public partial class CuadroDireccionTests
     }
 
     [Fact]
-    public void Sin_modulo_de_navegador_exportar_avisa_en_vez_de_no_hacer_nada()
+    public async Task Sin_modulo_de_navegador_exportar_avisa_en_vez_de_no_hacer_nada()
     {
         var modulo = JSInterop.SetupModule("./js/cuadro-direccion.js");
         modulo.Mode = JSRuntimeMode.Loose;
         modulo.Setup<string?>("leer", _ => true).SetResult(null);
         modulo.SetupVoid("descargar", _ => true).SetException(new Microsoft.JSInterop.JSException("bloqueado"));
         var cut = Pintar(Cuadro(EstadoCifraMensual.Parcial), Roles.DireccionCae, out _);
-        IrA(cut, "Empresas");
+        await IrAAsync(cut, "Empresas");
 
-        cut.FindAll("button").First(b => b.TextContent.Trim() == "Exportar a Excel").Click();
+        await cut.FindAll("button").First(b => b.TextContent.Trim() == "Exportar a Excel").ClickAsync();
 
         cut.Find("[data-aviso=exportar]").TextContent.Should().Contain("No se pudo exportar");
     }
 
     [Fact]
-    public void Las_flechas_reordenan_las_tarjetas_de_la_pestaña()
+    public async Task Las_flechas_reordenan_las_tarjetas_de_la_pestaña()
     {
         ModuloPreferencias();
         var cut = Pintar(Cuadro(EstadoCifraMensual.Parcial), Roles.DireccionCae, out _);
-        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Personalizar esta pestaña").Click();
+        await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Personalizar esta pestaña").ClickAsync();
         var antes = cut.FindAll("[data-tarjeta-lista]").Select(l => l.GetAttribute("data-tarjeta-lista")).ToList();
         antes.Take(2).Should().Equal("k-fact", "k-ext");
 
-        cut.Find("[data-tarjeta-lista=k-ext] button[aria-label^='Subir']").Click();
+        await cut.Find("[data-tarjeta-lista=k-ext] button[aria-label^='Subir']").ClickAsync();
 
         cut.FindAll("[data-tarjeta-lista]").Select(l => l.GetAttribute("data-tarjeta-lista")).Take(2).Should().Equal("k-ext", "k-fact");
     }
 
     [Fact]
-    public void Las_flechas_de_los_extremos_y_las_de_una_tarjeta_oculta_estan_desactivadas_como_en_la_maqueta()
+    public async Task Las_flechas_de_los_extremos_y_las_de_una_tarjeta_oculta_estan_desactivadas_como_en_la_maqueta()
     {
         ModuloPreferencias("{\"Ocultas\":[\"k-ext\"],\"Orden\":{},\"Etiquetas\":false,\"AvisosVistos\":[]}");
         var cut = Pintar(Cuadro(EstadoCifraMensual.Parcial), Roles.DireccionCae, out _);
-        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Personalizar esta pestaña").Click();
+        await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Personalizar esta pestaña").ClickAsync();
         var ids = cut.FindAll("[data-tarjeta-lista]").Select(l => l.GetAttribute("data-tarjeta-lista")!).ToList();
 
         cut.Find($"[data-tarjeta-lista={ids[0]}] button[aria-label^='Subir']").HasAttribute("disabled").Should().BeTrue("la primera no sube");
@@ -810,40 +810,40 @@ public partial class CuadroDireccionTests
     }
 
     [Fact]
-    public void Arrastrar_una_tarjeta_sobre_otra_la_coloca_antes()
+    public async Task Arrastrar_una_tarjeta_sobre_otra_la_coloca_antes()
     {
         ModuloPreferencias();
         var cut = Pintar(Cuadro(EstadoCifraMensual.Parcial), Roles.DireccionCae, out _);
-        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Personalizar esta pestaña").Click();
+        await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Personalizar esta pestaña").ClickAsync();
 
-        cut.Find("[data-tarjeta-lista=k-centros]").TriggerEvent("ondragstart", new Microsoft.AspNetCore.Components.Web.DragEventArgs());
-        cut.Find("[data-tarjeta-lista=k-fact]").TriggerEvent("ondrop", new Microsoft.AspNetCore.Components.Web.DragEventArgs());
+        await cut.Find("[data-tarjeta-lista=k-centros]").TriggerEventAsync("ondragstart", new Microsoft.AspNetCore.Components.Web.DragEventArgs());
+        await cut.Find("[data-tarjeta-lista=k-fact]").TriggerEventAsync("ondrop", new Microsoft.AspNetCore.Components.Web.DragEventArgs());
 
         cut.FindAll("[data-tarjeta-lista]").First().GetAttribute("data-tarjeta-lista").Should().Be("k-centros");
     }
 
     [Fact]
-    public void Restablecer_la_pestaña_devuelve_el_orden_y_las_tarjetas_ocultas()
+    public async Task Restablecer_la_pestaña_devuelve_el_orden_y_las_tarjetas_ocultas()
     {
         ModuloPreferencias("{\"Ocultas\":[\"k-ext\"],\"Orden\":{\"general\":[\"k-ext\",\"k-fact\"]},\"Etiquetas\":false,\"AvisosVistos\":[]}");
         var cut = Pintar(Cuadro(EstadoCifraMensual.Parcial), Roles.DireccionCae, out _);
         cut.WaitForAssertion(() => cut.FindAll("[data-kpi=extranjeros]").Should().BeEmpty());
 
-        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Personalizar esta pestaña").Click();
-        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Restablecer esta pestaña").Click();
+        await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Personalizar esta pestaña").ClickAsync();
+        await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Restablecer esta pestaña").ClickAsync();
 
         cut.FindAll("[data-kpi=extranjeros]").Should().HaveCount(1);
         cut.FindAll("[data-kpi]").First().GetAttribute("data-kpi").Should().Be("facturacion");
     }
 
     [Fact]
-    public void El_aviso_de_cierre_se_descarta_y_se_recuerda_en_este_navegador()
+    public async Task El_aviso_de_cierre_se_descarta_y_se_recuerda_en_este_navegador()
     {
         var modulo = ModuloPreferencias();
         var cut = Pintar(Cuadro(EstadoCifraMensual.Existe), Roles.DireccionCae, out _);
         cut.FindAll(".cuadro-aviso-cierre").Should().HaveCount(1);
 
-        cut.Find(".cuadro-aviso-cierre button").Click();
+        await cut.Find(".cuadro-aviso-cierre button").ClickAsync();
 
         cut.FindAll(".cuadro-aviso-cierre").Should().BeEmpty();
         modulo.Invocations["guardar"].Last().Arguments[1]!.ToString().Should().Contain("AvisosVistos").And.MatchRegex("\\d{4}-\\d+");
@@ -876,13 +876,13 @@ public partial class CuadroDireccionTests
     // ---------------------------------------------------------------- exportar
 
     [Fact]
-    public void Exportar_la_tabla_de_Empresas_descarga_un_CSV_con_lo_que_se_ve()
+    public async Task Exportar_la_tabla_de_Empresas_descarga_un_CSV_con_lo_que_se_ve()
     {
         var modulo = ModuloPreferencias();
         var cut = PintarConSerie(Cuadro(EstadoCifraMensual.Parcial), LineasDeTarifa());
-        IrA(cut, "Empresas");
+        await IrAAsync(cut, "Empresas");
 
-        cut.FindAll("button").First(b => b.TextContent.Trim() == "Exportar a Excel").Click();
+        await cut.FindAll("button").First(b => b.TextContent.Trim() == "Exportar a Excel").ClickAsync();
 
         var descarga = modulo.Invocations["descargar"].Single();
         descarga.Arguments[0]!.ToString().Should().StartWith("cuadro-direccion-empresas-").And.EndWith(".csv");
@@ -891,14 +891,14 @@ public partial class CuadroDireccionTests
     }
 
     [Fact]
-    public void El_CSV_deja_rastro_de_la_exportacion_antes_de_descargar()
+    public async Task El_CSV_deja_rastro_de_la_exportacion_antes_de_descargar()
     {
         var modulo = ModuloPreferencias();
         Registro.DescargasHechas = () => modulo.Invocations["descargar"].Count;
         var cut = PintarConSerie(Cuadro(EstadoCifraMensual.Parcial), LineasDeTarifa());
-        IrA(cut, "Empresas");
+        await IrAAsync(cut, "Empresas");
 
-        cut.FindAll("button").First(b => b.TextContent.Trim() == "Exportar a Excel").Click();
+        await cut.FindAll("button").First(b => b.TextContent.Trim() == "Exportar a Excel").ClickAsync();
 
         var llamada = Registro.Llamadas.Should().ContainSingle().Subject;
         llamada.Entidad.Should().Be("CuadroDireccion");
@@ -909,28 +909,28 @@ public partial class CuadroDireccionTests
     }
 
     [Fact]
-    public void Si_el_rastro_no_se_guarda_el_CSV_no_se_descarga()
+    public async Task Si_el_rastro_no_se_guarda_el_CSV_no_se_descarga()
     {
         var modulo = ModuloPreferencias();
         Registro.Fallo = new InvalidOperationException("auditoría no disponible");
         var cut = PintarConSerie(Cuadro(EstadoCifraMensual.Parcial), LineasDeTarifa());
-        IrA(cut, "Empresas");
+        await IrAAsync(cut, "Empresas");
 
-        cut.FindAll("button").First(b => b.TextContent.Trim() == "Exportar a Excel").Click();
+        await cut.FindAll("button").First(b => b.TextContent.Trim() == "Exportar a Excel").ClickAsync();
 
         modulo.Invocations["descargar"].Should().BeEmpty("sin rastro no hay fichero (fallo cerrado)");
         cut.Find("[data-aviso=exportar]").TextContent.Should().Contain("constancia");
     }
 
     [Fact]
-    public void Bajo_Sesion_Privilegiada_el_CSV_no_se_registra_ni_se_descarga()
+    public async Task Bajo_Sesion_Privilegiada_el_CSV_no_se_registra_ni_se_descarga()
     {
         var modulo = ModuloPreferencias();
         // Bajo Sesión Privilegiada el middleware quita los roles de negocio: la sesión llega sin rol.
         var cut = PintarConSerie(Cuadro(EstadoCifraMensual.Parcial), LineasDeTarifa(), rol: "SesionPrivilegiadaSinRol");
-        IrA(cut, "Empresas");
+        await IrAAsync(cut, "Empresas");
 
-        cut.FindAll("button").First(b => b.TextContent.Trim() == "Exportar a Excel").Click();
+        await cut.FindAll("button").First(b => b.TextContent.Trim() == "Exportar a Excel").ClickAsync();
 
         modulo.Invocations["descargar"].Should().BeEmpty();
         Registro.Llamadas.Should().BeEmpty();

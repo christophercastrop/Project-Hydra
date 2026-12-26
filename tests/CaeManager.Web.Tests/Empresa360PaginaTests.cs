@@ -578,11 +578,11 @@ public partial class Empresa360PaginaTests : BunitContext
     private static readonly IReadOnlyList<DestinoPaqueteEmpresaDto> Destinos =
         [new(ClientePaqueteId, "Refrielectric S.A."), new(OtroClientePaqueteId, "Grupo Arbeko")];
 
-    private IRenderedComponent<EmpresaDetalle> AbrirPaquete(MediatorFalso mediador)
+    private async Task<IRenderedComponent<EmpresaDetalle>> AbrirPaqueteAsync(MediatorFalso mediador)
     {
         mediador.ResumenPaquete = q => Result.Exito(ResumenPaqueteDe(q.ClienteEmpresarialId));
         var cut = Renderizar();
-        cut.FindAll(".cabecera-identidad-acciones button").Single(b => b.TextContent.Trim() == "Preparar paquete").Click();
+        await cut.FindAll(".cabecera-identidad-acciones button").Single(b => b.TextContent.Trim() == "Preparar paquete").ClickAsync();
         return cut;
     }
 
@@ -598,9 +598,9 @@ public partial class Empresa360PaginaTests : BunitContext
     }
 
     [Fact]
-    public void Generar_ZIP_lleva_el_icono_de_descarga_decorativo_como_la_maqueta()
+    public async Task Generar_ZIP_lleva_el_icono_de_descarga_decorativo_como_la_maqueta()
     {
-        var cut = AbrirPaquete(Registrar(Empresa()));
+        var cut = await AbrirPaqueteAsync(Registrar(Empresa()));
 
         var generar = cut.Find("[role=dialog] .paquete-generar");
         generar.QuerySelectorAll("svg.icono-pequeno[aria-hidden=true]").Should().ContainSingle(
@@ -612,27 +612,29 @@ public partial class Empresa360PaginaTests : BunitContext
     }
 
     [Fact]
-    public void Mientras_se_genera_Generar_ZIP_pinta_el_spinner_y_no_el_icono_de_descarga()
+    public async Task Mientras_se_genera_Generar_ZIP_pinta_el_spinner_y_no_el_icono_de_descarga()
     {
         var importacion = new TaskCompletionSource<IJSObjectReference>(TaskCreationOptions.RunContinuationsAsynchronously);
         Services.AddSingleton<IJSRuntime>(new JsConImportacionRetenida(JSInterop.JSRuntime, importacion.Task));
-        var cut = AbrirPaquete(Registrar(Empresa()));
+        var cut = await AbrirPaqueteAsync(Registrar(Empresa()));
 
-        cut.Find("[role=dialog] .paquete-generar").Click();
+        var primeraAccion = cut.Find("[role=dialog] .paquete-generar").ClickAsync();
+        await cut.WaitForElementAsync("[role=dialog] .paquete-generar .boton-spinner");
 
         var generando = cut.Find("[role=dialog] .paquete-generar");
         generando.QuerySelectorAll(".boton-spinner").Should().ContainSingle("Boton pinta su spinner mientras se genera");
         generando.QuerySelectorAll("svg").Should().BeEmpty("el spinner sustituye al icono: los dos a la vez no son la maqueta");
 
         importacion.SetResult(new ModuloDescargaQueAnota());
+        await primeraAccion;
         cut.WaitForAssertion(() => cut.Find("[role=dialog] .paquete-generar").QuerySelectorAll("svg").Should().ContainSingle(
             "terminada la descarga vuelve el icono"));
     }
 
     [Fact]
-    public void El_dialogo_cuelga_del_contenedor_al_que_el_CSS_del_componente_fija_los_600_px_de_la_maqueta()
+    public async Task El_dialogo_cuelga_del_contenedor_al_que_el_CSS_del_componente_fija_los_600_px_de_la_maqueta()
     {
-        var cut = AbrirPaquete(Registrar(Empresa()));
+        var cut = await AbrirPaqueteAsync(Registrar(Empresa()));
 
         cut.Find(".paquete-dialogo .modal-contenido-grande[role=dialog]").Should().NotBeNull(
             "la regla de ancho es `.paquete-dialogo ::deep .modal-contenido-grande`: sin el contenedor, o con otro AnchoModal, no casa con nada y el diálogo no mide 600 px");
@@ -673,11 +675,11 @@ public partial class Empresa360PaginaTests : BunitContext
     }
 
     [Fact]
-    public void Al_abrir_elige_el_primer_Cliente_empresarial_y_dice_que_va_que_falta_y_que_no_pide_antes_de_generar()
+    public async Task Al_abrir_elige_el_primer_Cliente_empresarial_y_dice_que_va_que_falta_y_que_no_pide_antes_de_generar()
     {
         var mediador = Registrar(Empresa());
 
-        var dialogo = AbrirPaquete(mediador).Find("[role=dialog]");
+        var dialogo = (await AbrirPaqueteAsync(mediador)).Find("[role=dialog]");
 
         mediador.Enviadas.OfType<ObtenerResumenPaqueteEmpresaQuery>().Last().Should().Be(new ObtenerResumenPaqueteEmpresaQuery(EmpresaId, ClientePaqueteId));
         dialogo.QuerySelector("h2")!.TextContent.Trim().Should().Be("Preparar paquete documental");
@@ -691,24 +693,24 @@ public partial class Empresa360PaginaTests : BunitContext
         dialogo.TextContent.Should().Contain("Reclamar lo que falta");
 
         var descarga = ModuloDescarga(new BotonPaqueteEmpresa.RespuestaDescarga(true, 200, null));
-        dialogo.QuerySelectorAll("button").Single(b => b.TextContent.Trim() == "Generar ZIP").Click();
+        await dialogo.QuerySelectorAll("button").Single(b => b.TextContent.Trim() == "Generar ZIP").ClickAsync();
         descarga.Invocations["descargar"].Single().Arguments[0].Should().Be(
             $"/empresas/{EmpresaId}/paquete-documental.zip?cliente={ClientePaqueteId}",
             "la descarga va por el endpoint autenticado con el destino elegido, nunca por una URL pública");
     }
 
     [Fact]
-    public void Todo_lo_vigente_pide_el_resumen_sin_destino_y_descarga_sin_Cliente()
+    public async Task Todo_lo_vigente_pide_el_resumen_sin_destino_y_descarga_sin_Cliente()
     {
         var mediador = Registrar(Empresa());
         var descarga = ModuloDescarga(new BotonPaqueteEmpresa.RespuestaDescarga(true, 200, null));
-        var cut = AbrirPaquete(mediador);
+        var cut = await AbrirPaqueteAsync(mediador);
 
-        cut.FindAll(".paquete-destino").Single(b => b.TextContent.Trim() == "Todo lo vigente").Click();
+        await cut.FindAll(".paquete-destino").Single(b => b.TextContent.Trim() == "Todo lo vigente").ClickAsync();
 
         mediador.Enviadas.OfType<ObtenerResumenPaqueteEmpresaQuery>().Last().ClienteEmpresarialId.Should().BeNull();
         cut.Find("[role=dialog]").TextContent.Should().NotContain("Reclamar lo que falta", "no falta nada");
-        cut.FindAll("[role=dialog] button").Single(b => b.TextContent.Trim() == "Generar ZIP").Click();
+        await cut.FindAll("[role=dialog] button").Single(b => b.TextContent.Trim() == "Generar ZIP").ClickAsync();
         descarga.Invocations["descargar"].Single().Arguments[0].Should().Be($"/empresas/{EmpresaId}/paquete-documental.zip");
     }
 
@@ -717,31 +719,31 @@ public partial class Empresa360PaginaTests : BunitContext
     [InlineData(403, "Tu rol no permite preparar ni descargar el paquete documental de una empresa — solo consultarla.", "Tu rol no permite preparar ni descargar el paquete documental de una empresa — solo consultarla.")]
     [InlineData(404, null, "La empresa o el destino ya no están disponibles para ti.")]
     [InlineData(0, null, "No pudimos generar el paquete. Inténtalo de nuevo.")]
-    public void Si_el_servidor_rechaza_la_descarga_el_motivo_se_ve_en_el_dialogo(int estado, string? mensaje, string esperado)
+    public async Task Si_el_servidor_rechaza_la_descarga_el_motivo_se_ve_en_el_dialogo(int estado, string? mensaje, string esperado)
     {
         var mediador = Registrar(Empresa());
         ModuloDescarga(new BotonPaqueteEmpresa.RespuestaDescarga(false, estado, mensaje));
-        var cut = AbrirPaquete(mediador);
+        var cut = await AbrirPaqueteAsync(mediador);
 
-        cut.FindAll("[role=dialog] button").Single(b => b.TextContent.Trim() == "Generar ZIP").Click();
+        await cut.FindAll("[role=dialog] button").Single(b => b.TextContent.Trim() == "Generar ZIP").ClickAsync();
 
         cut.Find("[role=dialog] .paquete-error-descarga[role=alert] .paquete-error-motivo").TextContent.Trim().Should().Be(esperado,
             "un 409 o un 403 de la descarga no puede quedarse solo en la barra de descargas del navegador");
     }
 
     [Fact]
-    public void El_error_de_la_descarga_es_la_tarjeta_de_la_maqueta_y_Reintentar_repite_la_misma_descarga()
+    public async Task El_error_de_la_descarga_es_la_tarjeta_de_la_maqueta_y_Reintentar_repite_la_misma_descarga()
     {
         // Maqueta «Mapa Dia a Dia TALVEG.dc.html» § C, «Barra de lote y estados»: «Error», «No pudimos preparar el paquete», el
         // motivo y «Reintentar». Se elige un destino que no es el inicial para que «el mismo destino» no salga gratis.
         var modulo = new ModuloDescargaQueAnota { Respuesta = new BotonPaqueteEmpresa.RespuestaDescarga(false, 0, null) };
         Services.AddSingleton<IJSRuntime>(new JsConImportacionRetenida(JSInterop.JSRuntime, Task.FromResult<IJSObjectReference>(modulo)));
         var mediador = Registrar(Empresa());
-        var cut = AbrirPaquete(mediador);
-        cut.FindAll(".paquete-destino").Single(b => b.TextContent.Trim() == "Grupo Arbeko").Click();
+        var cut = await AbrirPaqueteAsync(mediador);
+        await cut.FindAll(".paquete-destino").Single(b => b.TextContent.Trim() == "Grupo Arbeko").ClickAsync();
         var consultasAntes = mediador.Enviadas.OfType<ObtenerResumenPaqueteEmpresaQuery>().Count();
 
-        cut.Find("[role=dialog] .paquete-generar").Click();
+        await cut.Find("[role=dialog] .paquete-generar").ClickAsync();
 
         cut.WaitForAssertion(() => cut.FindAll("[role=dialog] .paquete-error-descarga[role=alert]").Should().ContainSingle());
         var tarjeta = cut.Find("[role=dialog] .paquete-error-descarga");
@@ -752,7 +754,7 @@ public partial class Empresa360PaginaTests : BunitContext
             ("paquete-error-acciones", "Reintentar"));
 
         modulo.Respuesta = new BotonPaqueteEmpresa.RespuestaDescarga(true, 200, null);
-        cut.Find("[role=dialog] .paquete-reintentar").Click();
+        await cut.Find("[role=dialog] .paquete-reintentar").ClickAsync();
 
         cut.WaitForAssertion(() => modulo.Rutas.Should().HaveCount(2));
         modulo.Rutas.Should().OnlyContain(r => r == $"/empresas/{EmpresaId}/paquete-documental.zip?cliente={OtroClientePaqueteId}",
@@ -763,17 +765,18 @@ public partial class Empresa360PaginaTests : BunitContext
     }
 
     [Fact]
-    public void Mientras_se_reintenta_la_tarjeta_y_su_boton_siguen_en_el_dialogo_y_un_fallo_nuevo_cambia_el_motivo()
+    public async Task Mientras_se_reintenta_la_tarjeta_y_su_boton_siguen_en_el_dialogo_y_un_fallo_nuevo_cambia_el_motivo()
     {
         var modulo = new ModuloDescargaQueAnota { Respuesta = new BotonPaqueteEmpresa.RespuestaDescarga(false, 0, null) };
         Services.AddSingleton<IJSRuntime>(new JsConImportacionRetenida(JSInterop.JSRuntime, Task.FromResult<IJSObjectReference>(modulo)));
-        var cut = AbrirPaquete(Registrar(Empresa()));
-        cut.Find("[role=dialog] .paquete-generar").Click();
+        var cut = await AbrirPaqueteAsync(Registrar(Empresa()));
+        await cut.Find("[role=dialog] .paquete-generar").ClickAsync();
         cut.WaitForAssertion(() => cut.FindAll("[role=dialog] .paquete-reintentar").Should().ContainSingle());
         var espera = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         modulo.Retener = espera.Task;
 
-        cut.Find("[role=dialog] .paquete-reintentar").Click();
+        var primeraAccion = cut.Find("[role=dialog] .paquete-reintentar").ClickAsync();
+        await cut.WaitForElementAsync(".paquete-reintentar[aria-busy=true]");
 
         // El botón no sale del DOM ni se deshabilita: un botón con `disabled` pierde el foco, que caería al documento, fuera
         // del diálogo y de su trampa de foco. Lo que impide el segundo clic es aria-disabled y la guarda de GenerarAsync.
@@ -782,11 +785,12 @@ public partial class Empresa360PaginaTests : BunitContext
         reintentar.GetAttribute("aria-disabled").Should().Be("true");
         reintentar.GetAttribute("aria-busy").Should().Be("true");
         reintentar.QuerySelectorAll(".paquete-reintentar-spinner[aria-hidden=true]").Should().ContainSingle();
-        reintentar.Click();
+        await reintentar.ClickAsync();
         modulo.Rutas.Should().HaveCount(2, "no se reintenta dos veces a la vez");
 
         modulo.Respuesta = new BotonPaqueteEmpresa.RespuestaDescarga(false, 409, "El paquete pasa de 200 archivos. Elige un Cliente concreto para prepararlo.");
         espera.SetResult();
+        await primeraAccion;
 
         cut.WaitForAssertion(() => cut.Find("[role=dialog] .paquete-error-motivo").TextContent.Trim()
             .Should().Be("El paquete pasa de 200 archivos. Elige un Cliente concreto para prepararlo."));
@@ -795,24 +799,26 @@ public partial class Empresa360PaginaTests : BunitContext
     }
 
     [Fact]
-    public void Si_el_reintento_vuelve_a_fallar_con_el_mismo_motivo_el_aviso_se_retira_y_se_vuelve_a_pintar()
+    public async Task Si_el_reintento_vuelve_a_fallar_con_el_mismo_motivo_el_aviso_se_retira_y_se_vuelve_a_pintar()
     {
         // Con el mismo motivo, un alert cuyo texto no cambia no se vuelve a anunciar: durante el reintento el motivo sale del
         // alert y, al fallar otra vez, vuelve a entrar. Un solo alert, para no anunciarlo dos veces.
         const string generico = "No pudimos generar el paquete. Inténtalo de nuevo.";
         var modulo = new ModuloDescargaQueAnota { Respuesta = new BotonPaqueteEmpresa.RespuestaDescarga(false, 0, null) };
         Services.AddSingleton<IJSRuntime>(new JsConImportacionRetenida(JSInterop.JSRuntime, Task.FromResult<IJSObjectReference>(modulo)));
-        var cut = AbrirPaquete(Registrar(Empresa()));
-        cut.Find("[role=dialog] .paquete-generar").Click();
+        var cut = await AbrirPaqueteAsync(Registrar(Empresa()));
+        await cut.Find("[role=dialog] .paquete-generar").ClickAsync();
         cut.WaitForAssertion(() => cut.Find("[role=dialog] .paquete-error-motivo").TextContent.Trim().Should().Be(generico));
         var espera = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         modulo.Retener = espera.Task;
 
-        cut.Find("[role=dialog] .paquete-reintentar").Click();
+        var primeraAccion = cut.Find("[role=dialog] .paquete-reintentar").ClickAsync();
+        await cut.WaitForElementAsync(".paquete-reintentar[aria-busy=true]");
 
         cut.FindAll("[role=dialog] [role=alert] .paquete-error-motivo").Should().BeEmpty("mientras se reintenta el motivo se retira");
 
         espera.SetResult();
+        await primeraAccion;
 
         cut.WaitForAssertion(() => cut.Find("[role=dialog] [role=alert] .paquete-error-motivo").TextContent.Trim().Should().Be(generico));
         cut.FindAll("[role=dialog] [role=alert]").Should().ContainSingle();
@@ -820,16 +826,16 @@ public partial class Empresa360PaginaTests : BunitContext
     }
 
     [Fact]
-    public void Si_el_reintento_sale_bien_el_foco_pasa_al_cuerpo_del_dialogo_antes_de_retirar_la_tarjeta()
+    public async Task Si_el_reintento_sale_bien_el_foco_pasa_al_cuerpo_del_dialogo_antes_de_retirar_la_tarjeta()
     {
         var modulo = new ModuloDescargaQueAnota { Respuesta = new BotonPaqueteEmpresa.RespuestaDescarga(false, 0, null) };
         Services.AddSingleton<IJSRuntime>(new JsConImportacionRetenida(JSInterop.JSRuntime, Task.FromResult<IJSObjectReference>(modulo)));
-        var cut = AbrirPaquete(Registrar(Empresa()));
-        cut.Find("[role=dialog] .paquete-generar").Click();
+        var cut = await AbrirPaqueteAsync(Registrar(Empresa()));
+        await cut.Find("[role=dialog] .paquete-generar").ClickAsync();
         cut.WaitForAssertion(() => cut.FindAll("[role=dialog] .paquete-reintentar").Should().ContainSingle());
         modulo.Respuesta = new BotonPaqueteEmpresa.RespuestaDescarga(true, 200, null);
 
-        cut.Find("[role=dialog] .paquete-reintentar").Click();
+        await cut.Find("[role=dialog] .paquete-reintentar").ClickAsync();
 
         cut.WaitForAssertion(() => cut.FindAll("[role=dialog] .paquete-error-descarga").Should().BeEmpty());
         // «Reintentar» tenía el foco y se va con la tarjeta: sin esto el foco caería al documento, fuera del diálogo.
@@ -841,20 +847,22 @@ public partial class Empresa360PaginaTests : BunitContext
     }
 
     [Fact]
-    public void Si_se_cierra_el_dialogo_durante_el_reintento_no_se_mueve_el_foco_al_salir_bien()
+    public async Task Si_se_cierra_el_dialogo_durante_el_reintento_no_se_mueve_el_foco_al_salir_bien()
     {
         var modulo = new ModuloDescargaQueAnota { Respuesta = new BotonPaqueteEmpresa.RespuestaDescarga(false, 0, null) };
         Services.AddSingleton<IJSRuntime>(new JsConImportacionRetenida(JSInterop.JSRuntime, Task.FromResult<IJSObjectReference>(modulo)));
-        var cut = AbrirPaquete(Registrar(Empresa()));
-        cut.Find("[role=dialog] .paquete-generar").Click();
+        var cut = await AbrirPaqueteAsync(Registrar(Empresa()));
+        await cut.Find("[role=dialog] .paquete-generar").ClickAsync();
         cut.WaitForAssertion(() => cut.FindAll("[role=dialog] .paquete-reintentar").Should().ContainSingle());
         var espera = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         modulo.Retener = espera.Task;
         modulo.Respuesta = new BotonPaqueteEmpresa.RespuestaDescarga(true, 200, null);
-        cut.Find("[role=dialog] .paquete-reintentar").Click();
+        var primeraAccion = cut.Find("[role=dialog] .paquete-reintentar").ClickAsync();
+        await cut.WaitForElementAsync(".paquete-reintentar[aria-busy=true]");
 
-        cut.Find("[role=dialog] .modal-cerrar").Click();
+        await cut.Find("[role=dialog] .modal-cerrar").ClickAsync();
         espera.SetResult();
+        await primeraAccion;
 
         // Cerrado, el foco ya volvió a quien abrió el diálogo: llevarlo a un cuerpo que no se ve se lo quitaría.
         cut.WaitForAssertion(() => cut.FindComponent<BotonPaqueteEmpresa>().Instance.GetType()
@@ -864,13 +872,13 @@ public partial class Empresa360PaginaTests : BunitContext
     }
 
     [Fact]
-    public void Por_encima_de_200_archivos_no_ofrece_Generar_ZIP_y_explica_el_limite()
+    public async Task Por_encima_de_200_archivos_no_ofrece_Generar_ZIP_y_explica_el_limite()
     {
         var mediador = Registrar(Empresa());
         mediador.ResumenPaquete = q => Result.Exito(new ResumenPaqueteEmpresaDto("Montajes Ebro SL", Destinos, q.ClienteEmpresarialId, 201, 0, 0, []));
         var cut = Renderizar();
 
-        cut.FindAll(".cabecera-identidad-acciones button").Single(b => b.TextContent.Trim() == "Preparar paquete").Click();
+        await cut.FindAll(".cabecera-identidad-acciones button").Single(b => b.TextContent.Trim() == "Preparar paquete").ClickAsync();
 
         var dialogo = cut.Find("[role=dialog]");
         dialogo.QuerySelectorAll("button").Should().NotContain(b => b.TextContent.Trim() == "Generar ZIP");
@@ -878,25 +886,25 @@ public partial class Empresa360PaginaTests : BunitContext
     }
 
     [Fact]
-    public void Con_exactamente_200_archivos_si_ofrece_Generar_ZIP()
+    public async Task Con_exactamente_200_archivos_si_ofrece_Generar_ZIP()
     {
         var mediador = Registrar(Empresa());
         mediador.ResumenPaquete = q => Result.Exito(new ResumenPaqueteEmpresaDto("Montajes Ebro SL", Destinos, q.ClienteEmpresarialId, 200, 0, 0, []));
         var cut = Renderizar();
 
-        cut.FindAll(".cabecera-identidad-acciones button").Single(b => b.TextContent.Trim() == "Preparar paquete").Click();
+        await cut.FindAll(".cabecera-identidad-acciones button").Single(b => b.TextContent.Trim() == "Preparar paquete").ClickAsync();
 
         cut.FindAll("[role=dialog] button").Should().Contain(b => b.TextContent.Trim() == "Generar ZIP");
     }
 
     [Fact]
-    public void En_una_Sesion_Privilegiada_ve_el_resumen_pero_no_ofrece_Generar_ZIP()
+    public async Task En_una_Sesion_Privilegiada_ve_el_resumen_pero_no_ofrece_Generar_ZIP()
     {
         var mediador = Registrar(Empresa());
         mediador.ResumenPaquete = q => Result.Exito(ResumenPaqueteDe(q.ClienteEmpresarialId) with { PuedeDescargar = false });
         var cut = Renderizar();
 
-        cut.FindAll(".cabecera-identidad-acciones button").Single(b => b.TextContent.Trim() == "Preparar paquete").Click();
+        await cut.FindAll(".cabecera-identidad-acciones button").Single(b => b.TextContent.Trim() == "Preparar paquete").ClickAsync();
 
         var dialogo = cut.Find("[role=dialog]");
         dialogo.QuerySelectorAll(".paquete-recuento").Should().HaveCount(3);
@@ -905,12 +913,12 @@ public partial class Empresa360PaginaTests : BunitContext
     }
 
     [Fact]
-    public void Al_elegir_destino_los_botones_siguen_en_el_dialogo_y_el_resumen_nuevo_se_anuncia()
+    public async Task Al_elegir_destino_los_botones_siguen_en_el_dialogo_y_el_resumen_nuevo_se_anuncia()
     {
         var mediador = Registrar(Empresa());
-        var cut = AbrirPaquete(mediador);
+        var cut = await AbrirPaqueteAsync(mediador);
 
-        cut.FindAll(".paquete-destino").Single(b => b.TextContent.Trim() == "Grupo Arbeko").Click();
+        await cut.FindAll(".paquete-destino").Single(b => b.TextContent.Trim() == "Grupo Arbeko").ClickAsync();
 
         cut.FindAll(".paquete-destino").Select(b => (b.TextContent.Trim(), b.GetAttribute("aria-pressed")))
             .Should().Equal(("Refrielectric S.A.", "false"), ("Grupo Arbeko", "true"), ("Todo lo vigente", "false"));
@@ -920,15 +928,16 @@ public partial class Empresa360PaginaTests : BunitContext
     }
 
     [Fact]
-    public void Mientras_carga_el_destino_nuevo_se_queda_el_resumen_los_botones_siguen_y_Generar_esta_deshabilitado()
+    public async Task Mientras_carga_el_destino_nuevo_se_queda_el_resumen_los_botones_siguen_y_Generar_esta_deshabilitado()
     {
         var mediador = Registrar(Empresa());
-        var cut = AbrirPaquete(mediador);
+        var cut = await AbrirPaqueteAsync(mediador);
         var arbeko = cut.FindAll(".paquete-destino").Single(b => b.TextContent.Trim() == "Grupo Arbeko");
         var espera = new TaskCompletionSource();
         mediador.Retener = q => q is ObtenerResumenPaqueteEmpresaQuery ? espera.Task : null;
 
-        arbeko.Click();
+        var primeraAccion = arbeko.ClickAsync();
+        await cut.WaitForElementAsync(".paquete-cuerpo[aria-busy=true]");
 
         cut.Find("[role=dialog]").TextContent.Should().NotContain("Calculando el paquete", "solo la primera carga sustituye el cuerpo");
         cut.Find(".paquete-cuerpo").GetAttribute("aria-busy").Should().Be("true");
@@ -937,24 +946,27 @@ public partial class Empresa360PaginaTests : BunitContext
             "mientras carga, lo anunciado aún es el destino anterior");
 
         espera.SetResult();
+        await primeraAccion;
 
         cut.WaitForAssertion(() => cut.Find(".paquete-cuerpo").GetAttribute("aria-busy").Should().Be("false"));
         cut.FindAll("[role=dialog] button").Single(b => b.TextContent.Trim() == "Generar ZIP").HasAttribute("disabled").Should().BeFalse();
     }
 
     [Fact]
-    public void La_respuesta_de_un_destino_ya_superado_no_pisa_el_resumen_del_destino_pulsado()
+    public async Task La_respuesta_de_un_destino_ya_superado_no_pisa_el_resumen_del_destino_pulsado()
     {
         var mediador = Registrar(Empresa());
-        var cut = AbrirPaquete(mediador);
+        var cut = await AbrirPaqueteAsync(mediador);
         mediador.ResumenPaquete = q => Result.Exito(new ResumenPaqueteEmpresaDto(
             "Montajes Ebro SL", Destinos, q.ClienteEmpresarialId, q.ClienteEmpresarialId == OtroClientePaqueteId ? 7 : 40, 0, 0, []));
         var espera = new TaskCompletionSource();
         mediador.Retener = q => q is ObtenerResumenPaqueteEmpresaQuery { ClienteEmpresarialId: var c } && c == OtroClientePaqueteId ? espera.Task : null;
 
-        cut.FindAll(".paquete-destino").Single(b => b.TextContent.Trim() == "Grupo Arbeko").Click();
-        cut.FindAll(".paquete-destino").Single(b => b.TextContent.Trim() == "Todo lo vigente").Click();
+        var primeraAccion = cut.FindAll(".paquete-destino").Single(b => b.TextContent.Trim() == "Grupo Arbeko").ClickAsync();
+        await cut.WaitForElementAsync(".paquete-cuerpo[aria-busy=true]");
+        await cut.FindAll(".paquete-destino").Single(b => b.TextContent.Trim() == "Todo lo vigente").ClickAsync();
         espera.SetResult();
+        await primeraAccion;
 
         cut.WaitForAssertion(() => cut.Find(".paquete-cuerpo").GetAttribute("aria-busy").Should().Be("false"));
         cut.Find(".paquete-recuento-incluye .paquete-cifra").TextContent.Trim().Should().Be("40",
@@ -962,17 +974,17 @@ public partial class Empresa360PaginaTests : BunitContext
     }
 
     [Fact]
-    public void La_descarga_lleva_su_propio_limite_de_tiempo_y_no_el_de_60_segundos_de_la_interop()
+    public async Task La_descarga_lleva_su_propio_limite_de_tiempo_y_no_el_de_60_segundos_de_la_interop()
     {
         // Sin token propio, Blazor Server corta la llamada a JS a los 60 s por defecto aunque el zip siga llegando.
         var importacion = new TaskCompletionSource<IJSObjectReference>(TaskCreationOptions.RunContinuationsAsynchronously);
         Services.AddSingleton<IJSRuntime>(new JsConImportacionRetenida(JSInterop.JSRuntime, importacion.Task));
         var mediador = Registrar(Empresa());
-        var cut = AbrirPaquete(mediador);
+        var cut = await AbrirPaqueteAsync(mediador);
         var modulo = new ModuloDescargaQueAnota();
         importacion.SetResult(modulo);
 
-        cut.FindAll("[role=dialog] button").Single(b => b.TextContent.Trim() == "Generar ZIP").Click();
+        await cut.FindAll("[role=dialog] button").Single(b => b.TextContent.Trim() == "Generar ZIP").ClickAsync();
 
         cut.WaitForAssertion(() => modulo.Tokens.Should().ContainSingle());
         modulo.Tokens.Single().CanBeCanceled.Should().BeTrue("la llamada lleva el límite propio de la descarga");
@@ -982,24 +994,26 @@ public partial class Empresa360PaginaTests : BunitContext
     }
 
     [Fact]
-    public void Cambiar_de_destino_mientras_se_genera_no_cambia_el_paquete_que_se_descarga()
+    public async Task Cambiar_de_destino_mientras_se_genera_no_cambia_el_paquete_que_se_descarga()
     {
         // La importación del módulo se queda pendiente: es la espera en la que, sin la corrección, se podía cambiar a «Todo lo
         // vigente» y descargar un paquete más amplio que el anunciado. Se registra antes de que nada lea los servicios.
         var importacion = new TaskCompletionSource<IJSObjectReference>(TaskCreationOptions.RunContinuationsAsynchronously);
         Services.AddSingleton<IJSRuntime>(new JsConImportacionRetenida(JSInterop.JSRuntime, importacion.Task));
         var mediador = Registrar(Empresa());
-        var cut = AbrirPaquete(mediador);
+        var cut = await AbrirPaqueteAsync(mediador);
         var consultasAntes = mediador.Enviadas.OfType<ObtenerResumenPaqueteEmpresaQuery>().Count();
 
-        cut.FindAll("[role=dialog] button").Single(b => b.TextContent.Trim() == "Generar ZIP").Click();
+        var primeraAccion = cut.FindAll("[role=dialog] button").Single(b => b.TextContent.Trim() == "Generar ZIP").ClickAsync();
+        await cut.WaitForElementAsync("[role=dialog] .paquete-generar .boton-spinner");
 
         var todo = cut.FindAll(".paquete-destino").Single(b => b.TextContent.Trim() == "Todo lo vigente");
         cut.FindAll(".paquete-destino").Should().OnlyContain(b => b.HasAttribute("disabled"), "mientras se genera, el destino no cambia");
-        todo.Click();
+        await todo.ClickAsync();
 
         var modulo = new ModuloDescargaQueAnota();
         importacion.SetResult(modulo);
+        await primeraAccion;
         cut.WaitForAssertion(() => cut.FindAll(".paquete-destino").Should().OnlyContain(b => !b.HasAttribute("disabled")));
 
         cut.WaitForAssertion(() => modulo.Rutas.Should().ContainSingle());
@@ -1012,21 +1026,22 @@ public partial class Empresa360PaginaTests : BunitContext
     }
 
     [Fact]
-    public void Cerrar_y_reabrir_el_dialogo_con_una_descarga_en_curso_sigue_anunciando_el_destino_que_se_descarga()
+    public async Task Cerrar_y_reabrir_el_dialogo_con_una_descarga_en_curso_sigue_anunciando_el_destino_que_se_descarga()
     {
         // «Todo lo vigente» es el paquete más amplio: reabrir sin conservarlo anunciaría el primer Cliente empresarial mientras
         // llega el ZIP de todo.
         var importacion = new TaskCompletionSource<IJSObjectReference>(TaskCreationOptions.RunContinuationsAsynchronously);
         Services.AddSingleton<IJSRuntime>(new JsConImportacionRetenida(JSInterop.JSRuntime, importacion.Task));
         var mediador = Registrar(Empresa());
-        var cut = AbrirPaquete(mediador);
-        cut.FindAll(".paquete-destino").Single(b => b.TextContent.Trim() == "Todo lo vigente").Click();
+        var cut = await AbrirPaqueteAsync(mediador);
+        await cut.FindAll(".paquete-destino").Single(b => b.TextContent.Trim() == "Todo lo vigente").ClickAsync();
         var consultasAntes = mediador.Enviadas.OfType<ObtenerResumenPaqueteEmpresaQuery>().Count();
-        cut.FindAll("[role=dialog] button").Single(b => b.TextContent.Trim() == "Generar ZIP").Click();
+        var primeraAccion = cut.FindAll("[role=dialog] button").Single(b => b.TextContent.Trim() == "Generar ZIP").ClickAsync();
+        await cut.WaitForElementAsync("[role=dialog] .paquete-generar .boton-spinner");
 
-        cut.Find("[role=dialog] .modal-cerrar").Click();
+        await cut.Find("[role=dialog] .modal-cerrar").ClickAsync();
         cut.FindAll("[role=dialog]").Should().BeEmpty("el Gestor CAE cerró el diálogo");
-        cut.FindAll(".cabecera-identidad-acciones button").Single(b => b.TextContent.Trim() == "Preparar paquete").Click();
+        await cut.FindAll(".cabecera-identidad-acciones button").Single(b => b.TextContent.Trim() == "Preparar paquete").ClickAsync();
 
         cut.FindAll(".paquete-destino").Select(b => (b.TextContent.Trim(), b.GetAttribute("aria-pressed")))
             .Should().Equal(("Refrielectric S.A.", "false"), ("Grupo Arbeko", "false"), ("Todo lo vigente", "true")); // el destino del ZIP que llega, no el primer Cliente empresarial
@@ -1036,31 +1051,34 @@ public partial class Empresa360PaginaTests : BunitContext
 
         var modulo = new ModuloDescargaQueAnota();
         importacion.SetResult(modulo);
+        await primeraAccion;
         cut.WaitForAssertion(() => modulo.Rutas.Should().ContainSingle());
         modulo.Rutas.Single().Should().Be($"/empresas/{EmpresaId}/paquete-documental.zip");
         cut.WaitForAssertion(() => cut.FindAll(".paquete-destino").Should().OnlyContain(b => !b.HasAttribute("disabled")));
 
-        cut.Find("[role=dialog] .modal-cerrar").Click();
-        cut.FindAll(".cabecera-identidad-acciones button").Single(b => b.TextContent.Trim() == "Preparar paquete").Click();
+        await cut.Find("[role=dialog] .modal-cerrar").ClickAsync();
+        await cut.FindAll(".cabecera-identidad-acciones button").Single(b => b.TextContent.Trim() == "Preparar paquete").ClickAsync();
         cut.WaitForAssertion(() => cut.FindAll(".paquete-destino").Select(b => (b.TextContent.Trim(), b.GetAttribute("aria-pressed")))
             .Should().Equal(("Refrielectric S.A.", "true"), ("Grupo Arbeko", "false"), ("Todo lo vigente", "false"))); // terminada la descarga, la siguiente apertura vuelve a elegir el primer Cliente empresarial
     }
 
     [Fact]
-    public void Si_la_descarga_falla_con_el_dialogo_cerrado_el_motivo_se_ve_al_reabrirlo()
+    public async Task Si_la_descarga_falla_con_el_dialogo_cerrado_el_motivo_se_ve_al_reabrirlo()
     {
         var importacion = new TaskCompletionSource<IJSObjectReference>(TaskCreationOptions.RunContinuationsAsynchronously);
         Services.AddSingleton<IJSRuntime>(new JsConImportacionRetenida(JSInterop.JSRuntime, importacion.Task));
         var mediador = Registrar(Empresa());
-        var cut = AbrirPaquete(mediador);
-        cut.FindAll(".paquete-destino").Single(b => b.TextContent.Trim() == "Todo lo vigente").Click();
-        cut.FindAll("[role=dialog] button").Single(b => b.TextContent.Trim() == "Generar ZIP").Click();
-        cut.Find("[role=dialog] .modal-cerrar").Click();
+        var cut = await AbrirPaqueteAsync(mediador);
+        await cut.FindAll(".paquete-destino").Single(b => b.TextContent.Trim() == "Todo lo vigente").ClickAsync();
+        var primeraAccion = cut.FindAll("[role=dialog] button").Single(b => b.TextContent.Trim() == "Generar ZIP").ClickAsync();
+        await cut.WaitForElementAsync("[role=dialog] .paquete-generar .boton-spinner");
+        await cut.Find("[role=dialog] .modal-cerrar").ClickAsync();
 
         var modulo = new ModuloDescargaQueAnota { Respuesta = new BotonPaqueteEmpresa.RespuestaDescarga(false, 409, "El paquete pasa de 200 archivos. Elige un Cliente concreto para prepararlo.") };
         importacion.SetResult(modulo);
+        await primeraAccion;
         cut.WaitForAssertion(() => modulo.Rutas.Should().ContainSingle());
-        cut.FindAll(".cabecera-identidad-acciones button").Single(b => b.TextContent.Trim() == "Preparar paquete").Click();
+        await cut.FindAll(".cabecera-identidad-acciones button").Single(b => b.TextContent.Trim() == "Preparar paquete").ClickAsync();
 
         cut.WaitForAssertion(() => cut.Find("[role=dialog] .paquete-error-descarga[role=alert] .paquete-error-motivo").TextContent.Trim()
             .Should().Be("El paquete pasa de 200 archivos. Elige un Cliente concreto para prepararlo."));
@@ -1069,50 +1087,52 @@ public partial class Empresa360PaginaTests : BunitContext
         cut.FindAll(".paquete-destino").Select(b => (b.TextContent.Trim(), b.GetAttribute("aria-pressed")))
             .Should().Equal(("Refrielectric S.A.", "false"), ("Grupo Arbeko", "false"), ("Todo lo vigente", "true"));
 
-        cut.Find("[role=dialog] .paquete-reintentar").Click();
+        await cut.Find("[role=dialog] .paquete-reintentar").ClickAsync();
         cut.WaitForAssertion(() => modulo.Rutas.Should().HaveCount(2));
         modulo.Rutas.Last().Should().Be($"/empresas/{EmpresaId}/paquete-documental.zip", "se reintenta «Todo lo vigente», lo que falló");
     }
 
-    private (IRenderedComponent<EmpresaDetalle> Cut, MediatorFalso Mediador, ModuloDescargaQueAnota Modulo) FallarArbekoConElDialogoCerrado()
+    private async Task<(IRenderedComponent<EmpresaDetalle> Cut, MediatorFalso Mediador, ModuloDescargaQueAnota Modulo)> FallarArbekoConElDialogoCerradoAsync()
     {
         var importacion = new TaskCompletionSource<IJSObjectReference>(TaskCreationOptions.RunContinuationsAsynchronously);
         Services.AddSingleton<IJSRuntime>(new JsConImportacionRetenida(JSInterop.JSRuntime, importacion.Task));
         var mediador = Registrar(Empresa());
-        var cut = AbrirPaquete(mediador);
-        cut.FindAll(".paquete-destino").Single(b => b.TextContent.Trim() == "Grupo Arbeko").Click();
-        cut.Find("[role=dialog] .paquete-generar").Click();
-        cut.Find("[role=dialog] .modal-cerrar").Click();
+        var cut = await AbrirPaqueteAsync(mediador);
+        await cut.FindAll(".paquete-destino").Single(b => b.TextContent.Trim() == "Grupo Arbeko").ClickAsync();
+        var primeraAccion = cut.Find("[role=dialog] .paquete-generar").ClickAsync();
+        await cut.WaitForElementAsync("[role=dialog] .paquete-generar .boton-spinner");
+        await cut.Find("[role=dialog] .modal-cerrar").ClickAsync();
         var modulo = new ModuloDescargaQueAnota { Respuesta = new BotonPaqueteEmpresa.RespuestaDescarga(false, 0, null) };
         importacion.SetResult(modulo);
+        await primeraAccion;
         cut.WaitForAssertion(() => modulo.Rutas.Should().ContainSingle());
         return (cut, mediador, modulo);
     }
 
     [Fact]
-    public void Si_falla_un_Cliente_concreto_con_el_dialogo_cerrado_al_reabrir_se_ve_y_se_reintenta_ese_Cliente()
+    public async Task Si_falla_un_Cliente_concreto_con_el_dialogo_cerrado_al_reabrir_se_ve_y_se_reintenta_ese_Cliente()
     {
-        var (cut, _, modulo) = FallarArbekoConElDialogoCerrado();
+        var (cut, _, modulo) = await FallarArbekoConElDialogoCerradoAsync();
 
-        cut.FindAll(".cabecera-identidad-acciones button").Single(b => b.TextContent.Trim() == "Preparar paquete").Click();
+        await cut.FindAll(".cabecera-identidad-acciones button").Single(b => b.TextContent.Trim() == "Preparar paquete").ClickAsync();
 
         cut.WaitForAssertion(() => cut.FindAll("[role=dialog] .paquete-error-motivo").Should().ContainSingle());
         cut.FindAll(".paquete-destino").Select(b => (b.TextContent.Trim(), b.GetAttribute("aria-pressed")))
             .Should().Equal(("Refrielectric S.A.", "false"), ("Grupo Arbeko", "true"), ("Todo lo vigente", "false"));
-        cut.Find("[role=dialog] .paquete-reintentar").Click();
+        await cut.Find("[role=dialog] .paquete-reintentar").ClickAsync();
         cut.WaitForAssertion(() => modulo.Rutas.Should().HaveCount(2));
         modulo.Rutas.Last().Should().Be($"/empresas/{EmpresaId}/paquete-documental.zip?cliente={OtroClientePaqueteId}");
     }
 
     [Fact]
-    public void Si_el_Cliente_que_fallo_ya_no_se_puede_consultar_al_reabrir_el_dialogo_abre_como_siempre()
+    public async Task Si_el_Cliente_que_fallo_ya_no_se_puede_consultar_al_reabrir_el_dialogo_abre_como_siempre()
     {
-        var (cut, mediador, _) = FallarArbekoConElDialogoCerrado();
+        var (cut, mediador, _) = await FallarArbekoConElDialogoCerradoAsync();
         mediador.ResumenPaquete = q => q.ClienteEmpresarialId == OtroClientePaqueteId
             ? Result.Fallo<ResumenPaqueteEmpresaDto>(Error.Crear("NoEncontrada", "No encontrada."))
             : Result.Exito(ResumenPaqueteDe(q.ClienteEmpresarialId));
 
-        cut.FindAll(".cabecera-identidad-acciones button").Single(b => b.TextContent.Trim() == "Preparar paquete").Click();
+        await cut.FindAll(".cabecera-identidad-acciones button").Single(b => b.TextContent.Trim() == "Preparar paquete").ClickAsync();
 
         // Sin la vuelta a la apertura normal, el error de carga ofrecería un «Reintentar» que pide siempre el mismo destino.
         cut.WaitForAssertion(() => cut.FindAll(".paquete-destino").Select(b => (b.TextContent.Trim(), b.GetAttribute("aria-pressed")))
@@ -1123,7 +1143,7 @@ public partial class Empresa360PaginaTests : BunitContext
     [Fact]
     public async Task Una_apertura_anterior_que_termina_tarde_no_toca_el_error_de_la_apertura_actual()
     {
-        var (cut, mediador, _) = FallarArbekoConElDialogoCerrado();
+        var (cut, mediador, _) = await FallarArbekoConElDialogoCerradoAsync();
         // La carga del destino que falló (Grupo Arbeko) queda retenida y fallará; la de la apertura nueva falla la primera vez.
         var arbeko = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         mediador.Retener = q => q is ObtenerResumenPaqueteEmpresaQuery { ClienteEmpresarialId: var id } && id == OtroClientePaqueteId ? arbeko.Task : null;
@@ -1136,15 +1156,17 @@ public partial class Empresa360PaginaTests : BunitContext
                 ? Result.Fallo<ResumenPaqueteEmpresaDto>(Error.Crear("NoEncontrada", "No encontrada."))
                 : Result.Exito(ResumenPaqueteDe(q.ClienteEmpresarialId));
         };
-        var preparar = () => cut.FindAll(".cabecera-identidad-acciones button").Single(b => b.TextContent.Trim() == "Preparar paquete").Click();
+        var preparar = () => cut.FindAll(".cabecera-identidad-acciones button").Single(b => b.TextContent.Trim() == "Preparar paquete").ClickAsync();
 
-        preparar();
-        cut.Find("[role=dialog] .modal-cerrar").Click();
-        preparar();
+        var primeraAccion = preparar();
+        await cut.WaitForElementAsync("[role=dialog] .modal-cerrar");
+        await cut.Find("[role=dialog] .modal-cerrar").ClickAsync();
+        await preparar();
         cut.WaitForAssertion(() => cut.Find("[role=dialog] .paquete-estado[role=alert]").TextContent.Should().Contain("No encontrada."));
         var consultasAntes = mediador.Enviadas.OfType<ObtenerResumenPaqueteEmpresaQuery>().Count();
 
         arbeko.SetResult();
+        await primeraAccion;
         await arbekoRespondido.Task.WaitAsync(TimeSpan.FromSeconds(5));
         // La respuesta y la continuación de la primera apertura corren en el mismo turno del dispatcher: un turno vacío después
         // garantiza que ya terminó.
@@ -1212,13 +1234,13 @@ public partial class Empresa360PaginaTests : BunitContext
     }
 
     [Fact]
-    public void Si_nada_esta_vigente_no_ofrece_generar_y_si_reclamar_lo_que_falta()
+    public async Task Si_nada_esta_vigente_no_ofrece_generar_y_si_reclamar_lo_que_falta()
     {
         var mediador = Registrar(Empresa());
         mediador.ResumenPaquete = q => Result.Exito(new ResumenPaqueteEmpresaDto("Montajes Ebro SL", [], null, 0, 0, 0, []));
         var cut = Renderizar();
 
-        cut.FindAll(".cabecera-identidad-acciones button").Single(b => b.TextContent.Trim() == "Preparar paquete").Click();
+        await cut.FindAll(".cabecera-identidad-acciones button").Single(b => b.TextContent.Trim() == "Preparar paquete").ClickAsync();
 
         var dialogo = cut.Find("[role=dialog]");
         dialogo.QuerySelectorAll("button, a").Should().NotContain(a => a.TextContent.Trim() == "Generar ZIP");
@@ -1226,13 +1248,13 @@ public partial class Empresa360PaginaTests : BunitContext
     }
 
     [Fact]
-    public void Si_la_consulta_rechaza_el_paquete_lo_dice_y_no_ofrece_generar()
+    public async Task Si_la_consulta_rechaza_el_paquete_lo_dice_y_no_ofrece_generar()
     {
         var mediador = Registrar(Empresa());
         mediador.ResumenPaquete = _ => Result.Fallo<ResumenPaqueteEmpresaDto>(AutorizacionPaqueteEmpresa.RolSinDescarga);
         var cut = Renderizar();
 
-        cut.FindAll(".cabecera-identidad-acciones button").Single(b => b.TextContent.Trim() == "Preparar paquete").Click();
+        await cut.FindAll(".cabecera-identidad-acciones button").Single(b => b.TextContent.Trim() == "Preparar paquete").ClickAsync();
 
         var dialogo = cut.Find("[role=dialog]");
         dialogo.QuerySelector("[role=alert]")!.TextContent.Should().Contain(AutorizacionPaqueteEmpresa.RolSinDescarga.Mensaje);
@@ -1532,13 +1554,13 @@ public partial class Empresa360PaginaTests : BunitContext
     }
 
     [Fact]
-    public void El_enlace_Agenda_de_la_tarjeta_abre_la_pestana_Agenda()
+    public async Task El_enlace_Agenda_de_la_tarjeta_abre_la_pestana_Agenda()
     {
         var mediador = Empresa();
         mediador.Agenda[EmpresaId] = [new ContactoAgendaDto(Guid.NewGuid(), "Jon Arregi", "jon.arregi@ejemplo.test", null, "Administración", null, true, false, false, [], [], [])];
         Registrar(mediador);
         var cut = Renderizar();
-        cut.Find(".cuerpo-con-lateral-lateral").QuerySelectorAll("button").Single(b => b.TextContent.Contains("Agenda")).Click();
+        await cut.Find(".cuerpo-con-lateral-lateral").QuerySelectorAll("button").Single(b => b.TextContent.Contains("Agenda")).ClickAsync();
         Pestana(cut, "Agenda").GetAttribute("aria-selected").Should().Be("true");
     }
 
@@ -1964,7 +1986,7 @@ public partial class Empresa360PaginaTests : BunitContext
 
         cut.FindAll("a").Should().Contain(a => a.GetAttribute("href") == $"/empresas/{EmpresaId}/deteccion-trabajadores"
                                                && a.TextContent.Contains("Detectar altas y bajas"));
-        cut.Find(".menu-acciones-disparador").Click();
+        await cut.Find(".menu-acciones-disparador").ClickAsync();
         await cut.FindAll(".menu-acciones-item").Single(b => b.TextContent.Trim() == "Editar empresa").ClickAsync(new MouseEventArgs());
 
         Workspace.FrameActual.Should().Be(new WorkspaceFrame(EntidadWorkspace.Empresa, EmpresaId, "Ibertec GmbH", "informacion"));
@@ -2137,7 +2159,7 @@ public partial class Empresa360PaginaTests : BunitContext
     }
 
     [Fact]
-    public void Editar_y_guardar_manda_solo_la_nota_con_la_version_leida_y_relee_la_ficha()
+    public async Task Editar_y_guardar_manda_solo_la_nota_con_la_version_leida_y_relee_la_ficha()
     {
         var mediador = Registrar(Empresa());
         ConNota(mediador, NotaGuardada);
@@ -2145,13 +2167,13 @@ public partial class Empresa360PaginaTests : BunitContext
         mediador.DetalleTrasGuardarNota = mediador.Detalles[EmpresaId] with { Notas = "Ahora atiende Jon.", Version = Guid.NewGuid() };
         var cut = Renderizar();
 
-        TarjetaNota(cut)!.QuerySelectorAll("button").Single(b => b.TextContent.Trim() == "Editar →").Click();
+        await TarjetaNota(cut)!.QuerySelectorAll("button").Single(b => b.TextContent.Trim() == "Editar →").ClickAsync();
         cut.WaitForAssertion(() => EditorNotaAbierto(cut).Should().BeTrue());
         var campo = EditorNota(cut).QuerySelector("textarea")!;
         campo.TextContent.Should().Be(NotaGuardada);
         EditorNota(cut).TextContent.Should().Contain("No la ve el Cliente.");
-        campo.Input("Ahora atiende Jon.");
-        EditorNota(cut).QuerySelector(".drawer-pie .boton-primario")!.Click();
+        await campo.InputAsync("Ahora atiende Jon.");
+        await EditorNota(cut).QuerySelector(".drawer-pie .boton-primario")!.ClickAsync();
 
         cut.WaitForAssertion(() => EditorNotaAbierto(cut).Should().BeFalse());
         mediador.Enviadas.OfType<GuardarNotaInternaEmpresaCommand>().Should().ContainSingle()
@@ -2160,7 +2182,7 @@ public partial class Empresa360PaginaTests : BunitContext
     }
 
     [Fact]
-    public void Un_conflicto_cierra_el_editor_y_relee_la_nota_de_la_otra_persona()
+    public async Task Un_conflicto_cierra_el_editor_y_relee_la_nota_de_la_otra_persona()
     {
         var mediador = Registrar(Empresa());
         ConNota(mediador, NotaGuardada);
@@ -2168,10 +2190,10 @@ public partial class Empresa360PaginaTests : BunitContext
         var cut = Renderizar();
         ConNota(mediador, "Lo de la otra persona.");
 
-        TarjetaNota(cut)!.QuerySelectorAll("button").Single(b => b.TextContent.Trim() == "Editar →").Click();
+        await TarjetaNota(cut)!.QuerySelectorAll("button").Single(b => b.TextContent.Trim() == "Editar →").ClickAsync();
         cut.WaitForAssertion(() => EditorNotaAbierto(cut).Should().BeTrue());
-        EditorNota(cut).QuerySelector("textarea")!.Input("Lo mío.");
-        EditorNota(cut).QuerySelector(".drawer-pie .boton-primario")!.Click();
+        await EditorNota(cut).QuerySelector("textarea")!.InputAsync("Lo mío.");
+        await EditorNota(cut).QuerySelector(".drawer-pie .boton-primario")!.ClickAsync();
 
         cut.WaitForAssertion(() => EditorNotaAbierto(cut).Should().BeFalse());
         TarjetaNota(cut)!.TextContent.Should().Contain("Lo de la otra persona.");
@@ -2196,27 +2218,27 @@ public partial class Empresa360PaginaTests : BunitContext
         cut.WaitForAssertion(() => cut.FindAll("[aria-busy=true]").Should().BeEmpty());
     }
 
-    private static void AbrirEditorDeNota(IRenderedComponent<EmpresaDetalle> cut)
+    private static async Task AbrirEditorDeNotaAsync(IRenderedComponent<EmpresaDetalle> cut)
     {
-        TarjetaNota(cut)!.QuerySelectorAll("button").Single(b => b.TextContent.Trim() == "Editar →").Click();
+        await TarjetaNota(cut)!.QuerySelectorAll("button").Single(b => b.TextContent.Trim() == "Editar →").ClickAsync();
         cut.WaitForAssertion(() => EditorNotaAbierto(cut).Should().BeTrue());
     }
 
     [Fact]
-    public void Tras_un_conflicto_la_nota_de_otra_Empresa_empieza_limpia()
+    public async Task Tras_un_conflicto_la_nota_de_otra_Empresa_empieza_limpia()
     {
         var mediador = Registrar(Empresa());
         ConNota(mediador, NotaGuardada);
         var otraId = ConSegundaEmpresa(mediador);
         mediador.ResultadoNota = Result.Fallo(Error.Crear(ConcurrenciaOptimista.CodigoConflicto, "Otra persona guardó antes."));
         var cut = Renderizar();
-        AbrirEditorDeNota(cut);
-        EditorNota(cut).QuerySelector("textarea")!.Input("Borrador de la primera.");
-        EditorNota(cut).QuerySelector(".drawer-pie .boton-primario")!.Click();
+        await AbrirEditorDeNotaAsync(cut);
+        await EditorNota(cut).QuerySelector("textarea")!.InputAsync("Borrador de la primera.");
+        await EditorNota(cut).QuerySelector(".drawer-pie .boton-primario")!.ClickAsync();
         cut.WaitForAssertion(() => EditorNotaAbierto(cut).Should().BeFalse());
 
         CambiarDeEmpresa(cut, otraId);
-        AbrirEditorDeNota(cut);
+        await AbrirEditorDeNotaAsync(cut);
 
         EditorNota(cut).QuerySelector("textarea")!.TextContent.Should().Be(NotaDeLaSegunda);
     }
@@ -2230,18 +2252,20 @@ public partial class Empresa360PaginaTests : BunitContext
         var guardado = new TaskCompletionSource();
         mediador.Retener = p => p is GuardarNotaInternaEmpresaCommand c && c.Id == EmpresaId ? guardado.Task : null;
         var cut = Renderizar();
-        AbrirEditorDeNota(cut);
-        EditorNota(cut).QuerySelector("textarea")!.Input("Borrador de la primera.");
-        EditorNota(cut).QuerySelector(".drawer-pie .boton-primario")!.Click();
+        await AbrirEditorDeNotaAsync(cut);
+        await EditorNota(cut).QuerySelector("textarea")!.InputAsync("Borrador de la primera.");
+        var primeraAccion = EditorNota(cut).QuerySelector(".drawer-pie .boton-primario")!.ClickAsync();
+        await cut.WaitForStateAsync(() => mediador.Enviadas.OfType<GuardarNotaInternaEmpresaCommand>().Any(c => c.Id == EmpresaId));
 
         CambiarDeEmpresa(cut, otraId);
         await cut.InvokeAsync(() => guardado.SetResult());
+        await primeraAccion;
 
         EditorNotaAbierto(cut).Should().BeFalse("el formulario abierto era el de la Empresa anterior");
-        AbrirEditorDeNota(cut);
+        await AbrirEditorDeNotaAsync(cut);
         EditorNota(cut).QuerySelector("textarea")!.TextContent.Should().Be(NotaDeLaSegunda);
-        EditorNota(cut).QuerySelector("textarea")!.Input("Entregan los martes.");
-        EditorNota(cut).QuerySelector(".drawer-pie .boton-primario")!.Click();
+        await EditorNota(cut).QuerySelector("textarea")!.InputAsync("Entregan los martes.");
+        await EditorNota(cut).QuerySelector(".drawer-pie .boton-primario")!.ClickAsync();
 
         cut.WaitForAssertion(() => mediador.Enviadas.OfType<GuardarNotaInternaEmpresaCommand>().Last()
             .Should().Match<GuardarNotaInternaEmpresaCommand>(c => c.Id == otraId));
@@ -2256,14 +2280,15 @@ public partial class Empresa360PaginaTests : BunitContext
         var guardado = new TaskCompletionSource();
         mediador.Retener = p => p is GuardarNotaInternaEmpresaCommand c && c.Id == EmpresaId ? guardado.Task : null;
         var cut = Renderizar();
-        AbrirEditorDeNota(cut);
-        EditorNota(cut).QuerySelector("textarea")!.Input("Borrador de la primera.");
-        EditorNota(cut).QuerySelector(".drawer-pie .boton-primario")!.Click();
+        await AbrirEditorDeNotaAsync(cut);
+        await EditorNota(cut).QuerySelector("textarea")!.InputAsync("Borrador de la primera.");
+        var primeraAccion = EditorNota(cut).QuerySelector(".drawer-pie .boton-primario")!.ClickAsync();
+        await cut.WaitForStateAsync(() => mediador.Enviadas.OfType<GuardarNotaInternaEmpresaCommand>().Any(c => c.Id == EmpresaId));
 
         CambiarDeEmpresa(cut, otraId);
-        AbrirEditorDeNota(cut);
-        EditorNota(cut).QuerySelector("textarea")!.Input("Entregan los martes.");
-        EditorNota(cut).QuerySelector(".drawer-pie .boton-primario")!.Click();
+        await AbrirEditorDeNotaAsync(cut);
+        await EditorNota(cut).QuerySelector("textarea")!.InputAsync("Entregan los martes.");
+        await EditorNota(cut).QuerySelector(".drawer-pie .boton-primario")!.ClickAsync();
 
         // El primer guardado sigue retenido mientras sale el segundo.
         cut.WaitForAssertion(() => mediador.Enviadas.OfType<GuardarNotaInternaEmpresaCommand>().Last().Id.Should().Be(otraId));
@@ -2271,6 +2296,7 @@ public partial class Empresa360PaginaTests : BunitContext
         cut.WaitForAssertion(() => toasts.Mensajes.Should().ContainSingle(m => m.Mensaje == "Nota interna guardada."));
 
         await cut.InvokeAsync(() => guardado.SetResult());
+        await primeraAccion;
 
         toasts.Mensajes.Should().ContainSingle(m => m.Mensaje == "Nota interna guardada.",
             "el guardado que termina después es de la Empresa que ya no se está viendo");

@@ -108,7 +108,7 @@ public partial class GestionesAutomaticasPantallaTests
     }
 
     [Fact]
-    public void Lo_que_falta_del_Trabajador_se_cuenta_en_su_pestaña_y_Completar_abre_su_ficha_sin_salir_de_la_Gestion()
+    public async Task Lo_que_falta_del_Trabajador_se_cuenta_en_su_pestaña_y_Completar_abre_su_ficha_sin_salir_de_la_Gestion()
     {
         var m = Montar();
         var cut = Detallar(m, Detalle(SeisPasosNuevos()) with { Trabajador = TrabajadorIncompleto() });
@@ -120,7 +120,7 @@ public partial class GestionesAutomaticasPantallaTests
         cut.Find("[data-dato='GpDatoNaf'] [data-completar]").GetAttribute("aria-label").Should().Be("Completar Nº de afiliación (NAF)");
         cut.FindAll(".drawer-formulario, [data-drawer]").Should().BeEmpty();
 
-        cut.Find("[data-dato='GpDatoNaf'] [data-completar]").Click();
+        await cut.Find("[data-dato='GpDatoNaf'] [data-completar]").ClickAsync();
 
         cut.WaitForAssertion(() => m.Enviados.OfType<ObtenerTrabajadorPorIdQuery>().Should().ContainSingle()
             .Which.Id.Should().Be(TrabajadorId));
@@ -141,12 +141,12 @@ public partial class GestionesAutomaticasPantallaTests
     }
 
     [Fact]
-    public void La_pestaña_Centro_enseña_nombre_codigo_direccion_inicio_de_la_asignacion_y_acceso()
+    public async Task La_pestaña_Centro_enseña_nombre_codigo_direccion_inicio_de_la_asignacion_y_acceso()
     {
         var m = Montar();
         var cut = Detallar(m, Detalle(PasosConCentroCompleto()) with { Trabajador = TrabajadorCompleto() });
 
-        cut.Find("[data-pestana='centro']").Click();
+        await cut.Find("[data-pestana='centro']").ClickAsync();
 
         cut.FindAll("[data-datos-a-mano] [role='tab']").Select(p => p.GetAttribute("aria-selected")).Should().Equal("false", "true");
         cut.Find("[data-pestana-abierta]").GetAttribute("data-pestana-abierta").Should().Be("centro");
@@ -183,20 +183,20 @@ public partial class GestionesAutomaticasPantallaTests
     }
 
     [Fact]
-    public void Al_cambiar_de_paso_los_datos_del_Centro_son_los_del_paso_abierto()
+    public async Task Al_cambiar_de_paso_los_datos_del_Centro_son_los_del_paso_abierto()
     {
         var m = Montar();
         var pasos = PasosConCentroCompleto();
         var cut = Detallar(m, Detalle(pasos));
 
-        cut.Find($"[data-paso='{pasos[1].AcreditacionId}']").Click();
+        await cut.Find($"[data-paso='{pasos[1].AcreditacionId}']").ClickAsync();
 
         Datos(cut)["GpDatoCentro"].Should().Be("Almacén Sur");
         Datos(cut)["GpDatoCodigoCentro"].Should().Be("FALTA");
     }
 
     [Fact]
-    public void Rol_Consulta_ve_y_copia_los_datos_pero_no_tiene_Completar()
+    public async Task Rol_Consulta_ve_y_copia_los_datos_pero_no_tiene_Completar()
     {
         var m = Montar(Roles.Consulta);
         var cut = Detallar(m, Detalle(SeisPasosNuevos()) with { Trabajador = TrabajadorIncompleto(), EmpresaGestionadaCif = "B87654323" });
@@ -204,7 +204,7 @@ public partial class GestionesAutomaticasPantallaTests
         cut.Find("[data-dato='GpDatoNombre'] button").TextContent.Trim().Should().Be("Laura Gil Pardo");
         cut.FindAll("[data-datos-a-mano] [data-falta]").Should().NotBeEmpty("lo que falta se sigue diciendo");
         cut.FindAll("[data-completar]").Should().BeEmpty();
-        cut.Find("[data-pestana='centro']").Click();
+        await cut.Find("[data-pestana='centro']").ClickAsync();
         cut.FindAll("[data-completar]").Should().BeEmpty();
         cut.Find("[data-datos-nota]").TextContent.Should().Be("Un clic en un dato lo copia con el formato que piden los portales.");
         cut.Find("[data-cif-empresa] button").TextContent.Trim().Should().Be("B87654323");
@@ -221,23 +221,23 @@ public partial class GestionesAutomaticasPantallaTests
     // ---------- Esta plataforma no lo pide ----------
 
     [Fact]
-    public void Esta_plataforma_no_lo_pide_exige_confirmar_y_envia_MarcarAcreditacionNoRequerida()
+    public async Task Esta_plataforma_no_lo_pide_exige_confirmar_y_envia_MarcarAcreditacionNoRequerida()
     {
         var pasos = SeisPasosNuevos();
         var m = Montar();
         var cut = Detallar(m, Detalle(pasos));
 
         cut.FindAll("[data-campos-opcion='nopide']").Should().BeEmpty();
-        cut.Find("[data-opcion='nopide']").Click();
+        await cut.Find("[data-opcion='nopide']").ClickAsync();
 
         cut.Find("[data-opcion='nopide']").GetAttribute("aria-checked").Should().Be("true");
         cut.Find("[data-campos-opcion='nopide']").TextContent.Trim().Should().Be("Confirmo que Nalanda no pide este documento en Planta Norte.");
         cut.Find("[data-accion='guardar']").HasAttribute("disabled").Should().BeTrue("sin la confirmación no se guarda");
         cut.Find("[data-accion='primario']").HasAttribute("disabled").Should().BeTrue();
 
-        cut.Find("[data-campos-opcion='nopide'] input[type='checkbox']").Change(true);
+        await cut.Find("[data-campos-opcion='nopide'] input[type='checkbox']").ChangeAsync(true);
         cut.Find("[data-accion='guardar']").HasAttribute("disabled").Should().BeFalse();
-        cut.Find("[data-accion='primario']").Click();
+        await cut.Find("[data-accion='primario']").ClickAsync();
 
         cut.WaitForAssertion(() => m.Enviados.OfType<MarcarAcreditacionNoRequeridaCommand>().Should().ContainSingle()
             .Which.Should().Be(new MarcarAcreditacionNoRequeridaCommand(pasos[0].AcreditacionId, pasos[0].VersionAcreditacion),
@@ -247,37 +247,37 @@ public partial class GestionesAutomaticasPantallaTests
     }
 
     [Fact]
-    public void La_confirmacion_de_no_lo_pide_no_se_arrastra_al_paso_siguiente()
+    public async Task La_confirmacion_de_no_lo_pide_no_se_arrastra_al_paso_siguiente()
     {
         var pasos = SeisPasosNuevos();
         var m = Montar();
         var cut = Detallar(m, Detalle(pasos));
 
-        cut.Find("[data-opcion='nopide']").Click();
-        cut.Find("[data-campos-opcion='nopide'] input[type='checkbox']").Change(true);
-        cut.Find("[data-accion='primario']").Click();
+        await cut.Find("[data-opcion='nopide']").ClickAsync();
+        await cut.Find("[data-campos-opcion='nopide'] input[type='checkbox']").ChangeAsync(true);
+        await cut.Find("[data-accion='primario']").ClickAsync();
         cut.WaitForAssertion(() => m.Enviados.OfType<MarcarAcreditacionNoRequeridaCommand>().Should().ContainSingle());
 
-        cut.Find("[data-opcion='nopide']").Click();
+        await cut.Find("[data-opcion='nopide']").ClickAsync();
 
         cut.Find("[data-campos-opcion='nopide'] input[type='checkbox']").HasAttribute("checked").Should().BeFalse();
         cut.Find("[data-accion='guardar']").HasAttribute("disabled").Should().BeTrue();
     }
 
     [Fact]
-    public void Cambiar_de_opcion_borra_la_confirmacion_de_no_lo_pide()
+    public async Task Cambiar_de_opcion_borra_la_confirmacion_de_no_lo_pide()
     {
         var m = Montar();
         var cut = Detallar(m, Detalle(SeisPasosNuevos()));
 
-        cut.Find("[data-opcion='nopide']").Click();
-        cut.Find("[data-campos-opcion='nopide'] input[type='checkbox']").Change(true);
-        cut.Find("[data-opcion='nopide']").Click();
+        await cut.Find("[data-opcion='nopide']").ClickAsync();
+        await cut.Find("[data-campos-opcion='nopide'] input[type='checkbox']").ChangeAsync(true);
+        await cut.Find("[data-opcion='nopide']").ClickAsync();
         cut.Find("[data-campos-opcion='nopide'] input[type='checkbox']").HasAttribute("checked").Should()
             .BeTrue("elegir otra vez la misma opción no la borra");
 
-        cut.Find("[data-opcion='subido']").Click();
-        cut.Find("[data-opcion='nopide']").Click();
+        await cut.Find("[data-opcion='subido']").ClickAsync();
+        await cut.Find("[data-opcion='nopide']").ClickAsync();
 
         cut.Find("[data-campos-opcion='nopide'] input[type='checkbox']").HasAttribute("checked").Should().BeFalse();
         cut.Find("[data-accion='guardar']").HasAttribute("disabled").Should().BeTrue("sin confirmar otra vez no se guarda");
@@ -285,7 +285,7 @@ public partial class GestionesAutomaticasPantallaTests
     }
 
     [Fact]
-    public void No_lo_pide_envia_la_version_del_paso_abierto_aunque_no_sea_Pendiente_de_subir()
+    public async Task No_lo_pide_envia_la_version_del_paso_abierto_aunque_no_sea_Pendiente_de_subir()
     {
         var pasos = SeisPasosNuevos();
         pasos[0] = pasos[0] with { Estado = EstadoAcreditacion.Rechazada };
@@ -293,9 +293,9 @@ public partial class GestionesAutomaticasPantallaTests
         var cut = Detallar(m, Detalle(pasos));
 
         cut.Find("[data-paso-abierto]").GetAttribute("data-paso-abierto").Should().Be(pasos[0].AcreditacionId.ToString(), "precondición");
-        cut.Find("[data-opcion='nopide']").Click();
-        cut.Find("[data-campos-opcion='nopide'] input[type='checkbox']").Change(true);
-        cut.Find("[data-accion='guardar']").Click();
+        await cut.Find("[data-opcion='nopide']").ClickAsync();
+        await cut.Find("[data-campos-opcion='nopide'] input[type='checkbox']").ChangeAsync(true);
+        await cut.Find("[data-accion='guardar']").ClickAsync();
 
         cut.WaitForAssertion(() => m.Enviados.OfType<MarcarAcreditacionNoRequeridaCommand>().Should().ContainSingle()
             .Which.VersionEsperada.Should().Be(pasos[0].VersionAcreditacion).And.NotBe(Guid.Empty));
@@ -307,7 +307,7 @@ public partial class GestionesAutomaticasPantallaTests
     [InlineData("Concurrencia.Conflicto")]
     // El Documento se renovó con archivo nuevo mientras la Gestión estaba abierta: el paso es ya historial.
     [InlineData("Documento.EnHistorial")]
-    public void Si_el_paso_cambio_desde_que_se_abrio_se_relee_y_hay_que_confirmar_otra_vez_sin_Reintentar_a_ciegas(string codigo)
+    public async Task Si_el_paso_cambio_desde_que_se_abrio_se_relee_y_hay_que_confirmar_otra_vez_sin_Reintentar_a_ciegas(string codigo)
     {
         var pasos = SeisPasosNuevos();
         var m = Montar();
@@ -319,10 +319,10 @@ public partial class GestionesAutomaticasPantallaTests
         var ahora = pasos.ToList();
         ahora[0] = ahora[0] with { Estado = EstadoAcreditacion.Rechazada };
 
-        cut.Find("[data-opcion='nopide']").Click();
-        cut.Find("[data-campos-opcion='nopide'] input[type='checkbox']").Change(true);
+        await cut.Find("[data-opcion='nopide']").ClickAsync();
+        await cut.Find("[data-campos-opcion='nopide'] input[type='checkbox']").ChangeAsync(true);
         m.Detalle = Detalle(ahora);
-        cut.Find("[data-accion='primario']").Click();
+        await cut.Find("[data-accion='primario']").ClickAsync();
 
         cut.WaitForAssertion(() => m.DetallesPedidos.Should().HaveCount(2, "el fallo vuelve a leer la Gestión"));
         cut.Find("[data-aviso='error-guardado']").TextContent.Should().Contain("Este paso ha cambiado desde que abriste la Gestión.");
@@ -333,16 +333,16 @@ public partial class GestionesAutomaticasPantallaTests
     }
 
     [Fact]
-    public void Si_el_comando_de_no_lo_pide_falla_se_avisa_y_no_se_avanza()
+    public async Task Si_el_comando_de_no_lo_pide_falla_se_avisa_y_no_se_avanza()
     {
         var pasos = SeisPasosNuevos();
         var m = Montar();
         m.FalloAlMarcar = "No encontramos ese paso.";
         var cut = Detallar(m, Detalle(pasos));
 
-        cut.Find("[data-opcion='nopide']").Click();
-        cut.Find("[data-campos-opcion='nopide'] input[type='checkbox']").Change(true);
-        cut.Find("[data-accion='primario']").Click();
+        await cut.Find("[data-opcion='nopide']").ClickAsync();
+        await cut.Find("[data-campos-opcion='nopide'] input[type='checkbox']").ChangeAsync(true);
+        await cut.Find("[data-accion='primario']").ClickAsync();
 
         cut.WaitForAssertion(() => cut.Find("[data-aviso='error-guardado']").TextContent
             .Should().Contain("No se ha guardado el paso.").And.Contain("No encontramos ese paso."));

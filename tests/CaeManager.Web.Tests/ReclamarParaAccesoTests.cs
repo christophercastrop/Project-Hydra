@@ -224,27 +224,27 @@ public class ReclamarParaAccesoTests : BunitContext
     }
 
     [Fact]
-    public void Quitar_un_Trabajador_vuelve_a_pedir_solo_con_el_que_queda_y_quitar_todos_no_pide_nada()
+    public async Task Quitar_un_Trabajador_vuelve_a_pedir_solo_con_el_que_queda_y_quitar_todos_no_pide_nada()
     {
         var (cut, mediador) = Renderizar(new Escenario());
         cut.WaitForAssertion(() => PorAcceso(mediador).Should().HaveCount(1));
 
-        Casillas(cut)[1].Change(false);
+        await Casillas(cut)[1].ChangeAsync(false);
         cut.WaitForAssertion(() => PorAcceso(mediador).Should().HaveCount(2));
         PorAcceso(mediador).Last().TrabajadorIds.Should().Equal(Jordi);
 
-        Casillas(cut)[0].Change(false);
+        await Casillas(cut)[0].ChangeAsync(false);
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("Elige al menos un Trabajador"));
         PorAcceso(mediador).Should().HaveCount(2, "sin Trabajadores no hay acceso que calcular");
     }
 
     [Fact]
-    public void Cambiar_de_Centro_ofrece_sus_Trabajadores_y_los_marca_todos()
+    public async Task Cambiar_de_Centro_ofrece_sus_Trabajadores_y_los_marca_todos()
     {
         var (cut, mediador) = Renderizar(new Escenario());
         cut.WaitForAssertion(() => PorAcceso(mediador).Should().HaveCount(1));
 
-        cut.Find("select").Change(Getafe.ToString());
+        await cut.Find("select").ChangeAsync(Getafe.ToString());
 
         cut.WaitForAssertion(() => PorAcceso(mediador).Should().HaveCount(2));
         var consulta = PorAcceso(mediador).Last();
@@ -265,7 +265,7 @@ public class ReclamarParaAccesoTests : BunitContext
     }
 
     [Fact]
-    public void Si_la_consulta_falla_dice_que_no_pudo_calcularlo_y_Reintentar_vuelve_a_pedirlo()
+    public async Task Si_la_consulta_falla_dice_que_no_pudo_calcularlo_y_Reintentar_vuelve_a_pedirlo()
     {
         var intentos = 0;
         var escenario = new Escenario
@@ -279,7 +279,7 @@ public class ReclamarParaAccesoTests : BunitContext
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("No pudimos calcular lo que exige este Centro"));
         cut.Markup.Should().NotContain("fallo de prueba", "el aviso nunca enseña el mensaje de la excepción");
 
-        cut.FindAll("button").Single(b => Texto(b) == "Reintentar").Click();
+        await cut.FindAll("button").Single(b => Texto(b) == "Reintentar").ClickAsync();
 
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("Certificado TGSS"));
         PorAcceso(mediador).Should().HaveCount(2);
@@ -306,12 +306,12 @@ public class ReclamarParaAccesoTests : BunitContext
     }
 
     [Fact]
-    public void Reclamar_abre_el_cajon_de_siempre_en_su_revision_con_lo_que_se_ve_y_no_envia_nada()
+    public async Task Reclamar_abre_el_cajon_de_siempre_en_su_revision_con_lo_que_se_ve_y_no_envia_nada()
     {
         var (cut, mediador) = Renderizar(new Escenario());
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("Certificado TGSS"));
 
-        cut.FindAll("button").Single(b => Texto(b) == "Reclamar a la Empresa").Click();
+        await cut.FindAll("button").Single(b => Texto(b) == "Reclamar a la Empresa").ClickAsync();
 
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("Reclamar en lote"));
         cut.Markup.Should().Contain("Enviar (", "el cajón abre ya en la revisión de los lotes, sin pedir otro filtro");
@@ -354,7 +354,7 @@ public class ReclamarParaAccesoTests : BunitContext
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("Certificado TGSS"));
         cut.FindAll("button").Single(b => Texto(b) == "Reclamar a la Empresa").HasAttribute("disabled").Should().BeFalse();
 
-        Casillas(cut)[1].Change(false);
+        var primeraAccion = Casillas(cut)[1].ChangeAsync(false);
 
         cut.WaitForAssertion(() => PorAcceso(mediador).Should().HaveCount(2));
         var boton = cut.FindAll("button").Single(b => Texto(b) == "Reclamar a la Empresa");
@@ -363,18 +363,19 @@ public class ReclamarParaAccesoTests : BunitContext
         cut.Markup.Should().NotContain("Reclamar en lote");
 
         puerta.SetResult(LotesDeMuestra());
+        await primeraAccion;
         cut.WaitForAssertion(() => cut.FindAll("button").Single(b => Texto(b) == "Reclamar a la Empresa").HasAttribute("disabled").Should().BeFalse());
     }
 
     [Fact]
-    public void Al_cambiar_de_Centro_lo_del_Centro_anterior_no_se_queda_bajo_el_nombre_del_nuevo()
+    public async Task Al_cambiar_de_Centro_lo_del_Centro_anterior_no_se_queda_bajo_el_nombre_del_nuevo()
     {
         var puerta = new TaskCompletionSource<IReadOnlyList<LoteReclamacionAgrupadoDto>>();
         var llamadas = 0;
         var (cut, _) = Renderizar(new Escenario { PorAcceso = _ => ++llamadas == 1 ? Task.FromResult(LotesDeMuestra()) : puerta.Task });
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("Certificado TGSS"));
 
-        cut.Find("select").Change(Getafe.ToString());
+        await cut.Find("select").ChangeAsync(Getafe.ToString());
 
         cut.WaitForAssertion(() => cut.FindAll("[aria-busy=true]").Should().NotBeEmpty());
         cut.Markup.Should().NotContain("Certificado TGSS").And.NotContain("Montse Puig Casals");

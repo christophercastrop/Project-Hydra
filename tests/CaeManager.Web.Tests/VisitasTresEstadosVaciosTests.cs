@@ -101,17 +101,17 @@ public class VisitasTresEstadosVaciosTests : BunitContext
     }
 
     [Fact]
-    public void Marcar_solo_urgentes_lo_escribe_en_la_url_y_quitar_los_filtros_lo_borra()
+    public async Task Marcar_solo_urgentes_lo_escribe_en_la_url_y_quitar_los_filtros_lo_borra()
     {
         var cut = Renderizar();
         var navegacion = Services.GetRequiredService<NavigationManager>();
 
-        FiltrosVisitasDePrueba.Elegir(cut, "Solo urgentes", "Sí");
+        await FiltrosVisitasDePrueba.ElegirAsync(cut, "Solo urgentes", "Sí");
 
         navegacion.Uri.Should().Contain("urgentes=true");
         _mediator.UltimaConsulta!.SoloUrgentes.Should().BeTrue();
 
-        cut.Find(".estado-vacio button").Click();
+        await cut.Find(".estado-vacio button").ClickAsync();
 
         navegacion.Uri.Should().NotContain("urgentes", "dejarlo en la URL lo devuelve en la siguiente pasada de parámetros");
         _mediator.UltimaConsulta!.SoloUrgentes.Should().BeFalse();
@@ -123,18 +123,18 @@ public class VisitasTresEstadosVaciosTests : BunitContext
     /// pasada de parámetros lo volvería a marcar.
     /// </summary>
     [Fact]
-    public void Ver_tambien_las_finalizadas_lo_escribe_en_la_url_y_volver_a_marcarlo_lo_quita()
+    public async Task Ver_tambien_las_finalizadas_lo_escribe_en_la_url_y_volver_a_marcarlo_lo_quita()
     {
         var cut = Renderizar();
         var navegacion = Services.GetRequiredService<NavigationManager>();
         navegacion.Uri.Should().NotContain("activas");
 
-        cut.FindAll("button").First(b => b.TextContent.Contains("Ver también las finalizadas")).Click();
+        await cut.FindAll("button").First(b => b.TextContent.Contains("Ver también las finalizadas")).ClickAsync();
 
         navegacion.Uri.Should().Contain("activas=false");
         _mediator.UltimaConsulta!.SoloActivas.Should().BeFalse();
 
-        FiltrosVisitasDePrueba.Elegir(cut, "Solo activas", "Sí");
+        await FiltrosVisitasDePrueba.ElegirAsync(cut, "Solo activas", "Sí");
 
         navegacion.Uri.Should().NotContain("activas");
         _mediator.UltimaConsulta!.SoloActivas.Should().BeTrue();
@@ -183,7 +183,7 @@ public class VisitasTresEstadosVaciosTests : BunitContext
     /// vacíos que la ofrecen) baja a secundaria para que no haya dos primarias a la vez.
     /// </summary>
     [Fact]
-    public void En_los_vacios_la_nueva_visita_de_la_cabecera_es_la_unica_primaria()
+    public async Task En_los_vacios_la_nueva_visita_de_la_cabecera_es_la_unica_primaria()
     {
         var cut = Renderizar();
 
@@ -194,18 +194,18 @@ public class VisitasTresEstadosVaciosTests : BunitContext
             .ClassList.Should().Contain("boton-secundario");
 
         // Vacío inicial (sin ninguna visita, tampoco finalizadas).
-        cut.FindAll("button").First(b => b.TextContent.Contains("Ver también las finalizadas")).Click();
+        await cut.FindAll("button").First(b => b.TextContent.Contains("Ver también las finalizadas")).ClickAsync();
         cut.Markup.Should().Contain("Todavía no hay visitas programadas");
         cut.FindAll("button.boton-primario").Select(b => b.TextContent.Trim())
             .Should().Equal("+ Nueva visita");
     }
 
     [Fact]
-    public void Al_ver_tambien_las_finalizadas_y_seguir_vacio_si_dice_que_no_hay_ninguna()
+    public async Task Al_ver_tambien_las_finalizadas_y_seguir_vacio_si_dice_que_no_hay_ninguna()
     {
         var cut = Renderizar();
 
-        cut.FindAll("button").First(b => b.TextContent.Contains("Ver también las finalizadas")).Click();
+        await cut.FindAll("button").First(b => b.TextContent.Contains("Ver también las finalizadas")).ClickAsync();
 
         _mediator.UltimaConsulta!.SoloActivas.Should().BeFalse(
             "el botón tiene que haber desmarcado el filtro de fábrica de verdad, no solo cambiar el texto");
@@ -214,12 +214,12 @@ public class VisitasTresEstadosVaciosTests : BunitContext
     }
 
     [Fact]
-    public void Con_un_filtro_del_usuario_culpa_al_filtro_y_ofrece_quitarlo()
+    public async Task Con_un_filtro_del_usuario_culpa_al_filtro_y_ofrece_quitarlo()
     {
         var cut = Renderizar();
 
         // "Solo urgentes" sí lo pone el usuario.
-        FiltrosVisitasDePrueba.Elegir(cut, "Solo urgentes", "Sí");
+        await FiltrosVisitasDePrueba.ElegirAsync(cut, "Solo urgentes", "Sí");
 
         cut.Markup.Should().Contain("Ninguna visita con estos filtros");
         cut.Markup.Should().Contain("Quitar los filtros");
@@ -240,14 +240,14 @@ public class VisitasTresEstadosVaciosTests : BunitContext
     /// </para>
     /// </summary>
     [Fact]
-    public void Quitar_los_filtros_borra_tambien_el_de_notificado_de_la_url()
+    public async Task Quitar_los_filtros_borra_tambien_el_de_notificado_de_la_url()
     {
         // «si»: un valor que la página reconoce. Con uno que no (antes se probaba con «pendiente») la página lo
         // descarta como cualquier valor inválido de la URL y no hay filtro del usuario que quitar.
         var cut = Renderizar(notificado: "si");
         cut.Markup.Should().Contain("Ninguna visita con estos filtros", "es el punto de partida de este caso");
 
-        cut.Find(".estado-vacio button").Click();
+        await cut.Find(".estado-vacio button").ClickAsync();
 
         var uri = Services.GetRequiredService<NavigationManager>().Uri;
         uri.Should().NotContain("notificado", "dejarlo en la URL lo devuelve en la siguiente pasada de parámetros");
@@ -262,11 +262,11 @@ public class VisitasTresEstadosVaciosTests : BunitContext
     /// causa de que no salga nada: no cuenta como filtro del usuario.
     /// </summary>
     [Fact]
-    public void Desmarcar_solo_activas_no_cuenta_como_filtrar()
+    public async Task Desmarcar_solo_activas_no_cuenta_como_filtrar()
     {
         var cut = Renderizar();
 
-        cut.FindAll("button").First(b => b.TextContent.Contains("Ver también las finalizadas")).Click();
+        await cut.FindAll("button").First(b => b.TextContent.Contains("Ver también las finalizadas")).ClickAsync();
 
         cut.Markup.Should().NotContain("Ninguna visita con estos filtros",
             "ensanchar la lista no es filtrarla");

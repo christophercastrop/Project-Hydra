@@ -119,7 +119,7 @@ public class VisorDocumentoPantallaCompletaPanelTests : BunitContext
     }
 
     [Fact]
-    public void Con_Panel_el_boton_de_la_cabecera_muestra_y_oculta_la_revision()
+    public async Task Con_Panel_el_boton_de_la_cabecera_muestra_y_oculta_la_revision()
     {
         var cut = Pintar([Adj("A.pdf")]);
 
@@ -131,7 +131,7 @@ public class VisorDocumentoPantallaCompletaPanelTests : BunitContext
 
         Contenedor(cut).HasAttribute("hidden").Should().BeFalse();
 
-        BotonRevision(cut).Click();
+        await BotonRevision(cut).ClickAsync();
 
         // El destino de aria-controls sigue en el árbol, es del visor y queda oculto; el panel sigue montado (no pierde lo que se haya escrito en él).
         cut.FindAll("#vz-revision").Should().HaveCount(1);
@@ -140,7 +140,7 @@ public class VisorDocumentoPantallaCompletaPanelTests : BunitContext
         BotonRevision(cut).TextContent.Trim().Should().Be("Ver la revisión");
         BotonRevision(cut).GetAttribute("aria-expanded").Should().Be("false");
 
-        BotonRevision(cut).Click();
+        await BotonRevision(cut).ClickAsync();
 
         Contenedor(cut).HasAttribute("hidden").Should().BeFalse();
         _instancias.Should().Be(1);
@@ -148,7 +148,7 @@ public class VisorDocumentoPantallaCompletaPanelTests : BunitContext
     }
 
     [Fact]
-    public void El_panel_recibe_el_adjunto_actual_los_pendientes_y_el_total()
+    public async Task El_panel_recibe_el_adjunto_actual_los_pendientes_y_el_total()
     {
         var cut = Pintar([Adj("A.pdf", EstadoAdjuntoVisor.Asignado), Adj("B.pdf"), Adj("C.pdf", EstadoAdjuntoVisor.Rechazado), Adj("D.pdf")], indice: 1);
 
@@ -157,14 +157,14 @@ public class VisorDocumentoPantallaCompletaPanelTests : BunitContext
         Panel(cut).GetAttribute("data-pendientes").Should().Be("2");
         Panel(cut).GetAttribute("data-total").Should().Be("4");
 
-        cut.FindAll(".vz-marca")[2].Click();
+        await cut.FindAll(".vz-marca")[2].ClickAsync();
 
         Panel(cut).GetAttribute("data-nombre").Should().Be("C.pdf");
         Panel(cut).GetAttribute("data-estado").Should().Be("Rechazado");
     }
 
     [Fact]
-    public void Resolver_marca_el_adjunto_pasa_al_siguiente_pendiente_y_avisa_a_quien_abrio_el_visor()
+    public async Task Resolver_marca_el_adjunto_pasa_al_siguiente_pendiente_y_avisa_a_quien_abrio_el_visor()
     {
         var a = Adj("A.pdf");
         var b = Adj("B.pdf", EstadoAdjuntoVisor.Asignado);
@@ -172,7 +172,7 @@ public class VisorDocumentoPantallaCompletaPanelTests : BunitContext
         var resueltos = new List<ResolucionAdjuntoVisor>();
         var cut = Pintar([a, b, c], resueltos: resueltos);
 
-        Panel(cut).QuerySelector("button.asignar")!.Click();
+        await Panel(cut).QuerySelector("button.asignar")!.ClickAsync();
 
         resueltos.Should().Equal(new ResolucionAdjuntoVisor(a.Id, EstadoAdjuntoVisor.Asignado));
         cut.FindAll(".vz-marca")[0].ClassList.Should().Contain("vz-marca-asignado");
@@ -182,7 +182,7 @@ public class VisorDocumentoPantallaCompletaPanelTests : BunitContext
         Panel(cut).GetAttribute("data-pendientes").Should().Be("1");
 
         // Rechazar el último pendiente: da la vuelta a la cola y, sin más pendientes, se queda en el adjunto.
-        Panel(cut).QuerySelector("button.rechazar")!.Click();
+        await Panel(cut).QuerySelector("button.rechazar")!.ClickAsync();
 
         resueltos.Should().HaveCount(2);
         resueltos[1].Should().Be(new ResolucionAdjuntoVisor(c.Id, EstadoAdjuntoVisor.Rechazado));
@@ -192,24 +192,24 @@ public class VisorDocumentoPantallaCompletaPanelTests : BunitContext
     }
 
     [Fact]
-    public void Resolver_el_ultimo_adjunto_da_la_vuelta_a_la_cola_hasta_el_primer_pendiente()
+    public async Task Resolver_el_ultimo_adjunto_da_la_vuelta_a_la_cola_hasta_el_primer_pendiente()
     {
         var cut = Pintar([Adj("A.pdf"), Adj("B.pdf", EstadoAdjuntoVisor.Asignado), Adj("C.pdf")], indice: 2);
 
-        Panel(cut).QuerySelector("button.asignar")!.Click();
+        await Panel(cut).QuerySelector("button.asignar")!.ClickAsync();
 
         Posicion(cut).Should().Be("Documento 1 de 3");
     }
 
     [Fact]
-    public void Volver_a_revisar_un_adjunto_lo_deja_pendiente_y_no_mueve_la_cola()
+    public async Task Volver_a_revisar_un_adjunto_lo_deja_pendiente_y_no_mueve_la_cola()
     {
         var a = Adj("A.pdf", EstadoAdjuntoVisor.Rechazado);
         var resueltos = new List<ResolucionAdjuntoVisor>();
         var cut = Pintar([a, Adj("B.pdf")], resueltos: resueltos);
         Panel(cut).GetAttribute("data-pendientes").Should().Be("1");
 
-        Panel(cut).QuerySelector("button.reabrir")!.Click();
+        await Panel(cut).QuerySelector("button.reabrir")!.ClickAsync();
 
         resueltos.Should().Equal(new ResolucionAdjuntoVisor(a.Id, EstadoAdjuntoVisor.Pendiente));
         Posicion(cut).Should().Be("Documento 1 de 2");
@@ -219,37 +219,37 @@ public class VisorDocumentoPantallaCompletaPanelTests : BunitContext
     }
 
     [Fact]
-    public void Dejar_para_despues_pasa_al_siguiente_pendiente_y_sin_otro_se_queda()
+    public async Task Dejar_para_despues_pasa_al_siguiente_pendiente_y_sin_otro_se_queda()
     {
         var cut = Pintar([Adj("A.pdf"), Adj("B.pdf", EstadoAdjuntoVisor.Asignado), Adj("C.pdf")]);
 
-        Panel(cut).QuerySelector("button.dejar")!.Click();
+        await Panel(cut).QuerySelector("button.dejar")!.ClickAsync();
         Posicion(cut).Should().Be("Documento 3 de 3");
 
         // Dejar no resuelve nada: el adjunto sigue pendiente y la cola da la vuelta.
-        Panel(cut).QuerySelector("button.dejar")!.Click();
+        await Panel(cut).QuerySelector("button.dejar")!.ClickAsync();
         Posicion(cut).Should().Be("Documento 1 de 3");
         cut.FindAll(".vz-marca")[0].ClassList.Should().NotContain("vz-marca-asignado");
     }
 
     [Fact]
-    public void Dejar_para_despues_sin_otro_pendiente_no_mueve_la_cola()
+    public async Task Dejar_para_despues_sin_otro_pendiente_no_mueve_la_cola()
     {
         var cut = Pintar([Adj("A.pdf"), Adj("B.pdf", EstadoAdjuntoVisor.Rechazado)]);
 
-        Panel(cut).QuerySelector("button.dejar")!.Click();
+        await Panel(cut).QuerySelector("button.dejar")!.ClickAsync();
 
         Posicion(cut).Should().Be("Documento 1 de 2");
     }
 
     [Fact]
-    public void Lo_resuelto_en_el_visor_se_ve_aunque_la_lista_aun_llegue_sin_refrescar_y_cede_cuando_la_lista_coincide()
+    public async Task Lo_resuelto_en_el_visor_se_ve_aunque_la_lista_aun_llegue_sin_refrescar_y_cede_cuando_la_lista_coincide()
     {
         var a = Adj("A.pdf");
         var b = Adj("B.pdf");
         var cut = Pintar([a, b]);
 
-        Panel(cut).QuerySelector("button.asignar")!.Click();
+        await Panel(cut).QuerySelector("button.asignar")!.ClickAsync();
         // Quien abrió el visor todavía no refrescó: la marca resuelta no se pierde.
         cut.Render(p => p.Add(x => x.Adjuntos, [a, b]));
         cut.FindAll(".vz-marca")[0].ClassList.Should().Contain("vz-marca-asignado");
@@ -294,12 +294,12 @@ public class VisorDocumentoPantallaCompletaPanelTests : BunitContext
     }
 
     [Fact]
-    public void Al_cerrar_y_volver_a_abrir_el_panel_vuelve_a_estar_abierto_y_sin_lo_resuelto_antes()
+    public async Task Al_cerrar_y_volver_a_abrir_el_panel_vuelve_a_estar_abierto_y_sin_lo_resuelto_antes()
     {
         var cut = Pintar([Adj("A.pdf"), Adj("B.pdf")]);
-        Panel(cut).QuerySelector("button.asignar")!.Click();
+        await Panel(cut).QuerySelector("button.asignar")!.ClickAsync();
         cut.FindAll(".vz-marca")[0].ClassList.Should().Contain("vz-marca-asignado");
-        BotonRevision(cut).Click();
+        await BotonRevision(cut).ClickAsync();
         Contenedor(cut).HasAttribute("hidden").Should().BeTrue();
 
         cut.Render(p => p.Add(x => x.Visible, false));
@@ -362,21 +362,21 @@ public class VisorDocumentoPantallaCompletaPanelTests : BunitContext
     }
 
     [Fact]
-    public void Resolver_al_estado_que_el_adjunto_ya_tiene_no_mueve_la_cola()
+    public async Task Resolver_al_estado_que_el_adjunto_ya_tiene_no_mueve_la_cola()
     {
         var cut = Pintar([Adj("A.pdf", EstadoAdjuntoVisor.Asignado), Adj("B.pdf")]);
 
-        Panel(cut).QuerySelector("button.asignar")!.Click();
+        await Panel(cut).QuerySelector("button.asignar")!.ClickAsync();
 
         Posicion(cut).Should().Be("Documento 1 de 2");
     }
 
     [Fact]
-    public void Con_un_solo_adjunto_resolverlo_se_queda_en_el_y_dice_que_todo_esta_revisado()
+    public async Task Con_un_solo_adjunto_resolverlo_se_queda_en_el_y_dice_que_todo_esta_revisado()
     {
         var cut = Pintar([Adj("A.pdf")]);
 
-        Panel(cut).QuerySelector("button.asignar")!.Click();
+        await Panel(cut).QuerySelector("button.asignar")!.ClickAsync();
 
         Posicion(cut).Should().Be("Documento 1 de 1");
         Panel(cut).GetAttribute("data-estado").Should().Be("Asignado");
@@ -384,12 +384,12 @@ public class VisorDocumentoPantallaCompletaPanelTests : BunitContext
     }
 
     [Fact]
-    public void Si_la_lista_llega_con_otro_estado_que_el_del_visor_manda_la_lista()
+    public async Task Si_la_lista_llega_con_otro_estado_que_el_del_visor_manda_la_lista()
     {
         var a = Adj("A.pdf");
         var b = Adj("B.pdf");
         var cut = Pintar([a, b]);
-        Panel(cut).QuerySelector("button.asignar")!.Click();
+        await Panel(cut).QuerySelector("button.asignar")!.ClickAsync();
 
         // Quien abrió el visor refresca con un estado distinto del que se resolvió aquí (otra persona lo rechazó entre tanto).
         cut.Render(p => p.Add(x => x.Adjuntos, [a with { Estado = EstadoAdjuntoVisor.Rechazado }, b]));
@@ -399,12 +399,12 @@ public class VisorDocumentoPantallaCompletaPanelTests : BunitContext
     }
 
     [Fact]
-    public void Un_adjunto_que_sale_de_la_lista_no_deja_su_estado_para_cuando_vuelva()
+    public async Task Un_adjunto_que_sale_de_la_lista_no_deja_su_estado_para_cuando_vuelva()
     {
         var a = Adj("A.pdf");
         var b = Adj("B.pdf");
         var cut = Pintar([a, b]);
-        Panel(cut).QuerySelector("button.asignar")!.Click();
+        await Panel(cut).QuerySelector("button.asignar")!.ClickAsync();
 
         cut.Render(p => p.Add(x => x.Adjuntos, [b]));
         cut.Render(p => p.Add(x => x.Adjuntos, [a, b]));

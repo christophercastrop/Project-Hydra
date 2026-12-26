@@ -280,7 +280,7 @@ public sealed class InboundTenantTecTests : BunitContext
     }
 
     [Fact]
-    public void Guardado_se_filtra_y_el_detalle_explica_que_el_documento_no_se_entrega()
+    public async Task Guardado_se_filtra_y_el_detalle_explica_que_el_documento_no_se_entrega()
     {
         var guardado = Datos()[0] with
         {
@@ -292,11 +292,11 @@ public sealed class InboundTenantTecTests : BunitContext
         Services.AddScoped<IRequerimientosTenantTec>(_ => new RequerimientosDoble(true, [guardado, Datos()[1]]));
         Services.AddScoped<ISubidaDocumentoTenantTec, SubidaDocumentoTenantTecSinBackend>();
         var cut = Render<Requerimientos>();
-        cut.FindAll("[role=tab]")[1].Click();
+        await cut.FindAll("[role=tab]")[1].ClickAsync();
 
-        cut.Find("[data-estado=Guardado]").Click();
+        await cut.Find("[data-estado=Guardado]").ClickAsync();
         cut.FindAll("tbody tr").Should().ContainSingle().Which.TextContent.Should().Contain("Guardado");
-        cut.Find(".req-nombre").Click();
+        await cut.Find(".req-nombre").ClickAsync();
         cut.Find("[role=dialog]").TextContent.Should().Contain("Ahora mismo no se entregan ni se validan.")
             .And.NotContain("Pendiente de validar");
     }
@@ -311,13 +311,13 @@ public sealed class InboundTenantTecTests : BunitContext
         Services.AddScoped<ISubidaDocumentoTenantTec>(_ => new SubidaDoble(true, new RespuestaSubidaTec(ResultadoSubidaTec.Subido)));
         var cut = Render<Requerimientos>();
         await VerTodosAsync(cut);
-        cut.Find("[data-estado=Guardado]").Click();
-        cut.Find("[data-estado=PendienteDeSubir]").Click();
+        await cut.Find("[data-estado=Guardado]").ClickAsync();
+        await cut.Find("[data-estado=PendienteDeSubir]").ClickAsync();
         cut.FindAll("tbody tr").Should().HaveCount(2);
 
         cut.Render(p => p.Add(x => x.RequerimientoId, PendienteId));
         cut.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText("%PDF", "aptitud.pdf"));
-        EscribirEmision(cut);
+        await EscribirEmisionAsync(cut);
         await BotonDelDialogo(cut, "Subir documento").ClickAsync(new MouseEventArgs());
         lista.Datos =
         [
@@ -330,8 +330,8 @@ public sealed class InboundTenantTecTests : BunitContext
 
         cut.Find("[data-estado=Guardado]").GetAttribute("aria-pressed").Should().Be("true");
         cut.Find("[data-estado=PendienteDeSubir]").GetAttribute("aria-pressed").Should().Be("true");
-        cut.Find("[data-estado=Guardado]").Click();
-        cut.Find("[data-estado=PendienteDeSubir]").Click();
+        await cut.Find("[data-estado=Guardado]").ClickAsync();
+        await cut.Find("[data-estado=PendienteDeSubir]").ClickAsync();
         cut.FindAll("tbody tr").Should().HaveCount(3);
     }
 
@@ -415,7 +415,7 @@ public sealed class InboundTenantTecTests : BunitContext
     }
 
     [Fact]
-    public void SubirDocumento_permite_quitar_el_invalido_anadir_otra_seleccion_y_cambiar_el_orden()
+    public async Task SubirDocumento_permite_quitar_el_invalido_anadir_otra_seleccion_y_cambiar_el_orden()
     {
         var subida = new SubidaDoble(true, new RespuestaSubidaTec(ResultadoSubidaTec.Subido));
         Services.AddScoped<IRequerimientosTenantTec>(_ => new RequerimientosDoble(true, Datos()));
@@ -425,24 +425,24 @@ public sealed class InboundTenantTecTests : BunitContext
         cut.Find(".sub-zona input").HasAttribute("multiple").Should().BeTrue();
         cut.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText("%PDF", "uno.pdf"),
             InputFileContent.CreateFromText("zip", "datos.zip"));
-        EscribirEmision(cut);
+        await EscribirEmisionAsync(cut);
         BotonDelDialogo(cut, "Subir documento").HasAttribute("disabled").Should().BeTrue();
         cut.Find("[role=dialog]").TextContent.Should().Contain("2 (datos.zip)");
-        cut.FindAll(".sub-archivos li")[1].QuerySelectorAll("button").Single(b => b.TextContent.Trim() == "Quitar").Click();
+        await cut.FindAll(".sub-archivos li")[1].QuerySelectorAll("button").Single(b => b.TextContent.Trim() == "Quitar").ClickAsync();
         cut.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText("%PDF", "dos.pdf"));
-        BotonDelDialogo(cut, "Mover después").Click();
+        await BotonDelDialogo(cut, "Mover después").ClickAsync();
         cut.FindAll(".sub-archivos li > span")
             .Select(e => e.TextContent).Should().Equal("dos.pdf", "uno.pdf");
-        ConfirmarMismoDocumento(cut);
+        await ConfirmarMismoDocumentoAsync(cut);
 
-        BotonDelDialogo(cut, "Subir documento").Click();
+        await BotonDelDialogo(cut, "Subir documento").ClickAsync();
 
         subida.Envios.Should().Be(1);
         subida.Recibida!.Archivos.Select(a => a.NombreArchivo).Should().Equal("dos.pdf", "uno.pdf");
     }
 
     [Fact]
-    public void SubirDocumento_conserva_el_selector_anterior_hasta_quitar_su_ultimo_archivo()
+    public async Task SubirDocumento_conserva_el_selector_anterior_hasta_quitar_su_ultimo_archivo()
     {
         Services.AddScoped<IRequerimientosTenantTec>(_ => new RequerimientosDoble(true, Datos()));
         Services.AddScoped<ISubidaDocumentoTenantTec>(_ => new SubidaDoble(true, new RespuestaSubidaTec(ResultadoSubidaTec.Subido)));
@@ -454,9 +454,9 @@ public sealed class InboundTenantTecTests : BunitContext
         cut.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText("%PDF", "tres.pdf"));
 
         cut.FindComponents<InputFile>()[^2].Instance.Should().BeSameAs(entrada);
-        cut.Find("button[aria-label='Quitar uno.pdf']").Click();
+        await cut.Find("button[aria-label='Quitar uno.pdf']").ClickAsync();
         cut.FindComponents<InputFile>()[^2].Instance.Should().BeSameAs(entrada);
-        cut.Find("button[aria-label='Quitar dos.pdf']").Click();
+        await cut.Find("button[aria-label='Quitar dos.pdf']").ClickAsync();
 
         cut.FindAll(".sub-zona input").Should().HaveCount(2);
         cut.FindComponents<InputFile>().Select(c => c.Instance).Should().NotContain(entrada);
@@ -464,7 +464,7 @@ public sealed class InboundTenantTecTests : BunitContext
     }
 
     [Fact]
-    public void SubirDocumento_identifica_las_acciones_anuncia_los_cambios_y_recoloca_el_foco()
+    public async Task SubirDocumento_identifica_las_acciones_anuncia_los_cambios_y_recoloca_el_foco()
     {
         Services.AddScoped<IRequerimientosTenantTec>(_ => new RequerimientosDoble(true, Datos()));
         Services.AddScoped<ISubidaDocumentoTenantTec>(_ => new SubidaDoble(true, new RespuestaSubidaTec(ResultadoSubidaTec.Subido)));
@@ -490,21 +490,21 @@ public sealed class InboundTenantTecTests : BunitContext
         ComprobarFoco(1, Selector());
         cut.Find(".sub-archivos li").QuerySelectorAll("button").Select(b => b.GetAttribute("aria-label"))
             .Should().Equal("Mover antes uno.pdf", "Mover después uno.pdf", "Quitar uno.pdf");
-        cut.Find("button[aria-label='Mover después uno.pdf']").Click();
+        await cut.Find("button[aria-label='Mover después uno.pdf']").ClickAsync();
         Anuncio().Should().Contain("uno.pdf ocupa la posición 2 de 2");
         ComprobarFoco(2, Fila(0));
-        cut.Find("button[aria-label='Mover antes uno.pdf']").Click();
+        await cut.Find("button[aria-label='Mover antes uno.pdf']").ClickAsync();
         Anuncio().Should().Contain("uno.pdf ocupa la posición 1 de 2");
         ComprobarFoco(3, Fila(1));
-        cut.Find("button[aria-label='Quitar uno.pdf']").Click();
+        await cut.Find("button[aria-label='Quitar uno.pdf']").ClickAsync();
         Anuncio().Should().Contain("Se ha quitado uno.pdf");
         ComprobarFoco(4, Fila(0));
-        cut.Find("button[aria-label='Quitar dos.pdf']").Click();
+        await cut.Find("button[aria-label='Quitar dos.pdf']").ClickAsync();
         ComprobarFoco(5, Selector());
     }
 
     [Fact]
-    public void SubirDocumento_rechaza_la_seleccion_excesiva_sin_recortarla()
+    public async Task SubirDocumento_rechaza_la_seleccion_excesiva_sin_recortarla()
     {
         var subida = new SubidaDoble(true, new RespuestaSubidaTec(ResultadoSubidaTec.Subido));
         Services.AddScoped<IRequerimientosTenantTec>(_ => new RequerimientosDoble(true, Datos()));
@@ -512,14 +512,14 @@ public sealed class InboundTenantTecTests : BunitContext
         var cut = Render<Requerimientos>(p => p.Add(x => x.RequerimientoId, PendienteId));
 
         cut.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText("%PDF", "primero.pdf"));
-        EscribirEmision(cut);
+        await EscribirEmisionAsync(cut);
         cut.FindComponent<InputFile>().UploadFiles(Enumerable.Range(1, 20)
             .Select(i => InputFileContent.CreateFromText("%PDF", $"{i}.pdf")).ToArray());
 
         cut.Find("[role=dialog] [role=alert]").TextContent.Should().Contain("No se ha añadido ningún archivo").And.Contain("20 archivos");
         cut.FindAll(".sub-archivos li").Should().ContainSingle().Which.TextContent.Should().Contain("primero.pdf");
         BotonDelDialogo(cut, "Subir documento").HasAttribute("disabled").Should().BeFalse();
-        BotonDelDialogo(cut, "Subir documento").Click();
+        await BotonDelDialogo(cut, "Subir documento").ClickAsync();
         subida.Envios.Should().Be(1);
         subida.Recibida!.Archivos.Should().ContainSingle().Which.NombreArchivo.Should().Be("primero.pdf");
     }
@@ -528,7 +528,7 @@ public sealed class InboundTenantTecTests : BunitContext
     public async Task Un_rechazo_por_la_fecha_de_emision_se_pinta_junto_a_ella_y_se_va_al_cambiarla()
     {
         var subida = new SubidaDoble(true, new RespuestaSubidaTec(ResultadoSubidaTec.Error, Mensaje: "Ya estaría vencido.", EnFechaEmision: true));
-        var cut = PrepararSubida(subida, new RequerimientosDoble(true, Datos()));
+        var cut = await PrepararSubidaAsync(subida, new RequerimientosDoble(true, Datos()));
 
         await BotonDelDialogo(cut, "Subir documento").ClickAsync(new MouseEventArgs());
 
@@ -536,7 +536,7 @@ public sealed class InboundTenantTecTests : BunitContext
         cut.FindAll(".sub-campos input")[0].GetAttribute("aria-invalid").Should().Be("true");
         BotonDelDialogo(cut, "Subir documento").HasAttribute("disabled").Should().BeTrue("con la misma fecha volvería a rechazarse");
 
-        EscribirEmision(cut, "2024-02-02");
+        await EscribirEmisionAsync(cut, "2024-02-02");
 
         cut.FindAll(".sub-campos .campo-mensaje-error").Should().BeEmpty();
         BotonDelDialogo(cut, "Subir documento").HasAttribute("disabled").Should().BeFalse();
@@ -545,13 +545,13 @@ public sealed class InboundTenantTecTests : BunitContext
     [Theory]
     [InlineData("es-ES", "Si este tipo de documento calcula el vencimiento a partir de la emisión, se aplica la fecha que llegue antes: la calculada o la que escribas aquí.")]
     [InlineData("ca-ES", "Si aquest tipus de document calcula el venciment a partir de l’emissió, s’aplica la data que arribi abans: la calculada o la que escriguis aquí.")]
-    public void La_ayuda_del_vencimiento_dice_que_vale_la_fecha_que_llegue_antes(string cultura, string ayuda)
+    public async Task La_ayuda_del_vencimiento_dice_que_vale_la_fecha_que_llegue_antes(string cultura, string ayuda)
     {
         var anterior = System.Globalization.CultureInfo.CurrentUICulture;
         System.Globalization.CultureInfo.CurrentUICulture = System.Globalization.CultureInfo.GetCultureInfo(cultura);
         try
         {
-            var cut = PrepararSubida(new SubidaDoble(true, new RespuestaSubidaTec(ResultadoSubidaTec.Subido)),
+            var cut = await PrepararSubidaAsync(new SubidaDoble(true, new RespuestaSubidaTec(ResultadoSubidaTec.Subido)),
                 new RequerimientosDoble(true, Datos()));
 
             cut.Find("[data-ayuda-vencimiento]").TextContent.Trim().Should().Be(ayuda);
@@ -562,13 +562,13 @@ public sealed class InboundTenantTecTests : BunitContext
         }
     }
 
-    private static void EscribirEmision(IRenderedComponent<IComponent> cut, string fecha = "2024-01-02") =>
-        cut.FindAll(".sub-campos input")[0].Input(fecha);
+    private static async Task EscribirEmisionAsync(IRenderedComponent<IComponent> cut, string fecha = "2024-01-02") =>
+        await cut.FindAll(".sub-campos input")[0].InputAsync(fecha);
 
     // Con varios archivos hay que confirmar que son páginas de un mismo documento.
-    private static void ConfirmarMismoDocumento(IRenderedComponent<IComponent> cut) => cut.Find("#sub-mismo-documento").Change(true);
+    private static async Task ConfirmarMismoDocumentoAsync(IRenderedComponent<IComponent> cut) => await cut.Find("#sub-mismo-documento").ChangeAsync(true);
 
-    private IRenderedComponent<Requerimientos> PrepararSubida(SubidaDoble subida, RequerimientosDoble lista)
+    private async Task<IRenderedComponent<Requerimientos>> PrepararSubidaAsync(SubidaDoble subida, RequerimientosDoble lista)
     {
         Services.AddScoped<IRequerimientosTenantTec>(_ => lista);
         Services.AddScoped<ISubidaDocumentoTenantTec>(_ => subida);
@@ -576,10 +576,10 @@ public sealed class InboundTenantTecTests : BunitContext
         var cut = Render<Requerimientos>(p => p.Add(x => x.RequerimientoId, PendienteId));
         cut.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText("%PDF", "uno.pdf"),
             InputFileContent.CreateFromText("%PDF", "dos.pdf"));
-        cut.FindAll(".sub-campos input")[0].Input("2024-01-02");
-        cut.FindAll(".sub-campos input")[1].Input("2099-01-02");
-        ConfirmarMismoDocumento(cut);
-        cut.Find(".sub-comentarios textarea").Input("Dos páginas");
+        await cut.FindAll(".sub-campos input")[0].InputAsync("2024-01-02");
+        await cut.FindAll(".sub-campos input")[1].InputAsync("2099-01-02");
+        await ConfirmarMismoDocumentoAsync(cut);
+        await cut.Find(".sub-comentarios textarea").InputAsync("Dos páginas");
         return cut;
     }
 
@@ -590,7 +590,7 @@ public sealed class InboundTenantTecTests : BunitContext
         foco.SetException(new JSException("El elemento ya no existe"));
         var subida = new SubidaDoble(true, new RespuestaSubidaTec(ResultadoSubidaTec.Subido));
 
-        var cut = PrepararSubida(subida, new RequerimientosDoble(true, Datos()));
+        var cut = await PrepararSubidaAsync(subida, new RequerimientosDoble(true, Datos()));
 
         ((ElementReference)JSInterop.VerifyFocusAsyncInvoke(1)[0].Arguments[0]!).Id.Should().Be(cut.FindComponents<InputFile>()[0].Instance.Element!.Value.Id);
         await BotonDelDialogo(cut, "Subir documento").ClickAsync(new MouseEventArgs());
@@ -602,7 +602,7 @@ public sealed class InboundTenantTecTests : BunitContext
     public async Task La_recarga_tras_el_cierre_no_lee_la_lista_si_la_pagina_ya_se_desecho()
     {
         var lista = new RequerimientosDoble(true, Datos());
-        var cut = PrepararSubida(new SubidaDoble(true, new RespuestaSubidaTec(ResultadoSubidaTec.Subido)), lista);
+        var cut = await PrepararSubidaAsync(new SubidaDoble(true, new RespuestaSubidaTec(ResultadoSubidaTec.Subido)), lista);
         var recargar = cut.FindComponent<SubirDocumento>().Instance.OnSubidaTrasCierre;
         lista.Lecturas.Should().Be(1);
         await cut.InvokeAsync(() => recargar.InvokeAsync());
@@ -625,7 +625,7 @@ public sealed class InboundTenantTecTests : BunitContext
     public async Task Tras_Hecho_se_vuelve_a_la_lista_sin_preguntar(string accion)
     {
         var lista = new RequerimientosDoble(true, Datos());
-        var cut = PrepararSubida(new SubidaDoble(true, new RespuestaSubidaTec(ResultadoSubidaTec.Subido)), lista);
+        var cut = await PrepararSubidaAsync(new SubidaDoble(true, new RespuestaSubidaTec(ResultadoSubidaTec.Subido)), lista);
         await BotonDelDialogo(cut, "Subir documento").ClickAsync(new MouseEventArgs());
         cut.Find(".sub-hecho");
 
@@ -642,7 +642,7 @@ public sealed class InboundTenantTecTests : BunitContext
     public async Task Volver_a_la_lista_mientras_se_recarga_al_cerrar_Hecho_no_inicia_otra_lectura()
     {
         var lista = new RequerimientosDoble(true, Datos());
-        var cut = PrepararSubida(new SubidaDoble(true, new RespuestaSubidaTec(ResultadoSubidaTec.Subido)), lista);
+        var cut = await PrepararSubidaAsync(new SubidaDoble(true, new RespuestaSubidaTec(ResultadoSubidaTec.Subido)), lista);
         await BotonDelDialogo(cut, "Subir documento").ClickAsync(new MouseEventArgs());
         cut.Find(".sub-hecho");
 
@@ -663,7 +663,7 @@ public sealed class InboundTenantTecTests : BunitContext
     public async Task Cerrar_con_cambios_pregunta_una_vez_y_solo_descartar_vacia_el_formulario(bool descartar)
     {
         var subida = new SubidaDoble(true, new RespuestaSubidaTec(ResultadoSubidaTec.Subido));
-        var cut = PrepararSubida(subida, new RequerimientosDoble(true, Datos()));
+        var cut = await PrepararSubidaAsync(subida, new RequerimientosDoble(true, Datos()));
         var navegacion = Services.GetRequiredService<NavigationManager>();
         var origen = navegacion.Uri;
         var panel = cut.FindComponent<SubirDocumento>().FindComponent<DrawerFormulario>().Instance;
@@ -699,7 +699,7 @@ public sealed class InboundTenantTecTests : BunitContext
     public async Task Si_otro_aviso_detiene_el_cierre_tras_descartar_se_puede_subir_un_archivo_nuevo()
     {
         var subida = new SubidaDoble(true, new RespuestaSubidaTec(ResultadoSubidaTec.Subido));
-        var cut = PrepararSubida(subida, new RequerimientosDoble(true, Datos()));
+        var cut = await PrepararSubidaAsync(subida, new RequerimientosDoble(true, Datos()));
         var navegacion = Services.GetRequiredService<NavigationManager>();
         var origen = navegacion.Uri;
         using var bloqueo = navegacion.RegisterLocationChangingHandler(contexto =>
@@ -716,7 +716,7 @@ public sealed class InboundTenantTecTests : BunitContext
         cut.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText("%PDF", "nuevo.pdf"));
         BotonDelDialogo(cut, "Subir documento").GetAttribute("title").Should().Be("Indica la fecha de emisión del documento.",
             "la fecha descartada no vuelve");
-        EscribirEmision(cut, "2024-03-04");
+        await EscribirEmisionAsync(cut, "2024-03-04");
         await BotonDelDialogo(cut, "Subir documento").ClickAsync(new MouseEventArgs());
         cut.Find(".sub-hecho");
         subida.Recibida!.Archivos.Should().ContainSingle().Which.NombreArchivo.Should().Be("nuevo.pdf");
@@ -728,7 +728,7 @@ public sealed class InboundTenantTecTests : BunitContext
     [Fact]
     public async Task Atras_y_salir_descartando_reanuda_el_recorrido_una_vez_sin_navegar_por_su_cuenta()
     {
-        var cut = PrepararSubida(new SubidaDoble(true, new RespuestaSubidaTec(ResultadoSubidaTec.Subido)),
+        var cut = await PrepararSubidaAsync(new SubidaDoble(true, new RespuestaSubidaTec(ResultadoSubidaTec.Subido)),
             new RequerimientosDoble(true, Datos()));
         var navegacion = Services.GetRequiredService<NavigationManager>();
         var origen = navegacion.Uri;
@@ -750,7 +750,7 @@ public sealed class InboundTenantTecTests : BunitContext
         var pendiente = new TaskCompletionSource<RespuestaSubidaTec>(TaskCreationOptions.RunContinuationsAsynchronously);
         var subida = new SubidaDoble(true, new RespuestaSubidaTec(ResultadoSubidaTec.Error)) { EnCurso = pendiente.Task };
         var lista = new RequerimientosDoble(true, Datos());
-        var cut = PrepararSubida(subida, lista);
+        var cut = await PrepararSubidaAsync(subida, lista);
         var navegacion = Services.GetRequiredService<NavigationManager>();
         var origen = navegacion.Uri;
         var panel = cut.FindComponent<SubirDocumento>().FindComponent<DrawerFormulario>().Instance;
@@ -801,8 +801,8 @@ public sealed class InboundTenantTecTests : BunitContext
         var cut = Render<Requerimientos>(p => p.Add(x => x.RequerimientoId, PendienteId));
         cut.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText("%PDF", "uno.pdf"),
             InputFileContent.CreateFromText("%PDF", "dos.pdf"));
-        EscribirEmision(cut);
-        ConfirmarMismoDocumento(cut);
+        await EscribirEmisionAsync(cut);
+        await ConfirmarMismoDocumentoAsync(cut);
 
         var guardar = cut.FindComponent<SubirDocumento>().FindComponent<DrawerFormulario>().Instance.OnGuardar;
         var envio = BotonDelDialogo(cut, "Subir documento").ClickAsync(new MouseEventArgs());
@@ -879,7 +879,7 @@ public sealed class InboundTenantTecTests : BunitContext
         var pendiente = new TaskCompletionSource<RespuestaSubidaTec>(TaskCreationOptions.RunContinuationsAsynchronously);
         var subida = new SubidaDoble(true, new RespuestaSubidaTec(ResultadoSubidaTec.Error)) { EnCurso = pendiente.Task };
         var lista = new RequerimientosDoble(true, Datos());
-        var cut = PrepararSubida(subida, lista);
+        var cut = await PrepararSubidaAsync(subida, lista);
         var envio = BotonDelDialogo(cut, "Subir documento").ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() => subida.Envios.Should().Be(1));
         var panel = cut.FindComponent<SubirDocumento>().FindComponent<DrawerFormulario>().Instance;
@@ -923,7 +923,7 @@ public sealed class InboundTenantTecTests : BunitContext
         cut.Render(p => p.Add(x => x.RequerimientoId, Guid.Empty));
         cut.Render(p => p.Add(x => x.RequerimientoId, PendienteId));
         cut.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText("%PDF", "tres.pdf"));
-        EscribirEmision(cut);
+        await EscribirEmisionAsync(cut);
         BotonDelDialogo(cut, "Subir documento").HasAttribute("disabled").Should().BeFalse();
         await BotonDelDialogo(cut, "Subir documento").ClickAsync(new MouseEventArgs());
         subida.Envios.Should().Be(2);
@@ -942,7 +942,7 @@ public sealed class InboundTenantTecTests : BunitContext
         Services.AddScoped<ISubidaDocumentoTenantTec>(_ => subida);
         var cut = Render<Requerimientos>(p => p.Add(x => x.RequerimientoId, PendienteId));
         cut.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText("%PDF", "uno.pdf"));
-        EscribirEmision(cut);
+        await EscribirEmisionAsync(cut);
         var envio = BotonDelDialogo(cut, "Subir documento").ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() => subida.Envios.Should().Be(1));
         cut.Render(p => p.Add(x => x.RequerimientoId, RechazadoId));
@@ -965,7 +965,7 @@ public sealed class InboundTenantTecTests : BunitContext
     }
 
     [Fact]
-    public void SubirDocumento_un_formato_no_admitido_se_marca_en_la_comprobacion_al_momento_y_no_deja_subir()
+    public async Task SubirDocumento_un_formato_no_admitido_se_marca_en_la_comprobacion_al_momento_y_no_deja_subir()
     {
         var subida = new SubidaDoble(true, new RespuestaSubidaTec(ResultadoSubidaTec.Subido));
         Services.AddScoped<IRequerimientosTenantTec>(_ => new RequerimientosDoble(true, Datos()));
@@ -973,7 +973,7 @@ public sealed class InboundTenantTecTests : BunitContext
         var cut = Render<Requerimientos>(p => p.Add(x => x.RequerimientoId, PendienteId));
 
         cut.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText("zip", "datos.zip"));
-        EscribirEmision(cut);
+        await EscribirEmisionAsync(cut);
 
         cut.Find("[role=dialog]").TextContent.Should().Contain("Formato no admitido: ZIP");
         BotonDelDialogo(cut, "Subir documento").HasAttribute("disabled").Should().BeTrue();
@@ -995,21 +995,21 @@ public sealed class InboundTenantTecTests : BunitContext
     [Theory]
     [InlineData("contrato.doc", "DOC")]
     [InlineData("IMG_0001.heic", "HEIC")]
-    public void SubirDocumento_un_Word_antiguo_o_una_foto_HEIC_no_se_admite_porque_el_backend_no_los_acepta(string archivo, string formato)
+    public async Task SubirDocumento_un_Word_antiguo_o_una_foto_HEIC_no_se_admite_porque_el_backend_no_los_acepta(string archivo, string formato)
     {
         Services.AddScoped<IRequerimientosTenantTec>(_ => new RequerimientosDoble(true, Datos()));
         Services.AddScoped<ISubidaDocumentoTenantTec>(_ => new SubidaDoble(true, new RespuestaSubidaTec(ResultadoSubidaTec.Subido)));
         var cut = Render<Requerimientos>(p => p.Add(x => x.RequerimientoId, PendienteId));
 
         cut.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText("contenido", archivo));
-        EscribirEmision(cut);
+        await EscribirEmisionAsync(cut);
 
         cut.Find("[role=dialog]").TextContent.Should().Contain($"Formato no admitido: {formato}");
         BotonDelDialogo(cut, "Subir documento").HasAttribute("disabled").Should().BeTrue();
     }
 
     [Fact]
-    public void SubirDocumento_un_error_con_motivo_del_servidor_pinta_ese_motivo_y_no_el_generico()
+    public async Task SubirDocumento_un_error_con_motivo_del_servidor_pinta_ese_motivo_y_no_el_generico()
     {
         const string motivo = "Tu catálogo no tiene un tipo de documento activo llamado \"Aptitud médica\" para este sujeto: pide a Soporte TALVEG que lo añada.";
         var subida = new SubidaDoble(true, new RespuestaSubidaTec(ResultadoSubidaTec.Error, Mensaje: motivo));
@@ -1017,9 +1017,9 @@ public sealed class InboundTenantTecTests : BunitContext
         Services.AddScoped<ISubidaDocumentoTenantTec>(_ => subida);
         var cut = Render<Requerimientos>(p => p.Add(x => x.RequerimientoId, PendienteId));
         cut.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText("%PDF", "aptitud.pdf"));
-        EscribirEmision(cut);
+        await EscribirEmisionAsync(cut);
 
-        BotonDelDialogo(cut, "Subir documento").Click();
+        await BotonDelDialogo(cut, "Subir documento").ClickAsync();
 
         var aviso = cut.Find("[role=dialog] [role=alert]").TextContent;
         aviso.Should().Contain(motivo);
@@ -1032,7 +1032,7 @@ public sealed class InboundTenantTecTests : BunitContext
         var pendiente = new TaskCompletionSource<RespuestaSubidaTec>(TaskCreationOptions.RunContinuationsAsynchronously);
         var subida = new SubidaDoble(true, new RespuestaSubidaTec(ResultadoSubidaTec.Error)) { EnCurso = pendiente.Task };
         var lista = new RequerimientosDoble(true, Datos());
-        var cut = PrepararSubida(subida, lista);
+        var cut = await PrepararSubidaAsync(subida, lista);
         var envio = BotonDelDialogo(cut, "Subir documento").ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() => subida.Envios.Should().Be(1));
         cut.Render(p => p.Add(x => x.RequerimientoId, Guid.Empty));
@@ -1060,8 +1060,8 @@ public sealed class InboundTenantTecTests : BunitContext
         lista.Datos = Con(visto with { Version = Guid.NewGuid() }, 1);
         await cut.InvokeAsync(() => cut.FindComponent<SubirDocumento>().Instance.OnSubidaTrasCierre.InvokeAsync());
         cut.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText("%PDF", "uno.pdf"));
-        EscribirEmision(cut);
-        BotonDelDialogo(cut, "Subir documento").Click();
+        await EscribirEmisionAsync(cut);
+        await BotonDelDialogo(cut, "Subir documento").ClickAsync();
         subida.Recibida!.Original.Should().Be(visto);
         subida.Recibida.EsperabaAlta.Should().BeFalse();
         BotonDelDialogo(cut, "Subir documento").HasAttribute("disabled").Should().BeTrue();
@@ -1076,9 +1076,9 @@ public sealed class InboundTenantTecTests : BunitContext
         cut.WaitForAssertion(() => cut.Find("[role=dialog] .sub-datos"));
 
         cut.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText("%PDF", "uno.pdf"));
-        EscribirEmision(cut);
+        await EscribirEmisionAsync(cut);
         BotonDelDialogo(cut, "Subir documento").HasAttribute("disabled").Should().BeFalse();
-        BotonDelDialogo(cut, "Subir documento").Click();
+        await BotonDelDialogo(cut, "Subir documento").ClickAsync();
         subida.Envios.Should().Be(2);
         subida.Recibida!.Original.Should().BeNull("se envía lo que enseña la fila releída, no la anterior");
         subida.Recibida.EsperabaAlta.Should().BeTrue();
@@ -1090,7 +1090,7 @@ public sealed class InboundTenantTecTests : BunitContext
         var pendiente = new TaskCompletionSource<RespuestaSubidaTec>(TaskCreationOptions.RunContinuationsAsynchronously);
         var subida = new SubidaDoble(true, new RespuestaSubidaTec(ResultadoSubidaTec.Error)) { EnCurso = pendiente.Task };
         var lista = new RequerimientosDoble(true, Datos());
-        var cut = PrepararSubida(subida, lista);
+        var cut = await PrepararSubidaAsync(subida, lista);
         var envio = BotonDelDialogo(cut, "Subir documento").ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() => subida.Envios.Should().Be(1));
         var id = cut.FindComponent<SubirDocumento>().Instance.Requerimiento!.Id;
@@ -1115,13 +1115,13 @@ public sealed class InboundTenantTecTests : BunitContext
         var pendiente = new TaskCompletionSource<RespuestaSubidaTec>(TaskCreationOptions.RunContinuationsAsynchronously);
         var subida = new SubidaDoble(true, new RespuestaSubidaTec(ResultadoSubidaTec.Error)) { EnCurso = pendiente.Task };
         var lista = new RequerimientosDoble(true, Datos());
-        var cut = PrepararSubida(subida, lista);
+        var cut = await PrepararSubidaAsync(subida, lista);
         var envio = BotonDelDialogo(cut, "Subir documento").ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() => subida.Envios.Should().Be(1));
         await cut.InvokeAsync(() => cut.FindComponent<SubirDocumento>().FindComponent<DrawerFormulario>().Instance.VisibleChanged.InvokeAsync(false));
         cut.Render(p => p.Add(x => x.RequerimientoId, Guid.Empty));
         cut.Render(p => p.Add(x => x.RequerimientoId, RechazadoId));
-        cut.Find(".sub-comentarios textarea").Input("Corregido");
+        await cut.Find(".sub-comentarios textarea").InputAsync("Corregido");
         var recarga = new TaskCompletionSource<IReadOnlyList<RequerimientoTec>>();
         lista.Lectura = recarga.Task;
 
@@ -1155,22 +1155,22 @@ public sealed class InboundTenantTecTests : BunitContext
         await cut.InvokeAsync(() => cut.FindComponent<SubirDocumento>().Instance.OnSubidaTrasCierre.InvokeAsync());
         cut.FindComponent<SubirDocumento>().Instance.Requerimiento!.Original.Should().Be(rechazado, "control: la lista se ha releído");
         cut.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText("%PDF", "uno.pdf"));
-        EscribirEmision(cut);
-        BotonDelDialogo(cut, "Subir documento").Click();
+        await EscribirEmisionAsync(cut);
+        await BotonDelDialogo(cut, "Subir documento").ClickAsync();
         subida.Recibida!.Original.Should().Be(visto);
 
         cut.Render(p => p.Add(x => x.RequerimientoId, Guid.Empty));
         cut.Render(p => p.Add(x => x.RequerimientoId, RechazadoId));
         cut.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText("%PDF", "uno.pdf"));
-        EscribirEmision(cut);
-        BotonDelDialogo(cut, "Subir documento").Click();
+        await EscribirEmisionAsync(cut);
+        await BotonDelDialogo(cut, "Subir documento").ClickAsync();
         subida.Recibida!.Original.Should().Be(rechazado, "al volver a abrir se parte de lo que enseña la fila");
     }
 
     [Theory]
     [InlineData(true, 2)]
     [InlineData(false, 1)]
-    public void SubirDocumento_al_cerrar_tras_un_error_solo_relee_la_lista_si_el_original_ha_cambiado(bool listaObsoleta, int lecturas)
+    public async Task SubirDocumento_al_cerrar_tras_un_error_solo_relee_la_lista_si_el_original_ha_cambiado(bool listaObsoleta, int lecturas)
     {
         var lista = new RequerimientosDoble(true, Datos());
         Services.AddScoped<IRequerimientosTenantTec>(_ => lista);
@@ -1178,8 +1178,8 @@ public sealed class InboundTenantTecTests : BunitContext
             new RespuestaSubidaTec(ResultadoSubidaTec.Error, Mensaje: "El documento ha cambiado.", ListaObsoleta: listaObsoleta)));
         var cut = Render<Requerimientos>(p => p.Add(x => x.RequerimientoId, PendienteId));
         cut.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText("%PDF", "aptitud.pdf"));
-        EscribirEmision(cut);
-        BotonDelDialogo(cut, "Subir documento").Click();
+        await EscribirEmisionAsync(cut);
+        await BotonDelDialogo(cut, "Subir documento").ClickAsync();
         cut.Find("[role=dialog] [role=alert]").TextContent.Should().Contain("El documento ha cambiado.");
         lista.Lecturas.Should().Be(1, "el formulario abierto no pierde lo escrito");
         BotonDelDialogo(cut, "Subir documento").HasAttribute("disabled").Should().Be(listaObsoleta, "repetir con el mismo original fallaría siempre");
@@ -1191,7 +1191,7 @@ public sealed class InboundTenantTecTests : BunitContext
         cut.WaitForAssertion(() => lista.Lecturas.Should().Be(lecturas));
         cut.Render(p => p.Add(x => x.RequerimientoId, PendienteId));
         cut.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText("%PDF", "aptitud.pdf"));
-        EscribirEmision(cut);
+        await EscribirEmisionAsync(cut);
         BotonDelDialogo(cut, "Subir documento").HasAttribute("disabled").Should().BeFalse("al volver a abrir se puede subir");
         cut.Render(p => p.Add(x => x.RequerimientoId, Guid.Empty));
         lista.Lecturas.Should().Be(lecturas, "la recarga se hace una sola vez");
@@ -1226,13 +1226,13 @@ public sealed class InboundTenantTecTests : BunitContext
         // año de cinco cifras como una fecha imposible.
         foreach (var invalida in new[] { "", "10000-01-01" })
         {
-            EscribirEmision(cut);
+            await EscribirEmisionAsync(cut);
             cut.Find(".sub-comprobaciones").TextContent.Should().NotContain(falta);
-            EscribirEmision(cut, invalida);
+            await EscribirEmisionAsync(cut, invalida);
             await ComprobarBloqueo();
         }
 
-        EscribirEmision(cut);
+        await EscribirEmisionAsync(cut);
         await BotonDelDialogo(cut, "Subir documento").ClickAsync(new MouseEventArgs());
         subida.Envios.Should().Be(1);
         subida.Recibida!.Emision.Should().Be(new DateOnly(2024, 1, 2));
@@ -1240,14 +1240,14 @@ public sealed class InboundTenantTecTests : BunitContext
     }
 
     [Fact]
-    public void SubirDocumento_una_emision_futura_se_marca_antes_de_subir_y_los_comentarios_tienen_el_tope_del_servidor()
+    public async Task SubirDocumento_una_emision_futura_se_marca_antes_de_subir_y_los_comentarios_tienen_el_tope_del_servidor()
     {
         Services.AddScoped<IRequerimientosTenantTec>(_ => new RequerimientosDoble(true, Datos()));
         Services.AddScoped<ISubidaDocumentoTenantTec>(_ => new SubidaDoble(true, new RespuestaSubidaTec(ResultadoSubidaTec.Subido)));
         var cut = Render<Requerimientos>(p => p.Add(x => x.RequerimientoId, PendienteId));
         cut.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText("%PDF", "aptitud.pdf"));
 
-        cut.FindAll("[role=dialog] .sub-campos input")[0].Input(CaeManager.Domain.Common.DiaDeNegocio.Hoy().AddDays(1).ToString("yyyy-MM-dd"));
+        await cut.FindAll("[role=dialog] .sub-campos input")[0].InputAsync(CaeManager.Domain.Common.DiaDeNegocio.Hoy().AddDays(1).ToString("yyyy-MM-dd"));
 
         cut.Find("[role=dialog]").TextContent.Should().Contain("La fecha de emisión no puede ser futura.");
         BotonDelDialogo(cut, "Subir documento").HasAttribute("disabled").Should().BeTrue();
@@ -1256,16 +1256,16 @@ public sealed class InboundTenantTecTests : BunitContext
     }
 
     [Fact]
-    public void SubirDocumento_un_error_sin_motivo_pinta_el_generico()
+    public async Task SubirDocumento_un_error_sin_motivo_pinta_el_generico()
     {
         var subida = new SubidaDoble(true, new RespuestaSubidaTec(ResultadoSubidaTec.Error));
         Services.AddScoped<IRequerimientosTenantTec>(_ => new RequerimientosDoble(true, Datos()));
         Services.AddScoped<ISubidaDocumentoTenantTec>(_ => subida);
         var cut = Render<Requerimientos>(p => p.Add(x => x.RequerimientoId, PendienteId));
         cut.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText("%PDF", "aptitud.pdf"));
-        EscribirEmision(cut);
+        await EscribirEmisionAsync(cut);
 
-        BotonDelDialogo(cut, "Subir documento").Click();
+        await BotonDelDialogo(cut, "Subir documento").ClickAsync();
 
         cut.Find("[role=dialog] [role=alert]").TextContent.Should().Contain("No se ha podido subir el documento. Inténtalo de nuevo.");
     }
@@ -1273,7 +1273,7 @@ public sealed class InboundTenantTecTests : BunitContext
     [Theory]
     [InlineData(EstadoEntregaTec.SinEntrega, "Ahora mismo no se entregan ni se validan.")]
     [InlineData(EstadoEntregaTec.NoDisponible, "El estado de la entrega y la validación no está disponible.")]
-    public void SubirDocumento_avisa_antes_y_despues_de_guardar_el_PDF(EstadoEntregaTec entrega, string mensaje)
+    public async Task SubirDocumento_avisa_antes_y_despues_de_guardar_el_PDF(EstadoEntregaTec entrega, string mensaje)
     {
         var fila = Datos()[0] with { Entrega = entrega };
         var subida = new SubidaDoble(true, new RespuestaSubidaTec(ResultadoSubidaTec.Subido));
@@ -1284,9 +1284,9 @@ public sealed class InboundTenantTecTests : BunitContext
         cut.Find("[role=dialog] p[role=note]").TextContent.Should().Be(aviso);
 
         cut.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText("%PDF", "aptitud.pdf"));
-        EscribirEmision(cut);
+        await EscribirEmisionAsync(cut);
         BotonDelDialogo(cut, "Subir documento").HasAttribute("disabled").Should().BeFalse();
-        BotonDelDialogo(cut, "Subir documento").Click();
+        await BotonDelDialogo(cut, "Subir documento").ClickAsync();
 
         subida.Recibida!.RequerimientoId.Should().Be(fila.Id);
         cut.Find(".sub-hecho").TextContent.Should().Contain("Documento subido").And.Contain(aviso)
@@ -1294,7 +1294,7 @@ public sealed class InboundTenantTecTests : BunitContext
     }
 
     [Fact]
-    public void SubirDocumento_un_PDF_se_sube_y_el_estado_hecho_dice_que_lo_validara_el_Gestor_CAE_del_Cliente_empresarial()
+    public async Task SubirDocumento_un_PDF_se_sube_y_el_estado_hecho_dice_que_lo_validara_el_Gestor_CAE_del_Cliente_empresarial()
     {
         var subida = new SubidaDoble(true, new RespuestaSubidaTec(ResultadoSubidaTec.Subido, RechazadoId, "Formación en altura · Luis Gómez Ara · Planta Zaragoza Norte"));
         Services.AddScoped<IRequerimientosTenantTec>(_ => new RequerimientosDoble(true, Datos()));
@@ -1302,10 +1302,10 @@ public sealed class InboundTenantTecTests : BunitContext
         var cut = Render<Requerimientos>(p => p.Add(x => x.RequerimientoId, PendienteId));
         cut.Find("[role=dialog]").TextContent.Should().NotContain("se guardan en tu organización");
         cut.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText("%PDF", "aptitud.pdf"));
-        EscribirEmision(cut);
+        await EscribirEmisionAsync(cut);
 
         BotonDelDialogo(cut, "Subir documento").HasAttribute("disabled").Should().BeFalse();
-        BotonDelDialogo(cut, "Subir documento").Click();
+        await BotonDelDialogo(cut, "Subir documento").ClickAsync();
 
         subida.Recibida.Should().NotBeNull();
         subida.Recibida!.RequerimientoId.Should().Be(PendienteId);
@@ -1327,7 +1327,7 @@ public sealed class InboundTenantTecTests : BunitContext
         Services.AddSingleton<ITenantActual>(new TenantFijo(Guid.NewGuid()));
         JSInterop.SetupModule("./js/visibilidad-pagina.js").Setup<bool>("puedeRefrescarListado", _ => true).SetResult(true);
         var lista = new RequerimientosDoble(true, Datos());
-        var cut = PrepararSubida(new SubidaDoble(true, new RespuestaSubidaTec(ResultadoSubidaTec.Subido)), lista);
+        var cut = await PrepararSubidaAsync(new SubidaDoble(true, new RespuestaSubidaTec(ResultadoSubidaTec.Subido)), lista);
         await BotonDelDialogo(cut, "Subir documento").ClickAsync(new MouseEventArgs());
         cut.Find(".sub-hecho");
 
@@ -1349,7 +1349,7 @@ public sealed class InboundTenantTecTests : BunitContext
     {
         var lista = new RequerimientosDoble(true, Datos());
         var subida = new SubidaDoble(true, new RespuestaSubidaTec(ResultadoSubidaTec.Subido, RechazadoId, "Otro pendiente"));
-        var cut = PrepararSubida(subida, lista);
+        var cut = await PrepararSubidaAsync(subida, lista);
         await BotonDelDialogo(cut, "Subir documento").ClickAsync(new MouseEventArgs());
         lista.Lectura = Task.FromException<IReadOnlyList<RequerimientoTec>>(new AccesoListadoDenegadoException());
 
@@ -1365,7 +1365,7 @@ public sealed class InboundTenantTecTests : BunitContext
     {
         var lista = new RequerimientosDoble(true, Datos());
         var subida = new SubidaDoble(true, new RespuestaSubidaTec(ResultadoSubidaTec.Subido, RechazadoId, "Otro pendiente"));
-        var cut = PrepararSubida(subida, lista);
+        var cut = await PrepararSubidaAsync(subida, lista);
         await BotonDelDialogo(cut, "Subir documento").ClickAsync(new MouseEventArgs());
         var lectura = new TaskCompletionSource<IReadOnlyList<RequerimientoTec>>(TaskCreationOptions.RunContinuationsAsynchronously);
         lista.Lectura = lectura.Task;
@@ -1401,14 +1401,14 @@ public sealed class InboundTenantTecTests : BunitContext
             new RespuestaSubidaTec(ResultadoSubidaTec.Subido, siguiente.Id, siguiente.Nombre)));
         // Antes de la recarga la pantalla no ofrece subir la siguiente: su «Gestionar» abre la ficha, sin «Subir documento».
         var antes = Render<Requerimientos>();
-        antes.Find($"tr[data-requerimiento='{siguiente.Id}'] .req-accion button").Click();
+        await antes.Find($"tr[data-requerimiento='{siguiente.Id}'] .req-accion button").ClickAsync();
         antes.Find("[role=dialog]").QuerySelectorAll("button").Select(b => b.TextContent.Trim())
             .Should().Contain("Cerrar").And.NotContain("Subir documento");
         var cut = Render<Requerimientos>(p => p.Add(x => x.RequerimientoId, actual.Id));
         cut.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText("%PDF", "aptitud.pdf"),
             InputFileContent.CreateFromText("%PDF", "segunda.pdf"));
-        EscribirEmision(cut);
-        ConfirmarMismoDocumento(cut);
+        await EscribirEmisionAsync(cut);
+        await ConfirmarMismoDocumentoAsync(cut);
 
         lista.Datos =
         [
@@ -1427,7 +1427,7 @@ public sealed class InboundTenantTecTests : BunitContext
     }
 
     [Fact]
-    public void La_confirmacion_sin_siguiente_no_dice_que_no_quedan_pendientes_si_queda_un_requerimiento_no_subible()
+    public async Task La_confirmacion_sin_siguiente_no_dice_que_no_quedan_pendientes_si_queda_un_requerimiento_no_subible()
     {
         var actual = Datos()[0];
         var pendiente = Datos()[2] with { Estado = EstadoRequerimientoTec.PendienteDeSubir };
@@ -1435,9 +1435,9 @@ public sealed class InboundTenantTecTests : BunitContext
         Services.AddScoped<ISubidaDocumentoTenantTec>(_ => new SubidaDoble(true, new RespuestaSubidaTec(ResultadoSubidaTec.Subido)));
         var cut = Render<Requerimientos>(p => p.Add(x => x.RequerimientoId, actual.Id));
         cut.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText("%PDF", "aptitud.pdf"));
-        EscribirEmision(cut);
+        await EscribirEmisionAsync(cut);
 
-        BotonDelDialogo(cut, "Subir documento").Click();
+        await BotonDelDialogo(cut, "Subir documento").ClickAsync();
 
         cut.Find($"tr[data-requerimiento='{pendiente.Id}']").TextContent.Should().Contain("Pendiente de subir");
         cut.Find("[role=dialog]").TextContent.Should().Contain("Pendiente de validar")
@@ -1446,16 +1446,16 @@ public sealed class InboundTenantTecTests : BunitContext
     }
 
     [Fact]
-    public void SubirDocumento_un_informe_con_datos_de_salud_no_se_acepta_y_dice_que_no_se_ha_guardado()
+    public async Task SubirDocumento_un_informe_con_datos_de_salud_no_se_acepta_y_dice_que_no_se_ha_guardado()
     {
         var subida = new SubidaDoble(true, new RespuestaSubidaTec(ResultadoSubidaTec.NoAceptadoPorDatosDeSalud));
         Services.AddScoped<IRequerimientosTenantTec>(_ => new RequerimientosDoble(true, Datos()));
         Services.AddScoped<ISubidaDocumentoTenantTec>(_ => subida);
         var cut = Render<Requerimientos>(p => p.Add(x => x.RequerimientoId, PendienteId));
         cut.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText("informe", "informe.pdf"));
-        EscribirEmision(cut);
+        await EscribirEmisionAsync(cut);
 
-        BotonDelDialogo(cut, "Subir documento").Click();
+        await BotonDelDialogo(cut, "Subir documento").ClickAsync();
 
         var dialogo = cut.Find("[role=dialog]").TextContent;
         dialogo.Should().Contain("No aceptado: contiene datos de salud");
@@ -1577,7 +1577,7 @@ public sealed class InboundTenantTecTests : BunitContext
     }
 
     [Fact]
-    public void QuienLee_el_dialogo_de_autorizar_solo_nombra_a_quien_leera_al_confirmar()
+    public async Task QuienLee_el_dialogo_de_autorizar_solo_nombra_a_quien_leera_al_confirmar()
     {
         var sinConfirmar = Guid.NewGuid();
         var doble = new QuienLeeDoble(new PanoramaLecturaTec(
@@ -1591,7 +1591,7 @@ public sealed class InboundTenantTecTests : BunitContext
         Services.AddScoped<IQuienLeeTenantTec>(_ => doble);
         var cut = Render<QuienLeeMisDocumentos>();
 
-        cut.Find(".ql-autorizacion button").Click();
+        await cut.Find(".ql-autorizacion button").ClickAsync();
 
         var dialogo = cut.Find("[role=dialog]").TextContent;
         dialogo.Should().Contain("Logística Delta Sur S.A.");
@@ -1616,7 +1616,7 @@ public sealed class InboundTenantTecTests : BunitContext
         Services.AddScoped<IQuienLeeTenantTec>(_ => doble);
         Services.AddScoped<IAsignacionesContratoTenantTec>(_ => new AsignacionesContratoTenantTecConBackend(null!, null!));
         var cut = Render<QuienLeeMisDocumentos>();
-        cut.Find(".ql-autorizacion button").Click();
+        await cut.Find(".ql-autorizacion button").ClickAsync();
         cut.FindAll("[role=dialog]").Should().ContainSingle("control: está abierto");
         // Otra cuenta respondió mientras tanto.
         doble.Versiones.Add("otra cuenta");
@@ -1642,7 +1642,7 @@ public sealed class InboundTenantTecTests : BunitContext
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void QuienLee_sin_contratos_solo_la_cuenta_propia_puede_confirmar_la_revocacion_del_consentimiento_visto(bool propia)
+    public async Task QuienLee_sin_contratos_solo_la_cuenta_propia_puede_confirmar_la_revocacion_del_consentimiento_visto(bool propia)
     {
         var id = Guid.NewGuid();
         var doble = new QuienLeeDoble(new PanoramaLecturaTec(
@@ -1656,9 +1656,9 @@ public sealed class InboundTenantTecTests : BunitContext
             return;
         }
 
-        boton!.Click();
+        await boton!.ClickAsync();
         doble.AutorizacionesRevocadas.Should().BeEmpty();
-        cut.Find("[role=dialog] .boton-destructivo, [role=alertdialog] .boton-destructivo").Click();
+        await cut.Find("[role=dialog] .boton-destructivo, [role=alertdialog] .boton-destructivo").ClickAsync();
         doble.AutorizacionesRevocadas.Should().Equal(id);
         doble.Revocados.Should().BeEmpty();
         doble.VecesObtenido.Should().Be(2);
@@ -1677,7 +1677,7 @@ public sealed class InboundTenantTecTests : BunitContext
         var cut = Render<QuienLeeMisDocumentos>();
         var otraFila = $"tr[data-cliente='{ClienteRevocadoId}'] .req-accion button";
 
-        cut.Find($"tr[data-cliente='{OtroClienteEmpresarialId}'] .req-accion button").Click();
+        await cut.Find($"tr[data-cliente='{OtroClienteEmpresarialId}'] .req-accion button").ClickAsync();
         var envio = cut.Find("[role=dialog] .boton-destructivo").ClickAsync(new MouseEventArgs());
         try
         {
@@ -1685,9 +1685,9 @@ public sealed class InboundTenantTecTests : BunitContext
             // La X no cierra durante el envío (salvo que tarde); si el cierre llega, la página debe responder igual.
             await cut.InvokeAsync(() => cut.FindComponents<Modal>().Single(m => m.Instance.Visible).Instance.VisibleChanged.InvokeAsync(false));
             cut.FindAll("[role=dialog]").Should().BeEmpty();
-            cut.Find(otraFila).Click();
+            await cut.Find(otraFila).ClickAsync();
             cut.FindAll("[role=dialog]").Should().BeEmpty();
-            cut.Find(".ql-autorizacion button").Click();
+            await cut.Find(".ql-autorizacion button").ClickAsync();
             cut.FindAll("[role=dialog]").Should().BeEmpty();
         }
         finally
@@ -1697,13 +1697,13 @@ public sealed class InboundTenantTecTests : BunitContext
         }
 
         cut.Find("[role=alert]").TextContent.Should().Contain("Error de la primera fila");
-        cut.Find(otraFila).Click();
+        await cut.Find(otraFila).ClickAsync();
         cut.Find("[role=dialog]").TextContent.Should().Contain("Frío Industrial Cierzo S.L.");
         cut.FindAll("[role=alert]").Should().BeEmpty();
     }
 
     [Fact]
-    public void QuienLee_un_fallo_de_negocio_al_revocar_muestra_su_motivo_y_recarga_el_panorama()
+    public async Task QuienLee_un_fallo_de_negocio_al_revocar_muestra_su_motivo_y_recarga_el_panorama()
     {
         var doble = new QuienLeeDoble(Panorama())
         {
@@ -1713,9 +1713,9 @@ public sealed class InboundTenantTecTests : BunitContext
         var cut = Render<QuienLeeMisDocumentos>();
         var cargasAntes = doble.VecesObtenido;
 
-        cut.FindAll("tbody tr").Single(f => f.TextContent.Contains("Logística Delta Sur S.A.")).QuerySelectorAll("button")
-            .Single(b => b.TextContent.Trim() == "Revocar").Click();
-        cut.Find("[role=dialog] .boton-destructivo, [role=alertdialog] .boton-destructivo").Click();
+        await cut.FindAll("tbody tr").Single(f => f.TextContent.Contains("Logística Delta Sur S.A.")).QuerySelectorAll("button")
+            .Single(b => b.TextContent.Trim() == "Revocar").ClickAsync();
+        await cut.Find("[role=dialog] .boton-destructivo, [role=alertdialog] .boton-destructivo").ClickAsync();
 
         cut.Markup.Should().Contain("Ya habías revocado la lectura a este Cliente.");
         cut.Markup.Should().NotContain("Inténtalo de nuevo");
@@ -1723,12 +1723,12 @@ public sealed class InboundTenantTecTests : BunitContext
     }
 
     [Fact]
-    public void QuienLee_sin_registro_disponible_avisa_y_no_afirma_que_no_hubo_lecturas()
+    public async Task QuienLee_sin_registro_disponible_avisa_y_no_afirma_que_no_hubo_lecturas()
     {
         Services.AddScoped<IQuienLeeTenantTec>(_ => new QuienLeeDoble(Panorama()) { RegistroDisponible = false });
         var cut = Render<QuienLeeMisDocumentos>();
 
-        cut.FindAll("button.req-nombre").First(b => b.TextContent == "Logística Delta Sur S.A.").Click();
+        await cut.FindAll("button.req-nombre").First(b => b.TextContent == "Logística Delta Sur S.A.").ClickAsync();
 
         var registro = cut.Find("[role=dialog]").TextContent;
         registro.Should().Contain("El registro de lecturas todavía no está disponible");
@@ -1807,14 +1807,14 @@ public sealed class InboundTenantTecTests : BunitContext
     }
 
     [Fact]
-    public void QuienLee_revocar_pide_confirmacion_con_sus_consecuencias_y_revoca_al_Cliente_empresarial_correcto()
+    public async Task QuienLee_revocar_pide_confirmacion_con_sus_consecuencias_y_revoca_al_Cliente_empresarial_correcto()
     {
         var doble = new QuienLeeDoble(Panorama());
         Services.AddScoped<IQuienLeeTenantTec>(_ => doble);
         var cut = Render<QuienLeeMisDocumentos>();
 
-        cut.FindAll("tbody tr").Single(f => f.TextContent.Contains("Logística Delta Sur S.A.")).QuerySelectorAll("button")
-            .Single(b => b.TextContent.Trim() == "Revocar").Click();
+        await cut.FindAll("tbody tr").Single(f => f.TextContent.Contains("Logística Delta Sur S.A.")).QuerySelectorAll("button")
+            .Single(b => b.TextContent.Trim() == "Revocar").ClickAsync();
 
         var dialogo = cut.Find("[role=dialog], [role=alertdialog]").TextContent;
         dialogo.Should().Contain("Revocar la lectura de Logística Delta Sur S.A.");
@@ -1822,25 +1822,25 @@ public sealed class InboundTenantTecTests : BunitContext
         dialogo.Should().Contain("Puedes volver a autorizarlo cuando quieras.");
         doble.Revocados.Should().BeEmpty();
 
-        cut.Find("[role=dialog] .boton-destructivo, [role=alertdialog] .boton-destructivo").Click();
+        await cut.Find("[role=dialog] .boton-destructivo, [role=alertdialog] .boton-destructivo").ClickAsync();
 
         doble.Revocados.Should().Equal(OtroClienteEmpresarialId);
     }
 
     [Fact]
-    public void QuienLee_autorizar_restablece_exactamente_la_revocacion_que_muestra_la_fila()
+    public async Task QuienLee_autorizar_restablece_exactamente_la_revocacion_que_muestra_la_fila()
     {
         // E03: «Autorizar» envía la revocación vista, no «la vigente»; si ya no lo es, el Command no cierra otra posterior.
         var doble = new QuienLeeDoble(Panorama());
         Services.AddScoped<IQuienLeeTenantTec>(_ => doble);
         var cut = Render<QuienLeeMisDocumentos>();
 
-        cut.FindAll("tbody tr").Single(f => f.TextContent.Contains("Frío Industrial Cierzo S.L.")).QuerySelectorAll("button")
-            .Single(b => b.TextContent.Trim() == "Autorizar").Click();
+        await cut.FindAll("tbody tr").Single(f => f.TextContent.Contains("Frío Industrial Cierzo S.L.")).QuerySelectorAll("button")
+            .Single(b => b.TextContent.Trim() == "Autorizar").ClickAsync();
 
         doble.Restablecidos.Should().BeEmpty();
         cut.Find("[role=dialog], [role=alertdialog]").TextContent.Should().Contain("Frío Industrial Cierzo S.L.");
-        cut.Find("[role=dialog] .boton-primario, [role=alertdialog] .boton-primario").Click();
+        await cut.Find("[role=dialog] .boton-primario, [role=alertdialog] .boton-primario").ClickAsync();
         doble.Restablecidos.Should().Equal((ClienteRevocadoId, RevocacionMostradaId));
     }
 
@@ -1872,7 +1872,7 @@ public sealed class InboundTenantTecTests : BunitContext
     }
 
     [Fact]
-    public void QuienLee_en_catalan_mantiene_el_texto_legal_en_espanol_y_los_lectores_en_catalan()
+    public async Task QuienLee_en_catalan_mantiene_el_texto_legal_en_espanol_y_los_lectores_en_catalan()
     {
         // Mutantes: heredar el idioma de la pantalla en el título o el botón, o el del texto legal en los lectores.
         var anterior = System.Globalization.CultureInfo.CurrentUICulture;
@@ -1881,7 +1881,7 @@ public sealed class InboundTenantTecTests : BunitContext
             System.Globalization.CultureInfo.CurrentUICulture = System.Globalization.CultureInfo.GetCultureInfo("ca-ES");
             Services.AddScoped<IQuienLeeTenantTec>(_ => new QuienLeeDoble(Panorama(false)));
             var cut = Render<QuienLeeMisDocumentos>();
-            cut.Find(".ql-autorizacion button").Click();
+            await cut.Find(".ql-autorizacion button").ClickAsync();
             cut.Find("[role=dialog] h2[lang=es]").TextContent.Should().Be(TextoAutorizacionUnica.Vigente.Titulo);
             cut.Find(".au-cuerpo").GetAttribute("lang").Should().Be("es");
             cut.Find(".au-lectores[lang=ca-ES]").TextContent.Should().Contain("Qui llegirà els teus documents");
@@ -1910,10 +1910,10 @@ public sealed class InboundTenantTecTests : BunitContext
         };
         Services.AddScoped<IQuienLeeTenantTec>(_ => doble);
         var cut = Render<QuienLeeMisDocumentos>();
-        cut.Find(".ql-autorizacion button").Click();
+        await cut.Find(".ql-autorizacion button").ClickAsync();
         cut.Find(".au-casilla input").HasAttribute("checked").Should().BeFalse();
         BotonDelDialogo(cut, "Dar permiso").HasAttribute("disabled").Should().BeTrue();
-        cut.Find(".au-cuerpo p a").Click();
+        await cut.Find(".au-cuerpo p a").ClickAsync();
         var texto = TextoAutorizacionUnica.Vigente;
         cut.FindAll("#au-informacion p").Select(p => p.TextContent).Should().Equal(
             texto.Informacion.Select(p => string.Format(p, EmpresaPropia.RazonSocial, EmpresaPropia.Cif)));
@@ -1924,7 +1924,7 @@ public sealed class InboundTenantTecTests : BunitContext
         dialogo.Should().NotContainAny("[REVISAR", "[VERIFICAR", "[DECISIÓN", "{{", "consentimiento");
         dialogo.Should().Contain("Logística Delta Sur S.A.").And.NotContain("Frío Industrial Cierzo S.L.");
 
-        cut.Find(".au-casilla input").Change(true);
+        await cut.Find(".au-casilla input").ChangeAsync(true);
         BotonDelDialogo(cut, "Dar permiso").HasAttribute("disabled").Should().BeFalse();
         var envio = BotonDelDialogo(cut, "Dar permiso").ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() => doble.Versiones.Should().ContainSingle());
@@ -1945,7 +1945,7 @@ public sealed class InboundTenantTecTests : BunitContext
     [InlineData("anterior", "El texto ha cambiado. No se ha guardado la autorización. Recarga la página y vuelve a leerlo antes de dar permiso.")]
     [InlineData("carrera", "Tu empresa ya había dado la autorización única.")]
     [InlineData("incierto", "No hemos podido confirmar el resultado.")]
-    public void QuienLee_cierra_y_relee_sin_atribuirse_una_concesion_ajena_o_incierta(string caso, string aviso)
+    public async Task QuienLee_cierra_y_relee_sin_atribuirse_una_concesion_ajena_o_incierta(string caso, string aviso)
     {
         // Mutantes: éxito genérico tras una carrera, fallo rotundo tras perder la respuesta o reutilizar la casilla.
         var doble = new QuienLeeDoble(Panorama(false))
@@ -1957,9 +1957,9 @@ public sealed class InboundTenantTecTests : BunitContext
         };
         Services.AddScoped<IQuienLeeTenantTec>(_ => doble);
         var cut = Render<QuienLeeMisDocumentos>();
-        cut.Find(".ql-autorizacion button").Click();
-        cut.Find(".au-casilla input").Change(true);
-        BotonDelDialogo(cut, "Dar permiso").Click();
+        await cut.Find(".ql-autorizacion button").ClickAsync();
+        await cut.Find(".au-casilla input").ChangeAsync(true);
+        await BotonDelDialogo(cut, "Dar permiso").ClickAsync();
 
         doble.VecesObtenido.Should().Be(2);
         cut.FindAll(".au-casilla").Should().BeEmpty();
@@ -1969,7 +1969,7 @@ public sealed class InboundTenantTecTests : BunitContext
         cut.Find(".contenedor-pagina").TextContent.Should().NotContainAny("Autorización guardada", "No se ha podido conceder", "texto interno");
         if (caso == "anterior")
         {
-            cut.Find(".ql-autorizacion button").Click();
+            await cut.Find(".ql-autorizacion button").ClickAsync();
             cut.Find(".au-casilla input").HasAttribute("checked").Should().BeFalse();
             BotonDelDialogo(cut, "Dar permiso").HasAttribute("disabled").Should().BeTrue();
         }
@@ -1979,7 +1979,7 @@ public sealed class InboundTenantTecTests : BunitContext
     [InlineData(ResultadoAccionTec.Error, "No se ha guardado la autorización. Recarga la página")]
     [InlineData(ResultadoAccionTec.NoDisponible, "No se ha guardado la autorización. Recarga la página")]
     [InlineData(ResultadoAccionTec.Hecho, "Se ha guardado la autorización. Recarga la página")]
-    public void QuienLee_con_respuesta_sin_mensaje_y_sin_fecha_no_anuncia_incertidumbre(ResultadoAccionTec resultado, string aviso)
+    public async Task QuienLee_con_respuesta_sin_mensaje_y_sin_fecha_no_anuncia_incertidumbre(ResultadoAccionTec resultado, string aviso)
     {
         // Mutante: usar la falta de mensaje o de fecha como si se hubiera perdido la respuesta.
         var doble = new QuienLeeDoble(Panorama(false))
@@ -1989,9 +1989,9 @@ public sealed class InboundTenantTecTests : BunitContext
         };
         Services.AddScoped<IQuienLeeTenantTec>(_ => doble);
         var cut = Render<QuienLeeMisDocumentos>();
-        cut.Find(".ql-autorizacion button").Click();
-        cut.Find(".au-casilla input").Change(true);
-        BotonDelDialogo(cut, "Dar permiso").Click();
+        await cut.Find(".ql-autorizacion button").ClickAsync();
+        await cut.Find(".au-casilla input").ChangeAsync(true);
+        await BotonDelDialogo(cut, "Dar permiso").ClickAsync();
 
         doble.VecesObtenido.Should().Be(2);
         cut.Find("[role=alert]").TextContent.Should().Contain(aviso).And.NotContain("No hemos podido confirmar");
@@ -2023,16 +2023,16 @@ public sealed class InboundTenantTecTests : BunitContext
 
         cut.Find("[role=dialog] [role=alert]").TextContent.Should().Contain("No se han podido consultar");
         cut.Find("[role=dialog]").TextContent.Should().NotContain("Ninguna apertura");
-        BotonDelDialogo(cut, "Reintentar").Click();
+        await BotonDelDialogo(cut, "Reintentar").ClickAsync();
         cut.Find("[role=dialog]").TextContent.Should().Contain("Ninguna apertura coincide");
         cut.FindAll("[role=dialog] [role=alert]").Should().BeEmpty();
     }
 
-    private IRenderedComponent<QuienLeeMisDocumentos> AbrirRegistro(QuienLeeDoble doble)
+    private async Task<IRenderedComponent<QuienLeeMisDocumentos>> AbrirRegistroAsync(QuienLeeDoble doble)
     {
         Services.AddScoped<IQuienLeeTenantTec>(_ => doble);
         var cut = Render<QuienLeeMisDocumentos>();
-        cut.Find("button.req-nombre").Click();
+        await cut.Find("button.req-nombre").ClickAsync();
         return cut;
     }
 
@@ -2049,7 +2049,7 @@ public sealed class InboundTenantTecTests : BunitContext
             ConsultarRegistro = filtro => filtro.Desde?.Year == 2 ? pendiente.Task
                 : Task.FromResult<RegistroLecturaTec?>(PaginaRegistro(filtro.Desde is null ? "Inicial" : "Reciente")),
         };
-        var cut = AbrirRegistro(doble);
+        var cut = await AbrirRegistroAsync(doble);
         var campo = typeof(QuienLeeMisDocumentos).GetField("_campoDesde", BindingFlags.Instance | BindingFlags.NonPublic)!;
         // El campo de fecha es un componente del kit: lo que no debe cambiar durante la carga es esa misma instancia (y su input).
         CampoFecha Desde() => (CampoFecha)campo.GetValue(cut.Instance)!;
@@ -2082,7 +2082,7 @@ public sealed class InboundTenantTecTests : BunitContext
     }
 
     [Fact]
-    public void QuienLee_tras_un_error_conserva_los_filtros_y_reintenta_la_misma_consulta()
+    public async Task QuienLee_tras_un_error_conserva_los_filtros_y_reintenta_la_misma_consulta()
     {
         var fallar = false;
         var tipo = "Seguro";
@@ -2091,17 +2091,17 @@ public sealed class InboundTenantTecTests : BunitContext
             ConsultarRegistro = _ => fallar ? throw new InvalidOperationException("Fallo de la consulta")
                 : Task.FromResult<RegistroLecturaTec?>(PaginaRegistro(tipo)),
         };
-        var cut = AbrirRegistro(doble);
-        cut.Find("[role=dialog] select").Change(DocumentoRegistroId.ToString());
+        var cut = await AbrirRegistroAsync(doble);
+        await cut.Find("[role=dialog] select").ChangeAsync(DocumentoRegistroId.ToString());
         fallar = true;
-        cut.FindAll("[role=dialog] input[data-campo-fecha]")[0].Input("10/11/2026");
+        await cut.FindAll("[role=dialog] input[data-campo-fecha]")[0].InputAsync("10/11/2026");
         cut.Find("[role=dialog] [role=alert]").TextContent.Should().Contain("No se han podido consultar");
         cut.Find("[role=dialog] select").TextContent.Should().Contain("Seguro");
         cut.FindAll("[role=dialog] tbody").Should().BeEmpty();
         BotonDelDialogo(cut, "Siguiente").HasAttribute("disabled").Should().BeTrue();
         fallar = false;
         tipo = "Seguro actualizado";
-        BotonDelDialogo(cut, "Reintentar").Click();
+        await BotonDelDialogo(cut, "Reintentar").ClickAsync();
         cut.Find("[role=dialog] select").TextContent.Should().Contain(tipo);
         doble.Consultas.Should().HaveCount(4);
         doble.Consultas[^2].IncluirOpciones.Should().BeFalse();
@@ -2112,13 +2112,13 @@ public sealed class InboundTenantTecTests : BunitContext
     }
 
     [Fact]
-    public void QuienLee_un_rango_invertido_avisa_junto_a_hasta_y_no_consulta_hasta_corregirlo()
+    public async Task QuienLee_un_rango_invertido_avisa_junto_a_hasta_y_no_consulta_hasta_corregirlo()
     {
         var doble = new QuienLeeDoble(Panorama());
-        var cut = AbrirRegistro(doble);
+        var cut = await AbrirRegistroAsync(doble);
         const string fechas = "[role=dialog] input[data-campo-fecha]";
-        cut.FindAll(fechas)[0].Input("12/11/2026");
-        cut.FindAll(fechas)[1].Input("11/11/2026");
+        await cut.FindAll(fechas)[0].InputAsync("12/11/2026");
+        await cut.FindAll(fechas)[1].InputAsync("11/11/2026");
         doble.Consultas.Should().HaveCount(2);
         var hasta = cut.FindAll(fechas)[1];
         hasta.GetAttribute("aria-invalid").Should().Be("true");
@@ -2127,7 +2127,7 @@ public sealed class InboundTenantTecTests : BunitContext
         hasta.GetAttribute("aria-describedby").Should().Contain(aviso.Id, "el aviso queda ligado al campo «Hasta»");
         cut.FindAll(fechas)[0].GetAttribute("aria-invalid").Should().BeNull("el aviso es de «Hasta», no de «Desde»");
         cut.FindAll("[role=dialog] tbody").Should().BeEmpty();
-        cut.FindAll(fechas)[1].Input("12/11/2026");
+        await cut.FindAll(fechas)[1].InputAsync("12/11/2026");
         doble.Consultas.Should().HaveCount(3);
         cut.FindAll("[role=dialog] [role=alert]").Should().BeEmpty();
         cut.FindAll("[role=dialog] tbody tr").Should().ContainSingle();
@@ -2136,9 +2136,9 @@ public sealed class InboundTenantTecTests : BunitContext
     // Los filtros de fecha son el campo del kit (dd/mm/aaaa con calendario), no el control nativo del navegador; el resto de
     // filtros del registro no cambia.
     [Fact]
-    public void QuienLee_los_filtros_de_fecha_usan_el_campo_del_kit_y_no_el_del_navegador()
+    public async Task QuienLee_los_filtros_de_fecha_usan_el_campo_del_kit_y_no_el_del_navegador()
     {
-        var cut = AbrirRegistro(new QuienLeeDoble(Panorama()));
+        var cut = await AbrirRegistroAsync(new QuienLeeDoble(Panorama()));
 
         cut.FindAll("[role=dialog] input[type=date]").Should().BeEmpty("el control nativo del navegador ya no se usa");
         cut.FindAll("[role=dialog] input[data-campo-fecha]").Should().HaveCount(2);
@@ -2150,54 +2150,54 @@ public sealed class InboundTenantTecTests : BunitContext
     // Un texto a medias no es una fecha: no se consulta con «sin fecha» (la lista sería la del registro entero) ni se deja a la
     // vista la de antes, y al completarlo se consulta con la fecha entera.
     [Fact]
-    public void QuienLee_una_fecha_a_medias_no_consulta_ni_deja_la_lista_anterior_hasta_completarla()
+    public async Task QuienLee_una_fecha_a_medias_no_consulta_ni_deja_la_lista_anterior_hasta_completarla()
     {
         var doble = new QuienLeeDoble(Panorama());
-        var cut = AbrirRegistro(doble);
+        var cut = await AbrirRegistroAsync(doble);
         const string fechas = "[role=dialog] input[data-campo-fecha]";
         doble.Consultas.Should().ContainSingle();
         cut.FindAll("[role=dialog] tbody tr").Should().ContainSingle();
 
-        cut.FindAll(fechas)[0].Input("12/11");
+        await cut.FindAll(fechas)[0].InputAsync("12/11");
 
         doble.Consultas.Should().ContainSingle("con una fecha a medias no se consulta");
         cut.FindAll("[role=dialog] tbody").Should().BeEmpty();
         BotonDelDialogo(cut, "Siguiente").HasAttribute("disabled").Should().BeTrue();
 
-        cut.FindAll(fechas)[0].Input("12/11/2026");
+        await cut.FindAll(fechas)[0].InputAsync("12/11/2026");
 
         doble.Consultas.Should().HaveCount(2);
         doble.Consultas[^1].Desde.Should().Be(new DateOnly(2026, 11, 12));
         cut.FindAll("[role=dialog] tbody tr").Should().ContainSingle();
 
-        cut.FindAll(fechas)[1].Input("13/1");
+        await cut.FindAll(fechas)[1].InputAsync("13/1");
         doble.Consultas.Should().HaveCount(2, "«Hasta» a medias tampoco consulta");
         cut.FindAll("[role=dialog] tbody").Should().BeEmpty();
-        cut.FindAll(fechas)[1].Input("");
+        await cut.FindAll(fechas)[1].InputAsync("");
         doble.Consultas.Should().HaveCount(2, "de vacío a un texto a medias y vuelta a vacío el filtro no cambió: ni consulta nueva ni vuelta a la primera página");
         cut.FindAll("[role=dialog] tbody tr").Should().ContainSingle();
 
-        cut.FindAll(fechas)[1].Input("13/11/2026");
+        await cut.FindAll(fechas)[1].InputAsync("13/11/2026");
         doble.Consultas.Should().HaveCount(3);
-        cut.FindAll(fechas)[1].Input("13/1");
+        await cut.FindAll(fechas)[1].InputAsync("13/1");
         doble.Consultas.Should().HaveCount(3, "una fecha entera que pasa a medias no consulta");
         cut.FindAll("[role=dialog] tbody").Should().BeEmpty();
-        cut.FindAll(fechas)[1].Input("");
+        await cut.FindAll(fechas)[1].InputAsync("");
         doble.Consultas.Should().HaveCount(4, "vaciar a propósito una fecha que había es «sin fecha» y vuelve a consultar");
         doble.Consultas[^1].Hasta.Should().BeNull();
         cut.FindAll("[role=dialog] tbody tr").Should().ContainSingle();
     }
 
     [Fact]
-    public void QuienLee_limpiar_filtros_vacia_tambien_una_fecha_a_medias_y_vuelve_a_consultar()
+    public async Task QuienLee_limpiar_filtros_vacia_tambien_una_fecha_a_medias_y_vuelve_a_consultar()
     {
         var doble = new QuienLeeDoble(Panorama());
-        var cut = AbrirRegistro(doble);
+        var cut = await AbrirRegistroAsync(doble);
         const string fechas = "[role=dialog] input[data-campo-fecha]";
-        cut.FindAll(fechas)[0].Input("12/11");
+        await cut.FindAll(fechas)[0].InputAsync("12/11");
         doble.Consultas.Should().ContainSingle();
 
-        BotonDelDialogo(cut, "Limpiar filtros").Click();
+        await BotonDelDialogo(cut, "Limpiar filtros").ClickAsync();
 
         doble.Consultas.Should().HaveCount(2);
         doble.Consultas[^1].Desde.Should().BeNull();
@@ -2216,7 +2216,7 @@ public sealed class InboundTenantTecTests : BunitContext
             ConsultarRegistro = filtro => filtro.DespuesDe is null
                 ? Task.FromResult<RegistroLecturaTec?>(PaginaRegistro("Primera", cursor)) : pendiente.Task,
         };
-        var cut = AbrirRegistro(doble);
+        var cut = await AbrirRegistroAsync(doble);
         var primero = BotonDelDialogo(cut, "Siguiente").ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() => BotonDelDialogo(cut, "Siguiente").HasAttribute("disabled").Should().BeTrue());
         BotonDelDialogo(cut, "Anterior").HasAttribute("disabled").Should().BeTrue();
@@ -2230,7 +2230,7 @@ public sealed class InboundTenantTecTests : BunitContext
     }
 
     [Fact]
-    public void QuienLee_pagina_por_organizacion_y_reinicia_el_cursor_con_cada_filtro()
+    public async Task QuienLee_pagina_por_organizacion_y_reinicia_el_cursor_con_cada_filtro()
     {
         var cursor = new CursorAperturas(DateTime.UtcNow, Guid.NewGuid());
         var documento = Guid.NewGuid();
@@ -2244,22 +2244,22 @@ public sealed class InboundTenantTecTests : BunitContext
         };
         Services.AddScoped<IQuienLeeTenantTec>(_ => doble);
         var cut = Render<QuienLeeMisDocumentos>();
-        cut.Find($"tr[data-cliente='{OtroClienteEmpresarialId}'] button.req-nombre").Click();
-        BotonDelDialogo(cut, "Siguiente").Click();
+        await cut.Find($"tr[data-cliente='{OtroClienteEmpresarialId}'] button.req-nombre").ClickAsync();
+        await BotonDelDialogo(cut, "Siguiente").ClickAsync();
         doble.Consultas.Last().DespuesDe.Should().Be(cursor);
         cut.Find("[role=dialog] select").TextContent.Should().Contain("Seguro · n.º 2");
         cut.Find("[role=dialog] tbody").TextContent.Should().Contain("09:30").And.NotContain("11:10").And.Contain("Seguro · n.º 2");
-        BotonDelDialogo(cut, "Anterior").Click();
+        await BotonDelDialogo(cut, "Anterior").ClickAsync();
         doble.Consultas.Last().DespuesDe.Should().BeNull();
         cut.Find("[role=dialog] select").TextContent.Should().Contain("Seguro · n.º 2");
-        BotonDelDialogo(cut, "Siguiente").Click();
-        cut.Find("[role=dialog] select").Change(documento.ToString());
+        await BotonDelDialogo(cut, "Siguiente").ClickAsync();
+        await cut.Find("[role=dialog] select").ChangeAsync(documento.ToString());
         doble.Consultas.Last().Should().Be(new FiltroAperturas(OtroClienteEmpresarialId, documento, IncluirOpciones: false));
-        cut.FindAll("[role=dialog] input[data-campo-fecha]")[0].Input("10/11/2026");
-        cut.FindAll("[role=dialog] input[data-campo-fecha]")[1].Input("12/11/2026");
+        await cut.FindAll("[role=dialog] input[data-campo-fecha]")[0].InputAsync("10/11/2026");
+        await cut.FindAll("[role=dialog] input[data-campo-fecha]")[1].InputAsync("12/11/2026");
         doble.Consultas.Last().Should().Be(new FiltroAperturas(OtroClienteEmpresarialId, documento,
             new DateOnly(2026, 11, 10), new DateOnly(2026, 11, 12), IncluirOpciones: false));
-        BotonDelDialogo(cut, "Limpiar filtros").Click();
+        await BotonDelDialogo(cut, "Limpiar filtros").ClickAsync();
         doble.Consultas.Last().Should().Be(new FiltroAperturas(OtroClienteEmpresarialId, IncluirOpciones: false));
         doble.Consultas.First().IncluirOpciones.Should().BeTrue();
         doble.Consultas.Skip(1).Should().OnlyContain(c => !c.IncluirOpciones);
@@ -2267,12 +2267,12 @@ public sealed class InboundTenantTecTests : BunitContext
     }
 
     [Fact]
-    public void QuienLee_el_registro_de_lecturas_nombra_al_Cliente_empresarial_y_ninguna_persona_de_su_organizacion()
+    public async Task QuienLee_el_registro_de_lecturas_nombra_al_Cliente_empresarial_y_ninguna_persona_de_su_organizacion()
     {
         Services.AddScoped<IQuienLeeTenantTec>(_ => new QuienLeeDoble(Panorama()));
         var cut = Render<QuienLeeMisDocumentos>();
 
-        cut.FindAll("button.req-nombre").First(b => b.TextContent == "Logística Delta Sur S.A.").Click();
+        await cut.FindAll("button.req-nombre").First(b => b.TextContent == "Logística Delta Sur S.A.").ClickAsync();
 
         var registro = cut.Find("[role=dialog]").TextContent;
         registro.Should().Contain("Registro de lecturas");

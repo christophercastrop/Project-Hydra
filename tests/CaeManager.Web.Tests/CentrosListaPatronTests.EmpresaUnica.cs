@@ -44,7 +44,7 @@ public partial class CentrosListaPatronTests
     }
 
     [Fact]
-    public void Mientras_llegan_las_opciones_la_columna_Empresa_no_se_pinta_y_una_sola_Empresa_no_la_ve_aparecer_y_desaparecer()
+    public async Task Mientras_llegan_las_opciones_la_columna_Empresa_no_se_pinta_y_una_sola_Empresa_no_la_ve_aparecer_y_desaparecer()
     {
         var mediador = ConCentros(CentroDe("Almacén Vigo", ClienteOrion, EmpresaMontajes));
         mediador.EmpresasDeCentros.Add(new(EmpresaMontajes, "Montajes Norte S.L."));
@@ -56,7 +56,7 @@ public partial class CentrosListaPatronTests
         cut.FindAll(".tarjeta-fila-acordeon").Should().NotBeEmpty("la lista ya está pintada");
         cut.FindAll(".columna-empresa-centro").Should().BeEmpty("sin saber cuántas Empresas hay, la columna no se pinta para no quitarla después");
 
-        cut.InvokeAsync(() => retener.SetResult());
+        await cut.InvokeAsync(() => retener.SetResult());
 
         cut.WaitForAssertion(() => cut.Find(".cabecera-columnas-centros").ClassList.Should().Contain("rejilla-centros-sin-empresa"));
         cut.FindAll(".columna-empresa-centro").Should().BeEmpty();

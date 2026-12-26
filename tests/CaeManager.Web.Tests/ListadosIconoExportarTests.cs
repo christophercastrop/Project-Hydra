@@ -33,7 +33,7 @@ internal static class ComprobacionIconoExportar
         });
     }
 
-    internal static void Cabecera<T>(IRenderedComponent<T> cut, string ruta, bool conOtrasAcciones, params string[] accionesExactas) where T : class, IComponent
+    internal static async Task CabeceraAsync<T>(IRenderedComponent<T> cut, string ruta, bool conOtrasAcciones, params string[] accionesExactas) where T : class, IComponent
     {
         var enlace = cut.FindAll("header.cabecera-pagina a[data-keytip=X]").Should().ContainSingle().Which;
         enlace.GetAttribute("href").Should().StartWith(ruta);
@@ -43,7 +43,7 @@ internal static class ComprobacionIconoExportar
         cut.FindAll("header.cabecera-pagina [data-keytip=X], header.cabecera-pagina [data-keytip=K]")
             .Select(e => e.GetAttribute("data-keytip")).Where(k => k != "S").Should().Equal("X", "K");
         var menu = cut.Find("header.cabecera-pagina .menu-acciones-disparador");
-        menu.Click();
+        await menu.ClickAsync();
         var exportaciones = cut.FindAll($"header.cabecera-pagina a.menu-acciones-item[href^='{ruta}']");
         exportaciones.Should().ContainSingle().Which.GetAttribute("href").Should().Be(ruta);
         var entradas = cut.FindAll("header.cabecera-pagina .menu-acciones-item");
@@ -53,7 +53,7 @@ internal static class ComprobacionIconoExportar
             entradas.Select(e => e.TextContent.Trim()).Should().Equal(accionesExactas.Length > 0 ? accionesExactas : new[] { "Exportar todo" });
         else
             entradas.Count.Should().BeGreaterThan(1, "se conservan las acciones secundarias de la maqueta");
-        menu.Click();
+        await menu.ClickAsync();
     }
 }
 
@@ -81,8 +81,8 @@ public partial class TrabajadoresListaGen2Tests
     }
 
     [Fact]
-    public void La_cabecera_adopta_exportacion_filtrada_con_menu_solo_Exportar_todo() =>
-        ComprobacionIconoExportar.Cabecera(Renderizar(new MediatorFalso()), "/trabajadores/exportar.xlsx", false);
+    public async Task La_cabecera_adopta_exportacion_filtrada_con_menu_solo_Exportar_todo() =>
+        await ComprobacionIconoExportar.CabeceraAsync(Renderizar(new MediatorFalso()), "/trabajadores/exportar.xlsx", false);
 }
 
 public partial class EmpresasListaGen2Tests
@@ -103,8 +103,8 @@ public partial class EmpresasListaGen2Tests
     }
 
     [Fact]
-    public void La_cabecera_adopta_exportacion_filtrada_con_menu_solo_Exportar_todo() =>
-        ComprobacionIconoExportar.Cabecera(Renderizar(new MediatorFalso()), "/empresas/exportar.xlsx", false);
+    public async Task La_cabecera_adopta_exportacion_filtrada_con_menu_solo_Exportar_todo() =>
+        await ComprobacionIconoExportar.CabeceraAsync(Renderizar(new MediatorFalso()), "/empresas/exportar.xlsx", false);
 }
 
 public partial class SubcontratasListaGen2Tests
@@ -125,8 +125,8 @@ public partial class SubcontratasListaGen2Tests
     }
 
     [Fact]
-    public void La_cabecera_adopta_exportacion_filtrada_con_menu_solo_Exportar_todo() =>
-        ComprobacionIconoExportar.Cabecera(Renderizar(new MediatorFalso()), "/subcontratas/exportar.xlsx", false);
+    public async Task La_cabecera_adopta_exportacion_filtrada_con_menu_solo_Exportar_todo() =>
+        await ComprobacionIconoExportar.CabeceraAsync(Renderizar(new MediatorFalso()), "/subcontratas/exportar.xlsx", false);
 }
 
 public partial class VehiculosVacioPorFiltroTests
@@ -146,8 +146,8 @@ public partial class VehiculosVacioPorFiltroTests
     }
 
     [Fact]
-    public void La_cabecera_adopta_exportacion_filtrada_con_menu_solo_Exportar_todo() =>
-        ComprobacionIconoExportar.Cabecera(Renderizar(), "/vehiculos/exportar.xlsx", false);
+    public async Task La_cabecera_adopta_exportacion_filtrada_con_menu_solo_Exportar_todo() =>
+        await ComprobacionIconoExportar.CabeceraAsync(Renderizar(), "/vehiculos/exportar.xlsx", false);
 }
 
 public partial class ProyectosGen2Tests
@@ -172,7 +172,7 @@ public partial class ProyectosGen2Tests
 
     [Fact]
     public async Task La_cabecera_adopta_exportacion_filtrada_con_menu_Crear_Evento_y_Exportar_todo() =>
-        ComprobacionIconoExportar.Cabecera(await RenderizarConClienteAsync(), "/proyectos/exportar.xlsx", false,
+        await ComprobacionIconoExportar.CabeceraAsync(await RenderizarConClienteAsync(), "/proyectos/exportar.xlsx", false,
             "Crear Evento", "Exportar todo");
 }
 
@@ -194,8 +194,8 @@ public partial class VisitasGen2Tests
     }
 
     [Fact]
-    public void La_cabecera_adopta_exportacion_filtrada_con_menu_solo_Exportar_todo() =>
-        ComprobacionIconoExportar.Cabecera(Renderizar(new MediatorVisitas()), "/visitas/exportar.xlsx", true);
+    public async Task La_cabecera_adopta_exportacion_filtrada_con_menu_solo_Exportar_todo() =>
+        await ComprobacionIconoExportar.CabeceraAsync(Renderizar(new MediatorVisitas()), "/visitas/exportar.xlsx", true);
 }
 
 public partial class GestionesListaGen2Tests
@@ -216,8 +216,8 @@ public partial class GestionesListaGen2Tests
     }
 
     [Fact]
-    public void La_cabecera_adopta_exportacion_filtrada_con_menu_solo_Exportar_todo() =>
-        ComprobacionIconoExportar.Cabecera(Renderizar(new MediatorFalso()), "/gestiones/exportar.xlsx", false);
+    public async Task La_cabecera_adopta_exportacion_filtrada_con_menu_solo_Exportar_todo() =>
+        await ComprobacionIconoExportar.CabeceraAsync(Renderizar(new MediatorFalso()), "/gestiones/exportar.xlsx", false);
 }
 
 public partial class ClientesListaGen2Tests
@@ -239,8 +239,8 @@ public partial class ClientesListaGen2Tests
     }
 
     [Fact]
-    public void La_cabecera_adopta_exportacion_filtrada_y_conserva_Mas_acciones() =>
-        ComprobacionIconoExportar.Cabecera(Renderizar(new MediatorFalso()), "/clientes/exportar.xlsx", true);
+    public async Task La_cabecera_adopta_exportacion_filtrada_y_conserva_Mas_acciones() =>
+        await ComprobacionIconoExportar.CabeceraAsync(Renderizar(new MediatorFalso()), "/clientes/exportar.xlsx", true);
 }
 
 public partial class DocumentosGen2Tests
@@ -261,8 +261,8 @@ public partial class DocumentosGen2Tests
     }
 
     [Fact]
-    public void La_cabecera_adopta_exportacion_filtrada_y_conserva_Mas_acciones() =>
-        ComprobacionIconoExportar.Cabecera(Renderizar().Cut, "/documentos/exportar.xlsx", true);
+    public async Task La_cabecera_adopta_exportacion_filtrada_y_conserva_Mas_acciones() =>
+        await ComprobacionIconoExportar.CabeceraAsync(Renderizar().Cut, "/documentos/exportar.xlsx", true);
 }
 
 public partial class CentrosListaPatronTests
@@ -285,12 +285,12 @@ public partial class CentrosListaPatronTests
     }
 
     [Fact]
-    public void La_cabecera_adopta_exportacion_filtrada_y_conserva_asignaciones()
+    public async Task La_cabecera_adopta_exportacion_filtrada_y_conserva_asignaciones()
     {
         var cut = Renderizar(ConDosClientes(), url: "centros?q=Planta");
-        ComprobacionIconoExportar.Cabecera(cut, "/centros/exportar.xlsx", true);
+        await ComprobacionIconoExportar.CabeceraAsync(cut, "/centros/exportar.xlsx", true);
         cut.Find("header.cabecera-pagina a[data-keytip=X]").GetAttribute("href").Should().Contain("q=Planta");
-        cut.Find("header.cabecera-pagina .menu-acciones-disparador").Click();
+        await cut.Find("header.cabecera-pagina .menu-acciones-disparador").ClickAsync();
         cut.Find("a[href='/asignaciones/exportar.xlsx']").TextContent.Trim().Should().Be("Exportar asignaciones");
     }
 }

@@ -23,7 +23,7 @@ public partial class DelegacionesGen2Tests
     public async Task Si_falla_la_lectura_de_actividad_el_cajon_lo_dice_y_Reintentar_la_vuelve_a_pedir(bool porSesion)
     {
         var fallar = true;
-        var (cut, mediador) = RenderizarConActividad(porSesion, accesos: 1, _ => fallar
+        var (cut, mediador) = await RenderizarConActividadAsync(porSesion, accesos: 1, _ => fallar
             ? throw new InvalidOperationException("sin base de datos")
             : [new ActividadSoporteDto(Guid.NewGuid(), null, TipoActividadSoporte.Navegacion, "/documentos", DateTime.UtcNow)]);
 
@@ -50,7 +50,7 @@ public partial class DelegacionesGen2Tests
     [InlineData(true)]
     public async Task Una_lectura_sin_actividad_se_sigue_presentando_como_vacia(bool porSesion)
     {
-        var (cut, _) = RenderizarConActividad(porSesion, accesos: 1, _ => []);
+        var (cut, _) = await RenderizarConActividadAsync(porSesion, accesos: 1, _ => []);
 
         await BotonesDeActividad(cut)[0].ClickAsync(new MouseEventArgs());
 
@@ -71,7 +71,7 @@ public partial class DelegacionesGen2Tests
     {
         var retenida = new TaskCompletionSource();
         var llamadas = 0;
-        var (cut, mediador) = RenderizarConActividad(porSesion, accesos: 2, _ => []);
+        var (cut, mediador) = await RenderizarConActividadAsync(porSesion, accesos: 2, _ => []);
         mediador.EsperaActividad = _ => ++llamadas == 1 ? retenida.Task : Task.CompletedTask;
 
         var primera = BotonesDeActividad(cut)[0].ClickAsync(new MouseEventArgs());
@@ -99,7 +99,7 @@ public partial class DelegacionesGen2Tests
         var llamadas = 0;
         var respuestas = 0;
         // La primera respuesta que sale es la de la segunda lectura: la primera sigue retenida.
-        var (cut, mediador) = RenderizarConActividad(porSesion, accesos: 1, _ => ++respuestas == 1
+        var (cut, mediador) = await RenderizarConActividadAsync(porSesion, accesos: 1, _ => ++respuestas == 1
             ? [new ActividadSoporteDto(Guid.NewGuid(), null, TipoActividadSoporte.Navegacion, "/documentos", DateTime.UtcNow)]
             : []);
         mediador.EsperaActividad = _ => ++llamadas == 1 ? retenida.Task : Task.CompletedTask;
@@ -117,7 +117,7 @@ public partial class DelegacionesGen2Tests
             .And.NotContain("Sin actividad registrada");
     }
 
-    private (IRenderedComponent<Delegaciones> Cut, Mediador Mediador) RenderizarConActividad(
+    private async Task<(IRenderedComponent<Delegaciones> Cut, Mediador Mediador)> RenderizarConActividadAsync(
         bool porSesion, int accesos, Func<ObtenerActividadSoporteQuery, IReadOnlyList<ActividadSoporteDto>> actividad)
     {
         var ahora = DateTime.UtcNow;
@@ -132,8 +132,8 @@ public partial class DelegacionesGen2Tests
         };
 
         var (cut, mediador, _) = porSesion
-            ? Renderizar(esAdministradorPlataforma: false)
-            : Renderizar(Delegacion(soporte: true));
+            ? await RenderizarAsync(esAdministradorPlataforma: false)
+            : await RenderizarAsync(Delegacion(soporte: true));
         return (cut, mediador);
     }
 

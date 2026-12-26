@@ -200,19 +200,19 @@ public partial class DelegacionesGen2Tests : BunitContext
         soporte && activa ? "Incidencia de importación" : null,
         soporte && activa ? DateTime.UtcNow.AddHours(2) : null);
 
-    private (IRenderedComponent<Delegaciones> Cut, Mediador Mediador, ToastService Toasts) Renderizar(params DelegacionDto[] delegaciones) =>
-        Renderizar(esAdministradorPlataforma: true, delegaciones);
+    private async Task<(IRenderedComponent<Delegaciones> Cut, Mediador Mediador, ToastService Toasts)> RenderizarAsync(params DelegacionDto[] delegaciones) =>
+        await RenderizarAsync(esAdministradorPlataforma: true, delegaciones);
 
-    private (IRenderedComponent<Delegaciones> Cut, Mediador Mediador, ToastService Toasts) Renderizar(
+    private async Task<(IRenderedComponent<Delegaciones> Cut, Mediador Mediador, ToastService Toasts)> RenderizarAsync(
         bool esAdministradorPlataforma, params DelegacionDto[] delegaciones) =>
-        Renderizar(esAdministradorPlataforma, esTenantOrigenPlataforma: true, delegaciones);
+        await RenderizarAsync(esAdministradorPlataforma, esTenantOrigenPlataforma: true, delegaciones);
 
-    private (IRenderedComponent<Delegaciones> Cut, Mediador Mediador, ToastService Toasts) Renderizar(
+    private async Task<(IRenderedComponent<Delegaciones> Cut, Mediador Mediador, ToastService Toasts)> RenderizarAsync(
         bool esAdministradorPlataforma, bool esTenantOrigenPlataforma, params DelegacionDto[] delegaciones) =>
-        Renderizar(esAdministradorPlataforma, esTenantOrigenPlataforma, puedeReactivar: null, delegaciones);
+        await RenderizarAsync(esAdministradorPlataforma, esTenantOrigenPlataforma, puedeReactivar: null, delegaciones);
 
     /// <summary>Única sobrecarga con el criterio real de "Reactivar" configurable.</summary>
-    private (IRenderedComponent<Delegaciones> Cut, Mediador Mediador, ToastService Toasts) Renderizar(
+    private async Task<(IRenderedComponent<Delegaciones> Cut, Mediador Mediador, ToastService Toasts)> RenderizarAsync(
         bool esAdministradorPlataforma, bool esTenantOrigenPlataforma, Func<Guid, bool>? puedeReactivar, params DelegacionDto[] delegaciones)
     {
         var mediador = new Mediador
@@ -250,7 +250,7 @@ public partial class DelegacionesGen2Tests : BunitContext
         // Las pruebas de acciones abren explícitamente los detalles; la vista inicial se prueba aparte.
         if (_abrirDetalles)
             for (var i = 0; i < cut.FindAll(".delegaciones-abrir").Count; i++)
-                cut.FindAll(".delegaciones-abrir")[i].Click();
+                await cut.FindAll(".delegaciones-abrir")[i].ClickAsync();
         return (cut, mediador, toasts);
     }
 
@@ -269,7 +269,7 @@ public partial class DelegacionesGen2Tests : BunitContext
             ];
             m.Actividad = _ => throw new InvalidOperationException(ComprobacionDeRegistroM9.CorreoDePrueba);
         };
-        var (cut, _, _) = Renderizar(esAdministradorPlataforma: false);
+        var (cut, _, _) = await RenderizarAsync(esAdministradorPlataforma: false);
 
         await cut.Find(".accesos-soporte-talveg").QuerySelectorAll("button")
             .Single(b => b.TextContent.Trim() == "Ver actividad registrada").ClickAsync(new MouseEventArgs());
@@ -279,23 +279,23 @@ public partial class DelegacionesGen2Tests : BunitContext
     }
 
     [Fact]
-    public void Si_falla_la_lista_de_Operadores_CAE_externos_el_panel_registra_el_diagnostico()
+    public async Task Si_falla_la_lista_de_Operadores_CAE_externos_el_panel_registra_el_diagnostico()
     {
         var registro = Services.CapturarRegistroM9<OperadoresCaeExternosPanel>();
         _configurarMediador = m => m.FalloAlCargarOperadores =
             new InvalidOperationException(ComprobacionDeRegistroM9.CorreoDePrueba);
 
-        var (cut, _, _) = Renderizar(esAdministradorPlataforma: true);
+        var (cut, _, _) = await RenderizarAsync(esAdministradorPlataforma: true);
 
         cut.FindComponents<OperadoresCaeExternosPanel>().Should().ContainSingle();
         registro.ComprobarDiagnostico(LogLevel.Error, typeof(InvalidOperationException), "Error al cargar los Operadores CAE externos.");
     }
 
     [Fact]
-    public void Tarjetas_muestran_el_estado_y_la_ventana_que_entrega_el_dto()
+    public async Task Tarjetas_muestran_el_estado_y_la_ventana_que_entrega_el_dto()
     {
         var comercial = Delegacion(); var soporte = Delegacion(soporte: true);
-        var (cut, _, _) = Renderizar(comercial, soporte);
+        var (cut, _, _) = await RenderizarAsync(comercial, soporte);
 
         var tarjetas = cut.FindAll(".delegaciones-tarjeta");
         tarjetas.Should().HaveCount(2, "control positivo: la lista observada contiene las dos delegaciones del doble");
@@ -307,7 +307,7 @@ public partial class DelegacionesGen2Tests : BunitContext
     [Fact]
     public async Task Revocar_entra_por_el_callback_del_hijo_y_el_panel_descarta_la_segunda_entrada()
     {
-        var delegacion = Delegacion(); var (cut, mediador, _) = Renderizar(delegacion); mediador.EsperaRevocacion = new TaskCompletionSource();
+        var delegacion = Delegacion(); var (cut, mediador, _) = await RenderizarAsync(delegacion); mediador.EsperaRevocacion = new TaskCompletionSource();
         Task? primera = null; Task? segunda = null;
         try
         {
@@ -331,7 +331,7 @@ public partial class DelegacionesGen2Tests : BunitContext
     [Fact]
     public async Task Las_consultas_llevan_el_token_del_ciclo_y_Dispose_lo_cancela()
     {
-        var (cut, mediador, _) = Renderizar(Delegacion());
+        var (cut, mediador, _) = await RenderizarAsync(Delegacion());
         var consultas = mediador.Enviadas.Where(x => x.Peticion is EsAdministradorPlataformaQuery or ObtenerDelegacionesQuery).ToList();
         consultas.Should().HaveCount(2, "control positivo: se observaron ambas consultas de carga");
         consultas.Select(x => x.Token.CanBeCanceled).Should().OnlyContain(x => x, "ambas consultas reciben el token del ciclo");
@@ -344,7 +344,7 @@ public partial class DelegacionesGen2Tests : BunitContext
     public async Task Revocar_A_luego_consultar_B_y_volver_a_A_no_duplica_el_comando_ni_publica_un_toast_obsoleto()
     {
         var delegacionA = Delegacion(); var delegacionB = Delegacion(soporte: true);
-        var (cut, mediador, toasts) = Renderizar(delegacionA, delegacionB); mediador.EsperaRevocacion = new TaskCompletionSource();
+        var (cut, mediador, toasts) = await RenderizarAsync(delegacionA, delegacionB); mediador.EsperaRevocacion = new TaskCompletionSource();
         Task? revocacion = null;
         try
         {
@@ -368,10 +368,10 @@ public partial class DelegacionesGen2Tests : BunitContext
     }
 
     [Fact]
-    public void La_lista_muestra_los_nombres_visibles_de_los_roles_del_dto()
+    public async Task La_lista_muestra_los_nombres_visibles_de_los_roles_del_dto()
     {
         var coordinador = Delegacion(rol: "CoordinadorCae"); var gestor = Delegacion(rol: "GestorCae");
-        var (cut, _, _) = Renderizar(coordinador, gestor);
+        var (cut, _, _) = await RenderizarAsync(coordinador, gestor);
 
         var filas = cut.FindAll(".delegaciones-tabla tbody tr");
         filas.Should().HaveCount(2, "control positivo: se renderizaron las dos asignaciones del doble");
@@ -382,7 +382,7 @@ public partial class DelegacionesGen2Tests : BunitContext
     [Fact]
     public async Task Dispose_durante_la_creacion_no_publica_su_resultado_ni_recarga_la_pantalla()
     {
-        var (cut, mediador, toasts) = Renderizar(Delegacion()); mediador.EsperaCreacion = new TaskCompletionSource();
+        var (cut, mediador, toasts) = await RenderizarAsync(Delegacion()); mediador.EsperaCreacion = new TaskCompletionSource();
         Task? creacion = null;
         try
         {
@@ -419,9 +419,9 @@ public partial class DelegacionesGen2Tests : BunitContext
     /// FlujoSoporteTests, 3/3 intentos con base de datos limpia).
     /// </summary>
     [Fact]
-    public void Abrir_acceso_de_soporte_no_depende_de_la_concesion_admin_plataforma()
+    public async Task Abrir_acceso_de_soporte_no_depende_de_la_concesion_admin_plataforma()
     {
-        var (cut, _, _) = Renderizar(esAdministradorPlataforma: false, Delegacion(soporte: true, activa: false));
+        var (cut, _, _) = await RenderizarAsync(esAdministradorPlataforma: false, Delegacion(soporte: true, activa: false));
 
         cut.FindAll("button").Should().Contain(b => b.TextContent.Trim() == "Abrir acceso",
             "el comando real lo autoriza por Tenant.EsPlataforma, no por la concesión AdminPlataforma");
@@ -440,9 +440,9 @@ public partial class DelegacionesGen2Tests : BunitContext
     /// vez de negarlo) hace que ambas aserciones exijan lo contrario y el test caiga.
     /// </summary>
     [Fact]
-    public void Abrir_y_cerrar_acceso_de_soporte_se_ocultan_si_el_tenant_de_origen_no_es_plataforma()
+    public async Task Abrir_y_cerrar_acceso_de_soporte_se_ocultan_si_el_tenant_de_origen_no_es_plataforma()
     {
-        var (cut, _, _) = Renderizar(
+        var (cut, _, _) = await RenderizarAsync(
             esAdministradorPlataforma: true, esTenantOrigenPlataforma: false, puedeReactivar: null,
             Delegacion(soporte: true, activa: false), Delegacion(soporte: true, activa: true));
 
@@ -460,9 +460,9 @@ public partial class DelegacionesGen2Tests : BunitContext
     /// acceso de soporte — solo TALVEG, del lado consultora, puede.
     /// </summary>
     [Fact]
-    public void Abrir_y_cerrar_acceso_de_soporte_se_ocultan_para_quien_no_es_la_consultora_de_esa_delegacion()
+    public async Task Abrir_y_cerrar_acceso_de_soporte_se_ocultan_para_quien_no_es_la_consultora_de_esa_delegacion()
     {
-        var (cut, _, _) = Renderizar(
+        var (cut, _, _) = await RenderizarAsync(
             esAdministradorPlataforma: true, esTenantOrigenPlataforma: true, puedeReactivar: null,
             Delegacion(soporte: true, activa: false, somosLaConsultora: false),
             Delegacion(soporte: true, activa: true, somosLaConsultora: false));
@@ -485,9 +485,9 @@ public partial class DelegacionesGen2Tests : BunitContext
     /// caso (la cuenta sin rol); los otros dos son los controles positivos que impiden ocultarlo siempre.
     /// </summary>
     [Fact]
-    public void Ver_actividad_registrada_de_una_delegacion_de_soporte_no_se_ofrece_a_una_cuenta_sin_rol_del_Tenant_propietario()
+    public async Task Ver_actividad_registrada_de_una_delegacion_de_soporte_no_se_ofrece_a_una_cuenta_sin_rol_del_Tenant_propietario()
     {
-        var (cuentaSinRol, _, _) = Renderizar(
+        var (cuentaSinRol, _, _) = await RenderizarAsync(
             esAdministradorPlataforma: false, Delegacion(soporte: true, activa: true, somosLaConsultora: false));
 
         cuentaSinRol.FindAll("button").Should().NotContain(b => b.TextContent.Trim() == "Ver actividad registrada",
@@ -496,11 +496,11 @@ public partial class DelegacionesGen2Tests : BunitContext
 
     /// <summary>Control positivo de #2016: el Administrador del Tenant propietario sí lee la traza.</summary>
     [Fact]
-    public void Ver_actividad_registrada_de_una_delegacion_de_soporte_se_ofrece_al_Administrador_del_Tenant_propietario()
+    public async Task Ver_actividad_registrada_de_una_delegacion_de_soporte_se_ofrece_al_Administrador_del_Tenant_propietario()
     {
         _configurarMediador = m => m.TenantPropietarioAutorizante = TenantPropietarioRefrielectric;
 
-        var (administrador, _, _) = Renderizar(
+        var (administrador, _, _) = await RenderizarAsync(
             esAdministradorPlataforma: false, Delegacion(soporte: true, activa: true, somosLaConsultora: false));
 
         administrador.FindAll("button").Should().Contain(b => b.TextContent.Trim() == "Ver actividad registrada",
@@ -509,9 +509,9 @@ public partial class DelegacionesGen2Tests : BunitContext
 
     /// <summary>Control positivo de #2016: la plataforma de la visita lee la traza desde su Tenant.</summary>
     [Fact]
-    public void Ver_actividad_registrada_de_una_delegacion_de_soporte_se_ofrece_a_la_plataforma_de_la_visita()
+    public async Task Ver_actividad_registrada_de_una_delegacion_de_soporte_se_ofrece_a_la_plataforma_de_la_visita()
     {
-        var (plataforma, _, _) = Renderizar(
+        var (plataforma, _, _) = await RenderizarAsync(
             esAdministradorPlataforma: false, Delegacion(soporte: true, activa: true, somosLaConsultora: true));
 
         plataforma.FindAll("button").Should().Contain(b => b.TextContent.Trim() == "Ver actividad registrada",
@@ -524,9 +524,9 @@ public partial class DelegacionesGen2Tests : BunitContext
     /// que la aserción exija lo contrario y el test caiga.
     /// </summary>
     [Fact]
-    public void Reactivar_se_oculta_si_el_usuario_no_puede_gestionar_las_delegaciones_del_cliente()
+    public async Task Reactivar_se_oculta_si_el_usuario_no_puede_gestionar_las_delegaciones_del_cliente()
     {
-        var (cut, _, _) = Renderizar(
+        var (cut, _, _) = await RenderizarAsync(
             esAdministradorPlataforma: true, esTenantOrigenPlataforma: true, puedeReactivar: _ => false,
             Delegacion(activa: false));
 
@@ -535,9 +535,9 @@ public partial class DelegacionesGen2Tests : BunitContext
     }
 
     [Fact]
-    public void Reactivar_se_muestra_si_el_usuario_puede_gestionar_las_delegaciones_del_cliente()
+    public async Task Reactivar_se_muestra_si_el_usuario_puede_gestionar_las_delegaciones_del_cliente()
     {
-        var (cut, _, _) = Renderizar(
+        var (cut, _, _) = await RenderizarAsync(
             esAdministradorPlataforma: true, esTenantOrigenPlataforma: true, puedeReactivar: _ => true,
             Delegacion(activa: false));
 
@@ -551,11 +551,11 @@ public partial class DelegacionesGen2Tests : BunitContext
     /// compartir un único resultado.
     /// </summary>
     [Fact]
-    public void Reactivar_se_evalua_por_cada_fila_y_no_de_forma_global()
+    public async Task Reactivar_se_evalua_por_cada_fila_y_no_de_forma_global()
     {
         var autorizada = Delegacion(activa: false);
         var sinAutorizar = Delegacion(activa: false);
-        var (cut, mediador, _) = Renderizar(
+        var (cut, mediador, _) = await RenderizarAsync(
             esAdministradorPlataforma: true, esTenantOrigenPlataforma: true,
             puedeReactivar: id => id == autorizada.Id,
             autorizada, sinAutorizar);
@@ -575,12 +575,12 @@ public partial class DelegacionesGen2Tests : BunitContext
     /// las aserciones exijan lo contrario.
     /// </summary>
     [Fact]
-    public void Revocar_acceso_se_muestra_solo_en_las_filas_que_el_usuario_puede_revocar()
+    public async Task Revocar_acceso_se_muestra_solo_en_las_filas_que_el_usuario_puede_revocar()
     {
         var revocable = Delegacion(activa: true);
         var noRevocable = Delegacion(activa: true, somosLaConsultora: false);
         _configurarMediador = m => m.PuedeRevocar = id => id == revocable.Id;
-        var (cut, mediador, _) = Renderizar(revocable, noRevocable);
+        var (cut, mediador, _) = await RenderizarAsync(revocable, noRevocable);
 
         cut.FindAll("button").Count(b => b.TextContent.Trim() == "Revocar acceso").Should().Be(1,
             "solo la fila que PuedeRevocarQuery autoriza lleva el botón");
@@ -595,14 +595,14 @@ public partial class DelegacionesGen2Tests : BunitContext
     }
 
     [Fact]
-    public void Sin_autoridad_de_Gestor_CAE_no_se_pinta_ni_revocar_ni_reactivar()
+    public async Task Sin_autoridad_de_Gestor_CAE_no_se_pinta_ni_revocar_ni_reactivar()
     {
         _configurarMediador = m =>
         {
             m.PuedeRevocar = _ => false;
             m.PuedeReactivar = _ => false;
         };
-        var (cut, _, _) = Renderizar(Delegacion(activa: true), Delegacion(activa: false));
+        var (cut, _, _) = await RenderizarAsync(Delegacion(activa: true), Delegacion(activa: false));
 
         cut.FindAll("button").Should().NotContain(b => b.TextContent.Trim() == "Revocar acceso");
         cut.FindAll("button").Should().NotContain(b => b.TextContent.Trim() == "Reactivar");
@@ -619,20 +619,20 @@ public partial class DelegacionesGen2Tests : BunitContext
     /// presentación, pero mostrárselo a quien no puede sería una invitación al error.
     /// </summary>
     [Fact]
-    public void El_panel_de_Operadores_CAE_externos_se_muestra_con_la_concesion_de_plataforma()
+    public async Task El_panel_de_Operadores_CAE_externos_se_muestra_con_la_concesion_de_plataforma()
     {
         _operadoresIniciales = [OperadorArcoSpa(Guid.NewGuid())];
-        var (conConcesion, _, _) = Renderizar(esAdministradorPlataforma: true);
+        var (conConcesion, _, _) = await RenderizarAsync(esAdministradorPlataforma: true);
         conConcesion.FindAll("button").Should().Contain(b => b.TextContent.Trim() == "Nuevo Operador CAE externo");
         conConcesion.Markup.Should().Contain("ArcoSPA").And.Contain("Laboratorios Dexter",
             "control positivo: el panel pinta el Operador y su Tenant propietario que devuelve la consulta");
     }
 
     [Fact]
-    public void El_panel_de_Operadores_CAE_externos_no_se_muestra_sin_la_concesion_de_plataforma()
+    public async Task El_panel_de_Operadores_CAE_externos_no_se_muestra_sin_la_concesion_de_plataforma()
     {
         _operadoresIniciales = [OperadorArcoSpa(Guid.NewGuid())];
-        var (sinConcesion, mediador, _) = Renderizar(esAdministradorPlataforma: false);
+        var (sinConcesion, mediador, _) = await RenderizarAsync(esAdministradorPlataforma: false);
         sinConcesion.FindAll("button").Should().NotContain(b => b.TextContent.Trim() == "Nuevo Operador CAE externo");
         mediador.Enviadas.Should().NotContain(x => x.Peticion is ObtenerOperadoresCaeExternosQuery,
             "sin concesión ni siquiera se lanza la consulta transversal");
@@ -653,10 +653,10 @@ public partial class DelegacionesGen2Tests : BunitContext
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void Sin_concesion_global_no_se_sugiere_volver_para_dar_de_alta(bool otraOrganizacion)
+    public async Task Sin_concesion_global_no_se_sugiere_volver_para_dar_de_alta(bool otraOrganizacion)
     {
         _tenantSeleccionado = otraOrganizacion ? Guid.NewGuid() : null;
-        var (cut, _, _) = Renderizar(esAdministradorPlataforma: false);
+        var (cut, _, _) = await RenderizarAsync(esAdministradorPlataforma: false);
         cut.Find(".delegaciones-pantalla").TextContent.Should().NotContain("vuelve primero a tu organización");
         var notas = cut.FindAll(".delegaciones-aviso-ajeno[role=note]");
         if (otraOrganizacion)
@@ -672,7 +672,7 @@ public partial class DelegacionesGen2Tests : BunitContext
     [InlineData("ca-ES", "Estàs consultant una organització aliena. Només veus les delegacions que l’afecten.",
         "Les delegacions es gestionen des de l’organització d’origen.",
         "Per donar d’alta organitzacions, torna primer a la teva organització.")]
-    public void Con_otra_organizacion_seleccionada_avisa_y_oculta_las_altas_de_plataforma(
+    public async Task Con_otra_organizacion_seleccionada_avisa_y_oculta_las_altas_de_plataforma(
         string cultura, string contexto, string avisoGestion, string avisoAlta)
     {
         var anterior = CultureInfo.CurrentUICulture;
@@ -680,7 +680,7 @@ public partial class DelegacionesGen2Tests : BunitContext
         {
             CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(cultura);
             _tenantSeleccionado = Guid.NewGuid();
-            var (cut, _, _) = Renderizar(esAdministradorPlataforma: true);
+            var (cut, _, _) = await RenderizarAsync(esAdministradorPlataforma: true);
             var nota = cut.FindAll(".delegaciones-aviso-ajeno[role=note]").Should().ContainSingle().Which;
             nota.TextContent.Trim().Should().Be($"{contexto} {avisoGestion} {avisoAlta}");
             cut.FindAll("[role=alert]").Should().BeEmpty();
@@ -701,7 +701,7 @@ public partial class DelegacionesGen2Tests : BunitContext
         {
             CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo("ca-ES");
             _operadoresIniciales = [OperadorArcoSpa(Guid.NewGuid())];
-            var (cut, mediador, _) = Renderizar(esAdministradorPlataforma: true);
+            var (cut, mediador, _) = await RenderizarAsync(esAdministradorPlataforma: true);
             mediador.ResultadoCreacion = Result.Fallo<Guid>(ContextoAltaTenant.FueraDeOrigen);
             mediador.ResultadoAltaPropietario = Result.Fallo<Guid>(ContextoAltaTenant.FueraDeOrigen);
             mediador.ResultadoAltaOperador = Result.Fallo<OperadorCaeExternoCreado>(ContextoAltaTenant.FueraDeOrigen);
@@ -734,7 +734,7 @@ public partial class DelegacionesGen2Tests : BunitContext
     [Fact]
     public async Task Nuevo_Operador_CAE_externo_envia_en_un_solo_comando_el_nombre_y_el_primer_Administrador()
     {
-        var (cut, mediador, _) = Renderizar(esAdministradorPlataforma: true);
+        var (cut, mediador, _) = await RenderizarAsync(esAdministradorPlataforma: true);
         await RellenarAltaDeOperadorAsync(cut);
         await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Crear").ClickAsync(new MouseEventArgs());
 
@@ -752,7 +752,7 @@ public partial class DelegacionesGen2Tests : BunitContext
     public async Task El_modal_de_Nuevo_Tenant_propietario_no_pide_un_primer_Administrador()
     {
         _operadoresIniciales = [new(Guid.NewGuid(), "Operador Sur", DateTime.UtcNow, [])];
-        var (cut, _, _) = Renderizar(esAdministradorPlataforma: true);
+        var (cut, _, _) = await RenderizarAsync(esAdministradorPlataforma: true);
 
         await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Crear Tenant propietario").ClickAsync(new MouseEventArgs());
         cut.FindComponents<CampoTexto>().Where(c => c.Instance.Etiqueta is not null).Select(c => c.Instance.Etiqueta).Should().Equal("Nombre del Tenant propietario");
@@ -773,7 +773,7 @@ public partial class DelegacionesGen2Tests : BunitContext
     public async Task Tras_crear_el_Operador_CAE_externo_se_ve_el_enlace_de_activacion_de_su_primer_Administrador()
     {
         var administradorId = Guid.NewGuid();
-        var (cut, mediador, _) = Renderizar(esAdministradorPlataforma: true);
+        var (cut, mediador, _) = await RenderizarAsync(esAdministradorPlataforma: true);
         mediador.ResultadoAltaOperador = Result.Exito(new OperadorCaeExternoCreado(Guid.NewGuid(), administradorId, "TOKEN-123"));
         await RellenarAltaDeOperadorAsync(cut);
         cut.FindAll(".operadores-cae-enlace").Should().BeEmpty("control negativo: antes de crear no hay enlace");
@@ -811,7 +811,7 @@ public partial class DelegacionesGen2Tests : BunitContext
     [Fact]
     public async Task Un_fallo_al_crear_el_Operador_CAE_externo_no_cierra_el_modal_ni_ensena_un_enlace()
     {
-        var (cut, mediador, toasts) = Renderizar(esAdministradorPlataforma: true);
+        var (cut, mediador, toasts) = await RenderizarAsync(esAdministradorPlataforma: true);
         mediador.ResultadoAltaOperador = Result.Fallo<OperadorCaeExternoCreado>(
             CrearOperadorCaeExternoCommandHandler.PrimerAdministradorNoCreado);
         await RellenarAltaDeOperadorAsync(cut);
@@ -834,7 +834,7 @@ public partial class DelegacionesGen2Tests : BunitContext
     public async Task Sin_url_publica_no_se_crea_el_Operador_CAE_externo_y_se_dice()
     {
         _configurarMediador = _ => Services.AddSingleton(SeguridadCuentaPruebas.Enlaces(null));
-        var (cut, mediador, toasts) = Renderizar(esAdministradorPlataforma: true);
+        var (cut, mediador, toasts) = await RenderizarAsync(esAdministradorPlataforma: true);
         mediador.ResultadoAltaOperador = Result.Exito(new OperadorCaeExternoCreado(Guid.NewGuid(), Guid.NewGuid(), "TOKEN-123"));
         await RellenarAltaDeOperadorAsync(cut);
 
@@ -858,7 +858,7 @@ public partial class DelegacionesGen2Tests : BunitContext
     {
         var primero = Guid.NewGuid(); var segundo = Guid.NewGuid();
         _operadoresIniciales = [OperadorArcoSpa(primero), new(segundo, "Operador Sur", DateTime.UtcNow, [])];
-        var (cut, mediador, _) = Renderizar(esAdministradorPlataforma: true);
+        var (cut, mediador, _) = await RenderizarAsync(esAdministradorPlataforma: true);
 
         var botones = cut.FindAll("button").Where(b => b.TextContent.Trim() == "Crear Tenant propietario").ToList();
         botones.Should().HaveCount(2, "control positivo: una acción por Operador");
@@ -897,7 +897,7 @@ public partial class DelegacionesGen2Tests : BunitContext
             CaeManager.Application.Tenants.Queries.ObtenerEncargosAdministracion.EstadoEncargoAdministracion.Vigente);
 
     [Fact]
-    public void El_Administrador_propio_ve_aqui_el_encargo_vigente_y_puede_retirarlo_pero_no_registrar_otro()
+    public async Task El_Administrador_propio_ve_aqui_el_encargo_vigente_y_puede_retirarlo_pero_no_registrar_otro()
     {
         ComoAdministradorDelTenantPropietario();
         var configurar = _configurarMediador!;
@@ -907,7 +907,7 @@ public partial class DelegacionesGen2Tests : BunitContext
             m.Encargos = [EncargoVigente()];
         };
 
-        var (cut, mediador, _) = Renderizar(esAdministradorPlataforma: false);
+        var (cut, mediador, _) = await RenderizarAsync(esAdministradorPlataforma: false);
 
         cut.WaitForAssertion(() => cut.Find("[data-testid=encargo-vigente]").TextContent.Should()
             .Contain("Operador CAE externo de prueba").And.Contain("Cláusula 7.ª del contrato de servicio"));
@@ -917,23 +917,23 @@ public partial class DelegacionesGen2Tests : BunitContext
     }
 
     [Fact]
-    public void Fuera_de_la_organizacion_propia_el_panel_del_encargo_no_se_monta()
+    public async Task Fuera_de_la_organizacion_propia_el_panel_del_encargo_no_se_monta()
     {
         // Quien administra por encargo mira una organización ajena: PuedeAutorizarOperador es falso y
         // el panel ni se instancia, así que la consulta del encargo no llega a enviarse.
         ComoAdministradorDelTenantPropietario();
         _tenantSeleccionado = Guid.NewGuid();
 
-        var (cut, mediador, _) = Renderizar(esAdministradorPlataforma: false);
+        var (cut, mediador, _) = await RenderizarAsync(esAdministradorPlataforma: false);
 
         cut.FindAll("[data-testid=encargo-administracion]").Should().BeEmpty();
         mediador.Enviadas.Select(x => x.Peticion.GetType().Name).Should().NotContain("ObtenerEncargosAdministracionQuery");
     }
 
     [Fact]
-    public void Sin_ser_Administrador_de_un_Tenant_propietario_no_se_ofrece_autorizar_un_Operador()
+    public async Task Sin_ser_Administrador_de_un_Tenant_propietario_no_se_ofrece_autorizar_un_Operador()
     {
-        var (cut, mediador, _) = Renderizar(esAdministradorPlataforma: false);
+        var (cut, mediador, _) = await RenderizarAsync(esAdministradorPlataforma: false);
         cut.FindAll("button").Should().NotContain(b => b.TextContent.Trim() == "Autorizar un Operador CAE externo");
         cut.Markup.Should().NotContain("Autorizas tú, no TALVEG");
         mediador.Enviadas.Should().Contain(x => x.Peticion is ObtenerTenantPropietarioAutorizanteQuery,
@@ -941,10 +941,10 @@ public partial class DelegacionesGen2Tests : BunitContext
     }
 
     [Fact]
-    public void El_Administrador_del_Tenant_propietario_ve_la_accion_y_la_nota_de_consentimiento()
+    public async Task El_Administrador_del_Tenant_propietario_ve_la_accion_y_la_nota_de_consentimiento()
     {
         ComoAdministradorDelTenantPropietario();
-        var (cut, _, _) = Renderizar(esAdministradorPlataforma: false);
+        var (cut, _, _) = await RenderizarAsync(esAdministradorPlataforma: false);
         cut.FindAll("button").Should().Contain(b => b.TextContent.Trim() == "Autorizar un Operador CAE externo");
         cut.Markup.Should().Contain("Autorizas tú, no TALVEG");
     }
@@ -959,7 +959,7 @@ public partial class DelegacionesGen2Tests : BunitContext
     {
         var arcoSpa = new OperadorCaeExternoAutorizableDto(Guid.NewGuid(), "ArcoSPA");
         ComoAdministradorDelTenantPropietario(q => q.NombreExacto == "arcospa" ? arcoSpa : null);
-        var (cut, mediador, toasts) = Renderizar(esAdministradorPlataforma: false);
+        var (cut, mediador, toasts) = await RenderizarAsync(esAdministradorPlataforma: false);
 
         await BotonConTexto(cut, "Autorizar un Operador CAE externo").ClickAsync(new MouseEventArgs());
         var campo = cut.Find("[role=dialog] input");
@@ -984,7 +984,7 @@ public partial class DelegacionesGen2Tests : BunitContext
     public async Task Un_nombre_que_no_es_exacto_no_encuentra_Operador_y_no_permite_autorizar()
     {
         ComoAdministradorDelTenantPropietario(_ => null);
-        var (cut, mediador, _) = Renderizar(esAdministradorPlataforma: false);
+        var (cut, mediador, _) = await RenderizarAsync(esAdministradorPlataforma: false);
 
         await BotonConTexto(cut, "Autorizar un Operador CAE externo").ClickAsync(new MouseEventArgs());
         var campo = cut.Find("[role=dialog] input");
@@ -1004,7 +1004,7 @@ public partial class DelegacionesGen2Tests : BunitContext
     {
         var arcoSpa = new OperadorCaeExternoAutorizableDto(Guid.NewGuid(), "ArcoSPA");
         ComoAdministradorDelTenantPropietario(_ => arcoSpa);
-        var (cut, mediador, _) = Renderizar(esAdministradorPlataforma: false);
+        var (cut, mediador, _) = await RenderizarAsync(esAdministradorPlataforma: false);
         mediador.ResultadoAutorizacion = Result.Fallo<Guid>(Error.Crear("DelegacionTenant.OtroOperadorVigente",
             "Tu organización ya tiene otro Operador CAE externo activo."));
 
@@ -1028,7 +1028,7 @@ public partial class DelegacionesGen2Tests : BunitContext
         var arcoSpa = new OperadorCaeExternoAutorizableDto(Guid.NewGuid(), "ArcoSPA");
         ComoAdministradorDelTenantPropietario(q => q.OperadorId == arcoSpa.TenantId ? arcoSpa : null);
         _urlInicial = $"delegaciones?autorizar={arcoSpa.TenantId}";
-        var (cut, mediador, _) = Renderizar(esAdministradorPlataforma: false);
+        var (cut, mediador, _) = await RenderizarAsync(esAdministradorPlataforma: false);
 
         cut.WaitForAssertion(() => cut.Find("[role=option]").GetAttribute("aria-selected").Should().Be("true"));
         cut.Markup.Should().Contain("TALVEG te sugiere este Operador CAE externo");
@@ -1047,14 +1047,14 @@ public partial class DelegacionesGen2Tests : BunitContext
     /// marcaba atendida para toda la vida del componente.
     /// </summary>
     [Fact]
-    public void Un_segundo_enlace_de_autorizacion_en_el_mismo_circuito_vuelve_a_preseleccionar()
+    public async Task Un_segundo_enlace_de_autorizacion_en_el_mismo_circuito_vuelve_a_preseleccionar()
     {
         var arcoSpa = new OperadorCaeExternoAutorizableDto(Guid.NewGuid(), "ArcoSPA");
         var norte = new OperadorCaeExternoAutorizableDto(Guid.NewGuid(), "Prevención Norte");
         ComoAdministradorDelTenantPropietario(q =>
             q.OperadorId == arcoSpa.TenantId ? arcoSpa : q.OperadorId == norte.TenantId ? norte : null);
         _urlInicial = $"delegaciones?autorizar={arcoSpa.TenantId}";
-        var (cut, mediador, _) = Renderizar(esAdministradorPlataforma: false);
+        var (cut, mediador, _) = await RenderizarAsync(esAdministradorPlataforma: false);
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("ArcoSPA"));
 
         Services.GetRequiredService<NavigationManager>().NavigateTo($"delegaciones?autorizar={norte.TenantId}");
@@ -1067,10 +1067,10 @@ public partial class DelegacionesGen2Tests : BunitContext
     }
 
     [Fact]
-    public void El_enlace_de_autorizacion_no_hace_nada_para_quien_no_administra_el_Tenant_propietario()
+    public async Task El_enlace_de_autorizacion_no_hace_nada_para_quien_no_administra_el_Tenant_propietario()
     {
         _urlInicial = $"delegaciones?autorizar={Guid.NewGuid()}";
-        var (cut, mediador, _) = Renderizar(esAdministradorPlataforma: false);
+        var (cut, mediador, _) = await RenderizarAsync(esAdministradorPlataforma: false);
 
         cut.FindAll("[role=option]").Should().BeEmpty();
         cut.Markup.Should().NotContain("TALVEG te sugiere este Operador CAE externo");
@@ -1079,11 +1079,11 @@ public partial class DelegacionesGen2Tests : BunitContext
     }
 
     [Fact]
-    public void El_panel_de_Operadores_CAE_externos_ofrece_copiar_el_enlace_de_autorizacion_de_cada_Operador()
+    public async Task El_panel_de_Operadores_CAE_externos_ofrece_copiar_el_enlace_de_autorizacion_de_cada_Operador()
     {
         var operador = Guid.NewGuid();
         _operadoresIniciales = [OperadorArcoSpa(operador)];
-        var (cut, _, _) = Renderizar(esAdministradorPlataforma: true);
+        var (cut, _, _) = await RenderizarAsync(esAdministradorPlataforma: true);
 
         var boton = cut.FindComponents<BotonCopiar>().Should().ContainSingle().Subject;
         boton.Instance.Texto.Should().Be("Copiar enlace de autorización");
@@ -1093,9 +1093,9 @@ public partial class DelegacionesGen2Tests : BunitContext
     // ── ADR-011 § 8.7, incremento 2: el Administrador del Tenant propietario ve los accesos de Soporte TALVEG ──
 
     [Fact]
-    public void Sin_ser_Administrador_del_Tenant_propietario_la_seccion_de_accesos_de_Soporte_TALVEG_no_existe()
+    public async Task Sin_ser_Administrador_del_Tenant_propietario_la_seccion_de_accesos_de_Soporte_TALVEG_no_existe()
     {
-        var (cut, mediador, _) = Renderizar(esAdministradorPlataforma: false);
+        var (cut, mediador, _) = await RenderizarAsync(esAdministradorPlataforma: false);
 
         cut.FindAll(".accesos-soporte-talveg").Should().BeEmpty();
         mediador.Enviadas.Should().Contain(x => x.Peticion is ObtenerAccesosSoporteTalvegQuery,
@@ -1103,7 +1103,7 @@ public partial class DelegacionesGen2Tests : BunitContext
     }
 
     [Fact]
-    public void El_Administrador_del_Tenant_propietario_ve_motivo_ticket_y_estado_sin_la_identidad_del_tecnico()
+    public async Task El_Administrador_del_Tenant_propietario_ve_motivo_ticket_y_estado_sin_la_identidad_del_tecnico()
     {
         var ahora = DateTime.UtcNow;
         _configurarMediador = m => m.AccesosSoporteTalveg =
@@ -1113,7 +1113,7 @@ public partial class DelegacionesGen2Tests : BunitContext
             new AccesoSoporteTalvegDto(Guid.NewGuid(), CapacidadPrivilegio.Aprovisionamiento, "Consulta de configuración", null,
                 ahora.AddDays(-2), ahora.AddDays(-2).AddHours(1), ahora.AddDays(-2).AddMinutes(30), EstadoAccesoSoporteTalveg.Cerrado),
         ];
-        var (cut, _, _) = Renderizar(esAdministradorPlataforma: false);
+        var (cut, _, _) = await RenderizarAsync(esAdministradorPlataforma: false);
 
         var seccion = cut.Find(".accesos-soporte-talveg");
         var filas = seccion.QuerySelectorAll("tbody tr");
@@ -1144,7 +1144,7 @@ public partial class DelegacionesGen2Tests : BunitContext
                 ? [new ActividadSoporteDto(Guid.NewGuid(), null, TipoActividadSoporte.Lectura, "EjecutarImportacionCommand", lectura, sesion)]
                 : [];
         };
-        var (cut, mediador, _) = Renderizar(esAdministradorPlataforma: false);
+        var (cut, mediador, _) = await RenderizarAsync(esAdministradorPlataforma: false);
 
         await cut.Find(".accesos-soporte-talveg").QuerySelectorAll("button")
             .Single(b => b.TextContent.Trim() == "Ver actividad registrada").ClickAsync(new MouseEventArgs());
@@ -1175,7 +1175,7 @@ public partial class DelegacionesGen2Tests : BunitContext
             new AccesoSoporteTalvegDto(Guid.NewGuid(), CapacidadPrivilegio.SoporteLectura, "Revisar importación fallida", null,
                 ahora.AddMinutes(-5), ahora.AddHours(1), null, EstadoAccesoSoporteTalveg.Abierto),
         ];
-        var (cut, _, _) = Renderizar(esAdministradorPlataforma: false);
+        var (cut, _, _) = await RenderizarAsync(esAdministradorPlataforma: false);
 
         await cut.Find(".accesos-soporte-talveg").QuerySelectorAll("button")
             .Single(b => b.TextContent.Trim() == "Ver actividad registrada").ClickAsync(new MouseEventArgs());

@@ -207,7 +207,7 @@ public class PanelFormularioLecturaMultipleYToastTests : BunitContext
     }
 
     [Fact]
-    public void Toast_con_enlace_se_cierra_con_la_equis_sin_navegar()
+    public async Task Toast_con_enlace_se_cierra_con_la_equis_sin_navegar()
     {
         var servicio = new ToastService();
         Services.AddSingleton(servicio);
@@ -215,7 +215,7 @@ public class PanelFormularioLecturaMultipleYToastTests : BunitContext
         servicio.MostrarConEnlace("Creado", new ToastEnlace("/trabajadores/1", "Ver ficha"));
         cut.WaitForState(() => cut.FindAll(".toast").Count == 1);
 
-        cut.Find("button.toast-cerrar").Click();
+        await cut.Find("button.toast-cerrar").ClickAsync();
 
         cut.WaitForState(() => cut.FindAll(".toast").Count == 0);
         servicio.Mensajes.Should().BeEmpty();

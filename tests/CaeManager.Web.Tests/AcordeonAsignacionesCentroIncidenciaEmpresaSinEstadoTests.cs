@@ -201,7 +201,7 @@ public class AcordeonAsignacionesCentroIncidenciaEmpresaSinEstadoTests : BunitCo
     /// (sus documentos no se ven hasta pulsar su chevron); en Centro 360 sigue desplegada de entrada.
     /// </summary>
     [Fact]
-    public void En_el_listado_de_Centros_la_fila_de_la_Empresa_nace_contraida()
+    public async Task En_el_listado_de_Centros_la_fila_de_la_Empresa_nace_contraida()
     {
         var cut = RenderizarBloqueEmpresa(incidencias: 2, modoListado: true);
         var chevron = () => cut.Find(".bloque-empresa-ambito .fila-relacion-desplegar");
@@ -210,7 +210,7 @@ public class AcordeonAsignacionesCentroIncidenciaEmpresaSinEstadoTests : BunitCo
         cut.FindAll(".bloque-empresa-ambito .fila-documento-requerido").Should().BeEmpty();
         cut.Find(".bloque-empresa-ambito .fila-relacion-cifra").TextContent.Trim().Should().Be("2 doc.", "la cifra sí se ve contraída");
 
-        chevron().Click();
+        await chevron().ClickAsync();
 
         cut.FindAll(".bloque-empresa-ambito .fila-documento-requerido").Should().HaveCount(2);
     }
@@ -289,7 +289,7 @@ public class AcordeonAsignacionesCentroIncidenciaEmpresaSinEstadoTests : BunitCo
     }
 
     [Fact]
-    public void La_fila_de_la_Empresa_se_pliega_y_se_despliega_con_su_chevron()
+    public async Task La_fila_de_la_Empresa_se_pliega_y_se_despliega_con_su_chevron()
     {
         var cut = RenderizarBloqueEmpresa(incidencias: 1);
         var chevron = () => cut.Find(".bloque-empresa-ambito .fila-relacion-desplegar");
@@ -298,12 +298,12 @@ public class AcordeonAsignacionesCentroIncidenciaEmpresaSinEstadoTests : BunitCo
         chevron().GetAttribute("aria-expanded").Should().Be("true");
         cut.Find(".bloque-empresa-ambito .fila-relacion-cifra").TextContent.Trim().Should().Be("1 doc.");
 
-        chevron().Click();
+        await chevron().ClickAsync();
 
         cut.FindAll(".bloque-empresa-ambito .fila-documento-requerido").Should().BeEmpty();
         chevron().GetAttribute("aria-expanded").Should().Be("false");
 
-        chevron().Click();
+        await chevron().ClickAsync();
 
         cut.FindAll(".bloque-empresa-ambito .fila-documento-requerido").Should().HaveCount(1);
     }

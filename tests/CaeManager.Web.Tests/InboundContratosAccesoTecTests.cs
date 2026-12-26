@@ -121,38 +121,38 @@ public sealed class InboundContratosAccesoTecTests : BunitContext
         elemento.QuerySelectorAll("button").Select(b => b.TextContent.Trim()).ToList();
 
     [Fact]
-    public void Las_cifras_de_la_franja_cuentan_lo_que_dejan_la_busqueda_y_el_Cliente()
+    public async Task Las_cifras_de_la_franja_cuentan_lo_que_dejan_la_busqueda_y_el_Cliente()
     {
         var cut = Pintar(new ContratosDoble(Datos()));
         var franja = cut.FindComponent<FranjaEstado>();
         var antes = franja.Instance.Recuentos!.Values.Sum();
         var pastilla = cut.FindComponent<PastillaFiltro>().Instance;
 
-        cut.InvokeAsync(() => pastilla.ValorChanged.InvokeAsync(pastilla.Opciones.First().Valor));
+        await cut.InvokeAsync(() => pastilla.ValorChanged.InvokeAsync(pastilla.Opciones.First().Valor));
 
         var porEstado = cut.FindAll("tbody tr[data-contrato]").GroupBy(f => f.GetAttribute("data-estado")!)
             .ToDictionary(g => g.Key, g => g.Count());
         franja.Instance.Recuentos.Should().BeEquivalentTo(porEstado);
         franja.Instance.Recuentos!.Values.Sum().Should().BeLessThan(antes);
 
-        cut.Find("input[type=search]").Input("nadie");
+        await cut.Find("input[type=search]").InputAsync("nadie");
         cut.WaitForAssertion(() => franja.Instance.Recuentos.Should().BeEmpty(), TimeSpan.FromSeconds(3));
     }
 
     [Fact]
-    public void El_filtro_de_Cliente_sale_como_chip_y_Limpiar_todo_devuelve_la_lista()
+    public async Task El_filtro_de_Cliente_sale_como_chip_y_Limpiar_todo_devuelve_la_lista()
     {
         var cut = Pintar(new ContratosDoble(Datos()));
         var todos = cut.FindAll("tbody tr[data-contrato]").Count;
         var pastilla = cut.FindComponent<PastillaFiltro>().Instance;
         var cliente = pastilla.Opciones.First();
 
-        cut.InvokeAsync(() => pastilla.ValorChanged.InvokeAsync(cliente.Valor));
+        await cut.InvokeAsync(() => pastilla.ValorChanged.InvokeAsync(cliente.Valor));
 
         cut.FindAll("tbody tr[data-cliente]").Should().ContainSingle();
         cut.Find(".chip-filtro").TextContent.Trim().Should().Be($"Cliente: {cliente.Texto}");
 
-        cut.Find(".limpiar-filtros-barra").Click();
+        await cut.Find(".limpiar-filtros-barra").ClickAsync();
 
         cut.WaitForAssertion(() =>
         {
@@ -207,14 +207,14 @@ public sealed class InboundContratosAccesoTecTests : BunitContext
     [Theory]
     [InlineData("es-ES", "Confirmar al Cliente y aceptar sus contratos pendientes", "Aceptar contrato", "Vista rápida")]
     [InlineData("ca-ES", "Confirmar el Client i acceptar els seus contractes pendents", "Acceptar el contracte", "Vista ràpida")]
-    public void Confirmar_al_Cliente_dice_que_acepta_los_pendientes_sin_prometer_cuantos_y_el_filtro_no_lo_cambia(
+    public async Task Confirmar_al_Cliente_dice_que_acepta_los_pendientes_sin_prometer_cuantos_y_el_filtro_no_lo_cambia(
         string cultura, string confirmar, string aceptar, string vista)
     {
         using var _ = new CulturaTemporal(cultura);
         var cut = Pintar(new ContratosDoble(Datos()));
         Botones(Grupo(cut, QuimicaId)).Should().Equal(confirmar);
 
-        cut.Find("input[type=search]").Input("Vigo");
+        await cut.Find("input[type=search]").InputAsync("Vigo");
 
         cut.WaitForAssertion(() => cut.FindAll("tbody tr[data-contrato]").Should().ContainSingle(), TimeSpan.FromSeconds(3));
         Botones(Grupo(cut, ConservasId)).Should().Equal(confirmar);
@@ -222,13 +222,13 @@ public sealed class InboundContratosAccesoTecTests : BunitContext
     }
 
     [Fact]
-    public void Confirmar_al_Cliente_lo_envia_avisa_de_los_contratos_aceptados_y_recarga()
+    public async Task Confirmar_al_Cliente_lo_envia_avisa_de_los_contratos_aceptados_y_recarga()
     {
         var doble = new ContratosDoble(Datos());
         var cut = Pintar(doble);
         var cargas = doble.VecesObtenido;
 
-        Grupo(cut, ConservasId).QuerySelector("button")!.Click();
+        await Grupo(cut, ConservasId).QuerySelector("button")!.ClickAsync();
 
         doble.Confirmado.Should().Be(ConservasId);
         _toasts.Mensajes.Should().ContainSingle(m => m.Tono == TonoToast.Exito
@@ -237,19 +237,19 @@ public sealed class InboundContratosAccesoTecTests : BunitContext
     }
 
     [Fact]
-    public void Aceptar_un_contrato_pide_confirmacion_con_sus_datos_y_al_confirmar_lo_acepta()
+    public async Task Aceptar_un_contrato_pide_confirmacion_con_sus_datos_y_al_confirmar_lo_acepta()
     {
         var doble = new ContratosDoble(Datos()) { Respuesta = new RespuestaDecisionTec(ResultadoAccionTec.Hecho) };
         var cut = Pintar(doble);
 
-        Fila(cut, "Centro Logístico Alcalá").QuerySelector("button")!.Click();
+        await Fila(cut, "Centro Logístico Alcalá").QuerySelector("button")!.ClickAsync();
 
         var dialogo = cut.Find("[role=dialog], [role=alertdialog]");
         dialogo.TextContent.Should().Contain("¿Aceptar el contrato de acceso de Centro Logístico Alcalá?")
             .And.Contain("Logística Delta Sur S.A.").And.Contain("El contrato pasa a Activo");
         doble.Aceptado.Should().BeNull("hasta confirmar en el diálogo no se envía nada");
 
-        dialogo.QuerySelectorAll("button").Single(b => b.TextContent.Trim() == "Aceptar contrato").Click();
+        await dialogo.QuerySelectorAll("button").Single(b => b.TextContent.Trim() == "Aceptar contrato").ClickAsync();
 
         doble.Aceptado.Should().Be(AlcalaId);
         _toasts.Mensajes.Should().ContainSingle(m => m.Tono == TonoToast.Exito
@@ -259,14 +259,14 @@ public sealed class InboundContratosAccesoTecTests : BunitContext
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void Si_la_aceptacion_es_incierta_solo_recarga_los_contratos(bool fallaLaRecarga)
+    public async Task Si_la_aceptacion_es_incierta_solo_recarga_los_contratos(bool fallaLaRecarga)
     {
         var doble = new ContratosDoble(Datos()) { AceptacionIncierta = true };
         var cut = Pintar(doble);
         doble.FallaAlCargar = fallaLaRecarga;
-        Fila(cut, "Centro Logístico Alcalá").QuerySelector("button")!.Click();
-        cut.Find("[role=dialog], [role=alertdialog]").QuerySelectorAll("button")
-            .Single(b => b.TextContent.Trim() == "Aceptar contrato").Click();
+        await Fila(cut, "Centro Logístico Alcalá").QuerySelector("button")!.ClickAsync();
+        await cut.Find("[role=dialog], [role=alertdialog]").QuerySelectorAll("button")
+            .Single(b => b.TextContent.Trim() == "Aceptar contrato").ClickAsync();
 
         doble.Aceptado.Should().Be(AlcalaId);
         doble.VecesObtenido.Should().Be(2);
@@ -277,7 +277,7 @@ public sealed class InboundContratosAccesoTecTests : BunitContext
             cut.Find("[role=alert]").TextContent.Should().Contain("No se han podido cargar los contratos de acceso")
                 .And.NotContain("Vuelve a intentarlo");
             doble.FallaAlCargar = false;
-            cut.FindAll("button").Single(b => b.TextContent.Trim() == "Reintentar").Click();
+            await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Reintentar").ClickAsync();
             doble.VecesObtenido.Should().Be(3);
         }
 
@@ -290,14 +290,14 @@ public sealed class InboundContratosAccesoTecTests : BunitContext
     }
 
     [Fact]
-    public void Una_segunda_aceptacion_incierta_conserva_la_primera_y_bloquea_la_confirmacion_conjunta_que_la_repetiria()
+    public async Task Una_segunda_aceptacion_incierta_conserva_la_primera_y_bloquea_la_confirmacion_conjunta_que_la_repetiria()
     {
         var cut = Pintar(new ContratosDoble(Datos()) { AceptacionIncierta = true });
         foreach (var centro in new[] { "Centro Logístico Alcalá", "Fábrica Vigo Bouzas" })
         {
-            Fila(cut, centro).QuerySelector("button")!.Click();
-            cut.Find("[role=dialog], [role=alertdialog]").QuerySelectorAll("button")
-                .Single(b => b.TextContent.Trim() == "Aceptar contrato").Click();
+            await Fila(cut, centro).QuerySelector("button")!.ClickAsync();
+            await cut.Find("[role=dialog], [role=alertdialog]").QuerySelectorAll("button")
+                .Single(b => b.TextContent.Trim() == "Aceptar contrato").ClickAsync();
         }
 
         Fila(cut, "Centro Logístico Alcalá").QuerySelector("button")!.HasAttribute("disabled").Should().BeTrue();
@@ -307,7 +307,7 @@ public sealed class InboundContratosAccesoTecTests : BunitContext
     }
 
     [Fact]
-    public void Si_quien_mira_no_puede_decidir_pasa_a_solo_lectura_con_el_aviso_y_sin_botones()
+    public async Task Si_quien_mira_no_puede_decidir_pasa_a_solo_lectura_con_el_aviso_y_sin_botones()
     {
         var doble = new ContratosDoble(Datos())
         {
@@ -315,7 +315,7 @@ public sealed class InboundContratosAccesoTecTests : BunitContext
         };
         var cut = Pintar(doble);
 
-        Grupo(cut, ConservasId).QuerySelector("button")!.Click();
+        await Grupo(cut, ConservasId).QuerySelector("button")!.ClickAsync();
 
         cut.Find("[data-sin-permiso]").TextContent.Should().Contain("Solo un Administrador con cuenta en esta Empresa contratista");
         cut.Find("table").QuerySelectorAll("button").Should().OnlyContain(b => b.TextContent.Trim() == "Vista rápida",
@@ -324,7 +324,7 @@ public sealed class InboundContratosAccesoTecTests : BunitContext
     }
 
     [Fact]
-    public void Un_fallo_de_negocio_muestra_su_motivo_y_sigue_pudiendo_decidir()
+    public async Task Un_fallo_de_negocio_muestra_su_motivo_y_sigue_pudiendo_decidir()
     {
         var doble = new ContratosDoble(Datos())
         {
@@ -332,7 +332,7 @@ public sealed class InboundContratosAccesoTecTests : BunitContext
         };
         var cut = Pintar(doble);
 
-        Grupo(cut, ConservasId).QuerySelector("button")!.Click();
+        await Grupo(cut, ConservasId).QuerySelector("button")!.ClickAsync();
 
         _toasts.Mensajes.Should().ContainSingle(m => m.Mensaje == "Este contrato de acceso ya no espera tu respuesta.");
         cut.FindAll("[data-sin-permiso]").Should().BeEmpty();
@@ -340,16 +340,16 @@ public sealed class InboundContratosAccesoTecTests : BunitContext
     }
 
     [Fact]
-    public void La_franja_y_el_buscador_filtran_por_estado_y_por_Cliente_o_Centro()
+    public async Task La_franja_y_el_buscador_filtran_por_estado_y_por_Cliente_o_Centro()
     {
         var cut = Pintar(new ContratosDoble(Datos()));
 
-        cut.Find("button.franja-estado-boton[data-estado='Rechazado']").Click();
+        await cut.Find("button.franja-estado-boton[data-estado='Rechazado']").ClickAsync();
         cut.FindAll("tbody tr[data-contrato]").Should().ContainSingle().Which.TextContent.Should().Contain("Planta Tarragona Sur");
         cut.FindAll("tbody tr[data-cliente]").Should().ContainSingle("solo queda el Cliente con algún contrato que pasa el filtro");
 
-        cut.FindAll("button.franja-estado-boton").First().Click();
-        cut.Find("input[type=search]").Input("Alcalá");
+        await cut.FindAll("button.franja-estado-boton").First().ClickAsync();
+        await cut.Find("input[type=search]").InputAsync("Alcalá");
         cut.WaitForAssertion(() => cut.FindAll("tbody tr[data-contrato]").Should().ContainSingle()
             .Which.TextContent.Should().Contain("Centro Logístico Alcalá"), TimeSpan.FromSeconds(3));
     }
@@ -374,14 +374,14 @@ public sealed class InboundContratosAccesoTecTests : BunitContext
     }
 
     [Fact]
-    public void Si_no_carga_lo_dice_y_volver_a_cargar_lo_reintenta()
+    public async Task Si_no_carga_lo_dice_y_volver_a_cargar_lo_reintenta()
     {
         var doble = new ContratosDoble(Datos()) { FallaAlCargar = true };
         var cut = Pintar(doble);
 
         cut.Find("[role=alert]").TextContent.Should().Contain("No se han podido cargar los contratos de acceso");
         doble.FallaAlCargar = false;
-        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Reintentar").Click();
+        await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Reintentar").ClickAsync();
 
         cut.FindAll("tbody tr[data-contrato]").Should().HaveCount(7);
     }
@@ -434,12 +434,12 @@ public sealed class InboundContratosAccesoTecTests : BunitContext
     }
 
     [Fact]
-    public void Si_la_decision_lanza_conserva_la_lista_y_avisa_con_el_error_generico()
+    public async Task Si_la_decision_lanza_conserva_la_lista_y_avisa_con_el_error_generico()
     {
         var doble = new ContratosDoble(Datos()) { FallaAlConfirmar = true };
         var cut = Pintar(doble);
 
-        Grupo(cut, ConservasId).QuerySelector("button")!.Click();
+        await Grupo(cut, ConservasId).QuerySelector("button")!.ClickAsync();
 
         _toasts.Mensajes.Should().ContainSingle(m => m.Tono == TonoToast.Error && m.Mensaje == "No se ha podido confirmar al Cliente. Inténtalo de nuevo.");
         cut.FindAll("tbody tr[data-contrato]").Should().HaveCount(7);
@@ -447,18 +447,19 @@ public sealed class InboundContratosAccesoTecTests : BunitContext
     }
 
     [Fact]
-    public void Con_una_decision_en_vuelo_no_sale_una_segunda()
+    public async Task Con_una_decision_en_vuelo_no_sale_una_segunda()
     {
         var respuesta = new TaskCompletionSource<RespuestaDecisionTec>();
         var doble = new ContratosDoble(Datos()) { ConfirmacionRetenida = respuesta.Task };
         var cut = Pintar(doble);
 
-        Grupo(cut, ConservasId).QuerySelector("button")!.Click();
+        var primeraAccion = Grupo(cut, ConservasId).QuerySelector("button")!.ClickAsync();
+        await cut.WaitForStateAsync(() => Grupo(cut, QuimicaId).QuerySelector("button")!.HasAttribute("disabled"));
         var otro = Grupo(cut, QuimicaId).QuerySelector("button")!;
         otro.HasAttribute("disabled").Should().BeTrue();
         try
         {
-            otro.Click();
+            await otro.ClickAsync();
         }
         catch (Exception excepcion) when (excepcion is not Xunit.Sdk.XunitException)
         {
@@ -467,6 +468,7 @@ public sealed class InboundContratosAccesoTecTests : BunitContext
 
         doble.VecesConfirmado.Should().Be(1);
         respuesta.SetResult(new RespuestaDecisionTec(ResultadoAccionTec.Hecho));
+        await primeraAccion;
         cut.WaitForAssertion(() => Grupo(cut, QuimicaId).QuerySelector("button")!.HasAttribute("disabled").Should().BeFalse());
     }
     // ---- Adaptador con backend -------------------------------------------------------------------------------------------

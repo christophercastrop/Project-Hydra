@@ -96,32 +96,32 @@ public class CapasCalendarioTests : BunitContext
     }
 
     [Fact]
-    public void Festivos_de_una_comunidad_deja_solo_los_de_sus_personas()
+    public async Task Festivos_de_una_comunidad_deja_solo_los_de_sus_personas()
     {
         var (cut, marcas, _) = Montar(_ => Equipo());
 
         cut.FindAll("select option").Select(o => o.TextContent).Should().Equal("Todo el equipo", "Aragón", "Cataluña", "País Vasco");
-        cut.Find("select").Change("País Vasco");
+        await cut.Find("select").ChangeAsync("País Vasco");
 
         marcas().Festivos(Difuntos).Should().BeEmpty("el traslado de Todos los Santos es de Aragón");
         marcas().Festivos(new DateOnly(2026, 12, 8)).Should().ContainSingle();
         marcas().Intensiva(Lunes9).Should().BeTrue("la intensiva no se filtra por «Festivos de»");
 
-        cut.Find("select").Change("");
+        await cut.Find("select").ChangeAsync("");
         marcas().Festivos(Difuntos).Should().ContainSingle();
     }
 
     [Fact]
-    public void Apagar_una_capa_quita_sus_marcas_y_el_selector()
+    public async Task Apagar_una_capa_quita_sus_marcas_y_el_selector()
     {
         var (cut, marcas, _) = Montar(_ => Equipo());
 
-        cut.FindAll("input[type=checkbox]")[0].Change(false);
+        await cut.FindAll("input[type=checkbox]")[0].ChangeAsync(false);
         marcas().Festivos(Difuntos).Should().BeEmpty();
         cut.FindAll("select").Should().BeEmpty("«Festivos de» solo se ofrece con la capa de festivos activa");
         marcas().Intensiva(Lunes9).Should().BeTrue();
 
-        cut.FindAll("input[type=checkbox]")[1].Change(false);
+        await cut.FindAll("input[type=checkbox]")[1].ChangeAsync(false);
         marcas().Intensiva(Lunes9).Should().BeFalse();
         marcas().TieneMarcas(Lunes9).Should().BeFalse();
     }
@@ -147,7 +147,7 @@ public class CapasCalendarioTests : BunitContext
     }
 
     [Fact]
-    public void Si_faltan_festivos_locales_la_barra_lo_avisa()
+    public async Task Si_faltan_festivos_locales_la_barra_lo_avisa()
     {
         var (cut, _, _) = Montar(
             _ => new CapasCalendarioDto(false, [Persona("Aragón", [], new DateOnly(2026, 8, 10))])
@@ -161,7 +161,7 @@ public class CapasCalendarioTests : BunitContext
             "Los festivos locales no están incluidos: la jornada intensiva puede marcarse en un festivo local.");
         cut.Find(".capas-nota").TextContent.Should().Be("Ves tus festivos.", "el aviso va además de la nota, no en su lugar");
 
-        cut.FindAll("input[type=checkbox]")[1].Change(false);
+        await cut.FindAll("input[type=checkbox]")[1].ChangeAsync(false);
         cut.Find(".capas-aviso-locales").TextContent.Should().Be("Los festivos locales no están incluidos.",
             "con la capa de intensiva apagada no hay intensiva que pueda caer en un local");
     }

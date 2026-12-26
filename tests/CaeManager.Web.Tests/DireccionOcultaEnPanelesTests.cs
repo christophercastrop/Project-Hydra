@@ -98,16 +98,18 @@ public class DireccionOcultaEnPanelesTests : BunitContext
     }
 
     /// <summary>Al salir del campo, CampoTexto avisa sin esperar su retardo: es lo que pasa al pulsar «Guardar».</summary>
-    private static void Escribir(IRenderedComponent<IComponent> cut, string direccion)
+    private static async Task EscribirAsync(IRenderedComponent<IComponent> cut, string direccion)
     {
-        cut.Find(".campo-con-boton input").Input(direccion);
-        cut.Find(".campo-con-boton input").Blur();
+        var tecleo = cut.Find(".campo-con-boton input").InputAsync(direccion);
+        await cut.Find(".campo-con-boton input").BlurAsync();
+        await tecleo;
     }
 
-    private static void EscribirContrasena(IRenderedComponent<IComponent> cut, string contrasena)
+    private static async Task EscribirContrasenaAsync(IRenderedComponent<IComponent> cut, string contrasena)
     {
-        cut.Find("input[type=password]").Input(contrasena);
-        cut.Find("input[type=password]").Blur();
+        var tecleo = cut.Find("input[type=password]").InputAsync(contrasena);
+        await cut.Find("input[type=password]").BlurAsync();
+        await tecleo;
     }
 
     private static Task GuardarAsync(IRenderedComponent<IComponent> cut) =>
@@ -155,7 +157,7 @@ public class DireccionOcultaEnPanelesTests : BunitContext
     {
         var cut = await EditarAsync(empresa);
 
-        Escribir(cut, "   ");
+        await EscribirAsync(cut, "   ");
         await GuardarAsync(cut);
 
         UltimoGuardado().Should().Be((null, false));
@@ -169,12 +171,12 @@ public class DireccionOcultaEnPanelesTests : BunitContext
     {
         _guardadoPendiente = new TaskCompletionSource<Result>();
         var cut = await EditarAsync(empresa);
-        Escribir(cut, "https://primera.example");
-        EscribirContrasena(cut, "primera-ficticia");
+        await EscribirAsync(cut, "https://primera.example");
+        await EscribirContrasenaAsync(cut, "primera-ficticia");
 
         var guardado = GuardarAsync(cut);
-        Escribir(cut, "https://segunda.example");
-        EscribirContrasena(cut, "segunda-ficticia");
+        await EscribirAsync(cut, "https://segunda.example");
+        await EscribirContrasenaAsync(cut, "segunda-ficticia");
         await cut.InvokeAsync(() => _guardadoPendiente.SetResult(Result.Exito()));
         await guardado;
 
@@ -196,7 +198,7 @@ public class DireccionOcultaEnPanelesTests : BunitContext
     {
         var cut = await EditarAsync(empresa);
 
-        cut.Find("[data-quitar-direccion]").Change(true);
+        await cut.Find("[data-quitar-direccion]").ChangeAsync(true);
         await GuardarAsync(cut);
 
         UltimoGuardado().Should().Be((null, true));
@@ -210,7 +212,7 @@ public class DireccionOcultaEnPanelesTests : BunitContext
     {
         var cut = await EditarAsync(empresa);
 
-        Escribir(cut, "https://nueva.example");
+        await EscribirAsync(cut, "https://nueva.example");
         await GuardarAsync(cut);
 
         UltimoGuardado().Should().Be(("https://nueva.example", true));
@@ -229,7 +231,7 @@ public class DireccionOcultaEnPanelesTests : BunitContext
         await GuardarAsync(cut);
         UltimoGuardado().Should().Be(("https://portal.example", false));
 
-        Escribir(cut, string.Empty);
+        await EscribirAsync(cut, string.Empty);
         await GuardarAsync(cut);
         UltimoGuardado().Should().Be((null, true));
     }
@@ -242,7 +244,7 @@ public class DireccionOcultaEnPanelesTests : BunitContext
         _rechazaElValidador = true;
         var cut = await EditarAsync(empresa);
 
-        Escribir(cut, Oculta);
+        await EscribirAsync(cut, Oculta);
         await GuardarAsync(cut);
 
         cut.Find(".alerta-formulario[role=alert]").TextContent.Should().Be(CredencialesEnUrl.MensajeDeRechazo);
@@ -258,7 +260,7 @@ public class DireccionOcultaEnPanelesTests : BunitContext
         var cut = await EditarAsync(empresa);
         CultureInfo.CurrentUICulture = new CultureInfo("ca-ES");
 
-        Escribir(cut, Oculta);
+        await EscribirAsync(cut, Oculta);
         await GuardarAsync(cut);
 
         cut.Find(".alerta-formulario[role=alert]").TextContent.Should()

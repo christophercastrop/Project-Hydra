@@ -45,7 +45,7 @@ public class PlanAsistenteEditableTests : BunitContext
     }
 
     [Fact]
-    public void Elegir_otro_Tenant_en_el_desplegable_lo_pide_al_panel()
+    public async Task Elegir_otro_Tenant_en_el_desplegable_lo_pide_al_panel()
     {
         var vista = Vista(new TenantDestinoDto(SituacionTenantDestino.Elegir, null, [TenantA, TenantB, TenantC], "Elige"));
         vista.TenantPantalla = TenantB.TenantId;
@@ -54,7 +54,7 @@ public class PlanAsistenteEditableTests : BunitContext
         var cut = Render<PlanAsistente>(p => p
             .Add(x => x.Vista, vista)
             .Add(x => x.OnElegirTenant, (Guid id) => elegido = id));
-        cut.Find(".plan-tenants select").Change(TenantC.TenantId.ToString());
+        await cut.Find(".plan-tenants select").ChangeAsync(TenantC.TenantId.ToString());
 
         elegido.Should().Be(TenantC.TenantId);
     }
@@ -132,7 +132,7 @@ public class PlanAsistenteEditableTests : BunitContext
     }
 
     [Fact]
-    public void Un_plan_editable_ofrece_solo_los_Centros_del_Cliente_empresarial_elegido()
+    public async Task Un_plan_editable_ofrece_solo_los_Centros_del_Cliente_empresarial_elegido()
     {
         var vista = VistaEditable();
         ValorDatoPlanDto? cambiado = null;
@@ -145,13 +145,13 @@ public class PlanAsistenteEditableTests : BunitContext
         centro.QuerySelectorAll("option").Select(o => o.GetAttribute("value"))
             .Should().Contain(CentroDelCliente.ToString()).And.NotContain(CentroDeOtroCliente.ToString());
 
-        centro.Change(CentroDelCliente.ToString());
+        await centro.ChangeAsync(CentroDelCliente.ToString());
 
         cambiado.Should().Be(new ValorDatoPlanDto(ObtenerCandidatosAsistenteQueryHandler.CampoCentro, Id: CentroDelCliente));
     }
 
     [Fact]
-    public void Enter_en_el_plan_confirmable_fuera_de_un_control_confirma()
+    public async Task Enter_en_el_plan_confirmable_fuera_de_un_control_confirma()
     {
         // Control del test siguiente: el Enter de un hijo sube hasta el plan y lo confirma.
         var confirmados = 0;
@@ -159,13 +159,13 @@ public class PlanAsistenteEditableTests : BunitContext
         var cut = Render<PlanAsistente>(p => p
             .Add(x => x.Vista, VistaConfirmable())
             .Add(x => x.OnConfirmar, () => confirmados++));
-        cut.Find(".plan-titulo").KeyDown(new KeyboardEventArgs { Key = "Enter" });
+        await cut.Find(".plan-titulo").KeyDownAsync(new KeyboardEventArgs { Key = "Enter" });
 
         confirmados.Should().Be(1);
     }
 
     [Fact]
-    public void Enter_dentro_de_cualquier_control_de_un_plan_confirmable_no_confirma()
+    public async Task Enter_dentro_de_cualquier_control_de_un_plan_confirmable_no_confirma()
     {
         var confirmados = 0;
 
@@ -177,13 +177,13 @@ public class PlanAsistenteEditableTests : BunitContext
         total.Should().BeGreaterThan(5, "el alta de Trabajador tiene nombre, apellidos, documento, empleador, Centro y fecha");
 
         for (var i = 0; i < total; i++)
-            cut.FindAll(controles)[i].KeyDown(new KeyboardEventArgs { Key = "Enter" });
+            await cut.FindAll(controles)[i].KeyDownAsync(new KeyboardEventArgs { Key = "Enter" });
 
         confirmados.Should().Be(0, "Enter dentro de un campo es escribir, no confirmar");
     }
 
     [Fact]
-    public void Confirmado_muestra_el_resultado_de_cada_paso_y_permite_reintentar_el_que_fallo()
+    public async Task Confirmado_muestra_el_resultado_de_cada_paso_y_permite_reintentar_el_que_fallo()
     {
         var vista = VistaEditable();
         vista.Estado = EstadoVistaPlan.Confirmado;
@@ -204,7 +204,7 @@ public class PlanAsistenteEditableTests : BunitContext
         pasos[1].ClassList.Should().Contain("plan-paso-fallo");
         pasos[1].TextContent.Should().Contain("El centro no es de tu cartera.");
 
-        cut.Find(".plan-acciones .plan-confirmar").Click();
+        await cut.Find(".plan-acciones .plan-confirmar").ClickAsync();
         reintentos.Should().Be(1);
     }
 

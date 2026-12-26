@@ -148,12 +148,12 @@ public partial class DocumentosGen2Tests
 
     /// <summary>«Exportar esta vista» sale en el mismo orden que se ve, venga de un clic o de la URL.</summary>
     [Fact]
-    public void El_orden_de_la_url_viaja_tambien_en_exportar_esta_vista()
+    public async Task El_orden_de_la_url_viaja_tambien_en_exportar_esta_vista()
     {
         var (cut, mediador) = Renderizar(ConOpcionesDeFiltro(), url: "documentos?orden=tipo-desc");
         cut.WaitForAssertion(() => UltimaConsultaDeDocumentos(mediador).OrdenarPor.Should().Be(nameof(DocumentoListaDto.TipoDocumentoNombre)));
 
-        cut.Find(".cabecera-pagina .menu-acciones-disparador").Click();
+        await cut.Find(".cabecera-pagina .menu-acciones-disparador").ClickAsync();
 
         cut.FindAll(".cabecera-pagina a[href^='/documentos/exportar.xlsx']").Select(a => a.GetAttribute("href"))
             .Should().Contain(h => h!.Contains($"orden={nameof(DocumentoListaDto.TipoDocumentoNombre)}") && h.Contains("desc=true"));

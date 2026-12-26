@@ -69,15 +69,15 @@ public class RegistroYVerificacionAltaTests : BunitContext
     }
 
     [Fact]
-    public void Una_contrasena_que_no_casa_vuelve_a_pintar_el_formulario_con_la_alerta_generica_y_sin_gastar_el_enlace()
+    public async Task Una_contrasena_que_no_casa_vuelve_a_pintar_el_formulario_con_la_alerta_generica_y_sin_gastar_el_enlace()
     {
         var token = ServicioRegistroAlta.NuevoToken();
         Services.GetRequiredService<Microsoft.AspNetCore.Components.NavigationManager>()
             .NavigateTo($"alta/verificar?token={token}");
         var corte = Render<VerificarCorreoAlta>();
 
-        corte.Find("#alta-verificar-contrasena").Change("la-mala");
-        corte.Find("form").Submit();
+        await corte.Find("#alta-verificar-contrasena").ChangeAsync("la-mala");
+        await corte.Find("form").SubmitAsync();
 
         _acceso.Consultas.Should().ContainSingle();
         _acceso.Verificaciones.Should().BeEmpty("con la contraseña errónea el enlace no se gasta");
@@ -88,7 +88,7 @@ public class RegistroYVerificacionAltaTests : BunitContext
     }
 
     [Fact]
-    public void Verificar_con_la_contrasena_buena_deja_el_credencial_en_la_cookie_y_lleva_al_paso_Empresa()
+    public async Task Verificar_con_la_contrasena_buena_deja_el_credencial_en_la_cookie_y_lleva_al_paso_Empresa()
     {
         // Esta página es el único escritor de la cookie de continuación: sin ella, quien verifica gasta el enlace y se
         // queda sin poder seguir con el alta.
@@ -99,8 +99,8 @@ public class RegistroYVerificacionAltaTests : BunitContext
         navegacion.NavigateTo($"alta/verificar?token={token}");
         var corte = Render<VerificarCorreoAlta>(p => p.AddCascadingValue<Microsoft.AspNetCore.Http.HttpContext>(http));
 
-        corte.Find("#alta-verificar-contrasena").Change("la-buena");
-        corte.Find("form").Submit();
+        await corte.Find("#alta-verificar-contrasena").ChangeAsync("la-buena");
+        await corte.Find("form").SubmitAsync();
 
         _acceso.Verificaciones.Should().ContainSingle().Which.Should().Be(token);
         var cookie = Microsoft.Net.Http.Headers.SetCookieHeaderValue.ParseList(http.Response.Headers.SetCookie.OfType<string>().ToList())

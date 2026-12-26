@@ -33,11 +33,11 @@ public sealed class SubirDocumentoTenantTecVariosArchivosTests : BunitContext
         referencia, null, "Centro Uno", EstadoRequerimientoTec.PendienteDeSubir, VigenciaRequerimientoTec.SinVigencia, null, 0,
         null, null, null, AccionRequerimientoTec.Subir, AdmiteSubida: true, HayDocumento: false, EsAptitudMedica: false, [], [], []);
 
-    private IRenderedComponent<SubirDocumento> Abrir(RequerimientoTec requerimiento, params string[] archivos)
+    private async Task<IRenderedComponent<SubirDocumento>> AbrirAsync(RequerimientoTec requerimiento, params string[] archivos)
     {
         var cut = Render<SubirDocumento>(p => p.Add(x => x.Requerimiento, requerimiento).Add(x => x.Visible, true));
         Anadir(cut, archivos);
-        cut.FindAll(".sub-campos input")[0].Input("02/01/2024");
+        await cut.FindAll(".sub-campos input")[0].InputAsync("02/01/2024");
         return cut;
     }
 
@@ -60,13 +60,13 @@ public sealed class SubirDocumentoTenantTecVariosArchivosTests : BunitContext
     [InlineData("Ana Pérez", EntidadRequerimientoTec.Trabajador, "es-ES", "Confirmo que los 2 archivos son páginas del mismo documento (Ana Pérez).")]
     [InlineData("Contratista Uno S.L.", EntidadRequerimientoTec.Empresa, "es-ES", "Confirmo que los 2 archivos son páginas del mismo documento (Contratista Uno S.L.).")]
     [InlineData("Ana Pérez", EntidadRequerimientoTec.Trabajador, "ca-ES", "Confirmo que els 2 arxius són pàgines del mateix document (Ana Pérez).")]
-    public void La_casilla_nombra_a_la_persona_o_Empresa_del_requerimiento(string referencia, EntidadRequerimientoTec entidad, string cultura, string texto)
+    public async Task La_casilla_nombra_a_la_persona_o_Empresa_del_requerimiento(string referencia, EntidadRequerimientoTec entidad, string cultura, string texto)
     {
         var anterior = CultureInfo.CurrentUICulture;
         CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(cultura);
         try
         {
-            var cut = Abrir(Requerimiento(referencia, entidad), "uno.pdf", "dos.pdf");
+            var cut = await AbrirAsync(Requerimiento(referencia, entidad), "uno.pdf", "dos.pdf");
 
             cut.Find("label[for=sub-mismo-documento]").TextContent.Trim().Should().Be(texto);
         }
@@ -77,30 +77,30 @@ public sealed class SubirDocumentoTenantTecVariosArchivosTests : BunitContext
     }
 
     [Fact]
-    public void Con_varios_archivos_no_se_puede_subir_hasta_confirmar_que_son_un_mismo_documento()
+    public async Task Con_varios_archivos_no_se_puede_subir_hasta_confirmar_que_son_un_mismo_documento()
     {
-        var cut = Abrir(Requerimiento(), "uno.pdf", "dos.pdf");
+        var cut = await AbrirAsync(Requerimiento(), "uno.pdf", "dos.pdf");
 
         DebeFaltarConfirmar(cut);
         cut.Find(".sub-comprobaciones").TextContent.Should().Contain(FaltaConfirmar);
-        Subir(cut).Click();
+        await Subir(cut).ClickAsync();
         _subida.Recibida.Should().BeNull();
 
-        cut.Find(Casilla).Change(true);
+        await cut.Find(Casilla).ChangeAsync(true);
 
         cut.Find(".sub-comprobaciones").TextContent.Should().NotContain(FaltaConfirmar);
         Subir(cut).HasAttribute("disabled").Should().BeFalse();
-        Subir(cut).Click();
+        await Subir(cut).ClickAsync();
         _subida.Recibida!.Archivos.Select(a => a.NombreArchivo).Should().Equal("uno.pdf", "dos.pdf");
     }
 
     [Fact]
-    public void Con_un_solo_archivo_no_hay_nada_que_confirmar()
+    public async Task Con_un_solo_archivo_no_hay_nada_que_confirmar()
     {
-        var cut = Abrir(Requerimiento(), "uno.pdf");
+        var cut = await AbrirAsync(Requerimiento(), "uno.pdf");
 
         cut.FindAll(Casilla).Should().BeEmpty();
-        Subir(cut).Click();
+        await Subir(cut).ClickAsync();
         _subida.Recibida!.Archivos.Should().ContainSingle();
     }
 
@@ -108,27 +108,27 @@ public sealed class SubirDocumentoTenantTecVariosArchivosTests : BunitContext
     [InlineData("anadir")]
     [InlineData("Quitar")]
     [InlineData("Mover después")]
-    public void Cambiar_la_lista_de_archivos_exige_confirmar_otra_vez(string cambio)
+    public async Task Cambiar_la_lista_de_archivos_exige_confirmar_otra_vez(string cambio)
     {
-        var cut = Abrir(Requerimiento(), "uno.pdf", "dos.pdf", "tres.pdf");
-        cut.Find(Casilla).Change(true);
+        var cut = await AbrirAsync(Requerimiento(), "uno.pdf", "dos.pdf", "tres.pdf");
+        await cut.Find(Casilla).ChangeAsync(true);
         Subir(cut).HasAttribute("disabled").Should().BeFalse("control: confirmado, se puede subir");
 
         if (cambio == "anadir")
             Anadir(cut, "cuatro.pdf");
         else
-            Boton(cut, cambio).Click();
+            await Boton(cut, cambio).ClickAsync();
 
         DebeFaltarConfirmar(cut);
     }
 
     [Fact]
-    public void Quitar_archivos_hasta_dejar_uno_y_anadir_otro_no_conserva_la_confirmacion()
+    public async Task Quitar_archivos_hasta_dejar_uno_y_anadir_otro_no_conserva_la_confirmacion()
     {
-        var cut = Abrir(Requerimiento(), "uno.pdf", "dos.pdf");
-        cut.Find(Casilla).Change(true);
+        var cut = await AbrirAsync(Requerimiento(), "uno.pdf", "dos.pdf");
+        await cut.Find(Casilla).ChangeAsync(true);
 
-        Boton(cut, "Quitar").Click();
+        await Boton(cut, "Quitar").ClickAsync();
         cut.FindAll(Casilla).Should().BeEmpty();
         Anadir(cut, "tres.pdf");
 
@@ -136,14 +136,14 @@ public sealed class SubirDocumentoTenantTecVariosArchivosTests : BunitContext
     }
 
     [Fact]
-    public void La_confirmacion_no_pasa_al_requerimiento_siguiente()
+    public async Task La_confirmacion_no_pasa_al_requerimiento_siguiente()
     {
-        var cut = Abrir(Requerimiento(), "uno.pdf", "dos.pdf");
-        cut.Find(Casilla).Change(true);
+        var cut = await AbrirAsync(Requerimiento(), "uno.pdf", "dos.pdf");
+        await cut.Find(Casilla).ChangeAsync(true);
 
         cut.Render(p => p.Add(x => x.Requerimiento, Requerimiento("Luis Gómez")));
         Anadir(cut, "uno.pdf", "dos.pdf");
-        cut.FindAll(".sub-campos input")[0].Input("02/01/2024");
+        await cut.FindAll(".sub-campos input")[0].InputAsync("02/01/2024");
 
         cut.Find("label[for=sub-mismo-documento]").TextContent.Should().Contain("Luis Gómez");
         DebeFaltarConfirmar(cut);

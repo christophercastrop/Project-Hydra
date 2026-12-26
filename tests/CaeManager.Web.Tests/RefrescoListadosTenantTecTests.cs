@@ -46,15 +46,19 @@ public sealed class RefrescoListadosTenantTecTests : BunitContext
     }
 
     // La pantalla abre en «Por gestionar»; las filas de estas pruebas están enteras en «Todos».
-    private IRenderedComponent<Requerimientos> PintarTodos()
+    private async Task<IRenderedComponent<Requerimientos>> PintarTodosAsync()
     {
         var vista = Render<Requerimientos>();
-        VerTodos(vista);
+        await VerTodosAsync(vista);
         return vista;
     }
 
     // Sin lista (sin acceso desde la primera carga) no hay pestañas.
-    private static void VerTodos(IRenderedComponent<Requerimientos> vista) => vista.FindAll("[role=tab]").ElementAtOrDefault(1)?.Click();
+    private static async Task VerTodosAsync(IRenderedComponent<Requerimientos> vista)
+    {
+        if (vista.FindAll("[role=tab]").ElementAtOrDefault(1) is { } todos)
+            await todos.ClickAsync();
+    }
 
     private static CampoSelectAvanzado FiltroCliente(IRenderedComponent<Requerimientos> vista) =>
         vista.FindComponents<CampoSelectAvanzado>().Select(c => c.Instance).Single(c => c.EtiquetaAccesible == "Cliente");
@@ -62,8 +66,8 @@ public sealed class RefrescoListadosTenantTecTests : BunitContext
     private static Task FiltrarClienteAsync(IRenderedComponent<Requerimientos> vista, string cliente) =>
         vista.InvokeAsync(() => FiltroCliente(vista).ValorChanged.InvokeAsync(cliente));
 
-    private IRenderedComponent<IComponent> Montar(bool credenciales) =>
-        credenciales ? Render<Credenciales>() : PintarTodos();
+    private async Task<IRenderedComponent<IComponent>> MontarAsync(bool credenciales) =>
+        credenciales ? Render<Credenciales>() : await PintarTodosAsync();
 
     private Task Minuto(IRenderedComponent<IComponent> vista) =>
         vista.InvokeAsync(() => _reloj.Avanzar(TimeSpan.FromMinutes(1)));
@@ -73,7 +77,7 @@ public sealed class RefrescoListadosTenantTecTests : BunitContext
     [InlineData("puedeRefrescarListado")]
     public async Task Si_JS_no_responde_vence_el_plazo_sin_leer_y_el_siguiente_minuto_relee(string llamada)
     {
-        var vista = PintarTodos();
+        var vista = await PintarTodosAsync();
         _pagina.SinRespuesta = llamada;
         _datos.Nombre = "Actualizado";
         await Minuto(vista);
@@ -97,7 +101,7 @@ public sealed class RefrescoListadosTenantTecTests : BunitContext
     [InlineData("puedeRefrescarListado")]
     public async Task La_desconexion_es_silenciosa_y_al_reconectar_se_reanuda_la_lectura(string llamada)
     {
-        var vista = PintarTodos();
+        var vista = await PintarTodosAsync();
         _pagina.Desconexion = llamada;
         await Minuto(vista);
         await Minuto(vista);
@@ -115,7 +119,7 @@ public sealed class RefrescoListadosTenantTecTests : BunitContext
     [InlineData("puedeRefrescarListado")]
     public async Task Salir_mientras_se_espera_a_JS_cancela_sin_error(string llamada)
     {
-        var vista = PintarTodos();
+        var vista = await PintarTodosAsync();
         _pagina.SinRespuesta = llamada;
         await Minuto(vista);
         _pagina.TokenPendiente.IsCancellationRequested.Should().BeFalse();
@@ -131,7 +135,7 @@ public sealed class RefrescoListadosTenantTecTests : BunitContext
     [InlineData(false)]
     public async Task Cada_minuto_solo_repinta_cambios_reales_y_se_recupera_del_fallo(bool credenciales)
     {
-        var vista = Montar(credenciales);
+        var vista = await MontarAsync(credenciales);
         var renders = vista.RenderCount;
         var anterior = vista.Markup;
         await Minuto(vista);
@@ -157,7 +161,7 @@ public sealed class RefrescoListadosTenantTecTests : BunitContext
     [InlineData(false, false)]
     public async Task La_denegacion_retira_los_datos_y_detiene_el_reloj(bool credenciales, bool excluido)
     {
-        var vista = Montar(credenciales);
+        var vista = await MontarAsync(credenciales);
         vista.Find("tbody").TextContent.Should().Contain("Inicial");
         vista.Find("[data-listado-refrescable][tabindex='-1']");
         if (credenciales)
@@ -190,10 +194,10 @@ public sealed class RefrescoListadosTenantTecTests : BunitContext
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void La_denegacion_inicial_explica_la_falta_de_acceso_sin_anunciar_una_retirada(bool credenciales)
+    public async Task La_denegacion_inicial_explica_la_falta_de_acceso_sin_anunciar_una_retirada(bool credenciales)
     {
         _datos.Fallo = new AccesoListadoDenegadoException();
-        var vista = Montar(credenciales);
+        var vista = await MontarAsync(credenciales);
         vista.Find(".contenedor-pagina").TextContent.Should().Contain("Tu usuario no puede ver esta página");
         vista.Find("[role=status]").TextContent.Should().BeEmpty();
     }
@@ -204,7 +208,7 @@ public sealed class RefrescoListadosTenantTecTests : BunitContext
     public async Task Un_encargo_excluido_desde_la_primera_carga_no_se_reintenta(bool credenciales)
     {
         _datos.Fallo = new ActoExcluidoDelEncargoException("Lectura");
-        var vista = Montar(credenciales);
+        var vista = await MontarAsync(credenciales);
         await Minuto(vista);
         _datos.Lecturas.Should().Be(1);
         vista.Find(".contenedor-pagina").TextContent.Should().Contain("Tu usuario no puede ver esta página");
@@ -222,7 +226,7 @@ public sealed class RefrescoListadosTenantTecTests : BunitContext
         _datos.Lecturas.Should().Be(2);
         _datos.Fallar = false;
         await Minuto(vista);
-        VerTodos(vista);
+        await VerTodosAsync(vista);
         vista.Find(".req-nombre").TextContent.Should().Be("Inicial");
     }
 
@@ -231,7 +235,7 @@ public sealed class RefrescoListadosTenantTecTests : BunitContext
     [InlineData(false)]
     public async Task Los_fallos_consecutivos_se_registran_una_vez_y_se_espacian_hasta_recuperarse(bool credenciales)
     {
-        var vista = Montar(credenciales);
+        var vista = await MontarAsync(credenciales);
         int Registros() => credenciales ? _registroCredenciales.Entradas.Count : _registro.Entradas.Count;
         _datos.Fallar = true;
         int[] intentos = [1, 2, 4, 8, 16];
@@ -256,7 +260,7 @@ public sealed class RefrescoListadosTenantTecTests : BunitContext
     [InlineData(false)]
     public async Task Una_excepcion_del_lector_no_es_una_desconexion_del_circuito(bool fecha)
     {
-        var vista = PintarTodos();
+        var vista = await PintarTodosAsync();
         _datos.Fallo = fecha ? new ArgumentOutOfRangeException() : new ObjectDisposedException("lector");
         _datos.Nombre = "Recuperado";
         await Minuto(vista);
@@ -271,7 +275,7 @@ public sealed class RefrescoListadosTenantTecTests : BunitContext
     {
         _datos.Entrega = EstadoEntregaTec.SinEntrega;
         _datos.Estado = EstadoRequerimientoTec.Guardado;
-        var vista = PintarTodos();
+        var vista = await PintarTodosAsync();
         _datos.Nombre = "Actualizado";
 
         await Minuto(vista);
@@ -283,7 +287,7 @@ public sealed class RefrescoListadosTenantTecTests : BunitContext
     [Fact]
     public async Task Una_entrega_indeterminada_descarta_el_refresco_entero_y_conserva_el_filtro()
     {
-        var vista = PintarTodos();
+        var vista = await PintarTodosAsync();
         await vista.Find("[data-estado=PendienteDeValidar]").ClickAsync(new MouseEventArgs());
         var anterior = vista.Markup;
         _datos.Entrega = EstadoEntregaTec.NoDisponible;
@@ -313,7 +317,7 @@ public sealed class RefrescoListadosTenantTecTests : BunitContext
         var cambios = false;
         if (motivo == "edicion")
             Render<AvisoCambiosSinGuardar>(p => p.Add(x => x.HayCambios, () => cambios));
-        var vista = Montar(credenciales);
+        var vista = await MontarAsync(credenciales);
         var lectura = _datos.DetenerSiguiente();
         _datos.Nombre = "Descartado";
         await Minuto(vista);
@@ -345,7 +349,7 @@ public sealed class RefrescoListadosTenantTecTests : BunitContext
     public async Task No_solapa_ni_la_carga_inicial_ni_la_periodica_y_al_salir_cancela_y_libera(bool credenciales)
     {
         var inicial = _datos.DetenerSiguiente();
-        var vista = Montar(credenciales);
+        var vista = await MontarAsync(credenciales);
         await Minuto(vista);
         _datos.Lecturas.Should().Be(1);
         await vista.InvokeAsync(inicial.SetResult);
@@ -371,7 +375,7 @@ public sealed class RefrescoListadosTenantTecTests : BunitContext
     [InlineData(false, true)]
     public async Task Si_cambia_el_tenant_propietario_durante_la_lectura_retira_las_filas_y_detiene_el_reloj(bool credenciales, bool falla)
     {
-        var vista = Montar(credenciales);
+        var vista = await MontarAsync(credenciales);
         var lectura = _datos.DetenerSiguiente();
         _datos.Nombre = "Descartado";
         await Minuto(vista);
@@ -393,7 +397,7 @@ public sealed class RefrescoListadosTenantTecTests : BunitContext
     [InlineData(false, 2)]
     public async Task Si_cambia_el_tenant_propietario_mientras_responde_el_navegador_retira_el_listado(bool credenciales, int comprobacion)
     {
-        var vista = Montar(credenciales);
+        var vista = await MontarAsync(credenciales);
         _datos.Nombre = "Descartado";
         _pagina.AlComprobar = numero =>
         {
@@ -410,7 +414,7 @@ public sealed class RefrescoListadosTenantTecTests : BunitContext
     public async Task Conserva_el_cliente_empresarial_el_buscador_y_el_estado_al_recibir_un_rechazo()
     {
         _datos.DosEmpresas = true;
-        var vista = PintarTodos();
+        var vista = await PintarTodosAsync();
         await FiltrarClienteAsync(vista, "Segunda");
         var buscador = vista.FindComponent<CampoTexto>().Instance;
         await vista.InvokeAsync(() => buscador.ValorChanged.InvokeAsync("Inicial"));
@@ -434,7 +438,7 @@ public sealed class RefrescoListadosTenantTecTests : BunitContext
         var anterior = new VersionDocumentoTec(Guid.NewGuid(), DateTimeOffset.UnixEpoch,
             EstadoRequerimientoTec.Rechazado, null, false, "Falta la firma", null);
         _datos.Historial = [anterior];
-        var vista = PintarTodos();
+        var vista = await PintarTodosAsync();
         await FiltrarClienteAsync(vista, "Segunda");
         var buscador = vista.FindComponent<CampoTexto>().Instance;
         await vista.InvokeAsync(() => buscador.ValorChanged.InvokeAsync("Otro"));
@@ -465,7 +469,7 @@ public sealed class RefrescoListadosTenantTecTests : BunitContext
         _datos.DosEmpresas = true;
         _datos.InvertirOrden = true;
         _datos.Nombre = "Zeta";
-        var vista = PintarTodos();
+        var vista = await PintarTodosAsync();
         var botones = vista.FindAll("[role=tab]").Select(t => t.Id).ToArray();
         vista.Find("[role=tab][aria-selected=true]").TextContent.Should().Contain("Todos");
 
@@ -482,7 +486,7 @@ public sealed class RefrescoListadosTenantTecTests : BunitContext
     public async Task Invertir_filas_con_el_mismo_nombre_y_sujeto_no_repinta_y_desempata_por_id()
     {
         _datos.Empate = true;
-        var vista = PintarTodos();
+        var vista = await PintarTodosAsync();
         var renders = vista.RenderCount;
         _datos.InvertirOrden = true;
         await Minuto(vista);
@@ -498,7 +502,7 @@ public sealed class RefrescoListadosTenantTecTests : BunitContext
     public async Task Conserva_el_filtro_de_empresa_o_centro_aunque_ya_no_haya_coincidencias(bool cambiaEmpresa)
     {
         _datos.DosEmpresas = true;
-        var vista = PintarTodos();
+        var vista = await PintarTodosAsync();
         await FiltrarClienteAsync(vista, "Segunda");
         var buscador = vista.FindComponent<CampoTexto>().Instance;
         await vista.InvokeAsync(() => buscador.ValorChanged.InvokeAsync("Otro"));
@@ -529,7 +533,7 @@ public sealed class RefrescoListadosTenantTecTests : BunitContext
     [Fact]
     public async Task Al_desaparecer_todos_los_requerimientos_muestra_el_listado_vacio_y_conserva_la_busqueda()
     {
-        var vista = PintarTodos();
+        var vista = await PintarTodosAsync();
         var buscador = vista.FindComponent<CampoTexto>().Instance;
         await vista.InvokeAsync(() => buscador.ValorChanged.InvokeAsync("Otro"));
 
@@ -548,7 +552,7 @@ public sealed class RefrescoListadosTenantTecTests : BunitContext
     public async Task Si_desaparece_el_Cliente_empresarial_filtrado_ningun_filtro_se_quita_solo()
     {
         _datos.DosEmpresas = true;
-        var vista = PintarTodos();
+        var vista = await PintarTodosAsync();
         await FiltrarClienteAsync(vista, "Segunda");
         var buscador = vista.FindComponent<CampoTexto>().Instance;
         await vista.InvokeAsync(() => buscador.ValorChanged.InvokeAsync("Otro"));

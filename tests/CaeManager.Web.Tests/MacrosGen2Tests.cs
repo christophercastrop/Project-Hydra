@@ -577,7 +577,7 @@ public class MacrosGen2Tests : BunitContext
         var navegacion = Services.GetRequiredService<NavigationManager>();
         await EditarFila(cut, "Acuse de recibo");
 
-        cut.FindAll(".drawer-panel button.drawer-cerrar").Single().Click();
+        await cut.FindAll(".drawer-panel button.drawer-cerrar").Single().ClickAsync();
         cut.FindAll(".drawer-panel").Should().BeEmpty("sin cambios, la X cierra sin preguntar");
 
         await EditarFila(cut, "Acuse de recibo");

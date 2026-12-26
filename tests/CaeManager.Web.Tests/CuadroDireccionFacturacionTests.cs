@@ -42,15 +42,15 @@ public partial class CuadroDireccionTests
             [new CentrosNuevosPorClienteTotalDto("Papelera del Jalón S.A.", 2)], 0);
     }
 
-    private IRenderedComponent<CuadroDireccionPagina> PintarFacturacion(
-        FacturacionOperadorCaeDto facturacion, string rol, out MediatorFalso mediador, ExtranjerosDelMesDto? extranjeros = null,
+    private async Task<(IRenderedComponent<CuadroDireccionPagina> Cut, MediatorFalso Mediador)> PintarFacturacionAsync(
+        FacturacionOperadorCaeDto facturacion, string rol, ExtranjerosDelMesDto? extranjeros = null,
         Func<ObtenerExtranjerosDeEmpresasGestionadasDelMesQuery, Task<ExtranjerosDelMesDto>>? extranjerosGestionadosAsync = null)
     {
-        var cut = Pintar(Cuadro(EstadoCifraMensual.Parcial), rol, out mediador, facturacion: facturacion, extranjeros: extranjeros,
+        var cut = Pintar(Cuadro(EstadoCifraMensual.Parcial), rol, out var mediador, facturacion: facturacion, extranjeros: extranjeros,
             extranjerosGestionadosAsync: extranjerosGestionadosAsync);
-        IrA(cut, "Facturación");
+        await IrAAsync(cut, "Facturación");
         cut.WaitForAssertion(() => cut.Find("[data-facturacion=operador] [data-fact-kpi=cuota]"));
-        return cut;
+        return (cut, mediador);
     }
 
     [Fact]
@@ -116,7 +116,7 @@ public partial class CuadroDireccionTests
     }
 
     [Fact]
-    public void Cambiar_de_mes_con_el_detalle_cargando_descarta_la_respuesta_vieja_y_carga_la_del_mes_nuevo()
+    public async Task Cambiar_de_mes_con_el_detalle_cargando_descarta_la_respuesta_vieja_y_carga_la_del_mes_nuevo()
     {
         var hoy = DiaDeNegocio.Hoy();
         var anterior = hoy.AddMonths(-1);
@@ -137,12 +137,13 @@ public partial class CuadroDireccionTests
 
         var cut = Render<CaeManager.Web.Features.CuadroDireccion.Components.FacturacionOperador>(ps => ps
             .Add(p => p.Anyo, anterior.Year).Add(p => p.Mes, anterior.Month).Add(p => p.NombreMes, "mes anterior"));
-        cut.WaitForElement($"[data-tabla=facturacion-empresas] tr[data-empresa='{TenantA}'] .fact-enlace").Click();
+        var primeraAccion = cut.WaitForElement($"[data-tabla=facturacion-empresas] tr[data-empresa='{TenantA}'] .fact-enlace").ClickAsync();
         cut.WaitForAssertion(() => falso.ExtranjerosGestionadosPedidos.Should().ContainSingle());
 
         // El mes cambia mientras el detalle del anterior sigue cargando; luego llega tarde la respuesta del mes viejo.
         cut.Render(ps => ps.Add(p => p.Anyo, hoy.Year).Add(p => p.Mes, hoy.Month).Add(p => p.NombreMes, "este mes"));
         viejo.SetResult(Dto(anterior, "Trabajador del mes viejo"));
+        await primeraAccion;
 
         cut.WaitForAssertion(() => cut.Find("[data-tabla=extranjeros-empresa]").TextContent.Should().Contain("Trabajadora del mes nuevo"));
         cut.Find("[data-tabla=extranjeros-empresa]").TextContent.Should().NotContain("Trabajador del mes viejo");
@@ -158,9 +159,9 @@ public partial class CuadroDireccionTests
     }
 
     [Fact]
-    public void La_pestana_Facturacion_usa_los_textos_de_la_maqueta_del_20_10_en_totales_formulas_y_columna_de_Gestor_CAE()
+    public async Task La_pestana_Facturacion_usa_los_textos_de_la_maqueta_del_20_10_en_totales_formulas_y_columna_de_Gestor_CAE()
     {
-        var cut = PintarFacturacion(Facturacion(), Roles.DireccionCae, out _);
+        var (cut, _) = await PintarFacturacionAsync(Facturacion(), Roles.DireccionCae);
 
         cut.Find("[data-tabla=facturacion-empresas] tfoot th[scope=row]").TextContent.Trim().Should().Be("Total");
         var formulas = cut.Find("[data-fact=como-se-calcula] dl").TextContent;
@@ -170,11 +171,11 @@ public partial class CuadroDireccionTests
     }
 
     [Fact]
-    public void La_pestana_Facturacion_dice_cuantas_empresas_no_alcanza_quien_mira_con_la_explicacion_en_el_titulo()
+    public async Task La_pestana_Facturacion_dice_cuantas_empresas_no_alcanza_quien_mira_con_la_explicacion_en_el_titulo()
     {
         var parcial = Facturacion() with { TenantsSinAlcanceCompleto = 2 };
 
-        var cut = PintarFacturacion(parcial, Roles.DireccionCae, out _);
+        var (cut, _) = await PintarFacturacionAsync(parcial, Roles.DireccionCae);
 
         var aviso = cut.Find("[data-facturacion=operador] [data-fact=sin-alcance]");
         aviso.TextContent.Trim().Should().Be("Faltan 2 empresas que no alcanzas por completo");
@@ -182,18 +183,18 @@ public partial class CuadroDireccionTests
     }
 
     [Fact]
-    public void La_pestana_Facturacion_dice_en_singular_que_falta_una_empresa()
+    public async Task La_pestana_Facturacion_dice_en_singular_que_falta_una_empresa()
     {
-        var cut = PintarFacturacion(Facturacion() with { TenantsSinAlcanceCompleto = 1 }, Roles.DireccionCae, out _);
+        var (cut, _) = await PintarFacturacionAsync(Facturacion() with { TenantsSinAlcanceCompleto = 1 }, Roles.DireccionCae);
 
         cut.Find("[data-facturacion=operador] [data-fact=sin-alcance]").TextContent.Trim()
             .Should().Be("Falta 1 empresa que no alcanzas por completo");
     }
 
     [Fact]
-    public void La_pestana_Facturacion_pinta_cinco_KPI_y_la_cuota_por_Empresa_gestionada()
+    public async Task La_pestana_Facturacion_pinta_cinco_KPI_y_la_cuota_por_Empresa_gestionada()
     {
-        var cut = PintarFacturacion(Facturacion(), Roles.DireccionCae, out _);
+        var (cut, _) = await PintarFacturacionAsync(Facturacion(), Roles.DireccionCae);
 
         cut.FindAll("[data-facturacion=operador] .fact-kpi").Select(k => k.GetAttribute("data-fact-kpi"))
             .Should().Equal("cuota", "extranjeros", "centros", "obras", "ingreso");
@@ -206,9 +207,9 @@ public partial class CuadroDireccionTests
     }
 
     [Fact]
-    public void Una_Empresa_sin_tarifa_cuenta_sus_unidades_pero_no_enseña_ni_cero_euros()
+    public async Task Una_Empresa_sin_tarifa_cuenta_sus_unidades_pero_no_enseña_ni_cero_euros()
     {
-        var cut = PintarFacturacion(Facturacion(), Roles.DireccionCae, out _);
+        var (cut, _) = await PintarFacturacionAsync(Facturacion(), Roles.DireccionCae);
 
         var fila = cut.Find($"[data-tabla=facturacion-empresas] tr[data-empresa='{TenantB}']");
         fila.TextContent.Should().Contain("Sin tarifa").And.Contain("Fijar tarifa").And.Contain("3");
@@ -216,18 +217,18 @@ public partial class CuadroDireccionTests
     }
 
     [Fact]
-    public void Los_Centros_nuevos_se_desglosan_por_Cliente_empresarial_y_el_calculo_se_explica()
+    public async Task Los_Centros_nuevos_se_desglosan_por_Cliente_empresarial_y_el_calculo_se_explica()
     {
-        var cut = PintarFacturacion(Facturacion(), Roles.DireccionCae, out _);
+        var (cut, _) = await PintarFacturacionAsync(Facturacion(), Roles.DireccionCae);
 
         cut.Find("[data-fact=crecimiento]").TextContent.Should().Contain("Papelera del Jalón S.A.").And.Contain("El Cliente nuevo no se cobra");
         cut.Find("[data-fact=como-se-calcula]").TextContent.Should().Contain("nunca por persona");
     }
 
     [Fact]
-    public void Quien_no_gestiona_las_tarifas_ve_las_unidades_pero_ni_importes_ni_botones_de_tarifas()
+    public async Task Quien_no_gestiona_las_tarifas_ve_las_unidades_pero_ni_importes_ni_botones_de_tarifas()
     {
-        var cut = PintarFacturacion(Facturacion(puedeFijar: false), Roles.CoordinadorCae, out _);
+        var (cut, _) = await PintarFacturacionAsync(Facturacion(puedeFijar: false), Roles.CoordinadorCae);
 
         const string Aviso = "Los importes los ven Dirección CAE y Administrador de la organización";
         cut.Find("[data-fact-kpi=cuota] b").TextContent.Trim().Should().Be(Aviso, "es una regla de rol, no un dato que falte");
@@ -241,7 +242,7 @@ public partial class CuadroDireccionTests
     }
 
     [Fact]
-    public void El_detalle_de_una_Empresa_lista_sus_extranjeros_y_exporta_solo_los_suyos()
+    public async Task El_detalle_de_una_Empresa_lista_sus_extranjeros_y_exporta_solo_los_suyos()
     {
         var hoy = DiaDeNegocio.Hoy();
         var extranjeros = new ExtranjerosDelMesDto(
@@ -252,9 +253,9 @@ public partial class CuadroDireccionTests
                 new FilaExtranjeroDelMesDto(TenantB, "Montajes Ebro S.L.", new DateOnly(hoy.Year, hoy.Month, 2), null, "Montajes Ebro S.L.", null, "Berriz", "Taller Berriz",
                     new DateOnly(hoy.Year, hoy.Month, 3), new DateOnly(hoy.Year, hoy.Month, 6), "Otra Persona", "Pasaporte MA1", null, Guid.NewGuid()),
             ], 0);
-        var cut = PintarFacturacion(Facturacion(), Roles.DireccionCae, out _, extranjeros);
+        var (cut, _) = await PintarFacturacionAsync(Facturacion(), Roles.DireccionCae, extranjeros);
 
-        cut.Find($"[data-tabla=facturacion-empresas] tr[data-empresa='{TenantA}'] .fact-enlace").Click();
+        await cut.Find($"[data-tabla=facturacion-empresas] tr[data-empresa='{TenantA}'] .fact-enlace").ClickAsync();
 
         cut.WaitForAssertion(() => cut.Find("[data-tabla=extranjeros-empresa]"));
         var texto = cut.Find("[data-tabla=extranjeros-empresa]").TextContent;
@@ -263,16 +264,16 @@ public partial class CuadroDireccionTests
     }
 
     [Fact]
-    public void Tarifas_abre_el_drawer_con_la_tarifa_vigente_y_Guardar_fija_solo_lo_que_cambio()
+    public async Task Tarifas_abre_el_drawer_con_la_tarifa_vigente_y_Guardar_fija_solo_lo_que_cambio()
     {
-        var cut = PintarFacturacion(Facturacion(), Roles.DireccionCae, out var mediador);
+        var (cut, mediador) = await PintarFacturacionAsync(Facturacion(), Roles.DireccionCae);
 
-        cut.Find($"[data-tabla=facturacion-empresas] tr[data-empresa='{TenantA}'] .fact-tarifas").Click();
+        await cut.Find($"[data-tabla=facturacion-empresas] tr[data-empresa='{TenantA}'] .fact-tarifas").ClickAsync();
 
         var precio = cut.WaitForElement("[data-concepto=Extranjero] input[type=number]");
         precio.GetAttribute("value").Should().Be("40");
-        precio.Change("45");
-        cut.FindAll("button").First(b => b.TextContent.Contains("Guardar tarifas")).Click();
+        await precio.ChangeAsync("45");
+        await cut.FindAll("button").First(b => b.TextContent.Contains("Guardar tarifas")).ClickAsync();
 
         cut.WaitForAssertion(() => mediador.TarifasFijadas.Should().NotBeEmpty());
         var fijada = mediador.TarifasFijadas.Should().ContainSingle().Subject;
@@ -281,21 +282,21 @@ public partial class CuadroDireccionTests
         fijada.Conceptos.Should().Equal(new ConceptoDeTarifaOperadorCae(ConceptoTarifaOperadorCae.VisitaTrabajadorExtranjero, 45m, true));
     }
 
-    private IRenderedComponent<CuadroDireccionPagina> AbrirTarifas(Guid empresa, out MediatorFalso mediador)
+    private async Task<(IRenderedComponent<CuadroDireccionPagina> Cut, MediatorFalso Mediador)> AbrirTarifasAsync(Guid empresa)
     {
-        var cut = PintarFacturacion(Facturacion(), Roles.DireccionCae, out mediador);
-        cut.Find($"[data-tabla=facturacion-empresas] tr[data-empresa='{empresa}'] {(empresa == TenantA ? ".fact-tarifas" : ".fact-enlace-peq")}").Click();
+        var (cut, mediador) = await PintarFacturacionAsync(Facturacion(), Roles.DireccionCae);
+        await cut.Find($"[data-tabla=facturacion-empresas] tr[data-empresa='{empresa}'] {(empresa == TenantA ? ".fact-tarifas" : ".fact-enlace-peq")}").ClickAsync();
         cut.WaitForElement("[data-concepto=Extranjero] input[type=number]");
-        return cut;
+        return (cut, mediador);
     }
 
-    private static void GuardarTarifas(IRenderedComponent<CuadroDireccionPagina> cut) =>
-        cut.FindAll("button").First(b => b.TextContent.Contains("Guardar tarifas")).Click();
+    private static async Task GuardarTarifasAsync(IRenderedComponent<CuadroDireccionPagina> cut) =>
+        await cut.FindAll("button").First(b => b.TextContent.Contains("Guardar tarifas")).ClickAsync();
 
     [Fact]
-    public void El_drawer_dice_desde_cuando_vale_la_tarifa_y_que_conserva_un_mes_cerrado()
+    public async Task El_drawer_dice_desde_cuando_vale_la_tarifa_y_que_conserva_un_mes_cerrado()
     {
-        var pie = AbrirTarifas(TenantA, out _).FindAll("p.tarifas-nota").Last().TextContent;
+        var pie = (await AbrirTarifasAsync(TenantA)).Cut.FindAll("p.tarifas-nota").Last().TextContent;
 
         pie.Should().Contain("los meses sin cifras guardadas, el actual incluido, se calculan con la tarifa en vigor")
             .And.Contain("Los meses con cifras guardadas conservan su tarifa, sus Centros y sus Obras")
@@ -305,14 +306,14 @@ public partial class CuadroDireccionTests
     }
 
     [Fact]
-    public void Las_tarifas_de_una_Empresa_viajan_en_un_solo_comando()
+    public async Task Las_tarifas_de_una_Empresa_viajan_en_un_solo_comando()
     {
-        var cut = AbrirTarifas(TenantB, out var mediador);
-        cut.Find("[data-concepto=Extranjero] input[type=number]").Change("40");
-        cut.Find("[data-concepto=Centro] input[role=switch]").Change(true);
-        cut.Find("[data-concepto=Centro] input[type=number]").Change("25");
+        var (cut, mediador) = await AbrirTarifasAsync(TenantB);
+        await cut.Find("[data-concepto=Extranjero] input[type=number]").ChangeAsync("40");
+        await cut.Find("[data-concepto=Centro] input[role=switch]").ChangeAsync(true);
+        await cut.Find("[data-concepto=Centro] input[type=number]").ChangeAsync("25");
 
-        GuardarTarifas(cut);
+        await GuardarTarifasAsync(cut);
 
         cut.WaitForAssertion(() => mediador.TarifasFijadas.Should().ContainSingle()
             .Which.Conceptos.Should().Equal(
@@ -325,17 +326,17 @@ public partial class CuadroDireccionTests
     [InlineData("-5")]
     [InlineData("1.234")]
     [InlineData("")]
-    public void El_precio_no_valido_de_un_concepto_apagado_no_se_envia_y_se_conserva_el_vigente(string escrito)
+    public async Task El_precio_no_valido_de_un_concepto_apagado_no_se_envia_y_se_conserva_el_vigente(string escrito)
     {
-        var cut = AbrirTarifas(TenantA, out var mediador);
-        cut.Find("[data-concepto=Extranjero] input[type=number]").Change(escrito);
-        cut.Find("[data-concepto=Extranjero] input[role=switch]").Change(false);
+        var (cut, mediador) = await AbrirTarifasAsync(TenantA);
+        await cut.Find("[data-concepto=Extranjero] input[type=number]").ChangeAsync(escrito);
+        await cut.Find("[data-concepto=Extranjero] input[role=switch]").ChangeAsync(false);
         // Centros no tenía tarifa: con el precio ilegible y apagado no se crea ninguna.
-        cut.Find("[data-concepto=Centro] input[role=switch]").Change(true);
-        cut.Find("[data-concepto=Centro] input[type=number]").Change(escrito);
-        cut.Find("[data-concepto=Centro] input[role=switch]").Change(false);
+        await cut.Find("[data-concepto=Centro] input[role=switch]").ChangeAsync(true);
+        await cut.Find("[data-concepto=Centro] input[type=number]").ChangeAsync(escrito);
+        await cut.Find("[data-concepto=Centro] input[role=switch]").ChangeAsync(false);
 
-        GuardarTarifas(cut);
+        await GuardarTarifasAsync(cut);
 
         cut.WaitForAssertion(() => mediador.TarifasFijadas.Should().ContainSingle()
             .Which.Conceptos.Should().Equal(
@@ -343,22 +344,22 @@ public partial class CuadroDireccionTests
     }
 
     [Fact]
-    public void Si_guardar_las_tarifas_falla_el_drawer_dice_por_que_y_sigue_abierto()
+    public async Task Si_guardar_las_tarifas_falla_el_drawer_dice_por_que_y_sigue_abierto()
     {
-        var cut = AbrirTarifas(TenantA, out var mediador);
-        cut.Find("[data-concepto=Extranjero] input[type=number]").Change("45");
+        var (cut, mediador) = await AbrirTarifasAsync(TenantA);
+        await cut.Find("[data-concepto=Extranjero] input[type=number]").ChangeAsync("45");
 
         mediador.AlFijarTarifas = _ => Result.Fallo(AutorizacionTarifasOperadorCae.EmpresaNoGestionada);
-        GuardarTarifas(cut);
+        await GuardarTarifasAsync(cut);
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("Tu organización no gestiona hoy a esta empresa"));
 
         mediador.AlFijarTarifas = _ => throw new FluentValidation.ValidationException(
             [new FluentValidation.Results.ValidationFailure("PrecioUnitario", "El precio lleva como mucho dos decimales.")]);
-        GuardarTarifas(cut);
+        await GuardarTarifasAsync(cut);
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("El precio lleva como mucho dos decimales."));
 
         mediador.AlFijarTarifas = _ => throw new InvalidOperationException("detalle interno");
-        GuardarTarifas(cut);
+        await GuardarTarifasAsync(cut);
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("No pudimos guardar las tarifas. Vuelve a intentarlo."));
         cut.Markup.Should().NotContain("detalle interno");
         cut.Find("[data-concepto=Extranjero] input[type=number]").GetAttribute("value").Should().Be("45", "lo escrito no se pierde");

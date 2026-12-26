@@ -36,7 +36,7 @@ public sealed class SubirDocumentoTenantTecFechasTests : BunitContext
         return cut;
     }
 
-    private static void Escribir(IRenderedComponent<SubirDocumento> cut, int campo, string texto) => cut.FindAll(Campos)[campo].Input(texto);
+    private static async Task EscribirAsync(IRenderedComponent<SubirDocumento> cut, int campo, string texto) => await cut.FindAll(Campos)[campo].InputAsync(texto);
 
     private static AngleSharp.Dom.IElement Subir(IRenderedComponent<SubirDocumento> cut) =>
         cut.FindAll("[role=dialog] button").Single(b => b.TextContent.Trim() == "Subir documento");
@@ -55,14 +55,14 @@ public sealed class SubirDocumentoTenantTecFechasTests : BunitContext
     }
 
     [Fact]
-    public void Las_fechas_escritas_viajan_en_la_solicitud()
+    public async Task Las_fechas_escritas_viajan_en_la_solicitud()
     {
         var cut = Abrir();
-        Escribir(cut, 0, "02/01/2024");
-        Escribir(cut, 1, "02/01/2099");
+        await EscribirAsync(cut, 0, "02/01/2024");
+        await EscribirAsync(cut, 1, "02/01/2099");
 
         cut.Find("[role=dialog]").TextContent.Should().Contain("Vencimiento: 02/01/2099.");
-        Subir(cut).Click();
+        await Subir(cut).ClickAsync();
 
         _subida.Recibida!.Emision.Should().Be(new DateOnly(2024, 1, 2));
         _subida.Recibida.Vencimiento.Should().Be(new DateOnly(2099, 1, 2));
@@ -73,49 +73,49 @@ public sealed class SubirDocumentoTenantTecFechasTests : BunitContext
     [InlineData("31/02/2026")]
     [InlineData("mañana")]
     [InlineData("")]
-    public void Una_emision_que_deja_de_ser_una_fecha_queda_vacia_y_no_deja_subir_con_la_anterior(string texto)
+    public async Task Una_emision_que_deja_de_ser_una_fecha_queda_vacia_y_no_deja_subir_con_la_anterior(string texto)
     {
         var cut = Abrir();
-        Escribir(cut, 0, "02/01/2024");
+        await EscribirAsync(cut, 0, "02/01/2024");
         Subir(cut).HasAttribute("disabled").Should().BeFalse("control: con la fecha entera se puede subir");
 
-        Escribir(cut, 0, texto);
+        await EscribirAsync(cut, 0, texto);
 
         Subir(cut).HasAttribute("disabled").Should().BeTrue();
         Subir(cut).GetAttribute("title").Should().Be(FaltaEmision);
-        Subir(cut).Click();
+        await Subir(cut).ClickAsync();
         _subida.Recibida.Should().BeNull();
     }
 
     [Fact]
-    public void Un_vencimiento_a_medias_no_se_envia_como_sin_vencimiento()
+    public async Task Un_vencimiento_a_medias_no_se_envia_como_sin_vencimiento()
     {
         var cut = Abrir();
-        Escribir(cut, 0, "02/01/2024");
-        Escribir(cut, 1, "02/01/2099");
+        await EscribirAsync(cut, 0, "02/01/2024");
+        await EscribirAsync(cut, 1, "02/01/2099");
 
-        Escribir(cut, 1, "15/03");
+        await EscribirAsync(cut, 1, "15/03");
 
         Subir(cut).HasAttribute("disabled").Should().BeTrue();
         Subir(cut).GetAttribute("title").Should().StartWith(FechaNoValida);
         cut.Find(".sub-comprobaciones").TextContent.Should().Contain(FechaNoValida).And.NotContain("Vencimiento: ");
-        Subir(cut).Click();
+        await Subir(cut).ClickAsync();
         _subida.Recibida.Should().BeNull();
 
-        Escribir(cut, 1, "");
+        await EscribirAsync(cut, 1, "");
 
         cut.Find(".sub-comprobaciones").TextContent.Should().NotContain(FechaNoValida);
-        Subir(cut).Click();
+        await Subir(cut).ClickAsync();
         _subida.Recibida!.Vencimiento.Should().BeNull("vaciado a propósito es «sin vencimiento»");
     }
 
     [Fact]
-    public void Un_vencimiento_anterior_a_la_emision_se_avisa_junto_a_su_campo_con_las_dos_fechas()
+    public async Task Un_vencimiento_anterior_a_la_emision_se_avisa_junto_a_su_campo_con_las_dos_fechas()
     {
         const string Aviso = "La fecha de vencimiento (01/01/2024) es anterior a la de emisión (02/01/2024). Corrige las fechas.";
         var cut = Abrir();
-        Escribir(cut, 0, "02/01/2024");
-        Escribir(cut, 1, "01/01/2024");
+        await EscribirAsync(cut, 0, "02/01/2024");
+        await EscribirAsync(cut, 1, "01/01/2024");
 
         cut.FindAll(".sub-campos .campo-mensaje-error").Should().ContainSingle().Which.TextContent.Should().Be(Aviso);
         cut.FindAll(Campos)[1].GetAttribute("aria-invalid").Should().Be("true");
@@ -124,18 +124,18 @@ public sealed class SubirDocumentoTenantTecFechasTests : BunitContext
         Subir(cut).GetAttribute("title").Should().Be(Aviso);
         cut.Find(".sub-comprobaciones").TextContent.Should().NotContain("ya está caducado");
 
-        Escribir(cut, 1, "02/01/2099");
+        await EscribirAsync(cut, 1, "02/01/2099");
 
         cut.FindAll(".sub-campos .campo-mensaje-error").Should().BeEmpty();
         Subir(cut).HasAttribute("disabled").Should().BeFalse("corregida la fecha se puede subir");
     }
 
     [Fact]
-    public void Un_vencimiento_igual_a_la_emision_pero_ya_pasado_no_se_avisa_como_anterior_a_ella()
+    public async Task Un_vencimiento_igual_a_la_emision_pero_ya_pasado_no_se_avisa_como_anterior_a_ella()
     {
         var cut = Abrir();
-        Escribir(cut, 0, "02/01/2024");
-        Escribir(cut, 1, "02/01/2024");
+        await EscribirAsync(cut, 0, "02/01/2024");
+        await EscribirAsync(cut, 1, "02/01/2024");
 
         cut.FindAll(".sub-campos .campo-mensaje-error").Should().BeEmpty();
         cut.Find(".sub-comprobaciones").TextContent.Should().Contain("el documento ya está caducado");
@@ -144,12 +144,12 @@ public sealed class SubirDocumentoTenantTecFechasTests : BunitContext
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void La_marca_de_una_fecha_a_medias_no_pasa_al_formulario_siguiente(bool otroRequerimiento)
+    public async Task La_marca_de_una_fecha_a_medias_no_pasa_al_formulario_siguiente(bool otroRequerimiento)
     {
         var id = Guid.NewGuid();
         var cut = Render<SubirDocumento>(p => p.Add(x => x.Requerimiento, Requerimiento(id)).Add(x => x.Visible, true));
-        Escribir(cut, 0, "15/03");
-        Escribir(cut, 1, "15/03");
+        await EscribirAsync(cut, 0, "15/03");
+        await EscribirAsync(cut, 1, "15/03");
 
         if (otroRequerimiento)
         {
@@ -157,7 +157,7 @@ public sealed class SubirDocumentoTenantTecFechasTests : BunitContext
         }
         else
         {
-            cut.Find(".drawer-cerrar").Click();
+            await cut.Find(".drawer-cerrar").ClickAsync();
             cut.Render(p => p.Add(x => x.Visible, false));
             cut.Render(p => p.Add(x => x.Visible, true));
         }

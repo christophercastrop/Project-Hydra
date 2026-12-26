@@ -79,7 +79,7 @@ public class AlertasVacioPorFiltroTests : BunitContext
         new DateOnly(2026, 10, 1), estado, ArchivoUrl: null, CentroNombre: "Centro Zorrotzaurre");
 
     /// <param name="estado">Valor del filtro que llega por la URL (?Estado=).</param>
-    private IRenderedComponent<Features.Alertas.Pages.Alertas> Renderizar(
+    private async Task<IRenderedComponent<Features.Alertas.Pages.Alertas>> RenderizarAsync(
         string? estado = null, params AlertaDto[] alertas)
     {
         Services.AddScoped<IMediator>(_ => new MediatorConAlertas(alertas) { AlcanceCero = _alcanceCero });
@@ -90,37 +90,37 @@ public class AlertasVacioPorFiltroTests : BunitContext
             .NavigateTo(estado is null ? "alertas" : "alertas?Estado=" + Uri.EscapeDataString(estado));
 
         var cut = Render<Features.Alertas.Pages.Alertas>();
-        AbrirGrupos(cut);
+        await AbrirGruposAsync(cut);
         return cut;
     }
 
     /// <summary>Los bloques llegan plegados: se despliegan para leer sus filas.</summary>
-    private static void AbrirGrupos(IRenderedComponent<Features.Alertas.Pages.Alertas> cut)
+    private static async Task AbrirGruposAsync(IRenderedComponent<Features.Alertas.Pages.Alertas> cut)
     {
         // Cada pulsación repinta: se vuelve a buscar la cabecera en vez de reutilizar elementos viejos.
         for (var i = 0; i < cut.FindAll(".alertas-grupo-cabecera").Count; i++)
-            cut.FindAll(".alertas-grupo-cabecera")[i].Click();
+            await cut.FindAll(".alertas-grupo-cabecera")[i].ClickAsync();
     }
 
     [Fact]
-    public void La_alerta_de_Empresa_muestra_su_sujeto_y_abre_el_documento()
+    public async Task La_alerta_de_Empresa_muestra_su_sujeto_y_abre_el_documento()
     {
         var documentoId = Guid.NewGuid();
         var alerta = new AlertaDto(documentoId, null, "Empresa Norte", Guid.NewGuid(), "Seguro",
             DateOnly.FromDateTime(DateTime.Today).AddDays(-1), EstadoDocumento.Vencido, null, null,
             EmpresaId: Guid.NewGuid(), EmpresaNombre: "Empresa Norte");
-        var cut = Renderizar(null, alerta);
+        var cut = await RenderizarAsync(null, alerta);
 
         cut.Find(".tabla-datos").TextContent.Should().Contain("Empresa Norte").And.Contain("Trabajador / Empresa");
-        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Gestionar").Click();
+        await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Gestionar").ClickAsync();
 
         Services.GetRequiredService<NavigationManager>().Uri.Should().Contain($"documentoId={documentoId}");
     }
 
     [Fact]
-    public void Con_vencidos_a_la_vista_filtrar_por_proximo_no_dice_que_todo_esta_vigente()
+    public async Task Con_vencidos_a_la_vista_filtrar_por_proximo_no_dice_que_todo_esta_vigente()
     {
-        var cut = Renderizar(estado: nameof(EstadoDocumento.Proximo),
+        var cut = await RenderizarAsync(estado: nameof(EstadoDocumento.Proximo),
             Alerta(EstadoDocumento.Vencido), Alerta(EstadoDocumento.Vencido));
 
         cut.Markup.Should().Contain("Ninguna alerta con este estado");
@@ -137,9 +137,9 @@ public class AlertasVacioPorFiltroTests : BunitContext
     /// real, no una aproximación.
     /// </summary>
     [Fact]
-    public void La_copia_dice_cuantas_hay_en_otros_estados_porque_aqui_si_se_sabe()
+    public async Task La_copia_dice_cuantas_hay_en_otros_estados_porque_aqui_si_se_sabe()
     {
-        var cut = Renderizar(estado: nameof(EstadoDocumento.Proximo),
+        var cut = await RenderizarAsync(estado: nameof(EstadoDocumento.Proximo),
             Alerta(EstadoDocumento.Vencido), Alerta(EstadoDocumento.Faltante), Alerta(EstadoDocumento.Urgente));
 
         cut.Markup.Should().Contain("Ninguna alerta con este estado", "es la barrera de este caso");
@@ -147,9 +147,9 @@ public class AlertasVacioPorFiltroTests : BunitContext
     }
 
     [Fact]
-    public void Sin_ninguna_alerta_y_con_filtro_puesto_no_se_promete_un_recuento_de_cero()
+    public async Task Sin_ninguna_alerta_y_con_filtro_puesto_no_se_promete_un_recuento_de_cero()
     {
-        var cut = Renderizar(estado: nameof(EstadoDocumento.Proximo));
+        var cut = await RenderizarAsync(estado: nameof(EstadoDocumento.Proximo));
 
         // Sin ninguna alerta en absoluto, "sin alertas" es cierto y es
         // además la buena noticia que el usuario quiere leer. Decir "ninguna
@@ -161,9 +161,9 @@ public class AlertasVacioPorFiltroTests : BunitContext
     }
 
     [Fact]
-    public void Sin_filtro_y_sin_alertas_sigue_dando_la_buena_noticia()
+    public async Task Sin_filtro_y_sin_alertas_sigue_dando_la_buena_noticia()
     {
-        var cut = Renderizar();
+        var cut = await RenderizarAsync();
 
         cut.Markup.Should().Contain("Sin alertas");
         cut.Markup.Should().Contain("Todo lo que piden tus Centros está en regla.");
@@ -171,22 +171,22 @@ public class AlertasVacioPorFiltroTests : BunitContext
     }
 
     [Fact]
-    public void Quitar_el_filtro_devuelve_la_lista_completa()
+    public async Task Quitar_el_filtro_devuelve_la_lista_completa()
     {
-        var cut = Renderizar(estado: nameof(EstadoDocumento.Proximo), Alerta(EstadoDocumento.Vencido));
+        var cut = await RenderizarAsync(estado: nameof(EstadoDocumento.Proximo), Alerta(EstadoDocumento.Vencido));
         cut.Markup.Should().Contain("Ninguna alerta con este estado", "es el punto de partida de este caso");
 
-        cut.Find(".estado-vacio button").Click();
-        AbrirGrupos(cut);
+        await cut.Find(".estado-vacio button").ClickAsync();
+        await AbrirGruposAsync(cut);
 
         cut.Markup.Should().NotContain("Ninguna alerta con este estado");
         cut.Find("table.tabla-datos").TextContent.Should().Contain("Reconocimiento médico");
     }
 
     [Fact]
-    public void Con_alertas_del_estado_filtrado_no_se_pinta_ningun_estado_vacio()
+    public async Task Con_alertas_del_estado_filtrado_no_se_pinta_ningun_estado_vacio()
     {
-        var cut = Renderizar(estado: nameof(EstadoDocumento.Vencido), Alerta(EstadoDocumento.Vencido));
+        var cut = await RenderizarAsync(estado: nameof(EstadoDocumento.Vencido), Alerta(EstadoDocumento.Vencido));
 
         cut.Markup.Should().NotContain("Ninguna alerta con este estado");
         cut.Markup.Should().NotContain("Sin alertas");
@@ -199,11 +199,11 @@ public class AlertasVacioPorFiltroTests : BunitContext
     private bool _alcanceCero;
 
     [Fact]
-    public void Con_alcance_cero_y_sin_registros_dice_que_falta_la_Asignacion_de_Cartera()
+    public async Task Con_alcance_cero_y_sin_registros_dice_que_falta_la_Asignacion_de_Cartera()
     {
         _alcanceCero = true;
 
-        var cut = Renderizar();
+        var cut = await RenderizarAsync();
 
         cut.Find("[data-estado=sin-asignacion-cartera]").TextContent
             .Should().Contain("No tienes empresas asignadas").And.Contain("Coordinador CAE");
@@ -211,11 +211,11 @@ public class AlertasVacioPorFiltroTests : BunitContext
     }
 
     [Fact]
-    public void Con_alcance_y_sin_registros_el_vacio_no_cambia()
+    public async Task Con_alcance_y_sin_registros_el_vacio_no_cambia()
     {
         _alcanceCero = false;
 
-        var cut = Renderizar();
+        var cut = await RenderizarAsync();
 
         cut.Markup.Should().Contain("Sin alertas");
         cut.FindAll("[data-estado=sin-asignacion-cartera]").Should().BeEmpty();

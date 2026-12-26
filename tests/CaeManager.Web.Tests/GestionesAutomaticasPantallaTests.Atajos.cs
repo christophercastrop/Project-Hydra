@@ -52,7 +52,7 @@ public partial class GestionesAutomaticasPantallaTests
     }
 
     [Fact]
-    public void Atajos_los_botones_anuncian_su_tecla_a_las_tecnologias_de_apoyo()
+    public async Task Atajos_los_botones_anuncian_su_tecla_a_las_tecnologias_de_apoyo()
     {
         var m = Montar();
         var cut = Detallar(m, Detalle(SeisPasosNuevos()));
@@ -63,7 +63,7 @@ public partial class GestionesAutomaticasPantallaTests
         cut.Find("[data-opcion='validado']").GetAttribute("aria-keyshortcuts").Should().Be("2");
         cut.Find("[data-opcion='rechazado']").HasAttribute("aria-keyshortcuts").Should().BeFalse();
 
-        cut.Find("[data-opcion='subido']").Click();
+        await cut.Find("[data-opcion='subido']").ClickAsync();
 
         cut.Find("[data-accion='primario']").HasAttribute("aria-keyshortcuts").Should()
             .BeFalse("con una opción elegida el primario guarda, y → no guarda");
@@ -138,7 +138,7 @@ public partial class GestionesAutomaticasPantallaTests
         var m = Montar();
         var (cut, atajos) = DetallarConAtajos(m, Detalle(pasos));
 
-        cut.Find("[data-opcion='subido']").Click();
+        await cut.Find("[data-opcion='subido']").ClickAsync();
         await cut.InvokeAsync(() => atajos.RecibirAtajo("ArrowRight"));
 
         PasoAbiertoId(cut).Should().Be(pasos[1].AcreditacionId.ToString());
@@ -233,9 +233,9 @@ public partial class GestionesAutomaticasPantallaTests
         var (cut, atajos) = DetallarConAtajos(m, Detalle(pasos));
         var recarga = new TaskCompletionSource<GestionAutomaticaDetalleDto?>();
 
-        cut.Find("[data-opcion='subido']").Click();
+        await cut.Find("[data-opcion='subido']").ClickAsync();
         m.DetallePendiente = recarga.Task;
-        cut.Find("[data-accion='guardar']").Click();
+        var primeraAccion = cut.Find("[data-accion='guardar']").ClickAsync();
         cut.WaitForAssertion(() => m.Enviados.Should().ContainSingle());
         cut.Find("[data-accion='primario']").HasAttribute("disabled").Should().BeTrue("el guardado sigue en vuelo: espera la recarga");
 
@@ -247,6 +247,7 @@ public partial class GestionesAutomaticasPantallaTests
 
         m.DetallePendiente = null;
         await cut.InvokeAsync(() => recarga.SetResult(Detalle(pasos)));
+        await primeraAccion;
         cut.WaitForAssertion(() => cut.Find("[data-accion='primario']").HasAttribute("disabled").Should().BeFalse("el guardado terminó"));
     }
 
@@ -260,8 +261,8 @@ public partial class GestionesAutomaticasPantallaTests
         var (cut, atajos) = DetallarConAtajos(m, Detalle(pasos));
         m.AlMarcar = () => m.FallaDetalle = true;
 
-        cut.Find("[data-opcion='subido']").Click();
-        cut.Find("[data-accion='guardar']").Click();
+        await cut.Find("[data-opcion='subido']").ClickAsync();
+        await cut.Find("[data-accion='guardar']").ClickAsync();
         cut.WaitForAssertion(() => cut.Find("[data-estado='error']").Should().NotBeNull());
 
         await cut.InvokeAsync(() => atajos.RecibirAtajo("1"));
@@ -270,7 +271,7 @@ public partial class GestionesAutomaticasPantallaTests
 
         m.FallaDetalle = false;
         m.AlMarcar = null;
-        cut.Find("[data-estado='error'] button").Click();
+        await cut.Find("[data-estado='error'] button").ClickAsync();
         cut.WaitForAssertion(() => cut.FindAll("[data-estado='error']").Should().BeEmpty());
         cut.FindAll("[data-opcion][aria-checked='true']").Should().BeEmpty("la tecla pulsada sobre la pantalla de error no deja nada elegido");
         PasoAbiertoId(cut).Should().Be(pasos[0].AcreditacionId.ToString());

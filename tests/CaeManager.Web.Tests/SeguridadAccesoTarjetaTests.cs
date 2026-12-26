@@ -81,51 +81,51 @@ public class SeguridadAccesoTarjetaTests : BunitContext
     }
 
     [Fact]
-    public void Al_activar_la_exigencia_avisa_de_las_cuentas_sin_verificacion()
+    public async Task Al_activar_la_exigencia_avisa_de_las_cuentas_sin_verificacion()
     {
         Montar(new SeguridadAccesoDto(30, false, PuedeEditar: true));
         var tarjeta = Render<SeguridadAccesoTarjeta>();
 
-        tarjeta.Find("[role=switch]").Click();
+        await tarjeta.Find("[role=switch]").ClickAsync();
 
         tarjeta.Find("[role=switch]").GetAttribute("aria-checked").Should().Be("true");
         tarjeta.Find("#seg-dos-pasos-aviso").GetAttribute("role").Should().Be("status");
     }
 
     [Fact]
-    public void Guardar_envia_el_plazo_y_la_exigencia_escritos()
+    public async Task Guardar_envia_el_plazo_y_la_exigencia_escritos()
     {
         var mediator = Montar(new SeguridadAccesoDto(30, false, PuedeEditar: true));
         var tarjeta = Render<SeguridadAccesoTarjeta>();
 
-        tarjeta.Find("#seg-minutos").Change("20");
-        tarjeta.Find("[role=switch]").Click();
-        tarjeta.Find(".seguridad-acciones button").Click();
+        await tarjeta.Find("#seg-minutos").ChangeAsync("20");
+        await tarjeta.Find("[role=switch]").ClickAsync();
+        await tarjeta.Find(".seguridad-acciones button").ClickAsync();
 
         mediator.Comandos.Should().ContainSingle().Which.Should().Be(new ActualizarSeguridadAccesoCommand(20, true));
     }
 
     [Fact]
-    public void Un_valor_vacio_no_se_toma_por_el_anterior()
+    public async Task Un_valor_vacio_no_se_toma_por_el_anterior()
     {
         var mediator = Montar(new SeguridadAccesoDto(30, false, PuedeEditar: true));
         var tarjeta = Render<SeguridadAccesoTarjeta>();
 
-        tarjeta.Find("#seg-minutos").Change("");
-        tarjeta.Find(".seguridad-acciones button").Click();
+        await tarjeta.Find("#seg-minutos").ChangeAsync("");
+        await tarjeta.Find(".seguridad-acciones button").ClickAsync();
 
         mediator.Comandos.Should().ContainSingle().Which.Should().Be(new ActualizarSeguridadAccesoCommand(0, false));
     }
 
     [Fact]
-    public void Un_error_de_validacion_marca_el_campo()
+    public async Task Un_error_de_validacion_marca_el_campo()
     {
         var mediator = Montar(new SeguridadAccesoDto(30, false, PuedeEditar: true));
         mediator.AlGuardar = _ => throw new ValidationException(
             [new ValidationFailure("MinutosInactividadSesion", "Introduce un valor entre 5 y 30 minutos.")]);
         var tarjeta = Render<SeguridadAccesoTarjeta>();
 
-        tarjeta.Find(".seguridad-acciones button").Click();
+        await tarjeta.Find(".seguridad-acciones button").ClickAsync();
 
         tarjeta.Find("#seg-minutos").GetAttribute("aria-invalid").Should().Be("true");
         tarjeta.Find("#seg-minutos").GetAttribute("aria-describedby").Should().Be("seg-minutos-error seg-minutos-ayuda");
@@ -133,13 +133,13 @@ public class SeguridadAccesoTarjetaTests : BunitContext
     }
 
     [Fact]
-    public void Un_rechazo_del_comando_se_muestra_como_aviso()
+    public async Task Un_rechazo_del_comando_se_muestra_como_aviso()
     {
         var mediator = Montar(new SeguridadAccesoDto(30, false, PuedeEditar: true));
         mediator.AlGuardar = _ => Result.Fallo(Error.Crear("X", "Solo el Administrador."));
         var tarjeta = Render<SeguridadAccesoTarjeta>();
 
-        tarjeta.Find(".seguridad-acciones button").Click();
+        await tarjeta.Find(".seguridad-acciones button").ClickAsync();
 
         tarjeta.Find("[role=alert]").TextContent.Should().Contain("Solo el Administrador.");
     }

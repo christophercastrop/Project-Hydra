@@ -75,15 +75,15 @@ public class OrganizacionAltaTests : BunitContext
     }
 
     [Fact]
-    public void Un_CIF_con_Tenant_propietario_da_un_mensaje_generico_sin_nada_del_Tenant_y_borra_la_cookie()
+    public async Task Un_CIF_con_Tenant_propietario_da_un_mensaje_generico_sin_nada_del_Tenant_y_borra_la_cookie()
     {
         Configurar(habilitada: true);
         ConCookie(ServicioRegistroAlta.NuevoToken());
         _acceso.ResultadoDatos = ResultadoDatosOrganizacionAlta.DerivadaAAcceso;
 
         var corte = Pintar();
-        Rellenar(corte);
-        corte.Find("form").Submit();
+        await RellenarAsync(corte);
+        await corte.Find("form").SubmitAsync();
 
         _acceso.Completados.Should().ContainSingle().Which.CifNif.Should().Be(Cif);
         corte.FindAll("form").Should().BeEmpty();
@@ -95,14 +95,14 @@ public class OrganizacionAltaTests : BunitContext
     }
 
     [Fact]
-    public void Un_CIF_libre_guarda_los_datos_y_conserva_la_cookie_para_el_paso_siguiente()
+    public async Task Un_CIF_libre_guarda_los_datos_y_conserva_la_cookie_para_el_paso_siguiente()
     {
         Configurar(habilitada: true);
         ConCookie(ServicioRegistroAlta.NuevoToken());
 
         var corte = Pintar();
-        Rellenar(corte);
-        corte.Find("form").Submit();
+        await RellenarAsync(corte);
+        await corte.Find("form").SubmitAsync();
 
         var datos = _acceso.Completados.Should().ContainSingle().Subject;
         datos.Tramo.Should().Be(TramoTrabajadoresActivos.De11A40);
@@ -112,7 +112,7 @@ public class OrganizacionAltaTests : BunitContext
     }
 
     [Fact]
-    public void Un_CIF_no_valido_no_llega_a_la_base_ni_cuenta_para_la_alerta()
+    public async Task Un_CIF_no_valido_no_llega_a_la_base_ni_cuenta_para_la_alerta()
     {
         Configurar(habilitada: true);
         ConCookie(ServicioRegistroAlta.NuevoToken());
@@ -120,8 +120,8 @@ public class OrganizacionAltaTests : BunitContext
         foreach (var _ in Enumerable.Range(0, AlertaConsultasCifAlta.Umbral + 2))
         {
             var corte = Pintar();
-            Rellenar(corte, cif: "B12345670");
-            corte.Find("form").Submit();
+            await RellenarAsync(corte, cif: "B12345670");
+            await corte.Find("form").SubmitAsync();
             corte.Find("[role=alert]").TextContent.Should().Be(Texto("ErrorCifNif"));
         }
 
@@ -130,29 +130,29 @@ public class OrganizacionAltaTests : BunitContext
     }
 
     [Fact]
-    public void Un_tramo_que_no_es_de_la_lista_se_rechaza_aunque_sea_un_numero_del_enum()
+    public async Task Un_tramo_que_no_es_de_la_lista_se_rechaza_aunque_sea_un_numero_del_enum()
     {
         Configurar(habilitada: true);
         ConCookie(ServicioRegistroAlta.NuevoToken());
 
         var corte = Pintar();
-        Rellenar(corte);
-        corte.Find("#alta-tramo").Change("0");
-        corte.Find("form").Submit();
+        await RellenarAsync(corte);
+        await corte.Find("#alta-tramo").ChangeAsync("0");
+        await corte.Find("form").SubmitAsync();
 
         _acceso.Completados.Should().BeEmpty();
         corte.Find("[role=alert]").TextContent.Should().Be(Texto("ErrorTramo"));
     }
 
     [Fact]
-    public void Un_NIF_de_persona_fisica_exige_la_declaracion_de_actividad_profesional()
+    public async Task Un_NIF_de_persona_fisica_exige_la_declaracion_de_actividad_profesional()
     {
         Configurar(habilitada: true);
         ConCookie(ServicioRegistroAlta.NuevoToken());
 
         var corte = Pintar();
-        Rellenar(corte, cif: "12345678Z");
-        corte.Find("form").Submit();
+        await RellenarAsync(corte, cif: "12345678Z");
+        await corte.Find("form").SubmitAsync();
 
         _acceso.Completados.Should().BeEmpty();
         corte.Find("[role=alert]").TextContent.Should().Be(Texto("ErrorDeclaraActividad"));
@@ -168,7 +168,7 @@ public class OrganizacionAltaTests : BunitContext
     [Theory]
     [InlineData(ResultadoDatosOrganizacionAlta.DatosCompletos)]
     [InlineData(ResultadoDatosOrganizacionAlta.DerivadaAAcceso)]
-    public void La_respuesta_a_una_Solicitud_nueva_no_depende_de_cuantas_otras_consultaron_ese_CIF(ResultadoDatosOrganizacionAlta resultado)
+    public async Task La_respuesta_a_una_Solicitud_nueva_no_depende_de_cuantas_otras_consultaron_ese_CIF(ResultadoDatosOrganizacionAlta resultado)
     {
         Configurar(habilitada: true);
         _acceso.ResultadoDatos = resultado;
@@ -179,15 +179,15 @@ public class OrganizacionAltaTests : BunitContext
         {
             ConCookie(ServicioRegistroAlta.NuevoToken());
             var otra = Pintar();
-            Rellenar(otra, cif: escritura);
-            otra.Find("form").Submit();
+            await RellenarAsync(otra, cif: escritura);
+            await otra.Find("form").SubmitAsync();
             primera ??= otra.Markup;
         }
 
         ConCookie(ServicioRegistroAlta.NuevoToken());
         var nueva = Pintar();
-        Rellenar(nueva);
-        nueva.Find("form").Submit();
+        await RellenarAsync(nueva);
+        await nueva.Find("form").SubmitAsync();
 
         _acceso.Completados.Should().HaveCount(otras + 1, "cada Solicitud de alta llega a la base, sin cupo por CIF delante");
         nueva.FindAll("[role=alert]").Should().BeEmpty();
@@ -196,7 +196,7 @@ public class OrganizacionAltaTests : BunitContext
     }
 
     [Fact]
-    public void Las_consultas_repetidas_de_un_mismo_CIF_avisan_en_el_registro_sin_el_CIF_aunque_cambie_su_escritura()
+    public async Task Las_consultas_repetidas_de_un_mismo_CIF_avisan_en_el_registro_sin_el_CIF_aunque_cambie_su_escritura()
     {
         Configurar(habilitada: true);
 
@@ -205,8 +205,8 @@ public class OrganizacionAltaTests : BunitContext
             _registro.Entradas.Should().BeEmpty("hasta pasar el umbral no hay aviso");
             ConCookie(ServicioRegistroAlta.NuevoToken());
             var corte = Pintar();
-            Rellenar(corte, cif: escritura);
-            corte.Find("form").Submit();
+            await RellenarAsync(corte, cif: escritura);
+            await corte.Find("form").SubmitAsync();
         }
 
         var aviso = _registro.Entradas.Should().ContainSingle().Subject;
@@ -215,7 +215,7 @@ public class OrganizacionAltaTests : BunitContext
     }
 
     [Fact]
-    public void Un_credencial_que_la_base_no_acepta_no_cuenta_para_la_alerta()
+    public async Task Un_credencial_que_la_base_no_acepta_no_cuenta_para_la_alerta()
     {
         Configurar(habilitada: true);
         ConCookie(ServicioRegistroAlta.NuevoToken());
@@ -224,8 +224,8 @@ public class OrganizacionAltaTests : BunitContext
         foreach (var _ in Enumerable.Range(0, AlertaConsultasCifAlta.Umbral + 2))
         {
             var ajeno = Pintar();
-            Rellenar(ajeno);
-            ajeno.Find("form").Submit();
+            await RellenarAsync(ajeno);
+            await ajeno.Find("form").SubmitAsync();
         }
 
         _acceso.Completados.Should().HaveCount(AlertaConsultasCifAlta.Umbral + 2);
@@ -250,7 +250,7 @@ public class OrganizacionAltaTests : BunitContext
     }
 
     [Fact]
-    public void Reenviar_cuando_la_base_ya_tiene_los_datos_muestra_lo_guardado_y_conserva_la_cookie()
+    public async Task Reenviar_cuando_la_base_ya_tiene_los_datos_muestra_lo_guardado_y_conserva_la_cookie()
     {
         Configurar(habilitada: true);
         ConCookie(ServicioRegistroAlta.NuevoToken());
@@ -258,8 +258,8 @@ public class OrganizacionAltaTests : BunitContext
         _acceso.ContinuacionTrasCompletar = EstadoContinuacionAlta.DatosCompletos;
 
         var corte = Pintar();
-        Rellenar(corte);
-        corte.Find("form").Submit();
+        await RellenarAsync(corte);
+        await corte.Find("form").SubmitAsync();
 
         corte.Markup.Should().Contain(Texto("DatosGuardadosTitulo")).And.NotContain(Texto("ContinuacionNoValidaTitulo"));
         _http.Response.Headers.SetCookie.ToString().Should().NotContain(CookieContinuacionAlta.Nombre, "A5 necesita la cookie");
@@ -336,13 +336,13 @@ public class OrganizacionAltaTests : BunitContext
     private IRenderedComponent<OrganizacionAlta> Pintar() =>
         Render<OrganizacionAlta>(p => p.AddCascadingValue<HttpContext>(_http));
 
-    private static void Rellenar(IRenderedComponent<OrganizacionAlta> corte, string cif = Cif)
+    private static async Task RellenarAsync(IRenderedComponent<OrganizacionAlta> corte, string cif = Cif)
     {
-        corte.Find("#alta-razon-social").Change(RazonSocial);
-        corte.Find("#alta-cif").Change(cif);
-        corte.Find("#alta-domicilio").Change("Calle Mayor 1, 41001 Sevilla");
-        corte.Find("#alta-tramo").Change(nameof(TramoTrabajadoresActivos.De11A40));
-        corte.Find("#alta-declara-representacion").Change(true);
+        await corte.Find("#alta-razon-social").ChangeAsync(RazonSocial);
+        await corte.Find("#alta-cif").ChangeAsync(cif);
+        await corte.Find("#alta-domicilio").ChangeAsync("Calle Mayor 1, 41001 Sevilla");
+        await corte.Find("#alta-tramo").ChangeAsync(nameof(TramoTrabajadoresActivos.De11A40));
+        await corte.Find("#alta-declara-representacion").ChangeAsync(true);
     }
 
     private string Texto(string clave) =>

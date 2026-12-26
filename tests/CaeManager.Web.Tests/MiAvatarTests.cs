@@ -39,14 +39,14 @@ public class MiAvatarTests : BunitContext
     }
 
     [Fact]
-    public void Guardar_envia_la_clave_elegida_y_hace_rebotar_la_vista_previa()
+    public async Task Guardar_envia_la_clave_elegida_y_hace_rebotar_la_vista_previa()
     {
         var cut = Render<MiAvatar>();
         cut.Find(".mi-emblema-vista-figura").ClassList.Should().NotContain(Rebote, "barrera: nada rebota antes de guardar");
 
-        cut.Find("input[name='mi-emblema-motivo'][value='buho']").Change("buho");
-        cut.Find("input[name='mi-emblema-tono'][value='ambar']").Change("ambar");
-        cut.Find(".mi-emblema-guardar").Click();
+        await cut.Find("input[name='mi-emblema-motivo'][value='buho']").ChangeAsync("buho");
+        await cut.Find("input[name='mi-emblema-tono'][value='ambar']").ChangeAsync("ambar");
+        await cut.Find(".mi-emblema-guardar").ClickAsync();
 
         _mediador.Elegidas.Should().Equal("buho-ambar");
         cut.Find(".mi-emblema-vista-figura").ClassList.Should().Contain(Rebote);
@@ -54,39 +54,39 @@ public class MiAvatarTests : BunitContext
     }
 
     [Fact]
-    public void Cambiar_la_eleccion_apaga_el_rebote_para_que_el_guardado_siguiente_vuelva_a_dispararlo()
+    public async Task Cambiar_la_eleccion_apaga_el_rebote_para_que_el_guardado_siguiente_vuelva_a_dispararlo()
     {
         var cut = Render<MiAvatar>();
-        cut.Find("input[name='mi-emblema-motivo'][value='buho']").Change("buho");
-        cut.Find(".mi-emblema-guardar").Click();
+        await cut.Find("input[name='mi-emblema-motivo'][value='buho']").ChangeAsync("buho");
+        await cut.Find(".mi-emblema-guardar").ClickAsync();
         cut.Find(".mi-emblema-vista-figura").ClassList.Should().Contain(Rebote, "barrera: el primer guardado rebota");
 
-        cut.Find("input[name='mi-emblema-tono'][value='verde']").Change("verde");
+        await cut.Find("input[name='mi-emblema-tono'][value='verde']").ChangeAsync("verde");
 
         cut.Find(".mi-emblema-vista-figura").ClassList.Should().NotContain(Rebote);
     }
 
     [Fact]
-    public void Si_el_guardado_falla_la_vista_previa_no_rebota()
+    public async Task Si_el_guardado_falla_la_vista_previa_no_rebota()
     {
         _mediador.ResultadoDeElegir = Result.Fallo(Error.Crear("Avatar.NoGuardado", "No pudimos guardar tu avatar."));
         var cut = Render<MiAvatar>();
 
-        cut.Find("input[name='mi-emblema-motivo'][value='buho']").Change("buho");
-        cut.Find(".mi-emblema-guardar").Click();
+        await cut.Find("input[name='mi-emblema-motivo'][value='buho']").ChangeAsync("buho");
+        await cut.Find(".mi-emblema-guardar").ClickAsync();
 
         _mediador.Elegidas.Should().HaveCount(1, "barrera: el guardado se intentó");
         cut.Find(".mi-emblema-vista-figura").ClassList.Should().NotContain(Rebote);
     }
 
     [Fact]
-    public void Usar_mis_iniciales_quita_el_avatar_guardado()
+    public async Task Usar_mis_iniciales_quita_el_avatar_guardado()
     {
         _mediador.AvatarGuardado = "zorro-verde";
         var cut = Render<MiAvatar>();
         cut.Find(".mi-emblema-vista .avatar-usuario").ClassList.Should().Contain("avatar-usuario-tono-verde", "barrera: parte con avatar");
 
-        cut.Find(".mi-emblema-iniciales").Click();
+        await cut.Find(".mi-emblema-iniciales").ClickAsync();
 
         _mediador.Elegidas.Should().Equal((string?)null);
         cut.FindAll(".mi-emblema-vista .avatar-usuario-glifo").Should().BeEmpty();
@@ -95,7 +95,7 @@ public class MiAvatarTests : BunitContext
     // ---------- Estados de la pantalla (revisión de Design, 2026-10-17, §B) ----------
 
     [Fact]
-    public void Guardar_solo_se_activa_con_cambios_y_una_linea_dice_si_los_hay()
+    public async Task Guardar_solo_se_activa_con_cambios_y_una_linea_dice_si_los_hay()
     {
         _mediador.AvatarGuardado = "zorro-verde";
         var cut = Render<MiAvatar>();
@@ -103,12 +103,12 @@ public class MiAvatarTests : BunitContext
         cut.Find(".mi-emblema-guardar").HasAttribute("disabled").Should().BeTrue("sin cambios no hay nada que guardar");
         cut.Find(".mi-emblema-estado").TextContent.Trim().Should().Be("Sin cambios");
 
-        cut.Find("input[name='mi-emblema-tono'][value='ambar']").Change("ambar");
+        await cut.Find("input[name='mi-emblema-tono'][value='ambar']").ChangeAsync("ambar");
 
         cut.Find(".mi-emblema-guardar").HasAttribute("disabled").Should().BeFalse();
         cut.Find(".mi-emblema-estado").TextContent.Trim().Should().Be("Cambios sin guardar");
 
-        cut.Find(".mi-emblema-guardar").Click();
+        await cut.Find(".mi-emblema-guardar").ClickAsync();
 
         cut.Find(".mi-emblema-guardar").HasAttribute("disabled").Should().BeTrue("lo guardado ya es lo elegido");
         cut.Find(".mi-emblema-estado").TextContent.Trim().Should().Be("Sin cambios");
@@ -155,7 +155,7 @@ public class MiAvatarTests : BunitContext
     }
 
     [Fact]
-    public void Si_la_carga_falla_deja_el_aviso_con_Reintentar_y_al_pulsarlo_vuelve_a_leer()
+    public async Task Si_la_carga_falla_deja_el_aviso_con_Reintentar_y_al_pulsarlo_vuelve_a_leer()
     {
         _mediador.FallosDeCarga = 1;
         var cut = Render<MiAvatar>();
@@ -165,7 +165,7 @@ public class MiAvatarTests : BunitContext
         var reintentar = cut.FindAll("[role=alert] button").Should().ContainSingle().Subject;
         reintentar.TextContent.Trim().Should().Be("Reintentar");
 
-        reintentar.Click();
+        await reintentar.ClickAsync();
 
         cut.FindAll("[role=alert]").Should().BeEmpty();
         cut.Find(".mi-emblema-guardar").Should().NotBeNull("la pantalla carga con normalidad");
@@ -173,14 +173,15 @@ public class MiAvatarTests : BunitContext
     }
 
     [Fact]
-    public void Guardando_el_boton_gira_con_su_texto_y_la_rejilla_y_los_tonos_quedan_bloqueados()
+    public async Task Guardando_el_boton_gira_con_su_texto_y_la_rejilla_y_los_tonos_quedan_bloqueados()
     {
         var pendiente = new TaskCompletionSource<Result>();
         _mediador.Guardado = pendiente;
         var cut = Render<MiAvatar>();
-        cut.Find("input[name='mi-emblema-motivo'][value='buho']").Change("buho");
+        await cut.Find("input[name='mi-emblema-motivo'][value='buho']").ChangeAsync("buho");
 
-        cut.Find(".mi-emblema-guardar").Click();
+        var primeraAccion = cut.Find(".mi-emblema-guardar").ClickAsync();
+        await cut.WaitForElementAsync(".mi-emblema-guardar .boton-spinner");
 
         var boton = cut.Find(".mi-emblema-guardar");
         boton.TextContent.Trim().Should().Be("Guardando…");
@@ -190,6 +191,7 @@ public class MiAvatarTests : BunitContext
         cut.Find(".mi-emblema-iniciales").HasAttribute("disabled").Should().BeTrue();
 
         pendiente.SetResult(Result.Exito());
+        await primeraAccion;
         cut.WaitForAssertion(() => cut.Find(".mi-emblema-guardar").TextContent.Trim().Should().Be("Guardar avatar"));
         Services.GetRequiredService<ToastService>().Mensajes.Should().ContainSingle().Which.Tono.Should().Be(TonoToast.Exito);
     }
@@ -199,8 +201,8 @@ public class MiAvatarTests : BunitContext
     {
         _mediador.ResultadoDeElegir = Result.Fallo(Error.Crear("Avatar.NoGuardado", "No pudimos guardar tu avatar."));
         var cut = Render<MiAvatar>();
-        cut.Find("input[name='mi-emblema-motivo'][value='buho']").Change("buho");
-        cut.Find(".mi-emblema-guardar").Click();
+        await cut.Find("input[name='mi-emblema-motivo'][value='buho']").ChangeAsync("buho");
+        await cut.Find(".mi-emblema-guardar").ClickAsync();
 
         var toasts = Services.GetRequiredService<ToastService>();
         var aviso = toasts.Mensajes.Should().ContainSingle().Subject;
@@ -218,13 +220,13 @@ public class MiAvatarTests : BunitContext
     }
 
     [Fact]
-    public void Si_guardar_lanza_una_excepcion_tambien_se_avisa_con_Reintentar_en_vez_de_romper_la_pagina()
+    public async Task Si_guardar_lanza_una_excepcion_tambien_se_avisa_con_Reintentar_en_vez_de_romper_la_pagina()
     {
         _mediador.ExcepcionAlElegir = true;
         var cut = Render<MiAvatar>();
-        cut.Find("input[name='mi-emblema-motivo'][value='buho']").Change("buho");
+        await cut.Find("input[name='mi-emblema-motivo'][value='buho']").ChangeAsync("buho");
 
-        cut.Find(".mi-emblema-guardar").Click();
+        await cut.Find(".mi-emblema-guardar").ClickAsync();
 
         var aviso = Services.GetRequiredService<ToastService>().Mensajes.Should().ContainSingle().Subject;
         aviso.Tono.Should().Be(TonoToast.Error);
@@ -265,12 +267,12 @@ public class MiAvatarTests : BunitContext
     }
 
     [Fact]
-    public void Quitar_el_avatar_avisa_con_el_texto_del_export()
+    public async Task Quitar_el_avatar_avisa_con_el_texto_del_export()
     {
         _mediador.AvatarGuardado = "zorro-verde";
         var cut = Render<MiAvatar>();
 
-        cut.Find(".mi-emblema-iniciales").Click();
+        await cut.Find(".mi-emblema-iniciales").ClickAsync();
 
         Services.GetRequiredService<ToastService>().Mensajes.Should().ContainSingle().Which.Mensaje.Should().Be("Vuelves a verte con tus iniciales.");
         cut.Find(".mi-emblema-vista-descripcion").TextContent.Trim().Should().Be("Con tus iniciales");

@@ -32,14 +32,14 @@ internal static class GruposPlegablesDeListaPruebas
     /// Abre los grupos que estén plegados. Cada pulsación repinta, así que se vuelve a buscar el botón en vez de
     /// reutilizar elementos viejos.
     /// </summary>
-    public static void AbrirGrupos<TComponente>(this IRenderedComponent<TComponente> cut)
+    public static async Task AbrirGruposAsync<TComponente>(this IRenderedComponent<TComponente> cut)
         where TComponente : IComponent
     {
         for (var i = 0; i < cut.FindAll("button.grupo-lista-cabecera").Count; i++)
         {
             var boton = cut.FindAll("button.grupo-lista-cabecera")[i];
             if (boton.GetAttribute("aria-expanded") == "false")
-                boton.Click();
+                await boton.ClickAsync();
         }
     }
 }

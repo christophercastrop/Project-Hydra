@@ -169,21 +169,21 @@ public class AceptacionContractualGateTests : BunitContext
         return Render<AceptacionContractualGate>(p => p.AddCascadingValue(contexto));
     }
 
-    private static void MarcarTodo(IRenderedComponent<AceptacionContractualGate> gate)
+    private static async Task MarcarTodoAsync(IRenderedComponent<AceptacionContractualGate> gate)
     {
-        Casilla(gate, "Condiciones").Change(true);
-        Casilla(gate, "Encargo").Change(true);
-        gate.Find(".campo-facultades input").Change(true);
+        await Casilla(gate, "Condiciones").ChangeAsync(true);
+        await Casilla(gate, "Encargo").ChangeAsync(true);
+        await gate.Find(".campo-facultades input").ChangeAsync(true);
     }
 
     [Fact]
-    public void Sin_IP_del_prerenderizado_recarga_la_pagina_en_vez_de_quedar_bloqueado()
+    public async Task Sin_IP_del_prerenderizado_recarga_la_pagina_en_vez_de_quedar_bloqueado()
     {
         var mediador = new MediatorFalso(Condiciones, Encargo);
         var gate = RenderGate(mediador, conContextoHttp: false);
 
-        MarcarTodo(gate);
-        Boton(gate).Click();
+        await MarcarTodoAsync(gate);
+        await Boton(gate).ClickAsync();
 
         mediador.Aceptaciones.Should().BeEmpty("sin IP el Command siempre fallaría");
         var navegacion = Services.GetRequiredService<BunitNavigationManager>();
@@ -192,7 +192,7 @@ public class AceptacionContractualGateTests : BunitContext
     }
 
     [Fact]
-    public void Sin_HttpContext_en_cascada_toma_la_IP_del_accesor_y_acepta_sin_recargar()
+    public async Task Sin_HttpContext_en_cascada_toma_la_IP_del_accesor_y_acepta_sin_recargar()
     {
         var contexto = new DefaultHttpContext();
         contexto.Connection.RemoteIpAddress = IPAddress.Parse("203.0.113.30");
@@ -200,8 +200,8 @@ public class AceptacionContractualGateTests : BunitContext
         var mediador = new MediatorFalso(Condiciones, Encargo);
         var gate = RenderGate(mediador, conContextoHttp: false);
 
-        MarcarTodo(gate);
-        Boton(gate).Click();
+        await MarcarTodoAsync(gate);
+        await Boton(gate).ClickAsync();
 
         mediador.Aceptaciones.Should().ContainSingle().Which.Ip.Should().Be("203.0.113.30",
             "un gate InteractiveServer en el layout no siempre recibe el HttpContext en cascada");
@@ -210,7 +210,7 @@ public class AceptacionContractualGateTests : BunitContext
     }
 
     [Fact]
-    public void Si_lo_pendiente_cambio_con_el_modal_abierto_lo_vuelve_a_leer()
+    public async Task Si_lo_pendiente_cambio_con_el_modal_abierto_lo_vuelve_a_leer()
     {
         var condicionesNuevas = Condiciones with { Version = "1.1", HashSha256 = new string('c', 64) };
         var mediador = new MediatorFalso(Condiciones, Encargo)
@@ -220,8 +220,8 @@ public class AceptacionContractualGateTests : BunitContext
         };
         var gate = RenderGate(mediador);
 
-        MarcarTodo(gate);
-        Boton(gate).Click();
+        await MarcarTodoAsync(gate);
+        await Boton(gate).ClickAsync();
 
         gate.Find(".alerta-formulario").TextContent.Should().Be("Versión no vigente.");
         gate.FindAll(".documento-contractual-pendiente a").Select(a => a.GetAttribute("href")).Should().Equal(
@@ -268,12 +268,12 @@ public class AceptacionContractualGateTests : BunitContext
     }
 
     [Fact]
-    public void El_reintento_vuelve_a_consultar_y_abre_lo_pendiente()
+    public async Task El_reintento_vuelve_a_consultar_y_abre_lo_pendiente()
     {
         var mediador = new MediatorFalso(Condiciones, Encargo) { ConsultasQueFallan = 1 };
         var gate = RenderGate(mediador);
 
-        BotonReintentar(gate).Click();
+        await BotonReintentar(gate).ClickAsync();
 
         mediador.Consultas.Should().Be(2);
         gate.FindAll(".gate-contractual-error").Should().BeEmpty();
@@ -281,12 +281,12 @@ public class AceptacionContractualGateTests : BunitContext
     }
 
     [Fact]
-    public void El_reintento_sin_pendientes_cierra_el_bloqueo()
+    public async Task El_reintento_sin_pendientes_cierra_el_bloqueo()
     {
         var mediador = new MediatorFalso { ConsultasQueFallan = 1 };
         var gate = RenderGate(mediador);
 
-        BotonReintentar(gate).Click();
+        await BotonReintentar(gate).ClickAsync();
 
         mediador.Consultas.Should().Be(2);
         gate.FindAll("[role=dialog]").Should().BeEmpty();
@@ -295,7 +295,7 @@ public class AceptacionContractualGateTests : BunitContext
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void Si_se_cierra_sin_aceptar_aqui_avisa_a_quien_espera(bool porReintento)
+    public async Task Si_se_cierra_sin_aceptar_aqui_avisa_a_quien_espera(bool porReintento)
     {
         // Mutante: avisar solo tras una aceptación propia.
         var mediador = porReintento
@@ -314,12 +314,12 @@ public class AceptacionContractualGateTests : BunitContext
 
         if (porReintento)
         {
-            BotonReintentar(gate).Click();
+            await BotonReintentar(gate).ClickAsync();
         }
         else
         {
-            MarcarTodo(gate);
-            Boton(gate).Click();
+            await MarcarTodoAsync(gate);
+            await Boton(gate).ClickAsync();
         }
 
         gate.FindAll("[role=dialog]").Should().BeEmpty();
@@ -328,12 +328,12 @@ public class AceptacionContractualGateTests : BunitContext
     }
 
     [Fact]
-    public void Un_reintento_que_vuelve_a_fallar_sigue_bloqueando()
+    public async Task Un_reintento_que_vuelve_a_fallar_sigue_bloqueando()
     {
         var mediador = new MediatorFalso { ConsultasQueFallan = 2 };
         var gate = RenderGate(mediador);
 
-        BotonReintentar(gate).Click();
+        await BotonReintentar(gate).ClickAsync();
 
         mediador.Consultas.Should().Be(2);
         gate.FindAll(".gate-contractual-error").Should().ContainSingle();
@@ -381,7 +381,7 @@ public class AceptacionContractualGateTests : BunitContext
     }
 
     [Fact]
-    public void La_reconsulta_tras_la_retirada_deja_las_casillas_sin_marcar()
+    public async Task La_reconsulta_tras_la_retirada_deja_las_casillas_sin_marcar()
     {
         var tenant = new TenantActualFalso(origen: TenantA, seleccionado: TenantB);
         Services.AddSingleton<ITenantActual>(tenant);
@@ -390,8 +390,8 @@ public class AceptacionContractualGateTests : BunitContext
             PendientesDelTenantActual = () => tenant.TenantId == TenantA ? [Condiciones, Encargo] : [Condiciones],
         };
         var gate = RenderGate(mediador);
-        Casilla(gate, "Condiciones").Change(true);
-        gate.Find(".campo-facultades input").Change(true);
+        await Casilla(gate, "Condiciones").ChangeAsync(true);
+        await gate.Find(".campo-facultades input").ChangeAsync(true);
 
         tenant.RetirarSeleccion();
 
@@ -535,28 +535,28 @@ public class AceptacionContractualGateTests : BunitContext
     [InlineData(true, true, false)]
     [InlineData(true, false, true)]
     [InlineData(false, true, true)]
-    public void El_boton_sigue_deshabilitado_mientras_falte_una_casilla(bool condiciones, bool encargo, bool facultades)
+    public async Task El_boton_sigue_deshabilitado_mientras_falte_una_casilla(bool condiciones, bool encargo, bool facultades)
     {
         var gate = RenderGate(new MediatorFalso(Condiciones, Encargo));
 
-        if (condiciones) Casilla(gate, "Condiciones").Change(true);
-        if (encargo) Casilla(gate, "Encargo").Change(true);
-        if (facultades) gate.Find(".campo-facultades input").Change(true);
+        if (condiciones) await Casilla(gate, "Condiciones").ChangeAsync(true);
+        if (encargo) await Casilla(gate, "Encargo").ChangeAsync(true);
+        if (facultades) await gate.Find(".campo-facultades input").ChangeAsync(true);
 
         Boton(gate).HasAttribute("disabled").Should().BeTrue();
     }
 
     [Fact]
-    public void Con_todo_marcado_acepta_los_documentos_mostrados_con_la_IP_y_se_cierra()
+    public async Task Con_todo_marcado_acepta_los_documentos_mostrados_con_la_IP_y_se_cierra()
     {
         var mediador = new MediatorFalso(Condiciones, Encargo);
         var gate = RenderGate(mediador);
 
-        Casilla(gate, "Condiciones").Change(true);
-        Casilla(gate, "Encargo").Change(true);
-        gate.Find(".campo-facultades input").Change(true);
+        await Casilla(gate, "Condiciones").ChangeAsync(true);
+        await Casilla(gate, "Encargo").ChangeAsync(true);
+        await gate.Find(".campo-facultades input").ChangeAsync(true);
         Boton(gate).HasAttribute("disabled").Should().BeFalse();
-        Boton(gate).Click();
+        await Boton(gate).ClickAsync();
 
         var comando = mediador.Aceptaciones.Should().ContainSingle().Subject;
         comando.DeclaraFacultades.Should().BeTrue();
@@ -568,7 +568,7 @@ public class AceptacionContractualGateTests : BunitContext
     }
 
     [Fact]
-    public void Si_aceptar_falla_sigue_bloqueado_y_muestra_el_error()
+    public async Task Si_aceptar_falla_sigue_bloqueado_y_muestra_el_error()
     {
         var mediador = new MediatorFalso(Condiciones, Encargo)
         {
@@ -576,23 +576,23 @@ public class AceptacionContractualGateTests : BunitContext
         };
         var gate = RenderGate(mediador);
 
-        Casilla(gate, "Condiciones").Change(true);
-        Casilla(gate, "Encargo").Change(true);
-        gate.Find(".campo-facultades input").Change(true);
-        Boton(gate).Click();
+        await Casilla(gate, "Condiciones").ChangeAsync(true);
+        await Casilla(gate, "Encargo").ChangeAsync(true);
+        await gate.Find(".campo-facultades input").ChangeAsync(true);
+        await Boton(gate).ClickAsync();
 
         gate.Find(".alerta-formulario").TextContent.Should().Be("Mensaje de error de prueba.");
         gate.FindAll("[role=dialog]").Should().ContainSingle();
     }
 
     [Fact]
-    public void El_modal_no_se_cierra_sin_aceptar()
+    public async Task El_modal_no_se_cierra_sin_aceptar()
     {
         var gate = RenderGate(new MediatorFalso(Condiciones, Encargo));
 
         gate.FindAll(".modal-cerrar").Should().BeEmpty();
-        gate.Find(".modal-superposicion").Click();
-        gate.Find("[role=dialog]").KeyDown("Escape");
+        await gate.Find(".modal-superposicion").ClickAsync();
+        await gate.Find("[role=dialog]").KeyDownAsync("Escape");
 
         gate.FindAll("[role=dialog]").Should().ContainSingle();
     }

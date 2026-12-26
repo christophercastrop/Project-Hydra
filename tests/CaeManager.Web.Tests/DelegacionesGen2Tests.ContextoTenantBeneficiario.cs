@@ -23,12 +23,12 @@ namespace CaeManager.Web.Tests;
 public partial class DelegacionesGen2Tests
 {
     [Fact]
-    public void Con_un_Tenant_beneficiario_seleccionado_pide_solo_las_delegaciones_que_lo_afectan()
+    public async Task Con_un_Tenant_beneficiario_seleccionado_pide_solo_las_delegaciones_que_lo_afectan()
     {
         var seleccionado = Guid.NewGuid();
         _tenantSeleccionado = seleccionado;
 
-        var (_, mediador, _) = Renderizar(Delegacion(tenantClienteId: seleccionado));
+        var (_, mediador, _) = await RenderizarAsync(Delegacion(tenantClienteId: seleccionado));
 
         mediador.Enviadas.Select(e => e.Peticion).OfType<ObtenerDelegacionesQuery>()
             .Should().NotBeEmpty()
@@ -36,9 +36,9 @@ public partial class DelegacionesGen2Tests
     }
 
     [Fact]
-    public void En_la_organizacion_propia_pide_todas_las_delegaciones()
+    public async Task En_la_organizacion_propia_pide_todas_las_delegaciones()
     {
-        var (_, mediador, _) = Renderizar(Delegacion());
+        var (_, mediador, _) = await RenderizarAsync(Delegacion());
 
         mediador.Enviadas.Select(e => e.Peticion).OfType<ObtenerDelegacionesQuery>()
             .Should().NotBeEmpty()
@@ -46,25 +46,25 @@ public partial class DelegacionesGen2Tests
     }
 
     [Fact]
-    public void Sin_operacion_del_Tenant_entero_se_pinta_el_rol_guardado()
+    public async Task Sin_operacion_del_Tenant_entero_se_pinta_el_rol_guardado()
     {
         // Operación acotada, caducada o ausente: decide la vía heredada, con el rol guardado.
         var delegacion = Delegacion(rol: Roles.CoordinadorCae);
         ConocerCuenta(delegacion.Operadores[0].UsuarioId, Roles.Administrador);
 
-        var (cut, _, _) = Renderizar(delegacion);
+        var (cut, _, _) = await RenderizarAsync(delegacion);
 
         cut.Find(".delegaciones-tabla tbody td:nth-child(2)").TextContent.Trim()
             .Should().Be(Roles.NombreVisible(Roles.CoordinadorCae));
     }
 
     [Fact]
-    public void Un_Administrador_del_Operador_CAE_externo_figura_como_Administrador_aunque_su_cartera_guarde_Gestor_CAE()
+    public async Task Un_Administrador_del_Operador_CAE_externo_figura_como_Administrador_aunque_su_cartera_guarde_Gestor_CAE()
     {
         var delegacion = Delegacion(rol: Roles.GestorCae) with { OperacionDelTenantEntero = true };
         ConocerCuenta(delegacion.Operadores[0].UsuarioId, Roles.Administrador);
 
-        var (cut, _, _) = Renderizar(delegacion);
+        var (cut, _, _) = await RenderizarAsync(delegacion);
 
         var rol = cut.Find(".delegaciones-tabla tbody td:nth-child(2)").TextContent.Trim();
         rol.Should().Be(Roles.NombreVisible(Roles.Administrador),
@@ -75,19 +75,19 @@ public partial class DelegacionesGen2Tests
     [InlineData(Roles.Consulta)]
     [InlineData(Roles.GestorCae)]
     [InlineData(Roles.CoordinadorCae)]
-    public void En_una_delegacion_de_Soporte_TALVEG_se_pinta_siempre_Consulta(string rolGuardado)
+    public async Task En_una_delegacion_de_Soporte_TALVEG_se_pinta_siempre_Consulta(string rolGuardado)
     {
         var delegacion = Delegacion(soporte: true, rol: rolGuardado) with { OperacionDelTenantEntero = true };
         ConocerCuenta(delegacion.Operadores[0].UsuarioId, Roles.Administrador);
 
-        var (cut, _, _) = Renderizar(delegacion);
+        var (cut, _, _) = await RenderizarAsync(delegacion);
 
         cut.Find(".delegaciones-tabla tbody td:nth-child(2)").TextContent.Trim()
             .Should().Be(Roles.NombreVisible(Roles.Consulta), "Soporte TALVEG solo lee: no deciden ni la fila ni el perfil de origen");
     }
 
     [Fact]
-    public void Las_cuentas_se_leen_en_un_lote_sin_repetir_personas_y_la_que_no_se_ve_no_se_pinta()
+    public async Task Las_cuentas_se_leen_en_un_lote_sin_repetir_personas_y_la_que_no_se_ve_no_se_pinta()
     {
         // Sin N+1: la misma persona en dos delegaciones y otra que la conexion no ve, una sola lectura.
         var visible = Guid.NewGuid();
@@ -99,7 +99,7 @@ public partial class DelegacionesGen2Tests
         };
         var segunda = Delegacion() with { Operadores = [new OperadorDelegadoDto(Guid.NewGuid(), visible, Roles.GestorCae)] };
 
-        var (cut, _, _) = Renderizar(primera, segunda);
+        var (cut, _, _) = await RenderizarAsync(primera, segunda);
 
         _lotesPedidos.Should().ContainSingle().Which.Should().BeEquivalentTo(new[] { visible, noVisible });
         cut.Markup.Should().Contain("Persona de prueba (persona@operador.test)").And.Contain("Persona no encontrada");

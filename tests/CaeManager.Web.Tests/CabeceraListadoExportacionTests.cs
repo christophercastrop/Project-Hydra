@@ -54,7 +54,7 @@ public class CabeceraListadoExportacionTests : BunitContext
     }
 
     [Fact]
-    public void El_icono_codifica_los_criterios_y_el_menu_exporta_todo_sin_ellos()
+    public async Task El_icono_codifica_los_criterios_y_el_menu_exporta_todo_sin_ellos()
     {
         var criterios = new Dictionary<string, string?>
         {
@@ -75,7 +75,7 @@ public class CabeceraListadoExportacionTests : BunitContext
             .Add(c => c.RutaExportar, "/documentos/exportar.xlsx")
             .Add(c => c.CriteriosExportar, criterios).Add(c => c.Menu, menu));
         var enlace = cut.Find("a[data-keytip=X]").GetAttribute("href")!;
-        cut.Find(".menu-acciones-disparador").Click();
+        await cut.Find(".menu-acciones-disparador").ClickAsync();
         cut.FindAll("a.menu-acciones-item").Should().ContainSingle().Which.GetAttribute("href")
             .Should().Be("/documentos/exportar.xlsx");
         var query = QueryHelpers.ParseQuery(new Uri("https://example.test" + enlace).Query);

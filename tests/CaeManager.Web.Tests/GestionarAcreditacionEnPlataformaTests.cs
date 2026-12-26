@@ -488,7 +488,7 @@ public class GestionarAcreditacionEnPlataformaTests : BunitContext
     {
         var (cut, mediator, _) = Panel(EstadoAcreditacion.Subida);
         await Opcion(cut, PanelGestionarAcreditacion.DestinoRechazada).ClickAsync(new MouseEventArgs());
-        cut.Find("textarea").Input("Firma ilegible");
+        await cut.Find("textarea").InputAsync("Firma ilegible");
 
         await BotonGuardar(cut).ClickAsync(new MouseEventArgs());
 

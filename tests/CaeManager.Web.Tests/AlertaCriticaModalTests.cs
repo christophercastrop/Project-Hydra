@@ -89,7 +89,7 @@ public class AlertaCriticaModalTests : BunitContext
     }
 
     [Fact]
-    public void Registrar_incidencia_exige_un_Centro_y_entrega_lo_elegido()
+    public async Task Registrar_incidencia_exige_un_Centro_y_entrega_lo_elegido()
     {
         AlertaCriticaModal.DatosIncidencia? datos = null;
         var cut = Renderizar(Alerta(true, 91), d => datos = d);
@@ -99,21 +99,21 @@ public class AlertaCriticaModalTests : BunitContext
         registrar.GetAttribute("title").Should().Contain("Selecciona el Centro");
 
         var selects = cut.FindAll("select");
-        selects[0].Change(CentroId.ToString());
-        selects[1].Change(TrabajadorId.ToString());
+        await selects[0].ChangeAsync(CentroId.ToString());
+        await selects[1].ChangeAsync(TrabajadorId.ToString());
         cut.Find(".modal-pie .boton-primario").HasAttribute("disabled").Should().BeFalse();
-        cut.Find(".modal-pie .boton-primario").Click();
+        await cut.Find(".modal-pie .boton-primario").ClickAsync();
 
         datos.Should().Be(new AlertaCriticaModal.DatosIncidencia(CentroId, TrabajadorId, TipoIncidencia.Incumplimiento, GravedadIncidencia.Grave));
     }
 
     [Fact]
-    public void No_es_critica_avisa_a_la_pantalla_sin_pedir_Centro()
+    public async Task No_es_critica_avisa_a_la_pantalla_sin_pedir_Centro()
     {
         var noEsCritica = false;
         var cut = Renderizar(Alerta(false, 64), alNoEsCritica: () => noEsCritica = true);
 
-        cut.FindAll(".modal-pie button")[0].Click();
+        await cut.FindAll(".modal-pie button")[0].ClickAsync();
 
         noEsCritica.Should().BeTrue();
     }

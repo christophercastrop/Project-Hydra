@@ -70,10 +70,10 @@ public partial class ComunicacionesGen2Tests
             _ => null
         };
 
-    private static void Elegir(IRenderedComponent<Bandeja> cut, string texto)
+    private static async Task ElegirAsync(IRenderedComponent<Bandeja> cut, string texto)
     {
-        cut.Find(".eg-boton").Click();
-        cut.FindAll(".eg-opcion").Single(o => o.TextContent.Contains(texto, StringComparison.Ordinal)).Click();
+        await cut.Find(".eg-boton").ClickAsync();
+        await cut.FindAll(".eg-opcion").Single(o => o.TextContent.Contains(texto, StringComparison.Ordinal)).ClickAsync();
     }
 
     [Fact]
@@ -99,7 +99,7 @@ public partial class ComunicacionesGen2Tests
     }
 
     [Fact]
-    public void El_selector_nombra_el_Tenant_activo_y_lista_las_Empresas_gestionadas_con_sus_abiertas()
+    public async Task El_selector_nombra_el_Tenant_activo_y_lista_las_Empresas_gestionadas_con_sus_abiertas()
     {
         var (cut, _) = RenderizarConEmpresas(new Escenario(), Responde(ConjuntoDeEmpresas(EmpresaOtra, EmpresaActiva)));
 
@@ -108,7 +108,7 @@ public partial class ComunicacionesGen2Tests
         Assert.Equal("TN", cut.Find(".eg-boton .eg-mono").TextContent);
         Assert.Equal("Empresa gestionada: Talleres Norte. Cambiar de Empresa gestionada", cut.Find(".eg-boton").GetAttribute("aria-label"));
 
-        cut.Find(".eg-boton").Click();
+        await cut.Find(".eg-boton").ClickAsync();
 
         Assert.Equal("Empresas gestionadas · 2", cut.Find(".eg-pop-t").TextContent);
         var opciones = cut.FindAll(".eg-opcion");
@@ -125,28 +125,28 @@ public partial class ComunicacionesGen2Tests
     }
 
     [Fact]
-    public void La_busqueda_estrecha_las_opciones_y_avisa_cuando_ninguna_coincide()
+    public async Task La_busqueda_estrecha_las_opciones_y_avisa_cuando_ninguna_coincide()
     {
         var (cut, _) = RenderizarConEmpresas(new Escenario(), Responde(ConjuntoDeEmpresas(EmpresaActiva, EmpresaOtra)));
-        cut.WaitForElement(".eg-boton").Click();
+        await cut.WaitForElement(".eg-boton").ClickAsync();
 
-        cut.Find(".eg-buscar").Input("ebro");
+        await cut.Find(".eg-buscar").InputAsync("ebro");
         Assert.Equal(2, cut.FindAll(".eg-opcion").Count);
 
-        cut.Find(".eg-buscar").Input("zzz");
+        await cut.Find(".eg-buscar").InputAsync("zzz");
         Assert.Single(cut.FindAll(".eg-opcion"));
         Assert.Contains(cut.FindAll(".eg-pop-t"), t => t.TextContent == "Ninguna Empresa gestionada coincide con «zzz»");
     }
 
     [Fact]
-    public void Elegir_otra_Empresa_gestionada_la_consulta_en_solo_consulta_sin_cambiar_de_Tenant_ni_ofrecer_acciones()
+    public async Task Elegir_otra_Empresa_gestionada_la_consulta_en_solo_consulta_sin_cambiar_de_Tenant_ni_ofrecer_acciones()
     {
         var (cut, mediador) = RenderizarConEmpresas(new Escenario(), Responde(ConjuntoDeEmpresas(EmpresaActiva, EmpresaOtra),
             FilaUnificada(TenantOtro, "Construcciones Ebro", "Renovación del TC2")));
         cut.WaitForElement(".eg-boton");
         Assert.NotEmpty(cut.FindAll("button[aria-label='Redactar correo']"));
 
-        Elegir(cut, "Construcciones Ebro");
+        await ElegirAsync(cut, "Construcciones Ebro");
 
         cut.WaitForElement(".eu-fila");
         var consulta = mediador.Enviados.OfType<ObtenerConversacionesUnificadasQuery>().Single();
@@ -165,14 +165,14 @@ public partial class ComunicacionesGen2Tests
     }
 
     [Fact]
-    public void Elegir_Todas_pide_la_vista_unificada_sin_filtro_de_Empresa_gestionada()
+    public async Task Elegir_Todas_pide_la_vista_unificada_sin_filtro_de_Empresa_gestionada()
     {
         var (cut, mediador) = RenderizarConEmpresas(new Escenario(), Responde(ConjuntoDeEmpresas(EmpresaActiva, EmpresaOtra),
             FilaUnificada(TenantOtro, "Construcciones Ebro", "Renovación del TC2"),
             FilaUnificada(TenantActivo, "Talleres Norte", "Alta de trabajador")));
         cut.WaitForElement(".eg-boton");
 
-        Elegir(cut, "Todas las Empresas gestionadas");
+        await ElegirAsync(cut, "Todas las Empresas gestionadas");
 
         cut.WaitForAssertion(() => Assert.Equal(2, cut.FindAll(".eu-fila").Count));
         Assert.Null(mediador.Enviados.OfType<ObtenerConversacionesUnificadasQuery>().Single().TenantIds);
@@ -187,17 +187,17 @@ public partial class ComunicacionesGen2Tests
     }
 
     [Fact]
-    public void Elegir_el_Tenant_activo_vuelve_a_la_lista_de_main()
+    public async Task Elegir_el_Tenant_activo_vuelve_a_la_lista_de_main()
     {
         var escenario = new Escenario();
         escenario.Conversaciones.Add(Conversacion("Documentación de marzo", ClienteRefrielectric));
         var (cut, mediador) = RenderizarConEmpresas(escenario, Responde(ConjuntoDeEmpresas(EmpresaActiva, EmpresaOtra)));
         cut.WaitForElement(".eg-boton");
-        Elegir(cut, "Construcciones Ebro");
+        await ElegirAsync(cut, "Construcciones Ebro");
         cut.WaitForElement(".eu-lista");
         var listasDeMain = mediador.Enviados.Count(p => p is ObtenerConversacionesQuery);
 
-        Elegir(cut, "Talleres Norte");
+        await ElegirAsync(cut, "Talleres Norte");
 
         Assert.Empty(cut.FindAll(".eu-lista"));
         Assert.Contains("Documentación de marzo", cut.Markup, StringComparison.Ordinal);
@@ -208,7 +208,7 @@ public partial class ComunicacionesGen2Tests
     }
 
     [Fact]
-    public void Con_Empresas_gestionadas_sin_leer_la_lista_lo_dice_y_no_pinta_Al_dia()
+    public async Task Con_Empresas_gestionadas_sin_leer_la_lista_lo_dice_y_no_pinta_Al_dia()
     {
         var (cut, _) = RenderizarConEmpresas(new Escenario(), peticion => peticion switch
         {
@@ -221,7 +221,7 @@ public partial class ComunicacionesGen2Tests
         });
         cut.WaitForElement(".eg-boton");
 
-        Elegir(cut, "Todas las Empresas gestionadas");
+        await ElegirAsync(cut, "Todas las Empresas gestionadas");
 
         cut.WaitForElement(".eu-aviso-incompleto");
         Assert.Equal("No pudimos leer las conversaciones de Construcciones Ebro.", cut.Find(".eu-aviso-incompleto").TextContent);
@@ -261,7 +261,7 @@ public partial class ComunicacionesGen2Tests
         Assert.NotEmpty(cut.FindComponents<NotaFijaContacto>());
         Assert.Contains("conversacion=", navegacion.Uri, StringComparison.Ordinal);
 
-        Elegir(cut, "Construcciones Ebro");
+        await ElegirAsync(cut, "Construcciones Ebro");
 
         cut.WaitForElement(".eu-lista");
         Assert.Empty(cut.FindComponents<AccionCenter>());
@@ -282,7 +282,7 @@ public partial class ComunicacionesGen2Tests
         escenario.Conversaciones.Add(conversacion);
         var (cut, _) = RenderizarConEmpresas(escenario, Responde(ConjuntoDeEmpresas(EmpresaActiva, EmpresaOtra)));
         cut.WaitForElement(".eg-boton");
-        Elegir(cut, "Construcciones Ebro");
+        await ElegirAsync(cut, "Construcciones Ebro");
         cut.WaitForElement(".eu-lista");
 
         await cut.InvokeAsync(() => Services.GetRequiredService<NavigationManager>().NavigateTo($"comunicaciones?conversacion={conversacion.Id}"));
@@ -298,14 +298,14 @@ public partial class ComunicacionesGen2Tests
     [Theory]
     [InlineData(0)]
     [InlineData(1)]
-    public void Cambiar_de_vista_saca_de_la_vista_unificada(int boton)
+    public async Task Cambiar_de_vista_saca_de_la_vista_unificada(int boton)
     {
         var (cut, _) = RenderizarConEmpresas(new Escenario(), Responde(ConjuntoDeEmpresas(EmpresaActiva, EmpresaOtra)));
         cut.WaitForElement(".eg-boton");
-        Elegir(cut, "Construcciones Ebro");
+        await ElegirAsync(cut, "Construcciones Ebro");
         cut.WaitForElement(".eu-lista");
 
-        cut.FindAll(".bandeja-nav-item")[boton].Click();
+        await cut.FindAll(".bandeja-nav-item")[boton].ClickAsync();
 
         cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".eu-lista")));
         Assert.Null(CampoPrivado<object?>(cut, "_eleccionEmpresa"));
@@ -321,7 +321,7 @@ public partial class ComunicacionesGen2Tests
         cut.WaitForElement(".eg-boton");
         await cut.InvokeAsync(() => navegacion.NavigateTo("comunicaciones?vista=personal"));
         cut.WaitForAssertion(() => Assert.Equal("personal", CampoPrivado<string>(cut, "_vista")));
-        Elegir(cut, "Construcciones Ebro");
+        await ElegirAsync(cut, "Construcciones Ebro");
         cut.WaitForElement(".eu-lista");
 
         // Atrás: el navegador vuelve a la URL anterior, la vista «Clientes».
@@ -349,13 +349,13 @@ public partial class ComunicacionesGen2Tests
     /// número de la cabecera se marcan como parciales y el desplegable avisa, sin «Tenant».
     /// </summary>
     [Fact]
-    public void Con_Empresas_gestionadas_sin_contar_el_selector_marca_el_total_como_parcial_y_avisa()
+    public async Task Con_Empresas_gestionadas_sin_contar_el_selector_marca_el_total_como_parcial_y_avisa()
     {
         var conjunto = new TenantsBeneficiariosVistaUnificadaDto([EmpresaActiva, EmpresaOtra],
             [new TenantNoConsultadoDto(Guid.Parse("e5e5e5e5-0000-0000-0000-000000000005"), "Montajes Sur", false)]);
         var (cut, _) = RenderizarConEmpresas(new Escenario(), Responde(conjunto));
 
-        cut.WaitForElement(".eg-boton").Click();
+        await cut.WaitForElement(".eg-boton").ClickAsync();
 
         Assert.Equal("Empresas gestionadas · 2 de 3 contadas", cut.Find(".eg-pop-t").TextContent);
         Assert.Equal("No se han podido contar las conversaciones de Montajes Sur; el total es parcial.", cut.Find(".eg-pop-aviso").TextContent);
@@ -381,13 +381,15 @@ public partial class ComunicacionesGen2Tests
             _ => null
         });
         cut.WaitForElement(".eg-boton");
-        Elegir(cut, "Construcciones Ebro");
-        Elegir(cut, "Todas las Empresas gestionadas");
+        var primeraAccion = ElegirAsync(cut, "Construcciones Ebro");
+        await cut.WaitForElementAsync(".eg-boton[aria-expanded=false][aria-label*='Construcciones Ebro']");
+        await ElegirAsync(cut, "Todas las Empresas gestionadas");
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".eu-fila")));
 
         await cut.InvokeAsync(() => tardia.SetResult(new PaginaConversacionesUnificadasDto(
             [FilaUnificada(TenantOtro, "Construcciones Ebro", "Respuesta tardía")],
             [new TenantNoConsultadoDto(TenantActivo, "Talleres Norte", true)], null)));
+            await primeraAccion;
         cut.Render();
 
         var fila = Assert.Single(cut.FindAll(".eu-fila"));
@@ -398,16 +400,16 @@ public partial class ComunicacionesGen2Tests
 
     /// <summary>«Tenant» no sale en pantalla, tampoco en los atributos que lee un lector de pantalla o que salen al pasar el ratón.</summary>
     [Fact]
-    public void Tenant_no_sale_en_aria_label_ni_en_title_del_selector_ni_de_la_vista_unificada()
+    public async Task Tenant_no_sale_en_aria_label_ni_en_title_del_selector_ni_de_la_vista_unificada()
     {
         var conjunto = new TenantsBeneficiariosVistaUnificadaDto([EmpresaActiva, EmpresaOtra],
             [new TenantNoConsultadoDto(Guid.Parse("e5e5e5e5-0000-0000-0000-000000000005"), "Montajes Sur", false)]);
         var (cut, _) = RenderizarConEmpresas(new Escenario(), Responde(conjunto,
             FilaUnificada(TenantOtro, "Construcciones Ebro", "Renovación del TC2")));
         cut.WaitForElement(".eg-boton");
-        Elegir(cut, "Todas las Empresas gestionadas");
+        await ElegirAsync(cut, "Todas las Empresas gestionadas");
         cut.WaitForElement(".eu-fila");
-        cut.Find(".eg-boton").Click();
+        await cut.Find(".eg-boton").ClickAsync();
 
         var atributos = cut.FindAll(".eg-selector, .eg-selector *, .eu-lista, .eu-lista *")
             .SelectMany(e => new[] { e.GetAttribute("aria-label"), e.GetAttribute("title") })
@@ -429,13 +431,13 @@ public partial class ComunicacionesGen2Tests
     [InlineData("Todas las Empresas gestionadas", 3, 0, false)]
     [InlineData("Todas las Empresas gestionadas", 0, 2, false)]
     [InlineData("Todas las Empresas gestionadas", 0, 0, true)]
-    public void Al_dia_no_se_pinta_si_el_selector_cuenta_abiertas_para_lo_elegido(string eleccion, int abiertasActiva, int abiertasOtra, bool alDia)
+    public async Task Al_dia_no_se_pinta_si_el_selector_cuenta_abiertas_para_lo_elegido(string eleccion, int abiertasActiva, int abiertasOtra, bool alDia)
     {
         var (cut, _) = RenderizarConEmpresas(new Escenario(), Responde(ConjuntoDeEmpresas(
             EmpresaActiva with { Abiertas = abiertasActiva }, EmpresaOtra with { Abiertas = abiertasOtra })));
         cut.WaitForElement(".eg-boton");
 
-        Elegir(cut, eleccion);
+        await ElegirAsync(cut, eleccion);
 
         cut.WaitForElement(".eu-vacio");
         Assert.Equal(alDia, cut.FindAll(".eu-al-dia").Count == 1);

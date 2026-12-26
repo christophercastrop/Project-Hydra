@@ -50,8 +50,8 @@ public partial class BuzonesAcuseAutomaticoTests
         Empresas = [new(TenantActivo, "Propia"), new(TenantOtro, "Otra gestionada")],
     };
 
-    private static void Pulsar(IRenderedComponent<Buzones> cut, string empresa) =>
-        cut.FindAll("[data-testid=empresas-gestionadas] button").Single(b => b.TextContent.Trim() == empresa).Click();
+    private static async Task PulsarAsync(IRenderedComponent<Buzones> cut, string empresa) =>
+        await cut.FindAll("[data-testid=empresas-gestionadas] button").Single(b => b.TextContent.Trim() == empresa).ClickAsync();
 
     private static string? Pulsada(IRenderedComponent<Buzones> cut) =>
         cut.FindAll("[data-testid=empresas-gestionadas] button")
@@ -99,7 +99,7 @@ public partial class BuzonesAcuseAutomaticoTests
     }
 
     [Fact]
-    public void En_solo_consulta_no_se_explica_el_acuse_ni_se_enlaza_a_las_Conexiones_del_Tenant_activo()
+    public async Task En_solo_consulta_no_se_explica_el_acuse_ni_se_enlaza_a_las_Conexiones_del_Tenant_activo()
     {
         var empresas = DosEmpresas();
         empresas.Buzones[TenantOtro] = new BuzonesDeTenantBeneficiarioDto(
@@ -108,7 +108,7 @@ public partial class BuzonesAcuseAutomaticoTests
         var subtituloDeMain = cut.Find("[data-testid=subtitulo-empresa]").ParentElement!.TextContent;
         subtituloDeMain.Should().Contain("acuse", "control positivo: en el Tenant activo el subtítulo de main explica el acuse");
 
-        Pulsar(cut, "Otra gestionada");
+        await PulsarAsync(cut, "Otra gestionada");
 
         cut.FindAll("a[href='/integraciones']").Should().BeEmpty();
         var descripcion = cut.Find("[data-testid=subtitulo-empresa]").ParentElement!.TextContent;
@@ -116,22 +116,22 @@ public partial class BuzonesAcuseAutomaticoTests
     }
 
     [Fact]
-    public void Con_el_modal_del_acuse_abierto_pulsar_otra_Empresa_gestionada_no_la_consulta()
+    public async Task Con_el_modal_del_acuse_abierto_pulsar_otra_Empresa_gestionada_no_la_consulta()
     {
         var empresas = DosEmpresas();
         empresas.Buzones[TenantOtro] = new BuzonesDeTenantBeneficiarioDto(
             [Buzon("obra")], new Dictionary<Guid, string>(), new Dictionary<Guid, ActividadBuzonDto>());
         var cut = Renderizar(new MediadorBuzones { Conexiones = [Buzon("cae")] }, empresas: empresas);
-        cut.Find("[data-testid=interruptor-acuse]").Click();
+        await cut.Find("[data-testid=interruptor-acuse]").ClickAsync();
 
-        Pulsar(cut, "Otra gestionada");
+        await PulsarAsync(cut, "Otra gestionada");
 
         empresas.Consultas.Should().BeEmpty("el modal del acuse actúa en el Tenant activo");
         Pulsada(cut).Should().Be("Propia");
     }
 
     [Fact]
-    public void Los_buzones_de_otra_Empresa_gestionada_se_ven_en_solo_consulta_sin_ninguna_accion()
+    public async Task Los_buzones_de_otra_Empresa_gestionada_se_ven_en_solo_consulta_sin_ninguna_accion()
     {
         var responsable = Guid.NewGuid();
         var compartido = Buzon("obra", acuse: true, responsable: responsable);
@@ -143,7 +143,7 @@ public partial class BuzonesAcuseAutomaticoTests
         var mediador = new MediadorBuzones { Conexiones = [Buzon("cae")] };
         var cut = Renderizar(mediador, empresas: empresas);
 
-        Pulsar(cut, "Otra gestionada");
+        await PulsarAsync(cut, "Otra gestionada");
 
         empresas.Consultas.Should().Equal(TenantOtro);
         Pulsada(cut).Should().Be("Otra gestionada");
@@ -159,16 +159,16 @@ public partial class BuzonesAcuseAutomaticoTests
     }
 
     [Fact]
-    public void Pulsar_otra_vez_la_Empresa_consultada_vuelve_a_los_buzones_del_Tenant_activo_con_sus_controles()
+    public async Task Pulsar_otra_vez_la_Empresa_consultada_vuelve_a_los_buzones_del_Tenant_activo_con_sus_controles()
     {
         var empresas = DosEmpresas();
         empresas.Buzones[TenantOtro] = new BuzonesDeTenantBeneficiarioDto(
             [Buzon("obra")], new Dictionary<Guid, string>(), new Dictionary<Guid, ActividadBuzonDto>());
         var cut = Renderizar(new MediadorBuzones { Conexiones = [Buzon("cae")] }, empresas: empresas);
 
-        Pulsar(cut, "Otra gestionada");
+        await PulsarAsync(cut, "Otra gestionada");
         cut.FindAll("[data-testid=interruptor-acuse]").Should().BeEmpty();
-        Pulsar(cut, "Otra gestionada");
+        await PulsarAsync(cut, "Otra gestionada");
 
         Pulsada(cut).Should().Be("Propia");
         cut.FindAll("[data-testid=aviso-consulta-empresa]").Should().BeEmpty();
@@ -178,13 +178,13 @@ public partial class BuzonesAcuseAutomaticoTests
     }
 
     [Fact]
-    public void Si_el_servidor_no_lee_esa_Empresa_gestionada_la_pagina_avisa_y_no_afirma_nada_de_sus_buzones()
+    public async Task Si_el_servidor_no_lee_esa_Empresa_gestionada_la_pagina_avisa_y_no_afirma_nada_de_sus_buzones()
     {
         var empresas = DosEmpresas();
         empresas.Buzones[TenantOtro] = null;
         var cut = Renderizar(new MediadorBuzones { Conexiones = [Buzon("cae")] }, empresas: empresas);
 
-        Pulsar(cut, "Otra gestionada");
+        await PulsarAsync(cut, "Otra gestionada");
 
         cut.Find("[data-testid=aviso-buzones-empresa-no-cargados]").TextContent.Trim()
             .Should().StartWith("No pudimos cargar los buzones de Otra gestionada.");
@@ -193,7 +193,7 @@ public partial class BuzonesAcuseAutomaticoTests
     }
 
     [Fact]
-    public void Si_el_usuario_pasa_a_Inbound_tras_listar_las_Empresas_el_rechazo_se_registra_sin_datos_personales()
+    public async Task Si_el_usuario_pasa_a_Inbound_tras_listar_las_Empresas_el_rechazo_se_registra_sin_datos_personales()
     {
         const string correo = "persona@ejemplo.test";
         var registro = new RegistroQueCapturaTodo<Buzones>();
@@ -204,7 +204,7 @@ public partial class BuzonesAcuseAutomaticoTests
 
         // El puerto reproduce el rechazo del servidor al consultar con papel activo Inbound.
         empresas.FalloBuzones = new UnauthorizedAccessException($"La vista unificada no está disponible para {correo}.");
-        Pulsar(cut, "Otra gestionada");
+        await PulsarAsync(cut, "Otra gestionada");
 
         empresas.Consultas.Should().Equal(TenantOtro);
         cut.FindAll("[data-testid=aviso-buzones-empresa-no-cargados]").Should().ContainSingle();
@@ -218,14 +218,14 @@ public partial class BuzonesAcuseAutomaticoTests
     }
 
     [Fact]
-    public void Otra_Empresa_gestionada_sin_buzones_no_invita_a_anadir_uno()
+    public async Task Otra_Empresa_gestionada_sin_buzones_no_invita_a_anadir_uno()
     {
         var empresas = DosEmpresas();
         empresas.Buzones[TenantOtro] = new BuzonesDeTenantBeneficiarioDto(
             [], new Dictionary<Guid, string>(), new Dictionary<Guid, ActividadBuzonDto>());
         var cut = Renderizar(new MediadorBuzones { Conexiones = [Buzon("cae")] }, empresas: empresas);
 
-        Pulsar(cut, "Otra gestionada");
+        await PulsarAsync(cut, "Otra gestionada");
 
         cut.Markup.Should().Contain("Aún no hay buzones conectados.").And.NotContain("Añade el primero con su dirección.");
     }

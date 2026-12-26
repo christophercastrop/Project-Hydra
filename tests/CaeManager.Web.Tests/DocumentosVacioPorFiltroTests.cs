@@ -240,13 +240,13 @@ public class DocumentosVacioPorFiltroTests : BunitContext
     /// la lista seguía recortada tras pulsar el botón.
     /// </summary>
     [Fact]
-    public void Quitar_los_filtros_borra_los_tres_de_la_url_y_no_solo_la_busqueda()
+    public async Task Quitar_los_filtros_borra_los_tres_de_la_url_y_no_solo_la_busqueda()
     {
         var cut = Renderizar(busqueda: "Reconocimiento", estado: nameof(EstadoDocumento.Vencido),
             ambito: nameof(AmbitoAplicacion.Trabajador));
         cut.Markup.Should().Contain("Ningún resultado con estos filtros", "es el punto de partida de este caso");
 
-        cut.Find(".estado-vacio button").Click();
+        await cut.Find(".estado-vacio button").ClickAsync();
 
         var uri = Services.GetRequiredService<NavigationManager>().Uri;
         uri.Should().NotContain("Estado=", "dejarlo en la URL lo devuelve en la siguiente pasada de parámetros");
@@ -284,11 +284,11 @@ public class DocumentosVacioPorFiltroTests : BunitContext
     /// cuenta es lo que pide la página y no una repetición de QuickGrid.
     /// </summary>
     [Fact]
-    public void Cambiar_el_tamano_de_pagina_hace_una_sola_consulta()
+    public async Task Cambiar_el_tamano_de_pagina_hace_una_sola_consulta()
     {
         var (cut, mediador) = RenderizarConMediador(documentos: Enumerable.Range(1, 21).Select(i => Documento("Contrato " + i)).ToArray());
         var consultasAntes = ConsultasDeLista(mediador);
-        cut.FindAll(".paginador-opciones-tamano button").Single(b => b.TextContent.Trim() == "50").Click();
+        await cut.FindAll(".paginador-opciones-tamano button").Single(b => b.TextContent.Trim() == "50").ClickAsync();
         mediador.Enviadas.OfType<ObtenerDocumentosQuery>().Last().TamanoPagina.Should().Be(50);
         (ConsultasDeLista(mediador) - consultasAntes).Should().Be(1,
             "avisar a la paginación y refrescar la rejilla son dos formas de pedir lo mismo");

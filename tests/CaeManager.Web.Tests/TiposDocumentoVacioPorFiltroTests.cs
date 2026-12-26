@@ -28,7 +28,7 @@ namespace CaeManager.Web.Tests;
 /// <b>Los filtros no viajan por la URL</b>, a diferencia de Empresas o
 /// Auditoría: se ponen desde la barra, así que aquí se accionan como el
 /// usuario. Eso obliga a elegir el control con cuidado — ver
-/// <see cref="Buscar"/> y <see cref="FiltrarPorCliente"/>.
+/// <see cref="BuscarAsync"/> y <see cref="FiltrarPorClienteAsync"/>.
 /// </para>
 /// </summary>
 public class TiposDocumentoVacioPorFiltroTests : BunitContext
@@ -161,23 +161,24 @@ public class TiposDocumentoVacioPorFiltroTests : BunitContext
     /// continuación pendiente en otro punto del mismo circuito.
     /// </para>
     /// </summary>
-    private static void Buscar(IRenderedComponent<Features.TiposDocumento.Pages.TiposDocumento> cut, string texto)
+    private static async Task BuscarAsync(IRenderedComponent<Features.TiposDocumento.Pages.TiposDocumento> cut, string texto)
     {
         var buscador = cut.Find(".barra-filtros-lista input[type=text]");
-        buscador.Input(texto);
-        buscador.Blur();
+        var tecleo = buscador.InputAsync(texto);
+        await buscador.BlurAsync();
+        await tecleo;
     }
 
     /// <summary>El selector de cliente no rebota: su <c>onchange</c> filtra en el acto.</summary>
-    private static void FiltrarPorCliente(IRenderedComponent<Features.TiposDocumento.Pages.TiposDocumento> cut)
-        => cut.Find(".barra-filtros-lista select").Change(ClienteDePrueba.Id.ToString());
+    private static async Task FiltrarPorClienteAsync(IRenderedComponent<Features.TiposDocumento.Pages.TiposDocumento> cut)
+        => await cut.Find(".barra-filtros-lista select").ChangeAsync(ClienteDePrueba.Id.ToString());
 
     [Fact]
-    public void Buscando_algo_que_no_aparece_no_se_invita_a_crear_el_primero()
+    public async Task Buscando_algo_que_no_aparece_no_se_invita_a_crear_el_primero()
     {
         var cut = Renderizar(Tipo("TC2"));
 
-        Buscar(cut, "TC-dos");
+        await BuscarAsync(cut, "TC-dos");
 
         cut.Markup.Should().Contain("Ningún tipo con estos filtros");
         cut.Markup.Should().Contain("Quitar los filtros");
@@ -205,11 +206,11 @@ public class TiposDocumentoVacioPorFiltroTests : BunitContext
     }
 
     [Fact]
-    public void Filtrando_por_cliente_tampoco_se_invita_a_crear_el_primero()
+    public async Task Filtrando_por_cliente_tampoco_se_invita_a_crear_el_primero()
     {
         var cut = Renderizar(Tipo("TC2"));
 
-        FiltrarPorCliente(cut);
+        await FiltrarPorClienteAsync(cut);
 
         cut.Markup.Should().Contain("Ningún tipo con estos filtros");
         cut.Markup.Should().NotContain("Aún no hay tipos de documento");
@@ -222,24 +223,24 @@ public class TiposDocumentoVacioPorFiltroTests : BunitContext
     /// aserción de ausencia sola sería verde vacío.
     /// </summary>
     [Fact]
-    public void La_copia_no_afirma_cuantos_tipos_hay_dados_de_alta()
+    public async Task La_copia_no_afirma_cuantos_tipos_hay_dados_de_alta()
     {
         var cut = Renderizar(Tipo("TC2"));
 
-        Buscar(cut, "TC-dos");
+        await BuscarAsync(cut, "TC-dos");
 
         cut.Markup.Should().Contain("Ningún tipo con estos filtros");
         cut.Markup.Should().NotContain("Hay tipos de documento dados de alta");
     }
 
     [Fact]
-    public void Quitar_los_filtros_los_limpia_en_la_consulta_y_devuelve_la_lista()
+    public async Task Quitar_los_filtros_los_limpia_en_la_consulta_y_devuelve_la_lista()
     {
         var cut = Renderizar(Tipo("TC2"));
-        FiltrarPorCliente(cut);
+        await FiltrarPorClienteAsync(cut);
         cut.Markup.Should().Contain("Ningún tipo con estos filtros", "es el punto de partida de este caso");
 
-        cut.Find(".estado-vacio button").Click();
+        await cut.Find(".estado-vacio button").ClickAsync();
 
         _mediator.UltimaConsulta!.ClienteId.Should().BeNull(
             "«Quitar los filtros» tiene que limpiar el filtro de verdad, no solo repintar el estado");
@@ -254,11 +255,11 @@ public class TiposDocumentoVacioPorFiltroTests : BunitContext
     /// falsa no vuelva.
     /// </summary>
     [Fact]
-    public void La_barra_de_filtros_no_tiene_chips_ningunos()
+    public async Task La_barra_de_filtros_no_tiene_chips_ningunos()
     {
         var cut = Renderizar(Tipo("TC2"));
 
-        FiltrarPorCliente(cut);
+        await FiltrarPorClienteAsync(cut);
 
         // Barrera: la barra existe y tiene sus cuatro controles. Sin ella, la
         // ausencia de chips daría verde igual si la barra no se hubiera pintado.

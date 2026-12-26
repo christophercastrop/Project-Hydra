@@ -80,12 +80,12 @@ public class BotonAsistenteIaTests : BunitContext
     }
 
     [Fact]
-    public void Pulsar_el_boton_abre_Vega()
+    public async Task Pulsar_el_boton_abre_Vega()
     {
         ConClave(true);
         var cut = Render<BotonAsistenteIa>();
 
-        cut.Find("button.boton-asistente-ia").Click();
+        await cut.Find("button.boton-asistente-ia").ClickAsync();
 
         Services.GetRequiredService<AsistenteIaService>().Abierto.Should().BeTrue();
     }
@@ -103,21 +103,21 @@ public class BotonAsistenteIaTests : BunitContext
     }
 
     [Fact]
-    public void Desaparece_al_entrar_en_la_pantalla_completa_y_vuelve_al_salir()
+    public async Task Desaparece_al_entrar_en_la_pantalla_completa_y_vuelve_al_salir()
     {
         ConClave(true);
         var cut = Render<BotonAsistenteIa>();
         var navegacion = Services.GetRequiredService<NavigationManager>();
 
-        cut.InvokeAsync(() => navegacion.NavigateTo("/asistente"));
+        await cut.InvokeAsync(() => navegacion.NavigateTo("/asistente"));
         cut.WaitForAssertion(() => cut.FindAll("button.boton-asistente-ia").Should().BeEmpty());
 
-        cut.InvokeAsync(() => navegacion.NavigateTo("/trabajadores"));
+        await cut.InvokeAsync(() => navegacion.NavigateTo("/trabajadores"));
         cut.WaitForAssertion(() => cut.FindAll("button.boton-asistente-ia").Should().ContainSingle());
     }
 
     [Fact]
-    public void La_pista_de_primera_vez_desaparece_al_pulsar_Entendido_y_se_recuerda()
+    public async Task La_pista_de_primera_vez_desaparece_al_pulsar_Entendido_y_se_recuerda()
     {
         ConClave(true);
         _modulo.Setup<bool>("pistaVista", _ => true).SetResult(false);
@@ -129,7 +129,7 @@ public class BotonAsistenteIaTests : BunitContext
         pista.TextContent.Should().Contain($"Soy Vega, el asistente de {Marca.Nombre}.")
             .And.Contain("siempre te enseño el plan antes de hacer nada");
 
-        cut.Find(".vega-pista-entendido").Click();
+        await cut.Find(".vega-pista-entendido").ClickAsync();
 
         cut.FindAll(".vega-pista").Should().BeEmpty();
         _modulo.VerifyInvoke("marcarPistaVista");
@@ -152,14 +152,14 @@ public class BotonAsistenteIaTests : BunitContext
     }
 
     [Fact]
-    public void Abrir_Vega_tambien_retira_la_pista_para_siempre()
+    public async Task Abrir_Vega_tambien_retira_la_pista_para_siempre()
     {
         ConClave(true);
         _modulo.Setup<bool>("pistaVista", _ => true).SetResult(false);
         var cut = Render<BotonAsistenteIa>();
         cut.WaitForElement(".vega-pista");
 
-        cut.Find("button.boton-asistente-ia").Click();
+        await cut.Find("button.boton-asistente-ia").ClickAsync();
 
         cut.WaitForAssertion(() => cut.FindAll(".vega-pista").Should().BeEmpty());
         _modulo.VerifyInvoke("marcarPistaVista");

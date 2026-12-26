@@ -62,7 +62,7 @@ public class AccionCenterTests : BunitContext
     }
 
     [Fact]
-    public void Descartar_una_sugerencia_de_visita_dispara_el_callback_de_descarte_sin_abrir_el_modal()
+    public async Task Descartar_una_sugerencia_de_visita_dispara_el_callback_de_descarte_sin_abrir_el_modal()
     {
         Guid? idDescartado = null;
         var sugerencia = new SugerenciaVisitaDetalleDto(Guid.NewGuid(), null, null, null, null, "Resumen", 80, 0, 0);
@@ -71,14 +71,14 @@ public class AccionCenterTests : BunitContext
             .Add(p => p.SugerenciasVisita, [sugerencia])
             .Add(p => p.OnDescartarSugerenciaVisita, id => idDescartado = id));
 
-        cut.Find(".accion-card-botones button").Click();
+        await cut.Find(".accion-card-botones button").ClickAsync();
 
         idDescartado.Should().NotBeNull();
         cut.FindAll(".revision-stepper").Should().BeEmpty();
     }
 
     [Fact]
-    public void Una_visita_con_todos_los_campos_confirmados_abre_el_modal_directo_en_vista_previa()
+    public async Task Una_visita_con_todos_los_campos_confirmados_abre_el_modal_directo_en_vista_previa()
     {
         var sugerencia = new SugerenciaVisitaDetalleDto(
             Guid.NewGuid(), CentroA.Id, CentroA.Nombre, new DateOnly(2026, 8, 20), new DateOnly(2026, 8, 20),
@@ -88,14 +88,14 @@ public class AccionCenterTests : BunitContext
             .Add(p => p.SugerenciasVisita, [sugerencia])
             .Add(p => p.CentrosDisponibles, [CentroA]));
 
-        cut.FindAll(".accion-card-botones button")[1].Click();
+        await cut.FindAll(".accion-card-botones button")[1].ClickAsync();
 
         cut.Find(".revision-stepper-actual b").TextContent.Should().Be("Vista previa");
         cut.FindAll(".revision-campo-editable").Should().BeEmpty();
     }
 
     [Fact]
-    public void Confirmar_una_visita_sin_tocar_nada_manda_los_valores_originales()
+    public async Task Confirmar_una_visita_sin_tocar_nada_manda_los_valores_originales()
     {
         var sugerenciaId = Guid.NewGuid();
         var fecha = new DateOnly(2026, 8, 20);
@@ -108,15 +108,15 @@ public class AccionCenterTests : BunitContext
             .Add(p => p.CentrosDisponibles, [CentroA])
             .Add(p => p.OnCrearVisitaDesdeSugerencia, args => recibido = args));
 
-        cut.FindAll(".accion-card-botones button")[1].Click(); // abre el modal (paso 2, todo confirmado)
-        cut.Find(".revision-pie-acciones button:last-child").Click(); // Continuar → paso 3
-        cut.Find(".revision-pie-acciones button:last-child").Click(); // Ir al formulario de visita
+        await cut.FindAll(".accion-card-botones button")[1].ClickAsync(); // abre el modal (paso 2, todo confirmado)
+        await cut.Find(".revision-pie-acciones button:last-child").ClickAsync(); // Continuar → paso 3
+        await cut.Find(".revision-pie-acciones button:last-child").ClickAsync(); // Ir al formulario de visita
 
         recibido.Should().Be((sugerenciaId, (Guid?)CentroA.Id, (DateOnly?)fecha, (DateOnly?)fecha));
     }
 
     [Fact]
-    public void Un_centro_sin_resolver_abre_el_modal_en_el_paso_de_revision_y_permite_elegirlo()
+    public async Task Un_centro_sin_resolver_abre_el_modal_en_el_paso_de_revision_y_permite_elegirlo()
     {
         var sugerenciaId = Guid.NewGuid();
         (Guid SugerenciaId, Guid? CentroId, DateOnly? FechaInicio, DateOnly? FechaFin)? recibido = null;
@@ -128,7 +128,7 @@ public class AccionCenterTests : BunitContext
             .Add(p => p.CentrosDisponibles, [CentroA])
             .Add(p => p.OnCrearVisitaDesdeSugerencia, args => recibido = args));
 
-        cut.FindAll(".accion-card-botones button")[1].Click();
+        await cut.FindAll(".accion-card-botones button")[1].ClickAsync();
 
         cut.Find(".revision-stepper-actual b").TextContent.Should().Be("Revisar datos");
         // Los textos que atribuyen la lectura al producto llevan su nombre (Marca.Nombre), no una marca escrita a mano.
@@ -138,12 +138,12 @@ public class AccionCenterTests : BunitContext
             $"{Marca.Nombre} no pudo confirmarlos con suficiente confianza");
         cut.Find(".revision-confirmados-toggle").TextContent.Should().Contain($"por {Marca.Nombre}");
         cut.Markup.Should().NotContain("Hydra");
-        cut.Find("select").Change(CentroA.Id.ToString());
+        await cut.Find("select").ChangeAsync(CentroA.Id.ToString());
 
         // Centro no es obligatorio para Visita (se puede resolver luego en /visitas) — Continuar nunca se bloquea.
-        cut.Find(".revision-pie-acciones button:last-child").Click(); // Continuar → paso 2
-        cut.Find(".revision-pie-acciones button:last-child").Click(); // Continuar → paso 3
-        cut.Find(".revision-pie-acciones button:last-child").Click(); // Ir al formulario de visita
+        await cut.Find(".revision-pie-acciones button:last-child").ClickAsync(); // Continuar → paso 2
+        await cut.Find(".revision-pie-acciones button:last-child").ClickAsync(); // Continuar → paso 3
+        await cut.Find(".revision-pie-acciones button:last-child").ClickAsync(); // Ir al formulario de visita
 
         recibido!.Value.CentroId.Should().Be(CentroA.Id);
     }
@@ -161,31 +161,31 @@ public class AccionCenterTests : BunitContext
             .Add(p => p.CentrosDisponibles, [CentroA])
             .Add(p => p.OnCrearVisitaDesdeSugerencia, args => recibido = args));
 
-        cut.FindAll(".accion-card-botones button")[1].Click();
+        await cut.FindAll(".accion-card-botones button")[1].ClickAsync();
         cut.FindAll("input[data-campo-fecha]").Should().HaveCount(2, "control: las fechas sin confianza se editan en el paso 1");
         await cut.FindAll("input[data-campo-fecha]")[0].InputAsync(new Microsoft.AspNetCore.Components.ChangeEventArgs { Value = "15/03" });
 
-        cut.Find(".revision-pie-acciones button:last-child").Click(); // Continuar → paso 2
-        cut.Find(".revision-pie-acciones button:last-child").Click(); // Continuar → paso 3
-        cut.Find(".revision-pie-acciones button:last-child").Click(); // Ir al formulario de visita
+        await cut.Find(".revision-pie-acciones button:last-child").ClickAsync(); // Continuar → paso 2
+        await cut.Find(".revision-pie-acciones button:last-child").ClickAsync(); // Continuar → paso 3
+        await cut.Find(".revision-pie-acciones button:last-child").ClickAsync(); // Ir al formulario de visita
 
         recibido.Should().BeNull("con la fecha a medias no se navega a crear la Visita con la fecha sugerida");
         cut.Find(".revision-banner-error").TextContent.Should().Contain("no es válida");
 
-        cut.FindAll(".revision-pie button").First(b => b.TextContent.Contains("Volver")).Click(); // → paso 2
-        cut.FindAll(".revision-pie button").First(b => b.TextContent.Contains("Volver")).Click(); // → paso 1
+        await cut.FindAll(".revision-pie button").First(b => b.TextContent.Contains("Volver")).ClickAsync(); // → paso 2
+        await cut.FindAll(".revision-pie button").First(b => b.TextContent.Contains("Volver")).ClickAsync(); // → paso 1
         cut.FindAll("input[data-campo-fecha]")[0].GetAttribute("aria-invalid").Should().Be("true",
             "el campo recreado al volver al paso nace con la marca y su aviso");
 
         await cut.FindAll("input[data-campo-fecha]")[0].InputAsync(new Microsoft.AspNetCore.Components.ChangeEventArgs { Value = "15/03/2030" });
-        cut.Find(".revision-pie-acciones button:last-child").Click();
-        cut.Find(".revision-pie-acciones button:last-child").Click();
-        cut.Find(".revision-pie-acciones button:last-child").Click();
+        await cut.Find(".revision-pie-acciones button:last-child").ClickAsync();
+        await cut.Find(".revision-pie-acciones button:last-child").ClickAsync();
+        await cut.Find(".revision-pie-acciones button:last-child").ClickAsync();
         recibido!.Value.FechaInicio.Should().Be(new DateOnly(2030, 3, 15), "control positivo: corregida, navega con ella");
     }
 
     [Fact]
-    public void Una_sugerencia_de_gestion_con_trabajador_sin_resolver_bloquea_continuar_hasta_elegirlo()
+    public async Task Una_sugerencia_de_gestion_con_trabajador_sin_resolver_bloquea_continuar_hasta_elegirlo()
     {
         var sugerencia = new SugerenciaGestionDetalleDto(
             Guid.NewGuid(), null, null, TipoDocA.Id, TipoDocA.Nombre, "Resumen", 70, 0, 95);
@@ -195,19 +195,19 @@ public class AccionCenterTests : BunitContext
             .Add(p => p.TrabajadoresDisponibles, [TrabajadorA])
             .Add(p => p.TiposDocumentoDisponibles, [TipoDocA]));
 
-        cut.FindAll(".accion-card-botones button")[1].Click();
+        await cut.FindAll(".accion-card-botones button")[1].ClickAsync();
 
         var continuar = cut.Find(".revision-pie-acciones button:last-child");
         continuar.HasAttribute("disabled").Should().BeTrue();
 
-        cut.Find("select").Change(TrabajadorA.Id.ToString());
+        await cut.Find("select").ChangeAsync(TrabajadorA.Id.ToString());
 
         continuar = cut.Find(".revision-pie-acciones button:last-child");
         continuar.HasAttribute("disabled").Should().BeFalse();
     }
 
     [Fact]
-    public void Los_desplegables_de_la_revision_de_gestion_tienen_nombre_accesible()
+    public async Task Los_desplegables_de_la_revision_de_gestion_tienen_nombre_accesible()
     {
         var sugerencia = new SugerenciaGestionDetalleDto(Guid.NewGuid(), null, null, null, null, "Resumen", 70, 0, 0);
         var cut = Render<AccionCenter>(parametros => parametros
@@ -215,26 +215,26 @@ public class AccionCenterTests : BunitContext
             .Add(p => p.TrabajadoresDisponibles, [TrabajadorA])
             .Add(p => p.TiposDocumentoDisponibles, [TipoDocA]));
 
-        cut.FindAll(".accion-card-botones button")[1].Click();
+        await cut.FindAll(".accion-card-botones button")[1].ClickAsync();
 
         cut.FindAll("select").Select(s => s.GetAttribute("aria-label")).Should().Equal("Trabajador", "Tipo de documento");
     }
 
     [Fact]
-    public void El_desplegable_de_centro_de_la_revision_de_visita_tiene_nombre_accesible()
+    public async Task El_desplegable_de_centro_de_la_revision_de_visita_tiene_nombre_accesible()
     {
         var sugerencia = new SugerenciaVisitaDetalleDto(Guid.NewGuid(), null, null, null, null, "Resumen", 60, 0, 0);
         var cut = Render<AccionCenter>(parametros => parametros
             .Add(p => p.SugerenciasVisita, [sugerencia])
             .Add(p => p.CentrosDisponibles, [CentroA]));
 
-        cut.FindAll(".accion-card-botones button")[1].Click();
+        await cut.FindAll(".accion-card-botones button")[1].ClickAsync();
 
         cut.Find("select").GetAttribute("aria-label").Should().Be("Centro");
     }
 
     [Fact]
-    public void Confirmar_una_gestion_completa_dispara_generar_gestiones_con_los_ids_finales()
+    public async Task Confirmar_una_gestion_completa_dispara_generar_gestiones_con_los_ids_finales()
     {
         var sugerenciaId = Guid.NewGuid();
         (Guid SugerenciaId, Guid TrabajadorId, Guid TipoDocumentoId)? recibido = null;
@@ -248,9 +248,9 @@ public class AccionCenterTests : BunitContext
             .Add(p => p.TiposDocumentoDisponibles, [TipoDocA])
             .Add(p => p.OnGenerarGestionesDesdeSugerencia, args => recibido = args));
 
-        cut.FindAll(".accion-card-botones button")[1].Click();
-        cut.Find(".revision-pie-acciones button:last-child").Click(); // Continuar → paso 3
-        cut.Find(".revision-pie-acciones button:last-child").Click(); // Generar gestiones
+        await cut.FindAll(".accion-card-botones button")[1].ClickAsync();
+        await cut.Find(".revision-pie-acciones button:last-child").ClickAsync(); // Continuar → paso 3
+        await cut.Find(".revision-pie-acciones button:last-child").ClickAsync(); // Generar gestiones
 
         recibido.Should().Be((sugerenciaId, TrabajadorA.Id, TipoDocA.Id));
     }
@@ -267,7 +267,7 @@ public class AccionCenterTests : BunitContext
     }
 
     [Fact]
-    public void Una_sugerencia_de_vinculacion_muestra_el_asunto_destino_y_dispara_el_callback_con_su_id()
+    public async Task Una_sugerencia_de_vinculacion_muestra_el_asunto_destino_y_dispara_el_callback_con_su_id()
     {
         var conversacionDestinoId = Guid.NewGuid();
         var desglose = new DesgloseCoincidenciaDto(40, 0, 0, 0, 0, 0, 10);
@@ -279,13 +279,13 @@ public class AccionCenterTests : BunitContext
 
         cut.Markup.Should().Contain("Consulta sobre visita");
 
-        cut.FindAll(".accion-card-botones button")[1].Click();
+        await cut.FindAll(".accion-card-botones button")[1].ClickAsync();
 
         destinoRecibido.Should().Be(conversacionDestinoId);
     }
 
     [Fact]
-    public void Descartar_una_sugerencia_de_vinculacion_la_oculta_sin_llamar_al_callback()
+    public async Task Descartar_una_sugerencia_de_vinculacion_la_oculta_sin_llamar_al_callback()
     {
         var desglose = new DesgloseCoincidenciaDto(40, 0, 0, 0, 0, 0, 10);
         var vinculado = false;
@@ -294,7 +294,7 @@ public class AccionCenterTests : BunitContext
             .Add(p => p.SugerenciaVinculacion, new SugerenciaVinculacionDetalleDto(Guid.NewGuid(), "Consulta sobre visita", desglose))
             .Add(p => p.OnVincularConversacion, _ => vinculado = true));
 
-        cut.FindAll(".accion-card-botones button")[0].Click();
+        await cut.FindAll(".accion-card-botones button")[0].ClickAsync();
 
         cut.FindAll(".accion-card").Should().BeEmpty();
         vinculado.Should().BeFalse();

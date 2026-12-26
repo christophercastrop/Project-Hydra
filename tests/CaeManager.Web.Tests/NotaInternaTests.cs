@@ -158,11 +158,11 @@ public class NotaInternaTests : BunitContext
 
     /// <summary>La nota se edita donde el resto del tipo (Configuración), y allí solo entra el Administrador.</summary>
     [Fact]
-    public void En_Tipo_de_documento_360_solo_el_Administrador_ve_Editar_en_la_nota_y_lleva_a_la_configuracion_del_tipo()
+    public async Task En_Tipo_de_documento_360_solo_el_Administrador_ve_Editar_en_la_nota_y_lleva_a_la_configuracion_del_tipo()
     {
         var cut = RenderizarTipo("Nota.", Roles.Administrador);
 
-        cut.Find("[data-pieza=nota-interna] .tarjeta-acciones button").Click();
+        await cut.Find("[data-pieza=nota-interna] .tarjeta-acciones button").ClickAsync();
 
         Services.GetRequiredService<NavigationManager>().Uri.Should().EndWith("/tipos-documento");
     }

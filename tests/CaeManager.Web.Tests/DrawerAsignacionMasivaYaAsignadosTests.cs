@@ -148,7 +148,7 @@ public class DrawerAsignacionMasivaYaAsignadosTests : BunitContext
         await cut.InvokeAsync(() => Trabajadores(cut).Instance.OnAlternar.InvokeAsync((YaAsignado, true)));
         await cut.InvokeAsync(() => Trabajadores(cut).Instance.OnAlternar.InvokeAsync((Nuevo, true)));
 
-        cut.Find(".drawer-pie button:last-child").Click();
+        await cut.Find(".drawer-pie button:last-child").ClickAsync();
 
         cut.WaitForAssertion(() => mediador.AltasEnviadas.Should().ContainSingle());
         var alta = mediador.AltasEnviadas.Single();

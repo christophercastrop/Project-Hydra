@@ -152,21 +152,21 @@ public class VisorDocumentoPantallaCompletaTests : BunitContext
     }
 
     [Fact]
-    public void La_cola_dice_en_que_documento_esta_y_cambia_con_anterior_y_siguiente_dando_la_vuelta()
+    public async Task La_cola_dice_en_que_documento_esta_y_cambia_con_anterior_y_siguiente_dando_la_vuelta()
     {
         var cut = Pintar([Adj("A.pdf"), Adj("B.pdf"), Adj("C.pdf")]);
         Posicion(cut).Should().Be("Documento 1 de 3");
 
-        cut.Find("button[aria-label='Ir al adjunto siguiente']").Click();
+        await cut.Find("button[aria-label='Ir al adjunto siguiente']").ClickAsync();
         Posicion(cut).Should().Be("Documento 2 de 3");
         cut.Find(".vz-tit-h").TextContent.Should().Be("B.pdf");
         cut.Find(".vz-cola-nombre").TextContent.Should().Be("B.pdf");
 
-        cut.Find("button[aria-label='Ir al adjunto anterior']").Click();
-        cut.Find("button[aria-label='Ir al adjunto anterior']").Click();
+        await cut.Find("button[aria-label='Ir al adjunto anterior']").ClickAsync();
+        await cut.Find("button[aria-label='Ir al adjunto anterior']").ClickAsync();
         Posicion(cut).Should().Be("Documento 3 de 3");
 
-        cut.Find("button[aria-label='Ir al adjunto siguiente']").Click();
+        await cut.Find("button[aria-label='Ir al adjunto siguiente']").ClickAsync();
         Posicion(cut).Should().Be("Documento 1 de 3");
     }
 
@@ -196,7 +196,7 @@ public class VisorDocumentoPantallaCompletaTests : BunitContext
     }
 
     [Fact]
-    public void Una_marca_por_adjunto_dice_su_estado_con_texto_y_marca_el_actual()
+    public async Task Una_marca_por_adjunto_dice_su_estado_con_texto_y_marca_el_actual()
     {
         var cut = Pintar([
             Adj("A.pdf"),
@@ -214,7 +214,7 @@ public class VisorDocumentoPantallaCompletaTests : BunitContext
         marcas[1].ClassList.Should().Contain("vz-marca-asignado");
         marcas[2].ClassList.Should().Contain("vz-marca-rechazado");
 
-        marcas[2].Click();
+        await marcas[2].ClickAsync();
         Posicion(cut).Should().Be("Documento 3 de 3");
         cut.FindAll(".vz-marca").Select(m => m.GetAttribute("aria-current")).Should().Equal("false", "false", "true");
     }
@@ -245,37 +245,37 @@ public class VisorDocumentoPantallaCompletaTests : BunitContext
     }
 
     [Fact]
-    public void La_cola_rotula_tipo_paginas_y_peso_del_adjunto_actual()
+    public async Task La_cola_rotula_tipo_paginas_y_peso_del_adjunto_actual()
     {
         var cut = Pintar([Adj("Certificado.pdf", paginas: 3), Adj("Foto.png"), Adj("Nota.docx")]);
         cut.Find(".vz-cola-peso").TextContent.Should().Be("PDF · 3 páginas · 312 KB");
 
-        cut.Find("button[aria-label='Ir al adjunto siguiente']").Click();
+        await cut.Find("button[aria-label='Ir al adjunto siguiente']").ClickAsync();
         cut.Find(".vz-cola-peso").TextContent.Should().Be("Imagen · 312 KB");
 
-        cut.Find("button[aria-label='Ir al adjunto siguiente']").Click();
+        await cut.Find("button[aria-label='Ir al adjunto siguiente']").ClickAsync();
         cut.Find(".vz-cola-peso").TextContent.Should().Be("Documento · 1 página · 312 KB");
     }
 
     [Fact]
-    public void El_zoom_sube_y_baja_de_diez_en_diez_entre_el_50_y_el_200_y_se_restablece()
+    public async Task El_zoom_sube_y_baja_de_diez_en_diez_entre_el_50_y_el_200_y_se_restablece()
     {
         var cut = Pintar([Adj("A.pdf")]);
         Zoom(cut).Should().Be("100 %");
 
-        cut.Find("button[aria-label='Ampliar zoom']").Click();
+        await cut.Find("button[aria-label='Ampliar zoom']").ClickAsync();
         Zoom(cut).Should().Be("110 %");
         cut.Find(".vz-hoja").GetAttribute("style").Should().Contain("--vz-zoom:110");
         cut.Find(".vz-hoja").ClassList.Should().Contain("vz-hoja-ampliada");
 
-        for (var i = 0; i < 20; i++) cut.Find("button[aria-label='Ampliar zoom']").Click();
+        for (var i = 0; i < 20; i++) await cut.Find("button[aria-label='Ampliar zoom']").ClickAsync();
         Zoom(cut).Should().Be("200 %");
 
-        cut.Find("button[aria-label$='restablecer el zoom']").Click();
+        await cut.Find("button[aria-label$='restablecer el zoom']").ClickAsync();
         Zoom(cut).Should().Be("100 %");
         cut.Find(".vz-hoja").ClassList.Should().NotContain("vz-hoja-ampliada");
 
-        for (var i = 0; i < 20; i++) cut.Find("button[aria-label='Reducir zoom']").Click();
+        for (var i = 0; i < 20; i++) await cut.Find("button[aria-label='Reducir zoom']").ClickAsync();
         Zoom(cut).Should().Be("50 %");
         cut.Find("button[aria-label$='restablecer el zoom']").GetAttribute("aria-label").Should().Be("50 %, restablecer el zoom");
     }
@@ -294,23 +294,23 @@ public class VisorDocumentoPantallaCompletaTests : BunitContext
     }
 
     [Fact]
-    public void Girar_da_cuartos_de_vuelta_y_a_la_cuarta_vuelve_a_su_sitio()
+    public async Task Girar_da_cuartos_de_vuelta_y_a_la_cuarta_vuelve_a_su_sitio()
     {
         var cut = Pintar([Adj("A.pdf"), Adj("B.pdf")]);
-        var girar = () => cut.Find("button[aria-label='Girar documento']").Click();
+        var girar = () => cut.Find("button[aria-label='Girar documento']").ClickAsync();
 
         cut.Find(".vz-hoja").ClassList.Should().NotContain(c => c.StartsWith("vz-giro-"));
-        girar();
+        await girar();
         cut.Find(".vz-hoja").ClassList.Should().Contain("vz-giro-90");
-        girar();
+        await girar();
         cut.Find(".vz-hoja").ClassList.Should().Contain("vz-giro-180");
-        girar();
+        await girar();
         cut.Find(".vz-hoja").ClassList.Should().Contain("vz-giro-270");
-        girar();
+        await girar();
         cut.Find(".vz-hoja").ClassList.Should().NotContain(c => c.StartsWith("vz-giro-"));
 
-        girar();
-        cut.Find("button[aria-label='Ir al adjunto siguiente']").Click();
+        await girar();
+        await cut.Find("button[aria-label='Ir al adjunto siguiente']").ClickAsync();
         cut.Find(".vz-hoja").ClassList.Should().NotContain(c => c.StartsWith("vz-giro-"));
     }
 
@@ -415,7 +415,7 @@ public class VisorDocumentoPantallaCompletaTests : BunitContext
     }
 
     [Fact]
-    public void Hay_una_miniatura_y_una_hoja_por_pagina_y_la_miniatura_actual_se_marca()
+    public async Task Hay_una_miniatura_y_una_hoja_por_pagina_y_la_miniatura_actual_se_marca()
     {
         var cut = Pintar([Adj("A.pdf", paginas: 3)]);
 
@@ -426,7 +426,7 @@ public class VisorDocumentoPantallaCompletaTests : BunitContext
         cut.FindAll("article").Select(a => a.GetAttribute("aria-label")).Should().Equal("Página 1 de 3", "Página 2 de 3", "Página 3 de 3");
         cut.FindAll(".vz-pag").Select(b => b.GetAttribute("aria-current")).Should().Equal("true", "false", "false");
 
-        cut.Find("button.vz-pag[aria-label='Página 3']").Click();
+        await cut.Find("button.vz-pag[aria-label='Página 3']").ClickAsync();
         cut.FindAll(".vz-pag").Select(b => b.GetAttribute("aria-current")).Should().Equal("false", "false", "true");
     }
 
@@ -521,8 +521,8 @@ public class VisorDocumentoPantallaCompletaTests : BunitContext
     {
         var cut = Pintar([Adj("A.pdf"), Adj("B.pdf")]);
         await TeclaAsync(cut.Find("[role=dialog]"), "+");
-        cut.Find("button[aria-label='Girar documento']").Click();
-        cut.Find("button[aria-label='Ir al adjunto siguiente']").Click();
+        await cut.Find("button[aria-label='Girar documento']").ClickAsync();
+        await cut.Find("button[aria-label='Ir al adjunto siguiente']").ClickAsync();
 
         cut.Render(p => p.Add(x => x.Visible, false));
         cut.Markup.Trim().Should().BeEmpty();
@@ -575,7 +575,7 @@ public class VisorDocumentoPantallaCompletaTests : BunitContext
         var cut = Pintar([a, b, c], indice: 1);
         await TeclaAsync(cut.Find("[role=dialog]"), "]");
         cut.FindAll(".vz-pag")[1].GetAttribute("aria-current").Should().Be("true");
-        cut.Find("button[aria-label='Girar documento']").Click();
+        await cut.Find("button[aria-label='Girar documento']").ClickAsync();
         cut.Find(".vz-hoja").ClassList.Should().Contain("vz-giro-90");
 
         cut.Render(p => p.Add(x => x.Adjuntos, [a, c]));
@@ -593,7 +593,7 @@ public class VisorDocumentoPantallaCompletaTests : BunitContext
         var b = Adj("B.pdf", paginas: 3);
         var cut = Pintar([a, b], indice: 1);
         await TeclaAsync(cut.Find("[role=dialog]"), "]");
-        cut.Find("button[aria-label='Girar documento']").Click();
+        await cut.Find("button[aria-label='Girar documento']").ClickAsync();
         cut.FindAll(".vz-pag")[1].GetAttribute("aria-current").Should().Be("true");
         cut.Find(".vz-hoja").ClassList.Should().Contain("vz-giro-90");
 

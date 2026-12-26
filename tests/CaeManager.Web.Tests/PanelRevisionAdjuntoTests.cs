@@ -285,7 +285,7 @@ public class PanelRevisionAdjuntoTests : BunitContext
         var (cut, _) = Pintar(adjunto, revision);
         await ElegirMartaAsync(cut);
 
-        cut.Find("select").Change(tipoContrato.ToString());
+        await cut.Find("select").ChangeAsync(tipoContrato.ToString());
         await Pulsar(cut, "Asignar el documento");
 
         mediador.Enviados.Should().HaveCount(2);
@@ -437,7 +437,7 @@ public class PanelRevisionAdjuntoTests : BunitContext
         await Pulsar(cut, "Asignar el documento");
         mediador.Enviados.Should().BeEmpty();
 
-        cut.Find("select").Change(TipoDni.ToString());
+        await cut.Find("select").ChangeAsync(TipoDni.ToString());
         await Pulsar(cut, "Asignar el documento");
 
         mediador.Enviados.Should().HaveCount(2);

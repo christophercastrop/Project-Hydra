@@ -99,7 +99,7 @@ public partial class AcordeonAsignacionesCentroVigenciaSinConfirmarTests
             CumplimientoDocumental.Evaluar([documento.Estado]));
 
     [Fact]
-    public void Consulta_conserva_el_chevron_para_leer_el_desglose_en_el_listado()
+    public async Task Consulta_conserva_el_chevron_para_leer_el_desglose_en_el_listado()
     {
         RegistrarServicios(new MediatorFalso
         {
@@ -109,7 +109,7 @@ public partial class AcordeonAsignacionesCentroVigenciaSinConfirmarTests
         this.ConRolDeEscritura(Roles.Consulta);
         var cut = Render<AcordeonAsignacionesCentro>(p => p.Add(c => c.CentroId, Guid.NewGuid()).Add(c => c.ModoListado, true));
         cut.FindAll(".fila-trabajador-gestionar").Should().BeEmpty();
-        cut.Find(".fila-relacion-desplegar").Click();
+        await cut.Find(".fila-relacion-desplegar").ClickAsync();
         cut.Find(".fila-relacion-desplegar").GetAttribute("aria-expanded").Should().Be("true");
     }
 

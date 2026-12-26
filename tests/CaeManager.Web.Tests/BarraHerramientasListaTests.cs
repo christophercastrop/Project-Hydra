@@ -76,7 +76,7 @@ public class BarraHerramientasListaTests : BunitContext
     }
 
     [Fact]
-    public void Al_pulsar_el_toggle_notifica_el_valor_contrario()
+    public async Task Al_pulsar_el_toggle_notifica_el_valor_contrario()
     {
         bool? recibido = null;
 
@@ -84,7 +84,7 @@ public class BarraHerramientasListaTests : BunitContext
             .Add(b => b.SeleccionMultiple, false)
             .Add(b => b.SeleccionMultipleChanged, valor => recibido = valor));
 
-        cut.Find("button").Click();
+        await cut.Find("button").ClickAsync();
 
         recibido.Should().BeTrue();
     }

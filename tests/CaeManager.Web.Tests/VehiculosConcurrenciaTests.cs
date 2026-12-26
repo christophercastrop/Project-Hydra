@@ -339,7 +339,7 @@ public class VehiculosConcurrenciaTests : BunitContext
         m.BajaLote = Result.Exito(new ResultadoEliminacionLoteDto(1, [], [furgoneta.Id]));
 
         await cut.Find("button[aria-label='Selección múltiple']").ClickAsync(new MouseEventArgs());
-        cut.FindAll("input[type=checkbox]")[1].Change(true);
+        await cut.FindAll("input[type=checkbox]")[1].ChangeAsync(true);
         await Boton(cut, "Eliminar seleccionados").ClickAsync(new MouseEventArgs());
         var dialogo = DialogoEliminarLote(cut);
         await cut.InvokeAsync(() => dialogo.OnConfirmar.InvokeAsync());
@@ -362,7 +362,7 @@ public class VehiculosConcurrenciaTests : BunitContext
         // Activa "Selección múltiple" (los checkboxes de fila solo se pintan
         // con esto activo) y marca la primera fila.
         await cut.Find("button[aria-label='Selección múltiple']").ClickAsync(new MouseEventArgs());
-        cut.FindAll("input[type=checkbox]")[1].Change(true);
+        await cut.FindAll("input[type=checkbox]")[1].ChangeAsync(true);
         await Boton(cut, "Eliminar seleccionados").ClickAsync(new MouseEventArgs());
 
         var dialogo = DialogoEliminarLote(cut);

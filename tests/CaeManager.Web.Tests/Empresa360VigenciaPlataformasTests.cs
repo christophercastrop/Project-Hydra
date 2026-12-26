@@ -221,11 +221,11 @@ public class Empresa360VigenciaPlataformasTests : BunitContext
     }
 
     [Fact]
-    public void Vigencia_con_un_Centro_elegido_solo_salen_sus_Trabajadores_y_las_columnas_que_exige_con_su_vigencia()
+    public async Task Vigencia_con_un_Centro_elegido_solo_salen_sus_Trabajadores_y_las_columnas_que_exige_con_su_vigencia()
     {
         var cut = RenderizarVigencia();
 
-        cut.Find("select[aria-label=Centro]").Change(C1.ToString());
+        await cut.Find("select[aria-label=Centro]").ChangeAsync(C1.ToString());
 
         Nombres(cut).Should().Equal("Ana Goikoetxea", "Carla Pardo");
         cut.FindAll(".vigencia-columna-nombre").Select(c => c.TextContent.Trim()).Should().Equal("Reco. médico", "Art. 19", "Trabajos en altura");
@@ -233,11 +233,11 @@ public class Empresa360VigenciaPlataformasTests : BunitContext
     }
 
     [Fact]
-    public void Vigencia_ordena_por_delegacion_y_pagina_con_el_tamano_elegido()
+    public async Task Vigencia_ordena_por_delegacion_y_pagina_con_el_tamano_elegido()
     {
         var cut = RenderizarVigencia();
 
-        cut.Find("label.vigencia-ordenar select").Change("delegacion-empresa");
+        await cut.Find("label.vigencia-ordenar select").ChangeAsync("delegacion-empresa");
         Nombres(cut).Should().Equal("Ana Goikoetxea", "Carla Pardo", "Berta Lasa");
 
         cut.FindAll(".vigencia-tamanos button").Single(b => b.TextContent.Trim() == "10").GetAttribute("aria-pressed").Should().Be("true");

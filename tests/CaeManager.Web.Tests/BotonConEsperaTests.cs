@@ -208,7 +208,7 @@ public class BotonConEsperaTests : BunitContext
 
         Estado(cut).Should().Be("lenta");
         cut.Find(".boton-espera-mensaje").TextContent.Should().Be("Tarda más de lo habitual. No cierres la página.");
-        cut.Find(".boton-espera-cancelar").Click();
+        await cut.Find(".boton-espera-cancelar").ClickAsync();
         _cancelados.Should().Be(1);
     }
 

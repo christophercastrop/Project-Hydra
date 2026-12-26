@@ -157,7 +157,7 @@ public class GrupoColaTests : BunitContext
     /// nuevo) el comportamiento de arriba no cambia.
     /// </summary>
     [Fact]
-    public void PaginarPorGrupo_sustituye_el_truncado_por_un_paginador_y_avanza_la_pagina()
+    public async Task PaginarPorGrupo_sustituye_el_truncado_por_un_paginador_y_avanza_la_pagina()
     {
         var items = Enumerable.Range(1, 7).Select(n => Item(n, Guid.NewGuid())).ToList();
         var grupo = new GrupoColaDto("cliente-1", "Cliente X", true, items);
@@ -172,7 +172,7 @@ public class GrupoColaTests : BunitContext
         cut.Find(".paginador-simple").TextContent.Should().Contain("Página 1 de 2");
 
         var siguiente = cut.FindAll("button").Single(b => b.TextContent.Contains("Siguiente"));
-        siguiente.Click();
+        await siguiente.ClickAsync();
 
         cut.FindAll(".grupo-cola-subcabecera-trabajador").Should().HaveCount(2, "la segunda página solo tiene los 2 trabajadores restantes");
     }
@@ -213,7 +213,7 @@ public class GrupoColaTests : BunitContext
     /// en el siguiente render porque IdEnfocado sigue siendo el mismo.
     /// </summary>
     [Fact]
-    public void Paginar_a_mano_tras_el_salto_no_se_revierte_sin_un_nuevo_cambio_de_foco()
+    public async Task Paginar_a_mano_tras_el_salto_no_se_revierte_sin_un_nuevo_cambio_de_foco()
     {
         var items = Enumerable.Range(1, 7).Select(n => Item(n, Guid.NewGuid())).ToList();
         var grupo = new GrupoColaDto("cliente-1", "Cliente X", true, items);
@@ -227,7 +227,7 @@ public class GrupoColaTests : BunitContext
         cut.Find(".paginador-simple").TextContent.Should().Contain("Página 2 de 2");
 
         var anterior = cut.FindAll("button").Single(b => b.TextContent.Contains("Anterior"));
-        anterior.Click();
+        await anterior.ClickAsync();
         cut.Find(".paginador-simple").TextContent.Should().Contain("Página 1 de 2");
 
         cut.Render();
@@ -281,7 +281,7 @@ public class GrupoColaTests : BunitContext
     /// tiene que salir sin modificar _paginaPorEmpresa.
     /// </summary>
     [Fact]
-    public void IdEnfocado_de_otro_grupo_no_toca_la_paginacion_de_este()
+    public async Task IdEnfocado_de_otro_grupo_no_toca_la_paginacion_de_este()
     {
         var items = Enumerable.Range(1, 7).Select(n => Item(n, Guid.NewGuid())).ToList();
         var grupo = new GrupoColaDto("cliente-1", "Cliente X", true, items);
@@ -292,7 +292,7 @@ public class GrupoColaTests : BunitContext
             .Add(c => c.PaginarPorGrupo, true));
 
         var siguiente = cut.FindAll("button").Single(b => b.TextContent.Contains("Siguiente"));
-        siguiente.Click();
+        await siguiente.ClickAsync();
         cut.Find(".paginador-simple").TextContent.Should().Contain("Página 2 de 2");
 
         cut.Render(p => p.Add(c => c.IdEnfocado, "item-de-otro-grupo"));

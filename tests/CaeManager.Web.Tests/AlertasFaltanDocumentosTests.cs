@@ -229,7 +229,7 @@ public class AlertasFaltanDocumentosTests : BunitContext
     }
 
     [Fact]
-    public void Si_la_carga_falla_lo_dice_y_Reintentar_vuelve_a_pedir_los_datos()
+    public async Task Si_la_carga_falla_lo_dice_y_Reintentar_vuelve_a_pedir_los_datos()
     {
         this.ConRolDeEscritura();
         var fallar = true;
@@ -241,7 +241,7 @@ public class AlertasFaltanDocumentosTests : BunitContext
         cut.FindAll(".faltan-documentos-grupo").Should().BeEmpty();
 
         fallar = false;
-        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Reintentar").Click();
+        await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Reintentar").ClickAsync();
 
         cut.WaitForAssertion(() => cut.FindAll(".faltan-documentos-grupo").Should().HaveCount(2));
         mediator.Cargas.Should().Be(2);
@@ -303,13 +303,13 @@ public class AlertasFaltanDocumentosTests : BunitContext
     }
 
     [Fact]
-    public void Alertas_conserva_la_procedencia_exacta_de_main_y_el_enlace_a_la_cola_de_trabajo()
+    public async Task Alertas_conserva_la_procedencia_exacta_de_main_y_el_enlace_a_la_cola_de_trabajo()
     {
         var cut = RenderizarPantalla();
 
         // La frase del artboard («nadie la escribe a mano» como única explicación) es inexacta: «Falta» sale de
         // IDocumentosFaltantesService. Se conserva el texto de procedencia vigente, que dice las dos fuentes.
-        cut.FindAll(".seccion-colapsable-cabecera").Single(b => b.TextContent.Contains("¿De dónde sale esta lista?")).Click();
+        await cut.FindAll(".seccion-colapsable-cabecera").Single(b => b.TextContent.Contains("¿De dónde sale esta lista?")).ClickAsync();
         cut.Find(".alertas-procedencia").TextContent.Should()
             .Contain("a partir del vencimiento de cada documento y de los documentos que se piden en cada centro");
 

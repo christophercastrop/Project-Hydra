@@ -11,13 +11,13 @@ namespace CaeManager.Web.Tests;
 public partial class VisitasGen2Tests
 {
     [Fact]
-    public void El_icono_exporta_esta_vista_con_sus_criterios_con_menu_Exportar_todo()
+    public async Task El_icono_exporta_esta_vista_con_sus_criterios_con_menu_Exportar_todo()
     {
         var mediator = new MediatorVisitas { Visitas = { Visita("Centro Norte"), Visita("Planta Zaragoza", notificado: true) } };
         var cut = Renderizar(mediator);
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("Centro Norte"));
 
-        cut.Find(".franja-estado button[data-estado=PorGestionar]").Click();
+        await cut.Find(".franja-estado button[data-estado=PorGestionar]").ClickAsync();
         cut.FindAll("header.cabecera-pagina .menu-acciones").Should().ContainSingle();
         cut.Find("header.cabecera-pagina a[data-keytip=X]").GetAttribute("href")
             .Should().StartWith("/visitas/exportar.xlsx?").And.Contain("activas=true")

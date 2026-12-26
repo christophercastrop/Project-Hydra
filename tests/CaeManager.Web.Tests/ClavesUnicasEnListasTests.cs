@@ -160,10 +160,10 @@ public class ClavesUnicasEnListasTests : BunitContext
     }
 
     /// <summary>La Bandeja carga con todos los grupos plegados (decisión de producto 2026-10-16): para ver filas se despliegan.</summary>
-    private static void DesplegarGruposDeBandeja(IRenderedComponent<Bandeja> cut)
+    private static async Task DesplegarGruposDeBandejaAsync(IRenderedComponent<Bandeja> cut)
     {
         foreach (var cabecera in cut.FindAll(".grupo-cola-cabecera").Where(c => c.GetAttribute("aria-expanded") == "false"))
-            cabecera.Click();
+            await cabecera.ClickAsync();
     }
 
     private (IRenderedComponent<Bandeja> Cut, MediatorDeLaBandeja Mediator) PintarBandeja(params ItemBandejaDto[] items) =>
@@ -181,7 +181,7 @@ public class ClavesUnicasEnListasTests : BunitContext
     }
 
     [Fact]
-    public void Bandeja_con_Ids_repetidos_dentro_de_un_grupo_entre_Trabajadores_y_en_la_lista_sin_grupo_pinta_todo_sin_claves_repetidas()
+    public async Task Bandeja_con_Ids_repetidos_dentro_de_un_grupo_entre_Trabajadores_y_en_la_lista_sin_grupo_pinta_todo_sin_claves_repetidas()
     {
         var cliente = Guid.NewGuid();
         var ana = Guid.NewGuid();
@@ -194,9 +194,10 @@ public class ClavesUnicasEnListasTests : BunitContext
             Item("suelta", TipoItemBandeja.RevisionIa, Guid.NewGuid(), "x") with { ClienteId = null, ClienteNombre = null },
             Item("suelta", TipoItemBandeja.RevisionIa, Guid.NewGuid(), "x") with { ClienteId = null, ClienteNombre = null });
 
+        cut.WaitForElement(".grupo-cola-cabecera");
+        await DesplegarGruposDeBandejaAsync(cut);
         cut.WaitForAssertion(() =>
         {
-            DesplegarGruposDeBandeja(cut);
             cut.FindAll(".panel-resolver-item").Count.Should().Be(4);
         });
 
@@ -209,7 +210,7 @@ public class ClavesUnicasEnListasTests : BunitContext
     }
 
     [Fact]
-    public void Bandeja_en_vocabulario_Consultora_con_el_mismo_Id_en_dos_Empresas_contratistas_del_mismo_grupo_no_repite_claves()
+    public async Task Bandeja_en_vocabulario_Consultora_con_el_mismo_Id_en_dos_Empresas_contratistas_del_mismo_grupo_no_repite_claves()
     {
         // Con Perfil Consultora el grupo se parte en Empresa contratista → Trabajador (bucle anidado): las filas de las dos
         // Empresas son hermanas de un mismo padre, así que la fuente de claves debe cubrir TODO el grupo, no cada Empresa.
@@ -221,9 +222,10 @@ public class ClavesUnicasEnListasTests : BunitContext
             Item("alerta-repetida", TipoItemBandeja.Vencido, cliente, "Refrielectric S.A.", trabajadorId: Guid.NewGuid(), trabajadorNombre: "Ana") with { EmpresaId = empresaA, EmpresaNombre = "Montajes A" },
             Item("alerta-repetida", TipoItemBandeja.Vencido, cliente, "Refrielectric S.A.", trabajadorId: Guid.NewGuid(), trabajadorNombre: "Luis") with { EmpresaId = empresaB, EmpresaNombre = "Montajes B" });
 
+        cut.WaitForElement(".grupo-cola-cabecera");
+        await DesplegarGruposDeBandejaAsync(cut);
         cut.WaitForAssertion(() =>
         {
-            DesplegarGruposDeBandeja(cut);
             cut.FindAll(".panel-resolver-item").Count.Should().Be(2);
         });
         cut.FindAll(".grupo-cola-subcabecera-empresa").Should().HaveCount(2, "el vocabulario Consultora parte el grupo por Empresa contratista");

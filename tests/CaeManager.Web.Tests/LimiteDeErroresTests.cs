@@ -77,14 +77,14 @@ public class LimiteDeErroresTests : BunitContext
     }
 
     [Fact]
-    public void Reintentar_vuelve_a_pintar_la_region_y_si_ya_no_falla_desaparece_el_aviso()
+    public async Task Reintentar_vuelve_a_pintar_la_region_y_si_ya_no_falla_desaparece_el_aviso()
     {
         SetRendererInfo(new RendererInfo("Server", isInteractive: true));
         FallaUnaVez.Pendiente = true;
         var cut = Render<Anfitrion>(p => p.Add(a => a.Hijo, typeof(FallaUnaVez)));
         cut.Find("[data-limite-errores]");
 
-        cut.Find("[data-limite-errores] button").Click();
+        await cut.Find("[data-limite-errores] button").ClickAsync();
 
         cut.FindAll("[data-limite-errores]").Should().BeEmpty("el reintento vuelve a montar el contenido");
         cut.Find("#recuperado").TextContent.Should().Be("Contenido cargado");

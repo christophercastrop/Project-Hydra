@@ -103,12 +103,12 @@ public partial class GestionesAutomaticasPantallaTests
     [Theory]
     [InlineData("Todas", 3)]
     [InlineData("Cerrada", 1)]
-    public void Listado_Limpiar_todo_devuelve_el_estado_a_En_curso(string estado, int filasAntes)
+    public async Task Listado_Limpiar_todo_devuelve_el_estado_a_En_curso(string estado, int filasAntes)
     {
         var cut = Abrir(Montar(), "?estado=" + estado);
         Filas(cut, filasAntes);
 
-        cut.Find(".limpiar-filtros-barra").Click();
+        await cut.Find(".limpiar-filtros-barra").ClickAsync();
 
         Filas(cut, 2);
         ParametrosDeLaUrl().Should().BeEmpty();
@@ -142,17 +142,17 @@ public partial class GestionesAutomaticasPantallaTests
     }
 
     [Fact]
-    public void Listado_Todas_queda_en_la_URL_y_no_vuelve_a_En_curso()
+    public async Task Listado_Todas_queda_en_la_URL_y_no_vuelve_a_En_curso()
     {
         var cut = Abrir(Montar());
         Filas(cut, 2);
 
-        cut.Find(".franja-estado [data-estado='EnCurso']").Click();
+        await cut.Find(".franja-estado [data-estado='EnCurso']").ClickAsync();
 
         Filas(cut, 3);
         ParametrosDeLaUrl().Should().BeEquivalentTo(new Dictionary<string, string> { ["estado"] = "Todas" });
 
-        cut.Find(".franja-estado [data-estado='EnCurso']").Click();
+        await cut.Find(".franja-estado [data-estado='EnCurso']").ClickAsync();
 
         Filas(cut, 2);
         ParametrosDeLaUrl().Should().BeEmpty("«En curso» es la vista de inicio: no se escribe en la URL");
@@ -175,14 +175,14 @@ public partial class GestionesAutomaticasPantallaTests
     [Theory]
     [InlineData("?empresa=55555555-5555-5555-5555-555555555555", "Empresa gestionada: Sin Gestiones")]
     [InlineData("?plataforma=Otra", "Plataforma: Otra")]
-    public void Listado_una_Empresa_o_plataforma_sin_Gestiones_explica_la_lista_vacia(string consulta, string etiqueta)
+    public async Task Listado_una_Empresa_o_plataforma_sin_Gestiones_explica_la_lista_vacia(string consulta, string etiqueta)
     {
         var cut = Abrir(Montar(), consulta);
 
         cut.Find("[data-estado='vacio']").TextContent.Should().Contain("Ninguna Gestión con estos filtros");
         cut.Markup.Should().Contain(etiqueta);
 
-        cut.Find("[data-estado='vacio'] button").Click();
+        await cut.Find("[data-estado='vacio'] button").ClickAsync();
 
         Filas(cut, 2);
         ParametrosDeLaUrl().Should().BeEmpty();
@@ -269,7 +269,7 @@ public partial class GestionesAutomaticasPantallaTests
         var m = Montar();
         var cut = Abrir(m);
 
-        cut.Find(".franja-estado [data-estado='EnCurso']").Click();
+        await cut.Find(".franja-estado [data-estado='EnCurso']").ClickAsync();
 
         // La escritura espera al rebote de la pieza y no repinta: se espera a que llegue el comando.
         await m.VistaGuardada.Task.WaitAsync(TimeSpan.FromSeconds(30));

@@ -2150,13 +2150,13 @@ public partial class UsuariosGen2Tests : BunitContext
     // -------------------------------------- el permiso sobre lo sensible
 
     [Fact]
-    public void El_interruptor_del_permiso_sensible_no_se_ofrece_sobre_la_propia_cuenta()
+    public async Task El_interruptor_del_permiso_sensible_no_se_ofrece_sobre_la_propia_cuenta()
     {
         Sembrar((Cuenta(MartaId, "marta.r@talveg.es", "Marta Rodríguez"), RolesIdentidad.Administrador));
 
         var cut = Renderizar(actorId: MartaId);
-        Fila(cut, "marta.r@talveg.es").QuerySelector(".menu-acciones-disparador")!.Click();
-        cut.FindAll(".menu-acciones-item").Single(b => b.TextContent.Trim() == "Editar").Click();
+        await Fila(cut, "marta.r@talveg.es").QuerySelector(".menu-acciones-disparador")!.ClickAsync();
+        await cut.FindAll(".menu-acciones-item").Single(b => b.TextContent.Trim() == "Editar").ClickAsync();
 
         cut.WaitForAssertion(() => cut.Find(".drawer-panel").TextContent.Should().Contain("Editar usuario"));
         cut.FindAll(".bloque-permiso-sensible").Should().BeEmpty(

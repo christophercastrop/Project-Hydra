@@ -55,7 +55,7 @@ public class PlantillasTabTests : BunitContext
     }
 
     /// <summary>Entra en la pestaña "Generados" — es donde vive <see cref="DocumentosGeneradosPanel"/>, que dispara la consulta del total de avisos.</summary>
-    private IRenderedComponent<PlantillasTab> RenderizarEnGenerados(int avisosPendientes)
+    private async Task<IRenderedComponent<PlantillasTab>> RenderizarEnGeneradosAsync(int avisosPendientes)
     {
         this.ConRolDeEscritura();
         Services.AddLocalization();
@@ -63,22 +63,22 @@ public class PlantillasTabTests : BunitContext
         Services.AddScoped<ToastService>();
 
         var cut = Render<PlantillasTab>();
-        cut.FindAll(".segmentado-opcion")[1].Click();
+        await cut.FindAll(".segmentado-opcion")[1].ClickAsync();
         return cut;
     }
 
     [Fact]
-    public void Con_avisos_pendientes_la_pestana_los_muestra_en_su_etiqueta()
+    public async Task Con_avisos_pendientes_la_pestana_los_muestra_en_su_etiqueta()
     {
-        var cut = RenderizarEnGenerados(avisosPendientes: 3);
+        var cut = await RenderizarEnGeneradosAsync(avisosPendientes: 3);
 
         cut.FindAll(".segmentado-opcion")[1].TextContent.Trim().Should().Be("Generados (3 con avisos)");
     }
 
     [Fact]
-    public void Sin_avisos_pendientes_la_pestana_no_pinta_un_cero()
+    public async Task Sin_avisos_pendientes_la_pestana_no_pinta_un_cero()
     {
-        var cut = RenderizarEnGenerados(avisosPendientes: 0);
+        var cut = await RenderizarEnGeneradosAsync(avisosPendientes: 0);
 
         cut.FindAll(".segmentado-opcion")[1].TextContent.Trim().Should().Be("Generados",
             "sin nada que revisar, un «(0 con avisos)» junto al tab lee como alarma vacía");

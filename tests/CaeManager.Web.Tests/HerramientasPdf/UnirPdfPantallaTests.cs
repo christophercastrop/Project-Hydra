@@ -199,7 +199,7 @@ public sealed class UnirPdfPantallaTests : BunitContext
         PresupuestoLibre().Should().BeTrue("tras preparar, la reserva de cada subida se devuelve");
         _mediador.ExcepcionAlUnir = new EntradaPdfRetenidaException();
 
-        PulsarBoton(cut, "Unir y descargar");
+        await PulsarBotonAsync(cut, "Unir y descargar");
 
         EsperarSinErrores(cut, () => _mediador.Uniones.Should().ContainSingle());
         EsperarSinErrores(cut, () => PresupuestoLibre().Should().BeFalse("el proceso aparte puede seguir referenciando lo subido"));
@@ -218,9 +218,9 @@ public sealed class UnirPdfPantallaTests : BunitContext
         // Documento delante, la posición en la lista no coincide con el orden entre las subidas: contar solo estas fallaría.
         _mediador.Documentos = [new DocumentoParaUnirDto(Guid.NewGuid(), "Seguro RC", null, new DateOnly(2026, 1, 15), null)];
         var cut = Renderizar();
-        PulsarBoton(cut, "Elegir de Documentos");
+        await PulsarBotonAsync(cut, "Elegir de Documentos");
         cut.WaitForAssertion(() => cut.Find(".documentos-unir").TextContent.Should().Contain("Seguro RC"));
-        PulsarBoton(cut, "Añadir");
+        await PulsarBotonAsync(cut, "Añadir");
         cut.WaitForAssertion(() => NombresEnLista(cut).Should().Equal("Seguro RC"));
         cut.WaitForAssertion(() => cut.FindAll(".zona-soltar-archivo").Should().ContainSingle());
         await cut.InvokeAsync(() => cut.FindComponent<InputFile>().UploadFiles(PdfDe("a.pdf", 300), PdfDe("b.pdf", 100)));
@@ -228,7 +228,7 @@ public sealed class UnirPdfPantallaTests : BunitContext
         _presupuesto.Reservado.Should().Be(0, "tras preparar, la reserva de cada subida se devuelve");
         _mediador.ExcepcionAlUnir = posicion is { } p ? new EntradaPdfRetenidaException([p], null) : new EntradaPdfRetenidaException();
 
-        PulsarBoton(cut, "Unir y descargar");
+        await PulsarBotonAsync(cut, "Unir y descargar");
 
         EsperarSinErrores(cut, () => _mediador.Uniones.Should().ContainSingle());
         EsperarSinErrores(cut, () => cut.FindAll("[role=alert]").Should().NotBeEmpty("la unión terminó con el aviso de sin espacio"));
@@ -272,14 +272,14 @@ public sealed class UnirPdfPantallaTests : BunitContext
     private static string[] NombresEnLista(IRenderedComponent<UnirPdf> cut) =>
         cut.FindAll("ol.lista-unir li .nombre-unir strong").Select(e => e.TextContent.Trim()).ToArray();
 
-    private static void PulsarBoton(IRenderedComponent<UnirPdf> cut, string texto)
+    private static async Task PulsarBotonAsync(IRenderedComponent<UnirPdf> cut, string texto)
     {
         cut.WaitForAssertion(() => cut.FindAll("button").Should().Contain(b => b.TextContent.Trim() == texto));
-        cut.FindAll("button").First(b => b.TextContent.Trim() == texto).Click();
+        await cut.FindAll("button").First(b => b.TextContent.Trim() == texto).ClickAsync();
     }
 
-    private static void PulsarPorEtiqueta(IRenderedComponent<UnirPdf> cut, string etiqueta) =>
-        cut.Find($"button[aria-label=\"{etiqueta}\"]").Click();
+    private static async Task PulsarPorEtiquetaAsync(IRenderedComponent<UnirPdf> cut, string etiqueta) =>
+        await cut.Find($"button[aria-label=\"{etiqueta}\"]").ClickAsync();
 
     private static bool Habilitado(IRenderedComponent<UnirPdf> cut, string texto) =>
         !cut.FindAll("button").First(b => b.TextContent.Trim() == texto).HasAttribute("disabled");
@@ -304,14 +304,14 @@ public sealed class UnirPdfPantallaTests : BunitContext
     }
 
     [Fact]
-    public void Con_varias_Empresas_propias_y_sin_selector_lateral_se_elige_en_la_pagina_antes_de_subir()
+    public async Task Con_varias_Empresas_propias_y_sin_selector_lateral_se_elige_en_la_pagina_antes_de_subir()
     {
         _mediador.Empresas = [new EmpresaSelectorDto(EmpresaId, "Montajes Norte S.L."), new EmpresaSelectorDto(Guid.NewGuid(), "Otra Empresa S.L.")];
 
         var cut = Renderizar();
 
         cut.WaitForAssertion(() => cut.FindAll(".zona-bloqueada").Should().ContainSingle());
-        cut.Find("select").Change(EmpresaId.ToString());
+        await cut.Find("select").ChangeAsync(EmpresaId.ToString());
 
         cut.WaitForAssertion(() => cut.FindAll(".zona-soltar-archivo").Should().ContainSingle());
     }
@@ -348,12 +348,12 @@ public sealed class UnirPdfPantallaTests : BunitContext
         var cut = Renderizar();
         await SubirAsync(cut, "a.pdf", "b.pdf", "c.pdf");
 
-        PulsarPorEtiqueta(cut, "Bajar a.pdf una posición");
+        await PulsarPorEtiquetaAsync(cut, "Bajar a.pdf una posición");
         NombresEnLista(cut).Should().Equal("b.pdf", "a.pdf", "c.pdf");
-        PulsarPorEtiqueta(cut, "Subir c.pdf una posición");
+        await PulsarPorEtiquetaAsync(cut, "Subir c.pdf una posición");
         NombresEnLista(cut).Should().Equal("b.pdf", "c.pdf", "a.pdf");
 
-        PulsarBoton(cut, "Unir y descargar");
+        await PulsarBotonAsync(cut, "Unir y descargar");
         cut.WaitForAssertion(() => _mediador.Uniones.Should().ContainSingle());
 
         _mediador.Uniones[0].Entradas.OfType<EntradaUnionSubida>().Select(e => e.NombreArchivo).Should().Equal("b.pdf", "c.pdf", "a.pdf");
@@ -378,7 +378,7 @@ public sealed class UnirPdfPantallaTests : BunitContext
         var cut = Renderizar();
         await SubirAsync(cut, "a.pdf", "b.pdf");
 
-        PulsarPorEtiqueta(cut, "Quitar a.pdf");
+        await PulsarPorEtiquetaAsync(cut, "Quitar a.pdf");
 
         NombresEnLista(cut).Should().Equal("b.pdf");
         Habilitado(cut, "Unir y descargar").Should().BeFalse();
@@ -421,12 +421,12 @@ public sealed class UnirPdfPantallaTests : BunitContext
             ? Result.Exito(new ResultadoUnionPdf(EstadoUnionPdf.Unido, [1], "unido.pdf", 4, [], null))
             : Result.Exito(ResultadoUnionPdf.ConFirmas([1], "HUELLA-1"));
 
-        PulsarBoton(cut, "Unir y descargar");
+        await PulsarBotonAsync(cut, "Unir y descargar");
 
         cut.WaitForAssertion(() => cut.Find("[role=alertdialog]").TextContent.Should().Contain("Perderán la firma electrónica").And.Contain("b.pdf"));
         _descarga.Invocations.Should().BeEmpty("sin confirmar no se descarga nada");
 
-        PulsarBoton(cut, "Unir igualmente");
+        await PulsarBotonAsync(cut, "Unir igualmente");
 
         EsperarSinErrores(cut, () => cut.Find("h1").TextContent.Should().Contain("PDF unido: 4 páginas"));
         _mediador.Uniones.Select(u => u.FirmasConfirmadas).Should().Equal(null, "HUELLA-1");
@@ -440,15 +440,15 @@ public sealed class UnirPdfPantallaTests : BunitContext
         await SubirAsync(cut, "a.pdf", "b.pdf");
         _mediador.Unir = _ => Result.Exito(ResultadoUnionPdf.ConFirmas([0], "HUELLA-1"));
 
-        PulsarBoton(cut, "Unir y descargar");
+        await PulsarBotonAsync(cut, "Unir y descargar");
         cut.WaitForAssertion(() => cut.FindAll("[role=alertdialog]").Should().ContainSingle());
-        PulsarBoton(cut, "Revisar la lista");
+        await PulsarBotonAsync(cut, "Revisar la lista");
 
         cut.FindAll("[role=alertdialog]").Should().BeEmpty();
         _mediador.Uniones.Should().ContainSingle();
 
         // La confirmación no sobrevive al aviso cerrado: unir de nuevo vuelve a preguntar.
-        PulsarBoton(cut, "Unir y descargar");
+        await PulsarBotonAsync(cut, "Unir y descargar");
         cut.WaitForAssertion(() => _mediador.Uniones.Should().HaveCount(2));
         _mediador.Uniones[1].FirmasConfirmadas.Should().BeNull();
     }
@@ -464,16 +464,16 @@ public sealed class UnirPdfPantallaTests : BunitContext
             ? Result.Exito(new ResultadoUnionPdf(EstadoUnionPdf.Unido, [1], "unido.pdf", 4, [], null))
             : Result.Exito(ResultadoUnionPdf.ConFirmas([1], respuestas.Dequeue()));
 
-        PulsarBoton(cut, "Unir y descargar");
+        await PulsarBotonAsync(cut, "Unir y descargar");
         cut.WaitForAssertion(() => cut.FindAll("[role=alertdialog]").Should().ContainSingle());
-        PulsarBoton(cut, "Unir igualmente");
+        await PulsarBotonAsync(cut, "Unir igualmente");
 
         cut.WaitForAssertion(() => _mediador.Uniones.Should().HaveCount(2));
         _mediador.Uniones.Select(u => u.FirmasConfirmadas).Should().Equal(null, "HUELLA-1");
         cut.WaitForAssertion(() => cut.FindAll("[role=alertdialog]").Should().ContainSingle("se vuelve a pedir la confirmación"));
         _descarga.Invocations.Should().BeEmpty();
 
-        PulsarBoton(cut, "Unir igualmente");
+        await PulsarBotonAsync(cut, "Unir igualmente");
         cut.WaitForAssertion(() => _mediador.Uniones.Should().HaveCount(3));
         _mediador.Uniones[2].FirmasConfirmadas.Should().Be("HUELLA-2", "se confirma la huella del último aviso, no la del primero");
         EsperarSinErrores(cut, () => cut.Find("h1").TextContent.Should().Contain("PDF unido: 4 páginas"));
@@ -481,24 +481,24 @@ public sealed class UnirPdfPantallaTests : BunitContext
     }
 
     [Fact]
-    public void Si_hay_mas_Documentos_que_el_tope_del_listado_la_pantalla_lo_dice()
+    public async Task Si_hay_mas_Documentos_que_el_tope_del_listado_la_pantalla_lo_dice()
     {
         _mediador.Documentos = [new DocumentoParaUnirDto(Guid.NewGuid(), "Seguro RC", null, new DateOnly(2026, 1, 15), null)];
         _mediador.HayMasDocumentos = true;
         var cut = Renderizar();
 
-        PulsarBoton(cut, "Elegir de Documentos");
+        await PulsarBotonAsync(cut, "Elegir de Documentos");
 
         cut.WaitForAssertion(() => cut.Find(".documentos-unir [role=note]").TextContent.Should().Contain("Hay más"));
     }
 
     [Fact]
-    public void Sin_mas_Documentos_que_el_tope_no_hay_aviso_de_recorte()
+    public async Task Sin_mas_Documentos_que_el_tope_no_hay_aviso_de_recorte()
     {
         _mediador.Documentos = [new DocumentoParaUnirDto(Guid.NewGuid(), "Seguro RC", null, new DateOnly(2026, 1, 15), null)];
         var cut = Renderizar();
 
-        PulsarBoton(cut, "Elegir de Documentos");
+        await PulsarBotonAsync(cut, "Elegir de Documentos");
 
         cut.WaitForAssertion(() => cut.Find(".documentos-unir").TextContent.Should().Contain("Seguro RC"));
         cut.FindAll(".documentos-unir [role=note]").Should().BeEmpty();
@@ -535,12 +535,13 @@ public sealed class UnirPdfPantallaTests : BunitContext
         var cut = Renderizar();
         await SubirAsync(cut, "a.pdf", "b.pdf");
 
-        PulsarBoton(cut, "Unir y descargar");
+        var primeraAccion = PulsarBotonAsync(cut, "Unir y descargar");
 
         cut.WaitForAssertion(() => descarga.Invocations.Should().ContainSingle());
         reserva.Desechada.Should().Be(0, "el navegador aún lee el PDF unido: sigue en memoria y cuenta en el presupuesto");
 
         await cut.InvokeAsync(descarga.SetVoidResult);
+        await primeraAccion;
 
         EsperarSinErrores(cut, () => cut.Find("h1").TextContent.Should().Contain("PDF unido: 4 páginas"));
         reserva.Desechada.Should().Be(1);
@@ -555,9 +556,10 @@ public sealed class UnirPdfPantallaTests : BunitContext
         var cut = Renderizar(logger: registro);
         await SubirAsync(cut, "a.pdf", "b.pdf");
 
-        PulsarBoton(cut, "Unir y descargar");
+        var primeraAccion = PulsarBotonAsync(cut, "Unir y descargar");
         cut.WaitForAssertion(() => descarga.Invocations.Should().ContainSingle());
         await cut.InvokeAsync(() => descarga.SetException(new Microsoft.JSInterop.JSException(ComprobacionDeRegistroM9.CorreoDePrueba)));
+        await primeraAccion;
 
         cut.WaitForAssertion(() => registro.ComprobarDiagnostico(LogLevel.Warning, typeof(Microsoft.JSInterop.JSException), "Unir PDF no pudo iniciar la descarga"));
 
@@ -586,9 +588,10 @@ public sealed class UnirPdfPantallaTests : BunitContext
         var cut = Renderizar();
         await SubirAsync(cut, "a.pdf", "b.pdf");
 
-        PulsarBoton(cut, "Unir y descargar");
+        var envio = PulsarBotonAsync(cut, "Unir y descargar");
 
         await reserva.Devuelta.WaitAsync(TopeDelCorte);
+        await envio;
         reserva.Desechada.Should().Be(1);
         descarga.Llamadas.Should().ContainSingle("la descarga empezó y nunca terminó");
         cut.FindAll("h1").Should().NotContain(h => h.TextContent.Contains("PDF unido"));
@@ -602,7 +605,7 @@ public sealed class UnirPdfPantallaTests : BunitContext
         var cut = Renderizar();
         await SubirAsync(cut, "a.pdf", "b.pdf");
 
-        PulsarBoton(cut, "Unir y descargar");
+        var primeraAccion = PulsarBotonAsync(cut, "Unir y descargar");
         cut.WaitForAssertion(() => descarga.Llamadas.Should().ContainSingle());
         reserva.Desechada.Should().Be(0);
 
@@ -610,6 +613,7 @@ public sealed class UnirPdfPantallaTests : BunitContext
 
         await reserva.Devuelta.WaitAsync(TopeDelCorte);
         reserva.Desechada.Should().Be(1, "la descarga se corta con la pantalla y nadie más devolvería la reserva");
+        await primeraAccion;
     }
     [Fact]
     public async Task Al_unir_se_descarga_se_dice_que_no_se_guarda_y_se_puede_empezar_de_nuevo()
@@ -617,14 +621,14 @@ public sealed class UnirPdfPantallaTests : BunitContext
         var cut = Renderizar();
         await SubirAsync(cut, "a.pdf", "b.pdf");
 
-        PulsarBoton(cut, "Unir y descargar");
+        await PulsarBotonAsync(cut, "Unir y descargar");
 
         EsperarSinErrores(cut, () => cut.Find("h1").TextContent.Should().Contain("PDF unido: 4 páginas"));
         var llamada = _descarga.Invocations["descargarPdf"].Should().ContainSingle().Subject;
         llamada.Arguments[0].Should().Be("Montajes-Norte-S.L._unido_2026-11-10.pdf");
         cut.Find("[role=note]").TextContent.Should().Contain("no se ha guardado en TALVEG");
 
-        PulsarBoton(cut, "Unir otros PDF");
+        await PulsarBotonAsync(cut, "Unir otros PDF");
 
         cut.WaitForAssertion(() => cut.FindAll(".zona-soltar-archivo").Should().ContainSingle());
         cut.FindAll("ol.lista-unir li").Should().BeEmpty();
@@ -645,7 +649,7 @@ public sealed class UnirPdfPantallaTests : BunitContext
         await SubirAsync(cut, "a.pdf", "b.pdf");
         _mediador.Unir = _ => Result.Fallo<ResultadoUnionPdf>(Error.Crear(codigo, "x"));
 
-        PulsarBoton(cut, "Unir y descargar");
+        await PulsarBotonAsync(cut, "Unir y descargar");
 
         cut.WaitForAssertion(() => cut.Find("[role=alert]").TextContent.Should().Contain(texto));
         _descarga.Invocations.Should().BeEmpty();
@@ -659,7 +663,7 @@ public sealed class UnirPdfPantallaTests : BunitContext
         await SubirAsync(cut, "a.pdf", "b.pdf");
         _mediador.Unir = _ => Result.Exito(ResultadoUnionPdf.Rechazada(1, ErroresUnirPdf.ConContrasena));
 
-        PulsarBoton(cut, "Unir y descargar");
+        await PulsarBotonAsync(cut, "Unir y descargar");
 
         cut.WaitForAssertion(() => cut.Find("[role=alert]").TextContent.Should().Contain("b.pdf tiene contraseña"));
         _descarga.Invocations.Should().BeEmpty();
@@ -672,17 +676,17 @@ public sealed class UnirPdfPantallaTests : BunitContext
         _mediador.Documentos = [new DocumentoParaUnirDto(Guid.NewGuid(), "Seguro RC", null, new DateOnly(2026, 1, 15), null)];
         var cut = Renderizar();
         await SubirAsync(cut, "carta.pdf");
-        PulsarBoton(cut, "Elegir de Documentos");
+        await PulsarBotonAsync(cut, "Elegir de Documentos");
         cut.WaitForAssertion(() => cut.Find(".documentos-unir").TextContent.Should().Contain("Seguro RC"));
-        PulsarBoton(cut, "Añadir");
+        await PulsarBotonAsync(cut, "Añadir");
         cut.WaitForAssertion(() => NombresEnLista(cut).Should().Equal("carta.pdf", "Seguro RC"));
 
         _mediador.Unir = _ => Result.Exito(ResultadoUnionPdf.Rechazada(1, ErroresUnirPdf.DemasiadoGrande));
-        PulsarBoton(cut, "Unir y descargar");
+        await PulsarBotonAsync(cut, "Unir y descargar");
         cut.WaitForAssertion(() => cut.Find("[role=alert]").TextContent.Should().Contain("Seguro RC pesa más de 50 MB").And.NotContain("10 MB"));
 
         _mediador.Unir = _ => Result.Exito(ResultadoUnionPdf.Rechazada(0, ErroresUnirPdf.DemasiadoGrande));
-        PulsarBoton(cut, "Unir y descargar");
+        await PulsarBotonAsync(cut, "Unir y descargar");
         cut.WaitForAssertion(() => cut.Find("[role=alert]").TextContent.Should().Contain("carta.pdf pesa más de 10 MB"));
     }
 
@@ -693,7 +697,7 @@ public sealed class UnirPdfPantallaTests : BunitContext
         await SubirAsync(cut, "a.pdf", "b.pdf");
         _mediador.ExcepcionAlUnir = new AccesoDocumentoSensibleNoRegistradoException(Guid.NewGuid());
 
-        PulsarBoton(cut, "Unir y descargar");
+        await PulsarBotonAsync(cut, "Unir y descargar");
 
         cut.WaitForAssertion(() => cut.Find("[role=alert]").TextContent.Should().Contain("No se ha podido dejar constancia del acceso"));
         _descarga.Invocations.Should().BeEmpty("sin constancia no se entrega el PDF");
@@ -710,15 +714,15 @@ public sealed class UnirPdfPantallaTests : BunitContext
         var cut = Renderizar();
         await SubirAsync(cut, "carta.pdf");
 
-        PulsarBoton(cut, "Elegir de Documentos");
+        await PulsarBotonAsync(cut, "Elegir de Documentos");
         cut.WaitForAssertion(() => cut.Find(".documentos-unir").TextContent.Should().Contain("Seguro RC").And.Contain("emitido el 15/01/2026"));
-        PulsarBoton(cut, "Añadir");
+        await PulsarBotonAsync(cut, "Añadir");
 
         cut.WaitForAssertion(() => NombresEnLista(cut).Should().Equal("carta.pdf", "Seguro RC"));
         cut.Find("ol.lista-unir").TextContent.Should().Contain("De Documentos");
         cut.FindAll(".documentos-unir button").Single().HasAttribute("disabled").Should().BeTrue("ya está añadido");
 
-        PulsarBoton(cut, "Unir y descargar");
+        await PulsarBotonAsync(cut, "Unir y descargar");
         cut.WaitForAssertion(() => _mediador.Uniones.Should().ContainSingle());
 
         _mediador.Uniones[0].Entradas.Should().SatisfyRespectively(
@@ -727,12 +731,12 @@ public sealed class UnirPdfPantallaTests : BunitContext
     }
 
     [Fact]
-    public void Sin_Documentos_con_archivo_el_panel_lo_dice()
+    public async Task Sin_Documentos_con_archivo_el_panel_lo_dice()
     {
         var cut = Renderizar();
         cut.WaitForAssertion(() => cut.FindAll(".zona-soltar-archivo").Should().ContainSingle());
 
-        PulsarBoton(cut, "Elegir de Documentos");
+        await PulsarBotonAsync(cut, "Elegir de Documentos");
 
         cut.WaitForAssertion(() => cut.Find(".documentos-unir").TextContent.Should().Contain("no tiene documentos con archivo que puedas unir"));
     }

@@ -57,30 +57,31 @@ public class AsistenteIaTextosTests : BunitContext
         JSInterop.Mode = JSRuntimeMode.Loose;
     }
 
-    private IRenderedComponent<AsistenteIa> RenderAbierto()
+    private async Task<IRenderedComponent<AsistenteIa>> RenderAbiertoAsync()
     {
         var panel = Render<AsistenteIa>();
-        panel.InvokeAsync(() => Services.GetRequiredService<AsistenteIaService>().Abrir());
+        await panel.InvokeAsync(() => Services.GetRequiredService<AsistenteIaService>().Abrir());
+        panel.WaitForElement("textarea.asistente-textarea");
         return panel;
     }
 
     [Theory]
     [InlineData(4000)]
     [InlineData(73)]
-    public void La_consulta_usa_el_maximo_de_pregunta_configurado(int maximo)
+    public async Task La_consulta_usa_el_maximo_de_pregunta_configurado(int maximo)
     {
         Services.AddSingleton<Microsoft.Extensions.Options.IOptions<CaeManager.Application.AsistenteIa.AsistenteConsultaOptions>>(
             Microsoft.Extensions.Options.Options.Create(new CaeManager.Application.AsistenteIa.AsistenteConsultaOptions { MaxCaracteresPregunta = maximo }));
 
-        var panel = RenderAbierto();
+        var panel = await RenderAbiertoAsync();
 
         panel.Find("textarea").GetAttribute("maxlength").Should().Be(maximo.ToString(System.Globalization.CultureInfo.InvariantCulture));
     }
 
     [Fact]
-    public void Panel_abierto_muestra_los_textos_de_los_recursos()
+    public async Task Panel_abierto_muestra_los_textos_de_los_recursos()
     {
-        var panel = RenderAbierto();
+        var panel = await RenderAbiertoAsync();
 
         panel.Find("#vega-titulo").TextContent.Should().Be("Vega");
         panel.Find(".vega-identidad small").TextContent.Should().Be($"Asistente IA de {Marca.Nombre}");
@@ -98,9 +99,9 @@ public class AsistenteIaTextosTests : BunitContext
     }
 
     [Fact]
-    public void La_bienvenida_ofrece_un_ejemplo_por_cada_modo_disponible()
+    public async Task La_bienvenida_ofrece_un_ejemplo_por_cada_modo_disponible()
     {
-        var panel = RenderAbierto();
+        var panel = await RenderAbiertoAsync();
 
         var ejemplos = panel.FindAll(".vega-ejemplo");
         ejemplos.Should().ContainSingle("sin agente solo hay Consulta PRL");
@@ -109,13 +110,13 @@ public class AsistenteIaTextosTests : BunitContext
     }
 
     [Fact]
-    public void Con_la_pregunta_en_vuelo_Vega_esta_pensando()
+    public async Task Con_la_pregunta_en_vuelo_Vega_esta_pensando()
     {
-        var panel = RenderAbierto();
+        var panel = await RenderAbiertoAsync();
 
-        panel.Find("textarea.asistente-textarea").Input("¿Qué es un plan de seguridad?");
+        await panel.Find("textarea.asistente-textarea").InputAsync("¿Qué es un plan de seguridad?");
         panel.Find("button.asistente-boton-enviar").Click();
 
-        panel.Find(".asistente-mensaje-cargando .vega-pensando").GetAttribute("aria-label").Should().Be("Vega está pensando");
+        panel.WaitForElement(".asistente-mensaje-cargando .vega-pensando").GetAttribute("aria-label").Should().Be("Vega está pensando");
     }
 }

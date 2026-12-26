@@ -134,7 +134,7 @@ public partial class CuadroDireccionTests
     }
 
     [Fact]
-    public void Si_fallan_la_serie_anual_y_las_gestiones_por_dia_la_Demanda_dice_el_error_en_vez_de_quedarse_calculando()
+    public async Task Si_fallan_la_serie_anual_y_las_gestiones_por_dia_la_Demanda_dice_el_error_en_vez_de_quedarse_calculando()
     {
         var cut = PintarSinEsperar(new MediatorFalso(() => Cuadro(EstadoCifraMensual.Parcial))
         {
@@ -143,7 +143,7 @@ public partial class CuadroDireccionTests
         });
         cut.WaitForAssertion(() => cut.FindAll(".progreso-simulado").Should().BeEmpty(), EsperaLarga);
 
-        IrA(cut, "Demanda");
+        await IrAAsync(cut, "Demanda");
 
         cut.WaitForAssertion(() =>
         {
@@ -154,7 +154,7 @@ public partial class CuadroDireccionTests
     }
 
     [Fact]
-    public void Si_fallan_las_conversaciones_su_pestana_dice_el_error_y_la_barra_se_retira()
+    public async Task Si_fallan_las_conversaciones_su_pestana_dice_el_error_y_la_barra_se_retira()
     {
         var cut = PintarSinEsperar(new MediatorFalso(() => Cuadro(EstadoCifraMensual.Parcial))
         {
@@ -162,7 +162,7 @@ public partial class CuadroDireccionTests
         });
         cut.WaitForAssertion(() => cut.FindAll(".progreso-simulado").Should().BeEmpty(), EsperaLarga);
 
-        IrA(cut, "Comunicaciones");
+        await IrAAsync(cut, "Comunicaciones");
 
         cut.Markup.Should().Contain("No pudimos calcular la serie");
         cut.FindAll("[data-carga=bloque]").Should().BeEmpty();
