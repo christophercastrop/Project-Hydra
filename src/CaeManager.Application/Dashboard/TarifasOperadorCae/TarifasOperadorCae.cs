@@ -78,16 +78,37 @@ public static class AutorizacionTarifasOperadorCae
     public static async Task<ILookup<Guid, VigenciaAsignacionOperacion>> VigenciasPorTenantBeneficiarioAsync(
         IOperacionesQueryContext operaciones, Guid operadorTenantId, CancellationToken cancellationToken)
     {
-        var filas = await operaciones.AsignacionesOperacion
-            .Where(o => !o.EsRaiz
-                && o.OperadorTenantId == operadorTenantId
-                && o.PropietarioTenantId != operadorTenantId
-                && o.Servicio == TenantsBeneficiariosAutorizados.ServicioDelContexto
-                && o.Estado != EstadoAsignacion.Programada)
+        var filas = await Facturables(operaciones.AsignacionesOperacion)
+            .Where(o => o.OperadorTenantId == operadorTenantId)
             .Select(o => new { o.PropietarioTenantId, o.VigenciaDesde, o.VigenciaHasta })
             .ToListAsync(cancellationToken);
         return filas.ToLookup(f => f.PropietarioTenantId, f => new VigenciaAsignacionOperacion(f.VigenciaDesde, f.VigenciaHasta));
     }
+
+    /// <summary>
+    /// Las mismas vigencias vistas desde el Tenant beneficiario, por Operador CAE, para guardar sus liquidaciones sin nadie
+    /// mirando. Se llama con el ámbito en <paramref name="propietarioTenantId"/>: un proceso no tiene Tenant de origen, y sin él
+    /// la RLS solo deja ver una Asignación de Operación desde su Tenant propietario. Una operación que sigue abierta solo cuenta si su
+    /// DelegacionTenant la ampara en <paramref name="ahoraUtc"/> (<see cref="AmparoDeOrigen"/>): sin amparo no autoriza a
+    /// entregar cifras; cuando se cierre, contará hasta su cierre.
+    /// </summary>
+    public static async Task<ILookup<Guid, VigenciaAsignacionOperacion>> VigenciasLiquidablesPorOperadorAsync(
+        IOperacionesQueryContext operaciones, Guid propietarioTenantId, DateTime ahoraUtc, CancellationToken cancellationToken)
+    {
+        var amparadas = Facturables(operaciones.AsignacionesOperacion)
+            .AmparadasPorSuOrigen(operaciones.DelegacionesTenant, ahoraUtc).Select(o => o.Id);
+        var filas = await Facturables(operaciones.AsignacionesOperacion)
+            .Where(o => o.PropietarioTenantId == propietarioTenantId && (o.Estado == EstadoAsignacion.Cerrada || amparadas.Contains(o.Id)))
+            .Select(o => new { o.OperadorTenantId, o.VigenciaDesde, o.VigenciaHasta })
+            .ToListAsync(cancellationToken);
+        return filas.ToLookup(f => f.OperadorTenantId, f => new VigenciaAsignacionOperacion(f.VigenciaDesde, f.VigenciaHasta));
+    }
+
+    private static IQueryable<AsignacionOperacion> Facturables(IQueryable<AsignacionOperacion> asignaciones) =>
+        asignaciones.Where(o => !o.EsRaiz
+            && o.PropietarioTenantId != o.OperadorTenantId
+            && o.Servicio == TenantsBeneficiariosAutorizados.ServicioDelContexto
+            && o.Estado != EstadoAsignacion.Programada);
 }
 
 /// <summary>Todas las versiones de las tarifas del Operador CAE de quien pide; null si no puede verlas.</summary>

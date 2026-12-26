@@ -39,6 +39,7 @@ public class ExcepcionesDelRegistroDeModulosAncladasTests
         { "Domain.Integraciones.ProveedorPlataformaCae", Modulo.Outbound },
         { "Domain.Integraciones.UsoConexionPlataformaCae", Modulo.Outbound },
         { "Domain.Dashboard.ConceptoTarifaOperadorCae", Modulo.Facturacion },
+        { "Domain.Dashboard.ConceptoLiquidadoOperadorCae", Modulo.Facturacion },
         { "Application.Documentos.Acreditacion", Modulo.Outbound },
         { "Application.Documentos.Commands.CambiarEstadoAcreditacionEnCentro", Modulo.Outbound },
         { "Application.Documentos.Commands.ConfirmarVigenciaAcreditacion", Modulo.Outbound },

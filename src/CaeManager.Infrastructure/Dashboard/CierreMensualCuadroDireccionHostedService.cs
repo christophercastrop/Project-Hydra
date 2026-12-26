@@ -104,6 +104,8 @@ public class CierreMensualCuadroDireccionHostedService(
                     tenantId, DiagnosticoExcepcion.Describir(ex));
             }
         }
+        // Después de cerrar todos los Tenants, y también en las pasadas que no cierran ninguno: completa lo que faltara.
+        errores.AddRange(await new RegistroLiquidacionesOperadorCae(scopes, reloj, logger).ProcesarAsync(ct));
         if (errores.Count > 0) throw new AggregateException(errores);
     }
 }

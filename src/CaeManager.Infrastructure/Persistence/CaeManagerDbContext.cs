@@ -173,6 +173,7 @@ public partial class CaeManagerDbContext(
     public DbSet<CaeManager.Domain.Dashboard.TarifaOperadorCae> TarifasOperadorCae => Set<CaeManager.Domain.Dashboard.TarifaOperadorCae>();
     IQueryable<CaeManager.Domain.Dashboard.TarifaOperadorCae> CaeManager.Application.Dashboard.TarifasOperadorCae.ITarifasOperadorCaeContext.TarifasOperadorCae => TarifasOperadorCae;
     void CaeManager.Application.Dashboard.TarifasOperadorCae.ITarifasOperadorCaeContext.Agregar(CaeManager.Domain.Dashboard.TarifaOperadorCae tarifa) => TarifasOperadorCae.Add(tarifa);
+    public DbSet<CaeManager.Domain.Dashboard.LiquidacionMensualOperadorCae> LiquidacionesMensualesOperadorCae => Set<CaeManager.Domain.Dashboard.LiquidacionMensualOperadorCae>();
     public DbSet<CaeManager.Domain.Facturacion.CobroLiquidacionOperadorCae> CobrosLiquidacionOperadorCae => Set<CaeManager.Domain.Facturacion.CobroLiquidacionOperadorCae>();
     IQueryable<CaeManager.Domain.Facturacion.CobroLiquidacionOperadorCae> CaeManager.Application.Facturacion.LiquidacionesOperadorCae.ICobrosLiquidacionOperadorCaeContext.CobrosLiquidacionOperadorCae => CobrosLiquidacionOperadorCae;
     void CaeManager.Application.Facturacion.LiquidacionesOperadorCae.ICobrosLiquidacionOperadorCaeContext.Agregar(CaeManager.Domain.Facturacion.CobroLiquidacionOperadorCae cobro) => CobrosLiquidacionOperadorCae.Add(cobro);

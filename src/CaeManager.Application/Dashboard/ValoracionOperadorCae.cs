@@ -85,6 +85,22 @@ public static class ValoracionOperadorCae
     public static bool CubreElMes(IReadOnlyList<TramoDeVigencia> tramos, DateTime inicioMesUtc, DateTime finMesUtc) =>
         tramos.Count == 1 && tramos[0].DesdeUtc <= inicioMesUtc && tramos[0].HastaUtc >= finMesUtc;
 
+    /// <summary>
+    /// El número de la liquidación que le falta a un cierre del mes; null si ya la tiene. La primera, siempre. Un mes vuelto a
+    /// cerrar da otra solo si la gestión seguía en vigor en el nuevo cierre: terminada, el Tenant beneficiario no cambia lo que
+    /// el Operador ya liquidó.
+    /// </summary>
+    public static int? NumeroDeLiquidacionPendiente(
+        IReadOnlyList<(int Numero, DateTime ValoradaEnUtc)> guardadas, DateTime cerradoEnUtc, IEnumerable<VigenciaAsignacionOperacion> vigencias)
+    {
+        if (guardadas.Count == 0)
+            return 1;
+
+        var ultima = guardadas.MaxBy(g => g.Numero);
+        var sigueEnVigor = vigencias.Any(v => v.DesdeUtc <= cerradoEnUtc && (v.HastaUtc is null || cerradoEnUtc < v.HastaUtc));
+        return ultima.ValoradaEnUtc < cerradoEnUtc && sigueEnVigor ? ultima.Numero + 1 : null;
+    }
+
     /// <summary>La medición con las unidades del Operador sustituidas por las contadas dentro de su vigencia.</summary>
     public static MedicionCuadroDireccion AcotadaA(MedicionCuadroDireccion medicion, UnidadesOperadorCae unidades) =>
         medicion with

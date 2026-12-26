@@ -422,6 +422,8 @@ public class RetiradaTenantDemoServiceTests
         var tarifaDeControlId = Guid.NewGuid();
         var cobroSobreRetiradoId = Guid.NewGuid();
         var cobroDeControlId = Guid.NewGuid();
+        var liquidacionSobreRetiradoId = Guid.NewGuid();
+        var liquidacionDeControlId = Guid.NewGuid();
         await using (var contextoSiembraFiltro = CrearContextoBootstrap(arnes))
         {
             var gestorCaeId = (await contextoSiembraFiltro.Users.IgnoreQueryFilters()
@@ -476,6 +478,17 @@ public class RetiradaTenantDemoServiceTests
             (await contextoSiembraFiltro.CobrosLiquidacionOperadorCae.IgnoreQueryFilters()
                     .CountAsync(c => c.Id == cobroSobreRetiradoId || c.Id == cobroDeControlId))
                 .Should().Be(2, "control del instrumento: las dos marcas de cobro existen antes de la retirada");
+
+            // Y con la liquidación guardada al cierre, que lleva el nombre del Tenant que se retira.
+            await contextoSiembraFiltro.Database.ExecuteSqlInterpolatedAsync(
+                $"""
+                 INSERT INTO "LiquidacionesMensualesOperadorCae" ("Id", "PropietarioTenantId", "PropietarioTenantNombre", "Anyo", "Mes", "Numero", "VisitasExtranjeroCobroActivo", "CentrosCobroActivo", "ObrasCobroActivo", "MesCompleto", "Estimada", "ValoradaEnUtc", "RegistradaEnUtc", "Reconstruida", "TenantId")
+                 VALUES ({liquidacionSobreRetiradoId}, {tenantConsultoraId}, 'Retirado', 2026, 10, 1, false, false, false, true, false, now(), now(), false, {tenantPropietarioAjenoId}),
+                        ({liquidacionDeControlId}, {Guid.NewGuid()}, 'Otro', 2026, 10, 1, false, false, false, true, false, now(), now(), false, {tenantPropietarioAjenoId})
+                 """);
+            (await contextoSiembraFiltro.LiquidacionesMensualesOperadorCae.IgnoreQueryFilters()
+                    .CountAsync(l => l.Id == liquidacionSobreRetiradoId || l.Id == liquidacionDeControlId))
+                .Should().Be(2, "control del instrumento: las dos liquidaciones existen antes de la retirada");
         }
 
         await using (var contextoBootstrap = CrearContextoBootstrap(arnes))
@@ -516,6 +529,10 @@ public class RetiradaTenantDemoServiceTests
             .Should().BeFalse("la marca de cobro de la liquidación al Tenant retirado se borra con él aunque la fila sea del Operador CAE");
         (await contextoFinal.CobrosLiquidacionOperadorCae.IgnoreQueryFilters().AnyAsync(c => c.Id == cobroDeControlId))
             .Should().BeTrue("la marca del mismo Operador a otro Tenant beneficiario no se toca");
+        (await contextoFinal.LiquidacionesMensualesOperadorCae.IgnoreQueryFilters().AnyAsync(l => l.Id == liquidacionSobreRetiradoId))
+            .Should().BeFalse("la liquidación guardada al Tenant retirado se borra con él aunque la fila sea del Operador CAE");
+        (await contextoFinal.LiquidacionesMensualesOperadorCae.IgnoreQueryFilters().AnyAsync(l => l.Id == liquidacionDeControlId))
+            .Should().BeTrue("la liquidación del mismo Operador a otro Tenant beneficiario no se toca");
     }
 
     /// <summary>

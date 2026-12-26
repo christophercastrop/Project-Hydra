@@ -554,7 +554,9 @@ public class TerminologiaCanonicaTests
         // en ObtenerVivasDelAccesoAsync (+1). Baja con la migración de DelegacionTenant, que es un incremento propio.
         // 415 → 414 (2026-12-25, filas que rigen): −1. DirectorioUsuariosTenant.OperadoresDelegadosVigentes deja su propio join
         // por DelegacionTenantId y usa el de TenantsBeneficiariosAutorizados.AsignacionesHeredadasQueRigen.
-        ["Delegacion"] = 414,
+        // 414 → 415 (2026-12-26, liquidación guardada al cierre): +1. AutorizacionTarifasOperadorCae.VigenciasLiquidablesPorOperadorAsync
+        // exige el amparo de la DelegacionTenant de origen a las operaciones que siguen abiertas.
+        ["Delegacion"] = 415,
         // 72 (antes 71): el selector de empresa gestionada también se ofrece en el cajón de navegación
         // móvil (NavegacionMovil), que bajo 1024 px es la única forma de alcanzarlo. Es un segundo
         // anfitrión del mismo componente, no un identificador nuevo; el renombrado sigue siendo un

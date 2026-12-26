@@ -67,6 +67,8 @@ public class ModulosRegistradosTests(ITestOutputHelper salida)
         { "CaeManager.Application.Dashboard.ICierresCuadroDireccion", Modulo.Facturacion },
         { "CaeManager.Application.Dashboard.ReabrirMesCuadroDireccionCommand", Modulo.Facturacion },
         { "CaeManager.Infrastructure.Dashboard.CierreMensualCuadroDireccionHostedService", Modulo.Facturacion },
+        { "CaeManager.Infrastructure.Dashboard.RegistroLiquidacionesOperadorCae", Modulo.Facturacion },
+        { "CaeManager.Domain.Dashboard.LiquidacionMensualOperadorCae", Modulo.Facturacion },
     };
 
     [Fact]

@@ -413,6 +413,8 @@ public class LlamadasAAmbitoTenantExplicitoCongeladasTests
             new(Categoria.JobDeFondoSobreEnumeracionPropia, "tenantId del bucle que recorre todos los Tenants (activos y suspendidos) desde el propio servicio, un CreateScope por Tenant propietario, mismo patrón que ExpiracionAsignacionesHostedService (2026-10-16: cierre automático de eventos terminados)"),
         ["src/CaeManager.Infrastructure/Dashboard/CierreMensualCuadroDireccionHostedService.cs"] =
             new(Categoria.JobDeFondoSobreEnumeracionPropia, "tenantId del bucle que recorre todos los Tenants desde el propio servicio, un CreateScope por Tenant beneficiario, mismo patrón que CierreEventosTerminadosHostedService (2026-10-18: cierre mensual del Cuadro de dirección)"),
+        ["src/CaeManager.Infrastructure/Dashboard/RegistroLiquidacionesOperadorCae.cs"] =
+            new(Categoria.JobDeFondoSobreEnumeracionPropia, "4 llamadas — el Tenant beneficiario, del bucle que recorre todos los Tenants desde el propio servicio (vigencias y medición), y el Tenant del Operador CAE, leído bajo la RLS de ese beneficiario de su Asignación de Operación externa de Outbound cerrada o amparada por su DelegacionTenant (tarifas y liquidaciones, que son filas del Operador); un CreateScope por ámbito, nunca de un parámetro de petición"),
         ["src/CaeManager.Infrastructure/EstadoMaterializado/ColaEstadoMaterializadoHostedService.cs"] =
             new(Categoria.JobDeFondoSobreEnumeracionPropia, "tenantId del bucle que recorre todos los Tenants desde el propio servicio, un CreateScope por Tenant propietario, mismo patrón que CierreEventosTerminadosHostedService (2026-10-24: cola y relleno del estado materializado, PR 4b)"),
         ["src/CaeManager.Infrastructure/BandejaSalida/DespachadorBandejaSalida.cs"] =
@@ -675,6 +677,8 @@ public class LlamadasAAmbitoTenantExplicitoCongeladasTests
             // Las cinco con el Tenant del bucle del servicio de fondo: reclamo, lectura del evento, cada suscriptor, cierre y
             // anotación del fallo de un evento cuya lectura o cierre lanzó.
             ["src/CaeManager.Infrastructure/BandejaSalida/DespachadorBandejaSalida.cs"] = 5,
+            // Dos con el Tenant beneficiario del bucle (vigencias y medición) y dos con el Operador CAE de esa vigencia (tarifas y escritura).
+            ["src/CaeManager.Infrastructure/Dashboard/RegistroLiquidacionesOperadorCae.cs"] = 4,
             ["src/CaeManager.Infrastructure/Integraciones/IngestaWebhookHostedService.cs"] = 4,
             ["src/CaeManager.Infrastructure/Integraciones/IngestaWebhookWhatsAppHostedService.cs"] = 4,
             ["src/CaeManager.Infrastructure/Retencion/RetencionHostedService.cs"] = 3,

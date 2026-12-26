@@ -19,7 +19,7 @@ public class MedicionMensualCuadroDireccion(
     CaeManager.Application.Gestiones.IGestionesQueryContext? gestionesContext = null,
     CaeManager.Application.Proyectos.IProyectosQueryContext? proyectosContext = null,
     CaeManager.Application.Empresas.IEmpresasQueryContext? empresasContext = null,
-    CaeManager.Application.Visitas.IVisitasQueryContext? visitasContext = null)
+    CaeManager.Application.Visitas.IVisitasQueryContext? visitasContext = null) : IRecuentoLiquidableOperadorCae
 {
     /// <summary>Un mes con su instante de corte: la medición de <see cref="MedirAsync"/>, para cada mes de la serie.</summary>
     public virtual async Task<MedicionCuadroDireccion> MedirAsync(MesCuadroDireccion mes, DateTime corteUtc, CancellationToken cancellationToken, bool medirDocumental = true) =>
@@ -192,6 +192,14 @@ public class MedicionMensualCuadroDireccion(
         }
 
         return new UnidadesOperadorCae(altasCentros, obrasNuevas, visitasExtranjero);
+    }
+
+    async Task<(int AltasCentros, int? ObrasNuevas, int? VisitasTrabajadorExtranjero)> IRecuentoLiquidableOperadorCae.ContarEnTramosAsync(
+        IReadOnlyList<(DateTime DesdeUtc, DateTime HastaUtc)> tramos, DateTime corteUtc, CancellationToken cancellationToken)
+    {
+        var unidades = await MedirUnidadesOperadorAsync(
+            [.. tramos.Select(t => new TramoDeVigencia(t.DesdeUtc, t.HastaUtc))], corteUtc, cancellationToken);
+        return (unidades.AltasCentros, unidades.ObrasNuevas, unidades.VisitasTrabajadorExtranjero);
     }
 
     // Una sola fuente para las filas sin filtro global (las eliminadas también se dieron de alta): el TenantId del

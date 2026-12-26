@@ -34,6 +34,7 @@ Application.Dashboard.Queries.ObtenerSerieCuadroDireccionQueryHandler :: Factura
 Application.Dashboard.Queries.PuntoSerieCuadroDto :: Facturacion: Domain.Dashboard.ConceptoTarifaOperadorCae = 1
 Application.Dashboard.TarifasOperadorCae.FuenteLiquidacionOperadorCae :: Facturacion: Application.Dashboard.TarifasOperadorCae.AutorizacionTarifasOperadorCae = 1
 Application.Dashboard.TarifasOperadorCae.FuenteLiquidacionOperadorCae :: Facturacion: Application.Dashboard.TramoDeVigencia = 1
+Infrastructure.MultiTenancy.RetiradaTenantDemoService :: Facturacion: Domain.Dashboard.LiquidacionMensualOperadorCae = 1
 Infrastructure.MultiTenancy.RetiradaTenantDemoService :: Facturacion: Domain.Dashboard.TarifaOperadorCae = 1
 Infrastructure.MultiTenancy.RetiradaTenantDemoService :: Facturacion: Domain.Facturacion.CobroLiquidacionOperadorCae = 1
 Infrastructure.Persistence.Seed.CoberturaPantallasSeeder :: Facturacion: Domain.Facturacion.ConceptoFacturable = 1

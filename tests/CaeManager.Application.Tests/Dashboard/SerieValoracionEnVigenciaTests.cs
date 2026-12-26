@@ -90,6 +90,23 @@ public class SerieValoracionEnVigenciaTests
         tramos.Should().ContainSingle(t => t.Tenant == A).Which.Tramos.Should().Equal(new TramoDeVigencia(QuinceSep, Septiembre.FinUtc));
     }
 
+    [Fact]
+    public async Task La_liquidacion_del_cierre_recuenta_los_mismos_tramos_y_conserva_el_resto_de_la_foto()
+    {
+        var medicion = new MedicionPorTramos();
+        var tramo = new TramoDeVigencia(new DateTime(2026, 10, 1, 0, 0, 0, DateTimeKind.Utc), new DateTime(2026, 10, 15, 0, 0, 0, DateTimeKind.Utc));
+
+        var (centros, obras, visitas) = await ((IRecuentoLiquidableOperadorCae)medicion)
+            .ContarEnTramosAsync([(tramo.DesdeUtc, tramo.HastaUtc)], tramo.HastaUtc, default);
+        var foto = new FotoCierreMensual(EnVivo with { GestionesCompletadas = 41 }, []).AcotadaA(new UnidadesOperadorCae(centros, obras, visitas));
+
+        medicion.Pedidos.Should().ContainSingle().Which.Tramos.Should().Equal(tramo);
+        foto.UnidadesDe(ConceptoTarifaOperadorCae.CentroNuevo).Should().Be(DelTramo.AltasCentros);
+        foto.UnidadesDe(ConceptoTarifaOperadorCae.ObraNueva).Should().Be(DelTramo.ObrasNuevas);
+        foto.UnidadesDe(ConceptoTarifaOperadorCae.VisitaTrabajadorExtranjero).Should().Be(DelTramo.VisitasTrabajadorExtranjero);
+        foto.GestionesCompletadas().Should().Be(41);
+    }
+
     private static IReadOnlyList<LineaFacturacionCuadroDto> Mes(SerieCuadroDireccionDto serie, Guid tenant, MesCuadroDireccion mes) =>
         serie.Tenants.Single(t => t.TenantId == tenant).Meses.Single(p => p.Anyo == mes.Anyo && p.Mes == mes.Mes).Facturacion!;
 

@@ -319,6 +319,8 @@ public static class RetiradaTenantDemoService
             await dbContext.TarifasOperadorCae.IgnoreQueryFilters().Where(t => t.PropietarioTenantId == tenantId && t.TenantId != tenantId).ExecuteDeleteAsync(cancellationToken);
             // Igual las marcas de cobro de las liquidaciones de un Operador CAE a este Tenant beneficiario.
             await dbContext.CobrosLiquidacionOperadorCae.IgnoreQueryFilters().Where(c => c.PropietarioTenantId == tenantId && c.TenantId != tenantId).ExecuteDeleteAsync(cancellationToken);
+            // Y las liquidaciones que un Operador CAE guardó de este Tenant beneficiario.
+            await dbContext.LiquidacionesMensualesOperadorCae.IgnoreQueryFilters().Where(l => l.PropietarioTenantId == tenantId && l.TenantId != tenantId).ExecuteDeleteAsync(cancellationToken);
 
             var usuarios = await dbContext.Users.Where(u => u.TenantId == tenantId).ToListAsync(cancellationToken);
             var idsUsuarios = usuarios.Select(u => u.Id).ToHashSet();

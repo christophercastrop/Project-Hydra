@@ -15,6 +15,7 @@ public class RegistrosDeM9ProcesosInfraestructuraTests
         "Conversion/LibreOfficeConversorWordPdfService.cs",
         "Conversion/LimpiezaTemporalesConversionWordHostedService.cs",
         "Dashboard/CierreMensualCuadroDireccionHostedService.cs",
+        "Dashboard/RegistroLiquidacionesOperadorCae.cs",
         "DataProtection/VerificacionDataProtectionS3HostedService.cs",
         "DataProtection/VerificacionKmsHostedService.cs",
         "Documentos/ConciliacionAcreditacionesEmpresaHostedService.cs",
