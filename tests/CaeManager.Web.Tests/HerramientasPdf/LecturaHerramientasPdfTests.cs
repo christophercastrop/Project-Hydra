@@ -126,8 +126,10 @@ public sealed class LecturaHerramientasPdfTests : BunitContext
         cut.Find("input[type=file]").HasAttribute("disabled").Should().BeFalse();
     }
 
-    [Fact]
-    public async Task Unir_libera_la_subida_si_un_Documento_ocupa_la_plaza_20_durante_la_inspeccion()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Unir_libera_la_subida_si_un_Documento_ocupa_la_plaza_20_durante_la_inspeccion(bool falloDeLectura)
     {
         var cut = Render<UnirPdf>();
         await SubirAsync(cut, Enumerable.Range(1, 19).Select(i => new Archivo($"{i}.pdf")).ToArray());
@@ -140,12 +142,20 @@ public sealed class LecturaHerramientasPdfTests : BunitContext
 
         cuota.ReservadoGlobal.Should().BeGreaterThan(reservado);
         await cut.Find(".documentos-unir li button").ClickAsync(new MouseEventArgs());
-        inspeccion.Soltar.SetResult();
+        if (falloDeLectura)
+            inspeccion.Soltar.SetException(new IOException("Lectura interrumpida."));
+        else
+            inspeccion.Soltar.SetResult();
         await carga.WaitAsync(Plazo);
 
         cut.FindAll("ol.lista-unir li .nombre-unir strong").Select(e => e.TextContent.Trim())
             .Should().Equal(Enumerable.Range(1, 19).Select(i => $"{i}.pdf").Append("Seguro"));
-        cut.Find(".aviso-error[role=alert]").TextContent.Trim().Should().Be("Se pueden unir como máximo 20 PDF a la vez.");
+        const string maximo = "Se pueden unir como máximo 20 PDF a la vez.";
+        var aviso = cut.Find(".aviso-error[role=alert]").TextContent.Trim();
+        if (falloDeLectura)
+            aviso.Should().Contain("ultimo.pdf").And.EndWith(maximo, "el rechazo de un archivo no calla que los siguientes no caben");
+        else
+            aviso.Should().Be(maximo);
         cuota.ReservadoGlobal.Should().Be(reservado);
         _presupuesto.Reservado.Should().Be(0);
     }

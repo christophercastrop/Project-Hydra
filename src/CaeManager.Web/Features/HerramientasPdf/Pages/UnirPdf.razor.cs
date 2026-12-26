@@ -235,7 +235,10 @@ public partial class UnirPdf : CaeManager.Web.Components.PaginaInteractiva, IDis
             {
                 if (_elementos.Count >= LimitesUnionPdf.MaximoFicheros)
                 {
-                    errores.Add(Textos["UnirErrorMaximoFicheros", LimitesUnionPdf.MaximoFicheros]);
+                    // La subida anterior puede haber dado ya este aviso: se dice una vez, y nunca se calla por otro rechazo.
+                    string aviso = Textos["UnirErrorMaximoFicheros", LimitesUnionPdf.MaximoFicheros];
+                    if (!errores.Contains(aviso))
+                        errores.Add(aviso);
                     break;
                 }
 
@@ -254,11 +257,7 @@ public partial class UnirPdf : CaeManager.Web.Components.PaginaInteractiva, IDis
                 var error = await AnadirSubidoAsync(archivo, token);
                 token.ThrowIfCancellationRequested();
                 if (error is not null)
-                {
                     errores.Add(error);
-                    if (_elementos.Count >= LimitesUnionPdf.MaximoFicheros)
-                        break;
-                }
             }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
