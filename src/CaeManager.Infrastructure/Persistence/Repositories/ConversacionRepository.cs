@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using CaeManager.Domain.Common;
 using CaeManager.Domain.Comunicaciones;
 using CaeManager.Domain.Integraciones;
 using CaeManager.Infrastructure.Persistence.Interceptors;
@@ -149,7 +150,8 @@ public partial class ConversacionRepository(CaeManagerDbContext dbContext) : ICo
         Enumerable.Range(0, cuantos).Select(_ =>
             new EventoConversacion(mensaje.ConversacionId, TipoEventoConversacion.AdjuntosSinGuardar, mensaje.Id, mensaje.FechaUtc)));
 
-    public async Task<CorreoPorCompletar?> ObtenerConArchivosSinGuardarAsync(string mensajeExternoId, CancellationToken cancellationToken = default)
+    public async Task<(Conversacion Conversacion, Mensaje Mensaje, IReadOnlyList<EntidadConTenant> Avisos)?> ObtenerConArchivosSinGuardarAsync(
+        string mensajeExternoId, CancellationToken cancellationToken = default)
     {
         var mensaje = await dbContext.Mensajes.Include(m => m.Adjuntos)
             .FirstOrDefaultAsync(m => m.MensajeExternoId == mensajeExternoId, cancellationToken);
@@ -164,10 +166,11 @@ public partial class ConversacionRepository(CaeManagerDbContext dbContext) : ICo
             return null;
 
         var conversacion = await dbContext.Conversaciones.SingleAsync(c => c.Id == mensaje.ConversacionId, cancellationToken);
-        return new CorreoPorCompletar(conversacion, mensaje, avisos);
+        return (conversacion, mensaje, avisos);
     }
 
-    public void RetirarAvisos(IEnumerable<EventoConversacion> avisos) => dbContext.EventosConversacion.RemoveRange(avisos);
+    public void RetirarAvisos(IEnumerable<EntidadConTenant> avisos) =>
+        dbContext.EventosConversacion.RemoveRange(avisos.Cast<EventoConversacion>());
 
     public Task<bool> ExisteMensajeExternoAsync(Guid conexionIntegracionId, string mensajeExternoId, CancellationToken cancellationToken = default) =>
         (from m in dbContext.Mensajes

@@ -229,8 +229,8 @@ public class RecuperacionHuecoCorreoBajoRlsTests : IAsyncLifetime
         {
             var conversaciones = new ConversacionRepository(runtime);
             (await conversaciones.ObtenerConArchivosSinGuardarAsync("msg-ajeno")).Should().BeNull();
-            var correo = await conversaciones.ObtenerConArchivosSinGuardarAsync("msg-propio");
-            version = correo!.Conversacion.Version;
+            var correo = (await conversaciones.ObtenerConArchivosSinGuardarAsync("msg-propio"))!.Value;
+            version = correo.Conversacion.Version;
             correo.Avisos.Should().HaveCount(2, "uno por archivo");
             correo.Mensaje.AgregarAdjunto("informe.pdf", "application/pdf", 1, "clave-informe").RegistrarIngesta(DateTime.UtcNow);
             conversaciones.RetirarAvisos(correo.Avisos.Take(1));
@@ -241,8 +241,8 @@ public class RecuperacionHuecoCorreoBajoRlsTests : IAsyncLifetime
         await using (var runtime = CrearRuntime())
         {
             var conversaciones = new ConversacionRepository(runtime);
-            var correo = await conversaciones.ObtenerConArchivosSinGuardarAsync("msg-propio");
-            correo!.Conversacion.Version.Should().NotBe(version);
+            var correo = (await conversaciones.ObtenerConArchivosSinGuardarAsync("msg-propio"))!.Value;
+            correo.Conversacion.Version.Should().NotBe(version);
             correo.Avisos.Should().ContainSingle("falta el otro archivo");
             correo.Mensaje.AgregarAdjunto("plano.pdf", "application/pdf", 1, "clave-plano").RegistrarIngesta(DateTime.UtcNow);
             conversaciones.RetirarAvisos(correo.Avisos);

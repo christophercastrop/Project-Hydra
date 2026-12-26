@@ -545,8 +545,7 @@ public class IngestaWebhookService(
     private async Task<string?> CompletarArchivosDelCorreoAsync(
         ConexionIntegracion conexion, string accessToken, string mensajeId, bool esUltimoIntento, CancellationToken cancellationToken)
     {
-        var porCompletar = await conversacionRepositorio.ObtenerConArchivosSinGuardarAsync(mensajeId, cancellationToken);
-        if (porCompletar is null)
+        if (await conversacionRepositorio.ObtenerConArchivosSinGuardarAsync(mensajeId, cancellationToken) is not { } porCompletar)
             return null;
 
         var lectura = await graphClient.ObtenerMensajeAsync(accessToken, BuzonGraph.De(conexion), mensajeId, cancellationToken);

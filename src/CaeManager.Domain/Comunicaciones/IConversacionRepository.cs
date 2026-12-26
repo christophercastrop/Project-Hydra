@@ -1,3 +1,5 @@
+using CaeManager.Domain.Common;
+
 namespace CaeManager.Domain.Comunicaciones;
 
 public interface IConversacionRepository
@@ -124,13 +126,15 @@ public interface IConversacionRepository
     void AvisarDeArchivosSinGuardar(Mensaje mensaje, int cuantos);
 
     /// <summary>
-    /// El correo ya recibido con ese Id externo si tiene avisos de que le faltan archivos; si no, null. El Id es el de Microsoft
-    /// 365, único en su buzón: no hace falta saber por qué conexión entró.
+    /// El correo ya recibido con ese Id externo si tiene avisos de que le faltan archivos; si no, null. Trae su conversación, el
+    /// mensaje con los adjuntos que constan y sus avisos, que solo sirven para retirarlos con <see cref="RetirarAvisos"/>. El Id
+    /// externo es el de Microsoft 365, único en su buzón: no hace falta saber por qué conexión entró.
     /// </summary>
-    Task<CorreoPorCompletar?> ObtenerConArchivosSinGuardarAsync(string mensajeExternoId, CancellationToken cancellationToken = default);
+    Task<(Conversacion Conversacion, Mensaje Mensaje, IReadOnlyList<EntidadConTenant> Avisos)?> ObtenerConArchivosSinGuardarAsync(
+        string mensajeExternoId, CancellationToken cancellationToken = default);
 
     /// <summary>Retira avisos ya leídos, en la misma unidad de trabajo.</summary>
-    void RetirarAvisos(IEnumerable<EventoConversacion> avisos);
+    void RetirarAvisos(IEnumerable<EntidadConTenant> avisos);
 
     /// <summary>
     /// Reserva el acuse automático de este buzón a este remitente, sin distinguir mayúsculas, y devuelve si la obtuvo:
