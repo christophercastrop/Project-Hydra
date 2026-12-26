@@ -560,6 +560,7 @@ else
 
     <DrawerFormulario HayCambios="() => HayCambiosEnElDrawer" Visible="_drawerVerificacionVisible" VisibleChanged="CerrarDrawerVerificacion" Titulo="@Textos["TituloDrawerVerificacion"]"
             Guardando="_guardandoVerificacion" MensajeError="@_mensajeErrorVerificacion"
+            MotivoGuardarDeshabilitado="@(_lecturaEvidencia.EnCurso ? Comunes["ArchivoSubidoLeyendo"].Value : null)"
             TextoCancelar="@Textos["BotonCancelar"]" TextoGuardar="@Textos["BotonRegistrar"]" TextoGuardando="@Textos["BotonRegistrar"]" OnGuardar="GuardarVerificacionAsync">
         <ChildContent>
             <SelectorCentroVerificacion CentrosSeleccionables="@(_supervision?.CentrosSeleccionables ?? [])"
@@ -712,6 +713,7 @@ else
     private string _verificacionObservaciones = string.Empty;
     private byte[]? _evidenciaContenido;
     private string? _evidenciaNombre;
+    private readonly LecturaDeArchivoElegido _lecturaEvidencia = new();
     private Guid _verificacionAEliminarId;
     private bool _confirmarEliminarVerificacionVisible;
     private bool _eliminandoVerificacion;
@@ -829,6 +831,7 @@ else
 
     private void DescartarCambios()
     {
+        _lecturaEvidencia.Olvidar();
         _editandoInformacion = false;
         _drawerVerificacionVisible = false;
     }
@@ -1035,6 +1038,7 @@ else
         _guardandoCredenciales = false;
         _cambiandoNivel = false;
         _drawerVerificacionVisible = false;
+        _lecturaEvidencia.Olvidar();
         _guardandoVerificacion = false;
         _abriendoRegistroVerificacion = false;
         _confirmarEliminarVerificacionVisible = false;
@@ -1627,6 +1631,7 @@ else
 
             if (generacion != _generacion) return;
 
+            _lecturaEvidencia.Olvidar();
             _verificacionCentroId = SelectorCentroVerificacion.CentroInicial(
                 _supervision?.CentrosSeleccionables ?? [], _supervision?.Centros ?? []);
             _verificacionTipoId = string.Empty;
@@ -1655,6 +1660,7 @@ else
 
     private Task CerrarDrawerVerificacion(bool visible)
     {
+        if (!visible) _lecturaEvidencia.Olvidar();
         _drawerVerificacionVisible = visible;
         return Task.CompletedTask;
     }
@@ -1669,16 +1675,22 @@ else
             return;
         }
 
-        using var memoria = new MemoryStream();
-        await archivo.OpenReadStream(LimitesArchivoSubido.TamanoMaximoBytes).CopyToAsync(memoria);
-        _evidenciaContenido = memoria.ToArray();
+        var leido = await _lecturaEvidencia.LeerAsync(archivo, LimitesArchivoSubido.TamanoMaximoBytes);
+        if (!leido.Vigente) return;
+        if (leido.Contenido is null)
+        {
+            _mensajeErrorVerificacion = Comunes["ArchivoSubidoNoLeido", archivo.Name];
+            return;
+        }
+
+        _evidenciaContenido = leido.Contenido;
         _evidenciaNombre = archivo.Name;
         _mensajeErrorVerificacion = null;
     }
 
     private async Task GuardarVerificacionAsync()
     {
-        if (_detalle is null || _guardandoVerificacion) return;
+        if (_detalle is null || _guardandoVerificacion || _lecturaEvidencia.EnCurso) return;
 
         if (!Guid.TryParse(_verificacionCentroId, out var centroId))
         {

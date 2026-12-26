@@ -852,6 +852,9 @@
   <data name="ArchivoSubidoSuperaMaximo" xml:space="preserve">
     <value>"{0}" supera los {1} MB.</value>
   </data>
+  <data name="ArchivoSubidoLeyendo" xml:space="preserve">
+    <value>Espera a que termine la carga del archivo.</value>
+  </data>
   <data name="ArchivoSubidoNoLeido" xml:space="preserve">
     <value>No pudimos leer "{0}". Vuelve a elegirlo.</value>
   </data>

@@ -68,7 +68,7 @@ public class RegistrarVerificacionExternaSubcontrataCommandHandlerTests
         UnitOfWorkFalso unitOfWork, Guid? usuarioId = null) =>
         new(subcontratas, verificaciones, centros, empresas, tipos,
             new AlcanceDatosServiceFalso(), new CurrentUserServiceFalso(usuarioId ?? Guid.NewGuid()),
-            new FileStorageServiceFalso(), unitOfWork);
+            new FileStorageServiceFalso().ConApunte(), unitOfWork);
 
     [Fact]
     public async Task Falla_cuando_el_centro_no_tiene_relacion_con_la_subcontrata()
@@ -203,7 +203,7 @@ public class RegistrarVerificacionExternaSubcontrataCommandHandlerTests
         var handler = new RegistrarVerificacionExternaSubcontrataCommandHandler(
             subcontratas, verificaciones, centros, empresas, tipos,
             new AlcanceDatosServiceFalso(tieneAccesoTotal: false, subcontrataIdsVisibles: [subcontrata.Id], subcontrataIdsParaGestion: []),
-            new CurrentUserServiceFalso(Guid.NewGuid()), new FileStorageServiceFalso(), unitOfWork);
+            new CurrentUserServiceFalso(Guid.NewGuid()), new FileStorageServiceFalso().ConApunte(), unitOfWork);
 
         var resultado = await handler.Handle(
             new RegistrarVerificacionExternaSubcontrataCommand(
@@ -241,7 +241,7 @@ public class RegistrarVerificacionExternaSubcontrataCommandHandlerTests
         var handler = new RegistrarVerificacionExternaSubcontrataCommandHandler(
             subcontratas, verificaciones, centros, empresas, tipos,
             GestionAcotadaAlCentro(subcontrata, centroAlAlcance),
-            new CurrentUserServiceFalso(Guid.NewGuid()), new FileStorageServiceFalso(), unitOfWork);
+            new CurrentUserServiceFalso(Guid.NewGuid()), new FileStorageServiceFalso().ConApunte(), unitOfWork);
 
         var resultado = await handler.Handle(
             new RegistrarVerificacionExternaSubcontrataCommand(
@@ -265,7 +265,7 @@ public class RegistrarVerificacionExternaSubcontrataCommandHandlerTests
         var handler = new RegistrarVerificacionExternaSubcontrataCommandHandler(
             subcontratas, verificaciones, centros, empresas, tipos,
             GestionAcotadaAlCentro(subcontrata, centroAlAlcance),
-            new CurrentUserServiceFalso(Guid.NewGuid()), new FileStorageServiceFalso(), unitOfWork);
+            new CurrentUserServiceFalso(Guid.NewGuid()), new FileStorageServiceFalso().ConApunte(), unitOfWork);
 
         var resultado = await handler.Handle(
             new RegistrarVerificacionExternaSubcontrataCommand(
@@ -289,9 +289,10 @@ public class RegistrarVerificacionExternaSubcontrataCommandHandlerTests
         var verificaciones = new VerificacionExternaSubcontrataRepositorioFalso();
         var unitOfWork = new UnitOfWorkFalso();
         var almacenamiento = new FileStorageServiceFalso();
+        var apuntes = new RegistroArchivosPendientesFalso();
         var handler = new RegistrarVerificacionExternaSubcontrataCommandHandler(
             subcontratas, verificaciones, centros, empresas, tipos, new AlcanceDatosServiceFalso(),
-            new CurrentUserServiceFalso(Guid.NewGuid()), almacenamiento, unitOfWork);
+            new CurrentUserServiceFalso(Guid.NewGuid()), almacenamiento.ConApunte(apuntes), unitOfWork);
 
         var bytes = System.Text.Encoding.Latin1.GetBytes(contenido);
         if (valido)
@@ -309,6 +310,7 @@ public class RegistrarVerificacionExternaSubcontrataCommandHandlerTests
 
         resultado.EsExitoso.Should().Be(valido);
         almacenamiento.ArchivosGuardados.Should().Be(valido ? 1 : 0);
+        apuntes.Apuntadas.Select(a => a.Clave).Should().Equal(verificaciones.Verificaciones.Select(v => v.EvidenciaArchivoRuta!));
         verificaciones.Verificaciones.Should().HaveCount(valido ? 1 : 0);
         unitOfWork.VecesGuardado.Should().Be(valido ? 1 : 0);
         if (!valido)

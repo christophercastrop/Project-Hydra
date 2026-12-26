@@ -221,4 +221,26 @@ public class SubcontrataWorkspacePanelLapizTests : BunitContext
             "control positivo: la petición llegó al panel, que la consumió sin atenderla");
         EntroEnEdicion.Should().BeFalse("editar es la puerta a las credenciales del portal de la Subcontrata");
     }
+
+    [Fact]
+    public async Task La_evidencia_de_una_verificacion_no_pasa_a_la_que_se_abre_despues()
+    {
+        var cut = Renderizar("supervision");
+        object? Llamar(string metodo, params object?[] args) => typeof(SubcontrataWorkspacePanel)
+            .GetMethod(metodo, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(cut.Instance, args);
+        typeof(SubcontrataWorkspacePanel).GetField("_tiposVerificables", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+            .SetValue(cut.Instance, new List<CaeManager.Application.TiposDocumento.Queries.ObtenerTiposDocumento.TipoDocumentoListaDto> { null! });
+        await cut.InvokeAsync(() => (Task)Llamar("AbrirRegistrarVerificacionAsync")!);
+        var retener = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var archivo = new ArchivoNavegadorFalso("primera.pdf", [1, 2, 3]) { Retener = retener };
+        var lectura = cut.InvokeAsync(() => (Task)typeof(SubcontrataWorkspacePanel).GetMethod("ManejarEvidenciaSeleccionadaAsync", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+            .Invoke(cut.Instance, [new Microsoft.AspNetCore.Components.Forms.InputFileChangeEventArgs([archivo])])!);
+
+        await cut.InvokeAsync(() => { Llamar("CerrarDrawerVerificacion", false); return (Task)Llamar("AbrirRegistrarVerificacionAsync")!; });
+        retener.SetResult();
+        await lectura;
+
+        typeof(SubcontrataWorkspacePanel).GetField("_evidenciaNombre", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+            .GetValue(cut.Instance).Should().BeNull();
+    }
 }

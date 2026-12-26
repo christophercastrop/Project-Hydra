@@ -1,5 +1,6 @@
 using CaeManager.Application.Centros;
 using CaeManager.Application.Common;
+using CaeManager.Application.Common.Archivos;
 using CaeManager.Application.Empresas;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Application.TiposDocumento;
@@ -69,7 +70,7 @@ public class RegistrarVerificacionExternaSubcontrataCommandHandler(
     ITiposDocumentoQueryContext tiposDocumentoContext,
     IAlcanceDatosService alcanceDatos,
     ICurrentUserService currentUserService,
-    IFileStorageService fileStorage,
+    GuardadoConApunte guardado,
     IUnitOfWork unitOfWork)
     : IRequestHandler<RegistrarVerificacionExternaSubcontrataCommand, Result>
 {
@@ -138,7 +139,7 @@ public class RegistrarVerificacionExternaSubcontrataCommandHandler(
         if (request.EvidenciaContenido is not null)
         {
             using var contenido = new MemoryStream(request.EvidenciaContenido);
-            var ruta = await fileStorage.GuardarAsync(contenido, request.EvidenciaNombreArchivo!, cancellationToken);
+            var ruta = await guardado.GuardarAsync(contenido, request.EvidenciaNombreArchivo!, cancellationToken);
             verificacion.AdjuntarEvidencia(ruta, request.EvidenciaNombreArchivo!);
         }
 

@@ -18,12 +18,13 @@ public class GuardarSelloEmpresaCommandHandlerTests
         public SelloEmpresaRepositorioFalso Repositorio { get; } = new();
         public ConversorImagenSelloServiceFalso Conversor { get; } = new();
         public FileStorageServiceFalso Almacenamiento { get; } = new();
+        public RegistroArchivosPendientesFalso Apuntes { get; } = new();
         public UnitOfWorkFalso UnitOfWork { get; } = new();
         public RegistroDeAvisos<GuardarSelloEmpresaCommandHandler> Registro { get; } = new();
 
         public GuardarSelloEmpresaCommandHandler CrearHandler(AlcanceDatosServiceFalso? alcance = null) =>
             new(Empresas, Repositorio, alcance ?? new AlcanceDatosServiceFalso(), Conversor, Almacenamiento,
-                UnitOfWork, Registro);
+                Almacenamiento.ConApunte(Apuntes), UnitOfWork, Registro);
     }
 
     [Fact]
@@ -67,6 +68,7 @@ public class GuardarSelloEmpresaCommandHandlerTests
         resultado.EsExitoso.Should().BeTrue();
         contexto.Repositorio.Sellos.Should().ContainSingle(s => s.EmpresaId == empresa.Id);
         contexto.Conversor.UltimoRecortarFondoClaro.Should().BeTrue();
+        contexto.Apuntes.Apuntadas.Should().ContainSingle().Which.Clave.Should().Be(contexto.Repositorio.Sellos[0].ImagenUrl);
         contexto.UnitOfWork.VecesGuardado.Should().Be(1);
     }
 

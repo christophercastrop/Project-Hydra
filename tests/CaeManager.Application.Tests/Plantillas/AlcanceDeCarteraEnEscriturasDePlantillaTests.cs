@@ -59,8 +59,7 @@ public class AlcanceDeCarteraEnEscriturasDePlantillaTests
         {
             case Escritura.AgregarVersion:
                 var resultado = await new AgregarVersionPlantillaCommandHandler(
-                        _plantillas, _versiones, new FileStorageServiceFalso(), alcance, _unitOfWork,
-                        NullLogger<AgregarVersionPlantillaCommandHandler>.Instance)
+                        _plantillas, _versiones, new FileStorageServiceFalso().ConApunte(), alcance, _unitOfWork)
                     .Handle(new AgregarVersionPlantillaCommand(plantilla.Id, "%PDF-1.4"u8.ToArray(), "nueva.pdf"), CancellationToken.None);
                 return resultado.EsExitoso ? Result.Exito() : Result.Fallo(resultado.Error);
             case Escritura.GuardarElementos:

@@ -5,8 +5,6 @@ using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Plantillas;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
 namespace CaeManager.Application.Tests.Plantillas;
@@ -37,8 +35,8 @@ public class AgregarVersionPlantillaCommandHandlerTests
     {
         var (plantillas, versiones, plantilla) = ConstruirPlantillaConVersionConfirmada("%PDF-anterior"u8.ToArray());
         var almacenamiento = new FileStorageServiceFalso();
-        var handler = new AgregarVersionPlantillaCommandHandler(plantillas, versiones, almacenamiento,
-            new AlcanceDatosServiceFalso(), new UnitOfWorkFalso(), NullLogger<AgregarVersionPlantillaCommandHandler>.Instance);
+        var handler = new AgregarVersionPlantillaCommandHandler(plantillas, versiones, almacenamiento.ConApunte(),
+            new AlcanceDatosServiceFalso(), new UnitOfWorkFalso());
         var resultado = await handler.Handle(new AgregarVersionPlantillaCommand(plantilla.Id, "MZ"u8.ToArray(), "nueva.pdf"), CancellationToken.None);
         resultado.Error.Codigo.Should().Be("Plantilla.ArchivoNoValido");
         almacenamiento.ArchivosGuardados.Should().Be(0);
@@ -51,8 +49,8 @@ public class AgregarVersionPlantillaCommandHandlerTests
     {
         var (plantillas, versiones, plantilla) = ConstruirPlantillaConVersionConfirmada("%PDF-anterior"u8.ToArray());
         var almacenamiento = new FileStorageServiceFalso();
-        var handler = new AgregarVersionPlantillaCommandHandler(plantillas, versiones, almacenamiento,
-            new AlcanceDatosServiceFalso(), new UnitOfWorkFalso(), NullLogger<AgregarVersionPlantillaCommandHandler>.Instance);
+        var handler = new AgregarVersionPlantillaCommandHandler(plantillas, versiones, almacenamiento.ConApunte(),
+            new AlcanceDatosServiceFalso(), new UnitOfWorkFalso());
         byte[] contenido = nombre.EndsWith(".png", StringComparison.Ordinal)
             ? [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00]
             : [0x50, 0x4B, 0x03, 0x04, 0x14, 0x00];
@@ -68,7 +66,7 @@ public class AgregarVersionPlantillaCommandHandlerTests
     {
         var (plantillas, versiones, plantilla) = ConstruirPlantillaConVersionConfirmada([1, 2, 3]);
         var handler = new AgregarVersionPlantillaCommandHandler(
-            plantillas, versiones, new FileStorageServiceFalso(), new AlcanceDatosServiceFalso(), new UnitOfWorkFalso(), NullLogger<AgregarVersionPlantillaCommandHandler>.Instance);
+            plantillas, versiones, new FileStorageServiceFalso().ConApunte(), new AlcanceDatosServiceFalso(), new UnitOfWorkFalso());
 
         var resultado = await handler.Handle(
             new AgregarVersionPlantillaCommand(plantilla.Id, "%PDF-nueva"u8.ToArray(), "nueva.pdf"), CancellationToken.None);
@@ -85,7 +83,7 @@ public class AgregarVersionPlantillaCommandHandlerTests
     {
         var (plantillas, versiones, plantilla) = ConstruirPlantillaConVersionConfirmada([1, 2, 3]);
         var handler = new AgregarVersionPlantillaCommandHandler(
-            plantillas, versiones, new FileStorageServiceFalso(), new AlcanceDatosServiceFalso(), new UnitOfWorkFalso(), NullLogger<AgregarVersionPlantillaCommandHandler>.Instance);
+            plantillas, versiones, new FileStorageServiceFalso().ConApunte(), new AlcanceDatosServiceFalso(), new UnitOfWorkFalso());
 
         var resultado = await handler.Handle(
             new AgregarVersionPlantillaCommand(plantilla.Id, "%PDF-nueva"u8.ToArray(), "nueva.pdf"), CancellationToken.None);
@@ -100,7 +98,7 @@ public class AgregarVersionPlantillaCommandHandlerTests
         var contenido = "%PDF-igual"u8.ToArray();
         var (plantillas, versiones, plantilla) = ConstruirPlantillaConVersionConfirmada(contenido);
         var handler = new AgregarVersionPlantillaCommandHandler(
-            plantillas, versiones, new FileStorageServiceFalso(), new AlcanceDatosServiceFalso(), new UnitOfWorkFalso(), NullLogger<AgregarVersionPlantillaCommandHandler>.Instance);
+            plantillas, versiones, new FileStorageServiceFalso().ConApunte(), new AlcanceDatosServiceFalso(), new UnitOfWorkFalso());
 
         var resultado = await handler.Handle(
             new AgregarVersionPlantillaCommand(plantilla.Id, contenido, "identico.pdf"), CancellationToken.None);
@@ -114,7 +112,7 @@ public class AgregarVersionPlantillaCommandHandlerTests
     {
         var (plantillas, versiones, plantilla) = ConstruirPlantillaConVersionConfirmada([1, 2, 3]);
         var handler = new AgregarVersionPlantillaCommandHandler(
-            plantillas, versiones, new FileStorageServiceFalso(), new AlcanceDatosServiceFalso(), new UnitOfWorkFalso(), NullLogger<AgregarVersionPlantillaCommandHandler>.Instance);
+            plantillas, versiones, new FileStorageServiceFalso().ConApunte(), new AlcanceDatosServiceFalso(), new UnitOfWorkFalso());
 
         var resultado = await handler.Handle(
             new AgregarVersionPlantillaCommand(plantilla.Id, "%PDF-distinto"u8.ToArray(), "distinto.pdf"), CancellationToken.None);
@@ -127,7 +125,7 @@ public class AgregarVersionPlantillaCommandHandlerTests
     {
         var handler = new AgregarVersionPlantillaCommandHandler(
             new PlantillaDocumentoRepositorioFalso(), new PlantillaDocumentoVersionRepositorioFalso(),
-            new FileStorageServiceFalso(), new AlcanceDatosServiceFalso(), new UnitOfWorkFalso(), NullLogger<AgregarVersionPlantillaCommandHandler>.Instance);
+            new FileStorageServiceFalso().ConApunte(), new AlcanceDatosServiceFalso(), new UnitOfWorkFalso());
 
         var resultado = await handler.Handle(
             new AgregarVersionPlantillaCommand(Guid.NewGuid(), [1], "nueva.pdf"), CancellationToken.None);
@@ -149,7 +147,7 @@ public class AgregarVersionPlantillaCommandHandlerTests
         var (plantillas, versiones, plantilla) = ConstruirPlantillaConVersionConfirmada([1, 2, 3]);
         var unitOfWork = new UnitOfWorkFalso { ExcepcionAlGuardar = new DbUpdateException("índice único violado") };
         var handler = new AgregarVersionPlantillaCommandHandler(
-            plantillas, versiones, new FileStorageServiceFalso(), new AlcanceDatosServiceFalso(), unitOfWork, NullLogger<AgregarVersionPlantillaCommandHandler>.Instance);
+            plantillas, versiones, new FileStorageServiceFalso().ConApunte(), new AlcanceDatosServiceFalso(), unitOfWork);
 
         var resultado = await handler.Handle(
             new AgregarVersionPlantillaCommand(plantilla.Id, "%PDF-nueva"u8.ToArray(), "nueva.pdf"), CancellationToken.None);
@@ -158,44 +156,41 @@ public class AgregarVersionPlantillaCommandHandlerTests
         resultado.Error.Codigo.Should().Be("Plantilla.VersionEnConflicto");
     }
 
-    /// <summary>El blob ya se había subido a almacenamiento antes de que fallara SaveChangesAsync — sin la limpieza, quedaría huérfano para siempre.</summary>
+    /// <summary>
+    /// El choque puede ser con la versión que esta misma petición ya había confirmado antes de perder la conexión: el archivo
+    /// sería el suyo. Se conserva, y su clave está apuntada.
+    /// </summary>
     [Fact]
-    public async Task Conflicto_de_numero_de_version_limpia_el_blob_ya_subido()
+    public async Task Conflicto_de_numero_de_version_conserva_el_archivo_apuntado()
     {
         var (plantillas, versiones, plantilla) = ConstruirPlantillaConVersionConfirmada([1, 2, 3]);
         var unitOfWork = new UnitOfWorkFalso { ExcepcionAlGuardar = new DbUpdateException("índice único violado") };
         var almacenamiento = new FileStorageServiceFalso();
+        var apuntes = new RegistroArchivosPendientesFalso();
         var handler = new AgregarVersionPlantillaCommandHandler(
-            plantillas, versiones, almacenamiento, new AlcanceDatosServiceFalso(), unitOfWork, NullLogger<AgregarVersionPlantillaCommandHandler>.Instance);
+            plantillas, versiones, almacenamiento.ConApunte(apuntes), new AlcanceDatosServiceFalso(), unitOfWork);
 
         await handler.Handle(
             new AgregarVersionPlantillaCommand(plantilla.Id, "%PDF-nueva"u8.ToArray(), "nueva.pdf"), CancellationToken.None);
 
-        almacenamiento.ArchivosGuardados.Should().Be(0);
+        almacenamiento.ArchivosGuardados.Should().Be(1);
+        apuntes.Apuntadas.Should().ContainSingle();
     }
 
-    /// <summary>Si además falla la limpieza, el aviso identifica la plantilla por Id y no revela la clave del blob ni el mensaje de la excepción.</summary>
     [Fact]
-    public async Task El_aviso_del_blob_que_no_se_pudo_limpiar_identifica_la_plantilla_sin_revelar_la_clave()
+    public async Task Sin_poder_apuntar_el_archivo_no_se_crea_la_version()
     {
         var (plantillas, versiones, plantilla) = ConstruirPlantillaConVersionConfirmada([1, 2, 3]);
-        var unitOfWork = new UnitOfWorkFalso { ExcepcionAlGuardar = new DbUpdateException("índice único violado") };
-        var almacenamiento = new FileStorageServiceFalso
-        {
-            ExcepcionAlEliminar = new IOException("Acceso denegado a falso-1-nueva.pdf"),
-        };
-        var registro = new RegistroDeAvisos<AgregarVersionPlantillaCommandHandler>();
+        var unitOfWork = new UnitOfWorkFalso();
         var handler = new AgregarVersionPlantillaCommandHandler(
-            plantillas, versiones, almacenamiento, new AlcanceDatosServiceFalso(), unitOfWork, registro);
+            plantillas, versiones, new FileStorageServiceFalso().ConApunte(new RegistroArchivosPendientesFalso { Fallo = new IOException() }),
+            new AlcanceDatosServiceFalso(), unitOfWork);
 
-        var resultado = await handler.Handle(
-            new AgregarVersionPlantillaCommand(plantilla.Id, "%PDF-nueva"u8.ToArray(), "nueva.pdf"), CancellationToken.None);
+        await Assert.ThrowsAsync<IOException>(() => handler.Handle(
+            new AgregarVersionPlantillaCommand(plantilla.Id, "%PDF-nueva"u8.ToArray(), "nueva.pdf"), CancellationToken.None));
 
-        resultado.Error.Codigo.Should().Be("Plantilla.VersionEnConflicto", "el fallo real sigue siendo el conflicto de versión");
-        var aviso = registro.Entradas.Should().ContainSingle().Subject;
-        aviso.Nivel.Should().Be(LogLevel.Warning);
-        aviso.Texto.Should().Contain(plantilla.Id.ToString()).And.Contain(nameof(IOException))
-            .And.NotContain("nueva.pdf").And.NotContain("Acceso denegado");
+        versiones.Lista.Should().ContainSingle();
+        unitOfWork.VecesGuardado.Should().Be(0);
     }
 
     /// <summary>Un choque de concurrencia optimista (DbUpdateConcurrencyException) no es el caso de esta pieza — debe seguir propagando para que ConcurrenciaBehavior lo traduzca, no confundirse con el conflicto de número de versión.</summary>
@@ -205,7 +200,7 @@ public class AgregarVersionPlantillaCommandHandlerTests
         var (plantillas, versiones, plantilla) = ConstruirPlantillaConVersionConfirmada([1, 2, 3]);
         var unitOfWork = new UnitOfWorkFalso { ExcepcionAlGuardar = new DbUpdateConcurrencyException("token de versión distinto") };
         var handler = new AgregarVersionPlantillaCommandHandler(
-            plantillas, versiones, new FileStorageServiceFalso(), new AlcanceDatosServiceFalso(), unitOfWork, NullLogger<AgregarVersionPlantillaCommandHandler>.Instance);
+            plantillas, versiones, new FileStorageServiceFalso().ConApunte(), new AlcanceDatosServiceFalso(), unitOfWork);
 
         await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => handler.Handle(
             new AgregarVersionPlantillaCommand(plantilla.Id, "%PDF-nueva"u8.ToArray(), "nueva.pdf"), CancellationToken.None));

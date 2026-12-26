@@ -1746,4 +1746,25 @@ public class Subcontrata360PaginaTests : BunitContext
         EstadoDocumentoFicha360.ClavesDesdeUrl(enUrl).Should().BeEquivalentTo(todas);
         EstadoDocumentoFicha360.ClavesEnUrl(new HashSet<string>()).Should().BeNull("sin contadores el parámetro desaparece de la URL");
     }
+
+    [Fact]
+    public async Task La_evidencia_de_una_verificacion_no_pasa_a_la_que_se_abre_despues()
+    {
+        Montar();
+        var cut = Render<DrawerVerificacionExternaSubcontrata>(p => p
+            .Add(x => x.SubcontrataId, SubcontrataId)
+            .Add(x => x.CentrosSeleccionables, [new CentroSeleccionableDto(Guid.NewGuid(), "Nave Lugo", "Tyrell Iberia S.L.")]));
+        await cut.InvokeAsync(() => cut.Instance.AbrirAsync());
+        var retener = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var archivo = new ArchivoNavegadorFalso("primera.pdf", [1, 2, 3]) { Retener = retener };
+        var lectura = cut.InvokeAsync(() => (Task)typeof(DrawerVerificacionExternaSubcontrata).GetMethod("ManejarEvidenciaSeleccionadaAsync", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+            .Invoke(cut.Instance, [new Microsoft.AspNetCore.Components.Forms.InputFileChangeEventArgs([archivo])])!);
+
+        await cut.InvokeAsync(() => { cut.Instance.Descartar(); return cut.Instance.AbrirAsync(); });
+        retener.SetResult();
+        await lectura;
+        cut.Render();
+
+        cut.Markup.Should().NotContain("primera.pdf");
+    }
 }

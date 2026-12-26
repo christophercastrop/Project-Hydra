@@ -836,6 +836,9 @@
   <data name="ArchivoSubidoSuperaMaximo" xml:space="preserve">
     <value>"{0}" supera els {1} MB.</value>
   </data>
+  <data name="ArchivoSubidoLeyendo" xml:space="preserve">
+    <value>Espera que acabi la càrrega del fitxer.</value>
+  </data>
   <data name="ArchivoSubidoNoLeido" xml:space="preserve">
     <value>No hem pogut llegir "{0}". Torna a triar-lo.</value>
   </data>

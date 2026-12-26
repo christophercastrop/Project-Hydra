@@ -1,5 +1,6 @@
 using CaeManager.Application.Auditoria;
 using CaeManager.Application.Common;
+using CaeManager.Application.Common.Archivos;
 using CaeManager.Application.Inbound.ContratosAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.ActividadesContrato;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.AnularParticipacionContratoAcceso;
@@ -40,6 +41,7 @@ public static class ApplicationServiceCollectionExtensions
 
         services.AddMediatR(cfg => cfg.RegisterServicesFromAssembly(ensamblado));
         services.AddTransient<CrearContratoAccesoCommandHandler>();
+        services.AddScoped<GuardadoConApunte>();
         services.AddTransient<AplicadorRequisitosDelAlta>();
         services.AddScoped<IVisibilidadFichaDeAuditoria, Centros.Queries.ObtenerCentroPorId.ObtenerCentroPorIdQueryHandler>();
         services.AddScoped<IVisibilidadFichaDeAuditoria, Clientes.Queries.ObtenerClientePorId.ObtenerClientePorIdQueryHandler>();

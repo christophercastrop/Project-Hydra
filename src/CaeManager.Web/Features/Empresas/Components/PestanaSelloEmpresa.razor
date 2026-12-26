@@ -48,23 +48,33 @@ else
     private bool _guardando;
     private Guid _idCargado;
 
+    // Una por Empresa mostrada: lo que termina tarde (una lectura o una subida) no escribe en la pestaña de otra.
+    private int _carga;
+
     protected override async Task OnParametersSetAsync()
     {
         if (EntidadId == _idCargado) return;
 
         _idCargado = EntidadId;
+        _guardando = false;
         await CargarAsync();
     }
 
     private async Task CargarAsync()
     {
+        var carga = ++_carga;
         _cargando = true;
-        _selloActual = await Mediator.Send(new ObtenerSelloEmpresaQuery(EntidadId));
+        var sello = await Mediator.Send(new ObtenerSelloEmpresaQuery(EntidadId));
+        if (carga != _carga) return;
+        _selloActual = sello;
         _cargando = false;
     }
 
     private async Task SubirArchivoAsync(Microsoft.AspNetCore.Components.Forms.InputFileChangeEventArgs args)
     {
+        // La Empresa en la que se eligió el archivo: la ficha puede pasar a otra mientras se lee.
+        var empresaId = EntidadId;
+        var carga = _carga;
         _guardando = true;
         try
         {
@@ -72,7 +82,7 @@ else
             using var memoria = new MemoryStream();
             await flujo.CopyToAsync(memoria);
 
-            var resultado = await Mediator.Send(new GuardarSelloEmpresaCommand(EntidadId, memoria.ToArray()));
+            var resultado = await Mediator.Send(new GuardarSelloEmpresaCommand(empresaId, memoria.ToArray()));
             if (resultado.EsFallido)
             {
                 Toasts.MostrarError(resultado.Error);
@@ -80,6 +90,8 @@ else
             }
 
             Toasts.Mostrar("Sello guardado.", TonoToast.Exito);
+            if (carga != _carga) return;
+            _guardando = false;
             await CargarAsync();
         }
         catch (Exception)
@@ -88,7 +100,8 @@ else
         }
         finally
         {
-            _guardando = false;
+            if (carga == _carga)
+                _guardando = false;
         }
     }
 }

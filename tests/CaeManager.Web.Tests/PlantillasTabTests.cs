@@ -83,4 +83,29 @@ public class PlantillasTabTests : BunitContext
         cut.FindAll(".segmentado-opcion")[1].TextContent.Trim().Should().Be("Generados",
             "sin nada que revisar, un «(0 con avisos)» junto al tab lee como alarma vacía");
     }
+
+    [Fact]
+    public async Task El_PDF_de_una_version_no_pasa_a_la_plantilla_que_se_abre_despues()
+    {
+        this.ConRolDeEscritura();
+        Services.AddLocalization();
+        Services.AddScoped<IMediator>(_ => new MediatorFalso(0));
+        Services.AddScoped<ToastService>();
+        JSInterop.Mode = JSRuntimeMode.Loose;
+        var cut = Render<PlantillasTab>();
+        object? Llamar(string metodo, params object?[] args) => typeof(PlantillasTab)
+            .GetMethod(metodo, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(cut.Instance, args);
+        await cut.InvokeAsync(() => Llamar("AbrirModalNuevaVersion", Guid.NewGuid(), "Primera"));
+        var retener = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var archivo = new ArchivoNavegadorFalso("primera.pdf", [1, 2, 3]) { Retener = retener };
+        var lectura = cut.InvokeAsync(() => (Task)typeof(PlantillasTab).GetMethod("ManejarArchivoNuevaVersionAsync", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+            .Invoke(cut.Instance, [new Microsoft.AspNetCore.Components.Forms.InputFileChangeEventArgs([archivo])])!);
+
+        await cut.InvokeAsync(() => { Llamar("CerrarModalNuevaVersion", false); Llamar("AbrirModalNuevaVersion", Guid.NewGuid(), "Segunda"); });
+        retener.SetResult();
+        await lectura;
+        cut.Render();
+
+        cut.Markup.Should().Contain("Segunda").And.NotContain("primera.pdf");
+    }
 }

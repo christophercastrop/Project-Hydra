@@ -21,7 +21,7 @@ public class ActualizarVerificacionExternaSubcontrataCommandHandlerTests
     {
         var uow = new UnitOfWorkFalso();
         var archivos = new FileStorageServiceFalso();
-        return (new ActualizarVerificacionExternaSubcontrataCommandHandler(repositorio, alcance ?? new AlcanceDatosServiceFalso(), archivos, uow), uow, archivos);
+        return (new ActualizarVerificacionExternaSubcontrataCommandHandler(repositorio, alcance ?? new AlcanceDatosServiceFalso(), archivos.ConApunte(), uow), uow, archivos);
     }
 
     [Fact]
@@ -102,7 +102,7 @@ public class ActualizarVerificacionExternaSubcontrataCommandHandlerTests
         var versionVista = verificacion.Version;
         var uow = new UnitOfWorkQueRenuevaLaVersion(verificacion);
         var handler = new ActualizarVerificacionExternaSubcontrataCommandHandler(
-            repositorio, new AlcanceDatosServiceFalso(), new FileStorageServiceFalso(), uow);
+            repositorio, new AlcanceDatosServiceFalso(), new FileStorageServiceFalso().ConApunte(), uow);
 
         var resultado = await handler.Handle(new ActualizarVerificacionExternaSubcontrataCommand(
             verificacion.Id, new DateOnly(2026, 2, 2), ResultadoVerificacionExterna.NoValido, null, "Corregida", Version: versionVista), CancellationToken.None);
