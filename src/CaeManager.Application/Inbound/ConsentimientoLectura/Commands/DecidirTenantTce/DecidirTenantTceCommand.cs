@@ -37,7 +37,8 @@ public class DecidirTenantTceCommandValidator : AbstractValidator<DecidirTenantT
 }
 
 /// <summary>
-/// Autoridad en <see cref="AutoridadDecisionTenantTec"/>, antes de leer nada. El Tenant TCE tiene que tener algún contrato
+/// Autoridad en <see cref="AutoridadDecisionTenantTec"/>, antes de leer nada y otra vez antes de confirmar.
+/// El Tenant TCE tiene que tener algún contrato
 /// de acceso en <see cref="ILectorContratosVinculadosTec"/> o ya una decisión vigente del par en el Tenant TEC (así se puede
 /// cambiar la decisión aunque su línea Inbound haya caducado, sin abrir la confirmación a un Tenant arbitrario); el propio
 /// Tenant se rechaza antes de leer nada.
@@ -75,8 +76,7 @@ public class DecidirTenantTceCommandHandler(
 
     public async Task<Result<DecisionTenantTceDto>> Handle(DecidirTenantTceCommand request, CancellationToken cancellationToken)
     {
-        var autoridad = await AutoridadDecisionTenantTec.ComprobarAsync(
-            autorizacionInbound, sesionPrivilegiada, actorAuditoria, currentUserService, tenantActual, administradorDelTenant, cancellationToken);
+        var autoridad = await ComprobarAutoridadAsync(cancellationToken);
         if (autoridad.EsFallido)
             return Result.Fallo<DecisionTenantTceDto>(autoridad.Error);
         var usuarioId = autoridad.Valor;
@@ -130,10 +130,7 @@ public class DecidirTenantTceCommandHandler(
                 return Result.Fallo(DecisionesTenantTecErrores.DecididoALaVez);
             }
 
-            if (!request.Confirmar)
-                return Result.Exito();
-
-            foreach (var contrato in suyos.Where(c => c.Estado == Pendiente))
+            foreach (var contrato in suyos.Where(c => request.Confirmar && c.Estado == Pendiente))
             {
                 var decidido = await decisor.DecidirAsync(contrato.ContratoAccesoId, aceptar: true, ct);
                 if (decidido == ResultadoDecisionContratoTec.DenegadoPorLaBase)
@@ -146,6 +143,15 @@ public class DecidirTenantTceCommandHandler(
                 aceptados++;
             }
 
+            // El guardado y cada contrato pueden esperar a otra decisión, y mientras tanto la cuenta pudo perder el rol o desactivarse.
+            // El fallo deshace la transacción.
+            var autoridadAlConfirmar = await ComprobarAutoridadAsync(ct);
+            if (autoridadAlConfirmar.EsFallido)
+            {
+                descarteCambios.DescartarCambiosPendientes();
+                return Result.Fallo(autoridadAlConfirmar.Error);
+            }
+
             return Result.Exito();
         }, cancellationToken);
 
@@ -153,4 +159,8 @@ public class DecidirTenantTceCommandHandler(
             ? Result.Fallo<DecisionTenantTceDto>(resultado.Error)
             : Result.Exito(new DecisionTenantTceDto(pedido, aceptados));
     }
+
+    private Task<Result<Guid>> ComprobarAutoridadAsync(CancellationToken cancellationToken) =>
+        AutoridadDecisionTenantTec.ComprobarAsync(
+            autorizacionInbound, sesionPrivilegiada, actorAuditoria, currentUserService, tenantActual, administradorDelTenant, cancellationToken);
 }

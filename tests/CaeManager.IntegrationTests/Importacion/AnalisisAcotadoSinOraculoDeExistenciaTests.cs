@@ -248,6 +248,7 @@ public class AnalisisAcotadoSinOraculoDeExistenciaTests
         var clientes = libro.Worksheets.Add("Clientes");
         clientes.Cell(2, 1).Value = "Cliente Con El Mismo CIF S.A.";
         clientes.Cell(2, 2).Value = "B12345674"; // el CIF del Cliente existente
+        clientes.Cell(2, 3).Value = "N";
         libro.Worksheets.Add("Empresas");
         libro.Worksheets.Add("Centros");
         libro.Worksheets.Add("Trabajadores");

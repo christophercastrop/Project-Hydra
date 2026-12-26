@@ -213,7 +213,7 @@ public class EjecutarImportacionCommandHandler(
             .Where(t => t.Dni != null)
             .ToDictionaryAsync(t => t.Dni!, t => t.Id, StringComparer.OrdinalIgnoreCase, cancellationToken);
         var tiposDocumentoPorNombre = CatalogoPorNombre<TipoDocumento>.De(
-            await tiposDocumentoContext.TiposDocumento.ToListAsync(cancellationToken), t => t.Nombre, t => t);
+            await tiposDocumentoContext.TiposDocumento.AsNoTracking().ToListAsync(cancellationToken), t => t.Nombre, t => t);
 
         // C-07: el índice (TenantId, Dni) incluye a los Trabajadores de la Papelera, que el diccionario de arriba no
         // ve (filtro global). Un alta con uno de esos DNI haría fallar el guardado entero con un 23505 genérico; se
@@ -502,7 +502,15 @@ public class EjecutarImportacionCommandHandler(
                 continue;
             }
 
-            if (!clavesDocumentosExistentes.Add((trabajadorId, tipoDocumento!.Id)))
+            if (tipoDocumento!.Archivado || tipoDocumento.AmbitoAplicacion != AmbitoAplicacion.Trabajador)
+            {
+                omitidosEnEscritura.Add(new ItemImportacionDto(
+                    fila.Hoja, fila.Fila, $"{fila.Dni} — {fila.NombreTipoDocumento}",
+                    tipoDocumento.Archivado ? MotivosDeOmision.TipoDocumentoArchivado : MotivosDeOmision.TipoDocumentoDeOtroAmbito));
+                continue;
+            }
+
+            if (!clavesDocumentosExistentes.Add((trabajadorId, tipoDocumento.Id)))
             {
                 // Reutilización anunciada por el análisis (ver nota de la clase).
                 if (!fila.YaExiste)

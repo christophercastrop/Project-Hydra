@@ -301,6 +301,7 @@ public class AceptarDeteccionesIaEnBloqueTests : IAsyncLifetime
         foreach (var (revision, tipo) in new[]
             { (automatico.Revision, _tipoAutomatico), (manual.Revision, _tipoManual), (manualConMeses.Revision, tipoManualConMeses) })
             revisiones.Single(r => r.Id == revision.Id).VigenciaLaFijaElTipo.Should().Be(tipo.FijaVigenciaDesdeLaEmision, tipo.Nombre);
+        revisiones.Single(r => r.Id == automatico.Revision.Id).VersionDocumento.Should().Be(automatico.Documento.Version, "es la que vuelve al aceptar o corregir");
         revisiones.Single(r => r.Id == automatico.Revision.Id).VigenciaLaFijaElTipo.Should().BeTrue();
         revisiones.Single(r => r.Id == manual.Revision.Id).VigenciaLaFijaElTipo.Should().BeFalse();
         revisiones.Single(r => r.Id == manualConMeses.Revision.Id).VigenciaLaFijaElTipo.Should().BeFalse();
@@ -310,7 +311,8 @@ public class AceptarDeteccionesIaEnBloqueTests : IAsyncLifetime
     [Theory]
     [InlineData(-1, false)]
     [InlineData(0, true)]
-    [InlineData(1, true)]
+    [InlineData(1, false)] // consta otra fecha y limitaría la vigencia de la emisión leída: lo ve una persona
+    [InlineData(400, true)] // posterior también a la calculada con la emisión leída: no cambia nada
     public async Task La_consulta_y_el_bloque_coinciden_segun_el_vencimiento_del_documento_frente_al_calculado(int dias, bool entraEnBloque)
     {
         using var reloj = RelojDePrueba.FijarEn(_instante);

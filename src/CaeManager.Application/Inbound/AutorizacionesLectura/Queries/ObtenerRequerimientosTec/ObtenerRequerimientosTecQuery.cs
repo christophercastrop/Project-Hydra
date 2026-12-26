@@ -7,6 +7,7 @@ using CaeManager.Application.Empresas;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.ConsentimientoLectura;
 using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
+using CaeManager.Application.Inbound.FormulariosCentro;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Application.TiposDocumento;
 using CaeManager.Application.Trabajadores;
@@ -134,6 +135,11 @@ public sealed record RequerimientoTecDto(
     public VeredictoRequerimientoTecDto? RechazoIndependiente { get; init; }
     public bool RequiereRenovacion { get; init; }
     public RevisionNivelTecDto? SubsanacionPago { get; init; }
+    /// <summary>
+    /// Solo con <see cref="ObtenerRequerimientosTecQuery.ContratoDelPlanId"/>: se le puede generar un formulario del Centro
+    /// (<see cref="TrabajadoresDeFormularioCentro"/>).
+    /// </summary>
+    internal bool AdmiteFormulario { get; init; }
 
     internal bool DebeRenovar => RequiereRenovacion || Veredicto?.Estado == EstadoVeredictoTec.Aceptada
         && EstadoDocumento is EstadoVigenciaTec.Vencido or EstadoVigenciaTec.SinConfirmar
@@ -188,6 +194,12 @@ public sealed record RequerimientoTecDto(
 
     // Lo que el Tenant TCE ha decidido sobre OriginalSustituible, aunque la fila enseñe el veredicto de otro documento.
     internal DecisionObservadaTec? DecisionDelOriginal { get; init; }
+
+    /// <summary>
+    /// La asignación del Trabajador al contrato está pendiente de que el Tenant TCE la confirme: se puede preparar el
+    /// documento, pero el Tenant TCE no lo lee. En una fila de Empresa siempre es false.
+    /// </summary>
+    public bool AsignacionSinConfirmar { get; init; }
 
     // Solo en el plan del contrato. Una asignación pendiente permite preparar documentos,
     // pero nunca basta para afirmar que el Tenant TCE puede leerlos.
@@ -395,6 +407,10 @@ public class ObtenerRequerimientosTecQueryHandler(
             .Take(2)
             .ToListAsync(cancellationToken);
         var empresaPropia = propias.Count == 1 ? propias[0] : null;
+        var conFormulario = request.ContratoDelPlanId is null || empresaPropia is null
+            ? []
+            : await trabajadoresContext.Trabajadores.Where(t => trabajadorIds.Contains(t.Id))
+                .ConFormularioDelCentro(empresaPropia.Id, hoy).Select(t => t.Id).ToHashSetAsync(cancellationToken);
 
         var empresaIds = trabajadoresPorId.Values.Where(t => t.EmpresaId is not null).Select(t => t.EmpresaId!.Value).Distinct().ToList();
         var nombresEmpresa = await empresasContext.Empresas
@@ -405,6 +421,8 @@ public class ObtenerRequerimientosTecQueryHandler(
         var confirmados = asignados.Where(a => a.Estado == EstadoAsignacionTrabajadorContrato.Confirmada)
             .GroupBy(a => (a.ContratoAccesoId, a.TrabajadorId)).Where(g => g.Count() == 1)
             .ToDictionary(g => g.Key, g => g.Single().Id);
+        var conConfirmacion = asignados.Where(a => a.Estado == EstadoAsignacionTrabajadorContrato.Confirmada)
+            .Select(a => (a.ContratoAccesoId, a.TrabajadorId)).ToHashSet();
         var trabajadoresPorContrato = asignados
             .Where(a => trabajadoresPorId.ContainsKey(a.TrabajadorId))
             .GroupBy(a => a.ContratoAccesoId)
@@ -478,10 +496,16 @@ public class ObtenerRequerimientosTecQueryHandler(
                 Sucesor = (Guid?)null
             });
         }
+
+        // Cada requerimiento consulta solo los documentos de su sujeto y de su tipo, no los de todo el Tenant TEC.
+        var documentosPorId = documentos.ToDictionary(d => d.Id);
+        var documentosDeTrabajador = documentos.ToLookup(d => (d.TrabajadorId, d.TipoDocumentoId));
+        var documentosDeEmpresa = documentos.ToLookup(d => (d.EmpresaId, d.TipoDocumentoId));
+
         // La única forma de crear una referencia: versión y fechas salen siempre de la fila de ese mismo documento.
         OriginalParaCorreccionTec ReferenciaDe(Guid documentoId)
         {
-            var d = documentos.Single(d => d.Id == documentoId);
+            var d = documentosPorId[documentoId];
             return new(d.Id, d.Version) { Fechas = new(d.CreadoEnUtc, d.FechaEmision) };
         }
 
@@ -511,11 +535,10 @@ public class ObtenerRequerimientosTecQueryHandler(
                 .Select(t => t.Id).ToHashSet();
             // IN-48: el corte afecta también a lo que esperaba validación, antes de elegir el documento efectivo.
             var participacion = niveles[0];
-            var candidatos = documentos
-                .Where(d => idsDelTipo.Contains(d.TipoDocumentoId)
-                            && ParticipacionContratoAcceso.AdmiteSubida(
-                                participacion.TratamientoReingreso, participacion.ReingresoEnUtc, d.CreadoEnUtc)
-                            && (trabajadorId is not null ? d.TrabajadorId == trabajadorId : d.EmpresaId == empresaId));
+            var candidatos = idsDelTipo
+                .SelectMany(tipo => trabajadorId is not null ? documentosDeTrabajador[(trabajadorId, tipo)] : documentosDeEmpresa[(empresaId, tipo)])
+                .Where(d => ParticipacionContratoAcceso.AdmiteSubida(
+                    participacion.TratamientoReingreso, participacion.ReingresoEnUtc, d.CreadoEnUtc));
 
             // El documento efectivo representa al par (tipo, sujeto); el orden es el único de DocumentoEfectivo.
             var ordenados = DocumentoEfectivo.Ordenar(
@@ -771,9 +794,11 @@ public class ObtenerRequerimientosTecQueryHandler(
                     $"{trabajador.Nombre} {trabajador.Apellidos}".Trim(), empresa, Evaluar(niveles, trabajadorId, null), tiposDelNombre,
                     request.ConVeredictos, VeredictoSobre) with
                 {
+                    AsignacionSinConfirmar = !conConfirmacion.Contains((contrato, trabajadorId)),
                     AsignacionConfirmada = request.ContratoDelPlanId.HasValue && confirmados.ContainsKey((contrato, trabajadorId)),
                     AsignacionId = request.ContratoDelPlanId.HasValue && confirmados.TryGetValue((contrato, trabajadorId), out var asignacionId)
                         ? asignacionId : null,
+                    AdmiteFormulario = conFormulario.Contains(trabajadorId),
                 });
             }
             // VehiculoOMaquina u otro valor: no hay sujeto asignado (D8), no sale.

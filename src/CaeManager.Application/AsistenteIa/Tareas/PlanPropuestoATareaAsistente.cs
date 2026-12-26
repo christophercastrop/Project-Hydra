@@ -94,12 +94,20 @@ public static class PlanPropuestoATareaAsistente
                 : null;
     }
 
-    /// <summary>Los valores del plan: lo completado a mano y, si no, el valor elegido por el asistente.</summary>
+    /// <summary>
+    /// Prevalece lo completado a mano. En una Visita, incluso un único Trabajador
+    /// elegido por el asistente se guarda como selección múltiple.
+    /// </summary>
     public static IReadOnlyList<ValorDatoPlanDto> Valores(PlanPropuestoDto plan) =>
         plan.Datos
-            .Select(d => d.Valor is { Completo: true } valor ? valor
-                : d.CandidatoId is { } id ? new ValorDatoPlanDto(d.Campo, Id: id)
-                : null)
+            .Select(d =>
+            {
+                if (d.Valor is { Completo: true } valor) return valor;
+                if (d.CandidatoId is not { } id) return null;
+                return d.Campo == ObtenerCandidatosAsistenteQueryHandler.CampoTrabajadores
+                    ? new ValorDatoPlanDto(d.Campo, Ids: [id])
+                    : new ValorDatoPlanDto(d.Campo, Id: id);
+            })
             .Where(v => v is not null)
             .Select(v => v!)
             .ToList();

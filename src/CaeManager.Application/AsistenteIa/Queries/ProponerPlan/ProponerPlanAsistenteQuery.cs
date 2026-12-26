@@ -71,7 +71,9 @@ public record DatoPropuestoDto(
 /// «Trabajando en»). Vega solo ejecuta ahí: con otro destino el plan no se confirma y la
 /// persona tiene que cambiar primero la Empresa gestionada.
 /// </param>
-/// <param name="Avisos">Avisos de los datos completados a mano; uno bloqueante impide confirmar.</param>
+/// <param name="Avisos">
+/// Avisos de los datos completados a mano y de los que no se pudieron preguntar; uno bloqueante impide confirmar.
+/// </param>
 public record PlanPropuestoDto(
     SituacionPlan Situacion,
     string? OrdenId,
@@ -106,6 +108,8 @@ public class ProponerPlanAsistenteQueryHandler(
     : IRequestHandler<ProponerPlanAsistenteQuery, Result<PlanPropuestoDto>>
 {
     private const string PendienteSinConstructor = "Este dato todavía no lo resuelve el asistente: complétalo en el plan.";
+    private const string PendienteSinPreguntar = "No hemos podido buscar este dato en tu cartera: elígelo en el plan.";
+    private const string InicioAvisoSinPreguntar = "No hemos podido buscar en tu cartera:";
     private const string PendienteNoEsSeleccion = "Este dato se completa en el plan.";
 
     private static readonly CampoDeOrden CampoTenantImplicito = new(
@@ -166,12 +170,20 @@ public class ProponerPlanAsistenteQueryHandler(
                 "La organización elegida no es de tu cartera."));
 
         IReadOnlyList<SeleccionCandidatoDto> elegidos = [];
+        var sinPreguntar = new List<CampoDeOrden>();
         if (candidatos.Tenants.Count > 0)
         {
-            var solicitadas = seleccionables
-                .Select(c => new SeleccionSolicitadaDto(c, candidatos.PorCampo[c.Nombre].Select(x => x.ParaDecision()).ToList()))
-                .Where(s => s.Candidatos.Count > 0)
-                .ToList();
+            var solicitadas = PlanDecisionCerrada.SeleccionesValidas(request.Texto, seleccionables
+                .Select(c => new SeleccionSolicitadaDto(c, candidatos.PorCampo[c.Nombre].Select(x => x.ParaDecision()).ToList())));
+            sinPreguntar.AddRange(campos.Where(c => c.Nombre != CampoTenantImplicito.Nombre && seleccionables.Contains(c)
+                && candidatos.PorCampo[c.Nombre].Count > 0 && solicitadas.All(s => s.Campo.Nombre != c.Nombre)));
+            // Un dato que no se puede preguntar queda pendiente en el plan. El Tenant no: si la orden nombra otro y no se
+            // pregunta, el plan iría al de la pantalla sin avisar. Con uno elegido a mano ya no hay duda.
+            if (candidatos.Tenants.Count > 1 && request.TenantElegido is null
+                && solicitadas.All(s => s.Campo.Nombre != CampoTenantImplicito.Nombre))
+                return Result.Fallo<PlanPropuestoDto>(Error.Crear(
+                    "AsistenteIa.TenantSinDistinguir",
+                    "No podemos distinguir con seguridad a qué organización de tu cartera se refiere la orden. Abre esa organización en «Trabajando en» y haz la gestión desde sus pantallas."));
             if (solicitadas.Count > 0)
             {
                 var seleccion = await decisiones.SeleccionarCandidatosAsync(request.Texto, solicitadas, cancellationToken);
@@ -180,9 +192,11 @@ public class ProponerPlanAsistenteQueryHandler(
                 // Un Id que no estaba entre los candidatos enviados no es de la
                 // cartera: incumple el contrato del servicio y se trata como
                 // abstención, nunca como dato del plan ni como pista del Tenant.
+                var enviados = solicitadas.ToDictionary(s => s.Campo.Nombre, s => s.Candidatos, StringComparer.Ordinal);
                 elegidos = seleccion.Valor
+                    .Where(s => enviados.ContainsKey(s.Campo))
                     .Select(s => s.CandidatoId is { } id
-                        && (!candidatos.PorCampo.TryGetValue(s.Campo, out var enviados) || enviados.All(c => c.Id != id))
+                        && enviados[s.Campo].All(c => c.Id != id)
                             ? s with { CandidatoId = null, Confianza = 0 }
                             : s)
                     .ToList();
@@ -192,7 +206,9 @@ public class ProponerPlanAsistenteQueryHandler(
         var destino = ResolucionTenantDestino.Resolver(candidatos, elegidos, request.TenantElegido, tenantPantalla);
 
         var porCampo = elegidos.ToDictionary(s => s.Campo, StringComparer.Ordinal);
-        var datos = campos.Select(c => Dato(c, porCampo, candidatos)).ToList();
+        var datos = campos.Select(c => sinPreguntar.Contains(c)
+            ? new DatoPropuestoDto(c.Nombre, c.Descripcion, c.Obligatorio, null, null, null, 0, PendienteSinPreguntar)
+            : Dato(c, porCampo, candidatos)).ToList();
         // Ejecutable de verdad: la orden lo es en el catálogo Y Vega sabe ejecutarla
         // (EjecucionPlanAsistente). Las que no, se dicen en lenguaje de producto.
         var ejecutable = orden.Ejecutable && EjecucionPlanAsistente.SabeEjecutar(orden.Id);
@@ -202,8 +218,25 @@ public class ProponerPlanAsistenteQueryHandler(
         return new PlanPropuestoDto(
             SituacionPlan.Propuesto, orden.Id, clasificacion.Valor.Confianza, datos, destino,
             ejecutable, limitacion,
-            DestinoEsLaPantalla: destino.Tenant is null || destino.Tenant.TenantId == tenantPantalla);
+            DestinoEsLaPantalla: destino.Tenant is null || destino.Tenant.TenantId == tenantPantalla,
+            Avisos: sinPreguntar.Count == 0 ? null : [AvisoSinPreguntar(sinPreguntar, candidatos.Tenants.Count > 1)]);
     }
+
+    /// <summary>
+    /// Lo que no se preguntó tampoco sitúa el Tenant ni descubre una mezcla: el destino puede ser el de la pantalla sin que la
+    /// orden lo diga, y la persona tiene que saberlo antes de elegir a mano.
+    /// </summary>
+    private static AvisoPasoTareaAsistente AvisoSinPreguntar(IReadOnlyList<CampoDeOrden> campos, bool variosTenants) => new(
+        GravedadAvisoPasoTareaAsistente.Advertencia,
+        $"{InicioAvisoSinPreguntar} {string.Join("; ", campos.Select(c => c.Nombre.Replace('_', ' ')))}. "
+        + (variosTenants
+            ? "Comprueba que la organización del plan y esos datos son los correctos."
+            : "Comprueba que esos datos son los correctos."),
+        campos[0].Nombre);
+
+    /// <summary>El aviso de los datos sin preguntar sigue siendo cierto al editar el plan, que rehace los demás avisos.</summary>
+    internal static bool EsAvisoSinPreguntar(AvisoPasoTareaAsistente aviso) =>
+        aviso.Texto.StartsWith(InicioAvisoSinPreguntar, StringComparison.Ordinal);
 
     private static DatoPropuestoDto Dato(
         CampoDeOrden campo, IReadOnlyDictionary<string, SeleccionCandidatoDto> porCampo, CandidatosAsistenteDto candidatos)

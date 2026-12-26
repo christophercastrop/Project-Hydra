@@ -421,7 +421,7 @@ public partial class AccesoFisicoRecorridoE2ETests
         await Expect(administracion.GetByRole(AriaRole.Checkbox, new() { Name = CentroZaragoza })).ToBeCheckedAsync(new() { Timeout = EsperaMs });
         await administracion.GetByRole(AriaRole.Checkbox, new() { Name = CentroHuesca }).SetCheckedAsync(asignar);
         await BotonDelDialogo(administracion, "Guardar").ClickAsync();
-        await administracion.WaitForURLAsync($"{fixture.BaseUrl}/usuarios", new() { Timeout = EsperaMs });
+        await Expect(administracion).ToHaveURLAsync($"{fixture.BaseUrl}/usuarios", new() { Timeout = EsperaMs });
     }
 
     private async Task ComprobarVerdeAsync(IPage porteria, string centro, string token)

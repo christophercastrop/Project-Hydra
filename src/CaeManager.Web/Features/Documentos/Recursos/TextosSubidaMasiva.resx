@@ -201,6 +201,9 @@
   <data name="Confianza" xml:space="preserve">
     <value>{0} % de confianza IA</value>
   </data>
+  <data name="PaginasSinLeer" xml:space="preserve">
+    <value>Páginas que la IA no ha leído: {0}.</value>
+  </data>
   <data name="MiniaturaAlt" xml:space="preserve">
     <value>Miniatura de {0}</value>
   </data>
@@ -293,6 +296,9 @@
   </data>
   <data name="VencimientoCalculado" xml:space="preserve">
     <value>{0} (emisión + {1} meses)</value>
+  </data>
+  <data name="VencimientoCalculadoUno" xml:space="preserve">
+    <value>{0} (emisión + {1} mes)</value>
   </data>
   <data name="VencimientoSinVigencia" xml:space="preserve">
     <value>Sin vencimiento</value>

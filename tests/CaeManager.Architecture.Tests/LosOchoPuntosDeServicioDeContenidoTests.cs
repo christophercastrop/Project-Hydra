@@ -14,7 +14,8 @@ namespace CaeManager.Architecture.Tests;
 /// ocho cambie de comportamiento en silencio: ni un punto que debería
 /// registrar deja de hacerlo, ni uno que no debe registrar empieza a llamar
 /// al servicio sin que nadie revise por qué (que sería exactamente
-/// "registrar de más", DEC-36).
+/// "registrar de más", DEC-36). Después de aquella medición entró el
+/// justificante de la TGSS (Blindaje 42.1), sin <c>TipoDocumentoId</c>.
 ///
 /// <para>
 /// ⚠️ Ratchet de texto por archivo, mismo criterio que
@@ -40,6 +41,7 @@ public class LosOchoPuntosDeServicioDeContenidoTests
     public static TheoryData<string> PuntosQueNoDebenRegistrar => new()
     {
         "src/CaeManager.Web/Features/Comunicaciones/ComunicacionesEndpoints.cs",
+        "src/CaeManager.Web/Features/Blindaje42/Blindaje42Endpoints.cs",
         "src/CaeManager.Web/Features/Centros/RequisitosDocumentalesEndpoints.cs",
         "src/CaeManager.Web/Features/Documentos/FirmasGuardadasEndpoints.cs",
         "src/CaeManager.Web/Features/Plantillas/Pages/ConfigurarPlantilla.razor.cs"

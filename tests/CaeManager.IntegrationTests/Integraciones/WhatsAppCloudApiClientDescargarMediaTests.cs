@@ -82,6 +82,32 @@ public class WhatsAppCloudApiClientDescargarMediaTests
         handler.UrlsPeticionadas.Should().HaveCount(2);
     }
 
+    [Theory]
+    [InlineData(HttpStatusCode.RequestTimeout)]
+    [InlineData(HttpStatusCode.TooManyRequests)]
+    [InlineData(HttpStatusCode.ServiceUnavailable)]
+    public async Task Distingue_la_indisponibilidad_temporal_de_un_archivo_no_encontrado_en_ambos_pasos(HttpStatusCode estado)
+    {
+        const string url = "https://lookaside.fbsbx.com/whatsapp_business/attachments/documento";
+        var handler = new RespuestasEncoladasHandler(
+            new HttpResponseMessage(estado),
+            RespuestaMetadatos(url), new HttpResponseMessage(estado),
+            new HttpResponseMessage(HttpStatusCode.NotFound),
+            RespuestaMetadatos(url), new HttpResponseMessage(HttpStatusCode.NotFound));
+        var cliente = CrearCliente(handler);
+
+        foreach (var codigo in new[] { "Integraciones.WhatsApp.Transitorio", "Integraciones.WhatsApp.ErrorMedia" })
+        {
+            var metadatos = await cliente.DescargarMediaAsync("token-de-la-linea", "media-1", CancellationToken.None);
+            var archivo = await cliente.DescargarMediaAsync("token-de-la-linea", "media-1", CancellationToken.None);
+
+            metadatos.EsFallido.Should().BeTrue();
+            metadatos.Error.Codigo.Should().Be(codigo);
+            archivo.EsFallido.Should().BeTrue();
+            archivo.Error.Codigo.Should().Be(codigo);
+        }
+    }
+
     /// <summary>El file_size de los metadatos es un dato declarado por Meta, no una garantía — el límite real se aplica mientras se copian los bytes.</summary>
     [Fact]
     public async Task Corta_la_descarga_si_el_contenido_real_supera_el_limite_aunque_los_metadatos_no_lo_avisaran()

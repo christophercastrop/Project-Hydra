@@ -15,7 +15,7 @@ public enum EstadoAptitudHoy
 /// false (proyección restringida, sin <c>ValidarInbound</c>; duda 6) la fila solo lleva nombre, DNI parcial, Empresa
 /// contratista y apto o no apto, y la pantalla no pinta ni el tipo de contrato ni la columna de lo que bloquea o vence.
 /// <paramref name="EmpresasContratistas"/> son todas las Empresas contratistas del Trabajador en el Centro (decisión del
-/// 2026-11-17: sale una sola fila, con el estado menos favorable, y el filtro por Empresa lo encuentra por cualquiera de ellas);
+/// 2026-12-26: sale una sola fila, con el mejor estado de sus contratos, y el filtro por Empresa lo encuentra por cualquiera de ellas);
 /// <paramref name="EmpresaContratista"/> es la que da ese estado. Nulo equivale a solo <paramref name="EmpresaContratista"/>.
 /// </summary>
 public sealed record TrabajadorAptoHoy(
@@ -31,6 +31,9 @@ public sealed record TrabajadorAptoHoy(
 
     /// <summary>El contrato de acceso de la fila, el de <paramref name="EmpresaContratista"/>.</summary>
     public Guid ContratoAccesoId { get; init; }
+
+    /// <summary>Solo con proyección completa: lo que no deja entrar es un requisito de su Empresa contratista.</summary>
+    public bool BloqueaLaEmpresaContratista { get; init; }
 }
 
 /// <summary>

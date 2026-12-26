@@ -43,7 +43,7 @@ public sealed class SuscriptorCumplimientoInbound(
 
         // Se leen todas las entradas antes del instante que compartimos con la marca de despacho.
         Func<DateOnly, ExigenciasDelCentro>? exigenciasEn = null;
-        ILookup<Guid, EvidenciaInbound>? noAptosDelCentro = null;
+        ILookup<Guid, IEvidenciaValorable>? conclusionesDelCentro = null;
         List<EvidenciaInbound> delContrato = [];
         if (!soloVigencia && contrato is { Estado: EstadoContratoAcceso.Activo })
         {
@@ -51,7 +51,7 @@ public sealed class SuscriptorCumplimientoInbound(
                 .Where(e => e.ContratoAccesoId == contrato.Id).ToListAsync(cancellationToken);
             exigenciasEn = await ValoradorRequisitoInbound.PrepararExigenciasAsync(
                 contratos, plantillas, tipos, contrato.CentroId, [contrato], null, false, cancellationToken);
-            noAptosDelCentro = await ValoradorRequisitoInbound.NoAptosDelCentroAsync(
+            conclusionesDelCentro = await ValoradorRequisitoInbound.ConclusionesDelCentroAsync(
                 contratos, evidencias, contrato.CentroId, [contrato], delContrato, null, _ => Task.FromResult(true), cancellationToken);
         }
 
@@ -84,7 +84,7 @@ public sealed class SuscriptorCumplimientoInbound(
         var actuales = await estados.AsTracking()
             .ToDictionaryAsync(e => (e.ParticipacionId, e.TrabajadorOrigenId, e.TipoDocumentoId), cancellationToken);
         // shortcut: revalora el contrato del hecho, acotar por sujeto y equivalencias cuando el volumen lo requiera
-        if (contrato is not null && contrato.VigenteEn(hoy) && exigenciasEn is not null && noAptosDelCentro is not null)
+        if (contrato is not null && contrato.VigenteEn(hoy) && exigenciasEn is not null && conclusionesDelCentro is not null)
         {
             var exigencias = exigenciasEn(hoy);
             var participaciones = contrato.Participaciones.Where(p => p.TenantContratistaId is { } tec
@@ -95,24 +95,26 @@ public sealed class SuscriptorCumplimientoInbound(
             {
                 var origen = participacion.TenantContratistaId!.Value;
                 var porTrabajador = porTenantTec[origen].ToLookup(e => e.TrabajadorOrigenId);
-                Valorar(participacion, null, porTrabajador[null].ToList(), []);
+                Valorar(participacion, null, porTrabajador[null].ToList(), [], []);
                 foreach (var trabajador in porTrabajador.Where(g => g.Key.HasValue))
                 {
                     // El «No apto» del Centro puede bloquear a un Trabajador ya identificado,
                     // pero por sí solo no lo incorpora a la Participación de otra Empresa.
-                    var ajenas = noAptosDelCentro[trabajador.Key!.Value]
+                    var conclusiones = conclusionesDelCentro[trabajador.Key!.Value].ToList();
+                    var ajenas = conclusiones.Where(ValoradorRequisitoInbound.EsNoApto)
                         .Where(e => e.ContratoAccesoId != contrato.Id || e.TenantOrigenId != origen).ToList();
-                    Valorar(participacion, trabajador.Key, trabajador.Concat(ajenas).ToList(), ajenas);
+                    Valorar(participacion, trabajador.Key, trabajador.Concat(ajenas).ToList(), ajenas, conclusiones);
                 }
             }
 
             void Valorar(ParticipacionContratoAcceso participacion, Guid? trabajador,
-                IReadOnlyList<EvidenciaInbound> delSujeto, IReadOnlyList<EvidenciaInbound> ajenas)
+                IReadOnlyList<IEvidenciaValorable> delSujeto, IReadOnlyList<IEvidenciaValorable> ajenas,
+                IReadOnlyList<IEvidenciaValorable> conclusiones)
             {
                 var exigidos = exigencias.De(contrato, trabajador.HasValue ? EntidadRequisito.Trabajador : EntidadRequisito.Empresa, trabajador);
                 var valorados = ValoradorRequisitoInbound.Evaluar(exigidos, delSujeto, hoy,
                     trabajador.HasValue ? SujetoDelRequisitoInbound.Trabajador : SujetoDelRequisitoInbound.EmpresaContratista,
-                    ajenas.Select(e => e.Id).ToHashSet(), participacion);
+                    ajenas.Select(e => e.Id).ToHashSet(), participacion, conclusiones: conclusiones);
                 for (var i = 0; i < exigidos.Count; i++)
                 {
                     var exigido = exigidos[i];

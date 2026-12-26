@@ -472,11 +472,11 @@ public class PorteriaCentroTests : BunitContext
         linea.Children.Should().BeEmpty();
         // El otro requisito sí sale con su estado y su fecha: la ausencia de los del requisito de salud no es porque no se pinten.
         cut.Find("[data-pendiente=requisito]").TextContent.Should().Contain("Rechazado")
-            .And.Contain(new DateOnly(2026, 10, 1).ToString("d", System.Globalization.CultureInfo.CurrentCulture));
+            .And.Contain(new DateOnly(2026, 10, 1).ToString("dd/MM/yyyy", System.Globalization.CultureInfo.InvariantCulture));
 
         var markup = cut.Markup;
         markup.Should().NotContain(Salud).And.NotContain("médic").And.NotContain("No acreditado")
-            .And.NotContain(VencimientoSalud.ToString("d", System.Globalization.CultureInfo.CurrentCulture))
+            .And.NotContain(VencimientoSalud.ToString("dd/MM/yyyy", System.Globalization.CultureInfo.InvariantCulture))
             .And.NotContain(VencimientoSalud.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture));
     }
 

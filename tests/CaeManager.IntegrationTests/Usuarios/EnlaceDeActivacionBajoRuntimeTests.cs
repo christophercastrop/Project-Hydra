@@ -157,6 +157,33 @@ public class EnlaceDeActivacionBajoRuntimeTests
             "el sello que se cambió en memoria no llega a la base en un guardado posterior");
     }
 
+    [Fact]
+    public async Task Si_la_emision_lanza_no_queda_auditoria_ni_restos_en_el_contexto()
+    {
+        var adminId = Guid.NewGuid();
+        var pendienteId = Guid.NewGuid();
+        await using var arnes = await CrearArnesAsync(ActorAuditoria.Normal(adminId), adminId);
+        await CrearCuentaAsync(arnes, adminId, "admin@caemanager.local", "Arnes#2026Seguro");
+        await CrearCuentaAsync(arnes, pendienteId, "pendiente@caemanager.local", contrasena: null);
+        var selloInicial = await LeerSelloAsync(arnes.CadenaPropietario, pendienteId);
+
+        using var circuito = arnes.Servicios.CreateScope();
+        var sp = circuito.ServiceProvider;
+        var contexto = sp.GetRequiredService<CaeManagerDbContext>();
+        var usuarios = UserManagerQueSufreLaCarrera(sp, () => throw new TimeoutException("se cortó la conexión"));
+        var puerta = new PuertaAccesoDatos();
+        var puerto = new GestionCuentasUsuarioIdentity(
+            usuarios, puerta,
+            new DirectorioUsuariosTenant(usuarios, contexto, sp.GetRequiredService<ITenantActual>(), puerta, contexto, null!),
+            contexto);
+
+        await FluentActions.Awaiting(() => puerto.GenerarTokenActivacionAsync(pendienteId)).Should().ThrowAsync<TimeoutException>();
+        await contexto.SaveChangesAsync();
+
+        (await LeerEmisionesAsync(arnes.CadenaPropietario, pendienteId)).Should().BeEmpty("no se emitió ningún enlace");
+        (await LeerSelloAsync(arnes.CadenaPropietario, pendienteId)).Should().Be(selloInicial);
+    }
+
     // ---------- Corregir el correo de una cuenta pendiente ----------
 
     [Fact]

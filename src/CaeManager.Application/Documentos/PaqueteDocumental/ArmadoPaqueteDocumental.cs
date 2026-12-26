@@ -26,11 +26,11 @@ internal static class ArmadoPaqueteDocumental
 
     /// <summary>Un Documento operativo con archivo que puede viajar.</summary>
     internal sealed record Candidato(
-        Guid Id, Guid? TrabajadorId, Guid TipoDocumentoId, string ArchivoUrl, DateOnly FechaEmision,
+        Guid Id, Guid? TrabajadorId, Guid? EmpresaId, Guid TipoDocumentoId, string ArchivoUrl, DateOnly FechaEmision,
         EstadoVigenciaDocumento EstadoVigencia, DateOnly? FechaVencimiento, DateTime CreadoEnUtc, bool EsRenuncia);
 
     /// <summary>Una copia vigente de un (titular, tipo), en orden de preferencia dentro de su grupo.</summary>
-    internal sealed record Copia(Guid Id, Guid? TrabajadorId, Guid TipoDocumentoId, string ArchivoUrl);
+    internal sealed record Copia(Guid Id, Guid? TrabajadorId, Guid TipoDocumentoId, string ArchivoUrl, Guid? EmpresaId = null);
 
     /// <summary>
     /// Un grupo por (titular, tipo) con al menos una copia no vencida —sus copias en orden de preferencia, de las que viajará
@@ -38,7 +38,7 @@ internal static class ArmadoPaqueteDocumental
     /// </summary>
     internal sealed record Seleccion(
         IReadOnlyList<IReadOnlyList<Copia>> Enviar,
-        IReadOnlyList<(Guid? TrabajadorId, Guid TipoDocumentoId)> SoloVencidos);
+        IReadOnlyList<(Guid? TrabajadorId, Guid? EmpresaId, Guid TipoDocumentoId)> SoloVencidos);
 
     /// <summary>
     /// Reglas del propietario (2026-09-20 y precisión del 2026-10-01): al Cliente empresarial se le envían los documentos
@@ -69,9 +69,9 @@ internal static class ArmadoPaqueteDocumental
     internal static Seleccion Seleccionar(IReadOnlyList<Candidato> candidatos, DateOnly hoy)
     {
         var enviar = new List<IReadOnlyList<Copia>>();
-        var soloVencidos = new List<(Guid? TrabajadorId, Guid TipoDocumentoId)>();
+        var soloVencidos = new List<(Guid? TrabajadorId, Guid? EmpresaId, Guid TipoDocumentoId)>();
 
-        foreach (var grupo in candidatos.GroupBy(d => (d.TrabajadorId, d.TipoDocumentoId)))
+        foreach (var grupo in candidatos.GroupBy(d => (d.TrabajadorId, d.EmpresaId, d.TipoDocumentoId)))
         {
             // El documento efectivo del grupo (entre los que tienen archivo: si el efectivo de las pantallas no lo tiene, viaja
             // el siguiente) es el primero (DocumentoEfectivo, el mismo orden que el estado y el cumplimiento) y solo viaja si es
@@ -88,7 +88,7 @@ internal static class ArmadoPaqueteDocumental
                 continue;
             }
 
-            enviar.Add(vigentes.Select(d => new Copia(d.Id, d.TrabajadorId, d.TipoDocumentoId, d.ArchivoUrl)).ToList());
+            enviar.Add(vigentes.Select(d => new Copia(d.Id, d.TrabajadorId, d.TipoDocumentoId, d.ArchivoUrl, d.EmpresaId)).ToList());
         }
 
         return new Seleccion(enviar, soloVencidos);
@@ -106,7 +106,7 @@ internal static class ArmadoPaqueteDocumental
     /// <paramref name="maximoBytes"/> lo pasan los dos paquetes: corta con
     /// <see cref="PaqueteDocumentalDemasiadoPesadoException"/> en cuanto un byte escrito del zip lo pasaría —también durante la
     /// copia de un Documento, el índice y el directorio central— y se vuelve a comprobar sobre el zip cerrado.
-    /// <paramref name="anexoOmitidos"/> es solo del paquete de Empresa: recibe, si algún documento entró, los grupos de los que
+    /// <paramref name="anexoOmitidos"/> recibe, si algún documento entró, los grupos de los que
     /// no se pudo abrir ninguna copia y puede devolver un texto que se añade en la raíz del zip antes de cerrarlo.
     /// </para>
     /// </summary>
@@ -199,6 +199,19 @@ internal static class ArmadoPaqueteDocumental
         }
     }
 
+    /// <summary>El índice que un zip lleva en la raíz cuando algún archivo no se pudo abrir.</summary>
+    internal const string NombreIndiceNoIncluidos = "LEEME - documentos no incluidos.txt";
+
+    internal static (string Nombre, string Contenido) IndiceDeNoIncluidos(IEnumerable<string> documentos)
+    {
+        var texto = new System.Text.StringBuilder();
+        texto.AppendLine("Estos documentos debían ir en el paquete y no se pudo abrir su archivo, así que no están incluidos:");
+        texto.AppendLine();
+        foreach (var documento in documentos)
+            texto.AppendLine($"- {documento}");
+        return (NombreIndiceNoIncluidos, texto.ToString());
+    }
+
     /// <summary>
     /// Un segmento de ruta o de nombre de fichero hecho con datos que escribe el usuario: sin los caracteres que Windows no
     /// admite (barras incluidas, que de otro modo abrirían una subcarpeta) ni los de control, y sin puntos ni espacios al
@@ -279,6 +292,10 @@ internal static class ArmadoPaqueteDocumental
 /// </summary>
 internal sealed class PaqueteDocumentalDemasiadoGrandeException(int archivos)
     : Exception($"El paquete documental tiene {archivos} archivos; el máximo que se prepara al momento es {ArmadoPaqueteDocumental.MaximoArchivos}.");
+
+/// <summary>El paquete de una Visita tenía documentos que llevar y no se pudo abrir el archivo de ninguno.</summary>
+internal sealed class PaqueteDocumentalSinArchivosException()
+    : Exception("No se pudo abrir ningún archivo del paquete documental de la Visita.");
 
 /// <summary>El zip en memoria pasó de su tope de bytes: no se sigue armando.</summary>
 internal sealed class PaqueteDocumentalDemasiadoPesadoException(long maximoBytes)

@@ -246,3 +246,8 @@
     min-width: 0;
     font: var(--font-body-md);
 }
+
+/* El fieldset solo existe para deshabilitar de una vez los campos mientras se guarda: no es una caja. */
+.campos-edicion-informacion {
+    display: contents;
+}

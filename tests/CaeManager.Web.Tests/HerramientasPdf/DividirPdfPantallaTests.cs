@@ -236,8 +236,8 @@ public sealed class DividirPdfPantallaTests : BunitContext
             if (anchoPixeles > AnchoMaximoMiniatura)
             {
                 Interlocked.Increment(ref _enVuelo);
-                // Cota de vida: si la pantalla dejara de rasterizar fuera de su hilo, un rojo en vez de una suite colgada.
-                if (!Soltar.Wait(TimeSpan.FromMinutes(1), cancellationToken))
+                // Aunque Guardar cancele las vistas, ambas conservan la reserva hasta que la prueba las suelte.
+                if (!Soltar.Wait(TimeSpan.FromMinutes(1)))
                     throw new TimeoutException("el test no soltó la vista a tamaño de lectura");
             }
 
@@ -661,14 +661,15 @@ public sealed class DividirPdfPantallaTests : BunitContext
             cut.Find(".marca-omitir input").Change(true);
             Pulsar(cut, "Revisar y crear");
 
+            SpinWait.SpinUntil(() => vistas.EnVuelo == 2, TimeSpan.FromSeconds(10))
+                .Should().BeTrue("el control: las dos vistas llegaron a quedar retenidas");
+
             Pulsar(cut, "Crear 1 documento");
 
             cut.WaitForAssertion(() => cut.Markup.Should().Contain("1 documento creado"));
             _mediador.Creaciones.Should().ContainSingle();
             // Dos tramos vistos en Asignar, dos vistas del original de 3 bytes.
             _presupuesto.Reservado.Should().Be(2 * 3, "el lote devolvió su reserva y las dos vistas siguen con la suya");
-            SpinWait.SpinUntil(() => vistas.EnVuelo == 2, TimeSpan.FromSeconds(10))
-                .Should().BeTrue("el control: las dos vistas llegaron a quedar retenidas");
         }
         finally
         {
