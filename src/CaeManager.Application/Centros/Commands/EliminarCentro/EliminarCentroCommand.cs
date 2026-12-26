@@ -19,7 +19,8 @@ public class EliminarCentroCommandHandler(
     IUnitOfWork unitOfWork,
     ICurrentUserService currentUserService,
     ISerializacionAltasAcreditacionEmpresa serializacionAltas,
-    IInvalidadorAlcance invalidadorAlcance)
+    IInvalidadorAlcance invalidadorAlcance,
+    ITenantActual tenantActual)
     : IRequestHandler<EliminarCentroCommand, Result>
 {
     /// <summary>
@@ -32,8 +33,10 @@ public class EliminarCentroCommandHandler(
         return serializacionAltas.EjecutarAsync(async ct =>
         {
             // Reintento tras un COMMIT que sí se confirmó pero se comunicó como error transitorio: el Centro que un intento
-            // anterior mandó dar de baja ya no está activo, y la baja está hecha. Si ese intento se deshizo, sigue activo.
-            if (enviadaAGuardar && await repositorio.ObtenerPorIdAsync(request.Id, ct) is null)
+            // anterior mandó dar de baja consta de baja en la base, y no queda nada que hacer. Si ese intento se deshizo,
+            // sigue activo y se repite entero.
+            if (enviadaAGuardar && await repositorio.ObtenerIncluidoEliminadoActualizadoAsync(request.Id, tenantActual.TenantId, ct)
+                    is { EstaEliminado: true })
                 return Result.Exito();
 
             invalidadorAlcance.Invalidar();

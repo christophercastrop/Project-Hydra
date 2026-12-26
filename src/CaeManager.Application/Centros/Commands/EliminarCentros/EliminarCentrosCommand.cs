@@ -27,7 +27,8 @@ public class EliminarCentrosCommandHandler(
     IUnitOfWork unitOfWork,
     ICurrentUserService currentUserService,
     ISerializacionAltasAcreditacionEmpresa serializacionAltas,
-    IInvalidadorAlcance invalidadorAlcance)
+    IInvalidadorAlcance invalidadorAlcance,
+    ITenantActual tenantActual)
     : IRequestHandler<EliminarCentrosCommand, Result<ResultadoEliminacionLoteDto>>
 {
     /// <summary>El lote entero va bajo un solo candado, el mismo que en EliminarCentroCommand.</summary>
@@ -61,15 +62,17 @@ public class EliminarCentrosCommandHandler(
 
         foreach (var id in request.Ids)
         {
-            var centro = await repositorio.ObtenerPorIdAsync(id, cancellationToken);
             // Reintento tras un COMMIT confirmado que se comunicó como error transitorio — ver EliminarCentroCommand.
-            if (centro is null && enviadosAntes.Contains(id) && !idsEliminados.Contains(id))
+            if (enviadosAntes.Contains(id) && !idsEliminados.Contains(id)
+                && await repositorio.ObtenerIncluidoEliminadoActualizadoAsync(id, tenantActual.TenantId, cancellationToken)
+                    is { EstaEliminado: true })
             {
                 eliminados++;
                 idsEliminados.Add(id);
                 continue;
             }
 
+            var centro = await repositorio.ObtenerPorIdAsync(id, cancellationToken);
             // Alcance de gestión, no de lectura — ver IAlcanceDatosService.ObtenerCentroIdsParaGestionAsync.
             if (centro is null || !await alcanceDatos.CentroParaGestionVisibleAsync(centro.Id, cancellationToken))
             {

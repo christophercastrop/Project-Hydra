@@ -154,7 +154,7 @@ public class EscriturasDeCentroAlcanceGestionTests
 
     private EliminarCentrosCommandHandler BajaEnLote(IAlcanceDatosService alcance) =>
         new(_centros, new AsignacionRepositorioFalso(), alcance, _unitOfWork, _usuario,
-            new CaeManager.Application.Tests.Documentos.SerializacionAltasAcreditacionEmpresaFalsa(), new CaeManager.Application.Common.InvalidadorAlcanceInerte());
+            new CaeManager.Application.Tests.Documentos.SerializacionAltasAcreditacionEmpresaFalsa(), new CaeManager.Application.Common.InvalidadorAlcanceInerte(), new TenantActualFijoFalso());
 
     private async Task<Result> EjecutarAsync(string escritura, IAlcanceDatosService alcance) => escritura switch
     {
@@ -165,7 +165,7 @@ public class EscriturasDeCentroAlcanceGestionTests
 
         EliminarCentro => await new EliminarCentroCommandHandler(
                 _centros, new AsignacionRepositorioFalso(), alcance, _unitOfWork, _usuario,
-                new CaeManager.Application.Tests.Documentos.SerializacionAltasAcreditacionEmpresaFalsa(), new CaeManager.Application.Common.InvalidadorAlcanceInerte())
+                new CaeManager.Application.Tests.Documentos.SerializacionAltasAcreditacionEmpresaFalsa(), new CaeManager.Application.Common.InvalidadorAlcanceInerte(), new TenantActualFijoFalso())
             .Handle(new EliminarCentroCommand(_centro.Id), CancellationToken.None),
 
         CrearCanalGestion => await new CrearCanalGestionCommandHandler(

@@ -10,8 +10,8 @@ namespace CaeManager.Application.Empresas;
 /// la Empresa propia mientras sea titular de Centros (issue 748).
 /// <para>
 /// El alta y la restauración de un Vehículo, y el alta y la restauración de cualquier Centro, leen la Empresa y
-/// guardan bajo el candado de <see cref="ILimiteEmpresaPropia.SerializarAsync"/>. La baja toma el mismo: si no, las dos podrían
-/// confirmar a la vez sin que ninguna viera lo que comprueba de la otra.
+/// guardan bajo el candado de <see cref="ILimiteEmpresaPropia.SerializarAsync"/>. La baja toma el mismo, así que
+/// se ejecutan una detrás de otra y cada una lee lo que la anterior confirmó.
 /// </para>
 /// </summary>
 internal static class BajaDeEmpresa

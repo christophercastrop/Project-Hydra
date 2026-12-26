@@ -315,7 +315,7 @@ public class RestaurarEntidadesTests : IAsyncLifetime
             (await alcance.AlcanzaElTenantEnteroAsync()).Should().Be(tenantEntero);
 
             var eliminar = new EliminarCentroCommandHandler(new CentroRepository(contexto), new AsignacionRepository(contexto),
-                alcance, contexto, usuario, new SerializacionAltasSinBloqueo(), new InvalidadorAlcanceInerte());
+                alcance, contexto, usuario, new SerializacionAltasSinBloqueo(), new InvalidadorAlcanceInerte(), new TenantActualAmbiental { TenantId = _tenant });
             (await eliminar.Handle(new EliminarCentroCommand(centroId), default)).EsExitoso.Should().BeTrue();
         }
 

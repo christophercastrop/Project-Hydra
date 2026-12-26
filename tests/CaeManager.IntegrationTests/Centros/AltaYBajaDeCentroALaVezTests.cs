@@ -197,10 +197,10 @@ public class AltaYBajaDeCentroALaVezTests : IAsyncLifetime
         var usuario = new CurrentUserServiceFalso(Guid.NewGuid());
         if (lote)
             return (await new EliminarCentrosCommandHandler(new CentroRepository(contexto), new AsignacionRepository(contexto),
-                    new AlcanceDatosServiceFalso(), contexto, usuario, Serializacion(contexto), new InvalidadorAlcanceInerte())
+                    new AlcanceDatosServiceFalso(), contexto, usuario, Serializacion(contexto), new InvalidadorAlcanceInerte(), new TenantActualAmbiental { TenantId = _tenant })
                 .Handle(new EliminarCentrosCommand([centro]), CancellationToken.None)).Valor.Eliminados == 1;
         return (await new EliminarCentroCommandHandler(new CentroRepository(contexto), new AsignacionRepository(contexto),
-                new AlcanceDatosServiceFalso(), contexto, usuario, Serializacion(contexto), new InvalidadorAlcanceInerte())
+                new AlcanceDatosServiceFalso(), contexto, usuario, Serializacion(contexto), new InvalidadorAlcanceInerte(), new TenantActualAmbiental { TenantId = _tenant })
             .Handle(new EliminarCentroCommand(centro), CancellationToken.None)).EsExitoso;
     }
 
