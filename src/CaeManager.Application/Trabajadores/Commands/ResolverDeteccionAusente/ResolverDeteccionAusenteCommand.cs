@@ -45,12 +45,19 @@ public class ResolverDeteccionAusenteCommandHandler(
     IAsignacionRepository asignaciones,
     IAlcanceDatosService alcanceDatos,
     ICurrentUserService currentUserService,
+    ITransaccionDeComando transaccion,
     IUnitOfWork unitOfWork)
     : IRequestHandler<ResolverDeteccionAusenteCommand, Result<ResultadoResolucionAusente>>
 {
-    public async Task<Result<ResultadoResolucionAusente>> Handle(ResolverDeteccionAusenteCommand request, CancellationToken cancellationToken)
+    // Leer la detección y guardar lo decidido van en una transacción que la bloquea junto con su Documento: así no se resuelve dos
+    // veces con decisiones distintas ni se aplica la de un Documento que se está renovando.
+    public async Task<Result<ResultadoResolucionAusente>> Handle(ResolverDeteccionAusenteCommand request, CancellationToken cancellationToken) =>
+        (Result<ResultadoResolucionAusente>)await transaccion.EjecutarAsync(
+            async ct => await ResolverAsync(request, ct), cancellationToken);
+
+    private async Task<Result<ResultadoResolucionAusente>> ResolverAsync(ResolverDeteccionAusenteCommand request, CancellationToken cancellationToken)
     {
-        var deteccion = await deteccionRepositorio.ObtenerPorIdAsync(request.DeteccionId, cancellationToken);
+        var deteccion = await deteccionRepositorio.ObtenerParaResolverAsync(request.DeteccionId, cancellationToken);
         if (deteccion is null || deteccion.Tipo != TipoDeteccion.Ausente || deteccion.TrabajadorExistenteId is null)
             return Result.Fallo<ResultadoResolucionAusente>(Error.Crear("Deteccion.NoEncontrada", "No encontramos esta detección."));
 
