@@ -132,6 +132,15 @@ public interface IConversacionRepository
     /// <summary>Retira ese aviso: el mensaje ya tiene todos sus archivos.</summary>
     Task RetirarAvisoDeArchivosSinGuardarAsync(Mensaje mensaje, CancellationToken cancellationToken = default);
 
+    /// <summary>Deja en el historial, con la fecha del correo, que no se terminó de procesar.</summary>
+    void AvisarDeCorreoSinCompletar(Mensaje mensaje);
+
+    /// <summary>La conversación del correo con ese Id externo, con sus mensajes y participantes, si tiene ese aviso; si no, null.</summary>
+    Task<Conversacion?> ObtenerConCorreoSinCompletarAsync(string mensajeExternoId, CancellationToken cancellationToken = default);
+
+    /// <summary>Retira ese aviso: el correo ya está procesado.</summary>
+    Task RetirarAvisoDeCorreoSinCompletarAsync(Mensaje mensaje, CancellationToken cancellationToken = default);
+
     /// <summary>
     /// Reserva el acuse automático de este buzón a este remitente, sin distinguir mayúsculas, y devuelve si la obtuvo:
     /// no la obtiene si hay otra dentro del <paramref name="intervalo"/>. Queda confirmada al volver, sin esperar a

@@ -145,8 +145,22 @@ public partial class ConversacionRepository(CaeManagerDbContext dbContext) : ICo
             .FirstOrDefaultAsync(c => c.ConexionIntegracionId == conexionIntegracionId && c.HiloExternoId == hiloExternoId
                                      && c.Estado != EstadoConversacion.Cerrada, cancellationToken);
 
-    public void AvisarDeArchivosSinGuardar(Mensaje mensaje) => dbContext.EventosConversacion.Add(
-        new EventoConversacion(mensaje.ConversacionId, TipoEventoConversacion.AdjuntosSinGuardar, mensaje.Id, mensaje.FechaUtc));
+    public void AvisarDeArchivosSinGuardar(Mensaje mensaje) => Avisar(mensaje, TipoEventoConversacion.AdjuntosSinGuardar);
+
+    public void AvisarDeCorreoSinCompletar(Mensaje mensaje) => Avisar(mensaje, TipoEventoConversacion.CorreoSinCompletar);
+
+    private void Avisar(Mensaje mensaje, TipoEventoConversacion tipo) =>
+        dbContext.EventosConversacion.Add(new EventoConversacion(mensaje.ConversacionId, tipo, mensaje.Id, mensaje.FechaUtc));
+
+    public Task<Conversacion?> ObtenerConCorreoSinCompletarAsync(string mensajeExternoId, CancellationToken cancellationToken = default) =>
+        dbContext.Conversaciones
+            .Include(c => c.Mensajes).ThenInclude(m => m.Adjuntos)
+            .Include(c => c.Participantes)
+            .Where(c => c.Mensajes.Any(m => m.MensajeExternoId == mensajeExternoId
+                && dbContext.EventosConversacion.Any(e => e.ConversacionId == c.Id
+                    && e.Tipo == TipoEventoConversacion.CorreoSinCompletar && e.ReferenciaId == m.Id)))
+            .OrderBy(c => c.Id)
+            .FirstOrDefaultAsync(cancellationToken);
 
     public Task<Mensaje?> ObtenerConArchivosSinGuardarAsync(string mensajeExternoId, CancellationToken cancellationToken = default) =>
         dbContext.Mensajes.Include(m => m.Adjuntos)
@@ -155,10 +169,15 @@ public partial class ConversacionRepository(CaeManagerDbContext dbContext) : ICo
                     && e.Tipo == TipoEventoConversacion.AdjuntosSinGuardar && e.ReferenciaId == m.Id))
             .FirstOrDefaultAsync(cancellationToken);
 
-    public async Task RetirarAvisoDeArchivosSinGuardarAsync(Mensaje mensaje, CancellationToken cancellationToken = default) =>
+    public Task RetirarAvisoDeArchivosSinGuardarAsync(Mensaje mensaje, CancellationToken cancellationToken = default) =>
+        RetirarAvisoAsync(mensaje, TipoEventoConversacion.AdjuntosSinGuardar, cancellationToken);
+
+    public Task RetirarAvisoDeCorreoSinCompletarAsync(Mensaje mensaje, CancellationToken cancellationToken = default) =>
+        RetirarAvisoAsync(mensaje, TipoEventoConversacion.CorreoSinCompletar, cancellationToken);
+
+    private async Task RetirarAvisoAsync(Mensaje mensaje, TipoEventoConversacion tipo, CancellationToken cancellationToken) =>
         dbContext.EventosConversacion.RemoveRange(await dbContext.EventosConversacion
-            .Where(e => e.ConversacionId == mensaje.ConversacionId
-                && e.Tipo == TipoEventoConversacion.AdjuntosSinGuardar && e.ReferenciaId == mensaje.Id)
+            .Where(e => e.ConversacionId == mensaje.ConversacionId && e.Tipo == tipo && e.ReferenciaId == mensaje.Id)
             .ToListAsync(cancellationToken));
 
     public Task<bool> ExisteMensajeExternoAsync(Guid conexionIntegracionId, string mensajeExternoId, CancellationToken cancellationToken = default) =>

@@ -9,5 +9,8 @@ public class SugerenciaVisitaCorreoRepositorioFalso : ISugerenciaVisitaCorreoRep
     public Task<SugerenciaVisitaCorreo?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken = default) =>
         Task.FromResult(Sugerencias.FirstOrDefault(s => s.Id == id));
 
+    public Task<bool> ExisteDelMensajeAsync(Guid mensajeId, CancellationToken cancellationToken = default) =>
+        Task.FromResult(Sugerencias.Any(s => s.MensajeId == mensajeId));
+
     public void Agregar(SugerenciaVisitaCorreo sugerencia) => Sugerencias.Add(sugerencia);
 }

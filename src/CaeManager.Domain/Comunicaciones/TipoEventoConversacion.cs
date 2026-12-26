@@ -46,5 +46,11 @@ public enum TipoEventoConversacion
     /// <c>ReferenciaId</c> identifica el Mensaje recibido al que le falta algún archivo que traía. Se retira si un reintento los
     /// completa.
     /// </summary>
-    AdjuntosSinGuardar = 9
+    AdjuntosSinGuardar = 9,
+
+    /// <summary>
+    /// <c>ReferenciaId</c> identifica el Mensaje recibido que no se terminó de procesar: pueden faltar sus participantes o las
+    /// propuestas que salen de él. Se retira si un reintento lo completa.
+    /// </summary>
+    CorreoSinCompletar = 10
 }

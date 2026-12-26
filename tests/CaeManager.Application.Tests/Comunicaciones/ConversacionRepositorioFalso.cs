@@ -178,6 +178,19 @@ public class ConversacionRepositorioFalso : IConversacionRepository, IMensajesEx
         return Task.CompletedTask;
     }
 
+    public List<Mensaje> SinCompletar { get; } = [];
+
+    public void AvisarDeCorreoSinCompletar(Mensaje mensaje) => SinCompletar.Add(mensaje);
+
+    public Task<Conversacion?> ObtenerConCorreoSinCompletarAsync(string mensajeExternoId, CancellationToken cancellationToken = default) =>
+        Task.FromResult(Conversaciones.FirstOrDefault(c => c.Mensajes.Any(m => m.MensajeExternoId == mensajeExternoId && SinCompletar.Contains(m))));
+
+    public Task RetirarAvisoDeCorreoSinCompletarAsync(Mensaje mensaje, CancellationToken cancellationToken = default)
+    {
+        SinCompletar.Remove(mensaje);
+        return Task.CompletedTask;
+    }
+
     public Task<bool> ExisteMensajeExternoAsync(Guid conexionIntegracionId, string mensajeExternoId, CancellationToken cancellationToken = default) =>
         Task.FromResult(Conversaciones
             .Where(c => c.ConexionIntegracionId == conexionIntegracionId)

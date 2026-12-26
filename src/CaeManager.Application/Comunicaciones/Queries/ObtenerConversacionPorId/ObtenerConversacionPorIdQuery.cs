@@ -655,6 +655,8 @@ public class ObtenerConversacionPorIdQueryHandler(
             TipoEventoConversacion.AdjuntoDividido => "Se dividió un adjunto PDF de esta conversación.",
             TipoEventoConversacion.AdjuntosSinGuardar =>
                 "Faltan archivos de un correo recibido: no se han podido guardar aquí.",
+            TipoEventoConversacion.CorreoSinCompletar =>
+                "Un correo recibido no se ha terminado de procesar: pueden faltar participantes y propuestas.",
 
             _ => "Evento del sistema."
         };

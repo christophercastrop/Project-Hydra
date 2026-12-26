@@ -217,10 +217,10 @@ public class IngestaWebhookHostedService(
                         evento, ingesta.ArchivosGuardados, ex, ambitoFactory, logger);
 
                     // No se guardó nada y los acuses salen después de guardar: repetirlo no envía nada dos veces. Solo si la
-                    // ingesta se completó o solo le faltan archivos: si Graph falló con un correo o el evento quedó en espera,
+                    // ingesta se completó o solo falta completar un correo que ya entra: si Graph falló con un correo o el evento quedó en espera,
                     // repetirlo ya se saltaría esa espera.
                     if (ex is not DbUpdateConcurrencyException
-                        || (evento.Estado != EstadoEventoWebhook.Completado && !ingesta.SoloFaltanArchivos)
+                        || (evento.Estado != EstadoEventoWebhook.Completado && !ingesta.SoloFaltaCompletar)
                         || ingestasDelEvento >= MaximoIngestasPorChoque)
                     {
                         if (stoppingToken.IsCancellationRequested)
