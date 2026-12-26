@@ -170,6 +170,8 @@ public class CalendarioReclamarMesTests : BunitContext
             .Should().Equal("en Planta Norte", "Vencimiento del documento: 20/03/2026");
         cut.Find(".modal-pie button").Click();
         ComprobarDrawer(cut, EbroId, porSuFecha.DocumentoId);
+        cut.FindComponent<DrawerReclamacionLote>().Instance.VencimientosElegidos![porSuFecha.DocumentoId]
+            .Should().Equal([Dia10], "el cajón recibe el vencimiento del día que se pulsó, no el de otro día del mismo documento");
     }
 
     private sealed class Mediador(List<object> recibidas, IReadOnlyList<VencimientoCalendarioDto> vencimientos) : IMediator

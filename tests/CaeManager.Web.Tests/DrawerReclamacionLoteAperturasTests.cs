@@ -264,6 +264,41 @@ public class DrawerReclamacionLoteAperturasTests : BunitContext
         _cambiosDeVisible.Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Una_renovacion_con_otro_plazo_no_se_da_por_entregada_en_la_apertura_nueva(bool cambiaLaFecha)
+    {
+        var entregada = LoteA.Documentos[0];
+        var nueva = cambiaLaFecha
+            ? entregada with { FechaVencimiento = entregada.FechaVencimiento.AddMonths(-1) }
+            : entregada with { Centro = new(Guid.NewGuid(), "Planta Norte", entregada.FechaVencimiento, Guid.NewGuid()) };
+        var (cut, envio) = await EnviarYReabrirConLotesAsync(LoteA with { Documentos = [nueva] });
+
+        await SoltarAsync(cut, () => _mediador.Envio.SetResult(Entregado()), envio);
+
+        TitularesEnRevision(cut).Should().Equal([LoteA.TitularNombre], "el correo pedía ese documento por otro plazo");
+        BotonEnviar(cut).TextContent.Trim().Should().Be("Enviar (1)");
+    }
+
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(30, true)]
+    public async Task La_fila_dice_que_se_reclama_por_otro_vencimiento_solo_si_no_es_el_que_se_pulso(int diasDespues, bool avisa)
+    {
+        var elegido = LoteA.Documentos[0].FechaVencimiento.AddDays(diasDespues);
+        var cut = Render<DrawerReclamacionLote>(p =>
+        {
+            ConDocumentos(p, LoteA.TitularId, DocumentoA);
+            p.Add(x => x.VencimientosElegidos, new[] { elegido }.ToLookup(_ => DocumentoA));
+        });
+        await cut.InvokeAsync(() => _mediador.Cargas[0].SetResult([LoteA]));
+        cut.WaitForAssertion(() => TitularesEnRevision(cut).Should().Equal(LoteA.TitularNombre));
+
+        cut.FindAll(".lote-reclamacion-elegido").Select(e => e.TextContent).Should().Equal(
+            avisa ? ["Elegiste el vencimiento del 02/12/2026. Se reclama por el más próximo que se puede reclamar."] : Array.Empty<string>());
+    }
+
     [Fact]
     public async Task De_un_titular_reabierto_solo_sale_lo_entregado_y_lo_que_no_se_pidio_sigue_ofreciendose()
     {

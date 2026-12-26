@@ -20,6 +20,7 @@
 @using CaeManager.Application.Reclamaciones.Commands.EnviarReclamacion
 @using CaeManager.Application.Reclamaciones.Commands.EnviarReclamacionEmpresa
 @using CaeManager.Application.Reclamaciones.Commands.EnviarReclamacionEmpresaEmpleadora
+@using CaeManager.Application.Reclamaciones.Queries.ObtenerLoteReclamacion
 @using CaeManager.Application.Reclamaciones.Queries.ObtenerLoteReclamacionPorFiltro
 @using CaeManager.Domain.Common
 @using CaeManager.Domain.Documentos
@@ -166,6 +167,10 @@
                                             {
                                                 <span class="lote-reclamacion-titular">@documento.TrabajadorNombre</span>
                                             }
+                                            @if (VencimientoElegidoDistinto(documento) is { } elegido)
+                                            {
+                                                <span class="lote-reclamacion-titular lote-reclamacion-elegido">@TextosMiTrabajo.Formato("ReclamacionOtroVencimiento", elegido.ToString("dd/MM/yyyy"))</span>
+                                            }
                                         </td>
                                         <td>@documento.FechaVencimiento.ToString("dd/MM/yyyy")</td>
                                         <td><Badge Tono="EstadoDocumentoUi.Tono(documento.Estado)">@EstadoDocumentoUi.Texto(documento.Estado)</Badge></td>
@@ -308,6 +313,12 @@
     [Parameter] public IReadOnlyList<Guid>? DocumentoIdsIniciales { get; set; }
 
     /// <summary>
+    /// Los vencimientos que se pulsaron de cada Documento de <see cref="DocumentoIdsIniciales"/>. Un Documento puede vencer un día
+    /// distinto en cada Centro y el lote lo reclama una sola vez, por el más próximo: si no es ninguno de los pulsados, la fila lo dice.
+    /// </summary>
+    [Parameter] public ILookup<Guid, DateOnly>? VencimientosElegidos { get; set; }
+
+    /// <summary>
     /// Obligatorio con <see cref="DocumentoIdsIniciales"/> (sin él, abrir con documentos lanza <see cref="InvalidOperationException"/>):
     /// el único titular al que se puede reclamar desde esta apertura (Calendario: la Empresa de la fila). Los lotes de otro
     /// titular no se ofrecen aunque contengan esos Documentos: el lote de un Trabajador de Subcontrata tiene por titular al
@@ -384,6 +395,13 @@
             await ResolverDocumentosInicialesAsync();
         }
     }
+
+    /// <summary>El vencimiento que se pulsó, si la fila va a reclamar otro; null si coincide o si no se abrió desde un vencimiento.</summary>
+    private DateOnly? VencimientoElegidoDistinto(DocumentoReclamableDto documento) =>
+        DocumentoIdsIniciales is not null && VencimientosElegidos?[documento.DocumentoId].ToList() is { Count: > 0 } elegidos
+            && !elegidos.Contains(documento.FechaVencimiento)
+            ? elegidos.Min()
+            : null;
 
     private async Task ResolverDocumentosInicialesAsync()
     {
@@ -919,13 +937,17 @@
         if (sinCambios) _revisionInicialPorTitular[clave] = ValoresRevision(clave);
     }
 
-    /// <summary>El lote sin los documentos que ya se entregaron a ese mismo destino, o null si no le queda ninguno.</summary>
+    /// <summary>
+    /// El lote sin los documentos que ya se entregaron a ese mismo destino, o null si no le queda ninguno. Una renovación cuenta como
+    /// entregada solo con el plazo que llevaba el correo: con otra fecha u otro Centro es otra renovación y se sigue ofreciendo.
+    /// </summary>
     private LoteReclamacionAgrupadoDto? SinLoEntregado(LoteReclamacionAgrupadoDto lote)
     {
         var entregados = _entregados.Where(e => e.Clave == Clave(lote)).ToList();
         if (entregados.Count == 0) return lote;
 
-        var documentos = lote.Documentos.Where(d => !entregados.Any(e => e.DocumentoIds.Contains(d.DocumentoId))).ToList();
+        var plazosEntregados = entregados.SelectMany(e => e.Plazos).ToHashSet();
+        var documentos = lote.Documentos.Where(d => !lote.PlazosDe([d.DocumentoId]).Any(plazosEntregados.Contains)).ToList();
         var pendientes = lote.PendientesSinFecha?.Where(p => !entregados.Any(e => e.Pendientes.Contains(p.ComoPedido()))).ToList();
         return documentos.Count == 0 && pendientes is not { Count: > 0 }
             ? null

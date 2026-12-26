@@ -416,6 +416,7 @@
   <data name="ReclamacionReintentar" xml:space="preserve"><value>Torna-ho a provar</value></data>
   <data name="ReclamacionFueraTrabajadores" xml:space="preserve"><value>{0} de {1} documents són de Treballadors de Subcontracta i es reclamen al Client, no a aquesta Empresa: fes servir «Gestionar» a la fitxa de cada Treballador.</value></data>
   <data name="ReclamacionFueraVentana" xml:space="preserve"><value>{0} de {1} documents són fora de la finestra de reclamació o ja no es poden reclamar.</value></data>
+  <data name="ReclamacionOtroVencimiento" xml:space="preserve"><value>Has triat el venciment del {0}. Es reclama pel més proper que es pot reclamar.</value></data>
   <data name="ReclamacionEnvioSinConfirmar" xml:space="preserve"><value>No sabem si la reclamació a {0} s'ha arribat a enviar. Comprova-ho a les seves reclamacions abans de repetir-la.</value></data>
   <data name="ReclamacionOtroEnvioEnCurso" xml:space="preserve"><value>S'està enviant una altra reclamació. Podràs continuar quan acabi.</value></data>
   <data name="ReclamacionNadaTitulo" xml:space="preserve"><value>Res a reclamar a aquesta Empresa</value></data>
