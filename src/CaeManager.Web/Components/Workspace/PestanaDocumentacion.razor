@@ -1,9 +1,6 @@
 @*
-    Pestaña "Documentación" reutilizada por los paneles de Cliente, Empresa,
-    Trabajador y Vehículo — Documento ya modela su dueño con cuatro FKs
-    excluyentes según AmbitoAplicacion (ver ObtenerDocumentosQuery), así que
-    un único componente parametrizado por Ambito+PropietarioId cubre los
-    cuatro casos sin duplicar la carga ni el pintado.
+    Pestaña de documentación de Cliente empresarial, Empresa, Trabajador, Vehículo y Proyecto.
+    Ambito y PropietarioId identifican la ficha en ObtenerDocumentosQuery.
 
     Cada fila navega al Context Workspace del propio Documento — el panel
     cambia de contenido internamente, no se abre uno nuevo.
@@ -16,6 +13,7 @@
 @inject IMediator Mediator
 @inject ContextWorkspaceService WorkspaceService
 @inject Microsoft.Extensions.Localization.IStringLocalizer<CaeManager.Web.Recursos.TextosComunes> Comunes
+@inject Microsoft.Extensions.Localization.IStringLocalizer<CaeManager.Web.Features.Documentos.Recursos.TextosDocumentos> TextosDocumentos
 
 @* «+ Subir documento» (mockup Vehículo 360): abre el mismo DrawerGestionDocumento que
    usan Documentos, Trabajador 360 y Centro 360, con el vehículo preseleccionado.
@@ -30,6 +28,22 @@
     <DrawerGestionDocumento @ref="_drawerGestion" OnGuardado="CargarAsync" />
 }
 
+@if (EnPagina && ConFiltros && (_totalTodos > 0 || _busqueda.Length > 0 || _filtroEstado is not null))
+{
+    <div class="documentacion-barra">
+        <div class="documentacion-chips" role="group" aria-label="@EtiquetaFiltros">
+            <button type="button" class="documentacion-chip" aria-pressed="@(_filtroEstado is null ? "true" : "false")"
+                    @onclick="() => FiltrarAsync(null)">@Comunes["OpcionTodos"] · @_totalTodos</button>
+            @foreach (var (texto, cantidad) in GruposDeEstado)
+            {
+                <button type="button" class="documentacion-chip" aria-pressed="@(_filtroEstado == texto ? "true" : "false")"
+                        @onclick="() => FiltrarAsync(texto)">@texto · @cantidad</button>
+            }
+        </div>
+        <BuscadorLista @key="PropietarioId" Placeholder="@PlaceholderBuscador" Valor="@_busqueda" ValorChanged="BuscarAsync" />
+    </div>
+}
+
 @if (_cargando)
 {
     <EstadoCargando Filas="3" />
@@ -42,6 +56,10 @@ else if (_error)
         </Accion>
     </EstadoVacio>
 }
+else if (_documentos.Count == 0 && (_busqueda.Length > 0 || _filtroEstado is not null))
+{
+    <p class="documentacion-sin-resultados">@TextoSinResultados</p>
+}
 else if (_documentos.Count == 0)
 {
     <EstadoVacio Titulo="Sin documentos" Descripcion="Todavía no hay documentos registrados para esta entidad." />
@@ -50,28 +68,8 @@ else if (EnPagina)
 {
     @* Ficha 360 en página: misma gramática de lista que los documentos de Trabajador 360 (tarjeta, fila con vigencia,
        pastilla de estado y acreditaciones), sin viñetas. El panel de 520 px conserva la lista de filas-botón de abajo. *@
-    @if (ConFiltros)
-    {
-        @* Barra de la maqueta «Empresa 360» (.barra-lista): un chip por estado con su recuento y el buscador a la derecha. *@
-        <div class="documentacion-barra">
-            <div class="documentacion-chips" role="group" aria-label="@EtiquetaFiltros">
-                <button type="button" class="documentacion-chip" aria-pressed="@(_filtroEstado is null ? "true" : "false")"
-                        @onclick="() => _filtroEstado = null">@Comunes["OpcionTodos"] · @_documentos.Count</button>
-                @foreach (var (texto, cantidad) in GruposDeEstado)
-                {
-                    <button type="button" class="documentacion-chip" aria-pressed="@(_filtroEstado == texto ? "true" : "false")"
-                            @onclick="() => _filtroEstado = texto">@texto · @cantidad</button>
-                }
-            </div>
-            <BuscadorLista Placeholder="@PlaceholderBuscador" Valor="@_busqueda" ValorChanged="v => _busqueda = v" />
-        </div>
-    }
-    @if (DocumentosVisibles.Count == 0)
-    {
-        <p class="documentacion-sin-resultados">@TextoSinResultados</p>
-    }
     <ListaRelaciones EnTarjeta="true" Etiqueta="@Comunes["ListaDocumentacion"]">
-        @foreach (var documento in DocumentosVisibles)
+        @foreach (var documento in _documentos)
         {
             @* Con ConVerDocumento (Empresa 360) el nombre es un enlace real a la ficha 360 del Documento, el panel de 520 px
                sigue a un clic en el botón 360 (el patrón de FilaRelacion) y la fila gana «Ver», que abre el visor del PDF. *@
@@ -121,6 +119,18 @@ else
     </ul>
 }
 
+@if (!_cargando && !_error && _total > TamanoPagina)
+{
+    <div class="documentacion-paginacion">
+        <span role="status">@Comunes["PaginadorMostrando", _documentos.Count, _total]</span>
+        @if (_documentos.Count < _total)
+        {
+            <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Cargando="_cargandoMas"
+                   OnClick="CargarMasAsync">@TextosDocumentos["CargarMasDocumentos"]</Boton>
+        }
+    </div>
+}
+
 <CorreccionIncidenciaDocumental @ref="_correccion" OnCorregida="CargarAsync" />
 @if (ConVerDocumento)
 {
@@ -143,7 +153,7 @@ else
 
     /// <summary>
     /// Con <see cref="EnPagina"/>, añade sobre la lista los chips por estado (con recuento) y el buscador de la maqueta
-    /// «Empresa 360». Solo lo pide esa ficha; el filtrado es en memoria sobre los documentos ya cargados.
+    /// «Empresa 360». La consulta aplica la búsqueda y el filtro antes de paginar.
     /// </summary>
     [Parameter] public bool ConFiltros { get; set; }
 
@@ -180,19 +190,22 @@ else
     /// <summary>Estados presentes, del peor al mejor, por su rótulo (Urgente y Próximo se leen los dos «Por vencer»).</summary>
     private IReadOnlyList<(string Texto, int Cantidad)> GruposDeEstado =>
         [.. OrdenEstados.Select(e => EstadoDocumentoUi.Texto(e)).Distinct()
-            .Select(t => (Texto: t, Cantidad: _documentos.Count(d => EstadoDocumentoUi.Texto(d.Estado) == t)))
-            .Where(g => g.Cantidad > 0)];
+            .Select(t => (Texto: t, Cantidad: EstadosDe(t).Sum(e => _recuentos.GetValueOrDefault(e.ToString()))))
+            .Where(g => g.Cantidad > 0 || g.Texto == _filtroEstado)];
 
-    private IReadOnlyList<DocumentoListaDto> DocumentosVisibles =>
-        !ConFiltros ? _documentos
-        : [.. _documentos.Where(d =>
-            (_filtroEstado is null || EstadoDocumentoUi.Texto(d.Estado) == _filtroEstado)
-            && (string.IsNullOrWhiteSpace(_busqueda)
-                || d.TipoDocumentoNombre.Contains(_busqueda.Trim(), StringComparison.CurrentCultureIgnoreCase)))];
+    private static EstadoDocumento[] EstadosDe(string texto) =>
+        [.. OrdenEstados.Where(e => EstadoDocumentoUi.Texto(e) == texto)];
 
     private DrawerGestionDocumento? _drawerGestion;
 
     private IReadOnlyList<DocumentoListaDto> _documentos = [];
+    private const int TamanoPagina = 50;
+    private IReadOnlyDictionary<string, int> _recuentos = new Dictionary<string, int>();
+    private int _pagina;
+    private int _total;
+    private int _totalTodos;
+    private int _carga;
+    private bool _cargandoMas;
     private bool _cargando = true;
     private bool _error;
     private (AmbitoAplicacion Ambito, Guid PropietarioId)? _claveCargada;
@@ -211,31 +224,82 @@ else
             return Task.CompletedTask;
 
         _claveCargada = clave;
+        _busqueda = string.Empty;
+        _filtroEstado = null;
+        _totalTodos = 0;
         return CargarAsync();
     }
 
-    private async Task CargarAsync()
+    private Task FiltrarAsync(string? estado)
     {
-        _cargando = true;
+        _filtroEstado = estado;
+        return CargarPaginaAsync(1);
+    }
+
+    private Task BuscarAsync(string texto)
+    {
+        _busqueda = texto;
+        return CargarPaginaAsync(1);
+    }
+
+    private Task CargarAsync() => CargarPaginaAsync(1, revisarEstado: true);
+
+    private Task CargarMasAsync() => _cargandoMas ? Task.CompletedTask : CargarPaginaAsync(_pagina + 1);
+
+    private async Task CargarPaginaAsync(int pagina, bool revisarEstado = false)
+    {
+        var carga = ++_carga;
+        _cargando = pagina == 1;
+        _cargandoMas = pagina > 1;
         _error = false;
 
         try
         {
-            var resultado = await Mediator.Send(new ObtenerDocumentosQuery(
-                TrabajadorId: null, Ambito: Ambito, Busqueda: null, TamanoPagina: 50, PropietarioId: PropietarioId));
-            _documentos = resultado.Elementos;
+            var consulta = new ObtenerDocumentosQuery(
+                TrabajadorId: null, Ambito: Ambito, Busqueda: string.IsNullOrWhiteSpace(_busqueda) ? null : _busqueda.Trim(),
+                Pagina: pagina, TamanoPagina: TamanoPagina, PropietarioId: PropietarioId,
+                OrdenarPor: ObtenerDocumentosQuery.OrdenPorSeveridad,
+                Estados: _filtroEstado is null ? null : EstadosDe(_filtroEstado), ConRecuentosPorEstado: EnPagina && ConFiltros)
+            {
+                BuscarSoloPorTipo = true
+            };
+            var resultado = await Mediator.Send(consulta);
+            if (carga != _carga) return;
+
+            // Tras corregir el último documento de un estado, volver al conjunto completo de la búsqueda.
+            if (revisarEstado && _filtroEstado is not null && resultado.TotalElementos == 0)
+            {
+                await FiltrarAsync(null);
+                return;
+            }
+            IReadOnlyList<DocumentoListaDto> documentos = resultado.Elementos;
+            if (pagina > 1)
+            {
+                documentos = [.. _documentos.Concat(resultado.Elementos).DistinctBy(d => d.Id)];
+                // Si la lista cambió entre páginas, volver a leer desde el principio con los mismos filtros.
+                if (_total != resultado.TotalElementos || documentos.Count != Math.Min(pagina * TamanoPagina, _total))
+                {
+                    await CargarAsync();
+                    return;
+                }
+            }
+            _pagina = pagina;
+            _total = resultado.TotalElementos;
+            _recuentos = resultado.RecuentosPorEstado ?? new Dictionary<string, int>();
+            _totalTodos = _filtroEstado is null ? _total : _recuentos.Values.Sum();
+            _documentos = documentos;
         }
         catch (Exception)
         {
-            _error = true;
+            if (carga == _carga) _error = true;
         }
         finally
         {
-            _cargando = false;
-            // Tras recargar (p. ej. al corregir una incidencia) el estado filtrado puede haber desaparecido: sin
-            // este reinicio la lista quedaría vacía y ningún chip, ni «Todos», aparecería activo.
-            if (_filtroEstado is not null && !GruposDeEstado.Any(g => g.Texto == _filtroEstado))
-                _filtroEstado = null;
+            if (carga == _carga)
+            {
+                _cargando = false;
+                _cargandoMas = false;
+            }
         }
     }
 

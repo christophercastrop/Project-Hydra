@@ -788,4 +788,5 @@
   <data name="PlantillasLoteSinTerminar" xml:space="preserve">
     <value>Falten {0} de {1} documents per generar. {2}</value>
   </data>
+  <data name="CargarMasDocumentos" xml:space="preserve"><value>Carrega més documents</value></data>
 </root>

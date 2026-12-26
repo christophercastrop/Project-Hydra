@@ -437,12 +437,12 @@
   <data name="EmpresasProyectoVacio" xml:space="preserve"><value>Aquí aparecerán la Empresa y las subcontratas con técnicos en el proyecto.</value></data>
   <data name="VisitasProyectoVacio" xml:space="preserve"><value>Aquí aparecerán las visitas del Centro dentro de las fechas del proyecto.</value></data>
   <data name="EmpresasProyectoVacioTitulo" xml:space="preserve"><value>Sin empresas en el proyecto</value></data>
-  <data name="VehiculosProyectoVacioTitulo" xml:space="preserve"><value>Sin vehículos asignados</value></data>
+  <data name="VehiculosProyectoVacioTitulo" xml:space="preserve"><value>Sin vehículos de esas Empresas</value></data>
   <data name="VisitasProyectoVacioTitulo" xml:space="preserve"><value>Sin visitas en este periodo</value></data>
   <data name="IntroEmpresasProyecto" xml:space="preserve"><value>Empresas con técnicos en el proyecto · documentación de empresa y subcontratas</value></data>
-  <data name="IntroVehiculosProyecto" xml:space="preserve"><value>Vehículos con acceso a {0} para este proyecto</value></data>
+  <data name="IntroVehiculosProyecto" xml:space="preserve"><value>Vehículos de las Empresas con técnicos en este proyecto. La lista no indica si tienen acceso a {0}.</value></data>
   <data name="IntroDocumentosProyecto" xml:space="preserve"><value>Documentos propios del proyecto</value></data>
-  <data name="IntroVisitasProyecto" xml:space="preserve"><value>Visitas del proyecto, la más reciente primero</value></data>
+  <data name="IntroVisitasProyecto" xml:space="preserve"><value>Visitas del Centro durante el proyecto, la más reciente primero</value></data>
   <data name="AvisoEdicionClienteCentro" xml:space="preserve"><value>Cliente y Centro no se pueden cambiar después de crear el proyecto.</value></data>
   <data name="NotaVisitasProyecto" xml:space="preserve"><value>Una visita no pertenece a un proyecto. Estas son las del mismo Centro dentro de las fechas del proyecto.</value></data>
   <data name="LecturaEmpresasProyectoError" xml:space="preserve"><value>No se han podido cargar las Empresas empleadoras.</value></data>
