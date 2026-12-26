@@ -414,7 +414,7 @@ public partial class NoAplicaRequisitoCommandsBajoRuntimeTests : IAsyncLifetime
                 .BuildServiceProvider()));
 
     private static ObtenerRequisitosNoAplicaContratoQueryHandler Leer(CaeManagerDbContext contexto) =>
-        new(contexto, contexto, contexto, new AlcanceDatosServiceFalso(), Reloj, new AutorizacionQuePermite(), contexto);
+        new(contexto, contexto, contexto, new AlcanceDatosServiceFalso(), Reloj, new AutorizacionQuePermite(), contexto, contexto);
 
     private static void Cuenta(CaeManagerDbContext contexto, Guid id, Guid tenantId, Guid rolId)
     {

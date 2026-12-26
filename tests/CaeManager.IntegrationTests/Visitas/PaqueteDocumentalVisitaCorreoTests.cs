@@ -264,6 +264,8 @@ public class PaqueteDocumentalVisitaCorreoTests
         solicitud.Valor.Cuerpo.Should().StartWith("Buenos días, Marta:");
         solicitud.Valor.Cuerpo.Should().Contain("- Ana Garcia (Empresa propia)");
         solicitud.Valor.Cuerpo.Should().NotContain("12345678Z", "el DNI no viaja en el correo (#856)");
+        solicitud.Valor.VencidosFueraDelPaquete.Should().Equal(
+            [new VencidoFueraDelPaquete("Corriente de pago TGSS", "Empresa propia")], "del reconocimiento hay otra copia vigente, que sí viaja");
 
         (await SolicitudAsync(arnes, _gestora, "GestorCae", _tenantA, _visitaFuera)).Error
             .Should().Be(ObtenerSolicitudAccesoCorreoQueryHandler.NoEncontrada);
@@ -315,7 +317,9 @@ public class PaqueteDocumentalVisitaCorreoTests
             sensibilidad: SensibilidadDocumental.CategoriaEspecialSalud);
         var polizaTipo = new TipoDocumento("Póliza RC", null, false, 2, AmbitoAplicacion.Empresa,
             sensibilidad: SensibilidadDocumental.SinDatosPersonales);
-        contexto.TiposDocumento.AddRange(reconocimiento, polizaTipo);
+        var tgss = new TipoDocumento("Corriente de pago TGSS", null, false, 3, AmbitoAplicacion.Empresa,
+            sensibilidad: SensibilidadDocumental.SinDatosPersonales);
+        contexto.TiposDocumento.AddRange(reconocimiento, polizaTipo, tgss);
 
         var hoy = DiaDeNegocio.Hoy();
         var vigente = Documento.DeTrabajador(ana.Id, reconocimiento.Id, hoy.AddDays(-30),
@@ -324,7 +328,9 @@ public class PaqueteDocumentalVisitaCorreoTests
             VigenciaDocumento.VenceEl(hoy.AddDays(-10)), await GuardarAsync("reconocimiento-vencido"));
         var poliza = Documento.DeEmpresa(propia.Id, polizaTipo.Id, hoy.AddDays(-30),
             VigenciaDocumento.VenceEl(hoy.AddDays(200)), await GuardarAsync("poliza"));
-        contexto.Documentos.AddRange(vigente, vencido, poliza);
+        var tgssVencido = Documento.DeEmpresa(propia.Id, tgss.Id, hoy.AddDays(-60),
+            VigenciaDocumento.VenceEl(hoy.AddDays(-30)), await GuardarAsync("tgss-vencido"));
+        contexto.Documentos.AddRange(vigente, vencido, poliza, tgssVencido);
 
         var manana = hoy.AddDays(1);
         var visitaDentro = new Visita(centroDentro.Id, manana, manana, "nota interna");
@@ -372,11 +378,7 @@ public class PaqueteDocumentalVisitaCorreoTests
             contexto, contexto, _usuario,
             new RegistroAccesoDocumentoSensibleRepository(contexto, NullLogger<RegistroAccesoDocumentoSensibleRepository>.Instance));
         var alcance = Alcance(contexto);
-        var paquete = new PaqueteDocumentalVisitaService(
-            contexto, contexto, contexto, contexto, contexto, contexto, new ConversacionRepository(contexto), _almacenamiento,
-            registroAlternativo ?? registro, alcance,
-            new MemoriasDeAutorizacion(alcance, [], _usuario, new CriterioDeOutbound(scope.ServiceProvider)),
-            contexto, contexto, contexto, NullLogger<PaqueteDocumentalVisitaService>.Instance);
+        var paquete = Paquete(scope.ServiceProvider, contexto, registroAlternativo ?? registro, alcance);
 
         var handler = new ObtenerPaqueteDocumentalVisitaQueryHandler(
             contexto, contexto, alcance, paquete, _usuario, sesionPrivilegiada ?? new SesionPrivilegiadaAusente());
@@ -390,9 +392,20 @@ public class PaqueteDocumentalVisitaCorreoTests
         await using var scope = arnes.Servicios.CreateAsyncScope();
         var contexto = scope.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
 
-        var handler = new ObtenerSolicitudAccesoCorreoQueryHandler(contexto, contexto, contexto, contexto, Alcance(contexto));
+        var alcance = Alcance(contexto);
+        var registro = new RegistroAccesoDocumentoSensibleService(
+            contexto, contexto, _usuario,
+            new RegistroAccesoDocumentoSensibleRepository(contexto, NullLogger<RegistroAccesoDocumentoSensibleRepository>.Instance));
+        var handler = new ObtenerSolicitudAccesoCorreoQueryHandler(
+            contexto, contexto, contexto, contexto, alcance, Paquete(scope.ServiceProvider, contexto, registro, alcance));
         return await handler.Handle(new ObtenerSolicitudAccesoCorreoQuery(visitaId), CancellationToken.None);
     }
+
+    private PaqueteDocumentalVisitaService Paquete(
+        IServiceProvider servicios, CaeManagerDbContext contexto, IRegistroAccesoDocumentoSensibleService registro, AlcanceDatosService alcance) =>
+        new(contexto, contexto, contexto, contexto, contexto, contexto, new ConversacionRepository(contexto), _almacenamiento,
+            registro, alcance, new MemoriasDeAutorizacion(alcance, [], _usuario, new CriterioDeOutbound(servicios)),
+            contexto, contexto, contexto, NullLogger<PaqueteDocumentalVisitaService>.Instance);
 
     private async Task<DetalleVisitaDto?> DetalleAsync(ArnesDeArranqueRuntime arnes, Guid visitaId)
     {

@@ -671,8 +671,14 @@
   <data name="ErrorCargarCentro360" xml:space="preserve"><value>No pudimos cargar este centro</value></data>
   <data name="ReintentarCentroDescripcion360" xml:space="preserve"><value>Intenta nuevamente en unos segundos.</value></data>
   <data name="ReintentarCentro360" xml:space="preserve"><value>Reintentar</value></data>
+  <data name="BloqueosNoLeidosCentro" xml:space="preserve"><value>No hemos podido comprobar qué trabajadores tienen bloqueado el acceso. Puede haberlos aunque aquí no se vean.</value></data>
+  <data name="DocumentacionCompletaCentro" xml:space="preserve"><value>Documentación completa</value></data>
+  <data name="SinCoincidenciasBloqueosSinComprobar" xml:space="preserve"><value>No se puede filtrar por acceso bloqueado hasta comprobar qué trabajadores lo tienen.</value></data>
+  <data name="OcultoSinComprobarBloqueo" xml:space="preserve"><value>{0} trabajador con la documentación completa no se muestra aquí</value></data>
+  <data name="OcultosSinComprobarBloqueos" xml:space="preserve"><value>{0} trabajadores con la documentación completa no se muestran aquí</value></data>
   <data name="EditarCentro360" xml:space="preserve"><value>Editar centro</value></data>
   <data name="ReclamarDocumentacionCentro360" xml:space="preserve"><value>Reclamar documentación ({0})</value></data>
+  <data name="ReclamarDocumentacionCentro360SinRecuento" xml:space="preserve"><value>Reclamar documentación</value></data>
   <data name="GenerarInformeCentro360" xml:space="preserve"><value>Generar informe del centro</value></data>
   <data name="DarBajaCentro360" xml:space="preserve"><value>Dar de baja</value></data>
   <data name="LimpiarFiltrosCentro360" xml:space="preserve"><value>Limpiar filtros</value></data>
