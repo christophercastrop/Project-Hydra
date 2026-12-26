@@ -1390,6 +1390,26 @@ public sealed class InboundTenantTecTests : BunitContext
         subida.Envios.Should().Be(1);
     }
 
+    [Theory]
+    [InlineData(AccionRequerimientoTec.Ninguna)]
+    [InlineData(AccionRequerimientoTec.SubirOtro)]
+    [InlineData(null)]
+    public async Task Continuar_vuelve_a_la_lista_si_al_recargar_el_siguiente_ya_no_hay_que_subirlo(AccionRequerimientoTec? accion)
+    {
+        var lista = new RequerimientosDoble(true, Datos());
+        var cut = PrepararSubida(new SubidaDoble(true, new RespuestaSubidaTec(ResultadoSubidaTec.Subido, RechazadoId, "Otro pendiente")), lista);
+        await BotonDelDialogo(cut, "Subir documento").ClickAsync(new MouseEventArgs());
+        // Otra persona lo ha resuelto mientras el aviso seguía a la vista.
+        lista.Datos = accion is { } hoy
+            ? [.. Datos().Select(r => r.Id == RechazadoId ? r with { Estado = EstadoRequerimientoTec.PendienteDeValidar, Accion = hoy } : r)]
+            : [.. Datos().Where(r => r.Id != RechazadoId)];
+
+        await BotonDelDialogo(cut, "Continuar").ClickAsync(new MouseEventArgs());
+
+        Services.GetRequiredService<NavigationManager>().Uri.Should().EndWith("/inbound/requerimientos");
+        lista.Lecturas.Should().Be(2);
+    }
+
     [Fact]
     public async Task Continuar_recarga_la_lista_y_abre_el_requerimiento_que_ha_pasado_a_admitir_subida()
     {

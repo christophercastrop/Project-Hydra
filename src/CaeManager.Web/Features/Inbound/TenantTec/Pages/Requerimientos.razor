@@ -508,9 +508,19 @@
     private async Task ContinuarSubidaAsync(Guid id)
     {
         await CargarAsync();
-        if (ListaRecargadaConAcceso)
+        if (!ListaRecargadaConAcceso)
+        {
+            return;
+        }
+
+        // El siguiente se eligió al subir el anterior: con la lista recién leída puede que ya no haga falta.
+        if (_todos.FirstOrDefault(r => r.Id == id) is { Accion: AccionRequerimientoTec.Subir })
         {
             IrASubir(id);
+        }
+        else
+        {
+            await CerrarSubirAsync();
         }
     }
 
