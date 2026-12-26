@@ -8,6 +8,7 @@ namespace CaeManager.Architecture.Tests;
 /// real del DOM y pulsaron Enter (mismo arreglo dos veces), #1413 hizo clic en un enlace de un grupo del menú plegado.
 /// Los ayudantes que lo evitan viven en <c>Ayudas.cs</c> (<c>EsperarFocoRealEnFilaAsync</c>, <c>EnfocarFilaAsync</c>,
 /// <c>EsperarListaListaAsync</c>, <c>AbrirGrupoYClickAsync</c>); esta guarda impide que el patrón vuelva a entrar.
+/// También congela <c>WaitForURLAsync</c>, que puede perder la navegación que espera; la sustituye <c>EsperarUrlAsync</c>.
 ///
 /// <para>
 /// <b>Lista por ubicación</b> (<c>Congelados/E2E-patrones-fragiles.txt</c>, <see cref="ListaCongelada"/>): una línea por
@@ -31,7 +32,8 @@ public class PatronesFragilesDeE2ECongeladosTests
         "Ayudas.EsperarFocoRealEnFilaAsync(fila) (o Ayudas.EnfocarFilaAsync) antes de pulsar otra tecla: la clase fila-enfocada " +
         "llega con el parche del servidor y el foco del DOM un fotograma después, y con el foco aún en el control de origen Enter " +
         "se descarta (#1340, #1345). ClicEnGrupoPlegado: un enlace de «Administración» o «Plataforma» no es visible hasta abrir su " +
-        "grupo; usa Ayudas.AbrirGrupoYClickAsync(page, idGrupo, enlace) (#1413). BAJA u OBSOLETA: has migrado patrones; baja la " +
+        "grupo; usa Ayudas.AbrirGrupoYClickAsync(page, idGrupo, enlace) (#1413). EsperaDeUrlConCarrera: WaitForURLAsync mira la URL y se " +
+        "suscribe después, y pierde la navegación que llega entre ambos; usa Ayudas.EsperarUrlAsync(page, regex) o ToHaveURLAsync. BAJA u OBSOLETA: has migrado patrones; baja la " +
         "cifra o borra la línea en tests/CaeManager.Architecture.Tests/Congelados/" + Lista + ".txt " +
         "(HYDRA_TRINQUETES_VOLCAR=<directorio> vuelca la medida).";
 
@@ -62,7 +64,8 @@ public class PatronesFragilesDeE2ECongeladosTests
         var ayudas = AnalisisDeSuiteE2E.LeerE2E().Single(f => f.Ruta == "tests/CaeManager.E2ETests/Ayudas.cs").Texto;
 
         ayudas.Should().Contain("Task EsperarFocoRealEnFilaAsync(").And.Contain("Task EnfocarFilaAsync(")
-            .And.Contain("Task EsperarListaListaAsync(").And.Contain("Task AbrirGrupoYClickAsync(");
+            .And.Contain("Task EsperarListaListaAsync(").And.Contain("Task AbrirGrupoYClickAsync(")
+            .And.Contain("Task EsperarUrlAsync(");
     }
 
     // ───────────── control positivo del detector, con fuentes sintéticas ─────────────
@@ -134,6 +137,17 @@ public class PatronesFragilesDeE2ECongeladosTests
     [InlineData("var s = \"a.nav-item[href='delegaciones']\";")]
     public void Abrir_el_grupo_antes_o_un_enlace_de_grupo_abierto_no_cuenta(string cuerpo) =>
         Analizar(cuerpo).Should().BeEmpty();
+
+    [Theory]
+    [InlineData("await page.WaitForURLAsync(\"**/centros\");", 1)]
+    [InlineData("await Task.WhenAll(page.WaitForURLAsync(\"a\"), otra.WaitForURLAsync(\"b\"));", 2)]
+    [InlineData("return page.WaitForURLAsync(\"**/centros\");", 1)]
+    [InlineData("await Ayudas.EsperarUrlAsync(page, new Regex(\"/centros\"));", 0)]
+    [InlineData("await Expect(page).ToHaveURLAsync(new Regex(\"/centros\"));", 0)]
+    [InlineData("// await page.WaitForURLAsync(\"**/centros\");", 0)]
+    [InlineData("var s = \"page.WaitForURLAsync(x)\";", 0)]
+    public void Cada_espera_de_URL_que_puede_perder_la_navegacion_se_detecta(string cuerpo, int veces) =>
+        Analizar(cuerpo).Count(p => p.Simbolo == AnalisisDePatronesFragilesE2E.EsperaDeUrlConCarrera).Should().Be(veces);
 
     [Fact]
     public void Cada_patron_lleva_su_linea_y_se_acumula_por_simbolo_dentro_del_fichero()

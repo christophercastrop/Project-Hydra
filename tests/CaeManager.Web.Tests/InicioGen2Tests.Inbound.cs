@@ -51,7 +51,7 @@ public partial class InicioGen2Tests
     [InlineData(null, null, 0, null, null)]
     [InlineData(0, 0, 0, null, null)]
     [InlineData(1, 0, 2, "1 documento por validar.", null)]
-    [InlineData(2, 3, 2, "2 documentos por validar.", "3 Empresas contratistas con documentos sin subir, vencidos o rechazados.")]
+    [InlineData(2, 3, 2, "2 documentos por validar.", "3 Empresas contratistas con documentación pendiente.")]
     public void Una_cifra_que_no_se_puede_afirmar_no_se_pinta(
         int? documentos, int? empresas, int sinValorar, string? validar, string? reclamar)
     {
@@ -138,21 +138,55 @@ public partial class InicioGen2Tests
     }
 
     [Fact]
-    public async Task Las_tareas_salen_sin_esperar_a_las_cifras_y_salir_cancela_la_consulta()
+    public void Una_cancelacion_ajena_a_salir_de_la_pantalla_se_registra_como_aviso_y_no_como_fallo()
     {
         var mediador = PrepararInicioInbound();
-        var pendiente = new TaskCompletionSource<InicioInboundDto?>();
-        mediador.InicioInboundPendiente = pendiente.Task;
+        var registro = new RegistroQueCapturaTodo<TrabajoDeHoy>();
+        Services.AddSingleton<ILogger<TrabajoDeHoy>>(registro);
+        mediador.FalloInicioInbound = new OperationCanceledException();
 
         var bloque = Renderizar(mediador).FindComponent<TrabajoDeHoy>();
 
         bloque.FindAll("ol > li").Should().HaveCount(4);
         bloque.FindAll("[data-cifra]").Should().BeEmpty();
+        mediador.ConsultasInicioInbound.Should().Be(1);
+        registro.Entradas.Should().ContainSingle("las cifras faltan en una pantalla que se sigue viendo").Which.Nivel.Should().Be(LogLevel.Warning);
+        Services.GetRequiredService<IAlertaOperativa>().Should().BeOfType<AlertaMudaDeInicio>()
+            .Which.CapturadasSinMensaje.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Las_tareas_salen_sin_esperar_a_las_cifras_y_salir_cancela_la_consulta()
+    {
+        var mediador = PrepararInicioInbound();
+        var registro = new RegistroQueCapturaTodo<TrabajoDeHoy>();
+        Services.AddSingleton<ILogger<TrabajoDeHoy>>(registro);
+        var pendiente = new TaskCompletionSource<InicioInboundDto?>();
+        mediador.InicioInboundPendiente = pendiente.Task;
+
+        // En el sitio del bloque del Inicio, no además: la consulta pendiente retiene la puerta que otro bloque pediría.
+        ComponentFactories.Add<TrabajoDeHoy>(() => new TrabajoDeHoyObservado());
+
+        var bloque = Renderizar(mediador).FindComponent<TrabajoDeHoy>();
+
+        bloque.FindAll("ol > li").Should().HaveCount(4);
+        bloque.FindAll("[data-cifra]").Should().BeEmpty();
+        var inicio = bloque.Instance.Should().BeOfType<TrabajoDeHoyObservado>().Which.Inicio;
         var token = mediador.TokenInicioInbound;
         token.IsCancellationRequested.Should().BeFalse();
         await DisposeComponentsAsync();
         token.IsCancellationRequested.Should().BeTrue("salir del Inicio corta la lectura entre Tenants");
-        pendiente.SetResult(CifrasInbound(1, 1));
+        pendiente.SetCanceled(token);
+        await inicio.WaitAsync(TimeSpan.FromSeconds(5));
+        registro.Entradas.Should().BeEmpty("salir de la pantalla no es un fallo");
+    }
+
+    /// <summary>Deja esperar a que el bloque termine de cargar, también después de salir de la pantalla.</summary>
+    private sealed class TrabajoDeHoyObservado : TrabajoDeHoy
+    {
+        public Task Inicio { get; private set; } = Task.CompletedTask;
+
+        protected override Task OnInitializedAsync() => Inicio = base.OnInitializedAsync();
     }
 
     private static InicioInboundDto CifrasInbound(int? documentos, int? empresas, int sinValorar = 0) =>

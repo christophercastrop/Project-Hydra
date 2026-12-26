@@ -158,12 +158,19 @@ public partial class EvidenciasInboundTests
         _veredictos.Lista.Should().ContainSingle().Which.HuellaOriginalSha256.Should().Be(huella);
     }
 
-    [Fact]
-    public async Task Sin_haber_pedido_el_archivo_el_veredicto_lleva_la_huella_del_original()
+    [Theory]
+    [InlineData(null)]
+    [InlineData(CausaRechazoEvidenciaInbound.Ilegible)]
+    [InlineData(CausaRechazoEvidenciaInbound.Incompleto)]
+    public async Task Sin_el_archivo_entregado_no_hay_veredicto(CausaRechazoEvidenciaInbound? causa)
     {
-        (await RegistrarVeredicto().Handle(ComandoVeredicto() with { HuellaVista = null }, CancellationToken.None)).EsExitoso.Should().BeTrue();
+        var comando = ComandoVeredicto(causa is { } motivo ? new RechazoInicialEvidenciaInbound(motivo, "Revisa la segunda página.") : null);
 
-        _veredictos.Lista.Should().ContainSingle().Which.HuellaOriginalSha256.Should().Be(HuellaDelContenido);
+        (await RegistrarVeredicto().Handle(comando with { HuellaVista = null }, CancellationToken.None))
+            .Error.Should().Be(VeredictoInboundErrores.ArchivoNoExaminado);
+
+        _veredictos.Lista.Should().BeEmpty();
+        _originales.Aperturas.Should().BeEmpty("no se abre el original para acabar negando la decisión");
     }
 
     [Fact]

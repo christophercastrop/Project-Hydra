@@ -29,18 +29,18 @@ public interface IServicioValidacionInbound
     /// </summary>
     Task<string?> ObtenerHuellaDescargadaAsync(Guid id);
 
+    /// <summary>La huella del último archivo que se empezó a entregar a esta pantalla, aunque no haya terminado, o nulo.</summary>
+    Task<string?> ObtenerHuellaPedidaAsync(Guid id);
+
     /// <summary>
-    /// Lo entregado a esta pantalla del archivo de un documento sin conclusión. El veredicto se liga al último que recibió completo:
-    /// si el original es ya otro, no se registra. Tampoco si el usuario lo pidió, aquí o en otra pantalla, y esta no ha recibido
-    /// ninguno completo. Si no consta que lo pidiera, el veredicto se admite como hasta ahora.
+    /// La huella del último archivo de un documento sin conclusión que recibió completo esta pantalla, o nulo. El veredicto se liga
+    /// a ella: sin huella no se registra, y tampoco si el original es ya otro.
     /// </summary>
-    Task<ArchivoEntregado> ObtenerArchivoEntregadoAsync(Guid id);
-
-    /// <summary>Se ha pulsado la descarga. Cuenta aunque el servidor no llegue a saber qué pasó con ella.</summary>
-    Task AnotarDescargaPedidaAsync(Guid id);
+    Task<string?> ObtenerHuellaEntregadaAsync(Guid id);
 
     /// <summary>
-    /// Avisa cuando pueden haber cambiado <see cref="ObtenerHuellaDescargadaAsync"/> u <see cref="ObtenerArchivoEntregadoAsync"/>, hasta desechar lo que devuelve. El aviso
+    /// Avisa cuando pueden haber cambiado <see cref="ObtenerHuellaDescargadaAsync"/>, <see cref="ObtenerHuellaPedidaAsync"/> u
+    /// <see cref="ObtenerHuellaEntregadaAsync"/>, hasta desechar lo que devuelve. El aviso
     /// llega desde el hilo de la descarga, fuera del circuito.
     /// </summary>
     IDisposable AlCambiarDescarga(Action aviso);

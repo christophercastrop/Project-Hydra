@@ -32,7 +32,7 @@ namespace CaeManager.Web.Tests;
 /// estados y estados vacíos. Los datos ficticios (Logística Delta Sur S.A. y Montajes Moncayo S.L.) viven solo aquí: sin backend
 /// (B-28) la pantalla real no pinta ninguno. La pantalla 15 con su publicación se prueba en InformacionDelCentroPaginaTests.
 /// </summary>
-public class CentroInboundPantallasTests : BunitContext
+public partial class CentroInboundPantallasTests : BunitContext
 {
     private static readonly Guid CentroId = Guid.Parse("bbbbbbbb-0000-0000-0000-000000000001");
     private static readonly Guid ClienteId = Guid.Parse("dddddddd-0000-0000-0000-000000000001");
@@ -297,6 +297,39 @@ public class CentroInboundPantallasTests : BunitContext
         finally { CultureInfo.CurrentUICulture = anterior; }
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task La_pestaña_Aptos_hoy_cuenta_los_aptos_como_la_tarjeta_y_no_los_marca_en_alerta(bool proyeccionCompleta)
+    {
+        // Tres aptos y un No apto: cantidades distintas, para que contar los No aptos no pueda pasar.
+        EstadoAptitudInbound[] estados =
+        [
+            EstadoAptitudInbound.Apto, EstadoAptitudInbound.Apto, EstadoAptitudInbound.NoApto,
+            proyeccionCompleta ? EstadoAptitudInbound.EnTolerancia : EstadoAptitudInbound.Apto,
+        ];
+        Preparar(aptosDelBackend: estados.Select((estado, i) => new AptoHoyDto(Guid.NewGuid(), $"Trabajador {i}", "****678Z",
+            ContratoId, EmpresaId, null, estado, null, null, null, null, ProyeccionCompleta: proyeccionCompleta)).ToArray(),
+            contratos: Contrato());
+
+        var cut = await CargadaAsync(Render<FichaCentroInbound>(p => p.Add(c => c.CentroId, CentroId)));
+
+        cut.Find("[data-kpi=aptos] .inbound-kpi-valor").TextContent.Trim().Should().StartWith("3 ");
+        var contador = cut.FindAll("[role=tab]")[0].QuerySelector(".pestanas-contador")!;
+        contador.TextContent.Trim().Should().Be("3 aptos");
+        contador.ClassList.Should().NotContain("pestanas-contador-alerta");
+    }
+
+    [Fact]
+    public async Task Sin_datos_de_aptitud_la_pestaña_Aptos_hoy_va_sin_contador()
+    {
+        Preparar(aptos: null, contratos: Contrato());
+
+        var cut = await CargadaAsync(Render<FichaCentroInbound>(p => p.Add(c => c.CentroId, CentroId)));
+
+        cut.FindAll("[role=tab]")[0].QuerySelector(".pestanas-contador").Should().BeNull();
+    }
+
     [Fact]
     public async Task El_Trabajador_buscado_sale_primero_y_señalado_en_Aptos_hoy_y_uno_que_no_esta_no_deja_pista()
     {
@@ -387,6 +420,7 @@ public class CentroInboundPantallasTests : BunitContext
         await cut.FindAll("[role=tab]").First(t => t.TextContent.Contains("Empresas contratistas")).ClickAsync(new MouseEventArgs());
 
         cut.Markup.Should().Contain("Montajes Moncayo S.L.").And.Contain("B12345674");
+        cut.Find("tbody button[aria-label='Copiar el CIF de Montajes Moncayo S.L.']").Should().NotBeNull("el CIF de la fila se copia");
         cut.Find($"a[href='/inbound/contratos/{ContratoId}']").Should().NotBeNull();
         cut.Markup.Should().Contain("Activo");
     }
@@ -423,8 +457,6 @@ public class CentroInboundPantallasTests : BunitContext
             .And.Contain("Sin requisitos que impidan la entrada", "pueden faltar requisitos no bloqueantes");
         cut.Markup.Should().Contain("***4512**");
         cut.Find("[data-kpi=aptos]").TextContent.Should().Contain("2").And.Contain("de 3 Trabajadores").And.Contain("En tolerancia: 1 · No aptos: 1");
-        cut.FindAll("[role=tab]").First(t => t.TextContent.Contains("Aptos hoy")).QuerySelector(".pestanas-contador")!
-            .TextContent.Trim().Should().Be("2 aptos", "la pestaña «Aptos hoy» cuenta a quienes pueden entrar, como la tarjeta");
         cut.Markup.Should().NotContain("médico", "Aptos hoy nunca muestra el motivo médico (plan de pantallas, § 5 bis)");
     }
 
@@ -1142,7 +1174,7 @@ public class CentroInboundPantallasTests : BunitContext
 
         var cut = await CargadaAsync(Render<CentrosInbound>());
 
-        cut.FindAll("button").Should().NotContain(b => b.TextContent.Trim() == "Crear centro");
+        cut.FindAll("button").Should().NotContain(b => b.TextContent.Trim() == "Crear Centro");
     }
 
     [Fact]
@@ -1166,12 +1198,12 @@ public class CentroInboundPantallasTests : BunitContext
         _mediador.Propios = new(true, []);
         var cut = await CargadaAsync(Render<CentrosInbound>());
         cut.Markup.Should().Contain("Crea el primer centro de tu organización");
-        await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Crear centro").ClickAsync(new MouseEventArgs());
+        await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Crear Centro").ClickAsync(new MouseEventArgs());
         var drawer = cut.FindComponent<CaeManager.Web.Features.Inbound.CentroInbound.Components.AltaCentroPropioDrawer>();
         await drawer.FindComponents<CaeManager.Web.Components.DesignSystem.CampoTexto>()[0].Find("input").InputAsync(new() { Value = "Nave norte" });
         _mediador.Propios = new(true, [new(Guid.NewGuid(), "Nave norte")]);
 
-        await drawer.FindAll("button").Single(b => b.TextContent.Trim() == "Crear centro").ClickAsync(new MouseEventArgs());
+        await drawer.FindAll("button").Single(b => b.TextContent.Trim() == "Crear Centro").ClickAsync(new MouseEventArgs());
 
         await cut.WaitForAssertionAsync(() => cut.Find("tbody tr").TextContent.Should().Contain("Nave norte"), Plazo);
         _mediador.Altas.Should().ContainSingle().Which.Nombre.Should().Be("Nave norte");
@@ -1185,12 +1217,12 @@ public class CentroInboundPantallasTests : BunitContext
         _mediador.Propios = new(true, []);
         var cut = await CargadaAsync(Render<CentrosInbound>());
         await cut.Find("input[data-filtro-pantalla]").InputAsync(new ChangeEventArgs { Value = "Zaragoza" });
-        await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Crear centro").ClickAsync(new MouseEventArgs());
+        await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Crear Centro").ClickAsync(new MouseEventArgs());
         var drawer = cut.FindComponent<CaeManager.Web.Features.Inbound.CentroInbound.Components.AltaCentroPropioDrawer>();
         await drawer.FindComponents<CaeManager.Web.Components.DesignSystem.CampoTexto>()[0].Find("input").InputAsync(new() { Value = "Nave norte" });
         _mediador.Propios = new(true, [new(Guid.NewGuid(), "Nave norte")]);
 
-        await drawer.FindAll("button").Single(b => b.TextContent.Trim() == "Crear centro").ClickAsync(new MouseEventArgs());
+        await drawer.FindAll("button").Single(b => b.TextContent.Trim() == "Crear Centro").ClickAsync(new MouseEventArgs());
 
         await cut.WaitForAssertionAsync(() => cut.FindAll("tbody tr").Should().HaveCount(2), Plazo);
         cut.Find("table").TextContent.Should().Contain("Nave norte");
@@ -1203,11 +1235,11 @@ public class CentroInboundPantallasTests : BunitContext
         _mediador.Propios = new(true, []);
         _mediador.RespuestaAlta = Result.Fallo<Guid>(CentroPropioErrores.NombreDuplicado);
         var cut = await CargadaAsync(Render<CentrosInbound>());
-        await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Crear centro").ClickAsync(new MouseEventArgs());
+        await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Crear Centro").ClickAsync(new MouseEventArgs());
         var drawer = cut.FindComponent<CaeManager.Web.Features.Inbound.CentroInbound.Components.AltaCentroPropioDrawer>();
         await drawer.FindComponents<CaeManager.Web.Components.DesignSystem.CampoTexto>()[0].Find("input").InputAsync(new() { Value = "Nave norte" });
 
-        await drawer.FindAll("button").Single(b => b.TextContent.Trim() == "Crear centro").ClickAsync(new MouseEventArgs());
+        await drawer.FindAll("button").Single(b => b.TextContent.Trim() == "Crear Centro").ClickAsync(new MouseEventArgs());
 
         await cut.WaitForAssertionAsync(() => drawer.Markup.Should().Contain("Tu organización ya tiene un centro con este nombre."), Plazo);
         drawer.FindComponents<CaeManager.Web.Components.DesignSystem.CampoTexto>()[0].Instance.Valor.Should().Be("Nave norte");
@@ -1225,6 +1257,19 @@ public class CentroInboundPantallasTests : BunitContext
         cut.Find("h1").TextContent.Should().Contain("Mis centros");
         cut.Find("table.tabla-datos").GetAttribute("aria-label").Should().Be("Mis centros", "el nombre accesible de la tabla es el mismo que el del título");
         cut.FindAll(".cabecera-pagina-kicker").Should().BeEmpty("el grupo del menú ya está en las migas: Outbound tampoco pone antetítulo");
+    }
+
+    [Fact]
+    public async Task El_listado_de_Centros_rotula_las_celdas_que_en_ficha_se_quedan_sin_cabecera()
+    {
+        Preparar(contratos: [Contrato()]);
+
+        var cut = await CargadaAsync(Render<CentrosInbound>());
+
+        var cabeceras = cut.FindAll("table.cen-tabla thead th").Select(th => th.TextContent.Trim()).ToArray();
+        cut.FindAll("table.cen-tabla tbody tr:first-child td[data-rotulo]").Select(td => td.GetAttribute("data-rotulo"))
+            .Should().Equal([cabeceras[1], cabeceras[2], cabeceras[3]]);
+        cut.Find("table.cen-tabla tbody tr:first-child td.cen-ficha").QuerySelector("button").Should().NotBeNull();
     }
 
 }

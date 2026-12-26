@@ -156,6 +156,9 @@
   <data name="Accion_ActivacionEmitida" xml:space="preserve">
     <value>Activació emesa</value>
   </data>
+  <data name="Accion_CuentaDesbloqueada" xml:space="preserve">
+    <value>Compte desbloquejat</value>
+  </data>
   <data name="Accion_CorreoCorregido" xml:space="preserve">
     <value>Correu corregit</value>
   </data>

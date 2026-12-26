@@ -7,6 +7,9 @@
 @code {
     [Parameter] public EventCallback<string> OnAtajo { get; set; }
 
+    // La misma espera que el navegador se da para guardar lo tecleado hasta que llega el foco (atajos-validacion-inbound.js).
+    private static readonly TimeSpan EsperaMaximaDelFoco = TimeSpan.FromSeconds(5);
+
     private IJSObjectReference? _modulo;
     private IJSObjectReference? _suscripcion;
     private DotNetObjectReference<AtajosValidacion>? _referenciaDotNet;
@@ -28,6 +31,19 @@
         {
             await RetirarAsync();
             _referenciaDotNet?.Dispose();
+        }
+    }
+
+    /// <summary>Lleva el foco a un campo de texto, con el cursor detrás de lo escrito.</summary>
+    public async Task EnfocarAlFinalAsync(string id)
+    {
+        // Mover el foco es una comodidad: si el navegador ya no está o no contesta, no debe tumbar la pantalla ni retenerla.
+        try
+        {
+            if (_modulo is { } modulo) await modulo.InvokeVoidAsync("enfocarAlFinal", EsperaMaximaDelFoco, id);
+        }
+        catch (Exception error) when (error is JSException or JSDisconnectedException or TaskCanceledException)
+        {
         }
     }
 

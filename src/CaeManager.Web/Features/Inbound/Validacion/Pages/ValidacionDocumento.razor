@@ -10,8 +10,8 @@
 
 <LimiteDeErrores Pagina="this">
 @* Tarjeta 8 de la maqueta de Inbound, «Validación»: el Gestor CAE del Tenant TCE decide sobre un documento. En la demo
-   mínima (ServicioValidacionInboundConBackend) el documento sale de la cola real, sin páginas y con «Descargar» del
-   original autorizado (ArchivoValidacionInboundEndpoints, demo P6). Solo Validar registra directamente la
+   mínima (ServicioValidacionInboundConBackend) el documento sale de la cola real, sin páginas leídas: VisorDocumentoValidacion
+   enseña el original autorizado, que también se puede descargar por la misma ruta (ArchivoValidacionInboundEndpoints, demo P6). Solo Validar registra directamente la
    transcripción de los certificados de solo conclusión. Los demás documentos admiten Deshacer durante 10 s (B-22). *@
 <PageTitle>@TituloPagina</PageTitle>
 <TituloDePaginaSinPrerender Titulo="@(TituloPagina)" />
@@ -22,8 +22,8 @@
             @if (_doc is not null && _ids.Count > 0)
             {
                 <span class="vd-posicion" aria-live="polite">@TextosValidacion["Posicion", _indice + 1, _ids.Count]</span>
-                <Boton Variante="VarianteBoton.Secundario" Deshabilitado="@(_enviando || AnteriorId is null)" OnClick="IrAnterior">@TextosValidacion["Anterior"]</Boton>
-                <Boton Variante="VarianteBoton.Secundario" Deshabilitado="@(_enviando || SiguienteId is null)" OnClick="IrSiguiente">@TextosValidacion["Siguiente"]</Boton>
+                <Boton Variante="VarianteBoton.Secundario" Deshabilitado="@(_enviando || _recuperandoBorrador || AnteriorId is null)" OnClick="IrAnterior">@TextosValidacion["Anterior"]</Boton>
+                <Boton Variante="VarianteBoton.Secundario" Deshabilitado="@(_enviando || _recuperandoBorrador || SiguienteId is null)" OnClick="IrSiguiente">@TextosValidacion["Siguiente"]</Boton>
             }
         </Acciones>
     </CabeceraPagina>
@@ -71,18 +71,20 @@
         var doc = _doc;
         var totalPorValidar = TotalPorValidar;
         var fechaMala = TextoFechaMala;
-        var ayudaRechazoPorFechas = FechasInvertidas ? "vd-ayuda-fechas" : null;
+        var ayudaRechazo = FechasInvertidas ? "vd-ayuda-fechas"
+            : !FaltaArchivo ? null
+            : MotivoSoloValidar is null ? "vd-sin-validar" : "vd-solo-validar";
         <div class="vd-resumen">
             @* Un solo estado con su motivo, el mismo que la fila de la cola, en lugar de una pastilla por recuento. *@
             <EstadoFila Tono="LogicaValidacionInbound.TonoLectura(Lectura, DatosAfectados)" Correcto="Lectura == ResultadoLectura.Correcto"
                         Texto="@LogicaValidacionInbound.TextoLectura(Lectura, DatosAfectados, TextosValidacion)" Motivo="@MotivoLectura" />
             <span class="vd-mut">@TextosValidacion["PorValidar", totalPorValidar]</span>
             <div class="vd-pendientes">
-                <button @ref="_botonPendientes" type="button" class="vd-pendientes-boton" aria-expanded="@(_selectorAbierto ? "true" : "false")" @onclick="AlternarSelector">@TextosValidacion["Pendientes"]</button>
+                <button @ref="_botonPendientes" type="button" class="vd-pendientes-boton" aria-expanded="@(_selectorAbierto ? "true" : "false")" data-lleva-al-texto="@(!_selectorAbierto)" @onclick="AlternarSelector">@TextosValidacion["Pendientes"]</button>
                 @if (_selectorAbierto)
                 {
                     <div class="vd-pendientes-panel" role="dialog" aria-label="@TextosValidacion["Pendientes"]">
-                        <input class="vd-campo" type="search" placeholder="@TextosValidacion["Buscar"]" aria-label="@TextosValidacion["BuscarPendientes"]" value="@_busquedaPendientes"
+                        <input @ref="_campoBusquedaPendientes" class="vd-campo" type="search" placeholder="@TextosValidacion["Buscar"]" aria-label="@TextosValidacion["BuscarPendientes"]" value="@_busquedaPendientes"
                                @oninput="BuscarPendientes" />
                         <div class="vd-filtros-entidad" role="group" aria-label="@TextosValidacion["EntidadPendientes"]">
                             @foreach (var (clave, etiqueta) in FiltrosEntidad)
@@ -133,8 +135,12 @@
             <section class="vd-visor" aria-label="@TextosValidacion["Documento"]">
                 <div class="vd-visor-barra">
                     <strong class="vd-archivo" title="@doc.NombreArchivo">@doc.NombreArchivo</strong>
-                    <span class="vd-leyenda"><span class="vd-punto vd-punto-ok"></span> @TextosValidacion["Correcto"]</span>
-                    <span class="vd-leyenda"><span class="vd-punto vd-punto-error"></span> @TextosValidacion["ConError"]</span>
+                    @* La leyenda explica las marcas de las páginas leídas; sin páginas no hay marcas. *@
+                    @if (PaginasVisibles.Count > 0)
+                    {
+                        <span class="vd-leyenda"><span class="vd-punto vd-punto-ok"></span> @TextosValidacion["Correcto"]</span>
+                        <span class="vd-leyenda"><span class="vd-punto vd-punto-error"></span> @TextosValidacion["ConError"]</span>
+                    }
                     @foreach (var numero in Enumerable.Range(0, PaginasVisibles.Count))
                     {
                         <button type="button" class="@("vd-chip" + (_pagina == numero ? " vd-chip-activo" : ""))" aria-pressed="@(_pagina == numero ? "true" : "false")"
@@ -142,7 +148,7 @@
                     }
                     @if (!string.IsNullOrEmpty(doc.UrlDescarga))
                     {
-                        <a class="vd-descargar" href="@doc.UrlDescarga" download @onclick="() => Servicio.AnotarDescargaPedidaAsync(doc.Id)">@TextosValidacion["Descargar"]</a>
+                        <a class="vd-descargar" href="@doc.UrlDescarga" download>@TextosValidacion["Descargar"]</a>
                     }
                 </div>
                 @if (_anterior is { } anterior)
@@ -152,7 +158,17 @@
                         <button type="button" class="vd-enlace" @onclick="VolverAlActual">@TextosValidacion["VolverAlActual"]</button>
                     </div>
                 }
-                @if (PaginasVisibles.Count == 0)
+                @if (_anterior is null && doc.Paginas.Count == 0 && !string.IsNullOrEmpty(doc.UrlDescarga))
+                {
+                    @* Con clave propia: otro documento es otro visor, y también si el original puede haber cambiado (_conflictos).
+                       Ningún otro cambio de la pantalla lo vuelve a crear. *@
+                    var clavesVisor = new ClavesDeHermanos();
+                    var visorPintado = _conflictos;
+                    <VisorDocumentoValidacion @key="clavesVisor.De((doc.UrlDescarga, _conflictos))" Url="@doc.UrlDescarga" TipoDocumento="@doc.Requerimiento"
+                                              EsCertificado="@doc.SoloConclusionAptitud" AlPasar="_alPasar" OnVolverADecision="EnfocarDecisionAsync"
+                                              OnEntregado="huella => AnotarLoQueEnsenaElVisorAsync(doc.Id, visorPintado, huella)" />
+                }
+                else if (PaginasVisibles.Count == 0)
                 {
                     <p class="vd-mut vd-sin-paginas">@(string.IsNullOrEmpty(doc.UrlDescarga) ? TextosValidacion["SinPaginasNiDescarga"] : TextosValidacion["SinPaginasConDescarga"])</p>
                 }
@@ -163,8 +179,13 @@
                         <img src="@pagina.UrlImagen" alt="@pagina.Alt" />
                         @foreach (var caja in pagina.Cajas.Where(c => c.Resultado != ResultadoLectura.SinDetectar))
                         {
-                            <span class="@($"vd-caja vd-caja-{LogicaValidacionInbound.ClaseResultado(caja.Resultado)}")" title="@caja.Nota"
-                                  style="@EstiloCaja(caja)"></span>
+                            var campo = NombreCampo(caja);
+                            var estadoCampo = LogicaValidacionInbound.TextoIa(caja.Resultado, TextosValidacion);
+                            @* El nombre va escrito en la marca y el estado, en el trazo (discontinuo si hay error) y en su nombre
+                               accesible: el color solo no distingue bien de mal. *@
+                            <span class="@($"vd-caja vd-caja-{LogicaValidacionInbound.ClaseResultado(caja.Resultado)}")" role="img"
+                                  aria-label="@($"{campo}: {estadoCampo}")" title="@(string.IsNullOrWhiteSpace(caja.Nota) ? campo : $"{campo}: {caja.Nota}")"
+                                  style="@EstiloCaja(caja)"><span class="@ClaseNombreCaja(caja)" aria-hidden="true">@campo</span></span>
                         }
                     </div>
                 }
@@ -199,20 +220,22 @@
                     }
                 </div>
 
-                @foreach (var dato in doc.DatosAVerificar)
-                {
-                    <article class="@($"vd-dato vd-dato-{LogicaValidacionInbound.ClaseResultado(dato.Resultado)}")">
-                        <header><strong>@dato.Etiqueta</strong> <span class="@($"vd-estado vd-estado-{LogicaValidacionInbound.ClaseResultado(dato.Resultado)}")">@TextoIa(dato.Resultado)</span></header>
-                        <dl class="vd-comparacion">
-                            <div><dt>@TextosValidacion["Ficha"]</dt><dd>@dato.ValorFicha</dd></div>
-                            <div><dt>@TextosValidacion["Documento"]</dt><dd>@(dato.ValorDocumento ?? TextosValidacion["NoDetectado"].Value)</dd></div>
-                        </dl>
-                        @if (dato.Resultado == ResultadoLectura.SinDetectar && !string.IsNullOrWhiteSpace(dato.Nota))
-                        {
-                            <p class="vd-mut">@dato.Nota</p>
-                        }
-                    </article>
-                }
+                <div class="vd-tarjetas">
+                    @foreach (var dato in doc.DatosAVerificar)
+                    {
+                        <article class="@($"vd-dato vd-dato-{LogicaValidacionInbound.ClaseResultado(dato.Resultado)}")">
+                            <header><strong>@dato.Etiqueta</strong> <span class="@($"vd-estado vd-estado-{LogicaValidacionInbound.ClaseResultado(dato.Resultado)}")">@TextoIa(dato.Resultado)</span></header>
+                            <dl class="vd-comparacion">
+                                <div><dt>@TextosValidacion["Ficha"]</dt><dd>@dato.ValorFicha</dd></div>
+                                <div><dt>@TextosValidacion["Documento"]</dt><dd>@(dato.ValorDocumento ?? TextosValidacion["NoDetectado"].Value)</dd></div>
+                            </dl>
+                            @if (dato.Resultado == ResultadoLectura.SinDetectar && !string.IsNullOrWhiteSpace(dato.Nota))
+                            {
+                                <p class="vd-mut">@dato.Nota</p>
+                            }
+                        </article>
+                    }
+                </div>
 
                 @if (doc.Chequeos.Count > 0)
                 {
@@ -230,7 +253,9 @@
                     </ul>
                 }
 
-                <details class="vd-historial" open="@_historialAbierto" @ontoggle="() => _historialAbierto = !_historialAbierto">
+                @* Lo abre y lo cierra el navegador. Guardar aquí si está abierto lo haría saltar sin parar: crear un <details> ya
+                   abierto también emite toggle. *@
+                <details class="vd-historial">
                     <summary>@(doc.Anteriores is { } leidas ? TextosValidacion["Historial", leidas.Count] : TextosValidacion["HistorialSinRecuento"])</summary>
                     @if (doc.Anteriores is null)
                     {
@@ -263,7 +288,7 @@
                 </details>
             </section>
 
-            <aside class="vd-lateral" aria-label="@TextosValidacion["Veredicto"]">
+            <aside @ref="_decision" class="vd-lateral" tabindex="-1" aria-label="@TextosValidacion["Veredicto"]">
                 @if (doc.Propio)
                 {
                     @* D-12: Validar queda deshabilitado para quien subió la versión. *@
@@ -278,16 +303,11 @@
                     </div>
                 }
 
-                <section class="vd-bloque">
-                    <h3 class="vd-h3">@TextosValidacion["EmpresaContratista"]</h3>
-                    <p class="vd-valor">@doc.EmpresaContratista <span class="vd-mut">@TextoProcedencia(doc.RolEmpresaContratista)</span></p>
-                    <p class="vd-mut">@TextosValidacion["EtiquetaCif"] @doc.CifEmpresaContratista</p>
-                </section>
-
+                @* Las fechas van primero: con el nombre y el DNI, son lo que se compara con el documento. *@
                 <section class="vd-bloque" tabindex="0" aria-labelledby="vd-fechas"
                          aria-describedby="@(fechaMala is null ? "vd-fechas-original vd-ayuda-fechas" : "vd-fechas-original vd-ayuda-fechas vd-fecha-mala")">
                     <h3 class="vd-h3" id="vd-fechas">@TextosValidacion["Fechas"]</h3>
-                    <dl class="vd-contexto" id="vd-fechas-original">
+                    <dl class="vd-contexto vd-contexto-fechas" id="vd-fechas-original">
                         <div><dt>@TextosValidacion["Emision"]</dt><dd>@LogicaValidacionInbound.TextoFecha(doc.Emision)</dd></div>
                         <div>
                             <dt>@TextosValidacion["Vencimiento"]</dt>
@@ -303,6 +323,12 @@
                     {
                         <p class="vd-error" id="vd-fecha-mala" role="alert">@fechaMala</p>
                     }
+                </section>
+
+                <section class="vd-bloque">
+                    <h3 class="vd-h3">@TextosValidacion["EmpresaContratista"]</h3>
+                    <p class="vd-valor">@doc.EmpresaContratista <span class="vd-mut">@TextoProcedencia(doc.RolEmpresaContratista)</span></p>
+                    <p class="vd-mut">@TextosValidacion["EtiquetaCif"] @doc.CifEmpresaContratista</p>
                 </section>
 
                 <section class="vd-bloque">
@@ -332,20 +358,24 @@
                 @if (doc.SoloConclusionAptitud && !_resuelto)
                 {
                     <section class="vd-bloque">
-                        <label class="vd-etiqueta" for="vd-conclusion">@TextosValidacion["ConclusionCertificado"]</label>
                         @{
-                            // La versión con la que se pinta este selector viaja con cada elección. Si cambia el archivo descargado,
-                            // el selector es otro: una elección que venía de camino llega con la versión anterior y se rechaza.
+                            // La versión con la que se pintan estas opciones viaja con cada elección. Si cambia el archivo descargado,
+                            // son otras: una elección que venía de camino llega con la versión anterior y se rechaza.
                             var descargada = _huellaDescargada;
                             var claves = new ClavesDeHermanos();
                         }
-                        <select @key="claves.De((doc.Id, descargada, _eleccionesRechazadas))" id="vd-conclusion" class="vd-campo" value="@(_conclusion?.ToString() ?? string.Empty)"
-                                @onchange="e => ElegirConclusionAsync(e.Value?.ToString(), doc.Id, descargada)" disabled="@(!PuedeIniciarValidacion || descargada is null)" autocomplete="off">
-                            <option value="">@(PuedeIniciarValidacion ? TextosValidacion["AptitudConConclusion"].Value : "—")</option>
-                            <option value="@ConclusionAptitud.Apto">@TextosValidacion["Apto"]</option>
-                            <option value="@ConclusionAptitud.AptoConRestricciones">@TextosValidacion["AptoConRestricciones"]</option>
-                            <option value="@ConclusionAptitud.NoApto">@TextosValidacion["NoApto"]</option>
-                        </select>
+                        <fieldset @key="claves.De((doc.Id, descargada, _eleccionesRechazadas))" id="vd-conclusion" class="vd-conclusiones"
+                                  disabled="@(!PuedeIniciarValidacion || descargada is null)">
+                            <legend class="vd-etiqueta">@TextosValidacion["ConclusionCertificado"]</legend>
+                            @foreach (var opcion in Enum.GetValues<ConclusionAptitud>())
+                            {
+                                <label class="vd-destino">
+                                    <input type="radio" name="vd-conclusion" value="@opcion" checked="@(_conclusion == opcion)" autocomplete="off"
+                                           @onchange="() => ElegirConclusionAsync(opcion.ToString(), doc.Id, descargada)" />
+                                    <span>@TextosValidacion[opcion.ToString()]</span>
+                                </label>
+                            }
+                        </fieldset>
                         <p class="vd-mut">@TextosValidacion["AyudaTranscripcion"]</p>
                     </section>
                 }
@@ -354,12 +384,16 @@
                 {
                     <section class="vd-bloque vd-formulario" aria-label="@TextosValidacion["MotivoRechazo"]">
                         <h3 class="vd-h3">@TextosValidacion["MotivoRechazo"]</h3>
-                        <select class="vd-campo" aria-label="@TextosValidacion["MotivoRechazo"]" value="@_motivo" @onchange="e => _motivo = e.Value?.ToString() ?? string.Empty">
-                            @foreach (var (motivo, etiqueta) in MotivosRechazo)
+                        <div class="vd-motivos" role="group" aria-label="@TextosValidacion["MotivoRechazo"]">
+                            @for (var indice = 0; indice < MotivosRechazo.Length; indice++)
                             {
-                                <option value="@motivo" selected="@(motivo == _motivo)">@TextosValidacion[etiqueta]</option>
+                                var (motivo, etiqueta) = MotivosRechazo[indice];
+                                <button type="button" class="vd-motivo" data-motivo="@motivo" aria-pressed="@(motivo == _motivo ? "true" : "false")"
+                                        aria-keyshortcuts="@(indice + 1)" data-lleva-al-texto disabled="@(!PuedeRechazarOMarcarIncompleto)" @onclick="() => ElegirMotivoAsync(motivo)">
+                                    <kbd aria-hidden="true">@(indice + 1)</kbd> @TextosValidacion[etiqueta]
+                                </button>
                             }
-                        </select>
+                        </div>
                         <label class="vd-etiqueta" for="vd-explicacion-rechazo">@TextosValidacion["QueCorregir"]</label>
                         <textarea id="vd-explicacion-rechazo" class="vd-campo vd-area" rows="3" maxlength="@ServicioValidacionInboundConBackend.LongitudMaximaExplicacion" value="@_explicacion" @oninput="e => _explicacion = e.Value?.ToString() ?? string.Empty"></textarea>
                     </section>
@@ -404,7 +438,7 @@
                         </div>
                         <Boton Variante="VarianteBoton.Secundario" Href="/inbound/validacion">@TextosValidacion["VolverACola"]</Boton>
                     }
-                    else
+                    else if (MotivoSinValidar is null)
                     {
                         <p class="@($"vd-ayuda vd-ayuda-{ClaseAyuda}")">@TextoAyuda</p>
                     }
@@ -425,12 +459,24 @@
                         </div>
                     }
 
+                    @* La espera la anuncia el visor. Los botones deshabilitados no reciben el foco: aquí se dice que ya se puede decidir. *@
+                    <span class="vd-solo-lectores" role="status">@(doc.SoloConclusionAptitud || _huellaVista is null ? null : TextosValidacion["ArchivoRecibido"].Value)</span>
                     <div class="vd-botones">
-                        <Boton Variante="VarianteBoton.Primario" Deshabilitado="@(!PuedeValidar)" OnClick="ValidarPulsado">@TextosValidacion["Validar"]</Boton>
-                        <Boton Variante="@(Lectura == ResultadoLectura.ConError ? VarianteBoton.Destructivo : VarianteBoton.Secundario)" Deshabilitado="@(!PuedeRechazarOMarcarIncompleto)"
-                               aria-describedby="@(doc.SoloConclusionAptitud ? "vd-rechazo-no-disponible" : ayudaRechazoPorFechas)" OnClick="RechazarPulsado">@TextosValidacion["Rechazar"]</Boton>
+                        @* La barra se queda fija al desplazarse: el motivo de un botón que no se puede pulsar va dentro, a la vista. *@
+                        @if (MotivoSinValidar is { } sinValidar)
+                        {
+                            <p id="vd-sin-validar" class="@($"vd-ayuda vd-ayuda-{ClaseAyuda} vd-motivo-botones")">@sinValidar</p>
+                        }
+                        @if (MotivoSoloValidar is { } soloValidar)
+                        {
+                            <p id="vd-solo-validar" class="vd-ayuda vd-motivo-botones">@soloValidar</p>
+                        }
+                        <Boton Variante="VarianteBoton.Primario" Deshabilitado="@(!PuedeValidar)"
+                               aria-describedby="@(MotivoSinValidar is null ? null : "vd-sin-validar")" OnClick="ValidarPulsado">@TextosValidacion["ValidarDocumento"]</Boton>
+                        <Boton Variante="@(Lectura == ResultadoLectura.ConError ? VarianteBoton.Destructivo : VarianteBoton.Secundario)" Deshabilitado="@(!PuedeRechazarOMarcarIncompleto || (_modo == ModoVeredicto.Rechazando && _motivo.Length == 0))"
+                               aria-describedby="@(doc.SoloConclusionAptitud ? "vd-rechazo-no-disponible" : ayudaRechazo)" OnClick="RechazarPulsado">@TextosValidacion["RechazarDocumento"]</Boton>
                         <Boton Variante="VarianteBoton.Secundario" Deshabilitado="@(!PuedeRechazarOMarcarIncompleto)"
-                               aria-describedby="@(doc.SoloConclusionAptitud ? "vd-incompleto-no-disponible" : ayudaRechazoPorFechas)" OnClick="IncompletoPulsado">@TextosValidacion["MarcarIncompleto"]</Boton>
+                               aria-describedby="@(doc.SoloConclusionAptitud ? "vd-incompleto-no-disponible" : ayudaRechazo)" OnClick="IncompletoPulsado">@TextosValidacion["MarcarIncompleto"]</Boton>
                         @if (_modo != ModoVeredicto.Ninguno)
                         {
                             <Boton Variante="VarianteBoton.Fantasma" OnClick="CancelarModo">@TextosValidacion["Cancelar"]</Boton>
@@ -450,7 +496,7 @@
                         }
                         else
                         {
-                            <p><b>@TextosValidacion["Rechazar"]</b>@TextosValidacion["CuandoRechazar"]</p>
+                            <p><b>@TextosValidacion["RechazarDocumento"]</b>@TextosValidacion["CuandoRechazar"]</p>
                             <p><b>@TextosValidacion["MarcarIncompleto"]</b>@TextosValidacion["CuandoMarcarIncompleto"]</p>
                         }
                     </div>
@@ -472,21 +518,27 @@
     }
 </div>
 
-<AtajosValidacion OnAtajo="ManejarAtajoAsync" />
+<AtajosValidacion @ref="_atajos" OnAtajo="ManejarAtajoAsync" />
+
+@if (_trasDescartar is not null)
+{
+    <ConfirmarDescartarCambios AlSeguir="SeguirEditando" AlDescartar="DescartarTexto" />
+}
 
 @* El aviso común de salida, para la explicación de Rechazar y de Marcar incompleto. *@
-<AvisoCambiosSinGuardar HayCambios="() => HayBorradorQuePerder" AlDescartar="CancelarModo" />
+<AvisoCambiosSinGuardar HayCambios="() => HayBorradorQuePerder" AlDescartar="DescartarAlSalir" />
 
 <DialogoConfirmacion @bind-Visible="_confirmandoValidar" Titulo="@TituloConfirmacion"
                      Mensaje="@(_doc is { SoloConclusionAptitud: true } ? TextosValidacion["AyudaTranscripcion"] : TextosValidacion["RevisarLectura"])"
-                     TextoBotonConfirmar="@TextosValidacion["Validar"]" VarianteConfirmar="VarianteBoton.Primario" EnProgreso="_enviando" OnConfirmar="ConfirmarValidarAsync">
+                     TextoBotonConfirmar="@TextosValidacion["ValidarDocumento"]" VarianteConfirmar="VarianteBoton.Primario" EnProgreso="_enviando" OnConfirmar="ConfirmarValidarAsync"
+                     FocoInicial="@(_doc is { SoloConclusionAptitud: true } ? FocoInicialDialogo.Descartar : FocoInicialDialogo.Confirmar)">
     <ul class="vd-confirma-lista">
         @foreach (var (etiqueta, nota, resultado) in Problemas)
         {
             <li class="@($"vd-chequeo vd-chequeo-{LogicaValidacionInbound.ClaseResultado(resultado)}")"><strong>@etiqueta</strong> · @nota</li>
         }
     </ul>
-    <p class="vd-mut">@TextosValidacion["ConfirmarValidacion"]</p>
+    <p class="vd-mut">@TextosValidacion[_doc is { SoloConclusionAptitud: true } ? "AyudaConfirmarCertificado" : "AyudaConfirmarValidar"]</p>
 </DialogoConfirmacion>
 
 <Modal @bind-Visible="_ayudaAtajos" Titulo="@TextosValidacion["AtajosTeclado"]">
@@ -497,12 +549,14 @@
             @if (_doc is not { SoloConclusionAptitud: true } && !FechasInvertidas)
             {
                 <dt><kbd>R</kbd></dt><dd>@TextosValidacion["AtajoRechazar"]</dd>
+                <dt><kbd>1</kbd>–<kbd>@MotivosRechazo.Length</kbd></dt><dd>@TextosValidacion["AtajoMotivo"]</dd>
                 <dt><kbd>I</kbd></dt><dd>@TextosValidacion["AtajoIncompleto"]</dd>
             }
             <dt><kbd>J</kbd> <kbd>K</kbd></dt><dd>@TextosValidacion["AtajoNavegar"]</dd>
             <dt><kbd>?</kbd></dt><dd>@TextosValidacion["AtajoAyuda"]</dd>
             <dt><kbd>Esc</kbd></dt><dd>@TextosValidacion["AtajoCancelar"]</dd>
         </dl>
+        <p class="vd-mut vd-atajos-visor">@TextosValidacion["VisorAtajos"]</p>
     </ChildContent>
 </Modal>
 </LimiteDeErrores>

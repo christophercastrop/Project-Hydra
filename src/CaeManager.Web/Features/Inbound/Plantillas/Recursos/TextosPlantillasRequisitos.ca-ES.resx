@@ -84,6 +84,9 @@
   <data name="UsadaEn" xml:space="preserve">
     <value>Usada en {0} contractes d&apos;accés</value>
   </data>
+  <data name="UsadaEnUno" xml:space="preserve">
+    <value>Usada en {0} contracte d&apos;accés</value>
+  </data>
   <data name="UsadaSinDato" xml:space="preserve">
     <value>Contractes d&apos;accés que la fan servir: sense dada</value>
   </data>
@@ -137,6 +140,9 @@
   </data>
   <data name="BotonAnadir" xml:space="preserve">
     <value>Afegeix</value>
+  </data>
+  <data name="BotonAnadirRequisito" xml:space="preserve">
+    <value>Afegeix requisit</value>
   </data>
   <data name="BotonEditar" xml:space="preserve">
     <value>Edita</value>
@@ -214,7 +220,10 @@
     <value>Tria a què s&apos;aplica la plantilla.</value>
   </data>
   <data name="AltaSinReferencias" xml:space="preserve">
-    <value>No queda res per triar en aquest nivell: tot el que veus ja té la seva plantilla.</value>
+    <value>Totes les opcions d&apos;aquest nivell ja tenen plantilla.</value>
+  </data>
+  <data name="AltaNivelSinOpciones" xml:space="preserve">
+    <value>Encara no hi ha cap opció per triar en aquest nivell.</value>
   </data>
   <data name="RequisitosTitulo" xml:space="preserve">
     <value>Requisits</value>
@@ -306,8 +315,17 @@
   <data name="ToleranciaSin" xml:space="preserve">
     <value>Sense tolerància</value>
   </data>
+  <data name="ToleranciaUnDia" xml:space="preserve">
+    <value>1 dia</value>
+  </data>
+  <data name="ToleranciaUnDiaRotulada" xml:space="preserve">
+    <value>Tolerància: 1 dia</value>
+  </data>
   <data name="ToleranciaDias" xml:space="preserve">
     <value>{0} dies</value>
+  </data>
+  <data name="ToleranciaDiasRotulada" xml:space="preserve">
+    <value>Tolerància: {0} dies</value>
   </data>
   <data name="ToleranciaNoVence" xml:space="preserve">
     <value>No venç</value>
