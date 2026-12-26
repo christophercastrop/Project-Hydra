@@ -27,6 +27,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Npgsql;
 using Xunit;
 
 namespace CaeManager.IntegrationTests.Inbound.AccesoFisico;
@@ -309,6 +310,65 @@ public class BitacoraIngresosBajoRuntimeTests : IAsyncLifetime
             "la Asignación de Cartera permite contar los ingresos, pero no leer la razón social de esta Empresa");
         observador.Lecturas.Should().HaveCount(3);
         observador.Lecturas.Should().OnlyContain(n => n <= 513, "cada lote admite 512 filas y la lectura de fin");
+    }
+
+    [Fact]
+    public async Task El_emparejado_busca_por_Trabajador_en_el_indice_y_no_recorre_los_movimientos_del_Centro()
+    {
+        await using (var altas = Contexto(_tceX.Id, _usuarioX))
+        {
+            for (var i = 0; i < 200; i++)
+            {
+                var trabajador = Guid.NewGuid();
+                var credencial = CredencialAcceso.Emitir(
+                    new CredencialAcceso.Sujeto(_tecT.Id, trabajador, "Ana Pérez", "12345678Z"), _usuarioX, DateTime.UtcNow, serieAnterior: null);
+                altas.CredencialesAcceso.Add(credencial);
+                for (var dia = 0; dia < 5; dia++)
+                    altas.RegistrosAcceso.Add(RegistroAcceso.Registrar(
+                        TipoRegistroAcceso.Entrada, MedioRegistroAcceso.PorteriaWeb, _a.Sitio,
+                        new RegistroAcceso.Sujeto(credencial.Id, _tecT.Id, trabajador, "Ana Pérez"),
+                        VeredictoRegistroAcceso.Autorizado, A(8).AddDays(dia).AddSeconds(i), DateTime.UtcNow, _usuarioX, null, Guid.NewGuid()));
+            }
+
+            await altas.SaveChangesAsync();
+        }
+
+        await using (var propietario = Contexto(_tceX.Id))
+            await propietario.Database.ExecuteSqlRawAsync("ANALYZE public.\"RegistrosAcceso\"");
+
+        var planes = new PlanesDelEmparejado();
+        await using var contexto = Contexto(_tceX.Id, _usuarioX, planes);
+        var bitacora = await new ObtenerBitacoraIngresosQueryHandler(contexto, contexto, contexto, contexto, new AlcanceDatosServiceFalso(),
+                new AutorizacionInboundQuePermite(), new CurrentUserServiceFalso(_usuarioX, papel: PapelActivo.TenantDeOrigen))
+            .Handle(new ObtenerBitacoraIngresosQuery(Desde: Dia, Hasta: Dia.AddDays(4)), CancellationToken.None);
+
+        bitacora.Ingresos.TotalElementos.Should().Be(1000);
+        planes.Planes.Should().HaveCount(2, "la página y el recuento de entradas sin salida emparejan");
+        planes.Planes.Should().OnlyContain(p => p.Contains("IX_RegistrosAcceso_CronologiaPorTrabajador", StringComparison.Ordinal));
+    }
+
+    /// <summary>El plan, con la misma conexión y los mismos parámetros, de cada sentencia que empareja entradas y salidas.</summary>
+    private sealed class PlanesDelEmparejado : DbCommandInterceptor
+    {
+        public List<string> Planes { get; } = [];
+
+        public override async ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            // Solo el emparejado desempata por la hora corregida.
+            if (!command.CommandText.Contains("HoraCorregida", StringComparison.Ordinal))
+                return result;
+            await using var explicar = new NpgsqlCommand(
+                "EXPLAIN " + command.CommandText, (NpgsqlConnection)command.Connection!, (NpgsqlTransaction?)command.Transaction);
+            foreach (NpgsqlParameter parametro in command.Parameters)
+                explicar.Parameters.Add(parametro.Clone());
+            var plan = new StringBuilder();
+            await using var lector = await explicar.ExecuteReaderAsync(cancellationToken);
+            while (await lector.ReadAsync(cancellationToken))
+                plan.AppendLine(lector.GetString(0));
+            Planes.Add(plan.ToString());
+            return result;
+        }
     }
 
     private sealed class LecturasDeIngresos : DbCommandInterceptor

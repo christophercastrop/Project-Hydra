@@ -8459,6 +8459,9 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
 
                     b.HasIndex("TenantId", "ParticipacionContratoAccesoId", "ContratoAccesoId", "EmpresaContratistaId");
 
+                    b.HasIndex("TenantId", "CentroId", "TenantOrigenId", "TrabajadorOrigenId", "OcurridoEnUtc")
+                        .HasDatabaseName("IX_RegistrosAcceso_CronologiaPorTrabajador");
+
                     b.ToTable("RegistrosAcceso", null, t =>
                         {
                             t.HasCheckConstraint("CK_RegistrosAcceso_ConParticipacion", "\"ParticipacionContratoAccesoId\" IS NOT NULL");
@@ -12218,8 +12221,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     b.Property<DateTime>("CreadoEnUtc")
                         .HasColumnType("timestamp with time zone");
 
-                    b.Property<Guid?>("DocumentoRespaldoId")
-                        .IsRequired()
+                    b.Property<Guid>("DocumentoRespaldoId")
                         .HasColumnType("uuid");
 
                     b.Property<DateTime?>("EliminadoEnUtc")
@@ -13063,6 +13065,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         .HasColumnType("character varying(1000)");
 
                     b.Property<string>("Estado")
+                        .IsConcurrencyToken()
                         .IsRequired()
                         .HasColumnType("text");
 
@@ -13070,9 +13073,11 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<DateTime?>("IniciadoEnUtc")
+                        .IsConcurrencyToken()
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<int>("Intentos")
+                        .IsConcurrencyToken()
                         .HasColumnType("integer");
 
                     b.Property<string>("PayloadCrudo")
