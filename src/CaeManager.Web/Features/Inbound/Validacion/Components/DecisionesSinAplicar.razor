@@ -19,7 +19,7 @@ else if (_leidas is { Veredictos.Count: > 0 } leidas)
 {
     <section class="dsa" aria-labelledby="dsa-titulo">
         <h2 id="dsa-titulo" class="dsa-titulo">@(leidas.Total == 1 ? TextosValidacion["SinAplicarTituloUna"] : TextosValidacion["SinAplicarTitulo", leidas.Total])</h2>
-        <p class="dsa-detalle">
+        <p class="dsa-detalle" role="status">
             @TextosValidacion["SinAplicarDetalle"]
             @if (leidas.Total > leidas.Veredictos.Count)
             {

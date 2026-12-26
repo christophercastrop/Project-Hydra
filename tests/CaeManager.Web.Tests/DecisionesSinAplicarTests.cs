@@ -83,6 +83,38 @@ public partial class ValidacionInboundConBackendTests
         cut.WaitForAssertion(() => cut.FindAll("[data-decision]").Should().HaveCount(2 * ObtenerVeredictosSinAplicarInboundQuery.Tramo - 1));
     }
 
+    [Fact]
+    public void Si_falla_al_pedir_mas_decisiones_reintentar_trae_tambien_las_nuevas()
+    {
+        _mediador.SinAplicar.AddRange(Enumerable.Range(0, ObtenerVeredictosSinAplicarInboundQuery.Tramo + 1).Select(_ => SinAplicar()));
+        var cut = Render<DocumentosPorValidar>();
+        _mediador.FalloSinAplicar = new IOException("La base no responde.");
+        VerMas(cut).Single().Click();
+        cut.WaitForAssertion(() => cut.Find(".dsa").TextContent.Should().Contain("No se han podido leer"));
+        _mediador.FalloSinAplicar = null;
+
+        cut.Find(".dsa button").Click();
+
+        cut.WaitForAssertion(() => cut.FindAll("[data-decision]").Should().HaveCount(ObtenerVeredictosSinAplicarInboundQuery.Tramo + 1));
+    }
+
+    [Fact]
+    public void Al_llegar_al_tope_no_se_piden_mas_decisiones_y_se_dice_cuantas_se_ven()
+    {
+        _mediador.SinAplicar.Add(SinAplicar());
+        _mediador.TotalSinAplicar = 501;
+        var cut = Render<DocumentosPorValidar>();
+
+        for (var tramo = 1; tramo < ObtenerVeredictosSinAplicarInboundQuery.MaximoTramos; tramo++)
+        {
+            VerMas(cut).Single().Click();
+            cut.WaitForAssertion(() => _mediador.LecturasSinAplicar.Should().Be(tramo + 1));
+        }
+
+        cut.WaitForAssertion(() => VerMas(cut).Should().BeEmpty());
+        cut.Find(".dsa [role=status]").TextContent.Should().Contain("Se muestran las 1 más antiguas.");
+    }
+
     private static IEnumerable<AngleSharp.Dom.IElement> VerMas(IRenderedComponent<DocumentosPorValidar> cut) =>
         cut.FindAll(".dsa button").Where(b => b.TextContent.Trim() == "Ver más decisiones");
 
