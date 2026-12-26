@@ -29,12 +29,12 @@ internal static class EvaluadorExpedienteDePrueba
         ITrabajadoresQueryContext trabajadores,
         IConfiguracionQueryContext configuracion,
         IVisitaRepository repositorio,
-        IAsignacionesQueryContext? asignaciones = null) =>
+        IAsignacionesQueryContext? asignaciones = null, TimeProvider? reloj = null) =>
         new(
             visitas, centros, documentos, trabajadores,
             new EvaluacionDeAccesoPorCentroService(
                 centros, tipos, trabajadores, asignaciones ?? new AsignacionesQueryContextFalso(), documentos,
                 new AlcanceDatosServiceFalso()),
             configuracion, repositorio, new UnitOfWorkFalso(),
-            NullLogger<EvaluadorExpedienteVisitaService>.Instance);
+            NullLogger<EvaluadorExpedienteVisitaService>.Instance, reloj);
 }

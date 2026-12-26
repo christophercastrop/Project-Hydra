@@ -753,6 +753,16 @@ public partial class Usuarios : CaeManager.Web.Components.PaginaIntegrableConfig
         _rol = valor;
         _errorRol = null;
 
+        // En el alta, cartera y coordinador se eligen para el rol que se ve: al cambiarlo se empieza de cero.
+        // Al editar no, porque el coordinador es el que ya tiene la cuenta.
+        if (_editandoId is null)
+        {
+            _empresasAsignables = [];
+            _empresasCartera.Clear();
+            _coordinadoresDisponibles = [];
+            _coordinadorUsuarioId = string.Empty;
+        }
+
         if (_rol == Roles.GestorCae)
         {
             await CargarCoordinadoresAsync();
@@ -780,6 +790,7 @@ public partial class Usuarios : CaeManager.Web.Components.PaginaIntegrableConfig
         {
             // Sin la lista el alta sigue siendo válida sin cartera, que se puede
             // asignar después: no se bloquea el formulario entero por esto.
+            if (version != _versionApertura) return;
             _empresasAsignables = [];
             ToastService.Mostrar(TextosUsuarios["CarteraAltaErrorCarga"], TonoToast.Error);
         }
@@ -801,11 +812,13 @@ public partial class Usuarios : CaeManager.Web.Components.PaginaIntegrableConfig
 
     private async Task CargarCoordinadoresAsync()
     {
+        var version = _versionApertura;
         var token = _ciclo.Token;
 
         try
         {
             var coordinadores = await ObtenerVisiblesEnRolAsync(Roles.CoordinadorCae, token);
+            if (version != _versionApertura) return;
             _coordinadoresDisponibles = coordinadores
                 .Select(u => new CoordinadorDto(u.Id, u.NombreCompleto, u.Email ?? string.Empty))
                 .ToList();
@@ -819,6 +832,7 @@ public partial class Usuarios : CaeManager.Web.Components.PaginaIntegrableConfig
             // El desplegable se queda sin opciones, pero "Sin asignar por
             // ahora" sigue siendo una respuesta válida y el alta puede
             // completarse: no se bloquea el formulario entero por esto.
+            if (version != _versionApertura) return;
             _coordinadoresDisponibles = [];
             ToastService.Mostrar(
                 "No pudimos cargar los Coordinadores CAE. Puedes guardar sin asignar ninguno y hacerlo después.",
@@ -1206,11 +1220,14 @@ public partial class Usuarios : CaeManager.Web.Components.PaginaIntegrableConfig
             _email,
             _nombreCompleto,
             _rol,
-            Guid.TryParse(_coordinadorUsuarioId, out var coordId) ? coordId : null,
+            // Coordinador y cartera: solo lo elegido que sigue en la lista que se ve.
+            Guid.TryParse(_coordinadorUsuarioId, out var coordId) && _coordinadoresDisponibles.Any(c => c.Id == coordId) ? coordId : null,
             _clienteEncontrado?.Id,
             _permisoConsultarAccesoDocumentosSensibles,
             // Marcadas y luego cambiado el rol: no se envían, la cartera es solo de Gestor CAE.
-            _rol == Roles.GestorCae ? _empresasCartera.ToList() : null));
+            _rol == Roles.GestorCae
+                ? _empresasAsignables.Select(e => e.TenantId).Where(_empresasCartera.Contains).ToList()
+                : null));
         if (resultado.EsFallido)
         {
             _mensajeErrorFormulario = resultado.Error.Mensaje;

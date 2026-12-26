@@ -267,7 +267,12 @@ public partial class CaeManagerDbContext(
     public DbSet<Trabajador> Trabajadores => Set<Trabajador>();
     IQueryable<Trabajador> ITrabajadoresQueryContext.Trabajadores => Trabajadores;
     public DbSet<DeteccionTrabajador> DeteccionesTrabajador => Set<DeteccionTrabajador>();
-    IQueryable<DeteccionTrabajador> ITrabajadoresQueryContext.DeteccionesTrabajador => DeteccionesTrabajador;
+    IQueryable<DeteccionTrabajador> ITrabajadoresQueryContext.DeteccionesTrabajador => DeteccionesDeDocumentosOperativos;
+    internal IQueryable<DeteccionTrabajador> DeteccionesDeDocumentosOperativos =>
+        from deteccion in DeteccionesTrabajador
+        join documento in Documentos.Operativos() on deteccion.DocumentoId equals documento.Id
+        where documento.EmpresaId == deteccion.EmpresaId
+        select deteccion;
     public DbSet<TipoDocumento> TiposDocumento => Set<TipoDocumento>();
     IQueryable<TipoDocumento> ITiposDocumentoQueryContext.TiposDocumento => TiposDocumento;
     public DbSet<TipoDocumentoCentro> TiposDocumentoCentros => Set<TipoDocumentoCentro>();

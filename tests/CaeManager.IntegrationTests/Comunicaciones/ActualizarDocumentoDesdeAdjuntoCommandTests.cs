@@ -2,6 +2,7 @@ using System.Text;
 using CaeManager.Application.Common;
 using CaeManager.Application.Comunicaciones;
 using CaeManager.Application.Comunicaciones.Commands.ActualizarDocumentoDesdeAdjunto;
+using CaeManager.Application.Comunicaciones.Queries.ObtenerDocumentosARenovarDesdeAdjunto;
 using CaeManager.Application.Documentos.Commands.CrearDocumento;
 using CaeManager.Application.Documentos.Commands.RenovarDocumento;
 using CaeManager.Application.Documentos.Eventos;
@@ -116,6 +117,44 @@ public class ActualizarDocumentoDesdeAdjuntoCommandTests : IAsyncLifetime
         mediatorFalso.Publicados.Should().ContainSingle()
             .Which.Should().BeEquivalentTo(new DocumentoActualizadoEvent(conversacionId, documentoRenovadoId));
         contexto.ChangeTracker.Entries<AdjuntoMensaje>().Single(e => e.Entity.Id == adjuntoId).Entity.DocumentoId.Should().Be(documentoRenovadoId);
+    }
+
+    /// <summary>
+    /// D6 contra PostgreSQL: con dos vigentes no guarda nada y las opciones son esas dos; con la elegida, renueva esa. El tercer
+    /// Documento, vencido, ni se ofrece ni cuenta para la ambigüedad.
+    /// </summary>
+    [Fact]
+    public async Task Con_dos_documentos_vigentes_ofrece_los_dos_y_renueva_el_elegido()
+    {
+        var (contexto, adjuntoId, _, trabajadorId, tipoDocumentoId) = await SembrarEscenarioAsync();
+        await using var cierre = contexto;
+        var hoy = DiaDeNegocio.Hoy();
+        var antiguo = Documento.DeTrabajador(trabajadorId, tipoDocumentoId, hoy.AddDays(-200), VigenciaDocumento.VenceEl(hoy.AddDays(100)));
+        var reciente = Documento.DeTrabajador(trabajadorId, tipoDocumentoId, hoy.AddDays(-100), VigenciaDocumento.NoCaduca);
+        var vencido = Documento.DeTrabajador(trabajadorId, tipoDocumentoId, hoy.AddDays(-50), VigenciaDocumento.VenceEl(hoy.AddDays(-1)));
+        contexto.Documentos.AddRange(antiguo, reciente, vencido);
+        await contexto.SaveChangesAsync();
+        var mediador = new MediatorDocumentoFalso();
+        var almacenamiento = AlmacenamientoConAdjuntoSembrado();
+        var comando = new ActualizarDocumentoDesdeAdjuntoCommand(
+            adjuntoId, tipoDocumentoId, trabajadorId, null, new DateOnly(2026, 8, 1), null, null);
+
+        var sinElegir = await Handler(contexto, mediador, almacenamiento).Handle(comando, CancellationToken.None);
+        var opciones = await new ObtenerDocumentosARenovarDesdeAdjuntoQueryHandler(
+                contexto, new AlcanceDatosServiceFalso(), new CurrentUserServiceFalso(Guid.NewGuid(), Roles.GestorCae), contexto)
+            .Handle(new ObtenerDocumentosARenovarDesdeAdjuntoQuery(adjuntoId, tipoDocumentoId, trabajadorId, null), CancellationToken.None);
+
+        sinElegir.EsFallido.Should().BeTrue();
+        sinElegir.Error.Codigo.Should().Be(ActualizarDocumentoDesdeAdjuntoCommandHandler.CodigoVariosVigentes);
+        mediador.ComandoRenovarRecibido.Should().BeNull();
+        almacenamiento.Aperturas.Should().Be(0);
+        opciones.Select(o => o.Id).Should().Equal(reciente.Id, antiguo.Id);
+
+        var elegido = await Handler(contexto, mediador, almacenamiento)
+            .Handle(comando with { DocumentoARenovarId = antiguo.Id }, CancellationToken.None);
+
+        elegido.EsExitoso.Should().BeTrue();
+        mediador.ComandoRenovarRecibido!.Id.Should().Be(antiguo.Id);
     }
 
     [Theory]
