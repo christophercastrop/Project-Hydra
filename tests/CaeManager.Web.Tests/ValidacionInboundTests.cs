@@ -1238,10 +1238,18 @@ public partial class ValidacionInboundTests : BunitContext
 
         public Task<RespuestaValidacion<ColaValidacion>>? ColaPendiente { get; set; }
 
-        public Task<RespuestaValidacion<ColaValidacion>> ObtenerColaAsync(ConsultaCola? consulta = null, CancellationToken cancellationToken = default) =>
-            ColaPendiente ?? Task.FromResult(Cola.Valor is { } cola
+        /// <summary>Lo que cambia al leer la cola: antes de listar se aplican los veredictos vencidos.</summary>
+        public Action? AlLeerCola { get; set; }
+
+        public List<SolicitudRechazar> Rechazos { get; } = [];
+
+        public Task<RespuestaValidacion<ColaValidacion>> ObtenerColaAsync(ConsultaCola? consulta = null, CancellationToken cancellationToken = default)
+        {
+            AlLeerCola?.Invoke();
+            return ColaPendiente ?? Task.FromResult(Cola.Valor is { } cola
                 ? RespuestaValidacion<ColaValidacion>.Correcta(LogicaValidacionInbound.Paginar(cola, consulta ?? new(), DateTimeOffset.UtcNow))
                 : Cola);
+        }
 
         public Task<RespuestaValidacion<DocumentoAValidar>>? LecturaPendiente { get; set; }
 
@@ -1265,6 +1273,7 @@ public partial class ValidacionInboundTests : BunitContext
         public Task<RespuestaValidacion<VeredictoRegistrado>> RechazarAsync(SolicitudRechazar solicitud, CancellationToken cancellationToken = default)
         {
             Llamadas.Add("rechazar " + solicitud.Motivo);
+            Rechazos.Add(solicitud);
             return Task.FromResult(Veredicto);
         }
 

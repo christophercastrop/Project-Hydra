@@ -144,20 +144,24 @@ public partial class ValidacionInboundTests
     }
 
     [Theory]
-    [InlineData(true, false, false, 1)]
-    [InlineData(false, true, false, 1)]
-    [InlineData(true, false, true, 0)]
-    [InlineData(false, false, false, 0)]
-    public async Task Ctrl_Intro_envia_el_rechazo_una_sola_vez_y_nunca_por_repeticion(bool ctrl, bool meta, bool repetida, int envios)
+    [InlineData(true, false, false, false, 1)]
+    [InlineData(false, true, false, false, 1)]
+    [InlineData(true, false, true, false, 0)]
+    [InlineData(true, false, false, true, 0)]
+    [InlineData(false, false, false, false, 0)]
+    public async Task Ctrl_Intro_envia_el_rechazo_una_sola_vez_y_nunca_por_repeticion_ni_al_componer_un_caracter(
+        bool ctrl, bool meta, bool repetida, bool componiendo, int envios)
     {
         var cut = Detalle();
         await Pulsar(cut, "Rechazar documento");
         await Atajo(cut, "5");
 
         await cut.Find("#vd-explicacion-rechazo").KeyDownAsync(
-            new KeyboardEventArgs { Key = "Enter", CtrlKey = ctrl, MetaKey = meta, Repeat = repetida });
+            new KeyboardEventArgs { Key = "Enter", CtrlKey = ctrl, MetaKey = meta, Repeat = repetida, IsComposing = componiendo });
 
         _servicio.Llamadas.Should().HaveCount(envios);
+        _servicio.Rechazos.Select(r => (r.Id, r.Motivo, r.Explicacion)).Should().Equal(Enumerable.Repeat(
+            (IdA, "Firma o sello ausente", "Falta la firma o el sello. Sube el documento firmado."), envios));
     }
 
     [Theory]
@@ -270,6 +274,7 @@ public partial class ValidacionInboundTests
 
     private static readonly Guid Persona = Guid.Parse("00000000-0000-0000-0000-0000000000f1");
     private static readonly Guid OtraPersona = Guid.Parse("00000000-0000-0000-0000-0000000000f2");
+    private static readonly Guid CentroPedido = Guid.Parse("00000000-0000-0000-0000-0000000000e1");
     private static readonly Guid ContratoAqui = Guid.Parse("00000000-0000-0000-0000-0000000000c1");
     private static readonly Guid ContratoFuera = Guid.Parse("00000000-0000-0000-0000-0000000000c2");
 
@@ -281,7 +286,7 @@ public partial class ValidacionInboundTests
     private IRenderedComponent<DocumentosPorValidar> ColaDeLaPersona(params DocumentoPorValidar[] documentos)
     {
         _servicio.Cola = RespuestaValidacion<ColaValidacion>.Correcta(Cola(documentos));
-        Services.GetRequiredService<NavigationManager>().NavigateTo($"inbound/validacion?centro={Guid.NewGuid()}&trabajador={Persona}");
+        Services.GetRequiredService<NavigationManager>().NavigateTo($"inbound/validacion?centro={CentroPedido}&trabajador={Persona}");
         return Render<DocumentosPorValidar>();
     }
 
@@ -316,6 +321,7 @@ public partial class ValidacionInboundTests
         cut.Markup.Should().NotContain("Luis Gil").And.NotContain("Ana Pérez fuera");
         var aviso = cut.Find("[data-filtro-persona]").TextContent;
         aviso.Should().Contain("Ana Pérez").And.Contain("Planta Norte");
+        Personas.Peticiones.Should().Equal((CentroPedido.ToString(), Persona.ToString()));
         if (conEmpresa) aviso.Should().Contain("Instalaciones Cinca");
         else aviso.Should().NotContain("Instalaciones Cinca");
     }
@@ -474,15 +480,78 @@ public partial class ValidacionInboundTests
         cut.Find("[data-filtro-persona]").TextContent.Should().Contain("Instalaciones Cinca");
     }
 
+    /// <summary>Leer la cola aplica los veredictos vencidos: uno de ellos puede levantar lo que impedía entrar a la persona.</summary>
     [Fact]
-    public async Task Cambiar_de_pagina_no_vuelve_a_averiguar_la_persona()
+    public void Lo_que_cambia_al_leer_la_cola_cuenta_ya_en_la_primera_carga()
+    {
+        Personas.Respuesta = new PersonaEnCentro(Filtro(true), "Ana Pérez", "Planta Norte", "Instalaciones Cinca");
+        _servicio.AlLeerCola = () => Personas.Respuesta = new PersonaEnCentro(Filtro(false), "Ana Pérez", "Planta Norte");
+
+        var cut = ColaDeLaPersona(DeTrabajador(IdA, "Ana Pérez", Persona, ContratoAqui), DeEmpresa(IdB, ContratoAqui));
+
+        cut.FindAll("tbody tr input[type=checkbox]").Should().ContainSingle();
+        cut.Markup.Should().NotContain("Instalaciones Cinca");
+        Empezar(cut).TextContent.Should().Contain("1").And.NotContain("2");
+    }
+
+    [Fact]
+    public void Con_la_validacion_desactivada_no_se_averigua_la_persona()
+    {
+        Services.GetRequiredService<NavigationManager>().NavigateTo($"inbound/validacion?centro={CentroPedido}&trabajador={Persona}");
+
+        var cut = Render<DocumentosPorValidar>();
+
+        cut.FindAll("table, [data-filtro-persona]").Should().BeEmpty();
+        Personas.Peticiones.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Un_clic_que_ya_venia_de_camino_no_abre_una_fila_ni_un_grupo_de_la_lista_retirada()
+    {
+        Personas.Respuesta = new PersonaEnCentro(Filtro(false), "Ana Pérez", "Planta Norte");
+        var cut = ColaDeLaPersona(
+            DeTrabajador(IdA, "Ana Pérez", Persona, ContratoAqui), DeTrabajador(IdC, "Luis Gil", OtraPersona, ContratoAqui));
+        // bUnit no deja pulsar lo que ya no está pintado: el manejador de la fila se llama como lo llamaría el clic atrasado.
+        var alAbrirFila = typeof(DocumentosPorValidar)
+            .GetMethod("AbrirAsync", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+            .CreateDelegate<Func<Guid, Task>>(cut.Instance);
+        var alEmpezarGrupo = cut.FindComponents<Boton>().Single(b => b.Markup.Contains("Empezar por este grupo")).Instance.OnClick;
+        var navegacion = Services.GetRequiredService<NavigationManager>();
+        var otra = navegacion.ToAbsoluteUri($"/inbound/validacion?centro={CentroPedido}&trabajador={OtraPersona}").AbsoluteUri;
+        Personas.Respuesta = new PersonaEnCentro(Filtro(false) with { TrabajadorId = OtraPersona }, "Luis Gil", "Planta Norte");
+        Personas.Espera = new();
+
+        await cut.InvokeAsync(async () =>
+        {
+            navegacion.NavigateTo(otra);
+            await alAbrirFila(IdA);
+            await alEmpezarGrupo.InvokeAsync();
+        });
+
+        navegacion.Uri.Should().Be(otra);
+        await cut.InvokeAsync(() => Personas.Espera.SetResult());
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain("Luis Gil"));
+        await cut.InvokeAsync(() => alAbrirFila(IdA));
+        navegacion.Uri.Should().Be(otra, "esa fila no está en la lista nueva");
+    }
+
+    /// <summary>Entre una página y otra puede cambiar el día o la participación: la persona y sus documentos son de la misma lectura.</summary>
+    [Fact]
+    public async Task Cambiar_de_pagina_vuelve_a_averiguar_la_persona()
     {
         Personas.Respuesta = new PersonaEnCentro(Filtro(false), "Ana Pérez", "Planta Norte");
         var cut = ColaDeLaPersona([.. Enumerable.Range(0, 25).Select(_ => DeTrabajador(Guid.NewGuid(), "Ana Pérez", Persona, ContratoAqui))]);
 
-        await cut.InvokeAsync(() => cut.FindComponent<PaginadorSimple>().Instance.PaginaActualChanged.InvokeAsync(2));
+        var paginador = cut.FindComponent<PaginadorSimple>().Instance.PaginaActualChanged;
+        await cut.InvokeAsync(() => paginador.InvokeAsync(2));
 
         cut.FindAll("tbody tr input[type=checkbox]").Should().HaveCount(5);
-        Personas.Peticiones.Should().ContainSingle();
+        Personas.Peticiones.Should().HaveCount(2);
+
+        Personas.Respuesta = PersonaEnCentro.Desconocida;
+        await cut.InvokeAsync(() => paginador.InvokeAsync(1));
+
+        cut.Markup.Should().NotContain("Ana Pérez", "ya no participa en el Centro");
+        cut.FindAll("table").Should().BeEmpty();
     }
 }
