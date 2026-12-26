@@ -1,4 +1,5 @@
 using Bunit;
+using CaeManager.Application.Comercial.LineaOutbound;
 using CaeManager.Application.Common;
 using CaeManager.Application.Operaciones.IncorporacionCartera.Queries;
 using CaeManager.Application.Usuarios.Queries.ObtenerOperadoresCaeDeMiTenant;
@@ -61,6 +62,17 @@ public class CabeceraGestorCaeTests : BunitContext
         public Task<bool> TieneDobleFactorActivoAsync() => throw new NotSupportedException();
     }
 
+    private sealed class SoloInbound(bool respuesta) : ITenantSoloInbound
+    {
+        public Task<bool> EsSoloInboundAsync(Guid tenantId, CancellationToken cancellationToken = default) => Task.FromResult(respuesta);
+    }
+
+    private void RegistrarCriterioDeOutbound(bool soloInbound = false)
+    {
+        Services.AddScoped<ITenantSoloInbound>(_ => new SoloInbound(soloInbound));
+        Services.AddScoped<ICriterioDeOutbound>(sp => new CriterioDeOutbound(sp));
+    }
+
     /// <param name="responder">Lo que devuelve la lectura del Operador CAE.</param>
     /// <param name="tenant">Identificador del Tenant propietario activo.</param>
     /// <param name="sinTenant">Simula la ausencia de un Tenant propietario activo.</param>
@@ -70,8 +82,9 @@ public class CabeceraGestorCaeTests : BunitContext
     private IRenderedComponent<CabeceraGestorCae> Renderizar(
         Func<ObtenerPersonasConCarteraQuery, IReadOnlyList<CarterasDeOperacion>> responder, Guid? tenant = null, bool sinTenant = false,
         Func<IReadOnlyList<CarterasDeOperacion>>? comoPropietario = null,
-        PapelActivo papel = PapelActivo.Outbound, Func<bool>? participa = null)
+        PapelActivo papel = PapelActivo.Outbound, Func<bool>? participa = null, bool soloInbound = false)
     {
+        RegistrarCriterioDeOutbound(soloInbound);
         Services.AddLocalization();
         Services.AddScoped<ITenantActual>(_ => new TenantFijo(sinTenant ? null : tenant ?? Tenant));
         Services.AddScoped<ICurrentUserService>(_ => new UsuarioConPapel(papel));
@@ -209,6 +222,16 @@ public class CabeceraGestorCaeTests : BunitContext
     {
         var cut = Renderizar(_ => [Operacion(YoComo(), Persona("Apoyo A"), Persona("Apoyo B"))],
             papel: papel, participa: () => participa);
+
+        LineasDelDetalle(cut, "apoyo").Should().HaveCount(2);
+        cut.FindAll("a, .cabecera-gestor-cae-pie").Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Un_Tenant_solo_Inbound_con_su_papel_de_origen_conserva_la_lista_sin_enlace_a_solicitudes()
+    {
+        var cut = Renderizar(_ => [Operacion(YoComo(), Persona("Apoyo A"), Persona("Apoyo B"))],
+            papel: PapelActivo.TenantDeOrigen, soloInbound: true);
 
         LineasDelDetalle(cut, "apoyo").Should().HaveCount(2);
         cut.FindAll("a, .cabecera-gestor-cae-pie").Should().BeEmpty();
@@ -500,6 +523,7 @@ public class CabeceraGestorCaeTests : BunitContext
         Services.AddLocalization();
         Services.AddScoped<ITenantActual>(_ => new TenantFijo(Tenant));
         Services.AddScoped<ICurrentUserService>(_ => new UsuarioConPapel(PapelActivo.Outbound));
+        RegistrarCriterioDeOutbound();
         Services.AddScoped<IMediator>(_ => new MediadorPendiente(lectura.Task));
 
         var cut = Render<CabeceraGestorCae>();

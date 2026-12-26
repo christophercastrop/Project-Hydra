@@ -47,7 +47,6 @@
     Soporte TALVEG) no se pinta nada.
 *@
 @using CaeManager.Application.Common
-@using CaeManager.Application.Operaciones.IncorporacionCartera
 @using CaeManager.Application.Operaciones.IncorporacionCartera.Queries
 @using CaeManager.Application.Usuarios.Queries.ObtenerOperadoresCaeDeMiTenant
 @using CaeManager.Application.Usuarios.Queries.ObtenerPersonasConCartera
@@ -60,6 +59,7 @@
 @inject IMediator Mediator
 @inject ITenantActual TenantActual
 @inject ICurrentUserService UsuarioActual
+@inject ICriterioDeOutbound CriterioDeOutbound
 @inject IStringLocalizer<TextosEmpresas> Textos
 
 @if (_cargando)
@@ -207,7 +207,7 @@ else if (_grupos.Count > 0)
                     {
                         <span class="cabecera-gestor-cae-pie">
                             <span class="cabecera-gestor-cae-pie-ayuda">@Textos["GestorCaeSolicitudesAyuda"]</span>
-                            <a class="cabecera-gestor-cae-pie-enlace" href="@RutasIncorporacionCartera.Bandeja">
+                            <a class="cabecera-gestor-cae-pie-enlace" href="@RutaSolicitudesCartera">
                                 <span class="cabecera-gestor-cae-pie-enlace-escritorio">@Textos["GestorCaeSolicitudesEnlace"]</span>
                                 <span class="cabecera-gestor-cae-pie-enlace-movil">@Textos["GestorCaeSolicitudesEnlaceMovil"]</span>
                             </a>
@@ -225,6 +225,9 @@ else if (_grupos.Count > 0)
     /// que cabe junto al título, con sus rótulos, a 1280 px de ancho.
     /// </summary>
     public const int PersonasALaVista = 2;
+
+    /// <summary>Destino del pie de la ventana «+N».</summary>
+    private const string RutaSolicitudesCartera = "/cartera/solicitudes";
 
     private readonly CancellationTokenSource _ciclo = new();
     private IReadOnlyList<Grupo> _grupos = [];
@@ -307,9 +310,10 @@ else if (_grupos.Count > 0)
     {
         try
         {
-            // La página comprueba el papel activo y la bandeja, la participación en el Operador CAE de origen.
+            // La página comprueba el papel activo, y su consulta, la participación en el Operador CAE de origen. El enlace
+            // pregunta además al criterio de Outbound, que no lo ofrece a un Tenant solo Inbound.
             var papel = await UsuarioActual.ObtenerPapelActivoConCancelacionAsync(token);
-            return CriterioDePapel.AdmiteLoQueNoEsInbound(papel)
+            return await CriterioDeOutbound.AdmiteOutboundAsync(papel, token)
                 && await Mediator.Send(new ParticipaEnIncorporacionCarteraQuery(), token);
         }
         catch (Exception) when (!token.IsCancellationRequested)
