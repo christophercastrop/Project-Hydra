@@ -62,5 +62,12 @@ public interface IEmpresaRepository
     /// </summary>
     Task<bool> TieneTrabajadoresComoSubcontrataAsync(Guid empresaId, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Si la Empresa tiene algún Vehículo activo, por cualquiera de sus dos vínculos (<c>EmpresaId</c> o
+    /// <c>SubcontrataId</c>): con Vehículos no puede darse de baja. Los de la papelera no cuentan; restaurar uno exige que su
+    /// Empresa siga activa.
+    /// </summary>
+    Task<bool> TieneVehiculosAsync(Guid empresaId, CancellationToken cancellationToken = default);
+
     void Agregar(Empresa empresa);
 }

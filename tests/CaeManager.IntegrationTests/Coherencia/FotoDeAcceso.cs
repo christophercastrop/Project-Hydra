@@ -69,12 +69,13 @@ internal static class FotoDeAcceso
             .Handle(new ObtenerDocumentacionBloqueantePendienteQuery(), CancellationToken.None);
 
         var miTrabajo = filas
-            .Select(f => $"{centro(f.CentroId)} | {trabajador(f.TrabajadorId)} | {tipo(f.TipoDocumentoId)} | {f.Ambito} | {f.Situacion}")
+            .Select(f => $"{centro(f.CentroId)} | {(f.TrabajadorId is { } t ? trabajador(t) : "—")} | {tipo(f.TipoDocumentoId)} | {f.Ambito} | {f.Situacion}")
             .ToList();
 
         // Trabajadores bloqueados por Centro: quién está bloqueado en cada Centro (un Trabajador, un Centro).
         var bloqueados = filas
-            .GroupBy(f => (f.CentroId, f.TrabajadorId))
+            .Where(f => f.TrabajadorId is not null)
+            .GroupBy(f => (f.CentroId, TrabajadorId: f.TrabajadorId!.Value))
             .Select(g => $"{centro(g.Key.CentroId)} | {trabajador(g.Key.TrabajadorId)}")
             .ToList();
 

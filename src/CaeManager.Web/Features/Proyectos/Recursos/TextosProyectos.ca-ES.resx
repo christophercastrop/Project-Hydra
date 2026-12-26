@@ -219,6 +219,9 @@
   <data name="MetaBajaFinDelEvento" xml:space="preserve">
     <value>baixa {0:dd/MM/yyyy} per la fi de l'esdeveniment</value>
   </data>
+  <data name="MetaBajaCierreDelProyecto" xml:space="preserve">
+    <value>baixa {0:dd/MM/yyyy} per tancament del projecte</value>
+  </data>
   <data name="EtiquetaTecnico" xml:space="preserve">
     <value>Técnico</value>
   </data>
@@ -259,7 +262,7 @@
     <value>Crear projecte</value>
   </data>
   <data name="ModalCerrarExplicacion" xml:space="preserve">
-    <value>Un cop tancat, aquest projecte deixarà de comptar com a obert per a la facturació per dies. Pots continuar consultant-ne els tècnics i documents, i reobrir-lo des del seu detall si la data no era la correcta.</value>
+    <value>Un cop tancat, aquest projecte deixarà de comptar com a obert per a la facturació per dies i els seus tècnics actius es donaran de baixa amb la data de tancament. Pots continuar consultant-ne els tècnics i documents, i reobrir-lo des del seu detall si la data no era la correcta: aquests tècnics tornaran a estar actius.</value>
   </data>
   <data name="EtiquetaFechaCierre" xml:space="preserve">
     <value>Data de tancament</value>
@@ -310,7 +313,7 @@
     <value>Vols reobrir el projecte?</value>
   </data>
   <data name="ReabrirEventoExplicacion" xml:space="preserve">
-    <value>La data de fi d'aquest esdeveniment ja ha passat. Indica la nova data de fi, d'avui o posterior; si no, es tornaria a tancar sol. Els seus participants no es reactiven: torna a assignar-los.</value>
+    <value>La data de fi d'aquest esdeveniment ja ha passat. Indica la nova data de fi, d'avui o posterior; si no, es tornaria a tancar sol. Els participants donats de baixa per la fi de l'esdeveniment no es reactiven: torna a assignar-los.</value>
   </data>
   <data name="EtiquetaNuevaFechaFinReabrir" xml:space="preserve">
     <value>Nova data de fi</value>
@@ -424,8 +427,8 @@
   <data name="ListaEmpresasProyecto" xml:space="preserve"><value>Empreses ocupadores amb tècnics al Projecte</value></data>
   <data name="ListaVisitasProyecto" xml:space="preserve"><value>Visites del Centre durant el Projecte</value></data>
   <data name="ResumenEmpresasProyecto" xml:space="preserve"><value>{0} Empreses ocupadores · del pitjor estat al millor</value></data>
-  <data name="EmpresaProyectoUnTecnico" xml:space="preserve"><value>1 tècnic actiu al Projecte</value></data>
-  <data name="EmpresaProyectoTecnicos" xml:space="preserve"><value>{0} tècnics actius al Projecte</value></data>
+  <data name="EmpresaProyectoUnTecnico" xml:space="preserve"><value>1 tècnic al Projecte</value></data>
+  <data name="EmpresaProyectoTecnicos" xml:space="preserve"><value>{0} tècnics al Projecte</value></data>
   <data name="ResumenVisitasProyecto" xml:space="preserve"><value>{0} visites · la més recent primer</value></data>
   <data name="FechasVisitaProyecto" xml:space="preserve"><value>{0} – {1}</value></data>
   <data name="VisitaProyectoUnTrabajador" xml:space="preserve"><value>1 treballador a la Visita</value></data>
@@ -449,7 +452,7 @@
   <data name="EmpresaProyectoPapelDirecta" xml:space="preserve"><value>Empresa ocupadora directa</value></data>
   <data name="EmpresaProyectoPapelSubcontrata" xml:space="preserve"><value>Subcontracta</value></data>
   <data name="EmpresaProyectoAmbosPapeles" xml:space="preserve"><value>Empresa ocupadora directa · Subcontracta</value></data>
-  <data name="OrigenEmpresasProyecto" xml:space="preserve"><value>Empreses ocupadores derivades dels tècnics actius del Projecte.</value></data>
+  <data name="OrigenEmpresasProyecto" xml:space="preserve"><value>Empreses ocupadores derivades dels tècnics actius del Projecte o, si està tancat, dels que tenia en tancar-lo.</value></data>
   <data name="PestanaVehiculosProyecto" xml:space="preserve"><value>Vehicles</value></data>
   <data name="PestanaHistorialProyecto" xml:space="preserve"><value>Historial</value></data>
   <data name="ListaVehiculosProyecto" xml:space="preserve"><value>Vehicles de les Empreses ocupadores del Projecte</value></data>
@@ -457,7 +460,7 @@
   <data name="ResumenVehiculoProyecto" xml:space="preserve"><value>1 vehicle · del pitjor estat al millor</value></data>
   <data name="VehiculosProyectoVacio" xml:space="preserve"><value>Aquí apareixeran els vehicles de les Empreses amb tècnics al projecte.</value></data>
   <data name="LecturaVehiculosProyectoError" xml:space="preserve"><value>No s’han pogut carregar els vehicles de les Empreses ocupadores.</value></data>
-  <data name="OrigenVehiculosProyecto" xml:space="preserve"><value>Un vehicle no s’assigna a un Projecte: aquests són els de les Empreses ocupadores derivades dels tècnics actius.</value></data>
+  <data name="OrigenVehiculosProyecto" xml:space="preserve"><value>Un vehicle no s’assigna a un Projecte: aquests són els de les Empreses ocupadores derivades dels tècnics actius o, si el Projecte està tancat, dels que tenia en tancar-lo.</value></data>
   <data name="BadgeEvento" xml:space="preserve">
     <value>Esdeveniment</value>
   </data>

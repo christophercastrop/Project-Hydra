@@ -8,6 +8,7 @@
 /* Primera columna: el tipo y debajo su código INC-xxxxxxxx (patrón de Gestiones). */
 .incidencia-tipo-codigo { display: flex; flex-direction: column; gap: var(--space-1); }
 .incidencia-nombre-tipo { font: var(--font-body-md); font-weight: 600; color: var(--color-text); }
+.incidencia-centro-eliminado { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); }
 .incidencia-referencia { font: var(--font-caption); color: var(--color-text-muted); }
 
 /* Filtro de Centro: su rótulo lleva Centro, Cliente empresarial y Empresa, así que la pastilla y sus opciones parten de línea.

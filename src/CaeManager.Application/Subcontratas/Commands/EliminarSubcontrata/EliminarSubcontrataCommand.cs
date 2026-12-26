@@ -16,8 +16,8 @@ public class EliminarSubcontrataCommandHandler(
     : IRequestHandler<EliminarSubcontrataCommand, Result>
 {
     public Task<Result> Handle(EliminarSubcontrataCommand request, CancellationToken cancellationToken) =>
-        BajaDeEmpresaPropia.EjecutarAsync(
-            [request.Id], repositorio, empresaPropia, invalidadorAlcance, ct => EliminarAsync(request, ct), cancellationToken);
+        BajaDeEmpresa.EjecutarAsync(
+            empresaPropia, invalidadorAlcance, ct => EliminarAsync(request, ct), cancellationToken);
 
     private async Task<Result> EliminarAsync(EliminarSubcontrataCommand request, CancellationToken cancellationToken)
     {
@@ -30,8 +30,11 @@ public class EliminarSubcontrataCommandHandler(
                 "Subcontrata.TieneTrabajadores",
                 "No puedes eliminar una subcontrata con trabajadores. Da de baja a sus trabajadores primero."));
 
-        if (await BajaDeEmpresaPropia.TieneCentrosAsync(subcontrata, repositorio, cancellationToken))
-            return Result.Fallo(BajaDeEmpresaPropia.TieneCentros);
+        if (await BajaDeEmpresa.TieneCentrosAsync(subcontrata, repositorio, cancellationToken))
+            return Result.Fallo(BajaDeEmpresa.TieneCentros);
+
+        if (await repositorio.TieneVehiculosAsync(subcontrata.Id, cancellationToken))
+            return Result.Fallo(BajaDeEmpresa.TieneVehiculos("Subcontrata", "una subcontrata"));
 
         var usuarioId = await currentUserService.ObtenerUsuarioActualIdAsync();
         if (usuarioId is null)
