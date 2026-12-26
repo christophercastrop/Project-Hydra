@@ -2,6 +2,7 @@ using CaeManager.Application.Common;
 using CaeManager.Application.Common.Archivos;
 using CaeManager.Application.Documentos.Commands.AplicarDeteccionIaDocumento;
 using CaeManager.Application.Documentos.Commands.CorregirRevisionIaDocumento;
+using CaeManager.Application.Documentos.Commands.ResolverRevisionIaDocumento;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.DocumentosIa;
@@ -20,8 +21,8 @@ using static CaeManager.Web.Tests.VigenciaDelTipoCambiadaDesdeOtroCircuitoTests;
 namespace CaeManager.Web.Tests;
 
 /// <summary>
-/// Aceptar o corregir una lectura escribe las fechas del Documento, así que solo vale si la lectura y el Documento siguen
-/// siendo los que la persona tenía delante. El contexto vive lo que el circuito: otro circuito guarda entre lo que se
+/// Aceptar, corregir o descartar una lectura solo vale si la lectura y el Documento siguen siendo los que la persona tenía
+/// delante. El contexto vive lo que el circuito: otro circuito guarda entre lo que se
 /// enseñó y la decisión. Vive aquí porque necesita el <see cref="CaeManagerDbContext"/> real.
 /// </summary>
 public class DecisionSobreUnaLecturaDesdeOtroCircuitoTests : IAsyncLifetime
@@ -62,36 +63,45 @@ public class DecisionSobreUnaLecturaDesdeOtroCircuitoTests : IAsyncLifetime
     public async Task DisposeAsync() => await _conexion.DisposeAsync();
 
     [Theory]
-    [InlineData(true)] // aceptar la lectura
-    [InlineData(false)] // corregirla a mano
-    public async Task No_pisa_las_fechas_que_otra_persona_corrigio_despues_de_ensenarse(bool aceptar)
+    [InlineData("aceptar")]
+    [InlineData("corregir")]
+    [InlineData("descartar")]
+    public async Task No_decide_si_otra_persona_corrigio_las_fechas_despues_de_ensenarse(string decision)
     {
         await using var circuito = CrearContexto();
         var mostrada = await MostrarAsync();
         await CorregirElDocumentoEnOtroCircuitoAsync();
 
-        var resultado = await DecidirAsync(circuito, aceptar, mostrada);
+        var resultado = await DecidirAsync(circuito, decision, mostrada);
 
         resultado.Error.Codigo.Should().Be(ConcurrenciaOptimista.CodigoConflicto);
         (await GuardadoAsync()).Should().Be((CorregidaPorOtra, false), "la corrección sigue y la lectura queda por decidir");
     }
 
+    public static TheoryData<string, bool, bool> LecturasQueCambian
+    {
+        get
+        {
+            var casos = new TheoryData<string, bool, bool>();
+            foreach (var decision in new[] { "aceptar", "corregir", "descartar" })
+            foreach (var conFecha in new[] { true, false })
+            foreach (var yaLeida in new[] { true, false })
+                casos.Add(decision, conFecha, yaLeida);
+            return casos;
+        }
+    }
+
+    /// <summary><paramref name="yaLeida"/>: el circuito ya rastreaba la revisión de una decisión anterior.</summary>
     [Theory]
-    [InlineData(true, true)]
-    [InlineData(true, false)] // la lectura nueva no trae fecha: también es que ha cambiado
-    [InlineData(false, true)]
-    [InlineData(false, false)]
-    public async Task No_decide_sobre_una_lectura_que_ya_es_otra(bool aceptar, bool conFecha)
+    [MemberData(nameof(LecturasQueCambian))]
+    public async Task No_decide_sobre_una_lectura_que_ya_es_otra(string decision, bool conFecha, bool yaLeida)
     {
         await using var circuito = CrearContexto();
+        if (yaLeida) await circuito.RevisionesIaDocumento.SingleAsync();
         var mostrada = await MostrarAsync();
-        await using (var otro = CrearContexto())
-        {
-            (await otro.RevisionesIaDocumento.SingleAsync()).ActualizarLecturaOficial("Sin incidencias", conFecha ? Leida.AddDays(-1) : null);
-            await otro.SaveChangesAsync();
-        }
+        await CambiarLaLecturaEnOtroCircuitoAsync(conFecha ? Leida.AddDays(-1) : null);
 
-        var resultado = await DecidirAsync(circuito, aceptar, mostrada);
+        var resultado = await DecidirAsync(circuito, decision, mostrada);
 
         resultado.Error.Codigo.Should().Be(CodigosRevisionIa.CodigoLecturaModificada);
         (await GuardadoAsync()).Should().Be((Emision, false));
@@ -99,26 +109,53 @@ public class DecisionSobreUnaLecturaDesdeOtroCircuitoTests : IAsyncLifetime
 
     /// <summary>Tras el aviso se vuelve a leer la cola: decidir mirando lo de ahora no puede seguir fallando.</summary>
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task Con_lo_de_ahora_delante_se_decide_aunque_el_circuito_tuviera_leido_lo_de_antes(bool aceptar)
+    [InlineData("aceptar")]
+    [InlineData("corregir")]
+    [InlineData("descartar")]
+    public async Task Con_lo_de_ahora_delante_se_decide_aunque_el_circuito_tuviera_leido_lo_de_antes(string decision)
     {
         await using var circuito = CrearContexto();
         await circuito.Documentos.SingleAsync();
         await circuito.RevisionesIaDocumento.SingleAsync();
         await CorregirElDocumentoEnOtroCircuitoAsync();
+        await CambiarLaLecturaEnOtroCircuitoAsync(Leida.AddDays(-1));
 
-        var resultado = await DecidirAsync(circuito, aceptar, await MostrarAsync());
+        var resultado = await DecidirAsync(circuito, decision, await MostrarAsync());
 
         resultado.EsExitoso.Should().BeTrue();
-        (await GuardadoAsync()).Should().Be((Leida, true));
+        (await GuardadoAsync()).Should().Be((decision switch
+        {
+            "aceptar" => Leida.AddDays(-1),
+            "corregir" => Leida,
+            _ => CorregidaPorOtra
+        }, true));
+    }
+
+    [Fact]
+    public async Task La_lectura_de_un_Documento_ya_sustituido_se_puede_descartar()
+    {
+        await using (var otro = CrearContexto())
+        {
+            var anterior = await otro.Documentos.SingleAsync();
+            var nuevo = Documento.DeTrabajador(anterior.TrabajadorId!.Value, anterior.TipoDocumentoId, CorregidaPorOtra,
+                VigenciaDocumento.VenceEl(CorregidaPorOtra.AddMonths(12)), "nuevo.pdf");
+            otro.Add(nuevo);
+            anterior.SustituirPor(nuevo, MotivoSustitucionDocumento.Renovacion, DateTime.UtcNow);
+            await otro.SaveChangesAsync();
+        }
+
+        await using var circuito = CrearContexto();
+        var resultado = await DecidirAsync(circuito, "descartar", await MostrarAsync());
+
+        resultado.EsExitoso.Should().BeTrue();
+        (await GuardadoAsync()).Should().Be((Emision, true));
     }
 
     /// <summary>Lo que enseña la cola de Revisión IA: una proyección, no las entidades que rastrea el circuito.</summary>
     private async Task<VersionLecturaIa> MostrarAsync()
     {
         await using var otro = CrearContexto();
-        var documento = await otro.Documentos.SingleAsync();
+        var documento = await otro.Documentos.SingleAsync(d => d.Id == _documento);
         var revision = await otro.RevisionesIaDocumento.SingleAsync();
         return new(revision.Motivo, revision.FechaEmisionDetectada, revision.FechaVencimientoDetectada, documento.Version);
     }
@@ -131,20 +168,34 @@ public class DecisionSobreUnaLecturaDesdeOtroCircuitoTests : IAsyncLifetime
         await otro.SaveChangesAsync();
     }
 
-    private async Task<Result> DecidirAsync(CaeManagerDbContext circuito, bool aceptar, VersionLecturaIa mostrada)
+    private async Task CambiarLaLecturaEnOtroCircuitoAsync(DateOnly? emisionLeida)
+    {
+        await using var otro = CrearContexto();
+        (await otro.RevisionesIaDocumento.SingleAsync()).ActualizarLecturaOficial("Sin incidencias", emisionLeida);
+        await otro.SaveChangesAsync();
+    }
+
+    private async Task<Result> DecidirAsync(CaeManagerDbContext circuito, string decision, VersionLecturaIa mostrada)
     {
         var usuario = Doble.De<ICurrentUserService>(("ObtenerUsuarioActualIdAsync", Task.FromResult<Guid?>(Guid.NewGuid())));
-        return aceptar
-            ? await new AplicarDeteccionIaDocumentoCommandHandler(
-                    new RevisionIaDocumentoRepository(circuito), new DocumentoRepository(circuito), Doble.De<IAprobacionDocumentoRepository>(),
-                    Doble.De<IAuditoriaExtraccionIaRepository>(), circuito, Doble.De<IAlcanceDatosService>(), usuario,
+        var revisiones = new RevisionIaDocumentoRepository(circuito);
+        var documentos = new DocumentoRepository(circuito);
+        var aprobaciones = Doble.De<IAprobacionDocumentoRepository>();
+        var auditorias = Doble.De<IAuditoriaExtraccionIaRepository>();
+        var alcance = Doble.De<IAlcanceDatosService>();
+        return decision switch
+        {
+            "aceptar" => await new AplicarDeteccionIaDocumentoCommandHandler(
+                    revisiones, documentos, aprobaciones, auditorias, circuito, alcance, usuario,
                     Doble.De<IFileStorageService>(), Doble.De<IPublisher>(), circuito)
-                .Handle(new AplicarDeteccionIaDocumentoCommand(_revision, VersionMostrada: mostrada), CancellationToken.None)
-            : await new CorregirRevisionIaDocumentoCommandHandler(
-                    new RevisionIaDocumentoRepository(circuito), new DocumentoRepository(circuito), Doble.De<IAprobacionDocumentoRepository>(),
-                    Doble.De<IAuditoriaExtraccionIaRepository>(), circuito, Doble.De<IAlcanceDatosService>(), usuario,
-                    Doble.De<IPublisher>(), circuito)
-                .Handle(new CorregirRevisionIaDocumentoCommand(_revision, Leida, mostrada), CancellationToken.None);
+                .Handle(new AplicarDeteccionIaDocumentoCommand(_revision, VersionMostrada: mostrada), CancellationToken.None),
+            "corregir" => await new CorregirRevisionIaDocumentoCommandHandler(
+                    revisiones, documentos, aprobaciones, auditorias, circuito, alcance, usuario, Doble.De<IPublisher>(), circuito)
+                .Handle(new CorregirRevisionIaDocumentoCommand(_revision, Leida, mostrada), CancellationToken.None),
+            _ => await new ResolverRevisionIaDocumentoCommandHandler(
+                    revisiones, aprobaciones, auditorias, circuito, alcance, usuario, circuito)
+                .Handle(new ResolverRevisionIaDocumentoCommand(_revision, mostrada), CancellationToken.None),
+        };
     }
 
     /// <summary>Lo guardado, leído desde un contexto nuevo.</summary>

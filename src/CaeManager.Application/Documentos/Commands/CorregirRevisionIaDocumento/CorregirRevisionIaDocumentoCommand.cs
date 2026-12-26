@@ -62,7 +62,7 @@ public class CorregirRevisionIaDocumentoCommandHandler(
         if (!DocumentoOperativo.Es(documento))
             return Result.Fallo(DocumentoEnHistorial.NuevoError());
 
-        if (request.VersionMostrada?.Comprobar(revision, documento) is { } cambiado)
+        if (request.VersionMostrada?.Comprobar(revision, documento.Version) is { } cambiado)
             return Result.Fallo(cambiado);
 
         // Sin rastrear: la vigencia se calcula con el plazo que tiene el tipo ahora, no con el que ya leyó este circuito.

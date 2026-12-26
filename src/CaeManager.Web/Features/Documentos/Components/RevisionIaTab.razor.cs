@@ -318,7 +318,8 @@ public partial class RevisionIaTab : ComponentBase, IDisposable
         }
     }
 
-    private async Task CargarAsync(bool silenciosa = false)
+    /// <param name="conservar">La revisión que debe seguir seleccionada si sigue pendiente, aunque ya no cumpla el filtro.</param>
+    private async Task CargarAsync(bool silenciosa = false, Guid? conservar = null)
     {
         _cargaCts?.Cancel();
         _cargaCts?.Dispose();
@@ -347,6 +348,11 @@ public partial class RevisionIaTab : ComponentBase, IDisposable
             // Un filtro que se queda sin lecturas (se resolvió la última «Manual») vuelve a «Todas»: no hay pantalla vacía con
             // la cola aún llena.
             if (_filtro != FiltroRevision.Todas && RevisionesVisibles.Count == 0 && revisiones.Count > 0)
+            {
+                _filtro = FiltroRevision.Todas;
+            }
+
+            if (revisiones.FirstOrDefault(r => r.Id == conservar) is { } conservada && !CumpleFiltro(conservada))
             {
                 _filtro = FiltroRevision.Todas;
             }
@@ -424,15 +430,16 @@ public partial class RevisionIaTab : ComponentBase, IDisposable
     }
 
     /// <summary>
-    /// Lo que se está enseñando de esta revisión. Vuelve en cada Command que escribe las fechas del Documento, para que no se
-    /// decida sobre una lectura o unas fechas que otra persona ya cambió.
+    /// Lo que se está enseñando de esta revisión. Vuelve en cada Command que la decide, para que no se decida sobre una
+    /// lectura o unas fechas que ya cambiaron.
     /// </summary>
     private static VersionLecturaIa Mostrada(RevisionIaDocumentoDto revision) =>
         new(revision.Motivo, revision.FechaEmisionDetectada, revision.FechaVencimientoDetectada, revision.VersionDocumento);
 
     /// <summary>
-    /// Si la revisión o su Documento cambiaron desde que se enseñaron, u otra persona ya la gestionó, vuelve a leer la cola: repetir con lo que hay delante
-    /// fallaría siempre. La corrección a medio escribir se cierra, porque se escribió mirando las fechas de antes.
+    /// Si la revisión o su Documento cambiaron desde que se enseñaron, u otra persona ya la gestionó, vuelve a leer la cola:
+    /// repetir con lo que hay delante fallaría siempre. La corrección a medio escribir y la confirmación de descartar se
+    /// cierran, porque se abrieron mirando lo de antes. Si sigue pendiente, sigue delante: el aviso pide mirarla.
     /// </summary>
     private async Task RecargarSiCambioAsync(Error error)
     {
@@ -443,7 +450,8 @@ public partial class RevisionIaTab : ComponentBase, IDisposable
         }
 
         _correccionManualVisible = false;
-        await CargarAsync(silenciosa: true);
+        _confirmacionDescartarVisible = false;
+        await CargarAsync(silenciosa: true, conservar: _revisionIdSeleccionada);
     }
 
     private async Task AceptarDeteccionAsync(Guid revisionId)
@@ -504,12 +512,13 @@ public partial class RevisionIaTab : ComponentBase, IDisposable
 
         try
         {
-            var resultado = await Mediator.Send(new ResolverRevisionIaDocumentoCommand(revisionId));
+            var resultado = await Mediator.Send(new ResolverRevisionIaDocumentoCommand(revisionId, Mostrada(revision)));
             if (resultado.EsFallido)
             {
                 if (!_dispose && generacionEntidad == _generacionEntidad)
                 {
                     ToastService.MostrarError(resultado.Error);
+                    await RecargarSiCambioAsync(resultado.Error);
                 }
 
                 return;

@@ -13,7 +13,7 @@ namespace CaeManager.Application.Documentos.Commands.AplicarDeteccionIaDocumento
 
 /// <summary>
 /// Lo que el Gestor CAE tenía delante al decidir: la lectura de la revisión pendiente y la versión del Documento. Con
-/// <see cref="Guid.Empty"/> el Documento no se compara (<see cref="ConcurrenciaOptimista.Verificar"/>).
+/// <see cref="Guid.Empty"/> el Documento no se compara, como en <see cref="ConcurrenciaOptimista.Verificar"/>.
 /// </summary>
 public sealed record VersionLecturaIa(
     string Motivo, DateOnly? FechaEmisionDetectada, DateOnly? FechaVencimientoDetectada = null, Guid VersionDocumento = default)
@@ -21,16 +21,18 @@ public sealed record VersionLecturaIa(
     /// <summary>
     /// El error si la lectura o el Documento ya no son los que se enseñaron, o <c>null</c> si se puede seguir. Aceptar o
     /// corregir una lectura escribe las fechas del Documento, así que hacerlo desde una pantalla anterior pisaría lo que
-    /// otra persona corrigió después.
+    /// otra persona corrigió después; descartarla cierra el aviso, y tiene que ser el que se vio.
     /// </summary>
-    internal Error? Comprobar(RevisionIaDocumento revision, Documento documento)
+    internal Error? Comprobar(RevisionIaDocumento revision, Guid versionActualDelDocumento)
     {
         if (Motivo != revision.Motivo || FechaEmisionDetectada != revision.FechaEmisionDetectada
             || FechaVencimientoDetectada != revision.FechaVencimientoDetectada)
             return Error.Crear(CodigosRevisionIa.CodigoLecturaModificada,
                 "La lectura ha cambiado mientras la revisabas. Comprueba los datos de ahora antes de decidir.");
 
-        return ConcurrenciaOptimista.Verificar(documento, VersionDocumento, "este documento");
+        return VersionDocumento == Guid.Empty || VersionDocumento == versionActualDelDocumento
+            ? null
+            : ConcurrenciaOptimista.Conflicto("este documento");
     }
 }
 
@@ -129,7 +131,7 @@ public class AplicarDeteccionIaDocumentoCommandHandler(
         if (!DocumentoOperativo.Es(documento))
             return Result.Fallo(DocumentoEnHistorial.NuevoError());
 
-        if (request.VersionMostrada?.Comprobar(revision, documento) is { } cambiado)
+        if (request.VersionMostrada?.Comprobar(revision, documento.Version) is { } cambiado)
             return Result.Fallo(cambiado);
 
         // Después de comparar: si la lectura perdió la fecha que se enseñaba, el aviso es que ha cambiado.
