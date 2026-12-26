@@ -129,6 +129,7 @@ public class SemanaPorEmpresaTests
         _trabajadores.ListaTrabajadores.Add(trabajador);
         var propio = Documento(empresa.Id, Lunes);
         var deTrabajador = Documento(trabajador.Id, Lunes, true);
+        AsignarAlCentro(trabajador, empresa);
 
         var fila = (await Handler().Handle(new(Lunes), default)).Single();
 
@@ -138,12 +139,23 @@ public class SemanaPorEmpresaTests
     }
 
     [Fact]
+    public async Task El_documento_del_Trabajador_sin_asignacion_se_muestra_sin_ofrecer_reclamarlo()
+    {
+        DocumentoDeTrabajador(Empresa(), Lunes.AddYears(-1), VigenciaDocumento.VenceEl(Lunes));
+
+        var fila = (await Handler().Handle(new(Lunes), default)).Single().Documentos.Single();
+
+        fila.Reclamable.Should().BeFalse();
+    }
+
+    [Fact]
     public async Task El_documento_de_un_Trabajador_de_Subcontrata_no_es_reclamable_a_la_empresa_porque_va_al_Cliente()
     {
         var empresa = Empresa();
         var trabajador = Trabajador.DeSubcontrata(empresa.Id, "Ana", "Gil", "77189989B");
         _trabajadores.ListaTrabajadores.Add(trabajador);
         var documento = Documento(trabajador.Id, Lunes, true);
+        AsignarAlCentro(trabajador, empresa);
 
         var fila = (await Handler().Handle(new(Lunes), default)).Single();
 
@@ -159,7 +171,10 @@ public class SemanaPorEmpresaTests
         _trabajadores.ListaTrabajadores.Add(trabajador);
         var documento = Documento(trabajador.Id, Lunes, true);
 
-        var fila = (await Handler(new(tieneAccesoTotal: false, empresaIdsVisibles: [empresa.Id], trabajadorIdsVisibles: [trabajador.Id], empresaIdsParaGestion: []))
+        var centro = AsignarAlCentro(trabajador, empresa);
+        var fila = (await Handler(new(tieneAccesoTotal: false, empresaIdsVisibles: [empresa.Id],
+            trabajadorIdsVisibles: [trabajador.Id], centroIdsVisibles: [centro.Id],
+            clienteIdsVisibles: [centro.ClienteId], empresaIdsParaGestion: []))
             .Handle(new(Lunes), default)).Single();
 
         fila.Documentos.Single(d => d.DocumentoId == documento.Id).Reclamable.Should().BeFalse();
@@ -266,7 +281,7 @@ public class SemanaPorEmpresaTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task Un_documento_que_solo_vence_esta_semana_en_un_Centro_sale_pero_no_se_ofrece_reclamarlo(bool sinConfirmar)
+    public async Task Un_documento_que_solo_vence_esta_semana_en_un_Centro_se_ofrece_para_reclamar(bool sinConfirmar)
     {
         var empresa = Empresa();
         DateOnly? propia = sinConfirmar ? null : DiaDeNegocio.Hoy().AddYears(1);
@@ -277,7 +292,34 @@ public class SemanaPorEmpresaTests
 
         fila.Fecha.Should().Be(Lunes.AddDays(2));
         fila.Adelanto!.FechaDelDocumento.Should().Be(propia);
-        fila.Reclamable.Should().BeFalse("la reclamación sigue mirando la fecha propia del documento");
+        fila.Reclamable.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    public async Task El_adelanto_de_un_Centro_se_reclama_solo_si_su_Cliente_empresarial_es_visible_como_en_el_lote(bool deTrabajador, bool visible)
+    {
+        var empresa = Empresa();
+        var trabajador = Trabajador.DeEmpresa(empresa.Id, "Ana", "Gil", "77189989B");
+        _trabajadores.ListaTrabajadores.Add(trabajador);
+        var emision = Lunes.AddDays(2).AddMonths(-48);
+        var vigencia = VigenciaDocumento.VenceEl(Lunes.AddYears(5));
+        var documento = deTrabajador
+            ? CaeManager.Domain.Documentos.Documento.DeTrabajador(trabajador.Id, TipoNuevo(AmbitoAplicacion.Trabajador).Id, emision, vigencia)
+            : CaeManager.Domain.Documentos.Documento.DeEmpresa(empresa.Id, TipoNuevo(AmbitoAplicacion.Empresa).Id, emision, vigencia);
+        _documentos.ListaDocumentos.Add(documento);
+        var admisible = AsignarAlCentro(trabajador, empresa);
+        var exige = CentroQueExige(documento, trabajador, "Planta Oeste", 48, empresa.Id);
+
+        var fila = (await Handler(new(tieneAccesoTotal: false, empresaIdsVisibles: [empresa.Id], trabajadorIdsVisibles: [trabajador.Id],
+            clienteIdsVisibles: visible ? [admisible.ClienteId, exige.ClienteId] : [admisible.ClienteId], empresaIdsParaGestion: [empresa.Id],
+            centroIdsVisibles: [admisible.Id, exige.Id])).Handle(new(Lunes), default)).Should().ContainSingle().Which.Documentos.Should().ContainSingle().Which;
+
+        fila.Adelanto.Should().NotBeNull("el vencimiento se sigue viendo");
+        fila.Reclamable.Should().Be(visible);
     }
 
     [Fact]
@@ -326,6 +368,14 @@ public class SemanaPorEmpresaTests
             trabajador.Id, TipoNuevo(AmbitoAplicacion.Trabajador).Id, emision, vigencia);
         _documentos.ListaDocumentos.Add(documento);
         return (trabajador, documento);
+    }
+
+    private Centro AsignarAlCentro(Trabajador trabajador, Empresa empresa)
+    {
+        var centro = new Centro(Guid.NewGuid(), empresa.Id, "Planta Norte");
+        _centros.ListaCentros.Add(centro);
+        _asignaciones.ListaAsignaciones.Add(new Asignacion(trabajador.Id, centro.Id, Lunes));
+        return centro;
     }
 
     private Centro CentroQueExige(Documento documento, Trabajador? trabajador, string nombre, int meses, Guid? empresaId = null)

@@ -171,9 +171,9 @@ internal sealed class ComprobadorCredencialEnCentro(
         }
         else if (aptitud is { RequiereReemision: false } && aptitud.Dto.Estado != EstadoAptitudInbound.NoApto)
         {
-            // Reutiliza el cotejo de escritura. La ficha y la evidencia que acredita la identidad
-            // quedan bloqueadas hasta confirmar la entrada, aunque otro contrato dé el peor estado.
-            var identidad = aptitud.IdentidadMasReciente;
+            // Reutiliza el cotejo de escritura. La ficha y la evidencia que acredita la identidad en el contrato que
+            // autoriza quedan bloqueadas hasta confirmar la entrada: es su asignación la que tiene que seguir confirmada.
+            var identidad = evaluacion.Identidades[(aptitud.Dto.TrabajadorId, aptitud.Dto.ContratoAccesoId)];
             var confirmadas = await contratosContext.ListarAsignacionesConfirmadasAsync(
                 credencial.TenantOrigenId, centroId, credencial.TrabajadorOrigenId, cancellationToken,
                 cotejarIdentidad: true, evidenciaParaEmitir: identidad.Id);

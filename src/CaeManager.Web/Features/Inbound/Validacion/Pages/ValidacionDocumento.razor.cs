@@ -744,7 +744,8 @@ public partial class ValidacionDocumento : IDisposable
         await Registrar(
             () => Servicio.ValidarAsync(new SolicitudValidar(_doc.Id, _doc.Emision, _doc.Vencimiento, confirmado, [.. _destinos], _conclusion, _huellaConclusion, _huellaVista)),
             // La conclusión médica queda firme; el veredicto ordinario aún se puede deshacer y se aplica después.
-            confirmado ? registrado => TextosValidacion[registrado.Deshacible ? "ValidadoConfirmado" : "ConclusionRegistrada"].Value : null);
+            confirmado ? registrado => TextosValidacion[!registrado.Deshacible ? "ConclusionRegistrada"
+                : registrado.SeAplicaSolo ? "ValidadoConfirmadoSeAplicaSolo" : "ValidadoConfirmado"].Value : null);
     }
 
     // Rechazar y Marcar incompleto piden doble pulsación: la primera abre el formulario; la segunda confirma.

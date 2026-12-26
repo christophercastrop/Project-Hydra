@@ -163,6 +163,12 @@ public class SignInManagerCuentaDesactivada(
         return usuario is not null && await estadoOperativo.EstaSuspendidoAsync(usuario.TenantId) ? null : usuario;
     }
 
+    /// <summary>
+    /// Una cuenta con la verificación en dos pasos activada pasa siempre por el segundo paso.
+    /// </summary>
+    public override async Task<bool> IsTwoFactorEnabledAsync(ApplicationUser user) =>
+        UserManager.SupportsUserTwoFactor && await UserManager.GetTwoFactorEnabledAsync(user);
+
     /// <summary>Lo pone <see cref="RefreshSignInAsync"/> mientras refresca una sesión que entró por Microsoft.</summary>
     private bool _conservarMarcaSso;
 

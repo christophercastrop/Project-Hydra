@@ -27,6 +27,9 @@
   <data name="BorradoresVacio" xml:space="preserve">
     <value>No tienes borradores abiertos.</value>
   </data>
+  <data name="BorradoresConflicto" xml:space="preserve">
+    <value>El borrador ha cambiado. Revisa la lista antes de volver a descartarlo.</value>
+  </data>
   <data name="ModoEtiqueta" xml:space="preserve">
     <value>Qué quieres hacer</value>
   </data>
@@ -125,6 +128,9 @@
   </data>
   <data name="Plan_TeclaEnter" xml:space="preserve">
     <value>↵ Enter</value>
+  </data>
+  <data name="Plan_Conflicto" xml:space="preserve">
+    <value>El plan ha cambiado. Revisa la lista de borradores antes de continuar.</value>
   </data>
   <data name="Plan_Descartar" xml:space="preserve">
     <value>Cancelar</value>

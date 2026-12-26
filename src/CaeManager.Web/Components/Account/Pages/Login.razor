@@ -146,6 +146,13 @@
     {
         if (Entrada is null) return;
 
+        // Con sesión iniciada no se comprueban credenciales: se va a donde iría la página (D-09).
+        if (HttpContext?.User.Identity?.IsAuthenticated == true)
+        {
+            Navigation.NavigateTo(DestinoFinal, forceLoad: true);
+            return;
+        }
+
         // Antes de que exista Tenant: la cuenta se busca por su clave bajo la RLS
         // de AspNetUsers (ver AmbitoIdentificacionSinTenant, P1-M1).
         using var identificacion = AmbitoIdentificacionSinTenant.Abrir();

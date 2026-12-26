@@ -12,6 +12,7 @@
     Fuera de esta PR, declarado como hueco: «Asignada a» (el DTO no lo trae), buscador y chips de Respuesta (la query pagina en
     servidor y no filtra por respuesta: unos recuentos por página serían mentira) y Vistas guardadas.
 *@
+@using CaeManager.Application.Documentos
 @using CaeManager.Application.Reclamaciones
 @using CaeManager.Application.Reclamaciones.Commands.EnviarReclamacion
 @using CaeManager.Application.Reclamaciones.Commands.EnviarReclamacionEmpresa
@@ -318,7 +319,7 @@ else
 
         try
         {
-            await ReclamarDeNuevoAsync(reclamacion, contactoIds, nombresDestinatarios);
+            await ReclamarDeNuevoAsync(reclamacion, contactoIds, nombresDestinatarios, _vistaPreviaReenvio.Plazos);
         }
         finally
         {
@@ -327,7 +328,8 @@ else
         }
     }
 
-    private async Task ReclamarDeNuevoAsync(ReclamacionEnviadaDto reclamacion, IReadOnlyList<Guid> contactoIds, string nombresDestinatarios)
+    private async Task ReclamarDeNuevoAsync(
+        ReclamacionEnviadaDto reclamacion, IReadOnlyList<Guid> contactoIds, string nombresDestinatarios, IReadOnlyList<PlazoReclamado> plazos)
     {
         // La guarda se comprueba AL ENTRAR, no al salir: el botón deshabilitado no basta porque el segundo clic ya viajaba.
         if (_reenviandoId is not null || _desechado)
@@ -341,10 +343,16 @@ else
             // propia fila. Con titular Empresa, lo pedido de sus Trabajadores («Gestionar») vuelve a su Delegación por su propio
             // comando: el de documentos de empresa no aceptaría esas líneas.
             var resultado = reclamacion.EmpresaEmpleadora is { } destino
-                ? await Mediator.Send(new EnviarReclamacionEmpresaEmpleadoraCommand(reclamacion.TitularId, destino.DelegacionEmpresaId, reclamacion.DocumentoIds, contactoIds, reclamacion.Pendientes), token)
+                ? await Mediator.Send(new EnviarReclamacionEmpresaEmpleadoraCommand(
+                    reclamacion.TitularId, destino.DelegacionEmpresaId, reclamacion.DocumentoIds, contactoIds, reclamacion.Pendientes)
+                    { PlazosConfirmados = plazos }, token)
                 : reclamacion.AmbitoTitular == AmbitoAplicacion.Empresa
-                    ? await Mediator.Send(new EnviarReclamacionEmpresaCommand(reclamacion.TitularId, reclamacion.DocumentoIds, contactoIds, reclamacion.Pendientes), token)
-                    : await Mediator.Send(new EnviarReclamacionCommand(reclamacion.TitularId, reclamacion.DocumentoIds, CentroId: null, ContactoIdsSeleccionados: contactoIds, Pendientes: reclamacion.Pendientes), token);
+                    ? await Mediator.Send(new EnviarReclamacionEmpresaCommand(
+                        reclamacion.TitularId, reclamacion.DocumentoIds, contactoIds, reclamacion.Pendientes)
+                        { PlazosConfirmados = plazos }, token)
+                    : await Mediator.Send(new EnviarReclamacionCommand(
+                        reclamacion.TitularId, reclamacion.DocumentoIds, CentroId: null, ContactoIdsSeleccionados: contactoIds, Pendientes: reclamacion.Pendientes)
+                        { PlazosConfirmados = plazos }, token);
 
             // El historial pudo desecharse mientras el comando estaba en vuelo: ni el toast ni la recarga son suyos ya.
             if (_desechado)

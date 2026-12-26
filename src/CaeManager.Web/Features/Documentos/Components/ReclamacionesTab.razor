@@ -15,6 +15,7 @@
     admite un contador mutable) más su migración y comando de envío. Es una
     decisión de alcance aparte, no se inventa un contador falso.
 *@
+@using CaeManager.Application.Documentos
 @using CaeManager.Application.Contactos.Queries.ObtenerAgendaContactos
 @using CaeManager.Application.Reclamaciones.Commands.EnviarReclamacion
 @using CaeManager.Application.Reclamaciones.Commands.EnviarReclamacionEmpresa
@@ -246,11 +247,11 @@ else
                         {
                             <tr @key="documento.DocumentoId">
                                 <td>
-                                    <input type="checkbox" aria-label="@($"Incluir {documento.TipoDocumentoNombre} de {documento.TrabajadorNombre}, vencimiento {documento.FechaVencimiento:dd/MM/yyyy}, en la reclamación")" checked="@seleccionados.Contains(documento.DocumentoId)"
+                                    <input type="checkbox" aria-label="@($"Incluir {documento.Rotulo} de {documento.TrabajadorNombre}, vencimiento {documento.FechaVencimiento:dd/MM/yyyy}, en la reclamación")" checked="@seleccionados.Contains(documento.DocumentoId)"
                                            @onchange="e => AlternarSeleccion(lote.Clave, documento.DocumentoId, (bool)e.Value!)" />
                                 </td>
                                 <td>@documento.TrabajadorNombre</td>
-                                <td>@documento.TipoDocumentoNombre</td>
+                                <td>@documento.Rotulo</td>
                                 <td>@documento.FechaVencimiento.ToString("dd/MM/yyyy")</td>
                                 <td><Badge Tono="EstadoDocumentoUi.Tono(documento.Estado)" ConIcono>@EstadoDocumentoUi.Texto(documento.Estado)</Badge></td>
                             </tr>
@@ -480,7 +481,8 @@ else
         return CargarHistorialAsync();
     }
 
-    private async Task ReclamarDeNuevoAsync(ReclamacionEnviadaDto reclamacion, IReadOnlyList<Guid> contactoIds, string nombresDestinatarios)
+    private async Task ReclamarDeNuevoAsync(
+        ReclamacionEnviadaDto reclamacion, IReadOnlyList<Guid> contactoIds, string nombresDestinatarios, IReadOnlyList<PlazoReclamado> plazos)
     {
         // La guarda se comprueba AL ENTRAR, no al salir: el botón deshabilitado
         // no basta porque el segundo clic ya viajaba cuando se deshabilitó.
@@ -500,10 +502,16 @@ else
             // lo pedido de sus Trabajadores («Gestionar») vuelve a su Delegación por
             // su propio comando: el de documentos de empresa no aceptaría esas líneas.
             var resultado = reclamacion.EmpresaEmpleadora is { } destino
-                ? await Mediator.Send(new EnviarReclamacionEmpresaEmpleadoraCommand(reclamacion.TitularId, destino.DelegacionEmpresaId, reclamacion.DocumentoIds, contactoIds, reclamacion.Pendientes), token)
+                ? await Mediator.Send(new EnviarReclamacionEmpresaEmpleadoraCommand(
+                    reclamacion.TitularId, destino.DelegacionEmpresaId, reclamacion.DocumentoIds, contactoIds, reclamacion.Pendientes)
+                    { PlazosConfirmados = plazos }, token)
                 : reclamacion.AmbitoTitular == AmbitoAplicacion.Empresa
-                    ? await Mediator.Send(new EnviarReclamacionEmpresaCommand(reclamacion.TitularId, reclamacion.DocumentoIds, contactoIds, reclamacion.Pendientes), token)
-                    : await Mediator.Send(new EnviarReclamacionCommand(reclamacion.TitularId, reclamacion.DocumentoIds, CentroId: null, ContactoIdsSeleccionados: contactoIds, Pendientes: reclamacion.Pendientes), token);
+                    ? await Mediator.Send(new EnviarReclamacionEmpresaCommand(
+                        reclamacion.TitularId, reclamacion.DocumentoIds, contactoIds, reclamacion.Pendientes)
+                        { PlazosConfirmados = plazos }, token)
+                    : await Mediator.Send(new EnviarReclamacionCommand(
+                        reclamacion.TitularId, reclamacion.DocumentoIds, CentroId: null, ContactoIdsSeleccionados: contactoIds, Pendientes: reclamacion.Pendientes)
+                        { PlazosConfirmados = plazos }, token);
 
             // La pestaña pudo desecharse mientras el comando estaba en vuelo:
             // ni el toast ni la recarga pertenecen a un componente ya retirado.
@@ -698,7 +706,7 @@ else
             lote.EmpresaEmpleadora?.DelegacionEmpresaNombre is { } delegacion ? $"{lote.TitularNombre} ({delegacion})" : lote.TitularNombre,
             lote.Documentos
                 .Where(d => seleccionados.Contains(d.DocumentoId))
-                .Select(d => (d.TrabajadorNombre ?? string.Empty, d.TipoDocumentoNombre, d.FechaVencimiento)));
+                .Select(d => (d.TrabajadorNombre ?? string.Empty, d.Rotulo, d.FechaVencimiento)));
     }
 
     private void AbrirRevision(LoteReclamacionAgrupadoDto lote)
@@ -736,7 +744,7 @@ else
 
         try
         {
-            await ReclamarDeNuevoAsync(reclamacion, contactoIds, nombresDestinatarios);
+            await ReclamarDeNuevoAsync(reclamacion, contactoIds, nombresDestinatarios, _vistaPreviaReenvio.Plazos);
         }
         finally
         {
@@ -779,11 +787,12 @@ else
         _enviandoLote = lote.Clave;
         try
         {
+            var plazos = lote.PlazosDe(documentoIds);
             var resultado = lote.EmpresaEmpleadora is { } destino
                 ? await Mediator.Send(new EnviarReclamacionEmpresaEmpleadoraCommand(
-                    lote.TitularId, destino.DelegacionEmpresaId, documentoIds, contactoIds), token)
+                    lote.TitularId, destino.DelegacionEmpresaId, documentoIds, contactoIds) { PlazosConfirmados = plazos }, token)
                 : await Mediator.Send(new EnviarReclamacionCommand(
-                    lote.TitularId, documentoIds, CentroId: null, ContactoIdsSeleccionados: contactoIds), token);
+                    lote.TitularId, documentoIds, CentroId: null, ContactoIdsSeleccionados: contactoIds) { PlazosConfirmados = plazos }, token);
 
             // La pestaña pudo desecharse mientras el comando estaba en vuelo:
             // ni el toast ni la recarga pertenecen a un componente ya retirado.

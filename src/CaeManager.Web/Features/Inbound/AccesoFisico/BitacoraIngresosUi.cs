@@ -71,11 +71,12 @@ public static class BitacoraIngresosUi
 
     /// <summary>
     /// Las Empresas contratistas y los Centros que distinguen a un Trabajador de otro con su mismo nombre, o nulo si nadie más se
-    /// llama igual en el informe. La comparten la tabla y el PDF.
+    /// llama igual en el informe. Si coinciden también en eso, las últimas cifras de su documento. La comparten la tabla y el PDF.
     /// </summary>
     public static string? Procedencia(ResumenPermanenciaDto resumen, IStringLocalizer<TextosBitacoraIngresos> textos) =>
         resumen.Procedencia is { } p
             ? $"{Lista(p.EmpresasContratistas, textos["EmpresaNoDisponible"].Value)} · {Lista(p.Centros, textos["CentroNoDisponible"].Value)}"
+                + (p.UltimasCifrasDocumento is { } cifras ? $" · {textos["DocumentoAcabadoEn", cifras].Value}" : string.Empty)
             : null;
 
     private static string Lista(IReadOnlyList<string?> nombres, string noDisponible) =>
