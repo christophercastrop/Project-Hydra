@@ -45,7 +45,11 @@ public enum EstadoAsignacionAdjunto
     Indeterminado = 4
 }
 
-public record ResultadoAsignacionAdjunto(Guid AdjuntoId, EstadoAsignacionAdjunto Estado, Guid? DocumentoId, string? Detalle);
+/// <param name="FaltaElegirDocumento">
+/// No se asignó porque el destino tiene varios Documentos vigentes de ese tipo: repetir el lote no lo resuelve, hay que elegir cuál se renueva.
+/// </param>
+public record ResultadoAsignacionAdjunto(
+    Guid AdjuntoId, EstadoAsignacionAdjunto Estado, Guid? DocumentoId, string? Detalle, bool FaltaElegirDocumento = false);
 
 [AreaDelEncargo("Comunicaciones")]
 public record AsignarAdjuntosLoteCommand(Guid ConversacionId, IReadOnlyList<AdjuntoAAsignar> Adjuntos)
@@ -142,6 +146,8 @@ public class AsignarAdjuntosLoteCommandHandler(
                     new ResultadoAsignacionAdjunto(item.AdjuntoId, EstadoAsignacionAdjunto.Conflicto, null, asignado.Error.Mensaje),
                 ActualizarDocumentoDesdeAdjuntoCommandHandler.CodigoEstadoIndeterminado =>
                     new ResultadoAsignacionAdjunto(item.AdjuntoId, EstadoAsignacionAdjunto.Indeterminado, null, asignado.Error.Mensaje),
+                ActualizarDocumentoDesdeAdjuntoCommandHandler.CodigoVariosVigentes =>
+                    NoAsignado(item, asignado.Error.Mensaje) with { FaltaElegirDocumento = true },
                 _ => NoAsignado(item, asignado.Error.Mensaje)
             };
         }

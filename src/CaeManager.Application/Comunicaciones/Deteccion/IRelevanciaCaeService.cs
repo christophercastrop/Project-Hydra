@@ -83,10 +83,15 @@ public class RelevanciaCaeService(
     public static bool DebeReevaluar(ClasificacionRelevanciaCae? clasificacionExistente) =>
         clasificacionExistente is null || !clasificacionExistente.EsAccionableCae;
 
-    // Sin recortar aquí: el tope se aplica sobre el texto ya plano y enmascarado, que solo lo tiene quien implementa la
-    // detección (ver IDeteccionRelevanciaCaeService).
-    private static List<MensajeParaRelevanciaCae> ConstruirTranscripcion(Conversacion conversacion) =>
+    /// <summary>
+    /// Lo que se manda a clasificar. Sin los mensajes que escribe TALVEG en el hilo y no salen: no son correspondencia y el del
+    /// paquete de una Visita puede nombrar documentos y personas. Un correo entrante cuenta siempre, diga venir de donde diga.
+    /// Sin recortar aquí: el tope se aplica sobre el texto ya plano y enmascarado, que solo lo tiene quien implementa la
+    /// detección (ver IDeteccionRelevanciaCaeService).
+    /// </summary>
+    internal static List<MensajeParaRelevanciaCae> ConstruirTranscripcion(Conversacion conversacion) =>
         conversacion.Mensajes
+            .Where(m => !PaqueteDocumentalEnHilo.LoLleva(m.Direccion, m.Remitente))
             .OrderBy(m => m.FechaUtc)
             .Select(m => new MensajeParaRelevanciaCae($"--- {m.Direccion} ({m.Remitente}, {m.FechaUtc:yyyy-MM-dd}) ---", m.CuerpoHtml))
             .ToList();

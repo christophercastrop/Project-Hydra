@@ -9,6 +9,9 @@ public enum EstadoEntregaTec
     NoDisponible,
     SinEntrega,
     LecturaVigente,
+
+    /// <summary>El contrato se lee, pero la asignación de ese Trabajador aún no está confirmada.</summary>
+    AsignacionSinConfirmar,
 }
 
 /// <summary>Información para la pantalla. Nunca decide si se puede asignar o subir.</summary>

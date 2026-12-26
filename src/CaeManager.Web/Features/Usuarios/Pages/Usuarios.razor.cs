@@ -753,6 +753,16 @@ public partial class Usuarios : CaeManager.Web.Components.PaginaIntegrableConfig
         _rol = valor;
         _errorRol = null;
 
+        // En el alta, cartera y coordinador se eligen para el rol que se ve: al cambiarlo se empieza de cero.
+        // Al editar no, porque el coordinador es el que ya tiene la cuenta.
+        if (_editandoId is null)
+        {
+            _empresasAsignables = [];
+            _empresasCartera.Clear();
+            _coordinadoresDisponibles = [];
+            _coordinadorUsuarioId = string.Empty;
+        }
+
         if (_rol == Roles.GestorCae)
         {
             await CargarCoordinadoresAsync();
@@ -780,6 +790,7 @@ public partial class Usuarios : CaeManager.Web.Components.PaginaIntegrableConfig
         {
             // Sin la lista el alta sigue siendo válida sin cartera, que se puede
             // asignar después: no se bloquea el formulario entero por esto.
+            if (version != _versionApertura) return;
             _empresasAsignables = [];
             ToastService.Mostrar(TextosUsuarios["CarteraAltaErrorCarga"], TonoToast.Error);
         }
@@ -801,11 +812,13 @@ public partial class Usuarios : CaeManager.Web.Components.PaginaIntegrableConfig
 
     private async Task CargarCoordinadoresAsync()
     {
+        var version = _versionApertura;
         var token = _ciclo.Token;
 
         try
         {
             var coordinadores = await ObtenerVisiblesEnRolAsync(Roles.CoordinadorCae, token);
+            if (version != _versionApertura) return;
             _coordinadoresDisponibles = coordinadores
                 .Select(u => new CoordinadorDto(u.Id, u.NombreCompleto, u.Email ?? string.Empty))
                 .ToList();
@@ -819,6 +832,7 @@ public partial class Usuarios : CaeManager.Web.Components.PaginaIntegrableConfig
             // El desplegable se queda sin opciones, pero "Sin asignar por
             // ahora" sigue siendo una respuesta válida y el alta puede
             // completarse: no se bloquea el formulario entero por esto.
+            if (version != _versionApertura) return;
             _coordinadoresDisponibles = [];
             ToastService.Mostrar(
                 "No pudimos cargar los Coordinadores CAE. Puedes guardar sin asignar ninguno y hacerlo después.",
@@ -1194,23 +1208,30 @@ public partial class Usuarios : CaeManager.Web.Components.PaginaIntegrableConfig
     /// </summary>
     private async Task CrearUsuarioAsync()
     {
-        // Antes de crear la cuenta: el token de activación solo existe en la respuesta del
-        // alta, así que sin base pública no hay enlace que entregar y no se crea nada.
+        // Antes de crear la cuenta: sin base pública no hay enlace que entregar, ni ahora ni
+        // generándolo después desde su ficha, y no se crea nada.
         if (!HayBasePublica)
         {
             _mensajeErrorFormulario = TextosUsuarios["AltaSinUrlPublica"];
             return;
         }
 
+        // El formulario sigue editable mientras se guarda: el correo, el saludo y el aviso
+        // salen de lo que se envió, no de lo que haya escrito al volver.
+        var (email, nombreCompleto, rol) = (_email, _nombreCompleto, _rol);
+
         var resultado = await Mediator.Send(new CrearUsuarioCommand(
-            _email,
-            _nombreCompleto,
-            _rol,
-            Guid.TryParse(_coordinadorUsuarioId, out var coordId) ? coordId : null,
+            email,
+            nombreCompleto,
+            rol,
+            // Coordinador y cartera: solo lo elegido que sigue en la lista que se ve.
+            Guid.TryParse(_coordinadorUsuarioId, out var coordId) && _coordinadoresDisponibles.Any(c => c.Id == coordId) ? coordId : null,
             _clienteEncontrado?.Id,
             _permisoConsultarAccesoDocumentosSensibles,
             // Marcadas y luego cambiado el rol: no se envían, la cartera es solo de Gestor CAE.
-            _rol == Roles.GestorCae ? _empresasCartera.ToList() : null));
+            rol == Roles.GestorCae
+                ? _empresasAsignables.Select(e => e.TenantId).Where(_empresasCartera.Contains).ToList()
+                : null));
         if (resultado.EsFallido)
         {
             _mensajeErrorFormulario = resultado.Error.Mensaje;
@@ -1221,23 +1242,30 @@ public partial class Usuarios : CaeManager.Web.Components.PaginaIntegrableConfig
         _reenvioEnCurso = false;
         _enlaceNuevoGenerado = false;
         _reenvioFallido = false;
-        _enlaceActivacion = EnlaceActivacion(creado.UsuarioId, creado.TokenActivacion);
+        _enlaceActivacion = creado.TokenActivacion is { } token ? EnlaceActivacion(creado.UsuarioId, token) : null;
 
         // La cuenta ya quedó creada —el alta sí tuvo éxito—, así que un fallo del
         // rol no la deshace: se dice tal cual, nunca como "creado correctamente",
         // porque sin rol la cuenta no da acceso a nada y nadie lo sabría por el toast.
-        if (creado.FalloAlAsignarRol is null)
+        // Lo mismo si no hay enlace: repetir el alta no lo arregla, generarlo desde su ficha sí.
+        if (creado.FalloAlAsignarRol is null && _enlaceActivacion is not null)
             ToastService.Mostrar("Usuario creado correctamente.", TonoToast.Exito);
-        else
+        if (creado.FalloAlAsignarRol is not null)
             ToastService.Mostrar(
-                $"Usuario creado, pero no pudimos asignarle el rol {_rol}: {creado.FalloAlAsignarRol.Mensaje} Ábrelo y vuelve a intentarlo.",
+                $"Usuario creado, pero no pudimos asignarle el rol {rol}: {creado.FalloAlAsignarRol.Mensaje} Ábrelo y vuelve a intentarlo.",
                 TonoToast.Error);
 
         // El envío no se espera: con el servidor SMTP lento, el formulario se
         // quedaba en «Guardando…» minutos aunque la cuenta ya existía. El drawer
         // se cierra y el modal con el enlace sale ya; el resultado del envío llega
         // después como aviso y actualiza el modal.
-        IniciarEnvioCorreoActivacion(creado.UsuarioId, _email, _nombreCompleto, _enlaceActivacion, textoExito: null);
+        // Sin enlace no hay correo que enviar.
+        if (_enlaceActivacion is not null)
+            IniciarEnvioCorreoActivacion(creado.UsuarioId, email, nombreCompleto, _enlaceActivacion, textoExito: null);
+        else
+            // Sin rol, la ficha no ofrece el enlace a todo el que da altas: primero el rol.
+            ToastService.Mostrar(
+                TextosUsuarios[creado.FalloAlAsignarRol is null ? "AltaSinEnlace" : "AltaSinRolNiEnlace"], TonoToast.Error);
         _drawerVisible = false;
         await CargarAsync();
     }

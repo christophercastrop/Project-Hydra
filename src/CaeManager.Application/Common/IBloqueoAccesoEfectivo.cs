@@ -23,6 +23,18 @@ public interface IBloqueoAccesoEfectivo
     /// </returns>
     /// <exception cref="InvalidOperationException">Sin una transacción abierta.</exception>
     Task<Result<EquipoBloqueado>> BloquearAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Lo mismo para otra cuenta, a la que se va a dejar algo a cargo: retiene lo que le da acceso al Tenant activo, haya o no
+    /// sesión. Tampoco decide nada: quien llama comprueba después el acceso de esa cuenta en la misma transacción.
+    /// </summary>
+    /// <param name="usuarioId">La cuenta.</param>
+    /// <param name="tenantOrigenId">Su Tenant, el de la organización con la que accede.</param>
+    /// <param name="cancellationToken">La cancelación de la petición.</param>
+    /// <returns>Lo mismo que <see cref="BloquearAsync"/>.</returns>
+    /// <exception cref="InvalidOperationException">Sin una transacción abierta.</exception>
+    Task<Result<EquipoBloqueado>> BloquearCuentaAsync(
+        Guid usuarioId, Guid tenantOrigenId, CancellationToken cancellationToken = default);
 }
 
 /// <summary>Los mensajes salen en el idioma de quien los pide; <see cref="Error"/> se compara por su código.</summary>

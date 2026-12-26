@@ -1,3 +1,4 @@
+using CaeManager.Application.Comunicaciones;
 using CaeManager.Application.Comunicaciones.Deteccion;
 using CaeManager.Domain.Comunicaciones;
 using FluentAssertions;
@@ -33,5 +34,25 @@ public class RelevanciaCaeServiceTests
         var clasificacion = new ClasificacionRelevanciaCae(Guid.NewGuid(), esAccionableCae: true, "Pide alta de centro.", 90);
 
         RelevanciaCaeService.DebeReevaluar(clasificacion).Should().BeFalse();
+    }
+
+    [Fact]
+    public void La_transcripcion_no_lleva_los_mensajes_automaticos_que_no_salen_de_TALVEG()
+    {
+        var conversacion = new Conversacion("Visita a la obra");
+        conversacion.AgregarMensaje(DireccionMensaje.Entrante, conversacion.Canal, "contacto@example.com", "<p>Iremos el lunes</p>");
+        conversacion.AgregarMensaje(DireccionMensaje.Saliente, conversacion.Canal, RemitentesSinEnvioReal.PaqueteAutomatico,
+            "<p>No se han podido incluir: Formación - Ana Garcia</p>");
+
+        RelevanciaCaeService.ConstruirTranscripcion(conversacion).Select(m => m.CuerpoHtml).Should().Equal("<p>Iremos el lunes</p>");
+    }
+
+    [Fact]
+    public void La_transcripcion_lleva_un_correo_entrante_aunque_diga_venir_del_dominio_reservado()
+    {
+        var conversacion = new Conversacion("Visita a la obra");
+        conversacion.AgregarMensaje(DireccionMensaje.Entrante, conversacion.Canal, "erp" + RemitentesSinEnvioReal.DominioReservado, "<p>Iremos el lunes</p>");
+
+        RelevanciaCaeService.ConstruirTranscripcion(conversacion).Select(m => m.CuerpoHtml).Should().Equal("<p>Iremos el lunes</p>");
     }
 }

@@ -1,5 +1,6 @@
 using AngleSharp.Dom;
 using Bunit;
+using CaeManager.Application.Common;
 using CaeManager.Application.Documentos.Commands.AceptarDeteccionesIaEnBloque;
 using CaeManager.Application.Documentos.Commands.AplicarDeteccionIaDocumento;
 using CaeManager.Application.Documentos.Commands.CorregirRevisionIaDocumento;
@@ -91,6 +92,12 @@ public partial class RevisionIaGen2Tests : BunitContext
         var dialogo = cut.FindComponents<DialogoConfirmacion>().Single(d => d.Instance.Titulo == "Confirmar las lecturas de confianza alta");
         await cut.InvokeAsync(() => dialogo.Instance.OnConfirmar.InvokeAsync());
     }
+
+    private static DialogoConfirmacion DialogoDescartar(IRenderedComponent<RevisionIaTab> cut) =>
+        cut.FindComponents<DialogoConfirmacion>().Single(d => d.Instance.Titulo == "Descartar la lectura de la IA").Instance;
+
+    private static Task ConfirmarDescartarAsync(IRenderedComponent<RevisionIaTab> cut) =>
+        cut.InvokeAsync(() => DialogoDescartar(cut).OnConfirmar.InvokeAsync());
 
     private static IElement Boton(IRenderedComponent<RevisionIaTab> cut, string texto) => cut.FindAll("button")
         .Should().ContainSingle(b => b.TextContent.Trim() == texto, $"debe existir exactamente el botón «{texto}»").Subject;
@@ -263,6 +270,135 @@ public partial class RevisionIaGen2Tests : BunitContext
         espera.SetResult();
         await primera.WaitAsync(TimeSpan.FromSeconds(10));
         await segunda.WaitAsync(TimeSpan.FromSeconds(10));
+    }
+
+    private static RevisionIaDocumentoDto ConVersion(DateOnly emision) => Revision("Persona", 99, emision) with
+    {
+        FechaEmisionIntroducida = new DateOnly(2026, 8, 1),
+        FechaVencimientoDetectada = new DateOnly(2027, 9, 1),
+        VersionDocumento = Guid.NewGuid()
+    };
+
+    private static VersionLecturaIa LoQueSeEnsena(RevisionIaDocumentoDto r) =>
+        new(r.Motivo, r.FechaEmisionDetectada, r.FechaVencimientoDetectada, r.VersionDocumento);
+
+    private static async Task DecidirAsync(IRenderedComponent<RevisionIaTab> cut, string como)
+    {
+        switch (como)
+        {
+            case "aceptar":
+                await Boton(cut, "Aceptar detección").ClickAsync(new MouseEventArgs());
+                break;
+            case "corregir":
+                await Boton(cut, "Corregir a mano…").ClickAsync(new MouseEventArgs());
+                await Boton(cut, "Guardar y cerrar el aviso").ClickAsync(new MouseEventArgs());
+                break;
+            case "descartar":
+                await Boton(cut, "Descartar la lectura").ClickAsync(new MouseEventArgs());
+                await ConfirmarDescartarAsync(cut);
+                break;
+            default:
+                await Boton(cut, "Confirmar todos los ≥95 % (1)").ClickAsync(new MouseEventArgs());
+                await ConfirmarBloqueAsync(cut);
+                break;
+        }
+    }
+
+    [Theory]
+    [InlineData("aceptar")]
+    [InlineData("corregir")]
+    [InlineData("descartar")]
+    [InlineData("en bloque")]
+    public async Task Cada_decision_envia_lo_que_se_estaba_ensenando(string como)
+    {
+        var revision = ConVersion(new DateOnly(2026, 9, 1));
+        var mediador = new MediadorFalso { Revisiones = [revision] };
+        var cut = Renderizar(mediador);
+
+        await DecidirAsync(cut, como);
+
+        var enviada = como switch
+        {
+            "aceptar" => mediador.Enviadas.OfType<AplicarDeteccionIaDocumentoCommand>().Single().VersionMostrada,
+            "corregir" => mediador.Enviadas.OfType<CorregirRevisionIaDocumentoCommand>().Single().VersionMostrada,
+            "descartar" => mediador.Enviadas.OfType<ResolverRevisionIaDocumentoCommand>().Single().VersionMostrada,
+            _ => mediador.Enviadas.OfType<AceptarDeteccionesIaEnBloqueCommand>().Single().VersionesMostradas![revision.Id],
+        };
+        enviada.Should().Be(LoQueSeEnsena(revision));
+    }
+
+    [Theory]
+    [InlineData("aceptar", ConcurrenciaOptimista.CodigoConflicto)]
+    [InlineData("aceptar", CodigosRevisionIa.CodigoLecturaModificada)]
+    [InlineData("corregir", ConcurrenciaOptimista.CodigoConflicto)]
+    [InlineData("descartar", ConcurrenciaOptimista.CodigoConflicto)]
+    [InlineData("descartar", CodigosRevisionIa.CodigoLecturaModificada)]
+    public async Task Si_cambio_lo_que_se_ensenaba_avisa_ensena_lo_de_ahora_y_deja_decidir_otra_vez(string como, string codigo)
+    {
+        var antes = ConVersion(new DateOnly(2026, 9, 1));
+        var ahora = antes with { FechaEmisionIntroducida = new DateOnly(2026, 8, 15), VersionDocumento = Guid.NewGuid() };
+        // Por delante en la cola: si no se conservara la selección, se decidiría sobre esta.
+        var otra = Revision("Otra", 40, null);
+        var mediador = new MediadorFalso { Revisiones = [antes] };
+        Result Responder(VersionLecturaIa? mostrada) => mostrada == LoQueSeEnsena(ahora)
+            ? Result.Exito()
+            : Result.Fallo(Error.Crear(codigo, "Otra persona lo cambió."));
+        mediador.AlAplicar = c => Responder(c.VersionMostrada);
+        mediador.AlCorregir = c => Responder(c.VersionMostrada);
+        mediador.AlResolver = c => Responder(c.VersionMostrada);
+        var cut = Renderizar(mediador);
+        mediador.Revisiones = [otra, ahora];
+
+        await DecidirAsync(cut, como);
+
+        Services.GetRequiredService<ToastService>().Mensajes.Should().ContainSingle(m => m.Mensaje.Contains("Otra persona lo cambió."));
+        cut.FindComponents<Drawer>().Should().OnlyContain(d => !d.Instance.Visible, "lo escrito se decidió mirando las fechas de antes");
+        DialogoDescartar(cut).Visible.Should().BeFalse("la confirmación preguntaba por la lectura de antes");
+        cut.WaitForAssertion(() => Boton(cut, "Aceptar detección"));
+        await DecidirAsync(cut, como);
+        Services.GetRequiredService<ToastService>().Mensajes.Should().ContainSingle(m => m.Tono == TonoToast.Exito);
+    }
+
+    /// <summary>El aviso pide mirar otra vez esa revisión: sigue delante aunque ya no cumpla el filtro.</summary>
+    [Theory]
+    [InlineData("aceptar")]
+    [InlineData("corregir")]
+    [InlineData("descartar")]
+    public async Task Si_la_lectura_cambio_y_ya_no_cumple_el_filtro_sigue_seleccionada(string como)
+    {
+        var antes = ConVersion(new DateOnly(2026, 9, 1));
+        var otra = ConVersion(new DateOnly(2026, 9, 2));
+        var fallo = Result.Fallo(Error.Crear(CodigosRevisionIa.CodigoLecturaModificada, "La lectura ha cambiado."));
+        var mediador = new MediadorFalso
+        {
+            Revisiones = [antes, otra],
+            AlAplicar = _ => fallo,
+            AlCorregir = _ => fallo,
+            AlResolver = _ => fallo
+        };
+        var cut = Renderizar(mediador);
+        await ElegirFiltroAsync(cut, "confirmables");
+        IframesDelVisor(cut).Should().Equal(RutaDelVisor(antes));
+        mediador.Revisiones = [antes with { FechaEmisionDetectada = null }, otra];
+
+        await DecidirAsync(cut, como);
+
+        IframesDelVisor(cut).Should().Equal(RutaDelVisor(antes));
+    }
+
+    [Theory]
+    [InlineData("RevisionIa.YaResuelta")]
+    [InlineData("RevisionIa.NoEncontrada")]
+    public async Task Si_otra_persona_ya_la_gestiono_deja_de_ensenarla(string codigo)
+    {
+        var mediador = new MediadorFalso { Revisiones = [ConVersion(new DateOnly(2026, 9, 1))] };
+        mediador.AlAplicar = _ => Result.Fallo(Error.Crear(codigo, "Ya no se puede decidir."));
+        var cut = Renderizar(mediador);
+        mediador.Revisiones = [];
+
+        await Boton(cut, "Aceptar detección").ClickAsync(new MouseEventArgs());
+
+        cut.WaitForAssertion(() => cut.FindAll("iframe").Should().BeEmpty());
     }
 
     /// <summary>La aceptación individual sigue permitida porque el Gestor CAE tiene el motivo delante del botón.</summary>
