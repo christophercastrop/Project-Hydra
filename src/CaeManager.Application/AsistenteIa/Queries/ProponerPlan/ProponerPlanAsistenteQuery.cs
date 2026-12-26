@@ -109,6 +109,7 @@ public class ProponerPlanAsistenteQueryHandler(
 {
     private const string PendienteSinConstructor = "Este dato todavía no lo resuelve el asistente: complétalo en el plan.";
     private const string PendienteSinPreguntar = "No hemos podido buscar este dato en tu cartera: elígelo en el plan.";
+    private const string InicioAvisoSinPreguntar = "No hemos podido buscar en tu cartera:";
     private const string PendienteNoEsSeleccion = "Este dato se completa en el plan.";
 
     private static readonly CampoDeOrden CampoTenantImplicito = new(
@@ -182,7 +183,7 @@ public class ProponerPlanAsistenteQueryHandler(
                 && solicitadas.All(s => s.Campo.Nombre != CampoTenantImplicito.Nombre))
                 return Result.Fallo<PlanPropuestoDto>(Error.Crear(
                     "AsistenteIa.TenantSinDistinguir",
-                    "Tu cartera tiene demasiadas organizaciones, o dos que se llaman igual, y no podemos saber a cuál se refiere la orden. Ábrela en «Trabajando en» y haz la gestión desde sus pantallas."));
+                    "No podemos distinguir con seguridad a qué organización de tu cartera se refiere la orden. Abre esa organización en «Trabajando en» y haz la gestión desde sus pantallas."));
             if (solicitadas.Count > 0)
             {
                 var seleccion = await decisiones.SeleccionarCandidatosAsync(request.Texto, solicitadas, cancellationToken);
@@ -227,16 +228,15 @@ public class ProponerPlanAsistenteQueryHandler(
     /// </summary>
     private static AvisoPasoTareaAsistente AvisoSinPreguntar(IReadOnlyList<CampoDeOrden> campos, bool variosTenants) => new(
         GravedadAvisoPasoTareaAsistente.Advertencia,
-        $"No hemos podido buscar en tu cartera: {string.Join("; ", campos.Select(c => c.Nombre.Replace('_', ' ')))}. "
+        $"{InicioAvisoSinPreguntar} {string.Join("; ", campos.Select(c => c.Nombre.Replace('_', ' ')))}. "
         + (variosTenants
-            ? "Comprueba que la organización del plan es la correcta y elige esos datos a mano."
-            : "Elige esos datos a mano."),
+            ? "Comprueba que la organización del plan y esos datos son los correctos."
+            : "Comprueba que esos datos son los correctos."),
         campos[0].Nombre);
 
     /// <summary>El aviso de los datos sin preguntar sigue siendo cierto al editar el plan, que rehace los demás avisos.</summary>
     internal static bool EsAvisoSinPreguntar(AvisoPasoTareaAsistente aviso) =>
-        aviso.Gravedad == GravedadAvisoPasoTareaAsistente.Advertencia
-        && aviso.Campo is { } campo && ObtenerCandidatosAsistenteQueryHandler.CamposConCandidatos.Contains(campo);
+        aviso.Texto.StartsWith(InicioAvisoSinPreguntar, StringComparison.Ordinal);
 
     private static DatoPropuestoDto Dato(
         CampoDeOrden campo, IReadOnlyDictionary<string, SeleccionCandidatoDto> porCampo, CandidatosAsistenteDto candidatos)

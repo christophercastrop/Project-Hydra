@@ -88,14 +88,16 @@ public class PlanEditableAsistenteTests
     public async Task El_aviso_de_un_dato_sin_preguntar_se_conserva_una_sola_vez_al_editar_el_plan()
     {
         var aviso = new AvisoPasoTareaAsistente(
-            GravedadAvisoPasoTareaAsistente.Advertencia, "Comprueba la organización.", ObtenerCandidatosAsistenteQueryHandler.CampoCentro);
-        var tarea = await TareaConPlanAsync(aviso);
+            GravedadAvisoPasoTareaAsistente.Advertencia, "No hemos podido buscar en tu cartera: centro.", ObtenerCandidatosAsistenteQueryHandler.CampoCentro);
+        var fechaPasada = new AvisoPasoTareaAsistente(
+            GravedadAvisoPasoTareaAsistente.Advertencia, "La fecha de inicio ya ha pasado.", TiposDatoPlan.CampoFechaInicio);
+        var tarea = await TareaConPlanAsync(aviso, fechaPasada);
 
         await CompletarAsync(tarea, ValoresCompletos());
         var resultado = await CompletarAsync(tarea, ValoresCompletos());
 
         resultado.Valor.Plan.Confirmable.Should().BeTrue("es una advertencia, no un bloqueo");
-        resultado.Valor.Plan.Avisos!.Count(a => a == aviso).Should().Be(1);
+        resultado.Valor.Plan.Avisos.Should().Equal(aviso);
     }
 
     [Fact]

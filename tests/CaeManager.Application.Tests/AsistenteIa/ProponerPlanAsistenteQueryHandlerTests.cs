@@ -348,6 +348,26 @@ public class ProponerPlanAsistenteQueryHandlerTests
     }
 
     [Fact]
+    public async Task Con_una_sola_organizacion_el_plan_sigue_y_el_aviso_no_la_menciona()
+    {
+        var cartera = DosTenants();
+        var porCampo = cartera.PorCampo.ToDictionary(
+            p => p.Key, p => (IReadOnlyList<CandidatoSelladoDto>)p.Value.Where(c => c.TenantId == TenantA).ToList());
+        porCampo[Q.CampoCentro] = [new(CentroA, "Nave igual", TenantA), new(Guid.NewGuid(), "Nave igual", TenantA)];
+        var mediator = new MediatorFalso(cartera with
+        {
+            Tenants = cartera.Tenants.Where(t => t.TenantId == TenantA).ToList(),
+            PorCampo = porCampo,
+        });
+
+        var plan = (await Handler(new DecisionesFalsas(CatalogoOrdenesAsistente.VisitaPuntualACentro), mediator: mediator)
+            .Handle(new(Orden), default)).Valor;
+
+        plan.Destino!.Tenant!.TenantId.Should().Be(TenantA);
+        plan.Avisos.Should().ContainSingle().Which.Texto.Should().NotContain("organización");
+    }
+
+    [Fact]
     public async Task Una_abstencion_no_se_confunde_con_un_dato_sin_preguntar()
     {
         var plan = (await Handler(new DecisionesFalsas(CatalogoOrdenesAsistente.VisitaPuntualACentro))
