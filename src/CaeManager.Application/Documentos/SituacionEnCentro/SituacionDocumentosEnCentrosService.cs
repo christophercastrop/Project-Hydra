@@ -175,7 +175,8 @@ public class SituacionDocumentosEnCentrosService(
                 canal.CentroId,
                 canal.EsPrincipal,
                 canal.ProveedorPlataformaCaeId,
-                acreditacion.UltimoCambioEstadoAManoId
+                acreditacion.UltimoCambioEstadoAManoId,
+                acreditacion.Version
             })
             .ToListAsync(cancellationToken);
 
@@ -201,7 +202,8 @@ public class SituacionDocumentosEnCentrosService(
                     c.Id,
                     c.ProveedorPlataformaCaeId is { } id ? nombresProveedor.GetValueOrDefault(id, "Plataforma") : "Plataforma",
                     c.Estado,
-                    anotaciones.GetValueOrDefault(c.Id))
+                    anotaciones.GetValueOrDefault(c.Id),
+                    c.Version)
             })
             .GroupBy(c => (c.CentroId, c.DocumentoId))
             .ToDictionary(

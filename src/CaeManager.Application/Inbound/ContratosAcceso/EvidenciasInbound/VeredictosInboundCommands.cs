@@ -43,6 +43,9 @@ public static class VeredictoInboundErrores
     public static readonly Error OriginalCambiado = Error.Crear(
         "VeredictoInbound.OriginalCambiado", "El archivo del Documento original cambió después del veredicto.");
 
+    public static readonly Error OriginalRetirado = Error.Crear(
+        "VeredictoInbound.OriginalRetirado", "El Documento original se renovó o se retiró después del veredicto.");
+
     public static readonly Error ArchivoNoExaminado = Error.Crear(
         "VeredictoInbound.ArchivoNoExaminado",
         "El archivo del documento no es el que habías recibido. Ábrelo o descárgalo, revísalo y vuelve a decidir.");
@@ -418,14 +421,15 @@ public class DeshacerVeredictoInboundCommandHandler(
 
 /// <summary>
 /// B-22 (DECISION_LOG 2026-12-11, decisión 2, corregida el 2026-12-12 con la opción A): materializa los veredictos cuya
-/// ventana ya pasó, en el contexto de quien llama y sin servicio en segundo plano. Lo pide la cola de validación al leerse.
+/// ventana ya pasó, en el contexto de quien llama. Lo pide la cola de validación al leerse y, si está encendido, el servidor de
+/// una en una (<see cref="SoloElPedido"/>).
 /// No solo los suyos: también los de otro Gestor CAE del mismo Tenant, siempre que el contrato esté en la cartera de quien
 /// llama (la consulta solo toma esos, con la regla de <see cref="LecturaInboundAutoridad.LegiblesAsync"/>), para que un
 /// veredicto cuyo autor no vuelve a la cola no deje su par bloqueado. Cada veredicto se materializa con
 /// <see cref="RegistrarEvidenciaInboundCommand"/> y su <c>VeredictoId</c>, que repite la capacidad, la cartera, D-12 y las
 /// fechas, comprueba la huella y guarda la evidencia, a nombre de quien dio el veredicto, y la transición en el mismo
-/// guardado. Si sus efectos ya no pueden aplicarse nunca (el original o su archivo cambiaron, o el par ya tiene evidencia),
-/// el veredicto se descarta, con la cartera comprobada, y libera su par; el motivo queda en el registro. Lo que puede ser
+/// guardado. Si sus efectos ya no pueden aplicarse nunca (el original o su archivo cambiaron, el original
+/// ya no se lista un día después, o el par ya tiene evidencia), el veredicto se descarta, con la cartera comprobada, y libera su par; el motivo queda en el registro. Lo que puede ser
 /// pasajero («no encontrado» por la cartera o la autorización de hoy, o un archivo guardado que no se pudo leer o copiar) lo deja
 /// en ventana para la siguiente lectura y sigue con los demás. Un fallo del almacén se lanza después de probarlos todos.
 /// Deshacer sigue siendo solo de quien dio el veredicto y dentro de su ventana (<see cref="DeshacerVeredictoInboundCommand"/>).
@@ -437,7 +441,15 @@ public class DeshacerVeredictoInboundCommandHandler(
 /// distingue de uno que no existe.
 /// </param>
 [AreaDelEncargo("ContratosAcceso")]
-public record MaterializarVeredictosInboundCommand(Guid? VeredictoId = null) : ICommand<int>, IComandoInbound;
+public record MaterializarVeredictosInboundCommand(Guid? VeredictoId = null) : ICommand<int>, IComandoInbound
+{
+    /// <summary>
+    /// Solo el pedido, y solo si es un Validar de quien llama: lo que aplica el servidor con la identidad de su autor
+    /// (<c>AplicacionDecisionesInboundHostedService</c>). Un rechazo se queda fuera porque, a diferencia de Validar, se admite
+    /// bajo impersonación y la decisión no guarda si la hubo. Nunca amplía lo que se aplicaría sin él.
+    /// </summary>
+    public bool SoloElPedido { get; init; }
+}
 
 public class MaterializarVeredictosInboundCommandHandler(
     IAutorizacionInbound autorizacionInbound,
@@ -478,9 +490,13 @@ public class MaterializarVeredictosInboundCommandHandler(
         // Los de su cartera, sean suyos o de otro Gestor CAE: los de fuera ni se leen, para que no ocupen el tope.
         var legibles = await LecturaInboundAutoridad.LegiblesAsync(contratosContext.ContratosAcceso, alcanceDatos, currentUser, cancellationToken);
         var limite = reloj.GetUtcNow().UtcDateTime;
-        var candidatos = veredictosContext.VeredictosInbound
+        var aplicables = veredictosContext.VeredictosInbound
             .Where(v => v.Estado == EstadoVeredictoInbound.EnVentana && v.EfectivoDesdeUtc < limite
-                && legibles.Any(c => c.Id == v.ContratoAccesoId))
+                && legibles.Any(c => c.Id == v.ContratoAccesoId));
+        if (request.SoloElPedido)
+            aplicables = aplicables.Where(v => v.Id == request.VeredictoId && v.Tipo == TipoVeredictoInbound.Validado
+                && v.RegistradoPorUsuarioId == usuarioId);
+        var candidatos = aplicables
             .OrderBy(v => v.RegistradoEnUtc).ThenBy(v => v.Id);
 
         // Con más candidatos que el tope, cada lectura de quien llama empieza el tope más allá que la anterior y da la vuelta:
@@ -534,6 +550,8 @@ public class MaterializarVeredictosInboundCommandHandler(
             // «no encontrado», el plazo según los relojes, la impersonación) deja el veredicto en ventana para la siguiente.
             if (EsDefinitivo(resultado.Error, deQuienLlama: veredicto.RegistradoPorUsuarioId == usuarioId))
                 await DescartarAsync(veredicto.Id, resultado.Error, cancellationToken);
+            else if (request.SoloElPedido)
+                logger.LogInformation("El veredicto Inbound {VeredictoId} sigue en ventana: {Motivo}.", veredicto.Id, resultado.Error.Codigo);
         }
 
         primerFallo?.Throw();
@@ -552,6 +570,7 @@ public class MaterializarVeredictosInboundCommandHandler(
         error == EvidenciaInboundErrores.YaRegistrada
         || error == VeredictoInboundErrores.NoAplicable
         || error == VeredictoInboundErrores.OriginalCambiado
+        || error == VeredictoInboundErrores.OriginalRetirado
         || error.Codigo == ConcurrenciaOptimista.CodigoConflicto
         || error == EvidenciaInboundErrores.TipoNoEncontrado
         || error == EvidenciaInboundErrores.OriginalSinArchivo

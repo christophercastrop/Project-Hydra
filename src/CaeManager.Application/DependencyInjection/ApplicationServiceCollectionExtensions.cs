@@ -98,6 +98,7 @@ public static class ApplicationServiceCollectionExtensions
         services.AddScoped<CaeManager.Application.Comercial.Common.IProcesadorWebhookSuscripcion,
             CaeManager.Application.Comercial.Common.ProcesadorWebhookSuscripcion>();
         services.AddScoped<CaeManager.Application.Integraciones.ResponsableBuzonElegible>();
+        services.AddScoped<CaeManager.Application.Integraciones.ElegibilidadRetenida>();
         services.AddScoped<CaeManager.Application.Operaciones.IAsignacionAutomaticaDePrincipal,
             CaeManager.Application.Operaciones.AsignacionAutomaticaDePrincipal>();
         // Quién puede restablecer la 2FA de otra cuenta, separado del acto: el
@@ -301,6 +302,7 @@ public static class ApplicationServiceCollectionExtensions
         // DeteccionTrabajadoresService) — se registra aquí y no en
         // Infrastructure porque no toca nada específico de infraestructura.
         services.AddScoped<IDeteccionTrabajadoresService, DeteccionTrabajadoresService>();
+        services.AddScoped<IRelevoDeteccionTrabajadoresService, RelevoDeteccionTrabajadoresService>();
         // Parser local de ITA/RNT/TC2 (sin IA): sin estado; lo usa el compositor que registra
         // Infrastructure delante del cliente de IA. Su lector de PDF (PdfPig) es de Infrastructure.
         services.AddSingleton<Trabajadores.Extraccion.IExtractorTrabajadoresLocal, Trabajadores.Extraccion.ExtractorTrabajadoresLocalService>();
@@ -339,6 +341,7 @@ public static class ApplicationServiceCollectionExtensions
         services.AddScoped<Asignaciones.IPlazoParaDeshacerBajaService, Asignaciones.PlazoParaDeshacerBajaService>();
         services.AddScoped<IAltaAcreditacionesPlataformaService, AltaAcreditacionesPlataformaService>();
         services.AddScoped<IReinicioTrasFirmaEnCampo, ReinicioAcreditacionesTrasFirmaEnCampo>();
+        services.AddScoped<CaeManager.Application.Centros.IAcreditacionesDelCanal, AcreditacionesDelCanalService>();
         services.AddScoped<IConciliacionAcreditacionesEmpresaService, ConciliacionAcreditacionesEmpresaService>();
         services.AddScoped<Gestiones.INacimientoGestionAutomaticaService, Gestiones.NacimientoGestionAutomaticaService>();
         services.AddScoped<CaeManager.Application.Common.Archivos.IVerificadorArchivoAlmacenado, CaeManager.Application.Common.Archivos.VerificadorArchivoAlmacenado>();

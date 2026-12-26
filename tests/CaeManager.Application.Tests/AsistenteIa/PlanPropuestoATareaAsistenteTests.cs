@@ -1,5 +1,6 @@
 using System.Text.Json;
 using CaeManager.Application.AsistenteIa.Candidatos;
+using CaeManager.Application.AsistenteIa.Edicion;
 using CaeManager.Application.AsistenteIa.Ordenes;
 using CaeManager.Application.AsistenteIa.Queries.ProponerPlan;
 using CaeManager.Application.AsistenteIa.Tareas;
@@ -41,6 +42,46 @@ public class PlanPropuestoATareaAsistenteTests
             [new DefinicionPasoTareaAsistente(paso.OrdenAsistenteId, paso.DatosJson, paso.Resumen, paso.CamposPendientes, paso.Avisos)],
             asistidoPorIa: true, Ahora);
         return tarea.Estado;
+    }
+
+    [Fact]
+    public void La_Visita_guarda_incluso_un_solo_Trabajador_en_Ids_y_el_Centro_en_Id()
+    {
+        var centro = Dato(ObtenerCandidatosAsistenteQueryHandler.CampoCentro, true, true);
+        var personas = Dato(ObtenerCandidatosAsistenteQueryHandler.CampoTrabajadores, true, true);
+        var dia = DateOnly.FromDateTime(Ahora);
+        DatoPropuestoDto Fecha(string campo) => Dato(campo, true, false) with
+        {
+            Valor = new ValorDatoPlanDto(campo, Fecha: dia),
+            Pendiente = null,
+        };
+        var plan = Plan(Unico(), true, centro, personas, Fecha(TiposDatoPlan.CampoFechaInicio), Fecha(TiposDatoPlan.CampoFechaFin))
+            with
+        { OrdenId = CatalogoOrdenesAsistente.VisitaPuntualACentro };
+
+        var valores = PlanPropuestoATareaAsistente.LeerValores(PlanPropuestoATareaAsistente.APaso(plan).DatosJson);
+
+        var seleccion = valores.Single(v => v.Campo == personas.Campo);
+        seleccion.Ids.Should().Equal(personas.CandidatoId!.Value);
+        seleccion.Id.Should().BeNull();
+        var escalar = valores.Single(v => v.Campo == centro.Campo);
+        escalar.Id.Should().Be(centro.CandidatoId);
+        escalar.Ids.Should().BeNull();
+        plan.Confirmable.Should().BeTrue();
+        EstadoTras(plan).Should().Be(EstadoTareaAsistente.PlanListo);
+    }
+
+    [Fact]
+    public void La_seleccion_manual_de_Trabajadores_prevalece_sobre_el_candidato()
+    {
+        Guid[] elegidos = [Guid.NewGuid(), Guid.NewGuid()];
+        const string campo = ObtenerCandidatosAsistenteQueryHandler.CampoTrabajadores;
+        var personas = Dato(campo, true, true) with { Valor = new ValorDatoPlanDto(campo, Ids: elegidos) };
+        var plan = Plan(Unico(), true, personas) with { OrdenId = CatalogoOrdenesAsistente.VisitaPuntualACentro };
+
+        var paso = PlanPropuestoATareaAsistente.APaso(plan);
+
+        PlanPropuestoATareaAsistente.LeerValores(paso.DatosJson).Single().Ids.Should().Equal(elegidos);
     }
 
     [Fact]

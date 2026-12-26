@@ -69,6 +69,9 @@
   <data name="AptosHoy" xml:space="preserve">
     <value>Aptos hoy</value>
   </data>
+  <data name="AptosHoyPorCualquierContrato" xml:space="preserve">
+    <value>Aptos hoy, por cualquier contrato</value>
+  </data>
   <data name="TodaviaNoDisponible" xml:space="preserve">
     <value>Todavía no disponible</value>
   </data>
@@ -389,4 +392,10 @@
   <data name="TrabajadoresAsignados" xml:space="preserve"><value>Trabajadores asignados</value></data>
   <data name="SinAsignar" xml:space="preserve"><value>Sin asignar</value></data>
   <data name="CopiarCif" xml:space="preserve"><value>Copiar el CIF de {0}</value></data>
+  <data name="VerDocumentosPorValidar" xml:space="preserve">
+    <value>Ver documentos por validar</value>
+  </data>
+  <data name="VerDocumentosPorValidarDe" xml:space="preserve">
+    <value>Ver documentos por validar de {0}</value>
+  </data>
 </root>

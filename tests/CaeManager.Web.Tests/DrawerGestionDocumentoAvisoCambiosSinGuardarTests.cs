@@ -1,8 +1,11 @@
 using System.Reflection;
 using Bunit;
 using CaeManager.Application.Common;
+using CaeManager.Application.Documentos.Commands.ApuntarArchivoSubido;
+using CaeManager.Application.Documentos.Commands.CrearDocumento;
 using CaeManager.Application.TiposDocumento.Queries.ObtenerTiposDocumento;
 using CaeManager.Application.Trabajadores.Queries.ObtenerTrabajadoresParaSelector;
+using CaeManager.Domain.Common;
 using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Features.Documentos.Components;
 using FluentAssertions;
@@ -25,13 +28,14 @@ namespace CaeManager.Web.Tests;
 /// </summary>
 public class DrawerGestionDocumentoAvisoCambiosSinGuardarTests : BunitContext
 {
-    private sealed class MediatorFalso : IMediator
+    private sealed class MediatorFalso(TaskCompletionSource<Result<Guid>> creacion) : IMediator
     {
         public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default) =>
-            Task.FromResult((TResponse)(object)(request switch
+            request is CrearDocumentoCommand ? (Task<TResponse>)(object)creacion.Task : Task.FromResult((TResponse)(object)(request switch
             {
                 ObtenerTrabajadoresParaSelectorQuery => (IReadOnlyList<TrabajadorSelectorDto>)[],
                 ObtenerTiposDocumentoQuery => (IReadOnlyList<TipoDocumentoListaDto>)[],
+                ApuntarArchivoSubidoCommand => Result.Exito(),
                 _ => throw new NotSupportedException($"Consulta no prevista en este test: {request.GetType().Name}.")
             }));
 
@@ -87,6 +91,12 @@ public class DrawerGestionDocumentoAvisoCambiosSinGuardarTests : BunitContext
 
     private readonly AlmacenQueAnotaBorrados _almacen = new();
 
+    /// <summary>Veces que la pantalla que aloja el formulario recarga tras un guardado.</summary>
+    private int _recargas;
+
+    /// <summary>El alta del Documento no responde hasta que el test la suelta.</summary>
+    private readonly TaskCompletionSource<Result<Guid>> _creacion = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
     public DrawerGestionDocumentoAvisoCambiosSinGuardarTests()
     {
         JSInterop.Mode = JSRuntimeMode.Loose;
@@ -98,13 +108,13 @@ public class DrawerGestionDocumentoAvisoCambiosSinGuardarTests : BunitContext
 
     private IRenderedComponent<DrawerGestionDocumento> Renderizar()
     {
-        Services.AddScoped<IMediator>(_ => new MediatorFalso());
+        Services.AddScoped<IMediator>(_ => new MediatorFalso(_creacion));
         Services.AddScoped<ToastService>();
         Services.AddScoped<IFileStorageService>(_ => _almacen);
         Services.AddScoped<IConversorWordPdfService, ConversorQueNadieDebeTocar>();
         Services.AddSingleton(typeof(ILogger<>), typeof(NullLogger<>));
 
-        return Render<DrawerGestionDocumento>();
+        return Render<DrawerGestionDocumento>(p => p.Add(d => d.OnGuardado, () => { _recargas++; }));
     }
 
     /// <summary>
@@ -170,13 +180,7 @@ public class DrawerGestionDocumentoAvisoCambiosSinGuardarTests : BunitContext
         var cut = Renderizar();
         var navegacion = Services.GetRequiredService<NavigationManager>();
         await cut.InvokeAsync(() => cut.Instance.AbrirCrearAsync());
-        await cut.InvokeAsync(() =>
-        {
-            SimularArchivoSubidoSinAdoptar(cut.Instance, "blob-en-guardado");
-            var guardando = typeof(DrawerGestionDocumento).GetField("_guardando", BindingFlags.Instance | BindingFlags.NonPublic);
-            guardando.Should().NotBeNull("el test necesita simular el guardado en curso");
-            guardando!.SetValue(cut.Instance, true);
-        });
+        await EmpezarGuardadoConArchivoAsync(cut);
         cut.Render();
 
         await cut.InvokeAsync(() => navegacion.NavigateTo("/trabajadores"));
@@ -291,6 +295,179 @@ public class DrawerGestionDocumentoAvisoCambiosSinGuardarTests : BunitContext
         cut.WaitForAssertion(() => _almacen.Borrados.Should().Equal(["blob-tardio"],
             "el formulario ya se cerró: nadie va a adoptar el archivo que el almacén devolvió después"), espera);
     }
+
+    [Fact]
+    public async Task Un_archivo_que_llega_tras_cerrar_y_volver_a_abrir_no_se_adjunta_al_documento_siguiente()
+    {
+        var cut = Renderizar();
+        await cut.InvokeAsync(() => cut.Instance.AbrirCrearAsync());
+        var entrada = cut.FindComponent<InputFile>();
+        var subida = Task.Run(() => entrada.UploadFiles(InputFileContent.CreateFromBinary(CrearPdf(), "del-primero.pdf", contentType: "application/pdf")));
+        await Task.WhenAny(_almacen.GuardadoIniciado.Task, subida).WaitAsync(TimeSpan.FromSeconds(10));
+        _almacen.GuardadoIniciado.Task.IsCompleted.Should().BeTrue("la subida debe llegar al almacén");
+        await cut.Find(".drawer-cerrar").ClickAsync(new MouseEventArgs());
+        await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Descartar cambios").ClickAsync(new MouseEventArgs());
+
+        await cut.InvokeAsync(() => cut.Instance.AbrirCrearAsync());
+        cut.FindComponent<ZonaSoltarArchivo>().Instance.Cargando.Should().BeFalse("la subida en curso es del formulario anterior");
+        _almacen.GuardadoPendiente.SetResult("blob-del-primero");
+        await subida.WaitAsync(TimeSpan.FromSeconds(10));
+
+        cut.WaitForAssertion(() => _almacen.Borrados.Should().Equal("blob-del-primero"), TimeSpan.FromSeconds(10));
+        cut.Markup.Should().NotContain("del-primero.pdf");
+        cut.FindAll(".drawer-panel").Should().NotBeEmpty();
+    }
+
+    [Fact]
+    public async Task Una_subida_que_falla_tras_abrir_otro_formulario_no_avisa_en_el()
+    {
+        var cut = Renderizar();
+        await cut.InvokeAsync(() => cut.Instance.AbrirCrearAsync());
+        var entrada = cut.FindComponent<InputFile>();
+        var subida = Task.Run(() => entrada.UploadFiles(InputFileContent.CreateFromBinary(CrearPdf(), "del-primero.pdf", contentType: "application/pdf")));
+        await _almacen.GuardadoIniciado.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+        await cut.InvokeAsync(() => cut.Instance.AbrirCrearAsync());
+        _almacen.GuardadoPendiente.SetException(new IOException("El almacén no responde."));
+        await subida.WaitAsync(TimeSpan.FromSeconds(10));
+
+        Services.GetRequiredService<ToastService>().Mensajes.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Lo_que_se_termina_de_leer_con_otro_formulario_abierto_no_se_guarda()
+    {
+        var cut = Renderizar();
+        await cut.InvokeAsync(() => cut.Instance.AbrirCrearAsync());
+        var presupuesto = Services.GetRequiredService<CaeManager.Application.Common.IPresupuestoMemoriaDocumentos>();
+        presupuesto.TryReservar(presupuesto.Maximo, out var ocupado).Should().BeTrue();
+        var entrada = cut.FindComponent<InputFile>();
+        var subida = Task.Run(() => entrada.UploadFiles(InputFileContent.CreateFromBinary(CrearPdf(), "del-primero.pdf", contentType: "application/pdf")));
+        cut.WaitForAssertion(() => cut.FindComponent<ZonaSoltarArchivo>().Instance.Cargando.Should().BeTrue(), TimeSpan.FromSeconds(10));
+
+        await cut.InvokeAsync(() => cut.Instance.AbrirCrearAsync());
+        ocupado!.Dispose();
+        await Task.WhenAny(subida, _almacen.GuardadoIniciado.Task).WaitAsync(TimeSpan.FromSeconds(10));
+
+        _almacen.GuardadoIniciado.Task.IsCompleted.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Abrir_otro_formulario_durante_un_guardado_no_toca_su_archivo_ni_bloquea_el_nuevo(bool confirma)
+    {
+        var cut = Renderizar();
+        await cut.InvokeAsync(() => cut.Instance.AbrirCrearAsync());
+        var guardado = await EmpezarGuardadoConArchivoAsync(cut);
+
+        await cut.InvokeAsync(() => cut.Instance.AbrirCrearAsync());
+        _almacen.Borrados.Should().BeEmpty("el alta puede estar adoptando ese archivo");
+        cut.FindComponent<DrawerFormulario>().Instance.Guardando.Should().BeFalse("lo que se guarda es el formulario anterior");
+
+        _creacion.SetResult(confirma ? Result.Exito(Guid.NewGuid()) : Result.Fallo<Guid>(Error.Crear("Documento.Prueba", "No se pudo crear.")));
+        await guardado.WaitAsync(TimeSpan.FromSeconds(10));
+
+        _almacen.Borrados.Should().BeEmpty("lo que ya se envió no lo borra el formulario, tampoco si se rechaza");
+        if (!confirma)
+            Services.GetRequiredService<ToastService>().Mensajes.Should().ContainSingle()
+                .Which.Mensaje.Should().Be("El documento del formulario anterior no se guardó: No se pudo crear.");
+        cut.FindAll(".drawer-panel").Should().NotBeEmpty("el formulario abierto es de otro Documento");
+        cut.Markup.Should().NotContain("No se pudo crear.", "el error no es de este formulario");
+        _recargas.Should().Be(0, "recargar la pantalla se llevaría el formulario abierto");
+        await cut.InvokeAsync(() => CerrarAsync(cut));
+        _recargas.Should().Be(confirma ? 1 : 0);
+    }
+
+    /// <summary>Si el alta falla sin decir si llegó a guardar, el Documento puede existir ya: su archivo no se borra.</summary>
+    [Fact]
+    public async Task Un_guardado_sin_respuesta_clara_no_borra_el_archivo_al_cerrar()
+    {
+        var cut = Renderizar();
+        await cut.InvokeAsync(() => cut.Instance.AbrirCrearAsync());
+        var guardado = await EmpezarGuardadoConArchivoAsync(cut);
+        _creacion.SetException(new TimeoutException("se perdió la respuesta"));
+        await guardado.WaitAsync(TimeSpan.FromSeconds(10));
+        cut.Render();
+        cut.Markup.Should().Contain("No pudimos guardar los cambios");
+
+        await cut.InvokeAsync(() => Invocar(cut, "EliminarHuerfanoAsync", "blob-en-guardado"));
+        await cut.InvokeAsync(() => CerrarAsync(cut));
+
+        _almacen.Borrados.Should().BeEmpty("ninguna ruta borra un archivo que el Documento puede tener ya");
+    }
+
+    [Fact]
+    public async Task Un_guardado_rechazado_no_borra_el_archivo_al_cerrar()
+    {
+        var cut = Renderizar();
+        await cut.InvokeAsync(() => cut.Instance.AbrirCrearAsync());
+        var guardado = await EmpezarGuardadoConArchivoAsync(cut);
+        _creacion.SetResult(Result.Fallo<Guid>(Error.Crear("Documento.Prueba", "No se pudo crear.")));
+        await guardado.WaitAsync(TimeSpan.FromSeconds(10));
+        cut.Render();
+        cut.Markup.Should().Contain("No se pudo crear.");
+
+        await cut.InvokeAsync(() => CerrarAsync(cut));
+
+        _almacen.Borrados.Should().BeEmpty("un reintento de la base puede rechazar después de haber confirmado");
+    }
+
+    [Fact]
+    public async Task Elegir_un_archivo_mientras_se_guarda_avisa_de_que_no_se_adjunta()
+    {
+        var cut = Renderizar();
+        await cut.InvokeAsync(() => cut.Instance.AbrirCrearAsync());
+        await EmpezarGuardadoConArchivoAsync(cut);
+
+        await Task.Run(() => cut.FindComponent<InputFile>().UploadFiles(
+            InputFileContent.CreateFromBinary(CrearPdf(), "segundo.pdf", contentType: "application/pdf"))).WaitAsync(TimeSpan.FromSeconds(10));
+
+        Services.GetRequiredService<ToastService>().Mensajes.Should().ContainSingle()
+            .Which.Mensaje.Should().Be("Se está guardando el documento. El archivo que acabas de elegir no se ha adjuntado.");
+        cut.Find(".zona-soltar-archivo-fila-nombre").TextContent.Should().Be("primero.pdf");
+    }
+
+    [Fact]
+    public async Task Un_guardado_que_no_llega_a_enviarse_deja_borrar_el_archivo_al_cerrar()
+    {
+        var cut = Renderizar();
+        await cut.InvokeAsync(() => cut.Instance.AbrirCrearAsync());
+        await SubirAsync(cut);
+        await cut.InvokeAsync(() => GuardarAsync(cut));
+
+        await cut.InvokeAsync(() => CerrarAsync(cut));
+
+        _almacen.Borrados.Should().Equal("blob-en-guardado");
+    }
+
+    private async Task SubirAsync(IRenderedComponent<DrawerGestionDocumento> cut)
+    {
+        _almacen.GuardadoPendiente.SetResult("blob-en-guardado");
+        await Task.Run(() => cut.FindComponent<InputFile>().UploadFiles(
+            InputFileContent.CreateFromBinary(CrearPdf(), "primero.pdf", contentType: "application/pdf"))).WaitAsync(TimeSpan.FromSeconds(10));
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain("primero.pdf"), TimeSpan.FromSeconds(10));
+    }
+
+    private async Task<Task> EmpezarGuardadoConArchivoAsync(IRenderedComponent<DrawerGestionDocumento> cut)
+    {
+        await SubirAsync(cut);
+        Fijar(cut, "_trabajadorId", Guid.NewGuid().ToString());
+        Fijar(cut, "_tipoDocumentoId", Guid.NewGuid().ToString());
+        var guardado = cut.InvokeAsync(() => GuardarAsync(cut));
+        guardado.IsCompleted.Should().BeFalse("el alta sigue en curso");
+        return guardado;
+    }
+
+    private static Task GuardarAsync(IRenderedComponent<DrawerGestionDocumento> cut) => Invocar(cut, "GuardarInternoAsync");
+
+    private static Task CerrarAsync(IRenderedComponent<DrawerGestionDocumento> cut) => Invocar(cut, "CerrarDrawerAsync", false);
+
+    private static Task Invocar(IRenderedComponent<DrawerGestionDocumento> cut, string metodo, params object[] argumentos) =>
+        (Task)typeof(DrawerGestionDocumento).GetMethod(metodo, BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(cut.Instance, argumentos)!;
+
+    private static void Fijar(IRenderedComponent<DrawerGestionDocumento> cut, string campo, string valor) =>
+        typeof(DrawerGestionDocumento).GetField(campo, BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(cut.Instance, valor);
 
     /// <summary>
     /// Revisión Codex (ronda 2): el aviso se pinta después de los demás diálogos del drawer.

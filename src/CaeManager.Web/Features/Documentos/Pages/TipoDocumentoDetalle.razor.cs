@@ -422,9 +422,9 @@ public partial class TipoDocumentoDetalle : CaeManager.Web.Components.PaginaInte
     private static string Fecha(DateOnly fecha) => fecha.ToString("dd/MM/yyyy");
 
     /// <summary>La situación del documento en un Centro, en una frase.</summary>
-    private string TextoEnCentro(FilaTrabajadorTipoDocumentoDto fila, EstadoEnCentroDto centro)
+    private string TextoEnCentro(EstadoEnCentroDto centro)
     {
-        var vence = fila.FechaVencimiento;
+        var vence = centro.FechaVencimiento;
         return centro.Estado switch
         {
             EstadoDocumento.Faltante => Texto("CentroNoHayDocumento"),

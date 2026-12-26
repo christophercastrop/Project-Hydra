@@ -195,9 +195,11 @@ public partial class Calendario : CaeManager.Web.Components.PaginaInteractiva
     // Asignación reclamable del lote, AsignacionesReclamables) y se reutiliza el drawer de la Semana por Empresa; el envío revalida el alcance de gestión.
     private void ReclamarDelDia(IReadOnlyList<Guid> documentoIds)
     {
-        var elegidos = _vencimientos
+        if (_diaSeleccionado is not { } dia) return;
+        // Un documento puede salir varios días (vence antes en algún Centro): cuenta el vencimiento del día que se pulsó.
+        var elegidos = VencimientosDelDia(dia)
             .Where(v => v.Reclamable && v.EmpresaId is not null && documentoIds.Contains(v.DocumentoId))
-            .DistinctBy(v => v.DocumentoId) // Un documento puede salir varios días: vence antes en algún Centro.
+            .DistinctBy(v => v.DocumentoId)
             .ToList();
         _diaSeleccionado = null;
         if (elegidos.Count == 0 || elegidos.Select(v => v.EmpresaId).Distinct().Count() != 1) return;

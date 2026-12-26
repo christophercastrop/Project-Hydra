@@ -61,4 +61,41 @@ public class ResumenCierreConversacionTests : BunitContext
         cut.FindAll("li").Should().ContainSingle().Which.TextContent.Should().Be(resumen);
         cut.FindAll("script").Should().BeEmpty();
     }
+
+    [Fact]
+    public void Si_a_un_correo_le_faltan_archivos_y_no_se_termino_de_procesar_se_dicen_las_dos_cosas()
+    {
+        EventoDetalleDto Aviso(TipoEventoConversacion tipo) => new(Guid.NewGuid(), tipo, Guid.NewGuid(), DateTime.UtcNow, "");
+        var cut = Render<ResumenCierreConversacion>(p => p.Add(c => c.Detalle, Detalle(EstadoConversacion.Resuelta) with
+        {
+            Eventos = [Aviso(TipoEventoConversacion.AdjuntosSinGuardar), Aviso(TipoEventoConversacion.CorreoSinCompletar)]
+        }));
+        cut.FindAll("span").Select(l => l.TextContent.Trim()).Should().Equal(
+            "Comprobar los archivos que faltan de un correo", "Comprobar un correo que no se ha terminado de procesar");
+    }
+
+    [Theory]
+    [InlineData(EstadoConversacion.Abierta, true, TipoEventoConversacion.AdjuntosSinGuardar, "Comprobar los archivos que faltan de un correo")]
+    [InlineData(EstadoConversacion.Abierta, true, TipoEventoConversacion.CorreoSinCompletar, "Comprobar un correo que no se ha terminado de procesar")]
+    [InlineData(EstadoConversacion.Abierta, false, TipoEventoConversacion.AdjuntosSinGuardar, "Comprobar los archivos que faltan de un correo")]
+    [InlineData(EstadoConversacion.Abierta, false, TipoEventoConversacion.CorreoSinCompletar, "Comprobar un correo que no se ha terminado de procesar")]
+    [InlineData(EstadoConversacion.EsperandoRespuestaExterna, true, TipoEventoConversacion.AdjuntosSinGuardar, "Comprobar los archivos que faltan de un correo")]
+    [InlineData(EstadoConversacion.EsperandoRespuestaExterna, true, TipoEventoConversacion.CorreoSinCompletar, "Comprobar un correo que no se ha terminado de procesar")]
+    [InlineData(EstadoConversacion.Resuelta, true, TipoEventoConversacion.AdjuntosSinGuardar, "Comprobar los archivos que faltan de un correo")]
+    [InlineData(EstadoConversacion.Resuelta, true, TipoEventoConversacion.CorreoSinCompletar, "Comprobar un correo que no se ha terminado de procesar")]
+    [InlineData(EstadoConversacion.Cerrada, true, TipoEventoConversacion.AdjuntosSinGuardar, "Comprobar los archivos que faltan de un correo")]
+    [InlineData(EstadoConversacion.Cerrada, true, TipoEventoConversacion.CorreoSinCompletar, "Comprobar un correo que no se ha terminado de procesar")]
+    public void Lo_que_le_falta_a_un_correo_se_dice_en_cualquier_estado(
+        EstadoConversacion estado, bool conCliente, TipoEventoConversacion tipo, string esperado)
+    {
+        var aviso = new EventoDetalleDto(Guid.NewGuid(), tipo, Guid.NewGuid(), DateTime.UtcNow, "");
+        var cut = Render<ResumenCierreConversacion>(p => p.Add(c => c.Detalle, Detalle(estado) with
+        {
+            Eventos = [aviso, aviso],
+            ClienteRazonSocial = conCliente ? "Empresa de prueba" : null
+        }));
+        var lineas = cut.FindAll("span").Select(l => l.TextContent.Trim()).ToList();
+        lineas.Should().HaveCount(conCliente ? 1 : 2);
+        lineas[0].Should().Be(esperado);
+    }
 }

@@ -9,7 +9,7 @@
 @inject Microsoft.Extensions.Localization.IStringLocalizer<CaeManager.Web.Recursos.TextosComunes> Comunes
 
 <ModalFormulario HayCambios="() => HayCambiosSinGuardar" Visible="Visible" VisibleChanged="CerrarAsync" Titulo="Nuevo Cliente" Ancho="AnchoModal.Pequeno"
-                 Guardando="_guardando" MensajeError="_mensajeError" HayErroresDeCampo="@(_erroresCampo.Count > 0)"
+                 Guardando="_guardando" MensajeError="@_mensajeError" HayErroresDeCampo="@(_erroresCampo.Count > 0)"
                  MotivoGuardarDeshabilitado="@(string.IsNullOrWhiteSpace(_razonSocial) || string.IsNullOrWhiteSpace(_cif) ? Comunes["CompletaCamposObligatorios"].Value : null)"
                  OnGuardar="GuardarAsync" TextoGuardar="@Comunes["FormularioRapidoCrear"]" TextoCancelar="@Comunes["FormularioRapidoCancelar"]">
         <CampoTexto Etiqueta="Razón social" Valor="@_razonSocial" ValorChanged="CambiarRazonSocialAsync"

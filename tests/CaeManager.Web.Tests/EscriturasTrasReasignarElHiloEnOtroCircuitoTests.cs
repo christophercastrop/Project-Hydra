@@ -1,4 +1,5 @@
 using CaeManager.Application.Auditoria;
+using CaeManager.Application.Clientes;
 using CaeManager.Application.Common;
 using CaeManager.Application.Comunicaciones;
 using CaeManager.Application.Comunicaciones.Commands.AprobarRecordatorioConversacion;
@@ -12,6 +13,7 @@ using CaeManager.Application.Comunicaciones.Commands.RestaurarRecordatorioConver
 using CaeManager.Application.Comunicaciones.Commands.VincularConversacion;
 using CaeManager.Application.DependencyInjection;
 using CaeManager.Application.Integraciones;
+using CaeManager.Application.Usuarios;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Comunicaciones;
 using CaeManager.Domain.Documentos;
@@ -146,9 +148,20 @@ public class EscriturasTrasReasignarElHiloEnOtroCircuitoTests : HiloReasignadoEn
 
         await DebeSerConflictoAsync(circuito, resultado, antes);
 
-        (await EjecutarAsync(comando, circuito, CarteraDeDos)).EsExitoso.Should().BeTrue();
-        if (comando != AsignarEjecutivo)
+        if (comando == AsignarEjecutivo)
         {
+            // El reintento desde la misma pantalla aún cree que nadie la atiende; con la pantalla releída, guarda.
+            (await EjecutarAsync(comando, circuito, CarteraDeDos)).Error.Codigo.Should().Be(AsignarEjecutivoConversacionCommandHandler.CodigoYaReasignada);
+            (await FotoAsync()).Should().Equal(antes);
+            var elegida = Guid.NewGuid();
+            (await EnviarAsync(new AsignarEjecutivoConversacionCommand(_conversacionId, elegida, ejecutivo), circuito, CarteraDeDos))
+                .EsExitoso.Should().BeTrue();
+            await using var guardada = CrearContexto(_tenant);
+            (await guardada.Conversaciones.SingleAsync(c => c.Id == _conversacionId)).EjecutivoAsignadoId.Should().Be(elegida);
+        }
+        else
+        {
+            (await EjecutarAsync(comando, circuito, CarteraDeDos)).EsExitoso.Should().BeTrue();
             await using var comprobacion = CrearContexto(_tenant);
             (await comprobacion.Conversaciones.SingleAsync(c => c.Id == ConversacionQueCambia(comando)))
                 .EjecutivoAsignadoId.Should().Be(ejecutivo, "el reintento no pisa lo que guardó la otra persona");
@@ -804,7 +817,7 @@ public class EscriturasTrasReasignarElHiloEnOtroCircuitoTests : HiloReasignadoEn
             Nota => new CrearNotaInternaConversacionCommand(_conversacionId, "Llamar antes de las diez."),
             AsignarElMismoCliente or CorregirElContacto => new AsignarClienteConversacionCommand(_whatsAppId, _clienteEmpresarialEnCartera, VersionVista(circuito)),
             AsignarOtroCliente => new AsignarClienteConversacionCommand(_whatsAppId, _otroClienteEmpresarialEnCartera, VersionVista(circuito)),
-            AsignarEjecutivo => new AsignarEjecutivoConversacionCommand(_conversacionId, Guid.NewGuid()),
+            AsignarEjecutivo => new AsignarEjecutivoConversacionCommand(_conversacionId, Guid.NewGuid(), null),
             CambiarEstado => new CambiarEstadoConversacionCommand(_conversacionId, EstadoConversacion.Resuelta),
             CambiarPrioridad => new CambiarPrioridadConversacionCommand(_conversacionId, PrioridadConversacion.Critica),
             VincularOrigen or VincularDestino or VincularCerradaOrigen or VincularCerradaDestino =>
@@ -835,6 +848,11 @@ public class EscriturasTrasReasignarElHiloEnOtroCircuitoTests : HiloReasignadoEn
         servicios.AddSingleton<IEventoConversacionRepository>(new EventoConversacionRepository(circuito));
         servicios.AddSingleton<IContactoWhatsAppRepository>(new ContactoWhatsAppRepository(circuito));
         servicios.AddSingleton(Doble.De<IDirectorioUsuariosService>());
+        var cuentas = Doble.De<IDirectorioDestinosCartera>(new DestinoCartera(true, "Administrador", null, false));
+        servicios.AddSingleton(cuentas);
+        servicios.AddSingleton(new ResponsableBuzonElegible(
+            cuentas,
+            Doble.De<IDirectorioEquipoCoordinador>(), circuito, circuito, circuito, new TenantDelCircuito(circuito)));
         servicios.AddSingleton(contexto ?? Doble.De<IContextoOperativoConversacionService>());
         servicios.AddSingleton(alcance);
         servicios.AddSingleton(alcance as IInvalidadorAlcance ?? new InvalidadorAlcanceInerte());
@@ -895,10 +913,14 @@ public class EscriturasTrasReasignarElHiloEnOtroCircuitoTests : HiloReasignadoEn
     }
 
     /// <summary>SQLite no tiene FOR SHARE ni candados. Lo que retiene la real lo mide <c>EscrituraConVisibilidadBajoRlsTests</c>.</summary>
-    private sealed class SinRetenerElAcceso : IBloqueoAccesoEfectivo
+    internal sealed class SinRetenerElAcceso : IBloqueoAccesoEfectivo
     {
         public Task<Result<EquipoBloqueado>> BloquearAsync(CancellationToken cancellationToken = default) =>
             Task.FromResult(Result.Exito(new EquipoBloqueado(null, new HashSet<Guid>())));
+
+        public Task<Result<EquipoBloqueado>> BloquearCuentaAsync(
+            Guid usuarioId, Guid tenantOrigenId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result.Exito(new EquipoBloqueado(usuarioId, new HashSet<Guid> { usuarioId })));
     }
 
     /// <summary>

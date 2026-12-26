@@ -43,7 +43,7 @@ public class RechazoDeAntiforgeryReejecutadoMiddleware(RequestDelegate siguiente
             logger.LogWarning(
                 "Petición rechazada por antiforgery: {Metodo} {Ruta} ({TipoDeFallo}, código {CodigoOriginal})",
                 contexto.Request.Method,
-                reejecucion.OriginalPathBase + reejecucion.OriginalPath,
+                ValoresParaLog.Sanear(reejecucion.OriginalPathBase + reejecucion.OriginalPath),
                 rechazo.Error?.GetType().Name,
                 reejecucion.OriginalStatusCode);
             return;

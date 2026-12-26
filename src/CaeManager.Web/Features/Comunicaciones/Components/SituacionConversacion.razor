@@ -11,6 +11,7 @@
 @using Microsoft.Extensions.Localization
 @inject IMediator Mediator
 @inject IStringLocalizer<TextosSituacionConversacion> Textos
+@inject IStringLocalizer<TextosRevisionAdjunto> TextosAdjunto
 @inject ILogger<SituacionConversacion> Logger
 
 <section class="situacion" aria-label="@Textos["Titulo"]">
@@ -51,7 +52,7 @@
         {
             <div>
                 <dt>@Textos["UltimoHecho"]</dt>
-                <dd>@Textos["HechoCon", hecho.Descripcion, Momento(hecho.FechaUtc)]</dd>
+                <dd>@Textos["HechoCon", TextoDe(hecho), Momento(hecho.FechaUtc)]</dd>
             </div>
         }
     </dl>

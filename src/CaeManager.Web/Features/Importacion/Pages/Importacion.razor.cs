@@ -193,7 +193,7 @@ public partial class Importacion : CaeManager.Web.Components.PaginaIntegrableCon
     /// escribe ClosedXmlPlantillaClientesService.GenerarPlantilla — el test
     /// ImportarClientesGen2Tests las compara con la plantilla real generada,
     /// así que un cambio de un lado sin el otro cae en rojo. Solo el nombre es
-    /// obligatorio: el lector corta en la primera fila sin él.
+    /// obligatorio: el lector omite, con su motivo, la fila que no lo trae.
     /// </summary>
     private static readonly IReadOnlyList<ColumnaPlantilla> ColumnasPlantillaClientes =
     [
@@ -397,6 +397,7 @@ public partial class Importacion : CaeManager.Web.Components.PaginaIntegrableCon
 
     private ResultadoImportacionDto? _resultadoSimple;
     private ResultadoImportacionCombinadaDto? _resultadoCombinada;
+    private bool _avisoHistorial;
 
     private bool _cargandoHistorial = true;
     private IReadOnlyList<HistorialImportacionDto> _historial = [];
@@ -567,6 +568,9 @@ public partial class Importacion : CaeManager.Web.Components.PaginaIntegrableCon
         _mensajeError = null;
         _planSimple = null;
         _planCombinada = null;
+        _resultadoSimple = null;
+        _resultadoCombinada = null;
+        _avisoHistorial = false;
         _confirmado = false;
         _reemplazarExistentes = false;
         _filtroPlan = FiltroPlan.Todas;
@@ -909,7 +913,7 @@ public partial class Importacion : CaeManager.Web.Components.PaginaIntegrableCon
     /// </summary>
     private void SolicitarImportacion()
     {
-        if (!_confirmado || !TienePlan || _importando) return;
+        if (!_confirmado || !HayCambiosSinGuardar || _importando) return;
         _mensajeError = null;
         _mostrarDialogoImportar = true;
     }
@@ -926,7 +930,7 @@ public partial class Importacion : CaeManager.Web.Components.PaginaIntegrableCon
     {
         // Guarda de doble clic propia, levantada antes del primer await: la de
         // DialogoConfirmacion protege su botón, esta protege el comando.
-        if (_importando || !_confirmado || !TienePlan) return;
+        if (_importando || !_confirmado || !HayCambiosSinGuardar) return;
 
         // Todo lo que la escritura y su registro en el historial necesitan se
         // fija aquí: nada de lo que pase en pantalla mientras tanto lo cambia.
@@ -1011,20 +1015,38 @@ public partial class Importacion : CaeManager.Web.Components.PaginaIntegrableCon
     }
 
     private Task RegistrarExitoAsync(DefinicionPlantilla plantilla, string nombreArchivo, int totalCreados, int totalAdvertencias, int totalOmitidos) =>
-        Mediator.Send(new RegistrarHistorialImportacionCommand(
-            plantilla.NombreHistorial, nombreArchivo, true, totalCreados, totalAdvertencias, totalOmitidos, null));
+        RegistrarEnHistorialAsync(plantilla, nombreArchivo, exitosa: true,
+            totalCreados, totalAdvertencias, totalOmitidos, mensajeError: null);
 
     private Task RegistrarFalloAsync(DefinicionPlantilla plantilla, string nombreArchivo, string mensaje) =>
-        Mediator.Send(new RegistrarHistorialImportacionCommand(
-            plantilla.NombreHistorial, nombreArchivo, false, 0, 0, 0, mensaje));
+        RegistrarEnHistorialAsync(plantilla, nombreArchivo, exitosa: false, 0, 0, 0, mensaje);
+
+    private async Task RegistrarEnHistorialAsync(
+        DefinicionPlantilla plantilla, string nombreArchivo, bool exitosa,
+        int totalCreados, int totalAdvertencias, int totalOmitidos, string? mensajeError)
+    {
+        try
+        {
+            var resultado = await Mediator.Send(new RegistrarHistorialImportacionCommand(
+                plantilla.NombreHistorial, nombreArchivo, exitosa,
+                totalCreados, totalAdvertencias, totalOmitidos, mensajeError));
+            if (resultado.EsExitoso) return;
+            Logger.LogWarning("No se registró la importación en el historial. {Codigo}", resultado.Error.Codigo);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning("No se pudo confirmar el registro de la importación en el historial. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
+        }
+
+        if (exitosa && !_desechada)
+            _avisoHistorial = true;
+    }
 
     private void EmpezarDeNuevo()
     {
         _step = 1;
         _pasoMaximoAlcanzado = 1;
         DescartarAnalisis();
-        _resultadoSimple = null;
-        _resultadoCombinada = null;
     }
 
     public void Dispose()

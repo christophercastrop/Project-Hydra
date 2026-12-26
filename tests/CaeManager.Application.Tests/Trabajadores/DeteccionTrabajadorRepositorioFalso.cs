@@ -9,5 +9,8 @@ public class DeteccionTrabajadorRepositorioFalso : IDeteccionTrabajadorRepositor
     public Task<DeteccionTrabajador?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken = default) =>
         Task.FromResult(Detecciones.FirstOrDefault(d => d.Id == id));
 
+    public Task<DeteccionTrabajador?> ObtenerParaResolverAsync(Guid id, CancellationToken cancellationToken = default) =>
+        ObtenerPorIdAsync(id, cancellationToken);
+
     public void Agregar(DeteccionTrabajador deteccion) => Detecciones.Add(deteccion);
 }

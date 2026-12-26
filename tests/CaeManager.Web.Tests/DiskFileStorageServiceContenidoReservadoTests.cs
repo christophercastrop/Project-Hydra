@@ -61,6 +61,38 @@ public sealed class DiskFileStorageServiceContenidoReservadoTests : IDisposable
         FicherosEnDisco().Select(Path.GetFileName).Should().BeEquivalentTo(Path.GetFileName(anterior), Path.GetFileName(otro));
     }
 
+    [Fact]
+    public async Task La_clave_se_entrega_antes_de_que_exista_ningun_fichero()
+    {
+        var servicio = Servicio(PresupuestoAlMinimo(TimeSpan.FromSeconds(1)));
+        string? apuntada = null;
+        string[]? enDiscoAlApuntar = null;
+
+        var clave = await servicio.GuardarApuntandoAsync(new MemoryStream([1, 2, 3]), "a.pdf", (recibida, _) =>
+        {
+            (apuntada, enDiscoAlApuntar) = (recibida, FicherosEnDisco());
+            return Task.CompletedTask;
+        });
+
+        apuntada.Should().Be(clave);
+        enDiscoAlApuntar.Should().BeEmpty("ni siquiera el temporal puede existir antes de que la clave esté apuntada");
+        (await servicio.ExisteAsync(clave)).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Si_no_se_puede_apuntar_no_se_escribe_nada_y_la_memoria_se_devuelve()
+    {
+        var presupuesto = PresupuestoAlMinimo(TimeSpan.FromSeconds(1));
+        var guardar = () => Servicio(presupuesto).GuardarApuntandoAsync(
+            new MemoryStream([1, 2, 3]), "a.pdf", (_, _) => throw new TimeoutException("base caída"));
+
+        await guardar.Should().ThrowAsync<TimeoutException>();
+
+        FicherosEnDisco().Should().BeEmpty();
+        presupuesto.TryReservar(OpcionesPresupuestoMemoriaDocumentos.MinimoBytes, out var todo).Should().BeTrue();
+        todo!.Dispose();
+    }
+
     private string[] FicherosEnDisco() =>
         Directory.Exists(_ruta) ? Directory.GetFiles(_ruta, "*", SearchOption.AllDirectories) : [];
 

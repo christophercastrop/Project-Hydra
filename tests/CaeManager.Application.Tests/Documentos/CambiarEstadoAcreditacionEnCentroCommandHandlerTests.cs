@@ -20,6 +20,24 @@ public class CambiarEstadoAcreditacionEnCentroCommandHandlerTests
     private static readonly DateOnly Hoy = new(2026, 10, 21);
 
     [Fact]
+    public async Task Con_la_version_de_antes_del_cambio_de_plataforma_no_se_anota()
+    {
+        var escenario = Escenario.Crear();
+        escenario.Acreditacion.MarcarSubida();
+        var vista = escenario.Acreditacion.Version;
+        escenario.Acreditacion.ReiniciarPorCambioDePlataforma();
+        var (handler, unitOfWork) = escenario.Handler();
+
+        var resultado = await handler.Handle(
+            new CambiarEstadoAcreditacionEnCentroCommand(escenario.CentroId, escenario.Acreditacion.Id, EstadoAcreditacion.Aceptada, Hoy, null, null, vista),
+            CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be(ConcurrenciaOptimista.CodigoConflicto);
+        escenario.Acreditacion.Estado.Should().Be(EstadoAcreditacion.PendienteDeSubir);
+        unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    [Fact]
     public async Task Marca_validado_guarda_el_cambio_con_su_usuario_y_devuelve_su_id()
     {
         var escenario = Escenario.Crear();
@@ -28,7 +46,7 @@ public class CambiarEstadoAcreditacionEnCentroCommandHandlerTests
         var (handler, unitOfWork) = escenario.Handler(usuarioId: usuario);
 
         var resultado = await handler.Handle(
-            new CambiarEstadoAcreditacionEnCentroCommand(escenario.CentroId, escenario.Acreditacion.Id, EstadoAcreditacion.Aceptada, Hoy, null, "Validado por teléfono"),
+            new CambiarEstadoAcreditacionEnCentroCommand(escenario.CentroId, escenario.Acreditacion.Id, EstadoAcreditacion.Aceptada, Hoy, null, "Validado por teléfono", escenario.Acreditacion.Version),
             CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
@@ -49,7 +67,7 @@ public class CambiarEstadoAcreditacionEnCentroCommandHandlerTests
         var (handler, _) = escenario.Handler();
 
         var resultado = await handler.Handle(
-            new CambiarEstadoAcreditacionEnCentroCommand(escenario.CentroId, escenario.Acreditacion.Id, EstadoAcreditacion.Rechazada, Hoy, "Falta la firma", null),
+            new CambiarEstadoAcreditacionEnCentroCommand(escenario.CentroId, escenario.Acreditacion.Id, EstadoAcreditacion.Rechazada, Hoy, "Falta la firma", null, escenario.Acreditacion.Version),
             CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
@@ -64,7 +82,7 @@ public class CambiarEstadoAcreditacionEnCentroCommandHandlerTests
         var (handler, unitOfWork) = escenario.Handler();
 
         var resultado = await handler.Handle(
-            new CambiarEstadoAcreditacionEnCentroCommand(Guid.NewGuid(), escenario.Acreditacion.Id, EstadoAcreditacion.Subida, Hoy, null, null),
+            new CambiarEstadoAcreditacionEnCentroCommand(Guid.NewGuid(), escenario.Acreditacion.Id, EstadoAcreditacion.Subida, Hoy, null, null, escenario.Acreditacion.Version),
             CancellationToken.None);
 
         resultado.Error.Codigo.Should().Be("Acreditacion.NoEncontrada");
@@ -79,7 +97,7 @@ public class CambiarEstadoAcreditacionEnCentroCommandHandlerTests
         var (handler, unitOfWork) = escenario.Handler(new AlcanceDatosServiceFalso(centroIdsParaGestion: [Guid.NewGuid()]));
 
         var resultado = await handler.Handle(
-            new CambiarEstadoAcreditacionEnCentroCommand(escenario.CentroId, escenario.Acreditacion.Id, EstadoAcreditacion.Subida, Hoy, null, null),
+            new CambiarEstadoAcreditacionEnCentroCommand(escenario.CentroId, escenario.Acreditacion.Id, EstadoAcreditacion.Subida, Hoy, null, null, escenario.Acreditacion.Version),
             CancellationToken.None);
 
         resultado.Error.Codigo.Should().Be("Acreditacion.NoEncontrada");
@@ -96,7 +114,7 @@ public class CambiarEstadoAcreditacionEnCentroCommandHandlerTests
         var (handler, unitOfWork) = escenario.Handler(alcance);
 
         var resultado = await handler.Handle(
-            new CambiarEstadoAcreditacionEnCentroCommand(escenario.CentroId, escenario.Acreditacion.Id, EstadoAcreditacion.Subida, Hoy, null, null),
+            new CambiarEstadoAcreditacionEnCentroCommand(escenario.CentroId, escenario.Acreditacion.Id, EstadoAcreditacion.Subida, Hoy, null, null, escenario.Acreditacion.Version),
             CancellationToken.None);
 
         resultado.Error.Codigo.Should().Be("Acreditacion.NoEncontrada");
@@ -110,7 +128,7 @@ public class CambiarEstadoAcreditacionEnCentroCommandHandlerTests
         escenario.Acreditacion.Rechazar(CausaRechazoAcreditacion.Ilegible, "Ilegible", DateTime.UtcNow);
         var (handler, _) = escenario.Handler();
         var marcado = await handler.Handle(
-            new CambiarEstadoAcreditacionEnCentroCommand(escenario.CentroId, escenario.Acreditacion.Id, EstadoAcreditacion.Subida, Hoy, null, null),
+            new CambiarEstadoAcreditacionEnCentroCommand(escenario.CentroId, escenario.Acreditacion.Id, EstadoAcreditacion.Subida, Hoy, null, null, escenario.Acreditacion.Version),
             CancellationToken.None);
         var (deshacer, unitOfWork) = escenario.HandlerDeshacer();
 
@@ -131,10 +149,10 @@ public class CambiarEstadoAcreditacionEnCentroCommandHandlerTests
         var escenario = Escenario.Crear();
         var (handler, _) = escenario.Handler();
         var primero = await handler.Handle(
-            new CambiarEstadoAcreditacionEnCentroCommand(escenario.CentroId, escenario.Acreditacion.Id, EstadoAcreditacion.Subida, Hoy, null, null),
+            new CambiarEstadoAcreditacionEnCentroCommand(escenario.CentroId, escenario.Acreditacion.Id, EstadoAcreditacion.Subida, Hoy, null, null, escenario.Acreditacion.Version),
             CancellationToken.None);
         await handler.Handle(
-            new CambiarEstadoAcreditacionEnCentroCommand(escenario.CentroId, escenario.Acreditacion.Id, EstadoAcreditacion.Aceptada, Hoy, null, null),
+            new CambiarEstadoAcreditacionEnCentroCommand(escenario.CentroId, escenario.Acreditacion.Id, EstadoAcreditacion.Aceptada, Hoy, null, null, escenario.Acreditacion.Version),
             CancellationToken.None);
         var (deshacer, unitOfWork) = escenario.HandlerDeshacer();
 
@@ -154,7 +172,7 @@ public class CambiarEstadoAcreditacionEnCentroCommandHandlerTests
         var escenario = Escenario.Crear();
         var (handler, _) = escenario.Handler();
         var marcado = await handler.Handle(
-            new CambiarEstadoAcreditacionEnCentroCommand(escenario.CentroId, escenario.Acreditacion.Id, EstadoAcreditacion.Subida, Hoy, null, null),
+            new CambiarEstadoAcreditacionEnCentroCommand(escenario.CentroId, escenario.Acreditacion.Id, EstadoAcreditacion.Subida, Hoy, null, null, escenario.Acreditacion.Version),
             CancellationToken.None);
         var (deshacer, unitOfWork) = escenario.HandlerDeshacer();
 
@@ -179,7 +197,7 @@ public class CambiarEstadoAcreditacionEnCentroCommandHandlerTests
         var escenario = Escenario.Crear();
         var (handler, _) = escenario.Handler();
         var marcado = await handler.Handle(
-            new CambiarEstadoAcreditacionEnCentroCommand(escenario.CentroId, escenario.Acreditacion.Id, EstadoAcreditacion.Subida, Hoy, null, null),
+            new CambiarEstadoAcreditacionEnCentroCommand(escenario.CentroId, escenario.Acreditacion.Id, EstadoAcreditacion.Subida, Hoy, null, null, escenario.Acreditacion.Version),
             CancellationToken.None);
         var centroId = caso == "otro Centro" ? Guid.NewGuid() : escenario.CentroId;
         var alcance = caso switch
@@ -218,7 +236,7 @@ public class CambiarEstadoAcreditacionEnCentroCommandHandlerTests
         var validator = new CambiarEstadoAcreditacionEnCentroCommandValidator();
 
         var resultado = validator.Validate(
-            new CambiarEstadoAcreditacionEnCentroCommand(Guid.NewGuid(), Guid.NewGuid(), EstadoAcreditacion.Rechazada, Hoy, motivo, null));
+            new CambiarEstadoAcreditacionEnCentroCommand(Guid.NewGuid(), Guid.NewGuid(), EstadoAcreditacion.Rechazada, Hoy, motivo, null, Guid.NewGuid()));
 
         resultado.IsValid.Should().Be(valido);
     }
@@ -228,9 +246,9 @@ public class CambiarEstadoAcreditacionEnCentroCommandHandlerTests
     {
         var validator = new CambiarEstadoAcreditacionEnCentroCommandValidator();
 
-        validator.Validate(new CambiarEstadoAcreditacionEnCentroCommand(Guid.NewGuid(), Guid.NewGuid(), EstadoAcreditacion.Subida, Hoy, null, null))
+        validator.Validate(new CambiarEstadoAcreditacionEnCentroCommand(Guid.NewGuid(), Guid.NewGuid(), EstadoAcreditacion.Subida, Hoy, null, null, Guid.NewGuid()))
             .IsValid.Should().BeTrue();
-        validator.Validate(new CambiarEstadoAcreditacionEnCentroCommand(Guid.NewGuid(), Guid.NewGuid(), EstadoAcreditacion.NoRequerida, Hoy, null, null))
+        validator.Validate(new CambiarEstadoAcreditacionEnCentroCommand(Guid.NewGuid(), Guid.NewGuid(), EstadoAcreditacion.NoRequerida, Hoy, null, null, Guid.NewGuid()))
             .IsValid.Should().BeFalse();
     }
 

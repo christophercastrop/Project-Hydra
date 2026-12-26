@@ -36,7 +36,8 @@ namespace CaeManager.Application.Tests.Inbound.ContratosAcceso;
 public partial class EvidenciasInboundTests
 {
     private readonly Requisitos.PlantillaRequisitosRepositorioFalso _plantillas = new();
-    private static readonly byte[] Contenido = [0x25, 0x50, 0x44, 0x46, 1, 2, 3];
+    private readonly List<Domain.Inbound.Requisitos.AjusteRequisitoContrato> _ajustes = [];
+    private static readonly byte[] Contenido = [0x25, 0x50, 0x44, 0x46, 0x2D, 1, 2, 3];
 
     private readonly Guid _cliente = Guid.NewGuid();
     private readonly Guid _tenantContratista = Guid.NewGuid();
@@ -102,7 +103,7 @@ public partial class EvidenciasInboundTests
             SubidoUtc: new DateTime(2026, 3, 2, 9, 30, 0, DateTimeKind.Utc));
 
     private RegistrarEvidenciaInboundCommandHandler Registrar(string? rol = "GestorCae", Guid? clienteVisible = null, ActorAuditoria? actor = null, ICurrentUserService? usuario = null, TimeProvider? reloj = null) =>
-        new(_contratos, new Requisitos.PlantillasRequisitosQueryContextFalso(_plantillas), _tipos, _empresas, Alcance(clienteVisible ?? _cliente), usuario ?? new UsuarioConRol(rol), _lector, _originales,
+        new(_contratos, new Requisitos.PlantillasRequisitosQueryContextFalso(_plantillas) { Ajustes = _ajustes }, _tipos, _empresas, Alcance(clienteVisible ?? _cliente), usuario ?? new UsuarioConRol(rol), _lector, _originales,
             _almacen, _repositorio, _unidad, reloj ?? new RelojFijo(new DateTimeOffset(2026, 10, 23, 9, 0, 0, TimeSpan.Zero)),
             new EvidenciasQueryContextFalso(_repositorio.Agregadas), _registro, new AutorizacionInboundQuePermite(),
             new ActorFijo(actor ?? SinImpersonacion), _serializacionFechas, new VeredictosQueryContextFalso(_veredictos.Lista), _veredictos);
@@ -1724,6 +1725,75 @@ public partial class EvidenciasInboundTests
         _lector.ContratosLeidos.Should().BeEquivalentTo([_contrato.Id, ajeno.Id]);
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task Si_el_contrato_cambia_durante_la_lectura_la_cola_se_relee_y_nunca_se_entrega_como_vacia(int cambios)
+    {
+        var pendientes = cambios;
+        _lector.AlListar = () =>
+        {
+            if (pendientes-- > 0)
+                typeof(EntidadBase).GetProperty(nameof(EntidadBase.Version))!.SetValue(_contrato, Guid.NewGuid());
+        };
+
+        var lectura = () => Cola().Handle(new ObtenerColaValidacionInboundQuery(), CancellationToken.None);
+
+        if (cambios == 1)
+            (await lectura()).Should().Contain(d => d.ContratoAccesoId == _contrato.Id && d.DocumentoOrigenId == _documento);
+        else
+            await lectura.Should().ThrowAsync<ColaValidacionCambianteException>();
+        _lector.Llamadas.Should().Equal("ListadoAgrupado", "ListadoAgrupado");
+    }
+
+    [Fact]
+    public async Task Una_cola_que_sale_sin_filas_tambien_se_relee_si_el_contrato_ha_cambiado()
+    {
+        var documentos = _lector.Documentos.ToList();
+        _lector.Documentos.Clear();
+        _lector.AlListar = () =>
+        {
+            if (_lector.Llamadas.Count == 1)
+                typeof(EntidadBase).GetProperty(nameof(EntidadBase.Version))!.SetValue(_contrato, Guid.NewGuid());
+            else
+                _lector.Documentos.AddRange(documentos);
+        };
+
+        var cola = await Cola().Handle(new ObtenerColaValidacionInboundQuery(), CancellationToken.None);
+
+        cola.Should().Contain(d => d.ContratoAccesoId == _contrato.Id && d.DocumentoOrigenId == _documento);
+    }
+
+    [Fact]
+    public async Task Si_el_contrato_sale_de_la_cartera_durante_la_lectura_la_cola_se_entrega_sin_el()
+    {
+        // Los dos contratos siguen existiendo: lo único que deja fuera al otro en la relectura es la Asignación de Cartera.
+        var otro = ContratoDeOtroClienteEmpresarial();
+        var cartera = new CarteraQueCambia { Clientes = [_cliente, otro.ClienteEmpresarialId] };
+        _lector.AlListar = () => cartera.Clientes = [_cliente];
+
+        var cola = await ColaCon(cartera).Handle(new ObtenerColaValidacionInboundQuery(), CancellationToken.None);
+
+        cola.Should().NotBeEmpty().And.OnlyContain(d => d.ContratoAccesoId == _contrato.Id);
+        _lector.Llamadas.Should().Equal("ListadoAgrupado", "ListadoAgrupado");
+        _lector.ContratosLeidos.Should().HaveCount(3);
+        _lector.ContratosLeidos.Take(2).Should().BeEquivalentTo([_contrato.Id, otro.Id]);
+        _lector.ContratosLeidos[2].Should().Be(_contrato.Id, "la relectura no pide ni deja traza del contrato fuera de cartera");
+    }
+
+    /// <summary>Una Asignación de Cartera que cambia entre dos lecturas y, como el servicio real, recuerda la suya hasta que la invalidan.</summary>
+    private sealed class CarteraQueCambia() : AlcanceDatosServiceFalso(tieneAccesoTotal: false), IInvalidadorAlcance
+    {
+        private IReadOnlyList<Guid>? _recordada;
+
+        public IReadOnlyList<Guid> Clientes { get; set; } = [];
+
+        public void Invalidar() => _recordada = null;
+
+        public override Task<IReadOnlyList<Guid>?> ObtenerClienteIdsVisiblesAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<Guid>?>(_recordada ??= Clientes);
+    }
+
     [Fact]
     public async Task La_cola_con_la_cartera_vacia_esta_vacia_y_no_toca_el_lector()
     {
@@ -1864,6 +1934,8 @@ public partial class EvidenciasInboundTests
         public List<string> Llamadas { get; } = [];
         public List<Guid> ContratosLeidos { get; } = [];
         public List<DocumentoInboundDto> Documentos { get; } = [];
+        /// <summary>Lo que otra transacción confirma mientras se listan los originales.</summary>
+        public Action? AlListar { get; set; }
         public string? Referencia { get; set; }
         public Guid TenantPropietario { get; set; }
         public bool? SoloConclusionEnLaApertura { get; set; }
@@ -1872,6 +1944,7 @@ public partial class EvidenciasInboundTests
         public AutorizacionInboundDto? Autorizacion { get; set; } =
             new(Guid.NewGuid(), new DateOnly(2026, 3, 1), null, false, VigenteHoy: true, true, 1);
         public HashSet<Guid> ContratosSinAutorizacion { get; } = [];
+        public Action? DespuesDeListar { get; set; }
 
         private void Apuntar(string llamada)
         {
@@ -1891,13 +1964,16 @@ public partial class EvidenciasInboundTests
         {
             Apuntar("Documentos");
             ContratosLeidos.Add(contratoAccesoId);
-            return Task.FromResult<IReadOnlyList<DocumentoInboundDto>>(Documentos.ToList());
+            var listado = Documentos.ToList();
+            DespuesDeListar?.Invoke();
+            return Task.FromResult<IReadOnlyList<DocumentoInboundDto>>(listado);
         }
 
         public Task<IReadOnlyDictionary<Guid, IReadOnlyList<DocumentoInboundDto>>> DocumentosAutorizadosAsync(
             IReadOnlyCollection<Guid> contratoAccesoIds, CancellationToken cancellationToken = default)
         {
             Apuntar("ListadoAgrupado");
+            AlListar?.Invoke();
             ContratosLeidos.AddRange(contratoAccesoIds);
             return Task.FromResult<IReadOnlyDictionary<Guid, IReadOnlyList<DocumentoInboundDto>>>(contratoAccesoIds
                 .Where(id => Autorizacion is { VigenteHoy: true } && !ContratosSinAutorizacion.Contains(id) && Documentos.Count > 0)

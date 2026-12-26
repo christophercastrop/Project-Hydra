@@ -1,3 +1,5 @@
+using CaeManager.Domain.Common;
+
 namespace CaeManager.Domain.Comunicaciones;
 
 public interface IConversacionRepository
@@ -105,7 +107,8 @@ public interface IConversacionRepository
     /// <summary>
     /// Idempotencia ante reintentos de notificación de webhook (P3-33): true
     /// si ya existe un Mensaje con ese Id externo (Message-Id de Graph o
-    /// wamid de WhatsApp) EN ESA CONEXIÓN. Acotado por
+    /// wamid de WhatsApp) EN ESA CONEXIÓN o, si es de Microsoft 365, en otra del mismo buzón: conectarlo de
+    /// nuevo crea otra conexión y sus correos conservan el Id. Acotado por
     /// <paramref name="conexionIntegracionId"/> (auditoría módulo 6): el
     /// espacio de Message-Id/wamid pertenece al buzón/línea que lo emitió,
     /// no al tenant entero — sin este filtro, dos conexiones del mismo
@@ -116,6 +119,30 @@ public interface IConversacionRepository
     /// el filtro se aplica aquí, en la consulta, vía el Id de conversación.
     /// </summary>
     Task<bool> ExisteMensajeExternoAsync(Guid conexionIntegracionId, string mensajeExternoId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Deja en la conversación un aviso <see cref="TipoEventoConversacion.AdjuntosSinGuardar"/> por cada archivo que falta de un
+    /// mensaje recibido. Se guardan con él, en la misma unidad de trabajo.
+    /// </summary>
+    void AvisarDeArchivosSinGuardar(Mensaje mensaje, int cuantos);
+
+    /// <summary>
+    /// El correo ya recibido con ese Id externo si tiene avisos de que le faltan archivos; si no, null. Trae su conversación, el
+    /// mensaje con los adjuntos que constan y sus avisos, que solo sirven para retirarlos con <see cref="RetirarAvisos"/>. El Id
+    /// externo es el de Microsoft 365, único en su buzón: no hace falta saber por qué conexión entró.
+    /// </summary>
+    Task<(Conversacion Conversacion, Mensaje Mensaje, IReadOnlyList<EntidadConTenant> Avisos)?> ObtenerConArchivosSinGuardarAsync(
+        string mensajeExternoId, CancellationToken cancellationToken = default);
+
+    /// <summary>Retira avisos que ha devuelto este repositorio, en la misma unidad de trabajo. Otro tipo de entidad lanza.</summary>
+    void RetirarAvisos(IEnumerable<EntidadConTenant> avisos);
+
+    /// <summary>Deja en el historial, con la fecha del correo, que no se terminó de procesar.</summary>
+    void AvisarDeCorreoSinCompletar(Mensaje mensaje);
+
+    /// <summary>El correo ya recibido con ese Id externo, en su conversación con mensajes y participantes, si tiene ese aviso; si no, null.</summary>
+    Task<(Conversacion Conversacion, Mensaje Mensaje, IReadOnlyList<EntidadConTenant> Avisos)?> ObtenerConCorreoSinCompletarAsync(
+        string mensajeExternoId, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Reserva el acuse automático de este buzón a este remitente, sin distinguir mayúsculas, y devuelve si la obtuvo:
@@ -132,7 +159,7 @@ public interface IConversacionRepository
     /// <summary>
     /// Para los statuses[] de WhatsApp (delivered/read/failed): localiza el
     /// mensaje saliente por su wamid, acotado a <paramref name="conexionIntegracionId"/>
-    /// — mismo motivo de aislamiento por conexión que <see cref="ExisteMensajeExternoAsync"/>.
+    /// — el wamid es de la línea que lo emitió (ver <see cref="ExisteMensajeExternoAsync"/>).
     /// </summary>
     Task<Mensaje?> ObtenerMensajePorExternoIdAsync(Guid conexionIntegracionId, string mensajeExternoId, CancellationToken cancellationToken = default);
 

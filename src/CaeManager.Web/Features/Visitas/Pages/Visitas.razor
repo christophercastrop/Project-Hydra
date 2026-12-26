@@ -992,7 +992,7 @@
 <RedactarMensajeDrawer Visible="_composerPaqueteVisible" VisibleChanged="v => _composerPaqueteVisible = v"
                        DestinatariosIniciales="@_solicitudCorreo?.Destinatarios" AsuntoInicial="@_solicitudCorreo?.Asunto"
                        CuerpoInicial="@_solicitudCorreo?.Cuerpo" Adjunto="_adjuntoPaquete"
-                       NotaAdjunto="@AvisoFueraDelPaquete(_solicitudCorreo, Textos)"
+                       NotaAdjunto="@AvisoFueraDelPaquete(_fueraDelAdjunto, Textos)"
                        RutaDescargaAdjunto="@(_detalle is null ? null : RutaPaqueteDocumental(_detalle.Id))"
                        EnviarCon="EnviarPaqueteDeLaVisitaAsync" OnEnviado="AlEnviarPaqueteAsync" />
 

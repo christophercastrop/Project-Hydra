@@ -1228,6 +1228,8 @@ public class DecisionesTenantTecCommandsBajoRuntimeTests : IAsyncLifetime
     [InlineData("retirar")]
     [InlineData("confirmar el par")]
     [InlineData("rechazar el par")]
+    [InlineData("aceptar un contrato")]
+    [InlineData("rechazar un contrato")]
     public async Task Si_la_cuenta_pierde_el_rol_mientras_decide_no_queda_nada(string decision)
     {
         var deAna = (await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Asignar().Handle(
@@ -1247,6 +1249,10 @@ public class DecisionesTenantTecCommandsBajoRuntimeTests : IAsyncLifetime
                 "asignar en lote" => (await p.Lote().Handle(
                     new AsignarTrabajadoresContratoAccesoCommand(_otroPendiente, _centro, [_ana]), default)).Error,
                 "retirar" => (await p.Retirar().Handle(new RetirarTrabajadorContratoAccesoCommand(deAna), default)).Error,
+                "aceptar un contrato" => (await p.Decidir().Handle(
+                    new DecidirContratoAccesoTecCommand(_pendiente, DecisionContratoTec.Aceptar), default)).Error,
+                "rechazar un contrato" => (await p.Decidir().Handle(
+                    new DecidirContratoAccesoTecCommand(_pendiente, DecisionContratoTec.Rechazar), default)).Error,
                 _ => (await p.Par().Handle(new DecidirTenantTceCommand(_tce.Id, decision == "confirmar el par"), default)).Error,
             };
         });
@@ -1258,6 +1264,7 @@ public class DecisionesTenantTecCommandsBajoRuntimeTests : IAsyncLifetime
         (await EstadoAsync(_pendiente)).Should().Be("PendienteDeConfirmar");
         (await EstadoAsync(_otroPendiente)).Should().Be("PendienteDeConfirmar");
         (await AuditoriasDeCualquieraAsync(RegistroAuditoria.AccionContratoAceptado)).Should().Be(0);
+        (await AuditoriasDeCualquieraAsync(RegistroAuditoria.AccionContratoRechazado)).Should().Be(0);
     }
 
     /// <summary>

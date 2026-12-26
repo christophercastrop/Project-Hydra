@@ -161,7 +161,8 @@ public record AcreditacionDrillDownDto(
     string? UrlAccesoCanal = null,
     string? CentroNombre = null,
     bool UrlAccesoOculta = false,
-    DateTime? RechazadaEnUtc = null);
+    DateTime? RechazadaEnUtc = null,
+    Guid Version = default);
 
 public class ObtenerAcreditacionesPorProveedorQueryHandler(
     IDocumentosQueryContext documentosContext, ICentrosQueryContext centrosContext,
@@ -225,6 +226,7 @@ public class ObtenerAcreditacionesPorProveedorQueryHandler(
                 acreditacion.Estado,
                 acreditacion.EstadoVigencia,
                 acreditacion.FechaVencimientoEnPlataforma,
+                acreditacion.Version,
                 ProveedorId = canal.ProveedorPlataformaCaeId,
                 CanalGestionDocumentalId = canal.Id,
                 canal.UrlAcceso,
@@ -329,7 +331,8 @@ public class ObtenerAcreditacionesPorProveedorQueryHandler(
                                 UrlAccesoCanal: CredencialesEnUrl.Visible(f.UrlAcceso), CentroNombre: f.CentroNombre,
                                 UrlAccesoOculta: CredencialesEnUrl.Contiene(f.UrlAcceso),
                                 RechazadaEnUtc: f.Estado == EstadoAcreditacion.Rechazada && ultimosRechazos.TryGetValue(f.Id, out var vigente)
-                                    ? vigente.FechaUtc : null))
+                                    ? vigente.FechaUtc : null,
+                                Version: f.Version))
                             .OrderBy(d => d.PropietarioNombre)
                             .ToList()))
                     .OrderBy(c => c.ClienteNombre)

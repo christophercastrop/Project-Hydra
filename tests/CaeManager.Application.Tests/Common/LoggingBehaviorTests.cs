@@ -1,5 +1,6 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.DependencyInjection;
+using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerColaValidacionInbound;
 using CaeManager.Domain.Common;
 using FluentAssertions;
 using MediatR;
@@ -292,6 +293,28 @@ public class LoggingBehaviorTests
     }
 
     [Fact]
+    public async Task Una_cola_que_cambia_mientras_se_lee_se_registra_como_aviso_y_no_suma_fallo_a_la_ventana_de_salud()
+    {
+        var alerta = new AlertaOperativaFalsa();
+        var fabrica = new FabricaLoggerFalsa();
+        var behavior = new LoggingBehavior<FalsaQuery, string>(
+            fabrica, new CurrentUserServiceFalso(UsuarioId, "GestorCae", TenantId), new TenantActualFalso(TenantId),
+            new VentanaSaludOperativa(alerta));
+
+        // 50 desenlaces llenan la ventana: si contasen como fallo, saldría la alerta crítica.
+        for (var i = 0; i < 50; i++)
+        {
+            var acto = () => behavior.Handle(
+                new FalsaQuery(), _ => throw new ColaValidacionCambianteException(), CancellationToken.None);
+            await acto.Should().ThrowAsync<ColaValidacionCambianteException>();
+        }
+
+        alerta.Alertas.Should().BeEmpty();
+        fabrica.Logger.Eventos.Should().HaveCount(50).And.OnlyContain(e =>
+            e.Nivel == LogLevel.Warning && e.Excepcion == null && e.Mensaje.Contains("Inbound.ColaValidacionCambiante"));
+    }
+
+    [Fact]
     public async Task Una_cancelacion_no_se_registra_como_error()
     {
         // En Blazor Server se cancelan requests continuamente (navegación,
@@ -378,6 +401,15 @@ public class LoggingBehaviorTests
     {
         var medidas = await MedirAsync(b => b.Handle(
             new RequestMedido(), _ => throw new ArchivoRechazadoException("x"), CancellationToken.None));
+
+        medidas.Should().ContainSingle().Which.Resultado.Should().Be("fallo");
+    }
+
+    [Fact]
+    public async Task Una_cola_que_cambia_mientras_se_lee_se_mide_como_fallo_y_no_como_excepcion()
+    {
+        var medidas = await MedirAsync(b => b.Handle(
+            new RequestMedido(), _ => throw new ColaValidacionCambianteException(), CancellationToken.None));
 
         medidas.Should().ContainSingle().Which.Resultado.Should().Be("fallo");
     }

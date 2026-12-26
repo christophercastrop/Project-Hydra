@@ -188,6 +188,26 @@ public class TrabajoAnalisisDocumento : EntidadConTenant
         Estado = EstadoTrabajoAnalisisDocumento.Fallido;
     }
 
+    /// <summary>
+    /// Una persona vuelve a pedir un análisis que se dio por fallido: empieza de cero, con todos sus intentos y a nombre de
+    /// quien lo pide, que recibirá el aviso. Se reutiliza el trabajo en vez de crear otro para que dos peticiones simultáneas
+    /// choquen en sus testigos de concurrencia y solo haya un análisis de pago. <see cref="CreadoEnUtc"/> pasa a ser el momento
+    /// de la petición: es lo que ordena la cola y lo que mide cuánto lleva esperando.
+    /// </summary>
+    public void VolverAPedir(Guid? usuarioSolicitanteId)
+    {
+        if (Estado != EstadoTrabajoAnalisisDocumento.Fallido)
+            throw new InvalidOperationException("Solo se vuelve a pedir un análisis que ha fallado.");
+
+        Estado = EstadoTrabajoAnalisisDocumento.Pendiente;
+        UsuarioSolicitanteId = usuarioSolicitanteId;
+        Intentos = 0;
+        UltimoError = null;
+        CreadoEnUtc = DateTime.UtcNow;
+        IniciadoEnUtc = null;
+        SiguienteIntentoEnUtc = null;
+    }
+
     private void RegistrarError(string error)
     {
         Intentos++;

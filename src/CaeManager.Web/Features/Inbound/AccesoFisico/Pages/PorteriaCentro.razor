@@ -8,7 +8,8 @@
    parcial, Empresa contratista, fecha máxima, desde cuándo está dentro si esta credencial puede cerrar su entrada, y los requisitos
    pendientes con su estado; un requisito que revela salud sale como una línea genérica, sin nombre, estado ni fecha: «Acceso
    denegado, consulte a coordinación» en rojo (rótulo de D-1) y «Requisito pendiente, consulte a coordinación» cuando el veredicto
-   deja entrar (ámbar), para no contradecirlo. *@
+   deja entrar (ámbar), para no contradecirlo. A quien puede entrar y tiene otro contrato sin completar se le añade un aviso, sin
+   decir cuál ni qué falta. *@
 @rendermode @(new InteractiveServerRenderMode(prerender: false))
 @inherits CaeManager.Web.Components.PaginaInteractiva
 @attribute [Authorize(Roles = CaeManager.Infrastructure.Identity.Roles.ControlAcceso)]
@@ -153,6 +154,10 @@
                         @if (c.RequiereReemision)
                         {
                             <p>@Textos["ReemitirCarne"]</p>
+                        }
+                        @if (c.OtroContratoSinCompletar && PuedeEntrar(c.Resultado))
+                        {
+                            <p data-pieza="porteria-otro-contrato">@Textos["OtroContratoSinCompletar"]</p>
                         }
                         @if (c.RequisitosPendientes.Count > 0)
                         {
@@ -716,7 +721,7 @@
         _ => Textos["EstadoNoAcreditado"].Value,
     };
 
-    private static string Fecha(DateOnly fecha) => fecha.ToString("d", CultureInfo.CurrentCulture);
+    private static string Fecha(DateOnly fecha) => MascaraFecha.Formatear(fecha);
 
     private static string FechaYHora(DateTime utc) => utc.EnHoraPeninsular().ToString("dd/MM/yyyy HH:mm", CultureInfo.InvariantCulture);
 

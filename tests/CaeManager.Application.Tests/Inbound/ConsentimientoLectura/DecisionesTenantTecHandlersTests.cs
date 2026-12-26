@@ -270,6 +270,25 @@ public class DecisionesTenantTecHandlersTests
         _auditoria.Registros.Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData(DecisionContratoTec.Aceptar, ResultadoDecisionContratoTec.Aceptado)]
+    [InlineData(DecisionContratoTec.Rechazar, ResultadoDecisionContratoTec.Rechazado)]
+    public async Task Al_decidir_un_contrato_la_autoridad_se_comprueba_otra_vez_antes_de_confirmar(
+        DecisionContratoTec decision, ResultadoDecisionContratoTec respuesta)
+    {
+        var usuario = Admin();
+        var id = (await usuario.ObtenerUsuarioActualIdAsync())!.Value;
+        _decisor.Respuestas[_pendiente.ContratoAccesoId] = respuesta;
+        _decisor.ALaVez = () => _cuentas.Retirar(id, _tenantPropio);
+
+        (await Decidir(usuario).Handle(new DecidirContratoAccesoTecCommand(_pendiente.ContratoAccesoId, decision), default))
+            .Error.Codigo.Should().Be(DecisionesTenantTecErrores.SoloAdministradorConCuentaPropia.Codigo);
+
+        _decisor.Llamadas.Should().ContainSingle("control: perdió el rol mientras decidía");
+        _auditoria.Registros.Should().ContainSingle("se comprueba después de la última escritura");
+        _transaccion.Confirmadas.Should().Be(0);
+    }
+
     // Rechazar es final: una petición sin decisión (el valor por defecto) o con un valor fuera del enum no decide nada.
     [Theory]
     [InlineData(default(DecisionContratoTec))]

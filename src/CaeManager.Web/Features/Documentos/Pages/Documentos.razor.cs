@@ -1216,19 +1216,19 @@ public partial class Documentos : CaeManager.Web.Components.PaginaInteractiva, I
                 await AbrirVersionCorregidaAsync(documento.Id);
                 break;
             case AccionAcreditacion.MarcarSubido:
-                await _modalesAcreditacion.MarcarSubidoAsync(acreditacion.Id);
+                await _modalesAcreditacion.MarcarSubidoAsync(acreditacion.Id, acreditacion.Version);
                 break;
             case AccionAcreditacion.MarcarValidado:
-                _modalesAcreditacion.AbrirValidado(acreditacion.Id);
+                _modalesAcreditacion.AbrirValidado(acreditacion.Id, acreditacion.Version);
                 break;
             case AccionAcreditacion.MarcarRechazado:
-                _modalesAcreditacion.AbrirRechazo(acreditacion.Id, NombreDeGrupo(documento.Grupo.Clave), documento.TipoDocumentoNombre, documento.PropietarioNombre);
+                _modalesAcreditacion.AbrirRechazo(acreditacion.Id, acreditacion.Version, NombreDeGrupo(documento.Grupo.Clave), documento.TipoDocumentoNombre, documento.PropietarioNombre);
                 break;
             case AccionAcreditacion.AnotarVigencia:
                 _anotarVigencia.Abrir([acreditacion.Id], NombreDeGrupo(documento.Grupo.Clave));
                 break;
             case AccionAcreditacion.Gestionar:
-                _acreditacionAGestionar = (documento, [new AcreditacionResumenDto(acreditacion.Id, NombreDeGrupo(documento.Grupo.Clave), acreditacion.Estado)]);
+                _acreditacionAGestionar = (documento, [new AcreditacionResumenDto(acreditacion.Id, NombreDeGrupo(documento.Grupo.Clave), acreditacion.Estado, Version: acreditacion.Version)]);
                 _panelAcreditacionVisible = true;
                 break;
         }

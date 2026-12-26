@@ -257,9 +257,10 @@ public class DeteccionTrabajadoresServiceTests : IAsyncLifetime
         var trabajadores = new TrabajadorRepository(_dbContext);
         var ausente = await new ResolverDeteccionAusenteCommandHandler(
                 detecciones, trabajadores, new AsignacionRepository(_dbContext), ambito,
-                new CurrentUserServiceFalso(Guid.NewGuid()), _dbContext)
+                new CurrentUserServiceFalso(Guid.NewGuid()), new TransaccionDeComando(_dbContext), _dbContext)
             .Handle(new ResolverDeteccionAusenteCommand(baja.Id, confirmar), CancellationToken.None);
-        var nuevo = await new ResolverDeteccionNuevoCommandHandler(detecciones, trabajadores, ambito, _dbContext)
+        var nuevo = await new ResolverDeteccionNuevoCommandHandler(
+                detecciones, trabajadores, ambito, new TransaccionDeComando(_dbContext), _dbContext)
             .Handle(new ResolverDeteccionNuevoCommand(alta.Id, confirmar), CancellationToken.None);
 
         ausente.EsFallido.Should().BeTrue();

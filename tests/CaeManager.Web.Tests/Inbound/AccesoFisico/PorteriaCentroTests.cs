@@ -349,6 +349,32 @@ public class PorteriaCentroTests : BunitContext
     }
 
     [Theory]
+    [InlineData("es-ES", ResultadoComprobacionCredencial.Autorizado, true, "Autorizado por este contrato; tiene otro sin completar.")]
+    [InlineData("ca-ES", ResultadoComprobacionCredencial.Autorizado, true, "Autoritzat per aquest contracte; en té un altre sense completar.")]
+    [InlineData("es-ES", ResultadoComprobacionCredencial.AutorizadoEnTolerancia, true, "Autorizado por este contrato; tiene otro sin completar.")]
+    [InlineData("es-ES", ResultadoComprobacionCredencial.Autorizado, false, null)]
+    [InlineData("es-ES", ResultadoComprobacionCredencial.NoAutorizado, true, null)]
+    public async Task Avisa_de_otro_contrato_sin_completar_solo_a_quien_puede_entrar(
+        string cultura, ResultadoComprobacionCredencial resultado, bool otro, string? aviso)
+    {
+        var anterior = System.Globalization.CultureInfo.CurrentUICulture;
+        try
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = System.Globalization.CultureInfo.GetCultureInfo(cultura);
+            _mediador.Comprobacion = Result.Exito(Dto(resultado) with { OtroContratoSinCompletar = otro });
+            var cut = await AbrirAsync();
+            await LeerAsync(cut);
+
+            cut.FindAll("[data-pieza=porteria-otro-contrato]").Select(p => p.TextContent.Trim())
+                .Should().Equal(aviso is null ? [] : [aviso]);
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = anterior;
+        }
+    }
+
+    [Theory]
     [InlineData("es-ES", "La credencial de acceso ya no permite entrar.")]
     [InlineData("ca-ES", "La credencial d’accés ja no permet entrar.")]
     public async Task Al_cambiar_el_documento_pide_reemitir_el_carne_y_solo_ofrece_la_salida(string cultura, string aviso)
@@ -472,11 +498,11 @@ public class PorteriaCentroTests : BunitContext
         linea.Children.Should().BeEmpty();
         // El otro requisito sí sale con su estado y su fecha: la ausencia de los del requisito de salud no es porque no se pinten.
         cut.Find("[data-pendiente=requisito]").TextContent.Should().Contain("Rechazado")
-            .And.Contain(new DateOnly(2026, 10, 1).ToString("d", System.Globalization.CultureInfo.CurrentCulture));
+            .And.Contain(new DateOnly(2026, 10, 1).ToString("dd/MM/yyyy", System.Globalization.CultureInfo.InvariantCulture));
 
         var markup = cut.Markup;
         markup.Should().NotContain(Salud).And.NotContain("médic").And.NotContain("No acreditado")
-            .And.NotContain(VencimientoSalud.ToString("d", System.Globalization.CultureInfo.CurrentCulture))
+            .And.NotContain(VencimientoSalud.ToString("dd/MM/yyyy", System.Globalization.CultureInfo.InvariantCulture))
             .And.NotContain(VencimientoSalud.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture));
     }
 

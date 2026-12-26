@@ -405,6 +405,7 @@ public partial class ObtenerPresentesAhoraQueryTests
         public IQueryable<RegistroAcceso> RegistrosAcceso => new TestAsyncQueryable<RegistroAcceso>(lista.AsQueryable());
         public IQueryable<Guid> EntradasConCredencialEmitida(Guid centroId) =>
             RegistrosAcceso.Where(r => r.CentroId == centroId).Select(r => r.Id);
+        public IQueryable<DocumentoDeCredencial> DocumentosDeCredencial(IReadOnlyCollection<Guid> credencialIds) => throw new NotSupportedException();
     }
 
     private sealed class Puerta(params CapacidadInbound[] concedidas) : IAutorizacionInbound

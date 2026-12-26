@@ -79,15 +79,19 @@ public static class EstadoTipoDocumentoCalculo
             .GroupBy(p => p.TrabajadorId)
             .Select(grupo =>
             {
-                var centros = grupo
+                var ordenados = grupo
                     .OrderBy(p => Gravedad(p.Estado))
                     .ThenBy(p => p.CentroNombre, StringComparer.CurrentCultureIgnoreCase)
-                    .Select(p => new EstadoEnCentroDto(p.CentroId, p.CentroNombre, p.ClienteEmpresarialId, p.Estado, p.EnToleranciaHasta))
                     .ToList();
-                var primero = grupo.First();
+                var centros = ordenados
+                    .Select(p => new EstadoEnCentroDto(p.CentroId, p.CentroNombre, p.ClienteEmpresarialId, p.Estado, p.EnToleranciaHasta, p.FechaVencimiento))
+                    .ToList();
+                // La fecha va con el peor estado: cada Centro puede tener la suya.
+                var primero = ordenados[0];
                 return new FilaTrabajadorTipoDocumentoDto(
                     primero.TrabajadorId, primero.TrabajadorNombre, primero.Dni, primero.EmpresaId, primero.EmpresaNombre,
-                    primero.DocumentoId, primero.FechaEmision, primero.FechaVencimiento,
+                    primero.DocumentoId, primero.FechaEmision,
+                    ordenados.Where(p => p.Estado == primero.Estado).Min(p => p.FechaVencimiento),
                     PeorEstado: centros[0].Estado,
                     CentrosAlDia: centros.Count(c => CumplimientoDocumental.EsConforme(c.Estado, primero.EsRenuncia)),
                     Centros: centros);

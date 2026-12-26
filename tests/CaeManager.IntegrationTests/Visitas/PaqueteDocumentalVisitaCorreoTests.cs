@@ -265,7 +265,7 @@ public class PaqueteDocumentalVisitaCorreoTests
         solicitud.Valor.Cuerpo.Should().Contain("- Ana Garcia (Empresa propia)");
         solicitud.Valor.Cuerpo.Should().NotContain("12345678Z", "el DNI no viaja en el correo (#856)");
         solicitud.Valor.VencidosFueraDelPaquete.Should().Equal(
-            [new VencidoFueraDelPaquete("Corriente de pago TGSS", "Empresa propia")], "del reconocimiento hay otra copia vigente, que sí viaja");
+            [new DocumentoFueraDelPaquete("Corriente de pago TGSS", "Empresa propia")], "del reconocimiento hay otra copia vigente, que sí viaja");
 
         (await SolicitudAsync(arnes, _gestora, "GestorCae", _tenantA, _visitaFuera)).Error
             .Should().Be(ObtenerSolicitudAccesoCorreoQueryHandler.NoEncontrada);

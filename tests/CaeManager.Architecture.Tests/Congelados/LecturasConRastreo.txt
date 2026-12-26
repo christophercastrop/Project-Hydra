@@ -74,7 +74,6 @@ Retencion/EjecucionPurgaService.cs :: Trabajador = 1
 Retencion/EjecucionPurgaService.cs :: VisitaTrabajador = 1
 TiposDocumento/Queries/ObtenerConfiguracionIaPorCliente/ObtenerConfiguracionIaPorClienteQuery.cs :: ConfiguracionIaDocumentoCliente = 1
 TiposDocumento/Queries/ObtenerToleranciasClienteEmpresarial/ObtenerToleranciasClienteEmpresarialQuery.cs :: ToleranciaDocumentoClienteEmpresarial = 1
-Trabajadores/Deteccion/DeteccionTrabajadoresService.cs :: ConfiguracionIaDocumentoCliente = 1
 Trabajadores/Deteccion/DeteccionTrabajadoresService.cs :: Documento = 1
 Trabajadores/Deteccion/DeteccionTrabajadoresService.cs :: Empresa = 1
 Trabajadores/Deteccion/DeteccionTrabajadoresService.cs :: TipoDocumento = 1
