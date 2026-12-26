@@ -326,22 +326,32 @@ public class DrawerGestionDocumentoGuardarYSiguienteTests : BunitContext
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Tras_pedir_un_documento_que_no_se_abre_el_error_del_guardado_se_ensena_en_su_formulario(bool laConsultaFalla)
+    [InlineData("consulta que falla")]
+    [InlineData("no existe")]
+    [InlineData("historial sin vigente al que saltar")]
+    [InlineData("alta que falla")]
+    public async Task Tras_pedir_un_documento_que_no_se_abre_el_error_del_guardado_se_ensena_en_su_formulario(string motivo)
     {
         var cut = Renderizar();
         var primero = Documento("Ana Ruiz");
         _mediador.RenovacionesQueFallan.Add(primero.DocumentoId!.Value);
         await cut.InvokeAsync(() => cut.Instance.AbrirEditarAsync(primero.DocumentoId!.Value));
         var noDisponible = Guid.NewGuid();
-        if (laConsultaFalla)
+        if (motivo.EndsWith("falla", StringComparison.Ordinal))
         {
             var fallo = new TaskCompletionSource();
             fallo.SetException(new TimeoutException("base caída"));
-            _mediador.Retencion = (p => p is ObtenerDocumentoPorIdQuery, fallo);
-            await cut.InvokeAsync(() => FluentActions.Awaiting(() => cut.Instance.AbrirEditarAsync(noDisponible)).Should().ThrowAsync<TimeoutException>());
+            _mediador.Retencion = (p => p is ObtenerDocumentoPorIdQuery or ObtenerTrabajadoresParaSelectorQuery, fallo);
+            await cut.InvokeAsync(() => FluentActions.Awaiting(() => motivo.StartsWith("alta", StringComparison.Ordinal)
+                ? cut.Instance.AbrirCrearAsync()
+                : cut.Instance.AbrirEditarAsync(noDisponible)).Should().ThrowAsync<TimeoutException>());
             _mediador.Retencion = null;
+        }
+        else if (motivo.StartsWith("historial", StringComparison.Ordinal))
+        {
+            var sustituido = Documento("Bea Soto").DocumentoId!.Value;
+            _mediador.Documentos[sustituido] = _mediador.Documentos[sustituido] with { SustitutoId = sustituido };
+            await cut.InvokeAsync(() => cut.Instance.AbrirEditarAsync(sustituido));
         }
         else
         {
@@ -377,21 +387,23 @@ public class DrawerGestionDocumentoGuardarYSiguienteTests : BunitContext
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Lo_ya_guardado_no_queda_en_pantalla_si_lo_que_se_pidio_en_medio_de_la_serie_no_se_abre(bool durantePaso)
+    [InlineData("durante la recarga")]
+    [InlineData("durante una recarga que falla")]
+    [InlineData("durante el paso")]
+    public async Task Lo_ya_guardado_no_queda_en_pantalla_si_lo_que_se_pidio_en_medio_de_la_serie_no_se_abre(string cuando)
     {
         var cut = Renderizar();
         PasoSerieDocumento[] serie = [Documento("Ana Ruiz"), Documento("Bea Soto")];
         await cut.InvokeAsync(() => cut.Instance.AbrirSerieAsync(serie, serie[0]));
         var recarga = new TaskCompletionSource();
-        if (!durantePaso) _recarga = recarga.Task;
+        if (cuando != "durante el paso") _recarga = recarga.Task;
         var paso = RetenerApertura(serie[1]);
         var guardado = PulsarAsync(cut, "Guardar y siguiente");
         cut.WaitForAssertion(() => _guardados.Should().Be(1));
 
         await cut.InvokeAsync(() => cut.Instance.AbrirEditarAsync(Guid.NewGuid()));
-        recarga.TrySetResult();
+        if (cuando.EndsWith("falla", StringComparison.Ordinal)) recarga.SetException(new InvalidOperationException("fallo transitorio al recargar la ficha"));
+        else recarga.SetResult();
         paso.SetResult();
         await guardado.WaitAsync(TimeSpan.FromSeconds(10));
         cut.Render();
@@ -833,7 +845,7 @@ public class DrawerGestionDocumentoGuardarYSiguienteTests : BunitContext
 
         Renovados.Should().Equal(serie[0].DocumentoId!.Value);
         EstaAbierto(cut).Should().BeFalse();
-        cut.Markup.Should().NotContain("No pudimos guardar los cambios");
+        cut.Markup.Should().NotContain("No sabemos si el documento se guardó");
     }
 
     [Fact]
