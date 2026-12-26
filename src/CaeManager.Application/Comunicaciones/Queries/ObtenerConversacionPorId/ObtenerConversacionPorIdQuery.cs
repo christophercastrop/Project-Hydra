@@ -537,12 +537,8 @@ public class ObtenerConversacionPorIdQueryHandler(
 
     private async Task<List<EventoCrudo>> ObtenerEventosCrudosAsync(Guid conversacionId, CancellationToken cancellationToken)
     {
-        // El aviso de archivos sin guardar sigue a su mensaje, que pudo venir de otra conversación al vincularla.
-        var mensajeIds = comunicacionesContext.Mensajes.Where(m => m.ConversacionId == conversacionId).Select(m => m.Id);
         var eventosCrudos = await comunicacionesContext.EventosConversacion
-            .Where(e => e.Tipo == TipoEventoConversacion.AdjuntosSinGuardar
-                ? mensajeIds.Contains(e.ReferenciaId)
-                : e.ConversacionId == conversacionId)
+            .Where(e => e.ConversacionId == conversacionId)
             .Select(e => new EventoCrudo(e.Id, e.Tipo, e.ReferenciaId, e.FechaUtc))
             .ToListAsync(cancellationToken);
 

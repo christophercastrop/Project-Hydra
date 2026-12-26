@@ -96,6 +96,9 @@ public class IngestaWebhookService(
     public const string MotivoEsperaBuzonNoEncontrado =
         "En espera: Microsoft 365 no encuentra el buzón de esta conexión; se ingerirá cuando se compruebe de nuevo.";
 
+    /// <summary>Desde la recepción de su evento, cuánto espera un correo a sus archivos si el evento está en espera por otro.</summary>
+    public static readonly TimeSpan PlazoArchivos = TimeSpan.FromHours(1);
+
     public async Task ProcesarAsync(EventoWebhook evento, CancellationToken cancellationToken)
     {
         try
@@ -194,6 +197,7 @@ public class IngestaWebhookService(
         var hayFallosDeLectura = false;
         var buzonNoEncontrado = false;
         var mensajeIncompleto = false;
+        var esUltimoIntentoDeArchivos = EsUltimoIntentoDeArchivos(evento);
         foreach (var mensajeId in mensajeIds)
         {
             var accessTokenResultado = await accesoGraph.ObtenerAccessTokenVigenteAsync(conexion, cancellationToken);
@@ -221,7 +225,7 @@ public class IngestaWebhookService(
             var archivosAntes = _archivosGuardados.Count;
             try
             {
-                lectura = await IngerirMensajeAsync(conexion, accessTokenResultado.Valor, mensajeId, evento.EsUltimoIntento, cancellationToken);
+                lectura = await IngerirMensajeAsync(conexion, accessTokenResultado.Valor, mensajeId, esUltimoIntentoDeArchivos, cancellationToken);
             }
             // Solo si el correo no llegó a incorporarse: es él el que no vale. Lo que falla después (la base, por ejemplo)
             // alcanzaría igual a los siguientes, que esperan enteros al próximo intento.
@@ -272,6 +276,15 @@ public class IngestaWebhookService(
 
         return null;
     }
+
+    /// <summary>
+    /// Un correo no espera más a sus archivos en el último intento del evento, ni cuando este lleva <see cref="PlazoArchivos"/> y
+    /// su espera se debe a otro correo: esa espera no gasta intentos y el último podría no llegar.
+    /// </summary>
+    private static bool EsUltimoIntentoDeArchivos(EventoWebhook evento) =>
+        evento.EsUltimoIntento
+        || (evento.ErrorProcesado is MotivoEsperaBuzonNoEncontrado or MotivoEsperaMensajeIncompleto
+            && DateTime.UtcNow - evento.FechaRecepcionUtc >= PlazoArchivos);
 
     /// <summary>Lo que devuelve <see cref="IngerirMensajeAsync"/> cuando Graph no encuentra el buzón (o no dice qué falta).</summary>
     private const string ResultadoBuzonNoEncontrado = CodigosErrorMicrosoft365.BuzonNoEncontrado;
@@ -372,6 +385,10 @@ public class IngestaWebhookService(
         foreach (var adjunto in adjuntos.Guardados)
             mensajeCreado.AgregarAdjunto(adjunto.NombreArchivo, adjunto.TipoContenido, adjunto.TamanoBytes, adjunto.ArchivoUrl, adjunto.EnLinea)
                 .RegistrarIngesta(DateTime.UtcNow);
+        // Con el correo y antes de lo demás: si algo falla después, el correo se guarda igual y no se repite.
+        if (adjuntos.FaltaAlguno)
+            eventosConversacion.Agregar(new EventoConversacion(
+                conversacion.Id, TipoEventoConversacion.AdjuntosSinGuardar, mensajeCreado.Id, mensajeCreado.FechaUtc));
         // Una conversación nueva se da de alta ya con su mensaje: si el correo no es válido, no queda una vacía.
         if (conversacionNueva)
         {
@@ -393,10 +410,6 @@ public class IngestaWebhookService(
                 participante.Email, conversacion.ClienteId, cancellationToken);
             conversacion.AgregarParticipante(participante.Email, participante.Rol, tipoOrigen, entidadRelacionadaId);
         }
-
-        if (adjuntos.FaltaAlguno)
-            eventosConversacion.Agregar(new EventoConversacion(
-                conversacion.Id, TipoEventoConversacion.AdjuntosSinGuardar, mensajeCreado.Id, mensajeCreado.FechaUtc));
 
         // Gate compartido por todos los patrones de ruido de esta ronda — solo Correo tiene
         // dominio en el remitente (WhatsApp es un teléfono). Se calcula una vez aquí y queda

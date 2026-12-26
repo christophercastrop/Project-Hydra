@@ -56,7 +56,7 @@ public class Microsoft365GraphClientDescargarAdjuntoTests
     /// <summary>Lo que no se arregla repitiendo se distingue de lo que puede ser pasajero.</summary>
     [Theory]
     [InlineData(HttpStatusCode.BadRequest, CodigosErrorMicrosoft365.AdjuntoNoDescargable)]
-    [InlineData(HttpStatusCode.NotFound, CodigosErrorMicrosoft365.AdjuntoNoDescargable)]
+    [InlineData(HttpStatusCode.NotFound, "Integraciones.Microsoft365.ErrorApi")]
     [InlineData(HttpStatusCode.MethodNotAllowed, CodigosErrorMicrosoft365.AdjuntoNoDescargable)]
     [InlineData(HttpStatusCode.Gone, CodigosErrorMicrosoft365.AdjuntoNoDescargable)]
     [InlineData(HttpStatusCode.Unauthorized, "Integraciones.Microsoft365.ErrorApi")]

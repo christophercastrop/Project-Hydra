@@ -253,25 +253,17 @@ public class LecturasDeConversacionEnUnaInstantaneaTests
         BuzonPersonal
     }
 
-    /// <summary>
-    /// El aviso de archivos sin guardar se ve donde está su correo: vincular la conversación en que entró lo lleva a otra.
-    /// </summary>
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task El_aviso_de_archivos_sin_guardar_va_con_su_correo(bool elCorreoEstaAqui)
+    [Fact]
+    public async Task El_detalle_avisa_de_los_archivos_de_un_correo_que_no_se_pudieron_guardar()
     {
-        var correoId = elCorreoEstaAqui ? _comunicaciones.ListaMensajes.Single().Id : Guid.NewGuid();
-        var conversacionDeEntradaId = elCorreoEstaAqui ? Guid.NewGuid() : _conversacion.Id;
-        _comunicaciones.ListaEventosConversacion.Add(
-            new EventoConversacion(conversacionDeEntradaId, TipoEventoConversacion.AdjuntosSinGuardar, correoId, DateTime.UtcNow));
+        _comunicaciones.ListaEventosConversacion.Add(new EventoConversacion(
+            _conversacion.Id, TipoEventoConversacion.AdjuntosSinGuardar, _comunicaciones.ListaMensajes.Single().Id, DateTime.UtcNow));
 
         var detalle = await DetalleAsync(
             new LecturaConVisibilidad(_comunicaciones, new InvalidadorAlcanceInerte(), [], _sesion, _sesion, MemoriasDePrueba.Crear()));
 
-        detalle!.Eventos.Select(e => e.Descripcion).Should().Equal(elCorreoEstaAqui
-            ? ["Un correo recibido traía archivos que no se han podido guardar aquí. Ábrelo en el buzón o pide que te los envíen de nuevo."]
-            : []);
+        detalle!.Eventos.Select(e => e.Descripcion).Should().Equal(
+            "Un correo recibido traía archivos que no se han podido guardar aquí. Ábrelo en el buzón o pide que te los envíen de nuevo.");
     }
 
     private Task<ConversacionDetalleDto?> DetalleAsync(LecturaConVisibilidad pieza) =>

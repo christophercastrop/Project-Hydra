@@ -44,7 +44,7 @@ public enum TipoEventoConversacion
 
     /// <summary>
     /// <c>ReferenciaId</c> identifica el Mensaje recibido al que le falta algún archivo que traía: no se pudo descargar o guardar
-    /// tras los reintentos. Va con su mensaje: si este pasa a otra conversación, el aviso se ve en ella.
+    /// tras los reintentos.
     /// </summary>
     AdjuntosSinGuardar = 9
 }

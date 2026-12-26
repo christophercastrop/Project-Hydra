@@ -324,7 +324,7 @@ public static class CodigosErrorMicrosoft365
     public const string MensajeIncompleto = "Integraciones.Microsoft365.MensajeIncompleto";
 
     /// <summary>
-    /// Graph respondió 400, 404, 405 o 410 al descargar un adjunto: no tiene contenido descargable (un enlace a un archivo de la
+    /// Graph respondió 400, 405 o 410 al descargar un adjunto: no tiene contenido descargable (un enlace a un archivo de la
     /// nube) o ya no está. Repetirlo da lo mismo; cualquier otro fallo de descarga puede ser pasajero.
     /// </summary>
     public const string AdjuntoNoDescargable = "Integraciones.Microsoft365.AdjuntoNoDescargable";

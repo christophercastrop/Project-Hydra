@@ -1016,9 +1016,10 @@ public class Microsoft365GraphClient(
             using var respuesta = await EnviarPeticionGraphAsync(peticion, cancellationToken, leerCuerpoDeExito: false);
             if (!respuesta.IsSuccessStatusCode)
                 return Result.Fallo<byte[]>(Error.Crear(
-                    // Un enlace a un archivo de la nube no tiene contenido que descargar, y uno borrado no vuelve: repetirlo no sirve.
-                    respuesta.StatusCode is System.Net.HttpStatusCode.BadRequest or System.Net.HttpStatusCode.NotFound
-                        or System.Net.HttpStatusCode.MethodNotAllowed or System.Net.HttpStatusCode.Gone
+                    // Un enlace a un archivo de la nube no tiene contenido que descargar: repetirlo no sirve. Un 404 no basta para
+                    // decirlo, porque también lo da un buzón que Graph no encuentra por un momento.
+                    respuesta.StatusCode is System.Net.HttpStatusCode.BadRequest or System.Net.HttpStatusCode.MethodNotAllowed
+                        or System.Net.HttpStatusCode.Gone
                         ? CodigosErrorMicrosoft365.AdjuntoNoDescargable
                         : "Integraciones.Microsoft365.ErrorApi",
                     "No pudimos descargar este adjunto."));

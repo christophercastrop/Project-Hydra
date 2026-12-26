@@ -31,6 +31,7 @@ public class IngestaDeVariosCorreosTests : HiloReasignadoEnOtroCircuito, IDetecc
     private Guid _buzonId;
     private ProveedorPlataformaCaeCandidatoDto? _plataforma;
     private int _relevanciasEvaluadas;
+    private IResolucionParticipanteConversacionService _participantes = Doble.De<IResolucionParticipanteConversacionService>();
 
     private Buzon Graph => (Buzon)(object)_graph;
 
@@ -267,6 +268,47 @@ public class IngestaDeVariosCorreosTests : HiloReasignadoEnOtroCircuito, IDetecc
         await ComprobarAsync(EstadoEventoWebhook.Completado, avisos: 1, ("msg-1", "d"));
     }
 
+    /// <summary>La espera por otro correo no gasta intentos: pasado el plazo, los archivos que faltan no retienen más al suyo.</summary>
+    [Fact]
+    public async Task Un_correo_no_espera_sin_limite_a_sus_archivos_porque_otro_del_evento_siga_incompleto()
+    {
+        await SembrarBuzonAsync();
+        Graph.Entrega(Correo("msg-incompleto", "hilo-2"), ConArchivos("msg-1", "a"));
+        Graph.Fallos["msg-incompleto"] = CodigosErrorMicrosoft365.MensajeIncompleto;
+        Graph.Fallos["a"] = "Integraciones.Microsoft365.ErrorApi";
+
+        await IngerirAsync();
+        await ComprobarAsync(EstadoEventoWebhook.Pendiente, avisos: 0);
+        await IngerirAsync();
+        await ComprobarAsync(EstadoEventoWebhook.Pendiente, avisos: 0);
+
+        await using (var paso = CrearContexto(_tenant))
+        {
+            var recibido = DateTime.UtcNow - IngestaWebhookService.PlazoArchivos;
+            await paso.EventosWebhook.ExecuteUpdateAsync(e => e.SetProperty(x => x.FechaRecepcionUtc, recibido));
+        }
+
+        await IngerirAsync();
+        await ComprobarAsync(EstadoEventoWebhook.Pendiente, avisos: 1, ("msg-1", ""));
+    }
+
+    /// <summary>Tras incorporar el correo, un fallo de la ingesta no lo deja fuera: el aviso tiene que ir ya con él.</summary>
+    [Fact]
+    public async Task El_aviso_de_archivos_sin_guardar_no_se_pierde_si_la_ingesta_falla_despues()
+    {
+        await SembrarBuzonAsync();
+        Graph.Entrega(ConArchivos("msg-1", "a") with { Participantes = [new("otra@ejemplo.es", RolParticipante.Para)] });
+        Graph.Fallos["a"] = CodigosErrorMicrosoft365.AdjuntoNoDescargable;
+        _participantes = new ParticipantesCaidos();
+
+        await IngerirAsync();
+        await ComprobarAsync(EstadoEventoWebhook.Pendiente, avisos: 1, ("msg-1", ""));
+
+        _participantes = Doble.De<IResolucionParticipanteConversacionService>();
+        await IngerirAsync();
+        await ComprobarAsync(EstadoEventoWebhook.Completado, avisos: 1, ("msg-1", ""));
+    }
+
     /// <summary>Los archivos van antes que el correo: si este no vale, no quedan sueltos en el almacén.</summary>
     [Fact]
     public async Task Los_archivos_de_un_correo_que_no_se_puede_ingerir_se_borran()
@@ -292,6 +334,12 @@ public class IngestaDeVariosCorreosTests : HiloReasignadoEnOtroCircuito, IDetecc
         (await lectura.Mensajes.Include(m => m.Adjuntos).Where(m => m.MensajeExternoId != null).ToListAsync())
             .Select(m => (m.MensajeExternoId!, string.Join(' ', m.Adjuntos.Select(a => a.NombreArchivo).Order())))
             .Should().BeEquivalentTo(correos);
+    }
+
+    private sealed class ParticipantesCaidos : IResolucionParticipanteConversacionService
+    {
+        public Task<(TipoParticipanteOrigen TipoOrigen, Guid? EntidadRelacionadaId)> ResolverAsync(
+            string email, Guid? clienteId, CancellationToken cancellationToken = default) => throw new TimeoutException();
     }
 
     private sealed class Almacen : IFileStorageService
@@ -347,7 +395,7 @@ public class IngestaDeVariosCorreosTests : HiloReasignadoEnOtroCircuito, IDetecc
         new AccesoGraphService(new CredencialIntegracionRepository(contexto), _graph), almacen,
         SinEfecto.De<ISugerenciaVisitaCorreoService>(),
         Doble.De<ISugerenciaGestionCorreoService>(new ResultadoDeteccionGestionDto(null, new ResumenAgregadoGestionDto(3, 1, 0))),
-        Doble.De<IResolucionParticipanteConversacionService>(),
+        _participantes,
         Doble.De<IResolucionProveedorPlataformaCaeService>((IReadOnlyList<ProveedorPlataformaCaeCandidatoDto>)(_plataforma is null ? [] : [_plataforma])),
         new ClasificacionRuidoMensajeRepository(contexto),
         new ClasificacionRuidoMensajeService(contexto, contexto, new ClasificacionRuidoDetalleGestionRepository(contexto),
@@ -412,7 +460,7 @@ public class IngestaDeVariosCorreosTests : HiloReasignadoEnOtroCircuito, IDetecc
         /// <summary>Cada archivo pedido, en orden.</summary>
         public List<string> Descargados { get; } = [];
 
-        /// <summary>El código de error con que responde a un archivo.</summary>
+        /// <summary>El código de error con que responde a un correo o a un archivo.</summary>
         public Dictionary<string, string> Fallos { get; } = [];
 
         public void Entrega(params MensajeGraphDto[] correos) => _correos = correos;
@@ -426,7 +474,9 @@ public class IngestaDeVariosCorreosTests : HiloReasignadoEnOtroCircuito, IDetecc
                 case nameof(IMicrosoft365GraphClient.ObtenerMensajeAsync):
                     var id = argumentos!.OfType<string>().Last();
                     Leidos.Add(id);
-                    return Task.FromResult(Result.Exito(_correos.First(c => c.MensajeExternoId == id)));
+                    return Task.FromResult(Fallos.TryGetValue(id, out var fallo)
+                        ? Result.Fallo<MensajeGraphDto>(Error.Crear(fallo, "No se pudo leer."))
+                        : Result.Exito(_correos.First(c => c.MensajeExternoId == id)));
                 case nameof(IMicrosoft365GraphClient.ObtenerContenidoAdjuntoAsync):
                     var adjuntoId = argumentos!.OfType<string>().Last();
                     Descargados.Add(adjuntoId);
