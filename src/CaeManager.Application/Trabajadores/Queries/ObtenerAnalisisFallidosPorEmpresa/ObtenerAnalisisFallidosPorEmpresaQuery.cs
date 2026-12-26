@@ -36,8 +36,8 @@ public class ObtenerAnalisisFallidosPorEmpresaQueryHandler(
                 from documento in documentosContext.Documentos.Where(DocumentoOperativo.Expresion)
                 join tipo in tiposDocumentoContext.TiposDocumento on documento.TipoDocumentoId equals tipo.Id
                 where documento.EmpresaId == request.EmpresaId && tipo.LecturaIaActiva && tipo.DeteccionTrabajadoresActiva
-                select new { documento.Id, tipo.Nombre })
-            .ToDictionaryAsync(l => l.Id, l => l.Nombre, cancellationToken);
+                select new { documento.Id, tipo.Nombre, TieneArchivo = documento.ArchivoUrl != null && documento.ArchivoUrl != "" })
+            .ToDictionaryAsync(l => l.Id, cancellationToken);
         if (listados.Count == 0)
             return Result.Exito<IReadOnlyList<AnalisisFallidoDto>>([]);
 
@@ -48,7 +48,8 @@ public class ObtenerAnalisisFallidosPorEmpresaQueryHandler(
             .GroupBy(t => t.DocumentoId).Select(g => g.First())
             .Where(t => t.Estado == EstadoTrabajoAnalisisDocumento.Fallido)
             .Select(t => new AnalisisFallidoDto(
-                t.DocumentoId, listados[t.DocumentoId], t.CreadoEnUtc, !SeguimientoReintentosAnalisisIa.FalloDefinitivamente(t)))
+                t.DocumentoId, listados[t.DocumentoId].Nombre, t.CreadoEnUtc,
+                listados[t.DocumentoId].TieneArchivo && !SeguimientoReintentosAnalisisIa.FalloDefinitivamente(t)))
             .ToList());
     }
 }

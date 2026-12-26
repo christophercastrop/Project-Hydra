@@ -27,7 +27,7 @@ public class VolverAAnalizarListadoTests
     private readonly UnitOfWorkFalso _unidad = new();
     private readonly DocumentoRepositorioFalso _documentos = new();
     private readonly TipoDocumento _tipo;
-    private readonly Documento _listado;
+    private Documento _listado;
     private bool _iaHabilitada = true;
 
     public VolverAAnalizarListadoTests()
@@ -122,6 +122,27 @@ public class VolverAAnalizarListadoTests
         _documentos.CambioEnLaBase = d => d.SustituirPor(_mundo.DocumentoDeEmpresa(_tipo), MotivoSustitucionDocumento.Renovacion, DateTime.UtcNow);
 
         await DebeRechazarseAsync("Documento.EnHistorial");
+    }
+
+    [Fact]
+    public async Task Un_listado_eliminado_no_se_encuentra()
+    {
+        Agotado();
+        _listado.MarcarComoEliminado(Guid.NewGuid());
+
+        await DebeRechazarseAsync("Documento.NoEncontrado");
+    }
+
+    [Fact]
+    public async Task Un_listado_sin_archivo_ni_se_pide_ni_se_ofrece()
+    {
+        _listado = Documento.DeEmpresa(_mundo.EmpresaId, _tipo.Id, new DateOnly(2026, 9, 1), VigenciaDocumento.NoCaduca);
+        _mundo.DocumentosContexto.ListaDocumentos.Add(_listado);
+        _documentos.Documentos.Add(_listado);
+        Agotado();
+
+        await DebeRechazarseAsync("AnalisisPersonal.ArchivoIlegible");
+        (await FallidosAsync()).Should().ContainSingle().Which.SePuedeRepetir.Should().BeFalse();
     }
 
     [Fact]

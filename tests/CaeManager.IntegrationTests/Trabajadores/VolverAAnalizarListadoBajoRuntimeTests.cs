@@ -1,4 +1,5 @@
 using CaeManager.Application.Cumplimiento;
+using CaeManager.Application.Documentos;
 using CaeManager.Application.Documentos.Commands.VolverAAnalizarListado;
 using CaeManager.Application.Trabajadores.Queries.ObtenerAnalisisFallidosPorEmpresa;
 using CaeManager.Domain.Common;
@@ -71,6 +72,30 @@ public class VolverAAnalizarListadoBajoRuntimeTests
 
         (await FallidosAsync(circuito, empresaId)).Should().ContainSingle();
         (await PedirAsync(circuito, tenant, documentoId)).EsExitoso.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task El_circuito_que_ya_tenia_el_listado_ve_que_otra_persona_lo_renovo()
+    {
+        var tenant = new TenantActualAmbiental { TenantId = Guid.NewGuid() };
+        await using var arnes = await ArnesDeArranqueRuntime.CrearAsync(datosDePruebaActivos: false, tenantActualPersonalizado: tenant);
+        var (empresaId, documentoId) = await SembrarFallidoAsync(arnes);
+        await using var circuito = arnes.Servicios.CreateAsyncScope();
+        var cargado = await circuito.ServiceProvider.GetRequiredService<CaeManagerDbContext>().Documentos.SingleAsync(d => d.Id == documentoId);
+
+        await using (var otraPersona = arnes.Servicios.CreateAsyncScope())
+        {
+            var contexto = otraPersona.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
+            var anterior = await contexto.Documentos.SingleAsync(d => d.Id == documentoId);
+            var nuevo = Documento.DeEmpresa(empresaId, anterior.TipoDocumentoId, DiaDeNegocio.Hoy(), VigenciaDocumento.NoCaduca, "nuevo.pdf");
+            contexto.Add(nuevo);
+            anterior.SustituirPor(nuevo, MotivoSustitucionDocumento.Renovacion, DateTime.UtcNow);
+            await contexto.SaveChangesAsync();
+        }
+
+        DocumentoOperativo.Es(cargado).Should().BeTrue("el circuito conserva la lectura anterior");
+        (await PedirAsync(circuito, tenant, documentoId)).Error.Codigo.Should().Be(DocumentoEnHistorial.Codigo);
+        (await FallidosAsync(circuito, empresaId)).Should().BeEmpty();
     }
 
     private static async Task<(Guid EmpresaId, Guid DocumentoId)> SembrarFallidoAsync(ArnesDeArranqueRuntime arnes)
