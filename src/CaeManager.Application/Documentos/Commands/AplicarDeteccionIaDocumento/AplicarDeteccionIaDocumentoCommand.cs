@@ -147,8 +147,9 @@ public class AplicarDeteccionIaDocumentoCommandHandler(
 
         // Un vencimiento, leído o propio del documento, que llega antes que el calculado cambia la vigencia: lo ve una
         // persona antes de aceptarlo.
-        if (request.SoloSiLaVigenciaLaFijaElTipo && (propia is not null || revision.FechaVencimientoDetectada <
-            CalculadoraEstadoDocumento.CalcularFechaVencimiento(revision.FechaEmisionDetectada.Value, tipoDocumento.VigenciaMeses)))
+        if (request.SoloSiLaVigenciaLaFijaElTipo && !CalculadoraEstadoDocumento.LaVigenciaLaFijaElPlazo(
+                documento.FechaEmision, documento.FechaVencimiento,
+                revision.FechaEmisionDetectada, revision.FechaVencimientoDetectada, tipoDocumento.VigenciaMeses))
             return Result.Fallo(Error.Crear(
                 CodigosRevisionIa.CodigoVigenciaARevisarIndividualmente,
                 "Este documento vence antes de lo que calcula su tipo: acepta esta lectura de una en una."));

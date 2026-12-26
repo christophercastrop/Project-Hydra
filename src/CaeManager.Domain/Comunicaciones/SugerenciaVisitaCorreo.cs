@@ -80,7 +80,7 @@ public class SugerenciaVisitaCorreo : EntidadConTenant
         ConfianzaFechas = confianzaFechas;
 
         var normalizado = centroId is null ? ResumenSinCentro(fechaInicioSugerida, fechaFinSugerida) : resumen.Trim();
-        Resumen = normalizado.Length > LongitudMaximaResumen ? normalizado[..LongitudMaximaResumen] : normalizado;
+        Resumen = TextoGuardable.De(normalizado.Length > LongitudMaximaResumen ? normalizado[..LongitudMaximaResumen] : normalizado);
     }
 
     private static string ResumenSinCentro(DateOnly? inicio, DateOnly? fin)
