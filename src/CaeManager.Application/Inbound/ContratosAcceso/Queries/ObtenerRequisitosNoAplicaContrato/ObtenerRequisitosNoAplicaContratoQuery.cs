@@ -1,6 +1,7 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Documentos;
 using CaeManager.Application.Inbound.Autorizacion;
+using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
 using CaeManager.Application.Inbound.Requisitos;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Application.TiposDocumento;
@@ -32,7 +33,8 @@ public record ObtenerRequisitosNoAplicaContratoQuery(Guid ContratoAccesoId) : IR
 /// <b>Universo.</b> Los requisitos sobre los que Marcar admite un «No aplica» (<see cref="RequisitosNoAplicaDelContrato"/>): los
 /// activos de una plantilla visible que alcanza al contrato, de cualquier Entidad y nivel; los N1 salen con
 /// <see cref="RequisitoNoAplicaContratoDto.AdmiteNoAplica"/> falso. La resolución de hoy y los ajustes se muestran sin filtrar
-/// estas filas por país ni añadirles los niveles de «Incluir», que no admiten «No aplica». Un «No aplica» vigente
+/// estas filas por país ni añadirles los niveles de «Incluir», que no admiten «No aplica». El de una Actividad que hoy no cuenta en el
+/// contrato (aún no ha empezado o ya acabó) también sale, sin nivel de hoy y con <see cref="RequisitoNoAplicaContratoDto.SinActividadHoy"/>. Un «No aplica» vigente
 /// de un requisito que ya no está en el universo (plantilla retirada o fuera de cartera, Actividad anulada) no sale.
 /// </para>
 /// </summary>
@@ -57,7 +59,8 @@ public class ObtenerRequisitosNoAplicaContratoQueryHandler(
                 contrato, alcanceDatos, plantillasContext, contratosContext, cancellationToken) is not { } alcanzan)
             return null;
 
-        var capas = await alcanzan.Select(p => new { p.Id, p.Tipo }).ToDictionaryAsync(p => p.Id, p => p.Tipo, cancellationToken);
+        var plantillas = await alcanzan.Select(p => new { p.Id, p.Tipo, p.ActividadId }).ToListAsync(cancellationToken);
+        var capas = plantillas.ToDictionary(p => p.Id, p => p.Tipo);
         // Dos lecturas: una plantilla retirada entre las dos deja sus requisitos sin capa, y no salen.
         var requisitos = (await RequisitosNoAplicaDelContrato.Requisitos(alcanzan, plantillasContext)
             .AsNoTracking().ToListAsync(cancellationToken))
@@ -67,6 +70,14 @@ public class ObtenerRequisitosNoAplicaContratoQueryHandler(
 
         // Vigente hoy con la misma regla que Marcar (Q12) y la resolución por capas: el día de negocio de Europe/Madrid.
         var hoy = DiaDeNegocio.Hoy(reloj);
+        // La misma regla que la aptitud. En un contrato que aún no ha empezado, la Actividad se mira en su primer día.
+        var actividadesHoy = (await contratosContext.ActividadesContrato.AsNoTracking()
+                .Where(a => a.ContratoAccesoId == contrato.Id).ToListAsync(cancellationToken))
+            .Where(a => ValoradorRequisitoInbound.ActividadCuentaEn(a, contrato, hoy, ignorarInicioDelContrato: true))
+            .Select(a => a.ActividadId).ToHashSet();
+        var sinActividadHoy = plantillas
+            .Where(p => p.Tipo == TipoPlantillaRequisitos.PorActividad && !(p.ActividadId is { } a && actividadesHoy.Contains(a)))
+            .Select(p => p.Id).ToHashSet();
         var requisitoIds = requisitos.Select(r => r.Id).ToList();
         var ajustes = await plantillasContext.AjustesRequisitoContrato.AsNoTracking()
             .Where(a => a.ContratoAccesoId == contrato.Id && a.AnuladoEnUtc == null
@@ -119,7 +130,7 @@ public class ObtenerRequisitosNoAplicaContratoQueryHandler(
             .ToLookup(x => x.RequisitoId, x => x.NoAplica);
 
         // Las equivalencias solo cambian qué documentos acreditan un nivel. Aquí se muestran sus condiciones, no la aptitud.
-        var enCapa = requisitos.Select(r => new RequisitoEnCapa(r, capas[r.PlantillaId])).ToList();
+        var enCapa = requisitos.Where(r => !sinActividadHoy.Contains(r.PlantillaId)).Select(r => new RequisitoEnCapa(r, capas[r.PlantillaId])).ToList();
         var niveles = new Dictionary<Guid, NivelContratoDto>();
         var incluidos = new Dictionary<Guid, NivelContratoDto>();
         var noAplican = new HashSet<Guid>();
@@ -131,10 +142,13 @@ public class ObtenerRequisitosNoAplicaContratoQueryHandler(
         foreach (var tipo in efectivos)
         {
             noAplican.UnionWith(tipo.NivelesNoAplica.Select(c => c.Requisito.Id));
+            // Un vehículo o máquina no cuenta para la entrada, diga lo que diga su requisito.
+            var cuentaParaLaEntrada = tipo.Entidad != EntidadRequisito.VehiculoOMaquina;
             foreach (var nivel in tipo.Niveles)
             {
                 var efectivo = new NivelContratoDto(nivel.Vigencias, conTolerancia.Contains(tipo.TipoDocumentoId) ? nivel.ToleranciaDias : 0,
-                    nivel.BloqueaAcceso, mostrarConjunto ? tipo.CubreNiveles : null, mostrarConjunto ? tipo.BloqueaAcceso : null);
+                    cuentaParaLaEntrada && nivel.BloqueaAcceso, mostrarConjunto ? tipo.CubreNiveles : null,
+                    mostrarConjunto ? cuentaParaLaEntrada && tipo.BloqueaAcceso : null);
                 if (nivel.Requisito is { } requisito) niveles[requisito.Id] = efectivo;
                 else incluidos[tipo.TipoDocumentoId] = efectivo;
             }
@@ -164,7 +178,9 @@ public class ObtenerRequisitosNoAplicaContratoQueryHandler(
                 Ajustes = modificaciones[r.Id].ToList(),
                 NivelHoy = niveles.GetValueOrDefault(r.Id),
                 // El motor filtra por país antes de separar los niveles exigidos de los que tienen «No aplica».
-                ExcluidoPorPais = r.Entidad == EntidadRequisito.Empresa && !niveles.ContainsKey(r.Id) && !noAplican.Contains(r.Id),
+                ExcluidoPorPais = r.Entidad == EntidadRequisito.Empresa && !sinActividadHoy.Contains(r.PlantillaId)
+                    && !niveles.ContainsKey(r.Id) && !noAplican.Contains(r.Id),
+                SinActividadHoy = sinActividadHoy.Contains(r.PlantillaId),
                 ModoPlantilla = r.ModoVigencia,
                 MesesPlantilla = r.VigenciaMeses,
                 ToleranciaPlantilla = r.ToleranciaDias,

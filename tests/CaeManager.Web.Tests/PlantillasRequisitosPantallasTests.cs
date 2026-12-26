@@ -580,9 +580,40 @@ public class PlantillasRequisitosPantallasTests : BunitContext
         cut.Find("button[aria-label^='Crear']").Click();
         cut.WaitForAssertion(() => cut.FindAll("[data-pieza=se-exige-al-guardar]").Should().ContainSingle());
 
+        cut.Find("#e-obligatorio").TextContent.Should().Contain("sin el documento no se puede entrar", "control positivo: es de un Trabajador");
+
         cut.FindAll("[aria-labelledby='e-ent'] button").Last().Click();
 
         cut.FindAll("[data-pieza=se-exige-al-guardar]").Should().BeEmpty();
+        cut.Find("#e-obligatorio").TextContent.Should().Contain("no impiden la entrada").And.NotContain("no se puede entrar");
+    }
+
+    [Theory]
+    [InlineData("es-ES", true, "Los documentos de un vehículo o máquina no impiden la entrada")]
+    [InlineData("ca-ES", true, "Els documents d'un vehicle o una màquina no impedeixen l'entrada")]
+    [InlineData("es-ES", false, null)]
+    public void El_listado_aclara_que_lo_de_un_vehiculo_no_impide_la_entrada_solo_si_hay_alguno(string cultura, bool conVehiculo, string? texto)
+    {
+        var mediador = Preparar();
+        if (conVehiculo)
+            mediador.Detalle = mediador.Detalle! with
+            {
+                Requisitos = mediador.Detalle.Requisitos.Select(r => r.Id == ReqPropioId ? r with { Entidad = EntidadRequisito.VehiculoOMaquina } : r).ToList()
+            };
+        var anterior = System.Globalization.CultureInfo.CurrentUICulture;
+        try
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = System.Globalization.CultureInfo.GetCultureInfo(cultura);
+            var cut = Cargada(Render<RequisitosPlantilla>(p => p.Add(c => c.Id, PlantillaId)));
+            cut.WaitForAssertion(() => cut.Markup.Should().Contain("Registro de entrega de EPI"));
+
+            if (texto is null) cut.FindAll("[data-pieza=ayuda-vehiculo]").Should().BeEmpty();
+            else cut.Find("[data-pieza=ayuda-vehiculo]").TextContent.Should().Contain(texto);
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = anterior;
+        }
     }
 
     [Fact]

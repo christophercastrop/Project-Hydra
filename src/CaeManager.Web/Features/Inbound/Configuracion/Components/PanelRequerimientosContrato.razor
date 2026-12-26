@@ -76,6 +76,10 @@ else
                     {
                         <Badge Tono="TonoBadge.Neutro" Tamano="TamanoBadge.Pequeno">@Textos["EstadoNoExigido"]</Badge>
                     }
+                    else if (r.SinActividadHoy)
+                    {
+                        <Badge Tono="TonoBadge.Neutro" Tamano="TamanoBadge.Pequeno">@Textos["EstadoSinActividadHoy"]</Badge>
+                    }
                     else
                     {
                         <span class="inbound-secundario">@Textos["EstadoSeExige"]</span>
