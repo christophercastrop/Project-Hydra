@@ -222,6 +222,12 @@ public class RegistroAuditoria : EntidadConTenant
     /// </summary>
     public const string AccionTrabajadorNoGuardado = "TrabajadorNoGuardado";
 
+    /// <summary>
+    /// Un Gestor CAE cerró a mano una decisión de validación que no se podía aplicar. El descarte automático de la misma decisión
+    /// es «Modificado».
+    /// </summary>
+    public const string AccionDecisionCerrada = "DecisionCerrada";
+
     public string EntidadTipo { get; private set; } = string.Empty;
     public Guid EntidadId { get; private set; }
     public string Accion { get; private set; } = string.Empty;

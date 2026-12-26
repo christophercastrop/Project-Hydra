@@ -50,7 +50,7 @@ public static class VeredictoInboundErrores
         "VeredictoInbound.AutorizacionNoVigente", "La autorización para leer los documentos de este contrato no está vigente.");
 
     public static readonly Error NoSePuedeCerrar = Error.Crear(
-        "VeredictoInbound.NoSePuedeCerrar", "Esta decisión todavía se puede aplicar. No se ha cerrado.");
+        "VeredictoInbound.NoSePuedeCerrar", "Esta decisión todavía no se puede cerrar. Vuelve a intentarlo más tarde.");
 
     public static readonly Error ArchivoNoExaminado = Error.Crear(
         "VeredictoInbound.ArchivoNoExaminado",

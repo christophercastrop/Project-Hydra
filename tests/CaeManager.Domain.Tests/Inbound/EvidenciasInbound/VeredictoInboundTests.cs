@@ -1,3 +1,4 @@
+using CaeManager.Domain.Auditoria;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
 using FluentAssertions;
 
@@ -242,6 +243,21 @@ public class VeredictoInboundTests
         veredicto.EvidenciaId.Should().BeNull();
         veredicto.Invoking(v => v.Materializar(Guid.NewGuid(), Ahora.AddSeconds(11))).Should().Throw<InvalidOperationException>();
         veredicto.Invoking(v => v.Descartar(Ahora.AddSeconds(11))).Should().Throw<InvalidOperationException>();
+    }
+
+    [Fact]
+    public void Cerrar_a_mano_descarta_con_una_accion_de_auditoria_propia_y_el_descarte_automatico_no()
+    {
+        var (aMano, solo) = (Validado(), Validado());
+
+        aMano.CerrarAMano(Ahora.AddSeconds(11));
+        solo.Descartar(Ahora.AddSeconds(11));
+
+        aMano.Estado.Should().Be(EstadoVeredictoInbound.Descartado);
+        ((IAccionAuditoriaPropia)aMano).ConsumirAccionAuditoria().Should().Be(RegistroAuditoria.AccionDecisionCerrada);
+        ((IAccionAuditoriaPropia)aMano).ConsumirAccionAuditoria().Should().BeNull("se consume una vez");
+        ((IAccionAuditoriaPropia)solo).ConsumirAccionAuditoria().Should().BeNull();
+        Validado().Invoking(v => v.CerrarAMano(Ahora.AddSeconds(9))).Should().Throw<InvalidOperationException>();
     }
 
     [Fact]

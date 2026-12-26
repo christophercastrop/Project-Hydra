@@ -15,15 +15,24 @@ public enum CierreVeredictoInbound
     /// <summary>Al pedir el cierre ya se podía aplicar, y se aplicó.</summary>
     Aplicado,
 
-    /// <summary>Quedó <see cref="EstadoVeredictoInbound.Descartado"/>, sin evidencia. El Documento vuelve a la cola si se lista.</summary>
-    Cerrado
+    /// <summary>
+    /// Quedó <see cref="EstadoVeredictoInbound.Descartado"/>, sin evidencia, porque ya no podía aplicarse nunca. El Documento vuelve
+    /// a la cola si se lista, igual que en los dos siguientes.
+    /// </summary>
+    Cerrado,
+
+    /// <summary>Cerrado porque la autorización de lectura no está vigente. Podría volver.</summary>
+    CerradoSinAutorizacion,
+
+    /// <summary>Cerrado porque el archivo no se pudo leer o copiar. Podría ser pasajero.</summary>
+    CerradoSinArchivo
 }
 
 /// <summary>
 /// Cierra a mano un veredicto que no se puede aplicar (Chris, 2026-12-26): cualquier Gestor CAE con su Centro en la cartera, sea o
 /// no quien lo dio. Primero intenta aplicarlo, como <see cref="MaterializarVeredictosInboundCommand"/>, y solo lo cierra si en ese
 /// momento falla el almacén de archivos, la autorización de lectura no está vigente o ya no podría aplicarse nunca. Sin ese
-/// intento sería un Deshacer fuera de plazo y sobre la decisión de otro. La Auditoría guarda quién lo cerró.
+/// intento sería un Deshacer fuera de plazo y sobre la decisión de otro. La Auditoría guarda quién lo cerró, con acción propia.
 /// Bajo impersonación, fuera de la cartera, ya resuelto o vencido hace menos de <see cref="Espera"/> responde
 /// <see cref="VeredictoInboundErrores.NoEncontrado"/>, sin distinguirlo de uno que no existe.
 /// </summary>
@@ -63,6 +72,7 @@ public class CerrarVeredictoInboundCommandHandler(
             return Result.Fallo<CierreVeredictoInbound>(VeredictoInboundErrores.NoEncontrado);
 
         string motivo;
+        var cierre = CierreVeredictoInbound.Cerrado;
         try
         {
             var aplicado = await registrar.Handle(MaterializarVeredictosInboundCommandHandler.RegistroDe(veredicto), cancellationToken);
@@ -73,11 +83,14 @@ public class CerrarVeredictoInboundCommandHandler(
             if (aplicado.Error != VeredictoInboundErrores.AutorizacionNoVigente
                 && !MaterializarVeredictosInboundCommandHandler.EsDefinitivo(aplicado.Error, veredicto.RegistradoPorUsuarioId == usuarioId))
                 return Result.Fallo<CierreVeredictoInbound>(VeredictoInboundErrores.NoSePuedeCerrar);
+            if (aplicado.Error == VeredictoInboundErrores.AutorizacionNoVigente)
+                cierre = CierreVeredictoInbound.CerradoSinAutorizacion;
             motivo = aplicado.Error.Codigo;
         }
         catch (Exception error) when (MaterializarVeredictosInboundCommandHandler.EsDelAlmacen(error))
         {
             descarteCambios.DescartarCambiosPendientes();
+            cierre = CierreVeredictoInbound.CerradoSinArchivo;
             motivo = DiagnosticoExcepcion.Describir(error);
         }
 
@@ -86,7 +99,7 @@ public class CerrarVeredictoInboundCommandHandler(
         if (rastreado is not { Estado: EstadoVeredictoInbound.EnVentana } || !rastreado.PasadaLaVentana(ahora)
             || !await PuedeLeerAsync(rastreado))
             return Result.Fallo<CierreVeredictoInbound>(VeredictoInboundErrores.NoEncontrado);
-        rastreado.Descartar(ahora);
+        rastreado.CerrarAMano(ahora);
         try
         {
             await unitOfWork.SaveChangesAsync(cancellationToken);
@@ -97,8 +110,8 @@ public class CerrarVeredictoInboundCommandHandler(
             descarteCambios.DescartarCambiosPendientes();
             return Result.Fallo<CierreVeredictoInbound>(VeredictoInboundErrores.NoEncontrado);
         }
-        logger.LogWarning("Veredicto Inbound {VeredictoId} cerrado a mano sin efectos: {Motivo}.", veredicto.Id, motivo);
-        return Result.Exito(CierreVeredictoInbound.Cerrado);
+        logger.LogWarning("Veredicto Inbound {VeredictoId} cerrado a mano por {UsuarioId}, sin efectos: {Motivo}.", veredicto.Id, usuarioId, motivo);
+        return Result.Exito(cierre);
 
         Task<bool> PuedeLeerAsync(VeredictoInbound v) =>
             LecturaInboundAutoridad.PuedeLeerAsync(v.ContratoAccesoId, contratosContext, alcanceDatos, currentUser, cancellationToken);

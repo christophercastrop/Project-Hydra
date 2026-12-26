@@ -1,10 +1,12 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
+using CaeManager.Domain.Auditoria;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
 using FluentAssertions;
 using MediatR;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace CaeManager.Application.Tests.Inbound.ContratosAcceso;
@@ -39,7 +41,7 @@ public partial class EvidenciasInboundTests
         var resultado = await Cerrar(usuario: Guid.NewGuid(), registrar: RegistrarCon(new OriginalesConPrimeraApertura(_originales, () => throw fallo)))
             .Handle(new(veredicto.Id), CancellationToken.None);
 
-        resultado.Valor.Should().Be(CierreVeredictoInbound.Cerrado);
+        resultado.Valor.Should().Be(CierreVeredictoInbound.CerradoSinArchivo);
         veredicto.Estado.Should().Be(EstadoVeredictoInbound.Descartado);
         _repositorio.Agregadas.Should().BeEmpty();
     }
@@ -53,8 +55,32 @@ public partial class EvidenciasInboundTests
         (await Materializar(Ahora).Handle(new MaterializarVeredictosInboundCommand(), CancellationToken.None)).Valor.Should().Be(0);
         veredicto.Estado.Should().Be(EstadoVeredictoInbound.EnVentana, "solo no se cierra: la autorización puede volver");
 
+        (await Cerrar().Handle(new(veredicto.Id), CancellationToken.None)).Valor.Should().Be(CierreVeredictoInbound.CerradoSinAutorizacion);
+        veredicto.Estado.Should().Be(EstadoVeredictoInbound.Descartado);
+        ((IAccionAuditoriaPropia)veredicto).ConsumirAccionAuditoria().Should().Be(RegistroAuditoria.AccionDecisionCerrada);
+    }
+
+    [Fact]
+    public async Task Un_veredicto_que_ya_no_podra_aplicarse_se_cierra()
+    {
+        var veredicto = VeredictoVencidoHace(RegistrarEvidenciaInboundCommandHandler.PlazoSinOriginal);
+        SinSuDocumento(veredicto);
+
         (await Cerrar().Handle(new(veredicto.Id), CancellationToken.None)).Valor.Should().Be(CierreVeredictoInbound.Cerrado);
         veredicto.Estado.Should().Be(EstadoVeredictoInbound.Descartado);
+    }
+
+    [Fact]
+    public async Task Si_otra_via_lo_resuelve_mientras_se_cierra_responde_como_si_no_existiera()
+    {
+        var veredicto = VeredictoVencidoHace(CerrarVeredictoInboundCommand.Espera);
+        _lector.Autorizacion = _lector.Autorizacion! with { VigenteHoy = false };
+        _unidad.ExcepcionAlGuardar = new DbUpdateException("ya resuelto", new ErrorDeLaBase("23514", "TR_VeredictosInbound_Terminal"));
+
+        var resultado = await Cerrar().Handle(new(veredicto.Id), CancellationToken.None);
+
+        resultado.Error.Should().Be(VeredictoInboundErrores.NoEncontrado);
+        _descarte.Veces.Should().Be(1);
     }
 
     [Fact]
