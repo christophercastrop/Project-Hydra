@@ -1,4 +1,5 @@
 using Bunit;
+using CaeManager.Application.Documentos.Commands.GuardarSelloEmpresa;
 using CaeManager.Application.Documentos.Queries.ObtenerSelloEmpresa;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Web.Components.DesignSystem;
@@ -139,6 +140,48 @@ public class PestanaSelloEmpresaSoloLecturaTests : BunitContext
         cut.Render();
 
         cut.Markup.Should().Contain("Sello guardado actualmente");
+    }
+
+    /// <summary>El primero se queda leyéndose, o guardándose, mientras se va a otra Empresa, se vuelve y se elige otro archivo.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Al_volver_a_la_Empresa_y_elegir_otro_sello_el_ultimo_que_se_guarda_es_el_elegido_despues(bool elPrimeroYaSeGuardaba)
+    {
+        JSInterop.Mode = JSRuntimeMode.Loose;
+        Services.AddLocalization();
+        this.ConRolDeEscritura(Roles.GestorCae);
+        var primera = Guid.NewGuid();
+        var lectura = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var guardado = new TaskCompletionSource<CaeManager.Domain.Common.Result>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var empezados = new List<byte>();
+        var terminados = new List<byte>();
+        async Task<CaeManager.Domain.Common.Result> GuardarAsync(byte primerByte)
+        {
+            empezados.Add(primerByte);
+            if (primerByte == 1) await guardado.Task;
+            terminados.Add(primerByte);
+            return CaeManager.Domain.Common.Result.Exito();
+        }
+
+        Services.AddScoped<IMediator>(_ => new MediadorPorFuncion(p => p is GuardarSelloEmpresaCommand c ? GuardarAsync(c.ImagenOriginal[0]) : null));
+        Services.AddScoped<ToastService>();
+        var cut = Render<PestanaSelloEmpresa>(p => p.Add(x => x.EntidadId, primera));
+        Task Elegir(byte contenido, TaskCompletionSource? retener) => cut.InvokeAsync(() => cut.FindComponent<ZonaSoltarArchivo>().Instance.OnChange.InvokeAsync(
+            new Microsoft.AspNetCore.Components.Forms.InputFileChangeEventArgs([new ArchivoNavegadorFalso("sello.png", [contenido]) { Retener = retener }])));
+        var subidaPrimera = Elegir(1, elPrimeroYaSeGuardaba ? null : lectura);
+
+        cut.Render(p => p.Add(x => x.EntidadId, Guid.NewGuid()));
+        cut.Render(p => p.Add(x => x.EntidadId, primera));
+        var subidaSegunda = Elegir(2, null);
+        guardado.SetResult(CaeManager.Domain.Common.Result.Exito());
+        await subidaSegunda;
+        lectura.SetResult();
+        await subidaPrimera;
+
+        empezados.Should().Equal(elPrimeroYaSeGuardaba ? [1, 2] : [2]);
+        terminados.Should().Equal(empezados, "de uno en uno");
+        cut.FindComponent<ZonaSoltarArchivo>().Instance.Cargando.Should().BeFalse();
     }
 
     [Fact]
