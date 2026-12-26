@@ -216,6 +216,9 @@ public class FacturacionOperadorCaeTests
             [new SerieTenantCuadroDto(Ebro, "Ebro", [punto]), .. otrosTenants.Select(t => new SerieTenantCuadroDto(t, "Otro", [punto]))], 0);
     }
 
+    /// <summary>La serie real no trae el Tenant que quien mira alcanza solo en parte o ya no alcanza.</summary>
+    private static SerieCuadroDireccionDto SerieSinTenants() => Serie([]) with { Tenants = [] };
+
     [Fact]
     public async Task La_consulta_toma_los_extranjeros_del_conteo_y_los_precios_de_la_tarifa()
     {
@@ -590,7 +593,7 @@ public class FacturacionOperadorCaeTests
     {
         var noGestionado = Guid.NewGuid();
         var conteo = new ConteoExtranjerosCobrablesDelMesDto(2026, 10, [], 2, IdsSinAlcanceCompleto: [Ebro, noGestionado]);
-        var (handler, _) = Armar(conteo, Serie([]), null);
+        var (handler, _) = Armar(conteo, SerieSinTenants(), null);
 
         var dto = await handler.Handle(new ObtenerFacturacionOperadorCaeQuery(2026, 10), CancellationToken.None);
 
@@ -615,7 +618,7 @@ public class FacturacionOperadorCaeTests
     public async Task Una_Empresa_cuya_gestion_termino_despues_del_mes_cuenta_como_ausente_en_la_Facturacion()
     {
         var conteo = new ConteoExtranjerosCobrablesDelMesDto(2026, 9, [], 0);
-        var (handler, _) = Armar(conteo, Serie([]), null,
+        var (handler, _) = Armar(conteo, SerieSinTenants(), null,
             asignaciones: [Externa(Ebro, Operador, Enero, hasta: Utc(10, 5)), Externa(Berriz, Operador, Enero, hasta: Utc(8, 31))]);
 
         var dto = await handler.Handle(new ObtenerFacturacionOperadorCaeQuery(2026, 9), CancellationToken.None);
@@ -629,7 +632,7 @@ public class FacturacionOperadorCaeTests
     {
         IReadOnlyList<AsignacionOperacion> asignaciones =
             [Externa(Ebro, Operador, Enero, hasta: Utc(10, 5)), Externa(Berriz, Operador, Enero, servicio: ServicioCae.Inbound)];
-        var (handler, _) = Armar(new ConteoExtranjerosCobrablesDelMesDto(2026, 9, [], 0), Serie([]), null, asignaciones: asignaciones);
+        var (handler, _) = Armar(new ConteoExtranjerosCobrablesDelMesDto(2026, 9, [], 0), SerieSinTenants(), null, asignaciones: asignaciones);
         var (detalle, _) = ArmarDetalle(new ExtranjerosDelMesDto(2026, 9, [], 0), asignaciones, yaNoAlcanzables: [Ebro, Berriz]);
 
         var dto = await handler.Handle(new ObtenerFacturacionOperadorCaeQuery(2026, 9), CancellationToken.None);
