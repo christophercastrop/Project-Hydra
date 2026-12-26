@@ -37,7 +37,7 @@
     </div>
     @if (_fallo)
     {
-        <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" OnClick="ContarAsync">@Textos["Reintentar"]</Boton>
+        <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Deshabilitado="Pausado" OnClick="ContarAsync">@Textos["Reintentar"]</Boton>
     }
     else if (_total > 0)
     {

@@ -63,6 +63,9 @@ public class EntradasSinSalidaAnterioresTests : BunitContext
         _registro.Avisos.Should().ContainSingle("MediatR trata el plazo como una cancelación y no lo registra");
 
         _responder = _ => Task.FromResult(new EntradasSinSalidaAnterioresDto(1, []));
+        cut.Render(p => p.Add(c => c.Pausado, true));
+        cut.Find("button").HasAttribute("disabled").Should().BeTrue("mientras se lee el listado no se vuelve a contar");
+        cut.Render(p => p.Add(c => c.Pausado, false));
         cut.Find("button").Click();
 
         cut.WaitForAssertion(() => Aviso(cut).Should().StartWith("Hay 1 entrada"), TimeSpan.FromSeconds(5));
@@ -80,6 +83,7 @@ public class EntradasSinSalidaAnterioresTests : BunitContext
 
         cut.WaitForAssertion(() => cut.Find("[data-estado=error-entradas]"), TimeSpan.FromSeconds(5));
         cut.Find("[data-estado=hay]").TextContent.Should().StartWith("Hay 3 entradas");
+        _registro.Avisos.Should().BeEmpty("no venció el plazo, y ese fallo ya lo registra MediatR");
 
         _responder = _ => Task.FromResult(new EntradasSinSalidaAnterioresDto(3, [new IngresoBitacoraDto { EntradaId = Guid.NewGuid(), Trabajador = "Luis Gil" }]));
         cut.Find("button").Click();
@@ -116,6 +120,7 @@ public class EntradasSinSalidaAnterioresTests : BunitContext
         cut.Render(p => p.Add(c => c.Pausado, true));
 
         _pedidas[^1].Token.IsCancellationRequested.Should().BeTrue();
+        _registro.Avisos.Should().BeEmpty("se abandonó, no venció el plazo");
         Aviso(cut).Should().StartWith("Hay 2 entradas").And.NotContain("No se pudieron cargar");
         cut.Find("button").HasAttribute("disabled").Should().BeTrue("mientras se lee el listado, pedir la lista solo la pondría a la cola");
         cut.Render(p => p.Add(c => c.Pausado, false));
