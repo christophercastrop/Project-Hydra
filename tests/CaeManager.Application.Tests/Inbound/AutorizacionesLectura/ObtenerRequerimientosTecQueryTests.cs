@@ -1418,7 +1418,7 @@ public partial class ObtenerRequerimientosTecQueryTests
 
         var filas = (await Leer()).Where(f => f.SujetoId == _asignado.Id).ToList();
         filas.Any().Should().Be(visible);
-        filas.Should().OnlyContain(f => f.AsignacionSinConfirmar == (estado == EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar));
+        filas.Should().NotContain(f => f.AsignacionSinConfirmar != (estado == EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar));
     }
 
     [Fact]
