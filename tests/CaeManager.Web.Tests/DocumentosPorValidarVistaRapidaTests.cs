@@ -641,6 +641,8 @@ public class DocumentosPorValidarVistaRapidaTests : BunitContext
             Ajena("validar", Task.FromResult(RespuestaValidacion<VeredictoRegistrado>.NoDisponible));
         public Task<RespuestaValidacion<VeredictoRegistrado>> RechazarAsync(SolicitudRechazar solicitud, CancellationToken cancellationToken = default) =>
             Ajena("rechazar", Task.FromResult(RespuestaValidacion<VeredictoRegistrado>.NoDisponible));
+        public Task<RespuestaValidacion<VeredictoRegistrado>> DevolverCertificadoAsync(SolicitudDevolverCertificado solicitud, CancellationToken cancellationToken = default) =>
+            Ajena("devolver", Task.FromResult(RespuestaValidacion<VeredictoRegistrado>.NoDisponible));
         public Task<RespuestaValidacion<VeredictoRegistrado>> MarcarIncompletoAsync(SolicitudMarcarIncompleto solicitud, CancellationToken cancellationToken = default) =>
             Ajena("incompleto", Task.FromResult(RespuestaValidacion<VeredictoRegistrado>.NoDisponible));
         public Task<RespuestaValidacion<VeredictoRegistrado>> DeshacerAsync(Guid veredictoId, CancellationToken cancellationToken = default) =>

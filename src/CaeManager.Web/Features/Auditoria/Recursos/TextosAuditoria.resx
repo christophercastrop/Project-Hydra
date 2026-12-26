@@ -105,6 +105,9 @@
   <data name="Entidad_AdjuntoMensaje" xml:space="preserve">
     <value>Adjunto de un mensaje</value>
   </data>
+  <data name="Entidad_SolicitudCertificacionTgss" xml:space="preserve">
+    <value>Solicitud de certificación TGSS</value>
+  </data>
   <data name="Entidad_Usuario" xml:space="preserve">
     <value>Cuenta de usuario</value>
   </data>

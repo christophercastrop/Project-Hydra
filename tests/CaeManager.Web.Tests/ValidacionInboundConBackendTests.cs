@@ -1274,10 +1274,10 @@ public class ValidacionInboundConBackendTests : BunitContext
         cut.Find("a.vd-descargar").GetAttribute("href")
             .Should().Be(ArchivoValidacionInboundEndpoints.Ruta(Contrato, DocA, Apertura(cut)));
         Descargar(cut, "%PDF certificado"u8.ToArray());
-        foreach (var accion in new[] { "Validar documento", "Rechazar documento", "Marcar incompleto" })
+        foreach (var accion in new[] { "Validar documento", "Marcar incompleto" })
             cut.FindAll("button").Single(b => b.TextContent.Trim() == accion).HasAttribute("disabled").Should().BeTrue();
+        cut.FindAll("button").Should().NotContain(b => b.TextContent.Trim() == "Rechazar documento");
         ElegirConclusion(cut, conclusion.ToString());
-        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Rechazar documento").HasAttribute("disabled").Should().BeTrue();
         Pulsar(cut, "Validar documento");
         cut.Find("[role=dialog]").TextContent.Should().Contain($"Validar con la conclusión «{texto}»")
             .And.Contain("una copia del certificado se guardan al instante").And.Contain("no se puede deshacer").And.NotContain("rechazo");
@@ -1913,7 +1913,7 @@ public class ValidacionInboundConBackendTests : BunitContext
         boton.HasAttribute("disabled").Should().BeTrue();
         boton.GetAttribute("aria-describedby").Should().Be("vd-incompleto-no-disponible");
         var motivo = cut.Find("#vd-incompleto-no-disponible").TextContent;
-        motivo.Should().Be("Estos certificados no se pueden marcar como incompletos porque el rechazo exigiría registrar una conclusión de aptitud.");
+        motivo.Should().Be("Estos certificados no se pueden marcar como incompletos: si las fechas no son las suyas, devuélvelos.");
 
         var servicio = Services.GetRequiredService<IServicioValidacionInbound>();
         var resultado = await servicio.MarcarIncompletoAsync(new SolicitudMarcarIncompleto(
@@ -1926,7 +1926,7 @@ public class ValidacionInboundConBackendTests : BunitContext
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task La_ayuda_solo_ofrece_R_e_I_si_el_documento_admite_ambas_acciones(bool soloConclusion)
+    public async Task La_ayuda_ofrece_I_y_los_motivos_de_rechazo_solo_si_no_es_un_certificado(bool soloConclusion)
     {
         _mediador.Cola[0] = _mediador.Cola[0] with { SoloConclusionAptitud = soloConclusion };
         var cut = Detalle(DocA);
@@ -1936,16 +1936,16 @@ public class ValidacionInboundConBackendTests : BunitContext
 
         var teclas = cut.FindAll(".vd-atajos kbd").Select(k => k.TextContent).ToArray();
         teclas.Should().Contain("V").And.NotContain("E");
-        teclas.Contains("R").Should().Be(!soloConclusion);
+        teclas.Should().Contain("R").And.Contain(soloConclusion ? "3" : "7");
         teclas.Contains("I").Should().Be(!soloConclusion);
     }
 
     [Theory]
     [InlineData("es-ES", "Para validar, abre el certificado", "Para validar, elige la conclusión de aptitud.",
-        "Este certificado no se puede rechazar ni marcar como incompleto.")]
+        "Para devolverlo por las fechas, abre antes el certificado.")]
     [InlineData("ca-ES", "Per validar, obre el certificat", "Per validar, tria la conclusió d'aptitud.",
-        "Aquest certificat no es pot rebutjar ni marcar com a incomplet.")]
-    public void La_barra_de_botones_dice_por_que_no_se_pueden_pulsar_con_un_certificado(string idioma, string sinVer, string sinConclusion, string soloValidar) =>
+        "Per retornar-lo per les dates, obre abans el certificat.")]
+    public void La_barra_de_botones_dice_por_que_no_se_pueden_pulsar_con_un_certificado(string idioma, string sinVer, string sinConclusion, string sinAbrir) =>
         EnIdioma(idioma, () =>
         {
             _mediador.Cola[0] = _mediador.Cola[0] with { SoloConclusionAptitud = true };
@@ -1955,16 +1955,17 @@ public class ValidacionInboundConBackendTests : BunitContext
 
             Motivos().Should().HaveCount(2);
             Motivos()[0].Should().StartWith(sinVer);
+            Motivos()[1].Should().Be(sinAbrir);
             validar().GetAttribute("aria-describedby").Should().Be("vd-sin-validar");
 
             Descargar(cut, [1]);
-            Motivos().Should().Equal(sinConclusion, soloValidar);
+            Motivos().Should().Equal(sinConclusion);
             cut.Find("#vd-sin-validar").TextContent.Should().Be(sinConclusion);
 
             ElegirConclusion(cut, nameof(ConclusionAptitud.Apto));
             validar().HasAttribute("disabled").Should().BeFalse();
             validar().HasAttribute("aria-describedby").Should().BeFalse();
-            Motivos().Should().Equal(soloValidar);
+            Motivos().Should().BeEmpty();
         });
 
     [Fact]
@@ -1990,7 +1991,8 @@ public class ValidacionInboundConBackendTests : BunitContext
         Descargar(cut, [1], DocB);
         cut.Find("#vd-conclusion").HasAttribute("disabled").Should().Be(propio);
         cut.FindAll("button").Single(b => b.TextContent.Trim() == "Validar documento").HasAttribute("disabled").Should().BeTrue();
-        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Rechazar documento").HasAttribute("disabled").Should().BeTrue();
+        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Devolver por las fechas").HasAttribute("disabled")
+            .Should().BeFalse("devolverlo no es validarlo: también puede quien lo subió");
     }
 
     [Theory]
@@ -2095,15 +2097,53 @@ public class ValidacionInboundConBackendTests : BunitContext
         await cut.InvokeAsync(() => atajos.RecibirAtajo("r"));
         cut.FindAll("#vd-explicacion-rechazo").Should().BeEmpty();
 
-        var boton = cut.FindAll("button").Single(b => b.TextContent.Trim() == "Rechazar documento");
-        boton.GetAttribute("aria-describedby").Should().Be("vd-rechazo-no-disponible");
-        var motivo = cut.Find("#vd-rechazo-no-disponible").TextContent;
-        motivo.Should().Contain("No se puede rechazar este certificado");
+        cut.FindAll("button").Should().NotContain(b => b.TextContent.Trim() == "Rechazar documento");
         var servicio = Services.GetRequiredService<IServicioValidacionInbound>();
         var rechazo = await servicio.RechazarAsync(new SolicitudRechazar(Fila(DocA), "Documento ilegible", "No se lee.",
             fila.FechaEmision, fila.FechaVencimiento));
-        rechazo.Should().Be(RespuestaValidacion<VeredictoRegistrado>.Rechazada(motivo));
+        rechazo.Should().Be(RespuestaValidacion<VeredictoRegistrado>.Rechazada("Este certificado solo se puede devolver por sus fechas."));
         _mediador.Comandos.Should().BeEmpty();
+        _mediador.Transcripciones.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Devolver_un_certificado_exige_abrirlo_y_envia_el_motivo_y_la_huella_del_archivo_visto()
+    {
+        var emision = DiaDeNegocio.Hoy().AddDays(2);
+        var fila = _mediador.Cola[0] = _mediador.Cola[0] with { SoloConclusionAptitud = true, FechaEmision = emision, FechaVencimiento = null };
+        var cut = Detalle(DocA);
+        AngleSharp.Dom.IElement Boton() => cut.FindAll("button").Single(b => b.TextContent.Trim() == "Devolver por las fechas");
+        Boton().HasAttribute("disabled").Should().BeTrue();
+        cut.Find("#" + Boton().GetAttribute("aria-describedby")).TextContent.Should().Contain("abre antes el certificado");
+
+        Descargar(cut, [1]);
+        await PulsarYEsperar(cut, "Devolver por las fechas");
+        await Elegir(cut, nameof(MotivoDevolucionCertificado.FechaEmision));
+        // Llega otro archivo: el motivo elegido era para el anterior.
+        Descargar(cut, [2]);
+        cut.WaitForAssertion(() => Boton().HasAttribute("disabled").Should().BeTrue());
+        await Elegir(cut, nameof(MotivoDevolucionCertificado.FechaEmision));
+        await PulsarYEsperar(cut, "Devolver por las fechas");
+
+        _mediador.Transcripciones.Should().ContainSingle().Which.Should().Be(new RegistrarEvidenciaInboundCommand(Contrato, DocA, TipoTce, null,
+            new FechasDocumentoVistas(fila.FechaEmision, null),
+            HuellaVista: Convert.ToHexString(System.Security.Cryptography.SHA256.HashData([2])).ToLowerInvariant(),
+            Devolucion: MotivoDevolucionCertificado.FechaEmision));
+        _mediador.Comandos.Should().BeEmpty();
+        cut.FindAll("button").Should().NotContain(b => b.TextContent.Trim() == "Deshacer");
+    }
+
+    [Fact]
+    public async Task El_servicio_no_devuelve_asi_un_documento_que_no_es_certificado()
+    {
+        var fila = _mediador.Cola[0];
+        var servicio = Services.GetRequiredService<IServicioValidacionInbound>();
+        await servicio.ObtenerColaAsync();
+
+        var respuesta = await servicio.DevolverCertificadoAsync(new(Fila(DocA), MotivoDevolucionCertificado.AmbasFechas,
+            fila.FechaEmision, fila.FechaVencimiento, new string('a', 64)));
+
+        respuesta.Aceptada.Should().BeFalse();
         _mediador.Transcripciones.Should().BeEmpty();
     }
 
@@ -2294,7 +2334,7 @@ public class ValidacionInboundConBackendTests : BunitContext
         cut.FindAll("#vd-fechas-original dd").Select(d => d.TextContent).Should().Equal("01/03/2026", "01/03/2027");
         var ayuda = cut.Find("#vd-ayuda-fechas").TextContent;
         if (soloConclusion)
-            ayuda.Should().Contain("no lo valides").And.NotContain("Rechazar").And.NotContain("Marcar incompleto");
+            ayuda.Should().Contain("devuélvelo").And.NotContain("Rechazar").And.NotContain("Marcar incompleto");
         else
             ayuda.Should().Contain("Rechazar").And.Contain("Marcar incompleto").And.Contain("explica el motivo");
     }
@@ -2493,7 +2533,7 @@ public class ValidacionInboundConBackendTests : BunitContext
 
         cut.FindAll("#vd-conclusion").Should().ContainSingle();
         cut.FindAll("textarea").Should().BeEmpty();
-        cut.FindAll("button").Single(b => b.TextContent.Trim() == accion).HasAttribute("disabled").Should().BeTrue();
+        cut.FindAll("button").Should().NotContain(b => b.TextContent.Trim() == accion && !b.HasAttribute("disabled"));
     }
 
     [Theory]

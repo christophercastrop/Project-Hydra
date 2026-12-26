@@ -711,10 +711,8 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
             var formulario = cut.Find("[role=dialog]");
             formulario.QuerySelectorAll(".det-historial li").Should().ContainSingle().Which.TextContent.Should().Contain("Rechazado");
             var aviso = formulario.QuerySelector(".det-motivo");
-            if (motivo is null)
-                aviso.Should().BeNull("el rechazo de salud no lleva motivo");
-            else
-                aviso!.TextContent.Should().Contain(motivo);
+            aviso!.TextContent.Should().Contain(motivo ?? "Vuelve a subirlo con las fechas correctas.",
+                "el rechazo de salud llega sin motivo: solo se dice qué hacer");
         });
     }
 
@@ -1058,6 +1056,28 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
         var filas = await Adaptador(new MediadorDePrueba([fila, fila with { Veredicto = Aceptado() }, fila with { Veredicto = RechazadoPor(null) }])).ListarAsync();
 
         filas.Select(f => f.Impedimento).Should().HaveCount(3).And.OnlyContain(i => i == ImpedimentoSubidaTec.VariosVigentes);
+    }
+
+    [Theory]
+    [InlineData("devuelto", true)]
+    [InlineData("no es salud", false)]
+    [InlineData("a la espera", false)]
+    [InlineData("revisión por reingreso", false)]
+    public async Task Un_certificado_de_aptitud_devuelto_dice_que_hay_que_corregir_las_fechas(string caso, bool avisa)
+    {
+        var fila = Fila("Aptitud médica", SujetoRequerimientoTec.Trabajador, "Luis Gómez Ara", conDocumento: caso != "revisión por reingreso") with
+        {
+            EsAptitudMedica = caso != "no es salud",
+            Veredicto = caso is "devuelto" or "no es salud" ? RechazadoPor(null) : null,
+        };
+        if (caso == "revisión por reingreso")
+            fila = fila with { Estado = EstadoRequerimientoTecSinVeredicto.RechazadoPorReingreso };
+
+        var r = (await Adaptador(new MediadorDePrueba([fila])).ListarAsync()).Should().ContainSingle().Subject;
+
+        PresentacionTenantTec.CertificadoDevuelto(r).Should().Be(avisa);
+        Render<DetalleRequerimiento>(p => p.Add(x => x.Requerimiento, r).Add(x => x.Visible, true))
+            .FindAll("[data-certificado-devuelto]").Should().HaveCount(avisa ? 1 : 0);
     }
 
     [Fact]

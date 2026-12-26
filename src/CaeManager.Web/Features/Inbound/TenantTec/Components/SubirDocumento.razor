@@ -95,6 +95,10 @@
             {
                 <p class="det-motivo" data-revision-pago>@Textos["ReqRevisionPago", PresentacionTenantTec.Estado(Textos, pago)]</p>
             }
+            @if (PresentacionTenantTec.CertificadoDevuelto(r))
+            {
+                <p class="det-motivo" data-certificado-devuelto>@Textos["ReqCertificadoDevuelto"]</p>
+            }
             @if (r.Sustituta is { } sustituta)
             {
                 <p data-sustituta="@sustituta.Estado">@Textos["ReqSustituta", PresentacionTenantTec.Estado(Textos, sustituta.Estado)]</p>

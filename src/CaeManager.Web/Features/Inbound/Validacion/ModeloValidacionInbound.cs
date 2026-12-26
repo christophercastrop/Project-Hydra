@@ -208,6 +208,11 @@ public sealed record SolicitudValidar(Guid Id, DateOnly? Emision, DateOnly? Venc
 public sealed record SolicitudRechazar(Guid Id, string Motivo, string Explicacion, DateOnly? Emision, DateOnly? Vencimiento,
     string? HuellaVista = null);
 
+/// <summary>Devuelve a la Empresa contratista un certificado de aptitud con las fechas mal puestas, con un motivo fijo.</summary>
+/// <param name="HuellaVista">La huella del archivo descargado cuando se eligió <paramref name="Motivo"/>.</param>
+public sealed record SolicitudDevolverCertificado(Guid Id, MotivoDevolucionCertificado Motivo, DateOnly? Emision, DateOnly? Vencimiento,
+    string? HuellaVista);
+
 /// <inheritdoc cref="SolicitudValidar"/>
 public sealed record SolicitudMarcarIncompleto(Guid Id, string Falta, string Explicacion, DateOnly? Emision, DateOnly? Vencimiento,
     string? HuellaVista = null)

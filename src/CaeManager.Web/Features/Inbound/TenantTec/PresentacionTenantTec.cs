@@ -146,6 +146,13 @@ public static class PresentacionTenantTec
         : r.Hasta is { } hasta ? textos["SbSustituyeHasta", r.ClienteEmpresarial, Fecha(hasta)].Value
         : textos["SbSustituye", r.ClienteEmpresarial].Value;
 
+    /// <summary>
+    /// El Centro ha devuelto el certificado de aptitud. Solo se devuelve por sus fechas (Chris, 2026-12-26), y la lectura no trae
+    /// motivos de un documento de salud: se dice qué hay que hacer. Sin rechazo en el historial es una revisión por reingreso.
+    /// </summary>
+    public static bool CertificadoDevuelto(RequerimientoTec r) => r.EsAptitudMedica
+        && r.Historial is [{ Estado: EstadoRequerimientoTec.Rechazado, Motivo: null or "" }, ..];
+
     public static string Estado(IStringLocalizer<TextosInboundTenantTec> textos, EstadoRequerimientoTec estado) => estado switch
     {
         EstadoRequerimientoTec.Rechazado => textos["EstadoRechazado"],

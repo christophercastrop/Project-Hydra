@@ -54,14 +54,11 @@
   <data name="AyudaElegirConclusion" xml:space="preserve">
     <value>Para validar, elige la conclusión de aptitud.</value>
   </data>
-  <data name="SoloSePuedeValidar" xml:space="preserve">
-    <value>Este certificado no se puede rechazar ni marcar como incompleto.</value>
-  </data>
   <data name="ValidarConConclusion" xml:space="preserve">
     <value>Validar con la conclusión «{0}»</value>
   </data>
   <data name="RechazoNoDisponibleSoloConclusion" xml:space="preserve">
-    <value>No se puede rechazar este certificado porque el rechazo exigiría registrar una conclusión de aptitud.</value>
+    <value>Este certificado solo se puede devolver por sus fechas.</value>
   </data>
   <data name="TranscripcionBajoImpersonacion" xml:space="preserve">
     <value>Mientras actúas en nombre de otro usuario no se puede validar.</value>
@@ -316,7 +313,7 @@
     <value>No se puede registrar ninguna decisión hasta que se corrijan las fechas en el documento original.</value>
   </data>
   <data name="FechasCertificado" xml:space="preserve">
-    <value>Son las fechas del certificado original. Si son incorrectas, no lo valides.</value>
+    <value>Son las fechas que puso la Empresa contratista. Si no son las del certificado, devuélvelo.</value>
   </data>
   <data name="SinFechaIndicada" xml:space="preserve">
     <value>Sin fecha indicada</value>
@@ -343,7 +340,7 @@
     <value>Qué tiene que corregir (lo verá la Empresa contratista)</value>
   </data>
   <data name="IncompletoSoloConclusion" xml:space="preserve">
-    <value>Estos certificados no se pueden marcar como incompletos porque el rechazo exigiría registrar una conclusión de aptitud.</value>
+    <value>Estos certificados no se pueden marcar como incompletos: si las fechas no son las suyas, devuélvelos.</value>
   </data>
   <data name="EligeFalta" xml:space="preserve">
     <value>Elige qué falta en la lista.</value>
@@ -759,6 +756,9 @@
   <data name="VisorCertificadoSinAbrir" xml:space="preserve">
     <value>El certificado no se muestra hasta que lo abras. Revísalo y elige después su conclusión.</value>
   </data>
+  <data name="VisorCertificadoSinAbrirValidado" xml:space="preserve">
+    <value>El certificado no se muestra hasta que lo abras.</value>
+  </data>
   <data name="VisorVolver" xml:space="preserve">
     <value>Volver a la decisión</value>
   </data>
@@ -821,5 +821,41 @@
   </data>
   <data name="SinDocumentosConEsteFiltro" xml:space="preserve">
     <value>No hay documentos por validar con este filtro.</value>
+  </data>
+  <data name="DevolverCertificado" xml:space="preserve">
+    <value>Devolver por las fechas</value>
+  </data>
+  <data name="DevolverMotivo" xml:space="preserve">
+    <value>Qué fecha está mal</value>
+  </data>
+  <data name="DevolverEmision" xml:space="preserve">
+    <value>La de emisión</value>
+  </data>
+  <data name="DevolverVencimiento" xml:space="preserve">
+    <value>La de vencimiento</value>
+  </data>
+  <data name="DevolverAmbas" xml:space="preserve">
+    <value>Las dos</value>
+  </data>
+  <data name="DevolverAviso" xml:space="preserve">
+    <value>No se guarda la conclusión ni una copia. La devolución es inmediata y no se puede deshacer: la Empresa contratista tendrá que volver a subir el certificado con las fechas correctas.</value>
+  </data>
+  <data name="DevolverSinAbrir" xml:space="preserve">
+    <value>Para devolverlo por las fechas, abre antes el certificado.</value>
+  </data>
+  <data name="AyudaDevolver" xml:space="preserve">
+    <value>Elige qué fecha está mal y pulsa otra vez Devolver por las fechas (R).</value>
+  </data>
+  <data name="CuandoDevolver" xml:space="preserve">
+    <value>: la fecha de emisión o la de vencimiento no es la que figura en el certificado.</value>
+  </data>
+  <data name="CertificadoDevuelto" xml:space="preserve">
+    <value>Certificado devuelto a la Empresa contratista por sus fechas.</value>
+  </data>
+  <data name="AtajoDevolver" xml:space="preserve">
+    <value>Devolver por las fechas (otra vez R para confirmar)</value>
+  </data>
+  <data name="AtajoMotivoDevolucion" xml:space="preserve">
+    <value>Elegir qué fecha está mal</value>
   </data>
 </root>

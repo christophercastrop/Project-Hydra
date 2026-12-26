@@ -45,6 +45,10 @@
                             <p><a href="/inbound/quien-lee" data-enlace-quien-lee>@Textos["DetQuienLee"]</a></p>
                         }
                     }
+                    @if (PresentacionTenantTec.CertificadoDevuelto(r))
+                    {
+                        <p class="det-motivo" data-certificado-devuelto>@Textos["ReqCertificadoDevuelto"]</p>
+                    }
                     @if (r.Sustituta is { } sustituta)
                     {
                         <section data-sustituta="@sustituta.Estado">

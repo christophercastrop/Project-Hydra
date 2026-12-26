@@ -165,7 +165,7 @@
                     var clavesVisor = new ClavesDeHermanos();
                     var visorPintado = _conflictos;
                     <VisorDocumentoValidacion @key="clavesVisor.De((doc.UrlDescarga, _conflictos))" Url="@doc.UrlDescarga" TipoDocumento="@doc.Requerimiento"
-                                              EsCertificado="@doc.SoloConclusionAptitud" AlPasar="_alPasar" OnVolverADecision="EnfocarDecisionAsync"
+                                              EsCertificado="@doc.SoloConclusionAptitud" YaValidado="@ConclusionGuardada" AlPasar="_alPasar" OnVolverADecision="EnfocarDecisionAsync"
                                               OnEntregado="huella => AnotarLoQueEnsenaElVisorAsync(doc.Id, visorPintado, huella)" />
                 }
                 else if (PaginasVisibles.Count == 0)
@@ -380,7 +380,24 @@
                     </section>
                 }
 
-                @if (_modo == ModoVeredicto.Rechazando)
+                @if (_modo == ModoVeredicto.Devolviendo)
+                {
+                    <section class="vd-bloque vd-formulario" aria-label="@TextosValidacion["DevolverMotivo"]" data-devolucion>
+                        <h3 class="vd-h3">@TextosValidacion["DevolverMotivo"]</h3>
+                        <div class="vd-motivos" role="group" aria-label="@TextosValidacion["DevolverMotivo"]">
+                            @for (var indice = 0; indice < MotivosDevolucion.Length; indice++)
+                            {
+                                var (motivo, etiqueta) = MotivosDevolucion[indice];
+                                <button type="button" class="vd-motivo" data-motivo="@motivo" aria-pressed="@(motivo == _devolucion ? "true" : "false")"
+                                        aria-keyshortcuts="@(indice + 1)" disabled="@(!PuedeDevolver)" @onclick="() => ElegirDevolucion(motivo)">
+                                    <kbd aria-hidden="true">@(indice + 1)</kbd> @TextosValidacion[etiqueta]
+                                </button>
+                            }
+                        </div>
+                        <p class="vd-mut">@TextosValidacion["DevolverAviso"]</p>
+                    </section>
+                }
+                else if (_modo == ModoVeredicto.Rechazando)
                 {
                     <section class="vd-bloque vd-formulario" aria-label="@TextosValidacion["MotivoRechazo"]">
                         <h3 class="vd-h3">@TextosValidacion["MotivoRechazo"]</h3>
@@ -473,8 +490,16 @@
                         }
                         <Boton Variante="VarianteBoton.Primario" Deshabilitado="@(!PuedeValidar)"
                                aria-describedby="@(MotivoSinValidar is null ? null : "vd-sin-validar")" OnClick="ValidarPulsado">@TextosValidacion["ValidarDocumento"]</Boton>
-                        <Boton Variante="@(Lectura == ResultadoLectura.ConError ? VarianteBoton.Destructivo : VarianteBoton.Secundario)" Deshabilitado="@(!PuedeRechazarOMarcarIncompleto || (_modo == ModoVeredicto.Rechazando && _motivo.Length == 0))"
-                               aria-describedby="@(doc.SoloConclusionAptitud ? "vd-rechazo-no-disponible" : ayudaRechazo)" OnClick="RechazarPulsado">@TextosValidacion["RechazarDocumento"]</Boton>
+                        @if (doc.SoloConclusionAptitud)
+                        {
+                            <Boton Variante="VarianteBoton.Secundario" Deshabilitado="@(!PuedeDevolver || (_modo == ModoVeredicto.Devolviendo && _devolucion is null))"
+                                   aria-describedby="@(MotivoSoloValidar is null ? "vd-cuando-devolver" : "vd-solo-validar")" OnClick="DevolverPulsado">@TextosValidacion["DevolverCertificado"]</Boton>
+                        }
+                        else
+                        {
+                            <Boton Variante="@(Lectura == ResultadoLectura.ConError ? VarianteBoton.Destructivo : VarianteBoton.Secundario)" Deshabilitado="@(!PuedeRechazarOMarcarIncompleto || (_modo == ModoVeredicto.Rechazando && _motivo.Length == 0))"
+                                   aria-describedby="@ayudaRechazo" OnClick="RechazarPulsado">@TextosValidacion["RechazarDocumento"]</Boton>
+                        }
                         <Boton Variante="VarianteBoton.Secundario" Deshabilitado="@(!PuedeRechazarOMarcarIncompleto)"
                                aria-describedby="@(doc.SoloConclusionAptitud ? "vd-incompleto-no-disponible" : ayudaRechazo)" OnClick="IncompletoPulsado">@TextosValidacion["MarcarIncompleto"]</Boton>
                         @if (_modo != ModoVeredicto.Ninguno)
@@ -487,7 +512,7 @@
                         <strong>@TextosValidacion["RechazadoOIncompleto"]</strong>
                         @if (doc.SoloConclusionAptitud)
                         {
-                            <p id="vd-rechazo-no-disponible">@TextosValidacion["RechazoNoDisponibleSoloConclusion"]</p>
+                            <p id="vd-cuando-devolver"><b>@TextosValidacion["DevolverCertificado"]</b>@TextosValidacion["CuandoDevolver"]</p>
                             <p id="vd-incompleto-no-disponible">@TextosValidacion["IncompletoSoloConclusion"]</p>
                         }
                         else if (FechasInvertidas)
@@ -545,8 +570,13 @@
     <ChildContent>
         <dl class="vd-atajos">
             <dt><kbd>@TextosValidacion["Espacio"]</kbd> <kbd>V</kbd></dt>
-            <dd>@(_doc is { SoloConclusionAptitud: true } ? TextosValidacion["AyudaValidarCertificado"] : TextosValidacion["AtajoValidar"])</dd>
-            @if (_doc is not { SoloConclusionAptitud: true } && !FechasInvertidas)
+            <dd>@(_doc is { SoloConclusionAptitud: true } && !ConclusionGuardada ? TextosValidacion["AyudaValidarCertificado"] : TextosValidacion["AtajoValidar"])</dd>
+            @if (_doc is { SoloConclusionAptitud: true } && !_resuelto && !FechasInvertidas)
+            {
+                <dt><kbd>R</kbd></dt><dd>@TextosValidacion["AtajoDevolver"]</dd>
+                <dt><kbd>1</kbd>–<kbd>@MotivosDevolucion.Length</kbd></dt><dd>@TextosValidacion["AtajoMotivoDevolucion"]</dd>
+            }
+            else if (_doc is not { SoloConclusionAptitud: true } && !FechasInvertidas)
             {
                 <dt><kbd>R</kbd></dt><dd>@TextosValidacion["AtajoRechazar"]</dd>
                 <dt><kbd>1</kbd>–<kbd>@MotivosRechazo.Length</kbd></dt><dd>@TextosValidacion["AtajoMotivo"]</dd>

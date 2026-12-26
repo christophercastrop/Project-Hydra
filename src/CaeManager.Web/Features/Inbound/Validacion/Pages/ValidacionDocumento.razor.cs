@@ -16,6 +16,7 @@ public partial class ValidacionDocumento : IDisposable
     {
         Ninguno,
         Rechazando,
+        Devolviendo,
         Incompleto
     }
 
@@ -42,6 +43,14 @@ public partial class ValidacionDocumento : IDisposable
         ("Otro", "Otro"),
     ];
 
+    // Un certificado de aptitud solo se devuelve por sus fechas y sin texto libre, para no recoger datos de salud.
+    private static readonly (MotivoDevolucionCertificado Valor, string Etiqueta)[] MotivosDevolucion =
+    [
+        (MotivoDevolucionCertificado.FechaEmision, "DevolverEmision"),
+        (MotivoDevolucionCertificado.FechaVencimiento, "DevolverVencimiento"),
+        (MotivoDevolucionCertificado.AmbasFechas, "DevolverAmbas"),
+    ];
+
     private static (string Valor, string Etiqueta)[] Faltas => SolicitudMarcarIncompleto.Faltas;
 
     private static readonly (string Clave, string Etiqueta)[] FiltrosEntidad =
@@ -59,6 +68,10 @@ public partial class ValidacionDocumento : IDisposable
     private ConclusionAptitud? _conclusion;
     // La huella del archivo descargado cuando se eligió la conclusión: si cambia, la conclusión se borra.
     private string? _huellaConclusion;
+    // Lo mismo con el motivo de una devolución.
+    private MotivoDevolucionCertificado? _devolucion;
+    private string? _huellaDevolucion;
+    private bool _devuelto;
     // La del archivo descargado que conoce la pantalla. Sin ella no se puede elegir la conclusión.
     private string? _huellaDescargada;
     // En los documentos sin conclusión, la del último archivo que se entregó a la pantalla: con ella va cada decisión.
@@ -153,6 +166,8 @@ public partial class ValidacionDocumento : IDisposable
     // El veredicto conserva ambas fechas y exige que el vencimiento no preceda a la emisión, incluso al rechazar.
     private bool FechasInvertidas => _doc is { Emision: { } emision, Vencimiento: { } vencimiento } && vencimiento < emision;
     private bool PuedeRechazarOMarcarIncompleto => PuedeActuar && _doc is { SoloConclusionAptitud: false } && !FechasInvertidas && !FaltaArchivo;
+    // Como el rechazo, no la impiden ni haberlo subido ni una emisión futura.
+    private bool PuedeDevolver => PuedeActuar && _doc is { SoloConclusionAptitud: true } && !FechasInvertidas && _huellaDescargada is not null;
     // No se decide sin haber recibido el archivo entero, por el visor o descargándolo. El certificado tiene su propia regla.
     private bool FaltaArchivo => _doc is { SoloConclusionAptitud: false } && _huellaVista is null;
     private bool FaltaConclusion => _doc is { SoloConclusionAptitud: true } && _conclusion is null;
@@ -228,7 +243,10 @@ public partial class ValidacionDocumento : IDisposable
         }
     }
 
-    private string ClaseAyuda => _doc is { Propio: true } ? "" : Lectura switch
+    /// <summary>El certificado ya validado: la conclusión se borra de la pantalla y no se vuelve a pedir ni se enseña.</summary>
+    private bool ConclusionGuardada => _resuelto && !_devuelto && _doc is { SoloConclusionAptitud: true };
+
+    private string ClaseAyuda => ConclusionGuardada || (_resuelto && _devuelto) ? "ok" : _doc is { Propio: true } ? "" : Lectura switch
     {
         ResultadoLectura.Correcto => "ok",
         ResultadoLectura.ConError => "error",
@@ -239,6 +257,9 @@ public partial class ValidacionDocumento : IDisposable
     {
         get
         {
+            if (ConclusionGuardada) return TextosValidacion["ConclusionRegistrada"];
+            if (_resuelto && _devuelto) return TextosValidacion["CertificadoDevuelto"];
+            if (_modo == ModoVeredicto.Devolviendo) return TextosValidacion["AyudaDevolver"];
             if (_modo == ModoVeredicto.Rechazando) return TextosValidacion["AyudaRechazar"];
             if (_modo == ModoVeredicto.Incompleto) return TextosValidacion["AyudaIncompleto"];
             if (_doc is { Propio: true }) return TextosValidacion["SubidoPorTi"];
@@ -260,9 +281,9 @@ public partial class ValidacionDocumento : IDisposable
 
     /// <summary>Por qué no se puede rechazar ni marcar incompleto, si no depende de lo que haga el Gestor CAE en la pantalla.</summary>
     private string? MotivoSoloValidar =>
-        !PuedeActuar || PuedeRechazarOMarcarIncompleto ? null
-        : _doc is { SoloConclusionAptitud: true } ? TextosValidacion["SoloSePuedeValidar"].Value
+        !PuedeActuar || PuedeRechazarOMarcarIncompleto || PuedeDevolver ? null
         : FechasInvertidas ? TextosValidacion["FechasInvertidas"].Value
+        : _doc is { SoloConclusionAptitud: true } ? TextosValidacion["DevolverSinAbrir"].Value
         // Si a «Validar documento» le falta lo mismo, ya está dicho.
         : MotivoSinValidar == TextosValidacion["AyudaEsperaArchivo"].Value ? null
         : TextosValidacion["AyudaEsperaArchivo"].Value;
@@ -508,6 +529,7 @@ public partial class ValidacionDocumento : IDisposable
     private void ReiniciarFormulario()
     {
         BorrarConclusion();
+        _devuelto = false;
         _huellaDescargada = null;
         _huellaVisor = null;
         _huellaVista = null;
@@ -608,6 +630,8 @@ public partial class ValidacionDocumento : IDisposable
     {
         _conclusion = null;
         _huellaConclusion = null;
+        _devolucion = null;
+        _huellaDevolucion = null;
     }
 
     private void RenovarVisor()
@@ -654,7 +678,7 @@ public partial class ValidacionDocumento : IDisposable
 
         if (huella == _huellaDescargada) return;
         _huellaDescargada = huella;
-        if (_conclusion is not null)
+        if (_conclusion is not null || _devolucion is not null)
         {
             BorrarConclusion();
             // Con un envío en vuelo decide su respuesta, que ya lleva la conclusión y su huella.
@@ -741,6 +765,34 @@ public partial class ValidacionDocumento : IDisposable
             () => Servicio.ValidarAsync(new SolicitudValidar(_doc.Id, _doc.Emision, _doc.Vencimiento, confirmado, [.. _destinos], _conclusion, _huellaConclusion, _huellaVista)),
             // La conclusión médica queda firme; el veredicto ordinario aún se puede deshacer y se aplica después.
             confirmado ? registrado => TextosValidacion[registrado.Deshacible ? "ValidadoConfirmado" : "ConclusionRegistrada"].Value : null);
+    }
+
+    // Es firme, como la conclusión: la primera pulsación abre los motivos y la segunda, con uno elegido, lo devuelve.
+    private async Task DevolverPulsado()
+    {
+        if (!PuedeDevolver) return;
+        if (_modo != ModoVeredicto.Devolviendo)
+        {
+            CambiarModo(ModoVeredicto.Devolviendo);
+            return;
+        }
+
+        if (_devolucion is not { } motivo)
+        {
+            Toast.Mostrar(TextosValidacion["EligeMotivo"]);
+            return;
+        }
+
+        var solicitud = new SolicitudDevolverCertificado(_doc!.Id, motivo, _doc.Emision, _doc.Vencimiento, _huellaDevolucion);
+        await Registrar(() => Servicio.DevolverCertificadoAsync(solicitud), _ => TextosValidacion["CertificadoDevuelto"].Value, devuelve: true);
+    }
+
+    private void ElegirDevolucion(MotivoDevolucionCertificado motivo)
+    {
+        if (_modo != ModoVeredicto.Devolviendo || !PuedeDevolver) return;
+        BorrarConclusion();
+        _devolucion = motivo;
+        _huellaDevolucion = _huellaDescargada;
     }
 
     // Rechazar y Marcar incompleto piden doble pulsación: la primera abre el formulario; la segunda confirma.
@@ -830,6 +882,8 @@ public partial class ValidacionDocumento : IDisposable
     private void AplicarModo(ModoVeredicto modo)
     {
         _modo = modo;
+        // Devolver y validar son excluyentes: abrir o cerrar la devolución olvida lo elegido para la otra.
+        BorrarConclusion();
         _falta = string.Empty;
         _motivo = modo == ModoVeredicto.Rechazando
             ? Contiene(MotivosRechazo, _doc?.MotivoRechazoSugerido ?? string.Empty) ?? string.Empty
@@ -877,7 +931,8 @@ public partial class ValidacionDocumento : IDisposable
             ? ManejarAtajoAsync(AtajoEnviarRechazo)
             : Task.CompletedTask;
 
-    private async Task Registrar(Func<Task<RespuestaValidacion<VeredictoRegistrado>>> enviar, Func<VeredictoRegistrado, string>? textoEspecial)
+    private async Task Registrar(Func<Task<RespuestaValidacion<VeredictoRegistrado>>> enviar, Func<VeredictoRegistrado, string>? textoEspecial,
+        bool devuelve = false)
     {
         if (_enviando || _cargando || _desechada) return;
         _enviando = true;
@@ -933,6 +988,7 @@ public partial class ValidacionDocumento : IDisposable
             DescartarAlSalir();
             BorrarConclusion();
             _resuelto = true;
+            _devuelto = devuelve;
             _selectorAbierto = false;
 
             pasarAlSiguiente = _pasarAlSiguiente;
@@ -1120,8 +1176,17 @@ public partial class ValidacionDocumento : IDisposable
             return;
         }
 
+        if (_modo == ModoVeredicto.Devolviendo && int.TryParse(tecla, out var fecha) && fecha >= 1 && fecha <= MotivosDevolucion.Length)
+        {
+            ElegirDevolucion(MotivosDevolucion[fecha - 1].Valor);
+            return;
+        }
+
         switch (tecla)
         {
+            case "r" when _doc is { SoloConclusionAptitud: true }:
+                await DevolverPulsado();
+                break;
             case "Espacio" or "v":
                 await ValidarPulsado();
                 break;

@@ -1277,6 +1277,15 @@ public partial class ValidacionInboundTests : BunitContext
             return Task.FromResult(Veredicto);
         }
 
+        public List<SolicitudDevolverCertificado> Devoluciones { get; } = [];
+
+        public Task<RespuestaValidacion<VeredictoRegistrado>> DevolverCertificadoAsync(SolicitudDevolverCertificado solicitud, CancellationToken cancellationToken = default)
+        {
+            Llamadas.Add("devolver " + solicitud.Motivo);
+            Devoluciones.Add(solicitud);
+            return Task.FromResult(Veredicto);
+        }
+
         public Task<RespuestaValidacion<VeredictoRegistrado>> MarcarIncompletoAsync(SolicitudMarcarIncompleto solicitud, CancellationToken cancellationToken = default)
         {
             Llamadas.Add("incompleto " + solicitud.Falta);

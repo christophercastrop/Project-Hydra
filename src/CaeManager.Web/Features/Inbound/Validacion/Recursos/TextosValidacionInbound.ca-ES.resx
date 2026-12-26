@@ -54,14 +54,11 @@
   <data name="AyudaElegirConclusion" xml:space="preserve">
     <value>Per validar, tria la conclusió d'aptitud.</value>
   </data>
-  <data name="SoloSePuedeValidar" xml:space="preserve">
-    <value>Aquest certificat no es pot rebutjar ni marcar com a incomplet.</value>
-  </data>
   <data name="ValidarConConclusion" xml:space="preserve">
     <value>Validar amb la conclusió «{0}»</value>
   </data>
   <data name="RechazoNoDisponibleSoloConclusion" xml:space="preserve">
-    <value>No es pot rebutjar aquest certificat perquè el rebuig exigiria registrar una conclusió d'aptitud.</value>
+    <value>Aquest certificat només es pot retornar per les dates.</value>
   </data>
   <data name="TranscripcionBajoImpersonacion" xml:space="preserve">
     <value>Mentre actues en nom d'un altre usuari no es pot validar.</value>
@@ -316,7 +313,7 @@
     <value>No es pot registrar cap decisió fins que es corregeixin les dates al document original.</value>
   </data>
   <data name="FechasCertificado" xml:space="preserve">
-    <value>Les dates són les del certificat original. Si són incorrectes, no el validis.</value>
+    <value>Són les dates que hi va posar l'Empresa contractista. Si no són les del certificat, retorna'l.</value>
   </data>
   <data name="SinFechaIndicada" xml:space="preserve">
     <value>Sense data indicada</value>
@@ -343,7 +340,7 @@
     <value>Què ha de corregir (ho veurà l'Empresa contractista)</value>
   </data>
   <data name="IncompletoSoloConclusion" xml:space="preserve">
-    <value>Aquests certificats no es poden marcar com a incomplets perquè el rebuig exigiria registrar una conclusió d'aptitud.</value>
+    <value>Aquests certificats no es poden marcar com a incomplets: si les dates no són les seves, retorna'ls.</value>
   </data>
   <data name="EligeFalta" xml:space="preserve">
     <value>Tria què falta a la llista.</value>
@@ -759,6 +756,9 @@
   <data name="VisorCertificadoSinAbrir" xml:space="preserve">
     <value>El certificat no es mostra fins que l'obris. Revisa'l i tria després la seva conclusió.</value>
   </data>
+  <data name="VisorCertificadoSinAbrirValidado" xml:space="preserve">
+    <value>El certificat no es mostra fins que l'obris.</value>
+  </data>
   <data name="VisorVolver" xml:space="preserve">
     <value>Tornar a la decisió</value>
   </data>
@@ -821,5 +821,41 @@
   </data>
   <data name="SinDocumentosConEsteFiltro" xml:space="preserve">
     <value>No hi ha documents per validar amb aquest filtre.</value>
+  </data>
+  <data name="DevolverCertificado" xml:space="preserve">
+    <value>Retornar per les dates</value>
+  </data>
+  <data name="DevolverMotivo" xml:space="preserve">
+    <value>Quina data està malament</value>
+  </data>
+  <data name="DevolverEmision" xml:space="preserve">
+    <value>La d'emissió</value>
+  </data>
+  <data name="DevolverVencimiento" xml:space="preserve">
+    <value>La de venciment</value>
+  </data>
+  <data name="DevolverAmbas" xml:space="preserve">
+    <value>Totes dues</value>
+  </data>
+  <data name="DevolverAviso" xml:space="preserve">
+    <value>No es desa ni la conclusió ni cap còpia. La devolució és immediata i no es pot desfer: l'Empresa contractista haurà de tornar a pujar el certificat amb les dates correctes.</value>
+  </data>
+  <data name="DevolverSinAbrir" xml:space="preserve">
+    <value>Per retornar-lo per les dates, obre abans el certificat.</value>
+  </data>
+  <data name="AyudaDevolver" xml:space="preserve">
+    <value>Tria quina data està malament i torna a prémer Retornar per les dates (R).</value>
+  </data>
+  <data name="CuandoDevolver" xml:space="preserve">
+    <value>: la data d'emissió o la de venciment no és la que consta al certificat.</value>
+  </data>
+  <data name="CertificadoDevuelto" xml:space="preserve">
+    <value>Certificat retornat a l'Empresa contractista per les dates.</value>
+  </data>
+  <data name="AtajoDevolver" xml:space="preserve">
+    <value>Retornar per les dates (torna a prémer R per confirmar)</value>
+  </data>
+  <data name="AtajoMotivoDevolucion" xml:space="preserve">
+    <value>Triar quina data està malament</value>
   </data>
 </root>

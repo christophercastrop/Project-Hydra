@@ -225,6 +225,19 @@ public sealed class ServicioValidacionInboundConBackend(
         RegistrarRechazoAsync(solicitud.Id, solicitud.Motivo, solicitud.Explicacion, solicitud.Emision, solicitud.Vencimiento,
             solicitud.HuellaVista, incompleto: false, cancellationToken);
 
+    public async Task<RespuestaValidacion<VeredictoRegistrado>> DevolverCertificadoAsync(
+        SolicitudDevolverCertificado solicitud, CancellationToken cancellationToken = default)
+    {
+        if (!opciones.Value.Habilitado)
+            return RespuestaValidacion<VeredictoRegistrado>.NoDisponible;
+        if (!_filas.TryGetValue(solicitud.Id, out var fila) || !fila.SoloConclusionAptitud)
+            return NoEncontrado();
+        if (solicitud.Emision is not { } emision || emision != fila.FechaEmision || solicitud.Vencimiento != fila.FechaVencimiento)
+            return ConflictoOriginal();
+        return await RegistrarAsync(fila, solicitud.Id, new FechasDocumentoVistas(emision, solicitud.Vencimiento), conclusion: null,
+            solicitud.HuellaVista, huellaVista: null, rechazo: null, VeredictoValidacion.Rechazado, cancellationToken, solicitud.Motivo);
+    }
+
     public Task<RespuestaValidacion<VeredictoRegistrado>> MarcarIncompletoAsync(SolicitudMarcarIncompleto solicitud, CancellationToken cancellationToken = default) =>
         RegistrarRechazoAsync(solicitud.Id, solicitud.Falta, solicitud.Explicacion, solicitud.Emision, solicitud.Vencimiento,
             solicitud.HuellaVista, incompleto: true, cancellationToken);
@@ -347,16 +360,16 @@ public sealed class ServicioValidacionInboundConBackend(
     private async Task<RespuestaValidacion<VeredictoRegistrado>> RegistrarAsync(
         DocumentoPendienteInboundDto fila, Guid id, FechasDocumentoVistas fechasVistas,
         ConclusionAptitud? conclusion, string? huellaConclusion, string? huellaVista, RechazoInicialEvidenciaInbound? rechazo, VeredictoValidacion veredicto,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, MotivoDevolucionCertificado? devolucion = null)
     {
         if (fila.TipoDocumentoId is not { } tipoId)
             return RespuestaValidacion<VeredictoRegistrado>.Rechazada(
                 textos["TipoFueraDeCatalogo", fila.TipoDocumentoNombre]);
-        if (fila.SoloConclusionAptitud && (conclusion is null || !Enum.IsDefined(conclusion.Value)))
+        if (fila.SoloConclusionAptitud && devolucion is null && (conclusion is null || !Enum.IsDefined(conclusion.Value)))
             return RespuestaValidacion<VeredictoRegistrado>.Rechazada(textos["AptitudConConclusion"]);
         if (!fila.SoloConclusionAptitud && conclusion is not null)
             return RespuestaValidacion<VeredictoRegistrado>.Rechazada(textos["NoEncontrado"]);
-        // La conclusión solo vale para el archivo con el que se eligió. Si después se empezó a descargar otro, se vuelve a elegir.
+        // La conclusión, o el motivo de la devolución, solo vale para el archivo con el que se eligió. Si después se empezó a descargar otro, se vuelve a elegir.
         if (fila.SoloConclusionAptitud && (huellaConclusion is null || huellaConclusion != await HuellaDescargadaAsync(fila)))
             return RepetirConclusion();
         // El veredicto ordinario, igual: solo vale para el último archivo que esta pantalla recibió completo.
@@ -375,7 +388,7 @@ public sealed class ServicioValidacionInboundConBackend(
         {
             IRequest<Result<Guid>> comando = fila.SoloConclusionAptitud
                 ? new RegistrarEvidenciaInboundCommand(fila.ContratoAccesoId, fila.DocumentoOrigenId, tipoId, conclusion, fechasVistas,
-                    HuellaVista: huellaConclusion)
+                    HuellaVista: huellaConclusion, Devolucion: devolucion)
                 : new RegistrarVeredictoInboundCommand(fila.ContratoAccesoId, fila.DocumentoOrigenId, tipoId, fechasVistas, huellaVista, rechazo);
             resultado = await EnContextoAsync(() => mediator.Send(comando, cancellationToken), cancellationToken);
         }
