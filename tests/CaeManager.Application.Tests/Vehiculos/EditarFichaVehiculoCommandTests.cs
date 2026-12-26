@@ -95,15 +95,30 @@ public class EditarFichaVehiculoCommandTests
         v.Poliza.Should().Be("AU-1");
     }
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task Decir_que_se_mostro_una_persona_ajena_no_la_vincula(bool otroTenant)
+    [Fact]
+    public async Task Sin_decir_que_se_mostro_no_se_retira_a_nadie()
     {
-        var v = Crear(); var ajena = Persona("Hugo", otroTenant ? Guid.NewGuid() : Tenant);
-        var (handler, _) = Montar(v, [ajena], new(trabajadorIdsVisibles: []));
-        await handler.Handle(Comando(v, ajena.Id) with { ConductoresMostrados = [ajena.Id] }, CancellationToken.None);
-        v.Conductores.Should().BeEmpty();
+        var v = Crear(); var t = Persona("Raúl"); v.AutorizarConductor(t.Id);
+        var (handler, _) = Montar(v, [t]);
+        var resultado = await handler.Handle(Comando(v), CancellationToken.None);
+        resultado.EsExitoso.Should().BeTrue();
+        v.Conductores.Select(c => c.TrabajadorId).Should().Equal(t.Id);
+    }
+
+    [Theory]
+    [InlineData("otro-tenant")]
+    [InlineData("fuera-cartera")]
+    [InlineData("inexistente")]
+    [InlineData("conductor-oculto")]
+    public async Task Decir_que_se_mostro_una_persona_ajena_ni_cambia_los_conductores_ni_revela_si_lo_es(string caso)
+    {
+        var v = Crear(); var ajena = Persona("Hugo", caso == "otro-tenant" ? Guid.NewGuid() : Tenant);
+        if (caso == "conductor-oculto") v.AutorizarConductor(ajena.Id);
+        var antes = v.Conductores.Select(c => c.TrabajadorId).ToList();
+        var (handler, _) = Montar(v, caso == "inexistente" ? [] : [ajena], new(trabajadorIdsVisibles: []));
+        var resultado = await handler.Handle(Comando(v, ajena.Id) with { ConductoresMostrados = [ajena.Id] }, CancellationToken.None);
+        resultado.EsExitoso.Should().BeTrue("la respuesta es la misma en los cuatro casos");
+        v.Conductores.Select(c => c.TrabajadorId).Should().Equal(antes);
     }
 
     [Theory]
