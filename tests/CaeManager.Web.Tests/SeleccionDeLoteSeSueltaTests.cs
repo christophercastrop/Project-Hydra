@@ -26,6 +26,7 @@ public class SeleccionDeLoteSeSueltaTests
             var codigo = File.ReadAllText(pantalla + ".cs");
             var sueltas = codigo.Split("SoltarSeleccionDeLote();").Length - 1;
             sueltas.Should().BeGreaterThanOrEqualTo(3, $"{Path.GetFileName(pantalla)} la suelta al pedir y al recibir la lista, además de al olvidarla");
+            codigo.Should().Contain("if (_cargando || _errorCarga) break;", $"«x» no marca sin una lista vigente a la vista en {Path.GetFileName(pantalla)}");
             codigo.Should().Contain("OlvidarListaFallida();", $"{Path.GetFileName(pantalla)} olvida las filas al fallar su lectura");
         }
     }
