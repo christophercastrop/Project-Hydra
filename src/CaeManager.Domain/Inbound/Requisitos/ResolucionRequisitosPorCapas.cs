@@ -1,5 +1,6 @@
 using System.Collections.Frozen;
 using System.Collections.Immutable;
+using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.CatalogoBase;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Inbound.PerfilesTrabajador;
@@ -88,6 +89,12 @@ public sealed record NivelExigido(
 
     /// <summary>El criterio de validación escrito en el requisito o en el «Incluir». Solo informa: no decide qué se exige.</summary>
     public string? Criterio { get; init; } = Requisito?.Criterio;
+
+    /// <summary>
+    /// Desde cuándo cuenta lo aceptado en un «Incluir» que pide un documento específico (CA-16): lo aceptado antes se aceptó
+    /// cuando no se pedía ese ámbito. Nulo si no hay corte.
+    /// </summary>
+    public DateTime? AceptadaDesdeUtc { get; init; }
 }
 
 /// <summary>
@@ -148,7 +155,8 @@ public sealed record RequisitoEfectivo(
 /// la que peor la deja. Un ajuste sobre
 /// un requisito que no alcanza al contrato no añade nada.</item>
 /// <item>Ajuste «Incluir» vigente y sin anular del contrato: añade un nivel N3 de su tipo, con su vigencia, tolerancia, bloqueo y máscara de
-/// contratación y su bloqueo de pago (decisión 6); si faltara un valor que decide un bloqueo, bloquea.</item>
+/// contratación y su bloqueo de pago (decisión 6); si faltara un valor que decide un bloqueo, bloquea. Si pide un documento
+/// específico del Tenant TCE o del Centro, solo lo acredita lo aceptado desde que se pide ese ámbito (CA-16).</item>
 /// <item>«Cubre N niveles»: los niveles que piden el mismo tipo de documento al mismo sujeto forman un solo requisito, que no
 /// fusiona sus atributos: cada nivel conserva vigencia, tolerancia, bloqueo y equivalencias, y quien evalúa toma el peor.</item>
 /// <item>Una <see cref="EquivalenciaDocumental"/> activa solo añade su tipo al nivel al que apunta. La resolución no consulta
@@ -188,7 +196,8 @@ public static class ResolucionRequisitosPorCapas
     /// Como <see cref="Resolver"/>, pero devuelve también los requisitos que un «No aplica» vigente deja sin ningún nivel (con
     /// <see cref="RequisitoEfectivo.Niveles"/> vacío y todos en <see cref="RequisitoEfectivo.NivelesNoAplica"/>). No se piden ni
     /// bloquean; el informe de cumplimiento los cuenta como al día (DECISION_LOG 2026-11-26, «Como cumplido»), con las mismas
-    /// capas, país y ajustes que la aptitud.
+    /// capas, país y ajustes que la aptitud. <see cref="NivelExigido.AceptadaDesdeUtc"/> necesita además los ajustes ya acabados:
+    /// quien valore evidencias con estos niveles tiene que pasarlos.
     /// </summary>
     public static IReadOnlyList<RequisitoEfectivo> ResolverConNoAplica(
         IEnumerable<RequisitoEnCapa> capas,
@@ -272,6 +281,7 @@ public static class ResolucionRequisitosPorCapas
         ArgumentNullException.ThrowIfNull(excepciones);
         ArgumentNullException.ThrowIfNull(equivalencias);
         ArgumentNullException.ThrowIfNull(ajustes);
+        ajustes = ajustes as IReadOnlyCollection<AjusteRequisitoContrato> ?? ajustes.ToList();
 
         var pais = paisEmpresaContratista?.Trim().ToUpperInvariant();
         if (pais is not { Length: ContratoAcceso.LongitudPais } || !pais.All(c => c is >= 'A' and <= 'Z'))
@@ -311,7 +321,7 @@ public static class ResolucionRequisitosPorCapas
             .Except(quitados)
             .Select(c => (Tipo: c.Requisito.TipoDocumentoId,
                 Nivel: NivelDeCapa(c, modificaciones[c.Requisito.Id].ToList(), equivalentesPorRequisito[c.Requisito.Id])))
-            .Concat(inclusiones.Select(a => (Tipo: a.TipoDocumentoId!.Value, Nivel: NivelIncluido(a))))
+            .Concat(inclusiones.Select(a => (Tipo: a.TipoDocumentoId!.Value, Nivel: NivelIncluido(a, ajustes))))
             .ToList();
 
         return ordenados.Select(c => c.Requisito.TipoDocumentoId)
@@ -416,19 +426,69 @@ public static class ResolucionRequisitosPorCapas
     /// El nivel que añade un «Incluir»: N3, sin equivalencias (apuntan a requisitos de plantilla). El esquema de la #78 garantiza
     /// modo y bloqueo con CHECK; si faltaran, sin modo se toma «Lo pone el documento» (sin fecha no acredita) y sin bloqueo, bloquea.
     /// </summary>
-    private static NivelExigido NivelIncluido(AjusteRequisitoContrato inclusion)
+    private static NivelExigido NivelIncluido(AjusteRequisitoContrato inclusion, IEnumerable<AjusteRequisitoContrato> ajustes)
     {
         var modo = inclusion.ModoVigencia ?? ModoVigenciaRequisito.LaPoneElDocumento;
         var meses = modo == ModoVigenciaRequisito.Fija ? inclusion.VigenciaMeses : null;
         var tolerancia = modo == ModoVigenciaRequisito.SinVencimiento ? 0 : inclusion.ToleranciaDias ?? 0;
         // El «Incluir» guarda su bloqueo de pago (decisión 6 del 2026-12-03); sin él, se da por cierto (falla cerrado). El ámbito no
-        // decide lo que se exige y esta resolución no lo lee; el criterio solo se copia para mostrarlo.
+        // decide lo que se exige, solo desde cuándo cuenta lo aceptado; el criterio solo se copia para mostrarlo.
         return new NivelExigido(
             null, null, inclusion.NivelOrigenRequisito, [new VigenciaNivel(modo, meses)], tolerancia,
             inclusion.BloqueaAcceso ?? true, inclusion.BloqueaPago ?? true, new HashSet<Guid> { inclusion.TipoDocumentoId!.Value })
         {
-            Criterio = inclusion.Criterio
+            Criterio = inclusion.Criterio,
+            AceptadaDesdeUtc = AceptadaDesde(inclusion, ajustes)
         };
+    }
+
+    /// <summary>
+    /// Si entre <paramref name="desdeUtc"/> y <paramref name="hastaUtc"/> una inclusión de este tipo, no acabada, empezó a pedir un
+    /// documento específico (CA-16). Lo decidido en el primer instante no cuenta como decidido con esa exigencia en el segundo.
+    /// Basta con que esté dada de alta, aunque empiece otro día o el tipo se pida además por otra capa: la evidencia no guarda con
+    /// qué ámbito se aceptó, y el coste es decidir otra vez.
+    /// </summary>
+    /// <param name="ajustes">Los del contrato de acceso, también los acabados y los anulados.</param>
+    public static bool EmpezoAPedirseEspecifico(
+        IReadOnlyCollection<AjusteRequisitoContrato> ajustes, Guid tipoDocumentoId, DateTime desdeUtc, DateTime hastaUtc)
+    {
+        var dia = DiaDeNegocio.De(hastaUtc);
+        return ajustes.Any(a => a.Clase == ClaseAjusteRequisito.Incluir && a.AnuladoEnUtc is null
+            && a.TipoDocumentoId == tipoDocumentoId && (a.VigenteHasta is null || a.VigenteHasta >= dia)
+            && AceptadaDesde(a, ajustes) is { } corte && corte > desdeUtc && corte <= hastaUtc);
+    }
+
+    /// <summary>
+    /// Desde cuándo se pide sin interrupción el ámbito específico de esta inclusión. Cambiar otro valor acaba un ajuste y abre otro
+    /// al día siguiente con el mismo ámbito: esa cadena no se corta. Su comienzo es cuando se dio de alta el primero, y nunca antes
+    /// de que acabe la última inclusión del mismo tipo que pedía otro ámbito, aunque entre medias haya días sin pedir nada.
+    /// </summary>
+    private static DateTime? AceptadaDesde(AjusteRequisitoContrato inclusion, IEnumerable<AjusteRequisitoContrato> ajustes)
+    {
+        if (inclusion.AmbitoDocumento is null or AmbitoDocumentoRequisito.GeneralTec)
+            return null;
+
+        var primera = inclusion;
+        var seguida = true;
+        foreach (var anterior in ajustes
+                     .Where(a => a.Clase == ClaseAjusteRequisito.Incluir && a.AnuladoEnUtc is null
+                         && a.ContratoAccesoId == inclusion.ContratoAccesoId && a.TipoDocumentoId == inclusion.TipoDocumentoId
+                         && a.VigenteHasta is not null && a.VigenteDesde < inclusion.VigenteDesde)
+                     .OrderByDescending(a => a.VigenteDesde))
+        {
+            var siguiente = anterior.VigenteHasta!.Value.AddDays(1);
+            if (anterior.AmbitoDocumento != inclusion.AmbitoDocumento)
+            {
+                var acaba = DiaDeNegocio.InicioEnUtc(siguiente);
+                return acaba > primera.CreadoEnUtc ? acaba : primera.CreadoEnUtc;
+            }
+
+            seguida &= siguiente == primera.VigenteDesde;
+            if (seguida)
+                primera = anterior;
+        }
+
+        return primera.CreadoEnUtc;
     }
 
     private sealed record Valores(IReadOnlyList<VigenciaNivel> Vigencias, int ToleranciaDias, bool BloqueaAcceso);

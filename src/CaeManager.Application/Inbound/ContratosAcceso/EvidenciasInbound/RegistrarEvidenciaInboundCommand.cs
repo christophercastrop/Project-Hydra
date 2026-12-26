@@ -11,6 +11,7 @@ using CaeManager.Application.TiposDocumento;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
+using CaeManager.Domain.Inbound.Requisitos;
 using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -147,7 +148,8 @@ public class RegistrarEvidenciaInboundCommandValidator : AbstractValidator<Regis
 /// <item>B-22: sin <see cref="RegistrarEvidenciaInboundCommand.VeredictoId"/>, un par con un veredicto previo en ventana
 /// responde <see cref="VeredictoInboundErrores.EnVentana"/>, antes de leer y otra vez con el Documento original bloqueado.
 /// Con él, el veredicto tiene que ser materializable (vencido y con los mismos datos, de quien llama o de otro Gestor CAE),
-/// se relee con su fila bloqueada y su huella tiene que ser la del binario copiado; la evidencia, a nombre de quien dio el
+/// se relee con su fila bloqueada y su huella tiene que ser la del binario copiado; una validación dada antes de que el contrato
+/// pidiera un documento específico no se aplica (CA-16); la evidencia, a nombre de quien dio el
 /// veredicto, y la transición van en el mismo guardado.</item>
 /// <item>Lectura por <see cref="ILectorDocumentosInbound"/> fuera de la transacción que guarda el veredicto para conservar
 /// su traza en el Tenant propietario. La comprobación final de fechas y de la referencia del binario bloquea la fila del
@@ -396,11 +398,16 @@ public class RegistrarEvidenciaInboundCommandHandler(
 
                     // La materialización relee el veredicto con su fila bloqueada: un Deshacer concurrente o espera al
                     // COMMIT (y el disparador lo rechaza) o ya lo deshizo (y aquí no está en ventana).
-                    VeredictoInbound? veredicto = null;
-                    if (request.VeredictoId is { } veredictoId)
+                    var veredicto = request.VeredictoId is { } veredictoId
+                        ? await veredictos.ObtenerBloqueadoAsync(veredictoId, ct)
+                        : null;
+                    // Un solo instante para la comprobación, el alta, el rechazo inicial y la materialización: dos lecturas del reloj
+                    // podrían quedar invertidas (ajuste del reloj de pared), y el rechazo no admite un instante anterior a la validación.
+                    var ahora = reloj.GetUtcNow().UtcDateTime;
+                    if (request.VeredictoId is not null)
                     {
-                        veredicto = await veredictos.ObtenerBloqueadoAsync(veredictoId, ct);
-                        if (veredicto is null || VeredictoNoAplicable(veredicto, request, tenantContratista) is not null)
+                        if (veredicto is null || VeredictoNoAplicable(veredicto, request, tenantContratista) is not null
+                            || await SeDecidioAntesDePedirseEspecificoAsync(veredicto, ahora, ct))
                             return Result.Fallo<Guid>(VeredictoInboundErrores.NoAplicable);
                         if (veredicto.HuellaOriginalSha256 != archivoCopiado.HuellaSha256)
                             return Result.Fallo<Guid>(VeredictoInboundErrores.OriginalCambiado);
@@ -409,9 +416,6 @@ public class RegistrarEvidenciaInboundCommandHandler(
                     // La evidencia es de quien dio el veredicto, aunque la materialice otro Gestor CAE con el contrato en su
                     // cartera (DECISION_LOG 2026-12-12, opción A); quien la materializa queda como actor en la Auditoría.
                     var autor = veredicto?.RegistradoPorUsuarioId ?? usuarioId;
-                    // Un solo instante para el alta, el rechazo inicial y la materialización: dos lecturas del reloj podrían
-                    // quedar invertidas (ajuste del reloj de pared) y el rechazo no admite un instante anterior a la validación.
-                    var ahora = reloj.GetUtcNow().UtcDateTime;
                     var evidencia = EvidenciaInbound.Registrar(
                         procedencia, request.TipoDocumentoId, sujeto, bloqueado.FechaEmision, bloqueado.FechaVencimiento,
                         soloConclusion, request.Conclusion, archivoCopiado, autor, ahora,
@@ -436,8 +440,23 @@ public class RegistrarEvidenciaInboundCommandHandler(
                 : null;
 
         var veredicto = await veredictosContext.VeredictosInbound.FirstOrDefaultAsync(v => v.Id == veredictoId, ct);
-        return veredicto is null ? VeredictoInboundErrores.NoAplicable : VeredictoNoAplicable(veredicto, request, tenantContratista);
+        if (veredicto is null)
+            return VeredictoInboundErrores.NoAplicable;
+        return VeredictoNoAplicable(veredicto, request, tenantContratista)
+            ?? (await SeDecidioAntesDePedirseEspecificoAsync(veredicto, reloj.GetUtcNow().UtcDateTime, ct)
+                ? VeredictoInboundErrores.NoAplicable : null);
     }
+
+    // CA-16: si entre la decisión y este momento el contrato empezó a pedir un documento específico, quien validó lo hizo cuando se
+    // pedía otro. La evidencia lleva la hora de materialización y contaría como posterior: no se registra, y el par vuelve a la
+    // cola para decidirlo con lo que se pide ahora. Un rechazo no acredita nada y se registra igual.
+    private async Task<bool> SeDecidioAntesDePedirseEspecificoAsync(VeredictoInbound veredicto, DateTime ahora, CancellationToken ct) =>
+        veredicto.Tipo == TipoVeredictoInbound.Validado
+        && ResolucionRequisitosPorCapas.EmpezoAPedirseEspecifico(
+            await plantillasContext.AjustesRequisitoContrato.AsNoTracking()
+                .Where(a => a.ContratoAccesoId == veredicto.ContratoAccesoId && a.TipoDocumentoId == veredicto.TipoDocumentoId)
+                .ToListAsync(ct),
+            veredicto.TipoDocumentoId, veredicto.RegistradoEnUtc, ahora);
 
     // El veredicto está en ventana, su plazo de Deshacer pasó y dice lo mismo que el Command. Puede ser de otro Gestor CAE
     // (DECISION_LOG 2026-12-12, opción A): la cartera y la capacidad de quien materializa las comprueba este mismo Command,

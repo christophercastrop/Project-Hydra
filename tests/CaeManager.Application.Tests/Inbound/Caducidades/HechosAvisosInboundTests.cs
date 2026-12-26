@@ -74,6 +74,17 @@ public class HechosAvisosInboundTests
     }
 
     [Fact]
+    public void Lo_aceptado_antes_de_pedir_un_documento_especifico_no_genera_aviso()
+    {
+        var anterior = Evidencia(Hoy.AddDays(7), Ahora.AddDays(-3));
+        var posterior = Evidencia(Hoy.AddDays(15), Ahora.AddDays(-1));
+        Hechos([anterior]).Should().ContainSingle("control: sin corte cuenta");
+
+        Hechos([anterior], aceptadaDesde: Ahora.AddDays(-2)).Should().BeEmpty();
+        Hechos([anterior, posterior], aceptadaDesde: Ahora.AddDays(-2)).Should().Equal(Hechos([posterior]));
+    }
+
+    [Fact]
     public void La_renovacion_cambia_la_clave_incluso_si_coincide_el_vencimiento()
     {
         var primera = Evidencia(Hoy.AddDays(7), Ahora.AddDays(-1));
@@ -435,10 +446,12 @@ public class HechosAvisosInboundTests
 
     private IEnumerable<HechoParaAvisoInbound> Hechos(IReadOnlyList<EvidenciaInbound> evidencias,
         IReadOnlyList<VeredictoInbound>? veredictos = null, IReadOnlyList<PendienteValidacionInbound>? pendientes = null,
-        bool salud = false, DateTime? ahora = null, IReadOnlyDictionary<Guid, DateTime?>? fechasTipo = null, ParticipacionContratoAcceso? participacion = null)
+        bool salud = false, DateTime? ahora = null, IReadOnlyDictionary<Guid, DateTime?>? fechasTipo = null, ParticipacionContratoAcceso? participacion = null,
+        DateTime? aceptadaDesde = null)
     {
         var nivel = new NivelRequisitoExigido([new(ModoVigenciaRequisito.LaPoneElDocumento, null)],
-            "Documento", 2, salud, new HashSet<Guid> { _tipo }, new HashSet<Guid>());
+            "Documento", 2, salud, new HashSet<Guid> { _tipo }, new HashSet<Guid>())
+        { AceptadaDesdeUtc = aceptadaDesde };
         return HechosAvisosInbound.DeRequisito(_centro, _contrato, participacion ?? _participacion, new("Documento", _tipo, [nivel]),
             evidencias, pendientes ?? [], veredictos ?? [], ahora ?? Ahora, fechasTipo);
     }
