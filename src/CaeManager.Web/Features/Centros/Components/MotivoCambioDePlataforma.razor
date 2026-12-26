@@ -1,0 +1,40 @@
+@using CaeManager.Domain.Centros
+@inject Microsoft.Extensions.Localization.IStringLocalizer<CaeManager.Web.Features.Centros.Recursos.TextosCentros> Textos
+
+<fieldset class="campo" data-pieza="motivo-plataforma">
+    <legend>@Textos["MotivoPlataformaPregunta"]</legend>
+    <label class="campo-checkbox">
+        <input type="radio" name="motivo-plataforma" data-motivo="correccion" disabled="@Deshabilitado"
+               checked="@(Valor == MotivoCambioDeProveedor.CorreccionDeLaPlataforma)"
+               @onchange="() => ValorChanged.InvokeAsync(MotivoCambioDeProveedor.CorreccionDeLaPlataforma)" />
+        @Textos["MotivoPlataformaCorreccion"]
+    </label>
+    <label class="campo-checkbox">
+        <input type="radio" name="motivo-plataforma" data-motivo="cambio" disabled="@Deshabilitado"
+               checked="@(Valor == MotivoCambioDeProveedor.CambioDePlataforma)"
+               @onchange="() => ValorChanged.InvokeAsync(MotivoCambioDeProveedor.CambioDePlataforma)" />
+        @Textos["MotivoPlataformaCambio"]
+    </label>
+    <p class="texto-ayuda-campo" role="status">
+        @if (Valor == MotivoCambioDeProveedor.CorreccionDeLaPlataforma)
+        {
+            @Textos["MotivoPlataformaSeConserva"]
+        }
+        else if (Valor == MotivoCambioDeProveedor.CambioDePlataforma)
+        {
+            @(Afectadas switch
+            {
+                0 => Textos["MotivoPlataformaNingunaVuelve"],
+                1 => Textos["MotivoPlataformaUnaVuelve"],
+                _ => Textos["MotivoPlataformaVuelven", Afectadas]
+            })
+        }
+    </p>
+</fieldset>
+
+@code {
+    [Parameter] public MotivoCambioDeProveedor? Valor { get; set; }
+    [Parameter] public EventCallback<MotivoCambioDeProveedor?> ValorChanged { get; set; }
+    [Parameter] public int Afectadas { get; set; }
+    [Parameter] public bool Deshabilitado { get; set; }
+}

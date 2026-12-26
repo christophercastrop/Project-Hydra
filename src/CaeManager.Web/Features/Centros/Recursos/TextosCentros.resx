@@ -1051,4 +1051,25 @@
   <data name="BloqueantesDeEmpresaEncabezado" xml:space="preserve">
     <value>Documentos de Empresa que bloquean el acceso</value>
   </data>
+  <data name="MotivoPlataformaPregunta" xml:space="preserve">
+    <value>¿Por qué cambia la plataforma?</value>
+  </data>
+  <data name="MotivoPlataformaCorreccion" xml:space="preserve">
+    <value>Estaba mal puesta: corrijo la plataforma</value>
+  </data>
+  <data name="MotivoPlataformaCambio" xml:space="preserve">
+    <value>El Centro ha cambiado de plataforma</value>
+  </data>
+  <data name="MotivoPlataformaSeConserva" xml:space="preserve">
+    <value>Lo anotado en los documentos de este acceso se conserva.</value>
+  </data>
+  <data name="MotivoPlataformaNingunaVuelve" xml:space="preserve">
+    <value>Ningún documento de este acceso tiene que volver a «Pendiente de subir».</value>
+  </data>
+  <data name="MotivoPlataformaUnaVuelve" xml:space="preserve">
+    <value>1 documento de este acceso volverá a «Pendiente de subir».</value>
+  </data>
+  <data name="MotivoPlataformaVuelven" xml:space="preserve">
+    <value>{0} documentos de este acceso volverán a «Pendiente de subir».</value>
+  </data>
 </root>

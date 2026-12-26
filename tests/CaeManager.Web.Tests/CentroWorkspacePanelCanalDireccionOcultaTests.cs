@@ -146,7 +146,7 @@ public class CentroWorkspacePanelCanalDireccionOcultaTests : BunitContext
         return (cut, mediador);
     }
 
-    private (IRenderedComponent<CentroWorkspacePanel> Cut, MediatorFalso Mediador) Pintar(string? url, bool oculta, bool conPlataforma = true)
+    private (IRenderedComponent<CentroWorkspacePanel> Cut, MediatorFalso Mediador) Pintar(string? url, bool oculta, bool conPlataforma = true, int conAlgoAnotado = 0)
     {
         JSInterop.Mode = JSRuntimeMode.Loose;
         this.ConRolDeEscritura();
@@ -156,7 +156,7 @@ public class CentroWorkspacePanelCanalDireccionOcultaTests : BunitContext
                 "Centro Logístico Norte", "C-001", null, null, null, Guid.NewGuid()),
             new CanalGestionResumenDto(Guid.NewGuid(), TipoCanalGestion.Plataforma, "Acceso principal", true,
                 conPlataforma ? _plataformaGuardada : null, conPlataforma ? "Portal" : null,
-                url, null, null, null, false, Guid.NewGuid(), oculta));
+                url, null, null, null, false, Guid.NewGuid(), oculta, conAlgoAnotado));
         Services.AddScoped<IMediator>(_ => mediador);
         Services.AddScoped<ToastService>();
         Services.AddScoped<ContextWorkspaceService>();
@@ -171,6 +171,27 @@ public class CentroWorkspacePanelCanalDireccionOcultaTests : BunitContext
             .Add(c => c.PestanaActiva, "plataforma"));
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("Acceso principal"));
         return (cut, mediador);
+    }
+
+    [Theory]
+    [InlineData("correccion", MotivoCambioDeProveedor.CorreccionDeLaPlataforma, "se conserva")]
+    [InlineData("cambio", MotivoCambioDeProveedor.CambioDePlataforma, "3 documentos de este acceso volverán a «Pendiente de subir»")]
+    public async Task Cambiar_de_plataforma_pide_el_motivo_dice_cuantos_documentos_vuelven_y_lo_envia(
+        string opcion, MotivoCambioDeProveedor motivo, string aviso)
+    {
+        var (cut, mediador) = Pintar(Guardada, oculta: false, conAlgoAnotado: 3);
+        await Boton(cut, "Editar").ClickAsync(new MouseEventArgs());
+        cut.FindAll("[data-pieza=motivo-plataforma]").Should().BeEmpty("con la misma plataforma no hay nada que preguntar");
+
+        await Boton(cut, "¿No es correcta? Elegir manualmente").ClickAsync(new MouseEventArgs());
+        var selector = cut.FindComponent<SelectorEntidad>();
+        await cut.InvokeAsync(() => selector.Instance.ValorChanged.InvokeAsync(Catalogo[0].Id.ToString()));
+
+        await cut.Find($"[data-motivo={opcion}]").ChangeAsync(new ChangeEventArgs { Value = "on" });
+        cut.Find("[data-pieza=motivo-plataforma]").TextContent.Should().Contain(aviso);
+        await Boton(cut, "Guardar").ClickAsync(new MouseEventArgs());
+
+        mediador.Enviadas.OfType<EditarCanalGestionCommand>().Should().ContainSingle().Which.MotivoDelCambio.Should().Be(motivo);
     }
 
     private static string TextoDe(IRenderedComponent<CentroWorkspacePanel> cut) => string.Concat(cut.Nodes.Select(n => n.TextContent));

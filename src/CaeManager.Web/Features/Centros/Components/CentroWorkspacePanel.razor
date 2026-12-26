@@ -598,6 +598,13 @@ else
                                       Opciones="_opcionesSelectorProveedor" />
                 }
 
+                @if (CambiaDePlataforma)
+                {
+                    <MotivoCambioDePlataforma @key="@(claves.De(("motivo-plataforma", _rechazosDeCanal)))" Valor="_motivoCambioDePlataforma"
+                                              ValorChanged="v => _motivoCambioDePlataforma = v" Afectadas="_acreditacionesDelCanalEditando"
+                                              Deshabilitado="CamposCanalBloqueados" />
+                }
+
                 @if (_canalIdEditando is not null)
                 {
                     <label class="campo-checkbox">
@@ -1295,6 +1302,14 @@ else
 
     private bool _drawerCanalVisible;
     private Guid? _canalIdEditando;
+    private Guid? _proveedorGuardado;
+    private MotivoCambioDeProveedor? _motivoCambioDePlataforma;
+    private int _acreditacionesDelCanalEditando;
+
+    /// <summary>El acceso ya tenía Plataforma CAE y en el formulario hay otra: hay que decir por qué.</summary>
+    private bool CambiaDePlataforma =>
+        _canalIdEditando is not null && _proveedorGuardado is { } guardado
+        && Guid.TryParse(_proveedorPlataformaCaeIdEdicion, out var elegido) && elegido != guardado;
     private Guid _versionCanalEditando;
     private string _etiquetaPropositoEdicion = string.Empty;
     private string _tipoCanalEdicion = nameof(TipoCanalGestion.Plataforma);
@@ -2304,6 +2319,8 @@ else
         _proveedorDePartida = _proveedorDeLaDireccionInicial = (string.Empty, null, true, _catalogoProveedorOpciones);
         _canalIdEditando = null;
         _versionCanalEditando = default;
+        _proveedorGuardado = null;
+        _motivoCambioDePlataforma = null;
         _etiquetaPropositoEdicion = string.Empty;
         _tipoCanalEdicion = nameof(TipoCanalGestion.Plataforma);
         _urlAccesoEdicion = string.Empty;
@@ -2333,6 +2350,9 @@ else
         CambiarDeFormularioCanal();
         _canalIdEditando = canal.Id;
         _versionCanalEditando = canal.Version;
+        _proveedorGuardado = canal.ProveedorPlataformaCaeId;
+        _motivoCambioDePlataforma = null;
+        _acreditacionesDelCanalEditando = canal.AcreditacionesQueVolverianAPendiente;
         _etiquetaPropositoEdicion = canal.EtiquetaProposito;
         _tipoCanalEdicion = canal.Tipo.ToString();
         _urlAccesoEdicion = canal.UrlAcceso ?? string.Empty;
@@ -2435,7 +2455,7 @@ else
                     notas, _cambiarCredencialesEdicion,
                     string.IsNullOrWhiteSpace(_usuarioEdicion) ? null : _usuarioEdicion,
                     string.IsNullOrWhiteSpace(_contrasenaEdicion) ? null : _contrasenaEdicion,
-                    _versionCanalEditando, cambiarUrlAcceso));
+                    _versionCanalEditando, cambiarUrlAcceso, CambiaDePlataforma ? _motivoCambioDePlataforma : null));
             }
             else
             {

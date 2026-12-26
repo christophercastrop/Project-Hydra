@@ -339,6 +339,7 @@ public static class ApplicationServiceCollectionExtensions
         services.AddScoped<Asignaciones.IPlazoParaDeshacerBajaService, Asignaciones.PlazoParaDeshacerBajaService>();
         services.AddScoped<IAltaAcreditacionesPlataformaService, AltaAcreditacionesPlataformaService>();
         services.AddScoped<IReinicioTrasFirmaEnCampo, ReinicioAcreditacionesTrasFirmaEnCampo>();
+        services.AddScoped<CaeManager.Application.Centros.IAcreditacionesDelCanal, AcreditacionesDelCanalService>();
         services.AddScoped<IConciliacionAcreditacionesEmpresaService, ConciliacionAcreditacionesEmpresaService>();
         services.AddScoped<Gestiones.INacimientoGestionAutomaticaService, Gestiones.NacimientoGestionAutomaticaService>();
         services.AddScoped<CaeManager.Application.Common.Archivos.IVerificadorArchivoAlmacenado, CaeManager.Application.Common.Archivos.VerificadorArchivoAlmacenado>();
