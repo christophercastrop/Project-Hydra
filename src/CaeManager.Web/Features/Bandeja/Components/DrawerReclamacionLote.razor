@@ -540,6 +540,13 @@
 
         if (marcado) marcados.Add(contactoId);
         else marcados.Remove(contactoId);
+        OlvidarErrorDelTope(ExtraDe(titularId));
+    }
+
+    /// <summary>Sin un correo a medio añadir, el único error de «Otro destinatario» es el del tope, que se mide otra vez al enviar.</summary>
+    private static void OlvidarErrorDelTope(ExtraDeTitular extra)
+    {
+        if (string.IsNullOrWhiteSpace(extra.BorradorPara)) extra.ErrorPara = null;
     }
 
     /// <summary>
@@ -694,8 +701,11 @@
         return DestinatariosExtraDeReclamacion.CabeEnElRegistro(para, copia);
     }
 
-    private static void QuitarExtra(ExtraDeTitular extra, bool enCopia, string correo) =>
+    private static void QuitarExtra(ExtraDeTitular extra, bool enCopia, string correo)
+    {
         (enCopia ? extra.Copia : extra.Para).Remove(correo);
+        OlvidarErrorDelTope(extra);
+    }
 
     private EnvioPendiente? _envioPendiente;
 
@@ -773,12 +783,9 @@
             return;
         }
 
-        // Marcar más contactos de la agenda tras añadir los manuales puede pasar el tope del registro: se dice aquí, no tras la confirmación.
-        if (extra.Para.Count + extra.Copia.Count > 0 && !CabeEnElRegistro(lote, extra, null, null))
-        {
-            extra.ErrorPara = TextosMiTrabajo.Texto("ReclamacionExtraNoCabe");
-            return;
-        }
+        // Los contactos marcados pueden pasar el tope del registro por sí solos o con los añadidos: se dice aquí, no tras la confirmación.
+        extra.ErrorPara = CabeEnElRegistro(lote, extra, null, null) ? null : TextosMiTrabajo.Texto("ReclamacionExtraNoCabe");
+        if (extra.ErrorPara is not null) return;
 
         // La vista previa dice a qué Delegación sale, no solo a qué Empresa (los contactos ya van con nombre y correo).
         _envioPendiente = new EnvioPendiente(

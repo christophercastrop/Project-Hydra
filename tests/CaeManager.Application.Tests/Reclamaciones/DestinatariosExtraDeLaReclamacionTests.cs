@@ -129,7 +129,8 @@ public class DestinatariosExtraDeLaReclamacionTests
         RegistroEnvioReclamacionService Servicio,
         EmailQueCapturaYFalla Correo,
         ReclamacionesQueCapturan Repositorio,
-        MediatorQueCaptura Mediator);
+        MediatorQueCaptura Mediator,
+        EnvioReclamacionRepositorioFalso Envios);
 
     private static Entorno Construir(bool conBuzonConectado = false, params string[] queFallan)
     {
@@ -140,13 +141,14 @@ public class DestinatariosExtraDeLaReclamacionTests
         var correo = new EmailQueCapturaYFalla(queFallan);
         var repositorio = new ReclamacionesQueCapturan();
         var mediator = new MediatorQueCaptura();
+        var envios = new EnvioReclamacionRepositorioFalso();
 
         var servicio = new RegistroEnvioReclamacionService(
             integraciones, correo, repositorio, new CurrentUserServiceFalso(Guid.NewGuid()), new CorreoDelActorRealFalso(),
             mediator, NullLogger<RegistroEnvioReclamacionService>.Instance, new UnitOfWorkFalso(),
-            new EnvioReclamacionRepositorioFalso(), new DescarteCambiosPendientesFalso());
+            envios, new DescarteCambiosPendientesFalso());
 
-        return new Entorno(servicio, correo, repositorio, mediator);
+        return new Entorno(servicio, correo, repositorio, mediator, envios);
     }
 
     private static Task<Result> Enviar(Entorno entorno, IReadOnlyList<string> para, IReadOnlyList<string>? enCopia) =>
@@ -196,6 +198,67 @@ public class DestinatariosExtraDeLaReclamacionTests
         resultado.Error.Mensaje.Should().Contain(Copia);
         entorno.Repositorio.Agregadas.Should().ContainSingle()
             .Which.DestinatarioEmail.Should().Be($"{Agenda}; {Manual}", "la copia no llegó, así que no consta como enviada");
+    }
+
+    /// <summary>Diez correos cuyo registro mide exactamente <paramref name="longitud"/> caracteres, contando los separadores.</summary>
+    private static List<string> ContactosQueMiden(int longitud)
+    {
+        List<string> contactos = [.. Enumerable.Range(0, 9).Select(i => Correo($"c{i}", 48))];
+        contactos.Add(Correo("ultimo", longitud - DestinatariosExtraDeReclamacion.FormatoDeRegistro(contactos, []).Length - 2));
+        DestinatariosExtraDeReclamacion.FormatoDeRegistro(contactos, []).Length.Should().Be(longitud);
+        return contactos;
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Si_los_destinatarios_no_caben_en_el_registro_no_sale_ningun_correo(bool conBuzonConectado)
+    {
+        var entorno = Construir(conBuzonConectado);
+
+        var resultado = await Enviar(entorno, ContactosQueMiden(501), null);
+
+        resultado.EsFallido.Should().BeTrue();
+        resultado.Error.Codigo.Should().Be("Reclamacion.DemasiadosDestinatarios");
+        entorno.Correo.Enviados.Should().BeEmpty();
+        entorno.Mediator.Enviados.Should().BeEmpty();
+        entorno.Envios.Envios.Should().BeEmpty("sin correo no hay envío a medias que reanudar");
+        entorno.Repositorio.Agregadas.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Si_los_destinatarios_caben_justos_el_envio_sale_y_se_registra(bool conBuzonConectado)
+    {
+        var entorno = Construir(conBuzonConectado);
+        var contactos = ContactosQueMiden(500);
+
+        var resultado = await Enviar(entorno, contactos, null);
+
+        resultado.EsExitoso.Should().BeTrue();
+        entorno.Repositorio.Agregadas.Should().ContainSingle()
+            .Which.DestinatarioEmail.Should().Be(string.Join("; ", contactos));
+    }
+
+    [Fact]
+    public async Task La_copia_y_su_sufijo_tambien_cuentan_para_el_tope_del_envio()
+    {
+        // 480 + «; » + 14 + « (CC)» = 501: sin contar la copia, o sin su sufijo, cabría.
+        var entorno = Construir();
+
+        var resultado = await Enviar(entorno, ContactosQueMiden(480), [Correo("c", 14)]);
+
+        resultado.Error.Codigo.Should().Be("Reclamacion.DemasiadosDestinatarios");
+        entorno.Correo.Enviados.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Los_contactos_de_la_agenda_tienen_el_mismo_tope_aunque_no_se_anada_ninguno_a_mano()
+    {
+        DestinatariosExtraDeReclamacion.Resolver(null, null, ContactosQueMiden(501)).Error.Codigo
+            .Should().Be("Reclamacion.DemasiadosDestinatarios");
+        DestinatariosExtraDeReclamacion.Resolver(null, null, ContactosQueMiden(500)).EsExitoso.Should().BeTrue();
     }
 
     [Fact]

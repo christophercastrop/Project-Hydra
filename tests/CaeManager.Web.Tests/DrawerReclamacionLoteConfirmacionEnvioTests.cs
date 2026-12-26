@@ -375,4 +375,33 @@ public class DrawerReclamacionLoteConfirmacionEnvioTests : BunitContext
         cut.Find(".reclamacion-extra .campo-mensaje-error").TextContent.Should().Contain("Pulsa «Añadir»");
         EnviosRecibidos.Should().Be(0);
     }
+
+    [Fact]
+    public async Task Demasiados_contactos_de_la_agenda_se_dicen_antes_de_confirmar_y_desmarcando_uno_se_puede_enviar()
+    {
+        // Diez correos de 49 caracteres: con los separadores, 508. Sin uno de ellos, 457.
+        var contactos = Enumerable.Range(0, 10)
+            .Select(i => new DestinatarioAgendaDto(Guid.NewGuid(), $"Contacto {i}", $"c{i}{new string('x', 31)}@example.invalid", ["Formación PRL"]))
+            .ToList();
+        _mediator.LotesForzados =
+        [
+            new(ClienteTitularId, "Refrielectric S.A.", AmbitoAplicacion.Trabajador, null,
+                [new(DocumentoUnoId, TrabajadorId, "Ana Ruiz", Guid.NewGuid(), "Curso de altura", new DateOnly(2026, 11, 2), EstadoDocumento.Urgente)],
+                null, contactos, []),
+        ];
+        var cut = await AbrirYContinuarAsync();
+
+        await BotonEnviar(cut).ClickAsync(new MouseEventArgs());
+
+        cut.FindAll(".modal-pie button").Should().BeEmpty("no se abre la confirmación");
+        cut.Find(".reclamacion-extra .campo-mensaje-error").TextContent.Should().Contain("Hay demasiados destinatarios");
+
+        await cut.FindAll(".reclamacion-destinatarios input[type=checkbox]")[0].ChangeAsync(new ChangeEventArgs { Value = false });
+        cut.FindAll(".reclamacion-extra .campo-mensaje-error").Should().BeEmpty("al corregirlo, el aviso se va");
+        await BotonEnviar(cut).ClickAsync(new MouseEventArgs());
+
+        await BotonDelDialogo(cut, "Enviar reclamación").ClickAsync(new MouseEventArgs());
+        _mediator.Recibidas.OfType<EnviarReclamacionCommand>().Should().ContainSingle()
+            .Which.ContactoIdsSeleccionados.Should().BeEquivalentTo(contactos.Skip(1).Select(c => c.ContactoId));
+    }
 }

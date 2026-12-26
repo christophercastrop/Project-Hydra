@@ -933,6 +933,24 @@ public class EnviarReclamacionCommandHandlerTests
     }
 
     [Fact]
+    public async Task Con_mas_contactos_de_los_que_caben_ni_la_vista_previa_ni_el_envio_siguen_adelante()
+    {
+        var escenario = ConstruirEscenario();
+        var documento = AgregarDocumento(escenario, Hoy.AddDays(10));
+        escenario.Entorno.Agenda.RespuestaResolverAsync =
+            [.. Enumerable.Range(0, 20).Select(i => new DestinatarioAgendaDto(Guid.NewGuid(), $"Contacto {i}", $"contacto-numero-{i:00}@contratista.test", ["RLC"]))];
+
+        var previa = await CrearVistaPrevia(escenario).Handle(
+            new PrepararVistaPreviaReclamacionCommand(AmbitoAplicacion.Cliente, escenario.Cliente.Id, [documento.Id]), CancellationToken.None);
+        var envio = await escenario.Entorno.CrearHandler().Handle(
+            new EnviarReclamacionCommand(escenario.Cliente.Id, [documento.Id]), CancellationToken.None);
+
+        previa.Error.Codigo.Should().Be("Reclamacion.DemasiadosDestinatarios");
+        envio.Error.Codigo.Should().Be("Reclamacion.DemasiadosDestinatarios");
+        escenario.Entorno.RegistroEnvio.VecesLlamado.Should().Be(0);
+    }
+
+    [Fact]
     public async Task Los_destinatarios_manuales_y_la_copia_llegan_al_envio_del_Cliente_y_un_manual_invalido_lo_hace_fallar_entero()
     {
         var escenario = ConstruirEscenario();
