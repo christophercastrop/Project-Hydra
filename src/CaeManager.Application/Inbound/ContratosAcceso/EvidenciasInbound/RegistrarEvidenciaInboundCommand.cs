@@ -100,12 +100,20 @@ internal readonly record struct RegistroDelOriginal(bool Registrado, DateTime? C
 /// contratista cambió el archivo sin cambiar sus fechas y responde <see cref="EvidenciaInboundErrores.OriginalNoExaminado"/>. En
 /// los demás documentos es opcional y, si viene, se compara igual.
 /// </param>
+/// <param name="Devolucion">
+/// Devuelve a la Empresa contratista un certificado de aptitud con las fechas mal puestas (Chris, 2026-12-26), con un motivo
+/// fijo. Exige haber descargado el archivo (<paramref name="HuellaVista"/>) y no guarda ni la conclusión ni copia. Es un
+/// rechazo: D-12 no lo bloquea y admite una emisión futura. Solo en un certificado de aptitud, sin conclusión, rechazo ni veredicto.
+/// </param>
 [AreaDelEncargo("ContratosAcceso")]
 public record RegistrarEvidenciaInboundCommand(
     Guid ContratoAccesoId, Guid DocumentoOrigenId, Guid TipoDocumentoId, ConclusionAptitud? Conclusion,
     FechasDocumentoVistas FechasVistas, RechazoInicialEvidenciaInbound? Rechazo = null, Guid? VeredictoId = null,
-    string? HuellaVista = null)
-    : ICommand<Guid>, IComandoInbound;
+    string? HuellaVista = null, MotivoDevolucionCertificado? Devolucion = null)
+    : ICommand<Guid>, IComandoInbound
+{
+    internal bool EsValidacion => Rechazo is null && Devolucion is null;
+}
 
 /// <summary>Emisión y vencimiento del Documento original tal como se mostraron al Gestor CAE.</summary>
 public record FechasDocumentoVistas(DateOnly Emision, DateOnly? Vencimiento)
@@ -121,6 +129,12 @@ public class RegistrarEvidenciaInboundCommandValidator : AbstractValidator<Regis
     public RegistrarEvidenciaInboundCommandValidator()
     {
         RuleFor(c => c.FechasVistas).NotNull();
+        When(c => c.Devolucion is not null, () =>
+        {
+            RuleFor(c => c.Devolucion).IsInEnum().WithMessage("El motivo de la devolución no es válido.");
+            RuleFor(c => c).Must(c => c.Conclusion is null && c.Rechazo is null && c.VeredictoId is null)
+                .WithMessage("Una devolución solo lleva su motivo.");
+        });
         When(c => c.Rechazo is not null, () =>
         {
             // El handler comprueba el veredicto previo y exige que coincidan la causa y el motivo.
@@ -192,7 +206,7 @@ public class RegistrarEvidenciaInboundCommandHandler(
         if (!await autorizacionInbound.TieneAsync(CapacidadInbound.ValidarInbound, cancellationToken))
             return Result.Fallo<Guid>(AutorizacionInboundErrores.SinCapacidad);
 
-        if (request.FechasVistas is null || request.Rechazo?.Causa == CausaRechazoEvidenciaInbound.Incompleto)
+        if (request.FechasVistas is null || request.Devolucion is not null || request.Rechazo?.Causa == CausaRechazoEvidenciaInbound.Incompleto)
             new RegistrarEvidenciaInboundCommandValidator().ValidateAndThrow(request);
 
         if (!await LecturaInboundAutoridad.PuedeLeerAsync(request.ContratoAccesoId, contratosContext, alcanceDatos, currentUser, cancellationToken)
@@ -202,7 +216,7 @@ public class RegistrarEvidenciaInboundCommandHandler(
         // D-12.2, antes de leer el otro Tenant: bajo impersonación no se valida (ver GuardaD12). Tampoco se materializa ningún
         // veredicto, sea validación o rechazo: la evidencia sale a nombre de quien lo dio, y bajo impersonación quien la
         // escribiría no es quien llama (B-22). El error no descarta el veredicto: queda en ventana para otra lectura.
-        if ((request.Rechazo is null || request.VeredictoId is not null) && await GuardaD12.HayImpersonacionAsync(actorAuditoria))
+        if ((request.EsValidacion || request.VeredictoId is not null) && await GuardaD12.HayImpersonacionAsync(actorAuditoria))
             return Result.Fallo<Guid>(EvidenciaInboundErrores.ValidarBajoImpersonacionNoDisponible);
 
         var contrato = await contratosContext.ContratosAcceso
@@ -244,13 +258,13 @@ public class RegistrarEvidenciaInboundCommandHandler(
         // D-12: nadie valida la versión que subió él mismo, antes de abrir ni copiar nada. La marca la calcula la lectura
         // en la base con los dos autores de la versión (D-12.2) y un autor nulo no la enciende (D-12.1). Rechazar no se
         // bloquea: D-12 solo habla de Validar, y un rechazo no da por buena la documentación de nadie.
-        if (request.Rechazo is null && original.SubidoPorQuienLee)
+        if (request.EsValidacion && original.SubidoPorQuienLee)
             return Result.Fallo<Guid>(EvidenciaInboundErrores.ValidaLoQueSubio);
 
         // La evidencia copia las fechas del original: solo se registran si son las que vio quien da el veredicto.
         if (!request.FechasVistas!.CoincidenCon(original.FechaEmision, original.FechaVencimiento))
             return Result.Fallo<Guid>(ConcurrenciaOptimista.Conflicto("el Documento original"));
-        if (request.Rechazo is null && original.FechaEmision > DiaDeNegocio.Hoy(reloj))
+        if (request.EsValidacion && original.FechaEmision > DiaDeNegocio.Hoy(reloj))
             return Result.Fallo<Guid>(EvidenciaInboundErrores.EmisionFutura);
 
         // La conclusión de aptitud es de un Trabajador: un Documento de Empresa no la admite, y no es un problema de su
@@ -264,7 +278,9 @@ public class RegistrarEvidenciaInboundCommandHandler(
                 ? EvidenciaInboundErrores.CertificadoSinTipoPropio : EvidenciaInboundErrores.CertificadoSinTipoDeOrigen);
 
         var soloConclusion = original.SoloConclusionAptitud;
-        if (soloConclusion != (request.Conclusion is not null))
+        if (request.Devolucion is not null && !soloConclusion)
+            return Result.Fallo<Guid>(EvidenciaInboundErrores.DevolucionSoloDeCertificado);
+        if (request.Devolucion is null && soloConclusion != (request.Conclusion is not null))
             return Result.Fallo<Guid>(soloConclusion ? EvidenciaInboundErrores.FaltaConclusion : EvidenciaInboundErrores.ConclusionSobra);
 
         // El tipo elegido tiene que admitir el sujeto del original: la lectura Inbound solo devuelve Documentos de un
@@ -338,6 +354,9 @@ public class RegistrarEvidenciaInboundCommandHandler(
         if (request.VeredictoId is { } idVeredicto
             && await veredictosContext.VeredictosInbound.AnyAsync(v => v.Id == idVeredicto && v.HuellaOriginalSha256 != huella, cancellationToken))
             return Result.Fallo<Guid>(VeredictoInboundErrores.OriginalCambiado);
+        // Lo devuelto no se copia: basta con haber comprobado que quien decide vio este archivo.
+        if (request.Devolucion is not null)
+            return await GuardarConOriginalVigenteAsync(null, archivo.ArchivoUrl);
         string copia;
         using (var flujo = new MemoryStream(contenido, writable: false))
             copia = await almacen.GuardarAsync(flujo, Path.GetFileName(archivo.ArchivoUrl!), cancellationToken);
@@ -358,7 +377,7 @@ public class RegistrarEvidenciaInboundCommandHandler(
         }
 
         Task<Result<Guid>> GuardarConOriginalVigenteAsync(
-            EvidenciaInbound.ArchivoCopiado archivoCopiado, string? referenciaArchivoAutorizado) =>
+            EvidenciaInbound.ArchivoCopiado? archivoCopiado, string? referenciaArchivoAutorizado) =>
             serializacionFechas.EjecutarAsync<Result<Guid>>(request.ContratoAccesoId, request.DocumentoOrigenId, referenciaArchivoAutorizado,
                 async ct => await LecturaInboundAutoridad.PuedeLeerAsync(request.ContratoAccesoId, contratosContext, alcanceDatos, currentUser, ct)
                     ? null : Result.Fallo<Guid>(EvidenciaInboundErrores.NoEncontrada),
@@ -388,7 +407,7 @@ public class RegistrarEvidenciaInboundCommandHandler(
                         veredicto = await veredictos.ObtenerBloqueadoAsync(veredictoId, ct);
                         if (veredicto is null || VeredictoNoAplicable(veredicto, request, tenantContratista) is not null)
                             return Result.Fallo<Guid>(VeredictoInboundErrores.NoAplicable);
-                        if (veredicto.HuellaOriginalSha256 != archivoCopiado.HuellaSha256)
+                        if (veredicto.HuellaOriginalSha256 != archivoCopiado?.HuellaSha256)
                             return Result.Fallo<Guid>(VeredictoInboundErrores.OriginalCambiado);
                     }
 
@@ -398,7 +417,10 @@ public class RegistrarEvidenciaInboundCommandHandler(
                     // Un solo instante para el alta, el rechazo inicial y la materialización: dos lecturas del reloj podrían
                     // quedar invertidas (ajuste del reloj de pared) y el rechazo no admite un instante anterior a la validación.
                     var ahora = reloj.GetUtcNow().UtcDateTime;
-                    var evidencia = EvidenciaInbound.Registrar(
+                    var evidencia = request.Devolucion is { } motivo
+                        ? EvidenciaInbound.DevolverCertificado(procedencia, request.TipoDocumentoId, sujeto, bloqueado.FechaEmision,
+                            bloqueado.FechaVencimiento, motivo, autor, ahora, listado.SubidoUtc, vigente.Corte)
+                        : EvidenciaInbound.Registrar(
                         procedencia, request.TipoDocumentoId, sujeto, bloqueado.FechaEmision, bloqueado.FechaVencimiento,
                         soloConclusion, request.Conclusion, archivoCopiado, autor, ahora,
                         listado.SubidoUtc, vigente.Corte, veredictoPrevio: veredicto);
@@ -464,6 +486,9 @@ public class RegistrarEvidenciaInboundCommandHandler(
 
 public static class EvidenciaInboundErrores
 {
+    public static readonly Error DevolucionSoloDeCertificado = Error.Crear(
+        "EvidenciaInbound.DevolucionSoloDeCertificado", "Solo se devuelve así un certificado de aptitud.");
+
     public static readonly Error EmisionFutura = Error.Crear(
         "EvidenciaInbound.EmisionFutura", "La fecha de emisión no puede ser futura.");
 

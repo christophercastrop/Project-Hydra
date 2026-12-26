@@ -124,38 +124,13 @@ public class EvidenciaInbound : EntidadBase, IPropiedadesSensiblesAuditoria
         VeredictoInbound? veredictoPrevio = null,
         Guid? evidenciaAnteriorId = null)
     {
-        if (corteRevalidacionEnUtc is { } corte && !(subidoEnUtc > corte))
-            throw new ArgumentException("La revalidación exige una subida posterior al corte.", nameof(subidoEnUtc));
-
-        ArgumentNullException.ThrowIfNull(procedencia);
-        ArgumentNullException.ThrowIfNull(sujeto);
-        ExigirId(procedencia.ContratoAccesoId, "el contrato de acceso");
-        ExigirId(procedencia.TenantOrigenId, "el Tenant de la Empresa contratista");
-        ExigirId(procedencia.DocumentoOrigenId, "el Documento original");
-        ExigirId(procedencia.AutorizacionId, "la autorización de lectura");
-        ExigirId(tipoDocumentoId, "el tipo de documento");
-        ExigirId(validadaPorUsuarioId, "el usuario que valida");
-        if (sujeto.TrabajadorOrigenId is Guid trabajadorId)
-            ExigirId(trabajadorId, "el Trabajador de origen");
-        if (string.IsNullOrWhiteSpace(sujeto.Nombre))
-            throw new ArgumentException("La evidencia necesita el nombre de su sujeto.", nameof(sujeto));
-        if (sujeto.Nombre.Length > LongitudMaximaSujetoNombre)
-            throw new ArgumentException($"El nombre del sujeto no puede superar {LongitudMaximaSujetoNombre} caracteres.", nameof(sujeto));
-        if (sujeto.DocumentoIdentidad?.Length > LongitudMaximaDocumentoIdentidad)
-            throw new ArgumentException(
-                $"El documento de identidad no puede superar {LongitudMaximaDocumentoIdentidad} caracteres.", nameof(sujeto));
-        if (fechaVencimiento is not null && fechaVencimiento < fechaEmision)
-            throw new ArgumentException("El vencimiento no puede ser anterior a la emisión.", nameof(fechaVencimiento));
+        ExigirComun(procedencia, tipoDocumentoId, sujeto, fechaEmision, fechaVencimiento, validadaPorUsuarioId, subidoEnUtc, corteRevalidacionEnUtc);
 
         if (soloConclusionAptitud)
         {
             if (conclusion is null || !Enum.IsDefined(conclusion.Value))
                 throw new InvalidOperationException("Una evidencia de solo conclusión de aptitud lleva la conclusión transcrita.");
-            if (sujeto.TrabajadorOrigenId is null)
-                throw new InvalidOperationException("Una evidencia de solo conclusión de aptitud es de un Trabajador.");
-            if (string.IsNullOrWhiteSpace(sujeto.DocumentoIdentidad))
-                throw new InvalidOperationException(
-                    "Una evidencia de solo conclusión de aptitud lleva el documento de identidad del Trabajador.");
+            ExigirSujetoDelCertificado(sujeto);
         }
         else if (conclusion is not null)
         {
@@ -169,29 +144,13 @@ public class EvidenciaInbound : EntidadBase, IPropiedadesSensiblesAuditoria
         if (!EsHuellaSha256(archivo.HuellaSha256))
             throw new ArgumentException("La huella debe ser un SHA-256 en hexadecimal minúsculo.", nameof(archivo));
 
-        var evidencia = new EvidenciaInbound
-        {
-            ContratoAccesoId = procedencia.ContratoAccesoId,
-            TenantOrigenId = procedencia.TenantOrigenId,
-            DocumentoOrigenId = procedencia.DocumentoOrigenId,
-            EvidenciaAnteriorId = soloConclusionAptitud ? null : evidenciaAnteriorId,
-            AutorizacionId = procedencia.AutorizacionId,
-            TipoDocumentoId = tipoDocumentoId,
-            TrabajadorOrigenId = sujeto.TrabajadorOrigenId,
-            SujetoNombre = sujeto.Nombre.Trim(),
-            SujetoDocumentoIdentidad = string.IsNullOrWhiteSpace(sujeto.DocumentoIdentidad) ? null : sujeto.DocumentoIdentidad.Trim(),
-            FechaEmision = fechaEmision,
-            FechaVencimiento = fechaVencimiento,
-            SoloConclusionAptitud = soloConclusionAptitud,
-            ConclusionAptitud = conclusion,
-            ArchivoUrl = archivo.ArchivoUrl,
-            HuellaSha256 = archivo.HuellaSha256,
-            ValidadaPorUsuarioId = validadaPorUsuarioId,
-            ValidadaEnUtc = validadaEnUtc,
-            SubidoEnUtc = subidoEnUtc,
-            EsRevalidacionPorCorte = corteRevalidacionEnUtc.HasValue,
-            Estado = EstadoEvidenciaInbound.Aceptada,
-        };
+        var evidencia = Nueva(procedencia, tipoDocumentoId, sujeto, fechaEmision, fechaVencimiento, validadaPorUsuarioId, validadaEnUtc,
+            subidoEnUtc, corteRevalidacionEnUtc);
+        evidencia.EvidenciaAnteriorId = soloConclusionAptitud ? null : evidenciaAnteriorId;
+        evidencia.SoloConclusionAptitud = soloConclusionAptitud;
+        evidencia.ConclusionAptitud = conclusion;
+        evidencia.ArchivoUrl = archivo.ArchivoUrl;
+        evidencia.HuellaSha256 = archivo.HuellaSha256;
 
         if (veredictoPrevio is not null)
         {
@@ -208,6 +167,33 @@ public class EvidenciaInbound : EntidadBase, IPropiedadesSensiblesAuditoria
             veredictoPrevio.Materializar(evidencia.Id, validadaEnUtc);
         }
 
+        return evidencia;
+    }
+
+    /// <summary>
+    /// Devuelve un certificado de aptitud cuyas fechas no son las del documento. Nace rechazado, con un motivo fijo, y guarda
+    /// lo mínimo: ni la conclusión médica ni copia del archivo. No se puede volver a validar (<see cref="Validar"/>): la
+    /// Empresa contratista sube otro.
+    /// </summary>
+    public static EvidenciaInbound DevolverCertificado(
+        Procedencia procedencia, Guid tipoDocumentoId, Sujeto sujeto, DateOnly fechaEmision, DateOnly? fechaVencimiento,
+        MotivoDevolucionCertificado motivo, Guid usuarioId, DateTime momentoUtc,
+        DateTime? subidoEnUtc = null, DateTime? corteRevalidacionEnUtc = null)
+    {
+        var literal = motivo switch
+        {
+            MotivoDevolucionCertificado.FechaEmision => "La fecha de emisión no coincide con la del certificado.",
+            MotivoDevolucionCertificado.FechaVencimiento => "La fecha de vencimiento no coincide con la del certificado.",
+            MotivoDevolucionCertificado.AmbasFechas => "Las fechas de emisión y de vencimiento no coinciden con las del certificado.",
+            _ => throw new ArgumentException("El motivo de la devolución no es válido.", nameof(motivo)),
+        };
+        ExigirComun(procedencia, tipoDocumentoId, sujeto, fechaEmision, fechaVencimiento, usuarioId, subidoEnUtc, corteRevalidacionEnUtc);
+        ExigirSujetoDelCertificado(sujeto);
+
+        var evidencia = Nueva(procedencia, tipoDocumentoId, sujeto, fechaEmision, fechaVencimiento, usuarioId, momentoUtc,
+            subidoEnUtc, corteRevalidacionEnUtc);
+        evidencia.SoloConclusionAptitud = true;
+        evidencia.AplicarRechazo(CausaRechazoEvidenciaInbound.DatosErroneos, literal, usuarioId, momentoUtc);
         return evidencia;
     }
 
@@ -249,6 +235,8 @@ public class EvidenciaInbound : EntidadBase, IPropiedadesSensiblesAuditoria
         ExigirId(usuarioId, "el usuario que valida");
         if (Estado != EstadoEvidenciaInbound.Rechazada)
             throw new InvalidOperationException("Solo una evidencia rechazada se vuelve a validar.");
+        if (EsCertificadoDevuelto)
+            throw new InvalidOperationException("Un certificado devuelto no guarda su conclusión: no se vuelve a validar.");
         if (momentoUtc < RechazadaEnUtc)
             throw new ArgumentException("La nueva validación no puede ser anterior al rechazo.", nameof(momentoUtc));
 
@@ -257,8 +245,71 @@ public class EvidenciaInbound : EntidadBase, IPropiedadesSensiblesAuditoria
         ValidadaEnUtc = momentoUtc;
     }
 
+    /// <summary>Un certificado de aptitud devuelto por sus fechas: rechazado y sin conclusión.</summary>
+    public bool EsCertificadoDevuelto => SoloConclusionAptitud && ConclusionAptitud is null;
+
     public static bool EsHuellaSha256(string? huella) =>
         huella is { Length: LongitudHuellaSha256 } && huella.All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f');
+
+    // Lo que se exige a toda evidencia, también a un certificado que se devuelve.
+    private static void ExigirComun(
+        Procedencia procedencia, Guid tipoDocumentoId, Sujeto sujeto, DateOnly fechaEmision, DateOnly? fechaVencimiento,
+        Guid usuarioId, DateTime? subidoEnUtc, DateTime? corteRevalidacionEnUtc)
+    {
+        if (corteRevalidacionEnUtc is { } corte && !(subidoEnUtc > corte))
+            throw new ArgumentException("La revalidación exige una subida posterior al corte.", nameof(subidoEnUtc));
+
+        ArgumentNullException.ThrowIfNull(procedencia);
+        ArgumentNullException.ThrowIfNull(sujeto);
+        ExigirId(procedencia.ContratoAccesoId, "el contrato de acceso");
+        ExigirId(procedencia.TenantOrigenId, "el Tenant de la Empresa contratista");
+        ExigirId(procedencia.DocumentoOrigenId, "el Documento original");
+        ExigirId(procedencia.AutorizacionId, "la autorización de lectura");
+        ExigirId(tipoDocumentoId, "el tipo de documento");
+        ExigirId(usuarioId, "el usuario que decide");
+        if (sujeto.TrabajadorOrigenId is Guid trabajadorId)
+            ExigirId(trabajadorId, "el Trabajador de origen");
+        if (string.IsNullOrWhiteSpace(sujeto.Nombre))
+            throw new ArgumentException("La evidencia necesita el nombre de su sujeto.", nameof(sujeto));
+        if (sujeto.Nombre.Length > LongitudMaximaSujetoNombre)
+            throw new ArgumentException($"El nombre del sujeto no puede superar {LongitudMaximaSujetoNombre} caracteres.", nameof(sujeto));
+        if (sujeto.DocumentoIdentidad?.Length > LongitudMaximaDocumentoIdentidad)
+            throw new ArgumentException(
+                $"El documento de identidad no puede superar {LongitudMaximaDocumentoIdentidad} caracteres.", nameof(sujeto));
+        if (fechaVencimiento is not null && fechaVencimiento < fechaEmision)
+            throw new ArgumentException("El vencimiento no puede ser anterior a la emisión.", nameof(fechaVencimiento));
+    }
+
+    private static void ExigirSujetoDelCertificado(Sujeto sujeto)
+    {
+        if (sujeto.TrabajadorOrigenId is null)
+            throw new InvalidOperationException("Una evidencia de solo conclusión de aptitud es de un Trabajador.");
+        if (string.IsNullOrWhiteSpace(sujeto.DocumentoIdentidad))
+            throw new InvalidOperationException(
+                "Una evidencia de solo conclusión de aptitud lleva el documento de identidad del Trabajador.");
+    }
+
+    private static EvidenciaInbound Nueva(
+        Procedencia procedencia, Guid tipoDocumentoId, Sujeto sujeto, DateOnly fechaEmision, DateOnly? fechaVencimiento,
+        Guid usuarioId, DateTime momentoUtc, DateTime? subidoEnUtc, DateTime? corteRevalidacionEnUtc) =>
+        new()
+        {
+            ContratoAccesoId = procedencia.ContratoAccesoId,
+            TenantOrigenId = procedencia.TenantOrigenId,
+            DocumentoOrigenId = procedencia.DocumentoOrigenId,
+            AutorizacionId = procedencia.AutorizacionId,
+            TipoDocumentoId = tipoDocumentoId,
+            TrabajadorOrigenId = sujeto.TrabajadorOrigenId,
+            SujetoNombre = sujeto.Nombre.Trim(),
+            SujetoDocumentoIdentidad = string.IsNullOrWhiteSpace(sujeto.DocumentoIdentidad) ? null : sujeto.DocumentoIdentidad.Trim(),
+            FechaEmision = fechaEmision,
+            FechaVencimiento = fechaVencimiento,
+            ValidadaPorUsuarioId = usuarioId,
+            ValidadaEnUtc = momentoUtc,
+            SubidoEnUtc = subidoEnUtc,
+            EsRevalidacionPorCorte = corteRevalidacionEnUtc.HasValue,
+            Estado = EstadoEvidenciaInbound.Aceptada,
+        };
 
     private static void ExigirId(Guid id, string que)
     {

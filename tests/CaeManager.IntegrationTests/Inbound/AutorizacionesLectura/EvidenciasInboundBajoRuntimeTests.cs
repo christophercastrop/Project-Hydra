@@ -1815,6 +1815,39 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task El_CHECK_solo_admite_sin_conclusion_un_certificado_devuelto()
+    {
+        await using (var contexto = Contexto(_lector.Id, _usuarioLector))
+        {
+            var resultado = await CrearRegistro(contexto, contexto).Handle(
+                new(_contrato.Id, _aptitudMarcada, _tipoAptitudX, null, Vistas(_aptitudMarcada),
+                    HuellaVista: Convert.ToHexString(SHA256.HashData(ContenidoAptitud)).ToLowerInvariant(),
+                    Devolucion: MotivoDevolucionCertificado.AmbasFechas), CancellationToken.None);
+            resultado.EsExitoso.Should().BeTrue(resultado.EsExitoso ? null : resultado.Error.Codigo);
+        }
+
+        Guid devuelta;
+        await using (var lectura = Contexto(_lector.Id, _usuarioLector))
+        {
+            var fila = await lectura.EvidenciasInbound.SingleAsync();
+            devuelta = fila.Id;
+            (fila.Estado, fila.EsCertificadoDevuelto, fila.ArchivoUrl).Should().Be((EstadoEvidenciaInbound.Rechazada, true, (string?)null));
+        }
+
+        foreach (var (cambio, motivo) in new[]
+                 {
+                     ("\"Estado\" = 'Aceptada'", "aceptada sin conclusión"),
+                     ("\"ArchivoUrl\" = 'a.pdf', \"HuellaSha256\" = repeat('a', 64)", "devuelta con copia"),
+                 })
+        {
+            var error = await EjecutarComoPropietarioAsync($"UPDATE \"EvidenciasInbound\" SET {cambio} WHERE \"Id\" = '{devuelta}'");
+            error.Should().NotBeNull(motivo);
+            (error!.SqlState, error.ConstraintName).Should().Be(
+                (PostgresErrorCodes.CheckViolation, "CK_EvidenciasInbound_ArchivoSegunConclusion"), motivo);
+        }
+    }
+
+    [Fact]
     public async Task Durante_el_relevo_la_version_anterior_sigue_registrando_el_certificado_sin_copia()
     {
         // El INSERT de la versión desplegada: bajo runtime, con la conclusión y sin archivo ni huella.

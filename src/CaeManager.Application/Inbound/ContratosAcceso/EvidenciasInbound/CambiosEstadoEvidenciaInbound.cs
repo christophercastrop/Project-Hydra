@@ -97,7 +97,8 @@ public class ValidarEvidenciaInboundCommandHandler(
                 evidencia.ContratoAccesoId, contratosContext, alcanceDatos, currentUser, cancellationToken)
             || await currentUser.ObtenerUsuarioActualIdAsync() is not { } usuarioId)
             return Result.Fallo(EvidenciaInboundErrores.NoEncontrada);
-        if (evidencia.Estado != EstadoEvidenciaInbound.Rechazada)
+        // Un certificado devuelto no guarda su conclusión: la Empresa contratista tiene que subir otro.
+        if (evidencia.Estado != EstadoEvidenciaInbound.Rechazada || evidencia.EsCertificadoDevuelto)
             return Result.Fallo(EvidenciaInboundErrores.EstadoNoAdmite);
         if (!EvidenciaVisible.CoincideVersion(evidencia, request.VersionVista))
             return Result.Fallo(ConcurrenciaOptimista.Conflicto("el veredicto"));

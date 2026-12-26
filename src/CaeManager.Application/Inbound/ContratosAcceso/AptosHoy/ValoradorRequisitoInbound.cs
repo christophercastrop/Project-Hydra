@@ -803,8 +803,9 @@ internal static class ValoradorRequisitoInbound
     private static bool VigenteSinTolerancia(DateOnly? vencimiento, DateOnly hoy) =>
         vencimiento is not { } dia || hoy.DayNumber <= dia.DayNumber;
 
+    // Sin conclusión no se da por apto: solo la lleva vacía un certificado devuelto, que está rechazado y no acredita nada.
     private static readonly Expression<Func<EvidenciaInbound, bool>> NoAptoEnConsulta =
-        e => e.SoloConclusionAptitud && e.ConclusionAptitud == ConclusionAptitud.NoApto;
+        e => e.SoloConclusionAptitud && (e.ConclusionAptitud == null || e.ConclusionAptitud == ConclusionAptitud.NoApto);
     private static readonly Func<EvidenciaInbound, bool> NoAptoEnMemoria = NoAptoEnConsulta.Compile();
 
     public static bool EsNoApto(EvidenciaInbound evidencia) => NoAptoEnMemoria(evidencia);

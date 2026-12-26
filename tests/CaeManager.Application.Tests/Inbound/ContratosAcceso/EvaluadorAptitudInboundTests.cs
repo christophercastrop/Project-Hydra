@@ -153,6 +153,24 @@ public partial class EvaluadorAptitudInboundTests
         fila.FechaVencimiento.Should().BeNull("la fecha delataría la conclusión médica (art. 9 RGPD)");
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Un_certificado_devuelto_no_acredita_ni_retira_el_que_ya_valia(bool conValidoAnterior)
+    {
+        var pilar = Guid.NewGuid();
+        Dar(pilar, "Pilar Sanjuán Aznar", _formacion, new DateOnly(2026, 6, 1));
+        if (conValidoAnterior)
+            Dar(pilar, "Pilar Sanjuán Aznar", _aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto);
+        _evidencias.Add(EvidenciaInbound.DevolverCertificado(
+            new(_contrato.Id, _tenantContratista, Guid.NewGuid(), Guid.NewGuid()), _aptitud.Id, new(pilar, "Pilar Sanjuán Aznar", "12345678Z"),
+            new DateOnly(2026, 10, 1), null, MotivoDevolucionCertificado.FechaEmision, _usuario, Ahora.UtcDateTime));
+
+        var fila = (await Evaluar(pilar)).Trabajadores.Should().ContainSingle().Subject.Dto;
+
+        fila.Estado.Should().Be(conValidoAnterior ? EstadoAptitudInbound.Apto : EstadoAptitudInbound.NoApto);
+    }
+
     [Fact]
     public async Task Con_filtro_un_requisito_de_Empresa_acreditado_sigue_contando_igual_que_en_la_lista_completa()
     {

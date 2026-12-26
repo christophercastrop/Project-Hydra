@@ -47,6 +47,59 @@ public class EvidenciaInboundTests
         NoMedica().EsRevalidacionPorCorte.Should().BeFalse();
     }
 
+    [Theory]
+    [InlineData(MotivoDevolucionCertificado.FechaEmision, "La fecha de emisión no coincide con la del certificado.")]
+    [InlineData(MotivoDevolucionCertificado.FechaVencimiento, "La fecha de vencimiento no coincide con la del certificado.")]
+    [InlineData(MotivoDevolucionCertificado.AmbasFechas, "Las fechas de emisión y de vencimiento no coinciden con las del certificado.")]
+    public void Un_certificado_devuelto_nace_rechazado_con_motivo_fijo_y_sin_conclusion_ni_archivo(MotivoDevolucionCertificado motivo, string literal)
+    {
+        var devuelto = Devuelto(motivo);
+
+        (devuelto.Estado, devuelto.CausaRechazo, devuelto.MotivoRechazo)
+            .Should().Be((EstadoEvidenciaInbound.Rechazada, CausaRechazoEvidenciaInbound.DatosErroneos, literal));
+        (devuelto.SoloConclusionAptitud, devuelto.ConclusionAptitud, devuelto.ArchivoUrl, devuelto.HuellaSha256)
+            .Should().Be((true, (ConclusionAptitud?)null, (string?)null, (string?)null));
+        devuelto.EsCertificadoDevuelto.Should().BeTrue();
+        devuelto.RechazadaPorUsuarioId.Should().Be(devuelto.ValidadaPorUsuarioId);
+
+        var volverAValidar = () => devuelto.Validar(Guid.NewGuid(), DateTime.UtcNow.AddMinutes(1));
+        volverAValidar.Should().Throw<InvalidOperationException>().WithMessage("*no guarda su conclusión*");
+        devuelto.Estado.Should().Be(EstadoEvidenciaInbound.Rechazada);
+    }
+
+    [Fact]
+    public void Solo_es_certificado_devuelto_el_que_no_tiene_conclusion()
+    {
+        var rechazado = Medica();
+        rechazado.Rechazar(CausaRechazoEvidenciaInbound.Ilegible, "No se lee.", Guid.NewGuid(), DateTime.UtcNow.AddMinutes(1));
+
+        rechazado.EsCertificadoDevuelto.Should().BeFalse();
+        NoMedica().EsCertificadoDevuelto.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(false, "12345678Z")]
+    [InlineData(true, null)]
+    public void Devolver_un_certificado_exige_un_Trabajador_con_documento_de_identidad(bool conTrabajador, string? documento)
+    {
+        var devolver = () => Devuelto(sujeto: new(conTrabajador ? Guid.NewGuid() : null, "Ana Pérez", documento));
+
+        devolver.Should().Throw<InvalidOperationException>();
+    }
+
+    [Fact]
+    public void Devolver_un_certificado_exige_un_motivo_de_la_lista()
+    {
+        var devolver = () => Devuelto((MotivoDevolucionCertificado)99);
+
+        devolver.Should().Throw<ArgumentException>().WithParameterName("motivo");
+    }
+
+    private static EvidenciaInbound Devuelto(
+        MotivoDevolucionCertificado motivo = MotivoDevolucionCertificado.AmbasFechas, EvidenciaInbound.Sujeto? sujeto = null) =>
+        EvidenciaInbound.DevolverCertificado(
+            Procedencia, Guid.NewGuid(), sujeto ?? Trabajador, Emision, Emision.AddYears(1), motivo, Guid.NewGuid(), DateTime.UtcNow);
+
     private static EvidenciaInbound NoMedica(EvidenciaInbound.Sujeto? sujeto = null) =>
         EvidenciaInbound.Registrar(
             Procedencia, Guid.NewGuid(), sujeto ?? Trabajador, Emision, Emision.AddYears(1), soloConclusionAptitud: false,

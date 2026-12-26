@@ -14,10 +14,12 @@ public class EvidenciaInboundConfiguration : IEntityTypeConfiguration<EvidenciaI
         {
             // Una evidencia de aptitud lleva siempre la conclusión, y archivo y huella juntos o ninguno de los dos: las
             // anteriores al 2026-12-19, y las que escriba la versión anterior durante un relevo, no tienen copia. La copia de
-            // las nuevas la exige EvidenciaInbound.Registrar. Cualquier otra lleva archivo y huella y ninguna conclusión.
+            // las nuevas la exige EvidenciaInbound.Registrar. Solo un certificado devuelto (rechazado) va sin conclusión, y
+            // entonces tampoco lleva archivo. Cualquier otra lleva archivo y huella y ninguna conclusión.
             t.HasCheckConstraint(
                 "CK_EvidenciasInbound_ArchivoSegunConclusion",
-                "(\"SoloConclusionAptitud\" AND (\"ArchivoUrl\" IS NULL) = (\"HuellaSha256\" IS NULL) AND \"ConclusionAptitud\" IS NOT NULL) " +
+                "(\"SoloConclusionAptitud\" AND (\"ArchivoUrl\" IS NULL) = (\"HuellaSha256\" IS NULL) " +
+                "AND (\"ConclusionAptitud\" IS NOT NULL OR (\"Estado\" = 'Rechazada' AND \"ArchivoUrl\" IS NULL))) " +
                 "OR (NOT \"SoloConclusionAptitud\" AND \"ArchivoUrl\" IS NOT NULL AND \"HuellaSha256\" IS NOT NULL AND \"ConclusionAptitud\" IS NULL)");
             // La evidencia médica es de un Trabajador con su documento de identidad, y su conclusión es una de las tres
             // del certificado de aptitud. Repite EvidenciaInbound.Registrar y el enum ConclusionAptitud.
