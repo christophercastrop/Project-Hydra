@@ -1117,6 +1117,80 @@ public partial class VisitasGen2Tests : BunitContext
         Services.GetRequiredService<ToastService>().Mensajes.Should().Contain(m => m.Mensaje.Contains("cambió"));
     }
 
+    [Fact]
+    public async Task La_comprobacion_previa_distingue_si_el_Documento_por_vencer_cubre_el_ultimo_dia()
+    {
+        var visita = Visita("Centro Norte") with { TotalTrabajadores = 2, TrabajadoresListos = 1 };
+        var mediator = new MediatorVisitas
+        {
+            Documentacion = new DocumentacionVisitaDto(Guid.NewGuid(), new(EstadoDocumento.Vigente, []),
+            [
+                Asistente("Ana", visita.FechaFin, CoberturaDeVisita.Cubierto),
+                Asistente("Rosa", visita.FechaFin.AddDays(-1), CoberturaDeVisita.VenceAntes)
+            ])
+        };
+        mediator.Visitas.Add(visita);
+        var cut = Renderizar(mediator);
+
+        await BotonVistaRapida(cut, "Centro Norte").ClickAsync(new MouseEventArgs());
+        await IrAPestanaAsync(cut, "Documentación");
+
+        cut.Find(".visitas-detalle-resumen").TextContent.Should().Be("1 de 2 trabajadores tiene documentación pendiente para este centro.");
+
+        static TrabajadorDocumentacionDto Asistente(string nombre, DateOnly vence, CoberturaDeVisita cobertura)
+        {
+            var id = Guid.NewGuid();
+            var documento = new DocumentoVisitaItemDto(Guid.NewGuid(), id, Guid.NewGuid(), "Formación", EstadoDocumento.Urgente,
+                vence, null, cobertura, cobertura == CoberturaDeVisita.VenceAntes ? vence : null);
+            return new(id, nombre, "Empresa Demo", new(EstadoDocumento.Urgente, [documento]));
+        }
+    }
+
+    /// <summary>El Documento está vigente en general y el Centro deja de aceptarlo antes: la fila, el desplegable y el panel dicen cuál es.</summary>
+    [Fact]
+    public async Task Un_Documento_vigente_que_no_llega_al_ultimo_dia_segun_el_Centro_se_ve_en_la_fila_y_en_el_panel()
+    {
+        var visita = Visita("Centro Norte") with
+        {
+            DocumentacionCompleta = true,
+            PeorEstadoDocumental = EstadoDocumento.Vigente,
+            TotalTrabajadores = 2,
+            TrabajadoresListos = 1,
+            AlgunoNoLlegaAlFinal = true
+        };
+        var fecha = visita.FechaFin.AddDays(-1);
+        var (ana, rosa) = (Guid.NewGuid(), Guid.NewGuid());
+        var mediator = new MediatorVisitas
+        {
+            Documentacion = new DocumentacionVisitaDto(Guid.NewGuid(), new(EstadoDocumento.Vigente, []),
+            [
+                new(ana, "Ana", "Empresa Demo", new(EstadoDocumento.Vigente, [])),
+                new(rosa, "Rosa", "Empresa Demo", new(EstadoDocumento.Vigente,
+                    [new(Guid.NewGuid(), rosa, Guid.NewGuid(), "Aptitud médica", EstadoDocumento.Vigente, visita.FechaFin.AddDays(90), null,
+                        CoberturaDeVisita.VenceAntes, fecha)]))
+            ])
+        };
+        mediator.Visitas.Add(visita);
+        var cut = Renderizar(mediator);
+
+        Fila(cut, "Centro Norte").QuerySelector(".col-estado-visitas")!.TextContent.Should().Contain("Por vencer").And.NotContain("Sin incidencias");
+        Fila(cut, "Centro Norte").InnerHtml.Should().NotContain("Documentos vigentes", "no se puede enviar todavía como si estuviera completo");
+        await Fila(cut, "Centro Norte").QuerySelector(".visitas-expandir")!.ClickAsync(new MouseEventArgs());
+        cut.Find(".visitas-fila-desplegada").TextContent.Should().Contain("Aptitud médica");
+        cut.FindAll(".visitas-fila-desplegada [data-accion=gestionar]").Should().ContainSingle("solo Rosa tiene algo que gestionar");
+
+        await BotonVistaRapida(cut, "Centro Norte").ClickAsync(new MouseEventArgs());
+        await IrAPestanaAsync(cut, "Documentación");
+
+        var secciones = cut.FindAll(".seccion-colapsable-cabecera").Where(s => s.TextContent.Contains("Empresa Demo")).ToList();
+        secciones.Should().HaveCount(2);
+        secciones[0].TextContent.Should().Contain("Rosa", "primero quien no está listo").And.Contain("Por vencer").And.NotContain("Vigente");
+        secciones[1].TextContent.Should().Contain("Ana").And.Contain("Vigente");
+
+        await secciones[0].ClickAsync(new MouseEventArgs());
+        cut.Find(".seccion-colapsable-contenido").TextContent.Should().Contain($"Plazo de este centro: {fecha:dd/MM/yyyy}");
+    }
+
     /// <summary>La fila cuenta al Trabajador eliminado en el total y no como listo; el resumen del panel, también.</summary>
     [Fact]
     public async Task La_comprobacion_previa_cuenta_al_Trabajador_eliminado_como_pendiente()
