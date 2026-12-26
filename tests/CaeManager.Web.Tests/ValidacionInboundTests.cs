@@ -1147,28 +1147,6 @@ public partial class ValidacionInboundTests : BunitContext
         Services.GetRequiredService<Microsoft.AspNetCore.Components.NavigationManager>().Uri.Should().EndWith(IdC.ToString());
     }
 
-    [Theory]
-    [InlineData(300, "Deshacer (9 s)")]
-    [InlineData(3000, "Deshacer (7 s)")]
-    [InlineData(3500, "Deshacer (6 s)")]
-    public async Task La_cuenta_de_Deshacer_descuenta_lo_que_tardo_en_volver_el_registro(int tardanzaMs, string boton)
-    {
-        _servicio.Cola = RespuestaValidacion<ColaValidacion>.Correcta(Cola(
-            Fila(IdA, "Formación", "Ana", "Montajes", ResultadoLectura.Correcto)));
-        _servicio.Documento = RespuestaValidacion<DocumentoAValidar>.Correcta(Documento(IdA));
-        _servicio.Pendiente = new TaskCompletionSource<RespuestaValidacion<VeredictoRegistrado>>();
-        var cut = RenderDetalle(IdA);
-        var envio = Pulsar(cut, "Validar documento");
-        await cut.WaitForAssertionAsync(() => _servicio.Llamadas.Should().Contain("validar False"));
-
-        _reloj.Avanzar(TimeSpan.FromMilliseconds(tardanzaMs));
-        _servicio.Pendiente.SetResult(RespuestaValidacion<VeredictoRegistrado>.Correcta(new VeredictoRegistrado(Guid.NewGuid(), VeredictoValidacion.Validado)));
-        await envio;
-
-        await cut.WaitForAssertionAsync(() => cut.Markup.Should().Contain(boton,
-            "el servidor cuenta sus 10 s desde que registra, no desde que la pantalla recibe la respuesta"));
-    }
-
     [Fact]
     public async Task Un_veredicto_que_vuelve_estando_ya_en_otro_documento_no_toca_el_estado_de_ese_otro()
     {

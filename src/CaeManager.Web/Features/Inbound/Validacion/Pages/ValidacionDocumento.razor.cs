@@ -107,7 +107,6 @@ public partial class ValidacionDocumento : IDisposable
     private VeredictoRegistrado? _veredicto;
     private Guid _veredictoDocumentoId;
     private string _textoVeredicto = string.Empty;
-    private int _segundosDeshacer;
     private string _nombreVeredicto = string.Empty;
 
     private int _pagina;
@@ -885,9 +884,6 @@ public partial class ValidacionDocumento : IDisposable
         try
         {
             _lectura?.Cancel();
-            // El plazo lo cuenta el servidor desde que registra, que es posterior a este envío: la cuenta atrás arranca aquí
-            // para no ofrecer «Deshacer» cuando ya se rechazaría.
-            var enviado = Reloj.GetUtcNow();
             var respuesta = await enviar();
             if (!respuesta.Disponible)
             {
@@ -912,10 +908,6 @@ public partial class ValidacionDocumento : IDisposable
             if (registrado.Deshacible)
             {
                 _veredicto = registrado;
-                _segundosDeshacer = Math.Max(0,
-                    (int)Math.Floor((VeredictoInbound.VentanaDeshacer - (Reloj.GetUtcNow() - enviado)).TotalSeconds));
-                // Sin margen para deshacer el aviso se cierra al nacer: el resultado se dice aparte.
-                if (_segundosDeshacer == 0) Toast.Mostrar(texto);
                 _textoVeredicto = texto;
                 _veredictoDocumentoId = documentoId;
                 _nombreVeredicto = nombre;
