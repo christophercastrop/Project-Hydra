@@ -927,8 +927,7 @@ public partial class EvaluadorAptitudInboundTests
     public async Task Cada_Trabajador_se_evalua_con_los_certificados_de_su_Empresa_contratista(
         ConclusionAptitud enLaPrimera, EstadoAptitudInbound esperadoEnLaPrimera)
     {
-        // Decisión de Chris del 2026-12-26. Dar pone el mismo documento de identidad a todos: es la misma persona, dada de alta
-        // por dos Empresas contratistas con Tenant propio.
+        // Decisión del 2026-12-26. Dar pone el mismo documento de identidad a todos.
         var enUna = Guid.NewGuid();
         Dar(enUna, "Pilar Sanjuán Aznar", _formacion, new DateOnly(2026, 6, 1));
         Dar(enUna, "Pilar Sanjuán Aznar", _aptitud, new DateOnly(2026, 10, 1), enLaPrimera);
