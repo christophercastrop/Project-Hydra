@@ -715,7 +715,7 @@ public class InboundVolumenRendimientoBajoRuntimeTests(InboundVolumenFixture fix
         {
             var contrato = await db.ContratosAcceso.Where(c => c.CentroId == mayor).Select(c => c.Id).FirstAsync();
             deOtros.Clear();
-            await ValoradorRequisitoInbound.NoAptosAceptadosAsync(db, [contrato], [], null, CancellationToken.None);
+            await ValoradorRequisitoInbound.ConclusionesAceptadasAsync(db, db, [contrato], [], null, CancellationToken.None);
         }
 
         LeenLasEvidenciasSoloConLoQueValoran(deOtros);
