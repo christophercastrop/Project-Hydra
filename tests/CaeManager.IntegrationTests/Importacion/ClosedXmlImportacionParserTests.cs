@@ -1,4 +1,5 @@
 using System.Text;
+using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
 using CaeManager.Infrastructure.Importacion;
 using ClosedXML.Excel;
@@ -206,6 +207,28 @@ public class ClosedXmlImportacionParserTests
         plan.Advertencias.Should().NotContain(a => a.Descripcion.Contains(TipoDocumentoConocido));
         plan.Advertencias.Should().NotContain(a => a.Motivo.Contains("se omitió"));
         plan.Documentos.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(AmbitoAplicacion.Trabajador, true)]
+    [InlineData(AmbitoAplicacion.Empresa, false)]
+    public async Task La_plantilla_CAE_completa_solo_propone_documentos_de_tipos_activos_de_trabajador(
+        AmbitoAplicacion ambito, bool archivar)
+    {
+        using var libro = NuevoLibroBase();
+        var hoja = libro.Worksheets.Worksheet("Empleados");
+        EscribirTrabajadorValido(hoja, fila: 4);
+        hoja.Cell(4, 7).Value = new DateTime(2025, 1, 1);
+        var tipos = new TiposDocumentoQueryContextFalso();
+        var tipo = new TipoDocumento(TipoDocumentoConocido, null, false, 1, ambito);
+        if (archivar) tipo.Archivar(null);
+        tipos.ListaTiposDocumento.Add(tipo);
+
+        var plan = await AnalizarAsync(libro, new EmpresasQueryContextFalso(), tipos);
+
+        plan.Documentos.Should().BeEmpty();
+        plan.Omitidos.Should().ContainSingle(o => o.Hoja == "Empleados" && o.Fila == 4 && o.Descripcion.Contains(TipoDocumentoConocido));
+        plan.Trabajadores.Should().ContainSingle();
     }
 
     /// <summary>

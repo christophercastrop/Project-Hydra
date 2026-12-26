@@ -1390,6 +1390,84 @@ public partial class ImportarClientesGen2Tests : BunitContext
             .Which.Should().BeEquivalentTo(new RegistrarHistorialImportacionCommand("Combinada", "combinada.xlsx", true, 1, 0, 0, null));
     }
 
+    private static async Task ConfirmarEnElDialogoAsync(IRenderedComponent<PaginaImportacion> cut)
+    {
+        await MarcarRevisado(cut);
+        await Pulsar(cut, "Importar ahora");
+        await BotonDelDialogo(cut, "Sí, importar").ClickAsync(new MouseEventArgs());
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task El_informe_conserva_el_exito_y_avisa_si_el_historial_no_se_registra(bool combinada, bool excepcion)
+    {
+        var escenario = new Escenario();
+        escenario.Plan<AnalizarPlantillaClientesQuery>("A", [Fila("Empresa A")]);
+        escenario.PlanCombinado("A", [new ClienteImportadoDto("Empresa A", "B12345674", false, YaExiste: false)]);
+        escenario.Interceptar = p => p is RegistrarHistorialImportacionCommand { Exitosa: true }
+            ? excepcion
+                ? Task.FromException<object?>(new InvalidOperationException())
+                : Task.FromResult<object?>(Result.Fallo(Error.Crear("Historial.Prueba", "Historial no disponible.")))
+            : null;
+        var (cut, mediador) = Renderizar(escenario, combinada ? "importacion?plantilla=combinada" : "importacion?plantilla=clientes");
+        await Pulsar(cut, combinada ? "Continuar con Combinada" : "Continuar con Plantilla de Clientes");
+        await Subir(cut, "a.xlsx", "A");
+        await Pulsar(cut, "Ver plan de importación");
+        await Pulsar(cut, "Continuar a confirmar");
+        await ConfirmarEnElDialogoAsync(cut);
+
+        mediador.Enviados.OfType<RegistrarHistorialImportacionCommand>().Should().ContainSingle().Which.Exitosa.Should().BeTrue();
+        TituloDeLaSeccion(cut).Should().Be("Reporte");
+        Metrica(cut, combinada ? "Creados" : "Omitidos").Should().Be("1");
+        Texto(cut.Find(".tarjeta-reporte-importacion [role=status]")).Should().Contain("historial");
+        cut.FindAll(".nota-reporte-importacion").Should().BeEmpty();
+        cut.FindComponent<AvisoCambiosSinGuardar>().Instance.HayCambios().Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Al_cambiar_de_plantilla_el_informe_muestra_solo_las_cifras_de_la_ultima_importacion()
+    {
+        var escenario = new Escenario();
+        escenario.Plan<AnalizarPlantillaClientesQuery>("A", [Fila("Empresa A")]);
+        escenario.PlanCombinado("B", [new ClienteImportadoDto("Empresa B", "B12345674", false, YaExiste: false)]);
+        var (cut, _) = Renderizar(escenario);
+        await LlevarAConfirmarAsync(cut, "a.xlsx", "A");
+        await ConfirmarEnElDialogoAsync(cut);
+        Metrica(cut, "Omitidos").Should().Be("1");
+
+        await PasoDelIndicador(cut, "Elegir plantilla").ClickAsync(new MouseEventArgs());
+        await OpcionPlantilla(cut, "combinada").ClickAsync(new MouseEventArgs());
+        await Pulsar(cut, "Continuar con Combinada");
+        await Subir(cut, "b.xlsx", "B");
+        await Pulsar(cut, "Ver plan de importación");
+        await Pulsar(cut, "Continuar a confirmar");
+        await ConfirmarEnElDialogoAsync(cut);
+
+        Metrica(cut, "Creados").Should().Be("1");
+        Metrica(cut, "Omitidos").Should().Be("0");
+        Metrica(cut, "Actualizados").Should().Be("0");
+        Texto(cut.Find(".nota-reporte-importacion")).Should().Contain("historial");
+    }
+
+    [Fact]
+    public async Task Otro_archivo_de_la_misma_plantilla_vuelve_a_contar_como_pendiente_de_importar()
+    {
+        var escenario = new Escenario();
+        escenario.Plan<AnalizarPlantillaClientesQuery>("A", [Fila("Empresa A")]);
+        escenario.Plan<AnalizarPlantillaClientesQuery>("B", [Fila("Empresa B")]);
+        var (cut, _) = Renderizar(escenario);
+        await LlevarAConfirmarAsync(cut, "a.xlsx", "A");
+        await ConfirmarEnElDialogoAsync(cut);
+
+        await PasoDelIndicador(cut, "Analizar").ClickAsync(new MouseEventArgs());
+        await Subir(cut, "b.xlsx", "B");
+
+        cut.FindComponent<AvisoCambiosSinGuardar>().Instance.HayCambios().Should().BeTrue();
+    }
+
     // ---------------------------------------------------------------- plantilla Documentos
 
     private const string UrlImportarDocumentos = "importacion?plantilla=documentos&flujo=documentos";

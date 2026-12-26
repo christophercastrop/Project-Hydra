@@ -1,3 +1,4 @@
+using CaeManager.Application.Common;
 using CaeManager.Application.Importacion;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Empresas;
@@ -56,6 +57,223 @@ public class EjecutarImportacionCombinadaNombresAmbiguosTests
     }
 
     private const string ClienteDescartado = "Cliente Unico S.A";
+
+    /// <summary>
+    /// El archivo llama «Empresa B» a un CIF que no es el de «Empresa B». La fila de Clientes se omite y las que citan ese
+    /// nombre también, sea el CIF de otro Cliente, de nadie o de una fila que el análisis ya había omitido.
+    /// </summary>
+    [Theory]
+    [InlineData(CifUno, false, true)]
+    [InlineData(CifUno, true, true)]
+    [InlineData("A58818501", false, true)]
+    [InlineData("A58818501", false, false)]
+    [InlineData("A58818501", true, true)]
+    public async Task Un_nombre_con_el_CIF_de_otro_no_cierra_Relaciones_ni_crea_Centros(string cif, bool omitidaAlAnalizar, bool reemplazar)
+    {
+        var escenario = new EscenarioImportacionCombinada();
+        var porCif = Cliente("Empresa A", CifUno);
+        var porNombre = Cliente("Empresa B", CifDos);
+        var propia = new Empresa(EmpresaProveedora);
+        escenario.EmpresaRepositorio.Empresas.AddRange([propia, porCif, porNombre]);
+        escenario.RelacionesExistentes.Add(RelacionEmpresarial.Crear(propia.Id, porCif.Id, DateTime.UtcNow));
+        escenario.Relaciones.Permitir = true;
+        var plan = EscenarioImportacionCombinada.Plan(
+            clientes: omitidaAlAnalizar ? [] : [new ClienteImportadoDto(porNombre.RazonSocial, cif, false, YaExiste: cif == CifUno, Fila: 2)],
+            empresas: [new EmpresaCombinadaImportadaDto(EmpresaProveedora, [porNombre.RazonSocial], YaExiste: true, Fila: 3)],
+            centros: [new CentroImportadoDto("Centro A", porNombre.RazonSocial, EmpresaProveedora, null, null, null, null, YaExiste: false, Fila: 4)],
+            clientesOmitidos: omitidaAlAnalizar ? [new ClienteOmitidoDto(porNombre.RazonSocial, cif)] : null);
+
+        var resultado = await escenario.EjecutarAsync(plan, reemplazar);
+
+        escenario.Relaciones.Cerradas.Should().BeEmpty();
+        escenario.Relaciones.Agregadas.Should().BeEmpty();
+        escenario.CentroRepositorio.Centros.Should().BeEmpty();
+        resultado.Omitidos.Where(o => o.Hoja != "Clientes").Select(o => (o.Hoja, o.Fila)).Should().Equal(("Empresas", 3), ("Centros", 4));
+        resultado.Omitidos.Where(o => o.Hoja != "Clientes").Should().OnlyContain(o => o.Motivo == MotivosDeOmision.ClienteConOtroCif(porNombre.RazonSocial));
+        resultado.Omitidos.Count(o => o.Hoja == "Clientes").Should().Be(omitidaAlAnalizar ? 0 : 1);
+    }
+
+    /// <summary>
+    /// Lo mismo con el nombre citado como Empresa, sea un Cliente o una Subcontrata, con autoridad total o acotada y aunque
+    /// solo cambien las mayúsculas: no se escribe en la Empresa que lleva ese nombre con otro CIF.
+    /// </summary>
+    [Theory]
+    [InlineData(false, false, false, false)]
+    [InlineData(false, false, false, true)]
+    [InlineData(false, false, true, false)]
+    [InlineData(false, false, true, true)]
+    [InlineData(false, true, false, false)]
+    [InlineData(false, true, false, true)]
+    [InlineData(false, true, true, false)]
+    [InlineData(false, true, true, true)]
+    [InlineData(true, false, false, false)]
+    [InlineData(true, false, false, true)]
+    [InlineData(true, false, true, false)]
+    [InlineData(true, false, true, true)]
+    [InlineData(true, true, false, false)]
+    [InlineData(true, true, false, true)]
+    [InlineData(true, true, true, false)]
+    [InlineData(true, true, true, true)]
+    public async Task Un_nombre_citado_como_Empresa_con_el_CIF_de_otra_no_escribe_en_ella(
+        bool subcontrata, bool acotada, bool enMayusculas, bool omitidaAlAnalizar)
+    {
+        var escenario = new EscenarioImportacionCombinada();
+        var otra = Cliente("Empresa A", CifUno);
+        var citada = subcontrata ? Empresa.CrearComoSubcontrata("Empresa B", CifDos, nivelServicio: "Estándar") : Cliente("Empresa B", CifDos);
+        var cliente = Cliente(ClienteUnico, "A58818501");
+        escenario.EmpresaRepositorio.Empresas.AddRange([otra, citada, cliente]);
+        escenario.Relaciones.Permitir = true;
+        var nombre = enMayusculas ? "EMPRESA B" : "Empresa B";
+        var plan = EscenarioImportacionCombinada.Plan(
+            clientes: omitidaAlAnalizar ? [] : [new ClienteImportadoDto(nombre, CifUno, false, YaExiste: true, Fila: 2)],
+            empresas: [new EmpresaCombinadaImportadaDto(nombre, [ClienteUnico], YaExiste: true, Fila: 3)],
+            centros: [new CentroImportadoDto("Centro A", ClienteUnico, nombre, null, null, null, null, YaExiste: false, Fila: 4)],
+            trabajadores: [new TrabajadorImportadoDto(nombre, "Ana", "Prueba", "12345678Z", null, null, YaExiste: false, Fila: 5)],
+            clientesOmitidos: omitidaAlAnalizar ? [new ClienteOmitidoDto(nombre, CifUno)] : null);
+        var alcance = acotada
+            ? new CaeManager.Application.Tests.Clientes.AlcanceDatosServiceFalso(
+                tieneAccesoTotal: false, clienteIdsVisibles: [otra.Id, citada.Id, cliente.Id], empresaIdsParaGestion: [otra.Id, citada.Id, cliente.Id],
+                centroIdsParaGestion: [], trabajadorIdsVisibles: [])
+            : null;
+
+        // Con Reemplazar y solo otras mayúsculas, la fila renombraría a «Empresa A» y el nombre ya sería ambiguo por sí mismo.
+        var resultado = await escenario.EjecutarAsync(
+            plan, reemplazar: !enMayusculas, alcance, acotada ? AutoridadCargaMasiva.Acotada : AutoridadCargaMasiva.Total);
+
+        escenario.Relaciones.Agregadas.Should().BeEmpty();
+        escenario.CentroRepositorio.Centros.Should().BeEmpty();
+        (resultado.EmpresasActualizadas, resultado.EmpresasCreadas, resultado.TrabajadoresCreados).Should().Be((0, 0, 0));
+        var queCitan = resultado.Omitidos.Where(o => o.Hoja != "Clientes").ToList();
+        queCitan.Select(o => (o.Hoja, o.Fila)).Should().Equal(("Empresas", 3), ("Centros", 4), ("Trabajadores", 5));
+        queCitan.Should().OnlyContain(o => o.Motivo == MotivosDeOmision.EmpresaConOtroCif(nombre));
+    }
+
+    /// <summary>El Cliente citado no tiene CIF en el sistema y el que le da la fila omitida es de una Empresa dada de baja.</summary>
+    [Fact]
+    public async Task Una_fila_omitida_con_el_CIF_de_una_Empresa_de_baja_no_cierra_Relaciones_ni_crea_Centros()
+    {
+        var (escenario, _, _, citado) = ConUnaRelacionVigente();
+        citado.Actualizar(citado.RazonSocial, null);
+        var deBaja = Cliente("Empresa de baja", "A58818501");
+        deBaja.MarcarComoEliminado(Guid.NewGuid());
+        escenario.EmpresaRepositorio.Empresas.Add(deBaja);
+        var plan = EscenarioImportacionCombinada.Plan(
+            centros: [new CentroImportadoDto("Centro A", citado.RazonSocial, EmpresaProveedora, null, null, null, null, YaExiste: false, Fila: 4)],
+            empresas: [new EmpresaCombinadaImportadaDto(EmpresaProveedora, [citado.RazonSocial], YaExiste: true, Fila: 3)],
+            clientesOmitidos: [new ClienteOmitidoDto(citado.RazonSocial, "A58818501")]);
+        var soloCentros = plan with { OperacionId = Guid.NewGuid(), Empresas = [] };
+
+        var resultado = await escenario.EjecutarAsync(plan, reemplazar: true);
+        var resultadoSoloCentros = await escenario.EjecutarAsync(soloCentros, reemplazar: true);
+
+        escenario.Relaciones.Cerradas.Should().BeEmpty();
+        escenario.Relaciones.Agregadas.Should().BeEmpty();
+        escenario.CentroRepositorio.Centros.Should().BeEmpty();
+        resultado.Omitidos.Select(o => (o.Hoja, o.Fila)).Should().Equal(("Empresas", 3), ("Centros", 4));
+        resultadoSoloCentros.Omitidos.Select(o => (o.Hoja, o.Fila)).Should().Equal(("Centros", 4));
+    }
+
+    /// <summary>Que la fila de Clientes se omita no impide citar al Cliente si el CIF es el suyo o si en el sistema no tiene ninguno.</summary>
+    [Theory]
+    [InlineData(CifDos)]
+    [InlineData(null)]
+    public async Task Una_fila_omitida_con_el_CIF_del_propio_Cliente_no_impide_citarlo(string? cifEnElSistema)
+    {
+        var escenario = new EscenarioImportacionCombinada();
+        var cliente = Cliente("Empresa B", CifDos);
+        if (cifEnElSistema is null) cliente.Actualizar(cliente.RazonSocial, null);
+        escenario.EmpresaRepositorio.Empresas.AddRange([new Empresa(EmpresaProveedora), cliente]);
+        var plan = EscenarioImportacionCombinada.Plan(
+            centros: [new CentroImportadoDto("Centro A", cliente.RazonSocial, EmpresaProveedora, null, null, null, null, YaExiste: false, Fila: 4)],
+            clientesOmitidos: [new ClienteOmitidoDto(cliente.RazonSocial, CifDos)]);
+
+        var resultado = await escenario.EjecutarAsync(plan, reemplazar: true);
+
+        resultado.Omitidos.Should().BeEmpty();
+        escenario.CentroRepositorio.Centros.Should().ContainSingle().Which.ClienteId.Should().Be(cliente.Id);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Un_Centro_y_un_Trabajador_de_otra_Empresa_no_se_modifican(bool reemplazar)
+    {
+        var escenario = new EscenarioImportacionCombinada();
+        var propia = new Empresa(EmpresaProveedora);
+        var otra = Empresa.CrearComoSubcontrata("Empresa B", CifDos, nivelServicio: "Estándar");
+        var cliente = Cliente(ClienteUnico, CifUno);
+        escenario.EmpresaRepositorio.Empresas.AddRange([propia, otra, cliente]);
+        var centro = new Centro(cliente.Id, propia.Id, "Centro A");
+        var trabajador = CaeManager.Domain.Trabajadores.Trabajador.DeEmpresa(propia.Id, "Ana", "Prueba", "12345678Z");
+        escenario.CentrosContexto.ListaCentros.Add(centro);
+        escenario.TrabajadoresContexto.ListaTrabajadores.Add(trabajador);
+        var plan = EscenarioImportacionCombinada.Plan(
+            centros: [new CentroImportadoDto("Centro A", ClienteUnico, otra.RazonSocial, "C-1", "Calle 1", null, null, YaExiste: true, Fila: 2)],
+            trabajadores: [new TrabajadorImportadoDto(otra.RazonSocial, "Ana", "Prueba", "12345678Z", null, "ana@example.org", YaExiste: true, Fila: 3)]);
+
+        var resultado = await escenario.EjecutarAsync(plan, reemplazar);
+
+        (centro.CodigoCentro, centro.Direccion, trabajador.Email).Should().Be((null, null, null));
+        (resultado.CentrosActualizados, resultado.TrabajadoresActualizados).Should().Be((0, 0));
+        resultado.Omitidos.Select(o => (o.Hoja, o.Fila)).Should().Equal(("Centros", 2), ("Trabajadores", 3));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Un_Trabajador_de_Subcontrata_solo_se_actualiza_si_la_fila_cita_su_Subcontrata(bool citaLaSuya)
+    {
+        var escenario = new EscenarioImportacionCombinada();
+        var suya = Empresa.CrearComoSubcontrata("Subcontrata A", CifUno, nivelServicio: "Estándar");
+        var otra = Empresa.CrearComoSubcontrata("Subcontrata B", CifDos, nivelServicio: "Estándar");
+        escenario.EmpresaRepositorio.Empresas.AddRange([suya, otra]);
+        var trabajador = CaeManager.Domain.Trabajadores.Trabajador.DeSubcontrata(suya.Id, "Ana", "Prueba", "12345678Z");
+        escenario.TrabajadoresContexto.ListaTrabajadores.Add(trabajador);
+        var plan = EscenarioImportacionCombinada.Plan(trabajadores:
+            [new TrabajadorImportadoDto((citaLaSuya ? suya : otra).RazonSocial, "Ana", "Prueba", "12345678Z", null, "ana@example.org", YaExiste: true, Fila: 2)]);
+
+        var resultado = await escenario.EjecutarAsync(plan);
+
+        trabajador.Email.Should().Be(citaLaSuya ? "ana@example.org" : null);
+        resultado.Omitidos.Should().HaveCount(citaLaSuya ? 0 : 1);
+    }
+
+    /// <summary>El Cliente que se cita no tiene CIF en el sistema y el que le da el archivo es de otro.</summary>
+    [Fact]
+    public async Task Un_Cliente_sin_CIF_no_se_resuelve_si_el_archivo_le_da_el_de_otro_Cliente()
+    {
+        var escenario = new EscenarioImportacionCombinada();
+        var sinCif = Cliente("Empresa B", CifDos);
+        sinCif.Actualizar(sinCif.RazonSocial, null);
+        escenario.EmpresaRepositorio.Empresas.AddRange([new Empresa(EmpresaProveedora), Cliente("Empresa A", CifUno), sinCif]);
+        var plan = EscenarioImportacionCombinada.Plan(
+            centros: [new CentroImportadoDto("Centro A", sinCif.RazonSocial, EmpresaProveedora, null, null, null, null, YaExiste: false, Fila: 4)],
+            clientesOmitidos: [new ClienteOmitidoDto(sinCif.RazonSocial, CifUno)]);
+
+        var resultado = await escenario.EjecutarAsync(plan);
+
+        escenario.CentroRepositorio.Centros.Should().BeEmpty();
+        resultado.Omitidos.Should().ContainSingle().Which.Hoja.Should().Be("Centros");
+    }
+
+    [Fact]
+    public async Task Los_CIF_y_las_razones_sociales_de_la_hoja_se_comprueban_en_una_sola_lectura()
+    {
+        var escenario = new EscenarioImportacionCombinada();
+        escenario.EmpresaRepositorio.Empresas.Add(Cliente("Empresa A", CifUno));
+        var plan = EscenarioImportacionCombinada.Plan(clientes:
+        [
+            new ClienteImportadoDto("Empresa A", CifUno, true, YaExiste: true, Fila: 2),
+            new ClienteImportadoDto("Empresa B", CifDos, false, YaExiste: false, Fila: 3),
+        ]);
+
+        var resultado = await escenario.EjecutarAsync(plan, reemplazar: true);
+
+        resultado.ClientesActualizados.Should().Be(1);
+        resultado.ClientesCreados.Should().Be(1);
+        escenario.EmpresaRepositorio.ConsultasDeDuplicadoUnitarias.Should().Be(0);
+        escenario.EmpresaRepositorio.LecturasDeIdentidades.Should().Be(1);
+    }
 
     /// <summary>
     /// El análisis ya dejó fuera del plan un nombre que no encontró. Lo que falta en la fila no es una baja: la Empresa se

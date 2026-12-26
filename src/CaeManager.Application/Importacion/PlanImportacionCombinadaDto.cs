@@ -20,6 +20,10 @@ namespace CaeManager.Application.Importacion;
 /// Cada fila de las cuatro listas lleva su <c>Fila</c> real del Excel, para que un omitido
 /// detectado al escribir no se reporte con la fila 0.
 /// </param>
+/// <param name="ClientesOmitidos">
+/// Nombre y CIF válido de las filas de Clientes que el análisis no admite por otra causa. La escritura los usa para no
+/// llevar ese nombre a un Cliente empresarial con otro CIF.
+/// </param>
 public record PlanImportacionCombinadaDto(
     Guid OperacionId,
     IReadOnlyList<ClienteImportadoDto> Clientes,
@@ -27,7 +31,10 @@ public record PlanImportacionCombinadaDto(
     IReadOnlyList<CentroImportadoDto> Centros,
     IReadOnlyList<TrabajadorImportadoDto> Trabajadores,
     IReadOnlyList<ItemImportacionDto> Advertencias,
-    IReadOnlyList<ItemImportacionDto> Omitidos);
+    IReadOnlyList<ItemImportacionDto> Omitidos,
+    IReadOnlyList<ClienteOmitidoDto>? ClientesOmitidos = null);
+
+public record ClienteOmitidoDto(string RazonSocial, string Cif);
 
 public record ClienteImportadoDto(string RazonSocial, string Cif, bool EsCritico, bool YaExiste, int Fila = 0);
 

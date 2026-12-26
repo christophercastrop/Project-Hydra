@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms</value></resheader>
+  <data name="CentroDeOtraEmpresa" xml:space="preserve"><value>El centre pertany a una altra empresa. Revisa l’empresa indicada a la fila.</value></data>
+  <data name="TrabajadorDeOtraEmpresa" xml:space="preserve"><value>El treballador pertany a una altra empresa. Revisa l’empresa indicada a la fila.</value></data>
+  <data name="TipoDocumentoArchivado" xml:space="preserve"><value>El tipus de document està arxivat. Tria un tipus actiu.</value></data>
+  <data name="TipoDocumentoDeOtroAmbito" xml:space="preserve"><value>Aquest tipus de document no s’aplica a treballadors.</value></data>
+  <data name="CriticoNoValido" xml:space="preserve"><value>A la columna «Crítico (C/N)», escriu C si és crític o N si no ho és.</value></data>
+  <data name="ClienteConOtroCif" xml:space="preserve"><value>Al full Clientes d’aquest arxiu, «{0}» porta un CIF que no és el d’aquest client al sistema o en una altra fila, i no es pot saber a quin es refereix aquesta fila. Corregeix el CIF o el nom i torna a importar.</value></data>
+  <data name="EmpresaConOtroCif" xml:space="preserve"><value>Al full Clientes d’aquest arxiu, «{0}» porta un CIF que no és el d’aquesta empresa al sistema o en una altra fila, i no es pot saber a quina es refereix aquesta fila. Corregeix el CIF o el nom i torna a importar.</value></data>
+</root>
