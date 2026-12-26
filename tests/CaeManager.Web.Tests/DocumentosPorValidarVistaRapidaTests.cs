@@ -34,6 +34,7 @@ public class DocumentosPorValidarVistaRapidaTests : BunitContext
         Services.AddScoped<IServicioValidacionInbound>(_ => _servicio);
         Services.AddScoped<ColaEnCursoValidacion>();
         Services.AddScoped<FilasPorValidarEnPantalla>();
+        Services.AddScoped<IPersonaEnCentroPorValidar, PersonaEnCentroFalsa>();
         Services.AddScoped<ContextWorkspaceService>();
         Services.AddSingleton<ITenantActual>(_seleccion);
         Services.AddSingleton<TimeProvider>(new RelojConPlazos());

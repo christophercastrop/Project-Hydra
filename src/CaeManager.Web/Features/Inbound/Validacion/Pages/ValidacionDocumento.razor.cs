@@ -871,6 +871,12 @@ public partial class ValidacionDocumento : IDisposable
             await _atajos.EnfocarAlFinalAsync(_modo == ModoVeredicto.Rechazando ? "vd-explicacion-rechazo" : "vd-explicacion-incompleto");
     }
 
+    // Ctrl+Intro desde el texto: pasa por las mismas comprobaciones que los demás atajos. Una tecla mantenida no repite el envío.
+    private Task TeclaEnExplicacionAsync(KeyboardEventArgs tecla) =>
+        tecla is { Key: "Enter", Repeat: false, AltKey: false, IsComposing: false } && (tecla.CtrlKey || tecla.MetaKey)
+            ? ManejarAtajoAsync(AtajoEnviarRechazo)
+            : Task.CompletedTask;
+
     private async Task Registrar(Func<Task<RespuestaValidacion<VeredictoRegistrado>>> enviar, Func<VeredictoRegistrado, string>? textoEspecial)
     {
         if (_enviando || _cargando || _desechada) return;
@@ -1068,9 +1074,13 @@ public partial class ValidacionDocumento : IDisposable
         _veredicto = null;
     }
 
+    private const string AtajoEnviarRechazo = "EnviarRechazo";
+    private AvisoCambiosSinGuardar? _avisoSalida;
+
     private async Task ManejarAtajoAsync(string tecla)
     {
-        if (_recuperandoBorrador) return;
+        // La pregunta de salir puede estar abierta y sin pintar: mientras se contesta, ninguna tecla decide.
+        if (_recuperandoBorrador || _avisoSalida is { Preguntando: true }) return;
 
         if (_ayudaAtajos)
         {
@@ -1116,6 +1126,7 @@ public partial class ValidacionDocumento : IDisposable
                 await ValidarPulsado();
                 break;
             case "r":
+            case AtajoEnviarRechazo when _modo == ModoVeredicto.Rechazando:
                 await RechazarPulsado();
                 break;
             case "i":

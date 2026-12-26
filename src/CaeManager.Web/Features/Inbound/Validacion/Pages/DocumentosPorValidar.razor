@@ -18,7 +18,7 @@
 <div class="contenedor-pagina lista-design dpv" aria-busy="@(_cargando ? "true" : "false")">
     <CabeceraListado Grupo="@TextosValidacion["Validacion"]" Titulo="@TextosValidacion["DocumentosPorValidar"]" Contador="@(HayDatos ? Total : null)">
         <Primaria>
-            <Boton Variante="VarianteBoton.Primario" Deshabilitado="@(!HayDatos || Visibles.Count == 0)" OnClick="() => EmpezarAsync(_cola!.Ids)">@TextoEmpezar</Boton>
+            <Boton Variante="VarianteBoton.Primario" Deshabilitado="@(!HayDatos || Visibles.Count == 0)" OnClick="() => EmpezarAsync(_cola?.Ids ?? [])">@TextoEmpezar</Boton>
         </Primaria>
     </CabeceraListado>
     @if (HayDatos)
@@ -72,7 +72,19 @@
             </Herramientas>
         </BarraFiltros>
 
-        @if (!_hayBase)
+        @if (_persona is not null)
+        {
+            <div class="dpv-filtro-persona" data-filtro-persona="">
+                <span>@TextoFiltroPersona</span>
+                <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" OnClick="QuitarFiltroDePersona">@TextosValidacion["QuitarFiltroPersona"]</Boton>
+            </div>
+        }
+
+        @if (SinDocumentosDeLaPersona)
+        {
+            <EstadoVacio NombreIcono="vacio" Titulo="@TextoSinDocumentosDePersona" />
+        }
+        else if (!_hayBase)
         {
             <EstadoVacio NombreIcono="vacio" Titulo="@TextosValidacion["ColaVacia"]"
                          Descripcion="@TextosValidacion["ColaVaciaDetalle"]" />
@@ -111,7 +123,7 @@
                                     <td colspan="8">
                                         <div class="dpv-grupo-cabecera">
                                             <span><strong>@TituloGrupo(grupo.Titulo, grupo.Documentos[0])</strong> <span class="dpv-mut">@TextoDocumentos(_cola!.Grupos[grupo.Titulo].Length)</span></span>
-                                            <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" OnClick="() => EmpezarAsync(_cola!.Grupos[grupo.Titulo])"
+                                            <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" OnClick="() => EmpezarAsync(_cola?.Grupos.GetValueOrDefault(grupo.Titulo) ?? [])"
                                                    aria-label="@TextosValidacion["EmpezarGrupoAria", TituloGrupo(grupo.Titulo, grupo.Documentos[0])]">@TextosValidacion["EmpezarGrupo"]</Boton>
                                         </div>
                                     </td>

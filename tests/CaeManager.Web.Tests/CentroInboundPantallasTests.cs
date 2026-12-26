@@ -19,6 +19,7 @@ using CaeManager.Web.Features.Inbound.CentroInbound.Pages;
 using CaeManager.Web.Features.Inbound.ContratosAcceso.Servicios;
 using CaeManager.Web.Features.Inbound.InformacionDelCentro;
 using CaeManager.Web.Features.Inbound.InformacionDelCentro.Pages;
+using CaeManager.Web.Features.Inbound.Validacion;
 using FluentAssertions;
 using MediatR;
 using Microsoft.AspNetCore.Components;
@@ -192,6 +193,7 @@ public partial class CentroInboundPantallasTests : BunitContext
     {
         _mediador = new MediadorDePrueba { CentroNoVisible = centroNoVisible, Contratos = contratos, AptosHoy = aptosDelBackend ?? [] };
         Services.AddScoped<IMediator>(_ => _mediador);
+        Services.Configure<OpcionesValidacionInbound>(o => o.Habilitado = true);
         Services.AddScoped<ResolutorContratosAcceso>();
         Services.AddSingleton<Microsoft.AspNetCore.Components.Forms.AntiforgeryStateProvider>(new AntiforgeryFalso());
         Services.AddScoped<CaeManager.Web.Components.DesignSystem.ToastService>();
