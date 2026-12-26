@@ -87,6 +87,9 @@ public partial class DrawerGestionDocumento : ComponentBase
     /// <summary>La fecha de emisión tiene un texto que no es una fecha entera (ver BloquearGuardadoSiVencimientoNoValido).</summary>
     private bool _emisionNoValida;
     private bool _noCaduca;
+
+    /// <summary>Con lo que se abrió el Documento, para decir en el comando si alguien cambió su vencimiento.</summary>
+    private (string Fecha, bool NoCaduca) _vencimientoAlAbrir;
     private string? _glosarioDescripcion;
     private string? _glosarioCriteriosValidacion;
     private string? _glosarioSeSolicitaA;
@@ -207,8 +210,8 @@ public partial class DrawerGestionDocumento : ComponentBase
     /// <summary>
     /// Solo los tipos de documento sin vencimiento automático piden una
     /// fecha de vencimiento a mano: los automáticos la calculan a partir de la
-    /// vigencia en meses. La fecha propia de un Documento que vence antes se
-    /// ve y se corrige en su ficha.
+    /// vigencia en meses. La fecha propia de un Documento, si no es la
+    /// calculada, se ve y se corrige en su ficha.
     /// </summary>
     private bool RequiereVencimientoManual =>
         _editandoId is null
@@ -479,6 +482,7 @@ public partial class DrawerGestionDocumento : ComponentBase
         // Renovar sin tocar la vigencia no puede perder la confirmación de
         // «no caduca»: se precarga y viaja de vuelta en el comando.
         _noCaduca = documento.EstadoVigencia == EstadoVigenciaDocumento.NoCaduca;
+        _vencimientoAlAbrir = (_fechaVencimientoManual, _noCaduca);
         _archivoUrl = documento.ArchivoUrl;
         _archivoUrlDelDocumento = documento.ArchivoUrl;
         _archivoNoAdjuntado = false;
@@ -1216,7 +1220,7 @@ public partial class DrawerGestionDocumento : ComponentBase
             {
                 var resultado = await Mediator.Send(
                     new RenovarDocumentoCommand(_editandoId.Value, fechaEmision, fechaVencimientoManual, _archivoUrl, comentarios, _versionEditando,
-                        NoCaduca: noCaduca));
+                        NoCaduca: noCaduca, VencimientoSinTocar: _vencimientoAlAbrir == (_fechaVencimientoManual, _noCaduca)));
                 mensajeError = resultado.EsFallido ? resultado.Error.Mensaje : null;
             }
 

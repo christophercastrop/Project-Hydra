@@ -40,17 +40,23 @@ public record GuardarContactoAgendaCommand(
 
 public class GuardarContactoAgendaCommandValidator : AbstractValidator<GuardarContactoAgendaCommand>
 {
+    private static readonly System.Resources.ResourceManager Errores = new(
+        "CaeManager.Application.Contactos.Recursos.ErroresContactoAgenda", typeof(GuardarContactoAgendaCommandValidator).Assembly);
+
+    private static string Mensaje(string clave) => Errores.GetString(clave) ?? throw new InvalidOperationException(clave);
+
     public GuardarContactoAgendaCommandValidator()
     {
         RuleFor(c => c.PropietarioId).NotEmpty().WithMessage("El contacto debe pertenecer a una entidad.");
-        RuleFor(c => c.Nombre).NotEmpty().WithMessage("El nombre es obligatorio.").MaximumLength(ContactoAgenda.LongitudMaximaNombre);
+        RuleFor(c => c.Nombre).NotEmpty().WithMessage("El nombre es obligatorio.")
+            .MaximumLength(ContactoAgenda.LongitudMaximaNombre).WithMessage(_ => Mensaje("LongitudNombre"));
         RuleFor(c => c.Email)
             .NotEmpty().WithMessage("El email es obligatorio — la solicitud se envía siempre por correo.")
-            .EmailAddress().WithMessage("El email no es válido.")
-            .MaximumLength(ContactoAgenda.LongitudMaximaEmail);
-        RuleFor(c => c.Telefono).MaximumLength(ContactoAgenda.LongitudMaximaTelefono);
-        RuleFor(c => c.Cargo).MaximumLength(ContactoAgenda.LongitudMaximaCargo);
-        RuleFor(c => c.Notas).MaximumLength(ContactoAgenda.LongitudMaximaNotas);
+            .EmailAddress().WithMessage(_ => Mensaje("EmailInvalido"))
+            .MaximumLength(ContactoAgenda.LongitudMaximaEmail).WithMessage(_ => Mensaje("LongitudEmail"));
+        RuleFor(c => c.Telefono).MaximumLength(ContactoAgenda.LongitudMaximaTelefono).WithMessage(_ => Mensaje("LongitudTelefono"));
+        RuleFor(c => c.Cargo).MaximumLength(ContactoAgenda.LongitudMaximaCargo).WithMessage(_ => Mensaje("LongitudCargo"));
+        RuleFor(c => c.Notas).MaximumLength(ContactoAgenda.LongitudMaximaNotas).WithMessage(_ => Mensaje("LongitudNotas"));
     }
 }
 

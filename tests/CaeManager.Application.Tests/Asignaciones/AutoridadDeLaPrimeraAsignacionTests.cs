@@ -85,21 +85,24 @@ public class AutoridadDeLaPrimeraAsignacionTests
         conLibre.Valor.Errores.Should().Equal(conOcupado.Valor.Errores);
     }
 
-    [Fact]
-    public async Task Reabrir_no_se_conforma_con_la_autoridad_de_alta()
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public async Task Deshacer_una_baja_no_pide_el_trabajador_en_cartera_pero_si_el_plazo(bool enPlazo, bool reabre)
     {
         var (trabajadorId, centroId) = TrabajadorYCentro();
-        _autoridad.ParaAlta.Add(trabajadorId);
         var cerrada = new Asignacion(trabajadorId, centroId, Hoy.AddDays(-30));
         cerrada.DarDeBaja(Hoy.AddDays(-10));
         _repositorio.Asignaciones.Add(cerrada);
         var handler = new ReactivarAsignacionCommandHandler(
-            _repositorio, _autoridad, _mundo.Servicio(), _unitOfWork, _serializacion);
+            _repositorio, _autoridad, _mundo.Servicio(), _unitOfWork, _serializacion,
+            new PlazoParaDeshacerBajaFalso(enPlazo), TimeProvider.System);
 
         var resultado = await handler.Handle(new ReactivarAsignacionCommand(cerrada.Id), CancellationToken.None);
 
-        resultado.Error.Codigo.Should().Be("Asignacion.NoEncontrada");
-        cerrada.EstaActiva.Should().BeFalse();
+        resultado.EsExitoso.Should().Be(reabre);
+        if (!reabre) resultado.Error.Codigo.Should().Be("Asignacion.PlazoDeshacerCerrado");
+        cerrada.EstaActiva.Should().Be(reabre);
     }
 
     [Fact]
@@ -132,9 +135,6 @@ public class AutoridadDeLaPrimeraAsignacionTests
         public Task<IReadOnlyList<Guid>> FiltrarCentrosConAutoridadAsync(
             IReadOnlyList<Guid> centroIds, CancellationToken cancellationToken = default) =>
             Task.FromResult(CentrosPropios ? centroIds : (IReadOnlyList<Guid>)[]);
-
-        public Task<bool> PuedeModificarAsignacionesDelTrabajadorAsync(Guid trabajadorId, CancellationToken cancellationToken = default) =>
-            Task.FromResult(false);
 
         public Task<IReadOnlyList<Guid>> FiltrarTrabajadoresConAutoridadAsync(
             IReadOnlyList<Guid> trabajadorIds, CancellationToken cancellationToken = default) =>

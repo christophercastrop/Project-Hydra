@@ -1,4 +1,6 @@
+using CaeManager.Application.BandejaSalida;
 using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
+using CaeManager.Application.Inbound.ContratosAcceso.Cumplimiento;
 using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 using CaeManager.Application.Inbound.ContratosAcceso.Informes;
 using CaeManager.Application.Tests.Clientes;
@@ -13,6 +15,7 @@ using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Inbound.CatalogoBase;
 using CaeManager.Domain.Inbound.ContratosAcceso;
+using CaeManager.Domain.Inbound.Cumplimiento;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
 using CaeManager.Domain.Inbound.Requisitos;
 using CaeManager.Domain.Trabajadores;
@@ -70,6 +73,50 @@ public class AptitudEInformeCumplimientoCoincidenTests
         _delCentro = PlantillaRequisitos.ParaCentro(_centro.Id);
         _formacionDelCentro = Requisito(_delCentro, _formacion, 12, tolerancia: 15);
         _plantillas.Plantillas.Add(_delCentro);
+    }
+
+    [Theory]
+    [InlineData(17, null, null, EstadoAptitudInbound.Apto)]
+    [InlineData(2, null, null, EstadoAptitudInbound.EnTolerancia)]
+    [InlineData(1, null, null, EstadoAptitudInbound.NoApto)]
+    [InlineData(16, 0, 15, EstadoAptitudInbound.NoApto)]
+    [InlineData(16, null, 0, EstadoAptitudInbound.NoApto)]
+    [InlineData(16, 1, 15, EstadoAptitudInbound.EnTolerancia)]
+    public async Task Con_asignacion_confirmada_el_cumplimiento_materializado_coincide_con_la_aptitud_al_vencer_el_requisito(
+        int diaDeNoviembre, int? ajusteDelCentro, int? toleranciaClienteEmpresarial, EstadoAptitudInbound esperado)
+    {
+        if (ajusteDelCentro is not null)
+            Modificar(_formacionDelCentro, _formacion, new ValoresModificadosRequisito(null, null, ajusteDelCentro, null));
+        if (toleranciaClienteEmpresarial is not null)
+        {
+            var exigencias = PlantillaRequisitos.ParaExigenciasDe(_cliente);
+            Requisito(exigencias, _formacion, 12, tolerancia: toleranciaClienteEmpresarial);
+            _plantillas.Plantillas.Add(exigencias);
+        }
+
+        var vencimiento = new DateOnly(2026, 11, diaDeNoviembre);
+        Dar(_formacion, vencimiento.AddYears(-1));
+
+        var fila = await ComprobarQueCoinciden(esperado, "cada nivel aplica su tolerancia al mismo vencimiento y manda el menos favorable");
+        var contexto = new CumplimientoEnMemoria();
+        var suscriptor = new SuscriptorCumplimientoInbound(contexto, contexto, _contratos,
+            new EvidenciasQueryContextFalso(_evidencias), _plantillasConsulta, _tipos, new RelojFijo(Ahora));
+        await suscriptor.ProcesarAsync(new EventoBandejaSalidaLeido(
+            Guid.NewGuid(), RecalcularCumplimientoInbound.TipoEstable, 1, _contrato.Id, "{}", Ahora.UtcDateTime), CancellationToken.None);
+
+        var estado = contexto.Estados.Should().ContainSingle().Which;
+        estado.ContratoAccesoId.Should().Be(fila.ContratoAccesoId);
+        estado.ParticipacionId.Should().Be(_contrato.Participaciones.Single().Id);
+        estado.TrabajadorOrigenId.Should().Be(fila.TrabajadorId);
+        estado.TipoDocumentoId.Should().Be(_formacion.Id);
+        estado.Estado.Should().Be(fila.Estado.ToString());
+        if (esperado == EstadoAptitudInbound.NoApto)
+            fila.Causa.Should().Be(CausaNoAptitudInbound.Vencido);
+        else
+            fila.Causa.Should().BeNull();
+        estado.Causa.Should().Be(fila.Causa?.ToString());
+        fila.FechaVencimiento.Should().Be(vencimiento);
+        estado.Vencimiento.Should().Be(vencimiento);
     }
 
     [Theory]
@@ -502,6 +549,27 @@ public class AptitudEInformeCumplimientoCoincidenTests
             emision, null, soloConclusionAptitud: conclusion is not null, conclusion,
             new EvidenciaInbound.ArchivoCopiado($"{Guid.NewGuid():N}/copia.pdf", new string('a', 64)),
             _usuario, Ahora.UtcDateTime, subida));
+    }
+
+    private sealed class CumplimientoEnMemoria : IEstadoCumplimientoInboundContext, IEstadoCumplimientoInboundQueryContext
+    {
+        private readonly List<VigenciaCumplimientoInbound> _vigencias = [];
+        private readonly List<CambioCumplimientoInbound> _cambios = [];
+        public List<EstadoCumplimientoInbound> Estados { get; } = [];
+
+        public IQueryable<VigenciaCumplimientoInbound> VigenciasCumplimientoInbound =>
+            new TestAsyncQueryable<VigenciaCumplimientoInbound>(_vigencias.AsQueryable());
+        public IQueryable<EstadoCumplimientoInbound> EstadosCumplimientoInbound =>
+            new TestAsyncQueryable<EstadoCumplimientoInbound>(Estados.AsQueryable());
+        public IQueryable<CambioCumplimientoInbound> CambiosCumplimientoInbound =>
+            new TestAsyncQueryable<CambioCumplimientoInbound>(_cambios.AsQueryable());
+
+        public Task<T> EnLecturaConfirmadaAsync<T>(Func<CancellationToken, Task<T>> lectura, CancellationToken ct) => lectura(ct);
+        public Task EsperarRecalculoAsync(Guid contratoId) => Task.CompletedTask;
+        public Task SerializarRecalculoAsync(Guid contratoId) => Task.CompletedTask;
+        public void Agregar(VigenciaCumplimientoInbound vigencia) => _vigencias.Add(vigencia);
+        public void Agregar(EstadoCumplimientoInbound estado) => Estados.Add(estado);
+        public void Agregar(CambioCumplimientoInbound cambio) => _cambios.Add(cambio);
     }
 
     private sealed class EvidenciasQueryContextFalso(List<EvidenciaInbound> evidencias) : IEvidenciasInboundQueryContext

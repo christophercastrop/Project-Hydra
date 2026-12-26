@@ -1,5 +1,6 @@
 using CaeManager.Application.Inbound.AccesoFisico.Bitacora;
 using CaeManager.Application.Inbound.AccesoFisico.Informes;
+using CaeManager.Domain.Common;
 using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Exportacion;
 using MediatR;
@@ -13,10 +14,14 @@ namespace CaeManager.Web.Features.Inbound.AccesoFisico.Pages;
 /// hay o «Sin salida». La lectura es <see cref="ObtenerBitacoraIngresosQuery"/>, paginada en el servidor; la pantalla no filtra ni
 /// pagina en cliente, y la autoridad es la de la consulta (LeerInbound y Asignación de Cartera). Los filtros se guardan como el
 /// texto con el que viajan a la exportación y se convierten con <see cref="BitacoraIngresosEndpoints.Consulta"/>: la tabla y el
-/// fichero parten de la misma consulta, así que la cifra de la pantalla es la del fichero.
+/// fichero parten de la misma consulta, así que la cifra de la pantalla es la del fichero. Siempre hay un rango: al abrir, los
+/// últimos <see cref="DiasPorDefecto"/> días, que avanzan con el día de negocio en cada lectura mientras nadie cambie las fechas;
+/// si alguien borra una, se pide y no se consulta, y un rango de más de <see cref="ObtenerBitacoraIngresosQuery.DiasMaximos"/>
+/// días se avisa sin consultar el listado.
 /// </summary>
 public partial class BitacoraIngresos
 {
+    public const int DiasPorDefecto = 30;
     private const string SinDato = "—";
 
     [Inject] private IMediator Mediator { get; set; } = default!;
@@ -40,6 +45,8 @@ public partial class BitacoraIngresos
     private string _empresa = string.Empty;
     private string _desde = string.Empty;
     private string _hasta = string.Empty;
+    private string _desdePorDefecto = string.Empty;
+    private string _hastaPorDefecto = string.Empty;
     private bool _desdeNoValido;
     private bool _hastaNoValido;
     private int _generacionFiltros;
@@ -51,16 +58,26 @@ public partial class BitacoraIngresos
     // «Desde» posterior a «Hasta» no es una consulta: la consulta devolvería siempre cero filas sin decir por qué.
     private bool RangoInvalido => DiaDesde is { } desde && DiaHasta is { } hasta && desde > hasta;
 
-    // Un texto a medias en un campo de fecha llega aquí como «» y se confundiría con «sin filtro»: no se consulta ni se exporta.
+    // Un texto a medias en un campo de fecha llega aquí como «» y se confundiría con una fecha borrada: lleva su propio aviso.
     private bool FechaIncompleta => _desdeNoValido || _hastaNoValido;
 
-    private bool SinConsulta => FechaIncompleta || RangoInvalido;
+    private bool FaltaFecha => !FechaIncompleta && !ObtenerBitacoraIngresosQuery.RangoCompleto(DiaDesde, DiaHasta);
+
+    // El informe de permanencia recorta el rango él mismo y lo dice; el listado y sus descargas lo rechazan.
+    private bool RangoDemasiadoAmplio => !EsResumen && ObtenerBitacoraIngresosQuery.RangoDemasiadoAmplio(DiaDesde, DiaHasta);
+
+    private bool SinConsulta => FechaIncompleta || FaltaFecha || RangoInvalido || RangoDemasiadoAmplio;
 
     // Con la carga fallida no hay tabla: exportar daría un fichero que la pantalla no enseña. Reintentar vuelve a ofrecerlo.
     private bool SinExportar => SinConsulta || _errorCarga;
 
     private bool HayFiltrosActivos =>
-        (!EsResumen && !string.IsNullOrWhiteSpace(_trabajador)) || _centro.Length > 0 || _empresa.Length > 0 || _desde.Length > 0 || _hasta.Length > 0;
+        (!EsResumen && !string.IsNullOrWhiteSpace(_trabajador)) || _centro.Length > 0 || _empresa.Length > 0 || DesdeCambiado || HastaCambiado || FechaIncompleta;
+
+    // El rango de partida no es un filtro que quitar: solo lleva chip la fecha que alguien ha cambiado.
+    private bool DesdeCambiado => _desde != _desdePorDefecto;
+
+    private bool HastaCambiado => _hasta != _hastaPorDefecto;
 
     // Los criterios de la exportación son los de la tabla, sin página ni tamaño de página. Viajan como el texto de los filtros, sin
     // normalizar: la tabla y el endpoint los convierten con la misma BitacoraIngresosEndpoints.Consulta, que es el único sitio que
@@ -77,7 +94,7 @@ public partial class BitacoraIngresos
     private string EnlaceCsv => EnlaceDeExportacion.ConCriterios(BitacoraIngresosEndpoints.RutaCsv, CriteriosExportar);
 
     // Vista de resumen (AF-11b, informe de permanencia): las dos agrupaciones y el PDF salen de ObtenerInformePermanenciaQuery,
-    // que ya trae las tres; cambiar de agrupación no vuelve a consultar. Sin las dos fechas no hay informe (_informe nulo).
+    // que ya trae las tres; cambiar de agrupación no vuelve a consultar.
     private static readonly (BitacoraIngresosUi.Agrupacion Valor, string Clave)[] Agrupaciones =
     [
         (BitacoraIngresosUi.Agrupacion.Trabajador, "ColTrabajador"),
@@ -89,7 +106,7 @@ public partial class BitacoraIngresos
     private bool EsResumen { get; set; }
     private BitacoraIngresosUi.Agrupacion _agrupar = BitacoraIngresosUi.Agrupacion.Trabajador;
 
-    // El PDF se descarga con lo que la tabla enseña: sin informe (faltan fechas o falló la carga) no hay nada que descargar.
+    // El PDF se descarga con lo que la tabla enseña: sin informe (falló la carga) no hay nada que descargar.
     private string? RutaDescarga => SinExportar ? null : EsResumen ? (_informe is null ? null : BitacoraIngresosEndpoints.RutaResumenPdf) : BitacoraIngresosEndpoints.RutaExcel;
 
     private IReadOnlyDictionary<string, string?> CriteriosDescarga => EsResumen
@@ -117,8 +134,16 @@ public partial class BitacoraIngresos
 
     protected override async Task OnInitializedAsync()
     {
+        PonerRangoPorDefecto();
         await CargarOpcionesAsync();
         await CargarAsync();
+    }
+
+    private void PonerRangoPorDefecto()
+    {
+        var hoy = DiaDeNegocio.Hoy();
+        _desde = _desdePorDefecto = BitacoraIngresosUi.Dia(hoy.AddDays(1 - DiasPorDefecto));
+        _hasta = _hastaPorDefecto = BitacoraIngresosUi.Dia(hoy);
     }
 
     // Las opciones salen de la misma lectura que la página: si fallaron al abrir, el reintento las vuelve a pedir.
@@ -160,6 +185,9 @@ public partial class BitacoraIngresos
         var solicitud = ++_solicitud;
         _cargando = true;
         _errorCarga = false;
+        // Con la pantalla abierta de un día para otro, el rango de partida sigue siendo el de hoy.
+        if (!DesdeCambiado && !HastaCambiado && !FechaIncompleta)
+            PonerRangoPorDefecto();
         if (SinConsulta)
         {
             // Sin consulta: el mensaje de la fecha o del rango ocupa su lugar.
@@ -174,7 +202,6 @@ public partial class BitacoraIngresos
         {
             if (EsResumen)
             {
-                // Sin las dos fechas no hay informe: la pantalla pide el rango (el finally apaga la carga).
                 var consultaInforme = BitacoraIngresosEndpoints.ConsultaInforme(_centro, _empresa, _desde, _hasta);
                 var informe = consultaInforme is null ? null : await Mediator.Send(consultaInforme);
                 if (solicitud == _solicitud)
@@ -236,13 +263,13 @@ public partial class BitacoraIngresos
             // El Trabajador es del listado: en el resumen no se ve ni tiene chip, y «Limpiar todo» no lo borra a escondidas.
             if (!EsResumen)
                 _trabajador = string.Empty;
-            _centro = _empresa = _desde = _hasta = string.Empty;
+            _centro = _empresa = string.Empty;
+            PonerRangoPorDefecto();
             _desdeNoValido = _hastaNoValido = false;
             _generacionFiltros++;
         });
 
-    // «Quitar los filtros» del resumen vacío: solo los que vacían el resultado. Las fechas son el rango del informe (sin ellas ya no
-    // hay informe) y el Trabajador es del listado, oculto aquí: borrarlos cambiaría la consulta del listado al volver a Registros.
+    // «Quitar los filtros» del resumen vacío: solo los que vacían el resultado. Las fechas son el rango del informe y el Trabajador es del listado, oculto aquí: borrarlos cambiaría la consulta del listado al volver a Registros.
     private Task QuitarFiltrosResumenAsync() => CambiarFiltroAsync(() => _centro = _empresa = string.Empty);
 
     private Task CambiarFiltroAsync(Action cambio)

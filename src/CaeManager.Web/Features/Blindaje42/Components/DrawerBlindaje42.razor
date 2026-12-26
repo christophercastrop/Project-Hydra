@@ -10,11 +10,14 @@
 @using CaeManager.Application.Blindaje42.Commands.SolicitarCertificacionTgss
 @using CaeManager.Application.Blindaje42.Queries.ObtenerHistorialCertificacionesTgss
 @using CaeManager.Domain.Blindaje42
+@using CaeManager.Web.Features.Blindaje42.Recursos
 @using MediatR
 @using Microsoft.AspNetCore.Components.Forms
+@using Microsoft.Extensions.Localization
 @inject IMediator Mediator
 @inject ToastService Toasts
 @inject TimeProvider Reloj
+@inject IStringLocalizer<TextosBlindaje42> Textos
 
 <DrawerFormulario Visible="Visible" VisibleChanged="CerrarAsync" Titulo="@($"Blindaje 42.1 · {EmpresaRazonSocial}")"
                   HayCambios="() => HayCambiosSinGuardar" Guardando="_guardandoSolicitud"                  MostrarGuardar="_puedeEscribir" TextoGuardar="Registrar solicitud" TextoCancelar="Cancelar" OnGuardar="RegistrarSolicitudAsync"
@@ -80,7 +83,9 @@
 
                     @if (solicitud.TieneEvidencia)
                     {
-                        <span class="detalle-tecnico">Justificante: @solicitud.EvidenciaNombreArchivo</span>
+                        @* El nombre accesible lleva la fecha: hay un enlace por solicitud. *@
+                        <a href="@($"/blindaje42/certificaciones/{solicitud.Id}/justificante")" target="_blank" rel="noopener"
+                           aria-label="@Textos["AriaDescargarJustificante", solicitud.FechaSolicitud.ToString("dd/MM/yyyy")]">@Textos["EnlaceDescargarJustificante"]</a>
                     }
 
                     @if (solicitud.Resultado is null && solicitud.Id == _historial[0].Id)
@@ -101,11 +106,11 @@
                                                     NombreArchivoActual="@_evidenciaNombreArchivo" />
                                 <div class="workspace-tarjeta-requisito-acciones">
                                     <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno"
-                                           OnClick="() => _respondiendoSolicitudId = null" Deshabilitado="_guardandoRespuesta">
+                                           OnClick="CancelarRespuesta" Deshabilitado="_guardandoRespuesta">
                                         Cancelar
                                     </Boton>
                                     <Boton Variante="VarianteBoton.Primario" Tamano="TamanoBoton.Pequeno" OnClick="() => RegistrarRespuestaAsync(solicitud.Id)"
-                                           Cargando="_guardandoRespuesta" Deshabilitado="_guardandoRespuesta">
+                                           Cargando="_guardandoRespuesta" Deshabilitado="_guardandoRespuesta || _subiendoEvidencia">
                                         Guardar respuesta
                                     </Boton>
                                 </div>
@@ -142,7 +147,10 @@
     private bool _visibleAnterior;
     [CascadingParameter] private Task<AuthenticationState>? EstadoAutenticacion { get; set; }
     private bool _puedeEscribir;
-    private Guid _empresaCargada;
+    /// <summary>La relación entre Cliente empresarial y Empresa que enseña el drawer: si cambia, el historial es otro.</summary>
+    private ObtenerHistorialCertificacionesTgssQuery? _consulta;
+    /// <summary>La carga vigente del historial. Una anterior que termine después no escribe nada.</summary>
+    private int _generacion;
 
     private string _fechaSolicitud = string.Empty;
     private string _fechaSolicitudInicial = string.Empty;
@@ -157,6 +165,9 @@
     private byte[]? _evidenciaContenido;
     private string? _evidenciaNombreArchivo;
     private bool _subiendoEvidencia;
+    private bool _evidenciaIlegible;
+    /// <summary>La lectura vigente del justificante. Una anterior que termine después no escribe nada.</summary>
+    private int _lecturaEvidencia;
     private bool _guardandoRespuesta;
     private string? _errorRespuesta;
 
@@ -166,14 +177,23 @@
     protected override async Task OnParametersSetAsync()
     {
         _puedeEscribir = await SoloConEscritura.PuedeEscribirAsync(EstadoAutenticacion);
-        if (Visible && (!_visibleAnterior || EmpresaId != _empresaCargada))
+        var consulta = new ObtenerHistorialCertificacionesTgssQuery(EmpresaId, ClienteId);
+        var abrir = Visible && (!_visibleAnterior || consulta != _consulta);
+        var cerrar = !Visible && _visibleAnterior;
+        // Antes de esperar la carga: si el drawer se cierra o cambia de Empresa mientras tanto, esto ya tiene que constar.
+        _visibleAnterior = Visible;
+        if (abrir)
         {
-            _empresaCargada = EmpresaId;
+            _consulta = consulta;
+            _historial = null;
             ReiniciarFormularios();
             await CargarAsync();
         }
-
-        _visibleAnterior = Visible;
+        else if (cerrar)
+        {
+            _generacion++;
+            DescartarEvidencia();
+        }
     }
 
     /// <summary>
@@ -188,7 +208,7 @@
             || _fechaSolicitud != _fechaSolicitudInicial
             || (RespuestaALaVista
                 && (!string.IsNullOrEmpty(_resultadoRespuesta)
-                    || _evidenciaContenido is not null
+                    || _evidenciaContenido is not null || _subiendoEvidencia || _evidenciaIlegible
                     || _fechaRespuesta != _fechaRespuestaInicial)));
 
     /// <summary>
@@ -207,27 +227,48 @@
         _respondiendoSolicitudId = null;
         _resultadoRespuesta = string.Empty;
         _fechaRespuesta = _fechaRespuestaInicial = FechaDeHoy.ParaCampoFecha(Reloj);
+        DescartarEvidencia();
+        _errorRespuesta = null;
+    }
+
+    /// <summary>Sin justificante elegido, y sin que una lectura en marcha pueda ponerlo después.</summary>
+    private void DescartarEvidencia()
+    {
+        _lecturaEvidencia++;
+        _subiendoEvidencia = false;
+        _evidenciaIlegible = false;
         _evidenciaContenido = null;
         _evidenciaNombreArchivo = null;
+    }
+
+    private void CancelarRespuesta()
+    {
+        _respondiendoSolicitudId = null;
         _errorRespuesta = null;
+        DescartarEvidencia();
     }
 
     private async Task CargarAsync()
     {
+        var generacion = ++_generacion;
         _cargando = true;
         _error = false;
 
         try
         {
-            _historial = await Mediator.Send(new ObtenerHistorialCertificacionesTgssQuery(EmpresaId, ClienteId));
+            var historial = await Mediator.Send(_consulta!);
+            if (generacion == _generacion)
+                _historial = historial;
         }
         catch (Exception)
         {
-            _error = true;
+            if (generacion == _generacion)
+                _error = true;
         }
         finally
         {
-            _cargando = false;
+            if (generacion == _generacion)
+                _cargando = false;
         }
     }
 
@@ -276,34 +317,50 @@
         _respondiendoSolicitudId = solicitudId;
         _resultadoRespuesta = string.Empty;
         _fechaRespuesta = _fechaRespuestaInicial = FechaDeHoy.ParaCampoFecha(Reloj);
-        _evidenciaContenido = null;
-        _evidenciaNombreArchivo = null;
+        DescartarEvidencia();
         _errorRespuesta = null;
     }
 
     private async Task ManejarEvidenciaAsync(InputFileChangeEventArgs args)
     {
+        // Lo elegido antes deja de valer desde ya: si la lectura falla, no se guarda el archivo que se quería sustituir.
+        DescartarEvidencia();
+        var lectura = _lecturaEvidencia;
         _subiendoEvidencia = true;
+        _errorRespuesta = null;
         try
         {
             await using var flujo = args.File.OpenReadStream(LimitesArchivoSubido.TamanoMaximoBytes);
             using var memoria = new MemoryStream();
             await flujo.CopyToAsync(memoria);
+            if (lectura != _lecturaEvidencia) return;
             _evidenciaContenido = memoria.ToArray();
             _evidenciaNombreArchivo = args.File.Name;
         }
         catch (Exception)
         {
-            _errorRespuesta = "No se pudo leer el archivo. Prueba con otro.";
+            if (lectura != _lecturaEvidencia) return;
+            _evidenciaIlegible = true;
+            _errorRespuesta = Textos["ErrorLeerJustificante"];
         }
         finally
         {
-            _subiendoEvidencia = false;
+            if (lectura == _lecturaEvidencia)
+                _subiendoEvidencia = false;
         }
     }
 
     private async Task RegistrarRespuestaAsync(Guid solicitudId)
     {
+        // La respuesta solo se registra una vez y el justificante va con ella: no se guarda a medio leer, ni sin el que se
+        // eligió y no se pudo leer. Para registrarla sin justificante, se cancela y se abre de nuevo.
+        if (_subiendoEvidencia) return;
+        if (_evidenciaIlegible)
+        {
+            _errorRespuesta = Textos["ErrorLeerJustificante"];
+            return;
+        }
+
         if (string.IsNullOrWhiteSpace(_resultadoRespuesta) || !Enum.TryParse<ResultadoCertificacionTgss>(_resultadoRespuesta, out var resultado))
         {
             _errorRespuesta = "Selecciona el resultado de la TGSS.";

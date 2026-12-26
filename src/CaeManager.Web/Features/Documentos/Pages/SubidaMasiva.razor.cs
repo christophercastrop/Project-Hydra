@@ -1218,7 +1218,7 @@ public partial class SubidaMasiva : CaeManager.Web.Components.PaginaInteractiva,
             || CalculadoraEstadoDocumento.CalcularFechaVencimiento(emision, meses) is not { } vencimiento)
             return null;
 
-        return (vencimiento, Textos["VencimientoCalculado", vencimiento.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture), meses]);
+        return (vencimiento, Textos[meses == 1 ? "VencimientoCalculadoUno" : "VencimientoCalculado", vencimiento.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture), meses]);
     }
 
     private string TextoVencimientoSinFecha(ItemLote item)
