@@ -168,10 +168,15 @@ public class ProponerPlanAsistenteQueryHandler(
         IReadOnlyList<SeleccionCandidatoDto> elegidos = [];
         if (candidatos.Tenants.Count > 0)
         {
-            var solicitadas = seleccionables
-                .Select(c => new SeleccionSolicitadaDto(c, candidatos.PorCampo[c.Nombre].Select(x => x.ParaDecision()).ToList()))
-                .Where(s => s.Candidatos.Count > 0)
-                .ToList();
+            var solicitadas = PlanDecisionCerrada.SeleccionesValidas(request.Texto, seleccionables
+                .Select(c => new SeleccionSolicitadaDto(c, candidatos.PorCampo[c.Nombre].Select(x => x.ParaDecision()).ToList())));
+            // Un dato que no se puede preguntar queda pendiente en el plan. El Tenant no: si la orden nombra otro y no se
+            // pregunta, el plan iría al de la pantalla sin avisar. Con uno elegido a mano ya no hay duda.
+            if (candidatos.Tenants.Count > 1 && request.TenantElegido is null
+                && solicitadas.All(s => s.Campo.Nombre != CampoTenantImplicito.Nombre))
+                return Result.Fallo<PlanPropuestoDto>(Error.Crear(
+                    "AsistenteIa.TenantSinDistinguir",
+                    "No podemos distinguir a qué organización de tu cartera se refiere la orden. El plan no sigue."));
             if (solicitadas.Count > 0)
             {
                 var seleccion = await decisiones.SeleccionarCandidatosAsync(request.Texto, solicitadas, cancellationToken);
@@ -180,9 +185,11 @@ public class ProponerPlanAsistenteQueryHandler(
                 // Un Id que no estaba entre los candidatos enviados no es de la
                 // cartera: incumple el contrato del servicio y se trata como
                 // abstención, nunca como dato del plan ni como pista del Tenant.
+                var enviados = solicitadas.ToDictionary(s => s.Campo.Nombre, s => s.Candidatos, StringComparer.Ordinal);
                 elegidos = seleccion.Valor
+                    .Where(s => enviados.ContainsKey(s.Campo))
                     .Select(s => s.CandidatoId is { } id
-                        && (!candidatos.PorCampo.TryGetValue(s.Campo, out var enviados) || enviados.All(c => c.Id != id))
+                        && enviados[s.Campo].All(c => c.Id != id)
                             ? s with { CandidatoId = null, Confianza = 0 }
                             : s)
                     .ToList();
