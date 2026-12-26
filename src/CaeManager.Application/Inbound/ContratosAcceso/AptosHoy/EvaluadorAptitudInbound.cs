@@ -364,12 +364,15 @@ internal sealed class EvaluadorAptitudInbound(
                 bloqueosPersonales[trabajador] = fila;
         }
 
-        // El «No apto» de la persona cuenta aunque este contrato no pida el certificado. Como los demás requisitos de salud, solo se
+        // El «No apto» de la persona cuenta aunque este contrato no pida el certificado, salvo que otro de los que cuentan para ella
+        // lo tenga en «No aplica»: ese contrato ya decidió que no lo necesita, y uno que no lo pide no lo contradice (Q12). Como los demás requisitos de salud, solo se
         // mira en el primer día de una previsión, y desde él vale para los siguientes.
         void AnotarNoAptoSinExigirlo(Guid trabajador, IEvidenciaValorable identidad, ContratoAcceso contrato, Guid empresa)
         {
             if (proyectando || noAptosDelCentro[trabajador]
-                    .Where(e => e.TenantOrigenId == identidad.TenantOrigenId && exigencias.BloqueaSinExigirlo(contrato, trabajador, e))
+                    .Where(e => e.TenantOrigenId == identidad.TenantOrigenId && exigencias.BloqueaSinExigirlo(contrato, trabajador, e)
+                        && !contratos.Any(c => asignados[(e.TenantOrigenId, c.Id)].Contains(trabajador)
+                            && c.ParticipacionVigenteDe(e.TenantOrigenId, hoy) is not null && exigencias.ExentoDe(c, trabajador, e.TipoDocumentoId)))
                     .OrderBy(e => e.ContratoAccesoId != contrato.Id).ThenByDescending(e => e.FechaEmision).ThenBy(e => e.Id)
                     .FirstOrDefault() is not { } noApto)
                 return;

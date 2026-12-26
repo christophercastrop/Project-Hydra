@@ -367,8 +367,10 @@ public partial class EvaluadorAptitudInboundTests
         despues.Pendientes.Should().BeEmpty();
     }
 
-    [Fact]
-    public async Task El_NoApto_ajeno_se_atribuye_al_contrato_que_aun_bloquea()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task El_NoApto_ajeno_se_atribuye_al_contrato_que_aun_bloquea(bool suspendido)
     {
         var alturas = Tipo("Certificado de aptitud médica", AmbitoAplicacion.Trabajador,
             GrupoTipoDocumento.VigilanciaDeLaSalud, SensibilidadDocumental.CategoriaEspecialSalud);
@@ -397,13 +399,18 @@ public partial class EvaluadorAptitudInboundTests
             venc: new DateOnly(2027, 9, 1));
         Dar(pilar, "Pilar Sanjuán Aznar", alturas, new DateOnly(2026, 10, 1), ConclusionAptitud.NoApto, contratoConEvidenciaVencida,
             venc: new DateOnly(2026, 11, 16));
+        if (suspendido)
+            contratoVigente.Suspender();
 
         var fila = (await Evaluar(pilar)).Trabajadores.Should().ContainSingle().Which;
 
         fila.Dto.Estado.Should().Be(EstadoAptitudInbound.NoApto);
         fila.Dto.Requisito.Should().Be(alturas.Nombre);
-        // El bloqueo es de la persona también en el contrato donde se presentó, que cuenta: la fila es la suya y no cita uno ajeno.
-        (fila.Dto.ContratoAccesoId, fila.ContratoOrigenAjenoId).Should().Be((contratoVigente.Id, null));
+        // El bloqueo es de la persona también en el contrato donde se presentó: si cuenta, la fila es la suya y no cita uno ajeno.
+        if (suspendido)
+            fila.ContratoOrigenAjenoId.Should().Be(contratoVigente.Id, "el otro «No apto» ya venció");
+        else
+            (fila.Dto.ContratoAccesoId, fila.ContratoOrigenAjenoId).Should().Be((contratoVigente.Id, null));
     }
 
     /// <summary>

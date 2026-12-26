@@ -91,6 +91,136 @@ public sealed partial class EvaluadorAptitudInboundTests
     }
 
     [Theory]
+    [InlineData("con evidencia en los dos", EstadoAptitudInbound.Apto)]
+    [InlineData("sin evidencia en el que no lo pide", EstadoAptitudInbound.Apto)]
+    [InlineData("sin asignación en el que la exime", EstadoAptitudInbound.NoApto)]
+    [InlineData("el No aplica ya acabó", EstadoAptitudInbound.NoApto)]
+    [InlineData("el No aplica es de otro requisito", EstadoAptitudInbound.NoApto)]
+    public async Task El_No_aplica_de_un_contrato_que_cuenta_vale_aunque_otro_no_pida_el_certificado(
+        string caso, EstadoAptitudInbound esperado)
+    {
+        var (otro, _) = OtroQuePideElCertificado();
+        var pedido = _plantillas.Plantillas.SelectMany(p => p.Requisitos).Single(r =>
+            r.TipoDocumentoId == (caso == "el No aplica es de otro requisito" ? _formacion : _aptitud).Id);
+        var acabado = caso == "el No aplica ya acabó";
+        _plantillasConsulta.Excepciones.Add(ExcepcionRequisito.Marcar(
+            otro.Id, pedido, _persona, "No entra en zona de riesgo", "Ana Ruiz", "Directora de PRL", Guid.NewGuid(), _usuario,
+            new DateOnly(2026, 11, 1), acabado ? HoyDelCentro.AddDays(-1) : null, new DateOnly(2026, 11, 1)));
+        Dar(_persona, "Pilar Sanjuán", _formacion, new DateOnly(2026, 6, 1), contrato: otro);
+        Dar(_persona, "Pilar Sanjuán", _aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.NoApto, otro);
+        if (caso == "sin evidencia en el que no lo pide")
+            _evidencias.RemoveAll(e => e.ContratoAccesoId == _contrato.Id);
+        if (caso == "sin asignación en el que la exime")
+            _contratos.AsignacionesIndividuales.Single(a => a.ContratoAccesoId == otro.Id).Retirar(_usuario, Ahora.UtcDateTime);
+
+        (await Evaluar(_persona)).Trabajadores.Single().Dto.Estado.Should().Be(esperado);
+    }
+
+    [Theory]
+    [InlineData("actividad cerrada", 13, EstadoAptitudInbound.Apto)]
+    [InlineData("actividad cerrada", 2, EstadoAptitudInbound.NoApto)]
+    [InlineData("actividad anulada", 13, EstadoAptitudInbound.NoApto)]
+    [InlineData("requisito retirado", 13, EstadoAptitudInbound.Apto)]
+    [InlineData("requisito retirado", 2, EstadoAptitudInbound.NoApto)]
+    [InlineData("plantilla retirada", 13, EstadoAptitudInbound.Apto)]
+    [InlineData("plantilla retirada", 2, EstadoAptitudInbound.NoApto)]
+    [InlineData("inclusión acabada", 13, EstadoAptitudInbound.Apto)]
+    [InlineData("inclusión acabada", 2, EstadoAptitudInbound.NoApto)]
+    [InlineData("no aplica en el de origen", 13, EstadoAptitudInbound.Apto)]
+    [InlineData("vigencia ampliada", 13, EstadoAptitudInbound.NoApto)]
+    public async Task Dejar_de_pedir_el_certificado_no_alarga_el_No_apto(string caso, int meses, EstadoAptitudInbound esperado)
+    {
+        var (otro, actividad) = OtroQuePideElCertificado();
+        var plantilla = _plantillas.Plantillas.Single(p => p.Tipo == TipoPlantillaRequisitos.PorActividad);
+        var requisito = plantilla.Requisitos.Single();
+        var primero = new DateOnly(2026, 11, 1);
+        switch (caso)
+        {
+            case "actividad cerrada":
+                CerrarAyer();
+                break;
+            case "actividad anulada":
+                var izado = new ActividadCatalogo("izado-de-cargas", "Izado de cargas");
+                var anulada = ActividadContrato.Anadir(otro, izado, _usuario, HoyDelCentro.AddDays(-2), primero);
+                anulada.Anular(otro, "Ya no se hará", _usuario, new DateTime(2026, 11, 1, 9, 0, 0, DateTimeKind.Utc));
+                var deLaAnulada = PlantillaRequisitos.ParaActividad(izado);
+                Requisito(deLaAnulada, _aptitud, ModoVigenciaRequisito.Fija, 12);
+                _plantillas.Plantillas.Remove(plantilla);
+                _plantillas.Plantillas.Add(deLaAnulada);
+                _contratos.ListaActividades.Remove(actividad);
+                _contratos.ListaActividades.Add(anulada);
+                break;
+            case "requisito retirado":
+                plantilla.RetirarRequisito(requisito.Id);
+                break;
+            case "plantilla retirada":
+                plantilla.Retirar();
+                break;
+            case "inclusión acabada":
+                _contratos.ListaActividades.Remove(actividad);
+                _plantillasConsulta.Ajustes.Add(AjusteRequisitoContrato.Incluir(otro.Id, _aptitud,
+                    new AtributosInclusionRequisito(ModoVigenciaRequisito.Fija, 12, 0, true, TiposContratacion.Todos, true,
+                        null, AmbitoDocumentoRequisito.GeneralTec),
+                    "Trabajos en altura", _usuario, primero, HoyDelCentro.AddDays(-1), primero));
+                break;
+            case "no aplica en el de origen":
+                _plantillasConsulta.Excepciones.Add(ExcepcionRequisito.Marcar(
+                    otro.Id, requisito, _persona, "No entra en zona de riesgo", "Ana Ruiz", "Directora de PRL", Guid.NewGuid(), _usuario,
+                    primero, null, primero));
+                break;
+            default:
+                _plantillasConsulta.Ajustes.Add(AjusteRequisitoContrato.Modificar(otro.Id, requisito, _aptitud,
+                    new ValoresModificadosRequisito(ModoVigenciaRequisito.Fija, 24, null, null), "Trabajos en altura", _usuario,
+                    primero, null, primero));
+                CerrarAyer();
+                break;
+        }
+        Dar(_persona, "Pilar Sanjuán", _aptitud, HoyDelCentro.AddMonths(-meses), ConclusionAptitud.NoApto, otro);
+        otro.Suspender();
+
+        (await Evaluar(_persona)).Trabajadores.Single().Dto.Estado.Should().Be(esperado);
+
+        void CerrarAyer() => actividad.Cerrar(otro, HoyDelCentro.AddDays(-1), "Fin de los trabajos", _usuario,
+            new DateTime(2026, 11, 16, 9, 0, 0, DateTimeKind.Utc));
+    }
+
+    [Theory]
+    [InlineData(true, false, false, EstadoAptitudInbound.NoApto)]
+    [InlineData(true, true, false, EstadoAptitudInbound.NoApto)]
+    [InlineData(false, false, false, EstadoAptitudInbound.Apto)]
+    [InlineData(false, true, false, EstadoAptitudInbound.Apto)]
+    [InlineData(false, false, true, EstadoAptitudInbound.Apto)]
+    public async Task El_No_apto_del_equivalente_bloquea_hasta_retirar_la_equivalencia(
+        bool activa, bool actividadCerrada, bool laRetiroElQueCuenta, EstadoAptitudInbound esperado)
+    {
+        var (otro, actividad) = OtroQuePideElCertificado();
+        var equivalente = Tipo("Certificado de aptitud médica", AmbitoAplicacion.Trabajador,
+            GrupoTipoDocumento.VigilanciaDeLaSalud, SensibilidadDocumental.CategoriaEspecialSalud);
+        equivalente.EstablecerSoloConclusionAptitud(true);
+        var delCentro = _plantillas.Plantillas.Single(p => p.Tipo == TipoPlantillaRequisitos.DeCentro);
+        if (laRetiroElQueCuenta)
+        {
+            delCentro.AnadirRequisito(_aptitud, requisitoBase: null, new AtributosRequisito(
+                OrigenRequisito.PropioTenant, ModoVigenciaRequisito.Fija, 12, null, false, null, DestinatarioRequisito.Todos,
+                TiposContratacion.Todos, [], AmbitoDocumentoRequisito.GeneralTec));
+            _contratos.ListaActividades.Remove(actividad);
+        }
+        var requisito = _plantillas.Plantillas.Single(p => laRetiroElQueCuenta == (p == delCentro)).Requisitos
+            .Single(r => r.TipoDocumentoId == _aptitud.Id);
+        var equivalencia = EquivalenciaDocumental.Crear(equivalente, requisito);
+        _plantillasConsulta.Equivalencias.Add(equivalencia);
+        if (!activa)
+            equivalencia.Retirar();
+        if (actividadCerrada)
+            actividad.Cerrar(otro, HoyDelCentro.AddDays(-1), "Fin de los trabajos", _usuario,
+                new DateTime(2026, 11, 16, 9, 0, 0, DateTimeKind.Utc));
+        Dar(_persona, "Pilar Sanjuán", equivalente, new DateOnly(2026, 9, 1), ConclusionAptitud.NoApto, otro);
+        otro.Suspender();
+
+        (await Evaluar(_persona)).Trabajadores.Single().Dto.Estado.Should().Be(esperado);
+    }
+
+    [Theory]
     [InlineData(true, EstadoAptitudInbound.Apto)]
     [InlineData(false, EstadoAptitudInbound.NoApto)]
     public async Task Un_contrato_que_no_exige_nada_deja_entrar_por_si_solo_si_identifica_a_la_persona(
