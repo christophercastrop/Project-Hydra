@@ -815,6 +815,20 @@ public sealed class SubidaMasivaGen2Tests : BunitContext
         await DisposeComponentsAsync();
     }
 
+    [Theory]
+    [InlineData(1, "01/04/2026 (emisión + 1 mes)")]
+    [InlineData(2, "01/05/2026 (emisión + 2 meses)")]
+    public async Task El_vencimiento_calculado_concuerda_con_el_numero_de_meses(int meses, string esperado)
+    {
+        PrepararPropuesta(confianza: 100, emision: new DateOnly(2026, 3, 1));
+        _mediador.Tipos = [_mediador.Tipos[0] with { VigenciaMeses = meses }];
+        var cut = Render<SubidaMasiva>();
+        await ProcesarAsync(cut, "propuesta.pdf");
+        await GestionarAsync(cut);
+
+        cut.Find(".vencimiento-subida-masiva").TextContent.Should().Contain(esperado);
+    }
+
     [Fact]
     public async Task La_fila_ensena_la_confianza_como_dato_y_el_formulario_calcula_el_vencimiento_con_la_vigencia_del_tipo()
     {
