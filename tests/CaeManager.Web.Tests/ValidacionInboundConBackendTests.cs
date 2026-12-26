@@ -864,7 +864,8 @@ public class ValidacionInboundConBackendTests : BunitContext
         }
         _mediador.Consultas.Should().Be(4, "la cola se vuelve a leer tras comprobar en qué quedó la decisión");
         Descargar(cut, [1], _mediador.Cola.Single(d => Fila(d.DocumentoOrigenId) == ids[1]).DocumentoOrigenId);
-        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Validar documento").HasAttribute("disabled").Should().BeFalse();
+        await cut.WaitForAssertionAsync(() =>
+            cut.FindAll("button").Single(b => b.TextContent.Trim() == "Validar documento").HasAttribute("disabled").Should().BeFalse());
         Services.GetRequiredService<ToastService>().Mensajes.Select(m => m.Mensaje).Should().HaveCount(2)
             .And.StartWith(VeredictoInboundErrores.PlazoPasado.Mensaje).And.Contain(m => m.Contains("todavía no se ha aplicado"));
     }
