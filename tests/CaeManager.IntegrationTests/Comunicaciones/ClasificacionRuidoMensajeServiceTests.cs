@@ -53,7 +53,7 @@ public class ClasificacionRuidoMensajeServiceTests : IAsyncLifetime
         await contexto.SaveChangesAsync();
 
         var hoy = DiaDeNegocio.Hoy();
-        var documentoReclamado = Documento.DeTrabajador(trabajadorReclamado.Id, tipoDocumento.Id, hoy, VigenciaDocumento.VenceEl(hoy.AddMonths(6)));
+        var documentoReclamado = Documento.DeTrabajador(trabajadorReclamado.Id, tipoDocumento.Id, hoy, VigenciaDocumento.VenceEl(hoy.AddMonths(1)));
         contexto.Documentos.Add(documentoReclamado);
         await contexto.SaveChangesAsync();
 
@@ -158,16 +158,18 @@ public class ClasificacionRuidoMensajeServiceTests : IAsyncLifetime
     /// de un Documento que existía como la de uno que faltaba.
     /// </summary>
     [Theory]
-    [InlineData(ClasificacionRuidoMensajeService.DiasEnQueUnaReclamacionCuenta - 1, true)]
-    [InlineData(ClasificacionRuidoMensajeService.DiasEnQueUnaReclamacionCuenta + 1, false)]
-    public async Task Una_reclamacion_deja_de_contar_como_repeticion_pasado_su_plazo(int dias, bool esRepeticion)
+    [InlineData(5, true)]
+    [InlineData(-5, false)]
+    public async Task Una_reclamacion_deja_de_contar_como_repeticion_pasado_su_plazo(int minutosQueLeQuedan, bool esRepeticion)
     {
+        var enviada = DateTime.UtcNow
+            .AddDays(-ClasificacionRuidoMensajeService.DiasEnQueUnaReclamacionCuenta).AddMinutes(minutosQueLeQuedan);
         await using (var siembra = CrearContexto())
         {
             await siembra.ReclamacionesDocumentales.ExecuteUpdateAsync(s =>
-                s.SetProperty(r => r.FechaEnvioUtc, DateTime.UtcNow.AddDays(-dias)));
+                s.SetProperty(r => r.FechaEnvioUtc, enviada));
             siembra.ReclamacionesDocumentales.Add(ReclamacionDocumental.ParaCliente(
-                _clienteId, Guid.NewGuid(), "contacto@example.test", DateTime.UtcNow.AddDays(-dias), [],
+                _clienteId, Guid.NewGuid(), "contacto@example.test", enviada, [],
                 documentosQueFaltan: [new DocumentoQueFaltaPedido(_tipoDocumentoId, _trabajadorSinReclamarId)]));
             await siembra.SaveChangesAsync();
         }
@@ -269,6 +271,103 @@ public class ClasificacionRuidoMensajeServiceTests : IAsyncLifetime
 
         var clasificaciones = await contexto.ClasificacionesRuidoDetalleGestion.ToListAsync();
         clasificaciones.Should().ContainSingle().Which.DetalleSugerenciaGestionCorreoId.Should().Be(detalleSinRenovar.Id);
+    }
+
+    /// <summary>
+    /// Dar de alta otro Documento no sustituye al anterior y los dos quedan operativos. Es lo que hacen «Nuevo documento», la
+    /// Subida masiva y la división de un PDF. Lo reclamado cuenta solo si no hay otro posterior del mismo Trabajador y Tipo.
+    /// </summary>
+    [Theory]
+    [InlineData("posterior", false)]
+    [InlineData("posterior y también vencido", false)]
+    [InlineData("anterior a la reclamación", true)]
+    [InlineData("posterior y eliminado", true)]
+    [InlineData("de otro Tipo", true)]
+    [InlineData("de otro Trabajador", true)]
+    public async Task Lo_reclamado_deja_de_contar_como_repeticion_cuando_se_da_de_alta_otro_Documento(string caso, bool esRepeticion)
+    {
+        await using (var siembra = CrearContexto())
+        {
+            if (caso == "anterior a la reclamación")
+                await siembra.ReclamacionesDocumentales.ExecuteUpdateAsync(s => s.SetProperty(r => r.FechaEnvioUtc, DateTime.UtcNow.AddMinutes(5)));
+            var tipoId = _tipoDocumentoId;
+            if (caso == "de otro Tipo")
+            {
+                var otroTipo = new TipoDocumento(
+                    "Formación", null, aplicaVencimientoAutomatico: false, 1, AmbitoAplicacion.Trabajador, requerido: RequisitoDocumental.Si);
+                siembra.TiposDocumento.Add(otroTipo);
+                await siembra.SaveChangesAsync();
+                tipoId = otroTipo.Id;
+            }
+
+            var hoy = DiaDeNegocio.Hoy();
+            var otro = Documento.DeTrabajador(
+                caso == "de otro Trabajador" ? _trabajadorSinReclamarId : _trabajadorReclamadoId, tipoId, hoy.AddYears(-1),
+                VigenciaDocumento.VenceEl(caso == "posterior y también vencido" ? hoy.AddDays(-1) : hoy.AddYears(1)));
+            siembra.Documentos.Add(otro);
+            await siembra.SaveChangesAsync();
+            if (caso == "posterior y eliminado")
+                await siembra.Documentos.Where(d => d.Id == otro.Id)
+                    .ExecuteUpdateAsync(s => s.SetProperty(d => d.EstaEliminado, true));
+        }
+
+        (await LoReclamadoEsRepeticionAsync()).Should().Be(esRepeticion);
+    }
+
+    /// <summary>Lo reclamado se resuelve también editando el mismo Documento: cuenta mientras se podría volver a reclamar.</summary>
+    [Theory]
+    [InlineData(EstadoVigenciaDocumento.VenceEnFecha, -10, true)]
+    [InlineData(EstadoVigenciaDocumento.VenceEnFecha, 20, true)]
+    [InlineData(EstadoVigenciaDocumento.VenceEnFecha, 365, false)]
+    [InlineData(EstadoVigenciaDocumento.SinConfirmar, null, true)]
+    [InlineData(EstadoVigenciaDocumento.NoCaduca, null, false)]
+    public async Task Lo_reclamado_cuenta_como_repeticion_mientras_se_podria_volver_a_reclamar(
+        EstadoVigenciaDocumento estado, int? diasHastaVencer, bool esRepeticion)
+    {
+        await using (var siembra = CrearContexto())
+        {
+            DateOnly? vence = diasHastaVencer is { } dias ? DiaDeNegocio.Hoy().AddDays(dias) : null;
+            await siembra.Documentos.Where(d => d.Id == _documentoReclamadoId).ExecuteUpdateAsync(s => s
+                .SetProperty(d => d.EstadoVigencia, estado).SetProperty(d => d.FechaVencimiento, vence));
+        }
+
+        (await LoReclamadoEsRepeticionAsync()).Should().Be(esRepeticion);
+    }
+
+    /// <summary>Lo que se reclamó a otro Cliente empresarial no explica un aviso de este, ni si existía ni si faltaba.</summary>
+    [Fact]
+    public async Task Lo_reclamado_a_otro_Cliente_empresarial_no_es_repeticion()
+    {
+        await using (var siembra = CrearContexto())
+        {
+            var otro = Empresa.CrearComoCliente("Otro Cliente S.L.", "B10380202", false, null, null);
+            siembra.Empresas.Add(otro);
+            await siembra.SaveChangesAsync();
+            siembra.ReclamacionesDocumentales.Add(ReclamacionDocumental.ParaCliente(
+                otro.Id, Guid.NewGuid(), "contacto@example.test", DateTime.UtcNow, [],
+                documentosQueFaltan: [new DocumentoQueFaltaPedido(_tipoDocumentoId, _trabajadorSinReclamarId)]));
+            await siembra.SaveChangesAsync();
+            await siembra.ReclamacionesDocumentales.Where(r => r.ClienteId == _clienteId)
+                .ExecuteUpdateAsync(s => s.SetProperty(r => r.ClienteId, otro.Id));
+        }
+        var sugerencia = await SembrarSugerenciaConDosItemsAsync();
+
+        await using var contexto = CrearContexto();
+        await CrearServicio(contexto).ProcesarAsync(sugerencia, _clienteId, esNotificacionAutomatica: true);
+        await contexto.SaveChangesAsync();
+
+        (await contexto.ClasificacionesRuidoDetalleGestion.CountAsync()).Should().Be(0);
+    }
+
+    private async Task<bool> LoReclamadoEsRepeticionAsync()
+    {
+        var sugerencia = await SembrarSugerenciaConDosItemsAsync();
+        var reclamado = sugerencia.Detalles.Single(d => d.TrabajadorId == _trabajadorReclamadoId).Id;
+
+        await using var contexto = CrearContexto();
+        await CrearServicio(contexto).ProcesarAsync(sugerencia, _clienteId, esNotificacionAutomatica: true);
+        await contexto.SaveChangesAsync();
+        return await contexto.ClasificacionesRuidoDetalleGestion.AnyAsync(c => c.DetalleSugerenciaGestionCorreoId == reclamado);
     }
 
     private async Task RenovarElDocumentoReclamadoAsync()

@@ -1,5 +1,6 @@
 using CaeManager.Application.Documentos;
 using CaeManager.Application.Reclamaciones;
+using CaeManager.Domain.Common;
 using CaeManager.Domain.Comunicaciones;
 using CaeManager.Domain.Documentos;
 using Microsoft.EntityFrameworkCore;
@@ -77,13 +78,25 @@ public class ClasificacionRuidoMensajeService(
         // Dos formas de línea (ReclamacionDocumentalDocumento): un Documento que existía (el par sale de él) y un documento que
         // faltaba (el par se guardó en la propia línea). Las dos son «lo que se reclamó»: la notificación de la plataforma que
         // repite una petición de documento ausente también es una repetición.
-        // La línea de un Documento ya sustituido deja de contar (renovado, por ejemplo): se pidió aquel, y el aviso que llega
-        // después habla del que lo sustituyó. La de un documento que faltaba deja de contar en cuanto ya no falta: hay uno
-        // operativo de ese Trabajador y Tipo. Las demás líneas de la misma reclamación siguen contando.
-        var conDocumento = await reclamacionesContext.ReclamacionesDocumentalesDocumento
-            .Where(rd => reclamacionIds.Contains(rd.ReclamacionDocumentalId) && rd.DocumentoId != null)
-            .Join(documentosContext.Documentos.Operativos(), rd => rd.DocumentoId, d => d.Id,
-                (rd, d) => new DocumentoReclamadoDto(rd.Id, d.TrabajadorId, d.TipoDocumentoId))
+        // Cada línea cuenta mientras lo que se pidió siga sin resolverse:
+        // · Un Documento que existía cuenta mientras se podría volver a reclamar (las mismas dos selecciones que usa el envío) y
+        //   nadie haya dado de alta después otro del mismo Trabajador y Tipo. Una alta no siempre sustituye al anterior: entonces
+        //   conviven los dos, y el aviso que llega después puede hablar del nuevo.
+        // · Uno que faltaba, mientras no haya ninguno operativo de ese Trabajador y Tipo.
+        // Las demás líneas de la misma reclamación siguen contando.
+        var hoy = DiaDeNegocio.Hoy();
+        var aunReclamables = documentosContext.Documentos.Reclamables(hoy).Select(d => new { d.Id, d.TrabajadorId, d.TipoDocumentoId })
+            .Concat(documentosContext.Documentos.SinConfirmarSinFecha().Select(d => new { d.Id, d.TrabajadorId, d.TipoDocumentoId }));
+
+        var conDocumento = await (
+            from linea in reclamacionesContext.ReclamacionesDocumentalesDocumento
+            where reclamacionIds.Contains(linea.ReclamacionDocumentalId)
+            join reclamacion in reclamacionesContext.ReclamacionesDocumentales on linea.ReclamacionDocumentalId equals reclamacion.Id
+            join documento in aunReclamables on linea.DocumentoId equals documento.Id
+            where !documentosContext.Documentos.Where(DocumentoOperativo.Expresion)
+                .Any(otro => otro.Id != documento.Id && otro.TrabajadorId == documento.TrabajadorId
+                    && otro.TipoDocumentoId == documento.TipoDocumentoId && otro.CreadoEnUtc > reclamacion.FechaEnvioUtc)
+            select new DocumentoReclamadoDto(linea.Id, documento.TrabajadorId, documento.TipoDocumentoId))
             .ToListAsync(cancellationToken);
 
         var queFaltaban = await reclamacionesContext.ReclamacionesDocumentalesDocumento

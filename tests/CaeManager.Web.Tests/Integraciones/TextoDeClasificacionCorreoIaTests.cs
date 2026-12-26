@@ -161,6 +161,8 @@ public class TextoDeClasificacionCorreoIaTests
     [InlineData("１２３４５６７８Ｚ", "[DOC_1]")]
     [InlineData("612&#8203;345&#8203;678", "[TEL_1]")]
     [InlineData("[DOC_1] y 12345678Z", "(DOC_1) y [DOC_1]")]
+    [InlineData("B-&lt;b&gt;1234567-4<span>Juan</span>", "[CIF_1]Juan")]
+    [InlineData("612 3<b>45 678</b>Juan", "[TEL_1]Juan")]
     public async Task Un_identificador_se_enmascara_aunque_venga_disfrazado(string html, string esperado)
     {
         foreach (var ruta in Enum.GetValues<Ruta>())
@@ -478,6 +480,37 @@ public class TextoDeClasificacionCorreoIaTests
 
         TextoDeClasificacionCorreo.PrepararAcotado(mensajes, TopeDelTexto)!.Texto.Should().Be("Mensaje nuevo\n\nMensaje antiguo");
         TextoDeClasificacionCorreo.PrepararAcotado(mensajes, TopeDelTexto, plazo: TimeSpan.Zero)!.Texto.Should().Be("Mensaje nuevo");
+    }
+
+    [Fact]
+    public void Solo_se_restauran_los_identificadores_que_han_salido()
+    {
+        var cuerpo = "Alta de 12345678Z. " + string.Concat(Enumerable.Repeat("Texto corriente. ", 100)) + "Y de 87654321X.";
+
+        TextoDeClasificacionCorreo.PrepararAcotado([("", cuerpo)], 1_000)!.Identificadores
+            .Should().ContainSingle().Which.ValorNormalizado.Should().Be("12345678Z");
+    }
+
+    [Fact]
+    public void Un_identificador_que_no_cabe_entero_en_lo_que_se_lee_no_deja_marcador()
+    {
+        // De los 48 000 caracteres que se leen, los 64 últimos solo dan contexto: el teléfono empieza cinco antes de ellos.
+        var relleno = "Alta " + new string('n', 48_000 - 64 - 5 - 6) + " ";
+
+        var preparado = TextoDeClasificacionCorreo.PrepararAcotado(
+            [("", relleno + "612 345 678 " + string.Concat(Enumerable.Repeat("fin del hilo ", 50)))], 60_000)!;
+
+        preparado.Texto.Should().Be(relleno.Trim());
+        preparado.Identificadores.Should().BeEmpty();
+    }
+
+    /// <summary>Las etiquetas se señalan por dentro con caracteres de uso privado: los que traiga el correo no cuentan como una.</summary>
+    [Theory]
+    [InlineData(Ruta.Relevancia)]
+    [InlineData(Ruta.Intencion)]
+    public async Task Un_caracter_de_uso_privado_del_correo_separa_dos_palabras(Ruta ruta)
+    {
+        (await TextoEnviadoAsync(ruta, Conversacion("Alta del Centro\uE000Norte"))).Should().EndWith("Alta del Centro Norte");
     }
 
     /// <summary>Las dos clasificaciones de un correo entrante que se prueban aquí.</summary>

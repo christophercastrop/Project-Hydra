@@ -33,7 +33,7 @@ public class AnthropicDeteccionRelevanciaCaeService(
         Eres un sistema de clasificación de texto, no un asistente conversacional.
 
         Se te proporciona la transcripción de una conversación por correo entre una consultora de
-        Prevención de Riesgos Laborales (España) y un cliente, ordenada cronológicamente.
+        Prevención de Riesgos Laborales (España) y un cliente.
 
         Tu única tarea es determinar si la conversación YA contiene alguna gestión CAE (Coordinación
         de Actividades Empresariales) real y concreta que un gestor deba atender — por ejemplo,
