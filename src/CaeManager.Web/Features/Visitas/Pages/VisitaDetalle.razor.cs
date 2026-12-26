@@ -675,7 +675,10 @@ public partial class VisitaDetalle : CaeManager.Web.Components.PaginaInteractiva
             var resultado = await Mediator.Send(new MarcarNotificadoClienteCommand(detalle.Id, notificado, detalle.Version));
             if (resultado.EsFallido)
             {
-                ToastService.MostrarError(resultado.Error);
+                if (resultado.Error.Codigo == ConcurrenciaOptimista.CodigoConflicto)
+                    ToastService.Mostrar(Textos["ConflictoMarcaVisita"], TonoToast.Error);
+                else
+                    ToastService.MostrarError(resultado.Error);
                 await CargarAsync();
                 return;
             }

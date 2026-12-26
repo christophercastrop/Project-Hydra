@@ -41,7 +41,7 @@ using Microsoft.AspNetCore.Components.Authorization;
 
 namespace CaeManager.Web.Features.Visitas.Pages;
 
-public partial class Visitas : CaeManager.Web.Components.PaginaInteractiva
+public partial class Visitas : CaeManager.Web.Components.PaginaInteractiva, IDisposable
 {
     private int _pagina;
     private int _tamanoPagina = 20;
@@ -402,10 +402,30 @@ public partial class Visitas : CaeManager.Web.Components.PaginaInteractiva
     /// </summary>
     protected override async Task OnInitializedAsync()
     {
+        WorkspaceService.OnEntidadGuardada += AlGuardarEntidad;
         if (Guid.TryParse(SugerenciaVisitaIdInicial, out var sugerenciaId))
             await AbrirCrearDesdeSugerenciaAsync(sugerenciaId);
         else if (Guid.TryParse(CentroIdOverride, out var centroIdInicial))
             await AbrirCrearParaCentroAsync(centroIdInicial);
+    }
+
+    public void Dispose() => WorkspaceService.OnEntidadGuardada -= AlGuardarEntidad;
+
+    private void AlGuardarEntidad(EntidadWorkspace tipo, Guid centroId)
+    {
+        if (tipo != EntidadWorkspace.Centro) return;
+        // El cambio puede renovar versiones y mover Visitas entre estados, incluso fuera de esta página.
+        _ = InvokeAsync(async () =>
+        {
+            var recarga = RecargarAsync();
+            if (_cargando) StateHasChanged();
+            await recarga;
+            if (!_cargando && _detalleVisible && !_composerPaqueteVisible && _filaDetalle?.CentroId == centroId)
+            {
+                await AbrirDetalleAsync(_filaDetalle.Id, _pestanaDetalle);
+                StateHasChanged();
+            }
+        });
     }
 
     /// <summary>
@@ -1116,6 +1136,14 @@ public partial class Visitas : CaeManager.Web.Components.PaginaInteractiva
             .OrderBy(t => DocumentacionExigidaEnVisita.EstaListo(t.Documentacion))
             .ThenBy(t => SeveridadEstadoDocumento.Rango(t.Documentacion.PeorEstado));
 
+    private void MostrarErrorDeMarca(Error error)
+    {
+        if (error.Codigo == ConcurrenciaOptimista.CodigoConflicto)
+            ToastService.Mostrar(Textos["ConflictoMarcaVisita"], TonoToast.Error);
+        else
+            ToastService.MostrarError(error);
+    }
+
     /// <summary>
     /// Cambia la marca desde el pie del detalle. Mismo comando que el
     /// interruptor de la fila; tras el éxito se recarga la lista para que la
@@ -1123,7 +1151,7 @@ public partial class Visitas : CaeManager.Web.Components.PaginaInteractiva
     /// </summary>
     private async Task AlternarNotificadoDesdeDetalleAsync()
     {
-        if (_detalle is not { } detalle || _marcandoNotificadoDetalle)
+        if (_cargando || _detalle is not { } detalle || _marcandoNotificadoDetalle)
             return;
 
         var notificado = !detalle.NotificadoCliente;
@@ -1134,7 +1162,7 @@ public partial class Visitas : CaeManager.Web.Components.PaginaInteractiva
             var resultado = await Mediator.Send(new MarcarNotificadoClienteCommand(detalle.Id, notificado, detalle.Version));
             if (resultado.EsFallido)
             {
-                ToastService.MostrarError(resultado.Error);
+                MostrarErrorDeMarca(resultado.Error);
                 await RecargarAsync();
                 if (_detalle?.Id == detalle.Id)
                     await AbrirDetalleAsync(detalle.Id);
@@ -1169,6 +1197,7 @@ public partial class Visitas : CaeManager.Web.Components.PaginaInteractiva
     /// </summary>
     private async Task<Result<Guid>> EnviarPaqueteDeLaVisitaAsync(EnviarMensajeNuevoCommand mensaje)
     {
+        if (_cargando) return Result.Fallo<Guid>(Error.Crear("Visita.Cargando", Textos["PreparacionCargando"]));
         if (_visitaDelPaquete is not { } visita)
             return Result.Fallo<Guid>(AutorizacionCancelacionVisita.NoEncontrada);
 
@@ -1204,9 +1233,10 @@ public partial class Visitas : CaeManager.Web.Components.PaginaInteractiva
     /// </summary>
     private async Task MarcarDocumentacionGestionadaAsync()
     {
-        if (_detalle is not { } detalle || _marcandoDocumentacionGestionada)
+        if (_cargando || _detalle is not { } detalle || _marcandoDocumentacionGestionada)
             return;
 
+        var marcada = false;
         _marcandoDocumentacionGestionada = true;
         try
         {
@@ -1214,10 +1244,7 @@ public partial class Visitas : CaeManager.Web.Components.PaginaInteractiva
             if (resultado.EsFallido)
                 ToastService.MostrarError(resultado.Error);
             else
-                // Deshacer solo actúa si el panel sigue en la misma Visita: no quita la marca de otra.
-                ToastService.Mostrar(Textos["ToastDocumentacionGestionada"], TonoToast.Exito,
-                    Textos["ToastAccionDeshacer"].Value,
-                    () => _detalle?.Id == detalle.Id ? QuitarMarcaDocumentacionGestionadaAsync() : Task.CompletedTask);
+                marcada = true;
         }
         catch (Exception)
         {
@@ -1228,24 +1255,47 @@ public partial class Visitas : CaeManager.Web.Components.PaginaInteractiva
             _marcandoDocumentacionGestionada = false;
         }
 
-        await RecargarAsync();
-        if (_detalle?.Id == detalle.Id)
-            await AbrirDetalleAsync(detalle.Id, _pestanaDetalle);
+        await RecargarTrasCambioEnPanelAsync(detalle.Id, _pestanaDetalle, marcada ? Textos["ToastDocumentacionGestionada"].Value : null,
+            version => _detalle?.Id == detalle.Id ? QuitarMarcaAsync(detalle.Id, version) : Task.CompletedTask);
     }
 
-    /// <summary>
-    /// Deshace la marca. Mismo trato que al marcar: viaja la versión del panel y, salga bien o
-    /// mal, fila y panel se vuelven a leer de lo guardado.
-    /// </summary>
-    private async Task QuitarMarcaDocumentacionGestionadaAsync()
+    private async Task RecargarTrasCambioEnPanelAsync(Guid id, string pestana, string? mensaje, Func<Guid, Task>? deshacer)
     {
-        if (_detalle is not { } detalle || _marcandoDocumentacionGestionada)
+        if (mensaje is null || deshacer is null)
+        {
+            if (mensaje is not null)
+                ToastService.Mostrar(mensaje, TonoToast.Exito);
+            await RecargarAsync();
+            if (_detalle?.Id == id)
+                await AbrirDetalleAsync(id, pestana);
+            return;
+        }
+
+        // Marcar la documentación y quitar un Trabajador no devuelven versión. Se bloquean las filas
+        // desde la relectura del panel y «Deshacer» lleva esa versión durante la recarga de la lista.
+        ++_cargaLista;
+        _cargando = true;
+        if (_detalle?.Id == id)
+            await AbrirDetalleAsync(id, pestana);
+        if (_detalle is { Id: var visitaId, Version: var version } && visitaId == id && version != Guid.Empty)
+            ToastService.Mostrar(mensaje, TonoToast.Exito, Textos["ToastAccionDeshacer"].Value, () => deshacer(version));
+        else
+            ToastService.Mostrar(mensaje, TonoToast.Exito);
+        await RecargarAsync();
+    }
+
+    private Task QuitarMarcaDocumentacionGestionadaAsync() =>
+        _cargando || _detalle is not { } detalle ? Task.CompletedTask : QuitarMarcaAsync(detalle.Id, detalle.Version);
+
+    private async Task QuitarMarcaAsync(Guid id, Guid version)
+    {
+        if (_marcandoDocumentacionGestionada)
             return;
 
         _marcandoDocumentacionGestionada = true;
         try
         {
-            var resultado = await Mediator.Send(new QuitarMarcaDocumentacionGestionadaCommand(detalle.Id, detalle.Version));
+            var resultado = await Mediator.Send(new QuitarMarcaDocumentacionGestionadaCommand(id, version));
             if (resultado.EsFallido)
                 ToastService.MostrarError(resultado.Error);
             else
@@ -1261,8 +1311,8 @@ public partial class Visitas : CaeManager.Web.Components.PaginaInteractiva
         }
 
         await RecargarAsync();
-        if (_detalle?.Id == detalle.Id)
-            await AbrirDetalleAsync(detalle.Id, _pestanaDetalle);
+        if (_detalle?.Id == id)
+            await AbrirDetalleAsync(id, _pestanaDetalle);
     }
 
     private string TextoDocumentacionGestionada(DetalleVisitaDto detalle) =>
@@ -1360,14 +1410,10 @@ public partial class Visitas : CaeManager.Web.Components.PaginaInteractiva
             return;
 
         var visitaId = _detalle?.Id ?? Guid.Empty;
-        // Versión que deja la baja del Trabajador: se lee del panel ya recargado y es la que Deshacer exige.
-        var versionTrasQuitar = Guid.Empty;
         await CambiarTrabajadoresAsync(
             detalle => new QuitarTrabajadorDeVisitaCommand(detalle.Id, trabajador.Id, detalle.Version),
             Textos["ToastTrabajadorQuitado", trabajador.NombreCompleto],
-            () => DeshacerQuitarTrabajadorAsync(visitaId, trabajador.Id, versionTrasQuitar));
-        if (_detalle is { } tras && tras.Id == visitaId)
-            versionTrasQuitar = tras.Version;
+            version => DeshacerQuitarTrabajadorAsync(visitaId, trabajador.Id, version));
 
         _confirmarQuitarTrabajadorVisible = false;
         _trabajadorAQuitar = null;
@@ -1420,21 +1466,20 @@ public partial class Visitas : CaeManager.Web.Components.PaginaInteractiva
     /// la documentación y la versión de la Visita salen de lo guardado, no de lo que la pantalla
     /// creía tener. Tanto si sale bien como si falla (otra persona la cambió, se canceló).
     /// </summary>
-    private async Task CambiarTrabajadoresAsync(Func<DetalleVisitaDto, ICommand> comando, string mensajeExito, Func<Task>? deshacer = null)
+    private async Task CambiarTrabajadoresAsync(Func<DetalleVisitaDto, ICommand> comando, string mensajeExito, Func<Guid, Task>? deshacer = null)
     {
-        if (_detalle is not { } detalle || _cambiandoTrabajadores)
+        if (_cargando || _detalle is not { } detalle || _cambiandoTrabajadores)
             return;
 
+        var cambiado = false;
         _cambiandoTrabajadores = true;
         try
         {
             var resultado = await Mediator.Send(comando(detalle));
             if (resultado.EsFallido)
                 ToastService.MostrarError(resultado.Error);
-            else if (deshacer is null)
-                ToastService.Mostrar(mensajeExito, TonoToast.Exito);
             else
-                ToastService.Mostrar(mensajeExito, TonoToast.Exito, Textos["ToastAccionDeshacer"].Value, deshacer);
+                cambiado = true;
         }
         catch (Exception)
         {
@@ -1445,9 +1490,7 @@ public partial class Visitas : CaeManager.Web.Components.PaginaInteractiva
             _cambiandoTrabajadores = false;
         }
 
-        await RecargarAsync();
-        if (_detalle?.Id == detalle.Id)
-            await AbrirDetalleAsync(detalle.Id, PestanaTrabajadores);
+        await RecargarTrasCambioEnPanelAsync(detalle.Id, PestanaTrabajadores, cambiado ? mensajeExito : null, deshacer);
     }
 
     private async Task EditarDesdeDetalleAsync()
@@ -1727,6 +1770,7 @@ public partial class Visitas : CaeManager.Web.Components.PaginaInteractiva
 
     private async Task GuardarAsync()
     {
+        if (_cargando && _editandoId is not null) return;
         _guardando = true;
         _mensajeErrorFormulario = null;
         _erroresCampo = new Dictionary<string, string>();
@@ -1847,7 +1891,7 @@ public partial class Visitas : CaeManager.Web.Components.PaginaInteractiva
 
     private async Task AlternarNotificadoAsync(Guid id, bool notificado, Guid version)
     {
-        if (!_marcandoNotificado.Add(id))
+        if (_cargando || !_elementosPagina.Any(v => v.Id == id && v.Version == version) || !_marcandoNotificado.Add(id))
             return;
 
         try
@@ -1855,7 +1899,7 @@ public partial class Visitas : CaeManager.Web.Components.PaginaInteractiva
             var resultado = await Mediator.Send(new MarcarNotificadoClienteCommand(id, notificado, version));
             if (resultado.EsFallido)
             {
-                ToastService.MostrarError(resultado.Error);
+                MostrarErrorDeMarca(resultado.Error);
                 await RecargarAsync();
                 return;
             }
@@ -1875,6 +1919,7 @@ public partial class Visitas : CaeManager.Web.Components.PaginaInteractiva
 
     private void AbrirReactivar(Guid id, Guid version, string centroNombre)
     {
+        if (_cargando) return;
         _idAReactivar = id;
         _versionAReactivar = version;
         _centroAReactivar = centroNombre;
@@ -1884,6 +1929,7 @@ public partial class Visitas : CaeManager.Web.Components.PaginaInteractiva
 
     private async Task ConfirmarReactivarAsync()
     {
+        if (_cargando) return;
         _reactivando = true;
 
         try
