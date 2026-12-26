@@ -206,7 +206,7 @@ public class IngestaDeVariosCorreosTests : HiloReasignadoEnOtroCircuito, IDetecc
             a => a.FechaIngestaUtc != null, "la lectura en segundo plano los busca por esa fecha, lleguen cuando lleguen");
     }
 
-    /// <summary>Completar no repite lo guardado: ni un archivo que ya consta ni uno de dos con el mismo nombre y tamaño.</summary>
+    /// <summary>Completar no repite lo guardado, tampoco si el nombre llega con espacios o sin tamaño.</summary>
     [Fact]
     public async Task Al_completar_un_correo_solo_se_guardan_los_archivos_que_faltan()
     {
@@ -215,23 +215,60 @@ public class IngestaDeVariosCorreosTests : HiloReasignadoEnOtroCircuito, IDetecc
         {
             Adjuntos =
             [
-                new("a1", "firma.png", "image/png", 5), new("a2", "firma.png", "image/png", 5), new("a3", "firma.png", "image/png", 9),
+                new("a1", "firma.png", "image/png", 5), new("a2", "firma.png", "image/png", 9), new("a3", " informe.pdf ", "application/pdf", 5),
                 new("a4", "sin-tamano.pdf", "application/pdf", -1), new("a5", "otro.pdf", "application/pdf", 5)
             ]
         });
         Graph.Fallos["a2"] = Graph.Fallos["a5"] = "Integraciones.Microsoft365.ErrorApi";
-        var almacen = new Almacen();
 
-        await IngerirAsync(almacen);
-        await ComprobarAsync(EstadoEventoWebhook.Pendiente, ["msg-1"], ("msg-1", "firma.png firma.png sin-tamano.pdf"));
+        await IngerirAsync();
+        await ComprobarAsync(EstadoEventoWebhook.Pendiente, ["msg-1"], ("msg-1", "firma.png informe.pdf sin-tamano.pdf"));
 
         Graph.Fallos.Clear();
         Graph.Descargados.Clear();
-        await IngerirAsync(almacen);
+        await IngerirAsync();
 
-        Graph.Descargados.Should().HaveCount(2).And.Contain("a5").And.NotContain(["a3", "a4"]);
-        almacen.Guardados.Should().HaveCount(5);
-        await ComprobarAsync(EstadoEventoWebhook.Completado, [], ("msg-1", "firma.png firma.png firma.png otro.pdf sin-tamano.pdf"));
+        Graph.Descargados.Should().Equal("a2", "a5");
+        await ComprobarAsync(EstadoEventoWebhook.Completado, [], ("msg-1", "firma.png firma.png informe.pdf otro.pdf sin-tamano.pdf"));
+    }
+
+    /// <summary>
+    /// De dos archivos iguales por fuera consta uno y no se sabe cuál: se completa lo demás, sin guardar ninguno dos veces, y el
+    /// aviso se queda.
+    /// </summary>
+    [Theory]
+    [InlineData("a1", 5)]
+    [InlineData("a2", 5)]
+    [InlineData("a2", -1)]
+    public async Task Si_no_se_sabe_cual_de_dos_archivos_iguales_falta_el_aviso_se_queda(string falla, long tamano)
+    {
+        await SembrarBuzonAsync();
+        Graph.Entrega(Correo("msg-1", "hilo-1") with
+        {
+            Adjuntos = [new("a1", "a", "image/png", tamano), new("a2", "a", "image/png", tamano), new("b1", "b", "application/pdf", 5)]
+        });
+        Graph.Fallos[falla] = Graph.Fallos["b1"] = "Integraciones.Microsoft365.ErrorApi";
+        await IngerirAsync();
+
+        Graph.Fallos.Clear();
+        await IngerirAsync();
+
+        await ComprobarAsync(EstadoEventoWebhook.Completado, ["msg-1"], ("msg-1", "a b"));
+    }
+
+    /// <summary>Quitar del correo el archivo que faltaba no lo completa: aquí no llegó nunca.</summary>
+    [Fact]
+    public async Task Si_el_archivo_que_faltaba_ya_no_esta_en_el_correo_el_aviso_se_queda()
+    {
+        await SembrarBuzonAsync();
+        Graph.Entrega(ConArchivos("msg-1", "a", "b"));
+        Graph.Fallos["b"] = "Integraciones.Microsoft365.ErrorApi";
+        await IngerirAsync();
+
+        Graph.Entrega(ConArchivos("msg-1", "a"));
+        await IngerirAsync();
+
+        await ComprobarAsync(EstadoEventoWebhook.Completado, ["msg-1"], ("msg-1", "a"));
     }
 
     /// <summary>Entre dos intentos alguien borra el correo del buzón: ya consta, y su aviso también.</summary>

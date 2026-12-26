@@ -70,6 +70,12 @@ public class IngestaWebhookService(
     /// <summary>Correos ya incorporados en ESTE <see cref="ProcesarAsync"/>: por lo mismo, la base tampoco los conoce todavía.</summary>
     private readonly HashSet<string> _mensajesIncorporados = new(StringComparer.Ordinal);
 
+    /// <summary>
+    /// El evento falló solo porque a algún correo ya incorporado le faltan archivos. Si el guardado choca con otro cambio, se puede
+    /// repetir enseguida: lo que espera al siguiente intento es completar archivos, no que entren los correos.
+    /// </summary>
+    public bool SoloFaltanArchivos { get; private set; }
+
     /// <summary>El almacén ya ha fallado en ESTE <see cref="ProcesarAsync"/>.</summary>
     private bool _almacenFallo;
 
@@ -193,6 +199,7 @@ public class IngestaWebhookService(
         var hayFallosDeLectura = false;
         var buzonNoEncontrado = false;
         var mensajeIncompleto = false;
+        var faltanArchivos = false;
         foreach (var mensajeId in mensajeIds)
         {
             var accessTokenResultado = await accesoGraph.ObtenerAccessTokenVigenteAsync(conexion, cancellationToken);
@@ -236,6 +243,8 @@ public class IngestaWebhookService(
                 buzonNoEncontrado = true;
             else if (lectura == ResultadoMensajeIncompleto)
                 mensajeIncompleto = true;
+            else if (lectura == ResultadoArchivosPorCompletar)
+                faltanArchivos = true;
             else if (lectura is not null)
                 hayFallosDeLectura = true;
         }
@@ -263,6 +272,12 @@ public class IngestaWebhookService(
 
         if (hayFallosDeLectura)
             throw new InvalidOperationException("No se pudieron ingerir todos los mensajes del evento de webhook.");
+
+        if (faltanArchivos)
+        {
+            SoloFaltanArchivos = true;
+            throw new InvalidOperationException("Faltan archivos de algún mensaje del evento de webhook.");
+        }
 
         return null;
     }
@@ -507,7 +522,8 @@ public class IngestaWebhookService(
 
     /// <summary>
     /// Un correo que ya entró, con el aviso de que le faltan archivos: se guardan los que faltan y, si están todos, se retira el
-    /// aviso. Si Microsoft 365 ya no lo tiene (se borró), se queda como entró, con su aviso.
+    /// aviso. Si Microsoft 365 ya no lo tiene (se borró), se queda como entró, con su aviso. La conversación no cambia de estado:
+    /// como con un correo atrasado, no se deshace lo que el Gestor CAE resolvió con el aviso a la vista.
     /// </summary>
     private async Task<string?> CompletarArchivosAsync(
         ConexionIntegracion conexion, string accessToken, string mensajeId, bool esUltimoIntento, CancellationToken cancellationToken)
@@ -525,31 +541,51 @@ public class IngestaWebhookService(
             return esUltimoIntento || lectura.Error.Codigo == CodigosErrorMicrosoft365.MensajeNoEncontrado ? null : ResultadoArchivosPorCompletar;
         }
 
+        var (faltan, hayDudosos) = SinGuardar(guardado, lectura.Valor.Adjuntos);
+        // El que faltaba ya no está en el correo o no se sabe cuál es: el aviso se queda.
+        if (faltan.Count == 0)
+            return null;
+
         var archivos = await GuardarArchivosAsync(
-            guardado, SinGuardar(guardado, lectura.Valor.Adjuntos), lectura.Valor, accessToken, BuzonGraph.De(conexion), esUltimoIntento,
-            cancellationToken);
-        if (archivos == Archivos.Todos)
+            guardado, faltan, lectura.Valor, accessToken, BuzonGraph.De(conexion), esUltimoIntento, cancellationToken);
+        if (archivos == Archivos.Todos && !hayDudosos)
             await conversacionRepositorio.RetirarAvisoDeArchivosSinGuardarAsync(guardado, cancellationToken);
         return archivos == Archivos.SeRepiten ? ResultadoArchivosPorCompletar : null;
     }
 
     /// <summary>
-    /// Los archivos del correo que no constan en el mensaje guardado, por nombre y tamaño. Cada uno guardado cuenta una vez: de dos
-    /// iguales con uno guardado, falta uno.
+    /// Los archivos del correo que no constan en el mensaje guardado, por nombre y, si hay varios con el mismo, por tamaño. Si de
+    /// varios iguales consta solo una parte, no se puede saber cuál falta: no se pide ninguno, para no guardar uno dos veces.
     /// </summary>
-    private static List<AdjuntoGraphDto> SinGuardar(Mensaje guardado, IReadOnlyList<AdjuntoGraphDto> delCorreo)
+    private static (List<AdjuntoGraphDto> Faltan, bool HayDudosos) SinGuardar(Mensaje guardado, IReadOnlyList<AdjuntoGraphDto> delCorreo)
     {
-        var constan = guardado.Adjuntos.Select(a => (a.NombreArchivo, a.TamanoBytes)).ToList();
-        // Primero los de tamaño conocido: uno sin él se compara solo por el nombre y podría ocupar el sitio de otro.
-        return [.. delCorreo.OrderBy(a => a.TamanoBytes < 0).Where(a =>
+        var faltan = new List<AdjuntoGraphDto>();
+        var hayDudosos = false;
+        // Sin espacios en los extremos, que es como los guarda el adjunto.
+        foreach (var mismoNombre in delCorreo.GroupBy(a => AdjuntoMensaje.NormalizarNombreArchivoRecibido(a.NombreArchivo).Trim()))
         {
-            var nombre = AdjuntoMensaje.NormalizarNombreArchivoRecibido(a.NombreArchivo);
-            var indice = constan.FindIndex(c => c.NombreArchivo == nombre && (a.TamanoBytes < 0 || c.TamanoBytes == a.TamanoBytes));
-            if (indice < 0)
-                return true;
-            constan.RemoveAt(indice);
-            return false;
-        })];
+            var constan = guardado.Adjuntos.Where(a => a.NombreArchivo == mismoNombre.Key).ToList();
+            if (constan.Count >= mismoNombre.Count())
+                continue;
+
+            if (constan.Count == 0)
+                faltan.AddRange(mismoNombre);
+            else if (mismoNombre.Any(a => a.TamanoBytes < 0))
+                hayDudosos = true;
+            else
+            {
+                foreach (var iguales in mismoNombre.GroupBy(a => a.TamanoBytes))
+                {
+                    var cuantos = constan.Count(a => a.TamanoBytes == iguales.Key);
+                    if (cuantos == 0)
+                        faltan.AddRange(iguales);
+                    else if (cuantos < iguales.Count())
+                        hayDudosos = true;
+                }
+            }
+        }
+
+        return (faltan, hayDudosos);
     }
 
     /// <summary>
