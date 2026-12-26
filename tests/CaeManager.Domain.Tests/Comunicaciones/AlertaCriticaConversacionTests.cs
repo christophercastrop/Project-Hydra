@@ -23,6 +23,22 @@ public class AlertaCriticaConversacionTests
         DetectorExpresionesCriticas.Detectar(Mensaje(texto)).Should().NotBeNull();
 
     [Theory]
+    [InlineData("Denuncia &#0; adjunta", 0)]
+    [InlineData("Denuncia", 3991)]
+    public void El_texto_que_guarda_la_alerta_se_puede_guardar(string texto, int relleno)
+    {
+        var mensaje = Mensaje(texto + new string('.', relleno) + "😀");
+        var coincidencia = DetectorExpresionesCriticas.Detectar(mensaje)!;
+
+        var alerta = new AlertaCriticaConversacion(mensaje, coincidencia.Texto, coincidencia.Expresion, Guid.NewGuid(), DateTime.UtcNow);
+
+        alerta.TextoDisparador.Should().HaveLength(coincidencia.Texto.Length).And.NotContain("\0").And.StartWith("Denuncia");
+        var codificar = () => new System.Text.UTF8Encoding(false, throwOnInvalidBytes: true).GetBytes(alerta.TextoDisparador);
+        codificar.Should().NotThrow();
+        alerta.TextoDisparador.Should().NotBe(coincidencia.Texto, "control: lo detectado no se podía guardar tal cual");
+    }
+
+    [Theory]
     [InlineData("Adjunto la plantilla de inspección del equipo.")]
     [InlineData("La transacción legalizada está disponible.")]
     [InlineData("Ens veiem demà per revisar els documents.")]

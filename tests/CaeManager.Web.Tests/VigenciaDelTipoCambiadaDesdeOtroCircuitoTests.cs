@@ -162,7 +162,9 @@ public class VigenciaDelTipoCambiadaDesdeOtroCircuitoTests : IAsyncLifetime
             .Handle(new GenerarDocumentoIndividualCommand(version.Id, _trabajador), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
-        (await VencimientoAsync(resultado.Valor.DocumentoId)).Should().Be(DiaDeNegocio.Hoy().AddMonths(MesesAhora));
+        await using var otro = CrearContexto();
+        var generado = await otro.Documentos.SingleAsync(d => d.Id == resultado.Valor.DocumentoId);
+        generado.FechaVencimiento.Should().Be(generado.FechaEmision.AddMonths(MesesAhora));
     }
 
     private async Task<Guid> CrearAsync(CaeManagerDbContext circuito)
