@@ -168,6 +168,61 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
         sinEntrega[0].Entrega.Should().Be(EstadoEntregaTec.SinEntrega, "sin lectura del contrato ese es el motivo que manda");
     }
 
+    [Theory]
+    [InlineData("es-ES", "Los documentos de este Trabajador se guardan en tu organización. Mientras el Cliente empresarial no confirme su asignación, no puede leerlos a través de este contrato.")]
+    [InlineData("ca-ES", "Els documents d\u0027aquest Treballador es desen a la teva organització. Mentre el Client empresarial no confirmi la seva assignació, no els pot llegir a través d\u0027aquest contracte.")]
+    public void Sin_la_asignacion_confirmada_el_formulario_dice_que_no_se_lee_y_que_uno_nuevo_sustituye_al_guardado(string cultura, string aviso)
+    {
+        var anterior = System.Globalization.CultureInfo.CurrentUICulture;
+        System.Globalization.CultureInfo.CurrentUICulture = System.Globalization.CultureInfo.GetCultureInfo(cultura);
+        try
+        {
+            var dto = Fila("Formación", SujetoRequerimientoTec.Trabajador, "Ana", conDocumento: true) with
+            {
+                AsignacionSinConfirmar = true,
+                PendienteDeValidacion = new OriginalParaCorreccionTec(Guid.NewGuid(), Guid.NewGuid()),
+            };
+
+            var cut = PantallaCon(dto, EstadoLecturaTenantTce.Lee, subir: true);
+
+            cut.Find("[role=dialog] p[data-aviso-sustituye-pendiente]").TextContent.Should().Be(
+                Services.GetRequiredService<IStringLocalizer<TextosInboundTenantTec>>()["SbSustituyePendiente"].Value);
+            cut.Find("[role=dialog]").TextContent.Should().Contain(aviso)
+                .And.NotContain("Lo validará").And.NotContain("Pendiente de validar");
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = anterior;
+        }
+    }
+
+    [Fact]
+    public async Task Con_un_contrato_confirmado_y_otro_no_el_aviso_solo_habla_del_que_no_lo_esta()
+    {
+        var otroContrato = Guid.NewGuid();
+        var original = new OriginalParaCorreccionTec(Guid.NewGuid(), Guid.NewGuid());
+        var sinConfirmar = Fila("Formación", SujetoRequerimientoTec.Trabajador, "Ana", conDocumento: true) with
+        {
+            AsignacionSinConfirmar = true,
+            PendienteDeValidacion = original,
+        };
+        var confirmado = sinConfirmar with { Id = Guid.NewGuid(), ContratoAccesoId = otroContrato, AsignacionSinConfirmar = false };
+        var lectura = LecturaParaEntregaTec.Panorama(ContratoId, EstadoLecturaTenantTce.Lee);
+
+        var filas = await Adaptador(new MediadorDePrueba([sinConfirmar, confirmado])
+        {
+            Panorama = lectura with
+            {
+                TenantsTce = [.. lectura.TenantsTce, .. LecturaParaEntregaTec.Panorama(otroContrato, EstadoLecturaTenantTce.Lee).TenantsTce],
+            },
+        }).ListarAsync();
+
+        var textos = Services.GetRequiredService<IStringLocalizer<TextosInboundTenantTec>>();
+        PresentacionTenantTec.AvisoEntrega(textos, filas[0].Entrega).Should().EndWith("no puede leerlos a través de este contrato.");
+        filas[1].Entrega.Should().Be(EstadoEntregaTec.LecturaVigente);
+        PresentacionTenantTec.AvisoEntrega(textos, filas[1].Entrega).Should().BeNull();
+    }
+
     [Fact]
     public async Task La_revocacion_de_un_destinatario_no_afecta_al_otro_con_el_mismo_nombre()
     {
