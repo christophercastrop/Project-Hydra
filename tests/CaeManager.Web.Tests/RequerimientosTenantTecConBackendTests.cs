@@ -149,7 +149,7 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
     {
         var pendiente = Fila("Formación", SujetoRequerimientoTec.Trabajador, "Ana", conDocumento: true)
             with
-        { AsignacionSinConfirmar = true };
+        { AsignacionSinConfirmar = true, PendienteDeValidacion = new OriginalParaCorreccionTec(Guid.NewGuid(), Guid.NewGuid()) };
         var confirmada = Fila("Formación", SujetoRequerimientoTec.Trabajador, "Luis", conDocumento: true);
 
         var filas = await Adaptador(new MediadorDePrueba([pendiente, confirmada])).ListarAsync();
@@ -158,7 +158,14 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
         filas[0].Entrega.Should().Be(EstadoEntregaTec.AsignacionSinConfirmar);
         PresentacionTenantTec.AvisoEntrega(Services.GetRequiredService<IStringLocalizer<TextosInboundTenantTec>>(), filas[0].Entrega)
             .Should().Contain("confirme su asignación");
+        filas[0].Accion.Should().Be(AccionRequerimientoTec.SubirOtro, "quien se equivoca de archivo puede sustituirlo mientras tanto");
         filas[1].Estado.Should().Be(EstadoRequerimientoTec.PendienteDeValidar);
+
+        var sinEntrega = await Adaptador(new MediadorDePrueba([pendiente])
+        {
+            Panorama = LecturaParaEntregaTec.Panorama(ContratoId, EstadoLecturaTenantTce.RevocadaPorTi),
+        }).ListarAsync();
+        sinEntrega[0].Entrega.Should().Be(EstadoEntregaTec.SinEntrega, "sin lectura del contrato ese es el motivo que manda");
     }
 
     [Fact]
