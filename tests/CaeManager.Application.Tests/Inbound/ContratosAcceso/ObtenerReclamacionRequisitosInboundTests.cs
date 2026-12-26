@@ -99,7 +99,7 @@ public class ObtenerReclamacionRequisitosInboundTests
         else
         {
             interactiva.Comprobaciones.Should().ContainSingle().Which.Should().Be(
-                new ComprobacionDocumentalInboundDto(_centro.Id, _contrato.Id, _montajes.Id, 1, 1, 0));
+                new ComprobacionDocumentalInboundDto(_centro.Id, _contrato.Id, _montajes.Id, 1, 1, 0, _montajes.RazonSocial));
             interactiva.EmpresasContratistas.SelectMany(e => e.Pendientes).Should().NotContain(p => p.TrabajadorOrigenId == pilar);
         }
         var reclamacion = await Consultar();
@@ -130,13 +130,15 @@ public class ObtenerReclamacionRequisitosInboundTests
         var listado = await Pedir(Dia, modo: modo);
         listado.EmpresasContratistas.Should().BeEmpty();
         listado.Comprobaciones.Should().ContainSingle().Which.Should().Be(
-            new ComprobacionDocumentalInboundDto(_centro.Id, _contrato.Id, _montajes.Id, 1, 1, 0));
+            new ComprobacionDocumentalInboundDto(_centro.Id, _contrato.Id, _montajes.Id, 1, 1, 0, _montajes.RazonSocial));
         _subidos.Add(PendienteValidacionInbound.Indexar(new(_contrato.Id, Guid.NewGuid()), trabajador, _formacion.Id,
             Ahora.UtcDateTime.AddMinutes(-1)));
         var revisando = await Pedir(Dia, modo: modo);
         revisando.Comprobaciones.Should().ContainSingle().Which.Should().Be(
-            new ComprobacionDocumentalInboundDto(_centro.Id, _contrato.Id, _montajes.Id, 1, 0, 1));
+            new ComprobacionDocumentalInboundDto(_centro.Id, _contrato.Id, _montajes.Id, 1, 0, 1, _montajes.RazonSocial));
         revisando.EmpresasContratistas.Should().BeEmpty();
+        listado.ComprobacionesPorReclamar.Should().ContainSingle();
+        revisando.ComprobacionesPorReclamar.Should().BeEmpty("lo subido que espera veredicto no se reclama");
         (await Pedir(Dia.AddDays(1), modo: modo)).Comprobaciones.Should().BeEmpty();
         (await Consultar()).Comprobaciones.Should().BeEmpty();
         var visibles = new List<Guid> { _centro.Id };
@@ -144,6 +146,25 @@ public class ObtenerReclamacionRequisitosInboundTests
             alcance: new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [_cliente],
                 centroIdsVisibles: visibles, centroIdsParaGestion: visibles), invalidador: new RetirarCartera(visibles));
         (await handler.Handle(new(Dia, modo), default)).Should().BeEquivalentTo(ReclamacionRequisitosInboundDto.Vacio);
+    }
+
+    [Fact]
+    public async Task Los_recuentos_sin_evidencia_siguen_la_cartera_y_no_nombran_una_Empresa_contratista_no_legible()
+    {
+        _contratos.SembrarAsignacion(_contrato, _tenantContratista, Guid.NewGuid());
+        const ModoAvisosVencimientoInbound modo = ModoAvisosVencimientoInbound.Proximos30Dias;
+
+        var sinEmpresa = await Pedir(Dia, modo: modo, alcance: new AlcanceDatosServiceFalso(tieneAccesoTotal: false,
+            clienteIdsVisibles: [_cliente], centroIdsVisibles: [_centro.Id], empresaIdsVisibles: []));
+        sinEmpresa.Comprobaciones.Should().ContainSingle().Which.EmpresaContratista.Should().BeNull();
+
+        var otroCentro = await Pedir(Dia, modo: modo, alcance: new AlcanceDatosServiceFalso(tieneAccesoTotal: false,
+            clienteIdsVisibles: [_cliente], centroIdsVisibles: [Guid.NewGuid()], empresaIdsVisibles: [_montajes.Id]));
+        otroCentro.Comprobaciones.Should().BeEmpty();
+
+        var otroCliente = await Pedir(Dia, modo: modo, alcance: new AlcanceDatosServiceFalso(tieneAccesoTotal: false,
+            clienteIdsVisibles: [Guid.NewGuid()], centroIdsVisibles: [_centro.Id], empresaIdsVisibles: [_montajes.Id]));
+        otroCliente.Comprobaciones.Should().BeEmpty();
     }
 
     [Fact]

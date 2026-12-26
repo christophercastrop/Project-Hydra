@@ -89,9 +89,13 @@ public record ReclamacionEmpresaContratistaDto(
     Guid EmpresaContratistaId, string? EmpresaContratista, IReadOnlyList<RequisitoPendienteDto> Pendientes,
     IReadOnlyList<AvisoVencimientoDto> Avisos);
 
-/// <summary>Asignaciones confirmadas con requisitos sin evidencia propia. La ausencia de una entrada B-21 no demuestra que falte la subida.</summary>
+/// <summary>
+/// Asignaciones confirmadas con requisitos sin evidencia propia. La ausencia de una entrada B-21 no demuestra que falte la subida.
+/// Solo recuentos: ni qué Trabajador es ni qué requisito. <paramref name="EmpresaContratista"/> va vacío si el actor no puede leer
+/// esa razón social, como en <see cref="ReclamacionEmpresaContratistaDto"/>.
+/// </summary>
 public sealed record ComprobacionDocumentalInboundDto(Guid CentroId, Guid ContratoAccesoId, Guid EmpresaContratistaId,
-    int TrabajadoresSinEvidencia, int RequisitosPorComprobar, int RequisitosEnValidacion);
+    int TrabajadoresSinEvidencia, int RequisitosPorComprobar, int RequisitosEnValidacion, string? EmpresaContratista = null);
 
 /// <summary>Lo que el Gestor CAE tiene que reclamar en el día de negocio de la petición, agrupado por Empresa contratista.</summary>
 /// <param name="EmpresasContratistas">Empresas contratistas con pendientes o avisos.</param>
@@ -101,6 +105,13 @@ public record ReclamacionRequisitosInboundDto(
 {
     public static ReclamacionRequisitosInboundDto Vacio { get; } = new([]);
     public IReadOnlyList<ComprobacionDocumentalInboundDto> Comprobaciones { get; init; } = [];
+
+    /// <summary>
+    /// Las <see cref="Comprobaciones"/> a las que les queda algún requisito por reclamar: si todo está subido y espera veredicto, no
+    /// (IN-D7). Es la regla única del contador del Inicio y de la pantalla «Documentación pendiente».
+    /// </summary>
+    public IEnumerable<ComprobacionDocumentalInboundDto> ComprobacionesPorReclamar =>
+        Comprobaciones.Where(c => c.RequisitosPorComprobar > 0);
 }
 
 /// <summary>
@@ -310,10 +321,11 @@ public class ObtenerReclamacionRequisitosInboundQueryHandler(
         }
 
         var empresaIds = pendientes.Select(p => p.EmpresaId).Concat(avisos.Select(a => a.EmpresaId)).Distinct().ToList();
+        var porNombrar = empresaIds.Concat(comprobaciones.Select(c => c.EmpresaContratistaId)).Distinct().ToList();
         var presentables = await EmpresasContratistasInbound.ParaPresentacionAsync(
             empresasContext.Empresas, alcanceDatos, usuario, cancellationToken);
         var nombres = await presentables
-            .Where(e => empresaIds.Contains(e.Id))
+            .Where(e => porNombrar.Contains(e.Id))
             .Select(e => new { e.Id, e.RazonSocial })
             .ToDictionaryAsync(e => e.Id, e => e.RazonSocial, cancellationToken);
         var empresas = empresaIds
@@ -352,7 +364,8 @@ public class ObtenerReclamacionRequisitosInboundQueryHandler(
         return new ReclamacionRequisitosInboundDto(empresas, sinValorar)
         {
             Comprobaciones = comprobaciones.OrderBy(c => c.CentroId).ThenBy(c => c.ContratoAccesoId)
-                .ThenBy(c => c.EmpresaContratistaId).ToArray()
+                .ThenBy(c => c.EmpresaContratistaId)
+                .Select(c => c with { EmpresaContratista = nombres.GetValueOrDefault(c.EmpresaContratistaId) }).ToArray()
         };
     }
 
