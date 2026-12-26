@@ -13,9 +13,11 @@ public class RegistroDePeticionesEnProgramTests
     [Fact]
     public void Program_registra_las_peticiones_con_RegistroDePeticiones()
     {
-        var program = File.ReadAllText(Path.Combine(RaizDelRepositorio(), "src", "CaeManager.Web", "Program.cs"));
+        var program = LimpiadorDeComentarios.Quitar(
+            File.ReadAllText(Path.Combine(RaizDelRepositorio(), "src", "CaeManager.Web", "Program.cs")), razor: false);
 
-        program.Should().Contain("app.UseSerilogRequestLogging(RegistroDePeticiones.Configurar);");
+        program.Should().Contain("app.UseSerilogRequestLogging(RegistroDePeticiones.Configurar);", Exactly.Once())
+            .And.Contain("UseSerilogRequestLogging(", Exactly.Once());
     }
 
     private static string RaizDelRepositorio()

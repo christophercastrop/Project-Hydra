@@ -57,6 +57,19 @@ public class RegistroDePeticionesTests
         propiedades.Should().ContainKey("Elapsed");
     }
 
+    [Fact]
+    public async Task Una_peticion_que_acaba_en_500_sale_como_error_y_con_la_ruta_pedida()
+    {
+        var lineas = await PedirAsync("/uno%0Ados", app =>
+        {
+            app.UseExceptionHandler(error => error.Run(_ => Task.CompletedTask));
+            app.Run(_ => throw new InvalidOperationException("fallo simulado"));
+        });
+
+        lineas.Should().ContainSingle(l => l.Contains(" responded ", StringComparison.Ordinal))
+            .Which.Should().MatchRegex(@"^\[ERR\] HTTP GET /unodos responded 500 in [0-9.]+ ms\n$");
+    }
+
     private static async Task<List<string>> PedirAsync(
         string ruta, Action<WebApplication> pasos, Guid? tenantId = null, Eventos? eventos = null)
     {
