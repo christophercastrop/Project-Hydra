@@ -782,6 +782,8 @@ public partial class CentroInboundPantallasTests : BunitContext
         var cut = await CargadaAsync(Render<FichaCentroInbound>(p => p.Add(c => c.CentroId, CentroId)));
         await cut.FindAll("[role=tab]").First(t => t.TextContent.Contains("Empresas contratistas")).ClickAsync(new MouseEventArgs());
         string Cuenta(Guid id) => cut.Find($"[data-contrato='{id}'] td:nth-child(4) span").TextContent;
+        // La cifra cuenta a quien puede entrar en el Centro aunque sea por otro contrato, y la columna lo dice.
+        cut.FindAll("th").Select(t => t.TextContent.Trim()).Should().Contain("Aptos hoy, por cualquier contrato");
         Cuenta(primero.Id).Should().Be(repetida ? "—" : "2");
         Cuenta(segundo.Id).Should().Be("1");
         Cuenta(tercero.Id).Should().Be(repetida ? "—" : "0");
