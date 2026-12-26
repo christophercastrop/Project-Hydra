@@ -114,6 +114,11 @@ public class Fichas360DemoTests(Fichas360DemoFixture fixture) : IClassFixture<Fi
     public async Task La_Entrega_de_EPI_esta_en_cada_Centro_en_el_estado_de_la_maqueta()
     {
         var estados = await EstadosPorCentroAsync(Epi);
+        // La entrega de Óscar Ferrer Pons es de hace 182 días (09/04 en la maqueta): los seis meses de Planta Bilbao acaban entre
+        // ayer y pasado mañana, según lo largos que sean los meses.
+        var oscarEnBilbao = DiaDeNegocio.Hoy().AddDays(-182).AddMonths(6) < DiaDeNegocio.Hoy()
+            ? EstadoDocumento.Vencido
+            : EstadoDocumento.Urgente;
 
         estados.Should().BeEquivalentTo(new Dictionary<(string Trabajador, string Centro), EstadoDocumento>
         {
@@ -138,12 +143,13 @@ public class Fichas360DemoTests(Fichas360DemoFixture fixture) : IClassFixture<Fi
             [("Irene Navarro Gil", "Planta Murcia")] = EstadoDocumento.Vigente,
             [("Óscar Ferrer Pons", "Planta Murcia")] = EstadoDocumento.Vigente,
 
-            // Planta Bilbao: por fecha del documento todos vigentes; la periodicidad de seis meses se mide aparte.
-            [("Mateo Soler Vidal", "Planta Bilbao")] = EstadoDocumento.Vigente,
-            [("Óscar Ferrer Pons", "Planta Bilbao")] = EstadoDocumento.Vigente,
-            [("Lucía Prats Roca", "Planta Bilbao")] = EstadoDocumento.Vigente,
-            [("Nuria Sanz Coll", "Planta Bilbao")] = EstadoDocumento.Vigente,
-            [("Carla Navarro Gil", "Planta Bilbao")] = EstadoDocumento.Vigente,
+            // Planta Bilbao pide renovarla cada seis meses. Mateo la tiene de hace 220 días (02/03): vencida aquí y vigente en
+            // Almacén Vigo. Las otras tres, de la siembra de base, caducan en 200 días y son anuales: aquí les quedan de 15 a 19.
+            [("Mateo Soler Vidal", "Planta Bilbao")] = EstadoDocumento.Vencido,
+            [("Óscar Ferrer Pons", "Planta Bilbao")] = oscarEnBilbao,
+            [("Lucía Prats Roca", "Planta Bilbao")] = EstadoDocumento.Proximo,
+            [("Nuria Sanz Coll", "Planta Bilbao")] = EstadoDocumento.Proximo,
+            [("Carla Navarro Gil", "Planta Bilbao")] = EstadoDocumento.Proximo,
         }, "MEDIDO con los pares exigidos y la tolerancia por Centro: una fila por Trabajador y Centro que se lo exige, ni una más");
     }
 

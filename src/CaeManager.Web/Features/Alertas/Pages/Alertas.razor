@@ -219,14 +219,14 @@
                                             <tr @key="documento.DocumentoId">
                                                 <td>
                                                     <input type="checkbox" checked="@seleccionados.Contains(documento.DocumentoId)"
-                                                           aria-label="@Textos["CasillaIncluirDocumento", documento.TipoDocumentoNombre]"
+                                                           aria-label="@Textos["CasillaIncluirDocumento", documento.Rotulo]"
                                                            @onchange="e => AlternarSeleccion(lote.Clave, documento.DocumentoId, (bool)e.Value!)" />
                                                 </td>
                                                 @if (muestraTrabajador)
                                                 {
                                                     <td>@documento.TrabajadorNombre</td>
                                                 }
-                                                <td>@documento.TipoDocumentoNombre</td>
+                                                <td>@documento.Rotulo</td>
                                                 <td>@documento.FechaVencimiento.ToString("dd/MM/yyyy")</td>
                                                 <td><Badge Tono="EstadoDocumentoUi.Tono(documento.Estado)" ConIcono="true">@EstadoDocumentoUi.Texto(documento.Estado)</Badge></td>
                                             </tr>

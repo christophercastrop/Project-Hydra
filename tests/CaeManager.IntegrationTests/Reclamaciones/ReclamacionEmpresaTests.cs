@@ -511,6 +511,27 @@ public class ReclamacionEmpresaTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task El_historial_vuelve_a_pedir_por_vencimiento_el_documento_sin_fecha_propia_con_plazo_de_Centro()
+    {
+        var id = await SembrarDocumentoSinConfirmarDeEmpresaAsync(_empresaId, _tipoEmpresaId);
+        await SembrarReclamacionDeEmpresaAsync(_empresaId, id);
+        await using var contexto = CrearContexto();
+        var centro = new Domain.Centros.Centro(_clienteId, _empresaId, "Centro Norte");
+        contexto.Centros.Add(centro);
+        contexto.TiposDocumentoCentros.Add(new TipoDocumentoCentro(_tipoEmpresaId, centro.Id, periodicidadEspecialMeses: 2));
+        await contexto.SaveChangesAsync();
+
+        var alcance = new AlcanceDatosServiceFalso();
+        var pagina = await new ObtenerReclamacionesEnviadasQueryHandler(
+            contexto, contexto, contexto, alcance, PendientesDeReclamacionFabrica.Crear(contexto, alcance), Destinos(contexto))
+            .Handle(new ObtenerReclamacionesEnviadasQuery(), default);
+
+        var fila = pagina.Elementos.Should().ContainSingle().Which;
+        fila.DocumentoIds.Should().Equal(id);
+        fila.Pendientes.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task El_historial_ofrece_para_reclamar_de_nuevo_lo_que_faltaba_y_lo_que_sigue_sin_confirmar()
     {
         var sinConfirmarId = await SembrarDocumentoSinConfirmarDeEmpresaAsync(_empresaId, _tipoEmpresaId);

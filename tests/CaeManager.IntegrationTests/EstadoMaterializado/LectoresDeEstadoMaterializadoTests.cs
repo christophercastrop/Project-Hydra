@@ -360,7 +360,7 @@ public class LectoresDeEstadoMaterializadoTests(EstadoMaterializadoPilotoFixture
                 .Where(p => p.AmbitoTitular == AmbitoAplicacion.Trabajador && p.TitularId == trabajadorId && (soloElPar == null || p.Id == soloElPar))
                 .ExecuteUpdateAsync(s => s
                     .SetProperty(p => p.BloqueaAcceso, true)
-                    .SetProperty(p => p.EstadoTalveg, EstadoTalvegRequisito.Vigente)
+                    .SetProperty(p => p.EstadoTalveg, vencimientoEfectivo < hoy ? EstadoTalvegRequisito.Vencido : EstadoTalvegRequisito.Vigente)
                     .SetProperty(p => p.VencimientoEfectivo, (DateOnly?)vencimientoEfectivo)));
 
         try

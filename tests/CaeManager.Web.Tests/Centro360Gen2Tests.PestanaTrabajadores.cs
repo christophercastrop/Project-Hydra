@@ -224,6 +224,7 @@ public partial class Centro360Gen2Tests
         var drawer = cut.FindComponent<DrawerReclamacionLote>().Instance;
         drawer.Visible.Should().BeTrue();
         drawer.AmbitoInicial.Should().Be(AmbitoAplicacion.Trabajador);
+        drawer.CentroId.Should().Be(escenario.CentroId);
         drawer.EntidadIdInicial.Should().Be(escenario.Trabajador.TrabajadorId);
     }
 
@@ -240,6 +241,7 @@ public partial class Centro360Gen2Tests
 
         var drawer = cut.FindComponent<DrawerReclamacionLote>().Instance;
         drawer.AmbitoInicial.Should().Be(AmbitoAplicacion.Empresa);
+        drawer.CentroId.Should().Be(escenario.CentroId);
         drawer.EntidadIdInicial.Should().Be(escenario.EmpresaId);
     }
 

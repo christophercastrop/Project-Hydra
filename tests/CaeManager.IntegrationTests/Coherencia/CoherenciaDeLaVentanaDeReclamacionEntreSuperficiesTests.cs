@@ -128,6 +128,37 @@ public class CoherenciaDeLaVentanaDeReclamacionEntreSuperficiesTests : IAsyncLif
     public Task DisposeAsync() => BaseDatosPostgresDePruebas.EliminarAsync(_cadenaConexion);
 
     [Fact]
+    public async Task El_plazo_del_Centro_en_el_limite_entra_en_la_ventana_del_lote_y_del_envio()
+    {
+        await using var c = CrearContexto();
+        var centro = await c.Centros.SingleAsync(x => x.ClienteId == _clienteId);
+        var limite = VentanaReclamacion.Limite(_hoy);
+        c.TiposDocumentoCentros.Add(new TipoDocumentoCentro(_tipoTrabajadorNoRequeridoId, centro.Id, periodicidadEspecialMeses: 48));
+        var enLimite = Documento.DeTrabajador(_trabajadorId, _tipoTrabajadorNoRequeridoId, limite.AddYears(-4), VigenciaDocumento.SinConfirmar);
+        var fuera = Documento.DeTrabajador(_trabajadorId, _tipoTrabajadorNoRequeridoId, limite.AddDays(1).AddYears(-4),
+            VigenciaDocumento.VenceEl(_hoy.AddYears(1)));
+        c.Documentos.AddRange(enLimite, fuera);
+        await c.SaveChangesAsync();
+
+        var alcance = new AlcanceDatosServiceFalso();
+        var resolucion = new ResolucionDestinatariosAgendaService(c, c);
+        var pendientes = PendientesDeReclamacionFabrica.Crear(c, alcance);
+        var consulta = new ObtenerLoteReclamacionQueryHandler(c, c, c, c, c, c, c, c, alcance, resolucion, pendientes);
+        var envio = new EnviarReclamacionCommandHandler(c, c, c, c, c, c, alcance, resolucion, registroEnvio: null!, pendientes);
+        var lote = (await consulta.Handle(new(CentroId: centro.Id, IncluirPendientesSinFecha: true), default)).Single();
+
+        var ofrecido = lote.Documentos.Single(d => d.DocumentoId == enLimite.Id);
+        ofrecido.FechaVencimiento.Should().Be(limite);
+        VentanaReclamacion.EsReclamable(ofrecido.FechaVencimiento, _hoy).Should().BeTrue();
+        lote.PendientesSinFecha.Should().NotContain(p => p.DocumentoId == enLimite.Id);
+        lote.Documentos.Should().NotContain(d => d.DocumentoId == fuera.Id);
+        var preparado = await envio.PrepararAsync(new(_clienteId, [enLimite.Id], centro.Id), default);
+        preparado.EsExitoso.Should().BeTrue();
+        preparado.Valor.CuerpoHtml.Should().Contain(centro.Nombre).And.Contain(limite.ToString("dd/MM/yyyy"));
+        (await envio.PrepararAsync(new(_clienteId, [enLimite.Id, fuera.Id], centro.Id), default)).EsFallido.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task La_misma_fecha_de_vencimiento_da_el_mismo_veredicto_en_todas_las_superficies()
     {
         var fallos = new List<string>();

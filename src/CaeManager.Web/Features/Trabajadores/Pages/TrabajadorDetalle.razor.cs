@@ -190,7 +190,23 @@ public partial class TrabajadorDetalle : CaeManager.Web.Components.PaginaInterac
     private IReadOnlyList<ClienteReclamableDto> _clientesReclamables = [];
     private readonly HashSet<Guid> _clientesSeleccionadosReclamar = [];
 
-    private record ClienteReclamableDto(Guid ClienteId, string ClienteRazonSocial, IReadOnlyList<Guid> DocumentoIds);
+    private record ClienteReclamableDto(Guid ClienteId, string ClienteRazonSocial, IReadOnlyList<LineaReclamableDto> Lineas)
+    {
+        public IReadOnlyList<PlazoReclamado> Plazos { get; } = [.. Lineas.Select(l => l.Plazo)];
+
+        public IReadOnlyList<Guid> DocumentoIds { get; } = [.. Lineas.Select(l => l.Plazo.DocumentoId)];
+    }
+
+    /// <summary>Lo que la confirmación enseña de cada documento: el plazo que se envía como confirmado y el Centro que lo pide, si no es el propio.</summary>
+    private record LineaReclamableDto(PlazoReclamado Plazo, string TipoDocumentoNombre, string CentroNombre);
+
+    private string TextoPlazo(LineaReclamableDto linea)
+    {
+        var fecha = linea.Plazo.Fecha.ToString("dd/MM/yyyy");
+        return linea.Plazo.CentroId is null
+            ? Textos["ReclamarPlazoPropio", linea.TipoDocumentoNombre, fecha]
+            : Textos["ReclamarPlazoDelCentro", linea.TipoDocumentoNombre, fecha, linea.CentroNombre];
+    }
 
     /// <summary>
     /// Tope de la lista de documentos del trabajador. Un trabajador real tiene
@@ -1065,12 +1081,8 @@ public partial class TrabajadorDetalle : CaeManager.Web.Components.PaginaInterac
     }
 
     /// <summary>
-    /// Solo cuentan documentos que existen (<c>DocumentoId != null</c>), no vigentes y reclamables según
-    /// <see cref="VentanaReclamacion"/> (con FechaVencimiento y dentro de la ventana): un Faltante no tiene fila de
-    /// Documento que reclamar, y un «Sin confirmar» sin fecha no tiene vencimiento que renovar. «Gestionar» reclama una
-    /// renovación; lo que falta y lo «Sin confirmar» sin fecha se piden con «Gestionar» (Centro 360 y Mi trabajo), que
-    /// viaja por las Pendientes del mismo envío. No replica el resto de filtros del envío (asignación activa,
-    /// alcance, Centro con gestión CAE): el envío los revalida.
+    /// La renovación se pide por Cliente empresarial, con los plazos de sus Centros visibles.
+    /// Los pendientes sin vencimiento se piden desde «Gestionar».
     /// </summary>
     private async Task ReclamarFaltantesAsync()
     {
@@ -1083,17 +1095,19 @@ public partial class TrabajadorDetalle : CaeManager.Web.Components.PaginaInterac
             return;
         }
 
-        // Solo se ofrece lo que el envío acepta (VentanaReclamacion: con FechaVencimiento y dentro de la
-        // ventana). Un «Sin confirmar» sin fecha no tiene vencimiento que renovar: este botón no lo incluye
-        // (se pide con «Gestionar» en Centro 360) y, si es lo único pendiente, se explica por qué.
         var hoy = DiaDeNegocio.Hoy();
         var clientes = _centros
             .SelectMany(c => c.Documentos
-                .Where(d => d.DocumentoId is not null && d.Estado != EstadoDocumento.Vigente
-                            && VentanaReclamacion.EsReclamable(d.FechaVencimiento, hoy))
-                .Select(d => (c.ClienteId, c.ClienteRazonSocial, DocumentoId: d.DocumentoId!.Value)))
+                .Where(d => d.DocumentoId is not null && (d.Estado != EstadoDocumento.Vigente || d.AdelantoReclamable is not null)
+                            && VentanaReclamacion.EsReclamable(d.AdelantoReclamable ?? d.FechaVencimiento, hoy))
+                .Select(d => (c.ClienteId, c.ClienteRazonSocial, Linea: new LineaReclamableDto(
+                    new PlazoReclamado(d.DocumentoId!.Value, d.AdelantoReclamable ?? d.FechaVencimiento!.Value,
+                        d.AdelantoReclamable is null ? null : c.CentroId), d.TipoDocumentoNombre, c.CentroNombre))))
             .GroupBy(x => (x.ClienteId, x.ClienteRazonSocial))
-            .Select(g => new ClienteReclamableDto(g.Key.ClienteId, g.Key.ClienteRazonSocial, g.Select(x => x.DocumentoId).Distinct().ToList()))
+            .Select(g => new ClienteReclamableDto(g.Key.ClienteId, g.Key.ClienteRazonSocial,
+                [.. g.Select(x => x.Linea)
+                    .OrderBy(l => l.Plazo.Fecha).ThenBy(l => l.CentroNombre, StringComparer.Ordinal).ThenBy(l => l.Plazo.CentroId)
+                    .DistinctBy(l => l.Plazo.DocumentoId)]))
             .ToList();
 
         if (clientes.Count == 0)
@@ -1167,7 +1181,10 @@ public partial class TrabajadorDetalle : CaeManager.Web.Components.PaginaInterac
 
             foreach (var cliente in clientes)
             {
-                var resultado = await Mediator.Send(new EnviarReclamacionCommand(cliente.ClienteId, cliente.DocumentoIds));
+                var resultado = await Mediator.Send(new EnviarReclamacionCommand(cliente.ClienteId, cliente.DocumentoIds)
+                {
+                    PlazosConfirmados = cliente.Plazos
+                });
                 if (resultado.EsFallido)
                     fallidos.Add($"{cliente.ClienteRazonSocial}: {resultado.Error.Mensaje}");
                 else

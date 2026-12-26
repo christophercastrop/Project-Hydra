@@ -263,6 +263,8 @@ public sealed class LectorEstadoMaterializado(
         // «bloquea el acceso» y que su periodicidad propia ya dejó sin valer: puede ser el motivo del rojo. Una condición
         // necesaria, no suficiente: si no se cumple, el rojo solo puede venir de un documento vencido de un Tipo obligatorio, y
         // eso sí lo dicen los recuentos (Vencidos > VencidosSinBloqueo).
+        // El par no dice si venció por la periodicidad o por su propia fecha (EstadoTalveg es Vencido en los dos casos). Tampoco hace
+        // falta: por su propia fecha ya sale en los recuentos, salvo dentro de la tolerancia, y entonces solo se calcula de más.
         // Para una Empresa los pares no bastan: no existen los de un Centro donde solo tiene voluntarios inactivos, y el estado de
         // hoy sí los cuenta. Mientras no haya una columna propia de «vencidos de Tipo obligatorio», toda Empresa con rojo
         // ambiguo se calcula.
@@ -275,8 +277,7 @@ public sealed class LectorEstadoMaterializado(
         return await ambiguas
             .AnyAsync(e => pares.Any(p => p.AmbitoTitular == titular && p.TitularId == e.EntidadId && p.BloqueaAcceso
                 && p.VencimientoEfectivo != null && p.VencimientoEfectivo < hoy
-                && p.EstadoTalveg != EstadoTalvegRequisito.Vencido && p.EstadoTalveg != EstadoTalvegRequisito.Faltante
-                && p.EstadoTalveg != EstadoTalvegRequisito.NoAplica), cancellationToken);
+                && p.EstadoTalveg != EstadoTalvegRequisito.Faltante && p.EstadoTalveg != EstadoTalvegRequisito.NoAplica), cancellationToken);
     }
 
     private sealed record FilaLeida(
@@ -317,8 +318,7 @@ public sealed class LectorEstadoMaterializado(
         return await tablas.EstadosRequisito.AnyAsync(
             p => p.AmbitoTitular == AmbitoAplicacion.Trabajador && ambiguas.Contains(p.TitularId) && p.BloqueaAcceso
                 && p.VencimientoEfectivo != null && p.VencimientoEfectivo < hoy
-                && p.EstadoTalveg != EstadoTalvegRequisito.Vencido && p.EstadoTalveg != EstadoTalvegRequisito.Faltante
-                && p.EstadoTalveg != EstadoTalvegRequisito.NoAplica, cancellationToken);
+                && p.EstadoTalveg != EstadoTalvegRequisito.Faltante && p.EstadoTalveg != EstadoTalvegRequisito.NoAplica, cancellationToken);
     }
 
     public async Task<IReadOnlyDictionary<Guid, EstadoLeido>?> LeerAsync(

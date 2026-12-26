@@ -708,7 +708,7 @@ else
                         {
                             <tr @key="documento.DocumentoId">
                                 <td>@documento.TrabajadorNombre</td>
-                                <td>@documento.TipoDocumentoNombre</td>
+                                <td>@documento.Rotulo</td>
                                 <td>@documento.FechaVencimiento.ToString("dd/MM/yyyy")</td>
                                 <td><Badge Tono="EstadoDocumentoUi.Tono(documento.Estado)" ConIcono>@EstadoDocumentoUi.Texto(documento.Estado)</Badge></td>
                             </tr>
@@ -2704,7 +2704,10 @@ else
             var resultado = await Mediator.Send(new EnviarReclamacionCommand(
                 _loteReclamacionCentro.ClienteId, documentoIds,
                 CentroId: EntidadId,
-                ContactoIdsSeleccionados: _contactosReclamacionCentro.ToList()));
+                ContactoIdsSeleccionados: _contactosReclamacionCentro.ToList())
+            {
+                PlazosConfirmados = _loteReclamacionCentro.PlazosDe(documentoIds)
+            });
 
             if (resultado.EsFallido)
             {

@@ -1,3 +1,4 @@
+using CaeManager.Application.Documentos;
 using CaeManager.Domain.Common;
 using CaeManager.Application.Alertas;
 using CaeManager.Application.Centros;
@@ -111,6 +112,201 @@ public class EnviarReclamacionCommandHandlerTests
 
     private static DestinatarioAgendaDto Contacto(string nombre = "Ana Ruiz") =>
         new(Guid.NewGuid(), nombre, "ana@contratista.test", ["RLC"]);
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task El_envio_requiere_revisar_de_nuevo_un_cambio_de_fecha_o_de_Centro(bool cambiaFecha)
+    {
+        var e = ConstruirEscenario();
+        var requisito = new TipoDocumentoCentro(e.TipoDocumento.Id, e.Centro.Id, periodicidadEspecialMeses: 6);
+        e.Entorno.TiposDocumento.ListaTiposDocumentoCentros.Add(requisito);
+        var documento = AgregarDocumento(e, Hoy.AddYears(1));
+        e.Entorno.Agenda.RespuestaResolverAsync = [Contacto()];
+        var handler = e.Entorno.CrearHandler();
+        var pedido = new EnviarReclamacionCommand(e.Cliente.Id, [documento.Id]);
+        var previa = (await handler.PrepararAsync(pedido, default)).Valor;
+        previa.Plazos.Should().ContainSingle().Which.Should().Be(
+            new PlazoReclamado(documento.Id, documento.FechaEmision.AddMonths(6), e.Centro.Id));
+
+        if (cambiaFecha)
+        {
+            requisito.Actualizar(true, 5, false, null, null, null);
+        }
+        else
+        {
+            var sur = new Centro(e.Cliente.Id, e.Centro.EmpresaId, "Centro Sur");
+            e.Entorno.Centros.ListaCentros.Add(sur);
+            e.Entorno.Asignaciones.ListaAsignaciones.Add(new Asignacion(e.Trabajador.Id, sur.Id, Hoy));
+            e.Entorno.TiposDocumento.ListaTiposDocumentoCentros.Clear();
+            e.Entorno.TiposDocumento.ListaTiposDocumentoCentros.Add(
+                new TipoDocumentoCentro(e.TipoDocumento.Id, sur.Id, periodicidadEspecialMeses: 6));
+        }
+
+        var resultado = await handler.Handle(pedido with { PlazosConfirmados = previa.Plazos }, default);
+        resultado.Error.Codigo.Should().Be("Reclamacion.PlazosDesactualizados");
+        e.Entorno.RegistroEnvio.VecesLlamado.Should().Be(0);
+
+        var actual = (await handler.PrepararAsync(pedido, default)).Valor;
+        (await handler.Handle(pedido with { PlazosConfirmados = actual.Plazos }, default)).EsExitoso.Should().BeTrue();
+        e.Entorno.RegistroEnvio.UltimosPlazos.Should().Equal(actual.Plazos);
+    }
+
+    public enum Pedido { PorVencer, SinConfirmar, Falta }
+
+    /// <summary>Con un Centro elegido el correo va a su agenda: seguir asignado a otro Centro del mismo Cliente empresarial no basta.</summary>
+    [Theory]
+    [InlineData(Pedido.PorVencer)]
+    [InlineData(Pedido.SinConfirmar)]
+    [InlineData(Pedido.Falta)]
+    public async Task Desde_un_Centro_el_Trabajador_tiene_que_seguir_asignado_a_ese_Centro(Pedido que)
+    {
+        var e = ConstruirEscenario();
+        var sur = new Centro(e.Cliente.Id, e.Centro.EmpresaId, "Centro Sur");
+        e.Entorno.Centros.ListaCentros.Add(sur);
+        e.Entorno.Asignaciones.ListaAsignaciones.Add(new Asignacion(e.Trabajador.Id, sur.Id, Hoy.AddDays(-5)));
+        e.Entorno.TiposDocumento.ListaTiposDocumentoCentros.AddRange([
+            new TipoDocumentoCentro(e.TipoDocumento.Id, e.Centro.Id), new TipoDocumentoCentro(e.TipoDocumento.Id, sur.Id)]);
+        e.Entorno.Agenda.RespuestaResolverAsync = [Contacto()];
+        var pedido = new EnviarReclamacionCommand(e.Cliente.Id, [], e.Centro.Id);
+        if (que == Pedido.PorVencer)
+        {
+            pedido = pedido with { DocumentoIds = [AgregarDocumento(e, Hoy.AddDays(10)).Id] };
+        }
+        else if (que == Pedido.SinConfirmar)
+        {
+            var documento = Documento.DeTrabajador(e.Trabajador.Id, e.TipoDocumento.Id, Hoy.AddYears(-1), VigenciaDocumento.SinConfirmar);
+            e.Entorno.Documentos.ListaDocumentos.Add(documento);
+            pedido = pedido with { Pendientes = [new(documento.Id)] };
+        }
+        else
+        {
+            pedido = pedido with { Pendientes = [new(null, e.Trabajador.Id, e.TipoDocumento.Id)] };
+        }
+        var handler = e.Entorno.CrearHandler();
+        var previa = await handler.PrepararAsync(pedido, default);
+        previa.EsExitoso.Should().BeTrue(previa.EsFallido ? previa.Error.Mensaje : null);
+
+        e.Entorno.Asignaciones.ListaAsignaciones.Single(a => a.CentroId == e.Centro.Id).DarDeBaja(Hoy);
+
+        (await handler.Handle(pedido with { PlazosConfirmados = previa.Valor.Plazos }, default)).EsFallido.Should().BeTrue();
+        e.Entorno.RegistroEnvio.VecesLlamado.Should().Be(0);
+        (await handler.Handle(pedido with { CentroId = sur.Id }, default)).EsExitoso.Should().BeTrue("en el otro Centro sigue asignado");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Un_Documento_corregido_a_no_caduca_mientras_se_prepara_el_envio_no_se_reclama(bool deEmpresa)
+    {
+        var e = ConstruirEscenario();
+        var tipo = deEmpresa ? new TipoDocumento("Seguro", null, false, 1, AmbitoAplicacion.Empresa) : e.TipoDocumento;
+        if (deEmpresa) e.Entorno.TiposDocumento.ListaTiposDocumento.Add(tipo);
+        e.Entorno.TiposDocumento.ListaTiposDocumentoCentros.Add(new TipoDocumentoCentro(tipo.Id, e.Centro.Id, periodicidadEspecialMeses: 6));
+        var vigencia = VigenciaDocumento.VenceEl(Hoy.AddYears(1));
+        var documento = deEmpresa
+            ? Documento.DeEmpresa(e.Centro.EmpresaId, tipo.Id, Hoy.AddYears(-1), vigencia)
+            : Documento.DeTrabajador(e.Trabajador.Id, tipo.Id, Hoy.AddYears(-1), vigencia);
+        e.Entorno.Documentos.ListaDocumentos.Add(documento);
+        e.Entorno.Agenda.RespuestaResolverAsync = [Contacto()];
+        e.Entorno.Agenda.RespuestaResolverParaEmpresaAsync = [Contacto()];
+        var alcance = new AlcanceDatosServiceFalso();
+        Task<Result<EnvioReclamacionResultado>> Enviar(IPendientesDeReclamacionService pendientes) => deEmpresa
+            ? new EnviarReclamacionEmpresaCommandHandler(
+                e.Entorno.Empresas, e.Entorno.Documentos, e.Entorno.TiposDocumento, alcance, e.Entorno.Agenda, e.Entorno.RegistroEnvio, pendientes)
+                .Handle(new(e.Centro.EmpresaId, [documento.Id]), default)
+            : new EnviarReclamacionCommandHandler(
+                e.Entorno.Empresas, e.Entorno.Documentos, e.Entorno.Trabajadores, e.Entorno.TiposDocumento, e.Entorno.Asignaciones, e.Entorno.Centros,
+                alcance, e.Entorno.Agenda, e.Entorno.RegistroEnvio, pendientes)
+                .Handle(new(e.Cliente.Id, [documento.Id]), default);
+        (await Enviar(e.Entorno.CrearPendientes())).EsExitoso.Should().BeTrue();
+
+        var resultado = await Enviar(CorreccionTrasLeerLosPlazos.Crear(
+            e.Entorno.CrearPendientes(), () => documento.CorregirVigencia(documento.FechaEmision, VigenciaDocumento.NoCaduca)));
+
+        resultado.Error.Codigo.Should().Be("Reclamacion.PlazosDesactualizados");
+        e.Entorno.RegistroEnvio.VecesLlamado.Should().Be(1, "solo el envío anterior a la corrección");
+    }
+
+    [Fact]
+    public async Task Cada_Cliente_empresarial_recibe_solo_el_nombre_y_el_plazo_de_su_Centro()
+    {
+        var e = ConstruirEscenario();
+        var otro = new Empresa("Empresa Sur");
+        var sur = new Centro(otro.Id, e.Centro.EmpresaId, "Planta <Sur>");
+        e.Entorno.Empresas.ListaEmpresas.Add(otro);
+        e.Entorno.Centros.ListaCentros.Add(sur);
+        e.Entorno.Asignaciones.ListaAsignaciones.Add(new Asignacion(e.Trabajador.Id, sur.Id, Hoy));
+        e.Entorno.TiposDocumento.ListaTiposDocumentoCentros.AddRange([
+            new TipoDocumentoCentro(e.TipoDocumento.Id, e.Centro.Id, periodicidadEspecialMeses: 6),
+            new TipoDocumentoCentro(e.TipoDocumento.Id, sur.Id, periodicidadEspecialMeses: 4)
+        ]);
+        var documento = AgregarDocumento(e, Hoy.AddYears(1));
+        e.Entorno.Agenda.RespuestaResolverAsync = [Contacto()];
+        var handler = e.Entorno.CrearHandler();
+
+        var norte = await handler.PrepararAsync(new(e.Cliente.Id, [documento.Id]), default);
+        var alSur = await handler.PrepararAsync(new(otro.Id, [documento.Id]), default);
+
+        norte.EsExitoso.Should().BeTrue();
+        alSur.EsExitoso.Should().BeTrue();
+        var plazoNorte = documento.FechaEmision.AddMonths(6).ToString("dd/MM/yyyy");
+        var plazoSur = documento.FechaEmision.AddMonths(4).ToString("dd/MM/yyyy");
+        norte.Valor.CuerpoHtml.Should().Contain(e.Centro.Nombre).And.Contain(plazoNorte)
+            .And.NotContain("Planta").And.NotContain(plazoSur);
+        alSur.Valor.CuerpoHtml.Should().Contain("Planta &lt;Sur&gt;").And.Contain(plazoSur)
+            .And.NotContain(e.Centro.Nombre).And.NotContain(plazoNorte);
+    }
+
+    [Fact]
+    public async Task Para_el_Cliente_empresarial_sin_plazo_de_Centro_solo_cuenta_la_fecha_propia()
+    {
+        var e = ConstruirEscenario();
+        var otro = new Empresa("Empresa Este");
+        var este = new Centro(otro.Id, e.Centro.EmpresaId, "Centro Este");
+        e.Entorno.Empresas.ListaEmpresas.Add(otro);
+        e.Entorno.Centros.ListaCentros.Add(este);
+        e.Entorno.Asignaciones.ListaAsignaciones.Add(new Asignacion(e.Trabajador.Id, este.Id, Hoy));
+        e.Entorno.TiposDocumento.ListaTiposDocumentoCentros.Add(
+            new TipoDocumentoCentro(e.TipoDocumento.Id, este.Id, periodicidadEspecialMeses: 6));
+        e.Entorno.Agenda.RespuestaResolverAsync = [Contacto()];
+        var lejano = AgregarDocumento(e, Hoy.AddYears(1));
+        var proximo = AgregarDocumento(e, Hoy.AddDays(10));
+        var handler = e.Entorno.CrearHandler();
+
+        var porCentro = await handler.PrepararAsync(new(otro.Id, [lejano.Id]), default);
+        var porFechaPropia = await handler.PrepararAsync(new(e.Cliente.Id, [proximo.Id]), default);
+        var mixto = await handler.PrepararAsync(new(e.Cliente.Id, [proximo.Id, lejano.Id]), default);
+
+        porCentro.EsExitoso.Should().BeTrue();
+        porCentro.Valor.CuerpoHtml.Should().Contain(este.Nombre);
+        porFechaPropia.EsExitoso.Should().BeTrue();
+        porFechaPropia.Valor.CuerpoHtml.Should().Contain(Hoy.AddDays(10).ToString("dd/MM/yyyy"))
+            .And.NotContain(este.Nombre).And.NotContain(lejano.FechaEmision.AddMonths(6).ToString("dd/MM/yyyy"));
+        mixto.EsFallido.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task El_plazo_del_Centro_visible_se_revalida_al_enviar_a_su_Cliente_empresarial()
+    {
+        var e = ConstruirEscenario();
+        var otro = new Centro(e.Cliente.Id, e.Centro.EmpresaId, "Centro Este");
+        e.Entorno.Centros.ListaCentros.Add(otro);
+        e.Entorno.Asignaciones.ListaAsignaciones.Add(new Asignacion(e.Trabajador.Id, otro.Id, Hoy));
+        e.Entorno.TiposDocumento.ListaTiposDocumentoCentros.Add(
+            new TipoDocumentoCentro(e.TipoDocumento.Id, otro.Id, periodicidadEspecialMeses: 6));
+        var documento = AgregarDocumento(e, Hoy.AddYears(1));
+        e.Entorno.Agenda.RespuestaResolverAsync = [Contacto()];
+        var pedido = new EnviarReclamacionCommand(e.Cliente.Id, [documento.Id]);
+        var soloNorte = new AlcanceDatosServiceFalso(false, [e.Cliente.Id], [e.Trabajador.Id], centroIdsVisibles: [e.Centro.Id]);
+
+        var ambos = await e.Entorno.CrearHandler().PrepararAsync(pedido, default);
+        var norte = await e.Entorno.CrearHandler(soloNorte).PrepararAsync(pedido, default);
+
+        ambos.EsExitoso.Should().BeTrue();
+        ambos.Valor.CuerpoHtml.Should().Contain(otro.Nombre);
+        norte.EsFallido.Should().BeTrue();
+    }
 
     [Fact]
     public async Task Envio_exitoso_devuelve_los_documentos_y_destinatarios_realmente_enviados()
