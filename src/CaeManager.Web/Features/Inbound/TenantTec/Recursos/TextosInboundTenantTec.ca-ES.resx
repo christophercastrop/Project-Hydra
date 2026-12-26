@@ -841,7 +841,7 @@
     <value>La data d&apos;emissió no pot ser futura.</value>
   </data>
   <data name="SbEmisionDaVencido" xml:space="preserve">
-    <value>Amb aquesta data d&apos;emissió el document ja estaria vençut: no pot substituir el que hi ha.</value>
+    <value>Amb aquesta data d&apos;emissió el document ja estaria vençut. Puja&apos;n un que encara sigui vigent.</value>
   </data>
   <data name="SbCheckEspera" xml:space="preserve">
     <value>Tria un arxiu per comprovar-lo.</value>

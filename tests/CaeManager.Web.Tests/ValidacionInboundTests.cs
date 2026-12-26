@@ -967,6 +967,25 @@ public class ValidacionInboundTests : BunitContext
     }
 
     [Fact]
+    public async Task La_cuenta_de_Deshacer_descuenta_lo_que_tardo_en_volver_el_registro()
+    {
+        _servicio.Cola = RespuestaValidacion<ColaValidacion>.Correcta(Cola(
+            Fila(IdA, "Formación", "Ana", "Montajes", ResultadoLectura.Correcto)));
+        _servicio.Documento = RespuestaValidacion<DocumentoAValidar>.Correcta(Documento(IdA));
+        _servicio.Pendiente = new TaskCompletionSource<RespuestaValidacion<VeredictoRegistrado>>();
+        var cut = RenderDetalle(IdA);
+        var envio = Pulsar(cut, "Validar");
+        await cut.WaitForAssertionAsync(() => _servicio.Llamadas.Should().Contain("validar False"));
+
+        _reloj.Avanzar(TimeSpan.FromSeconds(3));
+        _servicio.Pendiente.SetResult(RespuestaValidacion<VeredictoRegistrado>.Correcta(new VeredictoRegistrado(Guid.NewGuid(), VeredictoValidacion.Validado)));
+        await envio;
+
+        await cut.WaitForAssertionAsync(() => cut.Markup.Should().Contain("Deshacer (7 s)",
+            "el servidor cuenta sus 10 s desde que registra, no desde que la pantalla recibe la respuesta"));
+    }
+
+    [Fact]
     public async Task Un_veredicto_que_vuelve_estando_ya_en_otro_documento_no_toca_el_estado_de_ese_otro()
     {
         _servicio.Cola = RespuestaValidacion<ColaValidacion>.Correcta(Cola(

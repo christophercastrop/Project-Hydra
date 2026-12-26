@@ -33,7 +33,7 @@
         @* Sin el detalle del aviso a la Empresa contratista: ese aviso es de B-31 y hasta entonces no sale (DECISION_LOG
            2026-12-12). B-31 lo vuelve a poner. *@
         <AvisoDeshacer @key="veredicto.VeredictoId" Mensaje="@_textoVeredicto" Detalle="@TextosValidacion["RegistradaSinAplicar"]"
-                       OnDeshacer="DeshacerAsync" OnVencido="CerrarAviso" />
+                       Segundos="_segundosDeshacer" OnDeshacer="DeshacerAsync" OnVencido="CerrarAviso" />
     }
 
     @if (_cargando)

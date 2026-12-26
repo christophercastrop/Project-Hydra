@@ -84,6 +84,12 @@
   <data name="ContadorNoAptos" xml:space="preserve">
     <value>no aptes</value>
   </data>
+  <data name="ContadorApto" xml:space="preserve">
+    <value>apte</value>
+  </data>
+  <data name="ContadorAptos" xml:space="preserve">
+    <value>aptes</value>
+  </data>
   <data name="ContadorNoApto" xml:space="preserve">
     <value>no apte</value>
   </data>
