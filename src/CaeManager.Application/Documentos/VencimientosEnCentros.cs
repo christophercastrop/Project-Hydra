@@ -23,6 +23,11 @@ public record VencimientoAdelantado(DateOnly? FechaDelDocumento, IReadOnlyList<C
 
     /// <summary>El Documento es de Empresa y no de Trabajador, para quien los cuenta aparte.</summary>
     public bool EsDeEmpresa { get; init; }
+
+    /// <summary>La vigencia y la emisión con las que se calculó, para que una reclamación note si el Documento se corrige después.</summary>
+    public EstadoVigenciaDocumento EstadoDeVigencia { get; init; }
+
+    public DateOnly FechaDeEmision { get; init; }
 }
 
 /// <summary>
@@ -132,7 +137,9 @@ public static class VencimientosEnCentros
                     .OrderBy(c => c.Fecha).ThenBy(c => c.CentroNombre, StringComparer.Ordinal).ThenBy(c => c.CentroId)
                     .ToList())
             {
-                EsDeEmpresa = g.First().Par.TrabajadorId is null
+                EsDeEmpresa = g.First().Par.TrabajadorId is null,
+                EstadoDeVigencia = g.First().Par.EstadoVigencia,
+                FechaDeEmision = g.First().Par.FechaEmision
             });
     }
 
