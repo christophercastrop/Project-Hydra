@@ -241,6 +241,9 @@ public static partial class EnmascaradorIdentificadores
             var siguiente = texto[palabra..fin];
             if (palabra == desde || siguiente.Length == 0 || !siguiente.All(char.IsLetter))
                 return false;
+            // «ana@correo.com|pras|.es»: lo que sigue continúa el dominio.
+            if (SinCosturas(fin, hasta).StartsWith('.'))
+                return false;
             if (HayBloque(desde, palabra) || (char.IsUpper(siguiente[0]) && char.IsLower(texto[desde - 1])))
                 return true;
 

@@ -207,6 +207,7 @@ public class TextoDeClasificacionCorreoIaTests
     [InlineData("ana@exam<b>ple.test</b>", "ana@example.test")]
     [InlineData("ana@example.co<b>m</b>", "ana@example.com")]
     [InlineData("ana@example.com<b>.es</b>", "ana@example.com.es")]
+    [InlineData("ana@example.com<b>pras</b>.es", "ana@example.compras.es")]
     [InlineData("ana@mail.exam<hr>ple.test", "ana@mail.example.test")]
     [InlineData("an<b>a@example.test</b>", "ana@example.test")]
     public async Task Una_direccion_de_correo_partida_se_oculta_entera(string html, string direccion)
@@ -507,33 +508,34 @@ public class TextoDeClasificacionCorreoIaTests
         (await ProponerIntencionAsync(conversacion, norte, sur)).Propuesta.EntidadPropuestaId.Should().BeNull();
     }
 
-    /// <summary>El asunto es texto: un nombre entre ángulos cuenta como mencionado y sale a clasificar.</summary>
+    /// <summary>Con marcado en el asunto no se sabe qué es texto: ni sale a clasificar ni se propone nada.</summary>
     [Theory]
-    [InlineData("Acceso <Centro Norte>", "También Centro Sur", false)]
-    [InlineData("Acceso <Centro Norte>", "Gracias", true)]
-    [InlineData("Obras & accesos <Centro Norte>", "Gracias", true)]
-    public async Task La_intencion_lee_el_nombre_del_Centro_que_el_asunto_lleva_entre_angulos(string asunto, string cuerpo, bool proponeNorte)
+    [InlineData("Acceso <Centro Norte>")]
+    [InlineData("Llamar al 612<b>345</b>678")]
+    [InlineData("Llamar al 612&lt;b&gt;345&lt;/b&gt;678")]
+    [InlineData("Llamar al 612&amp;lt;b&amp;gt;345678")]
+    [InlineData("Llamar al 612&#8203;345678")]
+    public async Task Un_asunto_con_marcado_no_sale_ni_deja_propuesta(string asunto)
+    {
+        var repositorio = new IntencionesFalsas();
+
+        (await CapturarIntencionAsync(ConversacionConAsunto(asunto), repositorio)).Cuerpo.Should().BeNull();
+
+        repositorio.Agregadas.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("Obras & accesos")]
+    [InlineData("Alta de R&D")]
+    public async Task Un_asunto_con_el_signo_y_se_clasifica_tal_cual(string asunto) =>
+        (await ProponerIntencionAsync(ConversacionConAsunto(asunto))).Texto.Should().Be($"{asunto}\nGracias");
+
+    private static Conversacion ConversacionConAsunto(string asunto)
     {
         var conversacion = new Conversacion(asunto);
         conversacion.AsignarCliente(Guid.NewGuid());
-        conversacion.AgregarMensaje(DireccionMensaje.Entrante, CanalConversacion.Correo, "cae@example.test", cuerpo, Fecha);
-        var norte = new Centro(conversacion.ClienteId!.Value, Guid.NewGuid(), "Centro Norte");
-        var sur = new Centro(conversacion.ClienteId!.Value, Guid.NewGuid(), "Centro Sur");
-
-        var (texto, propuesta) = await ProponerIntencionAsync(conversacion, norte, sur);
-
-        texto.Should().Be($"{asunto}\n{cuerpo}");
-        propuesta.EntidadPropuestaId.Should().Be(proponeNorte ? norte.Id : null);
-    }
-
-    [Fact]
-    public async Task Un_telefono_partido_en_el_asunto_no_sale()
-    {
-        var conversacion = new Conversacion("Llamar al 612<b>345</b>678");
-        conversacion.AsignarCliente(Guid.NewGuid());
         conversacion.AgregarMensaje(DireccionMensaje.Entrante, CanalConversacion.Correo, "cae@example.test", "Gracias", Fecha);
-
-        (await TextoEnviadoPorIntencionAsync(conversacion)).Should().StartWith("Llamar al [TEL_1]").And.NotMatchRegex(@"\d{2}");
+        return conversacion;
     }
 
     [Theory]
