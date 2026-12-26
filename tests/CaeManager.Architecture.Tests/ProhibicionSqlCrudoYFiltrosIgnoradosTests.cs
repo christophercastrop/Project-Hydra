@@ -179,6 +179,12 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         // Visita eliminada sigue fuera: su filtro global no se quita.
         [("src/CaeManager.Application/Dashboard/Queries/ObtenerExtranjerosDelMesQuery.cs", ".IgnoreQueryFilters()")] = 3,
 
+        // Incidencias de Centros eliminados: siguen en el listado y su exportación para quien alcanza el Tenant entero, marcadas.
+        // Una línea por tabla, cada una con el TenantId repuesto y el borrado lógico donde toca; RLS sigue aplicando.
+        [("src/CaeManager.Application/Incidencias/AlcanceDeIncidencias.cs", "? (incidencias.Incidencias.IgnoreQueryFilters().Where(i => i.TenantId == tenantId && !i.EstaEliminado),")] = 1,
+        [("src/CaeManager.Application/Incidencias/AlcanceDeIncidencias.cs", "centros.Centros.IgnoreQueryFilters().Where(c => c.TenantId == tenantId))")] = 1,
+        [("src/CaeManager.Application/Incidencias/AlcanceDeIncidencias.cs", "? trabajadores.Trabajadores.IgnoreQueryFilters().Where(t => t.TenantId == tenantId && !t.EstaEliminado)")] = 1,
+
         // Bandeja de Comunicaciones (D-6 b, R-3a): la exclusión de hilos de una conexión eliminada, con la que el
         // detalle falla cerrado (ConexionIntegracionVisibleAsync). Sentencia aparte de solo Ids, seguida de la comparación
         // del TenantId con el Tenant actual; solo puede estrechar la lista.

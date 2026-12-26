@@ -260,7 +260,7 @@
                         {
                             @* «Por gestionar» aunque los documentos estén vigentes: el title dice si ya se puede enviar o falta papel. *@
                             <EstadoFila Tono="TonoBadge.Peligro" Texto="@Textos["BadgeDocumentacionPorGestionar"]"
-                                        Titulo="@(context.DocumentacionCompleta ? Textos["TituloPorGestionarDocumentosVigentes"] : Textos["TituloPorGestionarFaltanDocumentos"])" />
+                                        Titulo="@(context.DocumentacionCompleta && !context.AlgunoNoLlegaAlFinal ? Textos["TituloPorGestionarDocumentosVigentes"] : Textos["TituloPorGestionarFaltanDocumentos"])" />
                         }
                     </td>
                             <td class="col-estado col-estado-visitas">
@@ -349,9 +349,9 @@
                                     {
                                         <div class="visitas-hijo">
                                             <button type="button" class="enlace-nombre-fila visitas-hijo-nombre" @onclick="() => AbrirDetalleAsync(context.Id, PestanaTrabajadores)">@trabajador.NombreCompleto</button>
-                                            <Badge Tono="EstadoDocumentoUi.Tono(trabajador.Documentacion.PeorEstado)">@EstadoDocumentoUi.Texto(trabajador.Documentacion.PeorEstado)</Badge>
+                                            <Badge Tono="EstadoDocumentoUi.Tono(EstadoParaLaVisita(trabajador.Documentacion))">@(EstadoDocumentoUi.Texto(EstadoParaLaVisita(trabajador.Documentacion)))</Badge>
                                             <span class="visitas-celda-secundaria">@(DetallePreparacion(trabajador))</span>
-                                            @if (!context.EstaCancelada && trabajador.Documentacion.Documentos.Any(d => !EstadoDocumentoUi.EsCorrecto(d.Estado)))
+                                            @if (!context.EstaCancelada && trabajador.Documentacion.Documentos.Any(PideTrabajo))
                                             { <SoloConEscritura><button type="button" class="enlace-nombre-fila" data-accion="gestionar" @onclick="() => AbrirDetalleAsync(context.Id, PestanaDocumentacion)">@Textos["BotonGestionar"]</button></SoloConEscritura> }
                                         </div>
                                     }
@@ -821,7 +821,7 @@
 
                 <SeccionColapsable Titulo="@Textos["SeccionDocumentacionEmpresa"]">
                     <Encabezado>
-                        <Badge Tono="EstadoDocumentoUi.Tono(_documentacion.Empresa.PeorEstado)">@EstadoDocumentoUi.Texto(_documentacion.Empresa.PeorEstado)</Badge>
+                        <Badge Tono="EstadoDocumentoUi.Tono(EstadoParaLaVisita(_documentacion.Empresa))">@(EstadoDocumentoUi.Texto(EstadoParaLaVisita(_documentacion.Empresa)))</Badge>
                     </Encabezado>
                     <ChildContent>
                         @if (_documentacion.Empresa.Documentos.Count == 0)
@@ -836,7 +836,7 @@
                                     <FilaEntidadRelacionada
                                         @key="item.TipoDocumentoId"
                                         Titulo="@item.TipoDocumentoNombre"
-                                        Subtitulo="@(item.FechaVencimiento is null ? "—" : Textos["SubtituloVence", item.FechaVencimiento].Value)"
+                                        Subtitulo="@SubtituloDocumento(item)"
                                         OnClic="() => AbrirDocumento(item)">
                                         <Badge Tono="EstadoDocumentoUi.Tono(item.Estado)">@EstadoDocumentoUi.Texto(item.Estado)</Badge>
                                     </FilaEntidadRelacionada>
@@ -861,7 +861,7 @@
                     {
                         <SeccionColapsable @key="trabajador.TrabajadorId" Titulo="@($"{trabajador.NombreCompleto} — {trabajador.EmpleadorNombre}")">
                             <Encabezado>
-                                <Badge Tono="EstadoDocumentoUi.Tono(trabajador.Documentacion.PeorEstado)">@EstadoDocumentoUi.Texto(trabajador.Documentacion.PeorEstado)</Badge>
+                                <Badge Tono="EstadoDocumentoUi.Tono(EstadoParaLaVisita(trabajador.Documentacion))">@(EstadoDocumentoUi.Texto(EstadoParaLaVisita(trabajador.Documentacion)))</Badge>
                             </Encabezado>
                             <ChildContent>
                                 @if (trabajador.Documentacion.Documentos.Count == 0)
@@ -876,7 +876,7 @@
                                             <FilaEntidadRelacionada
                                                 @key="item.TipoDocumentoId"
                                                 Titulo="@item.TipoDocumentoNombre"
-                                                Subtitulo="@(item.FechaVencimiento is null ? "—" : Textos["SubtituloVence", item.FechaVencimiento].Value)"
+                                                Subtitulo="@SubtituloDocumento(item)"
                                                 OnClic="() => AbrirDocumento(item)">
                                                 <Badge Tono="EstadoDocumentoUi.Tono(item.Estado)">@EstadoDocumentoUi.Texto(item.Estado)</Badge>
                                             </FilaEntidadRelacionada>

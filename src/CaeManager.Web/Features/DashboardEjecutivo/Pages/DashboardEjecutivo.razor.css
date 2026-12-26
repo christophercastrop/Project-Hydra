@@ -348,11 +348,6 @@
     font: var(--font-heading-sm);
 }
 
-.enlace-facturacion {
-    margin-left: auto;
-    font: var(--font-label);
-}
-
 /* Selector de periodo: en línea con la cabecera en escritorio, apilado en móvil.
    Los campos no crecen — un selector de fechas ancho no gana nada. */
 .dashboard-periodo {

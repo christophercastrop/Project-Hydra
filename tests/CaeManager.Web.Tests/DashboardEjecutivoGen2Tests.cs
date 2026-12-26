@@ -180,6 +180,8 @@ public class DashboardEjecutivoGen2Tests : BunitContext
 
     private sealed class MediadorConFanOut(Escenario escenario) : IMediator
     {
+        public DashboardEjecutivoDto? Panel { get; private set; }
+
         public ListaSegura<(object Peticion, Guid? Ambito, CancellationToken Token)> Enviadas { get; } = [];
 
         public async Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
@@ -203,6 +205,8 @@ public class DashboardEjecutivoGen2Tests : BunitContext
                 GuardarPreferenciaDashboardCommand => escenario.ResultadoGuardar,
                 _ => throw new NotSupportedException($"Petición no prevista en este test: {request.GetType().Name}.")
             };
+            if (respuesta is DashboardEjecutivoDto panel)
+                Panel = panel;
             return (TResponse)respuesta;
         }
 
@@ -812,45 +816,40 @@ public class DashboardEjecutivoGen2Tests : BunitContext
         frase.GetAttribute("aria-label").Should().Be(
             "459 decisiones de verificación resueltas en la organización activa desde el principio. El filtro de fechas no afecta a este dato.");
 
-        // Las cifras del pulso que SÍ son del periodo lo dicen: el coste de IA y la facturación estimada.
         var cifras = cut.FindAll(".pulso-negocio-valor");
-        cifras.Should().HaveCount(2);
+        cifras.Should().ContainSingle();
         cifras[0].GetAttribute("aria-label").Should().Contain("en el periodo consultado").And.Contain(" USD ");
         Disparador(cifras[0]).Should().EndWith(" USD", "el coste de IA se mide en dólares, como su presupuesto");
-        cifras[1].GetAttribute("aria-label").Should().Contain("facturación estimada del periodo consultado");
     }
 
-    /// <summary>
-    /// El pulso enseña la facturación estimada y el enlace «Ver facturación» (mockup). El importe sale solo del
-    /// servidor para quien pasa <c>AutorizacionTarifasCliente</c> (Administrador o Dirección CAE).
-    /// </summary>
     [Theory]
     [InlineData("Administrador")]
     [InlineData("DireccionCae")]
-    public void El_pulso_enseña_la_facturacion_estimada_y_el_enlace_a_quien_gestiona_tarifas(string rol)
+    public void El_pulso_muestra_solo_el_coste_de_IA_aunque_la_consulta_devuelva_facturacion_estimada(string rol)
     {
-        var cut = Renderizar(new Escenario { Rol = rol }).Cut;
+        var montaje = Renderizar(new Escenario { Rol = rol });
 
-        var facturacion = cut.FindAll(".pulso-negocio-cifra").Single(c => TextoNormalizado(c).Contains("Facturación estimada"));
-        Disparador(facturacion.QuerySelector(".pulso-negocio-valor")!).Should().Be("1480,00 €");
-        cut.Find(".enlace-facturacion").GetAttribute("href").Should().Be("/facturacion");
-        TextoNormalizado(cut.Find(".enlace-facturacion")).Should().Be("Ver facturación →");
+        montaje.Mediador.Panel!.FacturacionEstimadaMesActual.Should().Be(1480m);
+        ComprobarPulsoSinFacturacion(montaje.Cut);
     }
 
-    /// <summary>
-    /// Quien mira el panel sin gestionar tarifas (Consulta, Coordinador CAE) ve «—» donde iría el importe, y ni la
-    /// cifra ni el enlace a una pantalla que no puede abrir: el importe no llega siquiera al navegador.
-    /// </summary>
     [Theory]
     [InlineData("Consulta")]
     [InlineData("CoordinadorCae")]
     public void Sin_autoridad_sobre_tarifas_el_pulso_no_enseña_ningun_importe_de_facturacion(string rol)
     {
-        var cut = Renderizar(new Escenario { Rol = rol }).Cut;
+        var montaje = Renderizar(new Escenario { Rol = rol });
 
-        var facturacion = cut.FindAll(".pulso-negocio-cifra").Single(c => TextoNormalizado(c).Contains("Facturación estimada"));
-        Disparador(facturacion.QuerySelector(".pulso-negocio-valor")!).Should().Be("—");
-        cut.FindAll(".enlace-facturacion").Should().BeEmpty();
+        montaje.Mediador.Panel!.FacturacionEstimadaMesActual.Should().BeNull();
+        ComprobarPulsoSinFacturacion(montaje.Cut);
+    }
+
+    private static void ComprobarPulsoSinFacturacion(IRenderedComponent<DashboardEjecutivoPagina> cut)
+    {
+        cut.FindAll(".pulso-negocio-cifra").Should().ContainSingle();
+        Disparador(cut.Find(".pulso-negocio-valor")).Should().EndWith(" USD");
+        TextoNormalizado(cut.Find(".pulso-negocio")).Should().NotContain("Facturación estimada").And.NotContain("Ver facturación");
+        cut.FindAll(".enlace-facturacion, a[href='/facturacion']").Should().BeEmpty();
         // Se busca el importe tal y como se pinta (con decimales y coma): la cifra «1480» a secas coincidía a veces con un
         // tramo hexadecimal de los identificadores GUID de los campos (p. ej. «…c1480f9e…») y rompía la cola de fusión.
         cut.Markup.Should().NotContain("1480,00").And.NotContain("1000,00").And.NotContain("480,00");

@@ -22,7 +22,7 @@
     <value>Allò que falta a cada Empresa contractista i allò que venç els propers 30 dies.</value>
   </data>
   <data name="Resumen" xml:space="preserve">
-    <value>Documents pendents: {0} · Propers a vèncer: {1}</value>
+    <value>Documents pendents: {0} · Per vèncer: {1}</value>
   </data>
   <data name="SinValorarUna" xml:space="preserve">
     <value>La revisió de la teva cartera és incompleta. Queda 1 Participació d&apos;Empresa contractista sense valorar.</value>
@@ -43,7 +43,7 @@
     <value>Pendents</value>
   </data>
   <data name="ColProximos" xml:space="preserve">
-    <value>Propers a vèncer</value>
+    <value>Per vèncer</value>
   </data>
   <data name="ColAcciones" xml:space="preserve">
     <value>Accions</value>
@@ -79,7 +79,7 @@
     <value>Documents pendents</value>
   </data>
   <data name="DetalleProximos" xml:space="preserve">
-    <value>Propers a vèncer</value>
+    <value>Per vèncer</value>
   </data>
   <data name="SujetoEmpresa" xml:space="preserve">
     <value>Empresa contractista</value>

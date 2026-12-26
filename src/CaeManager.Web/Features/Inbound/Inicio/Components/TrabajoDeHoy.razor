@@ -19,9 +19,7 @@
 @* «Tu trabajo de hoy»: las cuatro tareas del día, en orden. Las cifras salen de ObtenerInicioInboundQuery, filtrada por el
    Tenant y el alcance de quien mira; pedirla lee la cola de validación y deja en el Tenant propietario la misma traza que
    abrir su listado. Solo se pinta una cifra mayor que cero: un cero afirmaría que no queda nada, y la consulta no lo puede
-   sostener (Trabajadores sin ningún documento, Participaciones sin valorar o un contrato que cambia mientras se lee). La
-   tarea del correo no tiene cifra ni botón: no hay
-   consulta ni pantalla de correo para quien valida. *@
+   sostener. La tarea del correo no tiene cifra ni botón: no hay consulta ni pantalla de correo para quien valida. *@
 @if (_visible)
 {
     <section class="in-hoy" aria-labelledby="in-hoy-titulo">
@@ -98,15 +96,21 @@
         {
             _cifras = await Puerta.EjecutarAsync(() => Mediador.Send(new ObtenerInicioInboundQuery(), token), token);
         }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            // Se salió de la pantalla o se cortó el circuito: no es un fallo y no queda nada que pintar.
+        }
+        catch (OperationCanceledException error)
+        {
+            // La cortó otro (un límite de tiempo, por ejemplo) y las cifras faltan en una pantalla que se sigue viendo.
+            Registro.LogWarning("Se canceló el cálculo de las cifras del Inicio Inbound sin salir de la pantalla. {Diagnostico}",
+                DiagnosticoExcepcion.Describir(error));
+        }
         catch (Exception error) when (!token.IsCancellationRequested)
         {
             var diagnostico = DiagnosticoExcepcion.Describir(error);
             Registro.LogError("No se pudieron calcular las cifras del Inicio Inbound. {Diagnostico}", diagnostico);
             Alerta.CapturarExcepcionSinMensaje(error, "Inbound.Inicio.CifrasNoCalculadas");
-        }
-        catch (OperationCanceledException)
-        {
-            // Se salió de la pantalla: no queda nada que pintar.
         }
     }
 

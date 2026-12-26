@@ -335,7 +335,8 @@ public class AsignacionDeCarteraEnEscriturasTests
         var empresas = new EmpresasQueryContextFalso();
         empresas.ListaEmpresas.Add(empresa);
         var vehiculos = new VehiculoRepositorioFalso();
-        return (new CrearVehiculoCommandHandler(vehiculos, empresas, alcance, new UnitOfWorkFalso()), empresa, vehiculos);
+        return (new CrearVehiculoCommandHandler(vehiculos, empresas, alcance, new UnitOfWorkFalso(),
+            CaeManager.Application.Tests.Empresas.LimitesDePrueba.SinEmpresaPropia(), new InvalidadorAlcanceInerte()), empresa, vehiculos);
     }
 
     // ---- Documentación requerida de un Centro

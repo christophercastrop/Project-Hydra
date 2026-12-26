@@ -654,6 +654,9 @@
   <data name="PaqueteVencidosFuera" xml:space="preserve">
     <value>No van al paquet perquè estan vençuts: {0}.</value>
   </data>
+  <data name="DocumentoNoLlegaAlFinal" xml:space="preserve">
+    <value>Termini d'aquest centre: {0:dd/MM/yyyy}, abans que acabi la visita</value>
+  </data>
   <data name="Visita360FilaVence" xml:space="preserve">
     <value>Venç el {0:dd/MM/yyyy}</value>
   </data>

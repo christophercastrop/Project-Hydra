@@ -206,7 +206,14 @@ public partial class Visita360PaginaTests : BunitContext
     private static DocumentoVisitaItemDto Documento(string tipo, EstadoDocumento estado, Guid? trabajadorId = null) => new(
         estado == EstadoDocumento.Faltante ? null : Guid.NewGuid(), trabajadorId, Guid.NewGuid(), tipo, estado,
         estado is EstadoDocumento.Faltante or EstadoDocumento.SinConfirmar ? null : Hoy.AddDays(estado == EstadoDocumento.Vencido ? -3 : 200),
-        estado == EstadoDocumento.Faltante ? null : "blob/clave.pdf");
+        estado == EstadoDocumento.Faltante ? null : "blob/clave.pdf",
+        estado switch
+        {
+            EstadoDocumento.Faltante => CoberturaDeVisita.Falta,
+            EstadoDocumento.Vencido => CoberturaDeVisita.VenceAntes,
+            EstadoDocumento.SinConfirmar => CoberturaDeVisita.SinConfirmar,
+            _ => CoberturaDeVisita.Cubierto
+        });
 
     /// <summary>Paula con un vencido y un pendiente; Diego al día; la empresa al día.</summary>
     private static DocumentacionVisitaDto DocumentacionConIncidencias() => new(
@@ -695,6 +702,60 @@ public partial class Visita360PaginaTests : BunitContext
 
     // ── Regla «listo» ─────────────────────────────────────────────────────
 
+    [Fact]
+    public void El_anillo_y_el_resumen_cuentan_a_quien_cubre_hasta_el_ultimo_dia_segun_el_Centro()
+    {
+        var detalle = Detalle() with { FechaFin = Hoy.AddDays(3) };
+        var venceAntes = Documento("Aptitud médica", EstadoDocumento.Vigente, Paula) with
+        {
+            Cobertura = CoberturaDeVisita.VenceAntes,
+            VencimientoEnElCentro = Hoy.AddDays(2)
+        };
+        var llegaAlFin = Documento("Formación PRL", EstadoDocumento.Urgente, Diego) with { FechaVencimiento = detalle.FechaFin };
+        var documentacion = new DocumentacionVisitaDto(Guid.NewGuid(), new(EstadoDocumento.Vigente, []),
+        [
+            new(Paula, "Paula Campos", "Empresa Demo", new(EstadoDocumento.Vigente, [venceAntes])),
+            new(Diego, "Diego Ruiz", "Empresa Demo", new(EstadoDocumento.Urgente, [llegaAlFin]))
+        ]);
+
+        var (cut, _) = Montar(detalle, documentacion: documentacion);
+
+        cut.Find("[data-pieza=anillo]").GetAttribute("aria-label").Should().Be("1 de 2 trabajadores listos para entrar");
+        cut.Find(".lista-relaciones-encabezado").TextContent.Should().Contain("1 de 2 trabajadores tiene documentación pendiente para este centro.");
+        FilaDeDocumento(cut, "Aptitud médica").TextContent.Should().Contain($"Plazo de este centro: {Hoy.AddDays(2):dd/MM/yyyy}",
+            "su estado general es vigente: sin esto no se sabe qué falta");
+    }
+
+    /// <summary>El eliminado no se puede comprobar: cuenta en el total y como pendiente, igual que en el listado y su panel.</summary>
+    [Fact]
+    public void Un_Trabajador_eliminado_cuenta_como_pendiente_en_la_ficha()
+    {
+        var documentacion = new DocumentacionVisitaDto(Guid.NewGuid(), new(EstadoDocumento.Vigente, []),
+            [new(Diego, "Diego Ruiz", "Empresa Demo", new(EstadoDocumento.Vigente, [Documento("Formación PRL", EstadoDocumento.Vigente, Diego)]))],
+            TrabajadoresNoEncontrados: 1);
+
+        var (cut, _) = Montar(Detalle(), documentacion: documentacion);
+
+        cut.Find("[data-pieza=anillo]").GetAttribute("aria-label").Should().Be("1 de 2 trabajadores listos para entrar");
+        cut.Find(".lista-relaciones-encabezado").TextContent.Should()
+            .Contain("1 de 2 trabajadores tiene documentación pendiente para este centro.")
+            .And.Contain("1 trabajador de esta visita está eliminado");
+    }
+
+    /// <summary>«Todos eliminados» no es «sin asignar».</summary>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(2)]
+    public void Con_todos_sus_Trabajadores_eliminados_la_ficha_no_dice_que_no_tiene_Trabajadores(int eliminados)
+    {
+        var documentacion = new DocumentacionVisitaDto(Guid.NewGuid(), new(EstadoDocumento.Vigente, []), [], TrabajadoresNoEncontrados: eliminados);
+
+        var (cut, _) = Montar(Detalle(), documentacion: documentacion);
+
+        cut.Markup.Contains("trabajadores de esta visita están eliminados").Should().Be(eliminados > 0);
+        cut.FindAll("[data-pieza=anillo]").Should().HaveCount(eliminados > 0 ? 1 : 0);
+    }
+
     [Theory]
     [InlineData(EstadoDocumento.Vigente, true)]
     [InlineData(EstadoDocumento.SinCaducidad, true)]
@@ -706,8 +767,9 @@ public partial class Visita360PaginaTests : BunitContext
     [InlineData(EstadoDocumento.Faltante, false)]
     public void Un_trabajador_esta_listo_si_todo_lo_exigido_esta_al_dia(EstadoDocumento estado, bool listo)
     {
+        var aptitud = Documento("Aptitud médica", estado, Paula) with { Cobertura = CoberturaDeVisita.Cubierto };
         var seccion = new SeccionDocumentacionDto(estado,
-            [Documento("Formación PRL", EstadoDocumento.Vigente, Paula), Documento("Aptitud médica", estado, Paula)]);
+            [Documento("Formación PRL", EstadoDocumento.Vigente, Paula), aptitud]);
 
         VisitaDetalle.EstaListo(seccion).Should().Be(listo);
     }

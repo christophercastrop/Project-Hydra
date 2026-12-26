@@ -5,9 +5,12 @@ using CaeManager.Application.Inbound.ContratosAcceso.Queries;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Infrastructure.Identity;
+using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Features.Inbound.ContratosAcceso.Pages;
 using FluentAssertions;
+using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Components.Web;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace CaeManager.Web.Tests;
 
@@ -72,6 +75,44 @@ public partial class ContratosAccesoPantallasTests
 
         cut.Find("h1").TextContent.Should().Contain("Montajes Moncayo S.L.");
         Botones(cut).Should().NotContain([Suspender, Reanudar]);
+    }
+
+    [Theory]
+    [InlineData(EstadoContratoAcceso.Activo)]
+    [InlineData(EstadoContratoAcceso.Suspendido)]
+    public void La_ficha_no_incluye_suspender_ni_reanudar_entre_las_acciones_que_calcula_para_Consulta(EstadoContratoAcceso estado)
+    {
+        this.ConRolDeEscritura(Roles.Consulta);
+        Preparar(ConPrincipal(estado, fin: FinLejano));
+        var cabecera = AbrirFicha().FindComponent<CabeceraIdentidad>();
+
+        var acciones = Render(cabecera.FindComponent<SoloConEscritura>().Instance.ChildContent!);
+
+        acciones.FindAll("button").Select(b => b.TextContent.Trim()).Should()
+            .Contain("Finalizar").And.NotContain([Suspender, Reanudar]);
+    }
+
+    [Theory]
+    [InlineData(EstadoContratoAcceso.Activo, Suspender)]
+    [InlineData(EstadoContratoAcceso.Suspendido, Reanudar)]
+    public async Task Al_pasar_a_Consulta_se_cierra_la_confirmacion_sin_cambiar_el_contrato(EstadoContratoAcceso estado, string boton)
+    {
+        var rol = new RolCambiante();
+        Services.AddScoped<AuthenticationStateProvider>(_ => rol);
+        var mediador = Preparar(ConPrincipal(estado, fin: FinLejano));
+        var cut = AbrirFicha();
+        await PedirAsync(cut, boton);
+        Confirmar(cut, boton).HasAttribute("disabled").Should().BeFalse();
+
+        await cut.InvokeAsync(() => rol.Cambiar(Roles.Consulta));
+
+        cut.WaitForAssertion(() =>
+        {
+            cut.FindAll(".modal-pie").Should().BeEmpty();
+            cut.Find("h1").TextContent.Should().Contain("Montajes Moncayo S.L.");
+            Botones(cut).Should().NotContain([Suspender, Reanudar]);
+        });
+        mediador.Enviadas.OfType<CambiarSuspensionContratoAccesoCommand>().Should().BeEmpty();
     }
 
     [Theory]
@@ -200,6 +241,37 @@ public partial class ContratosAccesoPantallasTests
     }
 
     [Theory]
+    [InlineData(2021, true, "terminó el 31/12/2021. Volverá a estar activo, pero no dará acceso al Centro hasta que lo renueves y la Empresa contratista participe en él.")]
+    [InlineData(2099, false, "volverá a estar activo, pero no dará acceso al Centro hasta que esté vinculado y la Empresa contratista participe en él.")]
+    [InlineData(2021, false, "terminó el 31/12/2021. Volverá a estar activo, pero no dará acceso al Centro hasta que lo renueves, esté vinculado y la Empresa contratista participe en él.")]
+    public async Task Reanudar_sin_participacion_principal_explica_tambien_el_vencimiento_y_el_vinculo(
+        int fin, bool vinculado, string motivos)
+    {
+        Preparar(Contrato(EstadoContratoAcceso.Suspendido, new DateOnly(fin, 12, 31), vinculado: vinculado));
+        var cut = AbrirFicha();
+
+        await PedirAsync(cut, Reanudar);
+
+        cut.Find(".modal-cuerpo > p").TextContent.Should().EndWith(motivos);
+    }
+
+    [Theory]
+    [InlineData(2021, true, "va acabar el 31/12/2021. Tornarà a estar actiu, però no donarà accés al Centre fins que el renovis i l'Empresa contractista hi participi.")]
+    [InlineData(2099, false, "tornarà a estar actiu, però no donarà accés al Centre fins que estigui vinculat i l'Empresa contractista hi participi.")]
+    [InlineData(2021, false, "va acabar el 31/12/2021. Tornarà a estar actiu, però no donarà accés al Centre fins que el renovis, estigui vinculat i l'Empresa contractista hi participi.")]
+    public async Task Reanudar_en_catalan_indica_el_vencimiento_y_la_falta_de_vinculo_y_participacion(
+        int fin, bool vinculado, string motivos)
+    {
+        using var _ = new CulturaTemporal("ca-ES");
+        Preparar(Contrato(EstadoContratoAcceso.Suspendido, new DateOnly(fin, 12, 31), vinculado: vinculado));
+        var cut = AbrirFicha();
+
+        await PedirAsync(cut, "Reprendre contracte");
+
+        cut.Find(".modal-cuerpo > p").TextContent.Should().EndWith(motivos);
+    }
+
+    [Theory]
     [InlineData(2020, 2021, true)]
     [InlineData(2098, 2099, true)]
     [InlineData(2020, 2099, false)]
@@ -240,6 +312,53 @@ public partial class ContratosAccesoPantallasTests
 
         cut.WaitForAssertion(() => cut.FindAll(".modal-pie").Should().BeEmpty());
         mediador.Enviadas.OfType<CambiarSuspensionContratoAccesoCommand>().Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Al_terminar_la_suspension_de_otra_ficha_la_reanudacion_sigue_en_curso_hasta_recibir_su_respuesta(bool fallaSuspension)
+    {
+        var otro = Guid.NewGuid();
+        var suspension = new TaskCompletionSource<Result>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var reanudacion = new TaskCompletionSource<Result>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var mediador = Preparar(new MediadorDePrueba
+        {
+            Contratos = [ConPrincipal(fin: FinLejano), ConPrincipal(EstadoContratoAcceso.Suspendido, fin: FinLejano, id: otro)],
+            CambiarSuspensionAsync = c => c.Id == ContratoId ? suspension.Task : reanudacion.Task,
+        });
+        var cut = AbrirFicha();
+        await PedirAsync(cut, Suspender);
+        var primera = Confirmar(cut, Suspender).ClickAsync(new MouseEventArgs());
+        var segunda = Task.CompletedTask;
+        try
+        {
+            cut.WaitForAssertion(() => Confirmar(cut, Suspender).HasAttribute("disabled").Should().BeTrue());
+
+            cut.Render(p => p.Add(c => c.Id, otro));
+            cut.WaitForAssertion(() => Botones(cut).Should().Contain(Reanudar));
+            await PedirAsync(cut, Reanudar);
+            segunda = Confirmar(cut, Reanudar).ClickAsync(new MouseEventArgs());
+            cut.WaitForAssertion(() => Confirmar(cut, Reanudar).HasAttribute("disabled").Should().BeTrue());
+            mediador.Enviadas.OfType<CambiarSuspensionContratoAccesoCommand>().Select(c => c.Id).Should().Equal(ContratoId, otro);
+
+            if (fallaSuspension)
+                suspension.SetException(new InvalidOperationException());
+            else
+                suspension.SetResult(Result.Exito());
+            await primera;
+
+            cut.FindAll("[data-pieza=error-accion]").Should().BeEmpty();
+            Confirmar(cut, Reanudar).HasAttribute("disabled").Should().BeTrue();
+            Confirmar(cut, "Cancelar").HasAttribute("disabled").Should().BeTrue();
+        }
+        finally
+        {
+            suspension.TrySetResult(Result.Exito());
+            reanudacion.SetResult(Result.Exito());
+            await Task.WhenAll(primera, segunda);
+        }
+        cut.WaitForAssertion(() => cut.FindAll(".modal-pie").Should().BeEmpty());
     }
 
     [Fact]
@@ -284,10 +403,10 @@ public partial class ContratosAccesoPantallasTests
         var mediador = Preparar(new MediadorDePrueba
         {
             LeerContratoAsync = _ => Task.FromResult<ContratoAccesoDto?>(ConPrincipal(estado, fin: FinLejano)),
-            RespuestaSuspension = _ =>
+            CambiarSuspensionAsync = _ =>
             {
                 estado = EstadoContratoAcceso.Suspendido;
-                return Result.Fallo(Error.Crear("Prueba.Conflicto", "Otra persona ha cambiado este contrato."));
+                return Task.FromResult(Result.Fallo(Error.Crear("Prueba.Conflicto", "Otra persona ha cambiado este contrato.")));
             },
         });
         var cut = AbrirFicha();
@@ -310,7 +429,7 @@ public partial class ContratosAccesoPantallasTests
         Preparar(new MediadorDePrueba
         {
             Contratos = [ConPrincipal(EstadoContratoAcceso.Suspendido, fin: FinLejano)],
-            RespuestaSuspension = _ => throw new InvalidOperationException("sin base de datos"),
+            CambiarSuspensionAsync = _ => throw new InvalidOperationException("sin base de datos"),
         });
         var cut = AbrirFicha();
 

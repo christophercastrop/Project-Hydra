@@ -29,8 +29,11 @@ public class EliminarIncidenciasCommandHandler(
             return Result.Fallo<ResultadoEliminacionLoteDto>(Error.Crear("Incidencia.SinIdentidad", "No se pudo confirmar tu identidad. Vuelve a iniciar sesión e inténtalo de nuevo."));
 
         // Asignación de Cartera: una Incidencia de un Centro fuera del alcance de gestión cuenta como
-        // inexistente, con el mismo mensaje que una que ya no existía. Una sola consulta de alcance.
-        var centrosDeGestion = await alcanceDatos.ObtenerCentroIdsParaGestionAsync(cancellationToken);
+        // inexistente, con el mismo mensaje que una que ya no existía. Una sola consulta de alcance. Quien alcanza el Tenant entero
+        // gestiona también las de Centros eliminados, que no están en ninguna lista.
+        var centrosDeGestion = await alcanceDatos.GestionaIncidenciasDeCentrosEliminadosAsync(cancellationToken)
+            ? null
+            : await alcanceDatos.ObtenerCentroIdsParaGestionAsync(cancellationToken);
         var eliminados = 0;
         var errores = new List<string>();
 
