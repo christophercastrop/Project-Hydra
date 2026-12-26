@@ -102,6 +102,16 @@ public partial class Incidencias : CaeManager.Web.Components.PaginaInteractiva
     private readonly HashSet<Guid> _seleccionados = [];
 
     /// <summary>
+    /// Suelta la selección del lote y cierra su confirmación cuando las filas marcadas dejan de ser las de la
+    /// pregunta vigente: al pedir otra lista y al fallar su lectura. El lote solo actúa sobre lo que se ve.
+    /// </summary>
+    private void SoltarSeleccionDeLote()
+    {
+        _seleccionados.Clear();
+        _confirmarEliminarLoteVisible = false;
+    }
+
+    /// <summary>
     /// Los checkboxes de fila solo se pintan con esto activo (Centro 360,
     /// Project-Hydra-Negocio/tecnico/docs/ux-audit/PLAN-EJECUCION-UX.md § 0.9) — son ruido permanente para una acción
     /// ocasional. Apagarlo limpia la selección: dejar filas marcadas que ya
@@ -312,6 +322,7 @@ public partial class Incidencias : CaeManager.Web.Components.PaginaInteractiva
             // La clave de la carga se captura ANTES del await, con los mismos valores que la consulta: leída después, un filtro
             // que cambió mientras llegaba la respuesta la dejaría con la pregunta nueva y las filas de la vieja.
             var clave = (pagina, _paginacion.ItemsPerPage, _busqueda, _estadoFiltro, _tipoFiltro, _gravedadFiltro, _centroFiltro, ordenarPor, descendente);
+            if (!clave.Equals(_claveUltimaCarga)) SoltarSeleccionDeLote();
 
             // La consulta se construye con los filtros de ESTE instante: si
             // cambian mientras llega la respuesta, lo que se descarta es la
@@ -354,7 +365,10 @@ public partial class Incidencias : CaeManager.Web.Components.PaginaInteractiva
             // Una carga ya superada que falla (o que QuickGrid canceló) no es
             // un error de la lista que se está mirando.
             if (generacion == _generacionCarga)
+            {
                 _errorCarga = true;
+                SoltarSeleccionDeLote();
+            }
             return GridItemsProviderResult.From(new List<IncidenciaListaDto>(), 0);
         }
         finally

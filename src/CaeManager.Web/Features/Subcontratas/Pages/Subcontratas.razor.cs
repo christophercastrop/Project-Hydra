@@ -88,6 +88,16 @@ public partial class Subcontratas : CaeManager.Web.Components.PaginaInteractiva,
     private Dictionary<string, string> _erroresCampo = new();
 
     private readonly HashSet<Guid> _seleccionados = [];
+
+    /// <summary>
+    /// Suelta la selección del lote y cierra su confirmación cuando las filas marcadas dejan de ser las de la
+    /// pregunta vigente: al pedir otra lista y al fallar su lectura. El lote solo actúa sobre lo que se ve.
+    /// </summary>
+    private void SoltarSeleccionDeLote()
+    {
+        _seleccionados.Clear();
+        _confirmarEliminarLoteVisible = false;
+    }
     private bool _seleccionMultiple;
 
     private void AlternarSeleccionMultiple(bool activa)
@@ -485,6 +495,7 @@ public partial class Subcontratas : CaeManager.Web.Components.PaginaInteractiva,
 
         _cargando = true;
         _errorCarga = false;
+        SoltarSeleccionDeLote();
         StateHasChanged();
 
         try
@@ -502,6 +513,7 @@ public partial class Subcontratas : CaeManager.Web.Components.PaginaInteractiva,
         catch (Exception)
         {
             _errorCarga = true;
+            SoltarSeleccionDeLote();
         }
         finally
         {

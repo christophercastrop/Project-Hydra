@@ -379,6 +379,16 @@ public partial class Trabajadores : CaeManager.Web.Components.PaginaInteractiva,
     // --- P3-31: selección múltiple, atajos j/k, filtros guardados ---
     private readonly HashSet<Guid> _seleccionados = [];
 
+    /// <summary>
+    /// Suelta la selección del lote y cierra su confirmación cuando las filas marcadas dejan de ser las de la
+    /// pregunta vigente: al pedir otra lista y al fallar su lectura. El lote solo actúa sobre lo que se ve.
+    /// </summary>
+    private void SoltarSeleccionDeLote()
+    {
+        _seleccionados.Clear();
+        _confirmarEliminarLoteVisible = false;
+    }
+
     private CaeManager.Web.Components.Seleccion.AccionDeListado? _accionDeSeleccion;
 
     /// <summary>La acción registrada sobre lo marcado: si la lista se recarga mientras se prepara, no se abre.</summary>
@@ -651,6 +661,7 @@ public partial class Trabajadores : CaeManager.Web.Components.PaginaInteractiva,
         {
             _cargando = true;
             _errorCarga = false;
+            if (!conservarSeleccion) SoltarSeleccionDeLote();
             StateHasChanged();
         }
         try
@@ -688,7 +699,7 @@ public partial class Trabajadores : CaeManager.Web.Components.PaginaInteractiva,
         }
         catch (Exception) when (_desechado || carga != _cargaVigente) { }
         catch (Exception) when (silenciosa) { throw; }
-        catch (Exception) { _errorCarga = true; }
+        catch (Exception) { _errorCarga = true; SoltarSeleccionDeLote(); }
         finally
         {
             if (ReferenceEquals(_peticionActiva, cancelacion)) _peticionActiva = null;

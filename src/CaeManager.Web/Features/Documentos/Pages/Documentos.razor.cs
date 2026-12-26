@@ -484,6 +484,16 @@ public partial class Documentos : CaeManager.Web.Components.PaginaInteractiva, I
     private readonly HashSet<Guid> _seleccionados = [];
 
     /// <summary>
+    /// Suelta la selección del lote y cierra su confirmación cuando las filas marcadas dejan de ser las de la
+    /// pregunta vigente: al pedir otra lista y al fallar su lectura. El lote solo actúa sobre lo que se ve.
+    /// </summary>
+    private void SoltarSeleccionDeLote()
+    {
+        _seleccionados.Clear();
+        _confirmarEliminarLoteVisible = false;
+    }
+
+    /// <summary>
     /// Los checkboxes de fila solo se pintan con esto activo (Centro 360,
     /// Project-Hydra-Negocio/tecnico/docs/ux-audit/PLAN-EJECUCION-UX.md § 0.9) — son ruido permanente para una acción
     /// ocasional. Apagarlo limpia la selección: dejar filas marcadas que ya
@@ -1533,6 +1543,7 @@ public partial class Documentos : CaeManager.Web.Components.PaginaInteractiva, I
 
         _cargando = true;
         _errorCarga = false;
+        SoltarSeleccionDeLote();
 
         try
         {
@@ -1612,6 +1623,7 @@ public partial class Documentos : CaeManager.Web.Components.PaginaInteractiva, I
             Logger.LogError("Error al cargar la rejilla de documentos (StartIndex {StartIndex}). {Diagnostico}", request.StartIndex, DiagnosticoExcepcion.Describir(ex));
 
             _errorCarga = true;
+            SoltarSeleccionDeLote();
             return GridItemsProviderResult.From(new List<DocumentoListaDto>(), 0);
         }
         finally

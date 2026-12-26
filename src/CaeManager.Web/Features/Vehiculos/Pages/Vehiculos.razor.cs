@@ -127,6 +127,16 @@ public partial class Vehiculos : CaeManager.Web.Components.PaginaInteractiva, ID
     private readonly HashSet<Guid> _seleccionados = [];
 
     /// <summary>
+    /// Suelta la selección del lote y cierra su confirmación cuando las filas marcadas dejan de ser las de la
+    /// pregunta vigente: al pedir otra lista y al fallar su lectura. El lote solo actúa sobre lo que se ve.
+    /// </summary>
+    private void SoltarSeleccionDeLote()
+    {
+        _seleccionados.Clear();
+        _confirmarEliminarLoteVisible = false;
+    }
+
+    /// <summary>
     /// Los checkboxes de fila solo se pintan con esto activo (Centro 360,
     /// Project-Hydra-Negocio/tecnico/docs/ux-audit/PLAN-EJECUCION-UX.md § 0.9) — son ruido permanente para una acción
     /// ocasional. Apagarlo limpia la selección: dejar filas marcadas que ya
@@ -454,6 +464,7 @@ public partial class Vehiculos : CaeManager.Web.Components.PaginaInteractiva, ID
 
         _cargando = true;
         _errorCarga = false;
+        if (!conservarSeleccion) SoltarSeleccionDeLote();
         StateHasChanged();
 
         try
@@ -508,6 +519,7 @@ public partial class Vehiculos : CaeManager.Web.Components.PaginaInteractiva, ID
         catch (Exception)
         {
             _errorCarga = true;
+            SoltarSeleccionDeLote();
             return;
         }
         finally

@@ -122,6 +122,16 @@ public partial class Empresas : CaeManager.Web.Components.PaginaInteractiva, IDi
 
     private readonly HashSet<Guid> _seleccionados = [];
 
+    /// <summary>
+    /// Suelta la selección del lote y cierra su confirmación cuando las filas marcadas dejan de ser las de la
+    /// pregunta vigente: al pedir otra lista y al fallar su lectura. El lote solo actúa sobre lo que se ve.
+    /// </summary>
+    private void SoltarSeleccionDeLote()
+    {
+        _seleccionados.Clear();
+        _confirmarEliminarLoteVisible = false;
+    }
+
     private CaeManager.Web.Components.Seleccion.AccionDeListado? _accionDeSeleccion;
 
     /// <summary>La acción registrada sobre lo marcado: si la lista se recarga mientras se prepara, no se abre.</summary>
@@ -518,6 +528,7 @@ public partial class Empresas : CaeManager.Web.Components.PaginaInteractiva, IDi
         {
             _cargando = true;
             _errorCarga = false;
+            if (!conservarSeleccion) SoltarSeleccionDeLote();
             StateHasChanged();
         }
 
@@ -561,6 +572,7 @@ public partial class Empresas : CaeManager.Web.Components.PaginaInteractiva, IDi
         catch (Exception)
         {
             _errorCarga = true;
+            SoltarSeleccionDeLote();
         }
         finally
         {
