@@ -18,7 +18,9 @@ public class AnthropicDocumentAIProvider(
     ILogger<AnthropicDocumentAIProvider> logger,
     TimeProvider? reloj = null) : IDocumentAIProvider
 {
-    public string Codigo => "anthropic";
+    public const string CodigoProveedor = "anthropic";
+
+    public string Codigo => CodigoProveedor;
 
     public CapacidadesProveedorIa Capacidades => CapacidadesProveedorIa.OcrImagenAEscaneado | CapacidadesProveedorIa.ExtraccionEstructurada;
 
@@ -190,12 +192,7 @@ public class AnthropicDocumentAIProvider(
     }
 
     /// <summary>Coste orientativo, solo para auditoría (ver Project-Hydra-Negocio/tecnico/docs/ARQUITECTURA-IA-DOCUMENTAL.md § 4.2) — nunca se usa para decidir enrutado.</summary>
-    private decimal CalcularCoste(int tokensEntrada, int tokensSalida)
-    {
-        var config = opciones.Value;
-        return tokensEntrada / 1_000_000m * config.CostoPorMillonTokensEntrada
-            + tokensSalida / 1_000_000m * config.CostoPorMillonTokensSalida;
-    }
+    private decimal CalcularCoste(int tokensEntrada, int tokensSalida) => opciones.Value.CosteEstimado(tokensEntrada, tokensSalida);
 
     /// <param name="admiteTextoVacio">Solo la lectura de texto: con parada normal, una respuesta sin texto es un resultado.</param>
     private async Task<Result<RespuestaConUso>> EnviarAsync(
@@ -217,7 +214,7 @@ public class AnthropicDocumentAIProvider(
             {
                 logger.LogError(
                     "La API de Anthropic devolvió {StatusCode} ({Correlacion}).", (int)respuesta.StatusCode, CorrelacionRespuestaIa.Describir(respuesta));
-                return Result.Fallo<RespuestaConUso>(Error.Crear($"{prefijoError}.ErrorApi", "No pudimos procesar el documento automáticamente."));
+                return Result.Fallo<RespuestaConUso>(Error.Crear(prefijoError + RespuestaHttpAnthropic.SufijoDeError(respuesta.StatusCode), "No pudimos procesar el documento automáticamente."));
             }
 
             var cuerpo = await respuesta.Content.LeerJsonAsync<RespuestaAnthropic>(cancellationToken);
@@ -256,7 +253,7 @@ public class AnthropicDocumentAIProvider(
             logger.LogWarning(
                 "Tiempo agotado al leer un documento con la API de Anthropic (modelo {Modelo}). {Diagnostico}",
                 solicitud.Model, DiagnosticoExcepcion.Describir(ex));
-            return Result.Fallo<RespuestaConUso>(Error.Crear($"{prefijoError}.TiempoAgotado", "No pudimos procesar el documento automáticamente."));
+            return Result.Fallo<RespuestaConUso>(Error.Crear(prefijoError + RespuestaHttpAnthropic.SufijoDeError(ex), "No pudimos procesar el documento automáticamente."));
         }
         catch (JsonException ex)
         {

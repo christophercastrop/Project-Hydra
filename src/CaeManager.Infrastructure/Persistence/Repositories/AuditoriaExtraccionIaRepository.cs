@@ -12,7 +12,7 @@ public class AuditoriaExtraccionIaRepository(CaeManagerDbContext dbContext) : IA
 
     public async Task<AuditoriaExtraccionIa?> ObtenerUltimaSinDecisionPorDocumentoAsync(Guid documentoId, CancellationToken cancellationToken = default) =>
         await dbContext.AuditoriasExtraccionIa
-            .Where(a => a.DocumentoId == documentoId && a.DecisionHumana == null)
+            .Where(a => a.DocumentoId == documentoId && a.DecisionHumana == null && a.ProveedorCodigo != AuditoriaExtraccionIa.ProveedorReserva)
             .OrderByDescending(a => a.CreadaEnUtc)
             .FirstOrDefaultAsync(cancellationToken);
 }

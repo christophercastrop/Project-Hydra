@@ -320,7 +320,8 @@ public class AnalisisIaSinInstruccionBajoRuntimeTests
                 NombreTitularDetectado: "GÓMEZ, ANA")));
         }
 
-        public Task<Result<IReadOnlyList<TrabajadorExtraidoDto>>> ExtraerAsync(byte[] contenidoPdf, CancellationToken cancellationToken = default)
+        public Task<Result<IReadOnlyList<TrabajadorExtraidoDto>>> ExtraerAsync(
+            byte[] contenidoPdf, CancellationToken cancellationToken = default, Guid? documentoId = null)
         {
             Detecciones++;
             return Task.FromResult(Result.Exito<IReadOnlyList<TrabajadorExtraidoDto>>([new TrabajadorExtraidoDto("Ana", "Gómez", Dni)]));

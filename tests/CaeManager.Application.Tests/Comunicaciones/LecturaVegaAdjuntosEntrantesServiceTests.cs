@@ -502,6 +502,40 @@ public class LecturaVegaAdjuntosEntrantesServiceTests
         lectura.MotivoFallo.Should().Be("DocumentAI.SinProveedor");
     }
 
+    /// <summary>No se llamó a Vega: guardarlo como lectura fallida dejaría el adjunto sin leer para siempre.</summary>
+    [Fact]
+    public async Task Sin_lecturas_de_pago_en_el_Tenant_corta_la_pasada_y_los_adjuntos_siguen_pendientes()
+    {
+        var hayCupo = _router.Resultado;
+        _router.Resultado = Result.Fallo<ExtraccionEstructuradaDto>(LimitesLecturasIa.DelTenant());
+        await AdjuntoAsync();
+        await AdjuntoAsync();
+
+        (await Crear().LeerPendientesAsync(default)).Should().Be(0);
+
+        _router.Llamadas.Should().Be(1, "los demás tendrían la misma respuesta");
+        _comunicaciones.ListaLecturasVegaAdjunto.Should().BeEmpty();
+
+        _router.Resultado = hayCupo;
+        (await Crear().LeerPendientesAsync(default)).Should().Be(2);
+    }
+
+    [Fact]
+    public async Task Un_archivo_que_agoto_sus_lecturas_se_da_por_fallido_sin_gastar_el_tope_de_Vega_ni_parar_a_los_demas()
+    {
+        _tope = 2;
+        var hayCupo = _router.Resultado;
+        _router.Resultado = Result.Fallo<ExtraccionEstructuradaDto>(LimitesLecturasIa.DelDocumento());
+        var repetido = await AdjuntoAsync();
+        (await Crear().LeerPendientesAsync(default)).Should().Be(1);
+        _comunicaciones.ListaLecturasVegaAdjunto.Should().ContainSingle().Which.AdjuntoMensajeId.Should().Be(repetido.Id);
+        _avisos.LlamadasDe(_tenant, DateOnly.FromDateTime(_reloj.Ahora)).Should().Be(0);
+
+        _router.Resultado = hayCupo;
+        await AdjuntoAsync();
+        (await Crear().LeerPendientesAsync(default)).Should().Be(1);
+    }
+
     [Fact]
     public async Task Una_excepcion_del_router_devuelve_la_reserva_y_se_guarda_como_lectura_fallida()
     {

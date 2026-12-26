@@ -168,6 +168,8 @@ public class VerificacionIaDocumentoService(
 
         if (resultadoExtraccion.EsFallido)
         {
+            LimitesLecturasIa.LanzarSiEsUnLimite(resultadoExtraccion.Error);
+
             // Sin texto en ninguna página, otro intento pagaría el mismo OCR para nada: tipo propio, sin
             // reintentos (ver SeguimientoReintentosAnalisisIa).
             if (resultadoExtraccion.Error.Codigo == DocumentAIRouterService.CodigoDocumentoSinTexto)

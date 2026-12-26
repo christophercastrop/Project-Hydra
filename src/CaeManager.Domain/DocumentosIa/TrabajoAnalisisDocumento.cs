@@ -98,6 +98,23 @@ public class TrabajoAnalisisDocumento : EntidadConTenant
         SiguienteIntentoEnUtc = null;
     }
 
+    /// <summary>
+    /// El análisis no se ha llegado a hacer porque el Tenant agotó sus lecturas de pago: espera sin gastar un intento, que
+    /// son para los fallos.
+    /// </summary>
+    public void Aplazar(DateTime hastaUtc)
+    {
+        if (Estado != EstadoTrabajoAnalisisDocumento.Procesando)
+            throw new InvalidOperationException("Solo se aplaza un análisis en curso.");
+
+        Estado = EstadoTrabajoAnalisisDocumento.Pendiente;
+        IniciadoEnUtc = null;
+        SiguienteIntentoEnUtc = hastaUtc;
+    }
+
+    /// <summary>Desde cuándo puede hacerse: lo que espera, aplazado o entre reintentos, no es tiempo de cola.</summary>
+    public DateTime DisponibleDesdeUtc => SiguienteIntentoEnUtc ?? CreadoEnUtc;
+
     public void MarcarCompletado()
     {
         Estado = EstadoTrabajoAnalisisDocumento.Completado;

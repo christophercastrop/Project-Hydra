@@ -12,7 +12,9 @@ namespace CaeManager.Application.Common;
 /// </summary>
 public interface IExtraccionTrabajadoresIaService
 {
-    Task<Result<IReadOnlyList<TrabajadorExtraidoDto>>> ExtraerAsync(byte[] contenidoPdf, CancellationToken cancellationToken = default);
+    /// <param name="documentoId">El Documento que se lee, para contar cuántas veces se ha pagado su lectura.</param>
+    Task<Result<IReadOnlyList<TrabajadorExtraidoDto>>> ExtraerAsync(
+        byte[] contenidoPdf, CancellationToken cancellationToken = default, Guid? documentoId = null);
 }
 
 public record TrabajadorExtraidoDto(string Nombre, string Apellidos, string Dni);

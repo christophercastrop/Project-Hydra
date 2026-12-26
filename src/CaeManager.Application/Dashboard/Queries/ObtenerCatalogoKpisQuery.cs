@@ -12,6 +12,7 @@ using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Application.Trabajadores;
 using CaeManager.Application.Visitas;
 using CaeManager.Domain.Common;
+using CaeManager.Domain.DocumentosIa;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Facturacion;
 using CaeManager.Domain.Incidencias;
@@ -227,8 +228,12 @@ public class ObtenerCatalogoKpisQueryHandler(
 
         if (totalAuditoriasMes == 0) return (null, costeMes, null, 0);
 
-        var confianzaMedia = await auditoriasQuery.AverageAsync(a => (double)a.ConfianzaGeneral, cancellationToken);
-        var tiempoMedioMs = await auditoriasQuery.AverageAsync(a => (double)a.TiempoProcesamientoMs, cancellationToken);
+        // Una lectura sin terminar aún no tiene confianza ni tiempo, y la de un listado de personal no da confianza: contarlas
+        // como cero bajaría las dos medias.
+        var terminadas = auditoriasQuery.Where(a => a.ProveedorCodigo != AuditoriaExtraccionIa.ProveedorReserva);
+        var confianzaMedia = await terminadas.Where(a => a.TipoEsperado != AuditoriaExtraccionIa.TipoListadoDePersonal)
+            .AverageAsync(a => (double?)a.ConfianzaGeneral, cancellationToken);
+        var tiempoMedioMs = await terminadas.AverageAsync(a => (double?)a.TiempoProcesamientoMs, cancellationToken);
 
         return (confianzaMedia, costeMes, tiempoMedioMs, totalAuditoriasMes);
     }

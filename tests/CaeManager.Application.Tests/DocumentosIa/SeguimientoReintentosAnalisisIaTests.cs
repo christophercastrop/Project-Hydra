@@ -100,6 +100,23 @@ public class SeguimientoReintentosAnalisisIaTests
             .Should().EndWith($"{trabajo.Id}: {tipoExcepcion}").And.NotContainAny(TextoPrivado, "ruta-privada");
     }
 
+    /// <summary>No se repite solo, pero pasadas las 24 horas la lectura puede salir bien: una persona tiene que poder pedirla.</summary>
+    [Fact]
+    public void El_limite_del_Documento_termina_el_analisis_pero_deja_volver_a_pedirlo()
+    {
+        var alerta = new AlertaOperativaFalsa();
+        using var seguimiento = new SeguimientoReintentosAnalisisIa(alerta);
+        var trabajo = CrearTrabajo();
+
+        seguimiento.AlEmpezarIntento(trabajo.Id);
+        seguimiento.RegistrarFallo(trabajo, new LimiteLecturasDocumentoException("sin lecturas"));
+
+        trabajo.Estado.Should().Be(EstadoTrabajoAnalisisDocumento.Fallido);
+        trabajo.Intentos.Should().Be(1);
+        SeguimientoReintentosAnalisisIa.FalloDefinitivamente(trabajo).Should().BeFalse();
+        alerta.ExcepcionesSinMensajeCapturadas.Should().BeEmpty("es el tope haciendo su trabajo, no una avería");
+    }
+
     [Fact]
     public void Las_migas_de_un_trabajo_no_se_mezclan_con_las_de_otro()
     {

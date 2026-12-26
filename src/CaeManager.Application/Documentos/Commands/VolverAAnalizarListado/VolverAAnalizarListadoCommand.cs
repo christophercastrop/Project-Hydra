@@ -24,7 +24,7 @@ public record VolverAAnalizarListadoCommand(Guid DocumentoId) : ICommand;
 public class VolverAAnalizarListadoCommandHandler(
     IDocumentoRepository documentos, ITrabajoAnalisisDocumentoRepository colaAnalisis,
     IAlcanceDatosService alcanceDatos, IEmpresasQueryContext empresasContext, ITiposDocumentoQueryContext tiposDocumentoContext, ITrabajadoresQueryContext trabajadoresContext,
-    IInstruccionTratamientoIaService instruccionTratamientoIa, ITenantActual tenantActual,
+    IInstruccionTratamientoIaService instruccionTratamientoIa, IReservaLecturasIa lecturasIa, ITenantActual tenantActual,
     ICurrentUserService currentUserService, IUnitOfWork unitOfWork)
     : IRequestHandler<VolverAAnalizarListadoCommand, Result>
 {
@@ -58,6 +58,10 @@ public class VolverAAnalizarListadoCommandHandler(
                 documento, await empresasContext.ClientesVinculadosAsync(empresaId, cancellationToken),
                 tiposDocumentoContext, trabajadoresContext, cancellationToken) is { } motivo)
             return Result.Fallo(Error.Crear("AnalisisPersonal.NoPermitido", motivo));
+
+        // Se dice ahora en vez de dejarlo en la cola para nada; quien lo impide es la reserva, justo antes de leer.
+        if (await lecturasIa.LimiteAlcanzadoAsync(documento.Id, cancellationToken) is { } limite)
+            return Result.Fallo(limite);
 
         fallido.VolverAPedir(await currentUserService.ObtenerUsuarioActualIdAsync());
         await unitOfWork.SaveChangesAsync(cancellationToken);

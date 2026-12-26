@@ -211,4 +211,22 @@ public class TrabajoAnalisisDocumentoTests
 
         trabajo.Estado.Should().Be(EstadoTrabajoAnalisisDocumento.Fallido, "caerse a mitad de análisis repetidamente no puede reintentar para siempre");
     }
+
+    [Fact]
+    public void Aplazar_lo_deja_pendiente_hasta_esa_hora_sin_gastar_un_intento()
+    {
+        var trabajo = CrearTrabajo();
+        trabajo.DisponibleDesdeUtc.Should().Be(trabajo.CreadoEnUtc);
+        trabajo.MarcarEnProceso();
+        var hasta = DateTime.UtcNow.AddHours(1);
+
+        trabajo.Aplazar(hasta);
+
+        trabajo.Estado.Should().Be(EstadoTrabajoAnalisisDocumento.Pendiente);
+        trabajo.Intentos.Should().Be(0);
+        trabajo.IniciadoEnUtc.Should().BeNull();
+        trabajo.SiguienteIntentoEnUtc.Should().Be(hasta);
+        trabajo.DisponibleDesdeUtc.Should().Be(hasta);
+        trabajo.Invoking(t => t.Aplazar(hasta)).Should().Throw<InvalidOperationException>("ya no está en curso");
+    }
 }

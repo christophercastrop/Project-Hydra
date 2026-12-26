@@ -26,9 +26,13 @@ public class CosteDeIaPorMesNaturalTests
 {
     private readonly AuditoriaIaQueryContextFalso _auditorias = new();
 
-    private void Gasto(DateTime creadaEnUtc, decimal? extraccion, decimal? ocr = null)
+    private static string Hash() => $"{Guid.NewGuid():N}{Guid.NewGuid():N}";
+
+    private void Gasto(DateTime creadaEnUtc, decimal? extraccion, decimal? ocr = null) =>
+        Lectura(AuditoriaExtraccionIa.Crear(Hash(), "Contrato", "proveedor", 100, ocr, extraccion, 1, 90, null), creadaEnUtc);
+
+    private void Lectura(AuditoriaExtraccionIa auditoria, DateTime creadaEnUtc)
     {
-        var auditoria = AuditoriaExtraccionIa.Crear($"{Guid.NewGuid():N}{Guid.NewGuid():N}", "Contrato", "proveedor", 100, ocr, extraccion, 1, 90, null);
         typeof(AuditoriaExtraccionIa).GetProperty(nameof(AuditoriaExtraccionIa.CreadaEnUtc))!.SetValue(auditoria, creadaEnUtc);
         _auditorias.ListaAuditoriasExtraccionIa.Add(auditoria);
     }
@@ -122,6 +126,21 @@ public class CosteDeIaPorMesNaturalTests
         Gasto(Utc(5, 2), 500m);
 
         (await CatalogoAsync(new DateOnly(2026, 5, 1), new DateOnly(2026, 5, 31), presupuesto: null)).PresupuestoIaExcedido.Should().BeFalse();
+    }
+
+    /// <summary>El listado de personal suma su coste y su tiempo, pero no da confianza; la lectura sin terminar, ninguno de los tres.</summary>
+    [Fact]
+    public async Task El_catalogo_no_baja_las_medias_con_lecturas_sin_terminar_ni_con_listados_de_personal()
+    {
+        Gasto(Utc(5, 2), 1m);
+        Lectura(AuditoriaExtraccionIa.Crear(Hash(), AuditoriaExtraccionIa.TipoListadoDePersonal, "anthropic", 300, null, 2m, 0, 0, null), Utc(5, 3));
+        Lectura(AuditoriaExtraccionIa.Reservar(Hash(), "Contrato", null), Utc(5, 4));
+
+        var valores = await CatalogoAsync(new DateOnly(2026, 5, 1), new DateOnly(2026, 5, 31), presupuesto: null);
+
+        valores.CosteIaMesActual.Should().Be(3m);
+        valores.ConfianzaMediaIa.Should().Be(90);
+        valores.TiempoMedioProcesamientoIaMs.Should().Be(200);
     }
 
     private Task<CatalogoKpisValoresDto> CatalogoAsync(DateOnly desde, DateOnly hasta, decimal? presupuesto)

@@ -1,5 +1,6 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Cumplimiento;
+using CaeManager.Application.DocumentosIa;
 using CaeManager.Domain.Comunicaciones;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -134,9 +135,16 @@ public sealed class LecturaVegaAdjuntosEntrantesService(
                 // Sin caché documental: ni se sirve de una lectura anterior ni deja una para otros (DN-K).
                 var resultado = await lector.LeerAsync(
                     adjunto.ArchivoUrl, adjunto.NombreArchivo, TipoEsperadoSinPresuponer, usarCache: false, cancellationToken);
+                // El Tenant agotó sus lecturas de pago: no se llamó a Vega y el adjunto sigue pendiente para otra pasada.
+                if (resultado.EsFallido && resultado.Error.Codigo == LimitesLecturasIa.CodigoTenant)
+                    break;
+
                 if (resultado.EsFallido)
                 {
-                    avisosTope.RegistrarLlamada(tenantId, dia);
+                    // El mismo archivo ya se leyó cuatro veces en 24 horas (llegó en varios correos): tampoco se llamó, pero se
+                    // guarda como fallida. Pendiente, volvería cada minuto por delante de los demás; así lo resuelve una persona.
+                    if (resultado.Error.Codigo != LimitesLecturasIa.CodigoDocumento)
+                        avisosTope.RegistrarLlamada(tenantId, dia);
                     lectura = LecturaVegaAdjunto.Fallida(adjunto.Id, resultado.Error.Codigo, reloj.GetUtcNow().UtcDateTime);
                 }
                 else if (resultado.Valor is not { } leida)

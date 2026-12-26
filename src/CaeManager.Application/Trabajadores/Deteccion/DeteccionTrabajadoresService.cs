@@ -2,6 +2,7 @@
 using CaeManager.Application.Common.Archivos;
 using CaeManager.Application.Cumplimiento;
 using CaeManager.Application.Documentos;
+using CaeManager.Application.DocumentosIa;
 using CaeManager.Application.Empresas;
 using CaeManager.Application.TiposDocumento;
 using CaeManager.Application.Trabajadores;
@@ -114,11 +115,13 @@ public class DeteccionTrabajadoresService(
         Result<IReadOnlyList<TrabajadorExtraidoDto>> resultadoExtraccion;
         using (lectura)
         {
-            resultadoExtraccion = await extraccion.ExtraerAsync(lectura.Contenido, cancellationToken);
+            resultadoExtraccion = await extraccion.ExtraerAsync(lectura.Contenido, cancellationToken, documentoId);
         }
 
         if (resultadoExtraccion.EsFallido)
         {
+            LimitesLecturasIa.LanzarSiEsUnLimite(resultadoExtraccion.Error);
+
             // Mismo criterio que el catch de arriba: un Result fallido del
             // proveedor de IA no es "nada que detectar" — es un fallo real
             // de la detección.

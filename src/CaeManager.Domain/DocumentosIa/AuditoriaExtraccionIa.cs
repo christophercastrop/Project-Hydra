@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using CaeManager.Domain.Common;
 
 namespace CaeManager.Domain.DocumentosIa;
@@ -44,6 +45,10 @@ namespace CaeManager.Domain.DocumentosIa;
 /// política de tratamiento IA por tenant (hallazgo #1 de la auditoría del
 /// Módulo 3, decisión pendiente del propietario). Una columna que siempre
 /// quedaría a null no sería reproducibilidad, sería aparentarla.
+///
+/// Es también el registro con el que se cuentan las lecturas de pago
+/// (<see cref="CuentaComoLectura"/>): la fila se escribe antes de llamar al
+/// proveedor, con <see cref="ProveedorReserva"/>, y se completa al terminar.
 /// </summary>
 public class AuditoriaExtraccionIa : EntidadConTenant
 {
@@ -54,6 +59,23 @@ public class AuditoriaExtraccionIa : EntidadConTenant
     public const int LongitudMaximaModeloExacto = 150;
     public const int LongitudMaximaRequestId = 200;
     public const int LongitudMaximaProveedoresInvocados = 300;
+
+    /// <summary>Lectura de pago en curso, o que se interrumpió sin llegar a cerrarse.</summary>
+    public const string ProveedorReserva = "reserva";
+    public const string ProveedorCache = "cache";
+    public const string ProveedorNinguno = "ninguno";
+
+    /// <summary><see cref="TipoEsperado"/> de la detección de altas y bajas de personal, que no da una confianza.</summary>
+    public const string TipoListadoDePersonal = "Listado de personal (altas y bajas)";
+
+    /// <summary>
+    /// Las lecturas que se pagaron o pudieron pagarse. Una fallida no cuenta si no se llegó a llamar a ningún proveedor o si
+    /// consta que no cobró (coste cero; sin dato, cuenta).
+    /// </summary>
+    public static readonly Expression<Func<AuditoriaExtraccionIa, bool>> CuentaComoLectura = a =>
+        a.ProveedorCodigo != ProveedorCache
+        && (a.ProveedorCodigo != ProveedorNinguno
+            || (a.ProveedoresInvocados != null && (a.CosteEstimado == null || a.CosteEstimado != 0)));
 
     public string HashSha256 { get; private set; } = string.Empty;
     public string TipoEsperado { get; private set; } = string.Empty;
@@ -100,28 +122,36 @@ public class AuditoriaExtraccionIa : EntidadConTenant
     {
         if (string.IsNullOrWhiteSpace(hashSha256) || hashSha256.Length != LongitudHash)
             throw new ArgumentException($"El hash SHA256 debe tener exactamente {LongitudHash} caracteres.", nameof(hashSha256));
-        if (string.IsNullOrWhiteSpace(proveedorCodigo))
-            throw new ArgumentException("Debe indicarse el código del proveedor (o \"cache\"/\"ninguno\").", nameof(proveedorCodigo));
 
         HashSha256 = hashSha256;
         TipoEsperado = tipoEsperado.Length > LongitudMaximaTipoEsperado ? tipoEsperado[..LongitudMaximaTipoEsperado] : tipoEsperado;
-        ProveedorCodigo = proveedorCodigo.Length > LongitudMaximaProveedorCodigo ? proveedorCodigo[..LongitudMaximaProveedorCodigo] : proveedorCodigo;
-        TiempoProcesamientoMs = tiempoProcesamientoMs;
-        CosteEstimadoOcr = costeEstimadoOcr;
-        CosteEstimado = costeEstimado;
-        NumeroPaginas = numeroPaginas;
-        ConfianzaGeneral = confianzaGeneral;
-        Incidencias = incidencias?.Length > LongitudMaximaIncidencias ? incidencias[..LongitudMaximaIncidencias] : incidencias;
         DocumentoId = documentoId;
         // Constante, no parámetro con valor por defecto elegido por el
         // llamador: así es imposible que una auditoría se escriba con una
         // versión de pipeline distinta de la que de verdad estaba vigente.
         VersionPipeline = ExtraccionIaCache.VersionPipelineActual;
-        ModeloExacto = modeloExacto?.Length > LongitudMaximaModeloExacto ? modeloExacto[..LongitudMaximaModeloExacto] : modeloExacto;
-        RequestId = requestId?.Length > LongitudMaximaRequestId ? requestId[..LongitudMaximaRequestId] : requestId;
-        ProveedoresInvocados = proveedoresInvocados?.Length > LongitudMaximaProveedoresInvocados
-            ? proveedoresInvocados[..LongitudMaximaProveedoresInvocados] : proveedoresInvocados;
+        Aplicar(new DesenlaceLecturaIa(proveedorCodigo, tiempoProcesamientoMs, costeEstimadoOcr, costeEstimado, numeroPaginas, confianzaGeneral,
+            incidencias, modeloExacto, requestId, proveedoresInvocados));
     }
+
+    private void Aplicar(DesenlaceLecturaIa desenlace)
+    {
+        if (string.IsNullOrWhiteSpace(desenlace.ProveedorCodigo))
+            throw new ArgumentException("Debe indicarse el código del proveedor (o \"cache\"/\"ninguno\").", nameof(desenlace));
+
+        ProveedorCodigo = Recortar(desenlace.ProveedorCodigo, LongitudMaximaProveedorCodigo)!;
+        TiempoProcesamientoMs = desenlace.TiempoProcesamientoMs;
+        CosteEstimadoOcr = desenlace.CosteEstimadoOcr;
+        CosteEstimado = desenlace.CosteEstimado;
+        NumeroPaginas = desenlace.NumeroPaginas;
+        ConfianzaGeneral = desenlace.ConfianzaGeneral;
+        Incidencias = Recortar(desenlace.Incidencias, LongitudMaximaIncidencias);
+        ModeloExacto = Recortar(desenlace.ModeloExacto, LongitudMaximaModeloExacto);
+        RequestId = Recortar(desenlace.RequestId, LongitudMaximaRequestId);
+        ProveedoresInvocados = Recortar(desenlace.ProveedoresInvocados, LongitudMaximaProveedoresInvocados);
+    }
+
+    private static string? Recortar(string? valor, int maximo) => valor?.Length > maximo ? valor[..maximo] : valor;
 
     public static AuditoriaExtraccionIa Crear(
         string hashSha256, string tipoEsperado, string proveedorCodigo, long tiempoProcesamientoMs,
@@ -129,6 +159,18 @@ public class AuditoriaExtraccionIa : EntidadConTenant
         Guid? documentoId = null, string? modeloExacto = null, string? requestId = null, string? proveedoresInvocados = null) =>
         new(hashSha256, tipoEsperado, proveedorCodigo, tiempoProcesamientoMs, costeEstimadoOcr, costeEstimado, numeroPaginas, confianzaGeneral, incidencias,
             documentoId, modeloExacto, requestId, proveedoresInvocados);
+
+    /// <summary>Una lectura de pago que va a empezar. Cuenta desde ya; <see cref="Completar"/> dice cómo acabó.</summary>
+    public static AuditoriaExtraccionIa Reservar(string hashSha256, string tipoEsperado, Guid? documentoId) =>
+        Crear(hashSha256, tipoEsperado, ProveedorReserva, 0, null, null, 0, 0, null, documentoId);
+
+    public void Completar(DesenlaceLecturaIa desenlace)
+    {
+        if (ProveedorCodigo != ProveedorReserva)
+            throw new InvalidOperationException("Esta lectura ya está cerrada.");
+
+        Aplicar(desenlace);
+    }
 
     /// <summary>
     /// Cierra el ciclo "la IA propone, el humano dispone" (§ 0 principio rector
@@ -152,3 +194,9 @@ public class AuditoriaExtraccionIa : EntidadConTenant
         FechaDecisionUtc = DateTime.UtcNow;
     }
 }
+
+/// <summary>Cómo acabó una lectura: lo que <see cref="AuditoriaExtraccionIa"/> solo sabe al terminar.</summary>
+public sealed record DesenlaceLecturaIa(
+    string ProveedorCodigo, long TiempoProcesamientoMs, decimal? CosteEstimadoOcr, decimal? CosteEstimado,
+    int NumeroPaginas = 0, int ConfianzaGeneral = 0, string? Incidencias = null,
+    string? ModeloExacto = null, string? RequestId = null, string? ProveedoresInvocados = null);

@@ -15,4 +15,7 @@
   <data name="TipoEsperadoSinIndicar" xml:space="preserve">
     <value>Sense tipus indicat</value>
   </data>
+  <data name="LecturaSinTerminar" xml:space="preserve">
+    <value>En curs o interrompuda</value>
+  </data>
 </root>

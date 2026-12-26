@@ -32,6 +32,7 @@
                 {
                     <option value="@codigo">@nombre</option>
                 }
+                <option value="@CaeManager.Domain.DocumentosIa.AuditoriaExtraccionIa.ProveedorReserva">@NombreProveedor(CaeManager.Domain.DocumentosIa.AuditoriaExtraccionIa.ProveedorReserva)</option>
                 @if (FiltroFueraDelDesplegable)
                 {
                     @* Un ?proveedor= que no está en la lista (enlace compartido, código
@@ -108,8 +109,9 @@
                             </td>
                             <td class="celda-numerica-auditoria-ia">@(registro.NumeroPaginas > 0 ? registro.NumeroPaginas.ToString() : "—")</td>
                             <td class="celda-numerica-auditoria-ia">
-                                @* Caché y fallo no tienen confianza que medir: «—», no un cero. *@
-                                @if (registro.ProveedorCodigo is not "ninguno" and not "cache")
+                                @* Caché, fallo y lectura sin terminar no tienen confianza que medir, y la de un listado de personal no la da: «—», no un cero. *@
+                                @if (registro.ProveedorCodigo is not "ninguno" and not "cache" and not "reserva"
+                                     && registro.TipoEsperado != CaeManager.Domain.DocumentosIa.AuditoriaExtraccionIa.TipoListadoDePersonal)
                                 {
                                     <Badge Tono="@BadgeParaConfianza(registro.ConfianzaGeneral)">@registro.ConfianzaGeneral%</Badge>
                                 }
@@ -129,6 +131,10 @@
                                        rechaza): no es «Pendiente», que sí espera a alguien. *@
                                     <span class="sin-decision-auditoria-ia"
                                           title="Lectura sin Documento enlazado (p. ej. triaje previo a crearlo): no hay decisión que registrar">—</span>
+                                }
+                                else if (SinDecisionPosible(registro))
+                                {
+                                    <span>—</span>
                                 }
                                 else
                                 {
