@@ -107,9 +107,11 @@
                            el Documento de esa revisión pendiente: cada acceso del visor de Revisión IA a un Documento sensible
                            deja una fila de tipo Revisión IA, igual que cada Apertura; cuenta para la señal de extracción masiva.
                            «Descargar» sigue en /documentos/{id}/archivo, como
-                           Apertura. El @key con el Id de la revisión impide que se vea el documento de otra al cambiar de selección. *@
+                           Apertura. El @key con el Id de la revisión impide que se vea el documento de otra al cambiar de selección; con la
+                           versión del Documento, el archivo se vuelve a pedir si cambió mientras se revisaba. *@
+                        @{ var clavesVisor = new ClavesDeHermanos(); }
                         <iframe
-                            @key="(actual.Id, actual.VersionDocumento)"
+                            @key="clavesVisor.De((actual.Id, actual.VersionDocumento))"
                             class="previsualizacion-documento"
                             src="@($"/documentos/revision-ia/{actual.Id}/archivo")"
                             title="@string.Format(Textos["RevIaDocumentoAria"].Value, actual.PropietarioNombre, actual.TipoDocumentoNombre)">
