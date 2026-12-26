@@ -1,4 +1,5 @@
 using CaeManager.Application.Importacion.Maestra;
+using CaeManager.Domain.Trabajadores;
 using CaeManager.Infrastructure.Importacion;
 using ClosedXML.Excel;
 using FluentAssertions;
@@ -27,6 +28,36 @@ public class ClosedXmlPlantillaMaestraServiceTests
         plan.Clientes.Should().ContainSingle().Which.CifEmpresaGestionada.Should().Be(CifGestionada);
         plan.Centros.Should().ContainSingle().Which.CifCliente.Should().Be(CifCliente);
         plan.Trabajadores.Should().ContainSingle().Which.Identidad.Should().Be("12345678Z");
+    }
+
+    [Theory]
+    [InlineData("Cuenta ajena", TipoContratacion.CuentaAjena)]
+    [InlineData("Por cuenta ajena", TipoContratacion.CuentaAjena)]
+    [InlineData("Autónomo", TipoContratacion.Autonomo)]
+    [InlineData("autonomo", TipoContratacion.Autonomo)]
+    [InlineData("Voluntario", TipoContratacion.Voluntario)]
+    [InlineData("Extranjero", TipoContratacion.Extranjero)]
+    public async Task El_tipo_de_contratacion_se_lee_y_no_se_anuncia_como_pendiente(string celda, TipoContratacion esperado)
+    {
+        var libro = LibroValido();
+        libro.Worksheets.Worksheet("Trabajadores").Cell(3, 10).Value = celda;
+
+        var plan = await AnalizarAsync(libro);
+
+        plan.Trabajadores.Should().ContainSingle().Which.TipoContratacion.Should().Be(esperado);
+        plan.Advertencias.Should().NotContain(a => a.Motivo.Contains("Tipo de contratación"));
+    }
+
+    [Fact]
+    public async Task Un_tipo_de_contratacion_desconocido_omite_la_fila_en_vez_de_suponer_uno()
+    {
+        var libro = LibroValido();
+        libro.Worksheets.Worksheet("Trabajadores").Cell(3, 10).Value = "1";
+
+        var plan = await AnalizarAsync(libro);
+
+        plan.Trabajadores.Should().BeEmpty();
+        plan.Omitidos.Should().ContainSingle().Which.Motivo.Should().Contain("Tipo de contratación");
     }
 
     [Fact]

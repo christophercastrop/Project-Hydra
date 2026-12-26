@@ -1,3 +1,4 @@
+using CaeManager.Application.Importacion.Maestra;
 using ClosedXML.Excel;
 
 namespace CaeManager.Infrastructure.Importacion;
@@ -128,6 +129,7 @@ internal static class PlantillaMaestraEnBlanco
             "La fila 2 de cada hoja es un ejemplo que empieza por «EJEMPLO»: se salta al importar; bórrala o déjala.",
             "Los datos empiezan en la fila 2 (o en la 3 si conservas el ejemplo). «Control (no rellenar)» se ignora.",
             "Un archivo corresponde a una sola organización. Repetir el archivo no duplica nada: se deduplica por CIF, identidad y Cliente empresarial + Centro.",
+            $"«{RotulosTipoContratacion.Campo}» (hoja Trabajadores) admite: {RotulosTipoContratacion.Admitidos}.",
             "Sin credenciales: la plantilla no lleva usuarios ni contraseñas de plataformas.",
             "Nada médico: no escribas diagnósticos, bajas ni restricciones en Observaciones o Notas."
         ];

@@ -82,6 +82,7 @@ public class EjecutarImportacionCombinadaCommandHandler(
     IAutorizacionEscrituraEfectiva autorizacionEscrituraEfectiva,
     IAlcanceDatosService alcanceDatos,
     ILimiteEmpresaPropia limiteEmpresaPropia,
+    IRequisitosMinimosDeCentro requisitosMinimos,
     IInvalidadorAlcance? invalidadorAlcance = null)
     : IRequestHandler<EjecutarImportacionCombinadaCommand, Result<ResultadoImportacionCombinadaDto>>
 {
@@ -789,6 +790,8 @@ public class EjecutarImportacionCombinadaCommandHandler(
                 omitidosEnEscritura.Add(new ItemImportacionDto("Centros", fila.Fila, fila.Nombre, ex.Message));
             }
         }
+
+        await requisitosMinimos.AgregarAsync(idsDeCentrosCreados, cancellationToken);
 
         // El aviso específico solo se da si quien carga acaba de crear la Empresa y puede citar al Cliente empresarial.
         string MotivoEmpresaDelCentroFueraDeAmbito(bool clienteDelCentroEnAmbito, Guid idDeEmpresa, string razonSocial) =>

@@ -238,8 +238,6 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("Centros.CrearCanalGestionCommandHandler", "IProveedoresPlataformaCaeQueryContext"),
         ("Centros.CrearCentroCommandHandler", "IClientesQueryContext"),
         ("Centros.CrearCentroCommandHandler", "IEmpresasQueryContext"),
-        ("Centros.CrearCentroCommandHandler", "ITipoDocumentoCentroRepository"),
-        ("Centros.CrearCentroCommandHandler", "ITiposDocumentoQueryContext"),
         ("Centros.EditarCanalGestionCommandHandler", "IProveedoresPlataformaCaeQueryContext"),
         // Issue 748: si la titular del Centro es la Empresa propia, renombrarlo o restaurarlo va bajo el candado de su alta.
         ("Centros.EditarCentroCommandHandler", "IEmpresasQueryContext"),
