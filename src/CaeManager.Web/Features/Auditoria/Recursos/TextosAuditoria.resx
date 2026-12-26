@@ -243,6 +243,9 @@
   <data name="Entidad_TrabajadorContratista" xml:space="preserve">
     <value>Trabajador de Empresa contratista</value>
   </data>
+  <data name="Entidad_VeredictoInbound" xml:space="preserve">
+    <value>Decisión de validación</value>
+  </data>
   <data name="Entidad_ContratoAcceso" xml:space="preserve">
     <value>Contrato de acceso</value>
   </data>

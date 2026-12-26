@@ -7,7 +7,6 @@ using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
 using CaeManager.Domain.Operaciones;
 using CaeManager.Infrastructure.DependencyInjection;
-using CaeManager.Infrastructure.Identity;
 using CaeManager.Infrastructure.Inbound.Persistence;
 using CaeManager.Infrastructure.Inbound.Validacion;
 using CaeManager.Web.Services;
@@ -220,9 +219,9 @@ public partial class EvidenciasInboundBajoRuntimeTests
         }
         await using var otro = Contexto(_lector.Id, _relevoLector, conAuditoria: true);
         var cerrar = new CerrarVeredictoInboundCommandHandler(new AutorizacionInboundQuePermite(), otro, Alcance(),
-            new CurrentUserServiceFalso(_relevoLector, Roles.GestorCae, tenantOrigenId: _lector.Id),
+            Relevo(),
             new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(_relevoLector)), otro, new VeredictoInboundRepository(otro),
-            CrearRegistro(otro, otro, reloj: reloj), otro, otro, reloj, NullLogger<CerrarVeredictoInboundCommandHandler>.Instance);
+            CrearRegistro(otro, otro, reloj: reloj, usuario: Relevo()), otro, otro, reloj, NullLogger<CerrarVeredictoInboundCommandHandler>.Instance);
 
         (await cerrar.Handle(new(alta.Valor), CancellationToken.None)).Valor.Should().Be(CierreVeredictoInbound.CerradoSinAutorizacion);
 

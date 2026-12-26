@@ -251,7 +251,7 @@ public class VeredictoInbound : EntidadConTenant, CaeManager.Domain.Auditoria.IP
 
     /// <summary>
     /// Anota que, pasada la ventana, los efectos ya no pueden aplicarse: el veredicto no deja evidencia y el par queda libre
-    /// para decidir de nuevo. Quien lo descarta explica el motivo en la Auditoría.
+    /// para decidir de nuevo. El motivo queda en el registro de la aplicación, no en la Auditoría.
     /// </summary>
     public void Descartar(DateTime ahoraUtc)
     {
