@@ -84,6 +84,9 @@ public sealed class IdentidadParaUnaDecisionTests : IAsyncLifetime
         await _conexion.DisposeAsync();
     }
 
+    private static ClaimsPrincipal UsuarioDelCircuito(Guid id) =>
+        new(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, id.ToString())], "prueba"));
+
     [Fact]
     public async Task El_ambito_actua_como_quien_decidio_con_su_rol_de_hoy_y_su_Tenant()
     {
@@ -163,6 +166,7 @@ public sealed class IdentidadParaUnaDecisionTests : IAsyncLifetime
 
         (await AbrirAsync(ambito, autor)).Should().BeFalse();
 
+        _circuito.Usuario = UsuarioDelCircuito(Guid.NewGuid());
         var usuario = ambito.ServiceProvider.GetRequiredService<ICurrentUserService>();
         (await usuario.ObtenerUsuarioActualIdAsync()).Should().BeNull();
         (await usuario.ObtenerRolEfectivoAsync()).Should().BeNull();
@@ -177,8 +181,9 @@ public sealed class IdentidadParaUnaDecisionTests : IAsyncLifetime
         (await AbrirAsync(ambito, autor)).Should().BeTrue();
         var usuario = ambito.ServiceProvider.GetRequiredService<ICurrentUserService>();
 
+        _circuito.Usuario = UsuarioDelCircuito(Guid.NewGuid());
         using (AmbitoTenantExplicito.Establecer(_otroTenant))
-            (await usuario.ObtenerUsuarioActualIdAsync()).Should().BeNull();
+            (await usuario.ObtenerUsuarioActualIdAsync()).Should().BeNull("tampoco se busca en otra fuente");
 
         (await usuario.ObtenerUsuarioActualIdAsync()).Should().Be(autor, "control: de vuelta en su Tenant, sí");
     }
@@ -249,7 +254,7 @@ public sealed class IdentidadParaUnaDecisionTests : IAsyncLifetime
     public async Task Nunca_sustituye_al_usuario_de_un_circuito_sin_peticion()
     {
         var (delCircuito, autor) = (await CuentaAsync(_tenant, Roles.Consulta), await CuentaAsync(_tenant, Roles.GestorCae));
-        _circuito.Usuario = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, delCircuito.ToString())], "prueba"));
+        _circuito.Usuario = UsuarioDelCircuito(delCircuito);
         using var tenant = AmbitoTenantExplicito.Establecer(_tenant);
         using var ambito = _servicios.CreateScope();
 
@@ -303,8 +308,13 @@ public sealed class IdentidadParaUnaDecisionTests : IAsyncLifetime
         var correo = $"{Guid.NewGuid():N}@decision.local";
         var cuenta = new ApplicationUser
         {
-            Id = Guid.NewGuid(), UserName = correo, NormalizedUserName = correo.ToUpperInvariant(), Email = correo,
-            NormalizedEmail = correo.ToUpperInvariant(), SecurityStamp = Guid.NewGuid().ToString(), TenantId = tenant,
+            Id = Guid.NewGuid(),
+            UserName = correo,
+            NormalizedUserName = correo.ToUpperInvariant(),
+            Email = correo,
+            NormalizedEmail = correo.ToUpperInvariant(),
+            SecurityStamp = Guid.NewGuid().ToString(),
+            TenantId = tenant,
         };
         preparar?.Invoke(cuenta);
         await ConAsync(async db =>
