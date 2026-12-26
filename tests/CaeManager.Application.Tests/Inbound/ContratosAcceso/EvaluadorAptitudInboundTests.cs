@@ -1136,6 +1136,34 @@ public partial class EvaluadorAptitudInboundTests
         (fila.TrabajadorId, fila.Estado).Should().Be((pilar, EstadoAptitudInbound.Apto));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Un_contrato_sin_completar_solo_cuenta_para_la_persona_de_su_Tenant_TEC(bool conIdentidadPropia)
+    {
+        var pilar = PilarAcreditada();
+        var otroTec = Guid.NewGuid();
+        var ajeno = ContratoAcceso.Crear(_cliente, _centro, Guid.NewGuid(), new DateOnly(2026, 2, 1), null, null);
+        ajeno.VincularTenantContratista(otroTec);
+        _contratos.ListaContratos.Add(ajeno);
+        if (conIdentidadPropia)
+            Dar(pilar, "Otra persona", _formacion, new DateOnly(2026, 6, 1), contrato: ajeno, tenantOrigen: otroTec);
+        else
+        {
+            var acreditador = ContratoAcceso.Crear(_cliente, _centro, Guid.NewGuid(), new DateOnly(2026, 2, 1), null, null);
+            acreditador.VincularTenantContratista(otroTec);
+            _contratos.ListaContratos.Add(acreditador);
+            Dar(pilar, "Otra persona", _formacion, new DateOnly(2026, 6, 1), contrato: acreditador, tenantOrigen: otroTec);
+            _contratos.SembrarAsignacion(ajeno, otroTec, pilar);
+        }
+
+        var evaluacion = await Evaluar(null);
+
+        evaluacion.SinCompletar.Should().Contain((otroTec, pilar, ajeno.Id));
+        evaluacion.TieneOtroSinCompletar(_tenantContratista, pilar, _contrato.Id).Should().BeFalse();
+        evaluacion.TieneOtroSinCompletar(otroTec, pilar, Guid.NewGuid()).Should().BeTrue();
+    }
+
     private async Task<EvaluacionAptitudCentro> Evaluar(Guid? trabajador)
     {
         using var reloj = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojFijo(Ahora));

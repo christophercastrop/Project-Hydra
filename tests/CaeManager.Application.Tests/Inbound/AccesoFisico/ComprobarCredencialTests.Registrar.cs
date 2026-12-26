@@ -98,6 +98,7 @@ public partial class ComprobarCredencialTests
         var entrada = await Entrar(Token());
 
         dto.Resultado.Should().Be(ResultadoComprobacionCredencial.Autorizado);
+        dto.OtroContratoSinCompletar.Should().Be(segundo == "vigente", "solo cuentan los contratos de hoy con su asignación confirmada");
         entrada.EsExitoso.Should().BeTrue();
         _registros.Filas.Should().ContainSingle().Which.ContratoAccesoId.Should().Be(_contrato.Id);
     }

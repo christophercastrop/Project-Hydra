@@ -204,7 +204,7 @@ internal sealed class ComprobadorCredencialEnCentro(
             ParticipacionDelIndice = vigente.TenantContratistaId == credencial.TenantOrigenId ? participacion : null,
             VersionContrato = vigente.Version,
             OtroContratoSinCompletar = aptitud.Dto.Estado != EstadoAptitudInbound.NoApto
-                && evaluacion.TieneOtroSinCompletar(aptitud.Dto.TrabajadorId, aptitud.Dto.ContratoAccesoId),
+                && evaluacion.TieneOtroSinCompletar(credencial.TenantOrigenId, aptitud.Dto.TrabajadorId, aptitud.Dto.ContratoAccesoId),
             // En tolerancia el pase acaba antes, cuando se agota la del requisito: el fin del contrato no es su último día.
             LimiteContractualDelPase = aptitud.Dto.Estado == EstadoAptitudInbound.Apto ? limite : null
         };

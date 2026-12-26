@@ -182,7 +182,8 @@ public record ComprobarCredencialQuery(string? Token, Guid CentroId) : IRequest<
 /// <para>
 /// <b>Proyecciones (D-1).</b> La portería ve nombre, DNI parcial, Empresa contratista (la de la participación vigente que da el estado y los
 /// pendientes), fecha máxima, resultado y los requisitos pendientes con su estado y fecha; los que revelan salud (art. 9 RGPD) salen
-/// en una sola entrada genérica al final, sin nombre, sujeto, estado ni fecha. La proyección completa
+/// en una sola entrada genérica al final, sin nombre, sujeto, estado ni fecha. A quien puede entrar le añade si tiene otro contrato
+/// sin completar, sin decir cuál ni qué falta. La proyección completa
 /// lleva además el documento entero, el Trabajador, el contrato y el nombre de los requisitos de salud, con
 /// <see cref="EstadoRequisitoPendiente.NoAcreditado"/> y sin fecha.
 /// </para>
