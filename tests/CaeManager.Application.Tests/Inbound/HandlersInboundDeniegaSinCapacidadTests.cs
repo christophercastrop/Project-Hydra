@@ -178,6 +178,7 @@ public class HandlersInboundDeniegaSinCapacidadTests
         ["ContratosAcceso.EvidenciasInbound.DeshacerVeredictoInboundCommandHandler"] = CapacidadInbound.ValidarInbound,
         ["ContratosAcceso.EvidenciasInbound.MaterializarVeredictosInboundCommandHandler"] = CapacidadInbound.ValidarInbound,
         ["ContratosAcceso.EvidenciasInbound.ObtenerEstadoVeredictoInboundQueryHandler"] = CapacidadInbound.ValidarInbound,
+        ["ContratosAcceso.EvidenciasInbound.ObtenerVeredictosSinAplicarInboundQueryHandler"] = CapacidadInbound.ValidarInbound,
         ["ContratosAcceso.EvidenciasInbound.ObtenerEvidenciasInboundQueryHandler"] = CapacidadInbound.LeerInbound,
         ["ContratosAcceso.EvidenciasInbound.ObtenerEvidenciaInboundPorIdQueryHandler"] = CapacidadInbound.LeerInbound,
         ["CentrosPropios.CrearCentroPropioCommandHandler"] = CapacidadInbound.GestionarInbound,

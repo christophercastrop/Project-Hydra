@@ -14,7 +14,6 @@ public class ComandosInboundSinLlamadorTests
     /// <summary>El comando y el fichero que lo define, el único que puede nombrarlo.</summary>
     private static readonly Dictionary<Type, string> SinLlamador = new()
     {
-        [typeof(CerrarVeredictoInboundCommand)] = Carpeta + "CerrarVeredictoInboundCommand.cs",
         [typeof(DecidirRevalidacionInboundCommand)] = Carpeta + "DecidirRevalidacionInboundCommand.cs",
         [typeof(ValidarEvidenciaInboundCommand)] = Carpeta + "CambiosEstadoEvidenciaInbound.cs",
     };

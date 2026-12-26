@@ -327,6 +327,55 @@ public sealed class ServicioValidacionInboundConBackend(
         }, CancellationToken.None);
     }
 
+    public async Task<RespuestaValidacion<VeredictosSinAplicarInboundDto>> ObtenerSinAplicarAsync(CancellationToken cancellationToken = default) =>
+        opciones.Value.Habilitado
+            ? RespuestaValidacion<VeredictosSinAplicarInboundDto>.Correcta(await EnContextoAsync(
+                () => mediator.Send(new ObtenerVeredictosSinAplicarInboundQuery(), cancellationToken), cancellationToken))
+            : RespuestaValidacion<VeredictosSinAplicarInboundDto>.NoDisponible;
+
+    public async Task<RespuestaValidacion<CierreVeredictoInbound?>> CerrarSinAplicarAsync(Guid veredictoId)
+    {
+        if (!opciones.Value.Habilitado)
+            return RespuestaValidacion<CierreVeredictoInbound?>.NoDisponible;
+        return await EnContextoAsync(async () =>
+        {
+            try
+            {
+                var resultado = await mediator.Send(new CerrarVeredictoInboundCommand(veredictoId));
+                return resultado.EsExitoso
+                    ? RespuestaValidacion<CierreVeredictoInbound?>.Correcta(resultado.Valor)
+                    : RespuestaValidacion<CierreVeredictoInbound?>.Rechazada(TextoNoSeCierra(resultado.Error));
+            }
+            catch (Exception error)
+            {
+                logger.LogError(error, "No se pudo cerrar un veredicto Inbound sin aplicar.");
+            }
+
+            try
+            {
+                // Pudo fallar después de guardar: lo que se dice sale del estado guardado.
+                return await mediator.Send(new ObtenerEstadoVeredictoInboundQuery(veredictoId)) switch
+                {
+                    EstadoVeredictoInbound.Materializado => RespuestaValidacion<CierreVeredictoInbound?>.Correcta(CierreVeredictoInbound.Aplicado),
+                    EstadoVeredictoInbound.Descartado => RespuestaValidacion<CierreVeredictoInbound?>.Correcta(CierreVeredictoInbound.Cerrado),
+                    _ => RespuestaValidacion<CierreVeredictoInbound?>.Rechazada(textos["SinAplicarErrorCierre"])
+                };
+            }
+            catch (Exception error)
+            {
+                logger.LogError(error, "No se pudo comprobar en qué quedó un veredicto Inbound que se pidió cerrar.");
+                return RespuestaValidacion<CierreVeredictoInbound?>.Rechazada(textos["SinAplicarSinComprobar"]);
+            }
+        }, CancellationToken.None);
+    }
+
+    private string TextoNoSeCierra(Error error) =>
+        error == VeredictoInboundErrores.SubidoPorQuienCierra ? textos["SinAplicarSubidoPorTi"]
+        : error == VeredictoInboundErrores.CierraQuienValidoOAdministrador ? textos["SinAplicarSoloValidadorOAdministrador"]
+        : error == VeredictoInboundErrores.NoSePuedeCerrar ? textos["SinAplicarNoSePuede"]
+        : error == VeredictoInboundErrores.NoEncontrado ? textos["SinAplicarYaResuelta"]
+        : error.Mensaje;
+
     // shortcut: lote sin conectar, conectar cuando B-26 acredite la elegibilidad y se confirme la revisión del original completo.
     public Task<RespuestaValidacion<LoteRegistrado>> ValidarLoteAsync(IReadOnlyList<Guid> documentoIds, CancellationToken cancellationToken = default) =>
         Task.FromResult(RespuestaValidacion<LoteRegistrado>.NoDisponible);

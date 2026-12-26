@@ -37,6 +37,8 @@ public partial class DocumentosPorValidar : IDisposable
     private readonly HashSet<Guid> _marcados = [];
 
     private ColaValidacion? _cola;
+    // Cuántas veces se ha leído del servidor: filtrar y paginar rehacen la lista sin leer.
+    private int _lecturas;
     private int _numeroPagina = 1;
     private int _tamanoPagina = 20;
     private CancellationTokenSource? _lecturaCola;
@@ -287,6 +289,7 @@ public partial class DocumentosPorValidar : IDisposable
             // Una cola rechazada por el servidor (Mensaje) no es una cola vacía: se dice como error, no como «no te queda nada».
             _error = respuesta.Disponible && cola is null;
             _cola = cola;
+            _lecturas++;
             _persona = persona;
             _hayBase = _cola is { Requerimientos.Count: > 0 };
             _numeroPagina = _cola?.Numero ?? 1;

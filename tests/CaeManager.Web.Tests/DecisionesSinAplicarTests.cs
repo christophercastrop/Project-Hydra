@@ -1,0 +1,159 @@
+using Bunit;
+using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
+using CaeManager.Domain.Common;
+using CaeManager.Domain.Inbound.EvidenciasInbound;
+using CaeManager.Web.Components.DesignSystem;
+using CaeManager.Web.Features.Inbound.Validacion;
+using CaeManager.Web.Features.Inbound.Validacion.Pages;
+using FluentAssertions;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace CaeManager.Web.Tests;
+
+/// <summary>Las decisiones sin aplicar y su cierre a mano sobre la cola, con los dobles de <see cref="ValidacionInboundConBackendTests"/>.</summary>
+public partial class ValidacionInboundConBackendTests
+{
+    private static VeredictoSinAplicarInboundDto SinAplicar(string tipo = "Seguro de prueba", string? quien = "Marta Ruiz",
+        TipoVeredictoInbound decision = TipoVeredictoInbound.Validado) =>
+        new(Guid.NewGuid(), "Planta Huesca", tipo, decision, quien, new DateTime(2026, 10, 20, 9, 0, 0, DateTimeKind.Utc));
+
+    private IReadOnlyList<string> Avisos => [.. Services.GetRequiredService<ToastService>().Mensajes.Select(m => m.Mensaje)];
+
+    private static void Confirmar(IRenderedComponent<DocumentosPorValidar> cut, Guid decision)
+    {
+        cut.Find($"[data-decision='{decision}'] button").Click();
+        cut.FindAll("[role=dialog] button").Single(b => b.TextContent.Trim() == "Cerrar sin aplicar").Click();
+    }
+
+    [Fact]
+    public void Sin_decisiones_por_aplicar_la_cola_no_pinta_nada_de_ellas()
+    {
+        var cut = Render<DocumentosPorValidar>();
+
+        _mediador.LecturasSinAplicar.Should().Be(1);
+        cut.FindAll(".dsa").Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Las_decisiones_sin_aplicar_dicen_que_se_decidio_quien_y_donde()
+    {
+        var validada = SinAplicar();
+        var rechazada = SinAplicar("Formación de prueba", quien: null, TipoVeredictoInbound.Rechazado);
+        _mediador.SinAplicar.AddRange([validada, rechazada]);
+        _mediador.TotalSinAplicar = 21;
+
+        var cut = Render<DocumentosPorValidar>();
+
+        cut.Find(".dsa-titulo").TextContent.Should().Be("21 decisiones sin aplicar");
+        cut.Find(".dsa").TextContent.Should().Contain("Se muestran las 2 más antiguas.");
+        cut.Find($"[data-decision='{validada.Id}']").TextContent.Should().Contain("Seguro de prueba").And.Contain("Planta Huesca")
+            .And.Contain("Validado por Marta Ruiz el ");
+        cut.Find($"[data-decision='{rechazada.Id}']").TextContent.Should().Contain("Rechazado el ").And.NotContain(" por ");
+    }
+
+    [Fact]
+    public void Filtrar_la_cola_no_vuelve_a_leer_las_decisiones_sin_aplicar()
+    {
+        _mediador.SinAplicar.Add(SinAplicar());
+        var cut = Render<DocumentosPorValidar>();
+
+        cut.Find("input[data-filtro-pantalla]").Input("Ana");
+
+        cut.FindAll(".dsa").Should().ContainSingle();
+        _mediador.LecturasSinAplicar.Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData(CierreVeredictoInbound.Aplicado, "La decisión ya se podía aplicar y se ha aplicado.")]
+    [InlineData(CierreVeredictoInbound.Cerrado, "Decisión cerrada sin aplicar.")]
+    [InlineData(CierreVeredictoInbound.CerradoSinAutorizacion, "Decisión cerrada. La autorización para leer el documento no está vigente.")]
+    [InlineData(CierreVeredictoInbound.CerradoSinArchivo,
+        "Decisión cerrada. El archivo no se puede leer: pide a la Empresa contratista que lo vuelva a subir.")]
+    public void Cerrar_una_decision_pide_confirmacion_dice_en_que_quedo_y_relee_la_cola(CierreVeredictoInbound cierre, string aviso)
+    {
+        var decision = SinAplicar();
+        _mediador.SinAplicar.Add(decision);
+        _mediador.RespuestaAlCerrar = Result.Exito(cierre);
+        var cut = Render<DocumentosPorValidar>();
+
+        cut.Find($"[data-decision='{decision.Id}'] button").Click();
+        _mediador.Cerrados.Should().BeEmpty("falta confirmarlo");
+        cut.FindAll("[role=dialog] button").Single(b => b.TextContent.Trim() == "Cerrar sin aplicar").Click();
+
+        _mediador.Cerrados.Should().Equal(decision.Id);
+        Avisos.Should().Equal(aviso);
+        cut.WaitForAssertion(() => cut.FindAll(".dsa").Should().BeEmpty());
+        _mediador.Orden.Count(o => o == "Cola").Should().Be(2, "su documento puede haber vuelto a la cola");
+    }
+
+    public static TheoryData<Error, string> MotivosDeNoCerrar => new()
+    {
+        { VeredictoInboundErrores.SubidoPorQuienCierra, "Este documento lo subiste tú: la decisión la cierra otra persona." },
+        {
+            VeredictoInboundErrores.CierraQuienValidoOAdministrador,
+            "La autorización para leer este documento ya no está vigente. La decisión solo la puede cerrar quien lo validó o un Administrador."
+        },
+        { VeredictoInboundErrores.NoSePuedeCerrar, "Esta decisión no se puede cerrar ahora. Si sigue así, avisa a Soporte TALVEG." },
+        { VeredictoInboundErrores.NoEncontrado, "Esta decisión ya no está pendiente o no está a tu alcance." }
+    };
+
+    [Theory]
+    [MemberData(nameof(MotivosDeNoCerrar))]
+    public void Si_el_servidor_no_la_cierra_se_dice_por_que_y_la_decision_sigue(Error error, string aviso)
+    {
+        var decision = SinAplicar();
+        _mediador.SinAplicar.Add(decision);
+        _mediador.RespuestaAlCerrar = Result.Fallo<CierreVeredictoInbound>(error);
+        var cut = Render<DocumentosPorValidar>();
+
+        Confirmar(cut, decision.Id);
+
+        Avisos.Should().Equal(aviso);
+        cut.WaitForAssertion(() => cut.FindAll($"[data-decision='{decision.Id}']").Should().ContainSingle());
+    }
+
+    [Theory]
+    [InlineData(EstadoVeredictoInbound.Descartado, "Decisión cerrada sin aplicar.")]
+    [InlineData(EstadoVeredictoInbound.Materializado, "La decisión ya se podía aplicar y se ha aplicado.")]
+    [InlineData(EstadoVeredictoInbound.EnVentana, "No se ha podido cerrar la decisión. Vuelve a intentarlo.")]
+    public void Si_se_pierde_la_respuesta_al_cerrar_lo_que_se_dice_sale_del_estado_guardado(EstadoVeredictoInbound guardado, string aviso)
+    {
+        var decision = SinAplicar();
+        _mediador.SinAplicar.Add(decision);
+        _mediador.Estados[decision.Id] = guardado;
+        _mediador.FalloAlCerrar = new IOException("La base no responde.");
+        var cut = Render<DocumentosPorValidar>();
+
+        Confirmar(cut, decision.Id);
+
+        Avisos.Should().Equal(aviso);
+    }
+
+    [Fact]
+    public void Si_no_se_leen_las_decisiones_sin_aplicar_se_dice_y_se_puede_reintentar()
+    {
+        _mediador.SinAplicar.Add(SinAplicar());
+        _mediador.FalloSinAplicar = new IOException("La base no responde.");
+        var cut = Render<DocumentosPorValidar>();
+
+        cut.Find(".dsa").TextContent.Should().Contain("No se han podido leer las decisiones sin aplicar.");
+        cut.FindAll("tr[data-documento]").Should().HaveCount(2, "la cola no depende de ellas");
+        _mediador.FalloSinAplicar = null;
+        cut.Find(".dsa button").Click();
+
+        cut.WaitForAssertion(() => cut.FindAll("[data-decision]").Should().ContainSingle());
+    }
+
+    [Fact]
+    public async Task Con_la_validacion_apagada_no_se_leen_ni_se_cierran_decisiones()
+    {
+        _opciones.Habilitado = false;
+        var servicio = Services.GetRequiredService<IServicioValidacionInbound>();
+
+        (await servicio.ObtenerSinAplicarAsync()).Valor.Should().BeNull();
+        (await servicio.CerrarSinAplicarAsync(Guid.NewGuid())).Valor.Should().BeNull();
+
+        _mediador.LecturasSinAplicar.Should().Be(0);
+        _mediador.Cerrados.Should().BeEmpty();
+    }
+}
