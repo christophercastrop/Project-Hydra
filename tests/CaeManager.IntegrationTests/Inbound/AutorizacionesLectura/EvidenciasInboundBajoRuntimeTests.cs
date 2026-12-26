@@ -2536,7 +2536,7 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
         (await AccesosEnElTenantPropietarioAsync()).Should().HaveCount(2, "una negativa no deja traza");
     }
 
-    private static (Guid, TipoAccesoLecturaInbound, Guid?, Guid, Guid, Guid?, Guid?, Guid, Guid?) Rastro(AccesoLecturaInbound acceso) =>
+    private static (Guid, TipoAccesoLecturaInbound, Guid?, Guid, Guid, Guid?, Guid?, Guid?, Guid?) Rastro(AccesoLecturaInbound acceso) =>
         (acceso.TenantId, acceso.Tipo, acceso.DocumentoId, acceso.TenantLectorId, acceso.ContratoAccesoId,
             acceso.ConsentimientoId, acceso.AutorizacionId, acceso.UsuarioId, acceso.TenantOrigenLectorId);
 

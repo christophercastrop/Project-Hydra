@@ -22,7 +22,14 @@ public enum TipoAccesoLecturaInbound
     /// (DECISION_LOG 2026-12-05, D7), sin referencia de Documento. Lo escribe la reserva que consume la v2.
     /// Se conservan las trazas de la v1, ya sin permiso de ejecución para <c>cae_app_runtime</c>.
     /// </summary>
-    Asignaciones
+    Asignaciones,
+
+    /// <summary>
+    /// El proceso de fondo del Tenant lector leyó qué Documentos hay (ids, nombre del tipo y fecha de subida, sin nada de salud)
+    /// para mantener su índice de documentos por validar. Es la única lectura sin usuario. Lo escribe
+    /// <c>app_inbound_documentos_para_indice</c>.
+    /// </summary>
+    IndicePendientes
 }
 
 /// <summary>
@@ -49,7 +56,8 @@ public enum TipoAccesoLecturaInbound
 /// </para>
 ///
 /// <para>
-/// <see cref="UsuarioId"/> es una cuenta de otro Tenant (sin FK), y <see cref="ContratoAccesoId"/> un contrato del
+/// <see cref="UsuarioId"/> es una cuenta de otro Tenant (sin FK), null solo en
+/// <see cref="TipoAccesoLecturaInbound.IndicePendientes"/> (CHECK <c>CK_AccesosLecturaInbound_UsuarioSegunTipo</c>), y <see cref="ContratoAccesoId"/> un contrato del
 /// Tenant lector, que aquí tampoco admite FK. Lo que amparó la lectura sí es de este Tenant (FK compuesta), y es
 /// exactamente uno de los dos (CHECK <c>CK_AccesosLecturaInbound_UnAmparo</c>): <see cref="ConsentimientoId"/> en toda
 /// lectura desde B-09a2, o <see cref="AutorizacionId"/> en las anteriores, de la autorización M1 que ya no da lectura.
@@ -69,9 +77,10 @@ public class AccesoLecturaInbound : EntidadConTenant
     /// <summary>El Tenant de origen del usuario lector cuando no es el propio Tenant lector (el Operador CAE externo Inbound, si lo hay).</summary>
     public Guid? TenantOrigenLectorId { get; private set; }
 
-    public Guid UsuarioId { get; private set; }
+    /// <summary>Quién leyó. Null exactamente cuando leyó el sistema (<see cref="TipoAccesoLecturaInbound.IndicePendientes"/>).</summary>
+    public Guid? UsuarioId { get; private set; }
 
-    /// <summary>El Documento abierto; null en un <see cref="TipoAccesoLecturaInbound.Listado"/> y en una lectura de <see cref="TipoAccesoLecturaInbound.Perfiles"/> o de <see cref="TipoAccesoLecturaInbound.Asignaciones"/>.</summary>
+    /// <summary>El Documento abierto; solo lo lleva una <see cref="TipoAccesoLecturaInbound.Apertura"/>.</summary>
     public Guid? DocumentoId { get; private set; }
 
     public TipoAccesoLecturaInbound Tipo { get; private set; }

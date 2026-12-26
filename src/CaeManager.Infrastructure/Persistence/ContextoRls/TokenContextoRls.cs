@@ -8,9 +8,10 @@ namespace CaeManager.Infrastructure.Persistence.ContextoRls;
 /// Coordenadas de sesión que la RLS consulta, antes de firmarlas. Son las
 /// mismas tres que <c>TenantRlsConnectionInterceptor</c> fijaba sueltas en
 /// <c>app.tenant_id</c>, <c>app.tenant_origen_id</c> y <c>app.usuario_id</c>,
-/// más el <see cref="Origen"/> firmado. <c>app_inbound_recuperar_senal</c> y
-/// <c>app_inbound_evidencias_confirmadas_para_caducidades</c> exigen <c>ambito</c> en el sexto campo firmado
-/// de la carga v1. Cambiar ese literal sin actualizar las funciones impediría ambas lecturas de Sistema (42501).
+/// más el <see cref="Origen"/> firmado. <c>app_inbound_recuperar_senal</c>,
+/// <c>app_inbound_evidencias_confirmadas_para_caducidades</c> y <c>app_inbound_documentos_para_indice</c> exigen <c>ambito</c>
+/// en el sexto campo firmado de la carga v1. Cambiar ese literal sin actualizar las funciones impediría esas lecturas de
+/// Sistema (42501).
 /// </summary>
 public sealed record ContextoSesionRls(Guid? TenantId, Guid? TenantOrigenId, Guid? UsuarioId, string Origen);
 
