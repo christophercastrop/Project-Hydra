@@ -99,7 +99,7 @@ public readonly record struct ResultadoDeRequisito(
 ///
 /// <para>
 /// El «vencimiento guardado» (<c>Documento.FechaVencimiento</c>) no es la «fecha de vencimiento propia» de
-/// <see cref="CalculadoraEstadoDocumento.FechaVencimientoPropia"/>: esa es solo la fecha escrita que llega antes que la
+/// <see cref="CalculadoraEstadoDocumento.FechaVencimientoPropia"/>: esa es solo la fecha que no coincide con la
 /// calculada con el tipo, y es <c>null</c> cuando la guardada es la calculada. Aquí cuenta siempre la guardada, venga de donde venga.
 /// </para>
 ///

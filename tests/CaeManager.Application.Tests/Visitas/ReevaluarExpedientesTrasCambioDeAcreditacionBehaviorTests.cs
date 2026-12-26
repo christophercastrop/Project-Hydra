@@ -1,11 +1,18 @@
+using CaeManager.Application.Centros.Commands.EstablecerDocumentacionRequeridaCentro;
+using CaeManager.Application.Centros.Commands.EstablecerGestionCaeCentro;
 using CaeManager.Application.Documentos;
 using CaeManager.Application.Documentos.Eventos;
 using CaeManager.Application.Tests.Documentos;
+using CaeManager.Application.Tests.Integraciones;
+using CaeManager.Application.Visitas;
 using CaeManager.Application.Visitas.Antelacion;
 using CaeManager.Application.Visitas.Eventos;
+using CaeManager.Domain.Centros;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
+using CaeManager.Domain.Visitas;
 using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Xunit;
@@ -15,6 +22,7 @@ namespace CaeManager.Application.Tests.Visitas;
 /// <summary>
 /// D-4 (#2005): con la regla de bloqueo común un Pendiente en plataforma impide el sello del expediente, así que una orden
 /// que cambia una Acreditación tiene que reevaluar las Visitas de su Documento cuando termina bien, y solo entonces.
+/// La retirada de bloqueos en un Centro de Trabajo afecta a las Visitas pendientes de ese Centro de Trabajo.
 /// </summary>
 public class ReevaluarExpedientesTrasCambioDeAcreditacionBehaviorTests
 {
@@ -24,9 +32,16 @@ public class ReevaluarExpedientesTrasCambioDeAcreditacionBehaviorTests
     private sealed class EvaluadorQueAnota : IEvaluadorExpedienteVisitaService
     {
         public List<Guid> DocumentosEvaluados { get; } = [];
+        public List<Guid> VisitasEvaluadas { get; } = [];
         public bool Cancelar { get; init; }
+        public Guid? EnConflicto { get; init; }
 
-        public Task<bool> EvaluarAsync(Guid visitaId, CancellationToken cancellationToken = default) => Task.FromResult(false);
+        public Task<bool> EvaluarAsync(Guid visitaId, CancellationToken cancellationToken = default)
+        {
+            VisitasEvaluadas.Add(visitaId);
+            if (visitaId == EnConflicto) throw new DbUpdateConcurrencyException();
+            return Task.FromResult(false);
+        }
 
         public Task EvaluarPorDocumentoAsync(Guid documentoId, CancellationToken cancellationToken = default)
         {
@@ -54,6 +69,64 @@ public class ReevaluarExpedientesTrasCambioDeAcreditacionBehaviorTests
         if (registro is not null)
             servicios.AddSingleton(registro);
         return new(servicios.BuildServiceProvider());
+    }
+
+    private sealed class VisitasDePrueba(params Visita[] visitas) : IVisitasQueryContext
+    {
+        public IQueryable<Visita> Visitas => new TestAsyncQueryable<Visita>(visitas.AsQueryable());
+        public IQueryable<VisitaTrabajador> VisitasTrabajadores => throw new NotSupportedException();
+    }
+
+    [Theory]
+    [InlineData(true, true, false)]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(false, false, false)]
+    [InlineData(true, true, true)]
+    public async Task Solo_tras_guardar_el_cambio_reevalua_las_visitas_pendientes_del_centro_de_trabajo(
+        bool sinGestionCae, bool exito, bool conflicto)
+    {
+        var centroId = Guid.NewGuid();
+        var hoy = DiaDeNegocio.Hoy();
+        Visita ConSolicitud(Guid centro, int dias)
+        {
+            var fecha = hoy.AddDays(dias);
+            var visita = new Visita(centro, fecha, fecha, null);
+            visita.RegistrarOrigenSolicitud(Guid.NewGuid(), DateTime.UtcNow.AddDays(-3));
+            return visita;
+        }
+
+        var terminaHoy = ConSolicitud(centroId, 0);
+        var futura = ConSolicitud(centroId, 2);
+        var cancelada = ConSolicitud(centroId, 2);
+        cancelada.Cancelar(DateTime.UtcNow, null);
+        var sellada = ConSolicitud(centroId, 2);
+        sellada.MarcarExpedienteCompleto(DateTime.UtcNow, new ResultadoAntelacion(
+            30m, 24m, 6m, TramoAntelacion.Urgente, AtribucionUrgencia.SolicitudTardiaCliente));
+        var visitas = new VisitasDePrueba(terminaHoy, futura, cancelada, sellada, ConSolicitud(centroId, -1),
+            ConSolicitud(Guid.NewGuid(), 2), new Visita(centroId, hoy, hoy, null));
+        var evaluador = new EvaluadorQueAnota { EnConflicto = conflicto ? terminaHoy.Id : null };
+        using var servicios = new ServiceCollection()
+            .AddSingleton<IVisitasQueryContext>(visitas)
+            .AddSingleton<IEvaluadorExpedienteVisitaService>(evaluador)
+            .BuildServiceProvider();
+        var resultado = exito ? Result.Exito() : Result.Fallo(Error.Crear("Prueba.Fallo", "fallo"));
+
+        Task<Result> Enviar<T>(T orden) where T : notnull =>
+            new ReevaluarExpedientesTrasCambioDeAcreditacionBehavior<T, Result>(servicios)
+                .Handle(orden, _ => Task.FromResult(resultado), CancellationToken.None);
+
+        var respuesta = sinGestionCae
+            ? await Enviar(new EstablecerGestionCaeCentroCommand(centroId, ModalidadGestionCae.SinGestionCae))
+            : await Enviar(new EstablecerDocumentacionRequeridaCentroCommand(centroId, Guid.NewGuid(), true, null, false, null, null, null));
+
+        respuesta.EsExitoso.Should().Be(exito);
+        if (conflicto)
+            evaluador.VisitasEvaluadas.Should().Equal(terminaHoy.Id, terminaHoy.Id, futura.Id);
+        else if (exito)
+            evaluador.VisitasEvaluadas.Should().BeEquivalentTo(new[] { terminaHoy.Id, futura.Id });
+        else
+            evaluador.VisitasEvaluadas.Should().BeEmpty();
     }
 
     [Fact]

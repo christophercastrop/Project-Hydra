@@ -149,6 +149,13 @@
             }
         </section>
 
+        @if (!_cargando)
+        {
+            var claves = new ClavesDeHermanos();
+            <PlanDocumentalContratoTec @key="claves.De((_generacion, d))" ContratoAccesoId="d.ContratoAccesoId" CentroId="d.CentroId"
+                                       Documentos="d.Asignaciones.ToDictionary(a => a.AsignacionId, Documento)" />
+        }
+
         @if (d.PuedeAsignar)
         {
             <AsignarTrabajadoresDrawer @bind-Visible="_drawerAbierto" Detalle="d" AlAsignar="CargarAsync" />

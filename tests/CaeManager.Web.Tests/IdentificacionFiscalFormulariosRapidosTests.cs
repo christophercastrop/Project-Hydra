@@ -103,6 +103,29 @@ public class IdentificacionFiscalFormulariosRapidosTests : BunitContext
         cut.FindAll(".campo-mensaje-error").Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task El_aviso_del_formulario_solo_aparece_tras_un_guardado_fallido_y_dice_el_motivo(bool clienteEmpresarial)
+    {
+        JSInterop.Mode = JSRuntimeMode.Loose;
+        var mediador = new MediadorVigilado();
+        Services.AddSingleton<IMediator>(mediador);
+        Services.AddLocalization();
+        IRenderedComponent<IComponent> cut = clienteEmpresarial
+            ? Render<FormularioRapidoCliente>(p => p.Add(x => x.Visible, true).Add(x => x.NombreInicial, "Empresa de prueba"))
+            : Render<FormularioRapidoEmpresa>(p => p.Add(x => x.Visible, true).Add(x => x.NombreInicial, "Empresa de prueba"));
+        cut.FindComponents<AvisoFormulario>().Should().BeEmpty("todavía no ha fallado ningún guardado");
+
+        var fiscal = cut.FindComponents<CampoTexto>().Single(c => c.Instance.Placeholder == "CIF, DNI o NIE");
+        await Renderer.Dispatcher.InvokeAsync(() => fiscal.Instance.ValorChanged.InvokeAsync("B12345674"));
+        await cut.Find(".modal-pie .boton-primario").ClickAsync(new MouseEventArgs());
+
+        mediador.Envios.Should().Be(1);
+        cut.FindComponents<AvisoFormulario>().Should().ContainSingle().Which.Instance.Mensaje
+            .Should().Be("No pudimos guardar los cambios. Intenta nuevamente en unos segundos.");
+    }
+
     private sealed class MediadorVigilado : IMediator
     {
         public int Envios { get; private set; }

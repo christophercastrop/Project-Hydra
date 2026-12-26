@@ -40,6 +40,7 @@ public static class InboundServicios
         servicios.AddScoped<IContadorAsignacionesPendientesMenu, ContadorAsignacionesPendientesConBackend>();
         servicios.AddScoped<RefrescoContadoresMenu>();
         servicios.AddScoped<IAptosHoyDelCentro, AptosHoyDelCentroConBackend>();
+        servicios.AddScoped<Validacion.IPersonaEnCentroPorValidar, Validacion.PersonaEnCentroPorValidar>();
         servicios.AddScoped<IInformacionDelCentro, InformacionDelCentroConBackend>();
         servicios.AddScoped<ResolutorContratosAcceso>();
         servicios.AddScoped<IUsoDePlantillasRequisitos, UsoDePlantillasRequisitos>();

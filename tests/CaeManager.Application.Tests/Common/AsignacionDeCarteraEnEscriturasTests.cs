@@ -19,6 +19,7 @@ using CaeManager.Domain.Centros;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
 using CaeManager.Domain.RelacionesEmpresariales;
+using CaeManager.Domain.Trabajadores;
 using FluentAssertions;
 using Xunit;
 using EmpresaRepositorioFalso = CaeManager.Application.Tests.Clientes.EmpresaRepositorioFalso;
@@ -471,7 +472,10 @@ public class AsignacionDeCarteraEnEscriturasTests
         var handler = EditarTipo(
             tipo, centros, filas, new AlcanceDatosServiceFalso(tieneAccesoTotal: false, centroIdsVisibles: [centroPropio.Id]));
 
-        var resultado = await handler.Handle(ComandoEditarTipo(tipo, []), CancellationToken.None);
+        var resultado = await handler.Handle(ComandoEditarTipo(tipo, []) with
+        {
+            CentroIdsOriginales = [centroPropio.Id, centroAjeno.Id]
+        }, CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
         filas.Relaciones.Select(f => f.CentroId).Should().Equal(centroAjeno.Id);
@@ -484,10 +488,75 @@ public class AsignacionDeCarteraEnEscriturasTests
         filas.Agregar(new TipoDocumentoCentro(tipo.Id, centro.Id));
         var handler = EditarTipo(tipo, centros, filas, AccesoTotal());
 
-        var resultado = await handler.Handle(ComandoEditarTipo(tipo, []), CancellationToken.None);
+        var resultado = await handler.Handle(ComandoEditarTipo(tipo, []) with { CentroIdsOriginales = [centro.Id] }, CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
         filas.Relaciones.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Editar_un_tipo_de_documento_sin_tocar_los_centros_conserva_lo_que_cambio_desde_que_se_abrio(bool anadido)
+    {
+        var (centro, tipo, centros, _, filas) = MundoCentro();
+        // Al abrir, el Centro estaba marcado solo si después se retiró desde sus requisitos.
+        IReadOnlyList<Guid> alAbrir = anadido ? [] : [centro.Id];
+        if (anadido)
+            filas.Agregar(new TipoDocumentoCentro(tipo.Id, centro.Id));
+        var handler = EditarTipo(tipo, centros, filas, AccesoTotal());
+
+        var resultado = await handler.Handle(
+            ComandoEditarTipo(tipo, alAbrir) with { CentroIdsOriginales = alAbrir }, CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue();
+        filas.Relaciones.Should().HaveCount(anadido ? 1 : 0);
+    }
+
+    [Theory]
+    [InlineData(RequisitoDocumental.Si, TiposContratacion.CuentaAjena)]
+    [InlineData(RequisitoDocumental.No, null)]
+    public async Task Cambiar_cuando_se_pide_un_tipo_se_rechaza_si_otra_persona_desmarco_un_centro_que_se_conserva(
+        RequisitoDocumental requerido, TiposContratacion? serie)
+    {
+        // Al abrir, el Centro estaba marcado. Otra persona lo desmarcó: allí ya solo se pide por defecto.
+        var (centro, tipo, centros, _, filas) = MundoCentro();
+        var unidad = new UnitOfWorkFalso();
+        var handler = EditarTipo(tipo, centros, filas, AccesoTotal(), unidad);
+        var comando = ComandoEditarTipo(tipo, [centro.Id]) with
+        {
+            CentroIdsOriginales = [centro.Id],
+            Requerido = requerido,
+            TiposContratacionDeSerie = serie
+        };
+
+        var resultado = await handler.Handle(comando, CancellationToken.None);
+
+        resultado.EsFallido.Should().BeTrue();
+        resultado.Error.Codigo.Should().Be("TipoDocumento.CentrosCambiados");
+        resultado.Error.Mensaje.Should().NotBeNullOrWhiteSpace();
+        unidad.VecesGuardado.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Cambiar_cuando_se_pide_un_tipo_se_guarda_si_el_centro_conservado_tiene_fila_propia(bool incluido)
+    {
+        // Con fila propia manda ella, también si otra persona la convirtió en exclusión: el valor por defecto no le afecta.
+        var (centro, tipo, centros, _, filas) = MundoCentro();
+        filas.Agregar(new TipoDocumentoCentro(tipo.Id, centro.Id, incluido));
+        var handler = EditarTipo(tipo, centros, filas, AccesoTotal());
+
+        var resultado = await handler.Handle(ComandoEditarTipo(tipo, [centro.Id]) with
+        {
+            CentroIdsOriginales = [centro.Id],
+            TiposContratacionDeSerie = TiposContratacion.CuentaAjena
+        }, CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue();
+        tipo.TiposContratacionDeSerie.Should().Be(TiposContratacion.CuentaAjena);
+        filas.Relaciones.Should().ContainSingle().Which.Incluido.Should().Be(incluido);
     }
 
     private static CrearTipoDocumentoCommand ComandoCrearTipo(IReadOnlyList<Guid> centroIds) => new(
@@ -499,12 +568,13 @@ public class AsignacionDeCarteraEnEscriturasTests
         null, null, null, null, null, centroIds);
 
     private static EditarTipoDocumentoCommandHandler EditarTipo(
-        TipoDocumento tipo, CentrosQueryContextFalso centros, TipoDocumentoCentroRepositorioFalso filas, IAlcanceDatosService alcance)
+        TipoDocumento tipo, CentrosQueryContextFalso centros, TipoDocumentoCentroRepositorioFalso filas, IAlcanceDatosService alcance,
+        UnitOfWorkFalso? unidad = null)
     {
         var repositorio = new TipoDocumentoRepositorioFalso();
         repositorio.Agregar(tipo);
         return new EditarTipoDocumentoCommandHandler(
-            repositorio, filas, centros, new AltaAcreditacionesPlataformaServiceFalso(), alcance, new UnitOfWorkFalso(), new CaeManager.Application.Tests.Documentos.SerializacionAltasAcreditacionEmpresaFalsa(), new CurrentUserServiceFalso(rol: "Administrador"));
+            repositorio, filas, centros, new AltaAcreditacionesPlataformaServiceFalso(), alcance, unidad ?? new UnitOfWorkFalso(), new CaeManager.Application.Tests.Documentos.SerializacionAltasAcreditacionEmpresaFalsa(), new CurrentUserServiceFalso(rol: "Administrador"));
     }
 
     // ---- Vinculaciones de una Empresa o Subcontrata nueva

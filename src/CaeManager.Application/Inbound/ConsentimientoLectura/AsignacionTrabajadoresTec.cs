@@ -10,7 +10,8 @@ namespace CaeManager.Application.Inbound.ConsentimientoLectura;
 /// <summary>
 /// Asignar Trabajadores del Tenant TEC a un contrato de acceso, con un solo criterio para el singular
 /// (<c>AsignarTrabajadorContratoAccesoCommand</c>) y el lote (<c>AsignarTrabajadoresContratoAccesoCommand</c>): la autoridad
-/// la comprueba antes cada handler (<see cref="AutoridadDecisionTenantTec"/>), y aquí va lo demás, en este orden:
+/// la comprueba antes cada handler (<see cref="AutoridadDecisionTenantTec"/>) y se repite al final, antes de confirmar. Lo demás va
+/// en este orden:
 /// <list type="number">
 /// <item>el contrato, visible para el Tenant TEC del contexto (<see cref="ILectorContratosVinculadosTec"/>) y nunca del propio
 /// Tenant; si no, el mismo error para «no existe» y «no es tuyo»;</item>
@@ -31,6 +32,7 @@ internal static class AsignacionTrabajadoresTec
 {
     public static async Task<Result<IReadOnlyList<Guid>>> AsignarAsync(
         Guid autorId,
+        Func<CancellationToken, Task<Result<Guid>>> comprobarAutoridadAsync,
         Guid tenantPropio,
         Guid contratoAccesoId,
         Guid centroId,
@@ -114,6 +116,15 @@ internal static class AsignacionTrabajadoresTec
                 // fallo deshace la transacción; el descarte vacía además el contexto si la transacción era de fuera).
                 descarteCambios.DescartarCambiosPendientes();
                 return Result.Fallo(DecisionesTenantTecErrores.YaAsignado);
+            }
+
+            // Se pudo esperar por los Trabajadores, el contrato o cada asignación, y mientras tanto la cuenta pudo perder el rol o desactivarse.
+            // El fallo deshace la transacción.
+            var autoridadAlConfirmar = await comprobarAutoridadAsync(ct);
+            if (autoridadAlConfirmar.EsFallido)
+            {
+                descarteCambios.DescartarCambiosPendientes();
+                return Result.Fallo(autoridadAlConfirmar.Error);
             }
 
             asignadas = asignaciones.Select(a => a.Id).ToList();
