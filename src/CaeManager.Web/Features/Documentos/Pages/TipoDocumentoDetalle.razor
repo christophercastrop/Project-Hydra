@@ -219,7 +219,7 @@
                                                 }
                                                 @if (fila.Centros is [var unico])
                                                 {
-                                                    <span>· @unico.CentroNombre · @TextoEnCentro(fila, unico)</span>
+                                                    <span>· @unico.CentroNombre · @TextoEnCentro(unico)</span>
                                                 }
                                             </span>
                                         </Detalle>
@@ -342,7 +342,7 @@
             <div class="tipo360-subfila" data-pieza="fila" @key="centro.CentroId">
                 <div class="tipo360-subfila-identidad">
                     <b>@centro.CentroNombre</b>
-                    <small data-pieza="fila-detalle">@TextoEnCentro(fila, centro)</small>
+                    <small data-pieza="fila-detalle">@TextoEnCentro(centro)</small>
                 </div>
                 <span><Badge Tono="TonoEstado(centro.Estado)">@TextoEstado(centro.Estado)</Badge></span>
                 <span class="tipo360-subfila-accion">

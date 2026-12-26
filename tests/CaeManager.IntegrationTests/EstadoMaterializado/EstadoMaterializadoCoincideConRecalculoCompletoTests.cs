@@ -514,6 +514,76 @@ public class EstadoMaterializadoCoincideConRecalculoCompletoTests(EstadoMaterial
     }
 
     /// <summary>
+    /// Un par con plazo propio del Centro se recalcula el día en que su estado cambia allí, aviso previo incluido, y no el día en
+    /// que cambia por la fecha del documento. Deja el requisito como estaba.
+    /// </summary>
+    [Fact]
+    public async Task El_proximo_cambio_guardado_es_el_del_aviso_en_el_Centro_con_plazo_propio()
+    {
+        var hoy = DiaDeNegocio.Hoy();
+        string? probado = null;
+        foreach (var tenant in fixture.Tenants)
+        {
+            probado = await fixture.Arnes.EnTenantAsync(tenant, async (db, sp) =>
+            {
+                var ambar = await db.ParametrosSistema.Select(p => p.UmbralAmbarDias).SingleAsync();
+                var candidatos = await (
+                        from p in db.Set<EstadoRequisito>().AsNoTracking()
+                        where p.AmbitoTitular == AmbitoAplicacion.Trabajador
+                        join r in db.TiposDocumentoCentros on new { p.CentroId, p.TipoDocumentoId } equals new { r.CentroId, r.TipoDocumentoId }
+                        where r.Incluido
+                        join d in db.Documentos.Operativos() on p.DocumentoEfectivoId equals (Guid?)d.Id
+                        where d.EstadoVigencia == EstadoVigenciaDocumento.VenceEnFecha && !d.EsRenuncia
+                              && d.FechaEmision > hoy.AddYears(-5) && d.FechaEmision < hoy && d.FechaVencimiento > hoy
+                        orderby p.Id
+                        select new { p.CentroId, p.TitularId, p.TipoDocumentoId, d.FechaEmision, d.FechaVencimiento, r.PeriodicidadEspecialMeses })
+                    .Take(200)
+                    .ToListAsync();
+
+                // El menor plazo que deja el aviso todavía por llegar y, aun así, antes que el del propio documento.
+                var par = candidatos
+                    .Select(c => (Fila: c, Meses: Enumerable.Range(1, 72).FirstOrDefault(m => c.FechaEmision.AddMonths(m) > hoy.AddDays(ambar))))
+                    .FirstOrDefault(c => c.Meses > 0 && c.Fila.FechaEmision.AddMonths(c.Meses) < c.Fila.FechaVencimiento!.Value.AddDays(-ambar));
+                if (par.Fila is null)
+                    return (string?)null;
+
+                async Task<DateOnly?> ProximoCambioConAsync(int? meses)
+                {
+                    await db.TiposDocumentoCentros.Where(r => r.CentroId == par.Fila.CentroId && r.TipoDocumentoId == par.Fila.TipoDocumentoId)
+                        .ExecuteUpdateAsync(s => s.SetProperty(r => r.PeriodicidadEspecialMeses, meses));
+                    db.ChangeTracker.Clear();
+                    await sp.GetRequiredService<IRecalculoEstadoMaterializado>()
+                        .RecalcularAsync(RaicesDeRecalculo.DeTrabajadores(par.Fila.TitularId), CancellationToken.None);
+                    db.ChangeTracker.Clear();
+                    return await db.Set<EstadoRequisito>().AsNoTracking()
+                        .Where(p => p.CentroId == par.Fila.CentroId && p.AmbitoTitular == AmbitoAplicacion.Trabajador
+                                    && p.TitularId == par.Fila.TitularId && p.TipoDocumentoId == par.Fila.TipoDocumentoId)
+                        .Select(p => p.ProximoCambioEl)
+                        .SingleAsync();
+                }
+
+                try
+                {
+                    // Otra causa (el fin de un evento) puede adelantarlo más, nunca retrasarlo.
+                    (await ProximoCambioConAsync(par.Meses)).Should().BeAfter(hoy)
+                        .And.BeOnOrBefore(par.Fila.FechaEmision.AddMonths(par.Meses).AddDays(-ambar), "ese día pasa a avisar en el Centro");
+                }
+                finally
+                {
+                    await ProximoCambioConAsync(par.Fila.PeriodicidadEspecialMeses);
+                }
+
+                return $"Tenant {tenant}, plazo de {par.Meses} meses";
+            });
+            if (probado is not null)
+                break;
+        }
+
+        probado.Should().NotBeNull("hace falta un requisito de un Centro con un documento de Trabajador que admita un plazo más corto");
+        salida.WriteLine(probado);
+    }
+
+    /// <summary>
     /// Los métodos de pares por titular de <see cref="ICalculoEstadoCentroService"/> devuelven exactamente el subconjunto de
     /// los métodos completos: ni un par de más, ni uno de menos, ni un estado distinto. Con todos los Centros del Tenant y con
     /// la mitad, y con un titular que no existe en la lista.

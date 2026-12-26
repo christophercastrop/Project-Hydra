@@ -420,18 +420,19 @@ public sealed class RecalculoEstadoMaterializadoService(
         var requisitos = await evaluacionDeAcceso.CondicionesDeRequisitosAsync(centrosConRequisitos, cancellationToken);
         var requisitosPorClave = requisitos.ToDictionary(r => (r.CentroId, r.TipoDocumentoId));
 
-        // Frontera de un documento en un Centro: la de su estado en TALVEG y, si el Centro lo exige con condiciones, el día
-        // en que deja de valer allí (periodicidad) y el día en que se acaba su tolerancia.
+        // Frontera de un documento en un Centro: la de su estado en TALVEG y, si el Centro lo exige con condiciones, la de su
+        // estado con la fecha que vale allí (periodicidad), umbrales incluidos, y el día en que se acaba su tolerancia.
         DateOnly? FronteraEnCentro(DocumentoLeido d, CondicionDeRequisitoDelCentro? requisito)
         {
             var frontera = Frontera(d);
             if (requisito is null || d.EsRenuncia)
                 return frontera;
             var acceso = new DocumentoParaAcceso(VigenciaDocumento.Rehidratar(d.EstadoVigencia, d.FechaVencimiento), d.FechaEmision);
+            if (ReglaBloqueoDeAcceso.VencimientoEfectivo(acceso, requisito.Condiciones.PeriodicidadEspecialMeses) is { } enElCentro)
+                frontera = FronteraEstadoDocumento.Minima(frontera, FronteraEstadoDocumento.ProximoCambio(
+                    VigenciaDocumento.VenceEl(enElCentro), hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias));
             return FronteraEstadoDocumento.Minima(frontera, FronteraEstadoDocumento.PrimeraPosterior(
-                hoy,
-                FronteraEstadoDocumento.DiaSiguiente(ReglaBloqueoDeAcceso.VencimientoEfectivo(acceso, requisito.Condiciones.PeriodicidadEspecialMeses)),
-                FronteraEstadoDocumento.DiaSiguiente(ReglaBloqueoDeAcceso.ValidoParaAccederHasta(acceso, requisito.Condiciones))));
+                hoy, FronteraEstadoDocumento.DiaSiguiente(ReglaBloqueoDeAcceso.ValidoParaAccederHasta(acceso, requisito.Condiciones))));
         }
 
         DateOnly? FronteraEnCentros(DocumentoLeido d, IEnumerable<Guid> centrosDelTitular)
