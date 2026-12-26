@@ -135,7 +135,7 @@ internal static class ValoracionCumplimientoInbound
 
     internal sealed record DatosCentro(
         Guid CentroId, IReadOnlyList<ContratoAcceso> Contratos, ILookup<Guid, IEvidenciaValorable> Evidencias,
-        ILookup<Guid, IEvidenciaValorable> NoAptosDelCentro, ExigenciasDelCentro Exigencias,
+        ILookup<Guid, IEvidenciaValorable> ConclusionesDelCentro, ExigenciasDelCentro Exigencias,
         ILookup<(Guid TenantTec, Guid Contrato), Guid>? AsignadosDelInforme = null)
     {
         /// <summary>Los de la aptitud, solo si se piden las reemisiones: <see cref="EvaluadorAptitudInbound.EvaluarDia"/> los exige.</summary>
@@ -194,8 +194,8 @@ internal static class ValoracionCumplimientoInbound
             .Select(c => new { c.Id, c.CentroId })
             .ToDictionaryAsync(c => c.Id, c => c.CentroId, cancellationToken);
         var centroPorContrato = contratos.ToDictionary(c => c.Id, c => c.CentroId);
-        var noAptos = (await ValoradorRequisitoInbound.NoAptosAceptadosAsync(
-            evidenciasContext, otros.Keys.ToList(), delLote, null, cancellationToken))
+        var conclusiones = (await ValoradorRequisitoInbound.ConclusionesAceptadasAsync(
+            contratosContext, evidenciasContext, otros.Keys.ToList(), delLote, null, cancellationToken))
             .ToLookup(e => centroPorContrato.TryGetValue(e.ContratoAccesoId, out var centro) ? centro : otros[e.ContratoAccesoId]);
 
         IReadOnlyList<IEvidenciaValorable> evidencias;
@@ -245,11 +245,11 @@ internal static class ValoracionCumplimientoInbound
         // Apto y marcado (DECISION_LOG 2026-11-26, «Como cumplido»).
         var exigencias = await ValoradorRequisitoInbound.ExigidosAsync(
             contratosContext, plantillasContext, tiposContext, null, contratos, hoy, ignorarInicioDelContrato: false,
-            cancellationToken, noAptos: reemisiones is null ? null : noAptos.SelectMany(g => g).ToList());
+            cancellationToken, noAptos: reemisiones is null ? null : conclusiones.SelectMany(g => g).Where(ValoradorRequisitoInbound.EsNoApto).ToList());
 
         return centroIds.Where(porCentro.Contains)
             .Select(id => new DatosCentro(id, porCentro[id].ToList(), porContrato,
-                noAptos[id].ToLookup(e => e.TrabajadorOrigenId!.Value), exigencias, asignados)
+                conclusiones[id].ToLookup(e => e.TrabajadorOrigenId!.Value), exigencias, asignados)
             { AsignadosDeAptitud = asignadosDeAptitud })
             .ToList();
 
@@ -284,11 +284,12 @@ internal static class ValoracionCumplimientoInbound
         {
             // Como el gate: lo propio del contrato más los «No apto» Aceptados de los demás contratos del Centro.
             var propias = porTrabajador[trabajador].ToList();
-            var ajenas = datos.NoAptosDelCentro[trabajador].Where(e => e.ContratoAccesoId != contrato.Id).ToList();
+            var conclusiones = datos.ConclusionesDelCentro[trabajador].ToList();
+            var ajenas = conclusiones.Where(e => e.ContratoAccesoId != contrato.Id && ValoradorRequisitoInbound.EsNoApto(e)).ToList();
             var nombre = propias.MinBy(e => e.Id)?.SujetoNombre;
             requisitos.AddRange(Valorar(
                 datos.Exigencias.De(contrato, EntidadRequisito.Trabajador, trabajador, paraPago), propias.Concat(ajenas).ToList(), hoy,
-                SujetoDelRequisitoInbound.Trabajador, trabajador, nombre, contrato, participacion, ajenas.Select(e => e.Id).ToHashSet()));
+                SujetoDelRequisitoInbound.Trabajador, trabajador, nombre, contrato, participacion, ajenas.Select(e => e.Id).ToHashSet(), conclusiones));
         }
 
         return requisitos;
@@ -308,9 +309,10 @@ internal static class ValoracionCumplimientoInbound
     private static List<RequisitoDeSujetoInbound> Valorar(
         IReadOnlyList<RequisitoExigido> exigidos, IReadOnlyList<IEvidenciaValorable> delSujeto, DateOnly hoy,
         SujetoDelRequisitoInbound sujeto, Guid? trabajadorId, string? trabajadorNombre,
-        ContratoAcceso contrato, ParticipacionContratoAcceso? participacion, IReadOnlySet<Guid>? ajenas = null)
+        ContratoAcceso contrato, ParticipacionContratoAcceso? participacion, IReadOnlySet<Guid>? ajenas = null,
+        IReadOnlyCollection<IEvidenciaValorable>? conclusiones = null)
     {
-        var valorados = ValoradorRequisitoInbound.Evaluar(exigidos, delSujeto, hoy, sujeto, ajenas, participacion, contrato);
+        var valorados = ValoradorRequisitoInbound.Evaluar(exigidos, delSujeto, hoy, sujeto, ajenas, participacion, contrato, conclusiones);
         if (valorados.Count != exigidos.Count)
         {
             throw new InvalidOperationException(

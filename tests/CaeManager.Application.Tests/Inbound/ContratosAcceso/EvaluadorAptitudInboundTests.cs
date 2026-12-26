@@ -393,8 +393,8 @@ public partial class EvaluadorAptitudInboundTests
             Dar(pilar, "Pilar Sanjuán Aznar", _formacion, new DateOnly(2026, 6, 1), contrato: contrato);
             Dar(pilar, "Pilar Sanjuán Aznar", _aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto, contrato);
         }
-        Dar(pilar, "Pilar Sanjuán Aznar", alturas, new DateOnly(2026, 11, 16), ConclusionAptitud.Apto,
-            venc: new DateOnly(2027, 11, 16));
+        Dar(pilar, "Pilar Sanjuán Aznar", alturas, new DateOnly(2026, 8, 1), ConclusionAptitud.Apto,
+            venc: new DateOnly(2027, 8, 1));
         Dar(pilar, "Pilar Sanjuán Aznar", alturas, new DateOnly(2026, 9, 1), ConclusionAptitud.NoApto, contratoVigente,
             venc: new DateOnly(2027, 9, 1));
         Dar(pilar, "Pilar Sanjuán Aznar", alturas, new DateOnly(2026, 10, 1), ConclusionAptitud.NoApto, contratoConEvidenciaVencida,
@@ -803,19 +803,26 @@ public partial class EvaluadorAptitudInboundTests
     public async Task Un_N1_con_la_vigencia_acortada_mantiene_un_No_apto_vigente_con_la_vigencia_del_requisito()
     {
         // N1 de 12 meses y un «Modificar» a 6: un «No apto» transcrito, sin fecha de documento y emitido hace 8 meses, sigue
-        // vigente con los 12 meses del requisito y bloquea aunque haya un apto posterior; acortar la vigencia no lo caduca antes.
+        // vigente con los 12 meses del requisito; acortar la vigencia no lo caduca antes. El apto posterior, emitido hace 7 meses,
+        // ya venció con los 6 del ajuste y no lo levanta: el «No apto» se mide con la vigencia más larga y el apto, con la más corta.
         var altura = Tipo("Certificado de aptitud médica", AmbitoAplicacion.Trabajador, GrupoTipoDocumento.VigilanciaDeLaSalud,
             SensibilidadDocumental.CategoriaEspecialSalud);
         altura.EstablecerSoloConclusionAptitud(true);
         Modificar(RequisitoQueSubeAN1(altura), altura, new ValoresModificadosRequisito(ModoVigenciaRequisito.Fija, 6, null, null));
         var pilar = PilarAcreditada();
         Dar(pilar, "Pilar Sanjuán Aznar", altura, new DateOnly(2026, 3, 17), ConclusionAptitud.NoApto);
-        Dar(pilar, "Pilar Sanjuán Aznar", altura, new DateOnly(2026, 9, 17), ConclusionAptitud.Apto);
+        Dar(pilar, "Pilar Sanjuán Aznar", altura, new DateOnly(2026, 4, 17), ConclusionAptitud.Apto);
+        var levantado = Guid.NewGuid();
+        Dar(levantado, "Iván Bescós Lacasa", _formacion, new DateOnly(2026, 6, 1));
+        Dar(levantado, "Iván Bescós Lacasa", _aptitud, new DateOnly(2026, 6, 1), ConclusionAptitud.Apto);
+        Dar(levantado, "Iván Bescós Lacasa", altura, new DateOnly(2026, 3, 17), ConclusionAptitud.NoApto);
+        Dar(levantado, "Iván Bescós Lacasa", altura, new DateOnly(2026, 9, 17), ConclusionAptitud.Apto);
 
         var fila = (await Evaluar(pilar)).Trabajadores.Single().Dto;
 
         fila.Estado.Should().Be(EstadoAptitudInbound.NoApto);
         fila.Requisito.Should().Be(altura.Nombre);
+        (await Evaluar(levantado)).Trabajadores.Single().Dto.Estado.Should().Be(EstadoAptitudInbound.Apto, "su apto sigue vigente con las dos");
     }
 
     [Fact]

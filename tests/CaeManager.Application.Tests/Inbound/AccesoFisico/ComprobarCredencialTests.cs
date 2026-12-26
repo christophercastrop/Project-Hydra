@@ -136,7 +136,7 @@ public partial class ComprobarCredencialTests
 
         Dar(_formacion, hoy, subida: corte.AddMinutes(2));
         (await ComprobarOk(Token())).Resultado.Should().Be(ResultadoComprobacionCredencial.Autorizado);
-        Dar(_aptitud, hoy.AddMonths(-1), ConclusionAptitud.NoApto, subida: corte.AddDays(-2));
+        Dar(_aptitud, hoy, ConclusionAptitud.NoApto, subida: corte.AddDays(-2));
         var bloqueada = await ComprobarOk(Token());
         bloqueada.Resultado.Should().Be(ResultadoComprobacionCredencial.NoAutorizado);
         bloqueada.RequisitosPendientes.Should().ContainSingle().Which.ConsulteACoordinacion.Should().BeTrue();
@@ -653,6 +653,14 @@ public partial class ComprobarCredencialTests
             "el «No apto» Aceptado del contrato Suspendido es posterior al apto y bloquea también en la portería");
         dto.RequisitosPendientes.Should().Equal(new RequisitoPendienteDto(null, null, null, null, ConsulteACoordinacion: true));
         JsonSerializer.Serialize(dto).Should().NotContain(_aptitud.Nombre).And.NotContain("2026-10-01");
+
+        Dar(_aptitud, new DateOnly(2026, 10, 2), ConclusionAptitud.Apto, contrato: suspendido);
+        (await ComprobarOk(Token())).Resultado.Should().Be(ResultadoComprobacionCredencial.NoAutorizado,
+            "el del Suspendido levanta el bloqueo, pero este contrato pide su propio certificado");
+        Dar(_aptitud, new DateOnly(2026, 10, 2), ConclusionAptitud.Apto);
+        (await ComprobarOk(Token())).Resultado.Should().Be(ResultadoComprobacionCredencial.Autorizado);
+        _evidencias.Last().Rechazar(CausaRechazoEvidenciaInbound.DatosErroneos, "Mal transcrito", _portero, Ahora.UtcDateTime);
+        (await ComprobarOk(Token())).Resultado.Should().Be(ResultadoComprobacionCredencial.NoAutorizado);
     }
 
     // ---------------------------------------------------------------- Proyección completa (Gestor CAE)

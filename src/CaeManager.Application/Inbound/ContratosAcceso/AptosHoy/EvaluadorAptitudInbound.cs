@@ -196,7 +196,7 @@ internal sealed class EvaluadorAptitudInbound(
         // Centro que no cuentan, con el mismo contexto, el mismo Tenant y la misma RLS, y solo de los que el actor ve (la regla
         // completa vive en ValoradorRequisitoInbound, que comparte con el informe de cumplimiento). Los de los contratos
         // visibles del Centro, cuenten o no, se suman como ajenos a cada contrato.
-        var noAptosDelCentro = await ValoradorRequisitoInbound.NoAptosDelCentroAsync(
+        var conclusionesDelCentro = await ValoradorRequisitoInbound.ConclusionesDelCentroAsync(
             contratosContext, evidenciasContext, centroId, candidatos, evidenciasDelCentro, trabajadorId,
             contrato => porCartera
                 ? ContratoAccesoAutorizacion.VisibleAsync(contrato.ClienteEmpresarialId, alcanceDatos, cancellationToken)
@@ -209,7 +209,7 @@ internal sealed class EvaluadorAptitudInbound(
         // «Incluir», los «No aplica» y las equivalencias.
         var exigenciasEn = await ValoradorRequisitoInbound.PrepararExigenciasAsync(
             contratosContext, plantillasContext, tiposContext, centroId, contratos, prevision ? null : hoy, ignorarInicioDelContrato: false,
-            cancellationToken, noAptos: noAptosDelCentro.SelectMany(g => g).ToList());
+            cancellationToken, noAptos: conclusionesDelCentro.SelectMany(g => g).Where(ValoradorRequisitoInbound.EsNoApto).ToList());
 
         var reemisiones = new HashSet<(Guid TenantTec, Guid Trabajador, Guid Contrato)>();
         var confirmados = await ValoradorRequisitoInbound.ConfirmadosDeAptitudAsync(
@@ -225,7 +225,7 @@ internal sealed class EvaluadorAptitudInbound(
             return Evaluar(dia);
         };
         EvaluacionAptitudCentro Evaluar(DateOnly dia) => EvaluarDia(
-            contratos, dia, exigenciasEn(dia), porContrato, confirmados.Asignados, noAptosDelCentro, reemisiones,
+            contratos, dia, exigenciasEn(dia), porContrato, confirmados.Asignados, conclusionesDelCentro, reemisiones,
             prevision && dia != hoy ? hoy : null, cancellationToken, permisos, faltasDeSalud);
     }
 
@@ -235,7 +235,7 @@ internal sealed class EvaluadorAptitudInbound(
     internal static EvaluacionAptitudCentro EvaluarDia(
         IReadOnlyList<ContratoAcceso> actuales, DateOnly hoy, ExigenciasDelCentro exigencias,
         ILookup<Guid, IEvidenciaValorable> evidencias, ILookup<(Guid TenantTec, Guid Contrato), Guid> asignados,
-        ILookup<Guid, IEvidenciaValorable> noAptosDelCentro,
+        ILookup<Guid, IEvidenciaValorable> conclusionesDelCentro,
         HashSet<(Guid TenantTec, Guid Trabajador, Guid Contrato)> reemisiones, DateOnly? inicioPrevision, CancellationToken ct,
         IReadOnlyCollection<CotejoPermiso>? permisos = null, IReadOnlySet<(Guid Trabajador, Guid Contrato)>? faltasDeSaludAlInicio = null)
     {
@@ -244,11 +244,12 @@ internal sealed class EvaluadorAptitudInbound(
         var proyectando = inicioPrevision.HasValue;
         var contratos = proyectando ? actuales.Where(c => c.VigenteEn(hoy)).ToList() : actuales;
         List<RequisitoValorado> Valorar(IReadOnlyList<RequisitoExigido> pedidos, List<IEvidenciaValorable> documentos,
-            SujetoDelRequisitoInbound sujeto, ParticipacionContratoAcceso participacion, IReadOnlySet<Guid>? ajenas = null)
+            SujetoDelRequisitoInbound sujeto, ParticipacionContratoAcceso participacion, IReadOnlySet<Guid>? ajenas = null,
+            IReadOnlyCollection<IEvidenciaValorable>? conclusiones = null)
         {
             if (proyectando)
                 pedidos = pedidos.Where(p => !p.ReservadoEnPrevision(documentos)).ToList();
-            return ValoradorRequisitoInbound.Evaluar(pedidos, documentos, hoy, sujeto, ajenas, participacion);
+            return ValoradorRequisitoInbound.Evaluar(pedidos, documentos, hoy, sujeto, ajenas, participacion, conclusiones: conclusiones);
         }
 
         var filas = new Dictionary<Guid, FilaInterna>();
@@ -308,10 +309,12 @@ internal sealed class EvaluadorAptitudInbound(
                         .OrderByDescending(e => e.ValidadaEnUtc).ThenBy(e => e.Id).FirstOrDefault();
                     // Los «No apto» Aceptados de los demás contratos visibles del Centro (cuenten o no) se suman a lo propio; nunca una
                     // acreditación positiva. Los del propio contrato ya están en `propias`.
-                    var ajenas = noAptosDelCentro[trabajador].Where(e => e.ContratoAccesoId != contrato.Id).ToList();
+                    // Los «Apto» de otros contratos solo levantan un «No apto»: van aparte y no acreditan aquí.
+                    var conclusiones = conclusionesDelCentro[trabajador].ToList();
+                    var ajenas = conclusiones.Where(e => e.ContratoAccesoId != contrato.Id && ValoradorRequisitoInbound.EsNoApto(e)).ToList();
                     var evaluadas = evaluadasEmpresa.Concat(
                         Valorar(exigencias.De(contrato, EntidadRequisito.Trabajador, trabajador), propias.Concat(ajenas).ToList(),
-                            SujetoDelRequisitoInbound.Trabajador, participacion, ajenas.Select(e => e.Id).ToHashSet())).ToList();
+                            SujetoDelRequisitoInbound.Trabajador, participacion, ajenas.Select(e => e.Id).ToHashSet(), conclusiones)).ToList();
                     if (identidad is null)
                     {
                         // La pertenencia no debe delatar una tolerancia. Solo se mostrará si otro contrato
@@ -369,11 +372,15 @@ internal sealed class EvaluadorAptitudInbound(
         // mira en el primer día de una previsión, y desde él vale para los siguientes.
         void AnotarNoAptoSinExigirlo(Guid trabajador, IEvidenciaValorable identidad, ContratoAcceso contrato, Guid empresa)
         {
-            if (proyectando || noAptosDelCentro[trabajador]
-                    .Where(e => e.TenantOrigenId == identidad.TenantOrigenId && exigencias.BloqueaSinExigirlo(contrato, trabajador, e)
+            if (proyectando)
+                return;
+            var conclusiones = conclusionesDelCentro[trabajador].ToList();
+            if (conclusiones
+                    .Where(e => ValoradorRequisitoInbound.EsNoApto(e) && e.TenantOrigenId == identidad.TenantOrigenId
+                        && exigencias.BloqueaSinExigirlo(contrato, trabajador, e, conclusiones)
                         && !contratos.Any(c => asignados[(e.TenantOrigenId, c.Id)].Contains(trabajador)
                             && c.ParticipacionVigenteDe(e.TenantOrigenId, hoy) is not null && exigencias.ExentoDe(c, trabajador, e)))
-                    .OrderBy(e => e.ContratoAccesoId != contrato.Id).ThenByDescending(e => e.FechaEmision).ThenBy(e => e.Id)
+                    .OrderBy(e => e.ContratoAccesoId != contrato.Id).ThenBy(e => e.Id)
                     .FirstOrDefault() is not { } noApto)
                 return;
             faltasDeSalud.Add((trabajador, contrato.Id));

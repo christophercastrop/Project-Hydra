@@ -607,7 +607,7 @@ public class AptosHoyDelCentroTests
         fila.FechaVencimiento.Should().BeNull("ni siquiera la fecha del certificado");
     }
 
-    // Decisión del 2026-11-17 (P3, punto 2): un «No apto» vigente bloquea siempre; antes ganaba la mejor evidencia.
+    // Decisión del 2026-11-17 (P3, punto 2): un «No apto» vigente bloquea; desde la del 2026-12-26 solo lo levanta un apto posterior.
     [Fact]
     public async Task Un_apto_medico_antiguo_no_gana_a_un_No_apto_vigente_mas_reciente()
     {
@@ -624,16 +624,18 @@ public class AptosHoyDelCentroTests
     }
 
     [Fact]
-    public async Task Un_No_apto_vigente_bloquea_aunque_haya_un_apto_posterior_todavia_vigente()
+    public async Task Un_apto_posterior_todavia_vigente_levanta_el_No_apto_para_todos_los_que_miran()
     {
         var t = Guid.NewGuid();
         Dar(t, "Pilar Sanjuán Aznar", _formacion, new DateOnly(2026, 6, 1));
         Dar(t, "Pilar Sanjuán Aznar", _aptitud, new DateOnly(2026, 6, 1), conclusion: ConclusionAptitud.NoApto);
         Dar(t, "Pilar Sanjuán Aznar", _aptitud, new DateOnly(2026, 9, 1), conclusion: ConclusionAptitud.Apto);
 
-        (await Consultar()).Should().ContainSingle().Which.Estado.Should().Be(EstadoAptitudInbound.NoApto);
+        (await Consultar()).Should().ContainSingle().Which.Estado.Should().Be(EstadoAptitudInbound.Apto);
         (await Consultar(autorizacion: new AutorizacionSolo(CapacidadInbound.LeerInbound))).Should().ContainSingle()
-            .Which.Estado.Should().Be(EstadoAptitudInbound.NoApto);
+            .Which.Estado.Should().Be(EstadoAptitudInbound.Apto);
+        var enCartera = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [_cliente], centroIdsVisibles: [_centro]);
+        (await Consultar(alcance: enCartera)).Should().ContainSingle().Which.Estado.Should().Be(EstadoAptitudInbound.Apto);
     }
 
     [Theory]
@@ -643,8 +645,8 @@ public class AptosHoyDelCentroTests
     {
         var t = Guid.NewGuid();
         Dar(t, "Pilar Sanjuán Aznar", _formacion, new DateOnly(2026, 6, 1));
+        Dar(t, "Pilar Sanjuán Aznar", _aptitud, new DateOnly(2025, 11, 17), conclusion: ConclusionAptitud.Apto);
         Dar(t, "Pilar Sanjuán Aznar", _aptitud, DateOnly.Parse(emisionDelNoApto), conclusion: ConclusionAptitud.NoApto);
-        Dar(t, "Pilar Sanjuán Aznar", _aptitud, new DateOnly(2026, 9, 1), conclusion: ConclusionAptitud.Apto);
 
         (await Consultar()).Should().ContainSingle().Which.Estado.Should().Be(esperado, porQue);
     }
@@ -823,20 +825,24 @@ public class AptosHoyDelCentroTests
     [Theory]
     [InlineData(false, "lo pone el documento y no trae fecha")]
     [InlineData(true, "sin vencimiento y el documento no trae fecha")]
-    public async Task Un_No_apto_sin_fecha_que_lo_caduque_se_da_por_vigente_y_bloquea_aunque_haya_un_apto_posterior(bool sinVencimiento, string porQue)
+    public async Task Un_No_apto_sin_fecha_que_lo_caduque_se_da_por_vigente_hasta_un_apto_posterior(bool sinVencimiento, string porQue)
     {
         var plantilla = PlantillaRequisitos.ParaCentro(Guid.NewGuid());
         var otro = ContratoNuevoEnOtroCentro(plantilla);
         Requisito(plantilla, _aptitud, sinVencimiento ? ModoVigenciaRequisito.SinVencimiento : ModoVigenciaRequisito.LaPoneElDocumento, null);
         var t = Guid.NewGuid();
-        Dar(t, "Pilar Sanjuán Aznar", _aptitud, new DateOnly(2026, 6, 1), conclusion: ConclusionAptitud.NoApto, contrato: otro);
-        Dar(t, "Pilar Sanjuán Aznar", _aptitud, new DateOnly(2026, 9, 1), sinVencimiento ? null : new DateOnly(2027, 9, 1),
+        Dar(t, "Pilar Sanjuán Aznar", _aptitud, new DateOnly(2024, 6, 1), conclusion: ConclusionAptitud.NoApto, contrato: otro);
+        Dar(t, "Pilar Sanjuán Aznar", _aptitud, new DateOnly(2024, 6, 1), sinVencimiento ? null : new DateOnly(2027, 9, 1),
             conclusion: ConclusionAptitud.Apto, contrato: otro);
 
         var fila = (await Consultar(centro: plantilla.CentroId!.Value)).Should().ContainSingle().Subject;
 
         fila.Estado.Should().Be(EstadoAptitudInbound.NoApto, porQue);
         fila.Causa.Should().Be(CausaNoAptitudInbound.NoAcreditado);
+
+        Dar(t, "Pilar Sanjuán Aznar", _aptitud, new DateOnly(2026, 9, 1), sinVencimiento ? null : new DateOnly(2027, 9, 1),
+            conclusion: ConclusionAptitud.Apto, contrato: otro);
+        (await Consultar(centro: plantilla.CentroId!.Value)).Should().ContainSingle().Which.Estado.Should().Be(EstadoAptitudInbound.Apto);
     }
 
     // ---------------------------------------------------------------- Varios contratos: desempate y Empresas (P3, revisión, punto 4)

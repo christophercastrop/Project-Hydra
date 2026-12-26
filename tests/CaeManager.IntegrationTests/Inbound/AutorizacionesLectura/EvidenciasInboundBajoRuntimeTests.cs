@@ -2279,6 +2279,22 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
     }
 
     [Theory]
+    [InlineData(1, EstadoAptitudInbound.Apto)]
+    [InlineData(2, EstadoAptitudInbound.NoApto)]
+    public async Task Un_Apto_posterior_levanta_el_No_apto_en_la_entrada_y_en_la_lista(int mesesDelApto, EstadoAptitudInbound esperado)
+    {
+        var (_, portero, credencial) = await PrepararEntradaAutorizadaAsync();
+        await InsertarMedicaAsync(ConclusionAptitud.NoApto, _ana, 2);
+        await InsertarMedicaAsync(ConclusionAptitud.Apto, _ana, mesesDelApto, Guid.NewGuid(), _hoy.AddMonths(1));
+
+        await using var gestion = Contexto(_lector.Id, _usuarioLector);
+        (await new EvaluadorAptitudInbound(gestion, gestion, gestion, gestion, Alcance()).EvaluarAsync(_contrato.CentroId, null, default))
+            .Trabajadores.Single(t => t.Dto.TrabajadorId == _ana).Dto.Estado.Should().Be(esperado);
+        await using var porteria = Contexto(_lector.Id, portero, Roles.ControlAcceso);
+        (await EntrarAsync(porteria, portero, credencial)).EsExitoso.Should().Be(esperado == EstadoAptitudInbound.Apto);
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task Sin_ficha_vigente_se_deniega_la_entrada_y_se_conserva_la_fila_no_apta(bool anonimizar)
@@ -3056,12 +3072,13 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
 
     // Una evidencia de solo conclusión insertada bajo runtime sin pasar por el lector ni el handler, para los tests que
     // miran la base y no la lectura entre Tenants.
-    private async Task<Guid> InsertarMedicaAsync(ConclusionAptitud conclusion, Guid? trabajadorId = null, int meses = 1)
+    private async Task<Guid> InsertarMedicaAsync(ConclusionAptitud conclusion, Guid? trabajadorId = null, int meses = 1,
+        Guid? documentoId = null, DateOnly? vencimiento = null)
     {
         await using var contexto = Contexto(_lector.Id, _usuarioLector);
         var medica = EvidenciaInbound.Registrar(
-            new EvidenciaInbound.Procedencia(_contrato.Id, _contratista.Id, _aptitudMarcada, _autorizacion), _tipoAptitudX,
-            new EvidenciaInbound.Sujeto(trabajadorId ?? Guid.NewGuid(), "Ana Pérez", "12345678Z"), _hoy.AddMonths(-meses), null,
+            new EvidenciaInbound.Procedencia(_contrato.Id, _contratista.Id, documentoId ?? _aptitudMarcada, _autorizacion), _tipoAptitudX,
+            new EvidenciaInbound.Sujeto(trabajadorId ?? Guid.NewGuid(), "Ana Pérez", "12345678Z"), _hoy.AddMonths(-meses), vencimiento,
             soloConclusionAptitud: true, conclusion,
             new EvidenciaInbound.ArchivoCopiado($"{_lector.Id:N}/{Guid.NewGuid():N}.pdf", new string('c', 64)), _usuarioLector, DateTime.UtcNow);
         contexto.EvidenciasInbound.Add(medica);

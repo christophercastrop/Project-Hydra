@@ -164,12 +164,13 @@ public record ObtenerAptosHoyDelCentroQuery(Guid CentroId) : IRequest<IReadOnlyL
 /// obligatorio con «No aplica» deja de bloquear). (6) Un requisito que toma el vencimiento del documento y
 /// una evidencia sin fecha no se da por vigente. (7) Una evidencia médica que transcribe «No apto» no acredita el requisito y,
 /// mientras esté Aceptada y vigente (su vencimiento, sin tolerancia; sin fecha que la caduque, se da por vigente), bloquea
-/// siempre, aunque haya otra evidencia mejor del mismo tipo (decisión del 2026-11-17, P3 punto 2); caducada, deja de bloquear,
+/// (decisión del 2026-11-17, P3 punto 2) hasta que se valide un «Apto» del mismo tipo, con o sin restricciones, emitido después y
+/// vigente («el nuevo manda», decisión del 2026-12-26; <see cref="ValoradorRequisitoInbound.EstaRelevado"/>). El «Apto» de otro
+/// contrato del Centro levanta el bloqueo, pero no acredita en el que pide el certificado. Caducada, deja de bloquear,
 /// pero si su tipo acredita, con el «No apto» Aceptado, vigente o caducado, solo acredita un apto emitido después (el anterior o
 /// el emitido el mismo día no revive). Esta última regla, la lectura de los «No apto» de todos los contratos del Centro y la
-/// proyección restringida de abajo son una lectura que falla cerrado de la regla de Chris «un No apto vigente bloquea
-/// siempre, con independencia de otras evidencias», decidida por la subcoordinadora de Inbound el 2026-11-17 tras la
-/// revisión de la PR #2329; si Chris la entiende de otro modo, se corrige aquí. El «No apto» vigente es de la
+/// proyección restringida de abajo son una lectura que falla cerrado de la decisión del 2026-11-17, tomada por la
+/// subcoordinadora de Inbound ese día tras la revisión de la PR #2329; si Chris la entiende de otro modo, se corrige aquí. El «No apto» vigente es de la
 /// persona: bloquea aunque ningún contrato que cuenta pida ese tipo, o lo pida sin bloquear. No bloquea el de otro Cliente empresarial
 /// (decisión del 2026-12-05), el que solo contaba por una equivalencia ya retirada (decisión del 2026-12-13) ni, si uno
 /// de los contratos que cuentan para la persona tiene «No aplica» sobre el certificado (Q12), por ninguno que no lo exija. Si el contrato

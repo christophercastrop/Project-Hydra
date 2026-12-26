@@ -24,7 +24,6 @@ public sealed partial class EvaluadorAptitudInboundTests
     [InlineData("suspendido", EstadoAptitudInbound.NoApto)]
     [InlineData("finalizado", EstadoAptitudInbound.NoApto)]
     [InlineData("sin la actividad que lo pedía", EstadoAptitudInbound.NoApto)]
-    [InlineData("con un apto posterior", EstadoAptitudInbound.NoApto)]
     [InlineData("vence hoy", EstadoAptitudInbound.NoApto)]
     [InlineData("venció ayer", EstadoAptitudInbound.Apto)]
     [InlineData("venció para el contrato que lo pedía", EstadoAptitudInbound.Apto)]
@@ -40,8 +39,6 @@ public sealed partial class EvaluadorAptitudInboundTests
             tenantOrigen: caso == "de otro Tenant TEC" ? Guid.NewGuid() : null);
         if (caso == "rechazado")
             _evidencias.Last().Rechazar(CausaRechazoEvidenciaInbound.DatosErroneos, "No corresponde", _usuario, Ahora.UtcDateTime);
-        if (caso == "con un apto posterior")
-            Dar(_persona, "Pilar Sanjuán", _aptitud, new DateOnly(2026, 10, 1), ConclusionAptitud.Apto, otro);
         if (caso == "retirada la asignación")
             _contratos.AsignacionesIndividuales.Single(a => a.ContratoAccesoId == otro.Id).Retirar(_usuario, Ahora.UtcDateTime);
         else if (caso == "finalizado")
@@ -67,6 +64,125 @@ public sealed partial class EvaluadorAptitudInboundTests
             var pendiente = fila.Pendientes.Should().ContainSingle().Subject;
             (pendiente.RevelaSalud, pendiente.Vencimiento).Should().Be((true, null), "la portería solo ve el texto genérico");
         }
+    }
+
+    /// <summary>
+    /// «El nuevo manda» (decisión del 2026-12-26), con el contrato que pide el certificado contando o suspendido. La persona entra por
+    /// otro que no lo pide, así que solo la frena el «No apto» del 2026-09-01.
+    /// </summary>
+    [Theory]
+    [InlineData("Apto", EstadoAptitudInbound.Apto)]
+    [InlineData("Apto con restricciones", EstadoAptitudInbound.Apto)]
+    [InlineData("validado en el contrato que no lo pide", EstadoAptitudInbound.Apto)]
+    [InlineData("vence hoy", EstadoAptitudInbound.Apto)]
+    [InlineData("venció ayer", EstadoAptitudInbound.NoApto)]
+    [InlineData("del mismo día", EstadoAptitudInbound.NoApto)]
+    [InlineData("anterior", EstadoAptitudInbound.NoApto)]
+    [InlineData("entre dos No apto", EstadoAptitudInbound.NoApto)]
+    [InlineData("seguido de un No apto ya vencido", EstadoAptitudInbound.NoApto)]
+    [InlineData("rechazado", EstadoAptitudInbound.NoApto)]
+    [InlineData("de otro tipo", EstadoAptitudInbound.NoApto)]
+    [InlineData("de otra persona", EstadoAptitudInbound.NoApto)]
+    [InlineData("de otro Tenant TEC", EstadoAptitudInbound.NoApto)]
+    [InlineData("de otro Centro", EstadoAptitudInbound.NoApto)]
+    [InlineData("subido antes de la reincorporación", EstadoAptitudInbound.NoApto)]
+    public async Task Un_Apto_posterior_y_vigente_levanta_el_No_apto(string caso, EstadoAptitudInbound esperado)
+    {
+        foreach (var suspendido in new[] { false, true })
+        {
+            _evidencias.Clear();
+            _contratos.ListaContratos.RemoveAll(c => c.Id != _contrato.Id);
+            var (otro, _) = OtroQuePideElCertificado();
+            var delNoApto = new DateOnly(2026, 9, 1);
+            Dar(_persona, "Pilar Sanjuán", _aptitud, delNoApto, ConclusionAptitud.NoApto, otro);
+            var tipo = _aptitud;
+            var contrato = caso == "validado en el contrato que no lo pide" ? _contrato : otro;
+            if (caso == "de otro tipo")
+            {
+                tipo = Tipo("Certificado de aptitud médica", AmbitoAplicacion.Trabajador,
+                    GrupoTipoDocumento.VigilanciaDeLaSalud, SensibilidadDocumental.CategoriaEspecialSalud);
+                tipo.EstablecerSoloConclusionAptitud(true);
+            }
+            if (caso == "de otro Centro")
+            {
+                contrato = ContratoAcceso.Crear(_cliente, Guid.NewGuid(), Guid.NewGuid(), new DateOnly(2026, 1, 1), null, null);
+                contrato.VincularTenantContratista(_tenantContratista);
+                _contratos.ListaContratos.Add(contrato);
+            }
+            Dar(caso == "de otra persona" ? Guid.NewGuid() : _persona, "Pilar Sanjuán", tipo,
+                caso switch { "del mismo día" => delNoApto, "anterior" => delNoApto.AddDays(-1), _ => delNoApto.AddDays(1) },
+                caso == "Apto con restricciones" ? ConclusionAptitud.AptoConRestricciones : ConclusionAptitud.Apto, contrato,
+                venc: caso switch { "vence hoy" => HoyDelCentro, "venció ayer" => HoyDelCentro.AddDays(-1), _ => null },
+                tenantOrigen: caso == "de otro Tenant TEC" ? Guid.NewGuid() : null);
+            if (caso == "rechazado")
+                _evidencias.Last().Rechazar(CausaRechazoEvidenciaInbound.DatosErroneos, "No corresponde", _usuario, Ahora.UtcDateTime);
+            if (caso is "entre dos No apto" or "seguido de un No apto ya vencido")
+                Dar(_persona, "Pilar Sanjuán", _aptitud, delNoApto.AddDays(2), ConclusionAptitud.NoApto, otro,
+                    venc: caso == "entre dos No apto" ? null : delNoApto.AddDays(10));
+            if (caso == "subido antes de la reincorporación")
+            {
+                otro.AnadirParticipacion(Guid.NewGuid(), new DateOnly(2026, 11, 1));
+                otro.RetirarParticipacion(otro.EmpresaContratistaId, HoyDelCentro.AddDays(-2), _usuario, Ahora.UtcDateTime.AddDays(-2));
+                otro.AnadirParticipacion(otro.EmpresaContratistaId, HoyDelCentro.AddDays(-1), TratamientoRequisitosReingreso.Rechazar, _usuario,
+                    Ahora.UtcDateTime.AddDays(-1));
+            }
+            if (suspendido)
+                otro.Suspender();
+
+            foreach (var filtro in new Guid?[] { _persona, null })
+            {
+                var fila = (await Evaluar(filtro)).Trabajadores.Single(t => t.Dto.TrabajadorId == _persona).Dto;
+                fila.Estado.Should().Be(esperado, $"{caso}, suspendido: {suspendido}");
+                fila.FechaVencimiento.Should().NotBe(HoyDelCentro, "la fecha del certificado de otro contrato no sale");
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData(null, EstadoAptitudInbound.NoApto)]
+    [InlineData("2026-08-01", EstadoAptitudInbound.NoApto)]
+    [InlineData("2026-10-02", EstadoAptitudInbound.Apto)]
+    public async Task El_Apto_de_otro_contrato_levanta_el_No_apto_pero_no_acredita_en_el_que_pide_el_certificado(
+        string? emisionDelPropio, EstadoAptitudInbound esperado)
+    {
+        var (otro, _) = OtroQuePideElCertificado();
+        Requisito(_plantillas.Plantillas.Single(p => p.Tipo == TipoPlantillaRequisitos.DeCentro), _aptitud, ModoVigenciaRequisito.Fija, 12);
+        Dar(_persona, "Pilar Sanjuán", _aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.NoApto, otro);
+        Dar(_persona, "Pilar Sanjuán", _aptitud, new DateOnly(2026, 10, 1), ConclusionAptitud.Apto, otro);
+        if (emisionDelPropio is not null)
+            Dar(_persona, "Pilar Sanjuán", _aptitud, DateOnly.Parse(emisionDelPropio), ConclusionAptitud.Apto);
+        otro.Suspender();
+
+        (await Evaluar(_persona)).Trabajadores.Single().Dto.Estado.Should().Be(esperado);
+    }
+
+    [Theory]
+    [InlineData(ModoVigenciaRequisito.SinVencimiento, null, EstadoAptitudInbound.Apto)]
+    [InlineData(ModoVigenciaRequisito.LaPoneElDocumento, null, EstadoAptitudInbound.NoApto)]
+    [InlineData(ModoVigenciaRequisito.LaPoneElDocumento, "2026-11-17", EstadoAptitudInbound.Apto)]
+    [InlineData(null, null, EstadoAptitudInbound.NoApto)]
+    [InlineData(null, "2026-11-17", EstadoAptitudInbound.Apto)]
+    [InlineData(null, "2026-11-16", EstadoAptitudInbound.NoApto)]
+    public async Task Un_Apto_sin_fecha_solo_levanta_el_No_apto_si_el_requisito_no_vence(
+        ModoVigenciaRequisito? modo, string? vencimiento, EstadoAptitudInbound esperado)
+    {
+        var (otro, _) = OtroQuePideElCertificado();
+        var deActividad = _plantillas.Plantillas.Single(p => p.Tipo == TipoPlantillaRequisitos.PorActividad);
+        _plantillas.Plantillas.Remove(deActividad);
+        if (modo is { } elegido)
+        {
+            var catalogo = new ActividadCatalogo("izado-de-cargas", "Izado de cargas");
+            var otra = PlantillaRequisitos.ParaActividad(catalogo);
+            Requisito(otra, _aptitud, elegido, null);
+            _plantillas.Plantillas.Add(otra);
+            _contratos.ListaActividades.Add(ActividadContrato.Anadir(otro.Id, catalogo, _usuario));
+        }
+        Dar(_persona, "Pilar Sanjuán", _aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.NoApto, otro);
+        Dar(_persona, "Pilar Sanjuán", _aptitud, new DateOnly(2026, 10, 1), ConclusionAptitud.Apto, otro,
+            venc: vencimiento is null ? null : DateOnly.Parse(vencimiento));
+        otro.Suspender();
+
+        (await Evaluar(_persona)).Trabajadores.Single().Dto.Estado.Should().Be(esperado);
     }
 
     [Theory]
@@ -352,6 +468,20 @@ public sealed partial class EvaluadorAptitudInboundTests
         Dar(_persona, "Pilar Sanjuán", _formacion, new DateOnly(2026, 6, 1), contrato: otro);
 
         (await Evaluar(_persona)).Trabajadores.Single().Dto.Estado.Should().Be(esperado);
+    }
+
+    [Fact]
+    public async Task La_prevision_no_revela_que_el_Apto_que_levanta_el_No_apto_vence_antes()
+    {
+        var (otro, _) = OtroQuePideElCertificado();
+        Dar(_persona, "Pilar Sanjuán", _aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.NoApto, otro);
+        Dar(_persona, "Pilar Sanjuán", _aptitud, new DateOnly(2026, 10, 1), ConclusionAptitud.Apto, otro, venc: HoyDelCentro.AddDays(2));
+        otro.Suspender();
+
+        var resultado = (await Prever(7))!;
+
+        resultado.ConAptitudHoy.Should().Be(1);
+        resultado.PrimerasPerdidas.Should().BeEmpty("la fecha de un requisito de salud no se deduce de la previsión");
     }
 
     [Fact]

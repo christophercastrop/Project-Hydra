@@ -199,8 +199,10 @@ internal sealed class ExigenciasDelCentro(
     /// «No aplica» lo mira quien llama (<see cref="ExentoDe"/>). Su vigencia es la que le fija el contrato, si lo pide; si no, la que
     /// le fijaba el contrato donde se presentó el último día en que lo pidió, que es hoy si aún lo pide: retirar un requisito o cerrar
     /// el contrato no alarga ni acorta un «No apto». Si nadie lo pidió nunca, la fecha del documento, y sin fecha se da por vigente. Nunca con tolerancia.
+    /// Un «Apto» posterior de <paramref name="conclusiones"/> lo levanta (<see cref="ValoradorRequisitoInbound.EstaRelevado"/>).
     /// </summary>
-    internal bool BloqueaSinExigirlo(ContratoAcceso contrato, Guid trabajadorId, IEvidenciaValorable noApto)
+    internal bool BloqueaSinExigirlo(
+        ContratoAcceso contrato, Guid trabajadorId, IEvidenciaValorable noApto, IReadOnlyCollection<IEvidenciaValorable> conclusiones)
     {
         if (ClientePorContrato.TryGetValue(noApto.ContratoAccesoId, out var cliente) && cliente != contrato.ClienteEmpresarialId)
             return false;
@@ -219,7 +221,8 @@ internal sealed class ExigenciasDelCentro(
             if (vigencias.Count == 0 && (delOrigen.PorEquivalenciaRetirada || propio.PorEquivalenciaRetirada))
                 return false;
         }
-        return ValoradorRequisitoInbound.EsNoAptoVigente(vigencias, noApto, hoy);
+        return ValoradorRequisitoInbound.EsNoAptoVigente(vigencias, noApto, hoy)
+            && !ValoradorRequisitoInbound.EstaRelevado(vigencias, noApto, conclusiones, hoy);
     }
 
     /// <summary>
@@ -437,11 +440,11 @@ internal static class ValoradorRequisitoInbound
     }
 
     /// <summary>
-    /// Los «No apto» Aceptados del Centro por Trabajador: los de los contratos que cuentan (<paramref name="evidencias"/>) y los de
-    /// los que no (Suspendido, Finalizado, Cancelado, no vigentes), solo de los que <paramref name="visible"/> deja ver. Decisión
-    /// del 2026-11-17 (P3, ronda 7), sin cambios: ver el handler de «Aptos hoy».
+    /// Las conclusiones médicas del Centro por Trabajador (<see cref="ConclusionesAceptadasAsync"/>): las de los contratos que cuentan
+    /// (<paramref name="evidencias"/>) y las de los que no (Suspendido, Finalizado, Cancelado, no vigentes), solo de los que
+    /// <paramref name="visible"/> deja ver. Decisión del 2026-11-17 (P3, ronda 7), sin cambios: ver el handler de «Aptos hoy».
     /// </summary>
-    public static async Task<ILookup<Guid, IEvidenciaValorable>> NoAptosDelCentroAsync(
+    public static async Task<ILookup<Guid, IEvidenciaValorable>> ConclusionesDelCentroAsync(
         IContratosAccesoQueryContext contratosContext, IEvidenciasInboundQueryContext evidenciasContext, Guid centroId,
         IReadOnlyList<ContratoAcceso> candidatos, IReadOnlyList<IEvidenciaValorable> evidencias, Guid? trabajadorId,
         Func<ContratoAcceso, Task<bool>> visible, CancellationToken cancellationToken)
@@ -457,13 +460,19 @@ internal static class ValoradorRequisitoInbound
                 otrosIds.Add(contrato.Id);
         }
 
-        var noAptos = await NoAptosAceptadosAsync(evidenciasContext, otrosIds, evidencias, trabajadorId, cancellationToken);
-        return noAptos.ToLookup(e => e.TrabajadorOrigenId!.Value);
+        var conclusiones = await ConclusionesAceptadasAsync(
+            contratosContext, evidenciasContext, otrosIds, evidencias, trabajadorId, cancellationToken);
+        return conclusiones.ToLookup(e => e.TrabajadorOrigenId!.Value);
     }
 
-    internal static async Task<IEnumerable<IEvidenciaValorable>> NoAptosAceptadosAsync(
-        IEvidenciasInboundQueryContext evidenciasContext, List<Guid> otrosIds, IReadOnlyList<IEvidenciaValorable> evidencias,
-        Guid? trabajadorId, CancellationToken cancellationToken)
+    /// <summary>
+    /// Los «No apto» Aceptados y, de los Trabajadores que tienen alguno, también sus «Apto» y «Apto con restricciones» Aceptados, que
+    /// solo sirven para levantarlo (<see cref="EstaRelevado"/>): no acreditan nada en otro contrato. Un «Apto» que dejó de valer en su
+    /// contrato por el corte de una reincorporación no se trae.
+    /// </summary>
+    internal static async Task<IReadOnlyList<IEvidenciaValorable>> ConclusionesAceptadasAsync(
+        IContratosAccesoQueryContext contratosContext, IEvidenciasInboundQueryContext evidenciasContext, List<Guid> otrosIds,
+        IReadOnlyList<IEvidenciaValorable> evidencias, Guid? trabajadorId, CancellationToken cancellationToken)
     {
         var evidenciasDeOtros = otrosIds.Count == 0
             ? []
@@ -472,8 +481,21 @@ internal static class ValoradorRequisitoInbound
                     && (trabajadorId == null || e.TrabajadorOrigenId == trabajadorId))
                 .Select(EvidenciaValorable.DeEvidencia)
                 .ToListAsync(cancellationToken);
-        return evidencias.Concat(evidenciasDeOtros)
-            .Where(e => e.TrabajadorOrigenId is not null && EsNoApto(e) && EvidenciasInboundProyeccion.EstaAceptada(e));
+        var aceptadas = evidencias.Concat(evidenciasDeOtros)
+            .Where(e => e.TrabajadorOrigenId is not null && e.SoloConclusionAptitud && EvidenciasInboundProyeccion.EstaAceptada(e))
+            .ToLookup(EsNoApto);
+        var conNoApto = aceptadas[true].Select(e => e.TrabajadorOrigenId).ToHashSet();
+        var aptos = aceptadas[false].Where(e => conNoApto.Contains(e.TrabajadorOrigenId)).ToList();
+        if (aptos.Count == 0)
+            return aceptadas[true].ToList();
+
+        var ids = aptos.Select(e => e.ContratoAccesoId).Distinct().ToList();
+        var participaciones = (await contratosContext.ContratosAcceso.AsNoTracking().Include(c => c.Participaciones)
+                .Where(c => ids.Contains(c.Id)).ToListAsync(cancellationToken))
+            .SelectMany(c => c.Participaciones.Select(p => (Contrato: c.Id, Participacion: p)))
+            .ToLookup(p => (p.Contrato, p.Participacion.TenantContratistaId), p => p.Participacion);
+        return [.. aceptadas[true], .. aptos.Where(e =>
+            participaciones[(e.ContratoAccesoId, e.TenantOrigenId)] is var suyas && suyas.Any() && suyas.All(p => p.AdmiteSubida(e.SubidoEnUtc)))];
     }
 
     /// <summary>
@@ -771,10 +793,13 @@ internal static class ValoradorRequisitoInbound
     /// las evidencias de su tipo y de las equivalencias que acreditan. Las demás solo aportan un «No apto» vigente.
     /// Un requisito sin niveles («No aplica» en todos) sale Apto, sin fecha y
     /// marcado <see cref="RequisitoValorado.NoAplica"/>, también ante un «No apto» ajeno de su tipo (Q12).
+    /// Las <paramref name="conclusiones"/> médicas del Trabajador en el Centro, las de este contrato incluidas, solo dicen qué
+    /// «No apto» ha levantado un «Apto» posterior. Sin ellas no se levanta ninguno.
     /// </summary>
     public static List<RequisitoValorado> Evaluar(
         IReadOnlyList<RequisitoExigido> exigidos, IReadOnlyList<IEvidenciaValorable> delSujeto, DateOnly hoy, SujetoDelRequisitoInbound sujeto,
-        IReadOnlySet<Guid>? ajenas = null, ParticipacionContratoAcceso? participacion = null, ContratoAcceso? contrato = null) =>
+        IReadOnlySet<Guid>? ajenas = null, ParticipacionContratoAcceso? participacion = null, ContratoAcceso? contrato = null,
+        IReadOnlyCollection<IEvidenciaValorable>? conclusiones = null) =>
         exigidos
             .Select(efectivo =>
             {
@@ -796,7 +821,7 @@ internal static class ValoradorRequisitoInbound
                     {
                         var delTipo = delSujeto.Where(e => x.Tipos.Contains(e.TipoDocumentoId)
                             || (x.TiposSoloBloqueo?.Contains(e.TipoDocumentoId) == true
-                                && EvidenciasInboundProyeccion.EstaAceptada(e) && EsNoAptoVigente(x, e, hoy))).ToList();
+                                && EvidenciasInboundProyeccion.EstaAceptada(e) && Bloquea(x, e, conclusiones, hoy))).ToList();
                         // IN-48: la identidad y la protección de salud se calculan con todas las evidencias.
                         // Validar después una subida antigua no la rehabilita. Un «No apto» sigue bloqueando.
                         // Al valorar el contrato completo, cada evidencia tiene el corte de su Participación vigente.
@@ -824,7 +849,7 @@ internal static class ValoradorRequisitoInbound
                         var exigido = acreditaConSalud ? x with { ToleranciaDias = 0 } : x;
                         var resultado = MejorDe(
                             exigido, delTipo.Where(EvidenciasInboundProyeccion.EstaAceptada).ToList(),
-                            ajenas ?? new HashSet<Guid>(), hoy);
+                            ajenas ?? new HashSet<Guid>(), conclusiones, hoy);
                         return (Resultado: resultado, HayRechazada: rechazada || delTipo.Any(EvidenciasInboundProyeccion.EstaRechazada),
                             EnRevision: pendiente && resultado.Estado == EstadoAptitudInbound.NoApto);
                     })
@@ -858,39 +883,41 @@ internal static class ValoradorRequisitoInbound
     /// del «No apto» ajeno que lo provoca: el que bloquea y, si no hay, el de la emisión más reciente (el que fija el corte).
     /// </summary>
     private static ResultadoRequisito MejorDe(
-        NivelRequisitoExigido exigido, IReadOnlyList<IEvidenciaValorable> candidatas, IReadOnlySet<Guid> ajenas, DateOnly hoy)
+        NivelRequisitoExigido exigido, IReadOnlyList<IEvidenciaValorable> candidatas, IReadOnlySet<Guid> ajenas,
+        IReadOnlyCollection<IEvidenciaValorable>? conclusiones, DateOnly hoy)
     {
-        var conAjenas = Calcular(exigido, candidatas, hoy);
+        var conAjenas = Calcular(exigido, candidatas, conclusiones, hoy);
         var delTipoAjenas = candidatas.Where(e => ajenas.Contains(e.Id)).ToList();
         if (delTipoAjenas.Count == 0)
             return conAjenas;
 
-        var soloPropias = Calcular(exigido, candidatas.Where(e => !ajenas.Contains(e.Id)).ToList(), hoy);
+        var soloPropias = Calcular(exigido, candidatas.Where(e => !ajenas.Contains(e.Id)).ToList(), conclusiones, hoy);
         if (soloPropias.Estado == conAjenas.Estado)
             return conAjenas;
 
         // El que bloquea (vigente) y, si ninguno bloquea, el que fija el corte (el de emisión más reciente); a igualdad, el de menor Id.
-        var bloqueantes = delTipoAjenas.Where(e => EsNoAptoVigente(exigido, e, hoy)).ToList();
+        var bloqueantes = delTipoAjenas.Where(e => Bloquea(exigido, e, conclusiones, hoy)).ToList();
         var entre = bloqueantes.Count > 0 ? bloqueantes : delTipoAjenas;
         var emisionMasReciente = entre.Max(e => e.FechaEmision);
         var provoca = entre.Where(e => e.FechaEmision == emisionMasReciente).OrderBy(e => e.Id).First();
         return conAjenas with { ContratoAjenoId = provoca.ContratoAccesoId };
     }
 
-    private static ResultadoRequisito Calcular(NivelRequisitoExigido exigido, IReadOnlyList<IEvidenciaValorable> lista, DateOnly hoy)
+    private static ResultadoRequisito Calcular(NivelRequisitoExigido exigido, IReadOnlyList<IEvidenciaValorable> lista,
+        IReadOnlyCollection<IEvidenciaValorable>? conclusiones, DateOnly hoy)
     {
         if (lista.Count == 0)
             return new ResultadoRequisito(EstadoAptitudInbound.NoApto, CausaNoAptitudInbound.SinDocumentoValidado, null);
 
-        // Decisión del 2026-11-17 (P3, punto 2): un «No apto» transcrito, Aceptado y vigente bloquea siempre al Trabajador, aunque
-        // haya otra evidencia mejor del mismo tipo (un apto anterior o posterior). Si ya caducó, deja de bloquear y compite como
-        // cualquier otra evidencia (sin acreditar nada).
-        if (lista.Any(e => EsNoAptoVigente(exigido, e, hoy)))
+        // Un «No apto» transcrito, Aceptado y vigente bloquea al Trabajador (decisión del 2026-11-17, P3, punto 2) salvo que un
+        // «Apto» posterior del mismo tipo lo haya levantado (decisión del 2026-12-26). Si ya caducó o está levantado, compite
+        // como cualquier otra evidencia (sin acreditar nada).
+        if (lista.Any(e => Bloquea(exigido, e, conclusiones, hoy)))
             return new ResultadoRequisito(EstadoAptitudInbound.NoApto, CausaNoAptitudInbound.NoAcreditado, null) { PorNoAptoVigente = true };
 
         // Lectura que falla cerrado de la misma regla (decisión del 2026-11-17, P3, revisión, punto 1): con un «No apto»
         // Aceptado, vigente o ya caducado, solo acredita un apto emitido después de él. Un apto anterior, o emitido el mismo día,
-        // no revive cuando el «No apto» caduca. La vigencia del «No apto» no cambia (D4, sin tolerancia).
+        // no revive cuando el «No apto» caduca ni cuando lo levanta el de otro contrato. La vigencia del «No apto» no cambia (D4, sin tolerancia).
         var noAptos = lista.Where(EsNoApto).ToList();
         if (noAptos.Count > 0)
         {
@@ -987,6 +1014,28 @@ internal static class ValoradorRequisitoInbound
         vigencias.Count == 0
             ? VigenteSinTolerancia(noApto.FechaVencimiento, hoy)
             : vigencias.Any(v => VigenteSinTolerancia(VencimientoDe(v, noApto.FechaEmision, noApto.FechaVencimiento), hoy));
+
+    private static bool Bloquea(NivelRequisitoExigido exigido, IEvidenciaValorable evidencia,
+        IReadOnlyCollection<IEvidenciaValorable>? conclusiones, DateOnly hoy) =>
+        EsNoAptoVigente(exigido, evidencia, hoy) && !EstaRelevado(exigido.Vigencias, evidencia, conclusiones ?? [], hoy);
+
+    /// <summary>
+    /// Si un «Apto» levanta ese «No apto» (decisión del 2026-12-26, «el nuevo manda»): del mismo tipo de documento, Trabajador y
+    /// Tenant TEC, emitido después de todos sus «No apto» Aceptados, y vigente sin tolerancia con las mismas vigencias que miden el
+    /// «No apto». El mismo día no basta. «Apto con restricciones» cuenta como «Apto», igual que al acreditar. Se calcula en cada
+    /// lectura: si el «Apto» se rechaza, se retira o vence con el «No apto» aún vigente, este vuelve a bloquear. Falla cerrado
+    /// donde falta una fecha: si ninguna vigencia dice que no vence, el «Apto» tiene que traerla.
+    /// </summary>
+    internal static bool EstaRelevado(IReadOnlyList<VigenciaNivel> vigencias, IEvidenciaValorable noApto,
+        IReadOnlyCollection<IEvidenciaValorable> conclusiones, DateOnly hoy)
+    {
+        var suyas = conclusiones.Where(e => e.TipoDocumentoId == noApto.TipoDocumentoId
+            && e.TrabajadorOrigenId == noApto.TrabajadorOrigenId && e.TenantOrigenId == noApto.TenantOrigenId).ToLookup(EsNoApto);
+        var ultimo = suyas[true].Append(noApto).Max(e => e.FechaEmision);
+        IReadOnlyList<VigenciaNivel> conQueSeMide = vigencias.Count > 0 ? vigencias : [new(ModoVigenciaRequisito.LaPoneElDocumento, null)];
+        return suyas[false].Any(e => e.FechaEmision > ultimo
+            && ValorarVigencias(conQueSeMide, 0, e.FechaEmision, e.FechaVencimiento, hoy).Estado == EstadoAptitudInbound.Apto);
+    }
 
     private static bool VigenteSinTolerancia(DateOnly? vencimiento, DateOnly hoy) =>
         vencimiento is not { } dia || hoy.DayNumber <= dia.DayNumber;

@@ -255,6 +255,9 @@ public class AptitudEInformeCumplimientoCoincidenTests
         Dar(aptitud, new DateOnly(2026, 6, 1), ConclusionAptitud.NoApto);
         Dar(_formacion, new DateOnly(2026, 9, 1));
         await ComprobarQueCoinciden(EstadoAptitudInbound.NoApto, "el «No apto» vigente prevalece sobre la formación posterior");
+        Dar(aptitud, new DateOnly(2026, 7, 1), ConclusionAptitud.Apto);
+        await ComprobarQueCoinciden(EstadoAptitudInbound.Apto, "lo levanta un «Apto» posterior del mismo tipo");
+        _evidencias.RemoveAt(_evidencias.Count - 1);
 
         (archivarElQueCubre ? aptitud : _formacion).Archivar(sustituto: null);
         await ComprobarQueCoinciden(EstadoAptitudInbound.NoApto, "archivar un tipo no levanta el bloqueo");
