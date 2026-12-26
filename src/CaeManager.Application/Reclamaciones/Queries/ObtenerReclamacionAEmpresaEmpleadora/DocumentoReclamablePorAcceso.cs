@@ -13,7 +13,7 @@ namespace CaeManager.Application.Reclamaciones.Queries.ObtenerReclamacionAEmpres
 /// <para>
 /// Es la única regla de ese universo: la query la aplica a los documentos de los Trabajadores y a los de la Empresa antes
 /// de devolver los lotes, y de esos lotes salen la lista de la página, su recuento y lo que el cajón de «Reclamar en lote»
-/// envía. «Por vencer» (<see cref="EstadoDocumento.Proximo"/> y <see cref="EstadoDocumento.Urgente"/>, con los umbrales de
+/// envía. La pestaña «Reclamar» de la Empresa la aplica a lo que lista. «Por vencer» (<see cref="EstadoDocumento.Proximo"/> y <see cref="EstadoDocumento.Urgente"/>, con los umbrales de
 /// <c>ParametrosSistema</c>) sigue dentro, como estaba.
 /// </para>
 /// </summary>

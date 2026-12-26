@@ -198,10 +198,16 @@ public partial class PestanaReclamarEmpresa
             foreach (var documento in lote.Documentos)
             {
                 // Lo vigente no se reclama (la nota al pie lo dice): ni se lista ni cuenta, para que lo que se ve no contradiga los recuentos.
-                if (documento.Estado is not (EstadoDocumento.Vencido or EstadoDocumento.Proximo or EstadoDocumento.Urgente))
+                // La misma regla que la reclamación por acceso: un «Sin confirmar» con el plazo de un Centro sigue pendiente.
+                if (!DocumentoReclamablePorAcceso.SeReclama(documento))
                     continue;
 
-                var categoria = documento.Estado == EstadoDocumento.Vencido ? Categoria.Vencido : Categoria.PorVencer;
+                var categoria = documento.Estado switch
+                {
+                    EstadoDocumento.Vencido => Categoria.Vencido,
+                    EstadoDocumento.SinConfirmar => Categoria.Pendiente,
+                    _ => Categoria.PorVencer,
+                };
                 filas.Add(new Fila(
                     $"doc:{documento.DocumentoId}", lote.Clave, documento.TrabajadorId, documento.TrabajadorNombre, documento.Rotulo,
                     categoria, Textos["DocumentoVencimiento", documento.FechaVencimiento.ToString(CultureInfo.CurrentCulture)],
