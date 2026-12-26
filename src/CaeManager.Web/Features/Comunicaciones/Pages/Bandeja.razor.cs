@@ -3609,7 +3609,8 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
             if (valor.TipoDocumentoId is { } tipoDocumentoId) _tipoDocumentoIdFormulario = tipoDocumentoId.ToString();
             if (valor.Ambito == AmbitoAplicacion.Empresa) _propietarioDocumentoFormulario = nameof(AmbitoAplicacion.Empresa);
             if (valor.TrabajadorId is { } trabajadorId) _trabajadorDocumentoIdFormulario = trabajadorId.ToString();
-            if (valor.EmpresaId is { } empresaId) _empresaDocumentoIdFormulario = empresaId.ToString();
+            // Si la cartera no se pudo leer, la detectada puede no estar en la lista: no se aplica sobre una Empresa que no se ve.
+            if (valor.EmpresaId is { } empresaId && _empresasSelector.Any(e => e.Id == empresaId)) _empresaDocumentoIdFormulario = empresaId.ToString();
             if (valor.FechaEmision is { } fechaEmision) _fechaEmisionDocumentoFormulario = fechaEmision.ToString("yyyy-MM-dd");
             if (valor.FechaVencimiento is { } fechaVencimiento) _fechaVencimientoDocumentoFormulario = fechaVencimiento.ToString("yyyy-MM-dd");
         }

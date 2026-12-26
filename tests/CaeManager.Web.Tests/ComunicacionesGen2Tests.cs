@@ -4143,21 +4143,30 @@ public partial class ComunicacionesGen2Tests : BunitContext
         CampoPrivado<IReadOnlyList<EmpresaSelectorDto>>(cut, "_empresasSelector").Should().Equal(relacionada, otra);
     }
 
-    [Fact]
-    public async Task Si_falla_la_lectura_de_la_cartera_el_modal_conserva_las_Empresas_del_Cliente_del_hilo()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Si_falla_la_lectura_de_la_cartera_el_modal_conserva_las_Empresas_del_Cliente_del_hilo(bool detectadaEnLaLista)
     {
         var relacionada = new EmpresaSelectorDto(Guid.NewGuid(), "Zócalos Norte S.L.");
+        var detectada = detectadaEnLaLista ? relacionada.Id : Guid.NewGuid();
         var (escenario, a, _, _) = TresConversacionesConAdjunto();
         escenario.Interceptar = p => p switch
         {
             ObtenerEmpresasParaSelectorQuery { ClienteId: not null } => Ya(new List<EmpresaSelectorDto> { relacionada }),
             ObtenerEmpresasParaSelectorQuery => Task.FromException<object?>(new InvalidOperationException("Sin conexión.")),
+            DetectarActualizacionDocumentoDesdeAdjuntoQuery => Ya(Result.Exito(new DeteccionActualizacionDocumentoDto(
+                AdjuntoId, null, null, CaeManager.Domain.Documentos.AmbitoAplicacion.Empresa, null, null, detectada, null, null, null, 80))),
             _ => InterceptarDocumento(p),
         };
         var (cut, mediador) = Renderizar(escenario);
         await SeleccionarFila(cut, a.Asunto);
 
-        await AbrirYRellenarModalDocumentoAsync(cut);
+        await cut.Find(".timeline-adjunto-actualizar-documento").ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => cut.FindAll(".modal-actualizar-documento-formulario").Should().ContainSingle());
+
+        CampoPrivado<string>(cut, "_empresaDocumentoIdFormulario").Should().Be(
+            detectadaEnLaLista ? relacionada.Id.ToString() : string.Empty, "no se aplica sobre una Empresa que no se ve");
 
         CampoPrivado<IReadOnlyList<EmpresaSelectorDto>>(cut, "_empresasSelector").Should().Equal(relacionada);
         mediador.Enviados.OfType<DetectarActualizacionDocumentoDesdeAdjuntoQuery>().Should().ContainSingle("la detección no depende de la cartera");

@@ -542,6 +542,9 @@ else if (_errorCarga is not null)
             ? vence
             : null;
 
+    // Esta nota responde a una asignación que no se hizo: se anuncia como cualquier otro motivo del servidor.
+    private static string? RolDeNota(FilaReparto f) => f.Edicion.FaltaElegirDocumento(f.Adjunto) ? "alert" : null;
+
     private string? NotaDeFila(FilaReparto f)
     {
         if (!f.Pendiente || f.Situacion == SituacionAdjunto.Listo) return null;
@@ -644,7 +647,7 @@ else if (_errorCarga is not null)
             <div class="adjb-m">
                 @if (NotaDeFila(f) is { } nota)
                 {
-                    <span class="m-d adjb-nota-fila">@nota</span>
+                    <span class="m-d adjb-nota-fila" role="@RolDeNota(f)">@nota</span>
                 }
                 @* El menú puede seguir abierto de antes de una recarga fallida: sus acciones también esperan a releer. *@
                 <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Deshabilitado="@Bloqueado" OnClick="() => AbrirUnoAUno(f.Adjunto.Id)">@Textos["Elegir"]</Boton>
@@ -664,7 +667,7 @@ else if (_errorCarga is not null)
         }
         @if (f.Pendiente && !f.Edicion.MenuAbierto && NotaDeFila(f) is { } notaFila)
         {
-            <div class="adjb-m"><span class="m-d adjb-nota-fila">@notaFila</span></div>
+            <div class="adjb-m"><span class="m-d adjb-nota-fila" role="@RolDeNota(f)">@notaFila</span></div>
         }
         @VegaNota(f)
         @MotivoYAviso(f)
@@ -867,7 +870,7 @@ else if (_errorCarga is not null)
                 <div class="adjb-2">@Campos(f)</div>
                 @if (NotaDeFila(f) is { } nota)
                 {
-                    <span class="m-d adjb-nota-fila">@nota</span>
+                    <span class="m-d adjb-nota-fila" role="@RolDeNota(f)">@nota</span>
                 }
             }
             else

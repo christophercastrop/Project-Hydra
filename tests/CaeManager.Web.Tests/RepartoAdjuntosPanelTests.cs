@@ -1410,7 +1410,7 @@ public class RepartoAdjuntosPanelTests : BunitContext
         cut.WaitForAssertion(() => Texto(cut).Should().Contain(faltaElegir ? nota : "Hay varios."));
         // Cambiar la fecha no lo resuelve: la fila sigue diciendo lo que falta, no que falte una fecha que ya está.
         EscribirEmision(cut, "varios.pdf", "2026-03-02");
-        cut.FindAll(".adjb-nota-fila").Select(n => n.TextContent.StartsWith(nota)).Should().Equal(faltaElegir ? [true] : []);
+        cut.FindAll(".adjb-nota-fila").Select(n => n.TextContent.StartsWith(nota) && n.GetAttribute("role") == "alert").Should().Equal(faltaElegir ? [true] : []);
 
         var edicion = new EdicionAdjunto { FechaEmision = "2026-03-01" };
         if (faltaElegir) edicion.AnotarFaltaElegir(adjunto);
