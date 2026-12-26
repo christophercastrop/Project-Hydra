@@ -1194,6 +1194,39 @@ public class ConexionesGen2Tests : BunitContext
         Services.GetRequiredService<ToastService>().Mensajes.Should().ContainSingle().Which.Tono.Should().Be(TonoToast.Error);
     }
 
+    [Fact]
+    public async Task Quien_esta_en_el_reparto_y_no_en_la_lista_se_ve_y_se_puede_retirar()
+    {
+        var mediador = new MediadorFalso();
+        mediador.PrepararEdicionDeLinea();
+        var linea = mediador.Lineas.Single();
+        linea.MiembrosPool.Should().NotBeEmpty("control: el directorio de la prueba está vacío");
+        var cut = Renderizar(mediador);
+        await cut.InvokeAsync(() => Invocar(cut.Instance, "AbrirEdicionLinea", linea));
+        cut.Render();
+
+        var casillas = cut.FindAll(".opcion-pool-linea input");
+        casillas.Should().HaveCount(linea.MiembrosPool.Count).And.OnlyContain(c => c.HasAttribute("checked"));
+        await casillas[0].ChangeAsync(new Microsoft.AspNetCore.Components.ChangeEventArgs { Value = false });
+        await cut.InvokeAsync(() => InvocarAsync(cut.Instance, "GuardarLineaAsync"));
+
+        mediador.EdicionesDeLinea.Should().ContainSingle().Which.MiembrosPool.Should().Equal(linea.MiembrosPool.Skip(1));
+    }
+
+    [Fact]
+    public async Task El_Gestor_CAE_fijo_que_no_esta_en_la_lista_sigue_elegido_al_editar()
+    {
+        var mediador = new MediadorFalso();
+        mediador.PrepararEdicionDeLinea();
+        var fijo = Guid.NewGuid();
+        var linea = mediador.Lineas.Single() with { Modo = ModoAsignacionLinea.GestorFijo, ComercialAsignadoId = fijo, MiembrosPool = [] };
+        var cut = Renderizar(mediador);
+        await cut.InvokeAsync(() => Invocar(cut.Instance, "AbrirEdicionLinea", linea));
+        cut.Render();
+
+        cut.FindAll($".modal-contenido option[value='{fijo}']").Should().ContainSingle();
+    }
+
     private static object GestoresParaElegir(IRenderedComponent<Conexiones> cut) =>
         typeof(Conexiones).GetField("_gestores", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(cut.Instance)!;
 

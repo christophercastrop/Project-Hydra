@@ -240,6 +240,9 @@ public partial class Conexiones : CaeManager.Web.Components.PaginaIntegrableConf
         return Task.CompletedTask;
     }
 
+    /// <summary>Quien atiende la línea puede no estar entre los que se eligen: se enseña igual, para que se vea y se pueda retirar.</summary>
+    private bool FaltaEnLaLista(Guid usuarioId) => _gestores.All(g => g.Id != usuarioId);
+
     private void AlternarMiembroPool(Guid usuarioId, bool marcado)
     {
         _errorLinea = null;
@@ -276,7 +279,7 @@ public partial class Conexiones : CaeManager.Web.Components.PaginaIntegrableConf
             {
                 _errorLinea = resultadoError.Mensaje;
                 // El aviso pide volver a abrir la línea: sin releer el listado se abriría otra vez con la versión antigua, y
-                // sin releer los Gestores CAE no se vería a quien la otra persona acaba de incorporar.
+                // sin releer los Gestores CAE no se vería el nombre de quien la otra persona acaba de incorporar.
                 if (resultadoError.Codigo == ConcurrenciaOptimista.CodigoConflicto)
                     await RecargarConAvisoAsync(conOpciones: true);
                 return;

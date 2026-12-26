@@ -4622,14 +4622,18 @@ public partial class ComunicacionesGen2Tests : BunitContext
         escenario.Interceptar = p => p is AsignarEjecutivoConversacionCommand
             ? Ya(Result.Fallo(Error.Crear("AsignarEjecutivoConversacion.NoPuedeAtender", "Elige a otra persona.")))
             : null;
-        var (cut, _) = Renderizar(escenario);
+        var (cut, mediador) = Renderizar(escenario);
         await SeleccionarFila(cut, conversacion.Asunto);
         atiende = nueva;
+        var listasAntes = mediador.Enviados.OfType<ObtenerConversacionesQuery>().Count();
 
         var cabecera = cut.FindComponent<CabeceraConversacion>();
         await cut.InvokeAsync(() => cabecera.Instance.OnCambiarEjecutivo.InvokeAsync(Guid.NewGuid().ToString()));
 
         cut.FindComponent<CabeceraConversacion>().Instance.EjecutivoSeleccionado.Should().Be(nueva.ToString());
+        cut.FindComponent<CabeceraConversacion>().FindAll($"option[value='{nueva}']").Should().ContainSingle("aunque no esté en la lista, no parece sin asignar")
+            .Which.TextContent.Should().Be("Otra persona");
+        mediador.Enviados.OfType<ObtenerConversacionesQuery>().Should().HaveCountGreaterThan(listasAntes, "la fila también enseña a quien la atiende");
     }
 
     /// <summary>WhatsApp no lleva versión vista: el mismo código en su respuesta no relee el hilo, y lo escrito se queda.</summary>
