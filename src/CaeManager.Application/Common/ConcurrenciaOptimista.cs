@@ -46,5 +46,5 @@ public static class ConcurrenciaOptimista
     public static Error Conflicto(string nombreParaElUsuario) =>
         Error.Crear(
             CodigoConflicto,
-            $"Otra persona modificó {nombreParaElUsuario}. Revisa la versión actual y vuelve a aplicar tus cambios.");
+            $"Otra persona modificó {nombreParaElUsuario}. Revisa la versión actual y vuelve a aplicar tus cambios. Si tenías un formulario abierto, vuelve a abrirlo.");
 }
