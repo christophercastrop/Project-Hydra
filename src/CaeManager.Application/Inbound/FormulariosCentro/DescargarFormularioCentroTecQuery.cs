@@ -171,7 +171,7 @@ public sealed class DescargarFormularioCentroTecQueryHandler(IAutorizacionInboun
         {
             return null;
         }
-        catch (Exception ex) when (ex is IOException or CryptographicException or JsonException or InvalidDataException
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or CryptographicException or JsonException or InvalidDataException
             or CamposAcroFormFaltantesException or ArgumentException or ArchivoAlmacenadoDemasiadoGrandeException)
         {
             return null;
