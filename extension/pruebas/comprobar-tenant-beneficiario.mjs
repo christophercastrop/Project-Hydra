@@ -60,6 +60,7 @@ globalThis.chrome = {
   },
 };
 
+const VERSION_LISTADA = "version-de-la-lista";
 let llamadas = [];
 let mensajesAPestana = [];
 let tenantsRetirados = new Set();
@@ -88,7 +89,7 @@ function respuesta(estado, cuerpo, extras = {}) {
 globalThis.fetch = async (url, opciones = {}) => {
   const ruta = String(url);
   const tenant = opciones.headers?.["X-Tenant-Beneficiario"];
-  llamadas.push({ ruta, tenant, credenciales: opciones.credentials });
+  llamadas.push({ ruta, tenant, credenciales: opciones.credentials, cuerpo: opciones.body });
   const r = responder(ruta, tenant);
   const efectivo = r.status === 403 || r.status === 429 || r.status >= 500 ? null : confirmar(ruta, tenant);
   if (efectivo) r.headers.set("X-Tenant-Efectivo", efectivo);
@@ -109,7 +110,7 @@ function responder(ruta, tenant) {
   return respuesta(200, [{
     proveedorPlataformaCaeId: "p-1", proveedorNombre: "Nalanda", proveedorActivo: true,
     dominios: ["nalandaglobal.com"], proveedoresSolapados: [],
-    clientes: [{ documentos: [{ acreditacionId: ACREDITACION, documentoId: DOCUMENTO }] }],
+    clientes: [{ documentos: [{ acreditacionId: ACREDITACION, documentoId: DOCUMENTO, version: VERSION_LISTADA }] }],
   }]);
 }
 
@@ -176,6 +177,8 @@ await mensaje({ accion: "elegirTenant", tenantId: TENANT_ORIGEN });
 resultado = await mensaje({ accion: "confirmarEnvio", acreditacionId: ACREDITACION }, pestana);
 comprobar("«Lo he enviado» va al Tenant del envío, no al que marca ahora el popup",
   resultado.ok && tenantDe("/subida")[0] === TENANT_A);
+comprobar("«Lo he enviado» devuelve la versión con la que se puso el documento",
+  llamadas.some((l) => l.ruta.endsWith("/subida") && JSON.parse(l.cuerpo).version === VERSION_LISTADA));
 await mensaje({ accion: "elegirTenant", tenantId: TENANT_B });
 resultado = await mensaje({ accion: "deshacerEnvio", acreditacionId: ACREDITACION }, pestana);
 comprobar("«Deshacer» va al mismo Tenant", resultado.ok && tenantDe("/subida/deshacer")[0] === TENANT_A);
@@ -275,6 +278,17 @@ confirmar = (_ruta, tenant) => tenant;
 estadoDe = () => null;
 resultado = await mensaje({ accion: "confirmarEnvio", acreditacionId: ACREDITACION }, pestana);
 comprobar("con la confirmación de vuelta, «Lo he enviado» se completa", resultado.ok && resultado.puedeDeshacer);
+conectar();
+await mensaje({ accion: "elegirTenant", tenantId: TENANT_A });
+await mensaje({ accion: "listarPendientes" }, pestana);
+await subir();
+estadoDe = (ruta) => (ruta.endsWith("/subida") ? 400 : null);
+resultado = await mensaje({ accion: "confirmarEnvio", acreditacionId: ACREDITACION }, pestana);
+comprobar("un 400 enseña el motivo y el envío sigue por confirmar",
+  !resultado.ok && resultado.error === "Detalle del 400" && Boolean(almacen.enviosPendientes?.["7"]?.[ACREDITACION]));
+estadoDe = () => null;
+resultado = await mensaje({ accion: "confirmarEnvio", acreditacionId: ACREDITACION }, pestana);
+comprobar("y se puede confirmar después", resultado.ok);
 confirmar = () => null;
 resultado = await mensaje({ accion: "deshacerEnvio", acreditacionId: ACREDITACION }, pestana);
 comprobar("«Deshacer» sin confirmar lleva a Centro 360, no a reintentar",

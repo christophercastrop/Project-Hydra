@@ -1051,5 +1051,26 @@
   <data name="BloqueantesDeEmpresaEncabezado" xml:space="preserve">
     <value>Documents d'Empresa que bloquegen l'accés</value>
   </data>
+  <data name="MotivoPlataformaPregunta" xml:space="preserve">
+    <value>Per què canvia la plataforma?</value>
+  </data>
+  <data name="MotivoPlataformaCorreccion" xml:space="preserve">
+    <value>Estava mal posada: corregeixo la plataforma</value>
+  </data>
+  <data name="MotivoPlataformaCambio" xml:space="preserve">
+    <value>El Centre ha canviat de plataforma</value>
+  </data>
+  <data name="MotivoPlataformaSeConserva" xml:space="preserve">
+    <value>El que consta als documents d’aquest accés es conserva.</value>
+  </data>
+  <data name="MotivoPlataformaNingunaVuelve" xml:space="preserve">
+    <value>Cap document d’aquest accés no ha de tornar a «Pendent de pujar».</value>
+  </data>
+  <data name="MotivoPlataformaUnaVuelve" xml:space="preserve">
+    <value>1 document d’aquest accés tornarà a «Pendent de pujar».</value>
+  </data>
+  <data name="MotivoPlataformaVuelven" xml:space="preserve">
+    <value>{0} documents d’aquest accés tornaran a «Pendent de pujar».</value>
+  </data>
   <data name="AccesoPrincipalSinConfirmar" xml:space="preserve"><value>No sabem si s’ha canviat l’accés principal. Revisa quin apareix marcat abans de repetir-ho.</value></data>
 </root>

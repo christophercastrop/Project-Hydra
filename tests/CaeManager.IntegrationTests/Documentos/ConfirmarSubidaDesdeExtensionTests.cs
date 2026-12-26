@@ -54,7 +54,10 @@ public class ConfirmarSubidaDesdeExtensionTests : IAsyncLifetime
             var confirmado = await new ConfirmarSubidaDesdeExtensionCommandHandler(
                     new AcreditacionDocumentoPlataformaRepository(contexto), new DocumentoRepository(contexto),
                     new AlcanceDatosServiceFalso(), contexto, contexto, contexto, new CurrentUserServiceFalso(_usuario), contexto)
-                .Handle(new ConfirmarSubidaDesdeExtensionCommand(acreditacionId, "app.portal-prueba.test"), CancellationToken.None);
+                .Handle(new ConfirmarSubidaDesdeExtensionCommand(
+                    acreditacionId,
+                    (await contexto.AcreditacionesDocumentoPlataforma.AsNoTracking().SingleAsync(a => a.Id == acreditacionId)).Version,
+                    "app.portal-prueba.test"), CancellationToken.None);
             confirmado.EsExitoso.Should().BeTrue(confirmado.EsFallido ? confirmado.Error.Mensaje : null);
             anotado = confirmado.Valor;
         }

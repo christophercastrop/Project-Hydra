@@ -379,11 +379,16 @@ public class ExtensionTenantBeneficiarioBajoRlsTests : IAsyncLifetime
 
     private readonly HashSet<(Guid Propietario, Guid Operador)> _paresConDelegacion = [];
 
-    private Task<Result<CambioEstadoAnotadoDto>> ConfirmarAsync(CaeManagerDbContext contexto, Guid acreditacionId) =>
-        new ConfirmarSubidaDesdeExtensionCommandHandler(
+    private async Task<Result<CambioEstadoAnotadoDto>> ConfirmarAsync(CaeManagerDbContext contexto, Guid acreditacionId)
+    {
+        // La versión que daría la lista; si el contexto no alcanza la fila, el comando responde «no encontrada».
+        var version = await contexto.AcreditacionesDocumentoPlataforma.AsNoTracking()
+            .Where(a => a.Id == acreditacionId).Select(a => a.Version).SingleOrDefaultAsync();
+        return await new ConfirmarSubidaDesdeExtensionCommandHandler(
                 new AcreditacionDocumentoPlataformaRepository(contexto), new DocumentoRepository(contexto),
                 new AlcanceDatosServiceFalso(), contexto, contexto, contexto, new CurrentUserServiceFalso(_gestor), contexto)
-            .Handle(new ConfirmarSubidaDesdeExtensionCommand(acreditacionId, Portal), CancellationToken.None);
+            .Handle(new ConfirmarSubidaDesdeExtensionCommand(acreditacionId, version, Portal), CancellationToken.None);
+    }
 
     private async Task<EstadoAcreditacion> EstadoEnBAsync(Guid acreditacionId)
     {
