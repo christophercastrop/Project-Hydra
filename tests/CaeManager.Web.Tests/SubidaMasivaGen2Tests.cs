@@ -76,7 +76,22 @@ public sealed class SubidaMasivaGen2Tests : BunitContext
 
         registro.ComprobarDiagnostico(LogLevel.Error, typeof(InvalidOperationException),
             "Fallo al crear el Documento del elemento", $"ClaveLocal={claveLocal}", "Extension=.pdf");
-        registro.DebeEstarLimpioDeDatosPersonales("nombre-privado.PDF", "nombre-privado.pdf");
+        registro.DebeEstarLimpioDeDatosPersonales("nombre-privado.PDF", "nombre-privado.pdf", Almacenamiento.Clave, "clave-privada");
+        await DisposeComponentsAsync();
+    }
+
+    [Fact]
+    public async Task Si_el_alta_rechaza_un_dato_la_fila_dice_cual()
+    {
+        PrepararPropuesta(confianza: 100, emision: new DateOnly(2026, 3, 1));
+        _mediador.CrearPendiente = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _mediador.CrearPendiente.SetException(new FluentValidation.ValidationException([new("FechaEmision", "Indica la fecha de emisión.")]));
+        var cut = Render<SubidaMasiva>();
+        await ProcesarAsync(cut, "propuesta.pdf");
+
+        await GestionarYConfirmarAsync(cut);
+
+        FilaDe(cut, "propuesta.pdf").QuerySelector(".item-subida-masiva-error")!.TextContent.Should().Be("Indica la fecha de emisión.");
         await DisposeComponentsAsync();
     }
 
@@ -110,6 +125,7 @@ public sealed class SubidaMasivaGen2Tests : BunitContext
         await GestionarYConfirmarAsync(cut);
 
         _mediador.Recibidas.Select(r => r.Peticion).OfType<ConfirmarDocumentoPropuestoPorIaCommand>().Should().BeEmpty();
+        _almacenamiento.Guardados.Should().Be(0, "se apunta antes de escribir");
         FilaDe(cut, "propuesta.pdf").QuerySelector(".item-subida-masiva-error")!.TextContent.Should().Be(mensaje);
         await DisposeComponentsAsync();
     }
@@ -1554,6 +1570,16 @@ public sealed class SubidaMasivaGen2Tests : BunitContext
         public int Guardados { get; private set; }
         public int Eliminados { get; private set; }
 
+        public const string Clave = "carpeta-privada/clave-privada.pdf";
+
+        /// <summary>Como el almacenamiento real: la clave se entrega antes de escribir.</summary>
+        public async Task<string> GuardarApuntandoAsync(
+            Stream contenido, string nombreArchivoOriginal, Func<string, CancellationToken, Task> antesDeEscribir, CancellationToken cancellationToken = default)
+        {
+            await antesDeEscribir(Clave, cancellationToken);
+            return await GuardarAsync(contenido, nombreArchivoOriginal, cancellationToken);
+        }
+
         /// <summary>Como el almacenamiento real sin hueco en el presupuesto de memoria del proceso.</summary>
         public bool SinMemoria { get; set; }
 
@@ -1562,7 +1588,7 @@ public sealed class SubidaMasivaGen2Tests : BunitContext
             if (SinMemoria)
                 return Task.FromException<string>(new PresupuestoMemoriaAgotadoException());
             Guardados++;
-            return Task.FromResult("archivo");
+            return Task.FromResult(Clave);
         }
         public Task<Stream> AbrirAsync(string identificador, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task EliminarAsync(string identificador, CancellationToken cancellationToken = default)

@@ -76,9 +76,7 @@ namespace CaeManager.Web.Features.Documentos.Pages;
 /// no lo admite para <see cref="ConfirmarDocumentoPropuestoPorIaCommand"/>), así que aquí
 /// dentro no se le pinta ningún disparador de escritura (<see cref="_esSoloLectura"/>)
 /// y <see cref="CrearDocumentoDelItemAsync"/> comprueba la capacidad ANTES
-/// de llamar a <see cref="IFileStorageService.GuardarAsync"/>: sin esto, un
-/// Consulta podía dejar el PDF ya escrito en almacenamiento aunque el
-/// Command fuera a fallar siempre. El alcance de la Asignación de Cartera no se decide aquí: el
+/// de guardar el PDF: el alta de un Consulta fallaría siempre. El alcance de la Asignación de Cartera no se decide aquí: el
 /// selector de Trabajador ya viene acotado a la cartera, y el alta
 /// (<c>CrearDocumentoCommand</c>, que <see cref="ConfirmarDocumentoPropuestoPorIaCommand"/>
 /// hereda) rechaza como «no existe» un Trabajador fuera de ella.
@@ -1022,9 +1020,9 @@ public partial class SubidaMasiva : CaeManager.Web.Components.PaginaInteractiva,
             return;
         }
 
-        // Capacidad ANTES de almacenamiento, no al revés: el mismo rol que
-        // abre la pantalla es un rol que nunca podrá crear el Documento, así
-        // que no hace falta escribir el PDF para descubrirlo.
+        // Capacidad ANTES de almacenamiento: el mismo rol que abre la pantalla
+        // puede ser uno que nunca podrá crear el Documento. Apuntar la clave
+        // también lo rechazaría antes de escribir; aquí se dice sin intentarlo.
         if (_esSoloLectura)
         {
             MarcarError(item, Textos["ErrorConsulta"]);
@@ -1086,7 +1084,8 @@ public partial class SubidaMasiva : CaeManager.Web.Components.PaginaInteractiva,
         catch (PresupuestoMemoriaAgotadoException)
         {
             // El almacenamiento no tuvo hueco en el presupuesto de memoria del proceso
-            // para cifrarlo: no se llegó a escribir. Es un rechazo pasajero, no del archivo:
+            // para cifrarlo, o el alta para comprobarlo antes de crear nada: no hay Documento.
+            // Es un rechazo pasajero, no del archivo:
             // la fila sigue pendiente con su PDF para volver a confirmarla, sin repetir
             // la subida ni la lectura de la IA. Mismo mensaje que cualquier otro «no
             // cabe» de esta pantalla.
@@ -1105,7 +1104,10 @@ public partial class SubidaMasiva : CaeManager.Web.Components.PaginaInteractiva,
                 item.ClaveLocal, ExtensionParaRegistro(item.NombreArchivo), DiagnosticoExcepcion.Describir(ex));
 
             // Con el archivo ya guardado, lo que falló es la respuesta del alta: el Documento puede existir.
-            var mensaje = Textos[archivoUrl is null ? "ErrorGuardar" : "ErrorSinRespuesta"];
+            // Un rechazo de validación, en cambio, asegura que no se creó y dice por qué.
+            string mensaje = ex is FluentValidation.ValidationException rechazo
+                ? rechazo.Errors.FirstOrDefault()?.ErrorMessage ?? Textos["ErrorGuardar"]
+                : Textos[archivoUrl is null ? "ErrorGuardar" : "ErrorSinRespuesta"];
             ToastService.Mostrar(mensaje, TonoToast.Error);
             if (!EsVigente(carga)) return;
             MarcarError(item, mensaje);
