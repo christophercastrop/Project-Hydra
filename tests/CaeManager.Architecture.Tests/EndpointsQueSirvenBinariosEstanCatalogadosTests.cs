@@ -146,6 +146,22 @@ public class EndpointsQueSirvenBinariosEstanCatalogadosTests
             + "retirada se corrige aquí y en su prueba, para que el catálogo no recorra rutas que ya no existen");
     }
 
+    /// <summary>Las pruebas llaman a los manejadores: sin esto, una ruta que Program.cs no registra daría 404 con todo en verde.</summary>
+    [Fact]
+    public void Cada_fichero_que_sirve_binarios_registra_sus_rutas_en_Program()
+    {
+        var raiz = RaizDelRepositorio();
+        var programa = File.ReadAllText(Path.Combine(raiz, "src/CaeManager.Web/Program.cs"));
+
+        foreach (var fichero in Catalogo.Keys)
+        {
+            var mapeo = Regex.Match(File.ReadAllText(Path.Combine(raiz, fichero)), @"\bstatic\s+IEndpointRouteBuilder\s+(?<nombre>Map\w+)\(");
+            mapeo.Success.Should().BeTrue($"{fichero} declara su método Map*");
+            Regex.IsMatch(programa, $@"(?m)^\s*\w+\.{mapeo.Groups["nombre"].Value}\(\);")
+                .Should().BeTrue($"Program.cs llama a {mapeo.Groups["nombre"].Value}, de {fichero}");
+        }
+    }
+
     /// <summary>
     /// El token de extensión vale ocho horas: si entrase aquí, sacaría cualquier Documento visible sin ticket, sin cupo
     /// y sin Acreditación pendiente. Su única vía es <c>/extension/acreditaciones/{id}/archivo</c>.

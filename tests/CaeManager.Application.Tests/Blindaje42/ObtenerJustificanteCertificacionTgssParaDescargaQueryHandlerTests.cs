@@ -17,11 +17,11 @@ public class ObtenerJustificanteCertificacionTgssParaDescargaQueryHandlerTests
     private static readonly Guid ClienteId = Guid.NewGuid();
     private static readonly Guid EmpresaId = Guid.NewGuid();
 
-    private readonly Blindaje42QueryContextFalso _contexto = new();
+    private readonly SolicitudCertificacionTgssRepositorioFalso _repositorio = new();
     private readonly RegistroAccesoDatoSensibleFalso _registro = new();
     private readonly SolicitudCertificacionTgss _solicitud = Solicitud(conJustificante: true);
 
-    public ObtenerJustificanteCertificacionTgssParaDescargaQueryHandlerTests() => _contexto.ListaSolicitudes.Add(_solicitud);
+    public ObtenerJustificanteCertificacionTgssParaDescargaQueryHandlerTests() => _repositorio.Agregar(_solicitud);
 
     private static SolicitudCertificacionTgss Solicitud(bool conJustificante)
     {
@@ -35,7 +35,7 @@ public class ObtenerJustificanteCertificacionTgssParaDescargaQueryHandlerTests
     private Task<JustificanteParaDescargaDto?> PedirAsync(
         AlcanceDatosServiceFalso alcance, Guid? id = null, string? rol = "GestorCae", RegistroAccesoDatoSensibleFalso? registro = null) =>
         new ObtenerJustificanteCertificacionTgssParaDescargaQueryHandler(
-                _contexto, alcance, new CurrentUserServiceFalso(Guid.NewGuid(), rol), registro ?? _registro)
+                _repositorio, alcance, new CurrentUserServiceFalso(Guid.NewGuid(), rol), registro ?? _registro)
             .Handle(new ObtenerJustificanteCertificacionTgssParaDescargaQuery(id ?? _solicitud.Id), CancellationToken.None);
 
     private static AlcanceDatosServiceFalso Alcance(bool cliente, bool empresa) => new(
@@ -51,7 +51,9 @@ public class ObtenerJustificanteCertificacionTgssParaDescargaQueryHandlerTests
     public async Task El_justificante_se_entrega_exactamente_cuando_el_historial_ensena_la_solicitud(bool cliente, bool empresa)
     {
         var alcance = Alcance(cliente, empresa);
-        var historial = await new ObtenerHistorialCertificacionesTgssQueryHandler(_contexto, alcance)
+        var contexto = new Blindaje42QueryContextFalso();
+        contexto.ListaSolicitudes.Add(_solicitud);
+        var historial = await new ObtenerHistorialCertificacionesTgssQueryHandler(contexto, alcance)
             .Handle(new ObtenerHistorialCertificacionesTgssQuery(EmpresaId, ClienteId), CancellationToken.None);
 
         var justificante = await PedirAsync(alcance);
@@ -92,7 +94,7 @@ public class ObtenerJustificanteCertificacionTgssParaDescargaQueryHandlerTests
     public async Task Una_solicitud_sin_justificante_y_un_Id_que_no_existe_no_devuelven_nada()
     {
         var sinJustificante = Solicitud(conJustificante: false);
-        _contexto.ListaSolicitudes.Add(sinJustificante);
+        _repositorio.Agregar(sinJustificante);
 
         (await PedirAsync(new AlcanceDatosServiceFalso(), sinJustificante.Id)).Should().BeNull();
         (await PedirAsync(new AlcanceDatosServiceFalso(), Guid.NewGuid())).Should().BeNull();

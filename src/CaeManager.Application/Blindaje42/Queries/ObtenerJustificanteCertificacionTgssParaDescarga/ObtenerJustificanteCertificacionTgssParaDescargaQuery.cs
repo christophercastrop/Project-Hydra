@@ -2,7 +2,6 @@ using CaeManager.Application.Common;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Domain.Blindaje42;
 using MediatR;
-using Microsoft.EntityFrameworkCore;
 
 namespace CaeManager.Application.Blindaje42.Queries.ObtenerJustificanteCertificacionTgssParaDescarga;
 
@@ -25,7 +24,7 @@ public record ObtenerJustificanteCertificacionTgssParaDescargaQuery(Guid Solicit
 public record JustificanteParaDescargaDto(string NombreArchivo, string ArchivoRuta);
 
 public class ObtenerJustificanteCertificacionTgssParaDescargaQueryHandler(
-    IBlindaje42QueryContext blindajeContext,
+    ISolicitudCertificacionTgssRepository repositorio,
     IAlcanceDatosService alcanceDatos,
     ICurrentUserService currentUserService,
     IRegistroAccesoDatoSensibleService registroAcceso)
@@ -34,19 +33,17 @@ public class ObtenerJustificanteCertificacionTgssParaDescargaQueryHandler(
     public async Task<JustificanteParaDescargaDto?> Handle(
         ObtenerJustificanteCertificacionTgssParaDescargaQuery request, CancellationToken cancellationToken)
     {
-        var fila = await blindajeContext.SolicitudesCertificacionTgss
-            .Where(s => s.Id == request.SolicitudId && s.EvidenciaArchivoRuta != null)
-            .Select(s => new { s.Id, s.ClienteId, s.EmpresaId, s.EvidenciaArchivoRuta, s.EvidenciaNombreArchivo })
-            .FirstOrDefaultAsync(cancellationToken);
-
-        if (fila is null) return null;
+        // Por el repositorio, como al registrar la respuesta: no devuelve la solicitud de una Empresa eliminada, que tampoco
+        // sale en la lista desde la que se abre el historial.
+        var solicitud = await repositorio.ObtenerPorIdAsync(request.SolicitudId, cancellationToken);
+        if (solicitud?.EvidenciaArchivoRuta is not { } ruta) return null;
         if (await currentUserService.ObtenerRolEfectivoAsync() is null) return null;
-        if (!await alcanceDatos.ClienteVisibleAsync(fila.ClienteId, cancellationToken) ||
-            !await alcanceDatos.EmpresaVisibleAsync(fila.EmpresaId, cancellationToken))
+        if (!await alcanceDatos.ClienteVisibleAsync(solicitud.ClienteId, cancellationToken) ||
+            !await alcanceDatos.EmpresaVisibleAsync(solicitud.EmpresaId, cancellationToken))
             return null;
 
-        await registroAcceso.RegistrarAsync(nameof(SolicitudCertificacionTgss), fila.Id, cancellationToken);
+        await registroAcceso.RegistrarAsync(nameof(SolicitudCertificacionTgss), solicitud.Id, cancellationToken);
 
-        return new JustificanteParaDescargaDto(fila.EvidenciaNombreArchivo ?? "evidencia", fila.EvidenciaArchivoRuta!);
+        return new JustificanteParaDescargaDto(solicitud.EvidenciaNombreArchivo ?? "evidencia", ruta);
     }
 }
