@@ -78,7 +78,7 @@ public class ObtenerVencimientosMesQueryHandler(IConfiguracionQueryContext confi
         var asignacionesReclamables = await AsignacionesReclamables.DeAsync(
             asignacionesContext.Asignaciones, centrosContext.Centros, alcanceDatos, cancellationToken);
 
-        var clientesVisibles = await AsignacionesReclamables.ClientesEmpresarialesVisiblesAsync(alcanceDatos, cancellationToken);
+        var clientesVisibles = await alcanceDatos.ClientesEmpresarialesVisiblesAsync(cancellationToken);
 
         var documentos = documentosContext.Documentos.Operativos()
             .Where(d => d.TrabajadorId != null)

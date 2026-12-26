@@ -78,7 +78,7 @@ public class ObtenerSemanaPorEmpresaQueryHandler(
             documentosDeTrabajador, documentosDeEmpresa, tiposContext, asignacionesContext, centrosContext, trabajadoresContext,
             await alcanceDatos.ObtenerCentroIdsVisiblesAsync(cancellationToken), desde: lunes, hasta: viernes, cancellationToken);
         var idsAdelantados = adelantados.Keys.ToList();
-        var clientesVisibles = await AsignacionesReclamables.ClientesEmpresarialesVisiblesAsync(alcanceDatos, cancellationToken);
+        var clientesVisibles = await alcanceDatos.ClientesEmpresarialesVisiblesAsync(cancellationToken);
 
         var deEmpresa = await (
             from d in documentosDeEmpresa
