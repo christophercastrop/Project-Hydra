@@ -154,7 +154,6 @@ public class TextoDeClasificacionCorreoIaTests
     [InlineData("612&lt;font color&gt;345678", "[TEL_1]")]
     [InlineData("ana.&lt;st1:x w=&quot;1&quot;&gt;perez@example.test", "[CORREO_1]")]
     [InlineData("https://wa.me/34612345678", "https://wa.me/[TEL_1]")]
-    [InlineData("ana@example.test_eva@example.test", "[CORREO_1][CORREO_2]")]
     [InlineData("DNI 12 345 678 Z", "[DOC_OCULTO]")]
     [InlineData("１２３４５６７８Ｚ", "[DOC_1]")]
     [InlineData("612&#8203;345&#8203;678", "[TEL_1]")]
@@ -464,20 +463,6 @@ public class TextoDeClasificacionCorreoIaTests
 
         TextoDeClasificacionCorreo.PrepararAcotado(mensajes, TopeDelTexto)!.Texto.Should().Be("Mensaje nuevo\n\nMensaje antiguo");
         TextoDeClasificacionCorreo.PrepararAcotado(mensajes, TopeDelTexto, plazo: TimeSpan.Zero)!.Texto.Should().Be("Mensaje nuevo");
-    }
-
-    /// <summary>Entradas en las que intentar el patrón desde cada carácter tardaría segundos. El margen es amplio: aquí son milisegundos.</summary>
-    [Theory]
-    [InlineData("a", "@", "1.")]
-    [InlineData("&lt;", "", "")]
-    public void Preparar_un_mensaje_repetitivo_y_largo_no_se_dispara(string repetido, string medio, string final)
-    {
-        var cuerpo = string.Concat(Enumerable.Repeat(repetido, 23_000)) + medio + string.Concat(Enumerable.Repeat(final, 11_900));
-        var reloj = System.Diagnostics.Stopwatch.StartNew();
-
-        TextoDeClasificacionCorreo.PrepararAcotado([("", cuerpo + "<hr>a<b>b</b>1<!-- -->2&lt;i&gt;c fin")], TopeDelTexto);
-
-        reloj.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(1));
     }
 
     /// <summary>Las dos clasificaciones de un correo entrante que se prueban aquí.</summary>

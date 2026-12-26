@@ -440,9 +440,7 @@ public static partial class EnmascaradorIdentificadores
     [GeneratedRegex(@"\[(?:DOC|CIF|CORREO|TEL)_\d+\]", RegexOptions.IgnoreCase)]
     private static partial Regex RegexMarcadorLiteral();
 
-    // Cada tramo se intenta una sola vez, desde su principio o desde donde acabó el correo anterior: empezar en cada
-    // una de sus letras daría lo mismo y con un tramo muy largo tardaría segundos.
-    [GeneratedRegex(@"(?:\G|(?<![A-Za-z0-9._%+\-]))[A-Za-z0-9._%+\-]+@[A-Za-z0-9\-]+(?:\.[A-Za-z0-9\-]+)*\.[A-Za-z]{2,}")]
+    [GeneratedRegex(@"[A-Za-z0-9._%+\-]+@[A-Za-z0-9\-]+(?:\.[A-Za-z0-9\-]+)*\.[A-Za-z]{2,}")]
     private static partial Regex RegexCorreo();
 
     // Internacional: «+» o «00» y un prefijo de país que no empieza por cero (así
