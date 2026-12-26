@@ -129,6 +129,23 @@ public class ClosedXmlPlantillaDocumentosServiceTests
     }
 
     [Fact]
+    public async Task Ni_una_fila_en_blanco_ni_una_sin_DNI_terminan_la_lectura()
+    {
+        var libro = NuevoLibroBase(DniValido);
+        var hoja = libro.Worksheets.Worksheet("Documentos");
+        hoja.Cell(3, 2).Value = TipoDocumentoConocido;
+        hoja.Cell(3, 3).Value = new DateTime(2026, 1, 2);
+        hoja.Cell(5, 1).Value = DniValido;
+        hoja.Cell(5, 2).Value = TipoDocumentoConocido;
+        hoja.Cell(5, 3).Value = CaeManager.Domain.Common.DiaDeNegocio.Hoy().ToDateTime(TimeOnly.MinValue).AddDays(-1);
+
+        var plan = await AnalizarAsync(libro);
+
+        plan.Documentos.Should().ContainSingle().Which.Fila.Should().Be(5);
+        plan.Omitidos.Should().Equal(new CaeManager.Application.Importacion.ItemImportacionDto("Documentos", 3, TipoDocumentoConocido, "Falta el DNI."));
+    }
+
+    [Fact]
     public async Task Dni_sin_trabajador_correspondiente_queda_omitido()
     {
         var libro = NuevoLibroBase(); // Sin sembrar ningún trabajador.
