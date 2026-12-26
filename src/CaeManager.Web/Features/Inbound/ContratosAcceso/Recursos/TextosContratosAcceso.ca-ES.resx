@@ -536,7 +536,7 @@
     <value>Correu del contacte</value>
   </data>
   <data name="AltaContactoAyuda" xml:space="preserve">
-    <value>Aquí arriba la invitació per pujar els documents.</value>
+    <value>És el correu per convidar a pujar els documents. L’alta del contracte no envia cap invitació.</value>
   </data>
   <data name="AptosSiguienteVencimiento" xml:space="preserve">
     <value>Següent venciment: {0}</value>

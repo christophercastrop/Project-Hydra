@@ -347,7 +347,6 @@ public partial class CentroDetalle : CaeManager.Web.Components.PaginaInteractiva
         _centroCargado = CentroId;
         ReiniciarParaNuevoCentro();
         await CargarAsync();
-        await CargarLecturasFase2Async();
     }
 
     /// <summary>
@@ -407,6 +406,7 @@ public partial class CentroDetalle : CaeManager.Web.Components.PaginaInteractiva
         _generacion++;
         _cargaDetalle++;
         _cargaCanales++;
+        InvalidarLecturaActiva();
     }
 
     /// <summary>
@@ -426,8 +426,6 @@ public partial class CentroDetalle : CaeManager.Web.Components.PaginaInteractiva
         _requisitosDesplegados.Clear();
         _lecturaDocumentacionCentro = null;
         _lecturaRequisitosCentro = null;
-        _errorLecturasFase2 = false;
-        _cargandoLecturasFase2 = false;
         _detalle = null;
         _resumen = null;
         _numeroTrabajadores = null;
@@ -444,6 +442,7 @@ public partial class CentroDetalle : CaeManager.Web.Components.PaginaInteractiva
     private async Task CargarAsync()
     {
         var carga = ++_cargaDetalle;
+        InvalidarLecturaActiva();
         var centroId = CentroId;
         _cargando = true;
         _error = false;
@@ -527,6 +526,9 @@ public partial class CentroDetalle : CaeManager.Web.Components.PaginaInteractiva
             if (carga == _cargaDetalle)
                 _cargando = false;
         }
+
+        if (carga == _cargaDetalle && !_error)
+            await CargarLecturasFase2Async();
     }
 
     /// <summary>Contexto, no el Centro: si falla no tumba la página, y la pestaña ofrece reintentar.</summary>
@@ -707,6 +709,18 @@ public partial class CentroDetalle : CaeManager.Web.Components.PaginaInteractiva
     private Guid? _lecturaRequisitosCentro;
     private bool _cargandoLecturasFase2;
     private bool _errorLecturasFase2;
+    private string? _pestanaEnLectura;
+    private int _versionLectura;
+
+    private void InvalidarLecturaActiva()
+    {
+        _versionLectura++;
+        _pestanaEnLectura = null;
+        _cargandoLecturasFase2 = false;
+        _errorLecturasFase2 = false;
+    }
+
+    private Task ReintentarLecturaAsync() => CargarLecturasFase2Async();
 
     /// <param name="silenciosa">
     /// Relectura tras un guardado del panel: no enseña spinner ni tarjeta de error (la pestaña conserva lo que ya mostraba y
@@ -714,43 +728,47 @@ public partial class CentroDetalle : CaeManager.Web.Components.PaginaInteractiva
     /// </param>
     private async Task CargarLecturasFase2Async(bool silenciosa = false)
     {
-        if (_detalle is null || _pestana is not (PestanaDocumentacionCentro or PestanaRequisitos)) return;
+        if (_detalle is null || _cargando || _error) return;
+        if (!silenciosa && _pestanaEnLectura == _pestana) return;
+        // Sin nada leído que conservar —la lectura falló o sigue en curso—, callar la relectura enseñaría la pestaña como vacía.
+        silenciosa &= !_errorLecturasFase2 && !_cargandoLecturasFase2;
+        InvalidarLecturaActiva();
+        if (_pestana is not (PestanaDocumentacionCentro or PestanaRequisitos)) return;
         var id = CentroId;
-        var carga = _cargaDetalle;
         var documentacion = _pestana == PestanaDocumentacionCentro;
         if ((documentacion ? _lecturaDocumentacionCentro : _lecturaRequisitosCentro) == id) return;
-        if (documentacion) _lecturaDocumentacionCentro = id; else _lecturaRequisitosCentro = id;
-        if (!silenciosa)
-        {
-            _cargandoLecturasFase2 = true;
-            _errorLecturasFase2 = false;
-        }
+        var version = _versionLectura;
+        _pestanaEnLectura = _pestana;
+        _cargandoLecturasFase2 = !silenciosa;
         try
         {
             if (documentacion)
             {
                 var resultado = await Mediator.Send(new ObtenerDocumentacionEmpresasDeCentroQuery(id), _cancelacion);
-                if (carga != _cargaDetalle) return;
+                if (version != _versionLectura) return;
                 _documentacionEmpresas = resultado;
+                _lecturaDocumentacionCentro = id;
             }
             else
             {
                 var resultado = await Mediator.Send(new ObtenerDocumentacionRequeridaDeCentroQuery(id), _cancelacion);
-                if (carga != _cargaDetalle) return;
+                if (version != _versionLectura) return;
                 _requisitosCentro = _detalle.GestionCae == ModalidadGestionCae.SinGestionCae ? [] : (resultado ?? []).Where(r => r.Aplica).ToList();
+                _lecturaRequisitosCentro = id;
             }
         }
-        catch (OperationCanceledException) { }
+        catch (OperationCanceledException) when (_cancelacion.IsCancellationRequested) { }
         catch (Exception)
         {
-            if (carga != _cargaDetalle) return;
-            if (!silenciosa) _errorLecturasFase2 = true;
-            else if (documentacion) _lecturaDocumentacionCentro = null;
-            else _lecturaRequisitosCentro = null;
+            if (version == _versionLectura && !silenciosa) _errorLecturasFase2 = true;
         }
         finally
         {
-            if (carga == _cargaDetalle && !silenciosa) _cargandoLecturasFase2 = false;
+            if (version == _versionLectura)
+            {
+                _pestanaEnLectura = null;
+                _cargandoLecturasFase2 = false;
+            }
         }
     }
 
@@ -762,7 +780,6 @@ public partial class CentroDetalle : CaeManager.Web.Components.PaginaInteractiva
     {
         _lecturaDocumentacionCentro = null;
         await CargarAsync();
-        await CargarLecturasFase2Async();
     }
 
     // «Ver» de «Documentación Empresa»: el visor del PDF (el mismo de la lista de Documentos) sin salir del Centro.
