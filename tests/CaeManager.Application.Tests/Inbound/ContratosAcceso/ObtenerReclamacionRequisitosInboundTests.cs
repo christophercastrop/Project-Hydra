@@ -1334,6 +1334,72 @@ public class ObtenerReclamacionRequisitosInboundTests
         (await Impacto(alcance: alcance, invalidador: new RetirarCartera(visibles))).Should().BeNull();
     }
 
+    /// <summary>Además de la de siempre, a la que le falta el seguro, otra con el seguro al día y un Trabajador sin documentos.</summary>
+    private (Empresa Otra, ContratoAcceso Contrato) OtraEmpresaConSoloRecuentos()
+    {
+        var otra = new Empresa("Limpiezas Gállego S.L.");
+        _empresas.ListaEmpresas.Add(otra);
+        var contrato = Contrato(_centro.Id, otra.Id);
+        Dar(null, otra.RazonSocial, _seguro, Dia, contrato, venc: Dia.AddYears(1));
+        _contratos.SembrarAsignacion(contrato, _tenantContratista, Guid.NewGuid());
+        return (otra, contrato);
+    }
+
+    [Fact]
+    public async Task Una_razon_social_que_deja_de_verse_durante_la_lectura_no_vacia_la_lista()
+    {
+        var (otra, _) = OtraEmpresaConSoloRecuentos();
+        var visibles = new List<Guid> { _montajes.Id, otra.Id };
+        var alcance = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [_cliente],
+            centroIdsVisibles: [_centro.Id], empresaIdsVisibles: visibles);
+        var handler = CrearHandler(new MediatorFalso { Respuesta = true }, alcance: alcance,
+            invalidador: new AlInvalidar(() => visibles.Remove(otra.Id)));
+
+        var resultado = await handler.Handle(new(Dia, ModoAvisosVencimientoInbound.Proximos30Dias), default);
+
+        var fila = resultado!.EmpresasContratistas.Should().ContainSingle().Which;
+        fila.EmpresaContratista.Should().Be(_montajes.RazonSocial);
+        fila.Pendientes.Should().NotBeEmpty();
+        var recuento = resultado.Comprobaciones.Should().ContainSingle().Which;
+        recuento.EmpresaContratistaId.Should().Be(otra.Id);
+        recuento.EmpresaContratista.Should().BeNull("esa razón social ya no se puede presentar");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Un_contrato_que_se_suspende_durante_la_lectura_no_se_reclama_y_el_resto_se_conserva(bool elDeLosRecuentos)
+    {
+        var (_, contratoDeOtra) = OtraEmpresaConSoloRecuentos();
+        var suspendido = elDeLosRecuentos ? contratoDeOtra : _contrato;
+        var handler = CrearHandler(new MediatorFalso { Respuesta = true }, invalidador: new AlInvalidar(() => suspendido.Suspender()));
+
+        var resultado = await handler.Handle(new(Dia, ModoAvisosVencimientoInbound.Proximos30Dias), default);
+
+        resultado!.EmpresasContratistas.Should().HaveCount(elDeLosRecuentos ? 1 : 0);
+        resultado.Comprobaciones.Select(c => c.ContratoAccesoId).Should().Equal(elDeLosRecuentos ? [] : [contratoDeOtra.Id]);
+    }
+
+    [Fact]
+    public async Task Un_contrato_que_termina_durante_la_lectura_tampoco_deja_avisos_de_vencimiento()
+    {
+        Dar(null, _montajes.RazonSocial, _seguro, Dia, venc: Dia.AddDays(10));
+        const ModoAvisosVencimientoInbound modo = ModoAvisosVencimientoInbound.Proximos30Dias;
+        (await Pedir(Dia, modo: modo)).EmpresasContratistas.Should().ContainSingle().Which.Avisos.Should().ContainSingle();
+        var handler = CrearHandler(new MediatorFalso { Respuesta = true }, invalidador: new AlInvalidar(() =>
+            _contrato.Actualizar(Dia.AddDays(-1), CambioNotasContrato.Conservar, _usuario, Ahora.UtcDateTime)));
+
+        var resultado = await handler.Handle(new(Dia, modo), default);
+
+        _contrato.Estado.Should().Be(EstadoContratoAcceso.Activo, "lo que cambia es la vigencia");
+        resultado!.EmpresasContratistas.Should().BeEmpty();
+    }
+
+    private sealed class AlInvalidar(Action cambio) : IInvalidadorAlcance
+    {
+        public void Invalidar() => cambio();
+    }
+
     private sealed class RetirarCartera(List<Guid> visibles) : IInvalidadorAlcance
     {
         public void Invalidar() => visibles.Clear();
