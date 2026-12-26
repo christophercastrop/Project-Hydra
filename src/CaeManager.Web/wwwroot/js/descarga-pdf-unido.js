@@ -3,7 +3,19 @@
 // Solo presentación: ningún dato de negocio se guarda aquí.
 
 export async function descargarPdf(nombre, referencia) {
+    guardarPdf(nombre, await referencia.arrayBuffer());
+}
+
+export async function prepararPdf(referencia) {
     const buffer = await referencia.arrayBuffer();
+    return {
+        descargarPdf(nombre, seccion) {
+            if (seccion?.isConnected) guardarPdf(nombre, buffer);
+        }
+    };
+}
+
+function guardarPdf(nombre, buffer) {
     const blob = new Blob([buffer], { type: 'application/pdf' });
     const url = URL.createObjectURL(blob);
     const enlace = document.createElement('a');
