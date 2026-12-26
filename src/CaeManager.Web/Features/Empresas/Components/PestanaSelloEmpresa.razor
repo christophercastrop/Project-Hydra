@@ -48,7 +48,8 @@ else
     private bool _guardando;
     private Guid _idCargado;
 
-    // Una por Empresa mostrada: lo que termina tarde (una lectura o una subida) no escribe en la pestaña de otra.
+    // La visita es una por Empresa mostrada; la carga, una por consulta: lo que termina tarde (una lectura o una subida) no escribe en la pestaña de otra.
+    private int _visita;
     private int _carga;
 
     protected override async Task OnParametersSetAsync()
@@ -56,6 +57,7 @@ else
         if (EntidadId == _idCargado) return;
 
         _idCargado = EntidadId;
+        _visita++;
         _guardando = false;
         await CargarAsync();
     }
@@ -74,7 +76,7 @@ else
     {
         // La Empresa en la que se eligió el archivo: la ficha puede pasar a otra mientras se lee.
         var empresaId = EntidadId;
-        var carga = _carga;
+        var visita = _visita;
         _guardando = true;
         try
         {
@@ -90,8 +92,8 @@ else
             }
 
             Toasts.Mostrar("Sello guardado.", TonoToast.Exito);
-            if (carga != _carga) return;
-            _guardando = false;
+            // También si se fue a otra Empresa y volvió: la carga de la vuelta pudo leer el sello anterior.
+            if (empresaId != EntidadId) return;
             await CargarAsync();
         }
         catch (Exception)
@@ -100,7 +102,7 @@ else
         }
         finally
         {
-            if (carga == _carga)
+            if (visita == _visita)
                 _guardando = false;
         }
     }

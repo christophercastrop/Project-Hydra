@@ -29,6 +29,7 @@
 @using CaeManager.Domain.Common
 @using CaeManager.Domain.Subcontratas
 @using CaeManager.Web.Features.Subcontratas.Recursos
+@using CaeManager.Web.Documentos
 @using CaeManager.Web.Services
 @using FluentValidation
 @using MediatR
@@ -39,6 +40,7 @@
 @inject IStringLocalizer<TextosSubcontratas> Textos
 @inject IStringLocalizer<CaeManager.Web.Recursos.TextosComunes> Comunes
 @inject ToastService ToastService
+@inject IPresupuestoMemoriaDocumentos PresupuestoMemoria
 
 <DrawerFormulario Visible="_visible" VisibleChanged="CambiarVisibilidad"
                  Titulo="@(Editando ? Textos["TituloDrawerVerificacionEdicion"] : Textos["TituloDrawerVerificacionAlta"])"
@@ -296,7 +298,7 @@
 
     private Task CambiarVisibilidad(bool visible)
     {
-        if (!visible) _lecturaEvidencia.Olvidar();
+        if (!visible) NuevaApertura();
         _visible = visible;
         return Task.CompletedTask;
     }
@@ -305,17 +307,21 @@
     {
         var archivo = args.File;
 
+        // La evidencia elegida antes no se guarda en lugar de esta si esta no se puede leer.
+        _evidenciaContenido = null;
+        _evidenciaNombre = null;
         if (archivo.Size > LimitesArchivoSubido.TamanoMaximoBytes)
         {
+            _lecturaEvidencia.Olvidar();
             _mensajeError = Textos["ErrorEvidenciaDemasiadoGrande"];
             return;
         }
 
-        var leido = await _lecturaEvidencia.LeerAsync(archivo, LimitesArchivoSubido.TamanoMaximoBytes);
+        var leido = await _lecturaEvidencia.LeerAsync(archivo, PresupuestoMemoria, Comunes);
         if (!leido.Vigente) return;
-        if (leido.Contenido is null)
+        if (leido.Error is not null)
         {
-            _mensajeError = Comunes["ArchivoSubidoNoLeido", archivo.Name];
+            _mensajeError = leido.Error;
             return;
         }
 
@@ -369,6 +375,7 @@
         bool SigueDelante() => apertura == _apertura && subcontrataId == SubcontrataId;
 
         var anterior = _editando;
+        _lecturaEvidencia.SoltarReserva();
         _guardando = true;
         _mensajeError = null;
 
@@ -532,6 +539,7 @@
 
     public void Dispose()
     {
+        _lecturaEvidencia.Olvidar();
         _ciclo.Cancel();
         _ciclo.Dispose();
     }

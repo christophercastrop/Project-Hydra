@@ -78,6 +78,8 @@
 @inject IStringLocalizer<TextosComunes> Comunes
 @inject ContextWorkspaceService WorkspaceService
 @inject ToastService ToastService
+@inject CaeManager.Application.Common.IPresupuestoMemoriaDocumentos PresupuestoMemoria
+@using CaeManager.Web.Documentos
 @inject NavigationManager NavigationManager
 
 @if (_cargando)
@@ -714,6 +716,9 @@ else
     private byte[]? _evidenciaContenido;
     private string? _evidenciaNombre;
     private readonly LecturaDeArchivoElegido _lecturaEvidencia = new();
+
+    // Una por formulario abierto: el registro que termina con otro delante no lo cierra ni escribe en él.
+    private int _aperturaVerificacion;
     private Guid _verificacionAEliminarId;
     private bool _confirmarEliminarVerificacionVisible;
     private bool _eliminandoVerificacion;
@@ -831,7 +836,7 @@ else
 
     private void DescartarCambios()
     {
-        _lecturaEvidencia.Olvidar();
+        TerminarAperturaVerificacion();
         _editandoInformacion = false;
         _drawerVerificacionVisible = false;
     }
@@ -1038,8 +1043,7 @@ else
         _guardandoCredenciales = false;
         _cambiandoNivel = false;
         _drawerVerificacionVisible = false;
-        _lecturaEvidencia.Olvidar();
-        _guardandoVerificacion = false;
+        TerminarAperturaVerificacion();
         _abriendoRegistroVerificacion = false;
         _confirmarEliminarVerificacionVisible = false;
         _eliminandoVerificacion = false;
@@ -1631,7 +1635,7 @@ else
 
             if (generacion != _generacion) return;
 
-            _lecturaEvidencia.Olvidar();
+            TerminarAperturaVerificacion();
             _verificacionCentroId = SelectorCentroVerificacion.CentroInicial(
                 _supervision?.CentrosSeleccionables ?? [], _supervision?.Centros ?? []);
             _verificacionTipoId = string.Empty;
@@ -1660,26 +1664,37 @@ else
 
     private Task CerrarDrawerVerificacion(bool visible)
     {
-        if (!visible) _lecturaEvidencia.Olvidar();
+        if (!visible) TerminarAperturaVerificacion();
         _drawerVerificacionVisible = visible;
         return Task.CompletedTask;
+    }
+
+    private void TerminarAperturaVerificacion()
+    {
+        _aperturaVerificacion++;
+        _lecturaEvidencia.Olvidar();
+        _guardandoVerificacion = false;
     }
 
     private async Task ManejarEvidenciaSeleccionadaAsync(InputFileChangeEventArgs args)
     {
         var archivo = args.File;
 
+        // La evidencia elegida antes no se guarda en lugar de esta si esta no se puede leer.
+        _evidenciaContenido = null;
+        _evidenciaNombre = null;
         if (archivo.Size > LimitesArchivoSubido.TamanoMaximoBytes)
         {
+            _lecturaEvidencia.Olvidar();
             _mensajeErrorVerificacion = Textos["ErrorEvidenciaDemasiadoGrande"];
             return;
         }
 
-        var leido = await _lecturaEvidencia.LeerAsync(archivo, LimitesArchivoSubido.TamanoMaximoBytes);
+        var leido = await _lecturaEvidencia.LeerAsync(archivo, PresupuestoMemoria, Comunes);
         if (!leido.Vigente) return;
-        if (leido.Contenido is null)
+        if (leido.Error is not null)
         {
-            _mensajeErrorVerificacion = Comunes["ArchivoSubidoNoLeido", archivo.Name];
+            _mensajeErrorVerificacion = leido.Error;
             return;
         }
 
@@ -1722,6 +1737,8 @@ else
 
         var generacion = _generacion;
         var detalle = _detalle;
+        var apertura = _aperturaVerificacion;
+        _lecturaEvidencia.SoltarReserva();
         _guardandoVerificacion = true;
         _mensajeErrorVerificacion = null;
 
@@ -1734,7 +1751,7 @@ else
 
             if (resultado.EsFallido)
             {
-                if (generacion != _generacion) return;
+                if (AvisarFuera(resultado.Error.Mensaje)) return;
                 _mensajeErrorVerificacion = resultado.Error.Mensaje;
                 if (resultado.Error.Codigo == "VerificacionExterna.CentroNoEncontrado")
                 {
@@ -1746,23 +1763,33 @@ else
 
             ToastService.Mostrar(Textos["ToastVerificacionRegistrada"], TonoToast.Exito);
             if (generacion != _generacion) return;
-            _drawerVerificacionVisible = false;
+            if (apertura == _aperturaVerificacion)
+                _drawerVerificacionVisible = false;
             await CargarSupervisionAsync();
         }
         catch (ValidationException ex)
         {
-            if (generacion == _generacion)
-                _mensajeErrorVerificacion = ex.Errors.FirstOrDefault()?.ErrorMessage ?? Textos["ErrorRevisaFormulario"];
+            var mensaje = ex.Errors.FirstOrDefault()?.ErrorMessage ?? Textos["ErrorRevisaFormulario"];
+            if (!AvisarFuera(mensaje))
+                _mensajeErrorVerificacion = mensaje;
         }
         catch (Exception)
         {
-            if (generacion == _generacion)
+            if (!AvisarFuera(Textos["ErrorRegistrarVerificacion"]))
                 _mensajeErrorVerificacion = Textos["ErrorRegistrarVerificacion"];
         }
         finally
         {
-            if (generacion == _generacion)
+            if (apertura == _aperturaVerificacion)
                 _guardandoVerificacion = false;
+        }
+
+        // Con el formulario cerrado u otro delante, el fallo se dice en un aviso: dentro parecería el del que se está rellenando.
+        bool AvisarFuera(string mensaje)
+        {
+            if (apertura == _aperturaVerificacion) return false;
+            if (!_ciclo.IsCancellationRequested) ToastService.Mostrar(mensaje, TonoToast.Error);
+            return true;
         }
     }
 
@@ -1886,6 +1913,7 @@ else
     public void Dispose()
     {
         WorkspaceService.OnEdicionSolicitada -= AlSolicitarEdicion;
+        TerminarAperturaVerificacion();
         InvalidarCargas();
         _ciclo.Cancel();
         _ciclo.Dispose();

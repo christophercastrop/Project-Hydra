@@ -9,8 +9,8 @@ using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Plantillas;
 using CaeManager.Web.Components;
 using CaeManager.Web.Components.DesignSystem;
+using CaeManager.Web.Documentos;
 using CaeManager.Web.Features.Plantillas.Components;
-using CaeManager.Web.Services;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Forms;
 using Microsoft.AspNetCore.Components.Routing;
@@ -89,6 +89,7 @@ public partial class PlantillasTab : ComponentBase, IDisposable
             return;
 
         _desechado = true;
+        _lecturaNuevaVersion.Olvidar();
         Navigation.LocationChanged -= AlCambiarLaUbicacion;
         _ciclo.Cancel();
         _ciclo.Dispose();
@@ -551,6 +552,9 @@ public partial class PlantillasTab : ComponentBase, IDisposable
     private bool _subiendoNuevaVersion;
     private readonly LecturaDeArchivoElegido _lecturaNuevaVersion = new();
 
+    // Una por modal abierto: la subida que termina con otro delante no lo cierra ni navega.
+    private int _aperturaNuevaVersion;
+
     // La última subida terminó con error: el kit no enseña el «Hecho» de un guardado bueno.
     private bool _subidaNuevaVersionFallida;
 
@@ -690,7 +694,7 @@ public partial class PlantillasTab : ComponentBase, IDisposable
 
     private void AbrirModalNuevaVersion(Guid plantillaId, string nombre)
     {
-        _lecturaNuevaVersion.Olvidar();
+        TerminarAperturaNuevaVersion();
         _plantillaParaNuevaVersionId = plantillaId;
         _plantillaParaNuevaVersionNombre = nombre;
         _archivoNuevaVersion = null;
@@ -701,8 +705,15 @@ public partial class PlantillasTab : ComponentBase, IDisposable
     private void CerrarModalNuevaVersion(bool visible)
     {
         if (visible) return;
-        _lecturaNuevaVersion.Olvidar();
+        TerminarAperturaNuevaVersion();
         _plantillaParaNuevaVersionId = null;
+    }
+
+    private void TerminarAperturaNuevaVersion()
+    {
+        _aperturaNuevaVersion++;
+        _lecturaNuevaVersion.Olvidar();
+        _subiendoNuevaVersion = false;
     }
 
     private async Task ManejarArchivoNuevaVersionAsync(InputFileChangeEventArgs e)
@@ -710,11 +721,11 @@ public partial class PlantillasTab : ComponentBase, IDisposable
         // El selector ya enseña el archivo nuevo: el anterior no se puede subir en su lugar si este no se lee.
         _archivoNuevaVersion = null;
         _nombreArchivoNuevaVersion = null;
-        var leido = await _lecturaNuevaVersion.LeerAsync(e.File, LimitesArchivoSubido.TamanoMaximoBytes);
+        var leido = await _lecturaNuevaVersion.LeerAsync(e.File, PresupuestoMemoria, Comunes);
         if (!leido.Vigente) return;
-        if (leido.Contenido is null)
+        if (leido.Error is not null)
         {
-            Toasts.Mostrar(Comunes["ArchivoSubidoNoLeido", e.File.Name], TonoToast.Error);
+            Toasts.Mostrar(leido.Error, TonoToast.Error);
             return;
         }
 
@@ -728,6 +739,8 @@ public partial class PlantillasTab : ComponentBase, IDisposable
     {
         if (!PuedeSubirNuevaVersion || _plantillaParaNuevaVersionId is not { } plantillaId || _archivoNuevaVersion is null) return;
 
+        var apertura = _aperturaNuevaVersion;
+        _lecturaNuevaVersion.SoltarReserva();
         _subiendoNuevaVersion = true;
         _subidaNuevaVersionFallida = false;
         StateHasChanged();
@@ -739,7 +752,8 @@ public partial class PlantillasTab : ComponentBase, IDisposable
 
             if (resultado.EsFallido)
             {
-                _subidaNuevaVersionFallida = true;
+                if (apertura == _aperturaNuevaVersion)
+                    _subidaNuevaVersionFallida = true;
                 Toasts.MostrarError(resultado.Error);
                 return;
             }
@@ -747,16 +761,23 @@ public partial class PlantillasTab : ComponentBase, IDisposable
             if (resultado.Valor.ArchivoIdenticoAVersionAnterior)
                 Toasts.Mostrar("Este archivo es idéntico a la versión actual — probablemente no hacía falta subir nada nuevo.", TonoToast.Advertencia);
 
+            // Quien ya se fue a otra página o a otra plantilla no acaba en el editor porque termine esta subida.
+            if (_desechado) return;
+            if (apertura != _aperturaNuevaVersion)
+            {
+                await CargarAsync();
+                return;
+            }
+
             // Subida: ya no hay nada pendiente, y la navegación al editor no pregunta (Codex, P1-E2b).
             _plantillaParaNuevaVersionId = null;
             _archivoNuevaVersion = null;
-            // Quien ya se fue a otra página no vuelve al editor porque termine la subida.
-            if (_desechado) return;
             Navigation.NavigateTo($"/plantillas/{resultado.Valor.PlantillaDocumentoVersionId}/editar");
         }
         finally
         {
-            _subiendoNuevaVersion = false;
+            if (apertura == _aperturaNuevaVersion)
+                _subiendoNuevaVersion = false;
         }
     }
 }

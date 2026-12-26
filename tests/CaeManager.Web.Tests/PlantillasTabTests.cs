@@ -1,8 +1,10 @@
 using Bunit;
+using CaeManager.Application.Plantillas.Commands.AgregarVersionPlantilla;
 using CaeManager.Application.Plantillas.Queries.ObtenerDocumentosGenerados;
 using CaeManager.Application.Plantillas.Queries.ObtenerPlantillasDocumento;
 using CaeManager.Application.Plantillas.Queries.ObtenerTotalDocumentosGeneradosConAvisos;
 using CaeManager.Application.Trabajadores.Queries.ObtenerTrabajadoresParaSelector;
+using CaeManager.Domain.Common;
 using CaeManager.Domain.Plantillas;
 using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Features.Documentos.Components;
@@ -107,5 +109,38 @@ public class PlantillasTabTests : BunitContext
         cut.Render();
 
         cut.Markup.Should().Contain("Segunda").And.NotContain("primera.pdf");
+    }
+
+    [Fact]
+    public async Task La_subida_que_termina_con_otra_plantilla_delante_no_la_cierra_ni_navega()
+    {
+        this.ConRolDeEscritura();
+        Services.AddLocalization();
+        var respuesta = new TaskCompletionSource<Result<AgregarVersionPlantillaResultadoDto>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Services.AddScoped<IMediator>(_ => new MediadorPorFuncion(p => p switch
+        {
+            AgregarVersionPlantillaCommand => respuesta.Task,
+            ObtenerPlantillasDocumentoQuery => new List<PlantillaDocumentoListaDto>(),
+            _ => 0,
+        }));
+        Services.AddScoped<ToastService>();
+        JSInterop.Mode = JSRuntimeMode.Loose;
+        var cut = Render<PlantillasTab>();
+        const System.Reflection.BindingFlags privados = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        object? Llamar(string metodo, params object?[] args) => typeof(PlantillasTab).GetMethod(metodo, privados)!.Invoke(cut.Instance, args);
+        await cut.InvokeAsync(() => Llamar("AbrirModalNuevaVersion", Guid.NewGuid(), "Primera"));
+        await cut.InvokeAsync(() => (Task)Llamar("ManejarArchivoNuevaVersionAsync",
+            new Microsoft.AspNetCore.Components.Forms.InputFileChangeEventArgs([new ArchivoNavegadorFalso("primera.pdf", [1])]))!);
+        var subida = cut.InvokeAsync(() => (Task)Llamar("SubirNuevaVersionAsync")!);
+
+        await cut.InvokeAsync(() => { Llamar("CerrarModalNuevaVersion", false); Llamar("AbrirModalNuevaVersion", Guid.NewGuid(), "Segunda"); });
+        respuesta.SetResult(Result.Exito(new AgregarVersionPlantillaResultadoDto(Guid.NewGuid(), false)));
+        await subida;
+        cut.Render();
+
+        var modales = cut.FindComponents<ModalFormulario>().Select(m => (m.Instance.Titulo, m.Instance.Visible)).ToList();
+        modales.Should().ContainSingle(m => m.Visible).Which.Titulo.Should().Contain("Segunda");
+        cut.Markup.Should().Contain("Segunda");
+        Services.GetRequiredService<Microsoft.AspNetCore.Components.NavigationManager>().Uri.Should().NotContain("/editar");
     }
 }

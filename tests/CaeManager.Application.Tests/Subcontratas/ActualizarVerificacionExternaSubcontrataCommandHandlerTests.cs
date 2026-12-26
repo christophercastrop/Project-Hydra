@@ -17,11 +17,11 @@ public class ActualizarVerificacionExternaSubcontrataCommandHandlerTests
         subcontrataId, Guid.NewGuid(), Guid.NewGuid(), Antes, ResultadoVerificacionExterna.Valido, Guid.NewGuid(), observaciones: "Original");
 
     private static (ActualizarVerificacionExternaSubcontrataCommandHandler Handler, UnitOfWorkFalso Uow, FileStorageServiceFalso Archivos)
-        Crear(VerificacionExternaSubcontrataRepositorioFalso repositorio, AlcanceDatosServiceFalso? alcance = null)
+        Crear(VerificacionExternaSubcontrataRepositorioFalso repositorio, AlcanceDatosServiceFalso? alcance = null, RegistroArchivosPendientesFalso? apuntes = null)
     {
         var uow = new UnitOfWorkFalso();
         var archivos = new FileStorageServiceFalso();
-        return (new ActualizarVerificacionExternaSubcontrataCommandHandler(repositorio, alcance ?? new AlcanceDatosServiceFalso(), archivos.ConApunte(), uow), uow, archivos);
+        return (new ActualizarVerificacionExternaSubcontrataCommandHandler(repositorio, alcance ?? new AlcanceDatosServiceFalso(), archivos.ConApunte(apuntes), uow), uow, archivos);
     }
 
     [Fact]
@@ -128,7 +128,8 @@ public class ActualizarVerificacionExternaSubcontrataCommandHandlerTests
         verificacion.AdjuntarEvidencia("ruta-1", "rea.pdf");
         var repositorio = new VerificacionExternaSubcontrataRepositorioFalso();
         repositorio.Agregar(verificacion);
-        var (handler, _, archivos) = Crear(repositorio);
+        var apuntes = new RegistroArchivosPendientesFalso();
+        var (handler, _, archivos) = Crear(repositorio, apuntes: apuntes);
 
         var resultado = await handler.Handle(new ActualizarVerificacionExternaSubcontrataCommand(
             verificacion.Id, Antes, ResultadoVerificacionExterna.Valido, null, null, "%PDF-1.7\n%%EOF"u8.ToArray(), "nueva.pdf", verificacion.Version), CancellationToken.None);
@@ -137,6 +138,7 @@ public class ActualizarVerificacionExternaSubcontrataCommandHandlerTests
         resultado.Valor.Should().Be(verificacion.Version);
         verificacion.EvidenciaNombreArchivo.Should().Be("nueva.pdf");
         verificacion.EvidenciaArchivoRuta.Should().NotBe("ruta-1");
+        apuntes.Apuntadas.Should().ContainSingle().Which.Clave.Should().Be(verificacion.EvidenciaArchivoRuta);
         archivos.ArchivosGuardados.Should().Be(1);
     }
 
