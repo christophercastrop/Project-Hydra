@@ -1812,7 +1812,7 @@ public partial class ContratosAccesoPantallasTests : BunitContext
         var contacto = cut.Find("[data-pieza=contacto-contratista]");
         contacto.GetAttribute("aria-label").Should().Be("Contacto de la Empresa contratista");
         contacto.TextContent.Should().Contain("Persona de contacto de este contrato").And.Contain("Correo del contacto")
-            .And.Contain("invitación para subir los documentos");
+            .And.Contain("El alta del contrato no envía ninguna invitación");
         contacto.QuerySelectorAll("input").Should().HaveCount(2);
         contacto.QuerySelectorAll("input")[1].GetAttribute("type").Should().Be("email");
     }
