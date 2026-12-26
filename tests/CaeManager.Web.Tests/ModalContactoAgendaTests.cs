@@ -452,6 +452,44 @@ public sealed class ModalContactoAgendaTests : BunitContext
     }
 
     [Fact]
+    public async Task La_validacion_del_correo_vuelve_a_Datos_y_conserva_lo_escrito()
+    {
+        _mediador.ValidarContacto = true;
+        var cut = Renderizar();
+        await Escribir(cut, "Nombre", "Contacto de prueba");
+        await Escribir(cut, "Email", "correo");
+        await Siguiente(cut);
+
+        await Pulsar(cut, "Guardar y terminar");
+
+        _visible.Should().BeTrue();
+        PasoActivo(cut).Should().Be("Datos");
+        var email = cut.FindComponents<CampoTexto>().Single(c => c.Instance.Etiqueta == "Email").Instance;
+        email.MensajeError.Should().Be("El email no es válido.");
+        email.Valor.Should().Be("correo");
+        cut.FindComponents<CampoTexto>().Single(c => c.Instance.Etiqueta == "Nombre").Instance.Valor.Should().Be("Contacto de prueba");
+        await Escribir(cut, "Email", "contacto@example.test");
+        await Pulsar(cut, "Guardar y terminar");
+        _visible.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task La_validacion_del_telefono_se_muestra_en_el_aviso_fijo()
+    {
+        _mediador.ValidarContacto = true;
+        var cut = Renderizar();
+        await Escribir(cut, "Nombre", "Contacto de prueba");
+        await Escribir(cut, "Email", "contacto@example.test");
+        await Escribir(cut, "Teléfono (WhatsApp)", new string('1', ContactoAgenda.LongitudMaximaTelefono + 1));
+
+        await Pulsar(cut, "Guardar y terminar");
+
+        _visible.Should().BeTrue();
+        Alertas(cut).Should().Equal($"El teléfono no puede superar {ContactoAgenda.LongitudMaximaTelefono} caracteres.");
+        cut.FindAll("[role=dialog] .drawer-cuerpo [role=alert]").Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task El_rechazo_del_servidor_sale_en_el_aviso_fijo_no_en_un_toast_y_escribir_lo_quita()
     {
         _mediador.FallaGuardarCon = "Ya existe un contacto con ese email.";
@@ -627,11 +665,18 @@ public sealed class ModalContactoAgendaTests : BunitContext
     {
         public ListaSegura<object> Enviadas { get; } = [];
         public string? FallaGuardarCon { get; set; }
+        public bool ValidarContacto { get; set; }
         public IReadOnlyList<TipoDocumentoListaDto> Tipos { get; set; } = [];
 
         public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
             Enviadas.Add(request);
+            if (ValidarContacto && request is GuardarContactoAgendaCommand comando)
+            {
+                var validacion = new GuardarContactoAgendaCommandValidator().Validate(comando);
+                if (!validacion.IsValid)
+                    throw new FluentValidation.ValidationException(validacion.Errors);
+            }
             object valor = request switch
             {
                 GuardarContactoAgendaCommand when FallaGuardarCon is { } motivo => Result.Fallo<Guid>(Error.Crear("contacto.rechazado", motivo)),

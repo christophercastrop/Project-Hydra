@@ -649,7 +649,7 @@ else
 
 <DrawerReclamacionLote Visible="_pedirVisible" VisibleChanged="v => _pedirVisible = v"
                        AmbitosDisponibles="@(new[] { AmbitoAplicacion.Trabajador, AmbitoAplicacion.Empresa })"
-                       AmbitoInicial="_pedirAmbito" EntidadIdInicial="_pedirEntidadId" IncluirPendientesSinFecha="true" />
+                       CentroId="CentroId" AmbitoInicial="_pedirAmbito" EntidadIdInicial="_pedirEntidadId" IncluirPendientesSinFecha="true" />
 
 
 @code {

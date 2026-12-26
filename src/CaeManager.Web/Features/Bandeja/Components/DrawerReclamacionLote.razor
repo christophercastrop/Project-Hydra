@@ -15,6 +15,7 @@
     EnviarReclamacionAClientesAsync: el DbContext de la petición Blazor
     Server es scoped y no admite uso concurrente.
 *@
+@using CaeManager.Application.Documentos
 @using CaeManager.Application.Reclamaciones
 @using CaeManager.Application.Reclamaciones.Commands.EnviarReclamacion
 @using CaeManager.Application.Reclamaciones.Commands.EnviarReclamacionEmpresa
@@ -156,11 +157,11 @@
                                 {
                                     <tr @key="documento.DocumentoId">
                                         <td>
-                                            <input type="checkbox" aria-label="@($"Incluir {documento.TipoDocumentoNombre}" + (muestraTrabajador && documento.TrabajadorNombre is not null ? $" de {documento.TrabajadorNombre}" : "") + $", vencimiento {documento.FechaVencimiento:dd/MM/yyyy}, en la reclamación")" checked="@seleccionados.Contains(documento.DocumentoId)"
+                                            <input type="checkbox" aria-label="@($"Incluir {documento.Rotulo}" + (muestraTrabajador && documento.TrabajadorNombre is not null ? $" de {documento.TrabajadorNombre}" : "") + $", vencimiento {documento.FechaVencimiento:dd/MM/yyyy}, en la reclamación")" checked="@seleccionados.Contains(documento.DocumentoId)"
                                                    @onchange="e => AlternarSeleccion(Clave(lote), documento.DocumentoId, (bool)e.Value!)" />
                                         </td>
                                         <td class="lote-reclamacion-documento">
-                                            @documento.TipoDocumentoNombre
+                                            @documento.Rotulo
                                             @if (muestraTrabajador && documento.TrabajadorNombre is not null)
                                             {
                                                 <span class="lote-reclamacion-titular">@documento.TrabajadorNombre</span>
@@ -285,6 +286,8 @@
 
     /// <summary>Preseed al abrir desde un ítem concreto de la cola (p. ej. "Reclamar" sobre un Faltante ya sabe su Trabajador) — ver SelectorLoteDocumental.</summary>
     [Parameter] public AmbitoAplicacion? AmbitoInicial { get; set; }
+    /// <summary>El Centro desde el que se abre (Centro 360): acota los lotes y sus plazos a él. <c>null</c>, todos los visibles.</summary>
+    [Parameter] public Guid? CentroId { get; set; }
     [Parameter] public Guid? EntidadIdInicial { get; set; }
 
     /// <summary>
@@ -402,7 +405,8 @@
                     // Cliente por titular y quedan fuera.
                     var titular = TitularIdInicial!.Value;
                     var entidad = ambito == AmbitoAplicacion.Empresa ? titular : (Guid?)null;
-                    var autorizados = await Mediator.Send(new ObtenerLoteReclamacionPorFiltroQuery(new(ambito, [], entidad), PorEmpresaEmpleadora: true));
+                    var autorizados = await Mediator.Send(new ObtenerLoteReclamacionPorFiltroQuery(
+                        new(ambito, [], entidad), PorEmpresaEmpleadora: true) { CentroId = CentroId });
                     if (apertura != _apertura) return;
                     ajenos.AddRange(autorizados.Where(l => l.TitularId != titular && l.Ambito == AmbitoAplicacion.Trabajador)
                         .SelectMany(l => l.Documentos.Select(d => d.DocumentoId)));
@@ -453,7 +457,8 @@
         try
         {
             // «Gestionar»: lo de un Trabajador de Empresa se reclama a su Empresa, por Delegación (decisión de Chris, 2026-10-18).
-            var lotes = await Mediator.Send(new ObtenerLoteReclamacionPorFiltroQuery(filtro, IncluirPendientesSinFecha, PorEmpresaEmpleadora: true));
+            var lotes = await Mediator.Send(new ObtenerLoteReclamacionPorFiltroQuery(
+                filtro, IncluirPendientesSinFecha, PorEmpresaEmpleadora: true) { CentroId = CentroId });
             if (apertura != _apertura) return;
 
             _lotes = lotes;
@@ -546,7 +551,8 @@
         IReadOnlyList<Guid> DocumentoIds, IReadOnlyList<PendienteSinFecha> Pendientes,
         IReadOnlyList<Guid> ContactoIds, IReadOnlyList<string> Destinatarios,
         IReadOnlyList<string> CorreosAdicionales, IReadOnlyList<string> CorreosEnCopia,
-        DestinoEmpresaEmpleadoraDto? EmpresaEmpleadora = null)
+        DestinoEmpresaEmpleadoraDto? EmpresaEmpleadora, Guid? CentroId, IReadOnlyList<Guid>? CentrosParaPlazos,
+        IReadOnlyList<PlazoReclamado> Plazos)
     {
         public int TotalDocumentos => DocumentoIds.Count + Pendientes.Count;
 
@@ -777,7 +783,8 @@
         // La vista previa dice a qué Delegación sale, no solo a qué Empresa (los contactos ya van con nombre y correo).
         _envioPendiente = new EnvioPendiente(
             lote.TitularId, TituloDeLote(lote), lote.Ambito, documentoIds, pendientes, contactoIds, destinatarios,
-            [.. extra.Para], [.. extra.Copia], lote.EmpresaEmpleadora);
+            [.. extra.Para], [.. extra.Copia], lote.EmpresaEmpleadora, CentroId, lote.CentrosParaPlazos,
+            lote.PlazosDe(documentoIds));
     }
 
     /// <summary>
@@ -856,23 +863,22 @@
         }
     }
 
-    // Un comando por ámbito del titular (ver
-    // ObtenerLoteReclamacionPorFiltroQuery): con Trabajador el titular
-    // es el Cliente resuelto vía Centro; con Empresa es la Empresa
-    // contraparte dueña de sus propios documentos. Sin CentroId en los
-    // dos casos: el selector no acota por Centro.
+    // Centro 360 usa la misma agenda en la revisión y el envío. Las selecciones de varios Centros solo acotan los plazos.
     private Task<Result<EnvioReclamacionResultado>> EnviarAsync(EnvioPendiente envio) =>
         envio.EmpresaEmpleadora is { } destino
             ? Mediator.Send(new EnviarReclamacionEmpresaEmpleadoraCommand(
                 envio.TitularId, destino.DelegacionEmpresaId, envio.DocumentoIds, ContactoIdsSeleccionados: envio.ContactoIds,
-                Pendientes: envio.Pendientes, CorreosAdicionales: envio.CorreosAdicionales, CorreosEnCopia: envio.CorreosEnCopia))
+                Pendientes: envio.Pendientes, CorreosAdicionales: envio.CorreosAdicionales, CorreosEnCopia: envio.CorreosEnCopia)
+                { CentrosParaPlazos = envio.CentrosParaPlazos, PlazosConfirmados = envio.Plazos })
             : envio.Ambito == AmbitoAplicacion.Empresa
             ? Mediator.Send(new EnviarReclamacionEmpresaCommand(
                 envio.TitularId, envio.DocumentoIds, ContactoIdsSeleccionados: envio.ContactoIds, Pendientes: envio.Pendientes,
-                CorreosAdicionales: envio.CorreosAdicionales, CorreosEnCopia: envio.CorreosEnCopia))
+                CorreosAdicionales: envio.CorreosAdicionales, CorreosEnCopia: envio.CorreosEnCopia)
+                { CentrosParaPlazos = envio.CentrosParaPlazos, PlazosConfirmados = envio.Plazos })
             : Mediator.Send(new EnviarReclamacionCommand(
-                envio.TitularId, envio.DocumentoIds, CentroId: null, ContactoIdsSeleccionados: envio.ContactoIds, Pendientes: envio.Pendientes,
-                CorreosAdicionales: envio.CorreosAdicionales, CorreosEnCopia: envio.CorreosEnCopia));
+                envio.TitularId, envio.DocumentoIds, CentroId: envio.CentroId, ContactoIdsSeleccionados: envio.ContactoIds, Pendientes: envio.Pendientes,
+                CorreosAdicionales: envio.CorreosAdicionales, CorreosEnCopia: envio.CorreosEnCopia)
+                { CentrosParaPlazos = envio.CentrosParaPlazos, PlazosConfirmados = envio.Plazos });
 
     /// <summary>
     /// Quita del cajón lo ya entregado y avisa al llamador. En la apertura del envío sale su tarjeta entera y, si era la última, el

@@ -131,15 +131,11 @@ public class TipoItemBandejaUiTests
         TipoItemBandejaUi.EsReclamable(Item(TipoItemBandeja.Faltante, trabajadorId: null, Guid.NewGuid())).Should().BeFalse();
     }
 
-    /// <summary>
-    /// Un Centro puede adelantar la fecha del ítem, pero lo que se envía mira la fecha propia del documento: si esa cae lejos o está
-    /// sin confirmar, el cajón se abriría sin él.
-    /// </summary>
     [Theory]
-    [InlineData(200, false)]
-    [InlineData(20, true)]
-    [InlineData(null, false)]
-    public void EsReclamable_mira_la_fecha_propia_del_documento_cuando_la_adelanta_un_Centro(int? diasDeLaPropia, bool esperado)
+    [InlineData(200)]
+    [InlineData(20)]
+    [InlineData(null)]
+    public void EsReclamable_usa_el_plazo_del_Centro_aunque_la_fecha_propia_sea_lejana_o_falte(int? diasDeLaPropia)
     {
         var hoy = CaeManager.Domain.Common.DiaDeNegocio.Hoy();
         var item = Item(TipoItemBandeja.Vencido, Guid.NewGuid(), Guid.NewGuid()) with
@@ -149,7 +145,7 @@ public class TipoItemBandejaUiTests
                 [new(Guid.NewGuid(), "Planta Norte", hoy.AddDays(-1), Guid.NewGuid())])
         };
 
-        TipoItemBandejaUi.EsReclamable(item).Should().Be(esperado);
+        TipoItemBandejaUi.EsReclamable(item).Should().BeTrue();
     }
 
     [Fact]

@@ -31,14 +31,14 @@ namespace CaeManager.Application.Calendario.Queries;
 /// <see cref="DocumentoSemanaDto.Reclamable"/> dice si «Reclamar» puede pedirlo a ESA Empresa: los documentos de ámbito
 /// Empresa y los de sus Trabajadores (a la Delegación del Trabajador o, sin ella, a los contactos de la Empresa; decisión
 /// de Chris, 2026-10-18), dentro de <see cref="VentanaReclamacion"/> y con alcance de gestión sobre la Empresa. Los de un
-/// Trabajador de Subcontrata no: siguen yendo al Cliente del Centro. Es una oferta, no una promesa: el cajón de
-/// reclamación aplica además la Asignación activa y el Centro con gestión CAE, y dice qué deja fuera.
+/// Trabajador de Subcontrata no: siguen yendo al Cliente del Centro. Se exige una Asignación activa a un Centro visible con gestión CAE para reclamar por un Trabajador.
 /// </para>
 ///
 /// <para>
 /// Un Documento sale el día de su vencimiento propio y, además, cada día en que vence antes en algún Centro de Trabajo visible por la
 /// periodicidad de ese Centro (<see cref="VencimientosEnCentros"/>); por eso puede aparecer varias veces, y lo que cuente documentos los
-/// cuenta una vez. <see cref="DocumentoSemanaDto.Reclamable"/> sigue mirando la fecha propia.
+/// cuenta una vez. <see cref="DocumentoSemanaDto.Reclamable"/> se calcula con la fecha de ese día y, si la
+/// adelanta un Centro, exige que su Cliente empresarial sea visible, como el lote.
 /// </para>
 /// </summary>
 [AreaDelEncargo("Calendario")]
@@ -78,21 +78,34 @@ public class ObtenerSemanaPorEmpresaQueryHandler(
             documentosDeTrabajador, documentosDeEmpresa, tiposContext, asignacionesContext, centrosContext, trabajadoresContext,
             await alcanceDatos.ObtenerCentroIdsVisiblesAsync(cancellationToken), desde: lunes, hasta: viernes, cancellationToken);
         var idsAdelantados = adelantados.Keys.ToList();
+        var clientesVisibles = await alcanceDatos.ClientesEmpresarialesVisiblesAsync(cancellationToken);
 
         var deEmpresa = await (
             from d in documentosDeEmpresa
             where (d.FechaVencimiento >= lunes && d.FechaVencimiento <= viernes) || idsAdelantados.Contains(d.Id)
             join e in empresasContext.Empresas on d.EmpresaId equals e.Id
-            select new { d.Id, EmpresaId = e.Id, e.RazonSocial, d.TrabajadorId, d.TipoDocumentoId, d.FechaVencimiento, EsSubcontrata = false })
+            select new { d.Id, EmpresaId = e.Id, e.RazonSocial, d.TrabajadorId, d.TipoDocumentoId, d.FechaVencimiento, EsSubcontrata = false, ConAsignacion = true })
             .ToListAsync(cancellationToken);
 
+        var trabajadorIdsConAsignacion = await VentanaReclamacion.TrabajadorIdsConAsignacionReclamableAsync(
+            asignacionesContext, centrosContext, alcanceDatos, cancellationToken);
         var deTrabajador = await (
             from d in documentosDeTrabajador
             where (d.FechaVencimiento >= lunes && d.FechaVencimiento <= viernes) || idsAdelantados.Contains(d.Id)
             join t in trabajadoresContext.Trabajadores on d.TrabajadorId equals t.Id
             // SubcontrataId es deuda terminológica legacy: aquí identifica la Empresa empleadora contraparte.
             join e in empresasContext.Empresas on (t.SubcontrataId ?? t.EmpresaId) equals e.Id
-            select new { d.Id, EmpresaId = e.Id, e.RazonSocial, d.TrabajadorId, d.TipoDocumentoId, d.FechaVencimiento, EsSubcontrata = t.SubcontrataId != null })
+            select new
+            {
+                d.Id,
+                EmpresaId = e.Id,
+                e.RazonSocial,
+                d.TrabajadorId,
+                d.TipoDocumentoId,
+                d.FechaVencimiento,
+                EsSubcontrata = t.SubcontrataId != null,
+                ConAsignacion = trabajadorIdsConAsignacion.Contains(t.Id)
+            })
             .ToListAsync(cancellationToken);
 
         // La Empresa empleadora tiene que estar en algún alcance del usuario (misma regla que el contador del palette): la
@@ -132,11 +145,11 @@ public class ObtenerSemanaPorEmpresaQueryHandler(
         // Trabajador), dentro de la ventana de reclamación y con alcance de gestión sobre ella. El envío
         // (EnviarReclamacionEmpresaCommand / EnviarReclamacionEmpresaEmpleadoraCommand) revalida lo mismo; esto evita ofrecer lo
         // que rechazaría. Los de un Trabajador de Subcontrata no se reclaman a la Empresa: van al Cliente del Centro.
-        bool EsReclamable(Guid? trabajadorId, Guid tipoDocumentoId, Guid empresaId, DateOnly? fechaDelDocumento, bool esSubcontrata) =>
+        bool EsReclamable(Guid? trabajadorId, Guid tipoDocumentoId, Guid empresaId, DateOnly fecha, bool esSubcontrata) =>
             !esSubcontrata
             && tipos.TryGetValue(tipoDocumentoId, out var tipo)
             && tipo.AmbitoAplicacion == (trabajadorId is null ? AmbitoAplicacion.Empresa : AmbitoAplicacion.Trabajador)
-            && fechaDelDocumento is { } fecha && VentanaReclamacion.EsReclamable(fecha, hoy)
+            && VentanaReclamacion.EsReclamable(fecha, hoy)
             && (empresasParaGestion is null || empresasParaGestion.Contains(empresaId));
 
         return filas.GroupBy(f => new { f.EmpresaId, f.RazonSocial })
@@ -153,7 +166,8 @@ public class ObtenerSemanaPorEmpresaQueryHandler(
                         tipos.TryGetValue(f.TipoDocumentoId, out var tipo) ? tipo.Nombre : string.Empty,
                         f.TrabajadorId is { } id ? nombres.GetValueOrDefault(id, string.Empty) : f.RazonSocial,
                         f.TrabajadorId is not null,
-                        EsReclamable(f.TrabajadorId, f.TipoDocumentoId, f.EmpresaId, f.FechaVencimiento, f.EsSubcontrata),
+                        f.ConAsignacion && EsReclamable(f.TrabajadorId, f.TipoDocumentoId, f.EmpresaId, hito.Fecha, f.EsSubcontrata)
+                            && VentanaReclamacion.DaPieAReclamar(hito.Adelanto, clientesVisibles),
                         hito.Adelanto)))
                     .OrderBy(d => d.Fecha).ThenBy(d => d.DocumentoId).ToList();
                 // «Reclamado hoy» habla solo de lo que se puede reclamar desde la fila.

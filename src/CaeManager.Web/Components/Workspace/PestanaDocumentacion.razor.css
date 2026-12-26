@@ -5,7 +5,8 @@
 }
 
 /* Barra de la maqueta «Empresa 360» (.barra-lista): chips por estado a la izquierda, buscador a la derecha. */
-.documentacion-barra {
+.documentacion-barra,
+.documentacion-paginacion {
     display: flex;
     align-items: center;
     justify-content: space-between;

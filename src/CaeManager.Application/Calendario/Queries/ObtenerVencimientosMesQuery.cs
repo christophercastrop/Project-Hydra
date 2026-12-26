@@ -37,7 +37,8 @@ namespace CaeManager.Application.Calendario.Queries;
 /// <para>
 /// Un Documento sale el día de su vencimiento propio y, además, cada día en que vence antes en algún Centro de Trabajo visible por la
 /// periodicidad de ese Centro (<see cref="VencimientosEnCentros"/>), con <see cref="VencimientoCalendarioDto.Adelanto"/>. El estado es el
-/// de ese día; <see cref="VencimientoCalendarioDto.Reclamable"/> sigue mirando la fecha propia.
+/// de ese día; <see cref="VencimientoCalendarioDto.Reclamable"/> se calcula con la fecha de ese día y, si la
+/// adelanta un Centro, exige que su Cliente empresarial sea visible, como el lote.
 /// </para>
 /// </summary>
 [AreaDelEncargo("Calendario")]
@@ -76,6 +77,8 @@ public class ObtenerVencimientosMesQueryHandler(IConfiguracionQueryContext confi
         // visible): sin ella el cajón descartaría lo ofrecido y el envío lo rechazaría.
         var asignacionesReclamables = await AsignacionesReclamables.DeAsync(
             asignacionesContext.Asignaciones, centrosContext.Centros, alcanceDatos, cancellationToken);
+
+        var clientesVisibles = await alcanceDatos.ClientesEmpresarialesVisiblesAsync(cancellationToken);
 
         var documentos = documentosContext.Documentos.Operativos()
             .Where(d => d.TrabajadorId != null)
@@ -128,15 +131,15 @@ public class ObtenerVencimientosMesQueryHandler(IConfiguracionQueryContext confi
 
         // Misma regla que ObtenerSemanaPorEmpresaQuery.EsReclamable para un documento de Trabajador: ámbito Trabajador,
         // fuera los de Trabajador de Subcontrata (van al Cliente del Centro), dentro de la ventana y con gestión sobre la Empresa;
-        // además, la Asignación reclamable del lote, que la Semana deja al cajón.
-        bool EsReclamable(AmbitoAplicacion ambito, Guid? empresaId, DateOnly? fechaDelDocumento, bool esSubcontrata, bool inactivo, bool conAsignacionReclamable) =>
+        // además, la Asignación reclamable del lote.
+        bool EsReclamable(AmbitoAplicacion ambito, Guid? empresaId, DateOnly fecha, bool esSubcontrata, bool inactivo, bool conAsignacionReclamable) =>
             empresaId is not null
             && !inactivo
             && conAsignacionReclamable
             && !esSubcontrata
             && ambito == AmbitoAplicacion.Trabajador
             && nombresEmpresa.ContainsKey(empresaId.Value)
-            && fechaDelDocumento is { } fecha && VentanaReclamacion.EsReclamable(fecha, hoy)
+            && VentanaReclamacion.EsReclamable(fecha, hoy)
             && (empresasParaGestion is null || empresasParaGestion.Contains(empresaId.Value));
 
         return filas
@@ -154,7 +157,8 @@ public class ObtenerVencimientosMesQueryHandler(IConfiguracionQueryContext confi
                             VigenciaDocumento.VenceEl(hito.Fecha), hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias),
                         empresaVisible ? f.EmpresaId : null,
                         empresaVisible ? nombre : null,
-                        EsReclamable(f.AmbitoAplicacion, f.EmpresaId, f.FechaVencimiento, f.EsSubcontrata, f.Inactivo, f.ConAsignacionReclamable),
+                        EsReclamable(f.AmbitoAplicacion, f.EmpresaId, hito.Fecha, f.EsSubcontrata, f.Inactivo, f.ConAsignacionReclamable)
+                            && VentanaReclamacion.DaPieAReclamar(hito.Adelanto, clientesVisibles),
                         hito.Adelanto));
             })
             .OrderBy(v => v.FechaVencimiento)

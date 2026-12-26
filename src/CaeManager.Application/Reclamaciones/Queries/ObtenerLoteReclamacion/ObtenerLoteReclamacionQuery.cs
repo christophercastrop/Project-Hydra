@@ -23,9 +23,9 @@ namespace CaeManager.Application.Reclamaciones.Queries.ObtenerLoteReclamacion;
 /// próximos 3 meses o ya vencieron, para poder reclamarlos en un único correo
 /// por Cliente en vez de uno por Documento. Cubre SOLO los Documentos de
 /// Trabajador: los de ámbito Empresa tienen su propia hermana
-/// (ObtenerLoteReclamacionEmpresaQuery), porque su titular es el propietario
-/// del documento y no hay Asignación ni Centro que recorrer; los de Cliente,
-/// Vehículo y Proyecto siguen sin camino de reclamación. Un mismo Trabajador con Asignaciones activas en Centros de
+/// (ObtenerLoteReclamacionEmpresaQuery), que aplica los plazos de los Centros de la Empresa.
+/// Los de Cliente empresarial, Vehículo y Proyecto siguen sin camino de reclamación.
+/// Un mismo Trabajador con Asignaciones activas en Centros de
 /// varios Clientes (relación Empresa-Cliente N:N, ver Project-Hydra-Negocio/tecnico/DOMAIN.md) puede
 /// aparecer reclamado desde más de un Cliente — es el comportamiento
 /// correcto: cada titular necesita saberlo para su propio Centro.
@@ -94,7 +94,15 @@ public record LoteReclamacionClienteDto(
     IReadOnlyList<DocumentoReclamableDto> Documentos,
     Guid? UltimaReclamacionConversacionId = null,
     IReadOnlyList<DestinatarioAgendaDto>? Destinatarios = null,
-    IReadOnlyList<DocumentoPendienteDto>? PendientesSinFecha = null);
+    IReadOnlyList<DocumentoPendienteDto>? PendientesSinFecha = null)
+{
+    /// <summary>Los Centros a los que se acotan los plazos del lote; el envío recibe los mismos. <c>null</c>, todos los visibles.</summary>
+    public IReadOnlyList<Guid>? CentrosParaPlazos { get; init; }
+
+    /// <summary>Los plazos que enseñan los documentos marcados, para confirmarlos en el envío.</summary>
+    public IReadOnlyList<PlazoReclamado> PlazosDe(IReadOnlyCollection<Guid> documentoIds) =>
+        DocumentoReclamableDto.PlazosDe(Documentos, documentoIds);
+}
 
 /// <param name="TrabajadorId">
 /// Null en un lote de ámbito Empresa (ObtenerLoteReclamacionEmpresaQuery): un
@@ -110,7 +118,27 @@ public record DocumentoReclamableDto(
     Guid TipoDocumentoId,
     string TipoDocumentoNombre,
     DateOnly FechaVencimiento,
-    EstadoDocumento Estado);
+    EstadoDocumento Estado,
+    CentroConPlazo? Centro = null)
+{
+    /// <summary>El Tipo de documento con el Centro que adelanta la fecha, como lo nombra el correo.</summary>
+    public string Rotulo => VentanaReclamacion.RotuloDocumento(TipoDocumentoNombre, Centro);
+
+    /// <summary>
+    /// El estado a <paramref name="plazo"/>. Un documento sin fecha propia sigue «Sin confirmar» hasta que el plazo del Centro
+    /// está por vencer: nadie ha confirmado que valga, así que no se da por «Vigente» y la reclamación por acceso lo pide.
+    /// </summary>
+    internal static EstadoDocumento EstadoAl(DateOnly plazo, DateOnly? fechaPropia, DateOnly hoy, int umbralAmbarDias, int umbralRojoDias)
+    {
+        var estado = CalculadoraEstadoDocumento.Calcular(VigenciaDocumento.VenceEl(plazo), hoy, umbralAmbarDias, umbralRojoDias);
+        return fechaPropia is null && estado == EstadoDocumento.Vigente ? EstadoDocumento.SinConfirmar : estado;
+    }
+
+    internal static IReadOnlyList<PlazoReclamado> PlazosDe(
+        IReadOnlyList<DocumentoReclamableDto> documentos, IReadOnlyCollection<Guid> documentoIds) =>
+        [.. documentos.Where(d => documentoIds.Contains(d.DocumentoId))
+            .Select(d => new PlazoReclamado(d.DocumentoId, d.FechaVencimiento, d.Centro?.CentroId))];
+}
 
 public class ObtenerLoteReclamacionQueryHandler(
     IConfiguracionQueryContext configuracionContext,
@@ -139,11 +167,28 @@ public class ObtenerLoteReclamacionQueryHandler(
         var centros = request.Seleccion?.Acotar(centrosContext.Centros) ?? centrosContext.Centros;
         var clientesEmpresariales = request.Seleccion?.AcotarClientesEmpresariales(empresasContext.Empresas) ?? empresasContext.Empresas;
 
+        var documentos = documentosContext.Documentos.Operativos()
+            .Where(d => d.TrabajadorId != null && (request.TrabajadorId == null || d.TrabajadorId == request.TrabajadorId))
+            .Where(d => trabajadorIdsVisibles == null || trabajadorIdsVisibles.Contains(d.TrabajadorId!.Value))
+            .Where(d => request.TipoDocumentoIds == null || request.TipoDocumentoIds.Contains(d.TipoDocumentoId));
+        if (request.Seleccion is not null)
+            documentos = documentos.Where(d => trabajadores.Any(t => t.Id == d.TrabajadorId));
+
+        IReadOnlyList<Guid>? centrosPedidos = request.CentroId is { } centroPedido ? [centroPedido] : null;
+        if (request.Seleccion?.Origen is OrigenSeleccionReclamacion.Centros or OrigenSeleccionReclamacion.ClientesEmpresariales)
+        {
+            centrosPedidos = await (
+                from asignacion in asignacionesReclamables
+                where trabajadorIdsVisibles == null || trabajadorIdsVisibles.Contains(asignacion.TrabajadorId)
+                join centro in centros on asignacion.CentroId equals centro.Id
+                join titular in clientesEmpresariales on centro.ClienteId equals titular.Id
+                select centro.Id).Distinct().ToListAsync(cancellationToken);
+        }
+
+        var adelantos = await pendientesDeReclamacion.LeerAdelantosAsync(
+            documentos, null, hoy, centrosPedidos, cancellationToken);
         var filas = await (
-            from documento in documentosContext.Documentos.Reclamables(hoy)
-            where documento.TrabajadorId != null
-            where request.TrabajadorId == null || documento.TrabajadorId == request.TrabajadorId
-            where trabajadorIdsVisibles == null || trabajadorIdsVisibles.Contains(documento.TrabajadorId!.Value)
+            from documento in documentos.Reclamables(hoy, adelantos)
             join trabajador in trabajadores on documento.TrabajadorId!.Value equals trabajador.Id
             // Solo Tipos de ámbito Trabajador: la misma regla con la que el envío revalida (TiposDocumentoReclamablesDeTrabajador).
             join tipoDocumento in TiposDocumentoReclamablesDeTrabajador.De(tiposDocumentoContext.TiposDocumento)
@@ -154,9 +199,8 @@ public class ObtenerLoteReclamacionQueryHandler(
                 on trabajador.Id equals asignacion.TrabajadorId
             join centro in centros on asignacion.CentroId equals centro.Id
             where request.CentroId == null || centro.Id == request.CentroId
-            where request.ClienteId == null || centro.ClienteId == request.ClienteId
-            where request.TipoDocumentoIds == null || request.TipoDocumentoIds.Contains(tipoDocumento.Id)
             join cliente in clientesEmpresariales on centro.ClienteId equals cliente.Id
+            where request.ClienteId == null || cliente.Id == request.ClienteId
             select new
             {
                 cliente.Id,
@@ -193,24 +237,23 @@ public class ObtenerLoteReclamacionQueryHandler(
             })
             .ToDictionaryAsync(x => x.ClienteId, x => x, cancellationToken);
 
-        // Sin filtrar por Estado: el filtro SQL de arriba (VentanaReclamacion.Reclamables)
-        // ya acota la ventana de 1 a 3 meses que pidió el
-        // usuario. Filtrar además por Proximo/Urgente/Vencido reintroduciría
-        // el umbral corto de Alertas (30/15 días por defecto) y dejaría
-        // fuera justo los documentos a 2-3 meses que esta ventana existe
-        // para capturar con antelación — Estado se calcula solo para
-        // mostrarlo como badge informativo en la fila.
+        // Cada Cliente empresarial recibe solo el plazo de sus Centros. La fecha propia sigue siendo válida para los demás.
         var documentosPorCliente = filas
-            .GroupBy(f => new { f.Id, f.RazonSocial })
+            .Select(f => new { Fila = f, Centro = adelantos.ParaClienteEmpresarial(f.DocumentoId, f.Id) })
+            .Where(x => VentanaReclamacion.EsReclamable(x.Centro?.Fecha ?? x.Fila.FechaVencimiento, hoy))
+            .GroupBy(x => new { x.Fila.Id, x.Fila.RazonSocial })
             .Select(grupoCliente => (
                 Cliente: grupoCliente.Key,
                 Documentos: grupoCliente
-                    .Select(f => new DocumentoReclamableDto(
-                        f.DocumentoId, f.TrabajadorId, f.TrabajadorNombre, f.TipoDocumentoId, f.TipoDocumentoNombre,
-                        f.FechaVencimiento!.Value,
-                        // Solo filas con fecha (filtro SQL): siempre VenceEnFecha.
-                        CalculadoraEstadoDocumento.Calcular(
-                            VigenciaDocumento.VenceEl(f.FechaVencimiento!.Value), hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias)))
+                    .Select(x =>
+                    {
+                        var f = x.Fila;
+                        var fecha = x.Centro?.Fecha ?? f.FechaVencimiento!.Value;
+                        return new DocumentoReclamableDto(
+                            f.DocumentoId, f.TrabajadorId, f.TrabajadorNombre, f.TipoDocumentoId, f.TipoDocumentoNombre, fecha,
+                            DocumentoReclamableDto.EstadoAl(
+                                fecha, f.FechaVencimiento, hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias), x.Centro);
+                    })
                     .OrderBy(d => d.FechaVencimiento)
                     .ToList()))
             .Where(x => x.Documentos.Count > 0)
@@ -224,7 +267,11 @@ public class ObtenerLoteReclamacionQueryHandler(
                 : await pendientesDeReclamacion.ListarParaClientesAsync(
                     request.CentroId, request.ClienteId, request.TrabajadorId is { } trabajadorPedido ? [trabajadorPedido] : null,
                     request.TipoDocumentoIds, cancellationToken))
-                .ToDictionary(p => p.TitularId)
+                .ToDictionary(p => p.TitularId, p => p with
+                {
+                    Pendientes = [.. p.Pendientes.Where(d => d.DocumentoId is not { } id
+                        || adelantos.ParaClienteEmpresarial(id, p.TitularId) is null)]
+                })
             : new Dictionary<Guid, PendientesDeUnTitular>();
 
         var titulares = documentosPorCliente
@@ -261,7 +308,10 @@ public class ObtenerLoteReclamacionQueryHandler(
                     x.Documentos,
                     ultima?.ConversacionId,
                     destinatariosPorCliente.GetValueOrDefault(x.Id, []),
-                    pendientesPorCliente.GetValueOrDefault(x.Id)?.Pendientes ?? []);
+                    pendientesPorCliente.GetValueOrDefault(x.Id)?.Pendientes ?? [])
+                {
+                    CentrosParaPlazos = centrosPedidos
+                };
             })
             .ToList();
 
