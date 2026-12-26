@@ -298,7 +298,7 @@ public class AlertaCriticaServiceTests
     [InlineData("¿Qué hacemos?<blockquote type=\"cite\">Se le cita el 14 de enero.<br>" + CasoInicial + "</blockquote>")]
     [InlineData("<blockquote style=\"margin:0 0 0 40px\">" + CasoInicial + "</blockquote>")]
     [InlineData("<blockquote style=\"margin:0 0 0 40px\"><blockquote type=\"cite\">¿Alguna novedad?</blockquote>" + CasoInicial + "</blockquote>")]
-    [InlineData("<div id=\"divRplyFwdMsg\">De: CAE</div><div>&gt; ¿Alguna novedad?</div><div>" + CasoInicial + "</div>")]
+    [InlineData("<div id=\"divRplyFwdMsg\">De: CAE</div><div>&gt;&gt; ¿Alguna novedad?</div><div>" + CasoInicial + "</div>")]
     [InlineData("> ¿Alguna novedad?\nEl lunes, la empresa escribió:\n" + CasoInicial)]
     [InlineData("Gracias.\n" + CasoInicial)]
     [InlineData("Gracias.\n> Nos lo repiten: " + CasoInicial)]
