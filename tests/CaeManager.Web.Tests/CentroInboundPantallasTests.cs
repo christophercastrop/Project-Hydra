@@ -648,7 +648,7 @@ public partial class CentroInboundPantallasTests : BunitContext
     public async Task Aptos_hoy_ordena_por_estado_despues_por_la_Empresa_de_la_fila_y_al_final_por_nombre()
     {
         // La Empresa de la fila de la proyección restringida es la del contrato más reciente (P3, revisión, punto 5): la pantalla ordena
-        // por esa Empresa, no por la del estado menos favorable.
+        // por esa Empresa, no por la del que da el estado.
         Preparar(aptos:
         [
             Apto("Javier Lasheras Pueyo", EstadoAptitudHoy.Apto, empresa: "Montajes Moncayo S.L."),

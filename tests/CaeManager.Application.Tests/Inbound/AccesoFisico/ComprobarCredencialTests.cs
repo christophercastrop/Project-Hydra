@@ -425,7 +425,7 @@ public partial class ComprobarCredencialTests
     }
 
     [Fact]
-    public async Task Porteria_muestra_el_rechazo_del_segundo_contrato_con_la_identidad_acreditada_en_el_primero()
+    public async Task Porteria_autoriza_por_el_contrato_en_regla_sin_citar_lo_rechazado_en_otro()
     {
         Dar(_formacion, new DateOnly(2026, 6, 1));
         Dar(_aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto);
@@ -436,9 +436,9 @@ public partial class ComprobarCredencialTests
             .Rechazar(CausaRechazoEvidenciaInbound.Ilegible, "No se lee", _portero, Ahora.UtcDateTime);
 
         var dto = await ComprobarOk(Token());
-        dto.Resultado.Should().Be(ResultadoComprobacionCredencial.NoAutorizado);
-        dto.EmpresaContratistaId.Should().Be(otro.EmpresaContratistaId);
-        dto.RequisitosPendientes.Should().Contain(p => p.Estado == EstadoRequisitoPendiente.Rechazado);
+        dto.Resultado.Should().Be(ResultadoComprobacionCredencial.Autorizado);
+        dto.EmpresaContratistaId.Should().Be(_contrato.EmpresaContratistaId);
+        dto.RequisitosPendientes.Should().BeEmpty();
     }
 
     [Fact]
@@ -587,9 +587,7 @@ public partial class ComprobarCredencialTests
         var anterior = ContratoAcceso.Crear(_cliente, _centro, otra.Id, new DateOnly(2025, 6, 1), null, null);
         anterior.VincularTenantContratista(_tenantContratista);
         _contratos.ListaContratos.Add(anterior);
-        Dar(_formacion, new DateOnly(2026, 6, 1));
-        Dar(_aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto);
-        Dar(_formacion, new DateOnly(2025, 10, 1), contrato: anterior); // en el anterior, vencida: es el menos favorable
+        Dar(_formacion, new DateOnly(2025, 10, 1), contrato: anterior); // en el anterior, vencida; en el reciente, nada
 
         var dto = await ComprobarOk(Token());
 

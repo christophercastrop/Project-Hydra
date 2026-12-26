@@ -46,7 +46,11 @@ internal sealed record RequisitoExigido(
 
 /// <summary>El mejor resultado de un requisito para un sujeto. <see cref="ContratoAjenoId"/> lo rellena un «No apto» de otro contrato.</summary>
 internal sealed record ResultadoRequisito(
-    EstadoAptitudInbound Estado, CausaNoAptitudInbound? Causa, DateOnly? Vencimiento, Guid? ContratoAjenoId = null);
+    EstadoAptitudInbound Estado, CausaNoAptitudInbound? Causa, DateOnly? Vencimiento, Guid? ContratoAjenoId = null)
+{
+    /// <summary>Lo fija un «No apto» Aceptado y vigente: es de la persona y no lo levanta otro contrato en regla.</summary>
+    internal bool PorNoAptoVigente { get; init; }
+}
 
 /// <summary>
 /// El resultado de evaluar un requisito exigido a un sujeto (la Empresa contratista o un Trabajador). Con <see cref="NoAplica"/>,
@@ -59,6 +63,7 @@ internal sealed record RequisitoValorado(
 {
     internal IReadOnlyList<IReadOnlySet<Guid>> TiposPorNivelBloqueado { get; init; } = [];
     internal bool HayRevalidacionPendiente { get; init; }
+    internal bool PorNoAptoVigente { get; init; }
 
     public CausaNoAptitudInbound? CausaParaMostrar =>
         !RevelaSalud && !HayRevalidacionPendiente && Resultado.Causa == CausaNoAptitudInbound.SinDocumentoValidado
@@ -216,8 +221,8 @@ internal static class ValoradorRequisitoInbound
     /// <summary>
     /// Lo confirmado que necesita la aptitud (<see cref="EvaluadorAptitudInbound.EvaluarDia"/>): las evidencias de Empresa y las de
     /// Trabajadores con asignación confirmada y vigente, y todas esas asignaciones en los <paramref name="contratos"/> que cuentan,
-    /// tenga o no el Trabajador evidencias en cada uno (decisión del 2026-11-17, P3, punto 4: manda el estado menos favorable de
-    /// todos sus contratos del Centro). Solo se piden las de los Tenant TEC con alguna evidencia de Trabajador en el Centro: sin
+    /// tenga o no el Trabajador evidencias en cada uno: basta con que esté en regla en uno de ellos (decisión del 2026-12-26), pero un
+    /// «No apto» vigente bloquea desde cualquiera que pida ese requisito (decisión del 2026-11-17, P3, punto 2). Solo se piden las de los Tenant TEC con alguna evidencia de Trabajador en el Centro: sin
     /// ella nadie tiene identidad acreditada allí y no hay fila que dar.
     /// La lista original conserva los «No apto» del Centro, que también cuentan desde otros contratos.
     /// La lectura requiere usuario firmado y se hace una vez por Tenant TEC y Centro en el lote.
@@ -689,6 +694,7 @@ internal static class ValoradorRequisitoInbound
                     Tratamiento: participacion?.TratamientoCorte)
                 {
                     HayRevalidacionPendiente = !revelaSalud && porNivel.Any(n => n.EnRevision),
+                    PorNoAptoVigente = porNivel.Any(n => n.Resultado.PorNoAptoVigente),
                     TiposPorNivelBloqueado = revelaSalud || peor.Estado != EstadoAptitudInbound.NoApto ? []
                         : efectivo.Niveles.Where((_, i) => porNivel[i].Resultado.Estado == EstadoAptitudInbound.NoApto && !porNivel[i].EnRevision)
                             .Select(n => n.Tipos).ToArray()
@@ -730,7 +736,7 @@ internal static class ValoradorRequisitoInbound
         // haya otra evidencia mejor del mismo tipo (un apto anterior o posterior). Si ya caducó, deja de bloquear y compite como
         // cualquier otra evidencia (sin acreditar nada).
         if (lista.Any(e => EsNoAptoVigente(exigido, e, hoy)))
-            return new ResultadoRequisito(EstadoAptitudInbound.NoApto, CausaNoAptitudInbound.NoAcreditado, null);
+            return new ResultadoRequisito(EstadoAptitudInbound.NoApto, CausaNoAptitudInbound.NoAcreditado, null) { PorNoAptoVigente = true };
 
         // Lectura que falla cerrado de la misma regla (decisión del 2026-11-17, P3, revisión, punto 1): con un «No apto»
         // Aceptado, vigente o ya caducado, solo acredita un apto emitido después de él. Un apto anterior, o emitido el mismo día,

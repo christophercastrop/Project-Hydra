@@ -105,13 +105,13 @@ public partial class EvaluadorAptitudInboundTests
     }
 
     [Fact]
-    public async Task Prevision_parte_del_estado_menos_favorable_de_todos_los_contratos_asignados()
+    public async Task Prevision_no_descuenta_a_quien_esta_en_regla_en_uno_de_sus_contratos()
     {
         var pilar = PilarAcreditada();
         (await Prever(1))!.ConAptitudHoy.Should().Be(1, "control");
         _contratos.SembrarAsignacion(OtroContratoDelCentro(), _tenantContratista, pilar);
 
-        (await Prever(1))!.ConAptitudHoy.Should().Be(0);
+        (await Prever(1))!.ConAptitudHoy.Should().Be(1);
     }
 
     [Fact]
@@ -145,20 +145,59 @@ public partial class EvaluadorAptitudInboundTests
     }
 
     [Fact]
-    public async Task Prevision_asigna_la_revision_solo_a_la_Empresa_cuyo_requisito_bloquea_el_Centro()
+    public async Task Prevision_avisa_cuando_deja_de_tener_un_contrato_en_regla_no_cuando_falla_el_primero()
     {
         var pilar = Guid.NewGuid();
         Dar(pilar, "Pilar", _formacion, Inicio.AddYears(-1).AddDays(-15));
         Dar(pilar, "Pilar", _aptitud, Inicio, ConclusionAptitud.Apto);
         var otro = OtroContratoDelCentro();
-        Dar(pilar, "Pilar", _formacion, Inicio, contrato: otro);
+        Dar(pilar, "Pilar", _formacion, Inicio.AddYears(-1).AddDays(-13), contrato: otro);
         Dar(pilar, "Pilar", _aptitud, Inicio, ConclusionAptitud.Apto, otro);
 
-        var resultado = (await Prever(2))!;
+        (await Prever(2))!.PrimerasPerdidas.Should().BeEmpty("mañana falla en el primero, pero sigue en regla en el otro");
+        var resultado = (await Prever(4))!;
+        resultado.PrimerasPerdidas.Should().Equal(new PerdidaAccesoInboundDto(Inicio.AddDays(3), 0, 1));
         resultado.Empresas.Should().HaveCount(2);
         resultado.Empresas.Should().OnlyContain(e => e.PrimerasPerdidas.Count == 1);
-        resultado.Prioridades.Should().Equal(new PrioridadPrevisionInboundDto(_contrato.EmpresaContratistaId,
-            Inicio.AddDays(1), AccionPrevisionInbound.RevisarRequisitos, 1, 1));
+        resultado.Prioridades.Should().BeEquivalentTo(new[] { _contrato, otro }.Select(c => new PrioridadPrevisionInboundDto(
+            c.EmpresaContratistaId, Inicio.AddDays(3), AccionPrevisionInbound.RevisarRequisitos, 1, 1)));
+    }
+
+    [Theory]
+    [InlineData("sin certificado")]
+    [InlineData("caducado")]
+    [InlineData("vigente")]
+    public async Task Prevision_no_cuenta_como_relevo_un_contrato_al_que_hoy_ya_le_falta_el_certificado(string certificado)
+    {
+        var pilar = Guid.NewGuid();
+        Dar(pilar, "Pilar", _formacion, Inicio.AddYears(-1).AddDays(-13));
+        Dar(pilar, "Pilar", _aptitud, Inicio, ConclusionAptitud.Apto);
+        var otro = OtroContratoDelCentro();
+        Dar(pilar, "Pilar", _formacion, Inicio, contrato: otro);
+        if (certificado != "sin certificado")
+            Dar(pilar, "Pilar", _aptitud, certificado == "vigente" ? Inicio : Inicio.AddYears(-2), ConclusionAptitud.Apto, otro);
+
+        var resultado = (await Prever(7))!;
+
+        resultado.ConAptitudHoy.Should().Be(1);
+        resultado.PrimerasPerdidas.Should().Equal(certificado == "vigente" ? [] : [new PerdidaAccesoInboundDto(Inicio.AddDays(3), 0, 1)]);
+        resultado.Prioridades.Should().Equal(certificado == "vigente" ? [] : [new PrioridadPrevisionInboundDto(
+            _contrato.EmpresaContratistaId, Inicio.AddDays(3), AccionPrevisionInbound.RevisarRequisitos, 1, 1)]);
+    }
+
+    [Fact]
+    public async Task Prevision_pide_revisar_requisitos_y_no_el_vinculo_donde_solo_faltan_documentos()
+    {
+        var pilar = PilarAcreditada();
+        var otro = OtroContratoDelCentro();
+        _contratos.SembrarAsignacion(otro, _tenantContratista, pilar);
+        _contrato.Actualizar(Inicio.AddDays(1), CambioNotasContrato.Conservar, _usuario, Ahora.UtcDateTime);
+
+        (await Prever(3))!.Prioridades.Select(p => (p.EmpresaContratistaId, p.Dia, p.Accion)).Should().BeEquivalentTo(new[]
+        {
+            (_contrato.EmpresaContratistaId, Inicio.AddDays(2), AccionPrevisionInbound.RevisarVinculo),
+            (otro.EmpresaContratistaId, Inicio.AddDays(2), AccionPrevisionInbound.RevisarRequisitos),
+        });
     }
 
     [Fact]

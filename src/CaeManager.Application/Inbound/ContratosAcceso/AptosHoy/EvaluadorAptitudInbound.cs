@@ -58,8 +58,14 @@ internal sealed record EvaluacionAptitudCentro(
         = new Dictionary<CotejoPermiso, ResultadoSimulacionPermiso>();
     internal IReadOnlySet<(Guid TenantTec, Guid Trabajador, Guid Contrato)> Reemisiones { get; init; }
         = new HashSet<(Guid, Guid, Guid)>();
+    /// <summary>Los contratos donde al Trabajador le falta un requisito que revela salud. Solo lo usa la previsión.</summary>
+    internal IReadOnlySet<(Guid Trabajador, Guid Contrato)> FaltasDeSalud { get; init; } = new HashSet<(Guid, Guid)>();
+    /// <summary>El estado en cada contrato donde el Trabajador tiene identidad propia. Para entrar basta el mejor; para trabajar, el suyo.</summary>
+    internal IReadOnlyDictionary<(Guid Trabajador, Guid Contrato), EstadoAptitudInbound> EstadosPorContrato { get; init; }
+        = new Dictionary<(Guid Trabajador, Guid Contrato), EstadoAptitudInbound>();
 
-    // Una identidad tomada de otro contrato sirve para mostrar un bloqueo, nunca para acreditar este trabajo.
+    // Una identidad tomada de otro contrato sirve para mostrar un bloqueo, nunca para acreditar este trabajo. Tampoco basta con que
+    // pueda entrar por otro contrato: el permiso exige estar Apto en el suyo.
     internal bool AcreditaParaPermiso(Guid centro, Guid trabajador, Guid contratoId, Guid participacionId,
         Guid empresaContratistaId, DateOnly dia) =>
         ContratosPorId.TryGetValue(contratoId, out var contrato) && contrato.CentroId == centro
@@ -68,7 +74,8 @@ internal sealed record EvaluacionAptitudCentro(
         && contrato.ParticipacionVigenteDe(identidad.TenantOrigenId, dia) is { } participacion
         && participacion.Id == participacionId && participacion.EmpresaContratistaId == empresaContratistaId
         && !Reemisiones.Contains((identidad.TenantOrigenId, trabajador, contratoId))
-        && Trabajadores.Any(t => t.Dto.TrabajadorId == trabajador && t.Dto.Estado == EstadoAptitudInbound.Apto);
+        && EstadosPorContrato.TryGetValue((trabajador, contratoId), out var estado) && estado == EstadoAptitudInbound.Apto
+        && Trabajadores.Any(t => t.Dto.TrabajadorId == trabajador && t.Dto.Estado != EstadoAptitudInbound.NoApto);
 
     public static EvaluacionAptitudCentro Vacia { get; } = new(
         [], new Dictionary<Guid, ContratoAcceso>(), new Dictionary<(Guid Trabajador, Guid Contrato), IEvidenciaValorable>(),
@@ -209,20 +216,28 @@ internal sealed class EvaluadorAptitudInbound(
             contratosContext, contratos, evidenciasDelCentro, trabajadorId, hoy, cancellationToken, reemisiones);
 
         var porContrato = confirmados.Evidencias.ToLookup(e => e.ContratoAccesoId);
-        return dia => EvaluarDia(contratos, dia, exigenciasEn(dia), porContrato, confirmados.Asignados, noAptosDelCentro, reemisiones,
-            prevision && dia != hoy ? hoy : null, cancellationToken, permisos);
+        IReadOnlySet<(Guid Trabajador, Guid Contrato)>? faltasDeSalud = null;
+        return dia =>
+        {
+            // La proyección no mira los requisitos de salud. Un contrato al que hoy ya le falta uno no puede dar el relevo a otro.
+            if (prevision && dia != hoy)
+                faltasDeSalud ??= Evaluar(hoy).FaltasDeSalud;
+            return Evaluar(dia);
+        };
+        EvaluacionAptitudCentro Evaluar(DateOnly dia) => EvaluarDia(
+            contratos, dia, exigenciasEn(dia), porContrato, confirmados.Asignados, noAptosDelCentro, reemisiones,
+            prevision && dia != hoy ? hoy : null, cancellationToken, permisos, faltasDeSalud);
     }
 
     /// <param name="asignados">
-    /// Los Trabajadores con asignación confirmada y vigente por Tenant TEC y contrato, tengan o no evidencias en él: cada contrato
-    /// asignado cuenta para el estado menos favorable.
+    /// Los Trabajadores con asignación confirmada y vigente por Tenant TEC y contrato, tengan o no evidencias en él.
     /// </param>
     internal static EvaluacionAptitudCentro EvaluarDia(
         IReadOnlyList<ContratoAcceso> actuales, DateOnly hoy, ExigenciasDelCentro exigencias,
         ILookup<Guid, IEvidenciaValorable> evidencias, ILookup<(Guid TenantTec, Guid Contrato), Guid> asignados,
         ILookup<Guid, IEvidenciaValorable> noAptosDelCentro,
         HashSet<(Guid TenantTec, Guid Trabajador, Guid Contrato)> reemisiones, DateOnly? inicioPrevision, CancellationToken ct,
-        IReadOnlyCollection<CotejoPermiso>? permisos = null)
+        IReadOnlyCollection<CotejoPermiso>? permisos = null, IReadOnlySet<(Guid Trabajador, Guid Contrato)>? faltasDeSaludAlInicio = null)
     {
         var cotejos = permisos?.Distinct().ToLookup(p => (p.ContratoId, p.ParticipacionId, p.TrabajadorId));
         var resultados = new Dictionary<CotejoPermiso, ResultadoSimulacionPermiso>();
@@ -240,6 +255,10 @@ internal sealed class EvaluadorAptitudInbound(
         HashSet<(Guid Trabajador, Guid Empresa)>? bloqueos = proyectando ? [] : null;
         var contratosPorId = contratos.ToDictionary(c => c.Id);
         var identidades = new Dictionary<(Guid Trabajador, Guid Contrato), IEvidenciaValorable>();
+        var estadosPorContrato = new Dictionary<(Guid Trabajador, Guid Contrato), EstadoAptitudInbound>();
+        var faltasDeSalud = new HashSet<(Guid Trabajador, Guid Contrato)>();
+        // Lo que es de la persona y no de un contrato: no lo levanta estar en regla en otro.
+        var bloqueosPersonales = new Dictionary<Guid, FilaInterna>();
         var empresasCitadas = new Dictionary<(Guid Trabajador, Guid Contrato), Guid>();
         var empresasPorTrabajador = new Dictionary<Guid, List<Guid>>();
         // Los contratos van del más reciente al más antiguo: el primero en el que sale un Trabajador es el más reciente que cuenta.
@@ -247,7 +266,7 @@ internal sealed class EvaluadorAptitudInbound(
         var masRecientePorTrabajador = new Dictionary<Guid, (ContratoAcceso Contrato, IEvidenciaValorable Identidad)>();
         var contratosSinIdentidad = new List<(Guid Trabajador, Guid Origen, ContratoAcceso Contrato, Guid Empresa, List<RequisitoValorado> Requisitos)>();
         // Quien no tiene ninguna Aceptada en el Centro no da fila: no hace falta valorar sus asignaciones sin evidencias.
-        var acreditados = contratos.SelectMany(c => evidencias[c.Id])
+        var acreditados = actuales.SelectMany(c => evidencias[c.Id])
             .Where(e => e.TrabajadorOrigenId is not null && EvidenciasInboundProyeccion.EstaAceptada(e))
             .Select(e => (e.TenantOrigenId, Trabajador: e.TrabajadorOrigenId!.Value)).ToHashSet();
         foreach (var contrato in contratos)
@@ -307,14 +326,22 @@ internal sealed class EvaluadorAptitudInbound(
                                 resultados[permiso] = permiso.Evaluar(exigencias, participacion, propias, hoy);
                     empresasCitadas[(trabajador, contrato.Id)] = participacion.EmpresaContratistaId;
                     var fila = Resumir(trabajador, identidad, contrato, participacion.EmpresaContratistaId, evaluadas, hoy);
+                    estadosPorContrato[(trabajador, contrato.Id)] = fila.Dto.Estado;
+                    if (evaluadas.Any(e => e.PorNoAptoVigente))
+                        AnotarBloqueoPersonal(trabajador, identidad, contrato, participacion.EmpresaContratistaId, evaluadas);
+                    if (evaluadas.Any(e => e.RevelaSalud && e.Resultado.Estado == EstadoAptitudInbound.NoApto))
+                        faltasDeSalud.Add((trabajador, contrato.Id));
                     if (fila.Dto.Estado == EstadoAptitudInbound.NoApto)
                         bloqueos?.Add((trabajador, participacion.EmpresaContratistaId));
+                    else if (faltasDeSaludAlInicio?.Contains((trabajador, contrato.Id)) == true)
+                        fila = fila with { Dto = fila.Dto with { Estado = EstadoAptitudInbound.NoApto } };
 
-                    // Decisión del 2026-11-17 (P3, punto 4 y ronda 7): con varios contratos en el Centro, el Trabajador toma el estado
-                    // menos favorable de todos. Con el mismo estado gana la fila cuyo estado procede de las evidencias propias de su
-                    // contrato (no de un «No apto» ajeno); si no hay ninguna así, o hay varias, se queda la primera (la más reciente).
+                    // Decisión del 2026-12-26 (sustituye a P3, punto 4, del 2026-11-17): con varios contratos en el Centro basta con
+                    // estar en regla en uno. Cada contrato se valora entero por separado: nunca se suman requisitos de dos. Con el
+                    // mismo estado gana la fila cuyo estado procede de las evidencias propias de su contrato (no de un «No apto»
+                    // ajeno); si no hay ninguna así, o hay varias, se queda la primera (la más reciente).
                     if (!filas.TryGetValue(trabajador, out var previa)
-                        || fila.Dto.Estado > previa.Dto.Estado
+                        || fila.Dto.Estado < previa.Dto.Estado
                         || (fila.Dto.Estado == previa.Dto.Estado && previa.ContratoOrigenAjenoId is not null && fila.ContratoOrigenAjenoId is null))
                         filas[trabajador] = fila;
                     if (!empresasPorTrabajador.TryGetValue(trabajador, out var empresas))
@@ -326,23 +353,38 @@ internal sealed class EvaluadorAptitudInbound(
             }
         }
 
+        // La fila solo cita lo que bloquea a la persona: lo demás que falte en ese contrato no le impide entrar por otro. Entre
+        // varios, el que procede de lo propio de su contrato; si no, el primero (el más reciente).
+        void AnotarBloqueoPersonal(Guid trabajador, IEvidenciaValorable identidad, ContratoAcceso contrato, Guid empresa, List<RequisitoValorado> valorados)
+        {
+            var fila = Resumir(trabajador, identidad, contrato, empresa, valorados.Where(e => e.PorNoAptoVigente).ToList(), hoy);
+            if (!bloqueosPersonales.TryGetValue(trabajador, out var previo)
+                || previo.ContratoOrigenAjenoId is not null && fila.ContratoOrigenAjenoId is null)
+                bloqueosPersonales[trabajador] = fila;
+        }
+
         foreach (var bloqueo in contratosSinIdentidad)
         {
+            // Aunque ese día ya no quede ningún contrato que acredite su identidad, aquí lo que falta son documentos.
+            if (bloqueo.Requisitos.Any(e => e.Resultado.Estado == EstadoAptitudInbound.NoApto))
+                bloqueos?.Add((bloqueo.Trabajador, bloqueo.Empresa));
             if (!masRecientePorTrabajador.TryGetValue(bloqueo.Trabajador, out var acreditada)
                 || acreditada.Identidad.TenantOrigenId != bloqueo.Origen)
                 continue;
 
-            var fila = Resumir(bloqueo.Trabajador, acreditada.Identidad, bloqueo.Contrato, bloqueo.Empresa, bloqueo.Requisitos, hoy);
-            if (fila.Dto.Estado == EstadoAptitudInbound.NoApto)
-                bloqueos?.Add((bloqueo.Trabajador, bloqueo.Empresa));
-            if (fila.Dto.Estado > filas[bloqueo.Trabajador].Dto.Estado)
-                filas[bloqueo.Trabajador] = fila;
+            // Sin una Aceptada propia, este contrato no acredita a nadie: solo puede aportar un bloqueo de la persona.
+            if (bloqueo.Requisitos.Any(e => e.PorNoAptoVigente))
+                AnotarBloqueoPersonal(bloqueo.Trabajador, acreditada.Identidad, bloqueo.Contrato, bloqueo.Empresa, bloqueo.Requisitos);
 
             identidades[(bloqueo.Trabajador, bloqueo.Contrato.Id)] = acreditada.Identidad;
             empresasCitadas[(bloqueo.Trabajador, bloqueo.Contrato.Id)] = bloqueo.Empresa;
             if (!empresasPorTrabajador[bloqueo.Trabajador].Contains(bloqueo.Empresa))
                 empresasPorTrabajador[bloqueo.Trabajador].Add(bloqueo.Empresa);
         }
+
+        foreach (var (trabajador, fila) in bloqueosPersonales)
+            if (filas[trabajador].Dto.Estado != EstadoAptitudInbound.NoApto)
+                filas[trabajador] = fila;
 
         var trabajadores = filas.Select(par =>
         {
@@ -366,6 +408,8 @@ internal sealed class EvaluadorAptitudInbound(
             BloqueosEnPrevision = bloqueos,
             DocumentosPermisos = resultados,
             Reemisiones = reemisiones,
+            EstadosPorContrato = estadosPorContrato,
+            FaltasDeSalud = faltasDeSalud,
         };
     }
 

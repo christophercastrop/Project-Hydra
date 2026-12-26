@@ -293,8 +293,8 @@ public class BuscarTrabajadoresConAccesoTests
     }
 
     /// <summary>
-    /// Dos contratos vigentes en el mismo Centro con identidades y Empresas distintas: el anterior deja fuera al Trabajador, por lo
-    /// suyo o porque su «No apto» ya caducado corta el apto anterior del otro. La búsqueda encuentra por el nombre que la ficha
+    /// Dos contratos vigentes en el mismo Centro con identidades y Empresas distintas: el anterior deja fuera al Trabajador por su
+    /// «No apto» vigente o, si ya caducó, es el único en regla, porque corta el apto anterior del otro. La búsqueda encuentra por el nombre que la ficha
     /// enseña a ese mismo actor, y solo por ese, y cita la Empresa del mismo contrato.
     /// </summary>
     [Theory]
@@ -325,7 +325,7 @@ public class BuscarTrabajadoresConAccesoTests
             .Handle(new ObtenerAptosHoyDelCentroQuery(_centro), CancellationToken.None)).Should().ContainSingle().Subject;
 
         enLaFicha.Nombre.Should().Be(enseñado, "control: es el nombre que da la ficha del Centro");
-        enLaFicha.Estado.Should().Be(EstadoAptitudInbound.NoApto);
+        enLaFicha.Estado.Should().Be(porElCorte ? EstadoAptitudInbound.Apto : EstadoAptitudInbound.NoApto);
         (fila.Nombre, fila.Estado, fila.EmpresaContratista).Should().Be(
             (enLaFicha.Nombre, enLaFicha.Estado, _mediador.EmpresaPorContrato[enLaFicha.ContratoAccesoId]));
         (await Buscar(otro, autorizacion: autorizacion)).Should().BeEquivalentTo(TrabajadoresConAccesoDto.Vacio);
@@ -334,14 +334,14 @@ public class BuscarTrabajadoresConAccesoTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task El_estado_es_el_menos_favorable_de_todos_los_contratos_asignados_del_Centro(bool mismoCentro)
+    public async Task Basta_con_estar_en_regla_en_uno_de_los_contratos_asignados_del_Centro(bool mismoCentro)
     {
         Dar(_pilar, "Pilar Sanjuán Aznar");
         _contratos.SembrarAsignacion(Contrato(mismoCentro ? _centro : Guid.NewGuid()), _tenantContratista, _pilar);
 
         foreach (var autorizacion in new IAutorizacionInbound[] { new AutorizacionInboundQuePermite(), new SoloLectura() })
             (await Buscar("pilar", autorizacion: autorizacion)).Trabajadores.Should().ContainSingle()
-                .Which.Estado.Should().Be(mismoCentro ? EstadoAptitudInbound.NoApto : EstadoAptitudInbound.Apto);
+                .Which.Estado.Should().Be(EstadoAptitudInbound.Apto);
     }
 
     [Fact]

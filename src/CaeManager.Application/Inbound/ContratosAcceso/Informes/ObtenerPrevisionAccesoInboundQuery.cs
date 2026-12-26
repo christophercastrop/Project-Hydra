@@ -158,18 +158,20 @@ public sealed class ObtenerPrevisionAccesoInboundQueryHandler(
             var propios = 0;
             _restantes.RemoveWhere(id =>
             {
-                if (!filas.TryGetValue(id, out var fila)
-                    || empresa.HasValue && !fila.EmpresasContratistaIds!.Contains(empresa.Value))
+                var faltaEnLaEmpresa = empresa is { } origen && bloqueos?.Contains((id, origen)) == true;
+                var conFila = filas.TryGetValue(id, out var fila)
+                    && (empresa is null || fila.EmpresasContratistaIds!.Contains(empresa.Value));
+                if (!conFila && !faltaEnLaEmpresa)
                 {
                     sinVinculo++;
                     if (bajasCentro.Contains(id))
                         impactoVinculo++;
                 }
-                else if (fila.Estado == EstadoAptitudInbound.NoApto)
+                else if (!conFila || fila!.Estado == EstadoAptitudInbound.NoApto)
                 {
                     bloqueados++;
-                    // El peor estado del Centro afecta a todas sus Empresas. Solo se pide actuar a las que lo causan.
-                    if (empresa is { } origen && bloqueos?.Contains((id, origen)) == true)
+                    // Pierde la aptitud cuando deja de tener un contrato en regla. Se pide actuar a las Empresas que ese día no lo tienen.
+                    if (faltaEnLaEmpresa)
                     {
                         propios++;
                         if (bajasCentro.Contains(id))

@@ -29,7 +29,8 @@ namespace CaeManager.Application.Tests.Inbound.ContratosAcceso;
 /// cuentan lo mismo porque los dos usan <c>ValoradorRequisitoInbound</c>, que resuelve los requisitos por capas (B-15a y B-15b:
 /// Actividades y riesgos Validados del contrato, país de la Empresa contratista y ajustes «Modificar» e «Incluir»). Cada caso
 /// monta un escenario y comprueba, con los mismos datos, el estado del Trabajador, el recuento del informe y que el Trabajador es
-/// Apto (o en tolerancia) si y solo si el informe no cuenta nada que no esté al día. Precondición: el Trabajador tiene la
+/// Apto (o en tolerancia) si y solo si el informe no cuenta nada que no esté al día. Vale para un solo contrato: con varios
+/// basta uno en regla para entrar y el informe sigue contando lo que falta en los demás. Precondición: el Trabajador tiene la
 /// Asignación individual confirmada y vigente (la siembra <c>Dar</c>). Sin ella la aptitud no da fila y el informe, que
 /// valora requisitos y no asignaciones, puede contarlo al día: ese caso queda fuera de esta propiedad.
 /// Los datos son ficticios.
@@ -486,12 +487,39 @@ public class AptitudEInformeCumplimientoCoincidenTests
         return ComprobarQueCoinciden(esperado, porQue, new RecuentoCumplimientoInbound(0, 0, alDia ? 1 : 0, alDia ? 0 : 1));
     }
 
+    [Fact]
+    public async Task Entrar_por_un_contrato_en_regla_no_oculta_en_el_informe_lo_que_falta_en_otro()
+    {
+        Dar(_formacion, new DateOnly(2026, 6, 1));
+        var otro = ContratoAcceso.Crear(_cliente, _centro.Id, _contrato.EmpresaContratistaId, new DateOnly(2026, 2, 1), null, null);
+        otro.VincularTenantContratista(_tenantContratista);
+        _contratos.ListaContratos.Add(otro);
+        Dar(_formacion, new DateOnly(2025, 6, 1), contrato: otro);
+
+        var (evaluacion, informe) = await EvaluarYInformar();
+
+        evaluacion.Trabajadores.Should().ContainSingle().Which.Dto.Estado.Should().Be(EstadoAptitudInbound.Apto);
+        informe.Total.RequisitosTrabajadorNoAlDia.Should().Be(1);
+    }
+
     /// <summary>
     /// Con los mismos datos, el estado del Trabajador en la aptitud es el esperado, el informe da el recuento esperado y los dos
     /// coinciden: el Trabajador es No apto si y solo si el informe cuenta algún requisito, suyo o de su Empresa, no al día.
     /// Devuelve la fila del Trabajador en la aptitud.
     /// </summary>
     private async Task<AptoHoyDto> ComprobarQueCoinciden(EstadoAptitudInbound esperado, string porQue, RecuentoCumplimientoInbound recuento)
+    {
+        var (evaluacion, informe) = await EvaluarYInformar();
+        var fila = evaluacion.Trabajadores.Should().ContainSingle().Subject.Dto;
+        var estado = fila.Estado;
+        estado.Should().Be(esperado, porQue);
+        informe.Total.Should().Be(recuento, "el informe cuenta los requisitos igual que la aptitud los valora");
+        (informe.Total.RequisitosEmpresaNoAlDia + informe.Total.RequisitosTrabajadorNoAlDia > 0)
+            .Should().Be(estado == EstadoAptitudInbound.NoApto, "No apto en la aptitud si y solo si algo no está al día en el informe");
+        return fila;
+    }
+
+    private async Task<(EvaluacionAptitudCentro Evaluacion, InformeCumplimientoInboundDto Informe)> EvaluarYInformar()
     {
         using var reloj = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojFijo(Ahora));
         var evidencias = new EvidenciasQueryContextFalso(_evidencias);
@@ -503,14 +531,7 @@ public class AptitudEInformeCumplimientoCoincidenTests
                 new CaeManager.Application.Common.InvalidadorAlcanceInerte())
             .Handle(new ObtenerInformeCumplimientoInboundQuery(), CancellationToken.None)
             ?? throw new InvalidOperationException("Con línea Inbound vigente se esperaba un informe.");
-
-        var fila = evaluacion.Trabajadores.Should().ContainSingle().Subject.Dto;
-        var estado = fila.Estado;
-        estado.Should().Be(esperado, porQue);
-        informe.Total.Should().Be(recuento, "el informe cuenta los requisitos igual que la aptitud los valora");
-        (informe.Total.RequisitosEmpresaNoAlDia + informe.Total.RequisitosTrabajadorNoAlDia > 0)
-            .Should().Be(estado == EstadoAptitudInbound.NoApto, "No apto en la aptitud si y solo si algo no está al día en el informe");
-        return fila;
+        return (evaluacion, informe);
     }
 
     private TipoDocumento Tipo(
@@ -540,11 +561,13 @@ public class AptitudEInformeCumplimientoCoincidenTests
             _contrato.Id, requisito, sujeto, "No subirá a la plataforma elevadora", "Ana Ruiz", "Directora de PRL", Guid.NewGuid(),
             _usuario, new DateOnly(2026, 11, 1), null, new DateOnly(2026, 11, 1)));
 
-    private void Dar(TipoDocumento tipo, DateOnly emision, ConclusionAptitud? conclusion = null, DateTime? subida = null)
+    private void Dar(TipoDocumento tipo, DateOnly emision, ConclusionAptitud? conclusion = null, DateTime? subida = null,
+        ContratoAcceso? contrato = null)
     {
-        _contratos.SembrarAsignacion(_contrato, _tenantContratista, _pilar);
+        contrato ??= _contrato;
+        _contratos.SembrarAsignacion(contrato, _tenantContratista, _pilar);
         _evidencias.Add(EvidenciaInbound.Registrar(
-            new EvidenciaInbound.Procedencia(_contrato.Id, _tenantContratista, Guid.NewGuid(), Guid.NewGuid()),
+            new EvidenciaInbound.Procedencia(contrato.Id, _tenantContratista, Guid.NewGuid(), Guid.NewGuid()),
             tipo.Id, new EvidenciaInbound.Sujeto(_pilar, "Pilar Sanjuán Aznar", "12345678Z"),
             emision, null, soloConclusionAptitud: conclusion is not null, conclusion,
             new EvidenciaInbound.ArchivoCopiado($"{Guid.NewGuid():N}/copia.pdf", new string('a', 64)),

@@ -69,7 +69,7 @@ public enum SujetoDelRequisitoInbound
 /// </param>
 /// <param name="EmpresasContratistaIds">
 /// Todas las Empresas contratistas de las participaciones vigentes por las que el Trabajador cuenta en el Centro, la de <paramref name="EmpresaContratistaId"/>
-/// incluida: el Trabajador sale en una sola fila, con el estado menos favorable, y el filtro por Empresa contratista lo encuentra
+/// incluida: el Trabajador sale en una sola fila, con el mejor estado de sus contratos, y el filtro por Empresa contratista lo encuentra
 /// por cualquiera de ellas. Solo ids de Empresa, que la proyección restringida ya muestra.
 /// </param>
 /// <remarks>
@@ -130,8 +130,7 @@ public record ObtenerAptosHoyDelCentroQuery(Guid CentroId) : IRequest<IReadOnlyL
 /// otra participación del mismo contrato siga activa, y un contrato sin ninguna participación vigente y vinculada no cuenta.
 /// La Empresa contratista de la fila es la de esa participación. Cada Trabajador requiere una asignación individual confirmada
 /// y vigente del mismo Tenant TEC, contrato y Centro y una evidencia Aceptada propia para acreditar su identidad.
-/// Si en otro contrato del Centro donde está asignado solo tiene rechazadas, o no tiene ninguna, sus requisitos bloqueantes siguen
-/// contando. Por cada requisito activo que bloquea
+/// Un contrato del Centro donde está asignado y no tiene ninguna Aceptada no lo acredita ni lo bloquea, salvo por un «No apto». Por cada requisito activo que bloquea
 /// con los valores de ese contrato (resueltos por <see cref="ResolucionRequisitosPorCapas"/>, B-15: las capas que alcanzan a
 /// ese contrato, que son la plantilla del Centro, las exigencias de su Cliente empresarial (nunca las de otro Cliente empresarial con contrato en el mismo Centro, CA-1), las plantillas de sus Actividades y
 /// las de sus riesgos Validados; en la Empresa contratista, <c>SePideA</c> con el país del contrato, y sin país se pide todo; los
@@ -179,8 +178,9 @@ public record ObtenerAptosHoyDelCentroQuery(Guid CentroId) : IRequest<IReadOnlyL
 /// condición (si no, un apto anterior a ese «No apto» revivía en otro contrato). De los contratos que no cuentan no sale ninguna fila ni ninguna acreditación positiva, y el
 /// Trabajador sin evidencia Aceptada en un contrato que cuenta sigue sin aparecer (hueco 1). Un «No apto» de un contrato que la
 /// Asignación de Cartera del actor no deja ver no se lee (no se cambia la autorización). (8) Cada evidencia es de un
-/// contrato: un Trabajador en dos contratos se evalúa en cada uno y sale una sola vez, con el estado menos favorable de todos
-/// ellos (decisión del 2026-11-17, P3 punto 4); la fila lleva en <see cref="AptoHoyDto.EmpresasContratistaIds"/> todas sus
+/// contrato: un Trabajador en dos contratos se evalúa en cada uno y sale una sola vez, con el mejor de sus
+/// estados: basta con estar en regla en uno, sin sumar requisitos de varios (decisión del 2026-12-26, que sustituye a la del 2026-11-17, P3 punto 4). Un «No apto»
+/// vigente en cualquiera que lo pida y una credencial por reemitir siguen bloqueando: son de la persona, no del contrato. La fila lleva en <see cref="AptoHoyDto.EmpresasContratistaIds"/> todas sus
 /// Empresas (solo las de las participaciones vigentes de los contratos que cuentan). Cita, además, el contrato y la Empresa contratista de donde sale el
 /// estado, con dos propiedades a la vez: (a) con el mismo estado en varios contratos gana la fila cuyo estado procede de las
 /// evidencias propias de su contrato (y no de un «No apto» ajeno) y, si no hay ninguna así o hay varias, la del contrato más
@@ -263,7 +263,7 @@ public class ObtenerAptosHoyDelCentroQueryHandler(
     /// La proyección para quien no tiene <see cref="CapacidadInbound.ValidarInbound"/>: nombre, DNI parcial, Empresa contratista
     /// y apto o no apto. Sin tipo de contrato, requisito, sujeto, causa ni fecha; «en tolerancia» cuenta como apto (Q-10). La fila
     /// cita el contrato, la Empresa contratista y la identidad (nombre y documento) del contrato más reciente que cuenta, no los del
-    /// estado menos favorable: citar estos delataría en qué contrato está el «en tolerancia» o el motivo (decisión del 2026-11-17,
+    /// contrato que da el estado: citar estos delataría en qué contrato está el «en tolerancia» o el motivo (decisión del 2026-11-17,
     /// P3, puntos 5 y revisión de la ronda 6).
     /// </summary>
     private static AptoHoyDto Restringida(AptoHoyDto fila, ContratoAcceso masReciente, Guid empresaId, IEvidenciaValorable identidad) => fila with

@@ -2188,10 +2188,10 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
         (await control.RegistrosAcceso.CountAsync()).Should().Be(cambio == "sin cambios" ? 1 : 0);
     }
 
-    // Decisión del 2026-11-17 (P3, punto 4), con la lectura de asignaciones de verdad: la portería, la lista y el recuento toman el
-    // estado menos favorable de los contratos del Centro con asignación confirmada, y un contrato suspendido no cuenta.
+    // Decisión del 2026-12-26, con la lectura de asignaciones de verdad: en la portería, la lista y el recuento basta con estar en
+    // regla en uno de los contratos del Centro con asignación confirmada; lo de un contrato suspendido no acredita otro.
     [Fact]
-    public async Task La_entrada_la_lista_y_el_recuento_cuentan_todos_los_contratos_confirmados_del_Centro()
+    public async Task La_entrada_la_lista_y_el_recuento_se_dan_por_el_contrato_en_regla_del_Centro()
     {
         var (_, portero, credencial) = await PrepararEntradaAutorizadaAsync();
         var segundo = ContratoAcceso.Crear(_cliente, _contrato.CentroId, _contrato.EmpresaContratistaId, _hoy.AddDays(-5), null, null);
@@ -2210,21 +2210,21 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
 
         await ComprobarAsync(EstadoAptitudInbound.Apto, "la asignación al segundo contrato está sin confirmar");
         await ConfirmacionAsignacionesDePrueba.ConfirmarPendientesAsync(_cadena, _contratista.Id);
-        await ComprobarAsync(EstadoAptitudInbound.NoApto, "en el segundo contrato falta lo que pide el Centro");
+        await ComprobarAsync(EstadoAptitudInbound.Apto, "en el segundo falta lo que pide el Centro, pero basta con el primero");
         await using (var gestion = Contexto(_lector.Id, _usuarioLector))
         {
-            (await gestion.ContratosAcceso.SingleAsync(c => c.Id == segundo.Id)).Suspender();
+            (await gestion.ContratosAcceso.SingleAsync(c => c.Id == _contrato.Id)).Suspender();
             await gestion.SaveChangesAsync();
         }
-        await ComprobarAsync(EstadoAptitudInbound.Apto, "un contrato suspendido no cuenta");
+        await ComprobarAsync(null, "el que estaba en regla está suspendido y en el segundo no hay nada");
 
-        async Task ComprobarAsync(EstadoAptitudInbound esperado, string porQue)
+        async Task ComprobarAsync(EstadoAptitudInbound? esperado, string porQue)
         {
             var autorizado = esperado == EstadoAptitudInbound.Apto;
             await using var gestion = Contexto(_lector.Id, _usuarioLector);
-            var fila = (await new ObtenerAptosHoyDelCentroQueryHandler(gestion, gestion, gestion, gestion, Alcance(),
-                new AutorizacionInboundQuePermite()).Handle(new(_contrato.CentroId), default)).Should().ContainSingle().Subject;
-            (fila.TrabajadorId, fila.Estado).Should().Be((_ana, esperado), porQue);
+            var filas = await new ObtenerAptosHoyDelCentroQueryHandler(gestion, gestion, gestion, gestion, Alcance(),
+                new AutorizacionInboundQuePermite()).Handle(new(_contrato.CentroId), default);
+            filas.Select(f => (f.TrabajadorId, f.Estado)).Should().Equal(esperado is { } estado ? [(_ana, estado)] : [], porQue);
 
             var tenant = new TenantActualAmbiental { TenantId = _lector.Id };
             using var servicios = new ServiceCollection()
