@@ -205,7 +205,7 @@ public class IngestaDeVariosCorreosTests : HiloReasignadoEnOtroCircuito, IDetecc
     public async Task Un_correo_que_ya_entro_por_otra_conexion_del_mismo_buzon_no_se_repite(string? identidad, string direccion)
     {
         await SembrarBuzonAsync();
-        await SembrarConexionConCorreoAsync(identidad, direccion, "msg-1");
+        var anteriorId = await SembrarConexionConCorreoAsync(identidad, direccion, "msg-1");
         Graph.Entrega(Correo("msg-1", "hilo-1"), Correo("msg-2", "hilo-2"));
 
         var ingesta = await IngerirAsync();
@@ -215,8 +215,9 @@ public class IngestaDeVariosCorreosTests : HiloReasignadoEnOtroCircuito, IDetecc
         await using var lectura = CrearContexto(_tenant);
         (await HilosAsync(lectura)).Select(Correos).Should().Equal("msg-2");
         (await lectura.EventosWebhook.SingleAsync()).Estado.Should().Be(EstadoEventoWebhook.Completado);
-        (await new ConversacionRepository(lectura).ObtenerMensajesExternosExistentesAsync(_buzonId, ["msg-1", "msg-2", "msg-3"]))
-            .Should().BeEquivalentTo("msg-1", "msg-2");
+        foreach (var conexionId in new[] { _buzonId, anteriorId })
+            (await new ConversacionRepository(lectura).ObtenerMensajesExternosExistentesAsync(conexionId, ["msg-1", "msg-2", "msg-3"]))
+                .Should().BeEquivalentTo("msg-1", "msg-2");
     }
 
     /// <summary>Con dos identidades distintas son dos buzones, aunque uno haya tenido la dirección del otro.</summary>
@@ -234,7 +235,7 @@ public class IngestaDeVariosCorreosTests : HiloReasignadoEnOtroCircuito, IDetecc
         (await repositorio.ObtenerMensajesExternosExistentesAsync(_buzonId, ["msg-1"])).Should().BeEmpty();
     }
 
-    private async Task SembrarConexionConCorreoAsync(string? identidad, string direccion, string mensajeExternoId)
+    private async Task<Guid> SembrarConexionConCorreoAsync(string? identidad, string direccion, string mensajeExternoId)
     {
         await using var siembra = CrearContexto(_tenant);
         var conexion = new ConexionIntegracion(direccion, "Conexión anterior");
@@ -245,6 +246,7 @@ public class IngestaDeVariosCorreosTests : HiloReasignadoEnOtroCircuito, IDetecc
         hilo.AgregarMensaje(DireccionMensaje.Entrante, CanalConversacion.Correo, "contacto@ejemplo.es", "Hola", Fecha, mensajeExternoId);
         siembra.AddRange(conexion, hilo);
         await siembra.SaveChangesAsync();
+        return conexion.Id;
     }
 
     private static MensajeGraphDto Correo(string id, string hilo, int minutos = 0, string cuerpo = "Hola") => new(

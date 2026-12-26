@@ -133,7 +133,7 @@ public interface IConversacionRepository
     /// <summary>
     /// Para los statuses[] de WhatsApp (delivered/read/failed): localiza el
     /// mensaje saliente por su wamid, acotado a <paramref name="conexionIntegracionId"/>
-    /// — mismo motivo de aislamiento por conexión que <see cref="ExisteMensajeExternoAsync"/>.
+    /// — el wamid es de la línea que lo emitió (ver <see cref="ExisteMensajeExternoAsync"/>).
     /// </summary>
     Task<Mensaje?> ObtenerMensajePorExternoIdAsync(Guid conexionIntegracionId, string mensajeExternoId, CancellationToken cancellationToken = default);
 
