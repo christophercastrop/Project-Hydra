@@ -23,21 +23,57 @@ public class IdentidadParaUnaDecisionTests
     [Fact]
     public void Solo_la_nombran_quien_la_define_quien_la_registra_y_quien_resuelve_el_usuario()
     {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir is not null && !Directory.Exists(Path.Combine(dir.FullName, "src")))
-            dir = dir.Parent;
-        dir.Should().NotBeNull("control: el escaneo encuentra src");
-
-        var ficheros = Directory.EnumerateFiles(Path.Combine(dir!.FullName, "src"), "*", SearchOption.AllDirectories)
-            .Where(f => Path.GetExtension(f) is ".cs" or ".razor"
-                        && !f.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}")
-                        && !f.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}"))
+        var ficheros = Fuentes("src")
             .Where(f => Nombre.IsMatch(Comentario.Replace(File.ReadAllText(f), string.Empty)))
             .Select(f => Path.GetFileName(f))
             .ToList();
 
         ficheros.Order(StringComparer.Ordinal).Should().Equal(
-            "CurrentUserService.cs", "IdentidadParaUnaDecision.cs", "InfrastructureServiceCollectionExtensions.cs");
+            "AplicacionDecisionesInboundHostedService.cs", "CurrentUserService.cs", "IdentidadParaUnaDecision.cs", "InfrastructureServiceCollectionExtensions.cs");
+    }
+
+    /// <summary>
+    /// Dentro de su ámbito la identidad sirve para cualquier comando: el límite lo pone quien la abre. La abre una vez, no
+    /// sigue si no se concede, y envía un solo comando, el de la decisión guardada y nada más.
+    /// </summary>
+    [Fact]
+    public void Quien_la_abre_envia_un_solo_comando_y_solo_si_se_concede()
+    {
+        var fuente = Regex.Replace(Comentario.Replace(File.ReadAllText(
+            Fuentes("src").Single(f => Path.GetFileName(f) == "AplicacionDecisionesInboundHostedService.cs")), string.Empty), @"\s+", " ");
+
+        Regex.Count(fuente, @"\bAperturaIdentidadParaUnaDecision\b").Should().Be(1);
+        Regex.Count(fuente, @"\b(?:ISender|IMediator|IPublisher|IRequestHandler)\b").Should().Be(1);
+        Regex.Count(fuente, @"\.\s?(?:Send|Publish|Handle)\s?\(").Should().Be(1);
+        fuente.Should().MatchRegex(
+            @"await using var ambito = ambitoFactory\.CreateAsyncScope\(\); "
+            + @"if \(!await ambito\.ServiceProvider\.GetRequiredService<AperturaIdentidadParaUnaDecision>\(\)\.AbrirAsync\(autorId, ct\)\) "
+            + @"\{ [^{}]*return; \} "
+            + @"var resultado = await ambito\.ServiceProvider\.GetRequiredService<ISender>\(\) ?"
+            + @"\.Send\(new MaterializarVeredictosInboundCommand\(decisionId\) \{ SoloElPedido = true \}, ct\);");
+    }
+
+    /// <summary>Un ámbito hijo creado dentro del comando perdería al autor y conservaría su Tenant.</summary>
+    [Fact]
+    public void Ningun_comando_de_Application_crea_ambitos_de_servicios() =>
+        Fuentes(Path.Combine("src", "CaeManager.Application"))
+            .Where(f => Regex.IsMatch(Comentario.Replace(File.ReadAllText(f), string.Empty), @"\b(?:IServiceScopeFactory|CreateAsyncScope|CreateScope)\b"))
+            .Should().BeEmpty();
+
+    private static List<string> Fuentes(string carpeta)
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !Directory.Exists(Path.Combine(dir.FullName, "src")))
+            dir = dir.Parent;
+        dir.Should().NotBeNull("control: el escaneo encuentra src");
+
+        var ficheros = Directory.EnumerateFiles(Path.Combine(dir!.FullName, carpeta), "*", SearchOption.AllDirectories)
+            .Where(f => Path.GetExtension(f) is ".cs" or ".razor"
+                        && !f.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}")
+                        && !f.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}"))
+            .ToList();
+        ficheros.Should().NotBeEmpty("control: el escaneo encuentra las fuentes");
+        return ficheros;
     }
 
     [Fact]
