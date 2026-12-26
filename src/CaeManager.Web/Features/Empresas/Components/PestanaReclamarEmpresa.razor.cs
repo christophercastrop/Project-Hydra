@@ -198,8 +198,8 @@ public partial class PestanaReclamarEmpresa
             foreach (var documento in lote.Documentos)
             {
                 // Lo vigente no se reclama (la nota al pie lo dice): ni se lista ni cuenta, para que lo que se ve no contradiga los recuentos.
-                // La misma regla que la reclamación por acceso: un «Sin confirmar» con el plazo de un Centro sigue pendiente.
-                if (!DocumentoReclamablePorAcceso.SeReclama(documento))
+                // Solo lo vigente queda fuera, como en la reclamación por acceso: un «Sin confirmar» con el plazo de un Centro sigue pendiente.
+                if (documento.Estado == EstadoDocumento.Vigente)
                     continue;
 
                 var categoria = documento.Estado switch
