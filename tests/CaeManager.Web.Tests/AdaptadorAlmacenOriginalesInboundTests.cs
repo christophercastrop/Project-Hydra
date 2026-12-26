@@ -185,10 +185,55 @@ public sealed class AdaptadorAlmacenOriginalesInboundTests : IDisposable
     {
         var delLector = await Disco(_lector).GuardarAsync(new MemoryStream("del lector"u8.ToArray()), "x.pdf");
         var referencia = $"{_contratista:N}/{_lector:N}\\{Path.GetFileName(delLector)}";
+        Directory.CreateDirectory(Path.Combine(_ruta, _contratista.ToString("N"))); // la carpeta está; lo que falta es el archivo
         OriginalesInbound.EsDelTenant(referencia, _contratista).Should().BeTrue("es la deuda conocida, sin cambio aquí");
 
         await FluentActions.Awaiting(() => new AdaptadorAlmacenOriginalesInbound(new CaeManager.Infrastructure.FileStorage.LecturaDeDiscoDelTenantPropietario(Disco(_lector))).AbrirOriginalAsync(Apertura(_contratista, referencia)))
             .Should().ThrowAsync<FileNotFoundException>("el archivo del lector no está en la carpeta de la contratista");
+    }
+
+    /// <summary>
+    /// Que falte el archivo es definitivo para quien aplica un veredicto; que falte la carpeta o el permiso es del almacén y puede
+    /// ser pasajero. Los tres casos salen de la apertura real, y al volver la carpeta o el permiso el original se abre.
+    /// </summary>
+    [Fact]
+    public async Task Solo_el_archivo_que_falta_responde_no_existe_y_sin_su_carpeta_el_fallo_es_del_almacen()
+    {
+        var referencia = await Disco(_contratista).GuardarAsync(new MemoryStream("original"u8.ToArray()), "x.pdf");
+        var carpeta = Path.Combine(_ruta, _contratista.ToString("N"));
+        var aparte = carpeta + "-aparte";
+        var adaptador = new AdaptadorAlmacenOriginalesInbound(new LecturaDeDiscoDelTenantPropietario(Disco(_lector)));
+        var abrir = () => adaptador.AbrirOriginalAsync(Apertura(_contratista, referencia));
+
+        Directory.Move(carpeta, aparte);
+        await abrir.Should().ThrowAsync<DirectoryNotFoundException>("sin la carpeta no se sabe si el archivo existe");
+        Directory.Move(aparte, carpeta);
+        (await LeerAsync(await abrir())).Should().Equal("original"u8.ToArray());
+
+        File.Delete(Path.Combine(_ruta, referencia));
+        (await abrir.Should().ThrowAsync<FileNotFoundException>()).Which.Message.Should().NotContain(_ruta);
+    }
+
+    [Integraciones.FactSiElSistemaDeFicherosHonraLosModos]
+    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+    public async Task Sin_permiso_el_fallo_es_del_almacen_y_al_devolverlo_el_original_se_abre()
+    {
+        var referencia = await Disco(_contratista).GuardarAsync(new MemoryStream("original"u8.ToArray()), "x.pdf");
+        var carpeta = Path.Combine(_ruta, _contratista.ToString("N"));
+        var modo = File.GetUnixFileMode(carpeta);
+        var adaptador = new AdaptadorAlmacenOriginalesInbound(new LecturaDeDiscoDelTenantPropietario(Disco(_lector)));
+        var abrir = () => adaptador.AbrirOriginalAsync(Apertura(_contratista, referencia));
+
+        File.SetUnixFileMode(carpeta, UnixFileMode.None);
+        try
+        {
+            await abrir.Should().ThrowAsync<UnauthorizedAccessException>();
+        }
+        finally
+        {
+            File.SetUnixFileMode(carpeta, modo);
+        }
+        (await LeerAsync(await abrir())).Should().Equal("original"u8.ToArray());
     }
 
     [Fact]

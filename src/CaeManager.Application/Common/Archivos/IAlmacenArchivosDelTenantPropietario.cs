@@ -27,6 +27,8 @@ public interface IAlmacenArchivosDelTenantPropietario
     /// El Tenant está vacío, la clave no es de su carpeta (<see cref="ClavesDeAlmacen.EsDeLaCarpetaDelTenant"/>) o el
     /// archivo no existe: el mismo «no existe» que <see cref="IFileStorageService.AbrirAsync"/> para otro Tenant.
     /// </exception>
+    /// <exception cref="DirectoryNotFoundException">No está la carpeta del Tenant: es del almacén, no del archivo.</exception>
+    /// <exception cref="UnauthorizedAccessException">El proceso no tiene permiso para leerlo: es del almacén, no del archivo.</exception>
     /// <exception cref="PresupuestoMemoriaAgotadoException">Sin hueco en el presupuesto de memoria: transitorio.</exception>
     Task<Stream> AbrirDelTenantPropietarioAsync(
         string identificador, Guid tenantPropietarioId, CancellationToken cancellationToken = default, long? maximoBytes = null);

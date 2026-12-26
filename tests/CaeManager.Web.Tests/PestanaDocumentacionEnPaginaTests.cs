@@ -5,6 +5,7 @@ using CaeManager.Domain.Documentos;
 using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Components.Workspace;
 using CaeManager.Web.Features.Documentos;
+using CaeManager.Web.Features.Documentos.Components;
 using FluentAssertions;
 using MediatR;
 using Microsoft.Extensions.DependencyInjection;
@@ -49,12 +50,46 @@ public class PestanaDocumentacionEnPaginaTests : BunitContext
 
     private sealed class MediatorFalso(IReadOnlyList<DocumentoListaDto> documentos) : IMediator
     {
-        public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default) =>
-            Task.FromResult((TResponse)(object)(request switch
+        public ListaSegura<ObtenerDocumentosQuery> Consultas { get; } = [];
+
+        private ResultadoPaginado<DocumentoListaDto> Consultar(ObtenerDocumentosQuery consulta)
+        {
+            Consultas.Add(consulta);
+            var encontrados = documentos.Where(d => consulta.Busqueda is null ||
+                d.TipoDocumentoNombre.Contains(consulta.Busqueda, StringComparison.OrdinalIgnoreCase)).ToList();
+            var filtrados = encontrados.Where(d => consulta.Estados is not { Count: > 0 } ||
+                consulta.Estados.Contains(d.Estado)).ToList();
+            return new ResultadoPaginado<DocumentoListaDto>(
+                filtrados.Skip((consulta.Pagina - 1) * consulta.TamanoPagina).Take(consulta.TamanoPagina).ToList(),
+                filtrados.Count, consulta.Pagina, consulta.TamanoPagina)
             {
-                ObtenerDocumentosQuery => new ResultadoPaginado<DocumentoListaDto>(documentos, documentos.Count, 1, 50),
-                _ => throw new NotSupportedException($"Consulta no prevista en este test: {request.GetType().Name}.")
-            }));
+                RecuentosPorEstado = consulta.ConRecuentosPorEstado
+                    ? encontrados.GroupBy(d => d.Estado).ToDictionary(g => g.Key.ToString(), g => g.Count())
+                    : null
+            };
+        }
+
+        /// <summary>Retiene la respuesta de la siguiente consulta, ya calculada, hasta que el test la suelte.</summary>
+        public TaskCompletionSource? RetenerSiguiente { get; set; }
+
+        public bool FallaLaSiguiente { get; set; }
+
+        public async Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
+        {
+            if (request is not ObtenerDocumentosQuery consulta)
+                throw new NotSupportedException($"Consulta no prevista en este test: {request.GetType().Name}.");
+            var respuesta = Consultar(consulta);
+            if (FallaLaSiguiente)
+            {
+                FallaLaSiguiente = false;
+                throw new InvalidOperationException("Lectura no disponible.");
+            }
+            var retenida = RetenerSiguiente;
+            RetenerSiguiente = null;
+            if (retenida is not null)
+                await retenida.Task;
+            return (TResponse)(object)respuesta;
+        }
 
         public Task Send<TRequest>(TRequest request, CancellationToken cancellationToken = default) where TRequest : IRequest => Task.CompletedTask;
         public Task<object?> Send(object request, CancellationToken cancellationToken = default) => Task.FromResult<object?>(null);
@@ -87,9 +122,135 @@ public class PestanaDocumentacionEnPaginaTests : BunitContext
         return cut;
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task La_ficha_y_el_panel_cargan_los_documentos_por_severidad_hasta_completar_el_total(bool enPagina)
+    {
+        this.ConRolDeEscritura();
+        var documentos = Enumerable.Range(1, 63).Select(i => new DocumentoListaDto(
+            Guid.NewGuid(), AmbitoAplicacion.Empresa, "Empresa de prueba", i == 63 ? "Último certificado" : $"Tipo {i}",
+            new(2025, 1, 1), i <= 50 ? new DateOnly(2027, 1, 1) : null,
+            i <= 50 ? EstadoDocumento.Vigente : EstadoDocumento.SinCaducidad, null, [])).ToList();
+        var mediador = new MediatorFalso(documentos);
+        Services.AddSingleton<IMediator>(mediador);
+        Services.AddScoped<ToastService>();
+        Services.AddScoped<ContextWorkspaceService>();
+        Services.AddLocalization();
+        var propietario = Guid.NewGuid();
+        var cut = Render<PestanaDocumentacion>(p => p.Add(x => x.Ambito, AmbitoAplicacion.Empresa)
+            .Add(x => x.PropietarioId, propietario).Add(x => x.EnPagina, enPagina).Add(x => x.ConFiltros, enPagina));
+
+        var lista = enPagina ? "li.fila-relacion" : ".workspace-lista-entidades li";
+        cut.FindAll(lista).Should().HaveCount(50);
+        cut.Find(".documentacion-paginacion [role=status]").TextContent.Should().Contain("50 de 63");
+        if (enPagina)
+            cut.FindAll(".documentacion-chip").Select(c => c.TextContent.Trim())
+                .Should().Equal("Todos · 63", "Vigente · 50", "Sin caducidad · 13");
+        await cut.FindAll(".documentacion-paginacion button").Single(b => b.TextContent.Trim() == "Cargar más documentos")
+            .ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
+
+        cut.FindAll(lista).Should().HaveCount(63);
+        cut.FindAll(".documentacion-paginacion button").Should().BeEmpty();
+        mediador.Consultas.Select(c => c.Pagina).Should().Equal(1, 2);
+        mediador.Consultas.Should().OnlyContain(c => c.PropietarioId == propietario && c.Ambito == AmbitoAplicacion.Empresa
+            && c.OrdenarPor == ObtenerDocumentosQuery.OrdenPorSeveridad && c.ConRecuentosPorEstado == enPagina && c.BuscarSoloPorTipo);
+        if (!enPagina) return;
+
+        await cut.FindAll(".documentacion-chip").Last().ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
+        mediador.Consultas.Last().Pagina.Should().Be(1);
+        mediador.Consultas.Last().Estados.Should().Equal(EstadoDocumento.SinCaducidad);
+        cut.FindAll(lista).Should().HaveCount(13);
+        cut.FindAll(".documentacion-chip").First().TextContent.Should().Contain("63");
+        await cut.Find(".buscador-lista input").InputAsync("certificado");
+        mediador.Consultas.Last().Busqueda.Should().Be("certificado");
+        cut.FindAll(lista).Should().ContainSingle().Which.TextContent.Should().Contain("Último certificado");
+        cut.FindAll(".documentacion-chip").First().TextContent.Trim().Should().Be("Todos · 1");
+    }
+
+    private (IRenderedComponent<PestanaDocumentacion> Cut, MediatorFalso Mediador, List<DocumentoListaDto> Documentos) RenderizarEmpresaCon63Documentos()
+    {
+        this.ConRolDeEscritura();
+        var documentos = Enumerable.Range(1, 63).Select(i => new DocumentoListaDto(
+            Guid.NewGuid(), AmbitoAplicacion.Empresa, "Empresa de prueba", $"Tipo {i}",
+            new(2025, 1, 1), i <= 50 ? new DateOnly(2027, 1, 1) : null,
+            i <= 50 ? EstadoDocumento.Vigente : EstadoDocumento.SinCaducidad, null, [])).ToList();
+        var mediador = new MediatorFalso(documentos);
+        Services.AddSingleton<IMediator>(mediador);
+        Services.AddScoped<ToastService>();
+        Services.AddScoped<ContextWorkspaceService>();
+        Services.AddLocalization();
+        var cut = Render<PestanaDocumentacion>(p => p.Add(x => x.Ambito, AmbitoAplicacion.Empresa)
+            .Add(x => x.PropietarioId, Guid.NewGuid()).Add(x => x.EnPagina, true).Add(x => x.ConFiltros, true));
+        return (cut, mediador, documentos);
+    }
+
+    [Fact]
+    public async Task Si_la_lista_cambia_entre_paginas_se_vuelve_a_leer_desde_el_principio()
+    {
+        var (cut, mediador, documentos) = RenderizarEmpresaCon63Documentos();
+        documentos.RemoveAt(0);
+
+        await cut.Find(".documentacion-paginacion button").ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
+
+        mediador.Consultas.Select(c => c.Pagina).Should().Equal(1, 2, 1);
+        cut.Find(".documentacion-paginacion [role=status]").TextContent.Should().Contain("50 de 62");
+        cut.FindAll("li.fila-relacion .fila-relacion-nombre").Select(n => n.TextContent.Trim())
+            .Should().Equal(Enumerable.Range(2, 50).Select(i => $"Tipo {i}"));
+    }
+
+    [Fact]
+    public async Task Si_falla_la_pagina_siguiente_se_conserva_lo_cargado_y_se_puede_repetir()
+    {
+        var (cut, mediador, _) = RenderizarEmpresaCon63Documentos();
+        mediador.FallaLaSiguiente = true;
+
+        await cut.Find(".documentacion-paginacion button").ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
+
+        cut.FindAll("li.fila-relacion").Should().HaveCount(50);
+        cut.Find(".documentacion-paginacion [role=alert]").TextContent.Should().Be("No se han podido cargar más documentos. Vuelve a intentarlo.");
+        await cut.Find(".documentacion-paginacion button").ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
+        cut.FindAll("li.fila-relacion").Should().HaveCount(63);
+        cut.FindAll(".documentacion-paginacion [role=alert]").Should().BeEmpty();
+        mediador.Consultas.Select(c => c.Pagina).Should().Equal(1, 2, 2);
+    }
+
+    [Fact]
+    public async Task Una_respuesta_que_llega_tarde_no_sustituye_la_del_ultimo_filtro()
+    {
+        var (cut, mediador, _) = RenderizarEmpresaCon63Documentos();
+        var retenida = new TaskCompletionSource();
+        mediador.RetenerSiguiente = retenida;
+
+        var primera = cut.FindAll(".documentacion-chip")[1].ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
+        await cut.FindAll(".documentacion-chip")[2].ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
+        retenida.SetResult();
+        await primera;
+
+        cut.FindAll("li.fila-relacion").Should().HaveCount(13);
+        cut.FindAll(".documentacion-chip")[2].GetAttribute("aria-pressed").Should().Be("true");
+    }
+
+    [Fact]
+    public async Task Al_cambiar_de_ficha_no_se_arrastran_la_busqueda_ni_el_filtro()
+    {
+        var (cut, mediador, _) = RenderizarEmpresaCon63Documentos();
+        await cut.FindAll(".documentacion-chip")[2].ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
+        await cut.Find(".buscador-lista input").InputAsync("Tipo 6");
+        mediador.Consultas.Last().Busqueda.Should().Be("Tipo 6");
+        var otra = Guid.NewGuid();
+
+        cut.Render(p => p.Add(x => x.PropietarioId, otra));
+
+        var ultima = mediador.Consultas.Last();
+        ultima.PropietarioId.Should().Be(otra);
+        ultima.Busqueda.Should().BeNull();
+        ultima.Estados.Should().BeNull();
+    }
+
     /// <summary>
-    /// Maqueta «Empresa 360» (B6.1): la pestaña Documentación lleva un chip por estado con su recuento y el buscador. El
-    /// filtro es en memoria; Urgente y Próximo se leen los dos «Por vencer» y suman en un solo chip. Sin <c>ConFiltros</c>
+    /// Maqueta «Empresa 360» (B6.1): la pestaña Documentación lleva un chip por estado con su recuento y el buscador.
+    /// Urgente y Próximo se leen los dos «Por vencer» y suman en un solo chip. Sin <c>ConFiltros</c>
     /// (otras fichas) la barra no existe.
     /// </summary>
     [Fact]
@@ -156,6 +317,11 @@ public class PestanaDocumentacionEnPaginaTests : BunitContext
         cut.FindAll("li.fila-relacion").Should().ContainSingle();
 
         documentos.RemoveAt(1);
+        var correccion = cut.FindComponent<CorreccionIncidenciaDocumental>();
+        await cut.InvokeAsync(() => correccion.Instance.OnCorregida.InvokeAsync());
+        cut.FindAll("li.fila-relacion").Should().ContainSingle();
+        cut.FindAll(".documentacion-chip").First().GetAttribute("aria-pressed").Should().Be("true");
+
         cut.Render(p => p.Add(x => x.PropietarioId, Guid.NewGuid()));
 
         cut.WaitForAssertion(() =>

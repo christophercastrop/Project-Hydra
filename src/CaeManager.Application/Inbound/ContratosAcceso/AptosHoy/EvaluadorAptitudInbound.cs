@@ -27,7 +27,7 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
 /// </param>
 /// <param name="RequiereReemision">El documento de la credencial Emitida no coincide o falta una ficha vigente del Trabajador.</param>
 internal sealed record AptitudTrabajadorEvaluada(
-    AptoHoyDto Dto, Guid? ContratoOrigenAjenoId, ContratoAcceso ContratoMasReciente, EvidenciaInbound IdentidadMasReciente,
+    AptoHoyDto Dto, Guid? ContratoOrigenAjenoId, ContratoAcceso ContratoMasReciente, IEvidenciaValorable IdentidadMasReciente,
     IReadOnlyList<RequisitoPendienteEvaluado> Pendientes, bool RequiereReemision = false);
 
 /// <summary>
@@ -50,7 +50,7 @@ internal sealed record RequisitoPendienteEvaluado(
 internal sealed record EvaluacionAptitudCentro(
     IReadOnlyList<AptitudTrabajadorEvaluada> Trabajadores,
     IReadOnlyDictionary<Guid, ContratoAcceso> ContratosPorId,
-    IReadOnlyDictionary<(Guid Trabajador, Guid Contrato), EvidenciaInbound> Identidades,
+    IReadOnlyDictionary<(Guid Trabajador, Guid Contrato), IEvidenciaValorable> Identidades,
     IReadOnlyDictionary<(Guid Trabajador, Guid Contrato), Guid> EmpresasContratistas)
 {
     internal IReadOnlySet<(Guid Trabajador, Guid Empresa)>? BloqueosEnPrevision { get; init; }
@@ -71,7 +71,7 @@ internal sealed record EvaluacionAptitudCentro(
         && Trabajadores.Any(t => t.Dto.TrabajadorId == trabajador && t.Dto.Estado == EstadoAptitudInbound.Apto);
 
     public static EvaluacionAptitudCentro Vacia { get; } = new(
-        [], new Dictionary<Guid, ContratoAcceso>(), new Dictionary<(Guid Trabajador, Guid Contrato), EvidenciaInbound>(),
+        [], new Dictionary<Guid, ContratoAcceso>(), new Dictionary<(Guid Trabajador, Guid Contrato), IEvidenciaValorable>(),
         new Dictionary<(Guid Trabajador, Guid Contrato), Guid>());
 }
 
@@ -215,7 +215,7 @@ internal sealed class EvaluadorAptitudInbound(
 
     internal static EvaluacionAptitudCentro EvaluarDia(
         IReadOnlyList<ContratoAcceso> actuales, DateOnly hoy, ExigenciasDelCentro exigencias,
-        ILookup<Guid, EvidenciaInbound> evidencias, ILookup<Guid, EvidenciaInbound> noAptosDelCentro,
+        ILookup<Guid, IEvidenciaValorable> evidencias, ILookup<Guid, IEvidenciaValorable> noAptosDelCentro,
         HashSet<(Guid TenantTec, Guid Trabajador, Guid Contrato)> reemisiones, DateOnly? inicioPrevision, CancellationToken ct,
         IReadOnlyCollection<CotejoPermiso>? permisos = null)
     {
@@ -223,7 +223,7 @@ internal sealed class EvaluadorAptitudInbound(
         var resultados = new Dictionary<CotejoPermiso, ResultadoSimulacionPermiso>();
         var proyectando = inicioPrevision.HasValue;
         var contratos = proyectando ? actuales.Where(c => c.VigenteEn(hoy)).ToList() : actuales;
-        List<RequisitoValorado> Valorar(IReadOnlyList<RequisitoExigido> pedidos, List<EvidenciaInbound> documentos,
+        List<RequisitoValorado> Valorar(IReadOnlyList<RequisitoExigido> pedidos, List<IEvidenciaValorable> documentos,
             SujetoDelRequisitoInbound sujeto, ParticipacionContratoAcceso participacion, IReadOnlySet<Guid>? ajenas = null)
         {
             if (proyectando)
@@ -234,12 +234,12 @@ internal sealed class EvaluadorAptitudInbound(
         var filas = new Dictionary<Guid, FilaInterna>();
         HashSet<(Guid Trabajador, Guid Empresa)>? bloqueos = proyectando ? [] : null;
         var contratosPorId = contratos.ToDictionary(c => c.Id);
-        var identidades = new Dictionary<(Guid Trabajador, Guid Contrato), EvidenciaInbound>();
+        var identidades = new Dictionary<(Guid Trabajador, Guid Contrato), IEvidenciaValorable>();
         var empresasCitadas = new Dictionary<(Guid Trabajador, Guid Contrato), Guid>();
         var empresasPorTrabajador = new Dictionary<Guid, List<Guid>>();
         // Los contratos van del más reciente al más antiguo: el primero en el que sale un Trabajador es el más reciente que cuenta.
         // La proyección restringida cita ese contrato y su evidencia Aceptada más reciente.
-        var masRecientePorTrabajador = new Dictionary<Guid, (ContratoAcceso Contrato, EvidenciaInbound Identidad)>();
+        var masRecientePorTrabajador = new Dictionary<Guid, (ContratoAcceso Contrato, IEvidenciaValorable Identidad)>();
         var contratosSinIdentidad = new List<(Guid Trabajador, Guid Origen, ContratoAcceso Contrato, Guid Empresa, List<RequisitoValorado> Requisitos)>();
         foreach (var contrato in contratos)
         {
@@ -350,7 +350,7 @@ internal sealed class EvaluadorAptitudInbound(
     }
 
     private static FilaInterna Resumir(
-        Guid trabajadorId, EvidenciaInbound identidad, ContratoAcceso contrato, Guid empresaContratistaId,
+        Guid trabajadorId, IEvidenciaValorable identidad, ContratoAcceso contrato, Guid empresaContratistaId,
         IReadOnlyList<RequisitoValorado> evaluadas, DateOnly hoy)
     {
         // Las evaluaciones de la Empresa contratista van primero en la lista: lo que deja fuera a todos (D3) se cita antes que
