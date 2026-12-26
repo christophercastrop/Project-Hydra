@@ -4,8 +4,10 @@ using CaeManager.Application.Documentos.Acreditacion;
 using CaeManager.Application.Documentos.Commands.CrearDocumento;
 using CaeManager.Application.TiposDocumento.Commands.CrearTipoDocumento;
 using CaeManager.Application.TiposDocumento.Commands.EditarTipoDocumento;
+using CaeManager.Domain.Centros;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.DocumentosIa;
+using CaeManager.Domain.Empresas;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
 using CaeManager.Infrastructure.Persistence.Repositories;
@@ -54,10 +56,18 @@ public class VerificacionIdsAjenosTests : IAsyncLifetime
     public async Task CrearAsignacion_rechaza_un_TrabajadorId_inexistente()
     {
         await using var contexto = CrearContexto();
+        var cliente = Empresa.CrearComoCliente("Titular de prueba", "B12345674", false, null, null);
+        var empresa = new Empresa("Contrata de prueba", "B10380186");
+        contexto.Empresas.AddRange(cliente, empresa);
+        await contexto.SaveChangesAsync();
+        // El Centro existe: solo así se llega a comprobar el Trabajador.
+        var centro = new Centro(cliente.Id, empresa.Id, "Planta de prueba");
+        contexto.Centros.Add(centro);
+        await contexto.SaveChangesAsync();
         var handler = new CrearAsignacionCommandHandler(new AsignacionRepository(contexto), new AutoridadAsignacionesServiceFalso(contexto), AltaAcreditacionesDePrueba.Con(contexto), contexto, new SerializacionAltasSinBloqueo());
 
         var resultado = await handler.Handle(
-            new CrearAsignacionCommand(Guid.NewGuid(), Guid.NewGuid(), new DateOnly(2026, 1, 1)),
+            new CrearAsignacionCommand(Guid.NewGuid(), centro.Id, new DateOnly(2026, 1, 1)),
             CancellationToken.None);
 
         resultado.EsFallido.Should().BeTrue();
