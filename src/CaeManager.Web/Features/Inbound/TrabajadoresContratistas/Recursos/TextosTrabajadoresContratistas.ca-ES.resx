@@ -205,7 +205,7 @@
     <value>No coincideix amb un DNI ni un NIE: es desarà com a passaport.</value>
   </data>
   <data name="AvisoCambioDocumento" xml:space="preserve">
-    <value>Si canvies el document d'identitat, les credencials d'accés que tingui aquest Treballador deixen de valer fins que es validi una altra vegada la seva documentació amb el número nou i es tornin a emetre.</value>
+    <value>Si canvies el document d'identitat, les credencials d'accés que tingui aquest Treballador deixen de valer fins que es validi un document seu amb el número nou i es tornin a emetre. El que ja estava validat continua valent fins que venci.</value>
   </data>
   <data name="DniNoVisible" xml:space="preserve">
     <value>No disponible</value>
