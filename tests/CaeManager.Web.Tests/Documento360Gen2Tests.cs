@@ -371,6 +371,27 @@ public partial class Documento360Gen2Tests : BunitContext
         comando.NoCaduca.Should().BeFalse();
     }
 
+    /// <summary>«No caduca» también es parte de lo que se enseñó: marcarla es una decisión aunque la fecha siga vacía.</summary>
+    [Theory]
+    [InlineData(1, false)] // marcada
+    [InlineData(2, true)] // marcada y desmarcada: queda como estaba
+    public async Task Marcar_no_caduca_en_la_ficha_cuenta_como_cambiar_el_vencimiento(int pulsaciones, bool sinTocar)
+    {
+        var id = Guid.NewGuid();
+        var mediador = Registrar(new MediadorFalso());
+        mediador.Detalles[id] = Detalle(id) with { FechaVencimiento = null, EstadoVigencia = EstadoVigenciaDocumento.SinConfirmar };
+        var cut = Renderizar(id);
+
+        await Boton(cut, "Renovar").ClickAsync(new MouseEventArgs());
+        for (var i = 0; i < pulsaciones; i++)
+            await cut.Find(".campo-checkbox input").ChangeAsync(new ChangeEventArgs { Value = i == 0 });
+        await Boton(cut, "Guardar fechas y comentarios (sin sustituir el archivo)").ClickAsync(new MouseEventArgs());
+
+        var comando = mediador.Enviadas.OfType<RenovarDocumentoCommand>().Should().ContainSingle().Subject;
+        comando.NoCaduca.Should().Be(!sinTocar);
+        comando.VencimientoSinTocar.Should().Be(sinTocar);
+    }
+
     /// <summary>
     /// P41b (decisión del propietario, 2026-09-19): «Dar de baja» del documento
     /// solo vive en la lista. La ficha no la ofrece —ni botón, ni diálogo— y el
