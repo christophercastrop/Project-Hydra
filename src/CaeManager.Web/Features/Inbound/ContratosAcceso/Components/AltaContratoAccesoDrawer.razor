@@ -1,11 +1,13 @@
 @* Alta de contrato de acceso en tres pasos: Empresa contratista, Contrato y Requisitos y control. En cada Centro elegido se crea un
    contrato propio o se asigna la Empresa contratista al contrato general que ya tiene. Todos los Centros son del mismo Cliente. *@
 @using CaeManager.Application.Inbound.ContratosAcceso.Commands.CrearContratoAcceso
+@using CaeManager.Web.Features.Inbound.CentroInbound.Recursos
 @using CaeManager.Web.Features.Inbound.ContratosAcceso.Recursos
 @using Microsoft.Extensions.Localization
 @inject MediatR.IMediator Mediator
 @inject ToastService Toasts
 @inject IStringLocalizer<TextosContratosAcceso> Textos
+@inject IStringLocalizer<TextosCentroInbound> TextosCentros
 
 <DrawerFormulario Visible="Visible" VisibleChanged="CambiarVisibilidadAsync" Titulo="@Textos["AltaTitulo"]" Subtitulo="@Subtitulo" Ancho="AnchoDrawer.Ancho"
                   Pasos="_pasos" PasoActual="@_paso" PasosCompletados="_completados" EtiquetaPasos="@Textos["AltaTitulo"]"
@@ -13,7 +15,7 @@
                   MotivoSiguienteDeshabilitado="@MotivoSiguiente" MotivoGuardarDeshabilitado="@MotivoGuardar"
                   TextoSiguiente="@(_paso == PasoEmpresa ? Textos["AltaBotonAlContrato"] : Textos["AltaBotonRevisarRequisitos"])"
                   TextoAtras="@Textos["AltaBotonVolver"]" TextoCancelar="@Textos["BotonCancelar"]" TextoGuardar="@TextoGuardar"
-                  HayCambios="() => HayCambiosSinGuardar" Guardando="_guardando" MensajeError="@(AvisoIncertidumbre ?? _mensajeError)"
+                  HayCambios="() => HayCambiosSinGuardar" Guardando="_guardando" MensajeError="@(AvisoIncertidumbre ?? _errorOpciones ?? _mensajeError)"
                   HayErroresDeCampo="@(_errores.Count > 0)" OnGuardar="GuardarAsync">
     @if (_cargandoOpciones)
     {
@@ -21,11 +23,11 @@
     }
     else if (_paso == PasoEmpresa)
     {
-        @if (_empresas.Count == 0)
+        @if (_empresas.Count == 0 && _errorOpciones is null)
         {
             <EstadoVacio NombreIcono="empresas" Titulo="@Textos["AltaSinEmpresasTitulo"]" Descripcion="@Textos["AltaSinEmpresasDescripcion"]" />
         }
-        else
+        else if (_empresas.Count > 0)
         {
             <div>
                 <CampoSelectAvanzado Etiqueta="@Textos["AltaEmpresaEtiqueta"]" Marcador="@Textos["AltaEmpresaElegir"]" Buscable="true"
@@ -36,7 +38,11 @@
                 }
             </div>
         }
-        @if (_altaEmpresaAbierta || _empresas.Count == 0)
+        @if (_errorOpciones is not null)
+        {
+            <Boton Variante="VarianteBoton.Secundario" OnClick="CargarOpcionesAsync">@Textos["BotonReintentar"]</Boton>
+        }
+        else if (_altaEmpresaAbierta || _empresas.Count == 0)
         {
             <AltaEmpresaContratistaFormulario @ref="_altaEmpresa" OnDadaDeAlta="EmpresaDadaDeAltaAsync" OnEnCursoCambiado="v => _altaEmpresaEnCurso = v"
                                               AvisarDatosSinDarDeAlta="_avisoAltaEmpresaSinTerminar" OnDescartado="() => _avisoAltaEmpresaSinTerminar = false" />
@@ -49,7 +55,7 @@
             </p>
         }
 
-        @if (EmpresaActual is { } elegida)
+        @if (_errorOpciones is null && EmpresaActual is { } elegida)
         {
             <section class="aca-datos" data-pieza="datos-que-ya-tienes" aria-labelledby="alta-datos-titulo">
                 <h3 id="alta-datos-titulo">@Textos["AltaDatosTitulo"]</h3>

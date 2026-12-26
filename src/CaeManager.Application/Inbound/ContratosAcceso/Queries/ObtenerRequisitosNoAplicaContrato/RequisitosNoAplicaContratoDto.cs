@@ -40,8 +40,8 @@ public sealed record NivelContratoDto(
 
 /// <summary>
 /// Un requisito de plantilla que alcanza al contrato, por la capa de la que sale. Un mismo tipo de documento puede salir en
-/// varias filas, una por capa que lo pide («Cubre N niveles»): el «No aplica» se marca sobre el requisito de una capa
-/// (<see cref="RequisitoId"/>), no sobre el tipo.
+/// varias filas, incluso por distintas Actividades. Solo las Actividades vigentes hoy cuentan en «Cubre N niveles».
+/// El «No aplica» se marca sobre el requisito de una capa (<see cref="RequisitoId"/>), no sobre el tipo.
 /// </summary>
 /// <param name="Capa">La plantilla de la que sale: del Centro, de exigencias del Cliente empresarial, de una Actividad o de un riesgo.</param>
 /// <param name="TiposContratacion">Los tipos de contratación a los que se aplica el requisito. NivelHoy se resuelve sin un Trabajador concreto.</param>
@@ -66,6 +66,8 @@ public sealed record RequisitoNoAplicaContratoDto(
     bool AdmiteNoAplica,
     IReadOnlyList<NoAplicaVigenteDto> NoAplica)
 {
+    public Guid? ActividadId { get; init; }
+    public bool ActividadFueraDeVigencia { get; init; }
     public IReadOnlyList<AjusteContratoDto> Ajustes { get; init; } = [];
     public bool ExcluidoPorPais { get; init; }
     public NivelContratoDto? NivelHoy { get; init; }

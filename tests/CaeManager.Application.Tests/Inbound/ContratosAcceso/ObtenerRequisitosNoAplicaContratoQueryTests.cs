@@ -97,6 +97,82 @@ public class ObtenerRequisitosNoAplicaContratoQueryTests
             && r.AdmiteNoAplica && r.NoAplica.Count == 0);
     }
 
+    [Theory]
+    [InlineData(1, null, false)]
+    [InlineData(-2, -1, false)]
+    [InlineData(-2, 0, true)]
+    [InlineData(0, null, true)]
+    public async Task La_Actividad_solo_suma_y_bloquea_durante_su_vigencia_sin_perder_la_fila_ni_sus_ajustes(
+        int desde, int? hasta, bool cuenta)
+    {
+        var centro = Requisito(PlantillaRequisitos.ParaCentro(_centro));
+        Ajustar(centro, Hoy); // El Centro por sí solo no bloquea la entrada.
+        var actividad = ActividadContrato.Anadir(_contrato, _soldadura, _usuario, Hoy.AddDays(desde), Hoy.AddDays(-2));
+        if (hasta is { } fin)
+            actividad.Cerrar(_contrato, Hoy.AddDays(fin), "Fin del trabajo", _usuario, Ahora.AddDays(fin).UtcDateTime);
+        _contratosConsulta.ListaActividades.Add(actividad);
+        var requisito = Requisito(PlantillaRequisitos.ParaActividad(_soldadura));
+        var ajuste = Ajustar(requisito, Hoy.AddDays(1));
+
+        var filas = (await Leer())!.Requisitos;
+        var nivelCentro = filas.Single(r => r.RequisitoId == centro.Id).NivelHoy!;
+        nivelCentro.CubreNiveles.Should().Be(cuenta ? 2 : 1);
+        nivelCentro.BloqueaAccesoConjunto.Should().Be(cuenta);
+        var fila = filas.Single(r => r.RequisitoId == requisito.Id);
+        fila.Ajustes.Single().AjusteId.Should().Be(ajuste.Id);
+        fila.ActividadFueraDeVigencia.Should().Be(!cuenta);
+        (fila.NivelHoy is not null).Should().Be(cuenta);
+    }
+
+    [Theory]
+    [InlineData(null, DestinatarioRequisito.Todos, false)]
+    [InlineData("ES", DestinatarioRequisito.Extranjeros, true)]
+    [InlineData("FR", DestinatarioRequisito.Extranjeros, false)]
+    public async Task Una_Actividad_futura_conserva_la_exclusion_por_pais_de_la_Empresa_contratista(
+        string? pais, DestinatarioRequisito destinatario, bool excluido)
+    {
+        if (pais is not null) _contrato.FijarPaisEmpresaContratista(pais);
+        _contratosConsulta.ListaActividades.Add(ActividadContrato.Anadir(_contrato, _soldadura, _usuario, Hoy.AddDays(1), Hoy));
+        var plantilla = PlantillaRequisitos.ParaActividad(_soldadura);
+        var tipo = new TipoDocumento("Certificado fiscal", 12, true, 2, AmbitoAplicacion.Empresa);
+        _tipos.ListaTiposDocumento.Add(tipo);
+        plantilla.AnadirRequisito(tipo, new RequisitoBase("base-fiscal", "Base fiscal", "Convenio", NivelExigencia.N2),
+            Atributos(OrigenRequisito.Convenio) with { SePideA = destinatario });
+        _plantillas.Plantillas.Add(plantilla);
+
+        var fila = (await Leer())!.Requisitos.Single();
+        fila.NivelHoy.Should().BeNull();
+        fila.ActividadFueraDeVigencia.Should().BeTrue();
+        fila.ExcluidoPorPais.Should().Be(excluido);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Una_Actividad_abierta_deja_de_contar_tras_el_fin_del_contrato(bool cierreReal)
+    {
+        Requisito(ConActividad(PlantillaRequisitos.ParaActividad(_soldadura)));
+        if (cierreReal) _contrato.Finalizar(Hoy.AddDays(-1), Hoy);
+        else _contrato.Actualizar(Hoy.AddDays(-1), CambioNotasContrato.Conservar, _usuario, Ahora.UtcDateTime);
+
+        var fila = (await Leer())!.Requisitos.Single();
+        fila.ActividadFueraDeVigencia.Should().BeTrue();
+        fila.NivelHoy.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Dos_requisitos_del_mismo_tipo_conservan_cada_uno_la_Actividad_de_su_plantilla()
+    {
+        var montaje = new ActividadCatalogo("montaje", "Montaje");
+        _contratosConsulta.ListaActividades.Add(ActividadContrato.Anadir(_contrato, montaje, _usuario, Hoy, Hoy));
+        var primero = Requisito(PlantillaRequisitos.ParaActividad(montaje));
+        var segundo = Requisito(ConActividad(PlantillaRequisitos.ParaActividad(_soldadura)));
+
+        var filas = (await Leer())!.Requisitos;
+        filas.Single(r => r.RequisitoId == primero.Id).ActividadId.Should().Be(montaje.Id);
+        filas.Single(r => r.RequisitoId == segundo.Id).ActividadId.Should().Be(_soldadura.Id);
+    }
+
     [Fact]
     public async Task Cada_requisito_que_lee_es_uno_que_Marcar_admite_y_uno_que_no_sale_Marcar_lo_rechaza()
     {

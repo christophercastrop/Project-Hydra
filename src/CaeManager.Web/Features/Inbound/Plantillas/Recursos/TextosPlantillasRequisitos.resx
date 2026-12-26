@@ -33,6 +33,12 @@
   <data name="NivelActividad" xml:space="preserve">
     <value>Actividad</value>
   </data>
+  <data name="ActividadNoVigenteHoy" xml:space="preserve">
+    <value>Actividad no vigente hoy</value>
+  </data>
+  <data name="ActividadSinIdentificar" xml:space="preserve">
+    <value>No se han podido identificar todas las actividades. Solo puedes editar los requisitos identificados.</value>
+  </data>
   <data name="NivelRiesgo" xml:space="preserve">
     <value>Riesgo</value>
   </data>
@@ -589,7 +595,7 @@
     <value>Se exige en cuanto lo guardes: a quien se le aplique y no tenga este documento validado no podrá entrar.</value>
   </data>
   <data name="ObligatorioAyuda" xml:space="preserve">
-    <value>Obligatorio: sin el documento no se puede entrar. Sin marcar, no impide por sí solo la entrada. El cambio vale para lo que se pida a partir de ahora.</value>
+    <value>Si marcas «Obligatorio», la falta de un documento de Empresa o de Trabajador impide la entrada. Sin marcar, no la impide por sí sola. Los documentos de vehículos y máquinas no bloquean la entrada, aunque sean obligatorios. El cambio vale para lo que se pida a partir de ahora.</value>
   </data>
   <data name="CriterioDe" xml:space="preserve">
     <value>Se comprueba: {0}</value>

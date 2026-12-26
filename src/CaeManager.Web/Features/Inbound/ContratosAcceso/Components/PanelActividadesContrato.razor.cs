@@ -82,8 +82,9 @@ namespace CaeManager.Web.Features.Inbound.ContratosAcceso.Components
             }
         }
 
-        private string Nombre(ActividadContratoDto fila, int numero) =>
-            _catalogo.TryGetValue(fila.ActividadId, out var actividad) ? actividad.Nombre : Textos["FueraCatalogo", numero];
+        // Las dos pestañas pueden leer colecciones distintas y varias Actividades pueden empezar el mismo día.
+        private string Nombre(ActividadContratoDto fila) =>
+            _catalogo.TryGetValue(fila.ActividadId, out var actividad) ? actividad.Nombre : Textos["FueraCatalogo", fila.ActividadId];
 
         private DateOnly? UltimoDia(ActividadContratoDto fila)
         {

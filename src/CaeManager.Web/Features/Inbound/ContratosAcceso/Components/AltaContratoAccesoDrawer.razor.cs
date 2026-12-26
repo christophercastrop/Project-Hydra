@@ -12,6 +12,7 @@ using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Features.Inbound.ContratosAcceso.Servicios;
+using CaeManager.Web.Services;
 using FluentValidation;
 using Microsoft.AspNetCore.Components;
 
@@ -88,6 +89,9 @@ public partial class AltaContratoAccesoDrawer
     private bool _limitesAbiertos;
     private bool _altaEmpresaAbierta;
     private bool _cargandoOpciones;
+    private readonly SerieDeLecturas _lecturasOpciones = new();
+    private int _generacionOpciones;
+    private string? _errorOpciones;
     private bool _cargandoRequisitos;
     private bool _guardando;
     private bool _confirmacionIncierta;
@@ -218,6 +222,7 @@ public partial class AltaContratoAccesoDrawer
         // Cada apertura parte de cero (o del contrato de origen) y vuelve a leer las opciones.
         // _eraVisible se fija antes del await: un re-render durante la carga no debe volver a iniciar el alta y borrar lo escrito.
         var abriendo = Visible && !_eraVisible;
+        if (!Visible && _eraVisible) _generacionOpciones++;
         _eraVisible = Visible;
         if (abriendo)
             await IniciarAsync();
@@ -253,27 +258,48 @@ public partial class AltaContratoAccesoDrawer
         _altaEmpresaEnCurso = _avisoAltaEmpresaSinTerminar = false;
         _altaEmpresa?.Limpiar();
 
+        _empresas = [];
+        _centros = [];
+        _contratos = [];
+        await CargarOpcionesAsync();
+    }
+
+    private async Task CargarOpcionesAsync()
+    {
+        var generacion = ++_generacionOpciones;
         _cargandoOpciones = true;
+        _errorOpciones = null;
+        var error = Textos["ErrorCargaOpciones"];
         try
         {
             // Empresas contratistas: las Empresas contraparte del Tenant actual (B-06). Una que no esté se da de alta en el
             // mismo paso (AltaEmpresaContratistaFormulario), que coteja el CIF con las Empresas que ya usan TALVEG (B-07c).
-            _empresas = await Mediator.Send(new ObtenerEmpresasContratistasQuery());
-            _centros = await Mediator.Send(new ObtenerCentrosParaAltaContratoAccesoQuery());
-            _contratos = await Mediator.Send(new ObtenerContratosAccesoQuery { SoloIndice = true });
+            using var turno = await _lecturasOpciones.TomarAsync(CancellationToken.None);
+            if (generacion != _generacionOpciones) return;
+            if (_empresas.Count == 0)
+            {
+                var empresas = await Mediator.Send(new ObtenerEmpresasContratistasQuery());
+                if (generacion != _generacionOpciones) return;
+                _empresas = empresas;
+            }
+            error = TextosCentros["ErrorCargaCentros"];
+            var centros = await Mediator.Send(new ObtenerCentrosParaAltaContratoAccesoQuery());
+            if (generacion != _generacionOpciones) return;
+            error = Textos["ErrorCargaTitulo"];
+            var contratos = await Mediator.Send(new ObtenerContratosAccesoQuery { SoloIndice = true });
+            if (generacion != _generacionOpciones) return;
+            _centros = centros;
+            _contratos = contratos;
             if (Origen?.Contrato.CentroId is { } centroId && _centros.Any(c => c.Id == centroId))
                 _elegidos.Add(centroId);
         }
         catch (Exception)
         {
-            _empresas = [];
-            _centros = [];
-            _contratos = [];
-            _mensajeError = Textos["ErrorCargaOpciones"];
+            if (generacion == _generacionOpciones) _errorOpciones = error;
         }
         finally
         {
-            _cargandoOpciones = false;
+            if (generacion == _generacionOpciones) _cargandoOpciones = false;
         }
     }
 
@@ -320,8 +346,8 @@ public partial class AltaContratoAccesoDrawer
         || (Origen is null ? !string.IsNullOrEmpty(_empresaId) || _elegidos.Count > 0
             : _empresaId != Origen.Contrato.EmpresaContratistaId.ToString() || _elegidos.Any(id => id != Origen.Contrato.CentroId));
 
-    private string? MotivoSiguiente => _altaEmpresaEnCurso ? Textos["AltaMotivoEmpresaEnCurso"].Value
-        : _paso == PasoContrato && SuperaMaximo ? AvisoMaximo : null;
+    private string? MotivoSiguiente => _errorOpciones ?? (_altaEmpresaEnCurso ? Textos["AltaMotivoEmpresaEnCurso"].Value
+        : _paso == PasoContrato && SuperaMaximo ? AvisoMaximo : null);
 
     private string? MotivoGuardar => AvisoIncertidumbre
         ?? (_cargandoRequisitos ? Textos["AltaMotivoCargandoRequisitos"].Value : SuperaMaximo ? AvisoMaximo : null);
@@ -353,7 +379,7 @@ public partial class AltaContratoAccesoDrawer
 
     private async Task SiguienteAsync()
     {
-        if (MotivoSiguiente is not null || !PuedeSalirDelPaso())
+        if (_cargandoOpciones || MotivoSiguiente is not null || !PuedeSalirDelPaso())
             return;
 
         _mensajeError = null;

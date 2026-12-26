@@ -33,6 +33,12 @@
   <data name="NivelActividad" xml:space="preserve">
     <value>Activitat</value>
   </data>
+  <data name="ActividadNoVigenteHoy" xml:space="preserve">
+    <value>Activitat no vigent avui</value>
+  </data>
+  <data name="ActividadSinIdentificar" xml:space="preserve">
+    <value>No s’han pogut identificar totes les activitats. Només pots editar els requisits identificats.</value>
+  </data>
   <data name="NivelRiesgo" xml:space="preserve">
     <value>Risc</value>
   </data>
@@ -589,7 +595,7 @@
     <value>S&apos;exigeix tan bon punt el desis: qui hi estigui subjecte i no tingui aquest document validat no podrà entrar.</value>
   </data>
   <data name="ObligatorioAyuda" xml:space="preserve">
-    <value>Obligatori: sense el document no es pot entrar. Sense marcar, no impedeix per si sol l'entrada. El canvi val per al que es demani a partir d'ara.</value>
+    <value>Si marques «Obligatori», la manca d'un document d'Empresa o de Treballador impedeix l'entrada. Sense marcar, no la impedeix per si sola. Els documents de vehicles i màquines no bloquegen l'entrada, encara que siguin obligatoris. El canvi val per al que es demani a partir d'ara.</value>
   </data>
   <data name="CriterioDe" xml:space="preserve">
     <value>Es comprova: {0}</value>

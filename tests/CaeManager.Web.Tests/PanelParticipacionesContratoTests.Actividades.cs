@@ -302,16 +302,40 @@ public sealed partial class PanelParticipacionesContratoTests
     [Fact]
     public async Task Las_Actividades_retiradas_del_catalogo_se_distinguen_en_la_tabla_el_boton_y_el_dialogo()
     {
-        var cut = await VerActividadesAsync([
-            Fila(-2) with { ActividadId = Guid.NewGuid() },
-            Fila(-2) with { ActividadId = Guid.NewGuid() },
-        ]);
+        var a = Fila(-2) with { ActividadId = Guid.NewGuid() };
+        var b = Fila(-2) with { ActividadId = Guid.NewGuid() };
+        var cut = await VerActividadesAsync([a, b]);
+        var nombreB = $"Actividad {b.ActividadId} retirada del catálogo";
         cut.FindAll($"{Actividades} tbody td:first-child").Select(c => c.TextContent).Should()
-            .Equal("Actividad 1 retirada del catálogo", "Actividad 2 retirada del catálogo");
+            .Equal($"Actividad {a.ActividadId} retirada del catálogo", nombreB);
         var segunda = $"{Actividades} tbody tr:last-child";
-        cut.Find($"{segunda} button").GetAttribute("aria-label").Should().Contain("Actividad 2 retirada del catálogo");
+        cut.Find($"{segunda} button").GetAttribute("aria-label").Should().Contain(nombreB);
         await PulsarAsync(cut, Retirada, segunda);
-        cut.Find(".modal-contenido").TextContent.Should().Contain("Actividad 2 retirada del catálogo");
+        cut.Find(".modal-contenido").TextContent.Should().Contain(nombreB);
+    }
+
+    [Fact]
+    public async Task Las_Actividades_retiradas_conservan_su_identidad_si_otra_se_intercala_entre_lecturas()
+    {
+        var a = Fila(2) with { ActividadId = Guid.NewGuid() };
+        var b = Fila(3) with { ActividadId = Guid.NewGuid() };
+        var cut = await VerActividadesAsync([a, b]);
+        var nombres = cut.FindAll($"{Actividades} tbody td:first-child").Select(c => c.TextContent).ToArray();
+        var nueva = Fila(1) with { ActividadId = Guid.NewGuid() };
+        _mediador.Contrato = _mediador.Contrato with { Actividades = [nueva, a, b] };
+        var tipo = Guid.NewGuid();
+        RequisitoNoAplicaContratoDto FilaDe(ActividadContratoDto actividad) =>
+            new(Guid.NewGuid(), Guid.NewGuid(), TipoPlantillaRequisitos.PorActividad, tipo, "Seguro",
+                EntidadRequisito.Empresa, TiposContratacion.Todos, OrigenRequisito.PropioTenant, NivelExigencia.N3, true, true, [])
+            { ActividadId = actividad.ActividadId, ActividadFueraDeVigencia = true };
+        var primera = FilaDe(a);
+        var segunda = FilaDe(b);
+        _mediador.Requisitos = [FilaDe(nueva), primera, segunda];
+        await VerPestanaAsync(cut, "Requerimientos");
+
+        cut.Find($"[data-requisito='{primera.RequisitoId}']").TextContent.Should().Contain(nombres[0]);
+        cut.Find($"[data-requisito='{segunda.RequisitoId}']").TextContent.Should().Contain(nombres[1]);
+        _mediador.Enviadas.OfType<ObtenerContratoAccesoPorIdQuery>().Should().ContainSingle();
     }
 
     [Theory]
