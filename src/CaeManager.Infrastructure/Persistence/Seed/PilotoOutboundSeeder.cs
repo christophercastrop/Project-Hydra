@@ -1608,8 +1608,8 @@ public static class PilotoOutboundSeeder
         }
 
         /// <summary>
-        /// Las reclamaciones de documentos de Trabajador vencidos: sin respuesta (la primera con más de una semana, la
-        /// segunda reciente) y respondidas. Son REGISTROS históricos —su fila, su hilo y su entrada en la cronología—: aquí
+        /// Las reclamaciones de documentos de Trabajador vencidos: sin respuesta (la primera es la última
+        /// enviada, y las demás son anteriores: solo la última a cada titular da aviso) y respondidas. Son REGISTROS históricos —su fila, su hilo y su entrada en la cronología—: aquí
         /// no se envía ni se encola nada, la siembra no llama a IEmailService.
         /// </summary>
         private void ReclamacionesDelPerfil(
@@ -1626,11 +1626,10 @@ public static class PilotoOutboundSeeder
                 throw new InvalidOperationException(
                     $"{tenant.Clave}: pide {pedidas} reclamaciones de documentos vencidos de un Trabajador con un solo Centro y solo hay {candidatos.Count}.");
 
-            var margen = OpcionesPilotoOutbound.MargenMaximoDias;
             for (var k = 0; k < pedidas; k++)
             {
                 var respondida = k >= tenant.ReclamacionesSinRespuesta;
-                var dias = respondida ? 20 : k == 0 ? 14 : margen + 1;
+                var dias = respondida ? 20 : k == 0 ? 14 : 17;
                 Reclamar(
                     candidatos[k], D.AddDays(-dias).ToDateTime(new TimeOnly(9, 15), DateTimeKind.Utc),
                     respuesta: respondida ? D.AddDays(-dias + 3).ToDateTime(new TimeOnly(12, 10), DateTimeKind.Utc) : null);
