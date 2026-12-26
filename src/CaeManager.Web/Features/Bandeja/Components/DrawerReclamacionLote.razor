@@ -167,9 +167,9 @@
                                             {
                                                 <span class="lote-reclamacion-titular">@documento.TrabajadorNombre</span>
                                             }
-                                            @if (VencimientoElegidoDistinto(documento) is { } elegido)
+                                            @if (AvisoDeOtroVencimiento(documento) is { } aviso)
                                             {
-                                                <span class="lote-reclamacion-titular lote-reclamacion-elegido">@TextosMiTrabajo.Formato("ReclamacionOtroVencimiento", elegido.ToString("dd/MM/yyyy"))</span>
+                                                <span class="lote-reclamacion-titular lote-reclamacion-elegido">@aviso</span>
                                             }
                                         </td>
                                         <td>@documento.FechaVencimiento.ToString("dd/MM/yyyy")</td>
@@ -396,11 +396,11 @@
         }
     }
 
-    /// <summary>El vencimiento que se pulsó, si la fila va a reclamar otro; null si coincide o si no se abrió desde un vencimiento.</summary>
-    private DateOnly? VencimientoElegidoDistinto(DocumentoReclamableDto documento) =>
+    /// <summary>Dice qué vencimiento se pulsó, si la fila va a reclamar otro; null si coincide o si no se abrió desde un vencimiento.</summary>
+    private string? AvisoDeOtroVencimiento(DocumentoReclamableDto documento) =>
         DocumentoIdsIniciales is not null && VencimientosElegidos?[documento.DocumentoId].ToList() is { Count: > 0 } elegidos
             && !elegidos.Contains(documento.FechaVencimiento)
-            ? elegidos.Min()
+            ? TextosMiTrabajo.Formato("ReclamacionOtroVencimiento", elegidos.Min().ToString("dd/MM/yyyy"))
             : null;
 
     private async Task ResolverDocumentosInicialesAsync()
