@@ -467,9 +467,9 @@ public class SubirDocumentoRequerimientoTecCommandHandler(
                 requerimiento.TratamientoReingreso, requerimiento.ReingresoEnUtc, d.CreadoEnUtc))
             // Solo el original de la acción que ofrece el plan (corregir la sustituta o renovar la aceptación vencida,
             // decisión del 2026-12-18), nunca los dos: contarlos juntos daría un falso «original cambiado».
-            // Un registro sin archivo solo cuenta si es el que la lectura ofrece sustituir.
+            // Un registro sin archivo cuenta si es el que la lectura ofrece sustituir o si ella no lo vio: apareció después.
             .Where(d => d.Id == requerimiento.OriginalDeLaAccion
-                || (d.TieneArchivo || d.Id == requerimiento.OriginalParaCotejo?.DocumentoId)
+                || (d.TieneArchivo || d.Id == requerimiento.OriginalParaCotejo?.DocumentoId || !requerimiento.RegistrosSinArchivo.Contains(d.Id))
                     && DocumentoEfectivo.ValidoHoy(d.EstadoVigencia, d.FechaVencimiento, hoy, d.EsRenuncia))
             .Select(d => (d.Id, d.Version, d.TipoDocumentoId)).Take(2).ToList();
     }

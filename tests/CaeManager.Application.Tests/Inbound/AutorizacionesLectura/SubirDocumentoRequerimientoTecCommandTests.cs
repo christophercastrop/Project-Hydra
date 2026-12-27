@@ -629,6 +629,24 @@ public class SubirDocumentoRequerimientoTecCommandTests
     }
 
     [Fact]
+    public async Task Una_sustitucion_que_esperaba_no_ignora_el_registro_que_aparece_mientras()
+    {
+        var requisito = Requisito("Formación en altura");
+        Asignar(_asignado);
+        Documento Registro() => Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy, VigenciaDocumento.NoCaduca);
+        _documentos.ListaDocumentos.Add(Registro());
+        _veredictosCorreccion = new LectorVeredictosTecFalso();
+        var (handler, mediador, _) = Montar();
+        var subida = await ComoLaPantallaAsync(mediador, Subida(requisito, _asignado.Id));
+        _bloqueo.MientrasEsperaElOriginal = () => _documentos.ListaDocumentos.Add(Registro());
+
+        var resultado = await handler.Handle(subida, CancellationToken.None);
+
+        resultado.Error.Should().Be(SubirDocumentoRequerimientoTecErrores.OriginalCambiado);
+        mediador.Enviados.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task Si_la_pantalla_no_vio_el_registro_sin_archivo_no_crea_otro()
     {
         var requisito = Requisito("Formación en altura");
@@ -2001,17 +2019,19 @@ public class SubirDocumentoRequerimientoTecCommandTests
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task Un_alta_que_esperaba_a_otra_del_mismo_original_no_crea_un_segundo_vigente(bool deEmpresa)
+    [InlineData(true, "clave-de-la-primera")]
+    [InlineData(false, "clave-de-la-primera")]
+    [InlineData(true, null)]
+    [InlineData(false, null)]
+    public async Task Un_alta_que_esperaba_a_otra_del_mismo_original_no_crea_un_segundo_vigente(bool deEmpresa, string? archivo)
     {
         var requisito = deEmpresa ? Requisito(_seguro.Nombre, entidad: "Empresa") : Requisito(_formacion.Nombre);
         Asignar(_asignado);
         var (handler, mediador, _) = Montar();
         var (sujeto, tipo) = deEmpresa ? (_propia.Id, _seguro.Id) : (_asignado.Id, _formacion.Id);
         _bloqueo.MientrasEsperaElOriginal = () => _documentos.ListaDocumentos.Add(deEmpresa
-            ? Documento.DeEmpresa(sujeto, tipo, _hoy, VigenciaDocumento.NoCaduca, "clave-de-la-primera")
-            : Documento.DeTrabajador(sujeto, tipo, _hoy, VigenciaDocumento.NoCaduca, "clave-de-la-primera"));
+            ? Documento.DeEmpresa(sujeto, tipo, _hoy, VigenciaDocumento.NoCaduca, archivo)
+            : Documento.DeTrabajador(sujeto, tipo, _hoy, VigenciaDocumento.NoCaduca, archivo));
 
         var resultado = await handler.Handle(
             await ComoLaPantallaAsync(mediador, Subida(requisito, sujeto, deEmpresa ? SujetoRequerimientoTec.Empresa : SujetoRequerimientoTec.Trabajador)),

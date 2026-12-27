@@ -640,6 +640,34 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
         r.Accion.Should().Be(AccionRequerimientoTec.Subir);
     }
 
+    [Theory]
+    [InlineData("es", "Registro sin archivo que se sustituye: creado el 05/12/2026 · 00:30, emitido el 03/12/2026.")]
+    [InlineData("ca-ES", "Registre sense arxiu que se substitueix: creat el 05/12/2026 · 00:30, emès el 03/12/2026.")]
+    public async Task Con_la_aceptada_en_vigor_se_puede_completar_el_registro_sin_archivo_que_la_sucede(string cultura, string texto)
+    {
+        var anterior = System.Globalization.CultureInfo.CurrentUICulture;
+        System.Globalization.CultureInfo.CurrentUICulture = System.Globalization.CultureInfo.GetCultureInfo(cultura);
+        try
+        {
+            var dto = Fila("Formación en altura", SujetoRequerimientoTec.Trabajador, "Luis Gómez Ara", conDocumento: true, veredicto: Aceptado()) with
+            {
+                DocumentosVigentes = 0,
+                RegistroSinArchivo = new OriginalParaCorreccionTec(Guid.NewGuid(), Guid.NewGuid())
+                {
+                    Fechas = new(new DateTime(2026, 12, 4, 23, 30, 0, DateTimeKind.Utc), new DateOnly(2026, 12, 3)) { SinArchivo = true },
+                },
+            };
+
+            (await Adaptador(new MediadorDePrueba([dto])).ListarAsync()).Single().Accion.Should().Be(AccionRequerimientoTec.Subir);
+            PantallaCon(dto, EstadoLecturaTenantTce.Lee, subir: true).FindAll("[role=dialog] [data-documento-sustituido]")
+                .Should().ContainSingle().Which.TextContent.Should().Be(texto);
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = anterior;
+        }
+    }
+
     [Fact]
     public void Sin_documento_Validado_el_formulario_no_habla_de_sustituir()
     {
