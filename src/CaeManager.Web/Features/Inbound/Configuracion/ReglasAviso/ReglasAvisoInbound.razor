@@ -45,11 +45,12 @@
     }
     else if (_datos is not null)
     {
-        <div class="ra-notas">
-            <p class="ra-nota">@T["Cobertura"]</p>
-            <p class="ra-nota">@T["SerieAyuda"]</p>
-            <p class="ra-nota">@T["NotaCentro"]</p>
-        </div>
+        <details class="ra-notas" data-pieza="ayuda-reglas">
+            <summary>@T["ComoFuncionan"]</summary>
+            <p>@T["Cobertura"]</p>
+            <p>@T["SerieAyuda"]</p>
+            <p>@T["NotaCentro"]</p>
+        </details>
         @if (_mensajeError is not null && _borrador is null)
         {
             <p role="alert">@_mensajeError</p>
@@ -86,8 +87,8 @@
             <div class="ra-desplazable">
             <table class="tabla-datos ra-tabla" aria-label="@T["Titulo"]">
                 <thead><tr>
-                    <th scope="col">@T["Regla"]</th><th scope="col">@T["Destino"]</th><th scope="col">@T["Cuando"]</th><th scope="col">@T["Canal"]</th>
-                    <th scope="col">@T["Ambito"]</th><th scope="col">@T["Estado"]</th><th scope="col"><span class="sr-only">@T["Acciones"]</span></th>
+                    <th scope="col">@T["Regla"]</th><th scope="col">@T["Destino"]</th><th scope="col">@T["Cuando"]</th>
+                    <th scope="col">@T["AmbitoYCanal"]</th><th scope="col">@T["Estado"]</th><th scope="col"><span class="sr-only">@T["Acciones"]</span></th>
                 </tr></thead>
                 <tbody>
                 @{ var claves = new ClavesDeHermanos(); }
@@ -115,9 +116,9 @@
                                 <div class="inbound-secundario">@T["MotivoSinAvisos"]</div>
                             }
                         </td>
-                        <td>@(a.PorCorreo && a.AlIniciarSesion ? T["Ambos"] : a.PorCorreo ? T["Correo"] : T["Inicio"])</td>
                         <td>
                             @Ambito(a)
+                            <div class="inbound-secundario">@(a.PorCorreo && a.AlIniciarSesion ? T["Ambos"] : a.PorCorreo ? T["Correo"] : T["Inicio"])</div>
                             @if (r.SoloLectura)
                             {
                                 <div class="inbound-secundario">@T["SoloLectura"]</div>

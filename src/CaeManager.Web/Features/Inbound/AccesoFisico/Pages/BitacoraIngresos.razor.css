@@ -13,3 +13,16 @@
     align-items: center;
     gap: var(--space-2);
 }
+
+/* Las fechas llevan el rótulo encima y las pastillas no: alineadas por abajo quedan en la misma línea, y Desde y Hasta bajan
+   juntas cuando no caben. */
+.bitacora-filtros {
+    align-items: flex-end;
+}
+
+.bitacora-fechas {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: var(--space-2);
+}

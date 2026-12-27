@@ -114,6 +114,12 @@
   <data name="Cuando" xml:space="preserve">
     <value>Cuándo</value>
   </data>
+  <data name="ComoFuncionan" xml:space="preserve">
+    <value>Cómo funcionan las reglas</value>
+  </data>
+  <data name="AmbitoYCanal" xml:space="preserve">
+    <value>Ámbito y canal</value>
+  </data>
   <data name="Canal" xml:space="preserve">
     <value>Canal</value>
   </data>
