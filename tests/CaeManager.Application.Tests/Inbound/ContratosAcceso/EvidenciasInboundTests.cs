@@ -1123,18 +1123,82 @@ public partial class EvidenciasInboundTests
         _orden.Where(o => o == "SaveChanges").Should().ContainSingle("nunca se guarda Aceptada para rechazarla después");
     }
 
-    [Fact]
-    public async Task Rechazar_un_certificado_de_solo_conclusion_tambien_lo_registra_ya_rechazado()
+    public static TheoryData<ConclusionAptitud?, bool, bool> CombinacionesDelRegistro()
     {
-        var documento = Guid.NewGuid();
-        _lector.Documentos.Add(Documento(documento, soloConclusion: true));
-        var rechazo = new RechazoInicialEvidenciaInbound(CausaRechazoEvidenciaInbound.Ilegible, "No se lee la conclusión.");
-        var comando = Comando(_tipoAptitud, ConclusionAptitud.Apto, documento) with { Rechazo = rechazo };
+        var datos = new TheoryData<ConclusionAptitud?, bool, bool>();
+        foreach (var conclusion in Enum.GetValues<ConclusionAptitud>().Cast<ConclusionAptitud?>().Prepend(null))
+            foreach (var conRechazo in new[] { false, true })
+                foreach (var conVeredicto in new[] { false, true })
+                    datos.Add(conclusion, conRechazo, conVeredicto);
+        return datos;
+    }
 
-        (await Registrar().Handle(comando, CancellationToken.None)).EsExitoso.Should().BeTrue();
+    /// <summary>Todas las combinaciones, con y sin la validación del pipeline: la materialización llama al handler directamente.</summary>
+    [Theory]
+    [MemberData(nameof(CombinacionesDelRegistro))]
+    public async Task La_conclusion_de_aptitud_no_se_combina_con_un_rechazo_ni_con_un_veredicto_previo(
+        ConclusionAptitud? conclusion, bool conRechazo, bool conVeredicto)
+    {
+        var certificado = Guid.NewGuid();
+        _lector.Documentos.Add(Documento(certificado, soloConclusion: true));
+        var comando = Comando(_tipoAptitud, conclusion, certificado) with
+        {
+            Rechazo = conRechazo ? new(CausaRechazoEvidenciaInbound.DatosErroneos, "Los datos no coinciden.") : null,
+            VeredictoId = conVeredicto ? Guid.NewGuid() : null
+        };
 
-        _repositorio.EstadosAlAgregar.Should().Equal([EstadoEvidenciaInbound.Rechazada], "la rama médica aplica el mismo rechazo inicial");
-        _orden.Where(o => o == "SaveChanges").Should().ContainSingle();
+        var validacion = new RegistrarEvidenciaInboundCommandValidator().Validate(comando);
+        Func<Task<Result<Guid>>> registrar = () => Registrar().Handle(comando, CancellationToken.None);
+
+        if (conclusion is not null && (conRechazo || conVeredicto))
+        {
+            validacion.Errors.Should().ContainSingle().Which.PropertyName.Should().Be(nameof(comando.Conclusion));
+            (await registrar.Should().ThrowAsync<ValidationException>()).Which.Errors.Should().BeEquivalentTo(validacion.Errors);
+            _orden.Should().BeEmpty("se decide antes de leer nada");
+        }
+        else
+        {
+            validacion.IsValid.Should().BeTrue();
+            var resultado = await registrar();
+            if (conclusion is not null)
+            {
+                resultado.EsExitoso.Should().BeTrue();
+                var evidencia = _repositorio.Agregadas.Should().ContainSingle().Subject;
+                (evidencia.Estado, evidencia.ConclusionAptitud).Should().Be((EstadoEvidenciaInbound.Aceptada, conclusion));
+                return;
+            }
+
+            resultado.Error.Should().Be(conVeredicto ? VeredictoInboundErrores.NoAplicable : EvidenciaInboundErrores.FaltaConclusion);
+        }
+
+        _repositorio.Agregadas.Should().BeEmpty();
+        _almacen.Guardados.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(ConclusionAptitud.Apto)]
+    [InlineData(ConclusionAptitud.AptoConRestricciones)]
+    [InlineData(ConclusionAptitud.NoApto)]
+    public async Task Un_certificado_de_aptitud_registrado_no_se_rechaza(ConclusionAptitud conclusion)
+    {
+        var certificado = Guid.NewGuid();
+        _lector.Documentos.Add(Documento(certificado, soloConclusion: true));
+        (await Registrar().Handle(Comando(_tipoAptitud, conclusion, certificado), CancellationToken.None)).EsExitoso.Should().BeTrue();
+        var evidencia = _repositorio.Agregadas.Single();
+        var version = evidencia.Version;
+        _orden.Clear();
+        RechazarEvidenciaInboundCommandHandler Rechazar(Guid cliente) => new(_repositorio, _contratos, Alcance(cliente),
+            new UsuarioConRol("GestorCae"), _unidad, new RelojFijo(Ahora), new AutorizacionInboundQuePermite());
+        var comando = new RechazarEvidenciaInboundCommand(evidencia.Id, CausaRechazoEvidenciaInbound.DatosErroneos,
+            "Los datos no coinciden.", version);
+
+        (await Rechazar(_cliente).Handle(comando, CancellationToken.None)).Error.Should().Be(EvidenciaInboundErrores.CertificadoNoSeRechaza);
+        (await Rechazar(Guid.NewGuid()).Handle(comando, CancellationToken.None)).Error.Should().Be(EvidenciaInboundErrores.NoEncontrada,
+            "fuera de la cartera no se dice que es un certificado");
+
+        (evidencia.Estado, evidencia.ConclusionAptitud, evidencia.Version).Should().Be((EstadoEvidenciaInbound.Aceptada, conclusion, version));
+        _repositorio.EventosDeVeredicto.Should().BeEmpty();
+        _orden.Should().NotContain("SaveChanges");
     }
 
     [Fact]

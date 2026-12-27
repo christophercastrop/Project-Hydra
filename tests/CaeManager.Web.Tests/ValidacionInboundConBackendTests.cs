@@ -1999,7 +1999,7 @@ public class ValidacionInboundConBackendTests : BunitContext
         boton.HasAttribute("disabled").Should().BeTrue();
         boton.GetAttribute("aria-describedby").Should().Be("vd-incompleto-no-disponible");
         var motivo = cut.Find("#vd-incompleto-no-disponible").TextContent;
-        motivo.Should().Be("Estos certificados no se pueden marcar como incompletos porque el rechazo exigiría registrar una conclusión de aptitud.");
+        motivo.Should().Be("Los certificados de aptitud no se pueden marcar como incompletos.");
 
         var servicio = Services.GetRequiredService<IServicioValidacionInbound>();
         var resultado = await servicio.MarcarIncompletoAsync(new SolicitudMarcarIncompleto(
@@ -2184,7 +2184,7 @@ public class ValidacionInboundConBackendTests : BunitContext
         var boton = cut.FindAll("button").Single(b => b.TextContent.Trim() == "Rechazar documento");
         boton.GetAttribute("aria-describedby").Should().Be("vd-rechazo-no-disponible");
         var motivo = cut.Find("#vd-rechazo-no-disponible").TextContent;
-        motivo.Should().Contain("No se puede rechazar este certificado");
+        motivo.Should().Contain("No se puede rechazar un certificado de aptitud");
         var servicio = Services.GetRequiredService<IServicioValidacionInbound>();
         var rechazo = await servicio.RechazarAsync(new SolicitudRechazar(Fila(DocA), "Documento ilegible", "No se lee.",
             fila.FechaEmision, fila.FechaVencimiento));
