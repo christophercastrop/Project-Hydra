@@ -207,6 +207,36 @@ public partial class RegistrarAccesoBajoRuntimeTests : IAsyncLifetime
         (await Salida(puesto, _asignado.CentroId, Guid.NewGuid(), entradaId: nueva.Id)).EsExitoso.Should().BeTrue();
     }
 
+    [Fact]
+    public async Task La_salida_que_espera_a_otro_puesto_no_cierra_la_entrada_que_este_registra()
+    {
+        await SembrarEntradaAsync();
+        await using var primero = Contexto(_tceX.Id, _portero, Roles.ControlAcceso);
+        var comprobada = await primero.RegistrosAcceso.AsNoTracking().Select(r => r.Id).SingleAsync();
+        await using var transaccion = await primero.Database.BeginTransactionAsync();
+        (await Salida(primero, _asignado.CentroId, Guid.NewGuid(), entradaId: comprobada)).EsExitoso.Should().BeTrue();
+
+        // La segunda salida ya espera al cerrojo cuando el primer puesto registra la entrada nueva y confirma las dos filas.
+        await using var segundo = Contexto(_tceX.Id, _portero, Roles.ControlAcceso);
+        var pendiente = Salida(segundo, _asignado.CentroId, Guid.NewGuid(), entradaId: comprobada);
+        RegistroAcceso? nueva = null;
+        var segunda = await ConfirmarTrasEsperaAsync(primero, pendiente, async () =>
+        {
+            var ahora = DateTime.UtcNow;
+            nueva = RegistroAcceso.Registrar(TipoRegistroAcceso.Entrada, MedioRegistroAcceso.PorteriaWeb, _asignado,
+                new RegistroAcceso.Sujeto(_credencial.Id, _tecT.Id, _trabajador, "Ana Pérez"),
+                VeredictoRegistroAcceso.Autorizado, ahora, ahora, _portero, null, Guid.NewGuid());
+            primero.RegistrosAcceso.Add(nueva);
+            await primero.SaveChangesAsync();
+        });
+
+        segunda.Error.Should().Be(RegistroAccesoErrores.EntradaDistinta);
+        await using var control = Contexto(_tceX.Id);
+        var filas = await control.RegistrosAcceso.AsNoTracking().MasRecientesPrimero().ToListAsync();
+        filas.Should().HaveCount(3);
+        filas[0].Id.Should().Be(nueva!.Id, "la entrada nueva sigue abierta");
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
