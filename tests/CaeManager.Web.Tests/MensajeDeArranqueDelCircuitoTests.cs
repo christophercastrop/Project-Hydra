@@ -51,17 +51,19 @@ public class MensajeDeArranqueDelCircuitoTests
         }
     }
 
-    [Fact]
-    public async Task Una_cartera_corta_sigue_viajando_del_prerenderizado_al_circuito()
+    [Theory]
+    [InlineData(1)]
+    [InlineData(5)]
+    public async Task Una_cartera_corriente_viaja_entera_del_prerenderizado_al_circuito(int empresas)
     {
-        var (_, claves) = await EstadoQueViajaAsync(empresas: 1);
+        var (_, claves) = await EstadoQueViajaAsync(empresas);
 
         claves.Should().Contain(ContextoMarcoDelAmbito.ClavePersistencia).And.Contain(ContextoMarcoDelAmbito.ClavePersistenciaPorPapel);
     }
 
     /// <summary>
-    /// El estado del marco, más el mayor que dejan los otros dos componentes que persisten (los términos y los documentos
-    /// contractuales, con seis pendientes), cifrado como lo hace el framework: cada valor en base64 dentro de un
+    /// El estado del marco, más el mayor que dejan los otros que persisten (los términos, los documentos contractuales con seis
+    /// pendientes y el token antiforgery del framework), cifrado como lo hace el framework: cada valor en base64 dentro de un
     /// JSON, Data Protection y otra vez base64.
     /// </summary>
     private static async Task<(int Caracteres, IReadOnlyCollection<string> Claves)> EstadoQueViajaAsync(int empresas)
@@ -89,6 +91,7 @@ public class MensajeDeArranqueDelCircuitoTests
             gestor.State.PersistAsJson("terminos", new AceptacionTerminosGate.EstadoGate(Usuario, "2026-12-01", ahora, true));
             gestor.State.PersistAsJson("contractual", new AceptacionContractualGate.EstadoGate(
                 Usuario, ahora, contractuales, "2001:0db8:0000:0000:0000:ff00:0042:8329", Origen));
+            gestor.State.PersistAsJson("antiforgery", new { Value = new string('t', 200), FormFieldName = "__RequestVerificationToken" });
             return Task.CompletedTask;
         }, RenderMode.InteractiveServer);
 

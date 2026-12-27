@@ -343,7 +343,7 @@ public class ContextoMarcoDelAmbitoTests
     [Fact]
     public async Task Un_estado_demasiado_grande_no_viaja_al_circuito()
     {
-        var enlaces = Enumerable.Range(0, 200).Select(i => $"/enlace-{i}-{new string('x', 50)}").ToList();
+        var enlaces = Enumerable.Range(0, 200).Select(i => $"/enlace-{i}-{Guid.NewGuid()}").ToList();
         var persistido = await PrerenderizarYPersistir(Marco("orden largo") with { OrdenEnlaces = enlaces });
 
         persistido.Should().BeNull("el mensaje de arranque del circuito tiene un tope");
@@ -610,9 +610,10 @@ public class ContextoMarcoDelAmbitoTests
         // Un contexto del marco que cabe solo, pero no con la lista: viaja él, y la lista se vuelve a leer en el circuito.
         var enlaces = new List<string>();
         var largo = Marco("orden largo");
-        while (System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(largo with { OrdenEnlaces = enlaces }).Length
-               < ContextoMarcoDelAmbito.MaximoBytesPersistidos - 500)
-            enlaces.Add($"/enlace-{enlaces.Count}-{new string('x', 50)}");
+        while (System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new ContextoMarcoDelAmbito.ContextoPersistido(
+                   null!, _reloj.Ahora, largo with { OrdenEnlaces = enlaces })).Length
+               < ContextoMarcoDelAmbito.MaximoBytesPersistidos - 450)
+            enlaces.Add($"/enlace-{enlaces.Count}-{Guid.NewGuid()}");
         var (marco, lista) = await PrerenderizarAmbos(largo with { OrdenEnlaces = enlaces });
 
         marco.Should().NotBeNull();

@@ -52,6 +52,7 @@ public class ArranqueDelCircuitoE2ETests(WebAppFixtureEncargoAdministracion fixt
             {
                 mayor = 0;
                 await Ayudas.NavegarYEsperarAsync(page, $"{fixture.BaseUrl}{pantalla}");
+                Assert.DoesNotContain("/acceso-denegado", page.Url);
                 await Assertions.Expect(page.Locator("main h1").First).ToBeVisibleAsync(new() { Timeout = 15_000 });
 
                 Assert.True(mayor > 10 * 1024, $"{pantalla}: no se vio el mensaje de arranque ({mayor} bytes); la medida no vale.");
@@ -102,6 +103,7 @@ public class ArranqueDelCircuitoE2ETests(WebAppFixtureEncargoAdministracion fixt
             Assert.Equal(1, filas);
         }
     }
+
     /// <summary>Lo que añadió <see cref="SembrarEmpresasOperadasAsync"/>, sin nada debajo, sale de la base.</summary>
     private async Task RetirarEmpresasOperadasAsync(string marca)
     {

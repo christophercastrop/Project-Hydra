@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using CaeManager.Application.Common;
 using CaeManager.Application.Marco.Queries.ObtenerContextoMarco;
 using CaeManager.Application.Tenants.Queries.ObtenerClientesAutorizados;
@@ -68,7 +69,7 @@ public sealed class ContextoMarcoDelAmbito : IMemoDePresentacion, IDisposable
     public const int MaximoEmpresasPersistidas = 25;
 
     /// <summary>
-    /// Tope del estado serializado, antes de cifrarlo: con el orden del menú, que admite listas largas, la cartera sola
+    /// Tope del estado serializado (con las listas ya comprimidas, <see cref="JsonComprimido{T}"/>), antes de cifrarlo: con el orden del menú, que admite listas largas, la cartera sola
     /// no lo acota. Por encima, el circuito vuelve a leer.
     /// <para>
     /// No es el tamaño que viaja. Cada valor va en base64 dentro de un JSON que se cifra y se vuelve a pasar a base64, así
@@ -88,11 +89,14 @@ public sealed class ContextoMarcoDelAmbito : IMemoDePresentacion, IDisposable
     public sealed record ContextoLectura(ClaveContextoMemo Clave, Guid? Seleccionado, Guid? AsignacionSeleccionada = null);
 
     /// <summary>Lo que el prerenderizado deja al circuito.</summary>
-    public sealed record ContextoPersistido(ContextoLectura Contexto, DateTimeOffset Creado, ContextoMarcoDto Marco);
+    public sealed record ContextoPersistido(
+        ContextoLectura Contexto, DateTimeOffset Creado,
+        [property: JsonConverter(typeof(JsonComprimido<ContextoMarcoDto>))] ContextoMarcoDto Marco);
 
     /// <summary>Lo que el prerenderizado deja al circuito de la lista por papel.</summary>
     public sealed record ListaPorPapelPersistida(
-        ContextoLectura Contexto, DateTimeOffset Creado, IReadOnlyList<ClienteAutorizadoDto> Lista);
+        ContextoLectura Contexto, DateTimeOffset Creado,
+        [property: JsonConverter(typeof(JsonComprimido<IReadOnlyList<ClienteAutorizadoDto>>))] IReadOnlyList<ClienteAutorizadoDto> Lista);
 
     /// <summary>
     /// Restaurada: se tomó del prerenderizado y no se reenvía. La suscripción al guardado es una para las dos lecturas
