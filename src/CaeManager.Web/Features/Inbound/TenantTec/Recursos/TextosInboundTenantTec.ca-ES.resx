@@ -739,7 +739,7 @@
     <value>Encara no es pot pujar: falta el tipus de document «{0}» al teu catàleg. Demana a Suport TALVEG que l'hi afegeixi.</value>
   </data>
   <data name="ReqTipoNombrePedido" xml:space="preserve">
-    <value>Encara no es pot pujar: el Client demana «{0}». Avisa'l perquè demani en lloc seu el tipus «Certificado de aptitud médica» del seu catàleg.</value>
+    <value>Encara no es pot pujar: el Client demana «{0}». Avisa'l perquè demani el tipus «Certificado de aptitud médica», escrit exactament així; si el seu catàleg no el té, que escrigui a Suport TALVEG.</value>
   </data>
   <data name="ReqTipoNoUtilizable" xml:space="preserve">
     <value>No es pot pujar des d'aquí: al teu catàleg, «{0}» està arxivat, repetit, escrit d'una altra manera o no és per a aquest subjecte. Demana a Suport TALVEG que ho revisi.</value>

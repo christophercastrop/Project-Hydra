@@ -2588,7 +2588,7 @@ public class SubirDocumentoRequerimientoTecCommandTests
 
         (fila.AdmiteSubida, fila.ProblemaTipoPropio).Should().Be((false, ProblemaTipoPropioTec.NombrePedidoNoValido), "una variante no es ese tipo");
         resultado.Error.Codigo.Should().Be("RequerimientoTec.NombrePedidoNoValido");
-        resultado.Error.Mensaje.Should().Contain($"Avísale para que pida en su lugar el tipo \"{TipoDocumento.NombreCertificadoAptitud}\"").And.NotContain("Soporte TALVEG");
+        resultado.Error.Mensaje.Should().Contain($"pida el tipo \"{TipoDocumento.NombreCertificadoAptitud}\"").And.NotContain("Soporte TALVEG");
         mediador.Enviados.Should().BeEmpty();
     }
 
