@@ -855,6 +855,9 @@
   <data name="SinAplicarDecididaSinNombre" xml:space="preserve">
     <value>{0} el {1}</value>
   </data>
+  <data name="SinAplicarReferencia" xml:space="preserve">
+    <value>{0} (ref. {1})</value>
+  </data>
   <data name="SinAplicarCerrar" xml:space="preserve">
     <value>Tancar sense aplicar</value>
   </data>

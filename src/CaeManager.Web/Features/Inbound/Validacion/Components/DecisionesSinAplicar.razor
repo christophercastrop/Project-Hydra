@@ -141,13 +141,16 @@ else if (_leidas is { Veredictos.Count: > 0 } leidas)
 
     private string TextoCentro(VeredictoSinAplicarInboundDto decision) => decision.Centro ?? TextosValidacion["SinAplicarCentroEliminado"];
 
+    /// <summary>Con la referencia: la misma persona puede decidir sobre dos documentos iguales de un Centro en el mismo segundo.</summary>
     private string TextoDecidida(VeredictoSinAplicarInboundDto decision)
     {
         var que = TextosValidacion[decision.Tipo == TipoVeredictoInbound.Validado ? "SinAplicarValidado" : "SinAplicarRechazado"];
         var cuando = LogicaValidacionInbound.TextoDecidida(decision.RegistradoEnUtc);
-        return decision.RegistradoPor is { } quien
+        var decidida = decision.RegistradoPor is { } quien
             ? TextosValidacion["SinAplicarDecidida", que, quien, cuando]
             : TextosValidacion["SinAplicarDecididaSinNombre", que, cuando];
+        // El final del Id, que es al azar; el principio es la hora.
+        return TextosValidacion["SinAplicarReferencia", decidida, decision.Id.ToString("N")[^6..].ToUpperInvariant()];
     }
 
     public void Dispose() => _retirado.Cancel();

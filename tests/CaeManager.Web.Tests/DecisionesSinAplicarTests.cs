@@ -145,7 +145,7 @@ public partial class ValidacionInboundConBackendTests
     public void Dos_decisiones_seguidas_sobre_lo_mismo_se_distinguen_en_la_lista_y_al_confirmar()
     {
         var primera = SinAplicar();
-        var segunda = primera with { Id = Guid.NewGuid(), RegistradoEnUtc = primera.RegistradoEnUtc.AddSeconds(1) };
+        var segunda = primera with { Id = Guid.NewGuid(), RegistradoEnUtc = primera.RegistradoEnUtc.AddMilliseconds(700) };
         _mediador.SinAplicar.AddRange([primera, segunda]);
         var cut = Render<DecisionesSinAplicar>(p => p.Add(c => c.Lectura, 1));
 
