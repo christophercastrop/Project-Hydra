@@ -21,7 +21,8 @@ namespace CaeManager.Application.Importacion.Commands.EjecutarImportacionCombina
 /// existía: <c>true</c> sobrescribe sus campos con los del archivo (y, para
 /// Empresa↔Cliente, reemplaza la lista de asociaciones exactamente como
 /// venga en el archivo, salvo que este cite para la Empresa algún Cliente
-/// que no se asocia: entonces no cierra ninguna); <c>false</c> (por defecto, el modo seguro) solo
+/// que no se asocia: entonces no cierra ninguna). Solo se hace si lo que
+/// hay al confirmar es lo que anunció el plan: si no, no se escribe nada y se pide otro análisis. <c>false</c> (por defecto, el modo seguro) solo
 /// rellena lo que esté vacío en el registro existente y solo AÑADE
 /// asociaciones nuevas, nunca quita ni sobrescribe un dato ya presente.
 ///
@@ -68,16 +69,8 @@ public record ResultadoImportacionCombinadaDto(
 /// ni <c>IClientesQueryContext</c>, solo <c>IEmpresaRepository</c>/
 /// <c>IEmpresasQueryContext</c> para ambas hojas.
 ///
-/// Cuidado de correctitud que la unificación introduce y que no existía
-/// antes: <c>empresasPorRazonSocial</c> (usado por la hoja "Empresas") se
-/// siembra ANTES de la consulta a partir de las filas de la hoja "Clientes"
-/// ya procesadas — si no, una fila "Empresas" con la misma razón social que
-/// un Cliente recién creado en esta misma ejecución no lo encontraría
-/// todavía en la base de datos (la fila del Cliente está en el
-/// change tracker, sin guardar) e intentaría crear una segunda Empresa con
-/// la misma razón social, chocando con el índice único global en el
-/// <c>SaveChangesAsync</c> final. Antes de F3 esto no podía pasar —
-/// Cliente y Empresa eran tablas independientes sin unicidad cruzada.
+/// La hoja «Empresas» resuelve por razón social tanto las Empresas activas
+/// como las que la hoja «Clientes» acaba de crear en la misma operación.
 /// </summary>
 public class EjecutarImportacionCombinadaCommandHandler(
     IEmpresaRepository empresaRepositorio,
@@ -89,9 +82,13 @@ public class EjecutarImportacionCombinadaCommandHandler(
     IAutorizacionEscrituraEfectiva autorizacionEscrituraEfectiva,
     IAlcanceDatosService alcanceDatos,
     ILimiteEmpresaPropia limiteEmpresaPropia,
+    IRequisitosMinimosDeCentro requisitosMinimos,
     IInvalidadorAlcance? invalidadorAlcance = null)
     : IRequestHandler<EjecutarImportacionCombinadaCommand, Result<ResultadoImportacionCombinadaDto>>
 {
+    /// <summary>La operación ya estaba guardada: la respuesta es un éxito para quien llama, pero su transacción se deshace.</summary>
+    private bool operacionYaEjecutada;
+
     /// <summary>Par vigente Empresa propia→Cliente, en memoria durante la importación — value equality para poder hacer Remove.</summary>
     private sealed record ParEmpresaCliente(Guid EmpresaId, Guid ClienteId);
 
@@ -101,6 +98,7 @@ public class EjecutarImportacionCombinadaCommandHandler(
     public async Task<Result<ResultadoImportacionCombinadaDto>> Handle(
         EjecutarImportacionCombinadaCommand request, CancellationToken cancellationToken)
     {
+        operacionYaEjecutada = false;
         var autoridad = await autorizacionEscrituraEfectiva.ObtenerAutoridadCargaMasivaAsync(cancellationToken);
         if (autoridad == AutoridadCargaMasiva.Ninguna)
             return Result.Fallo<ResultadoImportacionCombinadaDto>(ErroresCargaMasiva.SinAutoridad);
@@ -113,6 +111,44 @@ public class EjecutarImportacionCombinadaCommandHandler(
         if (await operacionImportacionRepositorio.ExisteAsync(plan.OperacionId, cancellationToken))
             return ResultadoImportacionCombinadaDto.YaEjecutada();
 
+        if (!request.ReemplazarExistentes)
+            return await PrepararYConfirmarAsync(request, autoridad, cancellationToken);
+
+        // Con «Reemplazar», lo que se lee para comparar con el plan, lo que se escribe y el guardado van en la misma transacción
+        // y bajo el candado de Empresa propia: otra carga que reemplace, el alta de una Empresa propia o una baja de Empresa
+        // esperan al COMMIT. Lo que se rastreó al analizar se suelta, para comparar con lo que hay ahora y no con aquello.
+        Result<ResultadoImportacionCombinadaDto>? procesado = null;
+        var serializado = await limiteEmpresaPropia.SerializarAsync(async ct =>
+        {
+            operacionImportacionRepositorio.DescartarPendientes();
+            invalidadorAlcance?.Invalidar();
+            // Antes de comparar: la segunda de dos confirmaciones de la misma operación vería lo que creó la primera y
+            // respondería que los datos han cambiado.
+            if (await operacionImportacionRepositorio.ExisteAsync(plan.OperacionId, ct))
+            {
+                operacionYaEjecutada = true;
+                procesado = ResultadoImportacionCombinadaDto.YaEjecutada();
+            }
+            else
+            {
+                procesado = await PrepararYConfirmarAsync(request, autoridad, ct);
+            }
+
+            if (procesado.EsFallido) return Result.Fallo(procesado.Error);
+            return operacionYaEjecutada ? Result.Fallo(ErrorYaEjecutada) : Result.Exito();
+        }, cancellationToken);
+        return serializado.EsExitoso || operacionYaEjecutada || procesado is { EsFallido: true }
+            ? procesado!
+            : Result.Fallo<ResultadoImportacionCombinadaDto>(serializado.Error);
+    }
+
+    private static readonly Error ErrorYaEjecutada = Error.Crear("Importacion.YaEjecutada", "Esta importación ya se había ejecutado.");
+
+    private async Task<Result<ResultadoImportacionCombinadaDto>> PrepararYConfirmarAsync(
+        EjecutarImportacionCombinadaCommand request, AutoridadCargaMasiva autoridad, CancellationToken cancellationToken)
+    {
+        var plan = request.Plan;
+
         // Z5-7: el índice único de CIF incluye las Empresas dadas de baja del Tenant propietario;
         // una fila que coincida con una baja abortaría el guardado con un error genérico.
         // Con un ámbito de Clientes empresariales acotado, ese error propio delataría que existe una Empresa dada de baja con
@@ -122,10 +158,13 @@ public class EjecutarImportacionCombinadaCommandHandler(
         // universal aunque se exprese como lista explícita) no hay nada que ocultar y se conserva el error accionable
         // («Restáurala antes de importar»): ver AmbitoCargaMasiva.PuedeNombrarCliente.
         var ambitoDeBajas = await AmbitoCargaMasiva.ResolverAsync(autoridad, alcanceDatos, cancellationToken);
+        var identidades = plan.Clientes.Count == 0 && plan.Empresas.Count == 0 && plan.ClientesOmitidos is not { Count: > 0 }
+            ? null
+            : await CatalogoIdentidadesEmpresa.CargarAsync(empresaRepositorio, cancellationToken);
         Dictionary<string, Guid>? cifsDeBaja = null;
         foreach (var fila in plan.Clientes)
         {
-            var duplicada = await empresaRepositorio.ObtenerDuplicadaPorCifAsync(fila.Cif, cancellationToken: cancellationToken);
+            var duplicada = identidades!.DuplicadaPorCif(fila.Cif);
             if (duplicada?.EstaEliminado != true) continue;
             if (ambitoDeBajas.PuedeNombrarCliente(duplicada.Id))
                 return Result.Fallo<ResultadoImportacionCombinadaDto>(DuplicadosEmpresa.ErrorDeBajaEnImportacion(fila.Cif));
@@ -134,7 +173,7 @@ public class EjecutarImportacionCombinadaCommandHandler(
 
         try
         {
-            return await ConstruirYConfirmarAsync(request, autoridad, cifsDeBaja, cancellationToken);
+            return await ConstruirYConfirmarAsync(request, autoridad, identidades, cifsDeBaja, cancellationToken);
         }
         catch
         {
@@ -148,7 +187,8 @@ public class EjecutarImportacionCombinadaCommandHandler(
     }
 
     private async Task<Result<ResultadoImportacionCombinadaDto>> ConstruirYConfirmarAsync(
-        EjecutarImportacionCombinadaCommand request, AutoridadCargaMasiva autoridad, Dictionary<string, Guid>? cifsDeBaja, CancellationToken cancellationToken)
+        EjecutarImportacionCombinadaCommand request, AutoridadCargaMasiva autoridad, CatalogoIdentidadesEmpresa? identidades,
+        Dictionary<string, Guid>? cifsDeBaja, CancellationToken cancellationToken)
     {
         var plan = request.Plan;
         var ambito = await AmbitoCargaMasiva.ResolverAsync(autoridad, alcanceDatos, cancellationToken);
@@ -161,9 +201,17 @@ public class EjecutarImportacionCombinadaCommandHandler(
         var advertenciasEnEscritura = new List<ItemImportacionDto>();
         var ahora = DateTime.UtcNow;
 
-        var clientesPorCif = await empresasContext.Empresas
+        // Lo que se aceptó reemplazar es lo que el plan anunció: si un registro dado por nuevo ya existe, o al revés, no se escribe
+        // nada y se pide otro análisis. Se llama con la fila ya resuelta y dentro del ámbito, para no delatar lo que quien carga
+        // no ve. «Completar» no sobrescribe ni cierra nada y no lo necesita.
+        var planDesfasado = false;
+        void Contrastar(bool anunciadoComoExistente, bool existe) =>
+            planDesfasado |= reemplazar && anunciadoComoExistente != existe;
+
+        var empresasActivas = await empresasContext.Empresas.ToListAsync(cancellationToken);
+        var clientesPorCif = empresasActivas
             .Where(e => e.Cif != null)
-            .ToDictionaryAsync(e => e.Cif!, StringComparer.OrdinalIgnoreCase, cancellationToken);
+            .ToDictionary(e => e.Cif!, StringComparer.OrdinalIgnoreCase);
 
         // Indexado por razón social para que Empresas/Centros/Trabajadores puedan
         // referenciar un Cliente por nombre. Incluye tanto el nombre real que
@@ -189,10 +237,13 @@ public class EjecutarImportacionCombinadaCommandHandler(
         // se cargara ganaba, al azar). La hoja Clientes, que identifica por CIF, sí fija a qué Cliente se refiere
         // el nombre que declara.
         var clientesIdPorRazonSocial = new CatalogoPorNombre<Guid> { EsVisible = ambito.Cliente };
-        foreach (var cliente in await empresasContext.Empresas.Where(e => e.EsCritico != null).ToListAsync(cancellationToken))
+        foreach (var cliente in empresasActivas.Where(e => e.EsCritico != null))
             clientesIdPorRazonSocial.Agregar(cliente.RazonSocial, cliente.Id);
 
         var clientesCreados = 0;
+        var idsDeClientesCreados = new HashSet<Guid>();
+        var idsDeClientesRenombrados = new HashSet<Guid>();
+        var nombresAntesDeRenombrar = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var clientesActualizados = 0;
 
         // Una razón social que IX_Empresas_TenantId_RazonSocial rechazaría (otra Empresa del Tenant
@@ -201,16 +252,16 @@ public class EjecutarImportacionCombinadaCommandHandler(
         // en el DbContext del circuito los cambios ya hechos. La consulta solo ve la base, así que las
         // razones sociales que esta hoja ya escribe se llevan aparte.
         var razonesSocialesEscritas = new HashSet<string>(StringComparer.Ordinal);
-        async Task<Error?> RazonSocialOcupadaAsync(string razonSocial, Guid? excluirId) =>
+        Error? RazonSocialOcupada(string razonSocial, Guid? excluirId) =>
             razonesSocialesEscritas.Contains(razonSocial.Trim())
                 ? DuplicadosEmpresa.ErrorRazonSocialDuplicada(dadaDeBaja: false)
-                : await DuplicadosEmpresa.ComprobarRazonSocialAsync(empresaRepositorio, razonSocial, excluirId,
-                    cancellationToken: cancellationToken);
+                : identidades!.ComprobarRazonSocial(razonSocial, excluirId);
 
         foreach (var fila in plan.Clientes)
         {
             if (cifsDeBaja is not null && cifsDeBaja.TryGetValue(fila.Cif.Trim().ToUpperInvariant(), out var idDeBaja))
             {
+                Contrastar(fila.YaExiste, existe: false);
                 clientesIdPorRazonSocial.Fijar(fila.RazonSocial, idDeBaja);
                 omitidosEnEscritura.Add(new ItemImportacionDto(
                     "Clientes", fila.Fila, fila.RazonSocial, AmbitoCargaMasiva.Motivo("Este Cliente empresarial")));
@@ -241,17 +292,17 @@ public class EjecutarImportacionCombinadaCommandHandler(
                     continue;
                 }
 
+                Contrastar(fila.YaExiste, existe: true);
                 if (reemplazar && (existente.RazonSocial != fila.RazonSocial || existente.EsCritico != fila.EsCritico))
                 {
-                    if (await RazonSocialOcupadaAsync(fila.RazonSocial, existente.Id) is { } razonSocialOcupada)
+                    if (RazonSocialOcupada(fila.RazonSocial, existente.Id) is { } razonSocialOcupada)
                     {
-                        // El nombre del archivo no se registra: es el de otra Empresa, y las demás
-                        // hojas que lo citen deben resolver a ella, no a este Cliente.
                         omitidosEnEscritura.Add(new ItemImportacionDto("Clientes", fila.Fila, fila.RazonSocial, razonSocialOcupada.Mensaje));
                         continue;
                     }
                     // El CIF es la clave con la que se encontró la Empresa, así que se reescribe el suyo: la importación
                     // nunca cambia un CIF (DECISION_LOG 2026-12-05, IUsoCifEmpresaContratista).
+                    var nombreAnterior = existente.RazonSocial;
                     try
                     {
                         existente.ActualizarComoCliente(fila.RazonSocial, existente.Cif!, fila.EsCritico, existente.Notas);
@@ -263,6 +314,8 @@ public class EjecutarImportacionCombinadaCommandHandler(
                         continue;
                     }
                     razonesSocialesEscritas.Add(existente.RazonSocial);
+                    idsDeClientesRenombrados.Add(existente.Id);
+                    nombresAntesDeRenombrar.Add(nombreAnterior);
                     clientesActualizados++;
                 }
                 else if (!reemplazar && existente.EsCritico is null)
@@ -296,7 +349,8 @@ public class EjecutarImportacionCombinadaCommandHandler(
                 continue;
             }
 
-            if (await RazonSocialOcupadaAsync(fila.RazonSocial, null) is { } razonSocialDeOtra)
+            Contrastar(fila.YaExiste, existe: false);
+            if (RazonSocialOcupada(fila.RazonSocial, null) is { } razonSocialDeOtra)
             {
                 omitidosEnEscritura.Add(new ItemImportacionDto("Clientes", fila.Fila, fila.RazonSocial, razonSocialDeOtra.Mensaje));
                 continue;
@@ -310,6 +364,7 @@ public class EjecutarImportacionCombinadaCommandHandler(
                 clientesPorCif[fila.Cif.Trim().ToUpperInvariant()] = cliente;
                 clientesIdPorRazonSocial.Fijar(fila.RazonSocial, cliente.Id);
                 clientesCreados++;
+                idsDeClientesCreados.Add(cliente.Id);
             }
             catch (ArgumentException ex)
             {
@@ -317,10 +372,49 @@ public class EjecutarImportacionCombinadaCommandHandler(
             }
         }
 
-        // Semilla con lo que la hoja "Clientes" ya creó/tocó en memoria (ver
-        // comentario de clase) antes de consultar la base de datos — luego la
-        // consulta a la base de datos completa el resto sin pisar estas.
-        //
+        // La hoja Clientes identifica por CIF y las demás hojas, por nombre. Si una fila, escrita o no, da a un nombre un CIF y
+        // ese nombre lleva a un Cliente con otro, las filas que lo citan no se resuelven: escribirían en el Cliente equivocado
+        // y, con Reemplazar, le cerrarían Relaciones Empresariales. Se mira al final, con toda la hoja aplicada, y solo entre
+        // Clientes dentro del ámbito: a los de fuera nadie llega por su nombre y el resultado no debe delatarlos. Lo mismo vale,
+        // más abajo, para el nombre citado como Empresa.
+        List<(string RazonSocial, string Cif)> declarados =
+            [.. plan.Clientes.Select(c => (c.RazonSocial, c.Cif)), .. (plan.ClientesOmitidos ?? []).Select(c => (c.RazonSocial, c.Cif))];
+        var nombresDeclarados = declarados.Select(d => d.RazonSocial).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var cifPorId = clientesPorCif.Values.ToDictionary(e => e.Id, e => e.Cif!);
+
+        bool CifEsDeOtra(Guid citadaId, string cif)
+        {
+            var declarado = cif.Trim().ToUpperInvariant();
+            if (cifPorId.TryGetValue(citadaId, out var cifDeLaCitada))
+                return !string.Equals(cifDeLaCitada, declarado, StringComparison.OrdinalIgnoreCase);
+            // Sin CIF en el sistema puede ser la de la fila, salvo que ese CIF sea de otra que quien carga puede ver, de una que
+            // acaba de crear esta carga o de una de baja que se le puede nombrar.
+            if (clientesPorCif.TryGetValue(declarado, out var titular))
+                return idsDeClientesCreados.Contains(titular.Id) || ambito.Cliente(titular.Id) || ambito.Empresa(titular.Id);
+            return identidades!.DuplicadaPorCif(declarado) is { EstaEliminado: true } deBaja && ambito.PuedeNombrarCliente(deBaja.Id);
+        }
+
+        var nombresConOtroCif = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (razonSocial, cif) in declarados)
+        {
+            if (clientesIdPorRazonSocial.Buscar(razonSocial, out var citadoId) != ResultadoBusquedaPorNombre.Unico
+                || !ambito.Cliente(citadoId) || !CifEsDeOtra(citadoId, cif))
+                continue;
+            clientesIdPorRazonSocial.Rechazar(razonSocial);
+            nombresConOtroCif.Add(razonSocial);
+        }
+
+        // Un nombre que solo se resuelve por el sistema tiene que llevar al mismo Cliente que al analizar. Si ya
+        // no lleva a ninguno visible, la fila que lo cita se omite más abajo con su motivo, exista o no fuera del ámbito.
+        foreach (var (nombre, idAlAnalizar) in plan.ClientesCitados ?? new Dictionary<string, Guid>())
+            if (clientesIdPorRazonSocial.Buscar(nombre, out var idAhora) == ResultadoBusquedaPorNombre.Unico && ambito.Cliente(idAhora))
+                planDesfasado |= reemplazar && idAhora != idAlAnalizar;
+
+        // El Cliente que lleva el nombre está en el ámbito: decir que su CIF es otro no revela nada de fuera.
+        string MotivoNombreRechazado(string nombre, string quePide) => nombresConOtroCif.Contains(nombre)
+            ? MotivosDeOmision.ClienteConOtroCif(nombre)
+            : ambito.MotivoSinDistinguirExistencia(quePide, EntidadDelAmbito.Cliente, MotivoClienteConCifPropio(nombre));
+
         // C-06: dos Empresas cuyas razones sociales solo difieren en mayúsculas (el índice único las distingue;
         // RestaurarEmpresa puede dejarlas así) son DOS entidades. Con TryAdd la importación elegía una al azar
         // (la que llegara primera) y colgaba de ella Centros y Trabajadores; ahora el nombre queda AMBIGUO y las
@@ -331,8 +425,19 @@ public class EjecutarImportacionCombinadaCommandHandler(
         { EsVisible = e => ambito.Empresa(e.Id) };
         foreach (var cliente in clientesPorCif.Values)
             empresasPorRazonSocial.Agregar(cliente.RazonSocial, cliente);
-        foreach (var empresa in await empresasContext.Empresas.ToListAsync(cancellationToken))
+        foreach (var empresa in empresasActivas)
             empresasPorRazonSocial.Agregar(empresa.RazonSocial, empresa);
+
+        // Solo se rechaza el nombre de una Empresa dentro del ámbito, así que decir por qué no revela nada de fuera.
+        var empresasConOtroCif = new List<string>();
+        foreach (var (razonSocial, cif) in declarados)
+        {
+            if (empresasPorRazonSocial.Buscar(razonSocial, out var citada) != ResultadoBusquedaPorNombre.Unico
+                || !ambito.Empresa(citada!.Id) || !CifEsDeOtra(citada.Id, cif))
+                continue;
+            empresasPorRazonSocial.Rechazar(razonSocial);
+            empresasConOtroCif.Add(razonSocial);
+        }
 
         // F4.2c — "actuales" sale de la arista, CLASIFICADA al eje Empresa
         // propia→Cliente. La clasificación protege dos cosas a la vez: una
@@ -359,6 +464,15 @@ public class EjecutarImportacionCombinadaCommandHandler(
         var empresasActualizadas = 0;
         const string EmpresaOClientesAsociados = "Esta empresa o alguno de sus Clientes empresariales asociados";
 
+        // El análisis ya junta las filas de una misma Empresa. Si aun así llegan dos, ninguna cierra lo que no cita: la otra
+        // puede pedirlo, y una Relación cerrada y vuelta a pedir en la misma carga se quedaría cerrada.
+        var empresasEnVariasFilas = plan.Empresas
+            .Where(f => empresasPorRazonSocial.Buscar(f.RazonSocial, out _) == ResultadoBusquedaPorNombre.Unico)
+            .GroupBy(f => { empresasPorRazonSocial.Buscar(f.RazonSocial, out var citada); return citada!.Id; })
+            .Where(g => g.Count() > 1)
+            .Select(g => g.Key)
+            .ToHashSet();
+
         foreach (var fila in plan.Empresas)
         {
             Empresa empresa;
@@ -367,6 +481,13 @@ public class EjecutarImportacionCombinadaCommandHandler(
             {
                 omitidosEnEscritura.Add(new ItemImportacionDto(
                     "Empresas", fila.Fila, fila.RazonSocial, MotivoVariasEmpresas(fila.RazonSocial)));
+                continue;
+            }
+
+            if (busquedaEmpresa == ResultadoBusquedaPorNombre.Rechazado)
+            {
+                omitidosEnEscritura.Add(new ItemImportacionDto(
+                    "Empresas", fila.Fila, fila.RazonSocial, MotivosDeOmision.EmpresaConOtroCif(fila.RazonSocial)));
                 continue;
             }
 
@@ -412,8 +533,7 @@ public class EjecutarImportacionCombinadaCommandHandler(
             if (asociadosBuscados.FirstOrDefault(a => a.Busqueda == ResultadoBusquedaPorNombre.Rechazado).Nombre is { } rechazado)
             {
                 omitidosEnEscritura.Add(new ItemImportacionDto(
-                    "Empresas", fila.Fila, fila.RazonSocial, ambito.MotivoSinDistinguirExistencia(
-                        EmpresaOClientesAsociados, EntidadDelAmbito.Cliente, MotivoClienteConCifPropio(rechazado))));
+                    "Empresas", fila.Fila, fila.RazonSocial, MotivoNombreRechazado(rechazado, EmpresaOClientesAsociados)));
                 continue;
             }
 
@@ -434,13 +554,28 @@ public class EjecutarImportacionCombinadaCommandHandler(
                 continue;
             }
 
+            // Un Cliente que esta misma carga ha creado o renombrado no llevaba ese nombre al analizar, y el que tenía antes ya no
+            // lo lleva nadie: en ninguno de los dos casos han cambiado los datos desde el análisis.
+            if (esNueva ? !nombresAntesDeRenombrar.Contains(fila.RazonSocial)
+                    : !idsDeClientesCreados.Contains(existente!.Id) && !idsDeClientesRenombrados.Contains(existente.Id))
+                Contrastar(fila.YaExiste, existe: !esNueva);
+
             if (esNueva)
             {
                 // Mismo criterio que la hoja «Clientes».
-                if (await DuplicadosEmpresa.ComprobarRazonSocialAsync(empresaRepositorio, fila.RazonSocial,
-                    cancellationToken: cancellationToken) is { } razonSocialOcupada)
+                if (identidades!.ComprobarRazonSocial(fila.RazonSocial) is { } razonSocialOcupada)
                 {
                     omitidosEnEscritura.Add(new ItemImportacionDto("Empresas", fila.Fila, fila.RazonSocial, razonSocialOcupada.Mensaje));
+                    continue;
+                }
+
+                // La hoja Clientes da un CIF a este nombre y, con toda ella aplicada, nadie lo lleva: su fila no entró. Crearla
+                // aquí la dejaría como Empresa propia y sin CIF.
+                if (nombresDeclarados.Contains(fila.RazonSocial))
+                {
+                    omitidosEnEscritura.Add(new ItemImportacionDto("Empresas", fila.Fila, fila.RazonSocial,
+                        ambito.MotivoSinDistinguirExistencia(EmpresaOClientesAsociados, EntidadDelAmbito.Empresa,
+                            MotivosDeOmision.EmpresaDeFilaClienteSinImportar(fila.RazonSocial))));
                     continue;
                 }
 
@@ -490,11 +625,12 @@ public class EjecutarImportacionCombinadaCommandHandler(
             // falta puede ser justo ese nombre. El aviso va siempre que se quiso reemplazar, sin mirar si había alguna
             // Relación que cerrar ni por qué se descartó el nombre: una oculta o uno de fuera del ámbito se delatarían.
             var descartados = fila.ClientesDescartados ?? [];
-            var cierraPorAusencia = reemplazar && descartados.Count == 0;
+            var cierraPorAusencia = reemplazar && !esNueva && descartados.Count == 0 && !empresasEnVariasFilas.Contains(empresa.Id);
             if (reemplazar && !esNueva && !cierraPorAusencia)
                 advertenciasEnEscritura.Add(new ItemImportacionDto("Empresas", fila.Fila, fila.RazonSocial,
-                    "No se cerró ninguna asociación de esta Empresa: el archivo cita para ella Clientes que no se han asociado " +
-                    $"({string.Join("; ", descartados)}). Revisa esos nombres, pon en una sola celda todos los Clientes de la Empresa y vuelve a importar para cerrar las que falten."));
+                    "No se cerró ninguna asociación de esta Empresa: el archivo trae para ella " +
+                    (descartados.Count == 0 ? "más de una fila. Júntalas," : $"datos que no se han asociado a ningún Cliente ({string.Join("; ", descartados)}). Revísalos,") +
+                    " pon en una sola celda todos los Clientes de la Empresa y vuelve a importar para cerrar las que falten."));
 
             if (cierraPorAusencia)
             {
@@ -503,6 +639,8 @@ public class EjecutarImportacionCombinadaCommandHandler(
                 {
                     var idCliente = ec.ClienteId;
                     if (clienteIdsDeseados.Contains(idCliente) || !ambito.Cliente(idCliente)) continue;
+                    // Una Relación que no estaba al analizar no es una que el archivo haya quitado.
+                    planDesfasado |= fila.ClientesConRelacion?.Contains(idCliente) != true;
                     asociacionesActuales.Remove(ec);
                     await relacionEmpresarialRepositorio.CerrarVigenteAsync(empresa.Id, idCliente, ahora, cancellationToken);
                 }
@@ -526,6 +664,9 @@ public class EjecutarImportacionCombinadaCommandHandler(
         var empresasIdPorRazonSocial = CatalogoPorNombre<Guid>.De(
             empresasPorRazonSocial.Entradas, e => e.Nombre, e => e.Valor.Id);
         empresasIdPorRazonSocial.EsVisible = ambito.Empresa;
+        // El catálogo por Id se hace con las entradas del anterior, que no llevan los nombres rechazados.
+        foreach (var nombre in empresasConOtroCif)
+            empresasIdPorRazonSocial.Rechazar(nombre);
 
         var centrosExistentes = await centrosContext.Centros.ToListAsync(cancellationToken);
         // Centros no tiene índice único por nombre (solo CrearCentro lo vigila, con una comprobación previa): dos del
@@ -535,7 +676,7 @@ public class EjecutarImportacionCombinadaCommandHandler(
             centrosExistentes, c => ClaveCentro(c.ClienteId, c.Nombre), c => c);
         centrosPorClienteYNombre.EsVisible = c => ambito.Centro(c.Id);
 
-        var centrosCreados = 0;
+        var idsDeCentrosCreados = new HashSet<Guid>();
         var centrosActualizados = 0;
         const string ClienteOEmpresaDelCentro = "El Cliente empresarial o la empresa de este centro";
 
@@ -550,8 +691,7 @@ public class EjecutarImportacionCombinadaCommandHandler(
                     "Centros", fila.Fila, fila.Nombre, busquedaClienteDelCentro switch
                     {
                         ResultadoBusquedaPorNombre.Ambiguo => MotivoVariosClientes([fila.RazonSocialCliente]),
-                        ResultadoBusquedaPorNombre.Rechazado => ambito.MotivoSinDistinguirExistencia(
-                            ClienteOEmpresaDelCentro, EntidadDelAmbito.Cliente, MotivoClienteConCifPropio(fila.RazonSocialCliente)),
+                        ResultadoBusquedaPorNombre.Rechazado => MotivoNombreRechazado(fila.RazonSocialCliente, ClienteOEmpresaDelCentro),
                         ResultadoBusquedaPorNombre.NoExiste => ambito.MotivoSinDistinguirExistencia(
                             ClienteOEmpresaDelCentro, EntidadDelAmbito.Cliente,
                             MotivoClienteEmpresarialNoEncontrado(fila.RazonSocialCliente)),
@@ -567,6 +707,7 @@ public class EjecutarImportacionCombinadaCommandHandler(
                     "Centros", fila.Fila, fila.Nombre, busquedaEmpresaDelCentro switch
                     {
                         ResultadoBusquedaPorNombre.Ambiguo => MotivoVariasEmpresas(fila.RazonSocialEmpresa),
+                        ResultadoBusquedaPorNombre.Rechazado => MotivosDeOmision.EmpresaConOtroCif(fila.RazonSocialEmpresa),
                         ResultadoBusquedaPorNombre.NoExiste => ambito.MotivoSinDistinguirExistencia(
                             ClienteOEmpresaDelCentro, EntidadDelAmbito.Empresa,
                             $"No se encontró la empresa \"{fila.RazonSocialEmpresa}\" (ni en el sistema ni en la hoja Empresas de este archivo)."),
@@ -592,6 +733,14 @@ public class EjecutarImportacionCombinadaCommandHandler(
                 {
                     omitidosEnEscritura.Add(new ItemImportacionDto(
                         "Centros", fila.Fila, fila.Nombre, AmbitoCargaMasiva.Motivo("Este centro")));
+                    continue;
+                }
+
+                if (!idsDeCentrosCreados.Contains(existente.Id)) Contrastar(fila.YaExiste, existe: true);
+                if (existente.EmpresaId != empresaId)
+                {
+                    omitidosEnEscritura.Add(new ItemImportacionDto(
+                        "Centros", fila.Fila, fila.Nombre, MotivosDeOmision.CentroDeOtraEmpresa));
                     continue;
                 }
 
@@ -627,19 +776,22 @@ public class EjecutarImportacionCombinadaCommandHandler(
                 continue;
             }
 
+            Contrastar(fila.YaExiste, existe: false);
             try
             {
                 var centro = new Centro(
                     clienteId, empresaId, fila.Nombre, fila.CodigoCentro, fila.Direccion, fila.Contacto, fila.ContratoVigenteHasta);
                 centroRepositorio.Agregar(centro);
                 centrosPorClienteYNombre.Agregar(clave, centro);
-                centrosCreados++;
+                idsDeCentrosCreados.Add(centro.Id);
             }
             catch (ArgumentException ex)
             {
                 omitidosEnEscritura.Add(new ItemImportacionDto("Centros", fila.Fila, fila.Nombre, ex.Message));
             }
         }
+
+        await requisitosMinimos.AgregarAsync(idsDeCentrosCreados, cancellationToken);
 
         // El aviso específico solo se da si quien carga acaba de crear la Empresa y puede citar al Cliente empresarial.
         string MotivoEmpresaDelCentroFueraDeAmbito(bool clienteDelCentroEnAmbito, Guid idDeEmpresa, string razonSocial) =>
@@ -668,6 +820,7 @@ public class EjecutarImportacionCombinadaCommandHandler(
             // que cualquier otra causal, como en el Importador simple.
             if (!trabajadoresExistentes.ContainsKey(fila.Dni) && dnisEnPapelera.Contains(DnisEnPapelera.Normalizar(fila.Dni)))
             {
+                Contrastar(fila.YaExiste, existe: false);
                 omitidosEnEscritura.Add(new ItemImportacionDto(
                     "Trabajadores", fila.Fila, $"{fila.Nombre} {fila.Apellidos} ({fila.Dni})", ambito.MotivoPapelera(fila.Dni)));
                 continue;
@@ -680,6 +833,14 @@ public class EjecutarImportacionCombinadaCommandHandler(
                 omitidosEnEscritura.Add(new ItemImportacionDto(
                     "Trabajadores", fila.Fila, $"{fila.Nombre} {fila.Apellidos} ({fila.Dni})",
                     MotivoEmpresaDelTrabajadorFueraDeAmbito(empresaId, fila.RazonSocialEmpresa)));
+                continue;
+            }
+
+            if (busquedaEmpresaDelTrabajador == ResultadoBusquedaPorNombre.Rechazado)
+            {
+                omitidosEnEscritura.Add(new ItemImportacionDto(
+                    "Trabajadores", fila.Fila, $"{fila.Nombre} {fila.Apellidos} ({fila.Dni})",
+                    MotivosDeOmision.EmpresaConOtroCif(fila.RazonSocialEmpresa)));
                 continue;
             }
 
@@ -704,6 +865,14 @@ public class EjecutarImportacionCombinadaCommandHandler(
                 {
                     omitidosEnEscritura.Add(new ItemImportacionDto(
                         "Trabajadores", fila.Fila, $"{fila.Nombre} {fila.Apellidos} ({fila.Dni})", AmbitoCargaMasiva.Motivo("Este trabajador")));
+                    continue;
+                }
+
+                Contrastar(fila.YaExiste, existe: true);
+                if ((existente.EmpresaId ?? existente.SubcontrataId) != empresaId)
+                {
+                    omitidosEnEscritura.Add(new ItemImportacionDto(
+                        "Trabajadores", fila.Fila, $"{fila.Nombre} {fila.Apellidos} ({fila.Dni})", MotivosDeOmision.TrabajadorDeOtraEmpresa));
                     continue;
                 }
 
@@ -739,6 +908,7 @@ public class EjecutarImportacionCombinadaCommandHandler(
                 continue;
             }
 
+            Contrastar(fila.YaExiste, existe: false);
             try
             {
                 var trabajador = Trabajador.DeEmpresa(empresaId, fila.Nombre, fila.Apellidos, fila.Dni, fila.FechaNacimiento, fila.Email);
@@ -759,6 +929,12 @@ public class EjecutarImportacionCombinadaCommandHandler(
                 ? AmbitoCargaMasiva.MotivoEmpresaCreadaFueraDeCartera(razonSocial)
                 : AmbitoCargaMasiva.Motivo(EmpresaDelTrabajador);
 
+        if (planDesfasado)
+        {
+            operacionImportacionRepositorio.DescartarPendientes();
+            return Result.Fallo<ResultadoImportacionCombinadaDto>(ErroresCargaMasiva.DatosCambiadosDesdeElAnalisis);
+        }
+
         // Guarda TODO lo pendiente junto con la marca de la operación en un único SaveChangesAsync: si dos
         // confirmaciones de la MISMA operación compiten, la perdedora choca en el índice único y no escribe nada.
         // D-P11: con Empresas propias nuevas, el guardado va bajo el candado de Empresa propia del Tenant y repite el
@@ -767,11 +943,13 @@ public class EjecutarImportacionCombinadaCommandHandler(
         if (empresasCreadas == 0 && !limiteRechazado)
         {
             if (!await operacionImportacionRepositorio.GuardarSiOperacionNuevaAsync(cancellationToken))
+            {
+                operacionYaEjecutada = true;
                 return ResultadoImportacionCombinadaDto.YaEjecutada();
+            }
         }
         else
         {
-            var yaEjecutada = false;
             var guardado = await limiteEmpresaPropia.SerializarAsync(async ct =>
             {
                 // Bajo el candado, la marca va antes que el límite: la segunda de dos confirmaciones de la MISMA
@@ -798,10 +976,10 @@ public class EjecutarImportacionCombinadaCommandHandler(
                     }
                 }
                 // Fallo para que la transacción del candado se deshaga; abajo se traduce a «ya ejecutada».
-                yaEjecutada = true;
-                return Result.Fallo(Error.Crear("Importacion.YaEjecutada", "Esta importación ya se había ejecutado."));
+                operacionYaEjecutada = true;
+                return Result.Fallo(ErrorYaEjecutada);
             }, cancellationToken);
-            if (yaEjecutada)
+            if (operacionYaEjecutada)
                 return ResultadoImportacionCombinadaDto.YaEjecutada();
             if (guardado.EsFallido)
                 return Result.Fallo<ResultadoImportacionCombinadaDto>(guardado.Error);
@@ -809,7 +987,7 @@ public class EjecutarImportacionCombinadaCommandHandler(
 
         return new ResultadoImportacionCombinadaDto(
             clientesCreados, clientesActualizados, empresasCreadas, empresasActualizadas,
-            centrosCreados, centrosActualizados, trabajadoresCreados, trabajadoresActualizados,
+            idsDeCentrosCreados.Count, centrosActualizados, trabajadoresCreados, trabajadoresActualizados,
             [.. plan.Advertencias, .. advertenciasEnEscritura], [.. plan.Omitidos, .. omitidosEnEscritura]);
     }
 

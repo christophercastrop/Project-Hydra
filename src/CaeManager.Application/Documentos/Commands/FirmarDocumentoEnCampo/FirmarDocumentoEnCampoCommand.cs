@@ -21,6 +21,10 @@ namespace CaeManager.Application.Documentos.Commands.FirmarDocumentoEnCampo;
 /// firma guardada del usuario) sobre el archivo actual de un Documento, con
 /// un sello de empresa opcional — capacidad genérica sobre Documento, no
 /// atada a ningún formato concreto (plan Fase A de firma en campo).
+/// <para>
+/// El archivo firmado no es el que se subió a las Plataformas CAE: las acreditaciones del Documento vuelven a Pendiente de
+/// subir (Chris, 2026-12-25). Las que la plataforma no pide se quedan como están: solo una renovación las reabre.
+/// </para>
 /// </summary>
 [AreaDelEncargo("Documentos")]
 public record FirmarDocumentoEnCampoCommand(
@@ -60,6 +64,7 @@ public class FirmarDocumentoEnCampoCommandHandler(
     IFirmaEnCampoDocumentoRepository firmasEnCampoRepositorio,
     IFirmaGuardadaUsuarioRepository firmaGuardadaRepositorio,
     ISelloEmpresaRepository selloEmpresaRepositorio,
+    IReinicioTrasFirmaEnCampo reinicioTrasFirma,
     IFileStorageService almacenamiento,
     IPresupuestoMemoriaDocumentos presupuestoMemoria,
     IUnidorPdf unidorPdf,
@@ -213,20 +218,27 @@ public class FirmarDocumentoEnCampoCommandHandler(
         var nuevaUrl = await almacenamiento.GuardarAsync(flujoFirmado, "documento-firmado.pdf", cancellationToken);
         documento.AdjuntarArchivo(nuevaUrl);
 
-        firmasEnCampoRepositorio.Agregar(new FirmaEnCampoDocumento(
-            documento.Id, firmanteUsuarioId, firmanteNombre, firmanteRol, firmadoEnUtc, request.Ubicacion, hash));
+        var firma = new FirmaEnCampoDocumento(
+            documento.Id, firmanteUsuarioId, firmanteNombre, firmanteRol, firmadoEnUtc, request.Ubicacion, hash);
+        firmasEnCampoRepositorio.Agregar(firma);
 
-        if (await EdicionDocumento.GuardarAsync(unitOfWork, cancellationToken) is { } error)
+        // Mismo guardado que el archivo nuevo: o cambian los dos o ninguno.
+        await reinicioTrasFirma.PrepararAsync(documento.Id, cancellationToken);
+
+        Error? error;
+        try
         {
-            try
-            {
-                await almacenamiento.EliminarAsync(nuevaUrl, CancellationToken.None);
-            }
-            catch (Exception ex)
-            {
-                logger.LogError("No se pudo borrar el PDF de la firma rechazada del documento {DocumentoId} ({TipoExcepcion}).",
-                    documento.Id, ex.GetType().Name);
-            }
+            error = await EdicionDocumento.GuardarAsync(unitOfWork, cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            await BorrarFirmadoRechazadoAsync(firma, nuevaUrl);
+            throw;
+        }
+
+        if (error is not null)
+        {
+            await BorrarFirmadoRechazadoAsync(firma, nuevaUrl);
             return Result.Fallo(error);
         }
 
@@ -264,6 +276,31 @@ public class FirmarDocumentoEnCampoCommandHandler(
         }
 
         return Result.Exito();
+    }
+
+    /// <summary>
+    /// El guardado falló: el PDF recién estampado se borra, salvo que la firma conste en la base o no se pueda comprobar. Un
+    /// COMMIT confirmado cuya respuesta se pierde se reintenta y falla, y entonces ese PDF es el archivo del Documento.
+    /// </summary>
+    private async Task BorrarFirmadoRechazadoAsync(FirmaEnCampoDocumento firma, string url)
+    {
+        try
+        {
+            if (await firmasEnCampoRepositorio.PodriaExistirAsync(firma.Id, CancellationToken.None))
+            {
+                logger.LogWarning(
+                    "El guardado de la firma en campo {FirmaId} del documento {DocumentoId} falló, pero puede estar guardada: su PDF se conserva.",
+                    firma.Id, firma.DocumentoId);
+                return;
+            }
+
+            await almacenamiento.EliminarAsync(url, CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            logger.LogError("No se pudo borrar el PDF de la firma rechazada del documento {DocumentoId} ({TipoExcepcion}).",
+                firma.DocumentoId, ex.GetType().Name);
+        }
     }
 
     /// <summary>Por qué no se ha podido comprobar si el archivo lleva firma digital. En ningún caso se firma.</summary>

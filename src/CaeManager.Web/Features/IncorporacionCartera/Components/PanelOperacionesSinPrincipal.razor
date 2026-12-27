@@ -25,12 +25,16 @@
                         <td>@operacion.NombreTenant</td>
                         <td>@Situacion(operacion)</td>
                         <td class="sin-principal-acciones">
-                            @* «Asumir» solo donde el comando lo permitiría (D3, R1): con Outbound cerrado la fila
-                               se lista igual, sin la acción y con el motivo. *@
+                            @* «Asumir» solo donde el comando lo permitiría: con Outbound cerrado (D3, R1) o con un
+                               acceso propio con fecha de fin la fila se lista igual, sin la acción y con el motivo. *@
                             @if (operacion.SePuedeAsumir)
                             {
                                 <Boton Variante="VarianteBoton.Primario" Tamano="TamanoBoton.Pequeno"
                                        OnClick="() => AsumirAsync(operacion)" Deshabilitado="_enCurso is not null">@Textos["SinPrincipalAsumir"]</Boton>
+                            }
+                            else if (operacion.AccesoConFechaDeFin && !operacion.OutboundCerrado)
+                            {
+                                <span class="sin-principal-motivo" data-motivo="fecha-de-fin">@Textos["MotivoSinAsumirFechaDeFin"]</span>
                             }
                             else
                             {

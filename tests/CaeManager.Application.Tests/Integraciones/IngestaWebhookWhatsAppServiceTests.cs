@@ -1,4 +1,5 @@
 using CaeManager.Application.Common;
+using CaeManager.Application.Comunicaciones;
 using CaeManager.Application.Integraciones;
 using CaeManager.Application.Tests.Clientes;
 using CaeManager.Application.Tests.Common;
@@ -19,7 +20,7 @@ public class IngestaWebhookWhatsAppServiceTests
 
     private readonly ConexionIntegracionRepositorioFalso _conexiones = new();
     private readonly LineaWhatsAppRepositorioFalso _lineas = new();
-    private readonly ConversacionRepositorioFalso _conversaciones = new();
+    private readonly ConversacionRepositorioFalso _conversaciones = new() { LoAgregadoQuedaPendiente = true };
     private readonly ContactoWhatsAppRepositorioFalso _contactos = new();
     private readonly EmpresaRepositorioFalso _clientes = new();
     private readonly WhatsAppCloudApiClientFalso _whatsApp = new();
@@ -32,7 +33,10 @@ public class IngestaWebhookWhatsAppServiceTests
     private IngestaWebhookWhatsAppService CrearServicio(IUnitOfWork? unitOfWork = null) =>
         new(_conexiones, _lineas, _conversaciones, _contactos, _clientes, _whatsApp,
             new FileStorageServiceFalso(), unitOfWork ?? _unitOfWork, new CaeManager.Application.Tests.Comunicaciones.AlertaCriticaServiceFalso(), NullLogger<IngestaWebhookWhatsAppService>.Instance, new CaeManager.Application.Tests.Comunicaciones.IntencionConversacionServiceFalso(),
-            _descarte, _eventos);
+            _descarte, _eventos, ResponsableBuzonElegibleDePrueba.ConCuentas(new CuentasActivasSalvo()),
+            ResponsableBuzonElegibleDePrueba.Reteniendo(
+                new CuentasActivasSalvo(), ResponsableBuzonElegibleDePrueba.ConCuentas(new CuentasActivasSalvo())),
+            new TransaccionDeComandoFalsa());
 
     private ConexionIntegracion CrearLinea(
         ModoAsignacionLinea modo, Guid? comercialId = null, IReadOnlyList<Guid>? pool = null,
@@ -127,6 +131,25 @@ public class IngestaWebhookWhatsAppServiceTests
         saliente.EstadoEntrega.Should().Be(EstadoEntregaMensaje.Enviado);
     }
 
+    /// <summary>Como el acuse de un buzón: no lo ha escrito nadie, así que el contacto sigue esperando respuesta.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task La_respuesta_automatica_se_guarda_como_automatica_y_el_plazo_de_la_conversacion_sigue_corriendo(bool fallaElPrimerRegistro)
+    {
+        var conexion = CrearLinea(ModoAsignacionLinea.PoolInbound, pool: [Guid.NewGuid()], mensajeAutoTriage: "¿Empresa?");
+        var entrante = MensajeTexto("wamid.1") with { FechaUtc = DateTime.UtcNow.AddMinutes(-5) };
+        ConfigurarNotificacion([entrante]);
+
+        await CrearServicio(fallaElPrimerRegistro ? new UnitOfWorkFallaAlSegundoGuardadoFalso(_conversaciones) : null)
+            .ProcesarAsync(new EventoWebhook(conexion.Id, "{}"), CancellationToken.None);
+
+        var mensajes = _conversaciones.Conversaciones.Should().ContainSingle().Subject.Mensajes;
+        mensajes.Single(m => m.Direccion == DireccionMensaje.Saliente).EsAutomatico.Should().BeTrue();
+        mensajes.Single(m => m.Direccion == DireccionMensaje.Entrante).EsAutomatico.Should().BeFalse();
+        PlazosConversacionService.PrimerEntranteSinRespuesta(mensajes).Should().Be(entrante.FechaUtc);
+    }
+
     [Fact]
     public async Task Un_fallo_del_auto_mensaje_no_pierde_el_mensaje_entrante()
     {
@@ -186,7 +209,7 @@ public class IngestaWebhookWhatsAppServiceTests
         _whatsApp.EnviosRealizados.Should().ContainSingle("el auto-mensaje ya salió de verdad por WhatsApp");
         evento.Estado.Should().Be(EstadoEventoWebhook.Completado, "un reintento reenviaría el auto-triage duplicado");
         _descarte.VecesDescartado.Should().Be(1);
-        _eventos.IntentosAlVolverASeguir.Should().ContainSingle();
+        _eventos.IntentosAlVolverASeguir.Should().Equal([0, 0], "al confirmar el entrante y tras el registro que falla");
         guardado.Llamadas.Should().Be(3, "el entrante, el registro que falla y su repetición");
         _conversaciones.Conversaciones.Should().ContainSingle().Which.Mensajes.Where(m => m.Direccion == DireccionMensaje.Saliente)
             .Should().ContainSingle().Which.MensajeExternoId.Should().Be(sinWamid ? null : "wamid.enviado-1");

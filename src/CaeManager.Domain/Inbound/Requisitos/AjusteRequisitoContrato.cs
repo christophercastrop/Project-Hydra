@@ -96,7 +96,9 @@ public sealed record AtributosInclusionRequisito(
 /// reconstruir a una fecha qué ajustes valían, así que nada reescribe un día ya vivido:
 /// <list type="bullet">
 /// <item>Uno que aún no ha empezado (inicio después de hoy) se edita entero, con un inicio que sigue después de hoy
-/// (<see cref="EditarModificacion"/>, <see cref="EditarInclusion"/>), o se anula (<see cref="Anular"/>).</item>
+/// (<see cref="EditarModificacion"/>, <see cref="EditarInclusion"/>), o se anula (<see cref="Anular"/>). El ámbito del
+/// documento de una inclusión es la excepción: el Command anula el ajuste y da de alta otro, porque lo aceptado cuenta desde
+/// que se pide ese ámbito (CA-16) y editarlo conservaría la fecha de alta anterior.</item>
 /// <item>En uno ya empezado solo se mueve el fin (<see cref="Acabar"/>; <see cref="Retirar"/> es acabarlo hoy), nunca a antes de
 /// hoy; sus valores, su motivo y su inicio no cambian. El fin de uno ya acabado tampoco.</item>
 /// <item>Lo anulado (<see cref="AnuladoEnUtc"/>, <see cref="AnuladoPorUsuarioId"/> y <see cref="MotivoAnulacion"/>, siempre

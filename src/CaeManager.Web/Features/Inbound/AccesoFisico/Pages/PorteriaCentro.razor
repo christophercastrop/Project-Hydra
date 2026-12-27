@@ -8,8 +8,9 @@
    parcial, Empresa contratista, fecha máxima, desde cuándo está dentro si esta credencial puede cerrar su entrada, y los requisitos
    pendientes con su estado; un requisito que revela salud sale como una línea genérica, sin nombre, estado ni fecha: «Acceso
    denegado, consulte a coordinación» en rojo (rótulo de D-1) y «Requisito pendiente, consulte a coordinación» cuando el veredicto
-   deja entrar (ámbar), para no contradecirlo. Si no puede entrar y el servidor dice que falta el reconocimiento médico, sale ese
-   rótulo fijo y nada más (decisión del 2026-12-24): la portería no recibe la causa. *@
+   deja entrar (ámbar), para no contradecirlo. A quien puede entrar y tiene otro contrato sin completar se le añade un aviso, sin
+   decir cuál ni qué falta. Si no puede entrar y el servidor dice que falta el reconocimiento médico, sale ese rótulo fijo y nada
+   más (decisión del 2026-12-24): la portería no recibe la causa. *@
 @rendermode @(new InteractiveServerRenderMode(prerender: false))
 @inherits CaeManager.Web.Components.PaginaInteractiva
 @attribute [Authorize(Roles = CaeManager.Infrastructure.Identity.Roles.ControlAcceso)]
@@ -169,6 +170,10 @@
                         {
                             <p>@Textos["ReemitirCarne"]</p>
                         }
+                        @if (c.OtroContratoSinCompletar && PuedeEntrar(c.Resultado))
+                        {
+                            <p data-pieza="porteria-otro-contrato">@Textos["OtroContratoSinCompletar"]</p>
+                        }
                         @if (c.RequisitosPendientes.Count > 0)
                         {
                             <h3 class="porteria-pendientes-titulo">@Textos["PendientesTitulo"]</h3>
@@ -179,6 +184,19 @@
                                     {
                                         <li data-pendiente="requisito">
                                             <span class="porteria-pendiente-nombre">@Textos["PendienteReconocimientoMedico"]</span>
+                                        </li>
+                                    }
+                                    else if (pendiente.Estado == EstadoRequisitoPendiente.PendienteDeValidar)
+                                    {
+                                        <li class="porteria-pendiente-validacion" data-pendiente="validacion">
+                                            <span class="porteria-pendiente-nombre">@pendiente.Requisito</span>
+                                            @(" — ")
+                                            <span class="porteria-pendiente-estado">@Estado(EstadoRequisitoPendiente.PendienteDeValidar)</span>
+                                            @if (pendiente.ConsulteACoordinacion)
+                                            {
+                                                @(" — ")
+                                                <span>@ConsulteACoordinacion(c.Resultado)</span>
+                                            }
                                         </li>
                                     }
                                     else if (pendiente.ConsulteACoordinacion)
@@ -748,6 +766,7 @@
     {
         EstadoRequisitoPendiente.SinDocumentoValidado => Textos["EstadoSinDocumentoValidado"].Value,
         EstadoRequisitoPendiente.PendienteDeSubir => Textos["EstadoPendienteDeSubir"].Value,
+        EstadoRequisitoPendiente.PendienteDeValidar => Textos["EstadoPendienteDeValidar"].Value,
         EstadoRequisitoPendiente.Rechazado => Textos["EstadoRechazado"].Value,
         EstadoRequisitoPendiente.Vencido => Textos["EstadoVencido"].Value,
         EstadoRequisitoPendiente.SinFechaDeVencimiento => Textos["EstadoSinFechaDeVencimiento"].Value,
@@ -755,7 +774,7 @@
         _ => Textos["EstadoNoAcreditado"].Value,
     };
 
-    private static string Fecha(DateOnly fecha) => fecha.ToString("d", CultureInfo.CurrentCulture);
+    private static string Fecha(DateOnly fecha) => MascaraFecha.Formatear(fecha);
 
     private static string FechaYHora(DateTime utc) => utc.EnHoraPeninsular().ToString("dd/MM/yyyy HH:mm", CultureInfo.InvariantCulture);
 

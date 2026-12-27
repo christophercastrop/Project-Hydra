@@ -12,7 +12,7 @@ namespace CaeManager.Application.Documentos.Commands.MarcarAcreditacionRechazada
 
 /// <summary>"Marcar rechazado…" del drill-down por plataforma (mockup Documentos TALVEG: causa tipificada + detalle libre) — ver MarcarAcreditacionSubidaCommand, mismo motivo.</summary>
 [AreaDelEncargo("Documentos")]
-public record MarcarAcreditacionRechazadaCommand(Guid AcreditacionId, CausaRechazoAcreditacion Causa, string MotivoLiteral) : ICommand, ICambiaEstadoDeAcreditacion;
+public record MarcarAcreditacionRechazadaCommand(Guid AcreditacionId, CausaRechazoAcreditacion Causa, string MotivoLiteral, Guid VersionEsperada) : ICommand, ICambiaEstadoDeAcreditacion;
 
 public class MarcarAcreditacionRechazadaCommandValidator : AbstractValidator<MarcarAcreditacionRechazadaCommand>
 {
@@ -32,9 +32,12 @@ public class MarcarAcreditacionRechazadaCommandHandler(
     {
         var acreditacion = await AcreditacionSubible.CargarVisibleAsync(
             request.AcreditacionId, acreditacionRepositorio, documentoRepositorio, alcanceDatos, proyectosContext,
-            centrosContext, recargar: false, cancellationToken);
+            centrosContext, recargar: true, cancellationToken);
         if (acreditacion is null)
             return Result.Fallo(Error.Crear("Acreditacion.NoEncontrada", "No encontramos esta acreditación."));
+
+        if (acreditacion.Version != request.VersionEsperada)
+            return Result.Fallo(AcreditacionSubible.CambiadaDesdeQueSeVio);
 
         acreditacion.Rechazar(request.Causa, request.MotivoLiteral, DateTime.UtcNow);
         await unitOfWork.SaveChangesAsync(cancellationToken);

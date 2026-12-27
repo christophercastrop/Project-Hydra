@@ -185,7 +185,7 @@ public class VoluntariosInactivosBajoRlsTests : IAsyncLifetime
         var pendientes = await new ObtenerDocumentacionBloqueantePendienteQueryHandler(c, c, c, new VoluntariosInactivos(c, c), acceso)
             .Handle(new ObtenerDocumentacionBloqueantePendienteQuery(), CancellationToken.None);
         var kpis = await new ObtenerKpisDashboardQueryHandler(c, c, c, c, c, alcance,
-                new CalculoEstadoCentroService(c, c, c, c, c, c, c, c, c), acceso, c, c, c)
+                new CalculoEstadoCentroService(c, c, c, c, c, c, c, c, c), acceso, c, c, c, c)
             .Handle(new ObtenerKpisDashboardQuery(), CancellationToken.None);
 
         var bloqueados = pendientes.Select(p => p.TrabajadorId).Distinct().ToList();

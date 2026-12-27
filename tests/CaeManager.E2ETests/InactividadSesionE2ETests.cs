@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.RegularExpressions;
 using Microsoft.Playwright;
 using Xunit;
 
@@ -53,7 +54,7 @@ public class InactividadSesionE2ETests(WebAppFixtureListados fixture)
 
         await Ayudas.AbrirMenuDeUsuarioAsync(page);
         await page.ClickAsync(".boton-cerrar-sesion");
-        await page.WaitForURLAsync("**/cuenta/iniciar-sesion**");
+        await Ayudas.EsperarUrlAsync(page, new Regex("/cuenta/iniciar-sesion"));
 
         // El mismo ticket, ahora revocado, obliga al validador real a cerrar también los
         // esquemas auxiliares. Sin ProtegerCookiesAuxiliares en Program saldrían sus borrados.

@@ -85,6 +85,12 @@ public class DesignarGestorCaePrincipalCommandTests
             if (!activa) Roles.Desactivar(usuarioId);
         }
 
+        public void PonerFechaDeFin(Guid usuarioId)
+        {
+            var i = Catalogo.CarterasVivas.FindIndex(c => c.Cartera.UsuarioId == usuarioId);
+            Catalogo.CarterasVivas[i] = (Operador, Catalogo.CarterasVivas[i].Cartera with { VigenciaHasta = DateTime.UtcNow.AddDays(10) });
+        }
+
         public void Cartera(Guid usuarioId, bool principal = false, string rol = "GestorCae") =>
             Catalogo.CarterasVivas.Add((Operador, new CarteraVivaDeOperacion(
                 Operacion, Propietario, "Talleres Norte", usuarioId, rol, principal, null)));
@@ -115,6 +121,37 @@ public class DesignarGestorCaePrincipalCommandTests
             Principal.Should().Be(GestorA);
             Catalogo.CambiosDeMarca.Should().BeEmpty();
         }
+    }
+
+    // ---------- Sin acceso temporal ----------
+
+    [Theory]
+    [InlineData("Administrador")]
+    [InlineData("DireccionCae")]
+    public async Task Quien_tiene_un_acceso_con_fecha_de_fin_no_puede_ser_el_principal(string rol)
+    {
+        var e = new Escenario().ActorConRol(rol);
+        e.PonerFechaDeFin(GestorB);
+
+        (await e.Designar(GestorB)).Error.Should().Be(DesignarGestorCaePrincipalCommandHandler.DestinoConFechaDeFin);
+
+        e.NadaCambio();
+        e.Catalogo.CarterasVivas.Single(c => c.Cartera.UsuarioId == GestorB).Cartera.VigenciaHasta
+            .Should().NotBeNull("designar no le alarga el acceso en silencio");
+        e.Transaccion.Confirmadas.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Un_principal_que_ya_tenia_fecha_de_fin_no_se_confirma_pero_se_puede_sustituir()
+    {
+        var e = new Escenario().ActorConRol("Administrador");
+        e.PonerFechaDeFin(GestorA);
+
+        (await e.Designar(GestorA)).Error.Should().Be(DesignarGestorCaePrincipalCommandHandler.DestinoConFechaDeFin);
+        e.NadaCambio();
+
+        (await e.Designar(GestorB)).EsExitoso.Should().BeTrue();
+        e.Principal.Should().Be(GestorB);
     }
 
     // ---------- Quién puede ----------

@@ -1,8 +1,10 @@
 using CaeManager.Application.Inbound.Requisitos;
 using System.Collections.Concurrent;
 using System.Data.Common;
+using System.Runtime.ExceptionServices;
 using System.Security.Cryptography;
 using CaeManager.Application.Common;
+using CaeManager.Application.Common.Archivos;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
 using CaeManager.Application.Inbound.ContratosAcceso.LecturaInbound;
@@ -41,9 +43,12 @@ public static class VeredictoInboundErrores
     public static readonly Error OriginalCambiado = Error.Crear(
         "VeredictoInbound.OriginalCambiado", "El archivo del Documento original cambió después del veredicto.");
 
+    public static readonly Error OriginalRetirado = Error.Crear(
+        "VeredictoInbound.OriginalRetirado", "El Documento original se renovó o se retiró después del veredicto.");
+
     public static readonly Error ArchivoNoExaminado = Error.Crear(
         "VeredictoInbound.ArchivoNoExaminado",
-        "El archivo del documento no es el que habías descargado. Descárgalo, revísalo y vuelve a decidir.");
+        "El archivo del documento no es el que habías recibido. Ábrelo o descárgalo, revísalo y vuelve a decidir.");
 
     public static readonly Error SoloConclusionNoAdmitida = Error.Crear(
         "VeredictoInbound.SoloConclusionNoAdmitida",
@@ -88,9 +93,8 @@ public static class VeredictoInboundErrores
 /// <param name="FechasVistas">Las fechas del original que vio el Gestor CAE, como en <see cref="RegistrarEvidenciaInboundCommand"/>.</param>
 /// <param name="HuellaVista">
 /// SHA-256, en hexadecimal y minúsculas, del archivo que se entregó completo al Gestor CAE antes de decidir. Si no es la del
-/// original que se registra, no hay veredicto y responde <see cref="VeredictoInboundErrores.ArchivoNoExaminado"/>. Nula solo si no
-/// consta que pidiera el archivo: entonces el veredicto lleva la huella del original de ese momento. No tiene valor por defecto para que
-/// quien llama tenga que decirlo. El lote no la usa: la suya es la de su apertura protegida.
+/// original que se registra, no hay veredicto y responde <see cref="VeredictoInboundErrores.ArchivoNoExaminado"/>. Sin ella
+/// tampoco lo hay: no consta que lo recibiera. El lote no la usa y la deja nula: la suya es la de su apertura protegida.
 /// </param>
 /// <param name="Rechazo">Con él, el veredicto es Rechazar; sin él, Validar.</param>
 [AreaDelEncargo("ContratosAcceso")]
@@ -215,6 +219,10 @@ public partial class RegistrarVeredictoInboundCommandHandler(
         if (tipo.AmbitoAplicacion != (original.TrabajadorId is null ? AmbitoAplicacion.Empresa : AmbitoAplicacion.Trabajador))
             return Result.Fallo<OriginalPreparado>(EvidenciaInboundErrores.TipoNoEncontrado);
 
+        // Antes de abrir el original: quien no lo ha recibido no deja una apertura en el Tenant de la Empresa contratista.
+        if (request is { Lote: null, HuellaVista: null })
+            return Result.Fallo<OriginalPreparado>(VeredictoInboundErrores.ArchivoNoExaminado);
+
         var archivo = await lector.ArchivoAutorizadoAsync(request.ContratoAccesoId, request.DocumentoOrigenId, cancellationToken);
         if (archivo is null)
             return Result.Fallo<OriginalPreparado>(EvidenciaInboundErrores.OriginalSinArchivo);
@@ -229,7 +237,7 @@ public partial class RegistrarVeredictoInboundCommandHandler(
             var contenido = await OriginalesInbound.LeerAsync(almacenOriginales, archivo, cancellationToken);
             huella = Convert.ToHexString(SHA256.HashData(contenido)).ToLowerInvariant();
         }
-        catch (FileNotFoundException)
+        catch (Exception error) when (AperturaDeArchivo.NoLlegoAAbrirse(error))
         {
             return Result.Fallo<OriginalPreparado>(EvidenciaInboundErrores.OriginalSinArchivo);
         }
@@ -261,7 +269,7 @@ public partial class RegistrarVeredictoInboundCommandHandler(
                     || !bloqueado.ArchivoCoincide)
                     return Result.Fallo<Guid>(ConcurrenciaOptimista.Conflicto("el Documento original"));
                 // Con la fila bloqueada y la misma referencia de archivo, la huella leída es la del original vigente.
-                if (request.HuellaVista is { } vista && vista != huella)
+                if (request.HuellaVista != huella)
                     return Result.Fallo<Guid>(VeredictoInboundErrores.ArchivoNoExaminado);
 
                 var objeto = new VeredictoInbound.Objeto(request.ContratoAccesoId, tenantOrigen, request.DocumentoOrigenId, huella,
@@ -413,15 +421,17 @@ public class DeshacerVeredictoInboundCommandHandler(
 
 /// <summary>
 /// B-22 (DECISION_LOG 2026-12-11, decisión 2, corregida el 2026-12-12 con la opción A): materializa los veredictos cuya
-/// ventana ya pasó, en el contexto de quien llama y sin servicio en segundo plano. Lo pide la cola de validación al leerse.
+/// ventana ya pasó, en el contexto de quien llama. Lo pide la cola de validación al leerse y, si está encendido, el servidor de
+/// una en una (<see cref="SoloElPedido"/>).
 /// No solo los suyos: también los de otro Gestor CAE del mismo Tenant, siempre que el contrato esté en la cartera de quien
 /// llama (la consulta solo toma esos, con la regla de <see cref="LecturaInboundAutoridad.LegiblesAsync"/>), para que un
 /// veredicto cuyo autor no vuelve a la cola no deje su par bloqueado. Cada veredicto se materializa con
 /// <see cref="RegistrarEvidenciaInboundCommand"/> y su <c>VeredictoId</c>, que repite la capacidad, la cartera, D-12 y las
 /// fechas, comprueba la huella y guarda la evidencia, a nombre de quien dio el veredicto, y la transición en el mismo
-/// guardado. Si sus efectos ya no pueden aplicarse nunca (el original o su archivo cambiaron, o el par ya tiene evidencia),
-/// el veredicto se descarta, con la cartera comprobada, y libera su par; el motivo queda en el registro. Lo que puede ser
-/// pasajero («no encontrado» por la cartera o la autorización de hoy) lo deja en ventana para la siguiente lectura.
+/// guardado. Si sus efectos ya no pueden aplicarse nunca (el original o su archivo cambiaron, el original
+/// ya no se lista un día después, o el par ya tiene evidencia), el veredicto se descarta, con la cartera comprobada, y libera su par; el motivo queda en el registro. Lo que puede ser
+/// pasajero («no encontrado» por la cartera o la autorización de hoy, o un archivo guardado que no se pudo leer o copiar) lo deja
+/// en ventana para la siguiente lectura y sigue con los demás. Un fallo del almacén se lanza después de probarlos todos.
 /// Deshacer sigue siendo solo de quien dio el veredicto y dentro de su ventana (<see cref="DeshacerVeredictoInboundCommand"/>).
 /// Bajo impersonación no materializa nada. El aviso diferido a la Empresa contratista es de B-31.
 /// </summary>
@@ -431,7 +441,15 @@ public class DeshacerVeredictoInboundCommandHandler(
 /// distingue de uno que no existe.
 /// </param>
 [AreaDelEncargo("ContratosAcceso")]
-public record MaterializarVeredictosInboundCommand(Guid? VeredictoId = null) : ICommand<int>, IComandoInbound;
+public record MaterializarVeredictosInboundCommand(Guid? VeredictoId = null) : ICommand<int>, IComandoInbound
+{
+    /// <summary>
+    /// Solo el pedido, y solo si es un Validar de quien llama: lo que aplica el servidor con la identidad de su autor
+    /// (<c>AplicacionDecisionesInboundHostedService</c>). Un rechazo se queda fuera porque, a diferencia de Validar, se admite
+    /// bajo impersonación y la decisión no guarda si la hubo. Nunca amplía lo que se aplicaría sin él.
+    /// </summary>
+    public bool SoloElPedido { get; init; }
+}
 
 public class MaterializarVeredictosInboundCommandHandler(
     IAutorizacionInbound autorizacionInbound,
@@ -472,9 +490,13 @@ public class MaterializarVeredictosInboundCommandHandler(
         // Los de su cartera, sean suyos o de otro Gestor CAE: los de fuera ni se leen, para que no ocupen el tope.
         var legibles = await LecturaInboundAutoridad.LegiblesAsync(contratosContext.ContratosAcceso, alcanceDatos, currentUser, cancellationToken);
         var limite = reloj.GetUtcNow().UtcDateTime;
-        var candidatos = veredictosContext.VeredictosInbound
+        var aplicables = veredictosContext.VeredictosInbound
             .Where(v => v.Estado == EstadoVeredictoInbound.EnVentana && v.EfectivoDesdeUtc < limite
-                && legibles.Any(c => c.Id == v.ContratoAccesoId))
+                && legibles.Any(c => c.Id == v.ContratoAccesoId));
+        if (request.SoloElPedido)
+            aplicables = aplicables.Where(v => v.Id == request.VeredictoId && v.Tipo == TipoVeredictoInbound.Validado
+                && v.RegistradoPorUsuarioId == usuarioId);
+        var candidatos = aplicables
             .OrderBy(v => v.RegistradoEnUtc).ThenBy(v => v.Id);
 
         // Con más candidatos que el tope, cada lectura de quien llama empieza el tope más allá que la anterior y da la vuelta:
@@ -494,15 +516,30 @@ public class MaterializarVeredictosInboundCommandHandler(
             vencidos = [pedido, .. vencidos.Where(v => v.Id != pedidoId).Take(MaximoPorLlamada - 1)];
 
         var materializados = 0;
+        ExceptionDispatchInfo? primerFallo = null;
         foreach (var veredicto in vencidos)
         {
             var rechazo = veredicto.Tipo == TipoVeredictoInbound.Rechazado && veredicto.CausaRechazo is { } causa
                 ? new RechazoInicialEvidenciaInbound(causa, veredicto.MotivoRechazo ?? string.Empty)
                 : null;
-            var resultado = await registrar.Handle(new RegistrarEvidenciaInboundCommand(
-                veredicto.ContratoAccesoId, veredicto.DocumentoOrigenId, veredicto.TipoDocumentoId, Conclusion: null,
-                new FechasDocumentoVistas(veredicto.FechaEmisionVista, veredicto.FechaVencimientoVista), rechazo, veredicto.Id),
-                cancellationToken);
+            Result<Guid> resultado;
+            try
+            {
+                resultado = await registrar.Handle(new RegistrarEvidenciaInboundCommand(
+                    veredicto.ContratoAccesoId, veredicto.DocumentoOrigenId, veredicto.TipoDocumentoId, Conclusion: null,
+                    new FechasDocumentoVistas(veredicto.FechaEmisionVista, veredicto.FechaVencimientoVista), rechazo, veredicto.Id),
+                    cancellationToken);
+            }
+            catch (Exception error) when (EsDelAlmacen(error))
+            {
+                // Los demás se prueban igual, y al acabar se lanza el primer fallo: quien llama y la telemetría siguen viéndolo,
+                // sea de un archivo o del almacén entero. No se descarta: puede ser pasajero y descartar no tiene vuelta atrás.
+                primerFallo ??= ExceptionDispatchInfo.Capture(error);
+                descarteCambios.DescartarCambiosPendientes();
+                logger.LogError("No se pudo leer o copiar el archivo del veredicto Inbound {VeredictoId}. {Diagnostico}",
+                    veredicto.Id, DiagnosticoExcepcion.Describir(error));
+                continue;
+            }
             if (resultado.EsExitoso)
             {
                 materializados++;
@@ -513,10 +550,18 @@ public class MaterializarVeredictosInboundCommandHandler(
             // «no encontrado», el plazo según los relojes, la impersonación) deja el veredicto en ventana para la siguiente.
             if (EsDefinitivo(resultado.Error, deQuienLlama: veredicto.RegistradoPorUsuarioId == usuarioId))
                 await DescartarAsync(veredicto.Id, resultado.Error, cancellationToken);
+            else if (request.SoloElPedido)
+                logger.LogInformation("El veredicto Inbound {VeredictoId} sigue en ventana: {Motivo}.", veredicto.Id, resultado.Error.Codigo);
         }
 
+        primerFallo?.Throw();
         return Result.Exito(materializados);
     }
+
+    // Lo que lanza el almacén al leer o copiar. Lo demás (la base, la cancelación, el presupuesto de memoria agotado) corta
+    // el bucle en el acto.
+    private static bool EsDelAlmacen(Exception error) =>
+        error is InvalidDataException or CryptographicException or IOException or UnauthorizedAccessException;
 
     // El original o su par cambiaron de forma que este veredicto ya no puede aplicarse nunca. D-12 se comprueba con quien
     // materializa: si subió él la versión, el veredicto de otro Gestor CAE no se descarta, queda para quien lo dio o para
@@ -525,6 +570,7 @@ public class MaterializarVeredictosInboundCommandHandler(
         error == EvidenciaInboundErrores.YaRegistrada
         || error == VeredictoInboundErrores.NoAplicable
         || error == VeredictoInboundErrores.OriginalCambiado
+        || error == VeredictoInboundErrores.OriginalRetirado
         || error.Codigo == ConcurrenciaOptimista.CodigoConflicto
         || error == EvidenciaInboundErrores.TipoNoEncontrado
         || error == EvidenciaInboundErrores.OriginalSinArchivo

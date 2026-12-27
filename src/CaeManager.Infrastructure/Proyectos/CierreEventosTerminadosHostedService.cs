@@ -206,7 +206,7 @@ public class CierreEventosTerminadosHostedService(
         {
             // D-4 (#2005): la baja sigue siendo automática, pero con su motivo, para que Proyectos la distinga de una
             // desasignación hecha a mano; el autor que queda en la auditoría es el Sistema (EstablecerSistema, arriba).
-            participante.DarDeBaja(fin < participante.FechaAlta ? participante.FechaAlta : fin, MotivoBajaProyectoTecnico.FinDelEvento);
+            participante.DarDeBajaPorCierre(fin, MotivoBajaProyectoTecnico.FinDelEvento);
         }
 
         await dbContext.SaveChangesAsync(stoppingToken);

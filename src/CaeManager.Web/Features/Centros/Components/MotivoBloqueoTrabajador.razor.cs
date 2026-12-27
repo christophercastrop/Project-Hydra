@@ -58,7 +58,8 @@ public partial class MotivoBloqueoTrabajador
 
         return bloqueo.Ambito switch
         {
-            AmbitoAplicacion.Trabajador => new EntidadAPedir(AmbitoAplicacion.Trabajador, bloqueo.TrabajadorId),
+            AmbitoAplicacion.Trabajador when bloqueo.TrabajadorId is { } trabajadorId =>
+                new EntidadAPedir(AmbitoAplicacion.Trabajador, trabajadorId),
             AmbitoAplicacion.Empresa when bloqueo.EmpresaId is { } empresaId => new EntidadAPedir(AmbitoAplicacion.Empresa, empresaId),
             _ => null
         };

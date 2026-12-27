@@ -186,7 +186,7 @@ public sealed record ArchivoSubidaTec(string NombreArchivo, long Tamano, Func<Ca
 /// al abrir el formulario: si el Tenant TCE decide mientras tanto, el servidor responde que el original ha cambiado.
 /// <paramref name="EsperabaAlta"/> dice que al abrirlo no había ningún original vigente ni que renovar.
 /// <paramref name="Emision"/> es obligatoria: sin ella la subida se rechaza y no se guarda nada.
-/// <paramref name="ConfirmacionUnion"/> es la de la respuesta que avisó de que unir estos archivos pierde su firma
+/// <paramref name="ConfirmacionUnion"/> es la de la respuesta que avisó de que lo que se guarda de estos archivos pierde su firma
 /// electrónica: solo la lleva el formulario que enseñó ese aviso.
 /// </summary>
 public sealed record SolicitudSubidaTec(
@@ -205,7 +205,7 @@ public sealed record SolicitudSubidaTec(
 /// error genérico; sin él, el genérico. <paramref name="ListaObsoleta"/> indica que la lista ya no
 /// corresponde a lo que hay en el servidor, o no se sabe: hay que volver a leerla antes de repetir la subida.
 /// <paramref name="EnFechaEmision"/> indica que el motivo es la fecha de emisión y se pinta junto a ella.
-/// Con <paramref name="ConfirmacionUnion"/> no hay fallo: el mensaje avisa de una firma electrónica que la unión no conserva, y
+/// Con <paramref name="ConfirmacionUnion"/> no hay fallo: el mensaje avisa de una firma electrónica que no se conserva, y
 /// repetir la solicitud con ese valor la confirma. Solo vale para ese requerimiento y esos archivos, en ese orden.
 /// </summary>
 public sealed record RespuestaSubidaTec(

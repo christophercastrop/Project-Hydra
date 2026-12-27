@@ -20,6 +20,14 @@ public record VencimientoAdelantado(DateOnly? FechaDelDocumento, IReadOnlyList<C
 {
     /// <summary>La fecha más temprana: la que manda cuando el Documento sale una sola vez.</summary>
     public DateOnly Fecha => Centros[0].Fecha;
+
+    /// <summary>El Documento es de Empresa y no de Trabajador, para quien los cuenta aparte.</summary>
+    public bool EsDeEmpresa { get; init; }
+
+    /// <summary>La vigencia y la emisión con las que se calculó, para que una reclamación note si el Documento se corrige después.</summary>
+    public EstadoVigenciaDocumento EstadoDeVigencia { get; init; }
+
+    public DateOnly FechaDeEmision { get; init; }
 }
 
 /// <summary>
@@ -127,7 +135,12 @@ public static class VencimientosEnCentros
                 g.Select(p => new CentroConPlazo(
                         p.Par.CentroId, centros[p.Par.CentroId].CentroNombre, p.Fecha!.Value, centros[p.Par.CentroId].ClienteEmpresarialId))
                     .OrderBy(c => c.Fecha).ThenBy(c => c.CentroNombre, StringComparer.Ordinal).ThenBy(c => c.CentroId)
-                    .ToList()));
+                    .ToList())
+            {
+                EsDeEmpresa = g.First().Par.TrabajadorId is null,
+                EstadoDeVigencia = g.First().Par.EstadoVigencia,
+                FechaDeEmision = g.First().Par.FechaEmision
+            });
     }
 
     /// <summary>

@@ -1,5 +1,8 @@
 using CaeManager.Application.Common;
+using CaeManager.Application.Documentos;
+using CaeManager.Application.Documentos.Acreditacion;
 using CaeManager.Application.Documentos.Commands.FirmarDocumentoEnCampo;
+using CaeManager.Domain.Centros;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
@@ -33,6 +36,7 @@ public sealed class FirmaEnCampoSobrePdfFirmadoTests : IAsyncLifetime
     private readonly string _cadenaConexion = BaseDatosPostgresDePruebas.CadenaConexionUnica();
     private readonly Guid _tenant = Guid.NewGuid();
     private readonly AlmacenEnMemoria _almacen = new();
+    private Func<Task>? _trasPreparar;
     private readonly LimitadorProcesosAislados _turnos = new(1);
     private readonly LanzadorProcesoAislado _lanzador = new(NullLogger<LanzadorProcesoAislado>.Instance);
 
@@ -87,6 +91,80 @@ public sealed class FirmaEnCampoSobrePdfFirmadoTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Firmar_devuelve_a_pendiente_lo_que_otra_persona_marco_como_subido_despues_de_abrirlo()
+    {
+        var documentoId = await CrearDocumentoAsync(VerificadorFirmaPdfServiceTests.CrearPdfSinFirmar());
+        await AcreditarComoNoRequeridaAsync(documentoId);
+        await using var abierto = CrearContexto();
+        (await abierto.AcreditacionesDocumentoPlataforma.SingleAsync()).Estado.Should().Be(EstadoAcreditacion.NoRequerida);
+        await MarcarSubidaAsync();
+
+        (await FirmarEnCampoAsync(documentoId, abierto)).EsExitoso.Should().BeTrue();
+
+        await using var final = CrearContexto();
+        (await final.AcreditacionesDocumentoPlataforma.SingleAsync()).Estado.Should().Be(EstadoAcreditacion.PendienteDeSubir);
+    }
+
+    [Fact]
+    public async Task Si_otra_persona_marca_como_subido_lo_que_no_se_pedia_mientras_se_firma_la_firma_no_se_guarda()
+    {
+        var documentoId = await CrearDocumentoAsync(VerificadorFirmaPdfServiceTests.CrearPdfSinFirmar());
+        var original = await ArchivoVigenteAsync(documentoId);
+        await AcreditarComoNoRequeridaAsync(documentoId);
+        _trasPreparar = MarcarSubidaAsync;
+
+        var firmar = () => FirmarEnCampoAsync(documentoId);
+
+        await firmar.Should().ThrowAsync<DbUpdateConcurrencyException>();
+        (await ArchivoVigenteAsync(documentoId)).Should().Be(original);
+        _almacen.Archivos.Keys.Should().Equal(original);
+        await using var final = CrearContexto();
+        (await final.AcreditacionesDocumentoPlataforma.SingleAsync()).Estado.Should().Be(EstadoAcreditacion.Subida);
+        (await final.FirmasEnCampoDocumento.CountAsync()).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Firmar_no_cambia_ni_la_version_de_la_acreditacion_que_la_plataforma_no_pide()
+    {
+        var documentoId = await CrearDocumentoAsync(VerificadorFirmaPdfServiceTests.CrearPdfSinFirmar());
+        var version = await AcreditarComoNoRequeridaAsync(documentoId);
+
+        (await FirmarEnCampoAsync(documentoId)).EsExitoso.Should().BeTrue();
+
+        await using var final = CrearContexto();
+        var acreditacion = await final.AcreditacionesDocumentoPlataforma.SingleAsync();
+        acreditacion.Estado.Should().Be(EstadoAcreditacion.NoRequerida);
+        acreditacion.Version.Should().Be(version);
+    }
+
+    private async Task<Guid> AcreditarComoNoRequeridaAsync(Guid documentoId)
+    {
+        await using var contexto = CrearContexto();
+        var cliente = Empresa.CrearComoCliente("Cliente de prueba S.L.", "B10380186", false, null, null);
+        contexto.Empresas.Add(cliente);
+        await contexto.SaveChangesAsync();
+        var centro = new Centro(cliente.Id, (await contexto.Documentos.SingleAsync(d => d.Id == documentoId)).EmpresaId!.Value, "Centro de prueba");
+        contexto.Centros.Add(centro);
+        await contexto.SaveChangesAsync();
+        var proveedor = await contexto.ProveedoresPlataformaCae.FirstAsync();
+        var canal = CanalGestionDocumental.DePlataforma(centro.Id, "Gestión general", proveedor.Id, null, null, null);
+        contexto.CanalesGestionDocumental.Add(canal);
+        await contexto.SaveChangesAsync();
+        var acreditacion = new AcreditacionDocumentoPlataforma(documentoId, canal.Id);
+        acreditacion.MarcarNoRequerida();
+        contexto.AcreditacionesDocumentoPlataforma.Add(acreditacion);
+        await contexto.SaveChangesAsync();
+        return acreditacion.Version;
+    }
+
+    private async Task MarcarSubidaAsync()
+    {
+        await using var contexto = CrearContexto();
+        (await contexto.AcreditacionesDocumentoPlataforma.SingleAsync()).MarcarSubida();
+        await contexto.SaveChangesAsync();
+    }
+
+    [Fact]
     public async Task Al_unir_una_subida_se_sabe_que_archivo_lleva_la_firma_que_el_PDF_unido_no_conserva()
     {
         using var certificado = VerificadorFirmaPdfServiceTests.CrearCertificadoAutofirmado("CN=Firmante de prueba");
@@ -100,6 +178,23 @@ public sealed class FirmaEnCampoSobrePdfFirmadoTests : IAsyncLifetime
         var verificacion = await VerificadorFirmaPdfServiceTests.CrearServicio([certificado]).VerificarAsync(unido.Contenido);
         verificacion.Valor.Firmas.Should().BeEmpty();
         System.Text.Encoding.Latin1.GetString(unido.Contenido).Should().NotContain("/ByteRange");
+    }
+
+    [Fact]
+    public async Task Un_unico_PDF_firmado_sigue_validando_despues_de_subirlo_y_guardarlo()
+    {
+        using var certificado = VerificadorFirmaPdfServiceTests.CrearCertificadoAutofirmado("CN=Firmante de prueba");
+        var firmado = VerificadorFirmaPdfServiceTests.CrearPdfFirmado(certificado);
+        var combinador = new CombinadorPdfSubida(_opciones, _turnos, _lanzador, NullLogger<CombinadorPdfSubida>.Instance);
+
+        var subido = await ConversorArchivosPdf.UnificarAsync([(firmado, "certificado.pdf")], conversorWord: null!, combinador, exigirPaginas: true);
+        var url = await ArchivoVigenteAsync(await CrearDocumentoAsync(subido.Contenido));
+
+        _almacen.Archivos[url].Should().Equal(firmado);
+        var verificacion = await VerificadorFirmaPdfServiceTests.CrearServicio([certificado]).VerificarAsync(_almacen.Archivos[url]);
+        var firma = verificacion.Valor.Firmas.Should().ContainSingle().Subject;
+        firma.Estado.Should().Be(EstadoFirmaPdf.Valida);
+        firma.CubreDocumentoCompleto.Should().BeTrue();
     }
 
     private async Task<Guid> CrearDocumentoAsync(byte[] pdf)
@@ -127,10 +222,16 @@ public sealed class FirmaEnCampoSobrePdfFirmadoTests : IAsyncLifetime
     private async Task<Result> FirmarEnCampoAsync(Guid documentoId)
     {
         await using var contexto = CrearContexto();
+        return await FirmarEnCampoAsync(documentoId, contexto);
+    }
+
+    private async Task<Result> FirmarEnCampoAsync(Guid documentoId, CaeManagerDbContext contexto)
+    {
         var handler = new FirmarDocumentoEnCampoCommandHandler(
             new DocumentoRepository(contexto), contexto, new AlcanceDatosServiceFalso(), contexto,
             new FirmaDigitalDocumentoRepository(contexto), new FirmaEnCampoDocumentoRepository(contexto),
-            new FirmaGuardadaUsuarioRepository(contexto), new SelloEmpresaRepository(contexto), _almacen,
+            new FirmaGuardadaUsuarioRepository(contexto), new SelloEmpresaRepository(contexto),
+            new ReinicioConOtraPersona(contexto, _trasPreparar), _almacen,
             new PresupuestoMemoriaDocumentos(Options.Create(new OpcionesPresupuestoMemoriaDocumentos()), TimeProvider.System),
             new UnidorPdfEnProcesoAparte(_opciones, _turnos, _lanzador, NullLogger<UnidorPdfEnProcesoAparte>.Instance),
             new EstampadoFirmaEnCampoPdfService(), new CurrentUserServiceMutable { UsuarioId = Guid.NewGuid(), Rol = "GestorCae" },
@@ -147,6 +248,18 @@ public sealed class FirmaEnCampoSobrePdfFirmadoTests : IAsyncLifetime
             .AddInterceptors(new TenantSelladoInterceptor(tenantActual), new ConcurrenciaOptimistaInterceptor())
             .Options;
         return new CaeManagerDbContext(opciones, new EphemeralDataProtectionProvider(), tenantActual);
+    }
+
+    /// <summary>El reinicio real y, entre él y el guardado de la firma, lo que hace otra persona.</summary>
+    private sealed class ReinicioConOtraPersona(CaeManagerDbContext contexto, Func<Task>? otraPersona) : IReinicioTrasFirmaEnCampo
+    {
+        public async Task PrepararAsync(Guid documentoId, CancellationToken cancellationToken)
+        {
+            await new ReinicioAcreditacionesTrasFirmaEnCampo(new AcreditacionDocumentoPlataformaRepository(contexto))
+                .PrepararAsync(documentoId, cancellationToken);
+            if (otraPersona is not null)
+                await otraPersona();
+        }
     }
 
     private sealed class AlmacenEnMemoria : IFileStorageService

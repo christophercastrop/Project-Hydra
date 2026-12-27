@@ -703,6 +703,27 @@ public class ContratoAccesoAutorizacionTests
 
     // ── Escrituras sobre un contrato existente ────────────────────────────────────────
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Actualizar_en_otro_Tenant_preserva_fin_y_notas_sin_revelar_la_version(bool versionVigente)
+    {
+        var contrato = TenantDeEntidad.Fijar(ContratoExistente(), Guid.NewGuid());
+        var version = contrato.Version;
+        var comando = new ActualizarContratoAccesoCommand(contrato.Id, Inicio.AddDays(10), CambioNotasContrato.Fijar("Cambio de nota"),
+            versionVigente ? version : Guid.NewGuid());
+
+        var resultado = await Actualizar(CarteraDeRenovacion()).Handle(comando, default);
+
+        resultado.EsFallido.Should().BeTrue();
+        resultado.Error.Should().Be(ContratoAccesoErrores.NoEncontrado);
+        contrato.FechaFin.Should().BeNull();
+        contrato.Notas.Should().Be("Nota");
+        contrato.HistorialVigencia.Should().BeEmpty();
+        contrato.Version.Should().Be(version);
+        _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
     [Fact]
     public async Task Actualizar_fuera_de_alcance_falla_sin_tocarlo()
     {
@@ -896,6 +917,52 @@ public class ContratoAccesoAutorizacionTests
     }
 
     [Fact]
+    public void Suspender_exige_el_identificador_del_contrato()
+    {
+        var orden = new CambiarSuspensionContratoAccesoCommand(Guid.Empty, AccionSuspensionContrato.Suspender, Guid.NewGuid());
+
+        var resultado = new CambiarSuspensionContratoAccesoCommandValidator().Validate(orden);
+
+        resultado.Errors.Should().ContainSingle().Which.PropertyName.Should().Be(nameof(orden.Id));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Suspender_exige_un_usuario_identificado(bool identificadorVacio)
+    {
+        var contrato = ContratoExistente();
+        var usuario = new CurrentUserServiceFalso(identificadorVacio ? Guid.Empty : null);
+        var handler = new CambiarSuspensionContratoAccesoCommandHandler(_repositorio, ConsultasDeEdicion(),
+            new AlcanceDatosServiceFalso(), _unitOfWork, usuario, new AutorizacionInboundQuePermite(),
+            new InvalidadorAlcanceInerte(), new TransaccionDeComandoFalsa());
+
+        var resultado = await handler.Handle(new(contrato.Id, AccionSuspensionContrato.Suspender, contrato.Version), default);
+
+        resultado.Error.Should().Be(ContratoAccesoErrores.SinUsuario);
+        contrato.Estado.Should().Be(EstadoContratoAcceso.Activo);
+        _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Suspender_revalida_el_centro_al_releer_el_contrato()
+    {
+        var contrato = ContratoExistente();
+        var centros = new List<Guid> { _centro.Id };
+        var cartera = new AlcanceDatosServiceFalso(false, [_cliente.Id], centroIdsVisibles: centros);
+        var handler = new CambiarSuspensionContratoAccesoCommandHandler(_repositorio, ConsultasDeEdicion(),
+            cartera, _unitOfWork, new CurrentUserServiceFalso(_usuario), new AutorizacionInboundQuePermite(),
+            new RetiraCentroAlReleer(centros), new TransaccionDeComandoFalsa());
+
+        var resultado = await handler.Handle(new(contrato.Id, AccionSuspensionContrato.Suspender, contrato.Version), default);
+
+        centros.Should().BeEmpty();
+        resultado.Error.Should().Be(ContratoAccesoErrores.NoEncontrado);
+        contrato.Estado.Should().Be(EstadoContratoAcceso.Activo);
+        _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    [Fact]
     public async Task Cerrar_suspender_y_reanudar_revalidan_la_capacidad_incluso_si_la_cartera_no_cambia()
     {
         var contrato = ContratoExistente();
@@ -1076,6 +1143,26 @@ public class ContratoAccesoAutorizacionTests
 
         resultado.EsExitoso.Should().BeFalse();
         bandeja.Registrados.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Renovar_en_otro_Tenant_preserva_la_vigencia_sin_revelar_la_version(bool versionVigente)
+    {
+        var contrato = TenantDeEntidad.Fijar(ContratoConFin(), Guid.NewGuid());
+        var version = contrato.Version;
+        var comando = new RenovarContratoAccesoCommand(contrato.Id, Inicio.AddDays(60),
+            versionVigente ? version : Guid.NewGuid());
+
+        var resultado = await Renovar(CarteraDeRenovacion()).Handle(comando, default);
+
+        resultado.EsFallido.Should().BeTrue();
+        resultado.Error.Should().Be(ContratoAccesoErrores.NoEncontrado);
+        contrato.FechaFin.Should().Be(Inicio.AddDays(30));
+        contrato.HistorialVigencia.Should().BeEmpty();
+        contrato.Version.Should().Be(version);
+        _unitOfWork.VecesGuardado.Should().Be(0);
     }
 
     [Fact]
@@ -1421,6 +1508,25 @@ public class ContratoAccesoAutorizacionTests
         var conCupo = new CondicionesContratoAccesoDatos(CupoTrabajadores: 3, MotivoCupo: "   ");
         new CondicionesContratoAccesoDatosValidator().Validate(conCupo).IsValid.Should().BeFalse();
         conCupo.ADominio().EsExitoso.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task FijarCondiciones_en_otro_Tenant_preserva_los_cupos_sin_revelar_la_version(bool versionVigente)
+    {
+        var contrato = TenantDeEntidad.Fijar(ContratoExistente(), Guid.NewGuid());
+        var version = contrato.Version;
+        var comando = new FijarCondicionesContratoAccesoCommand(contrato.Id, ConCupo,
+            versionVigente ? version : Guid.NewGuid());
+
+        var resultado = await FijarCondiciones(CarteraDeRenovacion()).Handle(comando, default);
+
+        resultado.EsFallido.Should().BeTrue();
+        resultado.Error.Should().Be(ContratoAccesoErrores.NoEncontrado);
+        contrato.Condiciones.Should().Be(CondicionesContratoAcceso.SinFijar);
+        contrato.Version.Should().Be(version);
+        _unitOfWork.VecesGuardado.Should().Be(0);
     }
 
     [Fact]

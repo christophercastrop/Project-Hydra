@@ -267,6 +267,9 @@ public class AlcanceDeCredencialesDeAccesoTests
         public Task<bool> TieneTrabajadoresComoSubcontrataAsync(Guid empresaId, CancellationToken cancellationToken = default) =>
             Task.FromResult(false);
 
+        public Task<bool> TieneVehiculosAsync(Guid empresaId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(false);
+
         public void Agregar(Empresa nueva) { }
     }
 

@@ -34,7 +34,8 @@
 @inject IServiceProvider Servicios
 @inject Microsoft.Extensions.Localization.IStringLocalizer<CaeManager.Web.Recursos.TextosComunes> Comunes
 
-<DrawerFormulario Visible="_drawerVisible" VisibleChanged="CerrarDrawerAsync" Titulo="@(_editandoId is null ? "Nuevo documento" : "Renovar documento")"
+@* Si se abre con algo de la apertura anterior aún en curso, un formulario nuevo: el anterior sigue ocupado con lo suyo. *@
+<DrawerFormulario @key="_montaje" Visible="_drawerVisible" VisibleChanged="CerrarDrawerAsync" Titulo="@(_editandoId is null ? "Nuevo documento" : "Renovar documento")"
                   HayCambios="() => HayCambiosSinGuardar" Guardando="_guardando" MensajeError="@_mensajeErrorFormulario"
                   HayErroresDeCampo="_erroresCampo.Count > 0" OnGuardar="GuardarAsync"
                   MotivoGuardarDeshabilitado="@(_subiendoArchivo ? TextosDrawerGestionDocumento.Texto("GuardarEsperaSubida") : null)"
@@ -188,7 +189,8 @@
 
         <div class="campo" role="group" aria-labelledby="gestion-documento-archivo">
             <label id="gestion-documento-archivo">Archivo (PDF, JPG, PNG o Word, máx. 10 MB por archivo)</label>
-            <ZonaSoltarArchivo
+            @* Con otra apertura, una zona nueva: la anterior sigue anunciando el archivo que se eligió en ella. *@
+            <ZonaSoltarArchivo @key="_apertura"
                 OnChange="ManejarArchivoSeleccionadoAsync"
                 Multiple="true"
                 Accept=".pdf,application/pdf,.jpg,.jpeg,.png,image/jpeg,image/png,.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
@@ -232,9 +234,9 @@
         <DialogoConfirmacion
             Visible="_unionSinConfirmar is not null"
             VisibleChanged="v => v ? Task.CompletedTask : DescartarUnionSinConfirmarAsync()"
-            Titulo="@TextosUnionArchivosSubidos.Texto("FirmasTitulo")"
+            Titulo="@TextosUnionArchivosSubidos.Texto(_unionSinConfirmar is { Archivos.Count: 1 } ? "FirmaTitulo" : "FirmasTitulo")"
             Mensaje="@(_unionSinConfirmar?.Aviso ?? string.Empty)"
-            TextoBotonConfirmar="@TextosUnionArchivosSubidos.Texto("UnirIgualmente")"
+            TextoBotonConfirmar="@TextosUnionArchivosSubidos.Texto(_unionSinConfirmar is { Archivos.Count: 1 } ? "AdjuntarIgualmente" : "UnirIgualmente")"
             TextoBotonDescartar="@TextosUnionArchivosSubidos.Texto("Cancelar")"
             OnConfirmar="ConfirmarUnionSinFirmasAsync" />
     </Dialogos>

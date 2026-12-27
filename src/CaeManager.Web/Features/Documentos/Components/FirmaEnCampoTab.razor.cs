@@ -17,6 +17,9 @@ public partial class FirmaEnCampoTab : ComponentBase, IAsyncDisposable
 {
     [Parameter, EditorRequired] public Guid EntidadId { get; set; }
 
+    /// <summary>Tras firmar: el archivo ha cambiado y las acreditaciones de plataforma vuelven a Pendiente de subir.</summary>
+    [Parameter] public EventCallback OnFirmado { get; set; }
+
     private readonly string _idCanvas = $"firma-en-campo-{Guid.NewGuid():N}";
     private DotNetObjectReference<FirmaEnCampoTab>? _referencia;
     private IJSObjectReference? _modulo;
@@ -230,6 +233,8 @@ public partial class FirmaEnCampoTab : ComponentBase, IAsyncDisposable
             }
 
             Toasts.Mostrar("Documento firmado.", TonoToast.Exito);
+            // Antes de limpiar el lienzo, que puede fallar si se ha cambiado de pestaña: la firma ya está guardada.
+            await OnFirmado.InvokeAsync();
             await _modulo.InvokeVoidAsync("limpiar", _idCanvas);
             _trazoIniciado = false;
             await CargarAsync();

@@ -3,6 +3,8 @@ using System.Reflection;
 using System.Text;
 using Bunit;
 using CaeManager.Application.Common;
+using CaeManager.Application.Documentos.Commands.ApuntarArchivoSubido;
+using CaeManager.Application.Trabajadores.Commands.AsignarAliasTrabajador;
 using CaeManager.Application.Documentos.Commands.CrearDocumento;
 using CaeManager.Application.TiposDocumento.Queries.ObtenerTiposDocumento;
 using CaeManager.Application.Trabajadores.Queries.ObtenerTrabajadoresParaSelector;
@@ -41,18 +43,45 @@ public class DrawerGestionDocumentoArchivoNoAdjuntadoTests : BunitContext
         public List<long> ReservadoAlDetectar { get; } = [];
         public Func<long> LeerReservado { get; set; } = () => 0;
 
-        public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
+        public List<TrabajadorSelectorDto> Trabajadores { get; } = [];
+
+        /// <summary>Lo detectado en el archivo, o la respuesta al alias, no llegan hasta que el test los suelta.</summary>
+        public TaskCompletionSource<DeteccionCamposDocumentoDto>? DeteccionPendiente { get; set; }
+        public TaskCompletionSource<Result>? AliasPendiente { get; set; }
+
+        public async Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
+            if (request is DetectarCamposDocumentoQuery retenida && DeteccionPendiente is { } deteccion)
+            {
+                AnotarDeteccion(retenida);
+                return (TResponse)(object)Result.Exito(await deteccion.Task);
+            }
+
+            if (request is AsignarAliasTrabajadorCommand && AliasPendiente is { } alias)
+                return (TResponse)(object)await alias.Task;
+
             object respuesta = request switch
             {
-                ObtenerTrabajadoresParaSelectorQuery => (IReadOnlyList<TrabajadorSelectorDto>)[],
+                ObtenerTrabajadoresParaSelectorQuery => (IReadOnlyList<TrabajadorSelectorDto>)Trabajadores,
                 ObtenerTiposDocumentoQuery => (IReadOnlyList<TipoDocumentoListaDto>)[],
                 CrearDocumentoCommand crear => Anotar(crear),
                 DetectarCamposDocumentoQuery detectar => AnotarDeteccion(detectar),
                 // La detección automática de campos es de mejor esfuerzo: si falla, el drawer sigue.
+                ApuntarArchivoSubidoCommand apuntar => Apuntar(apuntar.Clave),
                 _ => throw new NotSupportedException($"Consulta no prevista en este test: {request.GetType().Name}.")
             };
-            return Task.FromResult((TResponse)respuesta);
+            return (TResponse)respuesta;
+        }
+
+        public List<string> Apuntados { get; } = [];
+
+        public bool NoDejaApuntar { get; set; }
+
+        private Result Apuntar(string clave)
+        {
+            if (NoDejaApuntar) return Result.Fallo(Error.Crear("ArchivoSubido.Prueba", "No se pudo apuntar."));
+            Apuntados.Add(clave);
+            return Result.Exito();
         }
 
         private Result<DeteccionCamposDocumentoDto> AnotarDeteccion(DetectarCamposDocumentoQuery consulta)
@@ -107,12 +136,23 @@ public class DrawerGestionDocumentoArchivoNoAdjuntadoTests : BunitContext
             return Respuestas.Dequeue() ?? throw new IOException("El almacén no responde.");
         }
 
-        public Task<Stream> AbrirAsync(string identificador, CancellationToken cancellationToken = default) =>
-            Task.FromResult<Stream>(new MemoryStream(ContenidoGuardado ?? throw new FileNotFoundException()));
+        /// <summary>El borrado de esa clave, o la siguiente lectura, no terminan hasta que el test los suelta.</summary>
+        public (string Clave, TaskCompletionSource Suelta)? BorradoRetenido { get; set; }
+        public TaskCompletionSource? LecturaRetenida { get; set; }
+        public int Lecturas { get; private set; }
+
+        public async Task<Stream> AbrirAsync(string identificador, CancellationToken cancellationToken = default)
+        {
+            Lecturas++;
+            var contenido = ContenidoGuardado ?? throw new FileNotFoundException();
+            if (LecturaRetenida is { } retenida) await retenida.Task;
+            return new MemoryStream(contenido);
+        }
 
         public Task EliminarAsync(string identificador, CancellationToken cancellationToken = default)
         {
             Borrados.Add(identificador);
+            if (BorradoRetenido is { } retenido && retenido.Clave == identificador) return retenido.Suelta.Task;
             return FalloAlBorrar is { } fallo ? Task.FromException(fallo) : Task.CompletedTask;
         }
     }
@@ -301,6 +341,203 @@ public class DrawerGestionDocumentoArchivoNoAdjuntadoTests : BunitContext
         _presupuesto.Reservado.Should().Be(ocupado.Bytes, "ni la reserva de la lectura ni la de la decodificación se pierden");
     }
 
+    [Fact]
+    public async Task Lo_que_se_sube_queda_apuntado_y_si_no_se_puede_apuntar_no_se_adjunta()
+    {
+        var cut = await AbrirAltaListaParaGuardarAsync();
+        _almacen.Respuestas.Enqueue("primera.pdf");
+        Subir(cut, CrearPdf());
+        cut.WaitForAssertion(() => cut.FindAll(".zona-soltar-archivo-fila-nombre").Should().ContainSingle());
+        _mediator.Apuntados.Should().Equal("primera.pdf");
+
+        _mediator.NoDejaApuntar = true;
+        _almacen.Respuestas.Enqueue("segunda.pdf");
+        Subir(cut, CrearPdf());
+
+        cut.WaitForAssertion(() => cut.FindAll(".campo-mensaje-error").Should().ContainSingle()
+            .Which.TextContent.Should().Be("Este archivo no se adjuntó. Elige otro o vuelve a intentarlo."));
+        Toasts.Should().ContainSingle(t => t.Tono == TonoToast.Error).Which.Mensaje.Should().Be("No se pudo apuntar.");
+        await PulsarGuardarAsync(cut);
+        _mediator.Creados.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Lo_detectado_en_un_archivo_no_rellena_el_formulario_que_se_abrio_despues()
+    {
+        var trabajadorId = Guid.NewGuid();
+        _mediator.Trabajadores.Add(new TrabajadorSelectorDto(trabajadorId, "Ana Ruiz", null, null));
+        _mediator.DeteccionPendiente = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cut = await AbrirAltaListaParaGuardarAsync();
+        _almacen.Respuestas.Enqueue("blob-primero");
+        var subida = Task.Run(() => Subir(cut, CrearPdf()));
+        cut.WaitForAssertion(() => _mediator.Detectados.Should().ContainSingle());
+
+        await cut.InvokeAsync(() => cut.Instance.AbrirCrearAsync());
+        _mediator.DeteccionPendiente.SetResult(new DeteccionCamposDocumentoDto(null, trabajadorId, 90, "Anita"));
+        await subida.WaitAsync(TimeSpan.FromSeconds(10));
+
+        Leer(cut, "_trabajadorId").Should().Be(string.Empty);
+        Leer(cut, "_aliasSugerido").Should().BeNull();
+        Toasts.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Cerrar_mientras_se_borra_lo_subido_no_cierra_el_formulario_que_se_abrio_despues()
+    {
+        var cut = await AbrirAltaListaParaGuardarAsync();
+        var suelta = await SubirYRetenerSuBorradoAsync(cut, "blob-primero");
+        var cierre = cut.InvokeAsync(() => Invocar(cut, "CerrarDrawerAsync", false));
+        cut.WaitForAssertion(() => _almacen.Borrados.Should().Equal("blob-primero"));
+
+        await cut.InvokeAsync(() => cut.Instance.AbrirCrearAsync());
+        suelta.SetResult();
+        await cierre.WaitAsync(TimeSpan.FromSeconds(10));
+        cut.Render();
+
+        cut.FindAll(".drawer-panel").Should().NotBeEmpty();
+    }
+
+    [Fact]
+    public async Task Sustituir_un_archivo_y_abrir_otro_formulario_no_guarda_el_segundo_archivo()
+    {
+        var cut = await AbrirAltaListaParaGuardarAsync();
+        var suelta = await SubirYRetenerSuBorradoAsync(cut, "blob-primero");
+        _almacen.Respuestas.Enqueue("blob-segundo");
+        var subida = Task.Run(() => Subir(cut, CrearPdf()));
+        cut.WaitForAssertion(() => _almacen.Borrados.Should().Equal("blob-primero"));
+
+        await cut.InvokeAsync(() => cut.Instance.AbrirCrearAsync());
+        suelta.SetResult();
+        await subida.WaitAsync(TimeSpan.FromSeconds(10));
+
+        _almacen.Respuestas.Should().ContainSingle("no queda formulario para el que guardarlo");
+    }
+
+    [Fact]
+    public async Task Abrir_otro_formulario_mientras_se_borra_lo_sustituido_por_la_union_no_lee_el_archivo_unido()
+    {
+        var cut = await AbrirAltaListaParaGuardarAsync();
+        var suelta = await SubirYRetenerSuBorradoAsync(cut, "blob-primero");
+        var confirmacion = await ConfirmarUnionAsync(cut);
+
+        await cut.InvokeAsync(() => cut.Instance.AbrirCrearAsync());
+        suelta.SetResult();
+        await confirmacion.WaitAsync(TimeSpan.FromSeconds(10));
+
+        _almacen.Lecturas.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Abrir_otro_formulario_mientras_se_lee_la_union_no_detecta_ni_da_por_terminada_su_subida()
+    {
+        var cut = await AbrirAltaListaParaGuardarAsync();
+        _almacen.LecturaRetenida = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        var confirmacion = await ConfirmarUnionAsync(cut);
+        cut.WaitForAssertion(() => _almacen.Lecturas.Should().Be(1));
+
+        await cut.InvokeAsync(() => cut.Instance.AbrirCrearAsync());
+        var guardar = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var guardando = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _almacen.AlGuardar = _ => { guardando.SetResult(); return guardar.Task; };
+        _almacen.Respuestas.Enqueue("blob-del-segundo");
+        var subida = Task.Run(() => Subir(cut, CrearPdf()));
+        await guardando.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        _almacen.LecturaRetenida.SetResult();
+        await confirmacion.WaitAsync(TimeSpan.FromSeconds(10));
+
+        _mediator.Detectados.Should().BeEmpty();
+        Leer(cut, "_subiendoArchivo").Should().Be(true, "la subida del formulario abierto sigue en curso");
+        guardar.SetResult();
+        await subida.WaitAsync(TimeSpan.FromSeconds(10));
+    }
+
+    [Fact]
+    public async Task Se_puede_confirmar_una_union_aunque_la_del_formulario_anterior_siga_en_curso()
+    {
+        var cut = await AbrirAltaListaParaGuardarAsync();
+        _almacen.LecturaRetenida = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        var primera = await ConfirmarUnionAsync(cut, "blob-del-primero");
+        await cut.InvokeAsync(() => cut.Instance.AbrirCrearAsync());
+
+        var segunda = await ConfirmarUnionAsync(cut, "blob-del-segundo");
+
+        Leer(cut, "_archivoUrl").Should().Be("blob-del-segundo");
+        _almacen.LecturaRetenida.SetResult();
+        await Task.WhenAll(primera, segunda).WaitAsync(TimeSpan.FromSeconds(10));
+    }
+
+    [Fact]
+    public async Task Seguir_sin_archivo_no_quita_el_que_se_subio_en_el_formulario_abierto_despues()
+    {
+        var cut = await AbrirAltaListaParaGuardarAsync();
+        var suelta = await SubirYRetenerSuBorradoAsync(cut, "blob-primero");
+        var descarte = cut.InvokeAsync(() => Invocar(cut, "DescartarArchivoNoAdjuntadoAsync"));
+        await cut.InvokeAsync(() => cut.Instance.AbrirCrearAsync());
+        _almacen.Respuestas.Enqueue("blob-segundo");
+        await Task.Run(() => Subir(cut, CrearPdf())).WaitAsync(TimeSpan.FromSeconds(10));
+
+        suelta.SetResult();
+        await descarte.WaitAsync(TimeSpan.FromSeconds(10));
+
+        Leer(cut, "_archivoUrl").Should().Be("blob-segundo");
+        _almacen.Borrados.Should().Equal("blob-primero");
+    }
+
+    [Fact]
+    public async Task La_respuesta_de_un_alias_no_quita_el_que_sugiere_el_formulario_abierto_despues()
+    {
+        var trabajadorId = Guid.NewGuid();
+        _mediator.AliasPendiente = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cut = await AbrirAltaListaParaGuardarAsync();
+        void Sugerir(string alias)
+        {
+            Escribir(cut.Instance, "_trabajadorId", trabajadorId.ToString());
+            Escribir(cut.Instance, "_trabajadorIdParaAliasSugerido", trabajadorId);
+            Escribir(cut.Instance, "_aliasSugerido", alias);
+        }
+
+        Sugerir("Anita");
+        var aceptar = cut.InvokeAsync(() => Invocar(cut, "AceptarAliasSugeridoAsync"));
+        await cut.InvokeAsync(() => cut.Instance.AbrirCrearAsync());
+        Leer(cut, "_asignandoAliasSugerido").Should().Be(false);
+        Sugerir("Ani");
+        _mediator.AliasPendiente.SetResult(Result.Exito());
+        await aceptar.WaitAsync(TimeSpan.FromSeconds(10));
+
+        Leer(cut, "_aliasSugerido").Should().Be("Ani");
+    }
+
+    /// <summary>Sube un archivo que queda adjunto y retiene su borrado hasta que se complete lo que devuelve.</summary>
+    private async Task<TaskCompletionSource> SubirYRetenerSuBorradoAsync(IRenderedComponent<DrawerGestionDocumento> cut, string clave)
+    {
+        var suelta = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _almacen.BorradoRetenido = (clave, suelta);
+        _almacen.Respuestas.Enqueue(clave);
+        await Task.Run(() => Subir(cut, CrearPdf())).WaitAsync(TimeSpan.FromSeconds(10));
+        cut.WaitForAssertion(() => Leer(cut, "_subiendoArchivo").Should().Be(false));
+        Leer(cut, "_archivoUrl").Should().Be(clave);
+        _mediator.Detectados.Clear();
+        return suelta;
+    }
+
+    /// <summary>Elige dos archivos, uno firmado, y confirma que se unan. La confirmación queda en curso: es la tarea de dentro.</summary>
+    private async Task<Task> ConfirmarUnionAsync(IRenderedComponent<DrawerGestionDocumento> cut, string clave = "blob-unido")
+    {
+        _almacen.Respuestas.Enqueue(clave);
+        SubirVarios(cut, (Firmado(), "certificado.pdf"), (CrearPdf(), "anexo.pdf"));
+        cut.WaitForAssertion(() => AvisoDeFirmas(cut).Instance.Visible.Should().BeTrue());
+        var confirmacion = AvisoDeFirmas(cut).FindAll("button").Single(b => b.TextContent.Trim() == "Unir igualmente").ClickAsync(new MouseEventArgs());
+        await cut.InvokeAsync(() => { });
+        confirmacion.IsCompleted.Should().BeFalse();
+        return confirmacion;
+    }
+
+    private static object? Leer(IRenderedComponent<DrawerGestionDocumento> cut, string nombre) =>
+        typeof(DrawerGestionDocumento).GetField(nombre, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(cut.Instance);
+
+    private static Task Invocar(IRenderedComponent<DrawerGestionDocumento> cut, string metodo, params object[] argumentos) =>
+        (Task)typeof(DrawerGestionDocumento).GetMethod(metodo, BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(cut.Instance, argumentos)!;
+
     /// <summary>Sin hueco al guardar (el almacén no pudo reservar): mismo aviso, no queda adjunto y no retiene nada.</summary>
     [Fact]
     public async Task Sin_hueco_al_guardar_muestra_el_mismo_error_y_no_adjunta()
@@ -355,7 +592,7 @@ public class DrawerGestionDocumentoArchivoNoAdjuntadoTests : BunitContext
             InputFileContent.CreateFromBinary(archivo.Contenido, archivo.Nombre, contentType: "application/pdf"))]);
 
     private static IRenderedComponent<DialogoConfirmacion> AvisoDeFirmas(IRenderedComponent<DrawerGestionDocumento> cut) =>
-        cut.FindComponents<DialogoConfirmacion>().Single(dialogo => dialogo.Instance.TextoBotonConfirmar == "Unir igualmente");
+        cut.FindComponents<DialogoConfirmacion>().Single(dialogo => dialogo.Instance.TextoBotonConfirmar is "Unir igualmente" or "Adjuntar igualmente");
 
     private static byte[] Firmado() => HerramientasPdf.UnionSobrePdfRealTests.ConCampoDeFirma(CrearPdf());
 
@@ -522,12 +759,41 @@ public class DrawerGestionDocumentoArchivoNoAdjuntadoTests : BunitContext
         var cut = await AbrirAltaListaParaGuardarAsync();
         _almacen.Respuestas.Enqueue("blob-bueno");
 
-        SubirVarios(cut, [.. Enumerable.Range(1, cantidad).Select(n => (firmado ? Firmado() : CrearPdf(), $"archivo-{n}.pdf"))]);
+        var original = firmado ? HerramientasPdf.PdfFirmadoDePrueba.Crear() : CrearPdf();
+        SubirVarios(cut, [.. Enumerable.Range(1, cantidad).Select(n => (original, $"archivo-{n}.pdf"))]);
 
         cut.WaitForAssertion(() => _mediator.Detectados.Should().ContainSingle());
         AvisoDeFirmas(cut).Instance.Visible.Should().BeFalse();
+        if (firmado)
+            _almacen.ContenidoGuardado.Should().Equal(original, "un único PDF con una firma comprobada se guarda como llegó");
         await PulsarGuardarAsync(cut);
         _mediator.Creados.Should().ContainSingle().Which.ArchivoUrl.Should().Be("blob-bueno");
+    }
+
+    [Theory]
+    [InlineData(true, "«uno.pdf» lleva firma electrónica, pero el PDF que se guarda no la conserva")]
+    [InlineData(false, "No hemos podido comprobar si «uno.pdf» lleva firma electrónica. Si la lleva, el PDF que se guarda no la conserva.")]
+    public async Task Un_unico_PDF_cuya_firma_no_se_conserva_se_adjunta_solo_tras_confirmar_el_aviso(bool firmado, string mensaje)
+    {
+        var cut = await AbrirAltaListaParaGuardarAsync();
+        _almacen.Respuestas.Enqueue("blob-reescrito");
+        var original = firmado ? Firmado() : HerramientasPdf.UnionSobrePdfRealTests.PdfConFirmaIndeterminada();
+
+        SubirVarios(cut, (original, "uno.pdf"));
+
+        cut.WaitForAssertion(() => AvisoDeFirmas(cut).Instance.Visible.Should().BeTrue());
+        var aviso = AvisoDeFirmas(cut).Instance;
+        aviso.Titulo.Should().Be("Firma electrónica del archivo");
+        aviso.TextoBotonConfirmar.Should().Be("Adjuntar igualmente");
+        aviso.Mensaje.Should().StartWith(mensaje);
+        _almacen.ContenidoGuardado.Should().NotEqual(original);
+        await PulsarGuardarAsync(cut);
+        _mediator.Creados.Should().BeEmpty();
+
+        await cut.InvokeAsync(() => aviso.OnConfirmar.InvokeAsync());
+        await PulsarGuardarAsync(cut);
+
+        _mediator.Creados.Should().ContainSingle().Which.ArchivoUrl.Should().Be("blob-reescrito");
     }
 
     /// <summary>La detección IA es de mejor esfuerzo: sin hueco para ella, el archivo ya guardado sigue adjunto.</summary>

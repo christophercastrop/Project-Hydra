@@ -15,8 +15,8 @@ public class EliminarEmpresaCommandHandler(
     : IRequestHandler<EliminarEmpresaCommand, Result>
 {
     public Task<Result> Handle(EliminarEmpresaCommand request, CancellationToken cancellationToken) =>
-        BajaDeEmpresaPropia.EjecutarAsync(
-            [request.Id], repositorio, empresaPropia, invalidadorAlcance, ct => EliminarAsync(request, ct), cancellationToken);
+        BajaDeEmpresa.EjecutarAsync(
+            empresaPropia, invalidadorAlcance, ct => EliminarAsync(request, ct), cancellationToken);
 
     private async Task<Result> EliminarAsync(EliminarEmpresaCommand request, CancellationToken cancellationToken)
     {
@@ -32,8 +32,11 @@ public class EliminarEmpresaCommandHandler(
                 "Empresa.TieneTrabajadores",
                 "No puedes eliminar una empresa con trabajadores. Da de baja a sus trabajadores primero."));
 
-        if (await BajaDeEmpresaPropia.TieneCentrosAsync(empresa, repositorio, cancellationToken))
-            return Result.Fallo(BajaDeEmpresaPropia.TieneCentros);
+        if (await BajaDeEmpresa.TieneCentrosAsync(empresa, repositorio, cancellationToken))
+            return Result.Fallo(BajaDeEmpresa.TieneCentros);
+
+        if (await repositorio.TieneVehiculosAsync(empresa.Id, cancellationToken))
+            return Result.Fallo(BajaDeEmpresa.TieneVehiculos("Empresa", "una empresa"));
 
         // Auditoría Módulo 5, hallazgo crítico 7/9 — ver EliminarCentroCommand.
         var usuarioId = await currentUserService.ObtenerUsuarioActualIdAsync();

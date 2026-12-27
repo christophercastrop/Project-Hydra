@@ -32,6 +32,10 @@ internal sealed class EscenarioImportacionCombinada
     /// <summary>Límite de D-P11; sin asignar, el de un Tenant sin Producto Contratado P.</summary>
     public CaeManager.Application.Empresas.ILimiteEmpresaPropia? Limite { get; set; }
 
+    /// <summary>Catálogo de tipos de documento y requisitos por Centro: los que recibe un Centro nuevo.</summary>
+    public CaeManager.Application.Tests.TiposDocumento.TiposDocumentoQueryContextFalso TiposDocumento { get; } = new();
+    public CaeManager.Application.Tests.TiposDocumento.TipoDocumentoCentroRepositorioFalso RequisitosDeCentro { get; } = new();
+
     public EjecutarImportacionCombinadaCommandHandler Handler(
         IAlcanceDatosService? alcance = null, AutoridadCargaMasiva autoridad = AutoridadCargaMasiva.Total)
     {
@@ -47,6 +51,7 @@ internal sealed class EscenarioImportacionCombinada
             TrabajadorRepositorio,
             CentrosContexto, empresas, TrabajadoresContexto,
             OperacionImportacionRepositorio, new AdministracionPermitida(autoridad), alcance ?? new ClientesFalsos.AlcanceDatosServiceFalso(), Limite ?? CaeManager.Application.Tests.Empresas.LimitesDePrueba.SinEmpresaPropia(),
+            new CaeManager.Application.Centros.RequisitosMinimosDeCentro(TiposDocumento, RequisitosDeCentro),
             // Un alcance memoizado de prueba (AlcanceMemoizadoRevocableFalso) es también su propio invalidador.
             alcance as IInvalidadorAlcance);
     }
@@ -64,8 +69,9 @@ internal sealed class EscenarioImportacionCombinada
         IReadOnlyList<ClienteImportadoDto>? clientes = null,
         IReadOnlyList<EmpresaCombinadaImportadaDto>? empresas = null,
         IReadOnlyList<CentroImportadoDto>? centros = null,
-        IReadOnlyList<TrabajadorImportadoDto>? trabajadores = null) =>
-        new(operacionId ?? Guid.NewGuid(), clientes ?? [], empresas ?? [], centros ?? [], trabajadores ?? [], [], []);
+        IReadOnlyList<TrabajadorImportadoDto>? trabajadores = null,
+        IReadOnlyList<ClienteOmitidoDto>? clientesOmitidos = null) =>
+        new(operacionId ?? Guid.NewGuid(), clientes ?? [], empresas ?? [], centros ?? [], trabajadores ?? [], [], [], clientesOmitidos);
 
     /// <summary>Repositorio de Empresas que, si se le pide, falla al agregar: un fallo a mitad de construir el plan.</summary>
     internal sealed class EmpresaRepositorioConFallo : ClientesFalsos.EmpresaRepositorioFalso, CaeManager.Domain.Empresas.IEmpresaRepository

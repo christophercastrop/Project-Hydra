@@ -156,7 +156,7 @@ public class CaminosDeAltaAcreditacionesTests
         var cerrada = new Domain.Asignaciones.Asignacion(trabajador.Id, centro.Id, Hoy.AddDays(-30));
         cerrada.DarDeBaja(Hoy);
         repositorio.Asignaciones.Add(cerrada);
-        var handler = new ReactivarAsignacionCommandHandler(repositorio, new AutoridadTotal(), mundo.Servicio(), new UnitOfWorkFalso(), new CaeManager.Application.Tests.Documentos.SerializacionAltasAcreditacionEmpresaFalsa());
+        var handler = new ReactivarAsignacionCommandHandler(repositorio, new AutoridadTotal(), mundo.Servicio(), new UnitOfWorkFalso(), new CaeManager.Application.Tests.Documentos.SerializacionAltasAcreditacionEmpresaFalsa(), new CaeManager.Application.Tests.Asignaciones.PlazoParaDeshacerBajaFalso(), TimeProvider.System);
 
         var resultado = await handler.Handle(new ReactivarAsignacionCommand(cerrada.Id), CancellationToken.None);
 
@@ -319,7 +319,7 @@ public class CaminosDeAltaAcreditacionesTests
         MundoAcreditaciones mundo, DocumentoRepositorioFalso documentos, SerializacionAltasAcreditacionEmpresaFalsa serializacion) => new(
         documentos, mundo.TiposDocumentoContexto, new AlcanceDatosServiceFalso(), new ProyectosQueryContextFalso(),
         new ColaAnalisisSinUso(), new CurrentUserServiceFalso(), mundo.Acreditaciones, mundo.Servicio(), serializacion,
-        new PublisherFalso(), new UnitOfWorkFalso(), new VerificadorArchivoAlmacenadoPermisivo(), mundo.GestionAutomatica(), new ActorAuditoriaFijoFalso());
+        new PublisherFalso(), new UnitOfWorkFalso(), new VerificadorArchivoAlmacenadoPermisivo(), mundo.GestionAutomatica(), new ActorAuditoriaFijoFalso(), new RelevoDeteccionTrabajadoresFalso());
 
     [Fact]
     public async Task Crear_un_acceso_de_plataforma_acredita_ante_el_solo_los_documentos_que_su_centro_exige()
@@ -885,9 +885,6 @@ public class CaminosDeAltaAcreditacionesTests
         public Task<IReadOnlyList<Guid>> FiltrarCentrosConAutoridadAsync(IReadOnlyList<Guid> centroIds, CancellationToken cancellationToken = default) =>
             Task.FromResult(centroIds);
 
-        public Task<bool> PuedeModificarAsignacionesDelTrabajadorAsync(Guid trabajadorId, CancellationToken cancellationToken = default) =>
-            Task.FromResult(true);
-
         public Task<IReadOnlyList<Guid>> FiltrarTrabajadoresConAutoridadAsync(IReadOnlyList<Guid> trabajadorIds, CancellationToken cancellationToken = default) =>
             Task.FromResult(trabajadorIds);
     }
@@ -935,7 +932,7 @@ public class CaminosDeAltaAcreditacionesTests
         trabajo.VersionDocumentoEncolada.Should().Be(documento.Version);
     }
 
-    private sealed class ColaAnalisisEnMemoria : ITrabajoAnalisisDocumentoRepository
+    internal sealed class ColaAnalisisEnMemoria : ITrabajoAnalisisDocumentoRepository
     {
         public List<TrabajoAnalisisDocumento> Trabajos { get; } = [];
 
@@ -949,6 +946,11 @@ public class CaminosDeAltaAcreditacionesTests
 
         public Task<IReadOnlyList<TrabajoAnalisisDocumento>> ObtenerEstancadosAsync(TimeSpan umbral, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
+
+        public Task<IReadOnlyList<TrabajoAnalisisDocumento>> ObtenerPorDocumentosAsync(
+            IReadOnlyCollection<Guid> documentoIds, TipoAnalisisDocumento tipo, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<TrabajoAnalisisDocumento>>(Trabajos
+                .Where(t => t.Tipo == tipo && documentoIds.Contains(t.DocumentoId)).OrderByDescending(t => t.CreadoEnUtc).ToList());
 
         public Task<int> ContarActivosAsync(CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
@@ -971,6 +973,10 @@ public class CaminosDeAltaAcreditacionesTests
             throw new NotSupportedException();
 
         public Task<IReadOnlyList<TrabajoAnalisisDocumento>> ObtenerEstancadosAsync(TimeSpan umbral, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task<IReadOnlyList<TrabajoAnalisisDocumento>> ObtenerPorDocumentosAsync(
+            IReadOnlyCollection<Guid> documentoIds, TipoAnalisisDocumento tipo, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
 
         public Task<int> ContarActivosAsync(CancellationToken cancellationToken = default) =>

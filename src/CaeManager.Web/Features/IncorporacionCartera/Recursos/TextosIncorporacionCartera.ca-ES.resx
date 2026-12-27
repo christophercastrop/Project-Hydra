@@ -288,6 +288,12 @@
   <data name="MotivoSinAsumirOutboundCerrado" xml:space="preserve">
     <value>No es pot assumir: una de les organitzacions implicades no té contractat Acredita.</value>
   </data>
+  <data name="ErrorAsumirAccesoConFechaDeFin" xml:space="preserve">
+    <value>El teu accés a aquesta empresa té data de fi, i el principal no en pot tenir. No s'ha canviat res; demana que et retirin aquest accés i torna a assumir-la.</value>
+  </data>
+  <data name="MotivoSinAsumirFechaDeFin" xml:space="preserve">
+    <value>No la pots assumir: el teu accés a aquesta empresa té data de fi. Demana primer que te'l retirin.</value>
+  </data>
   <data name="SinPrincipalVacioTitulo" xml:space="preserve">
     <value>Totes les empreses tenen principal</value>
   </data>

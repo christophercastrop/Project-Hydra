@@ -151,18 +151,20 @@ else
                     {
                         <div class="alerta-formulario" role="alert">@_mensajeErrorInformacion</div>
                     }
-                    <CampoTexto Etiqueta="@Textos["RotuloRazonSocial"]" Valor="@_razonSocialInfo" ValorChanged="v => _razonSocialInfo = v" MensajeError="@ObtenerErrorInformacion(nameof(EditarSubcontrataCommand.RazonSocial))" />
-                    <CampoTexto aria-required="true" Etiqueta="@(Textos["RotuloIdentificacionFiscal"] + " *")" Placeholder="@Textos["PlaceholderIdentificacionFiscal"]" Valor="@_cifInfo" ValorChanged="v => _cifInfo = v" MensajeError="@ObtenerErrorInformacion(nameof(EditarSubcontrataCommand.Cif))" />
-                    <SelectorMultiple Etiqueta="@Textos["RotuloClientesEmpresariales"]"
-                                       Elementos="@_clientesDisponiblesSelector"
-                                       Seleccionados="@_clienteIdsInfo"
-                                       OnAlternar="args => AlternarClienteInfo(args.Id, args.Marcado)"
-                                       TextoVacio="@Textos["VacioClientesEmpresarialesSelector"]" />
-                    <SelectorMultiple Etiqueta="@Textos["EtiquetaEmpresasPrestaServicio"]"
-                                       Elementos="@_empresasDisponiblesSelector"
-                                       Seleccionados="@_empresaIdsInfo"
-                                       OnAlternar="args => AlternarEmpresaInfo(args.Id, args.Marcado)"
-                                       TextoVacio="@Textos["VacioEmpresasSelector"]" />
+                    <fieldset class="campos-edicion-informacion" disabled="@_guardandoInformacion">
+                        <CampoTexto Etiqueta="@Textos["RotuloRazonSocial"]" Valor="@_razonSocialInfo" ValorChanged="v => _razonSocialInfo = v" MensajeError="@ObtenerErrorInformacion(nameof(EditarSubcontrataCommand.RazonSocial))" />
+                        <CampoTexto aria-required="true" Etiqueta="@(Textos["RotuloIdentificacionFiscal"] + " *")" Placeholder="@Textos["PlaceholderIdentificacionFiscal"]" Valor="@_cifInfo" ValorChanged="v => _cifInfo = v" MensajeError="@ObtenerErrorInformacion(nameof(EditarSubcontrataCommand.Cif))" />
+                        <SelectorMultiple Etiqueta="@Textos["RotuloClientesEmpresariales"]"
+                                           Elementos="@_clientesDisponiblesSelector"
+                                           Seleccionados="@_clienteIdsInfo"
+                                           OnAlternar="args => AlternarClienteInfo(args.Id, args.Marcado)"
+                                           TextoVacio="@Textos["VacioClientesEmpresarialesSelector"]" />
+                        <SelectorMultiple Etiqueta="@Textos["EtiquetaEmpresasPrestaServicio"]"
+                                           Elementos="@_empresasDisponiblesSelector"
+                                           Seleccionados="@_empresaIdsInfo"
+                                           OnAlternar="args => AlternarEmpresaInfo(args.Id, args.Marcado)"
+                                           TextoVacio="@Textos["VacioEmpresasSelector"]" />
+                    </fieldset>
                     <div class="workspace-acciones-edicion">
                         <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Deshabilitado="_guardandoInformacion" OnClick="CancelarEdicionInformacion">@Textos["BotonCancelar"]</Boton>
                         <Boton Variante="VarianteBoton.Primario" Tamano="TamanoBoton.Pequeno" Cargando="_guardandoInformacion" OnClick="GuardarInformacionAsync">@Textos["BotonGuardar"]</Boton>
@@ -560,13 +562,9 @@ else
             Guardando="_guardandoVerificacion" MensajeError="@_mensajeErrorVerificacion"
             TextoCancelar="@Textos["BotonCancelar"]" TextoGuardar="@Textos["BotonRegistrar"]" TextoGuardando="@Textos["BotonRegistrar"]" OnGuardar="GuardarVerificacionAsync">
         <ChildContent>
-            <CampoSelect Etiqueta="@Textos["RotuloCentro"]" Valor="@_verificacionCentroId" ValorChanged="v => _verificacionCentroId = v">
-                <option value="">@Textos["OpcionSeleccionaCentro"]</option>
-                @foreach (var centro in _supervision?.CentrosSeleccionables ?? [])
-                {
-                    <option value="@centro.CentroId">@centro.CentroNombre (@centro.ClienteRazonSocial)</option>
-                }
-            </CampoSelect>
+            <SelectorCentroVerificacion CentrosSeleccionables="@(_supervision?.CentrosSeleccionables ?? [])"
+                                        CentrosSupervisados="@(_supervision?.Centros ?? [])"
+                                        Valor="@_verificacionCentroId" ValorChanged="v => _verificacionCentroId = v" />
 
             <CampoSelect Etiqueta="@Textos["RotuloTipoDocumento"]" Valor="@_verificacionTipoId" ValorChanged="v => _verificacionTipoId = v">
                 <option value="">@Textos["OpcionSeleccionaTipo"]</option>
@@ -1267,7 +1265,10 @@ else
         catch (Exception)
         {
             if (carga == _cargaSupervision)
+            {
+                _supervision = null;
                 _errorSupervision = true;
+            }
         }
         finally
         {
@@ -1483,6 +1484,8 @@ else
 
     private void AlternarClienteInfo(Guid clienteId, bool seleccionado)
     {
+        // Lo que se marque con el guardado en vuelo no va en él y se perdería al cerrar la edición.
+        if (_guardandoInformacion) return;
         if (seleccionado)
             _clienteIdsInfo.Add(clienteId);
         else
@@ -1491,6 +1494,7 @@ else
 
     private void AlternarEmpresaInfo(Guid empresaId, bool seleccionado)
     {
+        if (_guardandoInformacion) return;
         if (seleccionado)
             _empresaIdsInfo.Add(empresaId);
         else
@@ -1533,6 +1537,9 @@ else
             await CargarCabeceraAsync();
             if (generacion != _generacion) return;
             await CargarNombresRelacionesAsync();
+            // Los Centros en los que se puede verificar salen de las relaciones que se acaban de guardar.
+            if (generacion != _generacion) return;
+            await CargarSupervisionAsync();
         }
         catch (ValidationException ex)
         {
@@ -1620,9 +1627,8 @@ else
 
             if (generacion != _generacion) return;
 
-            _verificacionCentroId = _supervision?.CentrosSeleccionables.Count == 1
-                ? _supervision.CentrosSeleccionables[0].CentroId.ToString()
-                : string.Empty;
+            _verificacionCentroId = SelectorCentroVerificacion.CentroInicial(
+                _supervision?.CentrosSeleccionables ?? [], _supervision?.Centros ?? []);
             _verificacionTipoId = string.Empty;
             _verificacionResultado = nameof(ResultadoVerificacionExterna.Valido);
             _verificacionFecha = CaeManager.Domain.Common.DiaDeNegocio.Hoy().ToString("yyyy-MM-dd");
@@ -1716,8 +1722,13 @@ else
 
             if (resultado.EsFallido)
             {
-                if (generacion == _generacion)
-                    _mensajeErrorVerificacion = resultado.Error.Mensaje;
+                if (generacion != _generacion) return;
+                _mensajeErrorVerificacion = resultado.Error.Mensaje;
+                if (resultado.Error.Codigo == "VerificacionExterna.CentroNoEncontrado")
+                {
+                    if (_verificacionCentroId == centroId.ToString()) _verificacionCentroId = string.Empty;
+                    await CargarSupervisionAsync();
+                }
                 return;
             }
 

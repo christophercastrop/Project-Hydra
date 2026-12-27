@@ -58,9 +58,10 @@ public class PrincipalSinRelevoTests
             return usuarioId;
         }
 
-        public void Cartera(Guid usuarioId, bool principal = false, string rol = "GestorCae", Guid? operacion = null) =>
+        public void Cartera(
+            Guid usuarioId, bool principal = false, string rol = "GestorCae", Guid? operacion = null, DateTime? hasta = null) =>
             Catalogo.CarterasVivas.Add((Operador, new CarteraVivaDeOperacion(
-                operacion ?? Operacion, Propietario, "Talleres Norte", usuarioId, rol, principal, null)));
+                operacion ?? Operacion, Propietario, "Talleres Norte", usuarioId, rol, principal, hasta)));
 
         public Guid? Principal(Guid? operacion = null) => Catalogo.CarterasVivas
             .Where(c => c.Cartera.AsignacionOperacionId == (operacion ?? Operacion) && c.Cartera.EsPrincipal)
@@ -416,6 +417,57 @@ public class PrincipalSinRelevoTests
 
         e.Principal().Should().Be(Actor);
         e.Catalogo.CarterasVivas.Count(c => c.Cartera.UsuarioId == Actor).Should().Be(1);
+    }
+
+    /// <summary>
+    /// El principal no puede tener un acceso con fecha de fin: «Asumir» lo deniega con su motivo y la alerta no lo
+    /// ofrece a esa persona. Otra sin esa fecha sí puede, y la suya no cuenta para nadie más.
+    /// </summary>
+    [Fact]
+    public async Task Quien_solo_tiene_un_acceso_con_fecha_de_fin_no_asume_y_la_alerta_no_se_lo_ofrece()
+    {
+        var hasta = DateTime.UtcNow.AddDays(10);
+        var e = new Escenario();
+        e.Cuenta("CoordinadorCae", id: Actor);
+        e.Cartera(Actor, rol: "CoordinadorCae", hasta: hasta);
+
+        var alerta = await e.AlertaAsync();
+        var fila = alerta.SinPrincipal.Should().ContainSingle().Subject;
+        fila.AccesoConFechaDeFin.Should().BeTrue();
+        fila.SePuedeAsumir.Should().BeFalse();
+        alerta.Asumibles.Should().BeEmpty();
+
+        (await e.AsumirAsync()).Error.Should().Be(AsumirPrincipalDeOperacionCommandHandler.AccesoConFechaDeFin);
+        e.Principal().Should().BeNull();
+        e.Catalogo.CarterasVivas.Should().ContainSingle().Which.Cartera.VigenciaHasta.Should().Be(hasta, "asumir no alarga el acceso");
+        e.Transaccion.Confirmadas.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task El_escalado_no_marca_a_quien_solo_tiene_un_acceso_con_fecha_de_fin()
+    {
+        var hasta = DateTime.UtcNow.AddDays(10);
+        var e = new Escenario();
+        var coordinador = e.Cuenta("CoordinadorCae");
+        e.Cartera(coordinador, rol: "CoordinadorCae", hasta: hasta);
+        e.Cuenta("DireccionCae"); // única en el perfil siguiente: tampoco se prueba con ella
+
+        (await e.EscalarAsync()).Should().BeTrue("quien retira o desactiva no falla: la operación queda en la alerta");
+
+        e.Principal().Should().BeNull();
+        e.Catalogo.CarterasVivas.Should().ContainSingle().Which.Cartera.VigenciaHasta.Should().Be(hasta);
+    }
+
+    [Fact]
+    public async Task El_acceso_con_fecha_de_fin_de_otra_persona_no_impide_asumir()
+    {
+        var e = new Escenario();
+        e.Cuenta("CoordinadorCae", id: Actor);
+        e.Cartera(Apoyo, hasta: DateTime.UtcNow.AddDays(10));
+
+        (await e.AlertaAsync()).SinPrincipal.Single().SePuedeAsumir.Should().BeTrue();
+        (await e.AsumirAsync()).EsExitoso.Should().BeTrue();
+        e.Principal().Should().Be(Actor);
     }
 
     [Theory]

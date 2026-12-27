@@ -13,14 +13,16 @@ public static class TextoBloqueoDeAcceso
 {
     /// <summary>Cuántos Trabajadores distintos hay en estos bloqueos.</summary>
     public static int TrabajadoresBloqueados(IReadOnlyList<DocumentacionBloqueantePendienteDto> bloqueos) =>
-        bloqueos.Select(b => b.TrabajadorId).Distinct().Count();
+        bloqueos.Where(b => b.TrabajadorId is not null).Select(b => b.TrabajadorId).Distinct().Count();
 
     public static string Titulo(IStringLocalizer textos, int trabajadores) =>
         trabajadores == 1 ? textos["BloqueadosTrabajadoresUno"].Value : textos["BloqueadosTrabajadoresVarios", trabajadores].Value;
 
     /// <summary>«Trabajador · Tipo (Empresa): situación», con la tolerancia que rige en el Centro cuando la hay.</summary>
     public static string Linea(IStringLocalizer textos, DocumentacionBloqueantePendienteDto bloqueo) =>
-        $"{bloqueo.TrabajadorNombre} · {LineaDeDocumento(textos, bloqueo)}";
+        bloqueo.TrabajadorNombre is null
+            ? LineaDeDocumento(textos, bloqueo)
+            : $"{bloqueo.TrabajadorNombre} · {LineaDeDocumento(textos, bloqueo)}";
 
     /// <summary>«Tipo (Empresa): situación», sin el Trabajador: para donde el Trabajador ya está dicho (su propia fila).</summary>
     public static string LineaDeDocumento(IStringLocalizer textos, DocumentacionBloqueantePendienteDto bloqueo)

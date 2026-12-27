@@ -120,14 +120,26 @@ public class DiskFileStorageService : IFileStorageService
         Directory.CreateDirectory(_rutaBase);
     }
 
-    public async Task<string> GuardarAsync(Stream contenido, string nombreArchivoOriginal, CancellationToken cancellationToken = default)
+    public Task<string> GuardarAsync(Stream contenido, string nombreArchivoOriginal, CancellationToken cancellationToken = default) =>
+        GuardarFlujoAsync(contenido, nombreArchivoOriginal, antesDeEscribir: null, cancellationToken);
+
+    public Task<string> GuardarApuntandoAsync(
+        Stream contenido, string nombreArchivoOriginal, Func<string, CancellationToken, Task> antesDeEscribir,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(antesDeEscribir);
+        return GuardarFlujoAsync(contenido, nombreArchivoOriginal, antesDeEscribir, cancellationToken);
+    }
+
+    private async Task<string> GuardarFlujoAsync(
+        Stream contenido, string nombreArchivoOriginal, Func<string, CancellationToken, Task>? antesDeEscribir, CancellationToken cancellationToken)
     {
         var tenantId = TenantParaGuardar();
 
         if (contenido is FlujoConReservaDeGuardado reservado)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            return await CifrarYEscribirAsync(tenantId, nombreArchivoOriginal, reservado.TomarContenido(), cancellationToken);
+            return await CifrarYEscribirAsync(tenantId, nombreArchivoOriginal, reservado.TomarContenido(), antesDeEscribir, cancellationToken);
         }
 
         // Seguimiento de S-C-3 (ASVS 4.0.3 V12.1.1): el claro y el cifrado viven a
@@ -158,7 +170,7 @@ public class DiskFileStorageService : IFileStorageService
 
         try
         {
-            return await EscribirCifradoAsync(tenantId, nombreArchivoOriginal, cifrado, cancellationToken);
+            return await EscribirCifradoAsync(tenantId, nombreArchivoOriginal, cifrado, antesDeEscribir, cancellationToken);
         }
         finally
         {
@@ -188,7 +200,7 @@ public class DiskFileStorageService : IFileStorageService
 
         try
         {
-            return await CifrarYEscribirAsync(tenantId, nombreArchivoOriginal, contenido, cancellationToken);
+            return await CifrarYEscribirAsync(tenantId, nombreArchivoOriginal, contenido, antesDeEscribir: null, cancellationToken);
         }
         finally
         {
@@ -211,15 +223,17 @@ public class DiskFileStorageService : IFileStorageService
         }
     }
 
-    private Task<string> CifrarYEscribirAsync(Guid tenantId, string nombre, byte[] contenido, CancellationToken cancellationToken) =>
-        EscribirCifradoAsync(tenantId, nombre, ProtectorDeTenant(tenantId).Protect(contenido), cancellationToken);
+    private Task<string> CifrarYEscribirAsync(
+        Guid tenantId, string nombre, byte[] contenido, Func<string, CancellationToken, Task>? antesDeEscribir, CancellationToken cancellationToken) =>
+        EscribirCifradoAsync(tenantId, nombre, ProtectorDeTenant(tenantId).Protect(contenido), antesDeEscribir, cancellationToken);
 
     private Guid TenantParaGuardar() => _tenantActual.TenantId
         ?? throw new InvalidOperationException("No se puede guardar un archivo sin un tenant resuelto.");
 
     /// <summary>Escribe la marca y el cifrado en una clave nueva de la carpeta del Tenant y devuelve el identificador.</summary>
     private async Task<string> EscribirCifradoAsync(
-        Guid tenantId, string nombreArchivoOriginal, byte[] cifrado, CancellationToken cancellationToken)
+        Guid tenantId, string nombreArchivoOriginal, byte[] cifrado, Func<string, CancellationToken, Task>? antesDeEscribir,
+        CancellationToken cancellationToken)
     {
         var carpetaTenant = CarpetaDeTenant(tenantId);
         Directory.CreateDirectory(Path.Combine(_rutaBase, carpetaTenant));
@@ -230,6 +244,10 @@ public class DiskFileStorageService : IFileStorageService
         var nombreArchivo = $"{Guid.NewGuid():N}{extension}";
         var identificador = $"{carpetaTenant}/{nombreArchivo}";
         var rutaCompleta = Path.Combine(_rutaBase, carpetaTenant, nombreArchivo);
+
+        // La clave ya es definitiva y en disco no hay nada, ni el temporal: si esto falla, no queda rastro que limpiar.
+        if (antesDeEscribir is not null)
+            await antesDeEscribir(identificador, cancellationToken);
 
         // Marca delante: lo que hace que al leerlo se sepa que está cifrado
         // sin tener que deducirlo de que el descifrado funcione. Se escriben una
@@ -447,10 +465,25 @@ public class DiskFileStorageService : IFileStorageService
             throw new FileNotFoundException("No encontramos el archivo solicitado.", identificador);
 
         var rutaCompleta = ResolverRutaSegura(identificador, tenantPropietarioId);
-        if (rutaCompleta is null || !File.Exists(rutaCompleta))
+        if (rutaCompleta is null)
             throw new FileNotFoundException("No encontramos el archivo solicitado.");
 
-        return await AbrirReservandoAsync(rutaCompleta, identificador, tenantPropietarioId, maximoBytes, cancellationToken);
+        // Sin File.Exists: responde «no» igual si falta el archivo, si falta la carpeta o si no hay permiso. La apertura los
+        // distingue, y solo que falte el archivo es «no existe».
+        try
+        {
+            return await AbrirReservandoAsync(rutaCompleta, identificador, tenantPropietarioId, maximoBytes, cancellationToken);
+        }
+        catch (FileNotFoundException)
+        {
+            throw new FileNotFoundException("No encontramos el archivo solicitado.");
+        }
+        catch (Exception error) when (error is DirectoryNotFoundException or UnauthorizedAccessException)
+        {
+            // Quien responde a una persona lo cuenta como «no existe»: aquí queda constancia de que es del almacén.
+            _logger.LogError("El almacén no pudo abrir un archivo guardado. {Diagnostico}", DiagnosticoExcepcion.Describir(error));
+            throw;
+        }
     }
 
     /// <summary>
@@ -463,7 +496,10 @@ public class DiskFileStorageService : IFileStorageService
     private async Task<Stream> AbrirReservandoAsync(
         string ruta, string identificador, Guid tenantId, long? maximoBytes, CancellationToken cancellationToken)
     {
-        var longitud = new FileInfo(ruta).Length;
+        // Se mide abriéndolo, no con FileInfo: sin carpeta, FileInfo responde que no existe el archivo.
+        long longitud;
+        using (var medida = File.OpenHandle(ruta))
+            longitud = RandomAccess.GetLength(medida);
         if (longitud > Array.MaxLength)
             throw new InvalidOperationException("El archivo es demasiado grande para abrirse.");
         if (longitud > maximoBytes + MargenCifradoBytes)

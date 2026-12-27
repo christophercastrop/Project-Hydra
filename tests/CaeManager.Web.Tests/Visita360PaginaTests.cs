@@ -4,6 +4,7 @@ using CaeManager.Application.Integraciones;
 using CaeManager.Application.Visitas.Commands.EnviarPaqueteAcreditacionVisita;
 using CaeManager.Application.Visitas.Commands.MarcarDocumentacionGestionada;
 using Microsoft.AspNetCore.Components.Web;
+using AngleSharp.Dom;
 using Bunit;
 using Bunit.TestDoubles;
 using CaeManager.Application.Common;
@@ -21,6 +22,7 @@ using CaeManager.Application.Visitas.Queries.ObtenerDetalleVisita;
 using CaeManager.Application.Visitas.Queries.ObtenerDocumentacionVisita;
 using CaeManager.Application.Visitas.Queries.ObtenerPaqueteDocumentalVisita;
 using CaeManager.Application.Visitas.Queries.ObtenerSolicitudAccesoCorreo;
+using CaeManager.Application.Visitas.PaqueteDocumental;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Visitas;
@@ -90,6 +92,10 @@ public partial class Visita360PaginaTests : BunitContext
         public Dictionary<Guid, DetalleVisitaDto> Detalles { get; } = [];
         public Dictionary<Guid, TaskCompletionSource<DetalleVisitaDto?>> DetallesDiferidos { get; } = [];
         public DocumentacionVisitaDto Documentacion { get; set; } = new(Guid.NewGuid(), new(EstadoDocumento.Vigente, []), []);
+        public IReadOnlyList<DocumentoFueraDelPaquete> VencidosFueraDelPaquete { get; set; } = [];
+        public IReadOnlyList<string> PersonasFueraDelPaquete { get; set; } = [];
+        public IReadOnlyList<DocumentoFueraDelPaquete> SinArchivoEnElPaquete { get; set; } = [];
+        public bool FallarSolicitudCorreo { get; set; }
         public ListaSegura<object> Enviadas { get; } = [];
 
         public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
@@ -123,11 +129,15 @@ public partial class Visita360PaginaTests : BunitContext
                         d.TipoDocumentoId, d.TipoDocumentoNombre, 12, true, 0, q.AmbitoAplicacion ?? AmbitoAplicacion.Trabajador,
                         default, default, null, null, null, null, false, false, false, default, [])).ToList();
                 case ObtenerSolicitudAccesoCorreoQuery:
-                    return Result.Exito(new SolicitudAccesoCorreoDto("accesos@centro.example", "Solicitud de acceso — Sede Sevilla", "Buenos días"));
+                    if (FallarSolicitudCorreo)
+                        return Result.Fallo<SolicitudAccesoCorreoDto>(Error.Crear("Prueba.Fallo", "No se pudo leer la solicitud"));
+                    return Result.Exito(new SolicitudAccesoCorreoDto(
+                        "accesos@centro.example", "Solicitud de acceso — Sede Sevilla", "Buenos días", VencidosFueraDelPaquete, PersonasFueraDelPaquete));
                 case ObtenerAvisoVisitaQuery:
                     return Result.Exito(new AvisoVisitaDto("Aviso de visita — Sede Sevilla", "Mañana acuden dos técnicos."));
                 case ObtenerPaqueteDocumentalVisitaQuery:
-                    return Result.Exito(new PaqueteDocumentalDescargaDto("paquete.zip", [1, 2, 3]));
+                    return Result.Exito(new PaqueteDocumentalDescargaDto("paquete.zip", [1, 2, 3],
+                        new LoQueNoViaja(PersonasFueraDelPaquete, VencidosFueraDelPaquete, SinArchivoEnElPaquete)));
                 case QuitarMarcaDocumentacionGestionadaCommand c:
                     Detalles[c.Id] = Detalles[c.Id] with { DocumentacionGestionadaEnUtc = null, Version = Guid.NewGuid() };
                     return Result.Exito();
@@ -138,6 +148,8 @@ public partial class Visita360PaginaTests : BunitContext
                     Detalles[c.VisitaId] = Detalles[c.VisitaId] with { DocumentacionGestionadaEnUtc = new DateTime(2026, 10, 9, 10, 0, 0, DateTimeKind.Utc), Version = Guid.NewGuid() };
                     return Result.Exito(Guid.NewGuid());
                 case MarcarNotificadoClienteCommand c:
+                    if (c.Version != Detalles[c.Id].Version)
+                        return Result.Fallo(ConcurrenciaOptimista.Conflicto("esta visita"));
                     // Como el servidor: cualquier guardado de la Visita renueva su versión.
                     Detalles[c.Id] = Detalles[c.Id] with { NotificadoCliente = c.Notificado, Version = Guid.NewGuid() };
                     return Result.Exito();
@@ -203,7 +215,14 @@ public partial class Visita360PaginaTests : BunitContext
     private static DocumentoVisitaItemDto Documento(string tipo, EstadoDocumento estado, Guid? trabajadorId = null) => new(
         estado == EstadoDocumento.Faltante ? null : Guid.NewGuid(), trabajadorId, Guid.NewGuid(), tipo, estado,
         estado is EstadoDocumento.Faltante or EstadoDocumento.SinConfirmar ? null : Hoy.AddDays(estado == EstadoDocumento.Vencido ? -3 : 200),
-        estado == EstadoDocumento.Faltante ? null : "blob/clave.pdf");
+        estado == EstadoDocumento.Faltante ? null : "blob/clave.pdf",
+        estado switch
+        {
+            EstadoDocumento.Faltante => CoberturaDeVisita.Falta,
+            EstadoDocumento.Vencido => CoberturaDeVisita.VenceAntes,
+            EstadoDocumento.SinConfirmar => CoberturaDeVisita.SinConfirmar,
+            _ => CoberturaDeVisita.Cubierto
+        });
 
     /// <summary>Paula con un vencido y un pendiente; Diego al día; la empresa al día.</summary>
     private static DocumentacionVisitaDto DocumentacionConIncidencias() => new(
@@ -223,9 +242,10 @@ public partial class Visita360PaginaTests : BunitContext
         ]);
 
     private (IRenderedComponent<VisitaDetalle> Cut, MediatorFalso Mediador) Montar(
-        DetalleVisitaDto? detalle, string rol = Roles.GestorCae, DocumentacionVisitaDto? documentacion = null, string? pestana = null)
+        DetalleVisitaDto? detalle, string rol = Roles.GestorCae, DocumentacionVisitaDto? documentacion = null, string? pestana = null,
+        IReadOnlyList<DocumentoFueraDelPaquete>? vencidosFuera = null, bool fallarSolicitud = false)
     {
-        var mediador = new MediatorFalso();
+        var mediador = new MediatorFalso { VencidosFueraDelPaquete = vencidosFuera ?? [], FallarSolicitudCorreo = fallarSolicitud };
         if (detalle is not null)
             mediador.Detalles[detalle.Id] = detalle;
         if (documentacion is not null)
@@ -544,6 +564,124 @@ public partial class Visita360PaginaTests : BunitContext
     // ── Ramas ─────────────────────────────────────────────────────────────
 
     [Fact]
+    public void Sin_vencidos_la_ficha_no_avisa_de_nada_fuera_del_paquete()
+    {
+        var (cut, _) = Montar(Detalle(), pestana: "paquete");
+
+        cut.FindAll("button").Should().Contain(b => b.TextContent.Trim() == "Enviar por correo", "la solicitud ya está cargada");
+        cut.FindAll("[data-pieza=vencidos-fuera]").Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// El aviso está donde se envía o se descarga: en la pestaña del paquete y en el compositor, que se abre también desde la
+    /// cabecera. No hay banda (decisión del 2026-10-09).
+    /// </summary>
+    [Fact]
+    public async Task La_ficha_senala_lo_que_el_paquete_deja_fuera_por_vencido_donde_se_envia()
+    {
+        const string aviso = "No van en el paquete por estar vencidos: Seguro RC - Montajes Demo SL.";
+        var (cut, _) = Montar(Detalle(), vencidosFuera: [new("Seguro RC", "Montajes Demo SL")]);
+        cut.FindAll("[data-pieza=vencidos-fuera]").Should().BeEmpty("la primera pestaña es la comprobación previa");
+
+        await cut.Find("[data-pieza=cabecera-identidad]").QuerySelectorAll("button").Single(b => b.TextContent.Trim() == "Enviar por correo")
+            .ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => cut.FindComponent<Stub<RedactarMensajeDrawer>>().Instance.Parameters.Get(p => p.Visible).Should().BeTrue());
+        cut.FindComponent<Stub<RedactarMensajeDrawer>>().Instance.Parameters.Get(p => p.NotaAdjunto).Should().Be(aviso);
+
+        cut.FindAll("[role=tab]").Single(t => t.TextContent.Contains("Paquete de acreditación")).Click();
+        cut.WaitForAssertion(() => cut.Find("[data-pieza=vencidos-fuera]").TextContent.Should().Be(aviso));
+    }
+
+    [Fact]
+    public async Task Al_guardar_un_documento_el_aviso_de_vencidos_se_actualiza()
+    {
+        var (cut, mediador) = Montar(Detalle(), pestana: "paquete", vencidosFuera: [new("Aptitud médica", "Paula Campos"), new("Seguro RC", "Montajes Demo SL")]);
+        cut.Find("[data-pieza=vencidos-fuera]").TextContent.Should().Contain("Aptitud médica - Paula Campos");
+
+        mediador.VencidosFueraDelPaquete = [new("Seguro RC", "Montajes Demo SL")];
+        await cut.InvokeAsync(() => cut.FindComponent<DrawerGestionDocumento>().Instance.OnGuardado.InvokeAsync());
+
+        cut.WaitForAssertion(() => cut.Find("[data-pieza=vencidos-fuera]").TextContent
+            .Should().Be("No van en el paquete por estar vencidos: Seguro RC - Montajes Demo SL."));
+    }
+
+    /// <summary>La ficha puede llevar horas abierta: el aviso del compositor es el del ZIP que se adjunta, no el de entonces.</summary>
+    [Fact]
+    public async Task Al_preparar_el_envio_el_aviso_se_relee_con_el_paquete()
+    {
+        var (cut, mediador) = Montar(Detalle());
+        mediador.VencidosFueraDelPaquete = [new("Seguro RC", "Montajes Demo SL")];
+        mediador.PersonasFueraDelPaquete = ["Elena Mora"];
+
+        await BotonEnviarDeCabecera(cut).ClickAsync(new MouseEventArgs());
+
+        cut.WaitForAssertion(() => cut.FindComponent<Stub<RedactarMensajeDrawer>>().Instance.Parameters.Get(p => p.Visible).Should().BeTrue());
+        cut.FindComponent<Stub<RedactarMensajeDrawer>>().Instance.Parameters.Get(p => p.NotaAdjunto)
+            .Should().Contain("relación vigente: Elena Mora.").And.Contain("por estar vencidos: Seguro RC - Montajes Demo SL.");
+    }
+
+    /// <summary>Un archivo que no se abre solo se sabe al armar el ZIP: se dice con su nombre y el correo se puede enviar.</summary>
+    [Fact]
+    public async Task Si_un_archivo_no_se_puede_abrir_el_compositor_lo_nombra_y_deja_enviar()
+    {
+        var (cut, mediador) = Montar(Detalle());
+        mediador.SinArchivoEnElPaquete = [new("Seguro RC", "Montajes Demo SL")];
+
+        await BotonEnviarDeCabecera(cut).ClickAsync(new MouseEventArgs());
+
+        cut.WaitForAssertion(() => cut.FindComponent<Stub<RedactarMensajeDrawer>>().Instance.Parameters.Get(p => p.Visible).Should().BeTrue());
+        cut.FindComponent<Stub<RedactarMensajeDrawer>>().Instance.Parameters.Get(p => p.NotaAdjunto)
+            .Should().Be("No van en el paquete porque su archivo no se puede abrir; vuelve a subirlos: Seguro RC - Montajes Demo SL.");
+    }
+
+    [Fact]
+    public async Task Si_al_preparar_el_envio_no_se_puede_releer_la_solicitud_no_se_abre_el_compositor()
+    {
+        var (cut, mediador) = Montar(Detalle(), pestana: "paquete");
+        mediador.FallarSolicitudCorreo = true;
+
+        await BotonEnviarDeCabecera(cut).ClickAsync(new MouseEventArgs());
+
+        cut.WaitForAssertion(() => cut.Find("[role=alert]").TextContent.Should().Contain("No se pudo leer la solicitud"));
+        cut.FindComponent<Stub<RedactarMensajeDrawer>>().Instance.Parameters.Get(p => p.Visible).Should().BeFalse();
+    }
+
+    /// <summary>El menú solo baja el ZIP directamente cuando consta que lo lleva todo; si no, lleva a la pestaña que lo explica.</summary>
+    [Theory]
+    [InlineData(false, false, true)]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    public async Task El_menu_descarga_sin_revisar_solo_si_el_paquete_va_entero(bool conVencidos, bool fallaLaSolicitud, bool descargaDirecta)
+    {
+        var (cut, _) = Montar(Detalle(), vencidosFuera: conVencidos ? [new("Seguro RC", "Montajes Demo SL")] : null, fallarSolicitud: fallaLaSolicitud);
+
+        await cut.Find("[data-pieza=cabecera-identidad] .menu-acciones-disparador").ClickAsync(new MouseEventArgs());
+
+        cut.FindAll("a.menu-acciones-item[href$='paquete-documental.zip']").Should().HaveCount(descargaDirecta ? 1 : 0);
+        var revisar = cut.FindAll(".menu-acciones-item").Where(i => i.TextContent.Trim() == "Revisar el paquete").ToList();
+        revisar.Should().HaveCount(descargaDirecta ? 0 : 1);
+        if (descargaDirecta)
+            return;
+        await revisar[0].ClickAsync(new MouseEventArgs());
+        cut.FindAll("[role=tab]").Single(t => t.TextContent.Contains("Paquete de acreditación")).GetAttribute("aria-selected").Should().Be("true");
+    }
+
+    [Fact]
+    public async Task Una_solicitud_que_no_se_pudo_leer_se_puede_reintentar_en_la_pestana_del_paquete()
+    {
+        var (cut, mediador) = Montar(Detalle(), pestana: "paquete", fallarSolicitud: true);
+        cut.FindAll("a[href$='paquete-documental.zip']").Should().BeEmpty();
+        mediador.FallarSolicitudCorreo = false;
+
+        await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Reintentar").ClickAsync(new MouseEventArgs());
+
+        cut.WaitForAssertion(() => cut.FindAll("a[href$='paquete-documental.zip']").Should().ContainSingle());
+    }
+
+    private static IElement BotonEnviarDeCabecera(IRenderedComponent<VisitaDetalle> cut) =>
+        cut.Find("[data-pieza=cabecera-identidad]").QuerySelectorAll("button").Single(b => b.TextContent.Trim() == "Enviar por correo");
+
+    [Fact]
     public void Centro_gestionado_por_correo_pinta_comprobacion_y_paquete_con_enviar_como_accion_principal()
     {
         var (cut, mediador) = Montar(Detalle(), documentacion: DocumentacionConIncidencias());
@@ -650,6 +788,60 @@ public partial class Visita360PaginaTests : BunitContext
 
     // ── Regla «listo» ─────────────────────────────────────────────────────
 
+    [Fact]
+    public void El_anillo_y_el_resumen_cuentan_a_quien_cubre_hasta_el_ultimo_dia_segun_el_Centro()
+    {
+        var detalle = Detalle() with { FechaFin = Hoy.AddDays(3) };
+        var venceAntes = Documento("Aptitud médica", EstadoDocumento.Vigente, Paula) with
+        {
+            Cobertura = CoberturaDeVisita.VenceAntes,
+            VencimientoEnElCentro = Hoy.AddDays(2)
+        };
+        var llegaAlFin = Documento("Formación PRL", EstadoDocumento.Urgente, Diego) with { FechaVencimiento = detalle.FechaFin };
+        var documentacion = new DocumentacionVisitaDto(Guid.NewGuid(), new(EstadoDocumento.Vigente, []),
+        [
+            new(Paula, "Paula Campos", "Empresa Demo", new(EstadoDocumento.Vigente, [venceAntes])),
+            new(Diego, "Diego Ruiz", "Empresa Demo", new(EstadoDocumento.Urgente, [llegaAlFin]))
+        ]);
+
+        var (cut, _) = Montar(detalle, documentacion: documentacion);
+
+        cut.Find("[data-pieza=anillo]").GetAttribute("aria-label").Should().Be("1 de 2 trabajadores listos para entrar");
+        cut.Find(".lista-relaciones-encabezado").TextContent.Should().Contain("1 de 2 trabajadores tiene documentación pendiente para este centro.");
+        FilaDeDocumento(cut, "Aptitud médica").TextContent.Should().Contain($"Plazo de este centro: {Hoy.AddDays(2):dd/MM/yyyy}",
+            "su estado general es vigente: sin esto no se sabe qué falta");
+    }
+
+    /// <summary>El eliminado no se puede comprobar: cuenta en el total y como pendiente, igual que en el listado y su panel.</summary>
+    [Fact]
+    public void Un_Trabajador_eliminado_cuenta_como_pendiente_en_la_ficha()
+    {
+        var documentacion = new DocumentacionVisitaDto(Guid.NewGuid(), new(EstadoDocumento.Vigente, []),
+            [new(Diego, "Diego Ruiz", "Empresa Demo", new(EstadoDocumento.Vigente, [Documento("Formación PRL", EstadoDocumento.Vigente, Diego)]))],
+            TrabajadoresNoEncontrados: 1);
+
+        var (cut, _) = Montar(Detalle(), documentacion: documentacion);
+
+        cut.Find("[data-pieza=anillo]").GetAttribute("aria-label").Should().Be("1 de 2 trabajadores listos para entrar");
+        cut.Find(".lista-relaciones-encabezado").TextContent.Should()
+            .Contain("1 de 2 trabajadores tiene documentación pendiente para este centro.")
+            .And.Contain("1 trabajador de esta visita está eliminado");
+    }
+
+    /// <summary>«Todos eliminados» no es «sin asignar».</summary>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(2)]
+    public void Con_todos_sus_Trabajadores_eliminados_la_ficha_no_dice_que_no_tiene_Trabajadores(int eliminados)
+    {
+        var documentacion = new DocumentacionVisitaDto(Guid.NewGuid(), new(EstadoDocumento.Vigente, []), [], TrabajadoresNoEncontrados: eliminados);
+
+        var (cut, _) = Montar(Detalle(), documentacion: documentacion);
+
+        cut.Markup.Contains("trabajadores de esta visita están eliminados").Should().Be(eliminados > 0);
+        cut.FindAll("[data-pieza=anillo]").Should().HaveCount(eliminados > 0 ? 1 : 0);
+    }
+
     [Theory]
     [InlineData(EstadoDocumento.Vigente, true)]
     [InlineData(EstadoDocumento.SinCaducidad, true)]
@@ -661,8 +853,9 @@ public partial class Visita360PaginaTests : BunitContext
     [InlineData(EstadoDocumento.Faltante, false)]
     public void Un_trabajador_esta_listo_si_todo_lo_exigido_esta_al_dia(EstadoDocumento estado, bool listo)
     {
+        var aptitud = Documento("Aptitud médica", estado, Paula) with { Cobertura = CoberturaDeVisita.Cubierto };
         var seccion = new SeccionDocumentacionDto(estado,
-            [Documento("Formación PRL", EstadoDocumento.Vigente, Paula), Documento("Aptitud médica", estado, Paula)]);
+            [Documento("Formación PRL", EstadoDocumento.Vigente, Paula), aptitud]);
 
         VisitaDetalle.EstaListo(seccion).Should().Be(listo);
     }
@@ -852,6 +1045,22 @@ public partial class Visita360PaginaTests : BunitContext
         cut.WaitForAssertion(() => mediador.Enviadas.OfType<MarcarDocumentacionGestionadaCommand>().Should().ContainSingle()
             .Which.Should().Be(new MarcarDocumentacionGestionadaCommand(VisitaId, detalle.Version)));
         cut.WaitForAssertion(() => Cabecera(cut).Should().Contain("Documentación gestionada"));
+    }
+
+    [Theory]
+    [InlineData("es-ES", "Marcar como notificada", "Revisa la marca «Avisada» antes")]
+    [InlineData("ca-ES", "Marca com a notificada", "Revisa la marca «Avisada» abans")]
+    public async Task El_conflicto_de_Avisada_se_traduce_en_Visita_360(string cultura, string boton, string mensaje)
+    {
+        using var idioma = new CulturaTemporal(cultura);
+        var detalle = Detalle();
+        var (cut, mediador) = Montar(detalle, documentacion: DocumentacionConIncidencias());
+        await cut.Find("[data-pieza=cabecera-identidad] .menu-acciones-disparador").ClickAsync(new MouseEventArgs());
+        mediador.Detalles[VisitaId] = detalle with { Version = Guid.NewGuid() };
+        await cut.FindAll(".menu-acciones-item").Single(i => i.TextContent.Trim() == boton).ClickAsync(new MouseEventArgs());
+
+        Services.GetRequiredService<ToastService>().Mensajes.Should().Contain(m => m.Tono == TonoToast.Error && m.Mensaje.Contains(mensaje));
+        mediador.Detalles[VisitaId].NotificadoCliente.Should().BeFalse();
     }
 
     /// <summary>

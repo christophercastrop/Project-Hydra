@@ -508,7 +508,20 @@ public partial class Proyecto360PaginaTests : BunitContext
         filas.Single(f => f.TextContent.Contains("Iglesias, Marta")).TextContent
             .Should().Contain("baja 15/07/2026 por fin del evento");
         filas.Single(f => f.TextContent.Contains("Duarte, Ana")).TextContent
-            .Should().Contain("baja 31/07/2026").And.NotContain("fin del evento");
+            .Should().Contain("baja 31/07/2026").And.NotContain("fin del evento").And.NotContain("cierre del proyecto");
+    }
+
+    /// <summary>La baja que acompaña al cierre a mano dice su motivo (decisión del 2026-12-25).</summary>
+    [Fact]
+    public void La_baja_por_cierre_del_proyecto_dice_su_motivo()
+    {
+        _mediador.TecnicosAdicionales.Add(new TecnicoProyectoDto(Guid.NewGuid(), Guid.NewGuid(), "Iglesias, Marta",
+            new DateOnly(2026, 6, 1), new DateOnly(2026, 7, 15), EstaActivo: false, MotivoBajaProyectoTecnico.CierreDelProyecto));
+
+        var cut = Renderizar(AbiertoId);
+
+        cut.FindAll("[data-pieza=fila]").Single(f => f.TextContent.Contains("Iglesias, Marta")).TextContent
+            .Should().Contain("baja 15/07/2026 por cierre del proyecto");
     }
 
     [Fact]
@@ -718,7 +731,8 @@ public partial class Proyecto360PaginaTests : BunitContext
         var cut = Renderizar(AbiertoId);
         await ElegirDelMenuAsync(cut, "Cerrar proyecto…");
 
-        cut.Find("[role=dialog]").TextContent.Should().Contain("dejará de contar como abierto para la facturación por días");
+        cut.Find("[role=dialog]").TextContent.Should().Contain("dejará de contar como abierto para la facturación por días")
+            .And.Contain("sus técnicos activos se darán de baja con la fecha de cierre");
         await BotonConTexto(cut, "[role=dialog] .modal-pie button", "Cerrar proyecto").ClickAsync(new MouseEventArgs());
 
         _mediador.Enviados.OfType<CerrarProyectoCommand>().Should().ContainSingle()
@@ -905,8 +919,8 @@ public partial class Proyecto360PaginaTests : BunitContext
         cut.Find(".lista-relaciones-encabezado").TextContent.Should().Contain("1 Empresa empleadora");
         cut.FindComponents<FilaRelacion>().Should().ContainSingle();
         var patron = cut.FindComponents<FilaRelacion>().Single().Instance;
-        fila.TextContent.Should().Contain("Empresa empleadora A").And.Contain(papel).And.Contain("2 técnicos activos en el Proyecto");
-        cut.Markup.Should().Contain("Empresas empleadoras derivadas de los técnicos activos del Proyecto.");
+        fila.TextContent.Should().Contain("Empresa empleadora A").And.Contain(papel).And.Contain("2 técnicos en el Proyecto");
+        cut.Markup.Should().Contain("Empresas empleadoras derivadas de los técnicos activos del Proyecto o, si está cerrado, de los que tenía al cerrarlo.");
         _mediador.Enviados.OfType<ObtenerEmpresasProyectoQuery>().Should().ContainSingle().Which.ProyectoId.Should().Be(AbiertoId);
         await fila.QuerySelector(".fila-relacion-nombre")!.ClickAsync(new MouseEventArgs());
         Services.GetRequiredService<ContextWorkspaceService>().FrameActual.Should().Be(new WorkspaceFrame(desdeEmpresaDirecta ? EntidadWorkspace.Empresa : EntidadWorkspace.Subcontrata, empresaId, "Empresa empleadora A", "informacion"));
@@ -924,7 +938,7 @@ public partial class Proyecto360PaginaTests : BunitContext
         _mediador.Empresas[AbiertoId] = [new(Guid.NewGuid(), "Empresa empleadora", 1, true, false)];
         var cut = Renderizar(AbiertoId, "?pestana=empresas");
         var fila = cut.Find(".lista-relaciones-tarjeta .fila-relacion");
-        fila.TextContent.Should().Contain("1 técnico activo en el Proyecto").And.NotContain("0 de 0").And.NotContain("100");
+        fila.TextContent.Should().Contain("1 técnico en el Proyecto").And.NotContain("0 de 0").And.NotContain("100");
         fila.QuerySelector(".fila-trabajador-fraccion").Should().BeNull();
         fila.QuerySelector(".badge").Should().BeNull();
         cut.FindComponents<FilaRelacion>().Single().Instance.Tono.Should().BeNull();
@@ -1066,7 +1080,7 @@ public partial class Proyecto360PaginaTests : BunitContext
     {
         var cut = Renderizar(CerradoId, "?pestana=vehiculos");
 
-        cut.Markup.Should().Contain("Sin vehículos asignados");
+        cut.Markup.Should().Contain("Sin vehículos de esas Empresas");
         cut.FindAll("button").Select(b => b.TextContent.Trim()).Should().NotContain(t => t.Contains("Asignar vehículo"));
     }
 

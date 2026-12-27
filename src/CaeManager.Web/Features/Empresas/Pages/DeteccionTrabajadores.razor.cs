@@ -1,6 +1,8 @@
+using CaeManager.Application.Documentos.Commands.VolverAAnalizarListado;
 using CaeManager.Application.Empresas.Queries.ObtenerEmpresaPorId;
 using CaeManager.Application.Trabajadores.Commands.ResolverDeteccionAusente;
 using CaeManager.Application.Trabajadores.Commands.ResolverDeteccionNuevo;
+using CaeManager.Application.Trabajadores.Queries.ObtenerAnalisisFallidosPorEmpresa;
 using CaeManager.Application.Trabajadores.Queries.ObtenerDeteccionesPorEmpresa;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Trabajadores;
@@ -37,6 +39,7 @@ public partial class DeteccionTrabajadores : CaeManager.Web.Components.PaginaInt
 
     private EmpresaDetalleDto? _empresa;
     private IReadOnlyList<DeteccionTrabajadorDto> _detecciones = [];
+    private IReadOnlyList<AnalisisFallidoDto> _analisisFallidos = [];
     private bool _cargando = true;
     private bool _errorCarga;
     /// <summary>
@@ -53,7 +56,7 @@ public partial class DeteccionTrabajadores : CaeManager.Web.Components.PaginaInt
     private readonly CancellationTokenSource _ciclo = new();
     private bool _desechado;
 
-    /// <summary>La detección que se está resolviendo. Mientras no sea null, ninguna otra acción de fila envía nada.</summary>
+    /// <summary>La detección que se está resolviendo, o el listado que se vuelve a analizar. Mientras no sea null, ninguna otra acción de fila envía nada.</summary>
     private Guid? _procesandoId;
 
     /// <summary>Fila marcada por los atajos j/k.</summary>
@@ -103,6 +106,7 @@ public partial class DeteccionTrabajadores : CaeManager.Web.Components.PaginaInt
         _empresaCargada = EmpresaId;
         _empresa = null;
         _detecciones = [];
+        _analisisFallidos = [];
         _listaPintada = false;
         _idEnfocado = null;
         _bajaPendiente = null;
@@ -157,7 +161,11 @@ public partial class DeteccionTrabajadores : CaeManager.Web.Components.PaginaInt
             if (!EsVigente(version))
                 return;
 
-            if (resultado.EsFallido)
+            var fallidos = await Mediator.Send(new ObtenerAnalisisFallidosPorEmpresaQuery(empresaId), token);
+            if (!EsVigente(version))
+                return;
+
+            if (resultado.EsFallido || fallidos.EsFallido)
             {
                 _errorCarga = true;
                 _listaPintada = false;
@@ -166,6 +174,7 @@ public partial class DeteccionTrabajadores : CaeManager.Web.Components.PaginaInt
 
             _empresa = empresa;
             _detecciones = resultado.Valor;
+            _analisisFallidos = fallidos.Valor;
             _listaPintada = true;
             if (_idEnfocado is { } enfocado && _detecciones.All(d => d.Id != enfocado))
                 _idEnfocado = null;
@@ -182,6 +191,37 @@ public partial class DeteccionTrabajadores : CaeManager.Web.Components.PaginaInt
         {
             if (EsVigente(version))
                 _cargando = false;
+        }
+    }
+
+    // ---------------------------------------------------------------- análisis fallidos
+
+    private async Task VolverAAnalizarAsync(AnalisisFallidoDto fallido)
+    {
+        if (_procesandoId is not null)
+            return;
+
+        _procesandoId = fallido.DocumentoId;
+        StateHasChanged();
+
+        try
+        {
+            var resultado = await Mediator.Send(new VolverAAnalizarListadoCommand(fallido.DocumentoId));
+            if (resultado.EsFallido)
+                ToastService.MostrarError(resultado.Error);
+            else
+                ToastService.Mostrar(Textos["AnalisisPedido"].Value, TonoToast.Exito);
+
+            // También si falla: otra persona pudo pedirlo antes y la fila ya no dice la verdad.
+            await CargarAsync();
+        }
+        catch (Exception)
+        {
+            ToastService.Mostrar(Textos["AnalisisNoPedido"].Value, TonoToast.Error);
+        }
+        finally
+        {
+            _procesandoId = null;
         }
     }
 

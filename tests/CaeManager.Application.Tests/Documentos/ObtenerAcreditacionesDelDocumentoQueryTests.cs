@@ -121,6 +121,7 @@ public class ObtenerAcreditacionesDelDocumentoQueryTests
         resultado!.Acreditaciones.Select(a => a.Id).Should().Equal([enCtaima.Id, enNalanda.Id],
             "por orden de Plataforma CAE y sin el canal por correo");
         var rechazada = resultado.Acreditaciones.Single(a => a.Id == enNalanda.Id);
+        rechazada.Version.Should().Be(enNalanda.Version, "es la que devuelve quien anota sobre esta fila");
         rechazada.Should().BeEquivalentTo(new
         {
             ProveedorId = nalanda.Id,

@@ -270,7 +270,7 @@ public partial class EvidenciasInboundBajoRuntimeTests
 
         await using var registro = Contexto(_lector.Id, _usuarioLector);
         var aceptada = await CrearRegistro(registro, registro).Handle(new(_contrato.Id, nuevo.Id, _tipoFormacionX, null,
-            new(nuevo.FechaEmision, nuevo.FechaVencimiento)), default);
+            new(nuevo.FechaEmision, nuevo.FechaVencimiento), HuellaVista: Huella("%PDF corregido"u8.ToArray())), default);
         aceptada.EsExitoso.Should().BeTrue();
         (await tce.EvidenciasInbound.AsNoTracking().SingleAsync(e => e.Id == aceptada.Valor))
             .EvidenciaAnteriorId.Should().Be(s.EvidenciaId);
@@ -467,7 +467,7 @@ public partial class EvidenciasInboundBajoRuntimeTests
                 await tec.SaveChangesAsync();
                 viejo.SustituirPor(intermedio, MotivoSustitucionDocumento.Renovacion, DateTime.UtcNow);
                 await tec.SaveChangesAsync();
-                aceptadas.Add(await RegistrarAsync(intermedio.Id, _tipoFormacionX));
+                aceptadas.Add(await RegistrarAsync(intermedio.Id, _tipoFormacionX, huella: Huella("%PDF intermedio"u8.ToArray())));
                 viejo = intermedio;
             }
             var ruta = await Almacen(_contratista.Id).GuardarAsync(new MemoryStream("%PDF corregido"u8.ToArray()), "corregido.pdf");
@@ -512,7 +512,7 @@ public partial class EvidenciasInboundBajoRuntimeTests
             await HabilitarRevalidacionAisladaAsync();
             await using var paralelo = AbrirContexto();
             var veredicto = await RegistroPrevio(paralelo, Alcance()).Handle(
-                new RegistrarVeredictoInboundCommand(_contrato.Id, _formacion, _tipoFormacionX, Vistas(_formacion), HuellaVista: null), default);
+                new RegistrarVeredictoInboundCommand(_contrato.Id, _formacion, _tipoFormacionX, Vistas(_formacion), HuellaOriginal), default);
             veredicto.EsExitoso.Should().BeTrue();
             (await previa.Handle(consulta, default)).Should().BeNull();
             (await Crear(db).Handle(new AplicarEdicionGeneralCommand(consulta, anterior), default)).EsFallido.Should().BeTrue();

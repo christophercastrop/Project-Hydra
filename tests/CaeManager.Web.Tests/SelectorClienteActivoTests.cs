@@ -1110,6 +1110,26 @@ public class SelectorClienteActivoTests : BunitContext
         }
     }
 
+    // es-ES y ca-ES escriben igual los dos papeles: solo un texto distinto prueba que el id del grupo no sale de él.
+    private sealed class TextosConOtroPapel : Microsoft.Extensions.Localization.IStringLocalizer<CaeManager.Web.Recursos.TextosComunes>
+    {
+        public Microsoft.Extensions.Localization.LocalizedString this[string name] => new(name, name + " con espacios");
+        public Microsoft.Extensions.Localization.LocalizedString this[string name, params object[] arguments] => this[name];
+        public IEnumerable<Microsoft.Extensions.Localization.LocalizedString> GetAllStrings(bool includeParentCultures) => [];
+    }
+
+    [Fact]
+    public async Task El_id_de_cada_grupo_de_papel_no_cambia_con_el_texto_traducido()
+    {
+        Services.AddSingleton<Microsoft.Extensions.Localization.IStringLocalizer<CaeManager.Web.Recursos.TextosComunes>>(new TextosConOtroPapel());
+        DosPapelesSobreNorte();
+        var cut = Renderizar(seleccionado: Sur);
+        await Abrir(cut);
+
+        cut.FindAll("[role=listbox][aria-labelledby=selector-tenant-acredita] [role=option]").Should().HaveCount(2);
+        cut.FindAll("[role=listbox][aria-labelledby=selector-tenant-valida] [role=option]").Should().ContainSingle();
+    }
+
     [Fact]
     public async Task D4_cada_Asignacion_de_Operacion_es_una_entrada_con_su_pastilla_y_envia_su_servicio()
     {

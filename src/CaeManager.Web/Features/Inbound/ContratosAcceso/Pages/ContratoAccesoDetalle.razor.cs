@@ -252,10 +252,20 @@ public partial class ContratoAccesoDetalle
         if (_fila?.Contrato is not { } contrato)
             return Textos["ReanudarMensaje", empresa];
         var hoy = DiaDeNegocio.Hoy();
-        if (!ContratoAccesoUi.PrincipalParticipa(contrato, contrato.FechaInicio > hoy ? contrato.FechaInicio : hoy))
-            return Textos["ReanudarMensajeSinParticipacion", empresa];
+        var participa = ContratoAccesoUi.PrincipalParticipa(contrato, contrato.FechaInicio > hoy ? contrato.FechaInicio : hoy);
         if (contrato.FechaFin is { } fin && fin < hoy)
-            return Textos[contrato.Vinculado ? "ReanudarMensajeVencido" : "ReanudarMensajeVencidoSinVincular", empresa, ContratoAccesoUi.Fecha(fin)];
+        {
+            var clave = (participa, contrato.Vinculado) switch
+            {
+                (true, true) => "ReanudarMensajeVencido",
+                (true, false) => "ReanudarMensajeVencidoSinVincular",
+                (false, true) => "ReanudarMensajeVencidoSinParticipacion",
+                (false, false) => "ReanudarMensajeVencidoSinParticipacionSinVincular",
+            };
+            return Textos[clave, empresa, ContratoAccesoUi.Fecha(fin)];
+        }
+        if (!participa)
+            return Textos[contrato.Vinculado ? "ReanudarMensajeSinParticipacion" : "ReanudarMensajeSinParticipacionSinVincular", empresa];
         if (!contrato.Vinculado)
             return Textos["ReanudarMensajeSinVincular", empresa];
         return contrato.FechaInicio > hoy

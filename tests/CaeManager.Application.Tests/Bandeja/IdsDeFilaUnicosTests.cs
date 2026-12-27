@@ -76,11 +76,20 @@ public class IdsDeFilaUnicosTests
     public void El_Id_de_un_requisito_cambia_con_el_Centro_el_Trabajador_y_el_Tipo()
     {
         var (centro, trabajador, tipo) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
-        var baseId = IdDeFilaDeCola.Requisito(centro, trabajador, tipo);
+        var baseId = IdDeFilaDeCola.Requisito(centro, trabajador, null, tipo);
 
-        IdDeFilaDeCola.Requisito(Guid.NewGuid(), trabajador, tipo).Should().NotBe(baseId, "Centro");
-        IdDeFilaDeCola.Requisito(centro, Guid.NewGuid(), tipo).Should().NotBe(baseId, "Trabajador");
-        IdDeFilaDeCola.Requisito(centro, trabajador, Guid.NewGuid()).Should().NotBe(baseId, "Tipo de documento");
+        IdDeFilaDeCola.Requisito(Guid.NewGuid(), trabajador, null, tipo).Should().NotBe(baseId, "Centro");
+        IdDeFilaDeCola.Requisito(centro, Guid.NewGuid(), null, tipo).Should().NotBe(baseId, "Trabajador");
+        IdDeFilaDeCola.Requisito(centro, trabajador, null, Guid.NewGuid()).Should().NotBe(baseId, "Tipo de documento");
+    }
+
+    [Fact]
+    public void El_Id_de_un_requisito_sin_Trabajador_cambia_con_la_Empresa()
+    {
+        var (centro, empresa, tipo) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+
+        IdDeFilaDeCola.Requisito(centro, null, Guid.NewGuid(), tipo).Should()
+            .NotBe(IdDeFilaDeCola.Requisito(centro, null, empresa, tipo), "Empresa");
     }
 
     [Fact]
@@ -91,7 +100,7 @@ public class IdsDeFilaUnicosTests
         [
             IdDeFilaDeCola.Alerta("alerta", g, g, g, g), IdDeFilaDeCola.Alerta("proximo", g, g, g, g), IdDeFilaDeCola.Revision(g),
             IdDeFilaDeCola.Visita(g), IdDeFilaDeCola.SugerenciaVisita(g), IdDeFilaDeCola.Deteccion(g), IdDeFilaDeCola.Plataforma(g),
-            IdDeFilaDeCola.PlataformaVencida(g), IdDeFilaDeCola.Seguimiento(g), IdDeFilaDeCola.Requisito(g, g, g),
+            IdDeFilaDeCola.PlataformaVencida(g), IdDeFilaDeCola.Seguimiento(g), IdDeFilaDeCola.Requisito(g, g, null, g), IdDeFilaDeCola.Requisito(g, null, g, g),
         ];
 
         ids.Should().OnlyHaveUniqueItems();

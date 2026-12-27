@@ -128,7 +128,8 @@ internal static class AjustesContrato
     /// El primer día con que se da de alta un ajuste nuevo (P-12, decisión del 2026-12-08): hoy como pronto, nunca en el pasado.
     /// No es el de la apertura que sustituye a un ajuste en vigor, que sigue empezando mañana (D-1 a, B15b-5: se acaba hoy el
     /// vigente y se abre otro desde mañana), ni el del inicio de uno que aún no ha empezado y se edita, que sigue después de hoy
-    /// (<c>ExigirEditableAntesDeEmpezar</c>). Ni el dominio ni la base lo miran: este es el único punto.
+    /// (<c>ExigirEditableAntesDeEmpezar</c>, y el propio Command si al cambiar el ámbito lo sustituye). Ni el dominio ni la base
+    /// miran el inicio de un alta.
     /// </summary>
     public static Error? ExigirInicioDeAlta(DateOnly vigenteDesde, DateOnly hoy)
     {
@@ -272,7 +273,8 @@ public class CrearAjusteRequisitoContratoCommandHandler(
 /// vigor. Dejarlo sin fin se pide aparte, con <c>QuitarFin</c> y sin <c>VigenteHasta</c>. <c>Valores</c> si el ajuste
 /// modifica, <c>Atributos</c> si incluye. Como el alta, solo en un contrato abierto y sin pasar de su fin contratado; el
 /// inicio de uno que aún no ha empezado no se mueve antes del del contrato (el sustituto desde mañana no lo mira). Responde
-/// el Id del ajuste que lleva los valores nuevos: el mismo si se editó, el nuevo si se sustituyó.
+/// el Id del ajuste que lleva los valores nuevos: el mismo si se editó, el nuevo si se sustituyó. Una inclusión sin empezar
+/// que cambia el ámbito del documento también se sustituye: se anula y se da de alta otra (CA-16).
 /// </summary>
 [AreaDelEncargo("ContratosAcceso")]
 public record CambiarAjusteRequisitoContratoCommand(
@@ -351,9 +353,23 @@ public class CambiarAjusteRequisitoContratoCommandHandler(
                     : AjustesContrato.ExigirAjustableDesde(contrato, desde, hasta);
                 if (noAjustable is not null)
                     return Result.Fallo(noAjustable);
+                // Lo aceptado cuenta desde que se pide el ámbito específico (CA-16), nunca antes del alta del ajuste que lo pide
+                // (NivelExigido.AceptadaDesdeUtc): si el ámbito cambia, se anula este y se da de alta otro, en vez de conservar
+                // la fecha de alta del anterior.
+                AjusteRequisitoContrato? conOtroAmbito = null;
                 try
                 {
-                    if (modifica)
+                    if (!modifica && request.Atributos!.AmbitoDocumento != ajuste.AmbitoDocumento)
+                    {
+                        // El alta no mira el inicio; al sustituir a uno sin empezar vale la misma regla que al editarlo.
+                        if (desde <= hoy)
+                            return Result.Fallo(AjusteRequisitoContratoErrores.Invalido(
+                                "Un ajuste que aún no ha empezado sigue empezando después de hoy: lo ya vivido no cambia."));
+                        conOtroAmbito = AjusteRequisitoContrato.Incluir(
+                            ajuste.ContratoAccesoId, tipo!, request.Atributos, request.Motivo, usuarioId, desde, hasta, hoy);
+                        ajuste.Anular(request.Motivo, usuarioId, reloj.GetUtcNow().UtcDateTime);
+                    }
+                    else if (modifica)
                         ajuste.EditarModificacion(requisito!, tipo!, request.Valores!, request.Motivo, desde, hasta, hoy);
                     else
                         ajuste.EditarInclusion(tipo!, request.Atributos!, request.Motivo, desde, hasta, hoy);
@@ -365,7 +381,14 @@ public class CambiarAjusteRequisitoContratoCommandHandler(
 
                 if (await AjustesContrato.GuardarAsync(unitOfWork, ct) is { } solape)
                     return Result.Fallo(solape);
-                id = ajuste.Id;
+                if (conOtroAmbito is not null)
+                {
+                    ajustes.Agregar(conOtroAmbito);
+                    if (await AjustesContrato.GuardarAsync(unitOfWork, ct) is { } solapeDelNuevo)
+                        return Result.Fallo(solapeDelNuevo);
+                }
+
+                id = (conOtroAmbito ?? ajuste).Id;
                 return Result.Exito();
             }
 

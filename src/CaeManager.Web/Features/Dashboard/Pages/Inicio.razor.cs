@@ -15,6 +15,7 @@ using CaeManager.Infrastructure.Identity;
 using CaeManager.Web.Components.Inicio;
 using CaeManager.Web.Features.Bandeja;
 using CaeManager.Web.Features.Comunicaciones;
+using CaeManager.Web.Features.Documentos.Recursos;
 using CaeManager.Web.Services;
 using CaeManager.Web.Services.Autorizacion;
 using MediatR;
@@ -635,8 +636,12 @@ public partial class Inicio : CaeManager.Web.Components.PaginaInteractiva, IDisp
 
     private string ConProximoVencimiento(string texto) =>
         _proximoVencimiento is { } proximo
-            ? $"{texto} Próximo vencimiento: {proximo.TipoDocumentoNombre} de {proximo.TrabajadorNombre}, el {proximo.FechaVencimiento:dd/MM/yyyy} ({TextoDias(proximo.DiasRestantes)})."
+            ? $"{texto} Próximo vencimiento: {proximo.TipoDocumentoNombre} de {proximo.TrabajadorNombre}, el {proximo.FechaVencimiento:dd/MM/yyyy}{TextoCentros(proximo)} ({TextoDias(proximo.DiasRestantes)})."
             : texto;
+
+    // Si la fecha la pone un Centro de Trabajo, la frase lo nombra: no es la que está escrita en el documento.
+    private static string TextoCentros(ProximoVencimientoDto proximo) =>
+        proximo.Adelanto is { } adelanto ? $" {TextosVencimientoEnCentros.Resumen(adelanto)}" : string.Empty;
 
     private static string TextoDias(int dias) => dias switch
     {

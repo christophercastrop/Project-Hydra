@@ -263,4 +263,6 @@
   <data name="ChipGravedad" xml:space="preserve"><value>Gravedad: {0}</value></data>
   <data name="ChipTipo" xml:space="preserve"><value>Tipo: {0}</value></data>
   <data name="OpcionTodos" xml:space="preserve"><value>Todos</value></data>
+  <data name="MarcaCentroEliminado" xml:space="preserve"><value>Centro eliminado</value></data>
+  <data name="CentroConMarcaEliminado" xml:space="preserve"><value>{0} (Centro eliminado)</value></data>
 </root>

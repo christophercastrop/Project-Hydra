@@ -91,6 +91,23 @@ public class ObtenerVehiculosProyectoTests
         fila.NumeroPlaca.Should().Be("1234ABC");
     }
 
+    /// <summary>
+    /// Un Proyecto cerrado a mano se sigue consultando con las Empresas y los Vehículos que tenía al cerrarlo; quien se fue
+    /// antes, no cuenta.
+    /// </summary>
+    [Theory]
+    [InlineData(MotivoBajaProyectoTecnico.CierreDelProyecto, true)]
+    [InlineData(MotivoBajaProyectoTecnico.Desasignado, false)]
+    public async Task Un_Proyecto_cerrado_conserva_las_Empresas_y_los_Vehiculos_de_quien_estaba_al_cerrarlo(
+        MotivoBajaProyectoTecnico motivo, bool aparece)
+    {
+        _proyecto.Cerrar(new(2026, 10, 20));
+        _proyectos.Tecnicos.Single().DarDeBaja(new(2026, 10, 20), motivo);
+
+        (await EmpresasAsync(Alcance())).Should().HaveCount(aparece ? 1 : 0);
+        (await VehiculosAsync()).Should().HaveCount(aparece ? 1 : 0);
+    }
+
     [Fact]
     public async Task Si_el_unico_tecnico_queda_fuera_del_ambito_no_aparecen_su_Empresa_ni_sus_Vehiculos()
     {

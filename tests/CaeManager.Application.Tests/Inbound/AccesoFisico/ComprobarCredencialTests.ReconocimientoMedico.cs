@@ -211,6 +211,7 @@ public partial class ComprobarCredencialTests
         RequiereReemision = false,
         LimiteContractualDelPase = (DateOnly?)null,
         CaducidadQr = FechaMaxima,
+        OtroContratoSinCompletar = false,
         DentroDesdeUtc = (DateTime?)null
     });
 

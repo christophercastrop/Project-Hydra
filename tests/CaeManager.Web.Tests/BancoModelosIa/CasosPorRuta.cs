@@ -13,7 +13,7 @@ public sealed record CasoRelevanciaCae(
 
     public override async Task<Evaluacion> EjecutarAsync(ServiciosAnthropic servicios, CancellationToken cancellationToken)
     {
-        var resultado = await servicios.RelevanciaCae.DetectarAsync(Conversacion, cancellationToken);
+        var resultado = await servicios.RelevanciaCae.DetectarAsync([new(string.Empty, Conversacion)], cancellationToken);
         if (resultado.EsFallido)
             return Evaluacion.Fallida(resultado.Error.Codigo);
 

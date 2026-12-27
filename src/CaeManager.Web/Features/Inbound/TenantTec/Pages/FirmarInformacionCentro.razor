@@ -37,7 +37,11 @@
     }
     else if (_filas is null)
     {
-        <EstadoVacio Titulo="@Textos["ErrorCarga"]" />
+        <EstadoVacio Titulo="@Textos["ErrorCarga"]">
+            <Accion>
+                <Boton Variante="VarianteBoton.Secundario" OnClick="CargarFormularioAsync" data-accion="reintentar">@Textos["McRecargar"]</Boton>
+            </Accion>
+        </EstadoVacio>
     }
     else if (_filas.Count == 0)
     {
@@ -121,7 +125,7 @@
 @code {
     private IReadOnlyList<InformacionCentroTecFilaDto>? _filas;
     private IReadOnlyList<PestanaDefinicion> _pestanas = [];
-    private bool _cargando = true;
+    private bool _cargando;
     private bool _desechado;
     private bool _ocupado;
     private bool _errorDescarga;
@@ -144,8 +148,16 @@
         ?? _filas?.FirstOrDefault(f => f.DocumentoId == _documento) // la versión nueva del mismo documento
         ?? _filas?.FirstOrDefault();
 
-    protected override async Task OnInitializedAsync()
+    protected override Task OnInitializedAsync() => CargarFormularioAsync();
+
+    private async Task CargarFormularioAsync()
     {
+        if (_cargando || _filas is not null)
+        {
+            return;
+        }
+
+        _cargando = true;
         await CargarAsync();
         SincronizarFormulario();
     }

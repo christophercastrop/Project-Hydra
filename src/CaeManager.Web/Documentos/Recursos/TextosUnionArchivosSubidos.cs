@@ -5,8 +5,8 @@ using CaeManager.Application.Common;
 namespace CaeManager.Web.Documentos.Recursos;
 
 /// <summary>
-/// Textos del aviso previo a unir varios archivos de una subida en un solo PDF, comunes a las pantallas que lo hacen. Se leen
-/// con el ayudante estático, sin inyectar el localizador, igual que <c>TextosDrawerGestionDocumento</c>.
+/// Textos del aviso de que el PDF que se guarda en una subida no conserva la firma electrónica de los originales, comunes a las
+/// pantallas que suben archivos. Se leen con el ayudante estático, sin inyectar el localizador, igual que <c>TextosDrawerGestionDocumento</c>.
 /// </summary>
 public sealed class TextosUnionArchivosSubidos
 {
@@ -16,13 +16,21 @@ public sealed class TextosUnionArchivosSubidos
         Recursos.GetString(clave, CultureInfo.CurrentUICulture) ?? clave;
 
     /// <summary>
-    /// El aviso de que el PDF unido no conserva la firma electrónica de los originales, con los archivos que la llevan y los que
-    /// no se han podido comprobar. <c>null</c> si no hay nada que unir o consta que ninguno la lleva.
+    /// El aviso, con los archivos que llevan firma electrónica y los que no se han podido comprobar. <c>null</c> si consta que
+    /// ninguno la lleva o si es un único PDF firmado que se guarda tal como llegó.
     /// </summary>
     public static string? AvisoDeFirmas(IReadOnlyList<string> nombres, IReadOnlyList<FirmaEnArchivoSubido> firmas)
     {
-        if (nombres.Count < 2)
-            return null;
+        if (nombres.Count == 1)
+        {
+            var clave = firmas[0] switch
+            {
+                FirmaEnArchivoSubido.ConFirma => "FirmaSePierde",
+                FirmaEnArchivoSubido.NoSeSabe => "FirmaSinComprobar",
+                _ => null,
+            };
+            return clave is null ? null : string.Format(CultureInfo.CurrentCulture, Texto(clave), $"«{nombres[0]}»");
+        }
 
         string? Frase(string claveUna, string claveVarias, FirmaEnArchivoSubido firma)
         {

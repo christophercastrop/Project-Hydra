@@ -1,4 +1,5 @@
 using System.Text;
+using CaeManager.Application.Documentos.Acreditacion;
 using CaeManager.Application.Documentos.Commands.FirmarDocumentoEnCampo;
 using CaeManager.Application.Documentos.Commands.GuardarFirmaGuardadaUsuario;
 using CaeManager.Application.HerramientasPdf;
@@ -56,6 +57,7 @@ public class FirmarDocumentoEnCampoCommandHandlerTests
         public FirmaEnCampoDocumentoRepositorioFalso FirmasEnCampo { get; } = new();
         public FirmaGuardadaUsuarioRepositorioFalso FirmaGuardada { get; } = new();
         public SelloEmpresaRepositorioFalso SelloEmpresa { get; } = new();
+        public AcreditacionDocumentoPlataformaRepositorioFalso Acreditaciones { get; } = new();
         public FileStorageServiceFalso Almacenamiento { get; } = new();
         public EstampadoFirmaEnCampoPdfServiceFalso Estampador { get; } = new();
         public MediatorFalso Mediator { get; } = new() { Respuesta = Result.Exito() };
@@ -66,7 +68,8 @@ public class FirmarDocumentoEnCampoCommandHandlerTests
         public FirmarDocumentoEnCampoCommandHandler CrearHandler(
             bool sinUsuario = false, string? rol = "GestorCae", AlcanceDatosServiceFalso? alcanceDatos = null) =>
             new(Documentos, TiposDocumento, alcanceDatos ?? new AlcanceDatosServiceFalso(), new ProyectosQueryContextFalso(),
-                FirmasDigitales, FirmasEnCampo, FirmaGuardada, SelloEmpresa, Almacenamiento, Presupuesto, Inspector, Estampador,
+                FirmasDigitales, FirmasEnCampo, FirmaGuardada, SelloEmpresa,
+                new ReinicioAcreditacionesTrasFirmaEnCampo(Acreditaciones), Almacenamiento, Presupuesto, Inspector, Estampador,
                 new CurrentUserServiceFalso(sinUsuario ? null : UsuarioActualId, rol), new DirectorioUsuariosServiceFalso(),
                 Mediator, Publisher, UnitOfWork, Registro);
 
@@ -284,6 +287,127 @@ public class FirmarDocumentoEnCampoCommandHandlerTests
             new FirmarDocumentoEnCampoCommand(documento.Id, TrazoPngBase64, "Madrid"), default);
 
         resultado.Error.Codigo.Should().Be("Documento.EnUso");
+        contexto.Publisher.Publicados.Should().BeEmpty();
+        contexto.Almacenamiento.ArchivosGuardados.Should().Be(1);
+        await using var conservado = await contexto.Almacenamiento.AbrirAsync(anterior);
+        conservado.Length.Should().BePositive();
+    }
+
+    private static AcreditacionDocumentoPlataforma Acreditar(Contexto contexto, Guid documentoId, EstadoAcreditacion estado)
+    {
+        var acreditacion = new AcreditacionDocumentoPlataforma(documentoId, Guid.NewGuid());
+        switch (estado)
+        {
+            case EstadoAcreditacion.Subida: acreditacion.MarcarSubida(); break;
+            case EstadoAcreditacion.Aceptada: acreditacion.MarcarAceptada(VigenciaEnPlataforma.VenceEl(new DateOnly(2027, 1, 1))); break;
+            case EstadoAcreditacion.Rechazada: acreditacion.Rechazar(CausaRechazoAcreditacion.Ilegible, "Borroso.", DateTime.UtcNow); break;
+            case EstadoAcreditacion.NoRequerida: acreditacion.MarcarNoRequerida(); break;
+        }
+        acreditacion.Estado.Should().Be(estado, "precondición");
+        contexto.Acreditaciones.Agregar(acreditacion);
+        return acreditacion;
+    }
+
+    [Theory]
+    [InlineData(EstadoAcreditacion.PendienteDeSubir)]
+    [InlineData(EstadoAcreditacion.Subida)]
+    [InlineData(EstadoAcreditacion.Aceptada)]
+    [InlineData(EstadoAcreditacion.Rechazada)]
+    public async Task Firmar_un_documento_ya_llevado_a_una_plataforma_lo_devuelve_a_pendiente_de_subir(EstadoAcreditacion estado)
+    {
+        var contexto = new Contexto();
+        var documento = await contexto.CrearDocumentoConArchivoAsync(CrearTipoDocumento());
+        var acreditacion = Acreditar(contexto, documento.Id, estado);
+        var versionAbierta = acreditacion.Version;
+        var deOtroDocumento = Acreditar(contexto, Guid.NewGuid(), EstadoAcreditacion.Subida);
+        EstadoAcreditacion? alGuardar = null;
+        contexto.UnitOfWork.AlGuardar = () => alGuardar = acreditacion.Estado;
+
+        var resultado = await contexto.CrearHandler().Handle(
+            new FirmarDocumentoEnCampoCommand(documento.Id, TrazoPngBase64, "Madrid"), CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue();
+        alGuardar.Should().Be(EstadoAcreditacion.PendienteDeSubir, "el archivo y las acreditaciones se confirman juntos");
+        acreditacion.Vigencia.EstaSinConfirmar.Should().BeTrue("la vigencia anotada era la del archivo anterior");
+        acreditacion.Version.Should().NotBe(versionAbierta, "quien la tenía abierta antes de la firma recibe un conflicto");
+        acreditacion.HistorialRechazos.Should().HaveCount(estado == EstadoAcreditacion.Rechazada ? 1 : 0);
+        deOtroDocumento.Estado.Should().Be(EstadoAcreditacion.Subida);
+        contexto.UnitOfWork.VecesGuardado.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Firmar_no_reabre_la_acreditacion_que_la_plataforma_no_pide()
+    {
+        var contexto = new Contexto();
+        var documento = await contexto.CrearDocumentoConArchivoAsync(CrearTipoDocumento());
+        var acreditacion = Acreditar(contexto, documento.Id, EstadoAcreditacion.NoRequerida);
+
+        var resultado = await contexto.CrearHandler().Handle(
+            new FirmarDocumentoEnCampoCommand(documento.Id, TrazoPngBase64, null), CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue();
+        acreditacion.Estado.Should().Be(EstadoAcreditacion.NoRequerida);
+        contexto.Acreditaciones.SoloComparadas.Should().Equal([acreditacion], "si otra persona la cambia mientras se firma, el guardado falla");
+    }
+
+    [Fact]
+    public async Task Firmar_decide_con_el_estado_que_hay_en_la_base_y_no_con_la_copia_abierta()
+    {
+        var contexto = new Contexto();
+        var documento = await contexto.CrearDocumentoConArchivoAsync(CrearTipoDocumento());
+        var acreditacion = Acreditar(contexto, documento.Id, EstadoAcreditacion.NoRequerida);
+        contexto.Acreditaciones.CambioEnLaBase = a => a.MarcarSubida();
+
+        (await contexto.CrearHandler().Handle(
+            new FirmarDocumentoEnCampoCommand(documento.Id, TrazoPngBase64, null), CancellationToken.None)).EsExitoso.Should().BeTrue();
+
+        acreditacion.Estado.Should().Be(EstadoAcreditacion.PendienteDeSubir);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Si_el_guardado_falla_pero_la_firma_puede_estar_guardada_su_PDF_se_conserva(bool consta)
+    {
+        var contexto = new Contexto();
+        var documento = await contexto.CrearDocumentoConArchivoAsync(CrearTipoDocumento());
+        contexto.UnitOfWork.ExcepcionAlGuardar = new Microsoft.EntityFrameworkCore.DbUpdateConcurrencyException();
+        contexto.FirmasEnCampo.ExisteEnLaBase = () => consta ? true : throw new TimeoutException();
+
+        var firmar = () => contexto.CrearHandler().Handle(
+            new FirmarDocumentoEnCampoCommand(documento.Id, TrazoPngBase64, null), CancellationToken.None);
+
+        await firmar.Should().ThrowAsync<Microsoft.EntityFrameworkCore.DbUpdateConcurrencyException>();
+        contexto.Almacenamiento.ArchivosGuardados.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task Una_firma_que_no_se_hace_no_toca_las_acreditaciones()
+    {
+        var contexto = new Contexto();
+        var documento = await contexto.CrearDocumentoConArchivoAsync(CrearTipoDocumento());
+        var acreditacion = Acreditar(contexto, documento.Id, EstadoAcreditacion.Aceptada);
+        contexto.Inspector.Respuesta = () => Result.Exito(new InfoPdfParaUnir(1, EstaFirmado: true));
+
+        var resultado = await contexto.CrearHandler().Handle(
+            new FirmarDocumentoEnCampoCommand(documento.Id, TrazoPngBase64, null), CancellationToken.None);
+
+        resultado.EsFallido.Should().BeTrue();
+        acreditacion.Estado.Should().Be(EstadoAcreditacion.Aceptada);
+    }
+
+    [Fact]
+    public async Task Si_otra_persona_cambia_el_documento_mientras_se_firma_se_borra_el_PDF_recien_firmado_y_sale_el_conflicto()
+    {
+        var contexto = new Contexto();
+        var documento = await contexto.CrearDocumentoConArchivoAsync(CrearTipoDocumento());
+        var anterior = documento.ArchivoUrl!;
+        contexto.UnitOfWork.ExcepcionAlGuardar = new Microsoft.EntityFrameworkCore.DbUpdateConcurrencyException();
+
+        var firmar = () => contexto.CrearHandler().Handle(
+            new FirmarDocumentoEnCampoCommand(documento.Id, TrazoPngBase64, null), CancellationToken.None);
+
+        await firmar.Should().ThrowAsync<Microsoft.EntityFrameworkCore.DbUpdateConcurrencyException>();
         contexto.Publisher.Publicados.Should().BeEmpty();
         contexto.Almacenamiento.ArchivosGuardados.Should().Be(1);
         await using var conservado = await contexto.Almacenamiento.AbrirAsync(anterior);

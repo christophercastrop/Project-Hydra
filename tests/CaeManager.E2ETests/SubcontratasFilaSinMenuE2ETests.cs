@@ -86,7 +86,7 @@ public class SubcontratasFilaSinMenuE2ETests(WebAppFixtureListados fixture)
         await Ayudas.NavegarYEsperarAsync(page, $"{fixture.BaseUrl}/subcontratas");
         await CeldaSinControles(fila).ClickAsync();
         await panel.Locator(Lapiz).ClickAsync();
-        await page.WaitForURLAsync(EntrarEnEdicion);
+        await Ayudas.EsperarUrlAsync(page, EntrarEnEdicion);
     }
 
     [Fact]
@@ -121,6 +121,6 @@ public class SubcontratasFilaSinMenuE2ETests(WebAppFixtureListados fixture)
         await Ayudas.EsperarFocoRealEnFilaAsync(page.Locator(".lista-filas-acordeon .fila-enfocada"));
         await page.Keyboard.PressAsync("e");
 
-        await page.WaitForURLAsync(EntrarEnEdicion);
+        await Ayudas.EsperarUrlAsync(page, EntrarEnEdicion);
     }
 }

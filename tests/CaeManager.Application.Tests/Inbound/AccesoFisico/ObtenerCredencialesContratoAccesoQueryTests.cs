@@ -41,6 +41,7 @@ public class ObtenerCredencialesContratoAccesoQueryTests
     private readonly List<CredencialAcceso> _credenciales = [];
     private readonly TiposDocumentoQueryContextFalso _tipos = new();
     private readonly PlantillaRequisitosRepositorioFalso _plantillas = new();
+    private readonly List<AjusteRequisitoContrato> _ajustes = [];
     private readonly ContratoAcceso _contrato;
     private int _desfaseDeLaBase;
 
@@ -106,8 +107,10 @@ public class ObtenerCredencialesContratoAccesoQueryTests
         AlcanceDatosServiceFalso? alcance = null, IAutorizacionInbound? autorizacion = null, Guid? contratoId = null)
     {
         using var reloj = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojFijo(Ahora));
+        var plantillas = new PlantillasRequisitosQueryContextFalso(_plantillas);
+        plantillas.Ajustes.AddRange(_ajustes);
         var handler = new ObtenerCredencialesContratoAccesoQueryHandler(
-            _contratos, new EvidenciasFalsas(_evidencias), new PlantillasRequisitosQueryContextFalso(_plantillas),
+            _contratos, new EvidenciasFalsas(_evidencias), plantillas,
             _tipos, new CredencialesFalsas(_credenciales, _desfaseDeLaBase), alcance ?? EnCartera(), new InvalidadorAlcanceInerte(), new RelojFijo(Ahora),
             autorizacion ?? new AutorizacionInboundQuePermite());
         return await handler.Handle(new ObtenerCredencialesContratoAccesoQuery(contratoId ?? _contrato.Id), CancellationToken.None);
@@ -122,6 +125,36 @@ public class ObtenerCredencialesContratoAccesoQueryTests
             autorizacion);
         return (await handler.Handle(new ObtenerAptosHoyDelCentroQuery(_centro), CancellationToken.None))
             .ToDictionary(f => f.TrabajadorId);
+    }
+
+    [Theory]
+    [InlineData(AmbitoDocumentoRequisito.GeneralTec, EstadoAptitudInbound.Apto)]
+    [InlineData(AmbitoDocumentoRequisito.EspecificoTce, EstadoAptitudInbound.NoApto)]
+    [InlineData(AmbitoDocumentoRequisito.EspecificoCentro, EstadoAptitudInbound.NoApto)]
+    public async Task El_panel_de_carnes_exige_el_documento_del_ambito_que_pide_hoy_la_inclusion(
+        AmbitoDocumentoRequisito nuevo, EstadoAptitudInbound esperado)
+    {
+        var formacion = ConFormacionQueBloquea();
+        var evaluacion = new TipoDocumento("Evaluación de riesgos", 12, aplicaVencimientoAutomatico: true, orden: 1,
+            AmbitoAplicacion.Trabajador, sensibilidad: SensibilidadDocumental.DatosPersonales);
+        _tipos.ListaTiposDocumento.Add(evaluacion);
+        AjusteRequisitoContrato Incluir(AmbitoDocumentoRequisito ambito, DateOnly desde, DateOnly hechoEl) =>
+            AjusteRequisitoContrato.Incluir(_contrato.Id, evaluacion,
+                new AtributosInclusionRequisito(ModoVigenciaRequisito.SinVencimiento, null, null, true, TiposContratacion.Todos, false,
+                    null, ambito), "Lo pide la dirección de la obra", _usuario, desde, null, hechoEl);
+        var general = Incluir(AmbitoDocumentoRequisito.GeneralTec, new DateOnly(2026, 11, 1), new DateOnly(2026, 11, 1));
+        _ajustes.Add(general);
+        _evidencias.Add(Evidencia(_contrato.Id, _ana, "Ana Pérez", formacion.Id, new DateOnly(2026, 6, 1)));
+        _evidencias.Add(Evidencia(_contrato.Id, _ana, "Ana Pérez", evaluacion.Id, new DateOnly(2026, 11, 2),
+            validada: new DateTime(2026, 11, 2, 9, 0, 0, DateTimeKind.Utc)));
+        Credencial(_ana);
+        (await Consultar())!.Trabajadores.Single(t => t.TrabajadorOrigenId == _ana).AccesoHoy
+            .Should().Be(EstadoAptitudInbound.Apto, "control: pedía uno general");
+
+        general.Retirar(new DateOnly(2026, 11, 17));
+        _ajustes.Add(Incluir(nuevo, new DateOnly(2026, 11, 18), new DateOnly(2026, 11, 17)));
+
+        (await Consultar())!.Trabajadores.Single(t => t.TrabajadorOrigenId == _ana).AccesoHoy.Should().Be(esperado);
     }
 
     [Fact]
@@ -144,6 +177,24 @@ public class ObtenerCredencialesContratoAccesoQueryTests
         anterior.Revocar(MotivoRevocacionCredencial.Otro, _usuario, Ahora.UtcDateTime);
         var revocada = (await Consultar())!.Trabajadores.Single(t => t.TrabajadorOrigenId == _ana);
         (revocada.RequiereReemision, revocada.FaltaValidarDocumento, revocada.PuedeEmitir).Should().Be((false, true, false));
+    }
+
+    [Fact]
+    public async Task El_acceso_de_hoy_exige_estar_en_regla_en_uno_de_los_contratos_del_Centro()
+    {
+        var formacion = ConFormacionQueBloquea();
+        foreach (var (persona, nombre, ano) in new[] { (_ana, "Ana Pérez", 2026), (_luis, "Luis Gómez", 2024) })
+            _evidencias.Add(Evidencia(_contrato.Id, persona, nombre, formacion.Id, new DateOnly(ano, 6, 1)));
+        var otro = ContratoAcceso.Crear(_cliente, _centro, Guid.NewGuid(), new DateOnly(2026, 2, 1), null, null);
+        otro.VincularTenantContratista(_tenantContratista);
+        _contratos.ListaContratos.Add(otro);
+        _contratos.SembrarAsignacion(otro, _tenantContratista, _ana);
+        _contratos.SembrarAsignacion(otro, _tenantContratista, _luis);
+
+        var filas = (await Consultar())!.Trabajadores.ToDictionary(t => t.TrabajadorOrigenId, t => t.AccesoHoy);
+
+        filas[_ana].Should().Be(EstadoAptitudInbound.Apto);
+        filas[_luis].Should().Be(EstadoAptitudInbound.NoApto);
     }
 
     [Fact]

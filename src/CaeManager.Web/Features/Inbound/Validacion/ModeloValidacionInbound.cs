@@ -81,6 +81,11 @@ public sealed record DocumentoPorValidar(
 {
     /// <summary>Sustituye a un documento ya validado del mismo requerimiento, que cuenta mientras siga vigente.</summary>
     public bool EsNuevaVersion { get; init; }
+
+    /// <summary>Identificadores para acotar la cola a un Trabajador en un Centro; no se pintan.</summary>
+    public Guid ContratoAccesoId { get; init; }
+
+    public Guid? TrabajadorId { get; init; }
 }
 
 public sealed record ConsultaCola(
@@ -193,13 +198,8 @@ public sealed record DocumentoAValidar(
     public bool EsNuevaVersion { get; init; }
 }
 
-/// <summary>Lo que se ha entregado a esta pantalla del archivo de un documento.</summary>
-/// <param name="Huella">La del último que recibió completo, aunque después se empezara a entregar otro; nula si no recibió ninguno.</param>
-/// <param name="SinTerminar">El usuario pidió el archivo, aquí o en otra pantalla, y a esta no ha llegado completo ninguna vez.</param>
-public readonly record struct ArchivoEntregado(string? Huella, bool SinTerminar);
-
 /// <param name="HuellaConclusion">La huella del archivo descargado cuando se eligió <paramref name="Conclusion"/>.</param>
-/// <param name="HuellaVista">La del archivo entregado que conocía la pantalla al decidir; nula si no consta que se pidiera. No se usa en un certificado.</param>
+/// <param name="HuellaVista">La del archivo entregado que conocía la pantalla al decidir. Sin ella no se registra. No se usa en un certificado.</param>
 public sealed record SolicitudValidar(Guid Id, DateOnly? Emision, DateOnly? Vencimiento, bool ConfirmadoConErrores,
     IReadOnlyList<Guid> DestinosAdicionales, ConclusionAptitud? Conclusion = null, string? HuellaConclusion = null,
     string? HuellaVista = null);
@@ -227,9 +227,9 @@ public sealed record SolicitudMarcarIncompleto(Guid Id, string Falta, string Exp
 /// <summary>
 /// Un veredicto registrado, que se aplica al terminar el plazo de Deshacer (B-22); el aviso a la Empresa contratista es de
 /// B-31. Sin <paramref name="Deshacible"/> (certificados de solo conclusión) el veredicto ya es firme: la pantalla no ofrece
-/// Deshacer.
+/// Deshacer. Con <paramref name="SeAplicaSolo"/>, el servidor lo aplica aunque se cierre la validación.
 /// </summary>
-public sealed record VeredictoRegistrado(Guid VeredictoId, VeredictoValidacion Veredicto, bool Deshacible = true);
+public sealed record VeredictoRegistrado(Guid VeredictoId, VeredictoValidacion Veredicto, bool Deshacible = true, bool SeAplicaSolo = false);
 
 /// <summary>En qué quedó un veredicto al vencer su plazo de Deshacer, leído del servidor.</summary>
 public enum AplicacionVeredicto

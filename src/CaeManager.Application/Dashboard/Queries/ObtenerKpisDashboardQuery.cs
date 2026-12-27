@@ -1,6 +1,7 @@
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Domain.Common;
 using CaeManager.Application.Alertas;
+using CaeManager.Application.Asignaciones;
 using CaeManager.Application.Centros;
 using CaeManager.Application.Common;
 using CaeManager.Application.Configuracion;
@@ -104,7 +105,14 @@ public record KpisDashboardDto(
     /// <summary>Clientes empresariales del alcance. Inicio ofrece «Desglosar por Cliente» solo con más de uno.</summary>
     int ClientesEmpresarialesEnAlcance = 0,
     /// <summary>Documentos de Empresa vigentes, con la selección de Alertas sin cota de fecha. Fuera de la tasa.</summary>
-    int DocumentosEmpresaVigentes = 0)
+    int DocumentosEmpresaVigentes = 0,
+    /// <summary>
+    /// De los <see cref="DocumentosSinConfirmar"/>, los que algún Centro de Trabajo da por urgentes con su periodicidad: Alertas los
+    /// enseña como Urgente, pero siguen sin confirmar y no suben la tasa.
+    /// </summary>
+    int DocumentosSinConfirmarUrgentesEnUnCentro = 0,
+    /// <summary>Lo mismo que <see cref="DocumentosSinConfirmarUrgentesEnUnCentro"/>, en estado Próximo.</summary>
+    int DocumentosSinConfirmarProximosEnUnCentro = 0)
 {
     /// <summary>
     /// Vencidos de la Empresa gestionada tal como los cuentan Alertas y Mi trabajo: de Trabajador y de Empresa. Es la cifra
@@ -113,10 +121,10 @@ public record KpisDashboardDto(
     public int VencidosComoEnAlertas => DocumentosVencidos + DocumentosEmpresaVencidos;
 
     /// <summary>Urgentes de Trabajador y de Empresa, como en Alertas y en Mi trabajo («Por vencer»).</summary>
-    public int UrgentesComoEnAlertas => DocumentosUrgentes + DocumentosEmpresaUrgentes;
+    public int UrgentesComoEnAlertas => DocumentosUrgentes + DocumentosEmpresaUrgentes + DocumentosSinConfirmarUrgentesEnUnCentro;
 
     /// <summary>Próximos de Trabajador y de Empresa, como en Alertas.</summary>
-    public int ProximosComoEnAlertas => DocumentosProximos + DocumentosEmpresaProximos;
+    public int ProximosComoEnAlertas => DocumentosProximos + DocumentosEmpresaProximos + DocumentosSinConfirmarProximosEnUnCentro;
 
     /// <summary>La fracción de la tasa, por la única definición de <see cref="CumplimientoDocumental"/>.</summary>
     public FraccionCumplimiento Fraccion => FraccionDe(
@@ -154,13 +162,15 @@ public record KpisDashboardDto(
 /// <summary>
 /// Los seis KPI del Dashboard (ver Project-Hydra-Negocio/tecnico/DATABASE.md, hoja "Dashboard" del Excel
 /// original). El semáforo de cada documento se calcula en memoria con
-/// CalculadoraEstadoDocumento — la misma función que usan las tablas de
-/// Documentos — para que Dashboard y detalle nunca puedan mostrar
-/// resultados distintos. Los 4 contadores de documentos y la tasa solo cuentan
+/// CalculadoraEstadoDocumento, la misma función que usan las tablas de
+/// Documentos sobre la fecha propia; aquí cuenta además la fecha que adelanta un
+/// Centro de Trabajo, así que las dos cifras pueden no coincidir. Los 4 contadores de documentos y la tasa solo cuentan
 /// Documentos de Trabajador, con la misma selección que Alertas
 /// (<see cref="DocumentosConAlertaDeVigencia.DeTrabajador"/>); los vencimientos de
 /// Empresa van aparte (<c>DocumentosEmpresa*</c>) y se suman en la cifra por Tenant
 /// (<see cref="KpisDashboardDto.VencidosComoEnAlertas"/>), que así es la de Alertas y Mi trabajo.
+/// Un documento que un Centro de Trabajo visible da por vencido antes que su propia fecha cuenta con la del Centro, como en
+/// Alertas y como en el acceso (<see cref="VencimientosEnCentros"/>); también en la tasa.
 ///
 /// <para>
 /// El porcentaje es documental y no decide si el Tenant está al día: los
@@ -171,7 +181,7 @@ public record KpisDashboardDto(
 /// Centros (<c>KpisCentrosBloqueadosBajoRlsTests</c>).
 /// </para>
 /// </summary>
-public class ObtenerKpisDashboardQueryHandler(ICentrosQueryContext centrosContext, IConfiguracionQueryContext configuracionContext, IDocumentosQueryContext documentosContext, ITrabajadoresQueryContext trabajadoresContext, IVisitasQueryContext visitasContext, IAlcanceDatosService alcanceDatos, ICalculoEstadoCentroService calculoEstadoCentro, IEvaluacionDeAccesoPorCentroService evaluacionDeAcceso, IEmpresasQueryContext empresasContext, ITiposDocumentoQueryContext tiposDocumentoContext, IProyectosQueryContext proyectosContext, ILectorEstadoCentros? lectorEstadoCentros = null, MemoParametrosSistema? memoParametros = null)
+public class ObtenerKpisDashboardQueryHandler(ICentrosQueryContext centrosContext, IConfiguracionQueryContext configuracionContext, IDocumentosQueryContext documentosContext, ITrabajadoresQueryContext trabajadoresContext, IVisitasQueryContext visitasContext, IAlcanceDatosService alcanceDatos, ICalculoEstadoCentroService calculoEstadoCentro, IEvaluacionDeAccesoPorCentroService evaluacionDeAcceso, IEmpresasQueryContext empresasContext, ITiposDocumentoQueryContext tiposDocumentoContext, IProyectosQueryContext proyectosContext, IAsignacionesQueryContext asignacionesContext, ILectorEstadoCentros? lectorEstadoCentros = null, MemoParametrosSistema? memoParametros = null)
     : IRequestHandler<ObtenerKpisDashboardQuery, KpisDashboardDto>
 {
     /// <summary>
@@ -323,6 +333,34 @@ public class ObtenerKpisDashboardQueryHandler(ICentrosQueryContext centrosContex
                 v.EstadoVigencia, v.FechaVencimiento, hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias))
             .ToDictionary(g => g.Key, g => g.Sum(v => v.Cantidad));
 
+        // Los que un Centro visible adelanta hasta dentro del aviso, con la misma lectura que Alertas: cada uno se mueve del estado de
+        // su fecha propia al de la fecha del Centro. Más allá del umbral ámbar los dos son Vigente y no hay nada que mover.
+        var empresaIdsVisibles = await alcanceDatos.ObtenerEmpresaIdsVisiblesAsync(cancellationToken);
+        var adelantados = await VencimientosEnCentros.LeerAdelantadosAsync(
+            documentosQuery,
+            DocumentosConAlertaDeVigencia.DeEmpresaConCualquierVigencia(
+                documentosContext, empresasContext, tiposDocumentoContext, empresaIdsVisibles),
+            tiposDocumentoContext, asignacionesContext, centrosContext, trabajadoresContext, centroIdsVisibles,
+            desde: null, hasta: DocumentosConAlertaDeVigencia.FechaLimite(hoy, parametros), cancellationToken);
+
+        EstadoDocumento EstadoCon(DateOnly fecha) => CalculadoraEstadoDocumento.Calcular(
+            VigenciaDocumento.VenceEl(fecha), hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias);
+
+        var sinConfirmarEnUnCentro = new Dictionary<EstadoDocumento, int>();
+        foreach (var adelanto in adelantados.Values.Where(a => !a.EsDeEmpresa))
+        {
+            var enElCentro = EstadoCon(adelanto.Fecha);
+            if (adelanto.FechaDelDocumento is null && enElCentro != EstadoDocumento.Vencido)
+            {
+                // La fecha de un Centro no confirma la vigencia: si contara como al día, la tasa subiría al acercarse el vencimiento.
+                Sumar(sinConfirmarEnUnCentro, enElCentro, 1);
+                continue;
+            }
+
+            Sumar(documentosPorEstado, adelanto.FechaDelDocumento is { } propia ? EstadoCon(propia) : EstadoDocumento.SinConfirmar, -1);
+            Sumar(documentosPorEstado, enElCentro, 1);
+        }
+
         var vigentes = documentosPorEstado.GetValueOrDefault(EstadoDocumento.Vigente);
         var proximos = documentosPorEstado.GetValueOrDefault(EstadoDocumento.Proximo);
         var urgentes = documentosPorEstado.GetValueOrDefault(EstadoDocumento.Urgente);
@@ -341,7 +379,6 @@ public class ObtenerKpisDashboardQueryHandler(ICentrosQueryContext centrosContex
             ? (await calculoEstadoCentro.ObtenerParesExigidosAsync(centroIds, cancellationToken)).Count
             : 0;
         var (tasa, sinDatos) = KpisDashboardDto.SinDocumentos(fraccion, paresExigidosSinDocumento);
-        var empresaIdsVisibles = await alcanceDatos.ObtenerEmpresaIdsVisiblesAsync(cancellationToken);
         // Los documentos de Empresa, con la misma selección que Alertas sin cota de fecha: no entran en la tasa (que mide
         // Documentos de Trabajador), pero sí en todos los segmentos del semáforo ejecutivo.
         var vencimientosEmpresa = await DocumentosConAlertaDeVigencia.DeEmpresa(
@@ -353,9 +390,17 @@ public class ObtenerKpisDashboardQueryHandler(ICentrosQueryContext centrosContex
             .GroupBy(v => CalculadoraEstadoDocumento.Calcular(
                 VigenciaDocumento.VenceEl(v.FechaVencimiento!.Value), hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias))
             .ToDictionary(g => g.Key, g => g.Sum(v => v.Cantidad));
+        foreach (var adelanto in adelantados.Values.Where(a => a.EsDeEmpresa))
+        {
+            // Sin fecha propia no estaba en ningún recuento de Empresa: solo entra.
+            if (adelanto.FechaDelDocumento is { } propia)
+                Sumar(empresaPorEstado, EstadoCon(propia), -1);
+            Sumar(empresaPorEstado, EstadoCon(adelanto.Fecha), 1);
+        }
+
         // Próximo no es un pendiente: es el umbral «todavía no urgente» que la cola deja fuera a propósito
         // (ObtenerBandejaGestorQuery), y con él Inicio decía «Hay pendientes» bajo «Nada pendiente ahora mismo».
-        var empresasConAlertas = empresaPorEstado.Any(e => e.Key is EstadoDocumento.Vencido or EstadoDocumento.Urgente);
+        var empresasConAlertas = empresaPorEstado.Any(e => e.Value > 0 && e.Key is (EstadoDocumento.Vencido or EstadoDocumento.Urgente));
 
         return new KpisDashboardDto(
             TrabajadoresActivos: trabajadoresActivos,
@@ -381,6 +426,12 @@ public class ObtenerKpisDashboardQueryHandler(ICentrosQueryContext centrosContex
             DocumentosEmpresaUrgentes: empresaPorEstado.GetValueOrDefault(EstadoDocumento.Urgente),
             DocumentosEmpresaProximos: empresaPorEstado.GetValueOrDefault(EstadoDocumento.Proximo),
             ClientesEmpresarialesEnAlcance: clientesEmpresariales,
-            DocumentosEmpresaVigentes: empresaPorEstado.GetValueOrDefault(EstadoDocumento.Vigente));
+            DocumentosEmpresaVigentes: empresaPorEstado.GetValueOrDefault(EstadoDocumento.Vigente),
+            DocumentosSinConfirmarUrgentesEnUnCentro: sinConfirmarEnUnCentro.GetValueOrDefault(EstadoDocumento.Urgente),
+            DocumentosSinConfirmarProximosEnUnCentro: sinConfirmarEnUnCentro.GetValueOrDefault(EstadoDocumento.Proximo));
     }
+
+    // Sin bajar de cero: los recuentos y los adelantos son dos sentencias, y un documento guardado entre ellas solo está en la segunda.
+    private static void Sumar(Dictionary<EstadoDocumento, int> recuentos, EstadoDocumento estado, int cuantos) =>
+        recuentos[estado] = Math.Max(0, recuentos.GetValueOrDefault(estado) + cuantos);
 }

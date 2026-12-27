@@ -1,6 +1,7 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Tests.Clientes;
 using CaeManager.Application.Tests.Documentos;
+using CaeManager.Application.Tests.Empresas;
 using CaeManager.Application.Vehiculos.Commands.CrearVehiculo;
 using CaeManager.Application.Vehiculos.Commands.EditarVehiculo;
 using CaeManager.Domain.Common;
@@ -144,7 +145,8 @@ public class MatriculaDuplicadaTests
         {
             var empresas = new EmpresasQueryContextFalso();
             empresas.ListaEmpresas.Add(_empresa);
-            resultado = await new CrearVehiculoCommandHandler(_vehiculos, empresas, alcance, _unidad).Handle(
+            resultado = await new CrearVehiculoCommandHandler(
+                _vehiculos, empresas, alcance, _unidad, LimitesDePrueba.SinEmpresaPropia(), new InvalidadorAlcanceInerte()).Handle(
                 new CrearVehiculoCommand(_empresa.Id, null, "Furgoneta", "Transit", matricula), CancellationToken.None);
         }
         return resultado.EsExitoso ? null : resultado.Error;

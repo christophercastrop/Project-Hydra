@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Text;
 using System.Text.Json;
 using CaeManager.Application.Common;
@@ -11,6 +12,7 @@ using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
 using CaeManager.Domain.Integraciones;
 using CaeManager.Domain.Plataforma;
+using CaeManager.Domain.Reclamaciones;
 using CaeManager.Domain.Tenants;
 using CaeManager.Infrastructure.Exportacion;
 using CaeManager.Infrastructure.Identity;
@@ -23,6 +25,7 @@ using ICSharpCode.SharpZipLib.Zip;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Npgsql;
 using Xunit;
 
@@ -82,6 +85,8 @@ public class ExportacionCompletaTenantBajoRuntimeTests : IAsyncLifetime
             new ReclamacionBuzonIntegracion("exportado@example.com", null, _tenantA, Guid.NewGuid(), DateTime.UtcNow),
             new ReclamacionBuzonIntegracion("ajeno@example.com", null, _tenantB, Guid.NewGuid(), DateTime.UtcNow));
         await _propietario.SaveChangesAsync();
+        await EnvioAsync(_tenantA, "destinatario-exportado@example.com", "copia-exportada@example.com");
+        await EnvioAsync(_tenantB, "destinatario-ajeno@example.com", "copia-ajena@example.com");
 
         var administrador = await _propietario.Roles.Where(r => r.Name == Roles.Administrador).Select(r => r.Id).SingleAsync();
         var consulta = await _propietario.Roles.Where(r => r.Name == Roles.Consulta).Select(r => r.Id).SingleAsync();
@@ -422,7 +427,7 @@ public class ExportacionCompletaTenantBajoRuntimeTests : IAsyncLifetime
         texto.Should().NotContain(ContrasenaPortal);
         texto.Should().NotContain("PasswordHash").And.NotContain("SecurityStamp");
         texto.Should().NotContain(ContrasenaZip);
-        texto.Should().NotContain("ajeno@example.com");
+        texto.Should().NotContain("ajeno@example.com").And.NotContain("copia-ajena@example.com");
 
         using var manifiesto = await JsonDocument.ParseAsync(zip.GetInputStream(zip.GetEntry(ArchivoExportacion.RutaManifiesto)));
         manifiesto.RootElement.GetProperty("tenantId").GetGuid().Should().Be(_tenantA);
@@ -436,6 +441,12 @@ public class ExportacionCompletaTenantBajoRuntimeTests : IAsyncLifetime
         reclamaciones.RootElement.GetArrayLength().Should().Be(1);
         reclamaciones.RootElement[0].GetProperty("TenantPropietarioId").GetGuid().Should().Be(_tenantA);
         reclamaciones.RootElement[0].GetProperty("BuzonEmail").GetString().Should().Be("exportado@example.com");
+
+        // Listas guardadas en un campo privado: salen con el nombre de la propiedad que las expone.
+        using var envios = await JsonDocument.ParseAsync(zip.GetInputStream(zip.GetEntry("datos/EnvioReclamacion.json")));
+        var envio = envios.RootElement.EnumerateArray().Should().ContainSingle().Subject;
+        envio.GetProperty("Entregados").EnumerateArray().Select(d => d.GetString()).Should().Equal("destinatario-exportado@example.com");
+        envio.GetProperty("EntregadosEnCopia").EnumerateArray().Select(d => d.GetString()).Should().Equal("copia-exportada@example.com");
 
         await using var control = CrearPropietario();
         var auditoria = await control.RegistrosAuditoria.IgnoreQueryFilters()
@@ -463,6 +474,39 @@ public class ExportacionCompletaTenantBajoRuntimeTests : IAsyncLifetime
         manifiesto.RootElement.GetProperty("noIncluido")
             .GetProperty(ExportacionCompletaTenant.NoIncluidoActividadSoporte).GetString().Should().Be(
                 "registro de seguridad del que TALVEG es responsable; disponible a petición como información de cumplimiento (DPA § 10.1, art. 28.3.h RGPD)");
+    }
+
+    [Fact]
+    public async Task Un_fallo_transitorio_a_mitad_reescribe_el_zip_entero_y_no_repite_la_auditoria()
+    {
+        using var destino = new MemoryStream();
+        var corte = new CorteAlLeerUsuarios(destino);
+        await using (var runtime = CrearRuntime(interceptores: corte))
+        {
+            var resultado = await ExportacionCompletaTenant.ExportarAsync(
+                runtime, new AlmacenVacio(), _tenantA, _actor, ContrasenaZip, destino);
+
+            resultado.Recuentos["Empresa"].Should().Be(1);
+            resultado.Recuentos["Usuario"].Should().Be(4);
+        }
+
+        corte.BytesYaEscritos.Should().BePositive("el fallo tiene que llegar con el primer zip empezado");
+        destino.Length.Should().BeLessThan(CorteAlLeerUsuarios.Relleno, "del primer intento no queda ni la cola");
+        Encoding.Latin1.GetString(destino.ToArray()).Split("datos/Tenant.json").Should().HaveCount(3,
+            "un zip nombra cada fichero dos veces, en su cabecera y en el índice: nada del primer intento sigue ahí");
+
+        destino.Position = 0;
+        using var zip = new ZipFile(destino, leaveOpen: true) { Password = ContrasenaZip };
+        using var empresas = await JsonDocument.ParseAsync(zip.GetInputStream(zip.GetEntry("datos/Empresa.json")));
+        empresas.RootElement.EnumerateArray().Select(e => e.GetProperty("Id").GetGuid()).Should().Equal(_empresaA);
+        zip.GetEntry(ArchivoExportacion.RutaManifiesto).Should().NotBeNull();
+
+        await using var control = CrearPropietario();
+        var fases = await control.RegistrosAuditoria.IgnoreQueryFilters()
+            .Where(r => r.EntidadId == _tenantA && r.Accion == RegistroAuditoria.AccionExportacion)
+            .Select(r => r.DatosDespues!).ToListAsync();
+        fases.Select(d => JsonDocument.Parse(d).RootElement.GetProperty("fase").GetString())
+            .Should().BeEquivalentTo("Iniciada", "Completada");
     }
 
     [Fact]
@@ -591,6 +635,16 @@ public class ExportacionCompletaTenantBajoRuntimeTests : IAsyncLifetime
         return empresa.Id;
     }
 
+    private async Task EnvioAsync(Guid tenantId, string destinatario, string enCopia)
+    {
+        using var ambito = AmbitoTenantExplicito.Establecer(tenantId);
+        var envio = EnvioReclamacion.Iniciar(Guid.NewGuid(), new string('a', EnvioReclamacion.LongitudHuella), DateTime.UtcNow);
+        envio.RegistrarEntrega(destinatario, enCopia: false);
+        envio.RegistrarEntrega(enCopia, enCopia: true);
+        _propietario.EnviosReclamacion.Add(envio);
+        await _propietario.SaveChangesAsync();
+    }
+
     private async Task<(Guid Id, string Correo)> CuentaAsync(Guid tenantId, Guid rolId, string? correoFijo = null)
     {
         var id = Guid.NewGuid();
@@ -625,17 +679,43 @@ public class ExportacionCompletaTenantBajoRuntimeTests : IAsyncLifetime
         return new CaeManagerDbContext(opciones, new EphemeralDataProtectionProvider(), tenant);
     }
 
-    /// <summary>Como el modo de CLI: sin usuario ni sesión; el Tenant sale solo del ámbito explícito.</summary>
-    private CaeManagerDbContext CrearRuntime(CurrentUserServiceFalso? usuario = null)
+    /// <summary>
+    /// Como el modo de CLI: sin usuario ni sesión, con los reintentos de producción (<c>ConfiguracionDeContexto</c>); el
+    /// Tenant sale solo del ámbito explícito.
+    /// </summary>
+    private CaeManagerDbContext CrearRuntime(CurrentUserServiceFalso? usuario = null, params IInterceptor[] interceptores)
     {
         var tenant = new TenantActualPorAmbito();
         var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>()
-            .UseNpgsql(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadenaConexion))
+            .UseNpgsql(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadenaConexion), npgsql => npgsql.EnableRetryOnFailure())
+            .AddInterceptors(interceptores)
             .AddInterceptors(
                 new TenantSelladoInterceptor(tenant),
                 new TenantRlsConnectionInterceptor(tenant, new SinClienteActivo(), usuario ?? new CurrentUserServiceFalso(), BaseDatosPostgresDePruebas.FirmanteContextoRls))
             .Options;
         return new CaeManagerDbContext(opciones, new EphemeralDataProtectionProvider(), tenant);
+    }
+
+    /// <summary>Un corte transitorio, una sola vez, al leer los Usuarios: las demás tablas ya están en el zip.</summary>
+    private sealed class CorteAlLeerUsuarios(Stream destino) : DbCommandInterceptor
+    {
+        public const int Relleno = 1024 * 1024;
+
+        public long BytesYaEscritos { get; private set; }
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            if (BytesYaEscritos == 0 && command.CommandText.Contains("\"AspNetUsers\""))
+            {
+                BytesYaEscritos = destino.Length;
+                // El primer intento queda más largo que el segundo: sin recortar el destino, su cola seguiría en el zip.
+                destino.Write(new byte[Relleno]);
+                throw new TimeoutException("corte simulado");
+            }
+
+            return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
+        }
     }
 
     private sealed class TenantActualPorAmbito : ITenantActual

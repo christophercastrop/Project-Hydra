@@ -623,7 +623,7 @@ public class CoherenciaDelBloqueoDeAccesoEntreSuperficiesTests : IAsyncLifetime
 
         // Nada fuera de la tabla: ninguna fila de un Trabajador que la tabla no conozca ni de un tipo sin sujeto (Cliente).
         var conocidos = _casos.Select(c => c.TrabajadorId).ToHashSet();
-        foreach (var fila in pendientes.Where(p => !conocidos.Contains(p.TrabajadorId)))
+        foreach (var fila in pendientes.Where(p => p.TrabajadorId is not { } t || !conocidos.Contains(t)))
             fallos.Add($"Fila fuera de la tabla: {Describir([fila])}");
         pendientes.Select(p => p.TipoDocumentoId).Distinct().Should().BeSubsetOf([_tipoPss, _tipoCertificado],
             "un tipo de ambito Cliente marcado como bloqueante no tiene sujeto y no bloquea a nadie");

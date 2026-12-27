@@ -1,3 +1,5 @@
+using CaeManager.Application.Common;
+using CaeManager.Application.DependencyInjection;
 using CaeManager.Application.Inbound.AccesoFisico.Bitacora;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Tests.Clientes;
@@ -11,6 +13,9 @@ using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Inbound.AccesoFisico;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using FluentAssertions;
+using MediatR;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Xunit;
 
 namespace CaeManager.Application.Tests.Inbound.AccesoFisico;
@@ -323,25 +328,27 @@ public class ObtenerBitacoraIngresosQueryTests
     }
 
     [Fact]
-    public async Task El_corte_de_registro_deja_fuera_las_entradas_y_las_salidas_guardadas_despues()
+    public async Task Sin_paginar_entrega_todas_las_filas_en_una_instantanea_y_en_el_orden_de_la_bitacora()
     {
-        var corte = A(Dia, 12);
-        var antes = Entrar(_contratoA, _ana, A(Dia, 8));
-        // Una salida que el servidor guardó después del corte no cierra la entrada en la instantánea.
-        Salir(antes, A(Dia, 11), registradoEnUtc: A(Dia, 13));
-        // Una entrada sincronizada tarde, ocurrida antes del corte pero guardada después, no aparece.
-        Entrar(_contratoA, _luis, A(Dia, 9), "Luis Gil", registradoEnUtc: A(Dia, 12, 1));
-        var justo = Entrar(_contratoB, _luis, A(Dia, 10), "Luis Gil", registradoEnUtc: corte);
+        var entradas = Enumerable.Range(0, 1_100).Select(i => Entrar(_contratoA, Guid.NewGuid(), A(Dia, 8).AddSeconds(i / 2))).ToList();
 
-        var conCorte = await Handler().Handle(new ObtenerBitacoraIngresosQuery(RegistradoHastaUtc: corte), CancellationToken.None);
-        var sinCorte = await Handler().Handle(new ObtenerBitacoraIngresosQuery(), CancellationToken.None);
+        var todo = await Handler().Handle(new ObtenerBitacoraIngresosQuery(ConRecuentos: false) { MaximoSinPaginar = 1_100 }, CancellationToken.None);
 
-        conCorte.Ingresos.Elementos.Select(i => (i.EntradaId, i.SalidaUtc)).Should().Equal(
-            (justo.Id, (DateTime?)null), (antes.Id, (DateTime?)null));
-        conCorte.Ingresos.TotalElementos.Should().Be(2);
-        conCorte.EntradasSinSalida.Should().Be(2);
-        sinCorte.Ingresos.TotalElementos.Should().Be(3);
-        sinCorte.Ingresos.Elementos.Single(i => i.EntradaId == antes.Id).SalidaUtc.Should().Be(A(Dia, 11));
+        todo.Ingresos.TotalElementos.Should().Be(1_100);
+        todo.Ingresos.Elementos.Select(i => i.EntradaId).Should().Equal(
+            entradas.OrderByDescending(e => e.OcurridoEnUtc).ThenByDescending(e => e.Id).Select(e => e.Id));
+        _contratos.InstantaneasAbiertas.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Sin_paginar_falla_si_hay_mas_filas_que_el_maximo_en_vez_de_entregar_una_parte()
+    {
+        for (var i = 0; i < 4; i++)
+            Entrar(_contratoA, Guid.NewGuid(), A(Dia, 8 + i));
+
+        var leer = () => Handler().Handle(new ObtenerBitacoraIngresosQuery { MaximoSinPaginar = 3 }, CancellationToken.None);
+
+        await leer.Should().ThrowAsync<InvalidOperationException>().WithMessage("*máximo de 3 filas*");
     }
 
     [Fact]
@@ -366,6 +373,77 @@ public class ObtenerBitacoraIngresosQueryTests
         bitacora.Ingresos.Elementos.Should().BeEmpty();
         bitacora.Ingresos.TotalElementos.Should().Be(1);
         bitacora.Ingresos.Pagina.Should().Be(int.MaxValue / 500);
+    }
+
+    [Fact]
+    public void Sin_las_dos_fechas_la_consulta_no_es_valida_salvo_la_de_las_opciones_de_los_filtros()
+    {
+        var validador = new ObtenerBitacoraIngresosQueryValidator();
+
+        validador.Validate(new ObtenerBitacoraIngresosQuery(Desde: Dia, Hasta: Dia)).IsValid.Should().BeTrue();
+        validador.Validate(new ObtenerBitacoraIngresosQuery { SoloOpciones = true }).IsValid.Should().BeTrue();
+        foreach (var sinLimite in new[]
+                 {
+                     new ObtenerBitacoraIngresosQuery(),
+                     new ObtenerBitacoraIngresosQuery(Desde: Dia),
+                     new ObtenerBitacoraIngresosQuery(Hasta: Dia),
+                     new ObtenerBitacoraIngresosQuery(Desde: DateOnly.MinValue, Hasta: Dia),
+                     new ObtenerBitacoraIngresosQuery(Desde: Dia, Hasta: DateOnly.MaxValue),
+                 })
+        {
+            validador.Validate(sinLimite).IsValid.Should().BeFalse($"{sinLimite.Desde} a {sinLimite.Hasta} no acota la lectura");
+        }
+    }
+
+    [Fact]
+    public void La_consulta_admite_366_dias_y_rechaza_uno_mas()
+    {
+        var validador = new ObtenerBitacoraIngresosQueryValidator();
+
+        validador.Validate(new ObtenerBitacoraIngresosQuery(Desde: Dia.AddDays(-365), Hasta: Dia)).IsValid.Should().BeTrue();
+        validador.Validate(new ObtenerBitacoraIngresosQuery(Desde: Dia.AddDays(-366), Hasta: Dia))
+            .Errors.Should().ContainSingle().Which.ErrorMessage.Should().Be("El rango no puede abarcar más de 366 días.");
+        validador.Validate(new ObtenerBitacoraIngresosQuery(Desde: Dia.AddDays(-366), Hasta: Dia) { SoloOpciones = true }).IsValid.Should().BeTrue();
+    }
+
+    /// <summary>
+    /// Con el registro de <c>AddApplication</c>: MediatR, el validador y el behavior que lo ejecuta. Los demás behaviors piden
+    /// Infrastructure y no entran.
+    /// </summary>
+    [Fact]
+    public async Task Por_MediatR_una_consulta_sin_las_dos_fechas_se_rechaza_antes_de_llegar_al_handler()
+    {
+        IServiceCollection servicios = new ServiceCollection();
+        foreach (var registro in new ServiceCollection().AddApplication().Where(d =>
+                     d.ServiceType != typeof(IPipelineBehavior<,>) || d.ImplementationType == typeof(ValidationBehavior<,>)))
+            servicios.Add(registro);
+        var handler = new HandlerQueAnota();
+        servicios.RemoveAll<IRequestHandler<ObtenerBitacoraIngresosQuery, BitacoraIngresosDto>>();
+        servicios.AddSingleton<IRequestHandler<ObtenerBitacoraIngresosQuery, BitacoraIngresosDto>>(handler);
+        servicios.AddLogging();
+        await using var proveedor = servicios.BuildServiceProvider();
+        await using var ambito = proveedor.CreateAsyncScope();
+        var mediador = ambito.ServiceProvider.GetRequiredService<IMediator>();
+
+        var sinFechas = () => mediador.Send(new ObtenerBitacoraIngresosQuery());
+
+        (await sinFechas.Should().ThrowAsync<FluentValidation.ValidationException>())
+            .Which.Errors.Should().ContainSingle().Which.ErrorMessage.Should().Be("Indica las fechas Desde y Hasta.");
+        handler.Recibidas.Should().BeEmpty();
+        var acotada = new ObtenerBitacoraIngresosQuery(Desde: Dia, Hasta: Dia);
+        await mediador.Send(acotada);
+        handler.Recibidas.Should().Equal(acotada);
+    }
+
+    private sealed class HandlerQueAnota : IRequestHandler<ObtenerBitacoraIngresosQuery, BitacoraIngresosDto>
+    {
+        public List<ObtenerBitacoraIngresosQuery> Recibidas { get; } = [];
+
+        public Task<BitacoraIngresosDto> Handle(ObtenerBitacoraIngresosQuery request, CancellationToken cancellationToken)
+        {
+            Recibidas.Add(request);
+            return Task.FromResult(new BitacoraIngresosDto(new ResultadoPaginado<IngresoBitacoraDto>([], 0, 1, 25), 0));
+        }
     }
 
     private ObtenerBitacoraIngresosQueryHandler Handler(AlcanceDatosServiceFalso? alcance = null) =>
@@ -409,6 +487,7 @@ public class ObtenerBitacoraIngresosQueryTests
         public List<RegistroAcceso> Lista { get; } = [];
         public IQueryable<RegistroAcceso> RegistrosAcceso => new TestAsyncQueryable<RegistroAcceso>(Lista.AsQueryable());
         public IQueryable<Guid> EntradasConCredencialEmitida(Guid centroId) => throw new NotSupportedException();
+        public IQueryable<DocumentoDeCredencial> DocumentosDeCredencial(IReadOnlyCollection<Guid> credencialIds) => throw new NotSupportedException();
     }
 
     private sealed class AutorizacionInboundSoloCon(CapacidadInbound concedida) : IAutorizacionInbound

@@ -253,6 +253,33 @@ public class LecturasDeConversacionEnUnaInstantaneaTests
         BuzonPersonal
     }
 
+    [Theory]
+    [InlineData(TipoEventoConversacion.AdjuntosSinGuardar, "Faltan archivos de un correo recibido: no se han podido guardar aquí.")]
+    [InlineData(TipoEventoConversacion.CorreoSinCompletar, "Un correo recibido no se ha terminado de procesar: pueden faltar participantes y propuestas.")]
+    public async Task El_detalle_avisa_de_lo_que_le_falta_a_un_correo(TipoEventoConversacion tipo, string esperado)
+    {
+        // Dos archivos del mismo correo: un aviso guardado por cada uno y una sola línea en el detalle.
+        for (var aviso = 0; aviso < (tipo == TipoEventoConversacion.AdjuntosSinGuardar ? 2 : 1); aviso++)
+            _comunicaciones.ListaEventosConversacion.Add(new EventoConversacion(
+                _conversacion.Id, tipo, _comunicaciones.ListaMensajes.Single().Id, DateTime.UtcNow));
+
+        var detalle = await DetalleAsync(
+            new LecturaConVisibilidad(_comunicaciones, new InvalidadorAlcanceInerte(), [], _sesion, _sesion, MemoriasDePrueba.Crear()));
+
+        detalle!.Eventos.Select(e => e.Descripcion).Should().Equal(esperado);
+    }
+
+    private Task<ConversacionDetalleDto?> DetalleAsync(LecturaConVisibilidad pieza) =>
+        new ObtenerConversacionPorIdQueryHandler(
+                new CentrosQueryContextFalso(), _comunicaciones, new TrabajadoresQueryContextFalso(),
+                new TiposDocumentoQueryContextFalso(), new SinVisitas(),
+                ApplicationServiceCollectionExtensions.CrearLectorDocumentosLegibles(
+                    new DocumentosQueryContextFalso(), new ProyectosQueryContextFalso(), _alcance),
+                new EmpresasQueryContextFalso(), new ReclamacionesQueryContextFalso(), _alcance, new SanitizadorIdentidad(),
+                // Sin Cliente empresarial el detalle no propone vinculación: el motor no se usa.
+                motorCoincidencia: null!, PoliticaNotaInternaPruebas.Con("GestorCae"), pieza)
+            .Handle(new ObtenerConversacionPorIdQuery(_conversacion.Id), CancellationToken.None);
+
     /// <summary>Los elementos sembrados que devuelve la consulta; 0 si responde como a quien no tiene acceso.</summary>
     private async Task<int> ElementosLeidosAsync(Consulta consulta)
     {
@@ -262,16 +289,7 @@ public class LecturasDeConversacionEnUnaInstantaneaTests
         switch (consulta)
         {
             case Consulta.Detalle:
-                var detalle = await new ObtenerConversacionPorIdQueryHandler(
-                        new CentrosQueryContextFalso(), _comunicaciones, new TrabajadoresQueryContextFalso(),
-                        new TiposDocumentoQueryContextFalso(), new SinVisitas(),
-                        ApplicationServiceCollectionExtensions.CrearLectorDocumentosLegibles(
-                            new DocumentosQueryContextFalso(), new ProyectosQueryContextFalso(), _alcance),
-                        new EmpresasQueryContextFalso(), new ReclamacionesQueryContextFalso(), _alcance, new SanitizadorIdentidad(),
-                        // Sin Cliente empresarial el detalle no propone vinculación: el motor no se usa.
-                        motorCoincidencia: null!, PoliticaNotaInternaPruebas.Con("GestorCae"), pieza)
-                    .Handle(new ObtenerConversacionPorIdQuery(id), CancellationToken.None);
-                return detalle?.Mensajes.Count ?? 0;
+                return (await DetalleAsync(pieza))?.Mensajes.Count ?? 0;
             case Consulta.NotasInternas:
                 return (await new ObtenerNotasInternasConversacionQueryHandler(
                         _comunicaciones, _alcance, gestorCae, _sesion, pieza)
@@ -328,6 +346,8 @@ public class LecturasDeConversacionEnUnaInstantaneaTests
         }
 
         public Task<AlertaCriticaConversacion?> ObtenerPendientePorConversacionAsync(Guid conversacionId, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+        public Task<IReadOnlyList<string>> ObtenerCuerposResueltosAsync(Guid conversacionId, Guid mensajeActualId, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
         public Task<AlertaCriticaConversacion?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken) => throw new NotSupportedException();
         public void Agregar(AlertaCriticaConversacion otra) => throw new NotSupportedException();

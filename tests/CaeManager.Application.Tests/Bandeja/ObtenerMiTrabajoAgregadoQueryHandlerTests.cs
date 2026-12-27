@@ -1,3 +1,5 @@
+using CaeManager.Application.Centros;
+using CaeManager.Domain.Centros;
 using CaeManager.Application.Alertas.Queries.ObtenerAlertas;
 using CaeManager.Application.Bandeja.Queries.ObtenerBandejaAgrupada;
 using CaeManager.Application.Bandeja.Queries.ObtenerBandejaGestor;
@@ -92,7 +94,6 @@ public class ObtenerMiTrabajoAgregadoQueryHandlerTests
     [Theory]
     [InlineData(TipoItemBandeja.Faltante, true)]
     [InlineData(TipoItemBandeja.Vencido, true)]
-    [InlineData(TipoItemBandeja.PlataformaVencida, true)]
     [InlineData(TipoItemBandeja.SugerenciaVisitaUrgente, true)]
     [InlineData(TipoItemBandeja.Urgente, false)]
     [InlineData(TipoItemBandeja.VisitaUrgente, false)]
@@ -199,7 +200,26 @@ public class ObtenerMiTrabajoAgregadoQueryHandlerTests
         item.Fecha.Should().Be(Hoy.AddDays(-1));
         item.ProveedorNombre.Should().Be("Dokify");
         item.ClienteNombre.Should().Be("Cliente Norte S.A.");
-        ObtenerMiTrabajoAgregadoQueryHandler.EsBloqueo(item).Should().BeTrue();
+    }
+
+    /// <summary>Decisión del 2026-12-25: la vencida de un tipo que su Centro ya no exige no es bloqueo; la que sí cuenta, lo es.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Una_vencida_en_plataforma_es_bloqueo_solo_si_su_Centro_la_cuenta(bool elCentroLaCuenta)
+    {
+        var item = ObtenerMiTrabajoAgregadoQueryHandler.MapearVencidasEnPlataforma([AceptadaVencida()], [], Hoy).Single();
+        var causas = elCentroLaCuenta
+            ? new[] { new CausaEstadoCentro("x", EstadoDocumento.Vencido, true, AmbitoCausa.Trabajador, item.DocumentoId, item.TipoDocumentoId, Hoy) }
+            : [];
+        var estados = new Dictionary<Guid, ResultadoEstadoCentro>
+        {
+            [item.CentroId!.Value] = new(EstadoCentro.Vigente, causas),
+        };
+
+        var marcado = ObtenerBandejaAgrupadaQueryHandler.MarcarRechazosQueBloquean([item], estados).Single();
+
+        ObtenerMiTrabajoAgregadoQueryHandler.EsBloqueo(marcado).Should().Be(elCentroLaCuenta);
     }
 
     /// <summary>

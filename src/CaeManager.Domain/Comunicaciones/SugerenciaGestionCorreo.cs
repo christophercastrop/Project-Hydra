@@ -50,7 +50,7 @@ public class SugerenciaGestionCorreo : EntidadConTenant
         Confianza = confianza;
 
         var normalizado = resumen.Trim();
-        Resumen = normalizado.Length > LongitudMaximaResumen ? normalizado[..LongitudMaximaResumen] : normalizado;
+        Resumen = TextoGuardable.De(normalizado.Length > LongitudMaximaResumen ? normalizado[..LongitudMaximaResumen] : normalizado);
     }
 
     public DetalleSugerenciaGestionCorreo AgregarDetalle(

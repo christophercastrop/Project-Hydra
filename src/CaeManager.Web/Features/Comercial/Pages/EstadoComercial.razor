@@ -14,6 +14,7 @@
    la ruta y el comando la rechace no es una vulnerabilidad. *@
 @using CaeManager.Domain.Tenants
 @inject Microsoft.Extensions.Localization.IStringLocalizer<CaeManager.Web.Recursos.TextosComunes> Textos
+@inject Microsoft.Extensions.Localization.IStringLocalizer<CaeManager.Web.Features.Comercial.Recursos.TextosEstadoComercial> Comercial
 
 <LimiteDeErrores Pagina="this">
 @if (!IntegradaEnConfiguracion)
@@ -111,6 +112,10 @@
                                            OnClick="() => PedirConfirmacionActualizar(tenant)">
                                         Actualizar desde Stripe
                                     </Boton>
+                                    <Boton Tamano="TamanoBoton.Pequeno" Variante="VarianteBoton.Secundario"
+                                           OnClick="() => AbrirVincular(tenant)">
+                                        @Comercial["CambiarSuscripcion"]
+                                    </Boton>
                                 }
                                 <Boton Tamano="TamanoBoton.Pequeno" Variante="VarianteBoton.Secundario"
                                        OnClick="() => PedirConfirmacionAcceso(tenant)">
@@ -137,23 +142,41 @@
 </div>
 
 <ModalFormulario HayCambios="() => HayCambiosSinGuardar" Visible="FormularioVincularVisible" VisibleChanged="CerrarFormularioVincular"
-                 Titulo="Vincular suscripción de Stripe" Guardando="_vinculando" MensajeError="@_errorVincular"
+                 Titulo="@(CambiaSuscripcion ? Comercial["TituloCambio"].Value : "Vincular suscripción de Stripe")"
+                 Guardando="_vinculando" MensajeError="@_errorVincular"
                  MotivoGuardarDeshabilitado="@(string.IsNullOrWhiteSpace(_stripeSubscriptionId) ? Textos["ModalSuscripcionObligatoria"].Value : null)"
-                 TextoCancelar="Cancelar" TextoGuardar="Vincular" OnGuardar="PedirConfirmacionVincular">
+                 TextoCancelar="@(CambiaSuscripcion ? Comercial["Cancelar"].Value : "Cancelar")"
+                 TextoGuardar="@(CambiaSuscripcion ? Comercial["RevisarCambio"].Value : "Vincular")"
+                 OnGuardar="PedirConfirmacionVincular">
         @if (_tenantAVincular is not null)
         {
             <div class="estado-comercial-formulario">
-                <p class="texto-descriptivo">
-                    Organización: <strong>@_tenantAVincular.Nombre</strong>. Pega el identificador de la suscripción creada
-                    en Stripe. Quién la paga en Stripe y su estado inicial se leen de la propia suscripción, no de lo
-                    que escribas aquí.
-                </p>
+                @if (_tenantAVincular.StripeSubscriptionId is { } actual)
+                {
+                    <p class="texto-descriptivo">@Comercial["SuscripcionActual", _tenantAVincular.Nombre, actual]</p>
+                }
+                else
+                {
+                    <p class="texto-descriptivo">
+                        Organización: <strong>@_tenantAVincular.Nombre</strong>. Pega el identificador de la suscripción creada
+                        en Stripe. Quién la paga en Stripe y su estado inicial se leen de la propia suscripción, no de lo
+                        que escribas aquí.
+                    </p>
+                }
 
                 <div>
-                    <CampoTexto Etiqueta="Id de suscripción de Stripe" Valor="@_stripeSubscriptionId"
+                    <CampoTexto Etiqueta="@(CambiaSuscripcion ? Comercial["IdNuevaSuscripcion"].Value : "Id de suscripción de Stripe")"
+                                Valor="@_stripeSubscriptionId"
                                 ValorChanged="CambiarIdSuscripcion" Placeholder="sub_…"
                                 autocomplete="off" spellcheck="false" />
-                    <p class="estado-comercial-pista">Empieza por sub_ y se puede copiar del panel de Stripe.</p>
+                    @if (CambiaSuscripcion)
+                    {
+                        <p class="estado-comercial-pista">@Comercial["PistaNuevaSuscripcion"]</p>
+                    }
+                    else
+                    {
+                        <p class="estado-comercial-pista">Empieza por sub_ y se puede copiar del panel de Stripe.</p>
+                    }
                 </div>
 
             </div>
@@ -161,9 +184,10 @@
 </ModalFormulario>
 
 <DialogoConfirmacion Visible="ConfirmacionVincularVisible" VisibleChanged="CerrarConfirmacionVincular"
-                     Titulo="¿Vincular esta suscripción?"
+                     Titulo="@(CambiaSuscripcion ? Comercial["TituloConfirmarCambio"].Value : "¿Vincular esta suscripción?")"
                      Mensaje="@MensajeConfirmacionVincular"
-                     TextoBotonConfirmar="Vincular suscripción"
+                     TextoBotonConfirmar="@(CambiaSuscripcion ? Comercial["CambiarSuscripcion"].Value : "Vincular suscripción")"
+                     TextoBotonDescartar="@Comercial["Cancelar"]"
                      EnProgreso="_vinculando"
                      OnConfirmar="VincularAsync" />
 

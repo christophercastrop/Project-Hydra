@@ -40,5 +40,18 @@ public enum TipoEventoConversacion
     AdjuntoReabierto = 7,
 
     /// <summary>ReferenciaId identifica el AdjuntoMensaje dividido; cada Documento resultante deja su propio DocumentoActualizado.</summary>
-    AdjuntoDividido = 8
+    AdjuntoDividido = 8,
+
+    /// <summary>
+    /// <c>ReferenciaId</c> identifica el Mensaje recibido al que le falta un archivo que traía. Hay uno por archivo. Se
+    /// retiran según se guardan, sin que queden menos que archivos del correo sin constar; el detalle de la conversación los enseña
+    /// como uno solo.
+    /// </summary>
+    AdjuntosSinGuardar = 9,
+
+    /// <summary>
+    /// <c>ReferenciaId</c> identifica el Mensaje recibido que no se terminó de procesar: pueden faltar sus participantes o las
+    /// propuestas que salen de él. Se retira si un reintento lo completa.
+    /// </summary>
+    CorreoSinCompletar = 10
 }

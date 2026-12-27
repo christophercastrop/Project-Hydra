@@ -98,8 +98,8 @@ namespace CaeManager.Application.Usuarios.Commands.CambiarActivacionUsuario;
 /// principal de la cuenta desactivada no pasa a un destino elegido, en la misma transacción pasa a
 /// su Coordinador CAE (<see cref="RelevoDePrincipalDeCartera"/>). Sin Coordinador CAE a quien
 /// relevar se escala al único Coordinador CAE, Dirección CAE o Administrador del Operador CAE
-/// (<see cref="EscaladoDePrincipalDeCartera"/>, punto 4); si no hay uno solo, la operación queda sin
-/// principal. Una cuenta que no es Gestor CAE (por ejemplo un Coordinador CAE principal) conserva su
+/// (<see cref="EscaladoDePrincipalDeCartera"/>, punto 4); si no hay uno solo, o quien la recibiría
+/// solo tiene ahí un acceso con fecha de fin, la operación queda sin principal. Una cuenta que no es Gestor CAE (por ejemplo un Coordinador CAE principal) conserva su
 /// cartera y solo pierde la marca. Reactivar la cuenta no le devuelve la marca.
 /// </para>
 ///

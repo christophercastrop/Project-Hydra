@@ -6,6 +6,8 @@ using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerColaValidaci
 using CaeManager.Application.Tests.Integraciones;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
+using CaeManager.Domain.Inbound.Requisitos;
+using CaeManager.Domain.Trabajadores;
 using FluentAssertions;
 using FluentValidation;
 using MediatR;
@@ -158,22 +160,66 @@ public partial class EvidenciasInboundTests
         _veredictos.Lista.Should().ContainSingle().Which.HuellaOriginalSha256.Should().Be(huella);
     }
 
-    [Fact]
-    public async Task Sin_haber_pedido_el_archivo_el_veredicto_lleva_la_huella_del_original()
+    [Theory]
+    [InlineData(null)]
+    [InlineData(CausaRechazoEvidenciaInbound.Ilegible)]
+    [InlineData(CausaRechazoEvidenciaInbound.Incompleto)]
+    public async Task Sin_el_archivo_entregado_no_hay_veredicto(CausaRechazoEvidenciaInbound? causa)
     {
-        (await RegistrarVeredicto().Handle(ComandoVeredicto() with { HuellaVista = null }, CancellationToken.None)).EsExitoso.Should().BeTrue();
+        var comando = ComandoVeredicto(causa is { } motivo ? new RechazoInicialEvidenciaInbound(motivo, "Revisa la segunda página.") : null);
 
-        _veredictos.Lista.Should().ContainSingle().Which.HuellaOriginalSha256.Should().Be(HuellaDelContenido);
+        (await RegistrarVeredicto().Handle(comando with { HuellaVista = null }, CancellationToken.None))
+            .Error.Should().Be(VeredictoInboundErrores.ArchivoNoExaminado);
+
+        _veredictos.Lista.Should().BeEmpty();
+        _originales.Aperturas.Should().BeEmpty("no se abre el original para acabar negando la decisión");
     }
 
-    [Fact]
-    public async Task El_registro_firme_de_un_documento_ordinario_tambien_compara_la_huella_que_recibe()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task El_registro_firme_de_un_documento_ordinario_tambien_compara_la_huella_que_recibe(bool rechazo)
     {
-        var resultado = await Registrar().Handle(Comando() with { HuellaVista = new string('0', 64) }, CancellationToken.None);
+        var comando = rechazo ? ComandoRechazo() : Comando();
 
-        resultado.Error.Should().Be(EvidenciaInboundErrores.OriginalNoExaminado);
+        var resultado = await Registrar().Handle(comando with { HuellaVista = new string('0', 64) }, CancellationToken.None);
+
+        resultado.Error.Should().Be(VeredictoInboundErrores.ArchivoNoExaminado);
         _repositorio.Agregadas.Should().BeEmpty();
         _almacen.Guardados.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task El_registro_firme_de_un_documento_ordinario_exige_la_huella_del_archivo_entregado(bool rechazo)
+    {
+        var comando = rechazo ? ComandoRechazo() : Comando();
+
+        var resultado = await Registrar().Handle(comando with { HuellaVista = null }, CancellationToken.None);
+
+        resultado.Error.Should().Be(VeredictoInboundErrores.ArchivoNoExaminado);
+        _originales.Aperturas.Should().BeEmpty("no se abre el original para acabar negando el registro");
+        _repositorio.Agregadas.Should().BeEmpty();
+        _almacen.Guardados.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task La_materializacion_no_trae_huella_propia_y_vale_la_de_su_veredicto(bool cambiado)
+    {
+        var veredicto = VeredictoEnVentana(Ahora.AddSeconds(-11));
+        if (cambiado)
+            _originales.Archivos[(_tenantContratista, _referenciaOriginal)] = "%PDF-1.7 segunda entrega"u8.ToArray();
+
+        var resultado = await Registrar(usuario: Gestor(), reloj: new RelojFijo(Ahora))
+            .Handle(Comando() with { VeredictoId = veredicto.Id, HuellaVista = null }, CancellationToken.None);
+
+        resultado.EsExitoso.Should().Be(!cambiado);
+        if (cambiado)
+            resultado.Error.Should().Be(VeredictoInboundErrores.OriginalCambiado);
+        _repositorio.Agregadas.Should().HaveCount(cambiado ? 0 : 1);
     }
 
     [Fact]
@@ -356,6 +402,66 @@ public partial class EvidenciasInboundTests
         _orden.Count(o => o == "SaveChanges").Should().Be(1, "evidencia y transición van en un solo guardado");
     }
 
+    // La evidencia lleva la hora en que se materializa: sin esta comprobación, lo validado cuando se pedía uno general contaría como
+    // aceptado después de pedir el específico (CA-16).
+    [Fact]
+    public async Task Lo_validado_antes_de_pedir_un_documento_especifico_no_se_materializa_y_vuelve_a_la_cola()
+    {
+        Incluye(AmbitoDocumentoRequisito.EspecificoCentro, alta: Ahora.AddSeconds(-5));
+        var veredicto = VeredictoEnVentana(Ahora.AddSeconds(-11));
+
+        var resultado = await Materializar(Ahora).Handle(new MaterializarVeredictosInboundCommand(), CancellationToken.None);
+
+        resultado.Valor.Should().Be(0);
+        _repositorio.Agregadas.Should().BeEmpty();
+        _almacen.Guardados.Should().BeEmpty("se comprueba antes de copiar el archivo");
+        veredicto.Estado.Should().Be(EstadoVeredictoInbound.Descartado, "el par queda libre para decidirlo con lo que se pide ahora");
+    }
+
+    [Theory]
+    [InlineData(AmbitoDocumentoRequisito.EspecificoCentro, -12, false, "ya se pedía al validar")]
+    [InlineData(AmbitoDocumentoRequisito.GeneralTec, -5, false, "lo general no tiene corte")]
+    [InlineData(AmbitoDocumentoRequisito.EspecificoCentro, -5, true, "un rechazo no acredita nada")]
+    public async Task Lo_demas_se_materializa_igual(AmbitoDocumentoRequisito ambito, int segundosDelAlta, bool rechazado, string porque)
+    {
+        Incluye(ambito, alta: Ahora.AddSeconds(segundosDelAlta));
+        var veredicto = VeredictoEnVentana(Ahora.AddSeconds(-11), rechazo: rechazado
+            ? new RechazoInicialEvidenciaInbound(CausaRechazoEvidenciaInbound.DatosErroneos, "El DNI no coincide") : null);
+
+        await Materializar(Ahora).Handle(new MaterializarVeredictosInboundCommand(), CancellationToken.None);
+
+        veredicto.Estado.Should().Be(EstadoVeredictoInbound.Materializado, porque);
+        _repositorio.Agregadas.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task Si_el_documento_especifico_se_pide_mientras_se_materializa_tampoco_se_registra()
+    {
+        var veredicto = VeredictoEnVentana(Ahora.AddSeconds(-11));
+        // Después de la primera comprobación y de copiar el archivo, antes de guardar.
+        _veredictos.AlBloquear = _ =>
+        {
+            if (_ajustes.Count == 0)
+                Incluye(AmbitoDocumentoRequisito.EspecificoCentro, alta: Ahora);
+        };
+
+        await Materializar(Ahora).Handle(new MaterializarVeredictosInboundCommand(), CancellationToken.None);
+
+        _ajustes.Should().ContainSingle("control: se llegó a bloquear el veredicto");
+        _repositorio.Agregadas.Should().BeEmpty();
+        veredicto.Estado.Should().Be(EstadoVeredictoInbound.Descartado);
+    }
+
+    private void Incluye(AmbitoDocumentoRequisito ambito, DateTimeOffset alta)
+    {
+        var dia = DiaDeNegocio.De(alta.UtcDateTime);
+        var ajuste = AjusteRequisitoContrato.Incluir(_contrato.Id, _tipoFormacion,
+            new AtributosInclusionRequisito(ModoVigenciaRequisito.SinVencimiento, null, null, true, TiposContratacion.Todos, false, null, ambito),
+            "Lo pide la dirección de la obra", _gestor, dia, null, dia);
+        typeof(AjusteRequisitoContrato).GetProperty(nameof(AjusteRequisitoContrato.CreadoEnUtc))!.SetValue(ajuste, alta.UtcDateTime);
+        _ajustes.Add(ajuste);
+    }
+
     [Theory]
     [InlineData(CausaRechazoEvidenciaInbound.DatosErroneos, "El DNI no coincide")]
     [InlineData(CausaRechazoEvidenciaInbound.Incompleto, "Falta una página. La segunda.")]
@@ -490,6 +596,38 @@ public partial class EvidenciasInboundTests
 
         await Materializar(Ahora).Handle(new MaterializarVeredictosInboundCommand(pedido.Id), CancellationToken.None);
         (await Estado(pedido.Id)).Should().Be(EstadoVeredictoInbound.Materializado);
+    }
+
+    [Fact]
+    public async Task Solo_el_pedido_no_toca_los_demas_vencidos_de_quien_llama()
+    {
+        VeredictoEnVentana(Ahora.AddSeconds(-60));
+        var pedido = VeredictoEnVentana(Ahora.AddSeconds(-11));
+        var espia = new RegistroEspia();
+
+        await Materializar(Ahora, registrar: espia).Handle(new(pedido.Id) { SoloElPedido = true }, CancellationToken.None);
+        espia.Veredictos.Should().Equal(pedido.Id);
+
+        espia.Veredictos.Clear();
+        await Materializar(Ahora, registrar: espia).Handle(new() { SoloElPedido = true }, CancellationToken.None);
+        espia.Veredictos.Should().BeEmpty("sin pedido no hay ninguno que aplicar");
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task Solo_el_pedido_exige_que_sea_un_validar_de_quien_llama(bool esRechazo, bool esDeOtro)
+    {
+        var pedido = VeredictoEnVentana(Ahora.AddSeconds(-11), usuario: esDeOtro ? Guid.NewGuid() : null,
+            rechazo: esRechazo ? new RechazoInicialEvidenciaInbound(CausaRechazoEvidenciaInbound.Ilegible, "No se lee.") : null);
+        var espia = new RegistroEspia();
+
+        (await Materializar(Ahora, registrar: espia).Handle(new(pedido.Id) { SoloElPedido = true }, CancellationToken.None))
+            .Valor.Should().Be(0);
+        espia.Veredictos.Should().BeEmpty();
+
+        await Materializar(Ahora, registrar: espia).Handle(new(pedido.Id), CancellationToken.None);
+        espia.Veredictos.Should().Equal([pedido.Id], "control: al leer la cola sí se aplica");
     }
 
     [Fact]

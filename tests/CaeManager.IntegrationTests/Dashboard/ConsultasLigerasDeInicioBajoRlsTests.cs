@@ -1,5 +1,7 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Dashboard.Queries;
+using CaeManager.Domain.Asignaciones;
+using CaeManager.Domain.Centros;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
@@ -39,7 +41,7 @@ public class ConsultasLigerasDeInicioBajoRlsTests : IAsyncLifetime
     private readonly string _cadenaConexion = BaseDatosPostgresDePruebas.CadenaConexionUnica();
     private CaeManagerDbContext _propietario = null!;
     private CaeManagerDbContext _runtime = null!;
-    private Guid _zoe, _alvaro, _trabajadorB;
+    private Guid _tenant, _zoe, _alvaro, _trabajadorB;
 
     public async Task InitializeAsync()
     {
@@ -55,6 +57,7 @@ public class ConsultasLigerasDeInicioBajoRlsTests : IAsyncLifetime
         Tenant tenant = new("Tenant beneficiario medido"), otro = new("Otro Tenant beneficiario");
         _propietario.Tenants.AddRange(tenant, otro);
         await _propietario.SaveChangesAsync();
+        _tenant = tenant.Id;
         await SembrarTenantMedidoAsync(tenant.Id);
         await SembrarOtroTenantAsync(otro.Id);
 
@@ -113,13 +116,29 @@ public class ConsultasLigerasDeInicioBajoRlsTests : IAsyncLifetime
         (await ProximoAsync(new AlcanceDatosServiceFalso(trabajadorIds: []))).Should().BeNull();
     }
 
+    [Fact]
+    public async Task El_proximo_vencimiento_usa_la_fecha_de_un_Centro_visible_que_lo_adelanta()
+    {
+        using var _ = RelojDePrueba.FijarEn(Ahora);
+        await SembrarCentroQuePideRenovarAZoeCadaTresMesesAsync();
+
+        var proximo = await ProximoAsync(CarteraConIdsDelOtroTenant());
+
+        proximo!.FechaVencimiento.Should().Be(new DateOnly(2026, 4, 10), "la emisión más tres meses llega antes que el 20 de abril");
+        proximo.TrabajadorNombre.Should().Be("Zoe Pérez");
+        proximo.Adelanto!.Centros.Should().ContainSingle().Which.CentroNombre.Should().Be("Planta Norte");
+        (await ProximoAsync(new AlcanceDatosServiceFalso(trabajadorIds: [_zoe, _alvaro], centroIds: []))).Should().Be(
+            new ProximoVencimientoDto("Zoe Pérez", "Formación de prueba", new DateOnly(2026, 4, 20), 20),
+            "una lista de Centros vacía es ninguno: vuelve la fecha propia");
+    }
+
     private AlcanceDatosServiceFalso CarteraConIdsDelOtroTenant() => new(trabajadorIds: [_zoe, _alvaro, _trabajadorB]);
 
     private Task<PulsoEquipoDto> PulsoAsync(IAlcanceDatosService alcance) =>
         new ObtenerPulsoEquipoQueryHandler(_runtime, alcance).Handle(new ObtenerPulsoEquipoQuery(), CancellationToken.None);
 
     private Task<ProximoVencimientoDto?> ProximoAsync(IAlcanceDatosService alcance) =>
-        new ObtenerProximoVencimientoQueryHandler(_runtime, _runtime, _runtime, alcance)
+        new ObtenerProximoVencimientoQueryHandler(_runtime, _runtime, _runtime, _runtime, _runtime, alcance)
             .Handle(new ObtenerProximoVencimientoQuery(), CancellationToken.None);
 
     private async Task SembrarTenantMedidoAsync(Guid tenant)
@@ -143,6 +162,22 @@ public class ConsultasLigerasDeInicioBajoRlsTests : IAsyncLifetime
         Aprobar(deFuera, Utc(2026, 3, 17, 10, 0, 0), Utc(2026, 3, 17, 11, 0, 0), Utc(2026, 3, 17, 12, 0, 0));
         await _propietario.SaveChangesAsync();
         (_zoe, _alvaro) = (zoe.Id, alvaro.Id);
+    }
+
+    private async Task SembrarCentroQuePideRenovarAZoeCadaTresMesesAsync()
+    {
+        using var ambito = AmbitoTenantExplicito.Establecer(_tenant);
+        var contratista = await _propietario.Empresas.Select(e => e.Id).SingleAsync();
+        var tipo = await _propietario.TiposDocumento.Select(t => t.Id).SingleAsync();
+        var clienteEmpresarial = new Empresa("Refrielectric S.A.", "A82009812");
+        _propietario.Empresas.Add(clienteEmpresarial);
+        await _propietario.SaveChangesAsync();
+        var centro = new Centro(clienteEmpresarial.Id, contratista, "Planta Norte");
+        _propietario.Centros.Add(centro);
+        await _propietario.SaveChangesAsync();
+        _propietario.Asignaciones.Add(new Asignacion(_zoe, centro.Id, new DateOnly(2026, 1, 10)));
+        _propietario.TiposDocumentoCentros.Add(new TipoDocumentoCentro(tipo, centro.Id, periodicidadEspecialMeses: 3));
+        await _propietario.SaveChangesAsync();
     }
 
     private async Task SembrarOtroTenantAsync(Guid otroTenant)

@@ -199,7 +199,7 @@ else
                 break;
 
             case "firma":
-                <FirmaEnCampoTab EntidadId="EntidadId" />
+                <FirmaEnCampoTab EntidadId="EntidadId" OnFirmado="AlCambiarAcreditacionAsync" />
                 break;
 
             case "historial":
@@ -248,7 +248,7 @@ else
                                 DocumentoNombre="@_detalle.TipoDocumentoNombre" PropietarioNombre="@_detalle.PropietarioNombre"
                                 EsDeEmpresa="@(_detalle.Ambito == AmbitoAplicacion.Empresa)" PropietarioId="propietarioId"
                                 CentroNombre="@gestion.CentroNombre" EstadoTalveg="_acreditaciones.EstadoDocumental" FechaVencimiento="_detalle.FechaVencimiento"
-                                Acreditaciones="@([new AcreditacionResumenDto(gestion.Id, gestion.PlataformaNombre, gestion.Estado)])"
+                                Acreditaciones="@([new AcreditacionResumenDto(gestion.Id, gestion.PlataformaNombre, gestion.Estado, Version: gestion.Version)])"
                                 OnGuardado="AlCambiarAcreditacionAsync" />
 }
 @* «Subir versión corregida» abre el drawer del Documento, como en el listado. Se monta al pedirlo: no todos los hosts del panel
@@ -399,13 +399,13 @@ else
                 _abrirVersionPendiente = true;
                 break;
             case AccionAcreditacion.MarcarSubido:
-                if (_modalesAcreditacion is not null) await _modalesAcreditacion.MarcarSubidoAsync(acreditacion.Id);
+                if (_modalesAcreditacion is not null) await _modalesAcreditacion.MarcarSubidoAsync(acreditacion.Id, acreditacion.Version);
                 break;
             case AccionAcreditacion.MarcarValidado:
-                _modalesAcreditacion?.AbrirValidado(acreditacion.Id);
+                _modalesAcreditacion?.AbrirValidado(acreditacion.Id, acreditacion.Version);
                 break;
             case AccionAcreditacion.MarcarRechazado:
-                _modalesAcreditacion?.AbrirRechazo(acreditacion.Id, acreditacion.PlataformaNombre, _detalle.TipoDocumentoNombre, _detalle.PropietarioNombre);
+                _modalesAcreditacion?.AbrirRechazo(acreditacion.Id, acreditacion.Version, acreditacion.PlataformaNombre, _detalle.TipoDocumentoNombre, _detalle.PropietarioNombre);
                 break;
             case AccionAcreditacion.AnotarVigencia:
                 _anotarVigencia?.Abrir([acreditacion.Id], acreditacion.PlataformaNombre);
@@ -424,7 +424,7 @@ else
         await _drawerGestion.AbrirEditarAsync(EntidadId);
     }
 
-    /// <summary>Tras marcar, anotar o gestionar una acreditación: la sección se relee y el listado de detrás repinta la fila.</summary>
+    /// <summary>Tras marcar, anotar o gestionar una acreditación, o firmar en campo: la sección se relee y el listado de detrás repinta la fila.</summary>
     private async Task AlCambiarAcreditacionAsync()
     {
         var id = EntidadId;
@@ -465,6 +465,8 @@ else
     private bool _cargando = true, _cargandoValidacion = true, _errorValidacion, _error, _editandoInformacion, _guardandoInformacion;
     private string _fechaEmisionEditada = string.Empty, _fechaVencimientoEditada = string.Empty, _comentariosEditados = string.Empty;
     private bool _noCaducaEditado;
+    /// <summary>Lo que el formulario enseñó al abrirse, para decir en el comando si alguien lo cambió.</summary>
+    private (string Fecha, bool NoCaduca) _vencimientoAlAbrir;
 
     /// <summary>El vencimiento tiene un texto que no es una fecha entera: Guardar no envía «sin vencimiento» por error.</summary>
     private bool _vencimientoNoValido;
@@ -599,6 +601,7 @@ else
         // Editar solo fechas o comentarios no puede perder la confirmación
         // de «no caduca»: se precarga y viaja de vuelta en el comando.
         _noCaducaEditado = !automatico && _detalle.EstadoVigencia == EstadoVigenciaDocumento.NoCaduca;
+        _vencimientoAlAbrir = (_fechaVencimientoEditada, _noCaducaEditado);
         _comentariosEditados = _detalle.Comentarios ?? string.Empty;
         _mensajeErrorInformacion = null;
         _vencimientoNoValido = false;
@@ -633,7 +636,8 @@ else
                 return;
             }
             var resultado = await Mediator.Send(new RenovarDocumentoCommand(detalle.Id, fechaEmision, fechaVencimiento, null, string.IsNullOrWhiteSpace(_comentariosEditados) ? null : _comentariosEditados, detalle.Version,
-                NoCaduca: _noCaducaEditado, VencimientoRevisado: true));
+                NoCaduca: _noCaducaEditado, VencimientoRevisado: true,
+                VencimientoSinTocar: _vencimientoAlAbrir == (_fechaVencimientoEditada, _noCaducaEditado)));
             if (resultado.EsFallido)
             {
                 if (generacion == _generacion) _mensajeErrorInformacion = resultado.Error.Mensaje;

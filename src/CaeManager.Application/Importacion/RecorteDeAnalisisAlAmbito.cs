@@ -100,6 +100,8 @@ public sealed class RecorteDeAnalisisAlAmbito(
         o.Hoja == MotivosDeOmision.HojaDocumentos
         && !e.Dnis.Contains(DniDe(o))
         && (o.Motivo.StartsWith(MotivosDeOmision.TipoDocumentoNoExiste, StringComparison.Ordinal)
+            || o.Motivo == MotivosDeOmision.TipoDocumentoArchivado
+            || o.Motivo == MotivosDeOmision.TipoDocumentoDeOtroAmbito
             || o.Motivo.StartsWith(MotivosDeOmision.PrefijoFechaEmisionFutura, StringComparison.Ordinal)
             || o.Motivo.StartsWith(MotivosDeOmision.FilaDuplicadaEnElArchivo, StringComparison.Ordinal));
 
@@ -166,6 +168,7 @@ public sealed class RecorteDeAnalisisAlAmbito(
                 .Where(a => dniPorId.ContainsKey(a.TrabajadorId) && centroPorId.ContainsKey(a.CentroId))
                 .Select(a => (dniPorId[a.TrabajadorId], centroPorId[a.CentroId]))],
             new HashSet<string>(
-                centrosConCliente.Select(c => ExistentesEnAmbito.ClaveCentro(c.RazonSocialClienteEmpresarial, c.NombreCentro)), comparador));
+                centrosConCliente.Select(c => ExistentesEnAmbito.ClaveCentro(c.RazonSocialClienteEmpresarial, c.NombreCentro)), comparador),
+            [.. clientesEnAmbito.Select(x => x.Id)]);
     }
 }

@@ -96,6 +96,9 @@ public record ObtenerDocumentosQuery(
     int? VenceEnDias = null, bool PendienteDeRevisionIa = false)
     : IRequest<ResultadoPaginado<DocumentoListaDto>>
 {
+    /// <summary>En la ficha de una entidad, la búsqueda se aplica al nombre del tipo de documento.</summary>
+    public bool BuscarSoloPorTipo { get; init; }
+
     /// <summary>Tope de <see cref="VenceEnDias"/>: ya no es «próximo a vencer», y evita desbordar la fecha.</summary>
     public const int MaximoVenceEnDias = 3650;
 
@@ -112,7 +115,7 @@ public record ObtenerDocumentosQuery(
     /// Valor de <see cref="OrdenarPor"/> para el orden de inicio del listado: lo que más urge primero (la clave de
     /// <c>EstadoDocumentalFiltro.ClaveOrden</c>) y, dentro de cada estado, por vencimiento. No es una columna:
     /// lo pide el listado mientras el usuario no elige orden. Sin <see cref="OrdenarPor"/> el orden sigue siendo
-    /// el de siempre (emisión más reciente primero), que es el que conocen la API y las fichas.
+    /// el de siempre (emisión más reciente primero), que es el que conoce la API.
     /// </summary>
     public const string OrdenPorSeveridad = "Severidad";
 }
@@ -123,7 +126,7 @@ public record ObtenerDocumentosQuery(
 /// pastilla. Solo lo carga la lectura por Centro (<c>SituacionDocumentosEnCentrosService</c>), y solo si sigue
 /// describiendo el estado actual: si otra vía cambió el estado después, la anotación ya no es de este estado y va null.
 /// </param>
-public record AcreditacionResumenDto(Guid Id, string NombrePlataforma, EstadoAcreditacion Estado, AnotacionEstadoPlataformaDto? Anotacion = null);
+public record AcreditacionResumenDto(Guid Id, string NombrePlataforma, EstadoAcreditacion Estado, AnotacionEstadoPlataformaDto? Anotacion = null, Guid Version = default);
 
 /// <summary>Un cambio de estado anotado a mano en Centro 360; <see cref="CambioId"/> es lo que «Deshacer» identifica.</summary>
 public record AnotacionEstadoPlataformaDto(Guid CambioId, DateOnly Fecha, string? Motivo, string? Nota, string? UsuarioNombre);
@@ -186,7 +189,7 @@ public record GrupoDeFilaDocumentalDto(string Clave, AcreditacionEnGrupoDto? Acr
 /// </param>
 /// <param name="UrlAccesoOculta">Hay una dirección anotada que no se devuelve porque puede llevar credenciales, con el mismo corte.</param>
 public record AcreditacionEnGrupoDto(Guid Id, EstadoAcreditacion Estado, EstadoVigenciaEnPlataforma EstadoVigencia,
-    string ClienteEmpresarialNombre, string? UltimoMotivoRechazo, string? UrlAccesoCanal = null, bool UrlAccesoOculta = false)
+    string ClienteEmpresarialNombre, string? UltimoMotivoRechazo, string? UrlAccesoCanal = null, bool UrlAccesoOculta = false, Guid Version = default)
 {
     /// <summary>La misma regla que «Sin vigencia» en la pestaña Plataformas CAE: aceptada sin vigencia confirmada.</summary>
     public bool SinVigencia => Estado == EstadoAcreditacion.Aceptada && EstadoVigencia == EstadoVigenciaEnPlataforma.SinConfirmar;
@@ -232,7 +235,7 @@ public class ObtenerDocumentosQueryHandler(IConfiguracionQueryContext configurac
         // PostgreSQL lo evaluaba una vez por Documento del Tenant.
         var consulta = await ConstruirUniversoAsync(
             string.IsNullOrWhiteSpace(request.Busqueda) ? null : request.Busqueda,
-            cancellationToken);
+            request.BuscarSoloPorTipo, cancellationToken);
 
         if (request.ExcluirCategoriaEspecialSalud)
         {
@@ -551,7 +554,7 @@ public class ObtenerDocumentosQueryHandler(IConfiguracionQueryContext configurac
     public async Task<ResultadoPaginado<EntidadAsociadaDocumentoDto>> Handle(
         ObtenerEntidadesAsociadasDeDocumentosQuery request, CancellationToken cancellationToken)
     {
-        var consulta = await ConstruirUniversoAsync(null, cancellationToken);
+        var consulta = await ConstruirUniversoAsync(null, buscarSoloPorTipo: false, cancellationToken);
         if (request.Ambito is { } ambito)
             consulta = consulta.Where(x => x.Ambito == ambito);
         if (!string.IsNullOrWhiteSpace(request.Busqueda))
@@ -579,7 +582,8 @@ public class ObtenerDocumentosQueryHandler(IConfiguracionQueryContext configurac
     // Documento del Tenant (9,3 s con 500.000). Mismo resultado: la rama sigue uniendo con su titular y su Tipo, así
     // que «su titular está entre los que casan» es lo mismo que «el nombre unido casa». El alcance de cada rama
     // (cartera, RLS) no cambia: el filtro de texto solo estrecha. Las subconsultas viajan en la misma sentencia.
-    private async Task<IQueryable<FilaDocumental>> ConstruirUniversoAsync(string? busqueda, CancellationToken cancellationToken)
+    private async Task<IQueryable<FilaDocumental>> ConstruirUniversoAsync(
+        string? busqueda, bool buscarSoloPorTipo, CancellationToken cancellationToken)
     {
         var trabajadorIdsVisibles = await alcanceDatos.ObtenerTrabajadorIdsVisiblesAsync(cancellationToken);
         var clienteIdsVisibles = await alcanceDatos.ObtenerClienteIdsVisiblesAsync(cancellationToken);
@@ -712,7 +716,9 @@ public class ObtenerDocumentosQueryHandler(IConfiguracionQueryContext configurac
             // PropietarioId y TipoDocumentoId son columnas del propio Documento en las cinco ramas, así que el filtro
             // baja a la lectura de Documentos, antes de unir con el titular y el Tipo.
             IQueryable<FilaDocumental> CasanConElTexto(IQueryable<FilaDocumental> rama, IQueryable<Guid> titularesQueCasan) =>
-                rama.Where(x => titularesQueCasan.Contains(x.PropietarioId!.Value) || tiposQueCasan.Contains(x.TipoDocumentoId));
+                buscarSoloPorTipo
+                    ? rama.Where(x => tiposQueCasan.Contains(x.TipoDocumentoId))
+                    : rama.Where(x => titularesQueCasan.Contains(x.PropietarioId!.Value) || tiposQueCasan.Contains(x.TipoDocumentoId));
 
             deTrabajador = CasanConElTexto(deTrabajador, trabajadoresQueCasan);
             deCliente = CasanConElTexto(deCliente, empresasQueCasan);
@@ -744,6 +750,7 @@ public class ObtenerDocumentosQueryHandler(IConfiguracionQueryContext configurac
             select new VinculoDocumental
             {
                 AcreditacionId = acreditacion.Id,
+                Version = acreditacion.Version,
                 DocumentoId = acreditacion.DocumentoId,
                 Estado = acreditacion.Estado,
                 EstadoVigencia = acreditacion.EstadoVigencia,
@@ -953,7 +960,7 @@ public class ObtenerDocumentosQueryHandler(IConfiguracionQueryContext configurac
                     v.AcreditacionId, v.Estado, v.EstadoVigencia, clientesEmpresariales.GetValueOrDefault(v.ClienteId, "—"),
                     motivos.GetValueOrDefault(v.AcreditacionId),
                     Gestiona(v.CentroId) ? CredencialesEnUrl.Visible(v.UrlAcceso) : null,
-                    Gestiona(v.CentroId) && CredencialesEnUrl.Contiene(v.UrlAcceso)))
+                    Gestiona(v.CentroId) && CredencialesEnUrl.Contiene(v.UrlAcceso), v.Version))
             }));
         }
         return filas;
@@ -962,6 +969,7 @@ public class ObtenerDocumentosQueryHandler(IConfiguracionQueryContext configurac
     private sealed class VinculoDocumental
     {
         public Guid AcreditacionId { get; init; }
+        public Guid Version { get; init; }
         public Guid DocumentoId { get; init; }
         public EstadoAcreditacion Estado { get; init; }
         public EstadoVigenciaEnPlataforma EstadoVigencia { get; init; }
@@ -1069,11 +1077,12 @@ public class ObtenerDocumentosQueryHandler(IConfiguracionQueryContext configurac
                 acreditacion.DocumentoId,
                 acreditacion.Id,
                 acreditacion.Estado,
+                acreditacion.Version,
                 NombrePlataforma = proveedor == null ? "Plataforma" : proveedor.Nombre
             }).ToListAsync(cancellationToken);
 
         return crudas.GroupBy(c => c.DocumentoId).ToDictionary(
             g => g.Key,
-            g => g.Select(c => new AcreditacionResumenDto(c.Id, c.NombrePlataforma, c.Estado)).ToList());
+            g => g.Select(c => new AcreditacionResumenDto(c.Id, c.NombrePlataforma, c.Estado, Version: c.Version)).ToList());
     }
 }

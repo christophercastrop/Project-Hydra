@@ -351,6 +351,17 @@ public class AsignacionResponsabilidadTests
     }
 
     [Fact]
+    public void Una_cartera_con_fecha_de_fin_no_puede_ser_la_principal()
+    {
+        var cartera = AsignacionCartera.Externa(
+            OperacionExterna(), Guid.NewGuid(), "GestorCae", AmbitoAsignacion.Universal, Ahora.AddDays(-1), Ahora.AddDays(5), Ahora);
+
+        cartera.Invoking(c => c.DesignarPrincipal()).Should().Throw<InvalidOperationException>()
+            .WithMessage("*fecha de fin*");
+        cartera.EsPrincipal.Should().BeFalse();
+    }
+
+    [Fact]
     public void Cerrar_la_cartera_principal_apaga_la_marca()
     {
         var cartera = CarteraExterna("GestorCae");

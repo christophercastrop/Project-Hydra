@@ -144,6 +144,10 @@ public class ProcesadorAnalisisDocumentoHostedServiceCadenciaMedicionTests : IAs
             TimeSpan umbral, CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<TrabajoAnalisisDocumento>>([]);
 
+        public Task<IReadOnlyList<TrabajoAnalisisDocumento>> ObtenerPorDocumentosAsync(
+            IReadOnlyCollection<Guid> documentoIds, TipoAnalisisDocumento tipo, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
         public Task<int> ContarActivosAsync(CancellationToken cancellationToken = default)
         {
             Interlocked.Increment(ref _llamadasContarActivos);

@@ -154,11 +154,11 @@ public enum TipoItemBandeja
 /// significa «no se sabe», nunca «Subcontrata».
 /// </param>
 /// <param name="RechazoBloqueaCentro">
-/// Solo PlataformaRechazada: true si el cálculo de estado del Centro de
+/// Solo PlataformaRechazada y PlataformaVencida: true si el cálculo de estado del Centro de
 /// Trabajo (<c>ICalculoEstadoCentroService</c>, D-7 del piloto Outbound)
-/// cuenta este documento como causa bloqueante de ESE Centro — la rechazada
+/// cuenta este documento como causa bloqueante de ESE Centro — la acreditación
 /// es aplicable a él (su canal, Trabajador aún asignado, tipo que le aplica).
-/// Una rechazada no aplicable sigue siendo trabajo en la cola, pero no cierra
+/// Una no aplicable sigue siendo trabajo en la cola, pero no cierra
 /// ningún Centro, y se queda en false. Lo rellena
 /// <c>ObtenerBandejaAgrupadaQueryHandler.MarcarRechazosQueBloqueanAsync</c>,
 /// al que llaman la cola agrupada que leen /bandeja e Inicio y Mi trabajo
@@ -308,12 +308,13 @@ public class ObtenerBandejaGestorQueryHandler(
                 .Select(d => (proveedor, cliente, d))))
             .ToList();
         items.AddRange(requisitos.Select(rq => new ItemBandejaDto(
-            Id: IdDeFilaDeCola.Requisito(rq.CentroId, rq.TrabajadorId, rq.TipoDocumentoId),
+            Id: IdDeFilaDeCola.Requisito(rq.CentroId, rq.TrabajadorId, rq.EmpresaId, rq.TipoDocumentoId),
             Tipo: TipoItemBandeja.RequisitoPendiente,
             // Un requisito de Empresa bloquea al Trabajador por un documento que NO es suyo: el título lo dice
             // (R2), para que nadie le pida al Trabajador lo que tiene que aportar su Empresa.
             Titulo: rq.Ambito == AmbitoAplicacion.Empresa
-                ? $"{rq.TipoDocumentoNombre} (Empresa {rq.EmpresaNombre ?? "sin nombre"}) — {rq.TrabajadorNombre}"
+                ? $"{rq.TipoDocumentoNombre} (Empresa {rq.EmpresaNombre ?? "sin nombre"})"
+                  + (rq.TrabajadorNombre is null ? string.Empty : $" — {rq.TrabajadorNombre}")
                 : $"{rq.TipoDocumentoNombre} — {rq.TrabajadorNombre}",
             Subtitulo: rq.CentroNombre,
             Fecha: null,

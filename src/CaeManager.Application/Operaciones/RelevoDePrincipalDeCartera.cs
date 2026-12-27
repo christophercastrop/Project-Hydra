@@ -18,6 +18,12 @@ namespace CaeManager.Application.Operaciones;
 /// de la operación entera no pasa por aquí: cierra todas las carteras, y reactivar la delegación
 /// no repone ninguna ni devuelve la marca (decisión de Chris del 2026-11-14, opción A en la PR #2223).
 /// </para>
+///
+/// <para>
+/// Si quien recibiría la marca solo tiene en esa operación un acceso con fecha de fin, no se le marca ni se le
+/// alarga (decisión de Chris del 2026-12-25) y tampoco se escala a otro perfil: la operación queda sin principal
+/// y en la alerta.
+/// </para>
 /// </summary>
 public static class RelevoDePrincipalDeCartera
 {

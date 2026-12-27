@@ -185,4 +185,18 @@ public class TrabajoAnalisisDocumentoRepository(CaeManagerDbContext dbContext) :
         dbContext.TrabajosAnalisisDocumento
             .Where(t => t.Estado == EstadoTrabajoAnalisisDocumento.Pendiente || t.Estado == EstadoTrabajoAnalisisDocumento.Procesando)
             .CountAsync(cancellationToken);
+
+    public async Task<IReadOnlyList<TrabajoAnalisisDocumento>> ObtenerPorDocumentosAsync(
+        IReadOnlyCollection<Guid> documentoIds, TipoAnalisisDocumento tipo, CancellationToken cancellationToken = default)
+    {
+        // EF devolvería las instancias ya rastreadas tal como se leyeron: se sueltan para volver a leerlas.
+        foreach (var rastreado in dbContext.ChangeTracker.Entries<TrabajoAnalisisDocumento>()
+                     .Where(e => e.State == EntityState.Unchanged && documentoIds.Contains(e.Entity.DocumentoId)).ToList())
+            rastreado.State = EntityState.Detached;
+
+        return await dbContext.TrabajosAnalisisDocumento
+            .Where(t => t.Tipo == tipo && documentoIds.Contains(t.DocumentoId))
+            .OrderByDescending(t => t.CreadoEnUtc)
+            .ToListAsync(cancellationToken);
+    }
 }

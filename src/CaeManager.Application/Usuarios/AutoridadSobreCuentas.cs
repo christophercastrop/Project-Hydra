@@ -87,6 +87,18 @@ public static class AutoridadSobreCuentas
     public static readonly Error CuentaInexistente = Error.Crear(
         "Usuarios.CuentaInexistente", "Esta cuenta ya no existe. Recargamos la lista.");
 
+    /// <summary>
+    /// Lo devuelve el puerto cuando la cuenta no tiene un bloqueo temporal vigente: ya venció, ya lo
+    /// levantó otra persona, o la cuenta está desactivada (y eso se resuelve reactivándola).
+    /// </summary>
+    public static readonly Error SinBloqueoTemporal = Error.Crear(
+        "Usuarios.SinBloqueoTemporal", "Esta cuenta ya no está bloqueada temporalmente. Recargamos la lista.");
+
+    /// <summary>Otra escritura cambió la cuenta entre la lectura y el desbloqueo: gana la otra.</summary>
+    public static readonly Error CuentaCambioMientrasDesbloqueabas = Error.Crear(
+        "Usuarios.CuentaCambioMientrasDesbloqueabas",
+        "Esta cuenta cambió mientras tanto y no se ha desbloqueado. Recargamos la lista.");
+
     public static readonly Error SoloUnAdministradorConcedeAdministrador = Error.Crear(
         "Usuarios.SoloUnAdministradorConcedeAdministrador",
         "Solo un Administrador de la organización puede conceder el rol Administrador.");

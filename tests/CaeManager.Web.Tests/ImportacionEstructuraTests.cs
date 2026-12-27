@@ -201,7 +201,7 @@ public partial class ImportacionEstructuraTests : BunitContext
         [new ClienteEmpresarialMaestraDto(2, "Distribuciones Ficticias, S.A.", "A58818501", false, "B12345674", null, false)],
         [new CentroMaestraDto(2, "Planta Norte", "A58818501", "B12345674", "PN-01", "Calle Ficticia 1, 28000 Ciudad", null, null, false, false)],
         [new TrabajadorMaestraDto(2, "Nombre", "Apellido Ficticio", "12345678Z", "B12345674", "Apellido Ficticio Nombre", "Oficial 1ª",
-            new DateOnly(1985, 6, 15), null, null, null, false)],
+            new DateOnly(1985, 6, 15), null, null, null, CaeManager.Domain.Trabajadores.TipoContratacion.CuentaAjena, false)],
         [], [], []);
 
     private static PlanImportacionMaestraDto PlanConErrores() => PlanBase() with

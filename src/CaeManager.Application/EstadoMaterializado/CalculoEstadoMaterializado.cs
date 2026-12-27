@@ -93,8 +93,12 @@ public sealed record CalculoEstadoMaterializado(
     /// periodicidad de un Centro solo adelanta el vencimiento efectivo de un documento
     /// (<see cref="Domain.Documentos.ReglaBloqueoDeAcceso.VencimientoEfectivo"/>); una fila de la 2 pudo guardar una fecha posterior.
     /// También desde la 3, el documento vencido de una Empresa con Trabajadores asignados en el Centro es causa de su estado.
+    /// La 4 es la del 2026-12-25: la vigencia vencida en la Plataforma CAE solo es causa del estado del Centro si el Centro
+    /// exige hoy ese tipo; una fila de la 3 pudo guardar un Centro Bloqueado por uno que ya no exige.
+    /// La 5 es la del 2026-12-26: el estado del Centro, el de sus pares y su porcentaje usan la fecha que vale en ese Centro
+    /// (<see cref="Documentos.VencimientoEnCentro"/>); una fila de la 4 los guardó con la fecha propia del documento.
     /// </summary>
-    public const int VersionDeLaRegla = 3;
+    public const int VersionDeLaRegla = 5;
 }
 
 /// <summary>Una fila de <see cref="EstadoRequisito"/>.</summary>

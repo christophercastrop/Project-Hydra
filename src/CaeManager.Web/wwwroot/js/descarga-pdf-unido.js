@@ -3,11 +3,24 @@
 // Solo presentación: ningún dato de negocio se guarda aquí.
 
 export async function descargarPdf(nombre, referencia) {
-    await descargarFichero(nombre || 'unido.pdf', referencia, 'application/pdf');
+    guardar(nombre || 'unido.pdf', await referencia.arrayBuffer(), 'application/pdf');
 }
 
-export async function descargarFichero(nombre, referencia, tipo) {
+// La descarga en dos pasos: el fichero se lee aquí y se entrega en una segunda llamada, que solo hace el circuito si su vista
+// sigue vigente, y que no entrega nada si la sección que la pidió ya no está en el documento.
+export function prepararPdf(referencia) {
+    return prepararFichero(referencia, 'application/pdf');
+}
+
+export async function prepararFichero(referencia, tipo) {
     const buffer = await referencia.arrayBuffer();
+    const descargar = (nombre, seccion) => {
+        if (seccion?.isConnected) guardar(nombre, buffer, tipo);
+    };
+    return { descargar, descargarPdf: descargar };
+}
+
+function guardar(nombre, buffer, tipo) {
     const blob = new Blob([buffer], { type: tipo });
     const url = URL.createObjectURL(blob);
     const enlace = document.createElement('a');

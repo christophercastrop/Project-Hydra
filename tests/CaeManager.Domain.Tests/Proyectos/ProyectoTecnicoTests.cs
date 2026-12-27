@@ -89,6 +89,31 @@ public class ProyectoTecnicoTests
         proyectoTecnico.MotivoBaja.Should().Be(esperado);
     }
 
+    [Theory]
+    [InlineData("2026-09-01", "2026-09-01")]
+    [InlineData("2026-07-01", "2026-08-01")]
+    public void DarDeBajaPorCierre_usa_la_fecha_de_cierre_o_el_alta_si_entro_despues(string cierre, string esperada)
+    {
+        var proyectoTecnico = new ProyectoTecnico(ProyectoIdValido, TrabajadorIdValido, new DateOnly(2026, 8, 1));
+
+        proyectoTecnico.DarDeBajaPorCierre(DateOnly.Parse(cierre), MotivoBajaProyectoTecnico.CierreDelProyecto);
+
+        proyectoTecnico.FechaBaja.Should().Be(DateOnly.Parse(esperada));
+        proyectoTecnico.MotivoBaja.Should().Be(MotivoBajaProyectoTecnico.CierreDelProyecto);
+    }
+
+    [Fact]
+    public void DarDeBajaPorCierre_no_reescribe_una_baja_anterior()
+    {
+        var proyectoTecnico = new ProyectoTecnico(ProyectoIdValido, TrabajadorIdValido, new DateOnly(2026, 8, 1));
+        proyectoTecnico.DarDeBaja(new DateOnly(2026, 8, 10));
+
+        proyectoTecnico.DarDeBajaPorCierre(new DateOnly(2026, 9, 1), MotivoBajaProyectoTecnico.CierreDelProyecto);
+
+        proyectoTecnico.FechaBaja.Should().Be(new DateOnly(2026, 8, 10));
+        proyectoTecnico.MotivoBaja.Should().Be(MotivoBajaProyectoTecnico.Desasignado);
+    }
+
     [Fact]
     public void DarDeBaja_rechaza_un_motivo_desconocido()
     {

@@ -34,6 +34,7 @@ public class DocumentosPorValidarVistaRapidaTests : BunitContext
         Services.AddScoped<IServicioValidacionInbound>(_ => _servicio);
         Services.AddScoped<ColaEnCursoValidacion>();
         Services.AddScoped<FilasPorValidarEnPantalla>();
+        Services.AddScoped<IPersonaEnCentroPorValidar, PersonaEnCentroFalsa>();
         Services.AddScoped<ContextWorkspaceService>();
         Services.AddSingleton<ITenantActual>(_seleccion);
         Services.AddSingleton<TimeProvider>(new RelojConPlazos());
@@ -633,8 +634,8 @@ public class DocumentosPorValidarVistaRapidaTests : BunitContext
         public Task<RespuestaValidacion<DocumentoAValidar>> ObtenerDocumentoAsync(Guid id, CancellationToken cancellationToken = default) =>
             Ajena("documento", Task.FromResult(RespuestaValidacion<DocumentoAValidar>.NoDisponible));
         public Task<string?> ObtenerHuellaDescargadaAsync(Guid id) => Ajena("huella", Task.FromResult<string?>(null));
-        public Task<ArchivoEntregado> ObtenerArchivoEntregadoAsync(Guid id) => Ajena("archivo", Task.FromResult(default(ArchivoEntregado)));
-        public Task AnotarDescargaPedidaAsync(Guid id) => Ajena("descarga", Task.CompletedTask);
+        public Task<string?> ObtenerHuellaPedidaAsync(Guid id) => Ajena("huella", Task.FromResult<string?>(null));
+        public Task<string?> ObtenerHuellaEntregadaAsync(Guid id) => Ajena("huella", Task.FromResult<string?>(null));
         public IDisposable AlCambiarDescarga(Action aviso) => new CancellationTokenSource();
         public Task<RespuestaValidacion<VeredictoRegistrado>> ValidarAsync(SolicitudValidar solicitud, CancellationToken cancellationToken = default) =>
             Ajena("validar", Task.FromResult(RespuestaValidacion<VeredictoRegistrado>.NoDisponible));

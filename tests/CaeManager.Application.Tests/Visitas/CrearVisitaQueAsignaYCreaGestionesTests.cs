@@ -662,9 +662,6 @@ public class CrearVisitaQueAsignaYCreaGestionesTests
             IReadOnlyList<Guid> centroIds, CancellationToken cancellationToken = default) =>
             Task.FromResult(SobreCentro ? centroIds : (IReadOnlyList<Guid>)[]);
 
-        public Task<bool> PuedeModificarAsignacionesDelTrabajadorAsync(Guid trabajadorId, CancellationToken cancellationToken = default) =>
-            Task.FromResult(SobreTrabajador);
-
         public Task<IReadOnlyList<Guid>> FiltrarTrabajadoresConAutoridadAsync(
             IReadOnlyList<Guid> trabajadorIds, CancellationToken cancellationToken = default) =>
             Task.FromResult(SobreTrabajador ? trabajadorIds : (IReadOnlyList<Guid>)[]);
@@ -687,8 +684,11 @@ public class CrearVisitaQueAsignaYCreaGestionesTests
             return fallar ? throw new InvalidOperationException(RegistroM9Visitas.Correo) : Task.CompletedTask;
         }
 
-        public Task<PaqueteDocumentalZip?> ConstruirAsync(Guid visitaId, CancellationToken cancellationToken = default) =>
+        public Task<PaqueteDocumentalZip?> ConstruirAsync(Guid visitaId, bool conIndiceDeNoIncluidos = false, CancellationToken cancellationToken = default) =>
             Task.FromResult<PaqueteDocumentalZip?>(null);
+
+        public Task<IReadOnlyList<DocumentoFueraDelPaquete>> VencidosQueNoViajanAsync(Guid visitaId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<DocumentoFueraDelPaquete>>([]);
     }
 
     private sealed class PublicadorQueFalla : IPublisher

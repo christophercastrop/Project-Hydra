@@ -6,6 +6,7 @@ using CaeManager.Domain.Common;
 using CaeManager.Domain.Operaciones;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace CaeManager.Application.Usuarios.Commands.CrearUsuario;
 
@@ -55,6 +56,13 @@ namespace CaeManager.Application.Usuarios.Commands.CrearUsuario;
 /// cartera sí la deshace, porque una cartera de alguien que no es Gestor CAE no
 /// tiene sentido.
 /// </para>
+///
+/// <para>
+/// <b>Enlace de activación</b>: su token se emite después de confirmar la transacción. Si esa
+/// emisión falla, la cuenta ya existe: el alta tiene éxito con <see cref="UsuarioCreado.TokenActivacion"/>
+/// a <c>null</c>, y la pantalla lo dice y remite a «Generar enlace nuevo». Devolver un fallo haría
+/// repetir un alta que ya está hecha.
+/// </para>
 /// </summary>
 [AreaDelEncargo("Usuarios")]
 public record CrearUsuarioCommand(
@@ -66,7 +74,7 @@ public record CrearUsuarioCommand(
     bool PermisoConsultarAccesoDocumentosSensibles,
     IReadOnlyCollection<Guid>? TenantsCartera = null) : ICommand<UsuarioCreado>;
 
-public record UsuarioCreado(Guid UsuarioId, string TokenActivacion, Error? FalloAlAsignarRol);
+public record UsuarioCreado(Guid UsuarioId, string? TokenActivacion, Error? FalloAlAsignarRol);
 
 public class CrearUsuarioCommandHandler(
     IGestionCuentasUsuario cuentas,
@@ -76,7 +84,8 @@ public class CrearUsuarioCommandHandler(
     ITransaccionDeComando transaccion,
     IAsignacionAutomaticaDePrincipal asignacionAutomatica,
     IOutboundCerradoTenantTec outboundCerrado,
-    IEncargoDeAdministracionActual? encargoActual = null)
+    IEncargoDeAdministracionActual? encargoActual = null,
+    ILogger<CrearUsuarioCommandHandler>? logger = null)
     : IRequestHandler<CrearUsuarioCommand, Result<UsuarioCreado>>
 {
     public static readonly Error CarteraSoloParaGestorCae = Error.Crear(
@@ -200,11 +209,29 @@ public class CrearUsuarioCommandHandler(
         if (escrita.EsFallido)
             return Result.Fallo<UsuarioCreado>(escrita.Error);
 
-        var token = await cuentas.GenerarTokenActivacionAsync(usuarioId, cancellationToken);
-        if (token.EsFallido)
-            return Result.Fallo<UsuarioCreado>(token.Error);
+        return Result.Exito(new UsuarioCreado(usuarioId, await EmitirTokenAsync(usuarioId, cancellationToken), falloRol));
+    }
 
-        return Result.Exito(new UsuarioCreado(usuarioId, token.Valor, falloRol));
+    /// <summary>
+    /// El token del enlace de activación, o <c>null</c> si no se pudo emitir. La cuenta ya está
+    /// confirmada: un fallo aquí no convierte el alta en fallida. La cancelación de quien llama sí se propaga.
+    /// </summary>
+    private async Task<string?> EmitirTokenAsync(Guid usuarioId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var token = await cuentas.GenerarTokenActivacionAsync(usuarioId, cancellationToken);
+            if (token.EsExitoso) return token.Valor;
+
+            logger?.LogWarning("Cuenta {UsuarioId} creada sin enlace de activación ({Codigo}).", usuarioId, token.Error.Codigo);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // Solo el tipo: el mensaje de un error de Identity o de datos puede citar el correo.
+            logger?.LogWarning("Cuenta {UsuarioId} creada sin enlace de activación ({TipoExcepcion}).", usuarioId, ex.GetType().Name);
+        }
+
+        return null;
     }
 
     /// <summary>

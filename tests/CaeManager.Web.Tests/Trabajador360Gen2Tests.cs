@@ -2547,7 +2547,7 @@ public partial class Trabajador360Gen2Tests : BunitContext
     }
 
     /// <summary>
-    /// Alinea la ficha con el envío (EnviarReclamacion rechaza lo que no tiene FechaVencimiento): un
+    /// Alinea la ficha con el envío (la renovación exige una fecha propia o un plazo de Centro): un
     /// «Sin confirmar» sin fecha no se ofrece para reclamar y, si es lo único pendiente, se explica por qué.
     /// </summary>
     [Fact]
@@ -2596,6 +2596,29 @@ public partial class Trabajador360Gen2Tests : BunitContext
 
         mediador.Enviadas.OfType<EnviarReclamacionCommand>().Should().ContainSingle()
             .Which.DocumentoIds.Should().Equal([vencido.DocumentoId!.Value]);
+    }
+
+    [Fact]
+    public async Task Gestionar_reclama_el_documento_vigente_solo_al_Cliente_empresarial_de_cuyo_Centro_procede_el_plazo()
+    {
+        var id = Guid.NewGuid();
+        var mediador = ConTrabajadorDeSubcontrata(id);
+        var hoy = DiaDeNegocio.Hoy();
+        var documento = new DocumentoRequeridoDto(Guid.NewGuid(), Guid.NewGuid(), "Formación", EstadoDocumento.Vigente, hoy.AddYears(1));
+        var norte = Centro("Centro Norte", "Empresa Norte", EstadoDocumento.Vigente, documento with { AdelantoReclamable = hoy });
+        mediador.Centros[id] = [Centro("Centro Sur", "Empresa Sur", EstadoDocumento.Vigente, documento), norte];
+        var cut = Renderizar(id);
+
+        await cut.Find(".menu-acciones-disparador").ClickAsync(new MouseEventArgs());
+        await cut.FindAll("[role=menuitem]").Single(i => i.TextContent.Trim() == "Gestionar").ClickAsync(new MouseEventArgs());
+        cut.Find(".reclamacion-destinatarios").TextContent.Should()
+            .Contain("Formación").And.Contain($"{hoy:dd/MM/yyyy}").And.Contain("Centro Norte", "se confirma el plazo que se enseña");
+        await BotonDelPie(cut, "Reclamar").ClickAsync(new MouseEventArgs());
+
+        var envio = mediador.Enviadas.OfType<EnviarReclamacionCommand>().Should().ContainSingle().Which;
+        envio.ClienteId.Should().Be(norte.ClienteId);
+        envio.DocumentoIds.Should().Equal(documento.DocumentoId!.Value);
+        envio.PlazosConfirmados.Should().Equal(new CaeManager.Application.Documentos.PlazoReclamado(documento.DocumentoId.Value, hoy, norte.CentroId));
     }
 
     [Fact]

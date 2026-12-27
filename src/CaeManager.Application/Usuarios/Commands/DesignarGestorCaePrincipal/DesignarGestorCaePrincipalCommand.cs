@@ -32,7 +32,10 @@ namespace CaeManager.Application.Usuarios.Commands.DesignarGestorCaePrincipal;
 /// <para>
 /// <b>Destino</b>: una cuenta activa del propio Operador CAE con cartera vigente, del Tenant
 /// entero y de rol Gestor CAE o Coordinador CAE bajo esa operación
-/// (<see cref="ICatalogoIncorporacionCartera.ObtenerCarterasVivasAsync"/>).
+/// (<see cref="ICatalogoIncorporacionCartera.ObtenerCarterasVivasAsync"/>), y <b>sin fecha de fin</b>
+/// (decisión de Chris del 2026-12-25): un acceso temporal no responde de un Tenant. Aquí no se le quita
+/// la fecha: se rechaza y se pide asignar antes la empresa sin fecha de fin. También si ya llevaba la
+/// marca de antes de esta regla; sustituirlo por otra persona sigue permitido.
 /// </para>
 ///
 /// <para>
@@ -82,6 +85,10 @@ public class DesignarGestorCaePrincipalCommandHandler(
 
     public static readonly Error DestinoDesactivado = Error.Crear(
         "Principal.DestinoDesactivado", "Esa persona tiene la cuenta desactivada: no puede ser el principal.");
+
+    public static readonly Error DestinoConFechaDeFin = Error.Crear(
+        "Principal.DestinoConFechaDeFin",
+        "El acceso de esa persona a esta empresa tiene fecha de fin, y el principal no puede tenerla. Retírale la empresa, vuelve a asignársela sin fecha de fin y desígnala después.");
 
     public static readonly Error PrincipalActualFueraDelEquipo = Error.Crear(
         "Principal.PrincipalActualFueraDelEquipo",
@@ -192,11 +199,13 @@ public class DesignarGestorCaePrincipalCommandHandler(
             if (limitadoAlEquipo && !EsDeSuEquipo(request.UsuarioId, cuentaDestino, actorId.Value))
                 return Result.Fallo<Decision>(DestinoSinCartera);
 
-            var destino = carteras.FirstOrDefault(c => c.UsuarioId == request.UsuarioId);
-            if (destino is null)
+            var delDestino = carteras.Where(c => c.UsuarioId == request.UsuarioId).ToList();
+            if (delDestino.Count == 0)
                 return Result.Fallo<Decision>(DestinoSinCartera);
             if (!cuentaDestino.Activa)
                 return Result.Fallo<Decision>(DestinoDesactivado);
+            if (delDestino.FirstOrDefault(c => c.VigenciaHasta is null) is not { } destino)
+                return Result.Fallo<Decision>(DestinoConFechaDeFin);
 
             if (limitadoAlEquipo && principalActual is { } actual && actual != request.UsuarioId)
             {

@@ -758,7 +758,7 @@ public class PaqueteDocumentalVisitaServiceTests
         var incluido = DocumentoDeTrabajador(_ana, _reconocimiento, Hoy.AddDays(-30), VigenciaDocumento.NoCaduca, "incluido");
         DocumentoDeTrabajador(_luis, _epi, Hoy.AddDays(-30), VigenciaDocumento.NoCaduca, "ausente", archivoInexistente: true);
         _centros.ListaCanalesGestionDocumental.Add(CanalGestionDocumental.PorEmail(_centro.Id, "Acceso", "acceso@example.com", null));
-        var resultado = await DescargarAsync(new AlcanceDatosServiceFalso());
+        var resultado = await DescargarAsync(new AlcanceDatosServiceFalso(tieneAccesoTotal: true));
 
         resultado.EsExitoso.Should().BeTrue();
         LeerZip(resultado.Valor.Contenido).Values.Should().BeEquivalentTo(["incluido"]);
@@ -835,6 +835,245 @@ public class PaqueteDocumentalVisitaServiceTests
     }
 
     [Fact]
+    public async Task Manda_el_plazo_del_Centro_de_la_Visita_y_no_el_de_otro_Centro()
+    {
+        var otroCentro = Guid.NewGuid();
+        _tipos.ListaTiposDocumentoCentros.AddRange([
+            new TipoDocumentoCentro(_reconocimiento.Id, _centro.Id, incluido: true, periodicidadEspecialMeses: 6, bloqueaAcceso: true, toleranciaDias: 90),
+            new TipoDocumentoCentro(_epi.Id, otroCentro, incluido: true, periodicidadEspecialMeses: 1)
+        ]);
+        DocumentoDeTrabajador(_ana, _reconocimiento, Hoy.AddDays(-240), VigenciaDocumento.VenceEl(Hoy.AddDays(125)), "vencido-en-el-centro");
+        DocumentoDeTrabajador(_luis, _reconocimiento, Hoy.AddDays(-30), VigenciaDocumento.VenceEl(Hoy.AddDays(335)), "dentro-del-plazo");
+        DocumentoDeTrabajador(_ana, _epi, Hoy.AddDays(-240), VigenciaDocumento.VenceEl(Hoy.AddDays(125)), "plazo-de-otro-centro");
+
+        await GenerarAsync();
+
+        LeerZip().Values.Should().BeEquivalentTo("dentro-del-plazo", "plazo-de-otro-centro");
+        _logger.Entradas.Should().Contain(e => e.Mensaje.Contains("solo existen copias vencidas") && e.Mensaje.Contains(_ana.Id.ToString()));
+    }
+
+    /// <summary>Decisión de Chris (2026-12-26): lo que el Centro excluye no se le envía, sea de quien sea.</summary>
+    [Fact]
+    public async Task Un_tipo_que_el_Centro_de_la_Visita_excluye_no_viaja_ni_se_senala_como_vencido()
+    {
+        var montajes = new Empresa("Montajes Demo SL");
+        _empresas.ListaEmpresas.Add(montajes);
+        _empresas.ListaRelacionesEmpresariales.Add(RelacionEmpresarial.Crear(montajes.Id, _centro.EmpresaId, DateTime.UtcNow.AddDays(-30)));
+        var elena = Trabajador.DeSubcontrata(montajes.Id, "Elena", "Mora", "00000005M");
+        _trabajadores.ListaTrabajadores.Add(elena);
+        _visitas.ListaVisitasTrabajadores.Add(new VisitaTrabajador(_visita.Id, elena.Id));
+        _tipos.ListaTiposDocumentoCentros.AddRange([
+            new TipoDocumentoCentro(_reconocimiento.Id, _centro.Id, incluido: false),
+            new TipoDocumentoCentro(_seguro.Id, _centro.Id, incluido: false),
+            new TipoDocumentoCentro(_epi.Id, Guid.NewGuid(), incluido: false)
+        ]);
+        DocumentoDeTrabajador(_ana, _reconocimiento, Hoy.AddDays(-10), VigenciaDocumento.NoCaduca, "reconocimiento-ana");
+        DocumentoDeTrabajador(_luis, _reconocimiento, Hoy.AddDays(-400), VigenciaDocumento.VenceEl(Hoy.AddDays(-35)), "reconocimiento-vencido");
+        DocumentoDeTrabajador(elena, _reconocimiento, Hoy.AddDays(-10), VigenciaDocumento.NoCaduca, "reconocimiento-elena");
+        DocumentoDeEmpresa(_seguro, Hoy.AddDays(-10), VigenciaDocumento.NoCaduca, "seguro");
+        _documentos.ListaDocumentos.Add(Documento.DeEmpresa(montajes.Id, _seguro.Id, Hoy.AddDays(-10), VigenciaDocumento.NoCaduca, Guardar("seguro-montajes")));
+        var epi = DocumentoDeTrabajador(_ana, _epi, Hoy.AddDays(-10), VigenciaDocumento.NoCaduca, "excluido-solo-en-otro-centro");
+        DocumentoDeTrabajador(_ana, _formacion, Hoy.AddDays(-10), VigenciaDocumento.NoCaduca, "sin-regla-en-el-centro");
+
+        var paquete = await ConstruirAsync();
+
+        LeerZip(paquete!.Contenido).Values.Should().BeEquivalentTo("excluido-solo-en-otro-centro", "sin-regla-en-el-centro");
+        paquete.Fuera.Vencidos.Should().BeEmpty("a ese Centro no le hace falta");
+        (await CrearServicio().VencidosQueNoViajanAsync(_visita.Id)).Should().BeEmpty();
+        _registro.Registrados.Should().HaveCount(2).And.Contain((epi.Id, TipoAccesoDocumentoSensible.Apertura));
+    }
+
+    [Fact]
+    public async Task Si_el_Centro_excluye_todo_lo_que_hay_no_se_arma_el_paquete()
+    {
+        _tipos.ListaTiposDocumentoCentros.Add(new TipoDocumentoCentro(_epi.Id, _centro.Id, incluido: false));
+        SembrarDocumento();
+
+        (await ConstruirAsync()).Should().BeNull();
+        _registro.Registrados.Should().BeEmpty();
+    }
+
+    /// <summary>Decisión de Chris (2026-12-26): un archivo dañado no impide enviar lo demás, y se dice cuál falta.</summary>
+    [Fact]
+    public async Task Lo_que_no_se_puede_abrir_se_nombra_y_el_resto_se_envia()
+    {
+        DocumentoDeTrabajador(_ana, _reconocimiento, Hoy.AddDays(-10), VigenciaDocumento.NoCaduca, "irrelevante", archivoInexistente: true);
+        DocumentoDeTrabajador(_luis, _formacion, Hoy.AddDays(-10), VigenciaDocumento.NoCaduca, "irrelevante", archivoInexistente: true);
+        DocumentoDeTrabajador(_luis, _formacion, Hoy.AddDays(-30), VigenciaDocumento.NoCaduca, "copia-de-reserva");
+        DocumentoDeTrabajador(_luis, _epi, Hoy.AddDays(-400), VigenciaDocumento.VenceEl(Hoy.AddDays(-35)), "vencido");
+
+        var paquete = await ConstruirAsync();
+        await GenerarAsync();
+
+        paquete!.Fuera.SinArchivo.Should().Equal(new DocumentoFueraDelPaquete(_reconocimiento.Nombre, "Ana Garcia"));
+        paquete.Fuera.Vencidos.Should().Equal(new DocumentoFueraDelPaquete(_epi.Nombre, "Luis Perez"));
+        LeerZip(paquete.Contenido).Values.Should().Equal("copia-de-reserva");
+        LeerZip().Values.Should().Equal("copia-de-reserva");
+        _conversacion.Mensajes.Single().CuerpoHtml.Should().Contain("su archivo no se puede abrir: Reconocimiento m&#233;dico - Ana Garcia.")
+            .And.NotContain(_formacion.Nombre, "de esa viajó la copia de reserva");
+    }
+
+    /// <summary>La descarga no pasa por ninguna pantalla que lo diga: lo dice el propio zip.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task La_descarga_directa_lleva_el_indice_de_lo_que_no_se_pudo_abrir(bool paraDescargar)
+    {
+        _centros.ListaCanalesGestionDocumental.Add(CanalGestionDocumental.PorEmail(_centro.Id, "Acceso", "acceso@example.com", null));
+        DocumentoDeTrabajador(_ana, _reconocimiento, Hoy.AddDays(-10), VigenciaDocumento.NoCaduca, "irrelevante", archivoInexistente: true);
+        SembrarDocumento();
+
+        var descarga = await DescargarAsync(new AlcanceDatosServiceFalso(tieneAccesoTotal: true), paraDescargar);
+
+        var indice = LeerZip(descarga.Valor.Contenido).SingleOrDefault(e => e.Key.StartsWith("LEEME", StringComparison.Ordinal)).Value;
+        if (paraDescargar)
+            indice.Should().Contain("- Reconocimiento médico - Ana Garcia").And.NotContain(_epi.Nombre);
+        else
+            indice.Should().BeNull("en «Enviar por correo» lo dice el compositor");
+        descarga.Valor.Fuera!.SinArchivo.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task Si_no_se_abre_ningun_archivo_la_descarga_lo_dice_y_no_que_falte_documentacion()
+    {
+        _centros.ListaCanalesGestionDocumental.Add(CanalGestionDocumental.PorEmail(_centro.Id, "Acceso", "acceso@example.com", null));
+        DocumentoDeTrabajador(_ana, _reconocimiento, Hoy.AddDays(-10), VigenciaDocumento.NoCaduca, "irrelevante", archivoInexistente: true);
+
+        var descarga = await DescargarAsync(new AlcanceDatosServiceFalso(tieneAccesoTotal: true));
+
+        descarga.Error.Should().Be(ObtenerPaqueteDocumentalVisitaQueryHandler.SinArchivos);
+        await FluentActions.Awaiting(() => GenerarAsync()).Should().ThrowAsync<PaqueteDocumentalSinArchivosException>();
+        _conversacion.Mensajes.Should().BeEmpty("un paquete sin ningún documento no se adjunta al hilo");
+        _registro.Registrados.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Dentro_del_plazo_del_Centro_se_elige_y_se_avisa_como_siempre()
+    {
+        _tipos.ListaTiposDocumentoCentros.AddRange([
+            new TipoDocumentoCentro(_formacion.Id, _centro.Id, incluido: true, periodicidadEspecialMeses: 12),
+            new TipoDocumentoCentro(_reconocimiento.Id, _centro.Id, incluido: true, periodicidadEspecialMeses: 12)
+        ]);
+        DocumentoDeTrabajador(_ana, _formacion, Hoy.AddDays(-30), VigenciaDocumento.VenceEl(Hoy.AddDays(700)), "confirmada");
+        DocumentoDeTrabajador(_ana, _formacion, Hoy.AddDays(-30), VigenciaDocumento.SinConfirmar, "sin-confirmar");
+        DocumentoDeTrabajador(_luis, _reconocimiento, Hoy.AddDays(-30), VigenciaDocumento.SinConfirmar, "unica-sin-confirmar");
+
+        await GenerarAsync();
+
+        LeerZip().Values.Should().BeEquivalentTo("confirmada", "unica-sin-confirmar");
+        _logger.Entradas.Should().ContainSingle(e =>
+            e.Mensaje.Contains("sin vigencia confirmada") && e.Mensaje.Contains(_luis.Id.ToString()));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task El_plazo_del_Centro_vence_lo_sin_confirmar_pero_no_lo_que_no_caduca(bool noCaduca)
+    {
+        _tipos.ListaTiposDocumentoCentros.Add(
+            new TipoDocumentoCentro(_formacion.Id, _centro.Id, incluido: true, periodicidadEspecialMeses: 6));
+        DocumentoDeTrabajador(_ana, _epi, Hoy.AddDays(-30), VigenciaDocumento.NoCaduca, "epi");
+        DocumentoDeTrabajador(_ana, _formacion, Hoy.AddDays(-240),
+            noCaduca ? VigenciaDocumento.NoCaduca : VigenciaDocumento.SinConfirmar, "formacion");
+
+        await GenerarAsync();
+
+        LeerZip().Values.Should().BeEquivalentTo(noCaduca ? ["epi", "formacion"] : new[] { "epi" });
+    }
+
+    [Fact]
+    public async Task El_adjunto_lleva_un_seguro_por_Empresa_del_Centro_y_por_Subcontrata_con_asistentes()
+    {
+        var montajes = new Empresa("Montajes Demo SL");
+        var obras = new Empresa("Obras Demo SL");
+        var transporte = new Empresa("Transporte Demo SL");
+        var inicio = DateTime.UtcNow.AddDays(-30);
+        _empresas.ListaEmpresas.AddRange([montajes, obras, transporte]);
+        _empresas.ListaRelacionesEmpresariales.AddRange([
+            RelacionEmpresarial.Crear(montajes.Id, _centro.EmpresaId, inicio),
+            RelacionEmpresarial.Crear(obras.Id, _centro.EmpresaId, inicio),
+            RelacionEmpresarial.Crear(transporte.Id, _centro.EmpresaId, inicio)
+        ]);
+        var elena = Trabajador.DeSubcontrata(montajes.Id, "Elena", "Mora", "00000005M");
+        var pablo = Trabajador.DeSubcontrata(montajes.Id, "Pablo", "Cano", "00000002W");
+        var rosa = Trabajador.DeSubcontrata(obras.Id, "Rosa", "Perez", "00000001R");
+        var juan = Trabajador.DeSubcontrata(transporte.Id, "Juan", "Soto", "00000003A");
+        _trabajadores.ListaTrabajadores.AddRange([elena, pablo, rosa, juan]);
+        _visitas.ListaVisitasTrabajadores.AddRange([
+            new VisitaTrabajador(_visita.Id, elena.Id),
+            new VisitaTrabajador(_visita.Id, pablo.Id),
+            new VisitaTrabajador(_visita.Id, rosa.Id)
+        ]);
+
+        Documento Seguro(Empresa empresa, int antiguedad, string contenido) =>
+            Documento.DeEmpresa(empresa.Id, _seguro.Id, Hoy.AddDays(-antiguedad), VigenciaDocumento.NoCaduca, Guardar(contenido));
+
+        var principal = Seguro(_empresa, 30, "principal");
+        var deMontajes = Seguro(montajes, 20, "montajes");
+        var deObras = Seguro(obras, 10, "obras");
+        _documentos.ListaDocumentos.AddRange([
+            principal, deMontajes, deObras, Seguro(montajes, 90, "anterior"), Seguro(transporte, 5, "transporte")
+        ]);
+
+        await GenerarAsync();
+
+        LeerZip().Should().Equal(new Dictionary<string, string>
+        {
+            ["Empresa/Seguro RC - Contratista Demo SL.pdf"] = "principal",
+            ["Empresa/Seguro RC - Montajes Demo SL.pdf"] = "montajes",
+            ["Empresa/Seguro RC - Obras Demo SL.pdf"] = "obras"
+        });
+        _registro.Registrados.Should().BeEquivalentTo(new[]
+        {
+            (principal.Id, TipoAccesoDocumentoSensible.Apertura),
+            (deMontajes.Id, TipoAccesoDocumentoSensible.Apertura),
+            (deObras.Id, TipoAccesoDocumentoSensible.Apertura)
+        });
+    }
+
+    /// <summary>Quien envía el paquete ve antes qué no lleva: también lo que solo vence para el Centro y lo de la Subcontrata.</summary>
+    [Fact]
+    public async Task Lo_que_no_viaja_por_vencido_se_senala_con_su_titular_y_sin_registrar_accesos()
+    {
+        var montajes = new Empresa("Montajes Demo SL");
+        _empresas.ListaEmpresas.Add(montajes);
+        _empresas.ListaRelacionesEmpresariales.Add(RelacionEmpresarial.Crear(montajes.Id, _centro.EmpresaId, DateTime.UtcNow.AddDays(-30)));
+        var elena = Trabajador.DeSubcontrata(montajes.Id, "Elena", "Mora", "00000005M");
+        _trabajadores.ListaTrabajadores.Add(elena);
+        _visitas.ListaVisitasTrabajadores.Add(new VisitaTrabajador(_visita.Id, elena.Id));
+        _documentos.ListaDocumentos.Add(Documento.DeEmpresa(
+            montajes.Id, _seguro.Id, Hoy.AddDays(-400), VigenciaDocumento.VenceEl(Hoy.AddDays(-35)), Guardar("seguro-vencido")));
+        _tipos.ListaTiposDocumentoCentros.Add(
+            new TipoDocumentoCentro(_reconocimiento.Id, _centro.Id, incluido: true, periodicidadEspecialMeses: 6));
+        DocumentoDeTrabajador(_ana, _reconocimiento, Hoy.AddDays(-240), VigenciaDocumento.VenceEl(Hoy.AddDays(125)), "vencido-en-el-centro");
+        DocumentoDeTrabajador(_luis, _reconocimiento, Hoy.AddDays(-30), VigenciaDocumento.VenceEl(Hoy.AddDays(335)), "dentro-del-plazo");
+
+        var fuera = await CrearServicio().VencidosQueNoViajanAsync(_visita.Id);
+
+        fuera.Should().BeEquivalentTo([
+            new DocumentoFueraDelPaquete(_reconocimiento.Nombre, "Ana Garcia"),
+            new DocumentoFueraDelPaquete(_seguro.Nombre, "Montajes Demo SL")
+        ]);
+        _registro.Registrados.Should().BeEmpty("mirar qué falta no abre ningún documento");
+    }
+
+    /// <summary>La renuncia no viaja, pero no ha vencido: no se le dice a nadie que sí.</summary>
+    [Fact]
+    public async Task Una_renuncia_no_se_senala_como_vencida()
+    {
+        var aptitud = NuevoTipo("Certificado de aptitud médica", AmbitoAplicacion.Trabajador);
+        aptitud.EstablecerDatosAdicionales(DatosAdicionalesDocumento.Renuncia);
+        _tipos.ListaTiposDocumento.Add(aptitud);
+        DocumentoDeTrabajador(_ana, aptitud, Hoy.AddDays(-30), VigenciaDocumento.NoCaduca, "renuncia")
+            .EstablecerDatosAdicionales(aptitud, horas: null, nivel: null, esRenuncia: true);
+        DocumentoDeTrabajador(_luis, _epi, Hoy.AddDays(-400), VigenciaDocumento.VenceEl(Hoy.AddDays(-35)), "epi-vencido");
+
+        var fuera = await CrearServicio().VencidosQueNoViajanAsync(_visita.Id);
+
+        fuera.Should().ContainSingle().Which.TipoDocumento.Should().Be(_epi.Nombre);
+    }
+
+    [Fact]
     public async Task La_descarga_excluye_al_Trabajador_que_sigue_vinculado_tras_cerrar_la_Relacion_Empresarial_de_su_Subcontrata()
     {
         var empresaSubcontratista = new Empresa("Montajes Demo SL");
@@ -850,6 +1089,8 @@ public class PaqueteDocumentalVisitaServiceTests
         _visitas.ListaVisitasTrabajadores.Add(vinculoElena);
         DocumentoDeTrabajador(_ana, _epi, Hoy.AddDays(-30), VigenciaDocumento.NoCaduca, "epi-ana");
         DocumentoDeTrabajador(elena, _epi, Hoy.AddDays(-30), VigenciaDocumento.NoCaduca, "epi-elena");
+        _documentos.ListaDocumentos.Add(Documento.DeEmpresa(
+            empresaSubcontratista.Id, _seguro.Id, Hoy.AddDays(-30), VigenciaDocumento.NoCaduca, Guardar("seguro-montajes")));
         _centros.ListaCanalesGestionDocumental.Add(CanalGestionDocumental.PorEmail(_centro.Id, "Acceso", "acceso@example.com", null));
         var alcance = new AlcanceDatosServiceFalso();
 
@@ -859,7 +1100,8 @@ public class PaqueteDocumentalVisitaServiceTests
         LeerZip(descargaConRelacionVigente.Valor.Contenido).Should().Equal(new Dictionary<string, string>
         {
             ["Trabajadores/Entrega de EPI - Ana Garcia.pdf"] = "epi-ana",
-            ["Trabajadores/Entrega de EPI - Elena Mora.pdf"] = "epi-elena"
+            ["Trabajadores/Entrega de EPI - Elena Mora.pdf"] = "epi-elena",
+            ["Empresa/Seguro RC - Montajes Demo SL.pdf"] = "seguro-montajes"
         });
 
         relacion.Cerrar(ahora);
@@ -871,6 +1113,38 @@ public class PaqueteDocumentalVisitaServiceTests
         {
             ["Trabajadores/Entrega de EPI - Ana Garcia.pdf"] = "epi-ana"
         });
+    }
+
+    /// <summary>El correo nombra a los mismos que admite el paquete; a quien no, se lo dice a la pantalla.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task La_solicitud_nombra_solo_a_quien_admite_el_paquete(bool relacionCerrada)
+    {
+        var montajes = new Empresa("Montajes Demo SL");
+        var relacion = RelacionEmpresarial.Crear(montajes.Id, _centro.EmpresaId, DateTime.UtcNow.AddDays(-30));
+        if (relacionCerrada)
+            relacion.Cerrar(DateTime.UtcNow);
+        _empresas.ListaEmpresas.Add(montajes);
+        _empresas.ListaRelacionesEmpresariales.Add(relacion);
+        var elena = Trabajador.DeSubcontrata(montajes.Id, "Elena", "Mora", "00000005M");
+        _trabajadores.ListaTrabajadores.Add(elena);
+        _visitas.ListaVisitasTrabajadores.Add(new VisitaTrabajador(_visita.Id, elena.Id));
+        DocumentoDeTrabajador(_ana, _epi, Hoy.AddDays(-30), VigenciaDocumento.NoCaduca, "epi-ana");
+        DocumentoDeTrabajador(elena, _epi, Hoy.AddDays(-30), VigenciaDocumento.NoCaduca, "epi-elena");
+        _centros.ListaCanalesGestionDocumental.Add(CanalGestionDocumental.PorEmail(_centro.Id, "Acceso", "acceso@example.com", null));
+        var alcance = new AlcanceDatosServiceFalso();
+
+        var viaja = LeerZip((await DescargarAsync(alcance)).Valor.Contenido).Keys.Any(k => k.Contains("Elena Mora"));
+        var solicitud = (await new ObtenerSolicitudAccesoCorreoQueryHandler(
+                _visitas, _centros, _empresas, _trabajadores, alcance, CrearServicio())
+            .Handle(new ObtenerSolicitudAccesoCorreoQuery(_visita.Id), CancellationToken.None)).Valor;
+
+        viaja.Should().Be(!relacionCerrada);
+        solicitud.Cuerpo.Contains("Elena Mora").Should().Be(viaja);
+        solicitud.Cuerpo.Contains("de las subcontratas que asisten").Should().Be(viaja);
+        solicitud.Cuerpo.Should().Contain("Ana Garcia");
+        solicitud.PersonasFueraDelPaquete.Should().Equal(viaja ? [] : ["Elena Mora"]);
     }
 
     [Fact]
@@ -886,6 +1160,7 @@ public class PaqueteDocumentalVisitaServiceTests
 
         LeerZip(paquete!.Contenido).Values.Should().BeEquivalentTo(["epi-ana"],
             "la aptitud médica de un Trabajador de otra Empresa nunca viaja al Centro");
+        paquete.Fuera.Personas.Should().Equal(["Rosa Ajena"], "el compositor avisa de quién se queda fuera");
     }
 
     [Fact]
@@ -1129,7 +1404,7 @@ public class PaqueteDocumentalVisitaServiceTests
         SembrarTipos(ArmadoPaqueteDocumental.MaximoArchivos);
         _centros.ListaCanalesGestionDocumental.Add(CanalGestionDocumental.PorEmail(_centro.Id, "Acceso", "acceso@example.com", null));
 
-        var resultado = await DescargarAsync(new AlcanceDatosServiceFalso());
+        var resultado = await DescargarAsync(new AlcanceDatosServiceFalso(tieneAccesoTotal: true));
 
         resultado.EsExitoso.Should().BeTrue();
         LeerZip(resultado.Valor.Contenido).Should().HaveCount(ArmadoPaqueteDocumental.MaximoArchivos);
@@ -1141,7 +1416,7 @@ public class PaqueteDocumentalVisitaServiceTests
         SembrarTipos(ArmadoPaqueteDocumental.MaximoArchivos + 1);
         _centros.ListaCanalesGestionDocumental.Add(CanalGestionDocumental.PorEmail(_centro.Id, "Acceso", "acceso@example.com", null));
 
-        var resultado = await DescargarAsync(new AlcanceDatosServiceFalso());
+        var resultado = await DescargarAsync(new AlcanceDatosServiceFalso(tieneAccesoTotal: true));
 
         resultado.EsFallido.Should().BeTrue();
         resultado.Error.Should().Be(ObtenerPaqueteDocumentalVisitaQueryHandler.DemasiadoGrande);
@@ -1156,7 +1431,7 @@ public class PaqueteDocumentalVisitaServiceTests
         _centros.ListaCanalesGestionDocumental.Add(CanalGestionDocumental.PorEmail(_centro.Id, "Acceso", "acceso@example.com", null));
         _maximoBytesZip = 10;
 
-        var resultado = await DescargarAsync(new AlcanceDatosServiceFalso());
+        var resultado = await DescargarAsync(new AlcanceDatosServiceFalso(tieneAccesoTotal: true));
 
         resultado.EsFallido.Should().BeTrue();
         resultado.Error.Should().Be(ObtenerPaqueteDocumentalVisitaQueryHandler.DemasiadoPesado);
@@ -1243,12 +1518,12 @@ public class PaqueteDocumentalVisitaServiceTests
 
     private Task<PaqueteDocumentalZip?> ConstruirAsync() => CrearServicio().ConstruirAsync(_visita.Id);
 
-    private Task<Result<PaqueteDocumentalDescargaDto>> DescargarAsync(AlcanceDatosServiceFalso alcance)
+    private Task<Result<PaqueteDocumentalDescargaDto>> DescargarAsync(AlcanceDatosServiceFalso alcance, bool paraDescargar = false)
     {
         var handler = new ObtenerPaqueteDocumentalVisitaQueryHandler(
             _visitas, _centros, alcance, CrearServicio(),
             new CurrentUserServiceFalso(Guid.NewGuid(), "GestorCae"), new SesionPrivilegiadaAusente());
-        return handler.Handle(new ObtenerPaqueteDocumentalVisitaQuery(_visita.Id), CancellationToken.None);
+        return handler.Handle(new ObtenerPaqueteDocumentalVisitaQuery(_visita.Id, paraDescargar), CancellationToken.None);
     }
 
     private static Dictionary<string, string> LeerZip(byte[] contenido)

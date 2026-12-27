@@ -1,3 +1,4 @@
+using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 using CaeManager.Web.Components.Workspace;
 using CaeManager.Web.Features.Inbound.Validacion.Components;
 using CaeManager.Web.Features.Inbound.Validacion.Recursos;
@@ -29,18 +30,18 @@ public interface IServicioValidacionInbound
     /// </summary>
     Task<string?> ObtenerHuellaDescargadaAsync(Guid id);
 
+    /// <summary>La huella del último archivo que se empezó a entregar a esta pantalla, aunque no haya terminado, o nulo.</summary>
+    Task<string?> ObtenerHuellaPedidaAsync(Guid id);
+
     /// <summary>
-    /// Lo entregado a esta pantalla del archivo de un documento sin conclusión. El veredicto se liga al último que recibió completo:
-    /// si el original es ya otro, no se registra. Tampoco si el usuario lo pidió, aquí o en otra pantalla, y esta no ha recibido
-    /// ninguno completo. Si no consta que lo pidiera, el veredicto se admite como hasta ahora.
+    /// La huella del último archivo de un documento sin conclusión que recibió completo esta pantalla, o nulo. El veredicto se liga
+    /// a ella: sin huella no se registra, y tampoco si el original es ya otro.
     /// </summary>
-    Task<ArchivoEntregado> ObtenerArchivoEntregadoAsync(Guid id);
-
-    /// <summary>Se ha pulsado la descarga. Cuenta aunque el servidor no llegue a saber qué pasó con ella.</summary>
-    Task AnotarDescargaPedidaAsync(Guid id);
+    Task<string?> ObtenerHuellaEntregadaAsync(Guid id);
 
     /// <summary>
-    /// Avisa cuando pueden haber cambiado <see cref="ObtenerHuellaDescargadaAsync"/> u <see cref="ObtenerArchivoEntregadoAsync"/>, hasta desechar lo que devuelve. El aviso
+    /// Avisa cuando pueden haber cambiado <see cref="ObtenerHuellaDescargadaAsync"/>, <see cref="ObtenerHuellaPedidaAsync"/> u
+    /// <see cref="ObtenerHuellaEntregadaAsync"/>, hasta desechar lo que devuelve. El aviso
     /// llega desde el hilo de la descarga, fuera del circuito.
     /// </summary>
     IDisposable AlCambiarDescarga(Action aviso);
@@ -118,6 +119,9 @@ public sealed class OpcionesValidacionInbound
     public const string Seccion = "Inbound:Validacion";
 
     public bool Habilitado { get; set; }
+
+    /// <summary>Solo cambia lo que se le dice a quien valida: el servicio de fondo lee la clave en cada ciclo; esta se lee al arrancar, así que apagarla pide reiniciar.</summary>
+    public bool AplicarEnServidor { get; set; }
 }
 
 public static class ValidacionInboundServiceCollectionExtensions
@@ -131,7 +135,12 @@ public static class ValidacionInboundServiceCollectionExtensions
         // Solo la clave, sin mirar el entorno (DECISION_LOG 2026-11-17, 2757bac y cc7e68e). Sin clave, false.
         var habilitado = configuration.GetValue<bool>(
             $"{OpcionesValidacionInbound.Seccion}:{nameof(OpcionesValidacionInbound.Habilitado)}");
-        services.Configure<OpcionesValidacionInbound>(o => o.Habilitado = habilitado);
+        services.Configure<OpcionesValidacionInbound>(o =>
+        {
+            o.Habilitado = habilitado;
+            o.AplicarEnServidor = AplicacionDecisionesEnServidor.Completa
+                && AplicacionDecisionesEnServidor.EstaHabilitada(configuration[AplicacionDecisionesEnServidor.Clave]);
+        });
         services.AddSingleton<AperturasValidacionInbound>();
         services.AddScoped<IServicioValidacionInbound, ServicioValidacionInboundConBackend>();
         services.AddScoped<ColaEnCursoValidacion>();

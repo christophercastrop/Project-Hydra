@@ -186,12 +186,13 @@ public partial class FichaCentroInbound : IDisposable
                     : Array.Empty<OpcionFranjaEstado>(),
                 new OpcionFranjaEstado(Textos["NoAptos"].Value, TonoBadge.Peligro, nameof(EstadoAptitudHoy.NoApto)),
             ];
-            var noAptos = _aptos?.Count(a => a.Estado == EstadoAptitudHoy.NoApto);
+            // El contador dice lo mismo que la tarjeta «Aptos hoy»; los No aptos ya están en ella y en el filtro.
+            var aptosHoy = _aptos is null ? (int?)null : ContarAptosHoy(_aptos);
             _pestanas =
             [
                 new PestanaDefinicion(PestanaAptos, Textos["AptosHoy"].Value)
                 {
-                    Contador = noAptos is int cantidad ? new ContadorPestana(cantidad, GlosaNoAptos(cantidad), EnAlerta: cantidad > 0) : null,
+                    Contador = aptosHoy is int cantidad ? new ContadorPestana(cantidad, GlosaAptos(cantidad)) : null,
                 },
                 new PestanaDefinicion(PestanaRequisitos, Textos["RequisitosCentro"].Value),
                 new PestanaDefinicion(PestanaEmpresas, Textos["EmpresasContratistas"].Value)
@@ -251,7 +252,7 @@ public partial class FichaCentroInbound : IDisposable
         if (aptos is null)
             return [];
 
-        // La consulta ya consolida al Trabajador con su peor estado en el Centro. Solo se puede atribuir
+        // La consulta ya consolida al Trabajador con su estado en el Centro. Solo se puede atribuir
         // el total de su Empresa contratista a una fila si hay un único contrato vigente para ella.
         var porEmpresa = aptos.SelectMany(a => a.EmpresasContratistaIds.Select(id => (EmpresaId: id, a.Estado)))
             .GroupBy(a => a.EmpresaId)
@@ -267,8 +268,8 @@ public partial class FichaCentroInbound : IDisposable
 
         // El criterio de vigencia es el del contrato (incluye un Finalizado dentro de su periodo), más ancho que el de la aptitud,
         // y dos contratos vigentes de la misma Empresa dejan «sin dato». Una Empresa sin ningún Trabajador con evidencia tampoco
-        // tiene número (la consulta de aptos solo lista Trabajadores con evidencia), y cada Trabajador cuenta con su peor estado
-        // en el Centro, también para las demás Empresas por las que se le encuentra.
+        // tiene número (la consulta de aptos solo lista Trabajadores con evidencia), y cada Trabajador cuenta con su estado
+        // en el Centro, también para las demás Empresas por las que se le encuentra: puede entrar por el contrato de otra.
         // shortcut: sin denominador de asignados, añadirlo cuando B-17 dé el cupo ocupado por contrato
         return porEmpresaVigente.Where(g => g.Count() == 1 && porEmpresa.ContainsKey(g.Key))
             .Select(g => g.Single())
@@ -279,6 +280,12 @@ public partial class FichaCentroInbound : IDisposable
 
     private static int ContarPorEstado(IReadOnlyList<TrabajadorAptoHoy> aptos, EstadoAptitudHoy estado) =>
         aptos.Count(a => a.Estado == estado);
+
+    // Aptos hoy son todos menos los No aptos: en la proyección completa incluye a quien está en tolerancia.
+    private static int ContarAptosHoy(IReadOnlyList<TrabajadorAptoHoy> aptos) =>
+        aptos.Count - ContarPorEstado(aptos, EstadoAptitudHoy.NoApto);
+
+    private string GlosaAptos(int cantidad) => Textos[cantidad == 1 ? "ContadorApto" : "ContadorAptos"].Value;
 
     private string GlosaNoAptos(int cantidad) => Textos[cantidad == 1 ? "ContadorNoApto" : "ContadorNoAptos"].Value;
 

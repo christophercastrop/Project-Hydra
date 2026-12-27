@@ -379,6 +379,29 @@ public partial class Trabajadores : CaeManager.Web.Components.PaginaInteractiva,
     // --- P3-31: selección múltiple, atajos j/k, filtros guardados ---
     private readonly HashSet<Guid> _seleccionados = [];
 
+    /// <summary>
+    /// Suelta la selección del lote y cierra su confirmación cuando las filas marcadas dejan de ser las de la
+    /// pregunta vigente: al pedir otra lista y al fallar su lectura. El lote solo actúa sobre lo que se ve.
+    /// </summary>
+    private void SoltarSeleccionDeLote()
+    {
+        _seleccionados.Clear();
+        _confirmarEliminarLoteVisible = false;
+        // «Asignar a centro» también actúa sobre lo marcado.
+        _asignarCentroVisible = false;
+    }
+
+    /// <summary>
+    /// Tras una lectura fallida no queda lista: sin filas en memoria, los atajos de teclado no pueden enfocar ni marcar
+    /// las de la pregunta anterior.
+    /// </summary>
+    private void OlvidarListaFallida()
+    {
+        _elementosPagina = [];
+        _idEnfocado = null;
+        SoltarSeleccionDeLote();
+    }
+
     private CaeManager.Web.Components.Seleccion.AccionDeListado? _accionDeSeleccion;
 
     /// <summary>La acción registrada sobre lo marcado: si la lista se recarga mientras se prepara, no se abre.</summary>
@@ -651,6 +674,7 @@ public partial class Trabajadores : CaeManager.Web.Components.PaginaInteractiva,
         {
             _cargando = true;
             _errorCarga = false;
+            if (!conservarSeleccion) SoltarSeleccionDeLote();
             StateHasChanged();
         }
         try
@@ -673,7 +697,7 @@ public partial class Trabajadores : CaeManager.Web.Components.PaginaInteractiva,
             }
             else
             {
-                _seleccionados.Clear();
+                SoltarSeleccionDeLote();
                 _idEnfocado = null;
                 _expandidos.Clear(); _incidenciasCompletas.Clear();
                 _cerradasAMano.Clear();
@@ -688,7 +712,7 @@ public partial class Trabajadores : CaeManager.Web.Components.PaginaInteractiva,
         }
         catch (Exception) when (_desechado || carga != _cargaVigente) { }
         catch (Exception) when (silenciosa) { throw; }
-        catch (Exception) { _errorCarga = true; }
+        catch (Exception) { _errorCarga = true; OlvidarListaFallida(); }
         finally
         {
             if (ReferenceEquals(_peticionActiva, cancelacion)) _peticionActiva = null;
@@ -1783,6 +1807,8 @@ public partial class Trabajadores : CaeManager.Web.Components.PaginaInteractiva,
         _centroIdParaAsignar = string.Empty;
         _fechaAltaParaAsignar = DiaDeNegocio.Hoy().ToString("yyyy-MM-dd");
         _documentosFaltantesParaAsignar = [];
+        // Una recarga durante la espera puede haber soltado la selección.
+        if (_seleccionados.Count == 0) return;
         _asignarCentroVisible = true;
         // La fecha de alta de hoy viene puesta: no es un cambio de quien edita.
         _instantaneaAsignarCentro.Fijar(ValoresAsignarCentro());
@@ -1939,6 +1965,7 @@ public partial class Trabajadores : CaeManager.Web.Components.PaginaInteractiva,
                     break;
                 }
             case "x":
+                if (_cargando || _errorCarga) break; // no hay una lista vigente a la vista sobre la que marcar
                 // Como en la maqueta, «x» enciende la selección múltiple: la casilla marcada queda a
                 // la vista, y la barra de lote nunca apunta a una fila sin casilla. Sin escritura
                 // (o sin alcance) no hay selección que ofrecer.

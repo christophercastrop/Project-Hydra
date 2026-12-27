@@ -53,6 +53,7 @@ AplicarDeteccionIaDocumentoCommand	no-aplica
 AplicarEdicionGeneralCommand	no-aplica
 AplicarMacroCommand	pendiente	DN-5 (Comunicaciones del Tenant TEC sin línea Outbound)
 AprobarRecordatorioConversacionCommand	pendiente	DN-5 (Comunicaciones del Tenant TEC sin línea Outbound)
+ApuntarArchivoSubidoCommand	no-aplica	deja constancia de una subida; el Documento lo crea o renueva su propio Command
 AsignarAdjuntosLoteCommand	pendiente	DN-5 (Comunicaciones del Tenant TEC sin línea Outbound)
 AsignarAliasTrabajadorCommand	no-aplica
 AsignarCarteraGestorCaeCommand	cerrado-handler	cada Tenant de TenantsAAsignar, por su Tenant beneficiario, y por el Tenant de origen del Operador CAE de la cartera (EP-4)
@@ -167,6 +168,7 @@ DenegarSolicitudDerechoCommand	no-aplica
 DesactivarDelegacionTenantCommand	abierto	baja (DN-7: las bajas se permiten)
 DesasignarTecnicoProyectoCommand	abierto	DN-7: baja de Outbound, se permite (RegistroLimiteTenantTec.BajasAbiertasDeOutbound)
 DesasignarmeDeApoyoCommand	abierto	baja (DN-7: las bajas se permiten)
+DesbloquearCuentaUsuarioCommand	no-aplica
 DescargarExportacionCompletaCommand	no-aplica
 DescartarRecordatorioConversacionCommand	pendiente	DN-5 (Comunicaciones del Tenant TEC sin línea Outbound)
 DescartarSugerenciaGestionCorreoCommand	pendiente	DN-5 (Comunicaciones del Tenant TEC sin línea Outbound)
@@ -428,3 +430,4 @@ VerificarIdentidadSolicitudDerechoCommand	no-aplica
 VincularComoEnContratoCommand	no-aplica
 VincularConversacionCommand	pendiente	DN-5 (Comunicaciones del Tenant TEC sin línea Outbound)
 VincularTenantContratistaCommand	no-aplica
+VolverAAnalizarListadoCommand	no-aplica

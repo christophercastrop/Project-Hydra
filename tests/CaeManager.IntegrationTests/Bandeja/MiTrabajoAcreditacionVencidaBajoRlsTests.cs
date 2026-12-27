@@ -200,8 +200,11 @@ public class MiTrabajoAcreditacionVencidaBajoRlsTests : IAsyncLifetime
         var colaOrigen = Cola(resultado.Tenants.Should().ContainSingle(t => t.TenantId == _tenantOrigen).Subject);
         var colaDelegante = Cola(resultado.Tenants.Should().ContainSingle(t => t.TenantId == _tenantDelegante).Subject);
 
-        colaOrigen.Should().ContainSingle(i => i.Id == $"plataforma-vencida-{_acreditacionVencidaOrigen}")
-            .Which.Tipo.Should().Be(TipoItemBandeja.PlataformaVencida);
+        var vencidaDeOrigen = colaOrigen.Should().ContainSingle(i => i.Id == $"plataforma-vencida-{_acreditacionVencidaOrigen}")
+            .Which;
+        vencidaDeOrigen.Tipo.Should().Be(TipoItemBandeja.PlataformaVencida);
+        ObtenerMiTrabajoAgregadoQueryHandler.EsBloqueo(vencidaDeOrigen).Should()
+            .BeTrue("sola en su Centro, también se le calcula el estado: su tipo se exige allí");
         colaOrigen.Should().NotContain(i => i.Id == $"plataforma-vencida-{_acreditacionVencidaDelegante}");
         colaDelegante.Should().NotContain(i => i.Id == $"plataforma-vencida-{_acreditacionVencidaOrigen}");
     }

@@ -1,4 +1,3 @@
-using System.Text;
 using CaeManager.Application.Asignaciones;
 using CaeManager.Application.Centros;
 using CaeManager.Application.Common;
@@ -172,8 +171,8 @@ public class PaqueteDocumentalEmpresaService(
         var carpetas = CarpetasDeTrabajador(universo.Trabajadores.Values);
 
         // «ZIP con carpetas por Trabajador» (maqueta § C): Empresa/<Tipo> y Trabajadores/<Nombre Apellidos>/<Tipo>.
-        // El paquete de la Visita omite con un aviso en el registro el documento cuyo archivo no se abre; este sale de la mano
-        // del Gestor CAE hacia el Cliente, así que lo dice dentro del zip, en un índice en la raíz (fuera de las carpetas
+        // El documento cuyo archivo no se abre no va, y el zip, que sale de la mano
+        // del Gestor CAE hacia el Cliente, lo dice dentro, en un índice en la raíz (fuera de las carpetas
         // Empresa/ y Trabajadores/, con las que no puede chocar).
         var noIncluidos = new List<string>();
         var zip = await ArmadoPaqueteDocumental.ConstruirZipAsync(grupos, documento =>
@@ -185,7 +184,7 @@ public class PaqueteDocumentalEmpresaService(
         }, almacenamiento, logger, cancellationToken, MaximoBytesZip, omitidos =>
         {
             noIncluidos.AddRange(omitidos.Select(g => DescribirPar(g[0], tipos, universo.Trabajadores, carpetas)));
-            return noIncluidos.Count == 0 ? null : (NombreLeeme, TextoLeeme(noIncluidos));
+            return noIncluidos.Count == 0 ? null : ArmadoPaqueteDocumental.IndiceDeNoIncluidos(noIncluidos);
         });
 
         if (zip is null) throw new PaqueteEmpresaSinArchivosException();
@@ -199,7 +198,7 @@ public class PaqueteDocumentalEmpresaService(
     }
 
     /// <summary>El índice que el zip lleva en la raíz cuando algún archivo no se pudo abrir.</summary>
-    public const string NombreLeeme = "LEEME - documentos no incluidos.txt";
+    public const string NombreLeeme = ArmadoPaqueteDocumental.NombreIndiceNoIncluidos;
 
     /// <summary>
     /// Tope de bytes del zip en memoria, además del de archivos (OWASP API4:2023): 200 archivos de hasta 10 MiB no caben en
@@ -245,16 +244,6 @@ public class PaqueteDocumentalEmpresaService(
             : $"{tipo} · Empresa";
     }
 
-    private static string TextoLeeme(IReadOnlyList<string> noIncluidos)
-    {
-        var texto = new StringBuilder();
-        texto.AppendLine("Estos documentos debían ir en el paquete y no se pudo abrir su archivo, así que no están incluidos:");
-        texto.AppendLine();
-        foreach (var linea in noIncluidos)
-            texto.AppendLine($"- {linea}");
-        return texto.ToString();
-    }
-
     private static (Guid? TrabajadorId, Guid TipoDocumentoId) Clave(IReadOnlyList<ArmadoPaqueteDocumental.Copia> grupo) =>
         (grupo[0].TrabajadorId, grupo[0].TipoDocumentoId);
 
@@ -281,7 +270,7 @@ public class PaqueteDocumentalEmpresaService(
                 && ((d.EmpresaId == empresaId && d.TrabajadorId == null && d.VehiculoId == null)
                     || (d.TrabajadorId != null && trabajadorIds.Contains(d.TrabajadorId.Value))))
             .Select(d => new ArmadoPaqueteDocumental.Candidato(
-                d.Id, d.TrabajadorId, d.TipoDocumentoId, d.ArchivoUrl!, d.FechaEmision, d.EstadoVigencia, d.FechaVencimiento, d.CreadoEnUtc, d.EsRenuncia))
+                d.Id, d.TrabajadorId, d.EmpresaId, d.TipoDocumentoId, d.ArchivoUrl!, d.FechaEmision, d.EstadoVigencia, d.FechaVencimiento, d.CreadoEnUtc, d.EsRenuncia))
             .ToListAsync(cancellationToken);
 
         var seleccion = ArmadoPaqueteDocumental.Seleccionar(candidatos, DiaDeNegocio.Hoy());

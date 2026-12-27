@@ -62,7 +62,7 @@ public class ObtenerIncidenciasQueryFiltrosTests : IAsyncLifetime
     {
         await using var lectura = CrearContexto();
         var alcance = new AlcanceDatosServiceFalso(centroIds: [_centroVisible]);
-        var r = await new ObtenerIncidenciasQueryHandler(lectura, lectura, lectura, alcance)
+        var r = await new ObtenerIncidenciasQueryHandler(lectura, lectura, lectura, alcance, new TenantActualAmbiental { TenantId = _tenant })
             .Handle(new ObtenerIncidenciasQuery(null, SoloSinResolver: false, Tipo: tipo, Gravedad: gravedad, CentroId: centroId),
                 CancellationToken.None);
         return (r.Elementos.Select(i => i.Id).ToList(), r.TotalElementos);

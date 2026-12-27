@@ -8,6 +8,7 @@ using CaeManager.Application.Importacion;
 using ClosedXML.Excel;
 using Microsoft.Extensions.Options;
 using Microsoft.EntityFrameworkCore;
+using static CaeManager.Infrastructure.Importacion.FilasDeHoja;
 
 namespace CaeManager.Infrastructure.Importacion;
 
@@ -20,7 +21,7 @@ namespace CaeManager.Infrastructure.Importacion;
 /// catálogo actual.
 ///
 /// Invariante «nada se descarta en silencio» (Project-Hydra-Negocio/tecnico/IMPORTACION.md § 3 bis, DCR-12
-/// B; auditada en REC-129): la única fila que este analizador salta sin
+/// B; auditada en REC-129): la única fila con datos que este analizador salta sin
 /// registrar nada es la fila de ejemplo que <see cref="GenerarPlantilla"/>
 /// escribe con el marcador <c>EJEMPLO</c> en el DNI — legítimo y silencioso
 /// a propósito, verificado por test. La celda de fecha de emisión vacía y la
@@ -28,7 +29,8 @@ namespace CaeManager.Infrastructure.Importacion;
 /// distinto entre sí y del de "falta el tipo de documento" — antes las tres
 /// causales compartían un único motivo genérico ("Faltan datos
 /// obligatorios"), que llegó a acusar de ausente una fecha que en realidad
-/// estaba presente pero ilegible (REC-129).
+/// estaba presente pero ilegible (REC-129). La fila con datos y sin DNI también se omite con su motivo, y una en blanco
+/// se salta: ninguna de las dos termina la hoja.
 /// </summary>
 public class ClosedXmlPlantillaDocumentosService(IDocumentosQueryContext documentosContext, ITiposDocumentoQueryContext tiposDocumentoContext, ITrabajadoresQueryContext trabajadoresContext, IOptions<OpcionesLimitesImportacion>? limites = null) : IPlantillaDocumentosService
 {
@@ -36,6 +38,7 @@ public class ClosedXmlPlantillaDocumentosService(IDocumentosQueryContext documen
     private const int FilaCabecera = 1;
     private const int PrimeraFilaDatos = 2;
     private const string MarcadorEjemplo = "EJEMPLO";
+    private static readonly int[] Columnas = [1, 2, 3];
 
     public byte[] GenerarPlantilla()
     {
@@ -69,8 +72,7 @@ public class ClosedXmlPlantillaDocumentosService(IDocumentosQueryContext documen
             .ToListAsync(cancellationToken);
         var dnisExistentes = new HashSet<string>(trabajadoresPorDni, StringComparer.OrdinalIgnoreCase);
 
-        var nombresTiposDocumentoValidos = new HashSet<string>(
-            await tiposDocumentoContext.TiposDocumento.Select(t => t.Nombre).ToListAsync(cancellationToken), StringComparer.OrdinalIgnoreCase);
+        var tipos = await TiposDocumentoDeTrabajador.CargarAsync(tiposDocumentoContext, cancellationToken);
 
         var documentosExistentes = (await (
             from documento in documentosContext.Documentos.Operativos()
@@ -95,10 +97,14 @@ public class ClosedXmlPlantillaDocumentosService(IDocumentosQueryContext documen
         var hoy = DiaDeNegocio.Hoy();
         var clavesVistas = new HashSet<(string Dni, string Tipo)>(DocumentoExistenteComparer.Instancia);
 
-        for (var fila = PrimeraFilaDatos; ; fila++)
+        foreach (var fila in ConContenido(hoja, PrimeraFilaDatos, Columnas))
         {
             var dni = TextoCelda(hoja.Cell(fila, 1))?.ToUpperInvariant();
-            if (string.IsNullOrWhiteSpace(dni)) break;
+            if (dni is null)
+            {
+                omitidos.Add(new ItemImportacionDto(NombreHoja, fila, Texto(hoja, fila, [2]), "Falta el DNI."));
+                continue;
+            }
 
             if (dni.StartsWith(MarcadorEjemplo, StringComparison.OrdinalIgnoreCase))
                 continue;
@@ -135,10 +141,9 @@ public class ClosedXmlPlantillaDocumentosService(IDocumentosQueryContext documen
                 continue;
             }
 
-            if (!nombresTiposDocumentoValidos.Contains(tipoDocumento))
+            if (tipos.MotivoDeOmision(tipoDocumento) is { } motivo)
             {
-                omitidos.Add(new ItemImportacionDto(
-                    NombreHoja, fila, $"{dni} — {tipoDocumento}", MotivosDeOmision.TipoDocumentoNoExiste));
+                omitidos.Add(new ItemImportacionDto(NombreHoja, fila, $"{dni} — {tipoDocumento}", motivo));
                 continue;
             }
 
@@ -160,13 +165,6 @@ public class ClosedXmlPlantillaDocumentosService(IDocumentosQueryContext documen
         }
 
         return new PlanImportacionDto(Guid.NewGuid(), [], [], [], documentos, [], [], omitidos);
-    }
-
-    private static string? TextoCelda(IXLCell celda)
-    {
-        if (celda.IsEmpty()) return null;
-        var texto = celda.GetString().Trim();
-        return string.IsNullOrWhiteSpace(texto) ? null : texto;
     }
 
     private sealed class DocumentoExistenteComparer : IEqualityComparer<(string Dni, string Nombre)>

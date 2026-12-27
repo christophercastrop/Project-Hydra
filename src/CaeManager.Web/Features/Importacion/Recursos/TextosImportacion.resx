@@ -199,13 +199,13 @@
     <value>No</value>
   </data>
   <data name="NotaColumnasPlantilla" xml:space="preserve">
-    <value>La fila de ejemplo, la que empieza por «{0}», se ignora. La lectura termina en la primera fila sin nombre: lo que haya debajo no se lee. «{1}» solo cuenta como sí con una {2}.</value>
+    <value>La fila de ejemplo, la que empieza por «{0}», se ignora. Una fila en blanco se salta y una con datos y sin nombre se omite con su motivo: ninguna de las dos termina la lectura. «{1}» solo cuenta como sí con una {2}.</value>
   </data>
   <data name="TituloHojasCombinada" xml:space="preserve">
     <value>Las cuatro hojas, y en qué orden se leen</value>
   </data>
   <data name="ReglaHojaClientes" xml:space="preserve">
-    <value>Cada fila es un Cliente. CIF, o DNI o NIE si es un autónomo, con dígito de control válido. Sin él, la fila se omite entera.</value>
+    <value>Una fila por Cliente. CIF, o DNI o NIE si es un autónomo, con dígito de control válido. Sin él, la fila se omite entera. En «Crítico (C/N)» es obligatorio indicar C o N.</value>
   </data>
   <data name="ReglaHojaEmpresas" xml:space="preserve">
     <value>Cada Cliente citado se busca en el sistema y en la hoja 1. Si no aparece, esa asociación se descarta con un aviso y la Empresa se crea igual.</value>
@@ -408,6 +408,9 @@
   <data name="ToastImportacionCompletada" xml:space="preserve">
     <value>Importación completada.</value>
   </data>
+  <data name="AvisoRegistroHistorial" xml:space="preserve">
+    <value>La importación ha terminado. No hemos podido confirmar el registro en el historial. No hace falta repetir la importación.</value>
+  </data>
   <data name="ErrorImportacion" xml:space="preserve">
     <value>No pudimos completar la importación. Intenta nuevamente en unos segundos.</value>
   </data>
@@ -529,10 +532,10 @@
     <value>La hoja «{0}» no tiene ninguna fila que importar</value>
   </data>
   <data name="DetalleHojaDocumentosSinFilas" xml:space="preserve">
-    <value>El archivo se leyó bien, pero justo debajo de la cabecera no hay ninguna fila con DNI aparte de la de ejemplo. Rellena las filas desde ahí y vuelve a subirlo.</value>
+    <value>El archivo se leyó bien, pero no hay ninguna fila con DNI aparte de la de ejemplo. Rellena las filas debajo de la cabecera y vuelve a subirlo.</value>
   </data>
   <data name="NotaColumnasPlantillaDocumentos" xml:space="preserve">
-    <value>La plantilla trae una fila de ejemplo que empieza por «{0}»: es la única que el análisis salta sin decir nada. La lectura termina en la primera fila sin DNI; todo lo demás que se deje fuera aparece con su motivo.</value>
+    <value>La plantilla trae una fila de ejemplo que empieza por «{0}»: es la única con datos que el análisis salta sin decir nada. Una fila en blanco no termina la lectura, y todo lo demás que se deje fuera, como una fila con datos y sin DNI, aparece con su motivo.</value>
   </data>
   <data name="AriaFiltroPlan" xml:space="preserve">
     <value>Filtrar las filas del plan</value>

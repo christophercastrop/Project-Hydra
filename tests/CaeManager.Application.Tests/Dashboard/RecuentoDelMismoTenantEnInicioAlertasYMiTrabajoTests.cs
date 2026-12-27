@@ -47,6 +47,19 @@ public class RecuentoDelMismoTenantEnInicioAlertasYMiTrabajoTests
         Agregar(mundo, Documento.DeTrabajador(trabajador.Id, formacion.Id, hoy.AddYears(-1), VigenciaDocumento.VenceEl(hoy.AddDays(-2))));
         Agregar(mundo, Documento.DeTrabajador(trabajador.Id, reconocimiento.Id, hoy.AddYears(-1), VigenciaDocumento.VenceEl(hoy.AddDays(3))));
         Agregar(mundo, Documento.DeEmpresa(empresa.Id, seguro.Id, hoy.AddYears(-1), VigenciaDocumento.VenceEl(hoy.AddDays(-1))));
+        // Un Centro de Trabajo adelanta dos: uno al día por su fecha propia, allí vencido, y uno sin confirmar, allí por vencer.
+        var centro = mundo.Centro(empresaId: empresa.Id);
+        mundo.Asignacion(trabajador, centro);
+        foreach (var (nombre, dias, propia) in new[]
+        {
+            ("Aptitud", -4, VigenciaDocumento.VenceEl(hoy.AddYears(1))), ("Trabajos en altura", 5, VigenciaDocumento.SinConfirmar)
+        })
+        {
+            var tipo = mundo.Tipo(RequisitoDocumental.Si, nombre: nombre);
+            mundo.TiposDocumentoContexto.ListaTiposDocumentoCentros.Add(new TipoDocumentoCentro(tipo.Id, centro.Id, periodicidadEspecialMeses: 48));
+            Agregar(mundo, Documento.DeTrabajador(trabajador.Id, tipo.Id, hoy.AddDays(dias).AddMonths(-48), propia));
+        }
+
         // De un Trabajador que ya no existe: ni Alertas ni Mi trabajo tienen fila que lo explique, así que Inicio tampoco lo cuenta.
         Agregar(mundo, Documento.DeTrabajador(Guid.NewGuid(), formacion.Id, hoy.AddYears(-1), VigenciaDocumento.VenceEl(hoy.AddDays(-5))));
 
@@ -73,14 +86,15 @@ public class RecuentoDelMismoTenantEnInicioAlertasYMiTrabajoTests
         var acceso = new EvaluacionDeAccesoPorCentroService(mundo.CentrosContexto, mundo.TiposDocumentoContexto,
             mundo.TrabajadoresContexto, mundo.AsignacionesContexto, mundo.DocumentosContexto, alcance);
         var kpis = await new ObtenerKpisDashboardQueryHandler(mundo.CentrosContexto, configuracion, mundo.DocumentosContexto,
-                mundo.TrabajadoresContexto, new VisitasVacias(), alcance, calculo, acceso, empresas, mundo.TiposDocumentoContexto, proyectos)
+                mundo.TrabajadoresContexto, new VisitasVacias(), alcance, calculo, acceso, empresas, mundo.TiposDocumentoContexto, proyectos,
+                mundo.AsignacionesContexto)
             .Handle(new ObtenerKpisDashboardQuery(), CancellationToken.None);
         var tenant = new ClienteAutorizadoDto(Guid.NewGuid(), "Empresa gestionada", EsOrigen: false);
         var fila = ObtenerKpisGlobalesQueryHandler.Fusionar([(tenant, kpis)]).ClientesConMasRiesgo.Single();
 
-        // Control de la siembra: dos vencidos (Trabajador y Empresa) y uno por vencer.
-        alertas.Count(a => a.Estado == EstadoDocumento.Vencido).Should().Be(2);
-        alertas.Count(a => a.Estado == EstadoDocumento.Urgente).Should().Be(1);
+        // Control de la siembra: tres vencidos (dos de Trabajador, uno por un Centro, y uno de Empresa) y dos por vencer.
+        alertas.Count(a => a.Estado == EstadoDocumento.Vencido).Should().Be(3);
+        alertas.Count(a => a.Estado == EstadoDocumento.Urgente).Should().Be(2);
 
         fila.DocumentosVencidos.Should().Be(alertas.Count(a => a.Estado == EstadoDocumento.Vencido), "Inicio frente a Alertas");
         fila.DocumentosVencidos.Should().Be(cola.Count(i => i.Tipo == TipoItemBandeja.Vencido), "Inicio frente a Mi trabajo");
@@ -88,7 +102,7 @@ public class RecuentoDelMismoTenantEnInicioAlertasYMiTrabajoTests
         fila.DocumentosUrgentes.Should().Be(cola.Count(i => i.Tipo == TipoItemBandeja.Urgente), "Inicio frente a Mi trabajo");
 
         // La tasa sigue midiendo solo Documentos de Trabajador (el de Empresa no entra) y sin el del Trabajador inexistente.
-        kpis.Fraccion.Requeridos.Should().Be(2);
+        kpis.Fraccion.Requeridos.Should().Be(4);
     }
 
     private static void Agregar(MundoAcreditaciones mundo, Documento documento) => mundo.DocumentosContexto.ListaDocumentos.Add(documento);

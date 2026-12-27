@@ -14,7 +14,9 @@ namespace CaeManager.Application.Usuarios.Commands.AsumirPrincipalDeOperacion;
 /// «Asumir» (ADR-011 § 2.7, enmienda 2026-10-08, punto 4): quien lo ejecuta recibe en el acto,
 /// sin aprobación de nadie, la cartera principal de una Asignación de Operación externa de su
 /// Operador CAE que <b>no tiene principal vivo</b>. Si ya tiene cartera viva bajo esa operación
-/// se marca; si no, se le emite una del Tenant entero. Las carteras de apoyo no se tocan.
+/// se marca; si no, se le emite una del Tenant entero. Las carteras de apoyo no se tocan. Si la suya
+/// tiene fecha de fin se deniega (<see cref="AsumirPrincipalDeOperacionCommandHandler.AccesoConFechaDeFin"/>,
+/// decisión de Chris del 2026-12-25): el principal no puede tener un acceso temporal, y asumir no se lo alarga.
 ///
 /// <para>
 /// <b>Autoridad</b>: el rol efectivo de la sesión en el Tenant de origen, confirmado por
@@ -88,6 +90,10 @@ public class AsumirPrincipalDeOperacionCommandHandler(
     public static readonly Error NoSePudoAsignar = Error.Crear(
         "AsumirPrincipal.NoSePudoAsignar",
         "No se te ha podido asignar esta empresa: ya tienes en ella un acceso de otro tipo o su situación acaba de cambiar. No se ha cambiado nada; recarga la lista y, si sigue ahí, pide que revisen tu acceso.");
+
+    public static readonly Error AccesoConFechaDeFin = Error.Crear(
+        "AsumirPrincipal.AccesoConFechaDeFin",
+        "Tu acceso a esta empresa tiene fecha de fin, y el principal no puede tenerla. No se ha cambiado nada; pide que te retiren ese acceso y vuelve a asumirla.");
 
     public static readonly Error CambioMientrasDecidias = Error.Crear(
         "AsumirPrincipal.CambioMientrasDecidias",
@@ -172,6 +178,9 @@ public class AsumirPrincipalDeOperacionCommandHandler(
             var carteras = await catalogo.ObtenerCarterasVivasAsync(origen.Value, operacion.PropietarioTenantId, cancellationToken);
             if (carteras.Any(c => c.AsignacionOperacionId == request.AsignacionOperacionId && c.EsPrincipal))
                 return Result.Fallo<Decision>(YaTienePrincipal);
+            if (EscaladoDePrincipalDeCartera.SoloTieneAccesoConFechaDeFin(
+                    carteras.Where(c => c.AsignacionOperacionId == request.AsignacionOperacionId), actorId.Value))
+                return Result.Fallo<Decision>(AccesoConFechaDeFin);
 
             return Result.Exito(new Decision(actorId.Value, origen.Value, operacion.PropietarioTenantId));
         }

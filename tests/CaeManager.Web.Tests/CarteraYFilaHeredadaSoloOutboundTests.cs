@@ -116,6 +116,39 @@ public class CarteraYFilaHeredadaSoloOutboundTests
     }
 
     /// <summary>
+    /// El principal no puede tener un acceso con fecha de fin (decisión de Chris del 2026-12-25): ni la designación
+    /// ni el relevo automático lo marcan, no le alargan el acceso y no le emiten otra cartera al lado.
+    /// </summary>
+    [Fact]
+    public async Task Una_cartera_con_fecha_de_fin_no_recibe_la_marca_ni_por_designacion_ni_por_relevo()
+    {
+        var operacion = Operacion(_propietario, ServicioCae.Outbound);
+        var hasta = Ahora.AddDays(10);
+        var temporal = AsignacionCartera.Externa(
+            operacion, _gestor, Roles.CoordinadorCae, AmbitoAsignacion.Universal, Desde, hasta, Desde);
+        var otra = Guid.NewGuid();
+        var sinFecha = Cartera(operacion, otra);
+
+        await using var db = new ContextoEnMemoria()
+            .Con(operacion)
+            .Con(temporal, sinFecha)
+            .Con(_operador, _propietario)
+            .Con(Amparar(operacion))
+            .Con<AsignacionOperadorDelegado>();
+        var catalogo = new CatalogoIncorporacionCartera(db, new UsuarioDeVegaDePrueba());
+
+        (await catalogo.EncenderPrincipalAsync(_operador.Id, operacion.Id, _gestor)).Should().BeFalse();
+        (await catalogo.RelevarPrincipalAsync(_propietario.Id, _operador.Id, operacion.Id, _gestor))
+            .Should().Be(ResultadoRelevoPrincipal.SinRelevo);
+        temporal.EsPrincipal.Should().BeFalse();
+        temporal.VigenciaHasta.Should().Be(hasta);
+        db.De<AsignacionCartera>().Agregados.Should().BeEmpty();
+
+        (await catalogo.EncenderPrincipalAsync(_operador.Id, operacion.Id, otra)).Should().BeTrue("control: sin fecha de fin sí");
+        sinFecha.EsPrincipal.Should().BeTrue();
+    }
+
+    /// <summary>
     /// Hallazgo 1, camino de emisión: un Coordinador CAE sin ninguna cartera bajo la operación Inbound no recibe una
     /// cartera emitida ni la fila heredada que la acompaña.
     /// </summary>

@@ -1,3 +1,4 @@
+using CaeManager.Application.Importacion;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Empresas;
 using CaeManager.Infrastructure.Importacion;
@@ -12,7 +13,7 @@ namespace CaeManager.IntegrationTests.Importacion;
 /// B) sobre <see cref="ClosedXmlPlantillaClientesService.AnalizarAsync"/> —
 /// auditada por REC-129 junto con los otros dos analizadores de plantilla.
 /// Este servicio, a diferencia del analizador de referencia, no tiene
-/// ninguna celda de fecha: su única rama silenciosa es la fila de ejemplo.
+/// ninguna celda de fecha: la única fila con datos que salta en silencio es la de ejemplo.
 ///
 /// Desde el hallazgo de que esta plantilla nunca puede crear Cliente ni
 /// Centro (Fase 10 exige CIF/Empresa que esta hoja no recoge), el análisis
@@ -140,6 +141,20 @@ public class ClosedXmlPlantillaClientesServiceTests
         omitido.Fila.Should().Be(3);
         omitido.Motivo.Should().Be("Nombre duplicado dentro del propio archivo.");
         plan.ClientesCentros.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task Ni_una_fila_en_blanco_ni_una_sin_nombre_terminan_la_lectura()
+    {
+        var libro = NuevoLibroBase();
+        var hoja = libro.Worksheets.Worksheet("Clientes");
+        hoja.Cell(3, 3).Value = "Calle Sin Nombre 1";
+        hoja.Cell(5, 1).Value = ClienteExistente;
+
+        var plan = await AnalizarAsync(libro, ConEmpresaClienteYCentro(ClienteExistente));
+
+        plan.ClientesCentros.Should().ContainSingle().Which.Fila.Should().Be(5);
+        plan.Omitidos.Should().Equal(new ItemImportacionDto("Clientes", 3, "Calle Sin Nombre 1", "Falta el nombre."));
     }
 
     [Fact]

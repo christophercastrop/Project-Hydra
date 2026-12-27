@@ -260,7 +260,7 @@
                         {
                             @* «Por gestionar» aunque los documentos estén vigentes: el title dice si ya se puede enviar o falta papel. *@
                             <EstadoFila Tono="TonoBadge.Peligro" Texto="@Textos["BadgeDocumentacionPorGestionar"]"
-                                        Titulo="@(context.DocumentacionCompleta ? Textos["TituloPorGestionarDocumentosVigentes"] : Textos["TituloPorGestionarFaltanDocumentos"])" />
+                                        Titulo="@(context.DocumentacionCompleta && !context.AlgunoNoLlegaAlFinal ? Textos["TituloPorGestionarDocumentosVigentes"] : Textos["TituloPorGestionarFaltanDocumentos"])" />
                         }
                     </td>
                             <td class="col-estado col-estado-visitas">
@@ -278,7 +278,7 @@
                                 @* FS-11: reactivar se ofrece a los mismos roles que cancelar; la autorización
                                    real, con el alcance de cartera, está en AutorizacionCancelacionVisita. *@
                                 <SoloConEscritura>
-                                    <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno"
+                                    <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Deshabilitado="_cargando"
                                            aria-label="@Textos["AriaReactivarVisita", context.CentroNombre, TextoFechas(context.FechaInicio, context.FechaFin)]"
                                            OnClick="() => AbrirReactivar(context.Id, context.Version, context.CentroNombre)">@Textos["AccionReactivar"]</Boton>
                                 </SoloConEscritura>
@@ -328,7 +328,7 @@
                                 <input type="checkbox" role="switch" class="visitas-interruptor" checked="@context.NotificadoCliente"
                                        title="@Textos["AyudaNotificadaSoloMarca"]"
                                        aria-label="@Textos["AriaNotificadaTitular", context.CentroNombre, TextoFechas(context.FechaInicio, context.FechaFin)]"
-                                       disabled="@(context.EstaCancelada || _marcandoNotificado.Contains(context.Id))"
+                                       disabled="@(_cargando || context.EstaCancelada || _marcandoNotificado.Contains(context.Id))"
                                        @onchange="e => AlternarNotificadoAsync(context.Id, e.Value is bool marcado && marcado, context.Version)" />
                             </Authorized>
                             <NotAuthorized>
@@ -349,9 +349,9 @@
                                     {
                                         <div class="visitas-hijo">
                                             <button type="button" class="enlace-nombre-fila visitas-hijo-nombre" @onclick="() => AbrirDetalleAsync(context.Id, PestanaTrabajadores)">@trabajador.NombreCompleto</button>
-                                            <Badge Tono="EstadoDocumentoUi.Tono(trabajador.Documentacion.PeorEstado)">@EstadoDocumentoUi.Texto(trabajador.Documentacion.PeorEstado)</Badge>
+                                            <Badge Tono="EstadoDocumentoUi.Tono(EstadoParaLaVisita(trabajador.Documentacion))">@(EstadoDocumentoUi.Texto(EstadoParaLaVisita(trabajador.Documentacion)))</Badge>
                                             <span class="visitas-celda-secundaria">@(DetallePreparacion(trabajador))</span>
-                                            @if (!context.EstaCancelada && trabajador.Documentacion.Documentos.Any(d => !EstadoDocumentoUi.EsCorrecto(d.Estado)))
+                                            @if (!context.EstaCancelada && trabajador.Documentacion.Documentos.Any(PideTrabajo))
                                             { <SoloConEscritura><button type="button" class="enlace-nombre-fila" data-accion="gestionar" @onclick="() => AbrirDetalleAsync(context.Id, PestanaDocumentacion)">@Textos["BotonGestionar"]</button></SoloConEscritura> }
                                         </div>
                                     }
@@ -777,6 +777,10 @@
                         <p class="visitas-aviso-destinatarios">@Textos["SolicitudAccesoCorreoPara"] @_solicitudCorreo.Destinatarios</p>
                         <p class="visitas-aviso-asunto">@_solicitudCorreo.Asunto</p>
                         <pre class="visitas-aviso-cuerpo">@_solicitudCorreo.Cuerpo</pre>
+                        @if (AvisoFueraDelPaquete(_solicitudCorreo, Textos) is { } vencidosFuera)
+                        {
+                            <p class="visitas-celda-secundaria" role="status" data-pieza="vencidos-fuera">@vencidosFuera</p>
+                        }
                         <div class="visitas-aviso-acciones">
                             <BotonCopiar Valor="@TextoSolicitudParaCopiar(_solicitudCorreo)" Etiqueta="@Textos["SolicitudAccesoCorreoEtiquetaCopiar"]" Texto="@Textos["SolicitudAccesoCorreoCopiar"]" />
                             @* Decisión del 2026-10-08: el rol Consulta conserva «Copiar solicitud»; enviar y
@@ -817,7 +821,7 @@
 
                 <SeccionColapsable Titulo="@Textos["SeccionDocumentacionEmpresa"]">
                     <Encabezado>
-                        <Badge Tono="EstadoDocumentoUi.Tono(_documentacion.Empresa.PeorEstado)">@EstadoDocumentoUi.Texto(_documentacion.Empresa.PeorEstado)</Badge>
+                        <Badge Tono="EstadoDocumentoUi.Tono(EstadoParaLaVisita(_documentacion.Empresa))">@(EstadoDocumentoUi.Texto(EstadoParaLaVisita(_documentacion.Empresa)))</Badge>
                     </Encabezado>
                     <ChildContent>
                         @if (_documentacion.Empresa.Documentos.Count == 0)
@@ -832,7 +836,7 @@
                                     <FilaEntidadRelacionada
                                         @key="item.TipoDocumentoId"
                                         Titulo="@item.TipoDocumentoNombre"
-                                        Subtitulo="@(item.FechaVencimiento is null ? "—" : Textos["SubtituloVence", item.FechaVencimiento].Value)"
+                                        Subtitulo="@SubtituloDocumento(item)"
                                         OnClic="() => AbrirDocumento(item)">
                                         <Badge Tono="EstadoDocumentoUi.Tono(item.Estado)">@EstadoDocumentoUi.Texto(item.Estado)</Badge>
                                     </FilaEntidadRelacionada>
@@ -857,7 +861,7 @@
                     {
                         <SeccionColapsable @key="trabajador.TrabajadorId" Titulo="@($"{trabajador.NombreCompleto} — {trabajador.EmpleadorNombre}")">
                             <Encabezado>
-                                <Badge Tono="EstadoDocumentoUi.Tono(trabajador.Documentacion.PeorEstado)">@EstadoDocumentoUi.Texto(trabajador.Documentacion.PeorEstado)</Badge>
+                                <Badge Tono="EstadoDocumentoUi.Tono(EstadoParaLaVisita(trabajador.Documentacion))">@(EstadoDocumentoUi.Texto(EstadoParaLaVisita(trabajador.Documentacion)))</Badge>
                             </Encabezado>
                             <ChildContent>
                                 @if (trabajador.Documentacion.Documentos.Count == 0)
@@ -872,7 +876,7 @@
                                             <FilaEntidadRelacionada
                                                 @key="item.TipoDocumentoId"
                                                 Titulo="@item.TipoDocumentoNombre"
-                                                Subtitulo="@(item.FechaVencimiento is null ? "—" : Textos["SubtituloVence", item.FechaVencimiento].Value)"
+                                                Subtitulo="@SubtituloDocumento(item)"
                                                 OnClic="() => AbrirDocumento(item)">
                                                 <Badge Tono="EstadoDocumentoUi.Tono(item.Estado)">@EstadoDocumentoUi.Texto(item.Estado)</Badge>
                                             </FilaEntidadRelacionada>
@@ -896,7 +900,7 @@
                 @(string.IsNullOrWhiteSpace(_detalle.MotivoCancelacion) ? Textos["DetalleCancelada"].Value : Textos["DetalleCanceladaMotivo", _detalle.MotivoCancelacion].Value)
             </span>
             <SoloConEscritura>
-                <Boton Variante="VarianteBoton.Primario" OnClick="() => AbrirReactivar(_detalle.Id, _detalle.Version, _detalle.CentroNombre)">@Textos["AccionReactivar"]</Boton>
+                <Boton Variante="VarianteBoton.Primario" Deshabilitado="_cargando" OnClick="() => AbrirReactivar(_detalle.Id, _detalle.Version, _detalle.CentroNombre)">@Textos["AccionReactivar"]</Boton>
             </SoloConEscritura>
             <Boton Variante="VarianteBoton.Secundario" OnClick="() => _detalleVisible = false">@Textos["BotonCerrar"]</Boton>
         }
@@ -908,7 +912,7 @@
                Consulta: no se le ofrecen, y el pie no queda vacío, le queda Cerrar. *@
             <AuthorizeView Roles="@CaeManager.Infrastructure.Identity.Roles.ConEscrituraCsv" Context="autorizacionPie">
                 <Authorized>
-                    <Boton Variante="VarianteBoton.Primario" Cargando="_marcandoNotificadoDetalle" OnClick="AlternarNotificadoDesdeDetalleAsync">
+                    <Boton Variante="VarianteBoton.Primario" Deshabilitado="_cargando" Cargando="_marcandoNotificadoDetalle" OnClick="AlternarNotificadoDesdeDetalleAsync">
                         @(_detalle.NotificadoCliente ? Textos["BotonQuitarMarcaNotificada"].Value : Textos["BotonMarcarNotificada"].Value)
                     </Boton>
                     <Boton Variante="VarianteBoton.Secundario" OnClick="EditarDesdeDetalleAsync">@Textos["AccionEditar"]</Boton>
@@ -950,6 +954,7 @@
     TextoBotonDescartar="@Textos["BotonVolver"]"
     VarianteConfirmar="VarianteBoton.Primario"
     EnProgreso="_reactivando"
+    ConfirmarDeshabilitado="_cargando"
     OnConfirmar="ConfirmarReactivarAsync">
     <CampoTextarea Etiqueta="@Textos["EtiquetaMotivoOpcional"]" Valor="@_motivoReactivacion" ValorChanged="v => _motivoReactivacion = v" Filas="2" />
 </DialogoConfirmacion>
@@ -987,6 +992,7 @@
 <RedactarMensajeDrawer Visible="_composerPaqueteVisible" VisibleChanged="v => _composerPaqueteVisible = v"
                        DestinatariosIniciales="@_solicitudCorreo?.Destinatarios" AsuntoInicial="@_solicitudCorreo?.Asunto"
                        CuerpoInicial="@_solicitudCorreo?.Cuerpo" Adjunto="_adjuntoPaquete"
+                       NotaAdjunto="@AvisoFueraDelPaquete(_fueraDelAdjunto, Textos)"
                        RutaDescargaAdjunto="@(_detalle is null ? null : RutaPaqueteDocumental(_detalle.Id))"
                        EnviarCon="EnviarPaqueteDeLaVisitaAsync" OnEnviado="AlEnviarPaqueteAsync" />
 
