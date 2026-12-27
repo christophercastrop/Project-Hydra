@@ -152,6 +152,8 @@ public sealed class RequerimientosTenantTecConBackend(IMediator mediator, IStrin
                 && (f.EstadoDocumento is EstadoDocumento.Vencido or EstadoDocumento.SinConfirmar
                     || sustituta?.Estado is EstadoRequerimientoTec.Rechazado or EstadoRequerimientoTec.Incompleto
                     || sustituta is null && f.DocumentosVigentes == 1
+                    // El registro sin archivo que queda con una aceptada en vigor no se cuenta, pero la subida lo sustituye.
+                    || f.RegistroSinArchivo is not null
                     // Sin original vigente, la corrección para el pago es un alta, igual que en el plan documental.
                     || f.SubsanacionPago is not null && f.DocumentosVigentes == 0);
 

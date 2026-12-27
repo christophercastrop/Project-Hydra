@@ -637,14 +637,21 @@ public sealed class SubidaDocumentoTenantTecConBackendTests : BunitContext
     }
 
     [Theory]
-    [InlineData(EstadoDocumento.Vigente, true)]
-    [InlineData(EstadoDocumento.Vigente, false)]
-    [InlineData(EstadoDocumento.Urgente, true)]
+    [InlineData(EstadoDocumento.Vigente, true, false)]
+    [InlineData(EstadoDocumento.Vigente, false, false)]
+    [InlineData(EstadoDocumento.Urgente, true, false)]
+    [InlineData(EstadoDocumento.Vigente, true, true)]
+    [InlineData(EstadoDocumento.Vigente, false, true)]
     public async Task El_siguiente_pendiente_no_es_un_requerimiento_ya_validado_aunque_su_original_no_este(
-        EstadoDocumento vigencia, bool quedaOtro)
+        EstadoDocumento vigencia, bool quedaOtro, bool conRegistroSinArchivo)
     {
         var fila = Fila("Formación en altura", "Luis Gómez Ara");
-        var validado = Fila("Entrega de EPI", "Marta Ruiz") with { EstadoDocumento = vigencia, Veredicto = Aceptado() };
+        var validado = Fila("Entrega de EPI", "Marta Ruiz") with
+        {
+            EstadoDocumento = vigencia,
+            Veredicto = Aceptado(),
+            RegistroSinArchivo = conRegistroSinArchivo ? new(Guid.NewGuid(), Guid.NewGuid()) : null,
+        };
         var pendiente = Fila("Alta en la Seguridad Social", "Marta Ruiz");
         var mediador = new MediadorDePrueba(quedaOtro ? [fila, validado, pendiente] : [fila, validado]);
 

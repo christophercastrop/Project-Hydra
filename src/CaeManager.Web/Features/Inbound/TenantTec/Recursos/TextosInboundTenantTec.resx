@@ -939,6 +939,9 @@
   <data name="SbFechaDecision" xml:space="preserve">
     <value>Decisión del {0}</value>
   </data>
+  <data name="SbRegistroCompletado" xml:space="preserve">
+    <value>Registro sin archivo que se sustituye: creado el {0}, emitido el {1}.</value>
+  </data>
   <data name="SbDocumentoSustituido" xml:space="preserve">
     <value>Documento que se sustituye: subido el {0}, emitido el {1}.</value>
   </data>

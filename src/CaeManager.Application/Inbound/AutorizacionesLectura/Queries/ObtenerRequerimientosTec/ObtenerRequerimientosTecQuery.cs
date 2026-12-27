@@ -134,7 +134,9 @@ public sealed record RequerimientoTecDto(
     public OriginalParaCorreccionTec? PendienteDeValidacion { get; init; }
     public OriginalParaCorreccionTec? OriginalRechazado { get; init; }
     /// <summary>El registro vigente con fechas y sin archivo que sustituye la subida. No está entregado ni espera validación.</summary>
-    internal OriginalParaCorreccionTec? RegistroSinArchivo { get; init; }
+    public OriginalParaCorreccionTec? RegistroSinArchivo { get; init; }
+    /// <summary>Todos los registros vigentes sin archivo que vio esta lectura. Quien sube coteja con ellos los que haya al guardar.</summary>
+    internal IReadOnlyCollection<Guid> RegistrosSinArchivo { get; init; } = [];
     // El rechazo de la sustituta no cambia el veredicto ni el vencimiento que aún aporta la anterior.
     public VeredictoRequerimientoTecDto? RechazoSustituta { get; init; }
     /// <summary>El rechazo del único original vigente cuando no sustituye a la aceptada: tampoco cambia su veredicto.</summary>
@@ -244,6 +246,9 @@ public sealed record OriginalParaCorreccionTec(Guid DocumentoId, Guid Version)
 /// </summary>
 public readonly record struct FechasDelOriginalTec(DateTime SubidoEnUtc, DateOnly Emision)
 {
+    /// <summary>Solo tenía sus fechas: se creó, pero no se subió ningún archivo.</summary>
+    public bool SinArchivo { get; init; }
+
     public bool Equals(FechasDelOriginalTec other) => true;
     public override int GetHashCode() => 0;
 }
@@ -514,7 +519,7 @@ public class ObtenerRequerimientosTecQueryHandler(
         OriginalParaCorreccionTec ReferenciaDe(Guid documentoId)
         {
             var d = documentosPorId[documentoId];
-            return new(d.Id, d.Version) { Fechas = new(d.CreadoEnUtc, d.FechaEmision) };
+            return new(d.Id, d.Version) { Fechas = new(d.CreadoEnUtc, d.FechaEmision) { SinArchivo = !d.TieneArchivo } };
         }
 
         var veredictos = filasVisibles.ToDictionary(f =>
@@ -533,8 +538,9 @@ public class ObtenerRequerimientosTecQueryHandler(
             return false;
         }
 
-        Documental? Evaluar(IReadOnlyList<RequisitoTecDto> niveles, Guid? trabajadorId, Guid? empresaId)
+        Documental? Evaluar(IReadOnlyList<RequisitoTecDto> niveles, Guid? trabajadorId, Guid? empresaId, out IReadOnlyCollection<Guid> registros)
         {
+            registros = [];
             // Un documento general no cubre un nivel que pide uno específico, así que tampoco el requerimiento que lo fusiona.
             if (!CriterioSubidaRequerimientoTec.AdmiteDocumentoGeneral(niveles.Select(n => n.AmbitoDocumento)))
                 return null;
@@ -564,6 +570,7 @@ public class ObtenerRequerimientosTecQueryHandler(
                 DocumentoEfectivo.ValidoHoy(d.Documento.EstadoVigencia, d.Documento.FechaVencimiento, hoy, d.Documento.EsRenuncia)).ToList();
             // Sin archivo no hay nada entregado: es un dato propio del Tenant TEC. Lo que el Tenant TCE ya decidió sigue contando.
             var vigentes = validos.Where(d => d.Documento.TieneArchivo || d.Veredicto is not null).ToList();
+            registros = validos.Where(d => !d.Documento.TieneArchivo).Select(d => d.Documento.Id).ToList();
             var registro = vigentes.Count == 0 ? validos.FirstOrDefault().Documento : null;
             var aceptados = evaluables.Where(d => cadena.Cuenta(d.Documento.Id)).ToList();
             if (aceptados.Count > 0)
@@ -792,7 +799,10 @@ public class ObtenerRequerimientosTecQueryHandler(
             if (deEmpresa.Count > 0 && empresaPropia is not null)
             {
                 resultado.Add(Fila(deEmpresa, SujetoRequerimientoTec.Empresa, empresaPropia.Id, empresaPropia.RazonSocial,
-                    empresaPropia.RazonSocial, Evaluar(deEmpresa, null, empresaPropia.Id), tiposDelNombre, request.ConVeredictos, VeredictoSobre));
+                    empresaPropia.RazonSocial, Evaluar(deEmpresa, null, empresaPropia.Id, out var registros), tiposDelNombre, request.ConVeredictos, VeredictoSobre) with
+                {
+                    RegistrosSinArchivo = registros
+                });
             }
 
             var deTrabajador = porTipo.Where(r => string.Equals(r.Entidad, EntidadTrabajador, StringComparison.Ordinal)).ToList();
@@ -815,9 +825,10 @@ public class ObtenerRequerimientosTecQueryHandler(
 
                 var empresa = trabajador.EmpresaId is { } id ? nombresEmpresa.GetValueOrDefault(id) ?? string.Empty : string.Empty;
                 resultado.Add(Fila(niveles, SujetoRequerimientoTec.Trabajador, trabajadorId,
-                    $"{trabajador.Nombre} {trabajador.Apellidos}".Trim(), empresa, Evaluar(niveles, trabajadorId, null), tiposDelNombre,
+                    $"{trabajador.Nombre} {trabajador.Apellidos}".Trim(), empresa, Evaluar(niveles, trabajadorId, null, out var registros), tiposDelNombre,
                     request.ConVeredictos, VeredictoSobre) with
                 {
+                    RegistrosSinArchivo = registros,
                     AsignacionSinConfirmar = !conConfirmacion.Contains((contrato, trabajadorId)),
                     AsignacionConfirmada = request.ContratoDelPlanId.HasValue && confirmados.ContainsKey((contrato, trabajadorId)),
                     AsignacionId = request.ContratoDelPlanId.HasValue && confirmados.TryGetValue((contrato, trabajadorId), out var asignacionId)

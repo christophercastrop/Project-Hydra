@@ -58,6 +58,8 @@ public partial class ObtenerRequerimientosTecQueryTests
         tarea.Tarea.Should().Be(TareaDocumentalTec.Subir);
         tarea.AdmiteSubida.Should().BeTrue();
         tarea.OriginalParaCorreccion!.DocumentoId.Should().Be(registro.Id);
+        tarea.OriginalParaCorreccion.Fechas.SinArchivo.Should().BeTrue();
+        filas.Single().RegistrosSinArchivo.Should().Equal(registro.Id);
     }
 
     [Theory]
