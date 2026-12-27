@@ -639,6 +639,43 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task El_reintento_del_resumen_solo_lo_acreditan_los_Centros_con_los_que_se_programo(bool sigueElDeOrigen)
+    {
+        using var calendario = DiaDeNegocio.FijarRelojEnEsteFlujo(_relojAvisos);
+        var local = await CrearGestorCaeAsync(_tceX.Id);
+        var hoy = DiaDeNegocio.Hoy(_relojAvisos);
+        var regla = ReglaAvisoTenantInbound.Propia("Resumen", PautaAvisoInbound.ResumenSemanal(hoy.DayOfWeek), hoy, true);
+        regla.EditarMensaje(true, false, "Resumen", "Revisa los requisitos.");
+        await PrepararEjecucionAsync(_tceX.Id, _usuarioX, _tceY.Id, [local], parcial: local, regla: regla);
+        (await EjecutarAvisosAsync(_tceX.Id, new CanalDePrueba { AceptarCorreo = false })).Entregados.Should().Be(0);
+
+        await using var datos = Contexto(_tceX.Id, _usuarioX);
+        var aviso = await datos.AvisosProgramados.AsNoTracking().SingleAsync();
+        var origen = await datos.Centros.SingleAsync();
+        aviso.CentrosOrigen.Should().Equal(origen.Id);
+        await EnvejecerReservaAsync(aviso.Id);
+        // El segundo Centro llega después, con hechos propios y en la cartera del mismo Gestor CAE.
+        await AgregarSegundoCentroAsync();
+        if (!sigueElDeOrigen)
+        {
+            origen.MarcarComoEliminado(_usuarioX);
+            await datos.SaveChangesAsync();
+        }
+
+        var correo = new CanalDePrueba();
+        var reintento = await EjecutarAvisosAsync(_tceX.Id, correo);
+        reintento.Programados.Should().Be(0);
+        reintento.Entregados.Should().Be(sigueElDeOrigen ? 1 : 0);
+        reintento.Descartados.Should().Be(sigueElDeOrigen ? 0 : 1);
+        correo.Canales.Should().HaveCount(sigueElDeOrigen ? 1 : 0);
+        if (!sigueElDeOrigen)
+            (await datos.EntregasAvisoInbound.AsNoTracking().SingleAsync()).MotivoDescarte
+                .Should().Be(MotivoDescarteAvisoInbound.HechoNoVigente);
+    }
+
+    [Theory]
     [InlineData(6)]
     [InlineData(7)]
     [InlineData(8)]

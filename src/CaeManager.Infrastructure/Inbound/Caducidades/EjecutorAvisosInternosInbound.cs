@@ -511,7 +511,7 @@ internal sealed class EjecutorAvisosInternosInbound(
             motivo = MotivoDescarteAvisoInbound.CanalNoVigente;
         else
         {
-            var destino = await RevalidarAsync(db, tenantId, hoy, clave, aviso.ToleranciaHasta,
+            var destino = await RevalidarAsync(db, tenantId, hoy, clave, aviso,
                 entrega, regla, reglas.Values.Select(r => r.ParaMotor()).ToArray(), pasada, ct);
             if (destino is null)
                 return Resultado.LecturaIncompleta;
@@ -596,7 +596,7 @@ internal sealed class EjecutorAvisosInternosInbound(
     // La valoración de esta tanda solo sirve para localizar Centros candidatos. Antes de entregar
     // se vuelve a leer el Centro que acredita el hecho y se comprueba de nuevo la Asignación de Cartera.
     private async Task<(MotivoDescarteAvisoInbound? Motivo, string? Correo)?> RevalidarAsync(
-        CaeManagerDbContext db, Guid tenantId, DateOnly hoy, ClaveAvisoInbound clave, DateOnly? toleranciaHasta,
+        CaeManagerDbContext db, Guid tenantId, DateOnly hoy, ClaveAvisoInbound clave, AvisoProgramadoInbound aviso,
         EntregaAvisoInbound entrega, ReglaAvisoTenantInbound regla, ReglaAvisoInbound[] motor,
         Pasada pasada, CancellationToken ct)
     {
@@ -610,6 +610,8 @@ internal sealed class EjecutorAvisosInternosInbound(
         var activas = await AvisosInboundRepository.CaducidadesActivasAsync(db, tenantId, ct);
         var aplicable = regla.ParaMotor();
         var centros = await HechosAvisosInbound.CentrosAsync(db, hoy, ct);
+        // Igual que en Inicio: un Centro ajeno a la programación no mantiene vivo el aviso de otro.
+        centros.RemoveAll(c => !aviso.PuedeAcreditarlo(c.CentroId));
         if (clave.HechoId is { } id && pasada.CentroPorHecho.TryGetValue(id, out var origen))
             centros.RemoveAll(c => c != origen);
         var lecturaIncompleta = false;
@@ -644,7 +646,7 @@ internal sealed class EjecutorAvisosInternosInbound(
             pasada.Valoraciones[centro] = hechos;
             if (!Contiene(hechos))
                 continue;
-            var candidato = new Candidato(regla, toleranciaHasta);
+            var candidato = new Candidato(regla, aviso.ToleranciaHasta);
             candidato.ClientesEmpresariales.Add(centro.ClienteEmpresarialId);
             return await RevalidarDestinoAsync(db, tenantId, entrega, candidato, ct);
         }
@@ -653,6 +655,6 @@ internal sealed class EjecutorAvisosInternosInbound(
         return (MotivoDescarteAvisoInbound.HechoNoVigente, null);
 
         bool Contiene(List<HechoParaAvisoInbound> hechos) =>
-            AvisosInternosInbound.HechoVigente(hoy, clave, toleranciaHasta, motor, hechos, activas) is not null;
+            AvisosInternosInbound.HechoVigente(hoy, clave, aviso.ToleranciaHasta, motor, hechos, activas) is not null;
     }
 }
