@@ -42,6 +42,8 @@ public class ConsumidoresDelLectorInboundAcotadosTests
         // con LecturaInboundAutoridad, como el registro de la evidencia.
         typeof(RegistrarVeredictoInboundCommandHandler),
         typeof(DecidirRevalidacionInboundCommandHandler),
+        // Cerrar a mano: mira en el listado si quien cierra subió la versión, tras decidir la autoridad con LecturaInboundAutoridad.
+        typeof(CerrarVeredictoInboundCommandHandler),
         // Demo mínima (DECISION_LOG 2026-11-17, opción b): la cola de validación lista los Documentos autorizados de cada
         // contrato legible según LecturaInboundAutoridad.LegiblesAsync (la regla de PuedeLeerAsync en la consulta), igual
         // que ObtenerDocumentosInboundQueryHandler.

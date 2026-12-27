@@ -35,8 +35,8 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.LecturaInbound;
 ///
 /// <para>
 /// Solo la consumen los handlers de <c>ObtenerLecturaInboundQueries</c> (el archivo pedido desde la cola de validación
-/// incluido, <c>ObtenerArchivoParaValidarInboundQueryHandler</c>), <c>ObtenerColaValidacionInboundQueryHandler</c> y
-/// <c>RegistrarEvidenciaInboundCommandHandler</c>. Registrar y revalidar también listan mediante
+/// incluido, <c>ObtenerArchivoParaValidarInboundQueryHandler</c>), <c>ObtenerColaValidacionInboundQueryHandler</c>,
+/// <c>RegistrarEvidenciaInboundCommandHandler</c> y <c>CerrarVeredictoInboundCommandHandler</c>. Registrar y revalidar también listan mediante
 /// <c>ISerializacionFechasDocumentoOriginal</c>, en autocommit, antes de bloquear la fila del Documento original en
 /// la transacción del veredicto. Los handlers deciden la Asignación de Cartera antes de cada lectura
 /// (<c>ConsumidoresDelLectorInboundAcotadosTests</c>).

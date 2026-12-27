@@ -388,7 +388,7 @@ public partial class ComprobarCredencialTests
         EnRegla();
         var token = Token();
         Task<Result<RegistroAccesoDto>> SalirA(DateTimeOffset hora) =>
-            Registrar(new RegistrarSalidaCommand(token, _centro, Guid.NewGuid()), null, null, null, hora);
+            Registrar(new RegistrarSalidaCommand(token, _centro, Guid.NewGuid(), EntradaAbierta()), null, null, null, hora);
 
         (await Entrar(token)).EsExitoso.Should().BeTrue();
         (await SalirA(Ahora.AddMinutes(-2))).Valor.HoraCorregida.Should().BeTrue();
@@ -824,7 +824,7 @@ public partial class ComprobarCredencialTests
 
         (await TrasElBehavior(new RegistrarEntradaCommand(Token(otroCentro), otroCentro, Guid.NewGuid())))
             .Error.Should().Be(AutorizacionInboundErrores.SinCapacidad);
-        (await TrasElBehavior(new RegistrarSalidaCommand(Token(otroCentro), otroCentro, Guid.NewGuid())))
+        (await TrasElBehavior(new RegistrarSalidaCommand(Token(otroCentro), otroCentro, Guid.NewGuid(), Guid.NewGuid())))
             .Error.Should().Be(AutorizacionInboundErrores.SinCapacidad);
         _firmante.Verificaciones.Should().Be(0, "fuera del Centro asignado no se llega a mirar el token");
         _registros.Filas.Should().BeEmpty();
@@ -893,7 +893,10 @@ public partial class ComprobarCredencialTests
                          DateTime.SpecifyKind(fecha, DateTimeKind.Unspecified)),
                  })
             validador.Validate(invalido).IsValid.Should().BeFalse(invalido.ToString());
-        new RegistrarSalidaCommandValidator().Validate(new RegistrarSalidaCommand("t", _centro, Guid.NewGuid(), MedioRegistroAcceso.LectorTercero))
+        var deSalida = new RegistrarSalidaCommandValidator();
+        deSalida.Validate(new RegistrarSalidaCommand("t", _centro, Guid.NewGuid(), Guid.NewGuid())).IsValid.Should().BeTrue();
+        deSalida.Validate(new RegistrarSalidaCommand("t", _centro, Guid.NewGuid(), Guid.Empty)).IsValid.Should().BeFalse("la salida dice qué entrada cierra");
+        deSalida.Validate(new RegistrarSalidaCommand("t", _centro, Guid.NewGuid(), Guid.NewGuid(), MedioRegistroAcceso.LectorTercero))
             .IsValid.Should().BeFalse("el lector de tercero registra por su propia vía (AF-13a)");
     }
 
@@ -905,8 +908,13 @@ public partial class ComprobarCredencialTests
         Registrar(new RegistrarEntradaCommand(token, centro ?? _centro, clave ?? Guid.NewGuid()), puerta, usuario, alcance,
             horaDelServidor, horaDelFlujo);
 
-    private Task<Result<RegistroAccesoDto>> Salir(string token, Guid? clave = null, Guid? centro = null) =>
-        Registrar(new RegistrarSalidaCommand(token, centro ?? _centro, clave ?? Guid.NewGuid()), null, null, null);
+    private Task<Result<RegistroAccesoDto>> Salir(string token, Guid? clave = null, Guid? centro = null, Guid? entrada = null) =>
+        Registrar(new RegistrarSalidaCommand(token, centro ?? _centro, clave ?? Guid.NewGuid(), entrada ?? EntradaAbierta(centro)), null, null, null);
+
+    // La última entrada, abierta o ya cerrada: repetir una salida dice la misma. Sin ninguna, un Id cualquiera.
+    private Guid EntradaAbierta(Guid? centro = null) => _registros.Filas.AsQueryable()
+        .Where(f => f.CentroId == (centro ?? _centro) && f.Tipo == TipoRegistroAcceso.Entrada && f.TrabajadorOrigenId == _trabajador)
+        .MasRecientesPrimero().FirstOrDefault()?.Id ?? Guid.NewGuid();
 
     // El reloj del flujo puede dar otro día que el instante del servidor con el que se fecha el registro.
     private async Task<Result<RegistroAccesoDto>> Registrar(
@@ -1026,6 +1034,13 @@ public partial class ComprobarCredencialTests
                 .Where(f => f.CentroId == centroId && f.TenantOrigenId == tenantOrigenId && f.TrabajadorOrigenId == trabajadorOrigenId)
                 .MasRecientesPrimero().FirstOrDefault());
         }
+
+        public Task<RegistroAcceso?> AnteriorDelTrabajadorEnCentroAsync(RegistroAcceso registro, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Filas.AsQueryable()
+                .Where(f => f.CentroId == registro.CentroId && f.TenantOrigenId == registro.TenantOrigenId
+                    && f.TrabajadorOrigenId == registro.TrabajadorOrigenId
+                    && f.Id != registro.Id && f.OcurridoEnUtc <= registro.OcurridoEnUtc)
+                .MasRecientesPrimero().FirstOrDefault());
 
         public void Agregar(RegistroAcceso registro) => _pendiente = registro;
 

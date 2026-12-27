@@ -1,3 +1,4 @@
+using CaeManager.Application.Common;
 using CaeManager.Application.Integraciones.Commands.CambiarActivoProveedorPlataforma;
 using CaeManager.Application.Integraciones.Queries.ObtenerProveedoresPlataformaCae;
 using MediatR;
@@ -8,9 +9,16 @@ namespace CaeManager.Web.Features.Integraciones.Pages;
 public partial class ConectoresCae : CaeManager.Web.Components.PaginaInteractiva
 {
     [Inject] private IMediator Mediator { get; set; } = default!;
+    [Inject] private ILogger<ConectoresCae> Logger { get; set; } = default!;
 
     private bool _cargando = true;
     private string? _error;
+
+    /// <summary>La última lectura del catálogo falló: no se enseña ni el vacío ni lo leído antes, que ya puede no ser cierto.</summary>
+    private bool _cargaFallida;
+
+    /// <summary>El catálogo se está releyendo tras un cambio que sí se guardó: si la lectura falla, se dice.</summary>
+    private bool _cambioGuardado;
     private IReadOnlyList<ProveedorPlataformaCaeListaDto> _proveedores = [];
     private Guid? _procesandoId;
 
@@ -26,10 +34,14 @@ public partial class ConectoresCae : CaeManager.Web.Components.PaginaInteractiva
             // (CentroWorkspacePanel.razor), esta pantalla existe justo para
             // gestionar los inactivos también.
             _proveedores = await Mediator.Send(new ObtenerProveedoresPlataformaCaeQuery(SoloActivos: false));
+            _cargaFallida = false;
+            _cambioGuardado = false;
         }
-        catch
+        catch (Exception ex)
         {
-            _error = "No pudimos cargar el catálogo de conectores.";
+            Logger.LogError("Error al cargar el catálogo de conectores CAE. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
+            _proveedores = [];
+            _cargaFallida = true;
         }
         finally
         {
@@ -39,7 +51,10 @@ public partial class ConectoresCae : CaeManager.Web.Components.PaginaInteractiva
 
     private async Task CambiarActivoAsync(Guid proveedorId, bool activo)
     {
+        // De uno en uno, relectura incluida: el aviso de que el cambio se guardó es del que se está procesando.
+        if (_procesandoId is not null) return;
         _procesandoId = proveedorId;
+        _error = null;
         try
         {
             var resultado = await Mediator.Send(new CambiarActivoProveedorPlataformaCommand(proveedorId, activo));
@@ -49,6 +64,7 @@ public partial class ConectoresCae : CaeManager.Web.Components.PaginaInteractiva
                 return;
             }
 
+            _cambioGuardado = true;
             await CargarAsync();
         }
         finally

@@ -1,6 +1,9 @@
+using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using CaeManager.Application.DocumentosIa;
 using Polly;
+using Polly.CircuitBreaker;
 
 namespace CaeManager.Infrastructure.AsistenteIa;
 
@@ -31,6 +34,20 @@ internal static class RespuestaHttpAnthropic
     /// </summary>
     internal static bool EsTiempoAgotado(Exception excepcion, CancellationToken cancellationToken) =>
         excepcion is OperationCanceledException or ExecutionRejectedException && !cancellationToken.IsCancellationRequested;
+
+    /// <summary>
+    /// Fin del código de error de una respuesta HTTP fallida. Solo un rechazo de la petición dice que no se procesó; un 5xx o un
+    /// 408 pueden llegar con el trabajo hecho (ver <see cref="ReintentoProveedorIa"/>).
+    /// </summary>
+    internal static string SufijoDeError(HttpStatusCode estado) => estado is
+        HttpStatusCode.BadRequest or HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden or HttpStatusCode.NotFound
+        or HttpStatusCode.RequestEntityTooLarge or HttpStatusCode.TooManyRequests
+            ? FallosIaSinCobro.SufijoNoProcesada
+            : ".ErrorApi";
+
+    /// <summary>Lo mismo para <see cref="EsTiempoAgotado"/>: con el circuito abierto, la petición no llegó a salir.</summary>
+    internal static string SufijoDeError(Exception excepcion) =>
+        excepcion is BrokenCircuitException ? FallosIaSinCobro.SufijoNoProcesada : ".TiempoAgotado";
 
     /// <summary>Como <c>ReadFromJsonAsync</c>, pero todo cuerpo ilegible sale como <see cref="JsonException"/>.</summary>
     internal static async Task<T?> LeerJsonAsync<T>(this HttpContent contenido, CancellationToken cancellationToken)

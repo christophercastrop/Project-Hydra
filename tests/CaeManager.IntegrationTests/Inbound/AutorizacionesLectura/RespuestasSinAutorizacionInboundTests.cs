@@ -563,11 +563,16 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
             d.TrabajadorId == _asignacion.TrabajadorId && d.Id != _documento.Id && d.ArchivoUrl != null);
         await using var tce = RuntimeComoAdministradorTce();
         await tce.Database.OpenConnectionAsync();
+        // Vencido hace más que la espera de CerrarVeredictoInboundCommand, para que no sea ese filtro lo que lo oculte.
+        var antiguedad = VeredictoInbound.VentanaDeshacer + 2 * CerrarVeredictoInboundCommand.Espera;
+        var reloj = await RelojDeVeredictos.FijarAsync(_escenario.Cadena);
+        await reloj.AvanzarAsync(-antiguedad);
         var veredicto = VeredictoInbound.Validar(new(_contrato.Id, _asignacion.TenantId, otro.Id, new string('c', 64),
             _requisito.TipoDocumentoId, otro.FechaEmision, otro.FechaVencimiento),
-            ViaVeredictoInbound.Manual, _administradorTce, DateTime.UtcNow);
+            ViaVeredictoInbound.Manual, _administradorTce, reloj.AhoraUtc);
         tce.VeredictosInbound.Add(veredicto);
         await tce.SaveChangesAsync();
+        await reloj.AvanzarAsync(antiguedad);
         return veredicto.Id;
     }
 
@@ -644,6 +649,8 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
                 new(tipo, tipo, tipo, tipo, DateTime.UnixEpoch, null, [], 0, true, false), AccionRevalidacionInbound.Validar));
         yield return new(veredictoAjeno, VeredictoInboundErrores.NoEncontrado,
             id => new DeshacerVeredictoInboundCommand(id));
+        yield return new(veredictoAjeno, VeredictoInboundErrores.NoEncontrado,
+            id => new CerrarVeredictoInboundCommand(id));
         yield return new(_evidencia.Id, EvidenciaInboundErrores.NoEncontrada,
             id => new RechazarEvidenciaInboundCommand(id,
                 CausaRechazoEvidenciaInbound.DatosErroneos, "Datos incorrectos", _evidencia.Version));

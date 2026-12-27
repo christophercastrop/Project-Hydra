@@ -2373,7 +2373,7 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
 
         var salir = new RegistrarSalidaCommandHandler(firmante, credenciales, asignaciones, porteria, porteria, porteria, porteria,
             Alcance(), usuario, autorizacion, registros, new TransaccionDeComando(porteria), TimeProvider.System);
-        (await salir.Handle(new("token", centro, Guid.NewGuid()), default)).EsExitoso.Should().BeTrue();
+        (await salir.Handle(new("token", centro, Guid.NewGuid(), denegada.EntradaAbiertaId!.Value), default)).EsExitoso.Should().BeTrue();
         (await EntrarAsync(porteria, portero, anterior)).Error.Should().Be(RegistroAccesoErrores.EntradaNoAutorizada);
 
         await using var gestion = Contexto(_lector.Id, _usuarioLector);
@@ -2903,10 +2903,10 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
     }
 
     private RegistrarEvidenciaInboundCommandHandler CrearRegistro(CaeManagerDbContext contexto, IUnitOfWork unidad,
-        IAlcanceDatosService? alcance = null, IInvalidadorAlcance? invalidador = null, TimeProvider? reloj = null)
+        IAlcanceDatosService? alcance = null, IInvalidadorAlcance? invalidador = null, TimeProvider? reloj = null, ICurrentUserService? usuario = null)
     {
         var almacen = Almacen(_lector.Id);
-        return new(contexto, contexto, contexto, contexto, alcance ?? Alcance(), Usuario(), new LectorDocumentosInboundEnBase(contexto),
+        return new(contexto, contexto, contexto, contexto, alcance ?? Alcance(), usuario ?? Usuario(), new LectorDocumentosInboundEnBase(contexto),
             new CaeManager.Infrastructure.Inbound.FileStorage.AdaptadorAlmacenOriginalesInbound(
                 new CaeManager.Infrastructure.FileStorage.LecturaDeDiscoDelTenantPropietario(almacen)), almacen,
             new EvidenciaInboundRepository(contexto), unidad, reloj ?? TimeProvider.System, contexto,

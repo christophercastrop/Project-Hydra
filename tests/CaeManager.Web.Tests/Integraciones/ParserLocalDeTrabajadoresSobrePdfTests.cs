@@ -1,6 +1,8 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Trabajadores.Extraccion;
+using CaeManager.Application.DocumentosIa;
 using CaeManager.Domain.Common;
+using CaeManager.Domain.DocumentosIa;
 using CaeManager.Infrastructure.DocumentosIa;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -128,7 +130,7 @@ public sealed class ParserLocalDeTrabajadoresSobrePdfTests
     {
         var ia = new IaQueCuenta();
         var servicio = new ExtraccionTrabajadoresConParserLocalService(
-            Parser, ia, NullLogger<ExtraccionTrabajadoresConParserLocalService>.Instance);
+            Parser, ia, new ReservaQueSiempreCabe(), NullLogger<ExtraccionTrabajadoresConParserLocalService>.Instance);
 
         var cuadra = await servicio.ExtraerAsync(Ita((Dni(12345678), "GARCIA LOPEZ, JUAN")));
         cuadra.EsExitoso.Should().BeTrue();
@@ -139,14 +141,24 @@ public sealed class ParserLocalDeTrabajadoresSobrePdfTests
         ia.Llamadas.Should().Be(1);
     }
 
-    private sealed class IaQueCuenta : IExtraccionTrabajadoresIaService
+    private sealed class IaQueCuenta : ILecturaDeTrabajadoresDePago
     {
         public int Llamadas { get; private set; }
 
-        public Task<Result<IReadOnlyList<TrabajadorExtraidoDto>>> ExtraerAsync(byte[] contenidoPdf, CancellationToken cancellationToken = default)
+        public Task<LecturaDeTrabajadoresDePago> LeerAsync(byte[] contenidoPdf, CancellationToken cancellationToken = default)
         {
             Llamadas++;
-            return Task.FromResult(Result.Exito<IReadOnlyList<TrabajadorExtraidoDto>>([]));
+            return Task.FromResult(new LecturaDeTrabajadoresDePago(Result.Exito<IReadOnlyList<TrabajadorExtraidoDto>>([]), "anthropic"));
         }
+    }
+
+    private sealed class ReservaQueSiempreCabe : IReservaLecturasIa
+    {
+        public Task<Result<Guid>> ReservarAsync(string hashSha256, string tipoEsperado, Guid? documentoId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result.Exito(Guid.NewGuid()));
+
+        public Task CompletarAsync(Guid auditoriaId, DesenlaceLecturaIa desenlace, CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task<Error?> LimiteDelDocumentoAsync(Guid documentoId, CancellationToken cancellationToken = default) => Task.FromResult<Error?>(null);
     }
 }

@@ -1,7 +1,8 @@
 ﻿using System.Globalization;
 using CaeManager.Domain.Common;
 using CaeManager.Application.Common;
-using HuellaArchivoAlmacenado = CaeManager.Application.Common.Archivos.HuellaArchivoAlmacenado;
+using SubidaApuntada = CaeManager.Application.Common.Archivos.SubidaApuntada;
+using SubidaNoApuntadaException = CaeManager.Application.Common.Archivos.SubidaNoApuntadaException;
 using CaeManager.Application.Documentos.Commands.ConfirmarDocumentoPropuestoPorIa;
 using CaeManager.Application.Documentos.Queries.DetectarCamposDocumento;
 using CaeManager.Application.DocumentosIa.Common;
@@ -75,11 +76,7 @@ namespace CaeManager.Web.Features.Documentos.Pages;
 /// no lo admite para <see cref="ConfirmarDocumentoPropuestoPorIaCommand"/>), así que aquí
 /// dentro no se le pinta ningún disparador de escritura (<see cref="_esSoloLectura"/>)
 /// y <see cref="CrearDocumentoDelItemAsync"/> comprueba la capacidad ANTES
-/// de llamar a <see cref="IFileStorageService.GuardarAsync"/>: sin esto, un
-/// Consulta podía dejar el PDF ya escrito en almacenamiento aunque el
-/// Command fuera a fallar siempre, con el mismo huérfano de mejor esfuerzo
-/// que <see cref="DescartarArchivoHuerfanoAsync"/> ya documenta para el
-/// caso general. El alcance de la Asignación de Cartera no se decide aquí: el
+/// de guardar el PDF: el alta de un Consulta fallaría siempre. El alcance de la Asignación de Cartera no se decide aquí: el
 /// selector de Trabajador ya viene acotado a la cartera, y el alta
 /// (<c>CrearDocumentoCommand</c>, que <see cref="ConfirmarDocumentoPropuestoPorIaCommand"/>
 /// hereda) rechaza como «no existe» un Trabajador fuera de ella.
@@ -211,6 +208,12 @@ public partial class SubidaMasiva : CaeManager.Web.Components.PaginaInteractiva,
 
     /// <summary>Una sola lectura (conversión + IA) a la vez en toda la pantalla, aunque se suelten lotes seguidos.</summary>
     private readonly SemaphoreSlim _turnoLectura = new(1, 1);
+
+    /// <summary>
+    /// Un solo guardado a la vez en toda la pantalla. Guardar el PDF retiene memoria del presupuesto mientras apunta su clave, y el
+    /// alta retiene el acceso a datos mientras pide memoria para comprobarlo: dos filas a la vez podrían esperarse la una a la otra.
+    /// </summary>
+    private readonly SemaphoreSlim _turnoGuardado = new(1, 1);
     private const string FiltroTodos = "todos";
     private string _filtro = FiltroTodos;
     private (string Titulo, string Detalle)? _errorLote;
@@ -255,13 +258,23 @@ public partial class SubidaMasiva : CaeManager.Web.Components.PaginaInteractiva,
 
     /// <summary>
     /// FS-14: lo que se perdería al salir. En cola, subiéndose, en curso (leyéndose), sin confirmar
-    /// (propuesta de la IA a la vista) o confirmándose en este momento: nada de
-    /// eso existe todavía fuera de la memoria del circuito.
+    /// (propuesta de la IA a la vista): nada de eso existe todavía fuera de la memoria del circuito.
     /// </summary>
-    private int ArchivosSinGuardar => _items.Count(i =>
-        i.Estado is EstadoItem.Cola or EstadoItem.Subiendo or EstadoItem.Procesando or EstadoItem.PendienteConfirmar || i.Confirmando);
+    private int ArchivosQueSePierden => _items.Count(i => !i.Confirmando
+        && i.Estado is EstadoItem.Cola or EstadoItem.Subiendo or EstadoItem.Procesando or EstadoItem.PendienteConfirmar);
 
-    private bool HayTrabajoSinGuardar => ArchivosSinGuardar > 0;
+    /// <summary>Los que ya se confirmaron y se están guardando o esperan su turno: salir de la pantalla no los detiene.</summary>
+    private int ArchivosGuardandose => _items.Count(i => i.Confirmando);
+
+    private bool HayTrabajoSinGuardar => ArchivosQueSePierden + ArchivosGuardandose > 0;
+
+    /// <summary>Qué pasa al salir con cada grupo: subir otra vez uno ya confirmado crearía dos Documentos.</summary>
+    private string MensajeSalir => string.Join(" ", new[]
+    {
+        ArchivosQueSePierden > 0 ? Textos["SalirMensaje", ArchivosQueSePierden].Value : null,
+        ArchivosGuardandose > 0 ? Textos["SalirMensajeGuardandose", ArchivosGuardandose].Value : null,
+        HayTrabajoSinGuardar ? null : Textos["SalirMensajeNada"].Value
+    }.Where(m => m is not null));
     private int ArchivosLeidos => TotalRecibidos - ArchivosEnCurso;
     private int PorcentajeProgreso => TotalRecibidos == 0 ? 0 : ArchivosLeidos * 100 / TotalRecibidos;
     private IReadOnlyList<ItemLote> ItemsFiltrados => _items.Where(item => _filtro switch
@@ -1023,11 +1036,9 @@ public partial class SubidaMasiva : CaeManager.Web.Components.PaginaInteractiva,
             return;
         }
 
-        // Capacidad ANTES de almacenamiento, no al revés: comprobarlo aquí
-        // evita el huérfano de mejor esfuerzo de DescartarArchivoHuerfanoAsync
-        // en el único caso en que se puede evitar del todo — el mismo rol que
-        // abre la pantalla es un rol que nunca podrá crear el Documento, así
-        // que no hace falta escribir el PDF para descubrirlo.
+        // Capacidad ANTES de almacenamiento: el mismo rol que abre la pantalla
+        // puede ser uno que nunca podrá crear el Documento. Apuntar la clave
+        // también lo rechazaría antes de escribir; aquí se dice sin intentarlo.
         if (_esSoloLectura)
         {
             MarcarError(item, Textos["ErrorConsulta"]);
@@ -1046,27 +1057,31 @@ public partial class SubidaMasiva : CaeManager.Web.Components.PaginaInteractiva,
             return;
         }
 
-        // El blob se escribe antes que la fila, así que entre las dos
-        // operaciones hay una ventana en la que el archivo existe sin
-        // Documento que lo posea: sin fila, nada lo referencia, la retención
-        // no lo alcanza y no hay forma fiable de purgarlo después. Se compensa
-        // borrándolo en cuanto se sabe que el alta no salió adelante.
+        // El archivo se escribe antes que el Documento, así que puede existir sin
+        // él: por eso su clave queda apuntada antes de escribirlo (SubidaApuntada).
+        // Una vez enviado al comando no se borra aquí nunca: ni un error ni un
+        // rechazo demuestran que el Documento no exista ya con ese archivo.
         //
-        // La compensación cubre el fallo del comando, no la caída del proceso
-        // entre ambos pasos: para eso hace falta staging durable con TTL y un
-        // recolector, que es una decisión de arquitectura pendiente (ver el
-        // informe del Módulo 2).
         // La vista previa de esta fila suelta su reserva del presupuesto de memoria antes
         // de guardar: si no, el guardado podría esperar a una reserva de su misma pantalla.
         if (_vistaPrevia?.Clave == item.ClaveLocal)
             SoltarVistaPrevia();
 
+        // Como el resto de valores, los del clic: mientras se espera el turno la fila se puede seguir editando.
+        var propuesta = PropuestaParaConfirmar(item);
+
         string? archivoUrl = null;
         var conservarPdf = false;
+        var conTurno = false;
         try
         {
+            // El PDF se abre antes de esperar el turno: así lo ya confirmado se guarda aunque entretanto se salga de la pantalla.
             await using (var flujoPdf = almacen.AbrirLectura(pdf))
-                archivoUrl = await AlmacenamientoArchivos.GuardarAsync(flujoPdf, "documento.pdf");
+            {
+                await _turnoGuardado.WaitAsync();
+                conTurno = true;
+                archivoUrl = await SubidaApuntada.GuardarSubidaAsync(AlmacenamientoArchivos, Mediator, flujoPdf, "documento.pdf");
+            }
 
             var resultado = await Mediator.Send(new ConfirmarDocumentoPropuestoPorIaCommand(
                 TrabajadorId: trabajadorId,
@@ -1074,12 +1089,11 @@ public partial class SubidaMasiva : CaeManager.Web.Components.PaginaInteractiva,
                 FechaEmision: fechaEmision,
                 FechaVencimientoManual: fechaVencimientoManual,
                 ArchivoUrl: archivoUrl,
-                Propuesta: PropuestaParaConfirmar(item),
+                Propuesta: propuesta,
                 NoCaduca: noCaduca));
 
             if (resultado.EsFallido)
             {
-                await DescartarArchivoHuerfanoAsync(archivoUrl, item);
                 ToastService.MostrarError(resultado.Error);
                 if (!EsVigente(carga)) return;
                 MarcarError(item, resultado.Error.Mensaje);
@@ -1095,55 +1109,43 @@ public partial class SubidaMasiva : CaeManager.Web.Components.PaginaInteractiva,
         catch (PresupuestoMemoriaAgotadoException)
         {
             // El almacenamiento no tuvo hueco en el presupuesto de memoria del proceso
-            // para cifrarlo: no se llegó a escribir. Se descarta igual por si un paso
-            // posterior lo lanzara algún día. Es un rechazo pasajero, no del archivo:
+            // para cifrarlo, o el alta para comprobarlo antes de crear nada: no hay Documento.
+            // Es un rechazo pasajero, no del archivo:
             // la fila sigue pendiente con su PDF para volver a confirmarla, sin repetir
             // la subida ni la lectura de la IA. Mismo mensaje que cualquier otro «no
             // cabe» de esta pantalla.
-            await DescartarArchivoHuerfanoAsync(archivoUrl, item);
             ToastService.Mostrar(Textos["ErrorSinEspacio"], TonoToast.Error);
             conservarPdf = EsVigente(carga);
         }
+        catch (SubidaNoApuntadaException ex)
+        {
+            ToastService.Mostrar(ex.Message, TonoToast.Error);
+            if (!EsVigente(carga)) return;
+            MarcarError(item, ex.Message);
+        }
         catch (Exception ex)
         {
-            await DescartarArchivoHuerfanoAsync(archivoUrl, item);
             Logger.LogError("Fallo al crear el Documento del elemento {ClaveLocal} ({Extension}) desde la subida múltiple. {Diagnostico}",
                 item.ClaveLocal, ExtensionParaRegistro(item.NombreArchivo), DiagnosticoExcepcion.Describir(ex));
-            ToastService.Mostrar(Textos["ErrorGuardar"], TonoToast.Error);
+
+            // Con el archivo ya guardado, lo que falló es la respuesta del alta: el Documento puede existir.
+            // Un rechazo de validación, en cambio, asegura que no se creó y dice por qué.
+            string mensaje = ex is FluentValidation.ValidationException rechazo
+                ? rechazo.Errors.FirstOrDefault()?.ErrorMessage ?? Textos["ErrorGuardar"]
+                : Textos[archivoUrl is null ? "ErrorGuardar" : "ErrorSinRespuesta"];
+            ToastService.Mostrar(mensaje, TonoToast.Error);
             if (!EsVigente(carga)) return;
-            MarcarError(item, Textos["ErrorGuardar"]);
+            MarcarError(item, mensaje);
         }
         finally
         {
+            if (conTurno)
+                _turnoGuardado.Release();
+
             // Tanto en éxito como en error, la pantalla no necesita seguir
             // reteniendo el PDF completo: su temporal se borra y su reserva vuelve.
             if (!conservarPdf)
                 SoltarPdf(item);
-        }
-    }
-
-    /// <summary>
-    /// Borra un archivo ya guardado cuyo Documento no llegó a crearse. Es
-    /// best-effort a propósito: si el borrado falla, el alta ya ha fallado y
-    /// se registra la huella del huérfano, su fila y el ID del Tenant propietario
-    /// si figura en la clave. El error original se comunica por separado.
-    /// </summary>
-    private async Task DescartarArchivoHuerfanoAsync(string? archivoUrl, ItemLote item)
-    {
-        if (archivoUrl is null) return;
-
-        try
-        {
-            await AlmacenamientoArchivos.EliminarAsync(archivoUrl);
-        }
-        catch (Exception ex)
-        {
-            var huella = HuellaArchivoAlmacenado.Calcular(archivoUrl, out var tenantPropietarioId);
-            Logger.LogError(
-                "Quedó un archivo huérfano en almacenamiento tras un alta fallida. " +
-                "Tenant propietario {TenantId}, huella {HuellaArchivo}, elemento {ClaveLocal} ({Extension}). " +
-                "No tiene Documento propietario, así que la retención no lo alcanza. {Diagnostico}",
-                tenantPropietarioId, huella, item.ClaveLocal, ExtensionParaRegistro(item.NombreArchivo), DiagnosticoExcepcion.Describir(ex));
         }
     }
 
@@ -1314,7 +1316,7 @@ public partial class SubidaMasiva : CaeManager.Web.Components.PaginaInteractiva,
         _ciclo.Dispose();
         // Borra todos los temporales de la pantalla y devuelve su reserva
         // (también la de las miniaturas): lo pendiente de confirmar se pierde
-        // al salir, como ya avisa FS-14. La vista previa devuelve además su
+        // al salir, como ya avisa FS-14. Lo confirmado conserva la suya hasta guardarse. La vista previa devuelve además su
         // reserva del presupuesto de memoria del proceso.
         SoltarVistaPrevia();
         _almacen?.Dispose();

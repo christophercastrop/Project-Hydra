@@ -1471,7 +1471,7 @@ public partial class DrawerGestionDocumento : ComponentBase
             if (mensajeError is not null)
             {
                 if (apertura == _apertura) _mensajeErrorFormulario = mensajeError;
-                if (!SigueEnPantalla(apertura)) AvisarGuardadoAnteriorFallido(mensajeError);
+                if (!SigueEnPantalla(apertura)) AvisarDelGuardadoAnterior("GuardadoAnteriorFallido", mensajeError);
                 return;
             }
 
@@ -1524,7 +1524,7 @@ public partial class DrawerGestionDocumento : ComponentBase
         catch (ValidationException ex)
         {
             var mensaje = ex.Errors.FirstOrDefault()?.ErrorMessage ?? ex.Message;
-            if (!SigueEnPantalla(apertura)) AvisarGuardadoAnteriorFallido(mensaje);
+            if (!SigueEnPantalla(apertura)) AvisarDelGuardadoAnterior("GuardadoAnteriorFallido", mensaje);
             if (apertura != _apertura) return;
 
             // Los campos de este formulario no pintan su error: sin esto, el rechazo no se vería.
@@ -1537,9 +1537,11 @@ public partial class DrawerGestionDocumento : ComponentBase
         catch (Exception ex)
         {
             Logger.LogError("Fallo al guardar un Documento {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
-            const string mensaje = "No pudimos guardar los cambios. Intenta nuevamente en unos segundos.";
+
+            // El comando no respondió: el Documento puede estar guardado, y repetir un alta lo duplicaría.
+            var mensaje = TextosDrawerGestionDocumento.Texto("GuardadoSinRespuesta");
             if (apertura == _apertura) _mensajeErrorFormulario = mensaje;
-            if (!SigueEnPantalla(apertura)) AvisarGuardadoAnteriorFallido(mensaje);
+            if (!SigueEnPantalla(apertura)) AvisarDelGuardadoAnterior("AvisoDelFormularioAnterior", mensaje);
         }
         finally
         {
@@ -1556,8 +1558,8 @@ public partial class DrawerGestionDocumento : ComponentBase
     /// Falló un guardado cuyo formulario ya se cerró o se está sustituyendo: se dice fuera de él y se aclara de cuál
     /// habla, porque puede haber otro en pantalla.
     /// </summary>
-    private void AvisarGuardadoAnteriorFallido(string mensaje) =>
+    private void AvisarDelGuardadoAnterior(string texto, string mensaje) =>
         ToastService.Mostrar(
-            string.Format(System.Globalization.CultureInfo.CurrentCulture, TextosDrawerGestionDocumento.Texto("GuardadoAnteriorFallido"), mensaje),
+            string.Format(System.Globalization.CultureInfo.CurrentCulture, TextosDrawerGestionDocumento.Texto(texto), mensaje),
             TonoToast.Error);
 }

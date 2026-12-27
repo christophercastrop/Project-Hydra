@@ -12,6 +12,11 @@
    criterio que EstadoComercial.razor. La página no es el enforcement: eso
    vive en CambiarActivoProveedorPlataformaCommand. *@
 @using CaeManager.Application.Integraciones.Queries.ObtenerProveedoresPlataformaCae
+@using CaeManager.Web.Features.Integraciones.Recursos
+@using CaeManager.Web.Recursos
+@using Microsoft.Extensions.Localization
+@inject IStringLocalizer<TextosConexiones> Textos
+@inject IStringLocalizer<TextosComunes> Comunes
 
 <LimiteDeErrores Pagina="this">
 <PageTitle>Conectores CAE — @Marca.Nombre</PageTitle>
@@ -29,12 +34,23 @@
 
     @if (_error is not null)
     {
-        <p class="aviso-error">@_error</p>
+        <p class="aviso-error" role="alert">@_error</p>
     }
 
     @if (_cargando)
     {
         <EstadoCargando Filas="4" />
+    }
+    else if (_cargaFallida)
+    {
+        <div role="alert" data-testid="conectores-no-cargados">
+            <EstadoVacio Titulo="@Textos["ConectoresNoCargados"]"
+                         Descripcion="@Textos[_cambioGuardado ? "ConectoresNoCargadosTrasCambio" : "ConectoresNoCargadosTexto"]">
+                <Accion>
+                    <Boton Variante="VarianteBoton.Primario" OnClick="CargarAsync" data-testid="reintentar-conectores">@Comunes["Reintentar"]</Boton>
+                </Accion>
+            </EstadoVacio>
+        </div>
     }
     else if (_proveedores.Count == 0)
     {
@@ -67,7 +83,7 @@
                             {
                                 <Boton Tamano="TamanoBoton.Pequeno" Variante="VarianteBoton.Destructivo"
                                        OnClick="() => CambiarActivoAsync(proveedor.Id, activo: false)"
-                                       Cargando="@(_procesandoId == proveedor.Id)">
+                                       Deshabilitado="@(_procesandoId is not null)" Cargando="@(_procesandoId == proveedor.Id)">
                                     Desactivar
                                 </Boton>
                             }
@@ -75,7 +91,7 @@
                             {
                                 <Boton Tamano="TamanoBoton.Pequeno" Variante="VarianteBoton.Secundario"
                                        OnClick="() => CambiarActivoAsync(proveedor.Id, activo: true)"
-                                       Cargando="@(_procesandoId == proveedor.Id)">
+                                       Deshabilitado="@(_procesandoId is not null)" Cargando="@(_procesandoId == proveedor.Id)">
                                     Activar
                                 </Boton>
                             }

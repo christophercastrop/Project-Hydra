@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.DocumentosIa;
 
@@ -81,11 +82,18 @@ public interface IDocumentAIProvider
 /// (DN-K, D2, 2026-11-22). Null si no se pronunció, si respondió algo que no es un booleano o si la entrada de caché es
 /// anterior a que existiera: quien decide con él lo trata como «no se sabe», nunca como «no CAE». Un «no CAE» solo
 /// cuenta con <paramref name="ConfianzaGeneral"/> de 70 o más; esa regla la aplica quien lo usa, no el proveedor.
+///
+/// <see cref="AuditoriaId"/> es la fila de <see cref="AuditoriaExtraccionIa"/> de esta lectura, que pone el router. No se guarda
+/// en la caché: servirla de ahí deja su propia fila.
 /// </summary>
 public record ExtraccionEstructuradaDto(
     string? TipoDetectado, IReadOnlyDictionary<string, string?> Campos, int ConfianzaGeneral, string? NotasValidacion,
     decimal? CosteEstimado = null, string? ModeloExacto = null, string? RequestId = null,
-    ContrasteTextoDocumentoDto? Contraste = null, int PaginasSinLeer = 0, bool? EsDocumentoCae = null);
+    ContrasteTextoDocumentoDto? Contraste = null, int PaginasSinLeer = 0, bool? EsDocumentoCae = null)
+{
+    [JsonIgnore]
+    public Guid? AuditoriaId { get; init; }
+}
 
 /// <summary>
 /// Resultado del paso de OCR/lectura nativa de <see cref="IDocumentAIProvider.ExtraerTextoAsync"/>:

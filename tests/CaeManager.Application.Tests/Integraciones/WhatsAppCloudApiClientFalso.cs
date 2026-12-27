@@ -15,6 +15,9 @@ public class WhatsAppCloudApiClientFalso : IWhatsAppCloudApiClient
 
     public MediaDescargadoWhatsAppDto? MediaADevolver { get; set; }
 
+    /// <summary>El código con el que falla la descarga cuando no hay <see cref="MediaADevolver"/>.</summary>
+    public string CodigoErrorMedia { get; set; } = "Integraciones.WhatsApp.ErrorMedia";
+
     private int _contadorWamid;
 
     public IReadOnlyList<string> ExtraerPhoneNumberIds(string payloadJson) => [NotificacionADevolver.PhoneNumberId];
@@ -38,5 +41,5 @@ public class WhatsAppCloudApiClientFalso : IWhatsAppCloudApiClient
         string tokenAcceso, string mediaId, CancellationToken cancellationToken) =>
         Task.FromResult(MediaADevolver is { } media
             ? Result.Exito(media)
-            : Result.Fallo<MediaDescargadoWhatsAppDto>(Error.Crear("Integraciones.WhatsApp.ErrorMedia", "Sin media simulado.")));
+            : Result.Fallo<MediaDescargadoWhatsAppDto>(Error.Crear(CodigoErrorMedia, "Sin media simulado.")));
 }

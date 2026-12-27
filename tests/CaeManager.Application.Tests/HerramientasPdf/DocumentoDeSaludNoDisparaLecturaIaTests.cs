@@ -89,7 +89,7 @@ public class DocumentoDeSaludNoDisparaLecturaIaTests
         var verificacion = new VerificacionIaDocumentoService(
             _mundo.DocumentosContexto, _mundo.TiposDocumentoContexto, _mundo.TrabajadoresContexto, Prohibido<IEmpresasQueryContext>(),
             Prohibido<IFileStorageService>(), Prohibido<IExtraccionMetadatosDocumentoIaService>(),
-            Prohibido<IRevisionIaDocumentoRepository>(), Prohibido<IAuditoriaExtraccionIaRepository>(),
+            Prohibido<IRevisionIaDocumentoRepository>(),
             new InstruccionHabilitada(), new TenantFijo(_tenantId), Prohibido<ITransaccionDocumentoBloqueado>(),
             new UnitOfWorkFalso(), Prohibido<IPresupuestoMemoriaDocumentos>());
 

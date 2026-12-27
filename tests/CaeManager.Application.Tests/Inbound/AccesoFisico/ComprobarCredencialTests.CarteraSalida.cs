@@ -62,6 +62,6 @@ public partial class ComprobarCredencialTests
         var handler = new RegistrarSalidaCommandHandler(
             _firmante, _credenciales, _asignaciones, _contratos, new EvidenciasFalsas(_evidencias), _plantillasConsulta,
             _tipos, cartera, usuario, new AutorizacionInbound(usuario), _registros, _registros, reloj);
-        return await handler.Handle(new RegistrarSalidaCommand(Token(), _centro, Guid.NewGuid()), CancellationToken.None);
+        return await handler.Handle(new RegistrarSalidaCommand(Token(), _centro, Guid.NewGuid(), EntradaAbierta()), CancellationToken.None);
     }
 }

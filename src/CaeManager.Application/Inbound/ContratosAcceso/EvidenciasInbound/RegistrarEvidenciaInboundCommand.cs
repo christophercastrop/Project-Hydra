@@ -82,9 +82,9 @@ internal readonly record struct RegistroDelOriginal(bool Registrado, DateTime? C
 /// </param>
 /// <param name="Rechazo">
 /// El veredicto del Gestor CAE es Rechazar: la evidencia se registra y se rechaza en el mismo guardado, con su causa
-/// tipificada y su motivo literal, y nunca queda Aceptada entre medias. En los certificados de solo conclusión la pantalla
-/// registra directamente la transcripción con su copia. Para los demás documentos materializa el veredicto previo
-/// (<see cref="RegistrarVeredictoInboundCommand"/>) y deja copia también en caso de rechazo.
+/// tipificada y su motivo literal, y nunca queda Aceptada entre medias, y deja copia. Con
+/// <paramref name="VeredictoId"/> materializa el veredicto previo (<see cref="RegistrarVeredictoInboundCommand"/>); sin él es un
+/// rechazo firme. Un certificado de aptitud no lo admite: solo se registra transcribiendo su <paramref name="Conclusion"/>.
 /// </param>
 /// <param name="VeredictoId">
 /// B-22: la materialización del veredicto previo (<see cref="MaterializarVeredictosInboundCommand"/>). El veredicto tiene que
@@ -109,7 +109,11 @@ public record RegistrarEvidenciaInboundCommand(
     Guid ContratoAccesoId, Guid DocumentoOrigenId, Guid TipoDocumentoId, ConclusionAptitud? Conclusion,
     FechasDocumentoVistas FechasVistas, RechazoInicialEvidenciaInbound? Rechazo = null, Guid? VeredictoId = null,
     string? HuellaVista = null)
-    : ICommand<Guid>, IComandoInbound;
+    : ICommand<Guid>, IComandoInbound
+{
+    // La conclusión se transcribe en un registro firme: ni un rechazo ni un veredicto previo la llevan.
+    internal bool ConclusionFueraDeLugar => Conclusion is not null && (Rechazo is not null || VeredictoId is not null);
+}
 
 /// <summary>Emisión y vencimiento del Documento original tal como se mostraron al Gestor CAE.</summary>
 public record FechasDocumentoVistas(DateOnly Emision, DateOnly? Vencimiento)
@@ -125,6 +129,8 @@ public class RegistrarEvidenciaInboundCommandValidator : AbstractValidator<Regis
     public RegistrarEvidenciaInboundCommandValidator()
     {
         RuleFor(c => c.FechasVistas).NotNull();
+        RuleFor(c => c.Conclusion).Must((comando, _) => !comando.ConclusionFueraDeLugar)
+            .WithMessage("La conclusión de aptitud no admite un rechazo ni un veredicto previo.");
         When(c => c.Rechazo is not null, () =>
         {
             // El handler comprueba el veredicto previo y exige que coincidan la causa y el motivo.
@@ -168,7 +174,8 @@ public class RegistrarEvidenciaInboundCommandValidator : AbstractValidator<Regis
 /// Empresa), <see cref="EvidenciaInboundErrores.TipoNoEncontrado"/>. En los dos casos, sin abrir ni copiar nada.</item>
 /// <item>Un certificado de aptitud lleva la marca «solo conclusión de aptitud» en los dos tipos, el elegido y el del original.
 /// Si solo la lleva uno, no se copia nada y el error dice qué hacer. Con las dos, exige la conclusión transcrita y el documento de
-/// identidad del Trabajador. Un Documento de Empresa no la admite.</item>
+/// identidad del Trabajador. Un Documento de Empresa no la admite. Una conclusión con rechazo o con veredicto previo no llega
+/// aquí: es un error de validación, antes de leer nada.</item>
 /// <item>Sin veredicto previo, exige la huella del archivo que se entregó a quien decide
 /// (<see cref="RegistrarEvidenciaInboundCommand.HuellaVista"/>). Si falta, no se abre el original; si no es la suya, no se copia.</item>
 /// <item>En todos los casos se pide la apertura, y si su marca no coincide con la del listado, se aborta sin copiar.
@@ -207,7 +214,7 @@ public class RegistrarEvidenciaInboundCommandHandler(
         if (!await autorizacionInbound.TieneAsync(CapacidadInbound.ValidarInbound, cancellationToken))
             return Result.Fallo<Guid>(AutorizacionInboundErrores.SinCapacidad);
 
-        if (request.FechasVistas is null || request.Rechazo?.Causa == CausaRechazoEvidenciaInbound.Incompleto)
+        if (request.FechasVistas is null || request.Rechazo?.Causa == CausaRechazoEvidenciaInbound.Incompleto || request.ConclusionFueraDeLugar)
             new RegistrarEvidenciaInboundCommandValidator().ValidateAndThrow(request);
 
         if (!await LecturaInboundAutoridad.PuedeLeerAsync(request.ContratoAccesoId, contratosContext, alcanceDatos, currentUser, cancellationToken)
@@ -225,7 +232,7 @@ public class RegistrarEvidenciaInboundCommandHandler(
             .Select(c => new { c.TenantContratistaId, c.EmpresaContratistaId })
             .FirstOrDefaultAsync(cancellationToken);
         if (contrato?.TenantContratistaId is not { } tenantContratista)
-            return Result.Fallo<Guid>(EvidenciaInboundErrores.NoEncontrada);
+            return Result.Fallo<Guid>(SinAutorizacion());
 
         var previo = await RegistroDelOriginal.LeerAsync(contratosContext, evidenciasContext, plantillasContext, tiposContext,
             request.ContratoAccesoId, request.DocumentoOrigenId, cancellationToken);
@@ -246,7 +253,7 @@ public class RegistrarEvidenciaInboundCommandHandler(
 
         var autorizacion = await lector.AutorizacionDelContratoAsync(request.ContratoAccesoId, cancellationToken);
         if (autorizacion is not { VigenteHoy: true })
-            return Result.Fallo<Guid>(EvidenciaInboundErrores.NoEncontrada);
+            return Result.Fallo<Guid>(SinAutorizacion());
 
         var original = (await lector.DocumentosAutorizadosAsync(request.ContratoAccesoId, cancellationToken))
             .FirstOrDefault(d => d.DocumentoId == request.DocumentoOrigenId);
@@ -382,6 +389,11 @@ public class RegistrarEvidenciaInboundCommandHandler(
             if (!conservarCopia)
                 await BorrarCopiaSinEvidenciaAsync(copia);
         }
+
+        // Solo se distingue para quien aplica un veredicto previo, que ya leyó su contrato: puede volver, así que no lo descarta,
+        // pero permite cerrarlo a mano (CerrarVeredictoInboundCommand).
+        Error SinAutorizacion() => request.VeredictoId is null
+            ? EvidenciaInboundErrores.NoEncontrada : VeredictoInboundErrores.AutorizacionNoVigente;
 
         Task<Result<Guid>> GuardarConOriginalVigenteAsync(
             EvidenciaInbound.ArchivoCopiado archivoCopiado, string? referenciaArchivoAutorizado) =>
@@ -571,6 +583,9 @@ public static class EvidenciaInboundErrores
     public static readonly Error OriginalNoVisibleParaRevalidar = Error.Crear(
         "EvidenciaInbound.OriginalNoVisibleParaRevalidar",
         "El Documento original ya no se puede leer (sustituido, revocado o fuera de la autorización): no se puede volver a validar esta evidencia.");
+
+    public static readonly Error CertificadoNoSeRechaza = Error.Crear(
+        "EvidenciaInbound.CertificadoNoSeRechaza", "Un certificado de aptitud ya registrado no se puede rechazar.");
 
     public static readonly Error EstadoNoAdmite = Error.Crear(
         "EvidenciaInbound.EstadoNoAdmite", "La evidencia no está en un estado que admita este cambio.");

@@ -294,8 +294,7 @@ public class VerificacionIaTardiaBajoRuntimeTests
         // runtime, como en producción.
         var servicio = new VerificacionIaDocumentoService(
             contexto, contexto, contexto, contexto, new AlmacenamientoFalso(), extraccion,
-            new RevisionIaDocumentoRepository(contexto),
-            new AuditoriaExtraccionIaRepository(contexto), new InstruccionSiempreHabilitada(), _tenant,
+            new RevisionIaDocumentoRepository(contexto), new InstruccionSiempreHabilitada(), _tenant,
             new TransaccionDocumentoBloqueado(contexto, _tenant), contexto,
             new CaeManager.Application.Common.PresupuestoMemoriaDocumentos(
                 Microsoft.Extensions.Options.Options.Create(new CaeManager.Application.Common.OpcionesPresupuestoMemoriaDocumentos()), TimeProvider.System));

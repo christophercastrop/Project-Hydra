@@ -4,6 +4,8 @@ using Bunit;
 using CaeManager.Web.Components.DesignSystem;
 using FluentAssertions;
 using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Rendering;
+using Microsoft.AspNetCore.Components.RenderTree;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.JSInterop;
@@ -70,6 +72,39 @@ public class CampoSelectAvanzadoTests : BunitContext
     private string FocoPedido() => JSInterop.Invocations
         .Last(EsEnfoque)
         .Arguments[0].Should().BeOfType<ElementReference>().Which.Id!;
+
+    // ------------------------------------------------------------ clic sobre una lista ya filtrada
+
+#pragma warning disable BL0006 // El manejador que ya tenía el navegador: bUnit no deja usar el de un pintado anterior.
+    private static EventCallback ClicPintado(IRenderedComponent<CampoSelectAvanzado> cut, string valor)
+    {
+        var pintado = new RenderTreeBuilder();
+        typeof(CampoSelectAvanzado).GetMethod("BuildRenderTree", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(cut.Instance, [pintado]);
+        var marcos = pintado.GetFrames();
+        var clic = marcos.Array.Take(marcos.Count)
+            .SkipWhile(m => m.FrameType != RenderTreeFrameType.Attribute || m.AttributeName != "data-valor" || !Equals(m.AttributeValue, valor))
+            .First(m => m.FrameType == RenderTreeFrameType.Attribute && m.AttributeName == "onclick").AttributeValue;
+        return (EventCallback)clic;
+    }
+#pragma warning restore BL0006
+
+    [Fact]
+    public async Task Un_clic_que_llega_con_la_lista_ya_filtrada_elige_la_opcion_pulsada()
+    {
+        _valor = "a";
+        var cut = Renderizar(buscable: true);
+        await Disparador(cut).ClickAsync(new MouseEventArgs());
+        EventCallback clic = default;
+        await cut.InvokeAsync(() => clic = ClicPintado(cut, "b"));
+
+        // Lo que se había escrito llega antes que el clic: en la segunda posición queda otra opción.
+        await Buscador(cut).InputAsync(new ChangeEventArgs { Value = "do" });
+        cut.FindAll("li[role=option]").Select(o => o.GetAttribute("data-valor")).Should().Equal("a", "d");
+        await cut.InvokeAsync(() => clic.InvokeAsync(new MouseEventArgs()));
+
+        _cambios.Should().Equal("b");
+    }
 
     // ------------------------------------------------------------ anatomía y ARIA
 

@@ -31,7 +31,8 @@ namespace CaeManager.Domain.Inbound.EvidenciasInbound;
 ///
 /// <para>
 /// <b>Estado.</b> Nace Aceptada salvo al materializar un rechazo previo. <see cref="Rechazar"/> permite el
-/// rechazo posterior con causa y motivo obligatorios, salvo la causa Incompleto.
+/// rechazo posterior con causa y motivo obligatorios, salvo la causa Incompleto. Que un certificado de aptitud no
+/// se rechaza lo deciden los Commands de Application, no esta clase.
 /// <see cref="Validar"/> la devuelve a Aceptada. Revocar la autorización no toca la evidencia.
 /// </para>
 /// </summary>

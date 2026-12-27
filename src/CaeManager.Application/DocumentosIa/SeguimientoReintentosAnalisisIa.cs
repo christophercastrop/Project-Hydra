@@ -50,7 +50,8 @@ public sealed class SeguimientoReintentosAnalisisIa(IAlertaOperativa alertaOpera
 
     /// <summary>
     /// Registra el fallo en <paramref name="trabajo"/> (<see cref="TrabajoAnalisisDocumento.RegistrarFalloDefinitivo"/>
-    /// para <see cref="FileNotFoundException"/>, <see cref="NotSupportedException"/> o <see cref="DocumentoSinTextoException"/>,
+    /// para <see cref="FileNotFoundException"/>, <see cref="NotSupportedException"/>, <see cref="DocumentoSinTextoException"/>
+    /// o <see cref="LimiteLecturasDocumentoException"/>,
     /// <see cref="TrabajoAnalisisDocumento.RegistrarFallo"/> para cualquier otra excepción) y decide si genera el evento de Sentry
     /// ahora (fallo definitivo, o el trabajo acaba de agotar sus reintentos)
     /// o solo deja una miga de pan (todavía quedan reintentos).
@@ -58,9 +59,10 @@ public sealed class SeguimientoReintentosAnalisisIa(IAlertaOperativa alertaOpera
     public void RegistrarFallo(TrabajoAnalisisDocumento trabajo, Exception excepcion)
     {
         var tipoExcepcion = excepcion.GetType().Name;
-        // Los tres fallos son definitivos: repetir la lectura de un archivo ausente, un tipo de análisis
-        // sin implementación o la lectura de un archivo sin texto da el mismo resultado.
-        if (excepcion is FileNotFoundException or NotSupportedException or DocumentoSinTextoException)
+        // Los cuatro son definitivos para este encargo: repetir la lectura de un archivo ausente, un tipo de análisis
+        // sin implementación o la lectura de un archivo sin texto da el mismo resultado, y a un Documento que agotó sus
+        // lecturas no se le hacen más hasta que pasen las 24 horas (por eso ese no está en FallosDefinitivos: un listado de personal se puede volver a pedir).
+        if (excepcion is FileNotFoundException or NotSupportedException or DocumentoSinTextoException or LimiteLecturasDocumentoException)
             trabajo.RegistrarFalloDefinitivo(tipoExcepcion);
         else
             trabajo.RegistrarFallo(tipoExcepcion);
@@ -68,7 +70,8 @@ public sealed class SeguimientoReintentosAnalisisIa(IAlertaOperativa alertaOpera
         alertaOperativa.DejarMigaDePan(
             $"Intento {trabajo.Intentos}/{TrabajoAnalisisDocumento.MaximoIntentos} de {trabajo.Tipo} " +
             $"falló para el trabajo {trabajo.Id}: {tipoExcepcion}");
-        if (trabajo.Estado == EstadoTrabajoAnalisisDocumento.Fallido)
+        // Agotar las lecturas del Documento es el tope haciendo su trabajo, no una avería que atender.
+        if (trabajo.Estado == EstadoTrabajoAnalisisDocumento.Fallido && excepcion is not LimiteLecturasDocumentoException)
             alertaOperativa.CapturarExcepcionSinMensaje(excepcion, "DocumentosIa.AnalisisFallido");
     }
 

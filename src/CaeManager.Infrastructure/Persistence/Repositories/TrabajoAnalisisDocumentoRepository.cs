@@ -10,7 +10,7 @@ public class TrabajoAnalisisDocumentoRepository(CaeManagerDbContext dbContext) :
     public Task<TrabajoAnalisisDocumento?> ObtenerSiguientePendienteAsync(CancellationToken cancellationToken = default) =>
         dbContext.TrabajosAnalisisDocumento
             .Where(t => t.Estado == EstadoTrabajoAnalisisDocumento.Pendiente)
-            .OrderBy(t => t.CreadoEnUtc)
+            .OrderBy(t => t.SiguienteIntentoEnUtc ?? t.CreadoEnUtc)
             .FirstOrDefaultAsync(cancellationToken);
 
     public async Task<TrabajoAnalisisDocumento?> ReclamarSiguientePendienteAsync(CancellationToken cancellationToken = default)

@@ -359,6 +359,23 @@ public class AuditoriaIaPantallaTests : BunitContext
     }
 
     [Fact]
+    public void Una_lectura_sin_terminar_y_un_listado_de_personal_no_ensenan_confianza_ni_decision_pendiente()
+    {
+        _mediador.Filas.AddRange([
+            Fila("Evaluación de riesgos", AuditoriaExtraccionIa.ProveedorReserva, documentoId: Guid.NewGuid()),
+            Fila(AuditoriaExtraccionIa.TipoListadoDePersonal, documentoId: Guid.NewGuid())]);
+        var cut = Renderizar();
+
+        var sinTerminar = FilaDe(cut, "Evaluación de riesgos").QuerySelectorAll("td");
+        sinTerminar[2].TextContent.Trim().Should().Be("En curso o interrumpida");
+        sinTerminar[4].TextContent.Trim().Should().Be("—");
+        sinTerminar[8].TextContent.Trim().Should().Be("—");
+        var listado = FilaDe(cut, AuditoriaExtraccionIa.TipoListadoDePersonal).QuerySelectorAll("td");
+        listado[4].TextContent.Trim().Should().Be("—");
+        listado[8].TextContent.Trim().Should().Be("—");
+    }
+
+    [Fact]
     public void Sin_documento_la_decision_es_una_raya_explicada_y_con_documento_sin_decision_es_Pendiente()
     {
         _mediador.Filas.AddRange([

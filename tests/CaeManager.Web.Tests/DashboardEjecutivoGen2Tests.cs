@@ -95,7 +95,7 @@ public class DashboardEjecutivoGen2Tests : BunitContext
         CosteIaMesActual: 100.50m,
         MayorCosteIaEnUnMesNatural: 60.50m,
         TiempoMedioProcesamientoIaMs: 2140.0,
-        TotalAuditoriasIaMes: 50,
+        TotalLecturasIaConConfianza: 50, TotalLecturasIaTerminadas: 50,
         FacturacionEstimadaMesActual: 1000.00m,
         Bpo: new KpisBpoDto(
             SugerenciasConfirmadasSinEdicion: 30,
@@ -139,7 +139,7 @@ public class DashboardEjecutivoGen2Tests : BunitContext
         CosteIaMesActual: 20.10m,
         MayorCosteIaEnUnMesNatural: 20.10m,
         TiempoMedioProcesamientoIaMs: 3000.0,
-        TotalAuditoriasIaMes: 10,
+        TotalLecturasIaConConfianza: 10, TotalLecturasIaTerminadas: 10,
         FacturacionEstimadaMesActual: 480.00m,
         Bpo: new KpisBpoDto(
             SugerenciasConfirmadasSinEdicion: 7,

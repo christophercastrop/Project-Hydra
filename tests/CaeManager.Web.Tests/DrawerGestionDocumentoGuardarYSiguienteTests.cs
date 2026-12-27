@@ -228,6 +228,23 @@ public class DrawerGestionDocumentoGuardarYSiguienteTests : BunitContext
     }
 
     [Fact]
+    public async Task Un_alta_lenta_no_sustituye_al_documento_que_se_pidio_despues()
+    {
+        var cut = Renderizar();
+        var pedidoDespues = Documento("Bea Soto");
+        var suelta = new TaskCompletionSource();
+        _mediador.Retencion = (p => p is ObtenerTrabajadoresParaSelectorQuery, suelta);
+        var alta = cut.InvokeAsync(() => cut.Instance.AbrirCrearAsync());
+        await cut.InvokeAsync(() => cut.Instance.AbrirEditarAsync(pedidoDespues.DocumentoId!.Value));
+
+        suelta.SetResult();
+        await alta.WaitAsync(TimeSpan.FromSeconds(10));
+        cut.Render();
+
+        cut.Markup.Should().Contain("Bea Soto").And.Contain("Renovar documento").And.NotContain("Nuevo documento");
+    }
+
+    [Fact]
     public async Task Lo_que_se_sube_mientras_se_consulta_otro_documento_no_acaba_en_el()
     {
         var cut = Renderizar();
@@ -299,14 +316,15 @@ public class DrawerGestionDocumentoGuardarYSiguienteTests : BunitContext
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task El_error_de_un_guardado_no_se_ensena_en_el_documento_que_llego_mientras_tanto(bool deValidacion)
+    [InlineData("rechazo")]
+    [InlineData("validación")]
+    [InlineData("sin respuesta")]
+    public async Task El_error_de_un_guardado_no_se_ensena_en_el_documento_que_llego_mientras_tanto(string error)
     {
         var cut = Renderizar();
         var (primero, segundo) = (Documento("Ana Ruiz"), Documento("Bea Soto"));
         _mediador.RenovacionesQueFallan.Add(primero.DocumentoId!.Value);
-        _mediador.RechazaLaValidacion = deValidacion;
+        _mediador.RechazaLaValidacion = error == "validación";
         await cut.InvokeAsync(() => cut.Instance.AbrirEditarAsync(primero.DocumentoId!.Value));
         var llega = RetenerApertura(segundo);
         var apertura = cut.InvokeAsync(() => cut.Instance.AbrirEditarAsync(segundo.DocumentoId!.Value));
@@ -316,32 +334,44 @@ public class DrawerGestionDocumentoGuardarYSiguienteTests : BunitContext
 
         llega.SetResult();
         await apertura.WaitAsync(TimeSpan.FromSeconds(10));
-        respuesta.SetResult();
+        if (error == "sin respuesta") respuesta.SetException(new TimeoutException("se perdió la respuesta"));
+        else respuesta.SetResult();
         await guardado.WaitAsync(TimeSpan.FromSeconds(10));
         cut.Render();
 
-        cut.Markup.Should().Contain("Bea Soto").And.NotContain("no se pudo renovar");
-        Services.GetRequiredService<ToastService>().Mensajes.Should().ContainSingle()
-            .Which.Mensaje.Should().Be("El documento del formulario anterior no se guardó: El documento no se pudo renovar.");
+        cut.Markup.Should().Contain("Bea Soto").And.NotContain("no se pudo renovar").And.NotContain("No sabemos si");
+        Services.GetRequiredService<ToastService>().Mensajes.Should().ContainSingle().Which.Mensaje.Should().Be(error == "sin respuesta"
+            ? "Sobre el documento del formulario anterior: No sabemos si el documento se guardó. Compruébalo antes de volver a intentarlo."
+            : "El documento del formulario anterior no se guardó: El documento no se pudo renovar.");
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Tras_pedir_un_documento_que_no_se_abre_el_error_del_guardado_se_ensena_en_su_formulario(bool laConsultaFalla)
+    [InlineData("consulta que falla")]
+    [InlineData("no existe")]
+    [InlineData("historial sin vigente al que saltar")]
+    [InlineData("alta que falla")]
+    public async Task Tras_pedir_un_documento_que_no_se_abre_el_error_del_guardado_se_ensena_en_su_formulario(string motivo)
     {
         var cut = Renderizar();
         var primero = Documento("Ana Ruiz");
         _mediador.RenovacionesQueFallan.Add(primero.DocumentoId!.Value);
         await cut.InvokeAsync(() => cut.Instance.AbrirEditarAsync(primero.DocumentoId!.Value));
         var noDisponible = Guid.NewGuid();
-        if (laConsultaFalla)
+        if (motivo.EndsWith("falla", StringComparison.Ordinal))
         {
             var fallo = new TaskCompletionSource();
             fallo.SetException(new TimeoutException("base caída"));
-            _mediador.Retencion = (p => p is ObtenerDocumentoPorIdQuery, fallo);
-            await cut.InvokeAsync(() => FluentActions.Awaiting(() => cut.Instance.AbrirEditarAsync(noDisponible)).Should().ThrowAsync<TimeoutException>());
+            _mediador.Retencion = (p => p is ObtenerDocumentoPorIdQuery or ObtenerTrabajadoresParaSelectorQuery, fallo);
+            await cut.InvokeAsync(() => FluentActions.Awaiting(() => motivo.StartsWith("alta", StringComparison.Ordinal)
+                ? cut.Instance.AbrirCrearAsync()
+                : cut.Instance.AbrirEditarAsync(noDisponible)).Should().ThrowAsync<TimeoutException>());
             _mediador.Retencion = null;
+        }
+        else if (motivo.StartsWith("historial", StringComparison.Ordinal))
+        {
+            var sustituido = Documento("Bea Soto").DocumentoId!.Value;
+            _mediador.Documentos[sustituido] = _mediador.Documentos[sustituido] with { SustitutoId = sustituido };
+            await cut.InvokeAsync(() => cut.Instance.AbrirEditarAsync(sustituido));
         }
         else
         {
@@ -377,21 +407,23 @@ public class DrawerGestionDocumentoGuardarYSiguienteTests : BunitContext
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Lo_ya_guardado_no_queda_en_pantalla_si_lo_que_se_pidio_en_medio_de_la_serie_no_se_abre(bool durantePaso)
+    [InlineData("durante la recarga")]
+    [InlineData("durante una recarga que falla")]
+    [InlineData("durante el paso")]
+    public async Task Lo_ya_guardado_no_queda_en_pantalla_si_lo_que_se_pidio_en_medio_de_la_serie_no_se_abre(string cuando)
     {
         var cut = Renderizar();
         PasoSerieDocumento[] serie = [Documento("Ana Ruiz"), Documento("Bea Soto")];
         await cut.InvokeAsync(() => cut.Instance.AbrirSerieAsync(serie, serie[0]));
         var recarga = new TaskCompletionSource();
-        if (!durantePaso) _recarga = recarga.Task;
+        if (cuando != "durante el paso") _recarga = recarga.Task;
         var paso = RetenerApertura(serie[1]);
         var guardado = PulsarAsync(cut, "Guardar y siguiente");
         cut.WaitForAssertion(() => _guardados.Should().Be(1));
 
         await cut.InvokeAsync(() => cut.Instance.AbrirEditarAsync(Guid.NewGuid()));
-        recarga.TrySetResult();
+        if (cuando.EndsWith("falla", StringComparison.Ordinal)) recarga.SetException(new InvalidOperationException("fallo transitorio al recargar la ficha"));
+        else recarga.SetResult();
         paso.SetResult();
         await guardado.WaitAsync(TimeSpan.FromSeconds(10));
         cut.Render();
@@ -833,7 +865,7 @@ public class DrawerGestionDocumentoGuardarYSiguienteTests : BunitContext
 
         Renovados.Should().Equal(serie[0].DocumentoId!.Value);
         EstaAbierto(cut).Should().BeFalse();
-        cut.Markup.Should().NotContain("No pudimos guardar los cambios");
+        cut.Markup.Should().NotContain("No sabemos si el documento se guardó");
     }
 
     [Fact]

@@ -148,8 +148,9 @@ public partial class TrazaSoporte : IAsyncDisposable
     private Task RegistrarAsync(TipoActividadSoporte tipo, string? detalle) =>
         Traza.RegistrarAsync(tipo, detalle);
 
+    /// <summary>Solo la ruta: la consulta de un listado lleva lo que se ha buscado, que puede ser un nombre.</summary>
     private string RutaRelativa(string uriAbsoluta) =>
-        "/" + NavigationManager.ToBaseRelativePath(uriAbsoluta);
+        "/" + NavigationManager.ToBaseRelativePath(uriAbsoluta).Split('?', '#')[0];
 
     public async ValueTask DisposeAsync()
     {

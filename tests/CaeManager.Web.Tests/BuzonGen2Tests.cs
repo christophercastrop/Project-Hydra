@@ -867,4 +867,88 @@ public class BuzonGen2Tests : BunitContext
         cut.FindAll("[data-testid=modal-confirmar-aviso-hueco]").Should().BeEmpty();
         Aviso(cut)!.QuerySelector(".buzon-aviso-hueco-titulo")!.TextContent.Should().Contain("12/11/2026 06:40", "el aviso recargado trae la marca nueva");
     }
+
+    [Fact]
+    public async Task Si_fallan_las_carpetas_se_reintentan_sin_volver_a_elegir_el_buzon_y_no_se_pide_elegir_una()
+    {
+        var falla = true;
+        var escenario = new Escenario
+        {
+            Interceptar = (peticion, _) => falla && peticion is ObtenerEstructuraBuzonQuery
+                ? Task.FromException<object?>(new InvalidOperationException("carpetas caídas")) : null,
+        };
+        escenario.Conexiones.Add(Conexion(ConexionAId, "CAE Norte"));
+        escenario.Carpetas[ConexionAId] = [new("entrada", "Bandeja de entrada", null, 0, 1)];
+        var (cut, mediador) = Renderizar(escenario);
+        await ElegirConexion(cut, ConexionAId);
+
+        cut.Markup.Should().NotContain("Selecciona una carpeta", "no hay ninguna carpeta que elegir");
+        falla = false;
+        await cut.Find("[data-testid=reintentar-carpetas]").ClickAsync(new MouseEventArgs());
+
+        CarpetasVisibles(cut).Should().Equal("Bandeja de entrada");
+        cut.Markup.Should().Contain("Selecciona una carpeta").And.NotContain("No pudimos cargar las carpetas");
+        mediador.Enviados.OfType<ObtenerEstructuraBuzonQuery>().Select(q => q.ConexionIntegracionId).Should().Equal(ConexionAId, ConexionAId);
+    }
+
+    [Fact]
+    public async Task Un_buzon_sin_carpetas_lo_dice_y_no_pide_elegir_una()
+    {
+        var escenario = new Escenario();
+        escenario.Conexiones.Add(Conexion(ConexionAId, "CAE Norte"));
+        var (cut, _) = Renderizar(escenario);
+
+        await ElegirConexion(cut, ConexionAId);
+
+        cut.Markup.Should().Contain("Este buzón no tiene carpetas").And.NotContain("Selecciona una carpeta");
+    }
+
+    [Fact]
+    public async Task En_Sesion_Privilegiada_no_se_ofrece_reintentar_las_carpetas_que_no_se_leen()
+    {
+        var escenario = new Escenario();
+        escenario.Conexiones.Add(Conexion(ConexionAId, "CAE Norte"));
+        var (cut, _) = Renderizar(escenario, TipoViaAcceso.SesionPrivilegiada);
+
+        await ElegirConexion(cut, ConexionAId);
+
+        cut.Markup.Should().Contain("No pudimos cargar las carpetas", "control: el aviso sale");
+        cut.FindAll("[data-testid=reintentar-carpetas]").Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Solo_los_mensajes_con_adjuntos_lo_dicen_al_lector_de_pantalla()
+    {
+        var escenario = new Escenario();
+        escenario.Conexiones.Add(Conexion(ConexionAId, "CAE Norte"));
+        escenario.Carpetas[ConexionAId] = [new("entrada", "Bandeja de entrada", null, 0, 2)];
+        escenario.Mensajes[(ConexionAId, "entrada", 1)] =
+            [Mensaje("Con archivo", "entrada") with { TieneAdjuntos = true }, Mensaje("Sin archivo", "entrada")];
+        var (cut, _) = Renderizar(escenario);
+        await ElegirConexion(cut, ConexionAId);
+        await ElegirCarpeta(cut, "Bandeja de entrada");
+
+        AsuntosVisibles(cut).Should().Equal("Con archivo", "Sin archivo");
+        var marca = cut.FindAll(".buzon-tabla tbody [role=img]").Should().ContainSingle().Subject;
+        marca.GetAttribute("aria-label").Should().Be("Con adjuntos");
+        marca.Closest("tr")!.TextContent.Should().Contain("Con archivo");
+    }
+
+    [Fact]
+    public async Task Si_falta_un_dato_del_mensaje_se_dice_cual_en_vez_de_pedir_que_se_reintente()
+    {
+        var escenario = new Escenario
+        {
+            Interceptar = (peticion, _) => peticion is EnviarMensajeNuevoCommand comando
+                ? Task.FromException<object?>(new FluentValidation.ValidationException(
+                    new EnviarMensajeNuevoCommandValidator().Validate(comando).Errors)) : null,
+        };
+        var (cut, _) = await RenderizarConRedactarAbiertoAsync(escenario);
+        await EscribirDestinatarioAsync(cut);
+
+        await cut.FindAll(".drawer-pie button").Single(b => b.TextContent.Trim() == "Enviar").ClickAsync(new MouseEventArgs());
+
+        cut.Markup.Should().Contain("El asunto es obligatorio.").And.Contain("El mensaje no puede estar vacío.")
+            .And.NotContain("Intenta nuevamente");
+    }
 }

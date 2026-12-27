@@ -132,6 +132,34 @@ public partial class EvaluadorAptitudInboundTests
         (await Evaluar(pilar)).Trabajadores.Single().Dto.Causa.Should().Be(CausaNoAptitudInbound.NoAcreditado);
     }
 
+    [Theory]
+    [InlineData(null, EstadoAptitudInbound.NoApto, EstadoAptitudInbound.NoApto)]
+    [InlineData(5, EstadoAptitudInbound.Apto, EstadoAptitudInbound.NoApto)]
+    [InlineData(16, EstadoAptitudInbound.Apto, EstadoAptitudInbound.Apto)]
+    public async Task Un_Apto_anterior_al_cambio_levanta_el_No_apto_pero_no_acredita_el_contrato_que_pide_el_suyo(
+        int? diaDelApto, EstadoAptitudInbound esperadoEnElCentro, EstadoAptitudInbound esperadoEnElQueLoPide)
+    {
+        var reconocimiento = Tipo("Reconocimiento para trabajos en altura", AmbitoAplicacion.Trabajador,
+            GrupoTipoDocumento.VigilanciaDeLaSalud, SensibilidadDocumental.CategoriaEspecialSalud);
+        Inclusion(reconocimiento, AmbitoDocumentoRequisito.EspecificoCentro, new(2026, 11, 15), new(2026, 11, 10));
+        var pilar = PilarAcreditada();
+        var otro = OtroContratoDelCentro();
+        Dar(pilar, "Pilar Sanjuán Aznar", _formacion, new DateOnly(2026, 6, 1), contrato: otro);
+        Dar(pilar, "Pilar Sanjuán Aznar", _aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto, contrato: otro);
+        Dar(pilar, "Pilar Sanjuán Aznar", reconocimiento, new DateOnly(2026, 9, 2), ConclusionAptitud.NoApto);
+        FijarAceptacion(_evidencias[^1], new(2026, 11, 2));
+        if (diaDelApto is { } dia)
+        {
+            Dar(pilar, "Pilar Sanjuán Aznar", reconocimiento, new DateOnly(2026, 10, 1), ConclusionAptitud.Apto);
+            FijarAceptacion(_evidencias[^1], new(2026, 11, dia));
+        }
+
+        var evaluacion = await Evaluar(pilar);
+
+        evaluacion.Trabajadores.Single().Dto.Estado.Should().Be(esperadoEnElCentro);
+        evaluacion.EstadosPorContrato[(pilar, _contrato.Id)].Should().Be(esperadoEnElQueLoPide);
+    }
+
     private TipoDocumento EvaluacionDeRiesgos() => Tipo("Evaluación de riesgos", AmbitoAplicacion.Trabajador,
         GrupoTipoDocumento.HabilitacionesYOficios, SensibilidadDocumental.DatosPersonales);
 

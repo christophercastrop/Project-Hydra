@@ -640,6 +640,34 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
         r.Accion.Should().Be(AccionRequerimientoTec.Subir);
     }
 
+    [Theory]
+    [InlineData("es", "Registro sin archivo que se sustituye: creado el 05/12/2026 · 00:30, emitido el 03/12/2026.")]
+    [InlineData("ca-ES", "Registre sense arxiu que se substitueix: creat el 05/12/2026 · 00:30, emès el 03/12/2026.")]
+    public async Task Con_la_aceptada_en_vigor_se_puede_completar_el_registro_sin_archivo_que_la_sucede(string cultura, string texto)
+    {
+        var anterior = System.Globalization.CultureInfo.CurrentUICulture;
+        System.Globalization.CultureInfo.CurrentUICulture = System.Globalization.CultureInfo.GetCultureInfo(cultura);
+        try
+        {
+            var dto = Fila("Formación en altura", SujetoRequerimientoTec.Trabajador, "Luis Gómez Ara", conDocumento: true, veredicto: Aceptado()) with
+            {
+                DocumentosVigentes = 0,
+                RegistroSinArchivo = new OriginalParaCorreccionTec(Guid.NewGuid(), Guid.NewGuid())
+                {
+                    Fechas = new(new DateTime(2026, 12, 4, 23, 30, 0, DateTimeKind.Utc), new DateOnly(2026, 12, 3)) { SinArchivo = true },
+                },
+            };
+
+            PantallaCon(dto, EstadoLecturaTenantTce.Lee, subir: true).FindAll("[role=dialog] [data-documento-sustituido]")
+                .Should().ContainSingle().Which.TextContent.Should().Be(texto);
+            (await Adaptador(new MediadorDePrueba([dto])).ListarAsync()).Single().Accion.Should().Be(AccionRequerimientoTec.Subir);
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = anterior;
+        }
+    }
+
     [Fact]
     public void Sin_documento_Validado_el_formulario_no_habla_de_sustituir()
     {
@@ -962,7 +990,8 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
     [Theory]
     [InlineData(ProblemaTipoPropioTec.Falta, "es", "No se puede subir todavía: falta el tipo de documento «Formación en altura» en tu catálogo. Pide a Soporte TALVEG que lo añada.")]
     [InlineData(ProblemaTipoPropioTec.Falta, "ca-ES", "Encara no es pot pujar: falta el tipus de document «Formación en altura» al teu catàleg. Demana a Suport TALVEG que l'hi afegeixi.")]
-    [InlineData(ProblemaTipoPropioTec.NoUtilizable, "es", "No se puede subir desde aquí: en tu catálogo, «Formación en altura» está archivado, repetido o no es para este sujeto.")]
+    [InlineData(ProblemaTipoPropioTec.NoUtilizable, "es", "No se puede subir desde aquí: en tu catálogo, «Formación en altura» está archivado, repetido o no es para este sujeto. Pide a Soporte TALVEG que lo revise.")]
+    [InlineData(ProblemaTipoPropioTec.NoUtilizable, "ca-ES", "No es pot pujar des d'aquí: al teu catàleg, «Formación en altura» està arxivat, repetit o no és per a aquest subjecte. Demana a Suport TALVEG que ho revisi.")]
     [InlineData(ProblemaTipoPropioTec.DeSalud, "es", "No se puede subir desde aquí: en tu catálogo, «Formación en altura» está protegido como dato de salud.")]
     [InlineData(null, "es", null)]
     public async Task Si_el_catalogo_propio_no_da_el_tipo_la_lista_y_el_detalle_dicen_cual_falta(
@@ -1033,6 +1062,23 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
         {
             System.Globalization.CultureInfo.CurrentUICulture = anterior;
         }
+    }
+
+    [Theory]
+    [InlineData(EstadoLecturaTenantTce.Lee, EstadoRequerimientoTec.PendienteDeValidar)]
+    [InlineData(EstadoLecturaTenantTce.SinConsentimiento, EstadoRequerimientoTec.Guardado)]
+    public async Task Con_un_documento_a_la_espera_la_ficha_tambien_dice_por_que_no_se_puede_subir_otro(
+        EstadoLecturaTenantTce lectura, EstadoRequerimientoTec esperado)
+    {
+        var fila = Fila("Formación en altura", SujetoRequerimientoTec.Trabajador, "Luis Gómez Ara", conDocumento: true) with
+        { AdmiteSubida = false, ProblemaTipoPropio = ProblemaTipoPropioTec.NoUtilizable };
+        var mediador = new MediadorDePrueba([fila]) { Panorama = LecturaParaEntregaTec.Panorama(ContratoId, lectura) };
+
+        var r = (await Adaptador(mediador).ListarAsync()).Should().ContainSingle().Subject;
+
+        r.Estado.Should().Be(esperado);
+        r.ProblemaTipo.Should().Be(ProblemaTipoPropioTec.NoUtilizable);
+        r.Accion.Should().Be(AccionRequerimientoTec.Ninguna);
     }
 
     private static IEnumerable<string> BotonesParaSubir<T>(IRenderedComponent<T> cut) where T : Microsoft.AspNetCore.Components.IComponent =>

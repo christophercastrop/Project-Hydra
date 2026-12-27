@@ -87,6 +87,52 @@ public class DesenlaceDelAnalisisIaTests
             aSuEmpresa ? $"/empresas/{documento.EmpresaId}/deteccion-trabajadores" : "/trabajadores");
     }
 
+    /// <summary>Pedido hace tres horas: aplazado hasta hace un momento no lleva tres horas en la cola, tampoco tras un apagado.</summary>
+    [Theory]
+    [InlineData(false, 1)]
+    [InlineData(true, 0)]
+    public async Task La_alerta_de_cola_estancada_no_cuenta_el_tiempo_aplazado(bool aplazado, int alertas)
+    {
+        var trabajo = new TrabajoAnalisisDocumento(Guid.NewGuid(), Guid.NewGuid(), TipoAnalisisDocumento.VerificacionIa);
+        typeof(TrabajoAnalisisDocumento).GetProperty(nameof(TrabajoAnalisisDocumento.CreadoEnUtc))!.SetValue(trabajo, DateTime.UtcNow.AddHours(-3));
+        if (aplazado)
+        {
+            trabajo.MarcarEnProceso();
+            trabajo.Aplazar(DateTime.UtcNow.AddMinutes(-1));
+        }
+        trabajo.MarcarEnProceso();
+        trabajo.DevolverAPendienteTrasCancelacion();
+
+        var emitidas = new List<string>();
+        var tenants = new TenantsQueryContextFalso();
+        tenants.ListaTenants.Add(new Domain.Tenants.Tenant("Tenant propietario de prueba"));
+        await using var proveedor = new ServiceCollection()
+            .AddSingleton<ITenantsQueryContext>(tenants)
+            .AddSingleton(SondeoConRetrocesoTests.Doble<ITrabajoAnalisisDocumentoRepository>.Crear(m => m.Name switch
+            {
+                nameof(ITrabajoAnalisisDocumentoRepository.ObtenerSiguientePendienteAsync) => Task.FromResult<TrabajoAnalisisDocumento?>(trabajo),
+                nameof(ITrabajoAnalisisDocumentoRepository.ReclamarSiguientePendienteAsync) => Task.FromResult<TrabajoAnalisisDocumento?>(null),
+                _ => null,
+            }))
+            .AddSingleton(SondeoConRetrocesoTests.Doble<IUnitOfWork>.Crear(_ => null))
+            .BuildServiceProvider();
+        var lider = new LiderDeUnCiclo();
+        using var servicio = new ProcesadorAnalisisDocumentoHostedService(
+            proveedor.GetRequiredService<IServiceScopeFactory>(), lider,
+            SondeoConRetrocesoTests.Doble<IAlertaOperativa>.CrearConArgumentos((m, argumentos) =>
+            {
+                if (m.Name == nameof(IAlertaOperativa.Emitir)) emitidas.Add((string)argumentos[0]!);
+                return null;
+            }),
+            TimeProvider.System, NullLogger<ProcesadorAnalisisDocumentoHostedService>.Instance);
+
+        await servicio.StartAsync(CancellationToken.None);
+        await lider.CicloTerminado.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        await servicio.StopAsync(CancellationToken.None);
+
+        emitidas.Should().HaveCount(alertas);
+    }
+
     private static async Task<(TrabajoAnalisisDocumento Trabajo, List<NotificacionUsuario> Campanas, long Contados, int Guardados)>
         ProcesarAsync(
             TipoAnalisisDocumento tipo, string? motivo, Exception? fallo = null, Documento? documento = null,

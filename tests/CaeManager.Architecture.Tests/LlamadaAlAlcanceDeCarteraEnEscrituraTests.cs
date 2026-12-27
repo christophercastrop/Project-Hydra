@@ -294,6 +294,7 @@ public class LlamadaAlAlcanceDeCarteraEnEscrituraTests
         "ContratosAcceso.RegistrarVeredictoInboundCommandHandler",
         "ContratosAcceso.DecidirRevalidacionInboundCommandHandler",
         "ContratosAcceso.AplicarEdicionGeneralCommandHandler",
+        "ContratosAcceso.CerrarVeredictoInboundCommandHandler",
         "ContratosAcceso.DeshacerVeredictoInboundCommandHandler",
         "ContratosAcceso.MaterializarVeredictosInboundCommandHandler",
         // Plantillas de requisitos del Tenant TCE (Inbound B-14): PlantillaRequisitosAutorizacion, por el Centro (cartera de

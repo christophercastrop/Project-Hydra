@@ -48,6 +48,7 @@ public class DocumentAIRouterServiceTests
             new DocumentAIProviderFactory(proveedores),
             cache,
             auditoria,
+            new ReservaLecturasIaFalsa(auditoria),
             new UnitOfWorkFalso(),
             registro);
         return (router, cache, auditoria, rasterizador);
@@ -866,6 +867,7 @@ public class DocumentAIRouterServiceTests
             new DocumentAIProviderFactory([proveedor]),
             cache,
             auditoria,
+            new ReservaLecturasIaFalsa(auditoria),
             new UnitOfWorkFalso(),
             NullLogger<DocumentAIRouterService>.Instance);
 
@@ -926,6 +928,7 @@ public class DocumentAIRouterServiceTests
             new DocumentAIProviderFactory([proveedor]),
             cache,
             auditoria,
+            new ReservaLecturasIaFalsa(auditoria),
             unitOfWork,
             NullLogger<DocumentAIRouterService>.Instance);
 
@@ -988,6 +991,7 @@ public class DocumentAIRouterServiceTests
             new DocumentAIProviderFactory([proveedor]),
             cache,
             auditoria,
+            new ReservaLecturasIaFalsa(auditoria),
             unitOfWork,
             NullLogger<DocumentAIRouterService>.Instance);
         var documentoId = Guid.NewGuid();

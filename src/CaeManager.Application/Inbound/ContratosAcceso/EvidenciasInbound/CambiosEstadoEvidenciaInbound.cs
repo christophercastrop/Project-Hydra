@@ -15,6 +15,7 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 // Cliente empresarial, y revocar la autorización no la toca. Volver a validar sí lo lee para aplicar D-12 y comprobar las fechas (ver
 // ValidarEvidenciaInboundCommandHandler). Tras dos cambios pueden repetirse el estado y las fechas. Ambos comandos
 // exigen la versión vista y la revalidación vuelve a comprobarla al salir de la espera por el Documento original.
+// Un certificado de aptitud registrado no se rechaza, sea cual sea su conclusión.
 
 [AreaDelEncargo("ContratosAcceso")]
 public record RechazarEvidenciaInboundCommand(Guid EvidenciaId, CausaRechazoEvidenciaInbound Causa, string Motivo, Guid VersionVista) : ICommand, IComandoInbound;
@@ -61,6 +62,8 @@ public class RechazarEvidenciaInboundCommandHandler(
             request.EvidenciaId, repositorio, contratosContext, alcanceDatos, currentUser, cancellationToken);
         if (evidencia is null || await currentUser.ObtenerUsuarioActualIdAsync() is not { } usuarioId)
             return Result.Fallo(EvidenciaInboundErrores.NoEncontrada);
+        if (evidencia.SoloConclusionAptitud)
+            return Result.Fallo(EvidenciaInboundErrores.CertificadoNoSeRechaza);
         if (evidencia.Estado != EstadoEvidenciaInbound.Aceptada)
             return Result.Fallo(EvidenciaInboundErrores.EstadoNoAdmite);
         if (!EvidenciaVisible.CoincideVersion(evidencia, request.VersionVista))

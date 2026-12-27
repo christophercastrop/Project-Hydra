@@ -1,4 +1,5 @@
 using CaeManager.Application.Common;
+using CaeManager.Application.Inbound.AccesoFisico.Bitacora;
 using CaeManager.Application.Inbound.AccesoFisico.Presentes;
 using CaeManager.Application.Inbound.AccesoFisico.Registrar;
 using CaeManager.Application.Inbound.Autorizacion;
@@ -173,6 +174,67 @@ public partial class RegistrarAccesoBajoRuntimeTests : IAsyncLifetime
 
         await using var control = Contexto(_tceX.Id);
         (await control.RegistrosAcceso.Select(r => r.Id).ToListAsync()).Should().BeEquivalentTo([entrada.Id, salida.Id]);
+    }
+
+    [Fact]
+    public async Task La_salida_con_QR_cierra_la_entrada_comprobada_y_no_una_posterior()
+    {
+        await SembrarEntradaAsync();
+        await using var puesto = Contexto(_tceX.Id, _portero, Roles.ControlAcceso);
+        var comprobada = await puesto.RegistrosAcceso.AsNoTracking().Select(r => r.Id).SingleAsync();
+
+        // Otro puesto registra la salida y una entrada nueva.
+        RegistroAcceso nueva;
+        var clave = Guid.NewGuid();
+        await using (var otro = Contexto(_tceX.Id, _portero, Roles.ControlAcceso))
+        {
+            (await Salida(otro, _asignado.CentroId, clave, entradaId: comprobada)).EsExitoso.Should().BeTrue();
+            var ahora = DateTime.UtcNow;
+            nueva = RegistroAcceso.Registrar(TipoRegistroAcceso.Entrada, MedioRegistroAcceso.PorteriaWeb, _asignado,
+                new RegistroAcceso.Sujeto(_credencial.Id, _tecT.Id, _trabajador, "Ana Pérez"),
+                VeredictoRegistroAcceso.Autorizado, ahora, ahora, _portero, null, Guid.NewGuid());
+            otro.RegistrosAcceso.Add(nueva);
+            await otro.SaveChangesAsync();
+        }
+
+        (await Salida(puesto, _asignado.CentroId, Guid.NewGuid(), entradaId: comprobada)).Error.Should().Be(RegistroAccesoErrores.EntradaDistinta);
+        // La clave ya usada confirma su propia salida y no la de la entrada nueva.
+        (await Salida(puesto, _asignado.CentroId, clave, entradaId: comprobada)).Valor.YaRegistrado.Should().BeTrue();
+        (await Salida(puesto, _asignado.CentroId, clave, entradaId: nueva.Id)).Error.Should().Be(RegistroAccesoErrores.ClaveYaUsada);
+        await using var control = Contexto(_tceX.Id);
+        (await control.RegistrosAcceso.CountAsync()).Should().Be(3, "la entrada nueva sigue abierta");
+
+        (await Salida(puesto, _asignado.CentroId, Guid.NewGuid(), entradaId: nueva.Id)).EsExitoso.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task La_salida_que_espera_a_otro_puesto_no_cierra_la_entrada_que_este_registra()
+    {
+        await SembrarEntradaAsync();
+        await using var primero = Contexto(_tceX.Id, _portero, Roles.ControlAcceso);
+        var comprobada = await primero.RegistrosAcceso.AsNoTracking().Select(r => r.Id).SingleAsync();
+        await using var transaccion = await primero.Database.BeginTransactionAsync();
+        (await Salida(primero, _asignado.CentroId, Guid.NewGuid(), entradaId: comprobada)).EsExitoso.Should().BeTrue();
+
+        // La segunda salida ya espera al cerrojo cuando el primer puesto registra la entrada nueva y confirma las dos filas.
+        await using var segundo = Contexto(_tceX.Id, _portero, Roles.ControlAcceso);
+        var pendiente = Salida(segundo, _asignado.CentroId, Guid.NewGuid(), entradaId: comprobada);
+        RegistroAcceso? nueva = null;
+        var segunda = await ConfirmarTrasEsperaAsync(primero, pendiente, async () =>
+        {
+            var ahora = DateTime.UtcNow;
+            nueva = RegistroAcceso.Registrar(TipoRegistroAcceso.Entrada, MedioRegistroAcceso.PorteriaWeb, _asignado,
+                new RegistroAcceso.Sujeto(_credencial.Id, _tecT.Id, _trabajador, "Ana Pérez"),
+                VeredictoRegistroAcceso.Autorizado, ahora, ahora, _portero, null, Guid.NewGuid());
+            primero.RegistrosAcceso.Add(nueva);
+            await primero.SaveChangesAsync();
+        });
+
+        segunda.Error.Should().Be(RegistroAccesoErrores.EntradaDistinta);
+        await using var control = Contexto(_tceX.Id);
+        var filas = await control.RegistrosAcceso.AsNoTracking().MasRecientesPrimero().ToListAsync();
+        filas.Should().HaveCount(3);
+        filas[0].Id.Should().Be(nueva!.Id, "la entrada nueva sigue abierta");
     }
 
     [Theory]
@@ -519,15 +581,19 @@ public partial class RegistrarAccesoBajoRuntimeTests : IAsyncLifetime
     }
 
     private async Task<Result<RegistroAccesoDto>> Salida(
-        CaeManagerDbContext contexto, Guid centroId, Guid clave, int diasFechaMaxima = 30, Guid? portero = null)
+        CaeManagerDbContext contexto, Guid centroId, Guid clave, int diasFechaMaxima = 30, Guid? portero = null, Guid? entradaId = null)
     {
+        // Sin decir otra, la última entrada, abierta o ya cerrada: repetir una salida dice la misma.
+        entradaId ??= await contexto.RegistrosAcceso.AsNoTracking()
+            .Where(r => r.CentroId == centroId && r.Tipo == TipoRegistroAcceso.Entrada)
+            .MasRecientesPrimero().Select(r => (Guid?)r.Id).FirstOrDefaultAsync() ?? Guid.NewGuid();
         var usuario = new CurrentUserServiceFalso(portero ?? _portero, Roles.ControlAcceso, tenantOrigenId: _tceX.Id, papel: PapelActivo.TenantDeOrigen);
         var handler = new RegistrarSalidaCommandHandler(
             new FirmanteQueAcepta(_credencial, centroId, diasFechaMaxima), new CredencialAccesoRepository(contexto),
             new UsuarioControlAccesoCentroRepository(contexto), contexto, contexto, contexto, contexto,
             new AlcanceDatosServiceFalso(), usuario, new AutorizacionInbound(usuario),
             new RegistroAccesoRepository(contexto), new TransaccionDeComando(contexto), TimeProvider.System);
-        return await handler.Handle(new RegistrarSalidaCommand("token", centroId, clave), CancellationToken.None);
+        return await handler.Handle(new RegistrarSalidaCommand("token", centroId, clave, entradaId.Value), CancellationToken.None);
     }
 
     private RegistroAcceso Entrada(RegistroAcceso.LugarRegistroAcceso lugar, Guid clave)
