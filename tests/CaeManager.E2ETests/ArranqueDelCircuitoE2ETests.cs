@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Microsoft.Playwright;
 
 namespace CaeManager.E2ETests;
@@ -45,7 +46,7 @@ public class ArranqueDelCircuitoE2ETests(WebAppFixtureEncargoAdministracion fixt
 
             // La precondición: las Empresas añadidas están en el marco de esta cuenta, que es lo que hacía crecer el mensaje.
             await Ayudas.AbrirSelectorTenantAsync(page);
-            await Assertions.Expect(Ayudas.OpcionesSelectorTenant(page).Filter(new() { HasText = marca })).ToHaveCountAsync(EmpresasAnadidas);
+            await Assertions.Expect(page.GetByRole(AriaRole.Option, new() { NameRegex = new Regex(Regex.Escape(marca)) })).ToHaveCountAsync(EmpresasAnadidas);
             await page.Keyboard.PressAsync("Escape");
 
             foreach (var pantalla in Pantallas)
@@ -53,7 +54,7 @@ public class ArranqueDelCircuitoE2ETests(WebAppFixtureEncargoAdministracion fixt
                 mayor = 0;
                 await Ayudas.NavegarYEsperarAsync(page, $"{fixture.BaseUrl}{pantalla}");
                 Assert.DoesNotContain("/acceso-denegado", page.Url);
-                await Assertions.Expect(page.Locator("main h1").First).ToBeVisibleAsync(new() { Timeout = 15_000 });
+                await Assertions.Expect(page.GetByRole(AriaRole.Heading, new() { Level = 1 })).ToBeVisibleAsync(new() { Timeout = 15_000 });
 
                 Assert.True(mayor > 10 * 1024, $"{pantalla}: no se vio el mensaje de arranque ({mayor} bytes); la medida no vale.");
                 Assert.True(mayor < MaximoBytes, $"{pantalla}: el mensaje de arranque ocupa {mayor} bytes, más de {MaximoBytes}.");
