@@ -35,9 +35,9 @@ public class ArranqueDelCircuitoE2ETests(WebAppFixtureEncargoAdministracion fixt
     {
         await fixture.AsegurarEncargoAsync();
         var marca = $"Empresa operada {Guid.NewGuid().ToString("N")[..8]}";
-        await SembrarEmpresasOperadasAsync(marca);
         try
         {
+            await SembrarEmpresasOperadasAsync(marca);
             await using var contexto = await fixture.Browser.NewContextAsync();
             var page = await contexto.NewPageAsync();
             var mayor = 0;

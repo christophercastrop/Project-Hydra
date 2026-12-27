@@ -69,8 +69,9 @@ public sealed class ContextoMarcoDelAmbito : IMemoDePresentacion, IDisposable
     public const int MaximoEmpresasPersistidas = 25;
 
     /// <summary>
-    /// Tope del estado serializado (con las listas ya comprimidas, <see cref="JsonComprimido{T}"/>), antes de cifrarlo: con el orden del menú, que admite listas largas, la cartera sola
-    /// no lo acota. Por encima, el circuito vuelve a leer.
+    /// Tope del estado serializado, con las listas ya comprimidas (<see cref="JsonComprimido{T}"/>) y antes de cifrarlo. El
+    /// número de Tenants beneficiarios no lo acota solo: también cuentan los nombres, los logos y el orden del menú, que
+    /// admite listas largas. Por encima, el circuito vuelve a leer.
     /// <para>
     /// No es el tamaño que viaja. Cada valor va en base64 dentro de un JSON que se cifra y se vuelve a pasar a base64, así
     /// que ocupa unas 1,8 veces esto en el mensaje de arranque, el mismo que lleva los descriptores de todos los

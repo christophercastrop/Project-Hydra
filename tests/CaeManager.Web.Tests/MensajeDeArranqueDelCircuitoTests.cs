@@ -43,11 +43,12 @@ public class MensajeDeArranqueDelCircuitoTests
     {
         for (var empresas = 0; empresas <= ContextoMarcoDelAmbito.MaximoEmpresasPersistidas + 1; empresas++)
         {
-            var (viaja, _) = await EstadoQueViajaAsync(empresas);
+            var (viaja, guardado) = await EstadoQueViajaAsync(empresas);
 
             (ReservaDelRestoDelMensaje + viaja).Should().BeLessThan(
                 (int)OpcionesCircuitosBlazor.TamanoMaximoMensajeRecibido,
                 "con {0} Empresas el servidor cerraría la conexión y la página no se pintaría", empresas);
+            DelMarco(guardado).Sum(v => v.Value.Length).Should().BeLessThanOrEqualTo(ContextoMarcoDelAmbito.MaximoBytesPersistidos, "con {0} Empresas", empresas);
         }
     }
 
@@ -56,17 +57,37 @@ public class MensajeDeArranqueDelCircuitoTests
     [InlineData(5)]
     public async Task Una_cartera_corriente_viaja_entera_del_prerenderizado_al_circuito(int empresas)
     {
-        var (_, claves) = await EstadoQueViajaAsync(empresas);
+        var (_, guardado) = await EstadoQueViajaAsync(empresas);
 
-        claves.Should().Contain(ContextoMarcoDelAmbito.ClavePersistencia).And.Contain(ContextoMarcoDelAmbito.ClavePersistenciaPorPapel);
+        DelMarco(guardado).Should().HaveCount(2);
     }
+
+    /// <summary>
+    /// El tope se decide serializando con las opciones de serie y Blazor guarda con las suyas (nombres en camelCase): el tamaño
+    /// tiene que ser el mismo, comprimido y todo.
+    /// </summary>
+    [Fact]
+    public async Task Lo_que_guarda_el_framework_ocupa_lo_que_se_midio()
+    {
+        var (_, guardado) = await EstadoQueViajaAsync(empresas: 5);
+        var marco = guardado[ContextoMarcoDelAmbito.ClavePersistencia];
+        var porPapel = guardado[ContextoMarcoDelAmbito.ClavePersistenciaPorPapel];
+
+        JsonSerializer.SerializeToUtf8Bytes(JsonSerializer.Deserialize<ContextoMarcoDelAmbito.ContextoPersistido>(marco, JsonSerializerOptions.Web))
+            .Length.Should().Be(marco.Length);
+        JsonSerializer.SerializeToUtf8Bytes(JsonSerializer.Deserialize<ContextoMarcoDelAmbito.ListaPorPapelPersistida>(porPapel, JsonSerializerOptions.Web))
+            .Length.Should().Be(porPapel.Length);
+    }
+
+    private static IEnumerable<KeyValuePair<string, byte[]>> DelMarco(IReadOnlyDictionary<string, byte[]> guardado) =>
+        guardado.Where(v => v.Key is ContextoMarcoDelAmbito.ClavePersistencia or ContextoMarcoDelAmbito.ClavePersistenciaPorPapel);
 
     /// <summary>
     /// El estado del marco, más el mayor que dejan los otros que persisten (los términos, los documentos contractuales con seis
     /// pendientes y el token antiforgery del framework), cifrado como lo hace el framework: cada valor en base64 dentro de un
     /// JSON, Data Protection y otra vez base64.
     /// </summary>
-    private static async Task<(int Caracteres, IReadOnlyCollection<string> Claves)> EstadoQueViajaAsync(int empresas)
+    private static async Task<(int Caracteres, IReadOnlyDictionary<string, byte[]> Guardado)> EstadoQueViajaAsync(int empresas)
     {
         var gestor = new ComponentStatePersistenceManager(NullLogger<ComponentStatePersistenceManager>.Instance);
         await gestor.RestoreStateAsync(new Almacen());
@@ -101,18 +122,33 @@ public class MensajeDeArranqueDelCircuitoTests
 
         var cifrado = new EphemeralDataProtectionProvider().CreateProtector("estado").ToTimeLimitedDataProtector()
             .Protect(JsonSerializer.SerializeToUtf8Bytes(almacen.Guardado), TimeSpan.FromMinutes(5));
-        return (Convert.ToBase64String(cifrado).Length, [.. almacen.Guardado.Keys]);
+        return (Convert.ToBase64String(cifrado).Length, almacen.Guardado);
     }
 
     private sealed class Mediador(int empresas) : IMediator
     {
-        private IReadOnlyList<ClienteAutorizadoDto> Lista(bool porPapel) =>
-        [
-            .. Enumerable.Range(0, empresas).Select(i => new ClienteAutorizadoDto(
-                Guid.NewGuid(), $"Construcciones y Montajes Número {i:00} S.L.", EsOrigen: i == 0, EsGestionadoPorOperacion: i > 0,
-                LogoVersion: Guid.NewGuid().ToString("N"), EsCarteraGestorCae: true)
-            { Servicio = porPapel ? ServicioCae.Outbound : null })
-        ];
+        /// <summary>
+        /// Lo que peor se comprime: identificadores al azar y todas con logo (los 16 caracteres de su versión). Con semilla, para
+        /// que cada pasada mida lo mismo y las dos lecturas traigan las mismas Empresas.
+        /// </summary>
+        private IReadOnlyList<ClienteAutorizadoDto> Lista(bool porPapel)
+        {
+            var azar = new Random(20261227);
+            var id = new byte[16];
+            var logo = new byte[8];
+            return
+            [
+                .. Enumerable.Range(0, empresas).Select(i =>
+                {
+                    azar.NextBytes(id);
+                    azar.NextBytes(logo);
+                    return new ClienteAutorizadoDto(
+                        new Guid(id), $"Construcciones y Montajes Número {i:00} S.L.", EsOrigen: i == 0, EsGestionadoPorOperacion: i > 0,
+                        LogoVersion: Convert.ToHexStringLower(logo), EsCarteraGestorCae: true)
+                    { Servicio = porPapel ? ServicioCae.Outbound : null };
+                })
+            ];
+        }
 
         public Task<T> Send<T>(IRequest<T> request, CancellationToken cancellationToken = default) => request switch
         {
