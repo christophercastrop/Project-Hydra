@@ -890,7 +890,7 @@ let campoPrincipal;
     manejadorDeMensajes({ accion: "pedirConfirmacionEnvio" }, {}, () => {});
     await reposar();
   };
-  const AVISO = "Has vuelto a poner este documento. Responde sobre este último envío; si el anterior lo enviaste, anótalo en Centro 360.";
+  const AVISO = "Has vuelto a poner este documento. Responde sobre este último envío; si el anterior lo enviaste, anótalo en Centro 360 antes de enviar este.";
   manejadorDeMensajes({ accion: "conexionCambiada", conectado: false, enviosBorrados: true }, {}, () => {});
   await preguntar("intento-1");
   const botonViejo = raiz().buscarPorTexto("Lo he enviado");
@@ -911,7 +911,7 @@ let campoPrincipal;
   const raiz = () => documentoSimulado.documentElement;
   const pulsar = (nodo) => { for (const fn of nodo?.oyentes.click ?? []) fn(); };
   const id = "abababab-abab-abab-abab-abababababab";
-  const AVISO = "Has vuelto a poner este documento. Responde sobre este último envío; si el anterior lo enviaste, anótalo en Centro 360.";
+  const AVISO = "Has vuelto a poner este documento. Responde sobre este último envío; si el anterior lo enviaste, anótalo en Centro 360 antes de enviar este.";
   const AVISO_CORTO = "Has vuelto a poner este documento. Responde sobre este último envío.";
   const lista = (intento) => ({ ok: true, pendientes: [{ acreditacionId: id, documento: "Seguro RC", intento, orden: Number(intento.split("-")[1]) }] });
   const pedirConfirmacion = async () => {
@@ -1004,6 +1004,48 @@ let campoPrincipal;
   await reposar();
   comprobar("cerrar la pregunta nueva no se lleva la anterior en curso",
     raiz().buscarPorTexto("Envío anterior de «Seguro RC»: Sin conexión. Si lo enviaste, anótalo en Centro 360.") !== null);
+  chromeSimulado.runtime.sendMessage = enviarDeSiempre;
+
+  // Página recargada: «No lo he enviado» sobre lo que ya se anotó enseña lo que pasó.
+  vaciar();
+  await preguntar("intento-1");
+  chromeSimulado.runtime.sendMessage = (mensaje) => mensaje.accion === "descartarEnvio"
+    ? Promise.resolve({ ok: true, yaResuelto: { ok: false, definitivo: true, error: "Ya consta como validado." } })
+    : enviarDeSiempre(mensaje);
+  pulsar(raiz().buscarPorTexto("No lo he enviado"));
+  await reposar();
+  comprobar("«No lo he enviado» no dice «no hemos anotado nada» si ya tenía respuesta",
+    raiz().buscarPorTexto("«Seguro RC»: Ya consta como validado.") !== null
+    && raiz().buscarPorTexto("De acuerdo, no hemos anotado nada.") === null);
+  chromeSimulado.runtime.sendMessage = enviarDeSiempre;
+
+  // Un fallo sin respuesta devuelve la fila a pregunta: una entrega nueva la sustituye.
+  vaciar();
+  await preguntar("intento-1");
+  respuestaDeConfirmarEnvio = { ok: false, error: "Sin conexión." };
+  pulsar(raiz().buscarPorTexto("Lo he enviado"));
+  await reposar();
+  await preguntar("intento-2");
+  comprobar("tras un fallo, la entrega nueva sustituye la pregunta anterior",
+    raiz().buscarPorTexto("Sin conexión.") === null && raiz().buscarPorTexto(AVISO) !== null);
+
+  // «Deshacer» para el plazo: la fila no se va antes de decir si se deshizo.
+  vaciar();
+  await preguntar("intento-1");
+  respuestaDeConfirmarEnvio = { ok: true, puedeDeshacer: true };
+  const relojDeSiempre = [globalThis.setTimeout, globalThis.clearTimeout];
+  const vivos = new Map();
+  globalThis.setTimeout = (fn) => { const id = vivos.size + 1; vivos.set(id, fn); return id; };
+  globalThis.clearTimeout = (id) => vivos.delete(id);
+  pulsar(raiz().buscarPorTexto("Lo he enviado"));
+  await reposar();
+  const lentos = retener("deshacerEnvio");
+  pulsar(raiz().buscarPorTexto("Deshacer"));
+  [...vivos.values()].forEach((fn) => fn());
+  [globalThis.setTimeout, globalThis.clearTimeout] = relojDeSiempre;
+  lentos[0]({ ok: false, error: "No se pudo deshacer." });
+  await reposar();
+  comprobar("el plazo no se lleva la fila mientras se deshace", raiz().buscarPorTexto("No se pudo deshacer.") !== null);
   chromeSimulado.runtime.sendMessage = enviarDeSiempre;
 
   // Lo ya anotado y vuelto a poner es una pregunta normal, sin pedir que se anote nada.

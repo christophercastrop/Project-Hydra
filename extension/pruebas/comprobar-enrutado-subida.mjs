@@ -799,6 +799,76 @@ for (const estado of [409, 200]) {
   cambioDelServidor = undefined;
 }
 
+// --- La página se recarga con «Lo he enviado» en camino ------------------------------------
+{
+  const pestana = { tab: { id: 90 } };
+  const yaValidado = { title: "Acreditacion.YaValidada", detail: "Ya consta como validado." };
+  const retenerSubida = () => {
+    const deSiempre = globalThis.fetch;
+    const retenida = {};
+    globalThis.fetch = async (url, opciones) => {
+      const respuesta = await deSiempre(url, opciones);
+      if (String(url).endsWith("/subida")) await new Promise((resolver) => (retenida.soltar = resolver));
+      return respuesta;
+    };
+    retenida.llegar = async () => {
+      while (!retenida.soltar) await new Promise((resolver) => setTimeout(resolver, 1));
+    };
+    retenida.restaurar = () => (globalThis.fetch = deSiempre);
+    return retenida;
+  };
+  for (const [nombre, estado] of [["anotado", 200], ["ya validado", 409]]) {
+    for (const [boton, accion] of [["Lo he enviado", "confirmarEnvio"], ["No lo he enviado", "descartarEnvio"]]) {
+      conectar(dentroDeOchoHoras);
+      estadoDeLaSubida = estado;
+      problemaDeLaSubida = yaValidado;
+      await pedirSubida(pestana);
+      const intento = (await mensaje("obtenerEnviosPendientes", pestana)).pendientes[0].intento;
+      const antes = postsDeSubida().length;
+      const retenida = retenerSubida();
+      const primera = mensaje("confirmarEnvio", pestana, { intento });
+      await retenida.llegar();
+      const otra = mensaje(accion, pestana, { intento });
+      await new Promise((resolver) => setTimeout(resolver, 5));
+      retenida.soltar();
+      const [real, repetida] = await Promise.all([primera, otra]);
+      retenida.restaurar();
+      const dicho = accion === "descartarEnvio" ? repetida.yaResuelto : repetida;
+      comprobar(`recargada, «${boton}» dice lo que pasó (${nombre}) con un solo POST`,
+        JSON.stringify(dicho) === JSON.stringify(real) && postsDeSubida().length === antes + 1, JSON.stringify(repetida));
+      const luego = await mensaje(accion, pestana, { intento });
+      comprobar(`y pulsado después de la respuesta, también (${boton}, ${nombre})`,
+        JSON.stringify(accion === "descartarEnvio" ? luego.yaResuelto : luego) === JSON.stringify(real)
+        && postsDeSubida().length === antes + 1, JSON.stringify(luego));
+    }
+  }
+  estadoDeLaSubida = 200;
+
+  // Desconectar con la respuesta en camino no deja nada de la conexión anterior.
+  conectar(dentroDeOchoHoras);
+  await pedirSubida(pestana);
+  const intento = (await mensaje("obtenerEnviosPendientes", pestana)).pendientes[0].intento;
+  const retenida = retenerSubida();
+  const enCamino = mensaje("confirmarEnvio", pestana, { intento });
+  await retenida.llegar();
+  await mensaje("desconectar", {});
+  retenida.soltar();
+  await enCamino;
+  retenida.restaurar();
+  comprobar("desconectar con la respuesta en camino no deja recibo ni resultado",
+    !almacen.enviosConfirmados?.["90"] && !almacen.enviosResueltos?.["90"] && !almacen.enviosPendientes?.["90"], JSON.stringify(almacen));
+
+  // La lista lleva un orden creciente: es lo que dice a la página cuál es la entrega posterior.
+  conectar(dentroDeOchoHoras);
+  const orden = async () => {
+    await pedirSubida(pestana);
+    return (await mensaje("obtenerEnviosPendientes", pestana)).pendientes[0].orden;
+  };
+  const uno = await orden();
+  const dos = await orden();
+  comprobar("cada entrega lleva un orden mayor que la anterior", Number.isInteger(uno) && dos > uno, `${uno} ${dos}`);
+}
+
 console.log(`\n${fallos === 0 ? "todo en verde" : `${fallos} fallos`}.\n`);
 console.log(`${total} comprobaciones ejecutadas.`);
 process.exit(fallos > 0 ? 1 : 0);

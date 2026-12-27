@@ -704,6 +704,11 @@ async function confirmarEnvioAsync(fila, enviado, noEnviado) {
   enviado.textContent = "Anotando…";
   fila.estado = "confirmando";
   const resultado = await preguntarAlServiceWorker({ accion: "confirmarEnvio", intento: fila.intento });
+  pintarConfirmacion(fila, resultado, enviado, noEnviado);
+}
+
+// Lo que se contestó a «Lo he enviado», se haya preguntado desde esta página o desde la que se recargó.
+function pintarConfirmacion(fila, resultado, enviado, noEnviado) {
   const anterior = esAnterior(fila);
   const prefijo = anterior ? `Envío anterior de «${fila.documento}»: ` : "";
 
@@ -755,7 +760,8 @@ async function deshacerEnvioAsync(fila, deshacer) {
 
 async function descartarEnvioAsync(fila) {
   fila.estado = "resultado";
-  await preguntarAlServiceWorker({ accion: "descartarEnvio", intento: fila.intento });
+  const respuesta = await preguntarAlServiceWorker({ accion: "descartarEnvio", intento: fila.intento });
+  if (respuesta?.yaResuelto) return pintarConfirmacion(fila, respuesta.yaResuelto);
   pintarMensaje(fila, "De acuerdo, no hemos anotado nada.", 4);
 }
 
@@ -780,7 +786,7 @@ async function mostrarEnviosPendientesAsync() {
     for (const otra of [...filasDeEnvio.values()].filter((f) => f.acreditacionId === acreditacionId)) {
       if (otra.estado === "pregunta") {
         quitarFilaDeEnvio(otra);
-        aviso = "Has vuelto a poner este documento. Responde sobre este último envío; si el anterior lo enviaste, anótalo en Centro 360.";
+        aviso = "Has vuelto a poner este documento. Responde sobre este último envío; si el anterior lo enviaste, anótalo en Centro 360 antes de enviar este.";
       } else if (otra.estado === "confirmando") {
         otra.acciones.remove(); // ya no hay nada que pulsar en ella; queda a la espera de su respuesta
         aviso ??= "Has vuelto a poner este documento. Responde sobre este último envío.";
