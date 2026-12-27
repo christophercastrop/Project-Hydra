@@ -164,6 +164,8 @@ resultado = await mensaje({ accion: "listarPendientes" });
 comprobar("si la lista falla no se cae al Tenant de origen sin decirlo",
   !resultado.ok && tenantDe("/acreditaciones-pendientes").length === 0);
 
+const quedaPendiente = () => Object.values(almacen.enviosPendientes?.["7"] ?? {}).some((v) => v.acreditacionId === ACREDITACION);
+
 // La página responde por el intento que se le preguntó, el último de su pestaña.
 const intentoDeLaPestana = async () =>
   (await mensaje({ accion: "obtenerEnviosPendientes" }, pestana)).pendientes.find((p) => p.acreditacionId === ACREDITACION)?.intento;
@@ -184,7 +186,7 @@ comprobar("«Lo he enviado» va al Tenant del envío, no al que marca ahora el p
 comprobar("«Lo he enviado» devuelve la versión con la que se puso el documento",
   llamadas.some((l) => l.ruta.endsWith("/subida") && JSON.parse(l.cuerpo).version === VERSION_LISTADA));
 await mensaje({ accion: "elegirTenant", tenantId: TENANT_B });
-resultado = await mensaje({ accion: "deshacerEnvio", acreditacionId: ACREDITACION }, pestana);
+resultado = await mensaje({ accion: "deshacerEnvio", intento: Object.keys(almacen.enviosConfirmados?.["7"] ?? {})[0] }, pestana);
 comprobar("«Deshacer» va al mismo Tenant", resultado.ok && tenantDe("/subida/deshacer")[0] === TENANT_A);
 comprobar("ninguna petición lleva cookies", llamadas.every((l) => l.credenciales === "omit"));
 
@@ -259,7 +261,7 @@ confirmar = (ruta, tenant) => (ruta.endsWith("/acreditaciones-pendientes") ? ten
 resultado = await subir();
 comprobar("sin confirmar el ticket no se pide el archivo", sinConfirmar(resultado) && tenantDe("/archivo").length === 0);
 comprobar("ni se pone el documento ni queda envío pendiente",
-  !documentoPuesto() && !almacen.enviosPendientes?.["7"]?.[ACREDITACION]);
+  !documentoPuesto() && !quedaPendiente());
 
 conectar();
 await mensaje({ accion: "elegirTenant", tenantId: TENANT_A });
@@ -277,7 +279,7 @@ confirmar = () => null;
 estadoDe = (ruta) => (ruta.endsWith("/subida") ? 404 : null);
 resultado = await mensaje({ accion: "confirmarEnvio", acreditacionId: ACREDITACION, intento: await intentoDeLaPestana() }, pestana);
 comprobar("un 404 sin confirmar no da por perdido el envío",
-  sinConfirmar(resultado) && Boolean(almacen.enviosPendientes?.["7"]?.[ACREDITACION]));
+  sinConfirmar(resultado) && Boolean(quedaPendiente()));
 confirmar = (_ruta, tenant) => tenant;
 estadoDe = () => null;
 resultado = await mensaje({ accion: "confirmarEnvio", acreditacionId: ACREDITACION, intento: await intentoDeLaPestana() }, pestana);
@@ -289,12 +291,12 @@ await subir();
 estadoDe = (ruta) => (ruta.endsWith("/subida") ? 400 : null);
 resultado = await mensaje({ accion: "confirmarEnvio", acreditacionId: ACREDITACION, intento: await intentoDeLaPestana() }, pestana);
 comprobar("un 400 enseña el motivo y el envío sigue por confirmar",
-  !resultado.ok && resultado.error === "Detalle del 400" && Boolean(almacen.enviosPendientes?.["7"]?.[ACREDITACION]));
+  !resultado.ok && resultado.error === "Detalle del 400" && Boolean(quedaPendiente()));
 estadoDe = () => null;
 resultado = await mensaje({ accion: "confirmarEnvio", acreditacionId: ACREDITACION, intento: await intentoDeLaPestana() }, pestana);
 comprobar("y se puede confirmar después", resultado.ok);
 confirmar = () => null;
-resultado = await mensaje({ accion: "deshacerEnvio", acreditacionId: ACREDITACION }, pestana);
+resultado = await mensaje({ accion: "deshacerEnvio", intento: Object.keys(almacen.enviosConfirmados?.["7"] ?? {})[0] }, pestana);
 comprobar("«Deshacer» sin confirmar lleva a Centro 360, no a reintentar",
   sinConfirmar(resultado) && resultado.error.includes("Centro 360"));
 

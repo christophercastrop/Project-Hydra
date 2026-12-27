@@ -699,7 +699,7 @@ let campoPrincipal;
   const envio = mensajesEnviados.filter((m) => m.accion === "subirDocumento").at(-1);
   comprobar("al poner el documento se manda a background qué Proveedor eligió la persona",
     envio?.proveedorElegidoId === ID.twind, JSON.stringify(envio));
-  comprobar("y a qué Centro y canal va, para la pregunta «Lo he enviado»", envio?.destino === "Planta Norte · Obras", JSON.stringify(envio));
+  comprobar("el destino de la pregunta no lo pone la página", envio !== undefined && !("destino" in envio), JSON.stringify(envio));
 
   textos = await abrirPanelEn("ctaima.com", [twind(), ctaima()]);
   botonesEsEsta()[1].oyentes.click[0](); // «Es esta» de CTAIMA
@@ -751,7 +751,7 @@ let campoPrincipal;
 {
   respuestaDeEnviosPendientes = {
     ok: true,
-    pendientes: [{ acreditacionId: "22222222-2222-2222-2222-222222222222", documento: "Reconocimiento médico" }],
+    pendientes: [{ acreditacionId: "22222222-2222-2222-2222-222222222222", documento: "Reconocimiento médico", intento: "e-1" }],
   };
   mensajesEnviados.length = 0;
   const r = responder();
@@ -766,7 +766,7 @@ let campoPrincipal;
   for (const fn of enviado?.oyentes.click ?? []) fn();
   await reposar();
   const confirmacion = mensajesEnviados.find((m) => m.accion === "confirmarEnvio");
-  comprobar("al pulsarlo se confirma esa acreditación", confirmacion?.acreditacionId === "22222222-2222-2222-2222-222222222222");
+  comprobar("al pulsarlo se confirma esa acreditación", confirmacion?.intento === "e-1");
   comprobar("y se dice «Pendiente de validar» con «Deshacer»",
     documentoSimulado.documentElement.buscarPorTexto("Anotado en TALVEG: Pendiente de validar.") !== null
       && documentoSimulado.documentElement.buscarPorTexto("Deshacer") !== null);
@@ -778,7 +778,7 @@ let campoPrincipal;
   await reposar();
   const peticionDeshacer = mensajesEnviados.find((m) => m.accion === "deshacerEnvio");
   comprobar("al pulsar «Deshacer» se pide deshacer esa acreditación",
-    peticionDeshacer?.acreditacionId === "22222222-2222-2222-2222-222222222222"
+    peticionDeshacer?.intento === "e-1"
       && peticionDeshacer.cambioId === undefined && peticionDeshacer.version === undefined, JSON.stringify(peticionDeshacer));
   comprobar("y se dice que vuelve a estar como antes",
     documentoSimulado.documentElement.buscarPorTexto("Deshecho: en TALVEG vuelve a estar como antes.") !== null);
@@ -787,7 +787,7 @@ let campoPrincipal;
   // Si TALVEG no lo deshace (Centro 360 lo cambió después), se muestra su motivo, no un «Deshecho» falso.
   mensajesEnviados.length = 0;
   // Otra acreditación: la fila de la primera sigue mostrando «Deshecho» hasta que se va sola.
-  respuestaDeEnviosPendientes = { ok: true, pendientes: [{ acreditacionId: "55555555-5555-5555-5555-555555555555", documento: "Formación PRL" }] };
+  respuestaDeEnviosPendientes = { ok: true, pendientes: [{ acreditacionId: "55555555-5555-5555-5555-555555555555", documento: "Formación PRL", intento: "e-2" }] };
   respuestaDeDeshacerEnvio = { ok: false, error: "El estado ya ha vuelto a cambiar: no se puede deshacer. Corrígelo desde Centro 360." };
   manejadorDeMensajes({ accion: "pedirConfirmacionEnvio" }, {}, () => {});
   await reposar();
@@ -798,10 +798,10 @@ let campoPrincipal;
   await reposar();
   comprobar("si no se pudo deshacer, se muestra el motivo de TALVEG",
     documentoSimulado.documentElement.buscarPorTexto(respuestaDeDeshacerEnvio.error) !== null
-      && mensajesEnviados.some((m) => m.accion === "deshacerEnvio" && m.acreditacionId === "55555555-5555-5555-5555-555555555555"));
+      && mensajesEnviados.some((m) => m.accion === "deshacerEnvio" && m.intento === "e-2"));
 
   // TALVEG no lo acepta y ya no queda pendiente: motivo a la vista y ningún botón para repetirlo.
-  respuestaDeEnviosPendientes = { ok: true, pendientes: [{ acreditacionId: "66666666-6666-6666-6666-666666666666", documento: "Entrega de EPI" }] };
+  respuestaDeEnviosPendientes = { ok: true, pendientes: [{ acreditacionId: "66666666-6666-6666-6666-666666666666", documento: "Entrega de EPI", intento: "e-3" }] };
   respuestaDeConfirmarEnvio = { ok: false, definitivo: true, error: "Este documento ya consta como validado en TALVEG." };
   manejadorDeMensajes({ accion: "pedirConfirmacionEnvio" }, {}, () => {});
   await reposar();
@@ -826,18 +826,20 @@ let campoPrincipal;
 
   // La misma acreditación se vuelve a poner con el aviso definitivo aún a la vista: tiene su propia pregunta.
   const REPETIDA = "77777777-7777-7777-7777-777777777777";
-  respuestaDeEnviosPendientes = { ok: true, pendientes: [{ acreditacionId: REPETIDA, documento: "Seguro (Planta Norte)" }] };
+  respuestaDeEnviosPendientes = { ok: true, pendientes: [{ acreditacionId: REPETIDA, documento: "Seguro (Planta Norte)", intento: "e-4" }] };
   await pedirConfirmacion();
   pulsar(raiz().buscarPorTexto("Lo he enviado"));
   await reposar();
   const avisoRepetida = `«Seguro (Planta Norte)»: ${respuestaDeConfirmarEnvio.error}`;
   const cerrarViejo = raiz().buscarPorTexto("Cerrar");
   comprobar("el aviso definitivo conserva el destino", raiz().buscarPorTexto(avisoRepetida) !== null);
+  respuestaDeEnviosPendientes = { ok: true, pendientes: [{ acreditacionId: REPETIDA, documento: "Seguro (Planta Norte)", intento: "e-4b" }] };
   await pedirConfirmacion();
-  comprobar("otra entrega de esa acreditación vuelve a preguntar y sustituye el aviso",
-    preguntaPor("Seguro (Planta Norte)") !== null && raiz().buscarPorTexto(avisoRepetida) === null);
+  comprobar("otra entrega de esa acreditación tiene su pregunta, sin borrar el resultado de la anterior",
+    preguntaPor("Seguro (Planta Norte)") !== null && raiz().buscarPorTexto(avisoRepetida) !== null);
   pulsar(cerrarViejo);
-  comprobar("y el «Cerrar» del aviso anterior no quita la pregunta nueva", preguntaPor("Seguro (Planta Norte)") !== null);
+  comprobar("y el «Cerrar» del aviso anterior no quita la pregunta nueva",
+    preguntaPor("Seguro (Planta Norte)") !== null && raiz().buscarPorTexto(avisoRepetida) === null);
 
   // Una lista pedida antes del rechazo y recibida después no sustituye el aviso.
   const enviarDeSiempre = chromeSimulado.runtime.sendMessage;
@@ -858,7 +860,7 @@ let campoPrincipal;
   chromeSimulado.runtime.sendMessage = enviarDeSiempre;
 
   // La conexión que caduca conserva la barra; el «Desconectar» del popup la vacía.
-  respuestaDeEnviosPendientes = { ok: true, pendientes: [{ acreditacionId: "88888888-8888-8888-8888-888888888888", documento: "Formación (Planta Sur)" }] };
+  respuestaDeEnviosPendientes = { ok: true, pendientes: [{ acreditacionId: "88888888-8888-8888-8888-888888888888", documento: "Formación (Planta Sur)", intento: "e-5" }] };
   await pedirConfirmacion();
   manejadorDeMensajes({ accion: "conexionCambiada", conectado: false, enviosBorrados: false }, {}, () => {});
   comprobar("si la conexión caduca, la barra se queda para reintentar", preguntaPor("Formación (Planta Sur)") !== null);
@@ -901,7 +903,7 @@ let campoPrincipal;
   pulsar(raiz().buscarPorTexto("Lo he enviado"));
   await reposar();
   comprobar("y se confirma con el intento de la pregunta que se ve",
-    mensajesEnviados.find((m) => m.accion === "confirmarEnvio" && m.acreditacionId === id)?.intento === "intento-2");
+    mensajesEnviados.find((m) => m.accion === "confirmarEnvio")?.intento === "intento-2");
 }
 
 // Volver a poner el documento con «Lo he enviado» sin responder, listas que llegan tarde y el intento de cada mensaje.
@@ -911,7 +913,7 @@ let campoPrincipal;
   const id = "abababab-abab-abab-abab-abababababab";
   const AVISO = "Has vuelto a poner este documento. Responde sobre este último envío; si el anterior lo enviaste, anótalo en Centro 360.";
   const AVISO_CORTO = "Has vuelto a poner este documento. Responde sobre este último envío.";
-  const lista = (intento) => ({ ok: true, pendientes: [{ acreditacionId: id, documento: "Seguro RC", intento }] });
+  const lista = (intento) => ({ ok: true, pendientes: [{ acreditacionId: id, documento: "Seguro RC", intento, orden: Number(intento.split("-")[1]) }] });
   const pedirConfirmacion = async () => {
     manejadorDeMensajes({ accion: "pedirConfirmacionEnvio" }, {}, () => {});
     await reposar();
@@ -948,11 +950,41 @@ let campoPrincipal;
     await reposar();
     comprobar(`${nombre} de la entrega anterior se ve, con la pregunta nueva`,
       raiz().buscarPorTexto(esperado) !== null && raiz().buscarPorTexto(AVISO_CORTO) !== null);
-    pulsar(raiz().buscarPorTexto("Cerrar"));
-    comprobar(`y «Cerrar» quita solo lo anterior (${nombre})`,
-      raiz().buscarPorTexto(esperado) === null && raiz().buscarPorTexto("Lo he enviado") !== null);
+    if (respuesta.ok) {
+      comprobar(`lo anotado de la anterior ofrece «Deshacer» sin tocar la pregunta nueva (${nombre})`,
+        raiz().buscarPorTexto("Deshacer") !== null && raiz().buscarPorTexto("Lo he enviado") !== null);
+    } else {
+      pulsar(raiz().buscarPorTexto("Cerrar"));
+      comprobar(`y «Cerrar» quita solo lo anterior (${nombre})`,
+        raiz().buscarPorTexto(esperado) === null && raiz().buscarPorTexto("Lo he enviado") !== null);
+    }
     chromeSimulado.runtime.sendMessage = enviarDeSiempre;
   }
+
+  // Un «Deshacer» que falla se sigue viendo aunque el documento se vuelva a poner mientras tanto.
+  vaciar();
+  await preguntar("intento-1");
+  respuestaDeConfirmarEnvio = { ok: true, puedeDeshacer: true };
+  pulsar(raiz().buscarPorTexto("Lo he enviado"));
+  await reposar();
+  const deshaciendo = retener("deshacerEnvio");
+  pulsar(raiz().buscarPorTexto("Deshacer"));
+  await preguntar("intento-2");
+  deshaciendo[0]({ ok: false, error: "No se pudo deshacer." });
+  await reposar();
+  comprobar("el fallo de «Deshacer» de la entrega anterior no lo borra la nueva",
+    raiz().buscarPorTexto("Envío anterior de «Seguro RC»: No se pudo deshacer.") !== null && raiz().buscarPorTexto("Lo he enviado") !== null);
+  chromeSimulado.runtime.sendMessage = enviarDeSiempre;
+
+  // Una pregunta ya contestada no vuelve aunque llegue tarde una lista vieja.
+  vaciar();
+  await preguntar("intento-1");
+  respuestaDeConfirmarEnvio = { ok: false, definitivo: true, error: "Ya consta como validado." };
+  pulsar(raiz().buscarPorTexto("Lo he enviado"));
+  await reposar();
+  pulsar(raiz().buscarPorTexto("Cerrar"));
+  await preguntar("intento-1");
+  comprobar("una pregunta contestada no reaparece", raiz().buscarPorTexto("Lo he enviado") === null);
 
   // Se descarta la pregunta nueva con la anterior aún en curso: la barra no se lleva lo que falta por saber.
   vaciar();
@@ -1002,23 +1034,16 @@ let campoPrincipal;
   pulsar(raiz().buscarPorTexto("No lo he enviado"));
   await reposar();
   comprobar("«No lo he enviado» manda el intento de la pregunta que se ve",
-    mensajesEnviados.find((m) => m.accion === "descartarEnvio" && m.acreditacionId === id)?.intento === "intento-2");
+    mensajesEnviados.find((m) => m.accion === "descartarEnvio")?.intento === "intento-2");
 
+  // Un fallo sin respuesta de la entrega vigente devuelve los botones para reintentar.
   vaciar();
-  await preguntar("intento-1");
-  respuestaDeConfirmarEnvio = { ok: false, sustituido: true, error: "Has vuelto a poner este documento." };
-  respuestaDeEnviosPendientes = lista("intento-2");
+  await preguntar("intento-9");
+  respuestaDeConfirmarEnvio = { ok: false, error: "Sin conexión." };
   pulsar(raiz().buscarPorTexto("Lo he enviado"));
   await reposar();
-  comprobar("un «sustituido» cambia la pregunta sola, sin dejar la anterior",
-    raiz().buscarPorTexto(AVISO) !== null && raiz().buscarPorTexto("Has vuelto a poner este documento.") === null);
-
-  respuestaDeEnviosPendientes = { ok: false };
-  pulsar(raiz().buscarPorTexto("Lo he enviado"));
-  await reposar();
-  comprobar("si la lista nueva no llega, los botones vuelven y se dice por qué",
-    raiz().buscarPorTexto("Lo he enviado")?.disabled === false
-      && raiz().buscarPorTexto("Has vuelto a poner este documento.") !== null);
+  comprobar("un fallo sin respuesta deja reintentar y dice por qué",
+    raiz().buscarPorTexto("Lo he enviado")?.disabled === false && raiz().buscarPorTexto("Sin conexión.") !== null);
 
   chromeSimulado.runtime.sendMessage = () => Promise.reject(new Error("Extension context invalidated."));
   pulsar(raiz().buscarPorTexto("Lo he enviado"));
