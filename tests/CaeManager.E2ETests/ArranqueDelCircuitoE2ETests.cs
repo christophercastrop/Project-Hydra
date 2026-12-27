@@ -11,7 +11,7 @@ namespace CaeManager.E2ETests;
 ///
 /// <para>
 /// La siembra de demo da al Operador CAE externo dos o tres Tenants beneficiarios. La prueba añade
-/// <see cref="EmpresasAnadidas"/> más copiando por SQL uno de los que ya opera, con su delegación y su Asignación de Operación, y
+/// las de <see cref="EmpresasAnadidas"/> copiando por SQL uno de los que ya opera, con su delegación y su Asignación de Operación, y
 /// al acabar los retira: las demás clases de la colección no los ven.
 /// </para>
 /// </summary>
@@ -19,10 +19,13 @@ namespace CaeManager.E2ETests;
 public class ArranqueDelCircuitoE2ETests(WebAppFixtureEncargoAdministracion fixture)
 {
     /// <summary>
-    /// Las que añade la prueba. No más: con la lista muy larga el prerenderizado ya no la deja en el estado, y el mensaje es menor
-    /// que con una mediana.
+    /// Las que añade la prueba, de menos a más. Con una caben en el estado las dos listas de Empresas y el mensaje es el mayor;
+    /// con nueve, solo la del marco. Con más, ninguna: el mensaje es menor y la pantalla las lee otra vez.
     /// </summary>
-    private const int EmpresasAnadidas = 9;
+    private static readonly int[] EmpresasAnadidas = [1, 9];
+
+    /// <summary>Por debajo no es el mensaje de arranque: solo sus descriptores ya ocupan más.</summary>
+    private const int MinimoBytesDelArranque = 10 * 1024;
 
     /// <summary>4 KB por debajo del corte: avisa antes de que una pantalla se quede en blanco.</summary>
     private const int MaximoBytes = 28 * 1024;
@@ -37,27 +40,12 @@ public class ArranqueDelCircuitoE2ETests(WebAppFixtureEncargoAdministracion fixt
         var marca = $"Empresa operada {Guid.NewGuid().ToString("N")[..8]}";
         try
         {
-            await SembrarEmpresasOperadasAsync(marca);
-            await using var contexto = await fixture.Browser.NewContextAsync();
-            var page = await contexto.NewPageAsync();
-            var mayor = 0;
-            page.WebSocket += (_, conexion) => conexion.FrameSent += (_, trama) => mayor = Math.Max(mayor, trama.Binary?.Length ?? 0);
-            await Ayudas.IniciarSesionAsync(page, fixture.BaseUrl, Ayudas.EmailAdministradorConsultora, Ayudas.ContrasenaUsuariosPrueba);
-
-            // La precondición: las Empresas añadidas están en el marco de esta cuenta, que es lo que hacía crecer el mensaje.
-            await Ayudas.AbrirSelectorTenantAsync(page);
-            await Assertions.Expect(page.GetByRole(AriaRole.Option, new() { NameRegex = new Regex(Regex.Escape(marca)) })).ToHaveCountAsync(EmpresasAnadidas);
-            await page.Keyboard.PressAsync("Escape");
-
-            foreach (var pantalla in Pantallas)
+            var anadidas = 0;
+            foreach (var total in EmpresasAnadidas)
             {
-                mayor = 0;
-                await Ayudas.NavegarYEsperarAsync(page, $"{fixture.BaseUrl}{pantalla}");
-                Assert.DoesNotContain("/acceso-denegado", page.Url);
-                await Assertions.Expect(page.GetByRole(AriaRole.Heading, new() { Level = 1 })).ToBeVisibleAsync(new() { Timeout = 15_000 });
-
-                Assert.True(mayor > 10 * 1024, $"{pantalla}: no se vio el mensaje de arranque ({mayor} bytes); la medida no vale.");
-                Assert.True(mayor < MaximoBytes, $"{pantalla}: el mensaje de arranque ocupa {mayor} bytes, más de {MaximoBytes}.");
+                await SembrarEmpresasOperadasAsync(marca, desde: anadidas + 1, hasta: total);
+                anadidas = total;
+                await MedirPantallasAsync(marca, total);
             }
         }
         finally
@@ -66,9 +54,43 @@ public class ArranqueDelCircuitoE2ETests(WebAppFixtureEncargoAdministracion fixt
         }
     }
 
-    private async Task SembrarEmpresasOperadasAsync(string marca)
+    private async Task MedirPantallasAsync(string marca, int anadidas)
     {
-        for (var i = 1; i <= EmpresasAnadidas; i++)
+        await using var contexto = await fixture.Browser.NewContextAsync();
+        var page = await contexto.NewPageAsync();
+        var mayor = 0;
+        var arranque = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        page.WebSocket += (_, conexion) => conexion.FrameSent += (_, trama) =>
+        {
+            mayor = Math.Max(mayor, trama.Binary?.Length ?? 0);
+            if (mayor > MinimoBytesDelArranque) arranque.TrySetResult();
+        };
+        await Ayudas.IniciarSesionAsync(page, fixture.BaseUrl, Ayudas.EmailAdministradorConsultora, Ayudas.ContrasenaUsuariosPrueba);
+
+        // La precondición: las Empresas añadidas están en el marco de esta cuenta, que es lo que hace crecer el mensaje.
+        await Ayudas.AbrirSelectorTenantAsync(page);
+        await Assertions.Expect(page.GetByRole(AriaRole.Option, new() { NameRegex = new Regex(Regex.Escape(marca)) })).ToHaveCountAsync(anadidas);
+        await page.Keyboard.PressAsync("Escape");
+
+        foreach (var pantalla in Pantallas)
+        {
+            // Fuera de la página anterior: lo que aún enviara su circuito no cuenta para esta.
+            await page.GotoAsync("about:blank");
+            mayor = 0;
+            arranque = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            await Ayudas.NavegarYEsperarAsync(page, $"{fixture.BaseUrl}{pantalla}");
+            await arranque.Task.WaitAsync(TimeSpan.FromSeconds(15));
+            Assert.DoesNotContain("/acceso-denegado", page.Url);
+
+            // En «/» el título ya viene del prerenderizado: allí solo cuenta el tamaño. En las demás lo pinta el circuito.
+            await Assertions.Expect(page.GetByRole(AriaRole.Heading, new() { Level = 1 })).ToBeVisibleAsync(new() { Timeout = 15_000 });
+            Assert.True(mayor < MaximoBytes, $"{pantalla}, con {anadidas} añadidas: el mensaje de arranque ocupa {mayor} bytes, más de {MaximoBytes}.");
+        }
+    }
+
+    private async Task SembrarEmpresasOperadasAsync(string marca, int desde, int hasta)
+    {
+        for (var i = desde; i <= hasta; i++)
         {
             var filas = await fixture.EjecutarSqlAsync(
                 """

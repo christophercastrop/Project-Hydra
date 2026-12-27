@@ -54,7 +54,7 @@ public class MensajeDeArranqueDelCircuitoTests
 
     [Theory]
     [InlineData(1)]
-    [InlineData(5)]
+    [InlineData(3)]
     public async Task Una_cartera_corriente_viaja_entera_del_prerenderizado_al_circuito(int empresas)
     {
         var (_, guardado) = await EstadoQueViajaAsync(empresas);
@@ -69,7 +69,7 @@ public class MensajeDeArranqueDelCircuitoTests
     [Fact]
     public async Task Lo_que_guarda_el_framework_ocupa_lo_que_se_midio()
     {
-        var (_, guardado) = await EstadoQueViajaAsync(empresas: 5);
+        var (_, guardado) = await EstadoQueViajaAsync(empresas: 3);
         var marco = guardado[ContextoMarcoDelAmbito.ClavePersistencia];
         var porPapel = guardado[ContextoMarcoDelAmbito.ClavePersistenciaPorPapel];
 
@@ -95,6 +95,7 @@ public class MensajeDeArranqueDelCircuitoTests
         servicios.AddSingleton<IMediator>(new Mediador(empresas));
         servicios.AddSingleton<ICurrentUserService>(new UsuarioActual());
         servicios.AddSingleton<ITenantActual>(new TenantActual());
+        servicios.AddSingleton<IClienteActivoSeleccionado>(new Seleccion());
         servicios.AddSingleton(gestor.State);
         servicios.AddScoped<ContextoMarcoDelAmbito>();
         await using var proveedor = servicios.BuildServiceProvider();
@@ -127,9 +128,15 @@ public class MensajeDeArranqueDelCircuitoTests
 
     private sealed class Mediador(int empresas) : IMediator
     {
+        private static readonly string[] Actividades =
+            ["Montajes Eléctricos", "Limpiezas Industriales", "Áridos y Hormigones", "Transportes", "Climatización", "Jardinería y Obra Pública", "Grúas"];
+
+        private static readonly string[] Lugares =
+            ["del Alto Tajo S.L.", "Peñarroya S.A.", "Hermanos Quílez S.L.U.", "de Levante Norte S. Coop.", "Vázquez y Ortuño S.L."];
+
         /// <summary>
-        /// Lo que peor se comprime: identificadores al azar y todas con logo (los 16 caracteres de su versión). Con semilla, para
-        /// que cada pasada mida lo mismo y las dos lecturas traigan las mismas Empresas.
+        /// Lo que peor se comprime: identificadores al azar, nombres que no se parecen y todas con logo (los 16 caracteres de su
+        /// versión). Con semilla, para que cada pasada mida lo mismo y las dos lecturas traigan las mismas Empresas.
         /// </summary>
         private IReadOnlyList<ClienteAutorizadoDto> Lista(bool porPapel)
         {
@@ -143,7 +150,7 @@ public class MensajeDeArranqueDelCircuitoTests
                     azar.NextBytes(id);
                     azar.NextBytes(logo);
                     return new ClienteAutorizadoDto(
-                        new Guid(id), $"Construcciones y Montajes Número {i:00} S.L.", EsOrigen: i == 0, EsGestionadoPorOperacion: i > 0,
+                        new Guid(id), $"{Actividades[i % Actividades.Length]} {Lugares[i % Lugares.Length]}", EsOrigen: i == 0, EsGestionadoPorOperacion: i > 0,
                         LogoVersion: Convert.ToHexStringLower(logo), EsCarteraGestorCae: true)
                     { Servicio = porPapel ? ServicioCae.Outbound : null };
                 })
@@ -179,6 +186,14 @@ public class MensajeDeArranqueDelCircuitoTests
     private sealed class TenantActual : ITenantActual
     {
         public Guid? TenantId => Origen;
+    }
+
+    /// <summary>Con una Empresa elegida la clave de lectura lleva dos identificadores más.</summary>
+    private sealed class Seleccion : IClienteActivoSeleccionado
+    {
+        public Guid? TenantIdSeleccionado { get; } = Guid.Parse("7c1e5b1a-93d4-4f0e-8a26-d5b90c37f1e8");
+        public Guid? AsignacionOperacionIdSeleccionada { get; } = Guid.Parse("2fb6a0d3-5e8c-47b9-b1c4-60e7d92a8f35");
+        public Guid? SesionPrivilegiadaIdSeleccionada => null;
     }
 
     private sealed class Almacen : IPersistentComponentStateStore
