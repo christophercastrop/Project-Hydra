@@ -2659,6 +2659,7 @@ public partial class ComunicacionesGen2Tests : BunitContext
 
         puerta.SetResult();
         await lectura;
+        cut.FindComponent<ComposerBar>().Instance.ErrorAdjuntos.Should().NotBeNullOrEmpty("el segundo archivo no va, y eso se sigue diciendo");
         await Enviar(cut);
         mediador.Enviados.OfType<ResponderConversacionCommand>().Should().ContainSingle().Which.Adjuntos.Should().ContainSingle().Which.NombreArchivo.Should().Be("tc2.pdf");
     }

@@ -2921,7 +2921,12 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         RechazoAdjunto rechazo;
         // Con otra lectura en marcha, esta elección se rechaza sin leer nada: la marca es de la primera.
         var esLaUnica = _aperturaConAdjuntosPorLeer is null;
-        if (esLaUnica) _aperturaConAdjuntosPorLeer = _aperturaVigente;
+        if (esLaUnica)
+        {
+            _aperturaConAdjuntosPorLeer = _aperturaVigente;
+            _errorAdjuntos = null;
+        }
+
         try
         {
             rechazo = await _cargaAdjuntos.AgregarAsync(e, lote);
@@ -2940,7 +2945,8 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
 
         // Solo lo leído en esta selección; si el Gestor CAE quitó un adjunto mientras tanto, no vuelve.
         _adjuntosPendientes.AddRange(lote.Skip(previos));
-        _errorAdjuntos = AdjuntosCorreo.Mensaje(rechazo, ErroresTextos);
+        // Si mientras se leía se rechazó otra elección, su aviso se queda: ese archivo no va y hay que volver a elegirlo.
+        _errorAdjuntos = AdjuntosCorreo.Mensaje(rechazo, ErroresTextos) ?? _errorAdjuntos;
     }
 
     private void QuitarAdjuntoPendiente(AdjuntoParaEnviarDto adjunto)
