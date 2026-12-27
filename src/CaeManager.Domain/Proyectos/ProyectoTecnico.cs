@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using CaeManager.Domain.Common;
 
 namespace CaeManager.Domain.Proyectos;
@@ -62,6 +63,22 @@ public class ProyectoTecnico : EntidadConTenant, IVersionable
         FechaBaja = fechaBaja;
         MotivoBaja = motivo;
     }
+
+    /// <summary>
+    /// Única definición de qué técnicos cuentan en un mes facturable, traducible a SQL. La usan las mismas dos consultas que
+    /// <see cref="Proyecto.ObraFacturableEnMesQueEmpiezaEl"/>.
+    ///
+    /// <para>
+    /// La baja es el primer día que ya no se está, y <paramref name="primeraBajaQueCuenta"/> dice desde cuál se cobra el mes. La que
+    /// acompaña al cierre de la obra es la excepción: lleva el último día abierto, que sí se estuvo, y el del día 1 cuenta como la
+    /// propia obra.
+    /// </para>
+    /// </summary>
+    public static Expression<Func<ProyectoTecnico, bool>> FacturableEnMes(DateOnly inicio, DateOnly fin, DateOnly primeraBajaQueCuenta) => tecnico =>
+        tecnico.FechaAlta <= fin
+        && (tecnico.FechaBaja == null
+            || tecnico.FechaBaja >= primeraBajaQueCuenta
+            || (tecnico.FechaBaja == inicio && tecnico.MotivoBaja == MotivoBajaProyectoTecnico.CierreDelProyecto));
 
     /// <summary>
     /// Baja que acompaña al cierre de su Proyecto, a mano o automático: en la fecha de cierre, o en su propia alta si entró
