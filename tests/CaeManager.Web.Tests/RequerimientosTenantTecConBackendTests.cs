@@ -658,9 +658,9 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
                 },
             };
 
-            (await Adaptador(new MediadorDePrueba([dto])).ListarAsync()).Single().Accion.Should().Be(AccionRequerimientoTec.Subir);
             PantallaCon(dto, EstadoLecturaTenantTce.Lee, subir: true).FindAll("[role=dialog] [data-documento-sustituido]")
                 .Should().ContainSingle().Which.TextContent.Should().Be(texto);
+            (await Adaptador(new MediadorDePrueba([dto])).ListarAsync()).Single().Accion.Should().Be(AccionRequerimientoTec.Subir);
         }
         finally
         {
