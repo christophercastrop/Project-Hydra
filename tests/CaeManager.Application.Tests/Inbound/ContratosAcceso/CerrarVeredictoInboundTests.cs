@@ -55,6 +55,7 @@ public partial class EvidenciasInboundTests
     {
         var veredicto = VeredictoVencidoHace(CerrarVeredictoInboundCommand.Espera);
         _lector.Autorizacion = _lector.Autorizacion! with { VigenteHoy = false };
+        _lector.Documentos.Clear();
 
         (await Materializar(Ahora).Handle(new MaterializarVeredictosInboundCommand(), CancellationToken.None)).Valor.Should().Be(0);
         veredicto.Estado.Should().Be(EstadoVeredictoInbound.EnVentana, "solo no se cierra: la autorización puede volver");
@@ -80,6 +81,7 @@ public partial class EvidenciasInboundTests
     {
         var veredicto = VeredictoVencidoHace(CerrarVeredictoInboundCommand.Espera);
         _lector.Autorizacion = _lector.Autorizacion! with { VigenteHoy = false };
+        _lector.Documentos.Clear();
         _unidad.ExcepcionAlGuardar = new DbUpdateException("ya resuelto", new ErrorDeLaBase("23514", "TR_VeredictosInbound_Terminal"));
 
         var resultado = await Cerrar().Handle(new(veredicto.Id), CancellationToken.None);
@@ -188,6 +190,31 @@ public partial class EvidenciasInboundTests
         resultado.Error.Should().Be(VeredictoInboundErrores.NoEncontrado);
         veredicto.Estado.Should().Be(EstadoVeredictoInbound.EnVentana);
         _orden.Should().NotContain("SaveChanges");
+        _lector.Llamadas.Should().BeEmpty("sin la cartera no se vuelve a leer el otro Tenant");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Si_la_autorizacion_vuelve_mientras_se_cierra_la_decision_sigue_pendiente(bool seLista)
+    {
+        var veredicto = VeredictoVencidoHace(CerrarVeredictoInboundCommand.Espera);
+        if (!seLista)
+            _lector.Documentos.Clear();
+
+        var resultado = await Cerrar(registrar: new RegistroSinAutorizacion(() => { })).Handle(new(veredicto.Id), CancellationToken.None);
+
+        resultado.Error.Should().Be(VeredictoInboundErrores.NoSePuedeCerrar);
+        veredicto.Estado.Should().Be(EstadoVeredictoInbound.EnVentana, "ya se puede aplicar");
+    }
+
+    [Fact]
+    public async Task Se_deja_una_hora_a_que_se_aplique_sola()
+    {
+        CerrarVeredictoInboundCommand.Espera.Should().Be(TimeSpan.FromHours(1));
+        var veredicto = VeredictoVencidoHace(TimeSpan.FromMinutes(59));
+
+        (await Cerrar().Handle(new(veredicto.Id), CancellationToken.None)).Error.Should().Be(VeredictoInboundErrores.NoEncontrado);
     }
 
     private sealed class RegistroSinAutorizacion(Action alIntentar) : IRequestHandler<RegistrarEvidenciaInboundCommand, Result<Guid>>

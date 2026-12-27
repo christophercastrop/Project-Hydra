@@ -856,13 +856,13 @@
     <value>Tancar sense aplicar</value>
   </data>
   <data name="SinAplicarCerrarAria" xml:space="preserve">
-    <value>Tancar sense aplicar la decisió sobre {0} a {1}</value>
+    <value>Tancar sense aplicar la decisió sobre {0} a {1}. {2}</value>
   </data>
   <data name="SinAplicarConfirmarTitulo" xml:space="preserve">
     <value>Tancar la decisió sobre {0}</value>
   </data>
   <data name="SinAplicarConfirmar" xml:space="preserve">
-    <value>Abans de tancar-la s'intentarà aplicar una altra vegada. Si no es pot, quedarà sense efecte i el document tornarà a la cua quan estigui disponible. L'Auditoria desarà que l'has tancada tu.</value>
+    <value>{0}. {1}. Abans de tancar-la s'intentarà aplicar una altra vegada. Si no es pot, quedarà sense efecte i el document tornarà a la cua quan estigui disponible. L'Auditoria desarà que l'has tancada tu.</value>
   </data>
   <data name="SinAplicarHechoAplicada" xml:space="preserve">
     <value>La decisió ja es podia aplicar i s'ha aplicat.</value>
@@ -874,7 +874,7 @@
     <value>Decisió tancada. L'autorització per llegir el document no està vigent.</value>
   </data>
   <data name="SinAplicarHechoSinArchivo" xml:space="preserve">
-    <value>Decisió tancada. L'arxiu no es pot llegir: demana a l'Empresa contractista que el torni a pujar.</value>
+    <value>Decisió tancada. El fitxer no s'ha pogut llegir o desar. Si en obrir el document tampoc es veu, demana a l'Empresa contractista que el torni a pujar.</value>
   </data>
   <data name="SinAplicarSubidoPorTi" xml:space="preserve">
     <value>Aquest document el vas pujar tu: la decisió la tanca una altra persona.</value>

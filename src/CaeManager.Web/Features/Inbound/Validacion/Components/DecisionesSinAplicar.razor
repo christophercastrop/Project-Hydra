@@ -35,7 +35,7 @@ else if (_leidas is { Veredictos.Count: > 0 } leidas)
                         <div class="dsa-detalle">@TextoDecidida(decision)</div>
                     </div>
                     <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Deshabilitado="_cerrando" OnClick="() => _elegida = decision"
-                           aria-label="@TextosValidacion["SinAplicarCerrarAria", decision.TipoDocumento, TextoCentro(decision)]">@TextosValidacion["SinAplicarCerrar"]</Boton>
+                           aria-label="@TextosValidacion["SinAplicarCerrarAria", decision.TipoDocumento, TextoCentro(decision), TextoDecidida(decision)]">@TextosValidacion["SinAplicarCerrar"]</Boton>
                 </li>
             }
         </ul>
@@ -44,7 +44,7 @@ else if (_leidas is { Veredictos.Count: > 0 } leidas)
 
 <DialogoConfirmacion Visible="@(_elegida is not null)" VisibleChanged="v => { if (!v) _elegida = null; }"
                      Titulo="@TextosValidacion["SinAplicarConfirmarTitulo", _elegida?.TipoDocumento ?? string.Empty]"
-                     Mensaje="@TextosValidacion["SinAplicarConfirmar"]" TextoBotonConfirmar="@TextosValidacion["SinAplicarCerrar"]"
+                     Mensaje="@MensajeDeConfirmacion()" TextoBotonConfirmar="@TextosValidacion["SinAplicarCerrar"]"
                      VarianteConfirmar="VarianteBoton.Primario" EnProgreso="_cerrando" OnConfirmar="CerrarAsync" />
 
 @code {
@@ -119,12 +119,16 @@ else if (_leidas is { Veredictos.Count: > 0 } leidas)
         if (!_retirado.IsCancellationRequested) await OnCerrada.InvokeAsync();
     }
 
+    private string MensajeDeConfirmacion() => _elegida is { } decision
+        ? TextosValidacion["SinAplicarConfirmar", TextoCentro(decision), TextoDecidida(decision)]
+        : string.Empty;
+
     private string TextoCentro(VeredictoSinAplicarInboundDto decision) => decision.Centro ?? TextosValidacion["SinAplicarCentroEliminado"];
 
     private string TextoDecidida(VeredictoSinAplicarInboundDto decision)
     {
         var que = TextosValidacion[decision.Tipo == TipoVeredictoInbound.Validado ? "SinAplicarValidado" : "SinAplicarRechazado"];
-        var cuando = LogicaValidacionInbound.TextoSubido(decision.RegistradoEnUtc);
+        var cuando = LogicaValidacionInbound.TextoDecidida(decision.RegistradoEnUtc);
         return decision.RegistradoPor is { } quien
             ? TextosValidacion["SinAplicarDecidida", que, quien, cuando]
             : TextosValidacion["SinAplicarDecididaSinNombre", que, cuando];

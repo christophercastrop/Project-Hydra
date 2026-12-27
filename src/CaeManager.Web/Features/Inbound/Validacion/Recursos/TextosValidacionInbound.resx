@@ -856,13 +856,13 @@
     <value>Cerrar sin aplicar</value>
   </data>
   <data name="SinAplicarCerrarAria" xml:space="preserve">
-    <value>Cerrar sin aplicar la decisión sobre {0} en {1}</value>
+    <value>Cerrar sin aplicar la decisión sobre {0} en {1}. {2}</value>
   </data>
   <data name="SinAplicarConfirmarTitulo" xml:space="preserve">
     <value>Cerrar la decisión sobre {0}</value>
   </data>
   <data name="SinAplicarConfirmar" xml:space="preserve">
-    <value>Antes de cerrarla se intentará aplicar otra vez. Si no se puede, quedará sin efecto y el documento volverá a la cola cuando esté disponible. La Auditoría guardará que la cerraste tú.</value>
+    <value>{0}. {1}. Antes de cerrarla se intentará aplicar otra vez. Si no se puede, quedará sin efecto y el documento volverá a la cola cuando esté disponible. La Auditoría guardará que la cerraste tú.</value>
   </data>
   <data name="SinAplicarHechoAplicada" xml:space="preserve">
     <value>La decisión ya se podía aplicar y se ha aplicado.</value>
@@ -874,7 +874,7 @@
     <value>Decisión cerrada. La autorización para leer el documento no está vigente.</value>
   </data>
   <data name="SinAplicarHechoSinArchivo" xml:space="preserve">
-    <value>Decisión cerrada. El archivo no se puede leer: pide a la Empresa contratista que lo vuelva a subir.</value>
+    <value>Decisión cerrada. El archivo no se ha podido leer o guardar. Si al abrir el documento tampoco se ve, pide a la Empresa contratista que lo vuelva a subir.</value>
   </data>
   <data name="SinAplicarSubidoPorTi" xml:space="preserve">
     <value>Este documento lo subiste tú: la decisión la cierra otra persona.</value>

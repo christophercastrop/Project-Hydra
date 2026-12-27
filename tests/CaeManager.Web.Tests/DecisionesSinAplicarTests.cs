@@ -68,7 +68,7 @@ public partial class ValidacionInboundConBackendTests
     [InlineData(CierreVeredictoInbound.Cerrado, "Decisión cerrada sin aplicar.")]
     [InlineData(CierreVeredictoInbound.CerradoSinAutorizacion, "Decisión cerrada. La autorización para leer el documento no está vigente.")]
     [InlineData(CierreVeredictoInbound.CerradoSinArchivo,
-        "Decisión cerrada. El archivo no se puede leer: pide a la Empresa contratista que lo vuelva a subir.")]
+        "Decisión cerrada. El archivo no se ha podido leer o guardar. Si al abrir el documento tampoco se ve, pide a la Empresa contratista que lo vuelva a subir.")]
     public void Cerrar_una_decision_pide_confirmacion_dice_en_que_quedo_y_relee_la_cola(CierreVeredictoInbound cierre, string aviso)
     {
         var decision = SinAplicar();
@@ -84,6 +84,24 @@ public partial class ValidacionInboundConBackendTests
         Avisos.Should().Equal(aviso);
         cut.WaitForAssertion(() => cut.FindAll(".dsa").Should().BeEmpty());
         _mediador.Orden.Count(o => o == "Cola").Should().Be(2, "su documento puede haber vuelto a la cola");
+    }
+
+    [Fact]
+    public void Dos_decisiones_seguidas_sobre_lo_mismo_se_distinguen_en_la_lista_y_al_confirmar()
+    {
+        var primera = SinAplicar();
+        var segunda = primera with { Id = Guid.NewGuid(), RegistradoEnUtc = primera.RegistradoEnUtc.AddSeconds(1) };
+        _mediador.SinAplicar.AddRange([primera, segunda]);
+        var cut = Render<DecisionesSinAplicar>(p => p.Add(c => c.Lectura, 1));
+
+        cut.FindAll("[data-decision]").Select(f => f.TextContent).Should().OnlyHaveUniqueItems();
+        cut.FindAll("[data-decision] button").Select(b => b.GetAttribute("aria-label")).Should().OnlyHaveUniqueItems();
+        var mensajes = new[] { primera, segunda }.Select(decision =>
+        {
+            cut.Find($"[data-decision='{decision.Id}'] button").Click();
+            return cut.Find("[role=dialog]").TextContent;
+        }).ToList();
+        mensajes.Should().OnlyHaveUniqueItems();
     }
 
     [Fact]
