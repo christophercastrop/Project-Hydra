@@ -1583,6 +1583,7 @@ public partial class ObtenerRequerimientosTecQueryTests
     [Theory]
     [InlineData("CERTIFICADO DE APTITUD MÉDICA", TipoDocumento.NombreCertificadoAptitud)]
     [InlineData(TipoDocumento.NombreCertificadoAptitud, "certificado de aptitud médica")]
+    [InlineData("certificado de aptitud médica", "certificado de aptitud médica")]
     public async Task El_certificado_de_aptitud_solo_se_empareja_por_su_nombre_exacto(string pedido, string propio)
     {
         var tipo = new TipoDocumento(propio, null, false, 3, AmbitoAplicacion.Trabajador,

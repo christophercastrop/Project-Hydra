@@ -18,9 +18,11 @@ internal sealed record TipoPropioParaRequerimientoTec(
         (Sensibilidad != SensibilidadDocumental.CategoriaEspecialSalud || SoloConclusionAptitud)
         && CorrespondeA(nombre);
 
-    /// <summary>Si su nombre vale para lo que se pide: el certificado de aptitud, solo con el nombre idéntico.</summary>
+    /// <summary>Si su nombre vale para lo que se pide: el certificado de aptitud, solo con su nombre exacto en los dos catálogos.</summary>
     public bool CorrespondeA(string nombre) =>
-        EsIdentico(nombre) || NombreTipoDocumento.AdmiteVariante(nombre) && NombreTipoDocumento.Corresponden(Nombre, nombre);
+        NombreTipoDocumento.AdmiteVariante(nombre)
+            ? NombreTipoDocumento.Corresponden(Nombre, nombre)
+            : TipoDocumento.EsNombreCertificadoAptitud(nombre) && EsIdentico(nombre);
 
     public bool EsIdentico(string nombre) => string.Equals(Nombre, nombre, StringComparison.Ordinal);
 }

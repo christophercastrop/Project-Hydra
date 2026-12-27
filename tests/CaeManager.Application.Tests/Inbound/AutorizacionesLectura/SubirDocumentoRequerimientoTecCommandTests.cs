@@ -2536,12 +2536,14 @@ public class SubirDocumentoRequerimientoTecCommandTests
         mediador.Enviados.Should().BeEmpty();
     }
 
-    [Fact]
-    public async Task Una_variante_del_nombre_del_certificado_de_aptitud_no_se_sube()
+    [Theory]
+    [InlineData(TipoDocumento.NombreCertificadoAptitud)]
+    [InlineData("CERTIFICADO DE APTITUD MÉDICA")]
+    public async Task Una_variante_del_nombre_del_certificado_de_aptitud_no_se_sube(string propio)
     {
         var requisito = Requisito("CERTIFICADO DE APTITUD MÉDICA");
         Asignar(_asignado);
-        OtroTipo(TipoDocumento.NombreCertificadoAptitud);
+        OtroTipo(propio);
         var (handler, mediador, _) = Montar();
 
         var fila = (await mediador.Send(new ObtenerRequerimientosTecQuery())).Should().ContainSingle().Subject;
