@@ -153,6 +153,12 @@
   <data name="ErrorEntradaNoAutorizada" xml:space="preserve">
     <value>No puede entrar: no se ha registrado la entrada.</value>
   </data>
+  <data name="ErrorEntradaDistinta" xml:space="preserve">
+    <value>La entrada que comprobaste ya no es la que está abierta: no se ha registrado la salida. Pulsa Intro para comprobar otra vez la credencial.</value>
+  </data>
+  <data name="ErrorEntradaDistintaConOtraLectura" xml:space="preserve">
+    <value>No se ha registrado la salida de {0}: la entrada que comprobaste ya no es la que está abierta. Vuelve a leer su credencial.</value>
+  </data>
   <data name="ErrorSinEntradaAbierta" xml:space="preserve">
     <value>No consta una entrada abierta en este Centro: no se ha registrado la salida.</value>
   </data>

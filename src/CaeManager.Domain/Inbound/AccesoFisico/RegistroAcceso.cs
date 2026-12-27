@@ -371,6 +371,13 @@ public interface IRegistroAccesoRepository : ILectorUltimoRegistroAcceso
     Task<RegistroAcceso?> ObtenerPorClaveAsync(Guid claveIdempotencia, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// El movimiento inmediatamente anterior a <paramref name="registro"/> del mismo Trabajador en el mismo Centro, en el orden
+    /// de la bitácora. El de una salida es la entrada que cerró. Los posteriores tienen siempre una hora efectiva mayor
+    /// (<see cref="RegistroAcceso.RegistrarEnPorteria"/>), así que no cambia al añadir filas.
+    /// </summary>
+    Task<RegistroAcceso?> AnteriorDelTrabajadorEnCentroAsync(RegistroAcceso registro, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Serializa, hasta el final de la transacción en curso, los registros de un mismo Trabajador en un mismo Centro: Tenant TCE,
     /// Centro, Tenant TEC y Trabajador. Sin él, dos puestos leían la misma entrada abierta y cada uno guardaba su salida. Solo
     /// vale dentro de una transacción; fuera de ella la implementación lanza, para que un uso sin transacción no pase por

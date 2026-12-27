@@ -104,7 +104,7 @@ public class PuertaLineaInboundBehaviorTests
         var exito = Result.Exito(new RegistroAccesoDto(Guid.NewGuid(), TipoRegistroAcceso.Salida,
             VeredictoRegistroAcceso.Autorizado, Ahora, false));
         var (respuesta, llego) = await EjecutarAsync(
-            new RegistrarSalidaCommand(null, Guid.NewGuid(), Guid.NewGuid()), exito, TenantActivo, sinServicios: true);
+            new RegistrarSalidaCommand(null, Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid()), exito, TenantActivo, sinServicios: true);
 
         llego.Should().BeTrue();
         respuesta.Should().BeSameAs(exito);

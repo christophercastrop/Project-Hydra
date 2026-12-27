@@ -166,7 +166,7 @@ public partial class ComprobarCredencialTests
         var respuesta = await Comprobar(token, relojEscaneo: reloj);
         respuesta.EsExitoso.Should().BeTrue();
         respuesta.Valor.Should().BeEquivalentTo(dentro
-            ? ComprobacionCredencialDto.SoloSalidaDe(_credencial.SujetoNombre, "12345678Z")
+            ? ComprobacionCredencialDto.SoloSalidaDe(_credencial.SujetoNombre, "12345678Z", EntradaAbierta())
             : ComprobacionCredencialDto.NoValida);
         _trazas.Filas.Should().ContainSingle().Which.DatosDespues.Should().Be(dentro
             ? "{\"Resultado\":\"CredencialNoValida\",\"SoloSalida\":true}"
@@ -887,7 +887,7 @@ public partial class ComprobarCredencialTests
 
         var dto = await ComprobarOk(token, puerta);
 
-        dto.Should().BeEquivalentTo(ComprobacionCredencialDto.SoloSalidaDe(_credencial.SujetoNombre, "12345678Z"));
+        dto.Should().BeEquivalentTo(ComprobacionCredencialDto.SoloSalidaDe(_credencial.SujetoNombre, "12345678Z", EntradaAbierta()));
         var traza = _trazas.Filas.Should().ContainSingle().Which;
         traza.DatosDespues.Should().Be("{\"Resultado\":\"CredencialNoValida\",\"SoloSalida\":true}");
         SinDatosDelTrabajador(traza, token);
@@ -913,7 +913,7 @@ public partial class ComprobarCredencialTests
         _asignaciones.CentroEliminado = _centro;
         _asignaciones.ConEntradasAbiertas = true;
 
-        (await ComprobarOk(token)).Should().BeEquivalentTo(ComprobacionCredencialDto.SoloSalidaDe(nueva.SujetoNombre, "12345678Z"));
+        (await ComprobarOk(token)).Should().BeEquivalentTo(ComprobacionCredencialDto.SoloSalidaDe(nueva.SujetoNombre, "12345678Z", EntradaAbierta()));
         (await Entrar(token)).Error.Should().Be(AutorizacionInboundErrores.SinCapacidad);
         (await Salir(token)).EsExitoso.Should().BeTrue();
         _registros.Filas.Select(f => (f.Tipo, f.CredencialId)).Should().Equal(

@@ -2373,7 +2373,7 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
 
         var salir = new RegistrarSalidaCommandHandler(firmante, credenciales, asignaciones, porteria, porteria, porteria, porteria,
             Alcance(), usuario, autorizacion, registros, new TransaccionDeComando(porteria), TimeProvider.System);
-        (await salir.Handle(new("token", centro, Guid.NewGuid()), default)).EsExitoso.Should().BeTrue();
+        (await salir.Handle(new("token", centro, Guid.NewGuid(), denegada.EntradaAbiertaId!.Value), default)).EsExitoso.Should().BeTrue();
         (await EntrarAsync(porteria, portero, anterior)).Error.Should().Be(RegistroAccesoErrores.EntradaNoAutorizada);
 
         await using var gestion = Contexto(_lector.Id, _usuarioLector);

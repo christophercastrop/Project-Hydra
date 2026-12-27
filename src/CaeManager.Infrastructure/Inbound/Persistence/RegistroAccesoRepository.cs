@@ -38,6 +38,14 @@ public class RegistroAccesoRepository(CaeManagerDbContext dbContext) : IRegistro
             .MasRecientesPrimero()
             .FirstOrDefaultAsync(cancellationToken);
 
+    public Task<RegistroAcceso?> AnteriorDelTrabajadorEnCentroAsync(RegistroAcceso registro, CancellationToken cancellationToken = default) =>
+        dbContext.RegistrosAcceso.AsNoTracking()
+            .Where(r => r.CentroId == registro.CentroId && r.TenantOrigenId == registro.TenantOrigenId
+                && r.TrabajadorOrigenId == registro.TrabajadorOrigenId
+                && r.Id != registro.Id && r.OcurridoEnUtc <= registro.OcurridoEnUtc)
+            .MasRecientesPrimero()
+            .FirstOrDefaultAsync(cancellationToken);
+
     /// <remarks>
     /// Candado de asesoramiento de transacción con espacio propio, como <see cref="BloqueoCarteraUsuario"/>: no depende de que
     /// exista una fila que bloquear (la primera entrada no tiene ninguna) ni pide privilegio de UPDATE sobre la bitácora, que el
