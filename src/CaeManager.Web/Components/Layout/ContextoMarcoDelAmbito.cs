@@ -30,7 +30,7 @@ namespace CaeManager.Web.Components.Layout;
 /// circuito lo toma en vez de volver a leerlo, con el mismo criterio que tenían el selector y las migas: el mismo
 /// contexto exacto (<see cref="ClaveContextoMemo"/> más el Tenant beneficiario y la Asignación de Operación
 /// seleccionados), una edad dentro de la caducidad, una cartera pequeña y un tamaño serializado acotado (el estado
-/// vuelve en el mensaje de arranque del circuito, 32 KB por defecto, junto al del resto de componentes). Un Command
+/// vuelve en el mensaje de arranque del circuito, junto al del resto de componentes y a sus descriptores). Un Command
 /// en el ámbito antes de la primera lectura también descarta lo persistido: pudo leerse antes de la escritura.
 /// </para>
 ///
@@ -68,10 +68,18 @@ public sealed class ContextoMarcoDelAmbito : IMemoDePresentacion, IDisposable
     public const int MaximoEmpresasPersistidas = 25;
 
     /// <summary>
-    /// Tope del estado serializado, antes de cifrarlo (Data Protection y base64 lo inflan): con el orden del menú, que
-    /// admite listas largas, la cartera sola no lo acota. Por encima, el circuito vuelve a leer.
+    /// Tope del estado serializado, antes de cifrarlo: con el orden del menú, que admite listas largas, la cartera sola
+    /// no lo acota. Por encima, el circuito vuelve a leer.
+    /// <para>
+    /// No es el tamaño que viaja. Cada valor va en base64 dentro de un JSON que se cifra y se vuelve a pasar a base64, así
+    /// que ocupa unas 1,8 veces esto en el mensaje de arranque, el mismo que lleva los descriptores de todos los
+    /// componentes raíz de la página (unos 20 KB con el marco completo) y que el hub corta en
+    /// <c>OpcionesCircuitosBlazor.TamanoMaximoMensajeRecibido</c> (32 KB). Pasarse no degrada: el servidor cierra la
+    /// conexión y la página no llega a pintarse. Lo miden <c>MensajeDeArranqueDelCircuitoTests</c> y
+    /// <c>ArranqueDelCircuitoE2ETests</c>.
+    /// </para>
     /// </summary>
-    public const int MaximoBytesPersistidos = 8 * 1024;
+    public const int MaximoBytesPersistidos = 2 * 1024;
 
     /// <summary>
     /// Todo lo que tiene que coincidir para reutilizar lo leído: la clave de los memos y la selección entera (Tenant
