@@ -642,6 +642,7 @@ function boton(texto, principal, alPulsar) {
 
 function pintarPregunta(fila, { acreditacionId, documento, intento }) {
   fila.intento = intento;
+  fila.sinContestar = true;
   fila.replaceChildren();
   const texto = document.createElement("p");
   texto.textContent = `«${documento}» está puesto en el formulario. Revísalo y pulsa Enviar en la plataforma; el estado en TALVEG no cambia hasta que lo confirmes.`;
@@ -668,7 +669,12 @@ async function preguntarAlServiceWorker(mensaje) {
   } catch (error) {
     // La página sigue con la versión de la extensión que ya no está: no hay a quién preguntar ni nada guardado.
     if (String(error.message).includes("Extension context invalidated"))
-      return { ok: false, error: "La extensión se ha actualizado. Si lo enviaste, anótalo en Centro 360 y recarga la página." };
+      return {
+        ok: false,
+        error: mensaje.accion === "deshacerEnvio"
+          ? "La extensión se ha actualizado y no se ha podido deshacer. Corrígelo en Centro 360 y recarga la página."
+          : "La extensión se ha actualizado. Si lo enviaste, anótalo en Centro 360 y recarga la página.",
+      };
     return { ok: false, error: `No pudimos hablar con la extensión (${error.message}).` };
   }
 }
@@ -680,15 +686,18 @@ async function confirmarEnvioAsync(acreditacionId, documento, fila, enviado, noE
   fila.enCurso = true;
   const resultado = await preguntarAlServiceWorker({ accion: "confirmarEnvio", acreditacionId, intento: fila.intento });
   fila.enCurso = false;
+  if (resultado?.ok || resultado?.definitivo) fila.sinContestar = false;
 
   // Mientras se respondía se volvió a poner el documento: se dice cómo acabó el anterior, sin botones que repetir.
   if (filasAnteriores.has(fila)) {
     fila.replaceChildren();
     const final = document.createElement("p");
     const motivo = resultado?.sustituido ? "No se ha anotado." : (resultado?.error ?? "No pudimos anotarlo en TALVEG.");
+    // Un rechazo definitivo llega ya con lo que procede hacer: a veces es no anotarlo a mano, y ahí no se añade nada.
+    const queHacer = resultado?.definitivo || motivo.includes("Centro 360") ? "" : " Si lo enviaste, anótalo en Centro 360.";
     final.textContent = resultado?.ok
       ? `Envío anterior de «${documento}»: anotado en TALVEG como Pendiente de validar.`
-      : `Envío anterior de «${documento}»: ${motivo}${motivo.includes("Centro 360") ? "" : " Si lo enviaste, anótalo en Centro 360."}`;
+      : `Envío anterior de «${documento}»: ${motivo}${queHacer}`;
     const acciones = document.createElement("div");
     acciones.className = "acciones";
     acciones.appendChild(boton("Cerrar", false, () => quitarFilaDeEnvio(acreditacionId, fila)));
@@ -760,6 +769,7 @@ async function deshacerEnvioAsync(acreditacionId, fila, deshacer) {
 }
 
 async function descartarEnvioAsync(acreditacionId, fila) {
+  fila.sinContestar = false;
   await preguntarAlServiceWorker({ accion: "descartarEnvio", acreditacionId, intento: fila.intento });
   pintarMensaje(fila, acreditacionId, "De acuerdo, no hemos anotado nada.", 4);
 }
@@ -792,10 +802,12 @@ async function mostrarEnviosPendientesAsync() {
     fila.className = "envio";
     fila.pedidaEn = pedidaEn;
     pintarPregunta(fila, { acreditacionId: pendiente.acreditacionId, documento: String(pendiente.documento ?? "Documento"), intento: pendiente.intento });
-    if (otroIntento && anterior.terminadaEn === undefined) {
+    // Solo si la pregunta anterior seguía sin resultado; y solo se pide anotarla a mano si además no se llegó a responder.
+    if (otroIntento && (anterior.enCurso || anterior.sinContestar)) {
       const aviso = document.createElement("p");
       aviso.className = "aviso";
-      aviso.textContent = "Has vuelto a poner este documento. Responde sobre este último envío; si el anterior lo enviaste, anótalo en Centro 360.";
+      aviso.textContent = "Has vuelto a poner este documento. Responde sobre este último envío"
+        + (anterior.enCurso ? "." : "; si el anterior lo enviaste, anótalo en Centro 360.");
       fila.appendChild(aviso);
     }
     listaBarra.appendChild(fila);

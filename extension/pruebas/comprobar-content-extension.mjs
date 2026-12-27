@@ -910,6 +910,7 @@ let campoPrincipal;
   const pulsar = (nodo) => { for (const fn of nodo?.oyentes.click ?? []) fn(); };
   const id = "abababab-abab-abab-abab-abababababab";
   const AVISO = "Has vuelto a poner este documento. Responde sobre este último envío; si el anterior lo enviaste, anótalo en Centro 360.";
+  const AVISO_CORTO = "Has vuelto a poner este documento. Responde sobre este último envío.";
   const lista = (intento) => ({ ok: true, pendientes: [{ acreditacionId: id, documento: "Seguro RC", intento }] });
   const pedirConfirmacion = async () => {
     manejadorDeMensajes({ accion: "pedirConfirmacionEnvio" }, {}, () => {});
@@ -927,8 +928,10 @@ let campoPrincipal;
   };
 
   for (const [nombre, respuesta, esperado] of [
-    ["un rechazo definitivo", { ok: false, definitivo: true, error: "Ya no vale." },
+    ["un rechazo que pide anotarlo", { ok: false, definitivo: true, error: "Ya no vale. Si lo enviaste, anótalo en Centro 360." },
       "Envío anterior de «Seguro RC»: Ya no vale. Si lo enviaste, anótalo en Centro 360."],
+    ["un rechazo que no se anota a mano", { ok: false, definitivo: true, error: "Ya consta como validado." },
+      "Envío anterior de «Seguro RC»: Ya consta como validado."],
     ["un fallo de conexión", { ok: false, error: "Sin conexión." },
       "Envío anterior de «Seguro RC»: Sin conexión. Si lo enviaste, anótalo en Centro 360."],
     ["un envío anotado", { ok: true, puedeDeshacer: true },
@@ -940,16 +943,47 @@ let campoPrincipal;
     pulsar(raiz().buscarPorTexto("Lo he enviado"));
     await preguntar("intento-2");
     comprobar(`con la anterior sin respuesta, la pregunta nueva sale sola (${nombre})`,
-      raiz().buscarPorTexto(AVISO) !== null && raiz().buscarPorTexto("Anotando…") === null);
+      raiz().buscarPorTexto(AVISO_CORTO) !== null && raiz().buscarPorTexto("Anotando…") === null);
     sueltas[0](respuesta);
     await reposar();
     comprobar(`${nombre} de la entrega anterior se ve, con la pregunta nueva`,
-      raiz().buscarPorTexto(esperado) !== null && raiz().buscarPorTexto(AVISO) !== null);
+      raiz().buscarPorTexto(esperado) !== null && raiz().buscarPorTexto(AVISO_CORTO) !== null);
     pulsar(raiz().buscarPorTexto("Cerrar"));
     comprobar(`y «Cerrar» quita solo lo anterior (${nombre})`,
       raiz().buscarPorTexto(esperado) === null && raiz().buscarPorTexto("Lo he enviado") !== null);
     chromeSimulado.runtime.sendMessage = enviarDeSiempre;
   }
+
+  // Se descarta la pregunta nueva con la anterior aún en curso: la barra no se lleva lo que falta por saber.
+  vaciar();
+  await preguntar("intento-1");
+  const enCurso = retener("confirmarEnvio");
+  pulsar(raiz().buscarPorTexto("Lo he enviado"));
+  await preguntar("intento-2");
+  respuestaDeEnviosPendientes = { ok: true, pendientes: [] };
+  const enseguida = globalThis.setTimeout;
+  const plazos = [];
+  globalThis.setTimeout = (fn) => plazos.push(fn);
+  pulsar(raiz().buscarPorTexto("No lo he enviado"));
+  await reposar();
+  globalThis.setTimeout = enseguida;
+  plazos.forEach((fn) => fn());
+  enCurso[0]({ ok: false, error: "Sin conexión." });
+  await reposar();
+  comprobar("cerrar la pregunta nueva no se lleva la anterior en curso",
+    raiz().buscarPorTexto("Envío anterior de «Seguro RC»: Sin conexión. Si lo enviaste, anótalo en Centro 360.") !== null);
+  chromeSimulado.runtime.sendMessage = enviarDeSiempre;
+
+  // Lo ya anotado y vuelto a poner es una pregunta normal, sin pedir que se anote nada.
+  vaciar();
+  respuestaDeConfirmarEnvio = { ok: true, puedeDeshacer: false };
+  await preguntar("intento-1");
+  pulsar(raiz().buscarPorTexto("Lo he enviado"));
+  await reposar();
+  await preguntar("intento-2");
+  comprobar("tras un envío ya anotado, la pregunta nueva no lleva aviso",
+    raiz().buscarPorTexto("Lo he enviado") !== null && raiz().buscarPorTexto(AVISO) === null
+      && raiz().buscarPorTexto(AVISO_CORTO) === null);
 
   vaciar();
   const listas = retener("obtenerEnviosPendientes");
@@ -994,6 +1028,16 @@ let campoPrincipal;
   chromeSimulado.runtime.sendMessage = enviarDeSiempre;
   vaciar();
   respuestaDeConfirmarEnvio = { ok: true, puedeDeshacer: true };
+  await preguntar("intento-9");
+  pulsar(raiz().buscarPorTexto("Lo he enviado"));
+  await reposar();
+  chromeSimulado.runtime.sendMessage = () => Promise.reject(new Error("Extension context invalidated."));
+  pulsar(raiz().buscarPorTexto("Deshacer"));
+  await reposar();
+  comprobar("si lo que falla es deshacer, no pide anotarlo",
+    raiz().buscarPorTexto("La extensión se ha actualizado y no se ha podido deshacer. Corrígelo en Centro 360 y recarga la página.") !== null);
+  chromeSimulado.runtime.sendMessage = enviarDeSiempre;
+  vaciar();
   respuestaDeEnviosPendientes = { ok: true, pendientes: [] };
 }
 
