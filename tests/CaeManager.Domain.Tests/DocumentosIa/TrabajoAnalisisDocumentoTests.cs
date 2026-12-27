@@ -132,6 +132,37 @@ public class TrabajoAnalisisDocumentoTests
     }
 
     [Fact]
+    public void Volver_a_pedir_uno_fallido_lo_deja_como_recien_encolado_por_quien_lo_pide()
+    {
+        var trabajo = new TrabajoAnalisisDocumento(Guid.NewGuid(), Guid.NewGuid(), TipoAnalisisDocumento.DeteccionTrabajadores);
+        for (var i = 0; i < TrabajoAnalisisDocumento.MaximoIntentos; i++)
+            trabajo.RegistrarFallo("Error");
+        var quienLoPide = Guid.NewGuid();
+        var antes = DateTime.UtcNow;
+
+        trabajo.VolverAPedir(quienLoPide);
+
+        trabajo.Estado.Should().Be(EstadoTrabajoAnalisisDocumento.Pendiente);
+        trabajo.UsuarioSolicitanteId.Should().Be(quienLoPide);
+        trabajo.Intentos.Should().Be(0, "recupera todos sus intentos");
+        trabajo.UltimoError.Should().BeNull();
+        trabajo.SiguienteIntentoEnUtc.Should().BeNull("es candidato inmediato");
+        trabajo.CreadoEnUtc.Should().BeOnOrAfter(antes, "no lleva esperando desde la primera vez");
+    }
+
+    [Fact]
+    public void Solo_se_vuelve_a_pedir_uno_fallido()
+    {
+        var trabajo = new TrabajoAnalisisDocumento(Guid.NewGuid(), Guid.NewGuid(), TipoAnalisisDocumento.DeteccionTrabajadores);
+
+        trabajo.Invoking(t => t.VolverAPedir(Guid.NewGuid())).Should().Throw<InvalidOperationException>();
+        trabajo.MarcarEnProceso();
+        trabajo.Invoking(t => t.VolverAPedir(Guid.NewGuid())).Should().Throw<InvalidOperationException>();
+        trabajo.MarcarCompletado();
+        trabajo.Invoking(t => t.VolverAPedir(Guid.NewGuid())).Should().Throw<InvalidOperationException>();
+    }
+
+    [Fact]
     public void RecuperarSiEstancado_no_hace_nada_si_el_trabajo_no_esta_Procesando()
     {
         var trabajo = CrearTrabajo();

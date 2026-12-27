@@ -1,4 +1,5 @@
 using CaeManager.Application.Asignaciones.Commands.CrearAsignacion;
+using CaeManager.Application.Centros;
 using CaeManager.Application.Centros.Commands.CrearCentro;
 using CaeManager.Application.Centros.Commands.EliminarCentro;
 using CaeManager.Application.Centros.Commands.EliminarCentros;
@@ -156,8 +157,8 @@ public class AltaYBajaDeCentroALaVezTests : IAsyncLifetime
     private async Task<bool> CrearCentroAsync()
     {
         await using var contexto = CrearContexto();
-        return (await new CrearCentroCommandHandler(new CentroRepository(contexto), contexto, contexto,
-                new TipoDocumentoCentroRepository(contexto), new AlcanceDatosServiceFalso(), contexto,
+        return (await new CrearCentroCommandHandler(new CentroRepository(contexto), contexto,
+                new RequisitosMinimosDeCentro(contexto, new TipoDocumentoCentroRepository(contexto)), new AlcanceDatosServiceFalso(), contexto,
                 Limite(contexto), new InvalidadorAlcanceInerte())
             .Handle(new CrearCentroCommand(_cliente, _contratista, "Planta nueva", null, null, null, null), CancellationToken.None))
             .EsExitoso;

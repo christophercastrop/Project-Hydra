@@ -74,6 +74,7 @@
     private bool _validadoVisible;
     private bool _validando;
     private Guid _acreditacionIdValidado;
+    private Guid _versionValidado;
     private string _estadoVigencia = nameof(EstadoVigenciaEnPlataforma.VenceEnFecha);
     private string _fechaVigencia = string.Empty;
     private bool _fechaVigenciaNoValida;
@@ -83,6 +84,7 @@
     private bool _rechazoVisible;
     private bool _rechazando;
     private Guid _acreditacionIdRechazo;
+    private Guid _versionRechazo;
     private string? _contextoRechazo;
     private string _causaRechazo = nameof(CausaRechazoAcreditacion.Ilegible);
     private string _motivoRechazo = string.Empty;
@@ -98,7 +100,7 @@
     private bool HayCambiosRechazo => _rechazoVisible && (_rechazando || !string.IsNullOrWhiteSpace(_motivoRechazo));
 
     /// <summary>«Marcar subido»: solo sobre una Pendiente de subir (ReglasAccionesAcreditacion); el Command rechaza lo demás.</summary>
-    public async Task MarcarSubidoAsync(Guid acreditacionId)
+    public async Task MarcarSubidoAsync(Guid acreditacionId, Guid version)
     {
         _procesando = acreditacionId;
         StateHasChanged();
@@ -106,7 +108,7 @@
         Result resultado;
         try
         {
-            resultado = await Mediator.Send(new MarcarAcreditacionSubidaCommand(acreditacionId));
+            resultado = await Mediator.Send(new MarcarAcreditacionSubidaCommand(acreditacionId, version));
         }
         finally
         {
@@ -116,6 +118,8 @@
         if (resultado.EsFallido)
         {
             ToastService.MostrarError(resultado.Error);
+            if (resultado.Error.Codigo == ConcurrenciaOptimista.CodigoConflicto)
+                await OnCambio.InvokeAsync();
             return;
         }
 
@@ -124,9 +128,10 @@
     }
 
     /// <summary>«Marcar validado»: abre el diálogo que pregunta hasta cuándo vale en la plataforma.</summary>
-    public void AbrirValidado(Guid acreditacionId)
+    public void AbrirValidado(Guid acreditacionId, Guid version)
     {
         _acreditacionIdValidado = acreditacionId;
+        _versionValidado = version;
         _estadoVigencia = nameof(EstadoVigenciaEnPlataforma.VenceEnFecha);
         _fechaVigencia = string.Empty;
         // El campo nace con esta marca y no la retira al nacer: la de una apertura anterior dejaría el diálogo nuevo con el aviso
@@ -142,9 +147,10 @@
     /// «Marcar rechazado…»: abre el diálogo de la causa y el detalle. Con la Plataforma CAE, el tipo y el Propietario de la acreditación
     /// pinta bajo el título la línea «Nalanda · Aptitud médica de Raúl Mena Costa»; sin alguno de ellos, no se pinta.
     /// </summary>
-    public void AbrirRechazo(Guid acreditacionId, string? plataformaNombre = null, string? tipoNombre = null, string? propietarioNombre = null)
+    public void AbrirRechazo(Guid acreditacionId, Guid version, string? plataformaNombre = null, string? tipoNombre = null, string? propietarioNombre = null)
     {
         _acreditacionIdRechazo = acreditacionId;
+        _versionRechazo = version;
         _contextoRechazo = string.IsNullOrWhiteSpace(plataformaNombre) || string.IsNullOrWhiteSpace(tipoNombre) || string.IsNullOrWhiteSpace(propietarioNombre)
             ? null
             : Textos["AcrRechazoContexto", plataformaNombre, tipoNombre, propietarioNombre].Value;
@@ -187,7 +193,7 @@
         Result<ResultadoAnotacionAcreditacionDto> resultado;
         try
         {
-            resultado = await Mediator.Send(new MarcarAcreditacionAceptadaCommand(_acreditacionIdValidado, vigencia.Value));
+            resultado = await Mediator.Send(new MarcarAcreditacionAceptadaCommand(_acreditacionIdValidado, vigencia.Value, _versionValidado));
         }
         finally
         {
@@ -198,6 +204,8 @@
         if (resultado.EsFallido)
         {
             _errorServidorValidado = resultado.Error.Mensaje;
+            if (resultado.Error.Codigo == ConcurrenciaOptimista.CodigoConflicto)
+                await OnCambio.InvokeAsync();
             return;
         }
 
@@ -259,11 +267,13 @@
         try
         {
             var causa = Enum.Parse<CausaRechazoAcreditacion>(_causaRechazo);
-            var resultado = await Mediator.Send(new MarcarAcreditacionRechazadaCommand(_acreditacionIdRechazo, causa, _motivoRechazo));
+            var resultado = await Mediator.Send(new MarcarAcreditacionRechazadaCommand(_acreditacionIdRechazo, causa, _motivoRechazo, _versionRechazo));
 
             if (resultado.EsFallido)
             {
                 _errorServidorRechazo = resultado.Error.Mensaje;
+                if (resultado.Error.Codigo == ConcurrenciaOptimista.CodigoConflicto)
+                    await OnCambio.InvokeAsync();
                 return;
             }
 

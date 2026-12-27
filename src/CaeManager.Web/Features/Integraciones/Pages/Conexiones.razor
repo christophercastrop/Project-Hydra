@@ -290,7 +290,11 @@
                 <option value="">Elegir Gestor CAE…</option>
                 @foreach (var gestor in _gestores)
                 {
-                    <option value="@gestor.Id">@gestor.NombreCompleto</option>
+                    <option value="@gestor.Id">@gestor.Etiqueta</option>
+                }
+                @if (_lineaEnEdicion?.ComercialAsignadoId is { } fijo && FaltaEnLaLista(fijo))
+                {
+                    <option value="@fijo">@(NombreFueraDeLaLista(fijo) ?? Textos["PersonaFueraDeLaLista"])</option>
                 }
             </CampoSelect>
         }
@@ -303,7 +307,15 @@
                     <label class="opcion-pool-linea">
                         <input type="checkbox" checked="@_lineaMiembros.Contains(gestor.Id)"
                                @onchange="e => AlternarMiembroPool(gestor.Id, e.Value is true)" />
-                        @gestor.NombreCompleto
+                        @gestor.Etiqueta
+                    </label>
+                }
+                @foreach (var (miembro, indice) in _lineaEnEdicion?.MiembrosPool.Where(FaltaEnLaLista).Select((m, i) => (m, i + 1)) ?? [])
+                {
+                    <label class="opcion-pool-linea">
+                        <input type="checkbox" checked="@_lineaMiembros.Contains(miembro)"
+                               @onchange="e => AlternarMiembroPool(miembro, e.Value is true)" />
+                        @(NombreFueraDeLaLista(miembro) ?? Textos["PersonaFueraDeLaListaNumerada", indice])
                     </label>
                 }
             </div>

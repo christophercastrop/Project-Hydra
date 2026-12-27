@@ -122,8 +122,7 @@ public class ClosedXmlImportacionParser(IAsignacionesQueryContext asignacionesCo
         var dnisExistentes = new HashSet<string>(
             await trabajadoresContext.Trabajadores.Where(t => t.Dni != null).Select(t => t.Dni!).ToListAsync(cancellationToken),
             StringComparer.OrdinalIgnoreCase);
-        var nombresTiposDocumentoValidos = new HashSet<string>(
-            await tiposDocumentoContext.TiposDocumento.Select(t => t.Nombre).ToListAsync(cancellationToken), StringComparer.OrdinalIgnoreCase);
+        var tipos = await TiposDocumentoDeTrabajador.CargarAsync(tiposDocumentoContext, cancellationToken);
 
         // Pares (DNI, tipo de documento) / (DNI, centro) que ya existen en la base
         // de datos — solo para que la vista previa muestre "nuevos" con precisión;
@@ -177,7 +176,7 @@ public class ClosedXmlImportacionParser(IAsignacionesQueryContext asignacionesCo
         {
             AnalizarHojaTrabajadores(
                 libro, hojaTrabajadores.Hoja, hojaTrabajadores.RazonSocialEmpresa, razonesSocialesExistentes, dnisExistentes, dnisVistosEnArchivo,
-                nombresTiposDocumentoValidos, documentosExistentes, dnisPorNombreCompleto, empresas, trabajadores, documentos, advertencias, omitidos);
+                tipos, documentosExistentes, dnisPorNombreCompleto, empresas, trabajadores, documentos, advertencias, omitidos);
         }
 
         var asignaciones = AnalizarAsignaciones(
@@ -283,7 +282,7 @@ public class ClosedXmlImportacionParser(IAsignacionesQueryContext asignacionesCo
         HashSet<string> razonesSocialesExistentes,
         HashSet<string> dnisExistentes,
         HashSet<string> dnisVistosEnArchivo,
-        HashSet<string> nombresTiposDocumentoValidos,
+        TiposDocumentoDeTrabajador tipos,
         HashSet<(string Dni, string TipoDocumento)> documentosExistentes,
         CatalogoPorNombre<string> dnisPorNombreCompleto,
         List<EmpresaImportadaDto> empresas,
@@ -387,11 +386,9 @@ public class ClosedXmlImportacionParser(IAsignacionesQueryContext asignacionesCo
                     continue;
                 }
 
-                if (!nombresTiposDocumentoValidos.Contains(tipoDocumento))
+                if (tipos.MotivoDeOmision(tipoDocumento) is { } motivo)
                 {
-                    omitidos.Add(new ItemImportacionDto(
-                        nombreHoja, fila, $"{nombre} {apellidos} — {tipoDocumento}",
-                        "No existe este tipo de documento en el catálogo del sistema."));
+                    omitidos.Add(new ItemImportacionDto(nombreHoja, fila, $"{nombre} {apellidos} — {tipoDocumento}", motivo));
                     continue;
                 }
 

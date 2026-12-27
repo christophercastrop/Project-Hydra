@@ -72,7 +72,7 @@ else
                La edición es también la única entrada a las credenciales de la Plataforma
                CAE («Copiar contraseña»): solo roles con escritura (decisión 2026-09-23). *@
             <SoloConEscritura>
-                <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" OnClick="EditarDesdeCabeceraAsync"
+                <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" Cargando="_abriendoEdicion" OnClick="EditarDesdeCabeceraAsync"
                        aria-label="Editar información de la empresa" title="Editar (e)">
                     <Icono Nombre="editar" Tamano="TamanoIcono.Pequeno" />
                 </Boton>
@@ -93,18 +93,20 @@ else
                     {
                         <div class="alerta-formulario" role="alert">@_mensajeErrorInformacion</div>
                     }
-                    <CampoTexto Etiqueta="Razón social" Valor="@_razonSocialInfo" ValorChanged="v => _razonSocialInfo = v" MensajeError="@ObtenerErrorInformacion(nameof(EditarEmpresaCommand.RazonSocial))" />
-                    <CampoTexto aria-required="true" Etiqueta="@Textos["RotuloIdentificacionFiscalObligatoria"]" Placeholder="CIF, DNI o NIE" Valor="@_cifInfo" ValorChanged="v => _cifInfo = v" MensajeError="@ObtenerErrorInformacion(nameof(EditarEmpresaCommand.Cif))" />
-                    <CampoTexto Etiqueta="CNAE" Placeholder="p. ej. 4321" Valor="@_cnaeInfo" ValorChanged="v => _cnaeInfo = v" MensajeError="@ObtenerErrorInformacion(nameof(EditarEmpresaCommand.Cnae))" />
-                    <CampoTexto Etiqueta="Convenio aplicable" Valor="@_convenioAplicableInfo" ValorChanged="v => _convenioAplicableInfo = v" MensajeError="@ObtenerErrorInformacion(nameof(EditarEmpresaCommand.ConvenioAplicable))" />
-                    <label class="campo-checkbox">
-                        <input type="checkbox" @bind="_esActividadAnexoIInfo" /> Actividad del Anexo I del RSP
-                    </label>
-                    <SelectorMultiple Etiqueta="Clientes con los que trabaja"
-                                       Elementos="@_clientesDisponiblesSelector"
-                                       Seleccionados="@_clienteIdsInfo"
-                                       OnAlternar="args => AlternarClienteInfo(args.Id, args.Marcado)"
-                                       TextoVacio="Todavía no hay Clientes creados." />
+                    <fieldset class="campos-edicion-informacion" disabled="@_guardandoInformacion">
+                        <CampoTexto Etiqueta="Razón social" Valor="@_razonSocialInfo" ValorChanged="v => _razonSocialInfo = v" MensajeError="@ObtenerErrorInformacion(nameof(EditarEmpresaCommand.RazonSocial))" />
+                        <CampoTexto aria-required="true" Etiqueta="@Textos["RotuloIdentificacionFiscalObligatoria"]" Placeholder="CIF, DNI o NIE" Valor="@_cifInfo" ValorChanged="v => _cifInfo = v" MensajeError="@ObtenerErrorInformacion(nameof(EditarEmpresaCommand.Cif))" />
+                        <CampoTexto Etiqueta="CNAE" Placeholder="p. ej. 4321" Valor="@_cnaeInfo" ValorChanged="v => _cnaeInfo = v" MensajeError="@ObtenerErrorInformacion(nameof(EditarEmpresaCommand.Cnae))" />
+                        <CampoTexto Etiqueta="Convenio aplicable" Valor="@_convenioAplicableInfo" ValorChanged="v => _convenioAplicableInfo = v" MensajeError="@ObtenerErrorInformacion(nameof(EditarEmpresaCommand.ConvenioAplicable))" />
+                        <label class="campo-checkbox">
+                            <input type="checkbox" @bind="_esActividadAnexoIInfo" /> Actividad del Anexo I del RSP
+                        </label>
+                        <SelectorMultiple Etiqueta="Clientes con los que trabaja"
+                                           Elementos="@_clientesDisponiblesSelector"
+                                           Seleccionados="@_clienteIdsInfo"
+                                           OnAlternar="args => AlternarClienteInfo(args.Id, args.Marcado)"
+                                           TextoVacio="Todavía no hay Clientes creados." />
+                    </fieldset>
                     <div class="workspace-acciones-edicion">
                         <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Deshabilitado="_guardandoInformacion" OnClick="CancelarEdicionInformacion">Cancelar</Boton>
                         <Boton Variante="VarianteBoton.Primario" Tamano="TamanoBoton.Pequeno" Cargando="_guardandoInformacion" OnClick="GuardarInformacionAsync">Guardar</Boton>
@@ -194,7 +196,7 @@ else
                     </div>
                     <div class="acciones-empresa-360">
                         <SoloConEscritura>
-                            <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" OnClick="IniciarEdicionInformacionAsync">Editar identidad</Boton>
+                            <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Cargando="_abriendoEdicion" OnClick="IniciarEdicionInformacionAsync">Editar identidad</Boton>
                         </SoloConEscritura>
                     </div>
                 }
@@ -309,10 +311,17 @@ else
     private string _convenioAplicableInfo = string.Empty;
     private bool _esActividadAnexoIInfo;
     private HashSet<Guid> _clienteIdsInfo = [];
+
+    /// <summary>Los que el selector enseña marcados al abrir la edición: los únicos que se pueden desmarcar (EditarEmpresaCommand).</summary>
+    private IReadOnlyList<Guid> _clientesEmpresarialesMostrados = [];
     private IReadOnlyList<ClienteSelectorDto> _clientesDisponibles = [];
     private IReadOnlyList<ElementoSeleccionable> _clientesDisponiblesSelector =>
         _clientesDisponibles.Select(c => new ElementoSeleccionable(c.Id, c.RazonSocial)).ToList();
     private bool _guardandoInformacion;
+    private bool _abriendoEdicion;
+
+    /// <summary>La versión leída al abrir la edición: la que se compara al guardar, aunque la cabecera se recargue entretanto.</summary>
+    private Guid _versionInfo;
     private string? _mensajeErrorInformacion;
     private Dictionary<string, string> _erroresInformacion = new();
 
@@ -451,6 +460,7 @@ else
             _cumplimiento = null;
             _editandoInformacion = false;
             _guardandoInformacion = false;
+            _abriendoEdicion = false;
             _guardandoCredenciales = false;
             _borrandoContrasena = false;
             await CargarCabeceraAsync();
@@ -537,26 +547,37 @@ else
 
     private async Task IniciarEdicionInformacionAsync()
     {
-        if (_detalle is null) return;
+        if (_detalle is null || _abriendoEdicion) return;
 
         var cancelacion = _cancelacion;
         var generacion = _generacion;
-        var detalle = _detalle;
         IReadOnlyList<ClienteSelectorDto> clientes;
+        _abriendoEdicion = true;
         try
         {
+            // La ficha puede llevar rato abierta: se edita, y se da por mostrado, lo que hay ahora.
+            var detalle = await Mediator.Send(new ObtenerEmpresaPorIdQuery(_detalle.Id), cancelacion);
+            if (generacion != _generacion) return;
+            if (detalle is null)
+            {
+                ToastService.Mostrar("No pudimos abrir la edición. Intenta nuevamente en unos segundos.", TonoToast.Error);
+                return;
+            }
+
             clientes = await Mediator.Send(new ObtenerClientesParaSelectorQuery(), cancelacion);
             if (generacion != _generacion) return;
             var credencial = await Mediator.Send(new ObtenerCredencialAccesoEmpresaSinContrasenaQuery(detalle.Id), cancelacion);
             if (generacion != _generacion) return;
 
+            _versionInfo = detalle.Version;
             _clientesDisponibles = clientes;
             _razonSocialInfo = detalle.RazonSocial;
             _cifInfo = detalle.Cif ?? string.Empty;
             _cnaeInfo = detalle.Cnae ?? string.Empty;
             _convenioAplicableInfo = detalle.ConvenioAplicable ?? string.Empty;
             _esActividadAnexoIInfo = detalle.EsActividadAnexoI;
-            _clienteIdsInfo = detalle.ClienteIds.ToHashSet();
+            _clientesEmpresarialesMostrados = detalle.ClienteIds.Intersect(clientes.Select(c => c.Id)).ToList();
+            _clienteIdsInfo = _clientesEmpresarialesMostrados.ToHashSet();
             _mensajeErrorInformacion = null;
             _erroresInformacion = new Dictionary<string, string>();
 
@@ -589,12 +610,19 @@ else
             if (generacion == _generacion)
                 ToastService.Mostrar("No pudimos abrir la edición. Intenta nuevamente en unos segundos.", TonoToast.Error);
         }
+        finally
+        {
+            if (generacion == _generacion)
+                _abriendoEdicion = false;
+        }
     }
 
     private void CancelarEdicionInformacion() => _editandoInformacion = false;
 
     private void AlternarClienteInfo(Guid clienteId, bool seleccionado)
     {
+        // Lo que se marque con el guardado en vuelo no va en él y se perdería al cerrar la edición.
+        if (_guardandoInformacion) return;
         if (seleccionado)
             _clienteIdsInfo.Add(clienteId);
         else
@@ -620,7 +648,7 @@ else
             var convenioAplicable = string.IsNullOrWhiteSpace(_convenioAplicableInfo) ? null : _convenioAplicableInfo;
             var comando = new EditarEmpresaCommand(
                     detalle.Id, _razonSocialInfo, cif, _clienteIdsInfo.ToList(),
-                    cnae, convenioAplicable, _esActividadAnexoIInfo, detalle.Version);
+                    cnae, convenioAplicable, _esActividadAnexoIInfo, _versionInfo, _clientesEmpresarialesMostrados);
             new EditarEmpresaCommandValidator().ValidateAndThrow(comando);
             var resultado = await Mediator.Send(comando);
             // El guardado ya es firme aunque el panel haya pasado a otra ficha: el listado que

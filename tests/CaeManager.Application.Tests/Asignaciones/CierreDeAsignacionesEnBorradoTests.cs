@@ -199,7 +199,7 @@ public class CierreDeAsignacionesEnBorradoTests
         var unitOfWork = new UnitOfWorkFalso();
         var handler = new ResolverDeteccionAusenteCommandHandler(
             detecciones, trabajadores, asignaciones, new AlcanceDatosServiceFalso(),
-            new CurrentUserServiceFalso(Guid.NewGuid()), unitOfWork);
+            new CurrentUserServiceFalso(Guid.NewGuid()), new TransaccionDeComandoFalsa(), unitOfWork);
 
         var resultado = await handler.Handle(
             new ResolverDeteccionAusenteCommand(deteccion.Id, Desactivar: true), CancellationToken.None);
@@ -229,7 +229,7 @@ public class CierreDeAsignacionesEnBorradoTests
         var unitOfWork = new UnitOfWorkFalso();
         var handler = new ResolverDeteccionAusenteCommandHandler(
             detecciones, trabajadores, asignaciones, new AlcanceDatosServiceFalso(),
-            new CurrentUserServiceFalso(Guid.NewGuid()), unitOfWork);
+            new CurrentUserServiceFalso(Guid.NewGuid()), new TransaccionDeComandoFalsa(), unitOfWork);
 
         var resultado = await handler.Handle(
             new ResolverDeteccionAusenteCommand(deteccion.Id, Desactivar: false), CancellationToken.None);

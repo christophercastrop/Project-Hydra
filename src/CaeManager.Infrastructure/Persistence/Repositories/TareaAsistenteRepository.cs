@@ -7,10 +7,24 @@ public class TareaAsistenteRepository(CaeManagerDbContext dbContext) : ITareaAsi
 {
     public void Agregar(TareaAsistente tarea) => dbContext.TareasAsistente.Add(tarea);
 
+    private IQueryable<TareaAsistente> DePersona(Guid tareaId, Guid actorRealUsuarioId) =>
+        dbContext.TareasAsistente.Where(t => t.Id == tareaId && t.ActorRealUsuarioId == actorRealUsuarioId);
+
     public Task<TareaAsistente?> ObtenerDePersonaAsync(Guid tareaId, Guid actorRealUsuarioId, CancellationToken cancellationToken = default) =>
-        dbContext.TareasAsistente
+        DePersona(tareaId, actorRealUsuarioId)
             .Include(t => t.Turnos)
             .Include(t => t.Pasos)
             .AsSplitQuery()
-            .FirstOrDefaultAsync(t => t.Id == tareaId && t.ActorRealUsuarioId == actorRealUsuarioId, cancellationToken);
+            .FirstOrDefaultAsync(cancellationToken);
+
+    public async Task<TareaAsistente?> ObtenerActualDePersonaAsync(Guid tareaId, Guid actorRealUsuarioId, CancellationToken cancellationToken = default)
+    {
+        var tarea = await dbContext.ObtenerActualAsync(DePersona(tareaId, actorRealUsuarioId), cancellationToken);
+        if (tarea is null) return null;
+
+        // La relectura de la raíz solo actualiza los escalares, incluida la versión.
+        await dbContext.RecargarColeccionAsync(tarea, t => t.Turnos, cancellationToken);
+        await dbContext.RecargarColeccionAsync(tarea, t => t.Pasos, cancellationToken);
+        return tarea;
+    }
 }

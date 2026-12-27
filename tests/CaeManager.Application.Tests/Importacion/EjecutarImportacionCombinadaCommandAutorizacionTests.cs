@@ -40,7 +40,10 @@ public class EjecutarImportacionCombinadaCommandAutorizacionTests
             new DocumentosFalsos.EmpresasQueryContextFalso(),
             new PlantillasFalsas.TrabajadoresQueryContextFalso(),
             new OperacionImportacionRepositorioFalso(),
-            autorizacion, new ClientesFalsos.AlcanceDatosServiceFalso(), CaeManager.Application.Tests.Empresas.LimitesDePrueba.SinEmpresaPropia());
+            autorizacion, new ClientesFalsos.AlcanceDatosServiceFalso(), CaeManager.Application.Tests.Empresas.LimitesDePrueba.SinEmpresaPropia(),
+            new CaeManager.Application.Centros.RequisitosMinimosDeCentro(
+                new CaeManager.Application.Tests.TiposDocumento.TiposDocumentoQueryContextFalso(),
+                new CaeManager.Application.Tests.TiposDocumento.TipoDocumentoCentroRepositorioFalso()));
     }
 
     private sealed class TenantActualFalso : ITenantActual

@@ -41,7 +41,8 @@ public class AsignarTrabajadoresContratoAccesoCommandValidator : AbstractValidat
 }
 
 /// <summary>
-/// Autoridad en <see cref="AutoridadDecisionTenantTec"/> antes de leer nada; lo demás, con el mismo criterio que el singular, en
+/// Autoridad en <see cref="AutoridadDecisionTenantTec"/> antes de leer nada y otra vez antes de confirmar.
+/// Lo demás, con el mismo criterio que el singular, en
 /// <see cref="AsignacionTrabajadoresTec"/>: todas o ninguna, con los Trabajadores bloqueados hasta el COMMIT.
 /// </summary>
 public class AsignarTrabajadoresContratoAccesoCommandHandler(
@@ -62,8 +63,7 @@ public class AsignarTrabajadoresContratoAccesoCommandHandler(
 {
     public async Task<Result<IReadOnlyList<Guid>>> Handle(AsignarTrabajadoresContratoAccesoCommand request, CancellationToken cancellationToken)
     {
-        var autoridad = await AutoridadDecisionTenantTec.ComprobarAsync(
-            autorizacionInbound, sesionPrivilegiada, actorAuditoria, currentUserService, tenantActual, administradorDelTenant, cancellationToken);
+        var autoridad = await ComprobarAutoridadAsync(cancellationToken);
         if (autoridad.EsFallido)
             return Result.Fallo<IReadOnlyList<Guid>>(autoridad.Error);
 
@@ -71,7 +71,11 @@ public class AsignarTrabajadoresContratoAccesoCommandHandler(
             return Result.Fallo<IReadOnlyList<Guid>>(DecisionesTenantTecErrores.ContratoNoEncontrado);
 
         return await AsignacionTrabajadoresTec.AsignarAsync(
-            autoridad.Valor, tenantPropio, request.ContratoAccesoId, request.CentroId, request.TrabajadorIds, contratosVinculados,
+            autoridad.Valor, ComprobarAutoridadAsync, tenantPropio, request.ContratoAccesoId, request.CentroId, request.TrabajadorIds, contratosVinculados,
             trabajadoresContext, repositorio, unitOfWork, descarteCambios, bloqueo, reloj, cancellationToken);
     }
+
+    private Task<Result<Guid>> ComprobarAutoridadAsync(CancellationToken cancellationToken) =>
+        AutoridadDecisionTenantTec.ComprobarAsync(
+            autorizacionInbound, sesionPrivilegiada, actorAuditoria, currentUserService, tenantActual, administradorDelTenant, cancellationToken);
 }

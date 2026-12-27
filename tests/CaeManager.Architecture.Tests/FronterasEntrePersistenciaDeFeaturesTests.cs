@@ -238,8 +238,6 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("Centros.CrearCanalGestionCommandHandler", "IProveedoresPlataformaCaeQueryContext"),
         ("Centros.CrearCentroCommandHandler", "IClientesQueryContext"),
         ("Centros.CrearCentroCommandHandler", "IEmpresasQueryContext"),
-        ("Centros.CrearCentroCommandHandler", "ITipoDocumentoCentroRepository"),
-        ("Centros.CrearCentroCommandHandler", "ITiposDocumentoQueryContext"),
         ("Centros.EditarCanalGestionCommandHandler", "IProveedoresPlataformaCaeQueryContext"),
         // Issue 748: si la titular del Centro es la Empresa propia, renombrarlo o restaurarlo va bajo el candado de su alta.
         ("Centros.EditarCentroCommandHandler", "IEmpresasQueryContext"),
@@ -397,6 +395,8 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("Comunicaciones.DetectarActualizacionDocumentoDesdeAdjuntoQueryHandler", "ITiposDocumentoQueryContext"),
         ("Comunicaciones.DetectarActualizacionDocumentoDesdeAdjuntoQueryHandler", "ITrabajadoresQueryContext"),
         ("Comunicaciones.EditarMacroCommandHandler", "IEmpresaRepository"),
+        // Los Documentos vigentes entre los que se elige cuál renueva el adjunto: la misma lectura que el alta, solo para enseñarlos.
+        ("Comunicaciones.ObtenerDocumentosARenovarDesdeAdjuntoQueryHandler", "IDocumentosQueryContext"),
         // Lectura de adjuntos por Vega (DN-K), extraída de F-05: tipo y dueño por DNI o CIF; solo lee otras features.
         ("Comunicaciones.LectorVegaAdjunto", "IEmpresasQueryContext"),
         ("Comunicaciones.LectorVegaAdjunto", "ITiposDocumentoQueryContext"),
@@ -700,6 +700,11 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("Documentos.RenovarDocumentoCommandHandler", "IProyectosQueryContext"),
         ("Documentos.RenovarDocumentoCommandHandler", "ITiposDocumentoQueryContext"),
         ("Documentos.RenovarDocumentoCommandHandler", "ITrabajoAnalisisDocumentoRepository"),
+        // Vuelve a encolar el análisis y comprueba lo mismo que el análisis antes de leer (CondicionesDeteccionTrabajadores).
+        ("Documentos.VolverAAnalizarListadoCommandHandler", "IEmpresasQueryContext"),
+        ("Documentos.VolverAAnalizarListadoCommandHandler", "ITiposDocumentoQueryContext"),
+        ("Documentos.VolverAAnalizarListadoCommandHandler", "ITrabajadoresQueryContext"),
+        ("Documentos.VolverAAnalizarListadoCommandHandler", "ITrabajoAnalisisDocumentoRepository"),
         // Mismo par que RenovarDocumentoCommandHandler: DocumentoAlcanceExtensions.DocumentoVisibleAsync
         // necesita IProyectosQueryContext para resolver el ClienteId de un Documento de Proyecto,
         // y la guarda de perfil oficial (Fase A de firma en campo) necesita ITiposDocumentoQueryContext.
@@ -1139,6 +1144,8 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("ContratosAcceso.ObtenerRequisitosNoAplicaContratoQueryHandler", "ITiposDocumentoQueryContext"),
         // Y el tipo del Documento de respaldo de cada «No aplica» vigente, resuelto por Id aunque se haya sustituido.
         ("ContratosAcceso.ObtenerRequisitosNoAplicaContratoQueryHandler", "IDocumentosQueryContext"),
+        // Y el nombre de la Actividad o del riesgo de la capa, del catálogo base, que es común a todos los Tenants.
+        ("ContratosAcceso.ObtenerRequisitosNoAplicaContratoQueryHandler", "ICatalogoBaseQueryContext"),
         // Respaldos elegibles de un «No aplica» (D-23, DL 2026-12-10): los Documentos operativos del Cliente empresarial del
         // contrato que Marcar y Editar aceptan (RespaldoNoAplica.Candidatos) y el nombre de su tipo. Todo del Tenant TCE.
         ("ContratosAcceso.ObtenerRespaldosNoAplicaContratoQueryHandler", "IDocumentosQueryContext"),
@@ -1372,6 +1379,10 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("Trabajadores.EliminarTrabajadorCommandHandler", "IAsignacionRepository"),
         ("Trabajadores.EliminarTrabajadoresCommandHandler", "IAsignacionRepository"),
         ("Trabajadores.ObtenerDeteccionesPendientesQueryHandler", "IEmpresasQueryContext"),
+        // Listados de una Empresa (Documento y su Tipo) cuyo último análisis de personal falló.
+        ("Trabajadores.ObtenerAnalisisFallidosPorEmpresaQueryHandler", "IDocumentosQueryContext"),
+        ("Trabajadores.ObtenerAnalisisFallidosPorEmpresaQueryHandler", "ITiposDocumentoQueryContext"),
+        ("Trabajadores.ObtenerAnalisisFallidosPorEmpresaQueryHandler", "ITrabajoAnalisisDocumentoRepository"),
         ("Trabajadores.ObtenerDeteccionesPorEmpresaQueryHandler", "IAsignacionesQueryContext"),
         ("Trabajadores.ObtenerDocumentacionPorCentroDeTrabajadorQueryHandler", "IAsignacionesQueryContext"),
         ("Trabajadores.ObtenerDocumentacionPorCentroDeTrabajadorQueryHandler", "ICentrosQueryContext"),

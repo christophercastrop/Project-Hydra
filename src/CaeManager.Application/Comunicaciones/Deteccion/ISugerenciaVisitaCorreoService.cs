@@ -70,6 +70,10 @@ public class SugerenciaVisitaCorreoService(
         if (centros.Count == 0)
             return;
 
+        // Un correo que se termina de procesar en otro intento puede tenerla ya.
+        if (await sugerenciaRepositorio.ExisteDelMensajeAsync(mensaje.Id, cancellationToken))
+            return;
+
         var resultado = await deteccion.DetectarAsync(
             mensaje.CuerpoHtml, centros, DiaDeNegocio.De(mensaje.FechaUtc), cancellationToken);
 

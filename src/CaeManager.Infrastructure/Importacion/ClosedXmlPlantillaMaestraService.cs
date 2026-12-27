@@ -378,6 +378,14 @@ public class ClosedXmlPlantillaMaestraService(
                 continue;
             }
 
+            var contratacionDeclarada = hoja.Texto(fila, RotulosTipoContratacion.Campo)!;
+            if (RotulosTipoContratacion.Leer(contratacionDeclarada) is not { } tipoContratacion)
+            {
+                omitidos.Add(new(HojaTrabajadores, fila, descripcion,
+                    $"«Tipo de contratación» solo admite {RotulosTipoContratacion.Admitidos}; la celda dice «{FilasDeHoja.Resumir(contratacionDeclarada)}»."));
+                continue;
+            }
+
             var nacimiento = hoja.Fecha(fila, "Fecha de nacimiento", out var nacimientoIlegible);
             if (nacimiento is null)
             {
@@ -391,12 +399,12 @@ public class ClosedXmlPlantillaMaestraService(
 
             resultado.Add(new TrabajadorMaestraDto(fila, nombre!, apellidos!, identidad, cifEmpresa, hoja.Texto(fila, "Carpeta actual")!,
                 hoja.Texto(fila, "Categoría / Puesto")!, nacimiento.Value, hoja.Texto(fila, "Correo"), hoja.Texto(fila, "Teléfono"),
-                hoja.Texto(fila, "Observaciones"), identidadesExistentes.Contains(identidad)));
+                hoja.Texto(fila, "Observaciones"), tipoContratacion, identidadesExistentes.Contains(identidad)));
         }
 
         hoja.AdvertirColumnasSinImportar(advertencias, HojaTrabajadores,
             ["Nombre", "Apellidos", "Tipo de identidad", "Número de identidad", "CIF de la Empresa", "Categoría / Puesto", "Fecha de nacimiento",
-             "Correo", "Teléfono", "Observaciones"]);
+             RotulosTipoContratacion.Campo, "Correo", "Teléfono", "Observaciones"]);
         return resultado;
     }
 

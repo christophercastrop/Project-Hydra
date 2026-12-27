@@ -196,7 +196,7 @@
     <value>La decisió ja està aplicada.</value>
   </data>
   <data name="DecisionSinAplicar" xml:space="preserve">
-    <value>La decisió encara no s'ha aplicat. Es tornarà a intentar la pròxima vegada que es consulti la cua de Documents per validar.</value>
+    <value>La decisió encara no s'ha aplicat. Es tornarà a intentar, com a molt tard, la pròxima vegada que es consulti la cua de Documents per validar.</value>
   </data>
   <data name="DecisionDescartada" xml:space="preserve">
     <value>La decisió no s'ha aplicat perquè alguna cosa ha canviat des que vas revisar el document. Comprova-ho a Documents per validar.</value>
@@ -499,7 +499,7 @@
     <value>El venciment no pot ser anterior a l'emissió.</value>
   </data>
   <data name="AyudaRechazar" xml:space="preserve">
-    <value>Tria un motiu pel seu número, revisa el text i prem «Rebutjar document» per confirmar.</value>
+    <value>Tria un motiu pel seu número, revisa el text i prem Ctrl+Retorn per rebutjar.</value>
   </data>
   <data name="AyudaIncompleto" xml:space="preserve">
     <value>Tria què falta i torna a prémer Marcar com a incomplet (I) per confirmar.</value>
@@ -530,6 +530,9 @@
   </data>
   <data name="ValidadoConfirmado" xml:space="preserve">
     <value>Decisió registrada. S’aplica passats 10 segons, en tornar a obrir Documents per validar.</value>
+  </data>
+  <data name="ValidadoConfirmadoSeAplicaSolo" xml:space="preserve">
+    <value>Decisió registrada. S’aplica sola en uns segons, encara que surtis d’aquesta pàgina.</value>
   </data>
   <data name="ConclusionRegistrada" xml:space="preserve">
     <value>Conclusió registrada.</value>
@@ -759,6 +762,9 @@
   <data name="VisorCertificadoSinAbrir" xml:space="preserve">
     <value>El certificat no es mostra fins que l'obris. Revisa'l i tria després la seva conclusió.</value>
   </data>
+  <data name="VisorCertificadoSinAbrirValidado" xml:space="preserve">
+    <value>El certificat no es mostra fins que l'obris.</value>
+  </data>
   <data name="VisorVolver" xml:space="preserve">
     <value>Tornar a la decisió</value>
   </data>
@@ -789,13 +795,37 @@
   <data name="TextoFormato" xml:space="preserve">
     <value>Puja el document en PDF.</value>
   </data>
+  <data name="Intro" xml:space="preserve">
+    <value>Retorn</value>
+  </data>
   <data name="AtajoMotivo" xml:space="preserve">
     <value>Triar el motiu del rebuig</value>
+  </data>
+  <data name="AtajoEnviarRechazo" xml:space="preserve">
+    <value>Rebutjar document des del text</value>
   </data>
   <data name="AyudaConfirmarValidar" xml:space="preserve">
     <value>Retorn per validar, Esc per cancel·lar.</value>
   </data>
   <data name="AyudaConfirmarCertificado" xml:space="preserve">
     <value>Prem «Validar document» per confirmar o Esc per cancel·lar.</value>
+  </data>
+  <data name="FiltroPersona" xml:space="preserve">
+    <value>Només els documents de {0} a {1}.</value>
+  </data>
+  <data name="FiltroPersonaYEmpresa" xml:space="preserve">
+    <value>Només els documents de {0} i de {1} a {2}.</value>
+  </data>
+  <data name="FiltroPersonaDesconocida" xml:space="preserve">
+    <value>Cua filtrada per Treballador.</value>
+  </data>
+  <data name="QuitarFiltroPersona" xml:space="preserve">
+    <value>Treure el filtre</value>
+  </data>
+  <data name="SinDocumentosDePersona" xml:space="preserve">
+    <value>{0} no té documents per validar a {1}.</value>
+  </data>
+  <data name="SinDocumentosConEsteFiltro" xml:space="preserve">
+    <value>No hi ha documents per validar amb aquest filtre.</value>
   </data>
 </root>

@@ -192,7 +192,7 @@ public static class ExportacionCompletaTenant
     /// el único que usa <see cref="CaeManagerDbContext"/> para cifrar) o con nombre de secreto.
     /// </summary>
     public static bool EsSecreta(IReadOnlyProperty propiedad) =>
-        NombresSecretos.Contains(propiedad.Name) ||
+        NombresSecretos.Contains(propiedad.Name) || NombresSecretos.Contains(propiedad.GetColumnName()) ||
         propiedad.GetValueConverter() is { } conversor &&
         conversor.ModelClrType == typeof(string) && conversor.ProviderClrType == typeof(string);
 
@@ -218,6 +218,8 @@ public static class ExportacionCompletaTenant
             throw new InvalidOperationException("El TenantId del Tenant propietario es obligatorio.");
         if (string.IsNullOrWhiteSpace(correoSolicitante))
             throw new InvalidOperationException("Falta el correo de la cuenta que pide la exportación.");
+        if (!destino.CanSeek)
+            throw new ArgumentException("El destino tiene que poder reescribirse desde el principio.", nameof(destino));
 
         await VerificacionIdentidadDeRuntime.ExigirIdentidadSometidaARlsAsync(contexto, cancellationToken);
 
@@ -244,7 +246,15 @@ public static class ExportacionCompletaTenant
             usuarioSimuladoId = (Guid?)null,
         }, cancellationToken);
 
-        var (recuentos, sinFichero) = await EscribirArchivoAsync(contexto, almacen, tenantId, tenant, contrasena, destino, cancellationToken);
+        // La foto de la base es una transacción explícita: va dentro de la estrategia de ejecución, y cada intento
+        // reescribe el zip desde cero. Las dos filas de auditoría quedan fuera: un reintento no las repite.
+        var inicio = destino.Position;
+        var (recuentos, sinFichero) = await contexto.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        {
+            destino.Position = inicio;
+            destino.SetLength(inicio);
+            return await EscribirArchivoAsync(contexto, almacen, tenantId, tenant, contrasena, destino, cancellationToken);
+        });
 
         await AuditarAsync(contexto, tenantId, new
         {
@@ -505,12 +515,23 @@ public static class ExportacionCompletaTenant
                         p.Name is not ("ConcurrencyStamp" or "NormalizedUserName" or "NormalizedEmail"))
             .ToList();
 
+    /// <summary>Columnas de una entidad que salen en su fichero de <c>datos/</c>: todas las del modelo menos los secretos.</summary>
+    public static IReadOnlyList<IReadOnlyProperty> ColumnasExportables(IReadOnlyEntityType tipo) =>
+        tipo.GetProperties().Where(p => !p.IsShadowProperty() && !EsSecreta(p)).ToList();
+
+    /// <summary>El de la propiedad o, si el dato se guarda en un campo privado, el de su columna.</summary>
+    public static string NombreExportado(IReadOnlyProperty propiedad) =>
+        propiedad.PropertyInfo is null ? propiedad.GetColumnName() : propiedad.Name;
+
+    public static object? ValorExportado(IReadOnlyProperty propiedad, object entidad) =>
+        propiedad.PropertyInfo is { } info ? info.GetValue(entidad) : propiedad.FieldInfo!.GetValue(entidad);
+
     private static void EscribirPropiedades(Utf8JsonWriter escritor, IEnumerable<IReadOnlyProperty> propiedades, object entidad)
     {
         foreach (var propiedad in propiedades)
         {
-            escritor.WritePropertyName(propiedad.Name);
-            var valor = propiedad.PropertyInfo!.GetValue(entidad);
+            escritor.WritePropertyName(NombreExportado(propiedad));
+            var valor = ValorExportado(propiedad, entidad);
             JsonSerializer.Serialize(escritor, valor, valor?.GetType() ?? typeof(object), OpcionesJson);
         }
     }
@@ -519,7 +540,7 @@ public static class ExportacionCompletaTenant
     {
         escritor.WriteStartObject();
         EscribirPropiedades(escritor,
-            tipo.GetProperties().Where(p => !p.IsShadowProperty() && p.PropertyInfo is not null && !EsSecreta(p)), entidad);
+            ColumnasExportables(tipo), entidad);
 
         foreach (var navegacion in tipo.GetNavigations().Where(n => n.TargetEntityType.IsOwned()))
         {

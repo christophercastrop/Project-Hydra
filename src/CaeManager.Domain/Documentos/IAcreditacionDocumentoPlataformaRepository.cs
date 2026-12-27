@@ -23,6 +23,12 @@ public interface IAcreditacionDocumentoPlataformaRepository
     Task<IReadOnlyList<AcreditacionDocumentoPlataforma>> ObtenerPorDocumentoIdActualizadasAsync(Guid documentoId, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Las acreditaciones de un acceso cuyo Documento no está sustituido (las de una versión anterior son historial),
+    /// con los valores releídos de la base.
+    /// </summary>
+    Task<IReadOnlyList<AcreditacionDocumentoPlataforma>> ObtenerVigentesPorCanalActualizadasAsync(Guid canalGestionDocumentalId, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// El próximo guardado comprueba que nadie ha cambiado esta acreditación desde que se leyó, aunque de ella no cambie
     /// nada. Si otra persona la cambió, el guardado entero falla por concurrencia.
     /// </summary>

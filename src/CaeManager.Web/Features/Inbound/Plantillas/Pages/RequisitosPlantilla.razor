@@ -73,6 +73,10 @@
         </section>
 
         <p class="inbound-secundario rq-ayuda">@Textos["ObligatorioAyuda"]</p>
+        @if (Visibles.Any(r => r.Entidad == EntidadRequisito.VehiculoOMaquina))
+        {
+            <p class="inbound-secundario rq-ayuda" data-pieza="ayuda-vehiculo">@Textos["ObligatorioAyudaVehiculo"]</p>
+        }
 
         <TarjetaListado>
             <Contenido>

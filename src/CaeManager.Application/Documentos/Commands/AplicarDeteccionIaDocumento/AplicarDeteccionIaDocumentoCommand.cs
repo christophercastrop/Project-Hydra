@@ -11,8 +11,30 @@ using Microsoft.EntityFrameworkCore;
 
 namespace CaeManager.Application.Documentos.Commands.AplicarDeteccionIaDocumento;
 
-/// <summary>Valores de la revisión pendiente mostrados al Gestor CAE al abrir la pestaña.</summary>
-public sealed record VersionLecturaIa(string Motivo, DateOnly? FechaEmisionDetectada);
+/// <summary>
+/// Lo que el Gestor CAE tenía delante al decidir: la lectura de la revisión pendiente y la versión del Documento. Con
+/// <see cref="Guid.Empty"/> el Documento no se compara, como en <see cref="ConcurrenciaOptimista.Verificar"/>.
+/// </summary>
+public sealed record VersionLecturaIa(
+    string Motivo, DateOnly? FechaEmisionDetectada, DateOnly? FechaVencimientoDetectada = null, Guid VersionDocumento = default)
+{
+    /// <summary>
+    /// El error si la lectura o el Documento ya no son los que se enseñaron, o <c>null</c> si se puede seguir. Aceptar o
+    /// corregir una lectura escribe las fechas del Documento, así que hacerlo desde una pantalla anterior pisaría lo que
+    /// otra persona corrigió después; descartarla cierra el aviso, y tiene que ser el que se vio.
+    /// </summary>
+    internal Error? Comprobar(RevisionIaDocumento revision, Guid versionActualDelDocumento)
+    {
+        if (Motivo != revision.Motivo || FechaEmisionDetectada != revision.FechaEmisionDetectada
+            || FechaVencimientoDetectada != revision.FechaVencimientoDetectada)
+            return Error.Crear(CodigosRevisionIa.CodigoLecturaModificada,
+                "La lectura ha cambiado mientras la revisabas. Comprueba los datos de ahora antes de decidir.");
+
+        return VersionDocumento == Guid.Empty || VersionDocumento == versionActualDelDocumento
+            ? null
+            : ConcurrenciaOptimista.Conflicto("este documento");
+    }
+}
 
 /// <summary>
 /// Fase D ("Aceptar lo detectado por la IA"): a diferencia de
@@ -63,6 +85,7 @@ public static class CodigosRevisionIa
     public const string CodigoVigenciaARevisarIndividualmente = "RevisionIa.VigenciaARevisarIndividualmente";
     public const string CodigoAlertaARevisarIndividualmente = "RevisionIa.AlertaARevisarIndividualmente";
     public const string CodigoTitularSinCotejarARevisarIndividualmente = "RevisionIa.TitularSinCotejarARevisarIndividualmente";
+    public const string CodigoLecturaModificada = "RevisionIa.LecturaModificada";
     public const string CodigoArchivoNoDisponible = "RevisionIa.ArchivoNoDisponible";
 }
 
@@ -86,7 +109,7 @@ public class AplicarDeteccionIaDocumentoCommandHandler(
 
         // El alcance va antes que cualquier otra respuesta: una revisión fuera de la cartera del Gestor CAE responde
         // «no encontrada», sin decir si ya se gestionó, si tiene fecha o de quién es el documento.
-        var documento = await documentoRepositorio.ObtenerPorIdAsync(revision.DocumentoId, cancellationToken);
+        var documento = await documentoRepositorio.ObtenerPorIdActualizadoAsync(revision.DocumentoId, cancellationToken);
         if (documento is null)
             return Result.Fallo(Error.Crear("RevisionIa.NoEncontrada", "No encontramos esta revisión."));
 
@@ -103,18 +126,18 @@ public class AplicarDeteccionIaDocumentoCommandHandler(
         if (revision.Resuelta)
             return Result.Fallo(Error.Crear("RevisionIa.YaResuelta", "Esta revisión ya fue gestionada."));
 
-        if (request.VersionMostrada is { } mostrada &&
-            (mostrada.Motivo != revision.Motivo || mostrada.FechaEmisionDetectada != revision.FechaEmisionDetectada))
-            return Result.Fallo(Error.Crear("RevisionIa.LecturaModificada",
-                "La lectura ha cambiado. Vuelve a abrir la revisión antes de aceptarla."));
+        // El historial es inmutable: la lectura de la IA sobre un documento que otro ya sustituyó no se aplica. Antes de
+        // comparar versiones: sustituirlo también la cambia y este aviso explica mejor qué ha pasado.
+        if (!DocumentoOperativo.Es(documento))
+            return Result.Fallo(DocumentoEnHistorial.NuevoError());
 
+        if (request.VersionMostrada?.Comprobar(revision, documento.Version) is { } cambiado)
+            return Result.Fallo(cambiado);
+
+        // Después de comparar: si la lectura perdió la fecha que se enseñaba, el aviso es que ha cambiado.
         if (revision.FechaEmisionDetectada is null)
             return Result.Fallo(Error.Crear(
                 "RevisionIa.SinFechaDetectada", "La IA no detectó una fecha de emisión que aplicar — corrige el documento a mano."));
-
-        // El historial es inmutable: la lectura de la IA sobre un documento que otro ya sustituyó no se aplica.
-        if (!DocumentoOperativo.Es(documento))
-            return Result.Fallo(DocumentoEnHistorial.NuevoError());
 
         if (request.SoloSinAlertaDeterminista && revision.TieneAlertaDeterminista)
             return Result.Fallo(Error.Crear(
@@ -128,7 +151,8 @@ public class AplicarDeteccionIaDocumentoCommandHandler(
                 CodigosRevisionIa.CodigoTitularSinCotejarARevisarIndividualmente,
                 "No consta que el nombre de este Documento de Trabajador sea el del Trabajador: ábrelo, comprueba que es de ese Trabajador y acéptalo de uno en uno."));
 
-        var tipoDocumento = await tiposDocumentoContext.TiposDocumento
+        // Sin rastrear: la vigencia se calcula con el plazo que tiene el tipo ahora, no con el que ya leyó este circuito.
+        var tipoDocumento = await tiposDocumentoContext.TiposDocumento.AsNoTracking()
             .FirstOrDefaultAsync(t => t.Id == documento.TipoDocumentoId, cancellationToken);
         if (tipoDocumento is null)
             return Result.Fallo(Error.Crear("Documento.TipoDocumentoNoEncontrado", "No encontramos el tipo de documento asociado."));
@@ -146,8 +170,9 @@ public class AplicarDeteccionIaDocumentoCommandHandler(
 
         // Un vencimiento, leído o propio del documento, que llega antes que el calculado cambia la vigencia: lo ve una
         // persona antes de aceptarlo.
-        if (request.SoloSiLaVigenciaLaFijaElTipo && (propia is not null || revision.FechaVencimientoDetectada <
-            CalculadoraEstadoDocumento.CalcularFechaVencimiento(revision.FechaEmisionDetectada.Value, tipoDocumento.VigenciaMeses)))
+        if (request.SoloSiLaVigenciaLaFijaElTipo && !CalculadoraEstadoDocumento.LaVigenciaLaFijaElPlazo(
+                documento.FechaEmision, documento.FechaVencimiento,
+                revision.FechaEmisionDetectada, revision.FechaVencimientoDetectada, tipoDocumento.VigenciaMeses))
             return Result.Fallo(Error.Crear(
                 CodigosRevisionIa.CodigoVigenciaARevisarIndividualmente,
                 "Este documento vence antes de lo que calcula su tipo: acepta esta lectura de una en una."));

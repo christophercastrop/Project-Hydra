@@ -9,6 +9,7 @@ using CaeManager.Application.Comunicaciones.Commands.EnviarMensajeNuevo;
 using CaeManager.Application.Integraciones;
 using CaeManager.Application.Integraciones.Queries.ObtenerConexionesIntegracion;
 using CaeManager.Application.Trabajadores.Queries.ObtenerTrabajadoresParaSelector;
+using CaeManager.Application.Visitas;
 using CaeManager.Application.Visitas.Commands.CancelarVisita;
 using CaeManager.Application.Visitas.Commands.CancelarVisitas;
 using CaeManager.Application.Visitas.Commands.EnviarPaqueteAcreditacionVisita;
@@ -19,6 +20,7 @@ using CaeManager.Application.Visitas.Queries.ObtenerDetalleVisita;
 using CaeManager.Application.Visitas.Queries.ObtenerDocumentacionVisita;
 using CaeManager.Application.Visitas.Queries.ObtenerPaqueteDocumentalVisita;
 using CaeManager.Application.Visitas.Queries.ObtenerSolicitudAccesoCorreo;
+using CaeManager.Application.Visitas.PaqueteDocumental;
 using CaeManager.Application.Visitas.Queries.ObtenerVisitaPorId;
 using CaeManager.Application.Visitas.Commands.EditarVisita;
 using CaeManager.Application.Visitas.Queries.ObtenerVisitas;
@@ -243,6 +245,8 @@ public partial class VisitasGen2Tests : BunitContext
                         return (Task<TResponse>)(object)notificacionDiferida.Task;
 
                     var indice = Visitas.FindIndex(v => v.Id == marcar.Id);
+                    if (marcar.Version != Visitas[indice].Version)
+                        return Respuesta<TResponse>(Result.Fallo(ConcurrenciaOptimista.Conflicto("esta visita")));
                     Visitas[indice] = Visitas[indice] with { NotificadoCliente = marcar.Notificado };
                     return Respuesta<TResponse>(Result.Exito());
 
@@ -552,6 +556,66 @@ public partial class VisitasGen2Tests : BunitContext
     }
 
     [Fact]
+    public async Task Al_guardar_el_centro_se_actualizan_el_tramo_y_la_version_de_la_primera_marca()
+    {
+        var norte = Visita("Centro Norte");
+        var sur = Visita("Centro Sur") with { CentroId = norte.CentroId };
+        var cancelada = Visita("Centro Este") with { EstaCancelada = true };
+        var mediator = new MediatorVisitas { Visitas = { sur, norte, cancelada } };
+        var cut = Renderizar(mediator);
+        await FiltrosVisitasDePrueba.ElegirAsync(cut, "Solo activas", "No");
+        Interruptor(cut, "Centro Norte").HasAttribute("checked").Should().BeFalse();
+        var consultasAntes = mediator.ConsultasDeLista.Count;
+        var sellada = norte with { Tramo = TramoAntelacion.Urgente, Version = Guid.NewGuid() };
+        mediator.Visitas[1] = sellada;
+        mediator.DiferirLista = true;
+        await cut.InvokeAsync(() => Services.GetRequiredService<ContextWorkspaceService>()
+            .NotificarEntidadGuardada(EntidadWorkspace.Centro, norte.CentroId));
+
+        var interruptor = Interruptor(cut, "Centro Norte");
+        interruptor.HasAttribute("disabled").Should().BeTrue();
+        BotonReactivarDeFila(cut, "Centro Este")!.HasAttribute("disabled").Should().BeTrue();
+        mediator.DiferirLista = false;
+        await interruptor.ChangeAsync(new ChangeEventArgs { Value = true });
+        mediator.Comandos.Should().BeEmpty();
+        await cut.InvokeAsync(() => mediator.CargasPendientes.Single().Respuesta.SetResult(Pagina(sur, sellada, cancelada)));
+        cut.WaitForAssertion(() => Fila(cut, "Centro Norte").QuerySelector("[data-antelacion-tramo='Urgente']").Should().NotBeNull());
+        mediator.ConsultasDeLista.Skip(consultasAntes).Should().ContainSingle().Which.VisitaId.Should().BeNull();
+        Interruptor(cut, "Centro Norte").HasAttribute("disabled").Should().BeFalse();
+        BotonReactivarDeFila(cut, "Centro Este")!.HasAttribute("disabled").Should().BeFalse();
+        await Interruptor(cut, "Centro Norte").ChangeAsync(new ChangeEventArgs { Value = true });
+        mediator.Comandos.Should().ContainSingle().Which.Should().Be(new MarcarNotificadoClienteCommand(norte.Id, true, sellada.Version));
+        Interruptor(cut, "Centro Norte").HasAttribute("checked").Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Al_retirar_la_gestion_cae_se_actualizan_la_pagina_filtrada_y_ambos_recuentos()
+    {
+        var norte = Visita("Centro Norte");
+        var mediator = new MediatorVisitas { DiferirLista = true };
+        var cut = Renderizar(mediator, "/visitas?estado=PorGestionar");
+        string Recuento(string estado) => cut.Find($"[data-estado='{estado}'] .franja-estado-recuento").TextContent;
+        await cut.InvokeAsync(() => mediator.CargasPendientes.Single().Respuesta.SetResult(Pagina(norte) with
+        {
+            RecuentosPorEstado = new Dictionary<string, int> { ["PorGestionar"] = 1, ["SinGestionCae"] = 0 }
+        }));
+        cut.WaitForAssertion(() => Recuento("PorGestionar").Should().Be("1"));
+        Recuento("SinGestionCae").Should().Be("0");
+        await cut.InvokeAsync(() => Services.GetRequiredService<ContextWorkspaceService>()
+            .NotificarEntidadGuardada(EntidadWorkspace.Centro, norte.CentroId));
+        var (consulta, respuesta) = mediator.CargasPendientes[1];
+        consulta.EstadosDocumentacion.Should().Equal(EstadoDocumentacionVisita.PorGestionar);
+        consulta.ConRecuentosPorEstado.Should().BeTrue();
+        await cut.InvokeAsync(() => respuesta.SetResult(Pagina() with
+        {
+            RecuentosPorEstado = new Dictionary<string, int> { ["PorGestionar"] = 0, ["SinGestionCae"] = 1 }
+        }));
+        cut.WaitForAssertion(() => Recuento("PorGestionar").Should().Be("0"));
+        Recuento("SinGestionCae").Should().Be("1");
+        cut.FindAll("tbody tr").Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task El_interruptor_de_la_fila_envia_el_comando_de_esa_visita_y_la_lista_recargada_lo_refleja()
     {
         var norte = Visita("Centro Norte");
@@ -648,11 +712,13 @@ public partial class VisitasGen2Tests : BunitContext
     }
 
 
-    private async Task<(IRenderedComponent<Visitas> Cut, MediatorVisitas Mediator)> AbrirCajonPorCorreoAsync(Result<PaqueteDocumentalDescargaDto>? paquete = null)
+    private async Task<(IRenderedComponent<Visitas> Cut, MediatorVisitas Mediator)> AbrirCajonPorCorreoAsync(
+        Result<PaqueteDocumentalDescargaDto>? paquete = null, IReadOnlyList<DocumentoFueraDelPaquete>? vencidos = null)
     {
         var norte = Visita("Centro Norte");
         var mediator = new MediatorVisitas();
         if (paquete is not null) mediator.Paquete = paquete;
+        mediator.Solicitud = mediator.Solicitud with { VencidosFueraDelPaquete = vencidos };
         mediator.Visitas.Add(norte);
         mediator.VisitasPorCorreo.Add(norte.Id);
         var cut = Renderizar(mediator);
@@ -660,6 +726,32 @@ public partial class VisitasGen2Tests : BunitContext
         await IrAPestanaAsync(cut, "Documentación");
         cut.WaitForAssertion(() => cut.Find(".visitas-aviso-destinatarios").TextContent.Should().Contain("acceso@centronorte.es"));
         return (cut, mediator);
+    }
+
+    /// <summary>Lo que el ZIP no lleva por estar vencido se dice junto a los botones, antes de descargar o enviar.</summary>
+    [Fact]
+    public async Task Sin_vencidos_el_cajon_no_avisa_de_nada_fuera_del_paquete()
+    {
+        var (cut, _) = await AbrirCajonPorCorreoAsync();
+
+        cut.FindAll("[data-pieza=vencidos-fuera]").Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task El_cajon_senala_lo_que_el_paquete_deja_fuera_por_vencido()
+    {
+        var (cut, _) = await AbrirCajonPorCorreoAsync(
+            Result.Exito(new PaqueteDocumentalDescargaDto("paquete.zip", new byte[16],
+                new LoQueNoViaja([], [new("Seguro RC", "Montajes Demo SL")], [new("Formación 60h", "Luis Perez")]))),
+            vencidos: [new("Seguro RC", "Montajes Demo SL"), new("Entrega de EPI", "Ana Garcia")]);
+
+        cut.Find("[data-pieza=vencidos-fuera]").TextContent.Should()
+            .Be("No van en el paquete por estar vencidos: Seguro RC - Montajes Demo SL; Entrega de EPI - Ana Garcia.");
+
+        await BotonEnviarPorCorreo(cut).ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => cut.Find("[data-pieza=nota-adjunto]").TextContent.Should()
+            .Contain("por estar vencidos: Seguro RC - Montajes Demo SL.").And.Contain("su archivo no se puede abrir; vuelve a subirlos: Formación 60h - Luis Perez.")
+            .And.NotContain("Entrega de EPI", "manda lo que dejó fuera el ZIP que se adjunta, no lo que se leyó al abrir la Visita"));
     }
 
     private static IElement BotonEnviarPorCorreo(IRenderedComponent<Visitas> cut) =>
@@ -769,6 +861,21 @@ public partial class VisitasGen2Tests : BunitContext
     }
 
     [Fact]
+    public async Task Sin_buzon_conectado_el_compositor_tambien_dice_lo_que_el_paquete_deja_fuera()
+    {
+        var (cut, mediator) = await AbrirCajonPorCorreoAsync(
+            Result.Exito(new PaqueteDocumentalDescargaDto("paquete.zip", new byte[16],
+                new LoQueNoViaja([], [new("Seguro RC", "Montajes Demo SL")], []))));
+        mediator.SinBuzon = true;
+
+        await BotonEnviarPorCorreo(cut).ClickAsync(new MouseEventArgs());
+
+        cut.WaitForAssertion(() => cut.Find(".drawer-panel .aviso-sin-buzon"));
+        cut.Find(".drawer-panel [data-pieza=nota-adjunto]").TextContent.Should().Contain("Seguro RC - Montajes Demo SL");
+        cut.FindComponent<AvisoSinBuzonCorreo>().FindComponent<BotonCopiar>().Instance.Valor.Should().NotContain("Seguro RC", "el aviso es para quien envía");
+    }
+
+    [Fact]
     public async Task Un_centro_sin_canal_de_correo_no_ofrece_enviar_por_correo()
     {
         var norte = Visita("Centro Norte");
@@ -798,6 +905,34 @@ public partial class VisitasGen2Tests : BunitContext
         cut.FindAll("a[href$='paquete-documental.zip']").Should().BeEmpty();
         cut.FindComponents<BotonCopiar>().Where(b => !b.Instance.EnLinea).Should().BeEmpty();
         mediator.ConsultasSolicitud.Should().Be(0, "sin canal de correo no se compone la solicitud");
+    }
+
+    [Theory]
+    [InlineData("es-ES", "Revisa la marca «Avisada» antes", null)]
+    [InlineData("ca-ES", "Revisa la marca «Avisada» abans", null)]
+    [InlineData("es-ES", "Revisa la marca «Avisada» antes", "Marcar como notificada")]
+    [InlineData("ca-ES", "Revisa la marca «Avisada» abans", "Marca com a notificada")]
+    public async Task La_marca_con_version_antigua_avisa_en_el_idioma_de_la_pagina(string cultura, string mensaje, string? botonDetalle)
+    {
+        using var idioma = new CulturaTemporal(cultura);
+        var norte = Visita("Centro Norte");
+        var mediator = new MediatorVisitas { Visitas = { norte } };
+        var cut = Renderizar(mediator);
+        if (botonDetalle is null)
+        {
+            var interruptor = Interruptor(cut, "Centro Norte");
+            mediator.Visitas[0] = norte with { Version = Guid.NewGuid() };
+            await interruptor.ChangeAsync(new ChangeEventArgs { Value = true });
+        }
+        else
+        {
+            await BotonVistaRapida(cut, "Centro Norte").ClickAsync(new MouseEventArgs());
+            mediator.Visitas[0] = norte with { Version = Guid.NewGuid() };
+            await cut.FindAll(".drawer-pie button").First(b => b.TextContent.Contains(botonDetalle)).ClickAsync(new MouseEventArgs());
+        }
+
+        Services.GetRequiredService<ToastService>().Mensajes.Should().Contain(m => m.Tono == TonoToast.Error && m.Mensaje.Contains(mensaje));
+        mediator.Visitas[0].NotificadoCliente.Should().BeFalse();
     }
 
     [Fact]
@@ -1087,6 +1222,33 @@ public partial class VisitasGen2Tests : BunitContext
 
         mediator.Comandos.OfType<ReactivarVisitaCommand>().Last().VersionEsperada.Should().Be(versionNueva);
         mediator.Visitas[0].EstaCancelada.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Deshacer_cancelar_durante_la_recarga_reactiva_con_la_version_del_recibo()
+    {
+        var visita = Visita("Centro Norte");
+        var mediator = new MediatorVisitas();
+        mediator.Visitas.Add(visita);
+        var cut = Renderizar(mediator);
+        await AbrirCancelarPorSeleccionAsync(cut, "Centro Norte");
+        await cut.Find("[role=dialog] textarea").InputAsync(new ChangeEventArgs { Value = "Obra aplazada" });
+
+        mediator.DiferirLista = true;
+        var cancelar = cut.FindAll(".modal-pie button").Single(b => b.TextContent.Trim() == "Cancelar seleccionadas")
+            .ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => mediator.CargasPendientes.Should().ContainSingle());
+        var versionRecibo = mediator.Visitas.Single().Version;
+        var avisos = Services.GetRequiredService<ToastService>();
+        var aviso = avisos.Mensajes.Single(m => m.TextoAccion == "Deshacer");
+        mediator.DiferirLista = false;
+        await cut.InvokeAsync(() => avisos.EjecutarAccionAsync(aviso.Id));
+
+        mediator.Comandos.OfType<ReactivarVisitaCommand>().Should().ContainSingle().Which
+            .Should().Be(new ReactivarVisitaCommand(visita.Id, versionRecibo));
+        await cut.InvokeAsync(() => mediator.CargasPendientes.Single().Respuesta.SetResult(Pagina()));
+        await cancelar;
+        cut.WaitForAssertion(() => cut.FindAll("tbody tr").Should().Contain(tr => tr.TextContent.Contains("Centro Norte")));
     }
 
     /// <summary>

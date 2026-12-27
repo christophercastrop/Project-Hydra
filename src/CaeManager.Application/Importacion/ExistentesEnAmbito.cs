@@ -8,7 +8,8 @@ namespace CaeManager.Application.Importacion;
 /// </summary>
 public sealed record ExistentesEnAmbito(
     HashSet<string> Clientes, HashSet<string> Empresas, HashSet<string> Centros, HashSet<string> Cifs, HashSet<string> Dnis,
-    HashSet<(string Dni, string Centro)> Asignaciones, HashSet<string> ClientesCentros)
+    HashSet<(string Dni, string Centro)> Asignaciones, HashSet<string> ClientesCentros,
+    HashSet<Guid> IdsDeClientes)
 {
     public static string ClaveCentro(string cliente, string centro) => cliente + "\u001f" + centro;
 

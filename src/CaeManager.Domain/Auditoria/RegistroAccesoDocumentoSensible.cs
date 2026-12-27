@@ -44,16 +44,19 @@ namespace CaeManager.Domain.Auditoria;
 /// actor — el veredicto completo sobre esos once va en el RETURN PACKAGE de
 /// HO-099-01, no en este comentario. Y tampoco los puntos que sirven
 /// <c>IFileStorageService.AbrirAsync</c> sin ninguna clasificación real —
-/// adjuntos de correo (<c>AdjuntoMensaje</c>), firma/sello de imagen
+/// adjuntos de correo (<c>AdjuntoMensaje</c>), justificante de la TGSS
+/// (<c>SolicitudCertificacionTgss</c>), firma/sello de imagen
 /// (<c>FirmaGuardadaUsuario</c>/<c>SelloEmpresa</c>) y las dos plantillas en
 /// blanco (<c>TipoDocumentoCentro.ArchivoUrl</c>,
 /// <c>PlantillaDocumentoVersion.ArchivoOriginalUrl</c>): ninguno tiene un
 /// <c>TipoDocumentoId</c> real (o, en el caso de las plantillas, el contenido
 /// está deliberadamente vacío), así que la categoría de DEC-36 no tiene de
 /// dónde salir sin inventar una fuente distinta al punto único de REC-132 —
-/// justo lo que esa decisión prohíbe. La descarga de un adjunto de correo sí
-/// queda en <see cref="RegistroAuditoria"/> como acceso a dato sensible, sin
-/// categoría, vía <c>ObtenerAdjuntoParaDescargaQuery</c>. La evidencia de
+/// justo lo que esa decisión prohíbe. La descarga de un adjunto de correo y la
+/// de un justificante de la TGSS sí quedan en <see cref="RegistroAuditoria"/>
+/// como acceso a dato sensible, sin categoría, vía
+/// <c>ObtenerAdjuntoParaDescargaQuery</c> y
+/// <c>ObtenerJustificanteCertificacionTgssParaDescargaQuery</c>. La evidencia de
 /// <c>VerificacionExternaSubcontrata</c> SÍ se registra (tiene su propio
 /// <c>TipoDocumentoId</c>, y el archivo adjunto no es una plantilla en
 /// blanco) pese a no ser una instancia de <see cref="Documentos.Documento"/>

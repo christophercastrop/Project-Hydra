@@ -370,6 +370,8 @@ public sealed class ServicioValidacionInboundConBackend(
                 return RespuestaValidacion<VeredictoRegistrado>.Rechazada(textos["ArchivoNuevo"]);
         }
 
+        // Antes de enviar: solo elige un texto, y con la decisión ya guardada un fallo aquí la daría por perdida.
+        var seAplicaSolo = await SeAplicaSoloAsync(fila, rechazo);
         Result<Guid> resultado;
         try
         {
@@ -409,8 +411,15 @@ public sealed class ServicioValidacionInboundConBackend(
         if (!fila.SoloConclusionAptitud)
             _veredictos[resultado.Valor] = veredicto;
         return RespuestaValidacion<VeredictoRegistrado>.Correcta(
-            new VeredictoRegistrado(resultado.Valor, veredicto, Deshacible: !fila.SoloConclusionAptitud));
+            new VeredictoRegistrado(resultado.Valor, veredicto, Deshacible: !fila.SoloConclusionAptitud,
+                SeAplicaSolo: seAplicaSolo));
     }
+
+    // Lo mismo que toma AplicacionDecisionesInboundHostedService: solo Validar, y solo de quien es del Tenant propietario. Lo demás
+    // se aplica al volver a la cola, y así se dice.
+    private async Task<bool> SeAplicaSoloAsync(DocumentoPendienteInboundDto fila, RechazoInicialEvidenciaInbound? rechazo) =>
+        opciones.Value.AplicarEnServidor && !fila.SoloConclusionAptitud && rechazo is null
+        && await usuarioActual.ObtenerPapelActivoAsync() == PapelActivo.TenantDeOrigen;
 
     // Los dos bloqueos de D-12 se dicen con el texto de la pantalla (es y ca-ES); el resto, con el del Command.
     private string MensajeDeFallo(Error error, bool soloConclusion)
@@ -442,7 +451,11 @@ public sealed class ServicioValidacionInboundConBackend(
             fila.EmpresaContratista ?? EmpresaNoDisponible,
             RolEmpresaContratista, [fila.Centro], fila.SubidoUtc, fila.FechaEmision, fila.FechaVencimiento,
             ResultadoLectura.SinDetectar, DatosAfectados: 0, Propio: fila.SubidoPorQuienValida)
-        { EsNuevaVersion = fila.NuevaVersionEnRevision };
+        {
+            EsNuevaVersion = fila.NuevaVersionEnRevision,
+            ContratoAccesoId = fila.ContratoAccesoId,
+            TrabajadorId = fila.TrabajadorId
+        };
 
     private DocumentoAValidar ADocumento(Guid id, DocumentoPendienteInboundDto fila, CriterioAceptacion criterio) =>
         new(id, fila.TipoDocumentoNombre, Entidad(fila), fila.Titular ?? EmpresaNoDisponible, fila.Identificador ?? "—",

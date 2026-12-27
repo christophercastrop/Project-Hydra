@@ -1,3 +1,4 @@
+using CaeManager.Application.Centros;
 using CaeManager.Application.Centros.Commands.CrearCentro;
 using CaeManager.Application.Proyectos.Commands.CrearProyecto;
 using CaeManager.Application.Trabajadores.Commands.CrearTrabajador;
@@ -50,8 +51,8 @@ public class AutoridadEnAltasTests : IAsyncLifetime
 
         await using var contextoAlta = CrearContexto();
         var handler = new CrearCentroCommandHandler(
-            new CentroRepository(contextoAlta), contextoAlta, contextoAlta,
-            new TipoDocumentoCentroRepository(contextoAlta),
+            new CentroRepository(contextoAlta), contextoAlta,
+            new RequisitosMinimosDeCentro(contextoAlta, new TipoDocumentoCentroRepository(contextoAlta)),
             new AlcanceDatosServiceFalso(clienteIds: [Guid.NewGuid()]), contextoAlta,
             new LimiteEmpresaPropiaSinAplicar(), new InvalidadorAlcanceInerte());
 
@@ -98,7 +99,7 @@ public class AutoridadEnAltasTests : IAsyncLifetime
         (await contexto.TiposDocumentoCentros.CountAsync()).Should().Be(0);
 
         CrearCentroCommandHandler CrearManejador(AlcanceDatosServiceFalso alcanceDatos) => new(
-            new CentroRepository(contexto), contexto, contexto, new TipoDocumentoCentroRepository(contexto), alcanceDatos, contexto,
+            new CentroRepository(contexto), contexto, new RequisitosMinimosDeCentro(contexto, new TipoDocumentoCentroRepository(contexto)), alcanceDatos, contexto,
             new LimiteEmpresaPropiaSinAplicar(), new InvalidadorAlcanceInerte());
     }
 

@@ -107,6 +107,12 @@ public record ComprobacionCredencialDto(
     public DateOnly? CaducidadQr { get; init; }
 
     /// <summary>
+    /// Puede entrar por un contrato y tiene otro en el Centro sin completar. No dice cuál ni qué falta: podría ser un requisito
+    /// que revela salud. Es informativo, no cambia el resultado.
+    /// </summary>
+    public bool OtroContratoSinCompletar { get; init; }
+
+    /// <summary>
     /// Hora de la entrada abierta que esta credencial puede cerrar en este Centro. Null: la portería no ofrece la salida, salvo con
     /// <see cref="SoloSalida"/>, que la ofrece sin esta hora. Null no significa que la persona no esté dentro: su entrada puede ser
     /// de otra credencial que esta no puede cerrar.
@@ -169,14 +175,15 @@ public record ComprobarCredencialQuery(string? Token, Guid CentroId) : IRequest<
 /// Cliente empresarial de un contrato del Centro, ese contrato no entra en su evaluación (ni su estado, ni su «No apto», ni las
 /// exigencias de su Cliente empresarial) y los dos veredictos pueden divergir en ambas direcciones: el de la proyección completa
 /// puede ser más favorable o menos favorable que el de la portería (por ejemplo, No autorizado frente a Autorizado si falta el apto
-/// de ese contrato, o Autorizado frente a No autorizado o Autorizado en tolerancia si falta su estado menos favorable o su «No
+/// de ese contrato, o Autorizado frente a No autorizado o Autorizado en tolerancia si falta su «No
 /// apto»). Hoy el supuesto no se da, porque el contrato nace con el Cliente empresarial del Centro y los Centros visibles salen de
 /// los Clientes visibles.
 /// </para>
 /// <para>
 /// <b>Proyecciones (D-1).</b> La portería ve nombre, DNI parcial, Empresa contratista (la de la participación vigente que da el estado y los
 /// pendientes), fecha máxima, resultado y los requisitos pendientes con su estado y fecha; los que revelan salud (art. 9 RGPD) salen
-/// en una sola entrada genérica al final, sin nombre, sujeto, estado ni fecha. La proyección completa
+/// en una sola entrada genérica al final, sin nombre, sujeto, estado ni fecha. A quien puede entrar le añade si tiene otro contrato
+/// sin completar, sin decir cuál ni qué falta. La proyección completa
 /// lleva además el documento entero, el Trabajador, el contrato y el nombre de los requisitos de salud, con
 /// <see cref="EstadoRequisitoPendiente.NoAcreditado"/> y sin fecha.
 /// </para>
@@ -332,6 +339,7 @@ public class ComprobarCredencialQueryHandler(
             completa ? aptitud.Dto.ContratoAccesoId : null)
         {
             LimiteContractualDelPase = comprobada.LimiteContractualDelPase,
+            OtroContratoSinCompletar = comprobada.OtroContratoSinCompletar,
             CaducidadQr = fechaMaxima,
             DentroDesdeUtc = await EntradaQuePuedeCerrarAsync(comprobada, request.CentroId, cancellationToken)
         });

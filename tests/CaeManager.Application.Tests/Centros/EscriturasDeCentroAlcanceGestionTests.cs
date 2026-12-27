@@ -193,7 +193,8 @@ public class EscriturasDeCentroAlcanceGestionTests
                 CancellationToken.None),
 
         EditarCanalGestion => await new EditarCanalGestionCommandHandler(
-                _canales, alcance, new ProveedoresPlataformaCaeQueryContextFalso(), _unitOfWork)
+                _canales, alcance, new ProveedoresPlataformaCaeQueryContextFalso(),
+                new CaeManager.Application.Documentos.Acreditacion.AcreditacionesDelCanalService(new CaeManager.Application.Tests.Documentos.DocumentosQueryContextFalso(), new CaeManager.Application.Tests.Documentos.AcreditacionDocumentoPlataformaRepositorioFalso()), _unitOfWork)
             .Handle(
                 new EditarCanalGestionCommand(_canal.Id, "Envío de documentación", null, null, "prl@ejemplo.test", null, null),
                 CancellationToken.None),

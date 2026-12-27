@@ -125,6 +125,18 @@ public class AjustesContratoPantallaTests : BunitContext
         }
     }
 
+    [Theory]
+    [InlineData(null, "Permiso de acceso")]
+    [InlineData("Montaje", "Permiso de acceso · Montaje")]
+    public void El_formulario_del_ajuste_dice_de_que_Actividad_es_la_fila(string? nombre, string subtitulo)
+    {
+        var panel = Panel(Lectura() with { Requisitos = [_fila with { Capa = TipoPlantillaRequisitos.PorActividad, CapaNombre = nombre }] });
+
+        panel.Find("[data-accion=crear-ajuste]").Click();
+
+        panel.FindComponent<DrawerFormulario>().Instance.Subtitulo.Should().Be(subtitulo);
+    }
+
     [Fact]
     public async Task Un_segundo_guardado_mientras_el_primero_espera_no_envia_otro_comando()
     {

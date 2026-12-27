@@ -3,6 +3,8 @@ using CaeManager.Application.Clientes.Queries.ObtenerClientesParaSelector;
 using CaeManager.Application.Common;
 using HuellaArchivoAlmacenado = CaeManager.Application.Common.Archivos.HuellaArchivoAlmacenado;
 using LecturaAlmacenadaParaAnalisis = CaeManager.Application.Common.Archivos.LecturaAlmacenadaParaAnalisis;
+using SubidaApuntada = CaeManager.Application.Common.Archivos.SubidaApuntada;
+using SubidaNoApuntadaException = CaeManager.Application.Common.Archivos.SubidaNoApuntadaException;
 using CaeManager.Application.Documentos.Commands.CrearDocumento;
 using CaeManager.Application.Documentos.Commands.RenovarDocumento;
 using CaeManager.Application.Documentos.Queries.DetectarCamposDocumento;
@@ -87,6 +89,9 @@ public partial class DrawerGestionDocumento : ComponentBase
     /// <summary>La fecha de emisión tiene un texto que no es una fecha entera (ver BloquearGuardadoSiVencimientoNoValido).</summary>
     private bool _emisionNoValida;
     private bool _noCaduca;
+
+    /// <summary>Con lo que se abrió el Documento, para decir en el comando si alguien cambió su vencimiento.</summary>
+    private (string Fecha, bool NoCaduca) _vencimientoAlAbrir;
     private string? _glosarioDescripcion;
     private string? _glosarioCriteriosValidacion;
     private string? _glosarioSeSolicitaA;
@@ -108,6 +113,15 @@ public partial class DrawerGestionDocumento : ComponentBase
     /// del drawer y ningún comando llegó a adoptar.
     /// </summary>
     private string? _archivoUrlSubidoSinAdoptar;
+
+    /// <summary>
+    /// Archivos que ya viajaron en un comando. Este formulario no los borra nunca, tampoco si el comando los
+    /// rechaza: un reintento de la base puede responder un rechazo después de haber confirmado el guardado.
+    /// </summary>
+    private readonly HashSet<string> _archivosEntregados = [];
+
+    /// <summary>Se guardó un Documento con otro formulario ya abierto: la pantalla recarga al cerrarse este.</summary>
+    private bool _avisarGuardadoAlCerrar;
 
     /// <summary>
     /// El archivo que el Documento ya tenía al abrir el formulario (null al crear). Una
@@ -162,6 +176,31 @@ public partial class DrawerGestionDocumento : ComponentBase
             : null;
 
     private bool _subiendoArchivo;
+
+    /// <summary>
+    /// Identifica el formulario que hay en pantalla: cambia al cerrarlo y en el mismo paso en que se sustituye su
+    /// contenido. Lo que termina con otra apertura ya no es de este formulario y no lo toca.
+    /// </summary>
+    private int _apertura;
+
+    /// <summary>
+    /// Última apertura pedida. Las consultas van antes de tocar el formulario; si mientras tanto se pide otra, o se
+    /// cierra, la que llega tarde no se pinta.
+    /// </summary>
+    private int _aperturaPedida;
+
+    /// <summary>La última pedida que terminó, se pintara o no. Si es menor que <see cref="_aperturaPedida"/>, hay otra en camino.</summary>
+    private int _aperturaAtendida;
+
+    /// <summary>El paso de la serie que se está abriendo: lo pide el propio guardado, no interrumpe a nadie.</summary>
+    private int? _pasoDeLaSerie;
+
+    /// <summary>
+    /// Identifica el formulario montado. Cambia al abrir si la apertura anterior dejó un guardado o una subida en curso: el
+    /// componente que los lanzó no admite otro clic hasta que terminan.
+    /// </summary>
+    private int _montaje;
+    private bool _montarDeNuevo;
     private bool _detectandoCampos;
     private string? _aliasSugerido;
     private Guid? _trabajadorIdParaAliasSugerido;
@@ -173,7 +212,9 @@ public partial class DrawerGestionDocumento : ComponentBase
     // P1-E2: el formulario tal como quedó al abrir el drawer (ya preseleccionado). Es la
     // referencia de HayCambiosSinGuardar; null mientras no hay formulario abierto.
     private string? _instantaneaAlAbrir;
-    private bool _guardando;
+    /// <summary>La apertura que se está guardando. Guardar un formulario no bloquea el que se abra después.</summary>
+    private int? _aperturaGuardando;
+    private bool _guardando => _aperturaGuardando == _apertura;
     private string? _mensajeErrorFormulario;
     private Dictionary<string, string> _erroresCampo = new();
 
@@ -207,8 +248,8 @@ public partial class DrawerGestionDocumento : ComponentBase
     /// <summary>
     /// Solo los tipos de documento sin vencimiento automático piden una
     /// fecha de vencimiento a mano: los automáticos la calculan a partir de la
-    /// vigencia en meses. La fecha propia de un Documento que vence antes se
-    /// ve y se corrige en su ficha.
+    /// vigencia en meses. La fecha propia de un Documento, si no es la
+    /// calculada, se ve y se corrige en su ficha.
     /// </summary>
     private bool RequiereVencimientoManual =>
         _editandoId is null
@@ -221,20 +262,38 @@ public partial class DrawerGestionDocumento : ComponentBase
         || !string.IsNullOrWhiteSpace(_glosarioSeSolicitaA)
         || !string.IsNullOrWhiteSpace(_glosarioObservaciones);
 
-    public async Task AbrirCrearAsync()
+    public Task AbrirCrearAsync() => AbrirCrearInternoAsync();
+
+    /// <summary>¿Se pintó el alta? No, si mientras se consultaba se pidió otra apertura o se cerró.</summary>
+    private async Task<bool> AbrirCrearInternoAsync()
     {
-        // Abrir de uno en uno termina cualquier serie anterior: AbrirSerieAsync la fija después.
-        _pasosPendientes = [];
+        var pedida = ++_aperturaPedida;
+        IReadOnlyList<TrabajadorSelectorDto> trabajadores;
+        IReadOnlyList<TipoDocumentoListaDto> tipos;
+        try
+        {
+            trabajadores = await Mediator.Send(new ObtenerTrabajadoresParaSelectorQuery(AlcanceSelectorTrabajadores.Cartera));
+            tipos = await Mediator.Send(new ObtenerTiposDocumentoQuery(AmbitoAplicacion: AmbitoAplicacion.Trabajador, ParaAltaNueva: true));
+        }
+        catch
+        {
+            DejarComoEstaba(pedida);
+            throw;
+        }
+
+        if (pedida != _aperturaPedida) return false;
 
         // Reabrir el drawer sin haber pasado por el cierre (lo hacen las
         // pantallas que lo abren directamente) no debe heredar el archivo de
-        // la sesión anterior: se descarta antes de reiniciar el formulario.
-        await DescartarArchivoSinAdoptarAsync();
+        // la sesión anterior. De aquí al final no hay esperas: el formulario
+        // cambia de dueño de una vez.
+        var sinAdoptar = SustituirFormulario();
 
+        // Abrir de uno en uno termina cualquier serie anterior: AbrirSerieAsync la fija después.
+        _pasosPendientes = [];
         _ambitoAplicacion = nameof(AmbitoAplicacion.Trabajador);
-        _trabajadoresDisponibles = await Mediator.Send(new ObtenerTrabajadoresParaSelectorQuery(AlcanceSelectorTrabajadores.Cartera));
-        _tiposDisponibles = await Mediator.Send(new ObtenerTiposDocumentoQuery(AmbitoAplicacion: AmbitoAplicacion.Trabajador, ParaAltaNueva: true));
-
+        _trabajadoresDisponibles = trabajadores;
+        _tiposDisponibles = tipos;
         _editandoId = null;
         _trabajadorId = string.Empty;
         _clienteId = string.Empty;
@@ -258,12 +317,12 @@ public partial class DrawerGestionDocumento : ComponentBase
         _glosarioObservaciones = null;
         _aliasSugerido = null;
         _trabajadorIdParaAliasSugerido = null;
-        _confirmarTipoSospechosoVisible = false;
         _erroresCampo = new Dictionary<string, string>();
         _mensajeErrorFormulario = null;
         _drawerVisible = true;
         FijarInstantaneaFormulario();
         StateHasChanged();
+        return await EliminarSinAdoptarAsync(sinAdoptar);
     }
 
     /// <summary>
@@ -275,9 +334,12 @@ public partial class DrawerGestionDocumento : ComponentBase
     /// estado interno se muta desde fuera. Sin esto el drawer no se abre: el
     /// campo cambia, pero nada le pide a ESTE componente que vuelva a pintar.
     /// </summary>
-    public async Task AbrirCrearParaFaltanteAsync(Guid trabajadorId, Guid tipoDocumentoId)
+    public Task AbrirCrearParaFaltanteAsync(Guid trabajadorId, Guid tipoDocumentoId) =>
+        AbrirCrearParaFaltanteInternoAsync(trabajadorId, tipoDocumentoId);
+
+    private async Task<bool> AbrirCrearParaFaltanteInternoAsync(Guid trabajadorId, Guid tipoDocumentoId)
     {
-        await AbrirCrearAsync();
+        if (!await AbrirCrearInternoAsync()) return false;
         if (_trabajadoresDisponibles.Any(t => t.Id == trabajadorId))
             _trabajadorId = trabajadorId.ToString();
         else
@@ -289,6 +351,7 @@ public partial class DrawerGestionDocumento : ComponentBase
         // La preselección la hace la pantalla que abre, no quien mira: no cuenta como cambio.
         FijarInstantaneaFormulario();
         StateHasChanged();
+        return true;
     }
 
     /// <summary>
@@ -298,7 +361,7 @@ public partial class DrawerGestionDocumento : ComponentBase
     /// </summary>
     public async Task AbrirCrearParaTrabajadorAsync(Guid trabajadorId)
     {
-        await AbrirCrearAsync();
+        if (!await AbrirCrearInternoAsync()) return;
         if (_trabajadoresDisponibles.Any(t => t.Id == trabajadorId))
             _trabajadorId = trabajadorId.ToString();
         else
@@ -315,8 +378,7 @@ public partial class DrawerGestionDocumento : ComponentBase
     /// </summary>
     public async Task AbrirCrearParaEmpresaAsync(Guid empresaId)
     {
-        await AbrirCrearAsync();
-        await CambiarAmbitoAsync(nameof(AmbitoAplicacion.Empresa));
+        if (!await AbrirCrearInternoAsync() || !await CambiarAmbitoAsync(nameof(AmbitoAplicacion.Empresa))) return;
         if (_empresasDisponibles.Any(e => e.Id == empresaId))
             _empresaId = empresaId.ToString();
         else
@@ -326,16 +388,19 @@ public partial class DrawerGestionDocumento : ComponentBase
         StateHasChanged();
     }
 
-    public async Task AbrirCrearParaFaltanteEmpresaAsync(Guid empresaId, Guid tipoDocumentoId)
+    public Task AbrirCrearParaFaltanteEmpresaAsync(Guid empresaId, Guid tipoDocumentoId) =>
+        AbrirCrearParaFaltanteEmpresaInternoAsync(empresaId, tipoDocumentoId);
+
+    private async Task<bool> AbrirCrearParaFaltanteEmpresaInternoAsync(Guid empresaId, Guid tipoDocumentoId)
     {
-        await AbrirCrearAsync();
-        await CambiarAmbitoAsync(nameof(AmbitoAplicacion.Empresa));
+        if (!await AbrirCrearInternoAsync() || !await CambiarAmbitoAsync(nameof(AmbitoAplicacion.Empresa))) return false;
         if (_empresasDisponibles.Any(e => e.Id == empresaId))
             _empresaId = empresaId.ToString();
         CambiarTipoDocumento(tipoDocumentoId.ToString());
         // La preselección la hace la pantalla que abre, no quien mira: no cuenta como cambio.
         FijarInstantaneaFormulario();
         StateHasChanged();
+        return true;
     }
 
     /// <summary>
@@ -345,8 +410,7 @@ public partial class DrawerGestionDocumento : ComponentBase
     /// </summary>
     public async Task AbrirCrearParaVehiculoAsync(Guid vehiculoId)
     {
-        await AbrirCrearAsync();
-        await CambiarAmbitoAsync(nameof(AmbitoAplicacion.Vehiculo));
+        if (!await AbrirCrearInternoAsync() || !await CambiarAmbitoAsync(nameof(AmbitoAplicacion.Vehiculo))) return;
         if (_vehiculosDisponibles.Any(v => v.Id == vehiculoId))
             _vehiculoId = vehiculoId.ToString();
         // La preselección la hace la pantalla que abre, no quien mira: no cuenta como cambio.
@@ -402,9 +466,20 @@ public partial class DrawerGestionDocumento : ComponentBase
             ? []
             : unicos.Skip(posicion + 1).Concat(unicos.Take(posicion)).ToList();
 
-        if (await AbrirPasoAsync(actual, alAvanzar: false))
+        if (await AbrirPasoAsync(actual, alAvanzar: false) == ResultadoApertura.Abierto)
             _pasosPendientes = resto;
         StateHasChanged();
+    }
+
+    private enum ResultadoApertura
+    {
+        Abierto,
+
+        /// <summary>No hay nada que abrir: quien recorre una serie prueba con el siguiente.</summary>
+        NoDisponible,
+
+        /// <summary>Se pidió otra apertura, o se cerró, mientras esta consultaba: no toca nada más.</summary>
+        Sustituida,
     }
 
     /// <summary>
@@ -413,7 +488,7 @@ public partial class DrawerGestionDocumento : ComponentBase
     /// del catálogo con alcance): quien pulsó esa fila ve el aviso, pero a quien llega desde el documento anterior no se
     /// le deja delante un formulario que no puede guardar y que le cortaría el resto de la serie.
     /// </summary>
-    private async Task<bool> AbrirPasoAsync(PasoSerieDocumento paso, bool alAvanzar)
+    private async Task<ResultadoApertura> AbrirPasoAsync(PasoSerieDocumento paso, bool alAvanzar)
     {
         if (paso.DocumentoId is { } documentoId)
             return await AbrirEditarInternoAsync(documentoId, 0);
@@ -421,31 +496,41 @@ public partial class DrawerGestionDocumento : ComponentBase
         var tipoDocumentoId = paso.TipoDocumentoId ?? Guid.Empty;
         if (paso.TrabajadorId is { } trabajadorId)
         {
-            await AbrirCrearParaFaltanteAsync(trabajadorId, tipoDocumentoId);
-            return !alAvanzar || _trabajadorId.Length > 0;
+            if (!await AbrirCrearParaFaltanteInternoAsync(trabajadorId, tipoDocumentoId)) return ResultadoApertura.Sustituida;
+            return !alAvanzar || _trabajadorId.Length > 0 ? ResultadoApertura.Abierto : ResultadoApertura.NoDisponible;
         }
 
         if (paso.EmpresaId is { } empresaId)
         {
-            await AbrirCrearParaFaltanteEmpresaAsync(empresaId, tipoDocumentoId);
-            return !alAvanzar || _empresaId.Length > 0;
+            if (!await AbrirCrearParaFaltanteEmpresaInternoAsync(empresaId, tipoDocumentoId)) return ResultadoApertura.Sustituida;
+            return !alAvanzar || _empresaId.Length > 0 ? ResultadoApertura.Abierto : ResultadoApertura.NoDisponible;
         }
 
-        return false;
+        return ResultadoApertura.NoDisponible;
     }
 
-    private async Task<bool> AbrirEditarInternoAsync(Guid id, int saltosAlVigente)
+    /// <param name="aperturaPedida">La de la llamada que saltó al vigente: es la misma apertura, no una nueva.</param>
+    private async Task<ResultadoApertura> AbrirEditarInternoAsync(Guid id, int saltosAlVigente, int? aperturaPedida = null)
     {
-        // Mismo motivo que en AbrirCrearAsync — y aquí importa más, porque a
-        // continuación _archivoUrl pasa a ser el archivo que el Documento ya
-        // tiene, que no se debe descartar nunca.
-        await DescartarArchivoSinAdoptarAsync();
+        var pedida = aperturaPedida ?? ++_aperturaPedida;
+        DocumentoDetalleDto? documento;
+        try
+        {
+            documento = await Mediator.Send(new ObtenerDocumentoPorIdQuery(id));
+        }
+        catch
+        {
+            DejarComoEstaba(pedida);
+            throw;
+        }
 
-        var documento = await Mediator.Send(new ObtenerDocumentoPorIdQuery(id));
+        if (pedida != _aperturaPedida) return ResultadoApertura.Sustituida;
+
         if (documento is null)
         {
+            DejarComoEstaba(pedida);
             ToastService.Mostrar("No encontramos este documento. Puede que ya se haya eliminado.", TonoToast.Error);
-            return false;
+            return ResultadoApertura.NoDisponible;
         }
 
         // Historial (D8 del diseño del documento efectivo): un enlace a un Id que otro documento sustituyó (porque se
@@ -454,14 +539,20 @@ public partial class DrawerGestionDocumento : ComponentBase
         if (documento.SustitutoId is { } vigenteId && saltosAlVigente < 5)
         {
             ToastService.Mostrar(TextosDrawerGestionDocumento.Texto("HistorialAbreVigente"), TonoToast.Info);
-            return await AbrirEditarInternoAsync(vigenteId, saltosAlVigente + 1);
+            return await AbrirEditarInternoAsync(vigenteId, saltosAlVigente + 1, pedida);
         }
 
         if (documento.SustitutoId is not null)
         {
+            DejarComoEstaba(pedida);
             ToastService.Mostrar(TextosDrawerGestionDocumento.Texto("HistorialNoEditable"), TonoToast.Error);
-            return false;
+            return ResultadoApertura.NoDisponible;
         }
+
+        // Mismo motivo que en AbrirCrearInternoAsync — y aquí importa más, porque a
+        // continuación _archivoUrl pasa a ser el archivo que el Documento ya
+        // tiene, que no se debe descartar nunca.
+        var sinAdoptar = SustituirFormulario();
 
         // Abrir de uno en uno termina cualquier serie anterior: AbrirSerieAsync la fija después.
         _pasosPendientes = [];
@@ -479,6 +570,7 @@ public partial class DrawerGestionDocumento : ComponentBase
         // Renovar sin tocar la vigencia no puede perder la confirmación de
         // «no caduca»: se precarga y viaja de vuelta en el comando.
         _noCaduca = documento.EstadoVigencia == EstadoVigenciaDocumento.NoCaduca;
+        _vencimientoAlAbrir = (_fechaVencimientoManual, _noCaduca);
         _archivoUrl = documento.ArchivoUrl;
         _archivoUrlDelDocumento = documento.ArchivoUrl;
         _archivoNoAdjuntado = false;
@@ -493,11 +585,13 @@ public partial class DrawerGestionDocumento : ComponentBase
         _drawerVisible = true;
         FijarInstantaneaFormulario();
         StateHasChanged();
-        return true;
+        return await EliminarSinAdoptarAsync(sinAdoptar) ? ResultadoApertura.Abierto : ResultadoApertura.Sustituida;
     }
 
-    private async Task CambiarAmbitoAsync(string valor)
+    /// <summary>¿Sigue siendo el mismo formulario y el mismo ámbito tras las consultas? Si no, no toca nada más.</summary>
+    private async Task<bool> CambiarAmbitoAsync(string valor)
     {
+        var apertura = _apertura;
         _ambitoAplicacion = valor;
         _trabajadorId = string.Empty;
         _clienteId = string.Empty;
@@ -518,8 +612,12 @@ public partial class DrawerGestionDocumento : ComponentBase
         else if (ambito == AmbitoAplicacion.Proyecto && _proyectosDisponibles.Count == 0)
             _proyectosDisponibles = await Mediator.Send(new ObtenerProyectosParaSelectorQuery());
 
-        _tiposDisponibles = await Mediator.Send(new ObtenerTiposDocumentoQuery(AmbitoAplicacion: ambito, ParaAltaNueva: true));
+        var tipos = await Mediator.Send(new ObtenerTiposDocumentoQuery(AmbitoAplicacion: ambito, ParaAltaNueva: true));
+        if (apertura != _apertura || _ambitoAplicacion != valor) return false;
+
+        _tiposDisponibles = tipos;
         CambiarTipoDocumento(string.Empty);
+        return true;
     }
 
     private void CambiarTipoDocumento(string valor)
@@ -566,17 +664,94 @@ public partial class DrawerGestionDocumento : ComponentBase
 
     private async Task CerrarDrawerAsync(bool visible)
     {
-        // Cerrar sin guardar abandona el archivo que se hubiera subido ya. Con un
-        // guardado en curso no: el comando puede estar adoptándolo en este momento, y
-        // borrarlo dejaría un Documento apuntando a un archivo que ya no existe (si el
-        // guardado falla, queda un huérfano, que es el mal menor).
-        if (!visible && !_guardando)
-            await DescartarArchivoSinAdoptarAsync();
+        // Cerrar sin guardar abandona el archivo que se hubiera subido ya, salvo el que se
+        // entregó a un comando (_archivosEntregados): ese lo resuelve quien espera la respuesta.
+        if (!visible)
+        {
+            // Una apertura que aún consulta no vuelve a pintar lo que se está cerrando.
+            _aperturaPedida++;
+            var sinAdoptar = CambiarDeApertura();
+            _drawerVisible = false;
+
+            // Mientras se borraba se abrió otro formulario: el aviso de cierre es ya cosa suya.
+            if (!await EliminarSinAdoptarAsync(sinAdoptar)) return;
+        }
 
         _drawerVisible = visible;
 
+        if (!visible && _avisarGuardadoAlCerrar)
+        {
+            _avisarGuardadoAlCerrar = false;
+            try
+            {
+                if (OnGuardado.HasDelegate)
+                    await OnGuardado.InvokeAsync();
+            }
+            catch (Exception ex)
+            {
+                RegistrarFalloAlRecargar(ex);
+            }
+        }
+
         if (!visible && OnCerrado.HasDelegate)
             await OnCerrado.InvokeAsync();
+    }
+
+    private void RegistrarFalloAlRecargar(Exception ex) =>
+        Logger.LogError("El documento se guardó, pero la pantalla no se pudo recargar. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
+
+    /// <summary>
+    /// El formulario deja de ser el que era: lo que siga en curso se desentiende. Devuelve los archivos que se quedan
+    /// sin Documento, para borrarlos con <see cref="EliminarSinAdoptarAsync"/> cuando el formulario ya haya cambiado.
+    /// </summary>
+    private IReadOnlyList<string> CambiarDeApertura()
+    {
+        if (_subiendoArchivo || (_aperturaGuardando is not null && _pasoDeLaSerie != _aperturaPedida))
+            _montarDeNuevo = true;
+
+        _apertura++;
+        _aperturaAtendida = _aperturaPedida;
+        _asignandoAliasSugerido = false;
+        _subiendoArchivo = false;
+        _detectandoCampos = false;
+        _confirmarTipoSospechosoVisible = false;
+        _confirmarVigenciaAnteriorVisible = false;
+        _procesandoConfirmacionVigencia = false;
+        return SoltarSinAdoptar();
+    }
+
+    private IReadOnlyList<string> SustituirFormulario()
+    {
+        var sinAdoptar = CambiarDeApertura();
+        if (_montarDeNuevo) _montaje++;
+        _montarDeNuevo = false;
+        return sinAdoptar;
+    }
+
+    /// <summary>La apertura pedida no abrió nada: el formulario que haya sigue siendo el último.</summary>
+    private void DejarComoEstaba(int pedida)
+    {
+        if (pedida == _aperturaPedida) _aperturaAtendida = pedida;
+    }
+
+    /// <summary>¿Sigue en pantalla esa apertura, sin otra en camino que la vaya a sustituir?</summary>
+    private bool SigueEnPantalla(int apertura) => apertura == _apertura && _aperturaAtendida == _aperturaPedida;
+
+    private IReadOnlyList<string> SoltarSinAdoptar()
+    {
+        var huerfanos = new[] { _unionSinConfirmar?.ArchivoUrl, _archivoUrlSubidoSinAdoptar }.OfType<string>().ToList();
+        _unionSinConfirmar = null;
+        _archivoUrlSubidoSinAdoptar = null;
+        return huerfanos;
+    }
+
+    /// <summary>¿Sigue en pantalla el mismo formulario después de borrar?</summary>
+    private async Task<bool> EliminarSinAdoptarAsync(IReadOnlyList<string> huerfanos)
+    {
+        var apertura = _apertura;
+        foreach (var huerfano in huerfanos)
+            await EliminarHuerfanoAsync(huerfano);
+        return apertura == _apertura;
     }
 
     /// <summary>
@@ -584,22 +759,17 @@ public partial class DrawerGestionDocumento : ComponentBase
     /// best-effort: si el borrado falla se registra la huella del archivo huérfano
     /// y el ID del Tenant propietario si figura en la clave.
     ///
-    /// Compensa el fallo y el abandono, no la caída del proceso entre la
-    /// escritura del blob y el commit: para eso hace falta staging durable
-    /// con TTL y un recolector — decisión de arquitectura pendiente, ver el
-    /// informe del Módulo 2.
+    /// Compensa el abandono, no la caída del proceso ni lo que se envió y se
+    /// rechazó: de esos archivos queda la fila que apuntó la subida
+    /// (<see cref="SubidaApuntada"/>).
     /// </summary>
-    private async Task DescartarArchivoSinAdoptarAsync()
-    {
-        var huerfanos = new[] { _unionSinConfirmar?.ArchivoUrl, _archivoUrlSubidoSinAdoptar }.OfType<string>().ToList();
-        _unionSinConfirmar = null;
-        _archivoUrlSubidoSinAdoptar = null;
-        foreach (var huerfano in huerfanos)
-            await EliminarHuerfanoAsync(huerfano);
-    }
+    private Task DescartarArchivoSinAdoptarAsync() => EliminarSinAdoptarAsync(SoltarSinAdoptar());
 
+    /// <summary>El único borrado del formulario: un archivo que ya viajó en un comando no se toca.</summary>
     private async Task EliminarHuerfanoAsync(string huerfano)
     {
+        if (_archivosEntregados.Contains(huerfano)) return;
+
         try
         {
             await AlmacenamientoArchivos.EliminarAsync(huerfano);
@@ -632,6 +802,7 @@ public partial class DrawerGestionDocumento : ComponentBase
             return;
 
         _asignandoAliasSugerido = true;
+        var apertura = _apertura;
         try
         {
             var resultado = await Mediator.Send(new AsignarAliasTrabajadorCommand(trabajadorId, _aliasSugerido));
@@ -642,11 +813,11 @@ public partial class DrawerGestionDocumento : ComponentBase
             }
 
             ToastService.Mostrar("Alias añadido al trabajador.", TonoToast.Exito);
-            _aliasSugerido = null;
+            if (apertura == _apertura) _aliasSugerido = null;
         }
         finally
         {
-            _asignandoAliasSugerido = false;
+            if (apertura == _apertura) _asignandoAliasSugerido = false;
         }
     }
 
@@ -663,9 +834,12 @@ public partial class DrawerGestionDocumento : ComponentBase
         // Con un guardado en curso el formulario está a punto de cerrarse o de cargar el siguiente
         // documento de la serie: un archivo elegido ahora acabaría adjunto al documento equivocado.
         // Con una unión sin confirmar, primero se decide esa.
-        if (_guardando || _unionSinConfirmar is not null) return;
-
-        if (e.FileCount == 0) return;
+        if (e.FileCount == 0 || _unionSinConfirmar is not null) return;
+        if (_guardando)
+        {
+            ToastService.Mostrar(TextosDrawerGestionDocumento.Texto("ArchivoEsperaGuardado"), TonoToast.Advertencia);
+            return;
+        }
 
         var bloqueadoAntes = _archivoNoAdjuntado;
 
@@ -700,7 +874,14 @@ public partial class DrawerGestionDocumento : ComponentBase
         }
 
         _subiendoArchivo = true;
+        var apertura = _apertura;
         StateHasChanged();
+
+        // Con otro formulario en pantalla, un aviso de este archivo parecería del suyo.
+        void Avisar(string mensaje, TonoToast tono)
+        {
+            if (apertura == _apertura) ToastService.Mostrar(mensaje, tono);
+        }
 
         ReservaMemoriaDocumentos? reserva = null;
         try
@@ -731,7 +912,7 @@ public partial class DrawerGestionDocumento : ComponentBase
             {
                 if (!ValidadorFirmaArchivo.EsDocumentoValido(contenido, nombreArchivo))
                 {
-                    ToastService.Mostrar(
+                    Avisar(
                         $"\"{nombreArchivo}\" no es realmente un PDF, JPG, PNG ni Word (.docx) — su contenido no coincide con la extensión.",
                         TonoToast.Error);
                     return;
@@ -755,6 +936,9 @@ public partial class DrawerGestionDocumento : ComponentBase
             // Desde aquí solo hace falta el PDF unificado: los originales se sueltan ya.
             contenidos.Clear();
 
+            // Se cerró, o se abrió para otro Documento, mientras se leía: no hay nada que guardar.
+            if (apertura != _apertura) return;
+
             if (avisoFirmas is null)
             {
                 // Elegir un segundo archivo sustituye la clave del primero: si no
@@ -763,6 +947,7 @@ public partial class DrawerGestionDocumento : ComponentBase
                 await DescartarArchivoSinAdoptarAsync();
                 // La clave anterior ya no existe: si el almacén falla ahora, el formulario no
                 // puede seguir apuntando a ella.
+                if (apertura != _apertura) return;
                 _archivoUrl = _archivoUrlDelDocumento;
             }
 
@@ -777,21 +962,22 @@ public partial class DrawerGestionDocumento : ComponentBase
             reserva = null;
 
             using var flujoPdf = new MemoryStream(pdfUnificado);
-            var archivoUrl = await AlmacenamientoArchivos.GuardarAsync(flujoPdf, "documento.pdf");
+            var archivoUrl = await SubidaApuntada.GuardarSubidaAsync(AlmacenamientoArchivos, Mediator, flujoPdf, "documento.pdf");
+
+            // El formulario se cerró mientras se subía (la X, o salir confirmando el aviso de cambios sin
+            // guardar), y puede estar abierto de nuevo para otro Documento: nadie va a adoptar este archivo.
+            if (apertura != _apertura || !_drawerVisible)
+            {
+                await EliminarHuerfanoAsync(archivoUrl);
+                return;
+            }
+
             var elegidos = archivos.Select(archivo => new ArchivoAdjuntoVista(archivo.Name, archivo.Size)).ToList();
             // Lo que estuviera adjunto sigue en su sitio, y la detección de campos espera también a que se confirme.
             if (avisoFirmas is not null)
                 _unionSinConfirmar = new UnionSinConfirmar(archivoUrl, elegidos, avisoFirmas, bloqueadoAntes);
             else
                 AdjuntarArchivoSubido(archivoUrl, elegidos);
-
-            // El formulario se cerró mientras se subía (la X, o salir confirmando el aviso de
-            // cambios sin guardar): nadie va a adoptar este archivo.
-            if (!_drawerVisible)
-            {
-                await DescartarArchivoSinAdoptarAsync();
-                return;
-            }
 
             if (avisoFirmas is null && DetectaCamposAlAdjuntar)
             {
@@ -812,7 +998,7 @@ public partial class DrawerGestionDocumento : ComponentBase
                 }
 
                 // Mientras esperaba hueco se pudo cerrar el formulario: ya no hay campos que sugerir.
-                if (!_drawerVisible)
+                if (apertura != _apertura || !_drawerVisible)
                     return;
 
                 await DetectarCamposAsync(pdfUnificado);
@@ -823,23 +1009,28 @@ public partial class DrawerGestionDocumento : ComponentBase
             // Sin hueco para leer o para guardar: el archivo no se adjunta (el bloqueo de
             // _archivoNoAdjuntado sigue) y se avisa con el mismo mensaje que la Subida múltiple.
             var textos = Servicios.GetRequiredService<IStringLocalizer<TextosSubidaMasiva>>();
-            ToastService.Mostrar(textos["ErrorSinEspacio"], TonoToast.Error);
+            Avisar(textos["ErrorSinEspacio"], TonoToast.Error);
+        }
+        catch (SubidaNoApuntadaException ex)
+        {
+            // Quien no puede escribir, o no puede ahora, recibe el motivo: reintentar no lo arregla.
+            Avisar(ex.Message, TonoToast.Error);
         }
         catch (ConversionWordPdfOcupadaException)
         {
             // Transitorio y esperado: el aviso dice qué hacer, no es un fallo del archivo.
             var textos = Servicios.GetRequiredService<IStringLocalizer<TextosSubidaMasiva>>();
-            ToastService.Mostrar(textos["ErrorConversionOcupada"], TonoToast.Advertencia);
+            Avisar(textos["ErrorConversionOcupada"], TonoToast.Advertencia);
         }
         catch (Exception ex)
         {
             Logger.LogError("Fallo al procesar el archivo subido en Documentos {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
-            ToastService.Mostrar("No pudimos procesar el archivo. Intenta nuevamente.", TonoToast.Error);
+            Avisar("No pudimos procesar el archivo. Intenta nuevamente.", TonoToast.Error);
         }
         finally
         {
             reserva?.Dispose();
-            _subiendoArchivo = false;
+            if (apertura == _apertura) _subiendoArchivo = false;
         }
     }
 
@@ -872,16 +1063,17 @@ public partial class DrawerGestionDocumento : ComponentBase
         AdjuntarArchivoSubido(union.ArchivoUrl, union.Archivos);
 
         _subiendoArchivo = true;
+        var apertura = _apertura;
         try
         {
             if (sustituido is not null)
                 await EliminarHuerfanoAsync(sustituido);
-            if (!DetectaCamposAlAdjuntar || !_drawerVisible) return;
+            if (!DetectaCamposAlAdjuntar || apertura != _apertura || !_drawerVisible) return;
 
             using var esperaCorta = new CancellationTokenSource(EsperaMaximaReservaDeteccion);
             using var lectura = await LecturaAlmacenadaParaAnalisis.LeerAsync(AlmacenamientoArchivos,
                 Servicios.GetRequiredService<IPresupuestoMemoriaDocumentos>(), union.ArchivoUrl, esperaCorta.Token);
-            if (_drawerVisible)
+            if (apertura == _apertura && _drawerVisible)
                 await DetectarCamposAsync(lectura.Contenido);
         }
         catch (Exception ex)
@@ -890,7 +1082,7 @@ public partial class DrawerGestionDocumento : ComponentBase
         }
         finally
         {
-            _subiendoArchivo = false;
+            if (apertura == _apertura) _subiendoArchivo = false;
         }
     }
 
@@ -920,6 +1112,7 @@ public partial class DrawerGestionDocumento : ComponentBase
     private async Task DetectarCamposAsync(byte[] contenidoPdf)
     {
         _detectandoCampos = true;
+        var apertura = _apertura;
         StateHasChanged();
 
         try
@@ -927,7 +1120,8 @@ public partial class DrawerGestionDocumento : ComponentBase
             var resultado = await Mediator.Send(
                 new DetectarCamposDocumentoQuery(contenidoPdf, "documento.pdf", AmbitoAplicacion.Trabajador));
 
-            if (resultado.EsFallido)
+            // Lo detectado en un archivo no rellena el formulario de otro Documento.
+            if (resultado.EsFallido || apertura != _apertura)
                 return;
 
             var deteccion = resultado.Valor;
@@ -974,7 +1168,7 @@ public partial class DrawerGestionDocumento : ComponentBase
         }
         finally
         {
-            _detectandoCampos = false;
+            if (apertura == _apertura) _detectandoCampos = false;
         }
     }
 
@@ -1010,14 +1204,18 @@ public partial class DrawerGestionDocumento : ComponentBase
     private async Task ConfirmarGuardarConVigenciaAnteriorAsync()
     {
         _procesandoConfirmacionVigencia = true;
+        var apertura = _apertura;
         try
         {
             await GuardarInternoAsync();
         }
         finally
         {
-            _procesandoConfirmacionVigencia = false;
-            _confirmarVigenciaAnteriorVisible = false;
+            if (apertura == _apertura)
+            {
+                _procesandoConfirmacionVigencia = false;
+                _confirmarVigenciaAnteriorVisible = false;
+            }
         }
     }
 
@@ -1030,14 +1228,42 @@ public partial class DrawerGestionDocumento : ComponentBase
     /// </summary>
     private async Task SeguirConElSiguienteAsync(IReadOnlyList<PasoSerieDocumento> pendientes)
     {
+        // Cambia si alguien cierra el formulario o pide abrir otro: la serie acaba ahí y no toca nada más.
+        var pedida = _aperturaPedida;
+        var apertura = _apertura;
+        _avisarGuardadoAlCerrar = false;
+
+        // Si lo que se pidió no llega a abrirse, lo ya guardado no puede quedar en pantalla para guardarlo otra vez.
+        void DejarLaSerie()
+        {
+            if (apertura != _apertura) return;
+            _pasosPendientes = [];
+            _drawerVisible = false;
+        }
+
         try
         {
             if (OnGuardado.HasDelegate)
                 await OnGuardado.InvokeAsync();
+            if (pedida != _aperturaPedida)
+            {
+                DejarLaSerie();
+                return;
+            }
 
             for (var i = 0; i < pendientes.Count; i++)
             {
-                if (!await AbrirPasoAsync(pendientes[i], alAvanzar: true)) continue;
+                // La que pide este paso: la fija AbrirPasoAsync antes de su primera espera (un paso sin nada que abrir no pide ninguna).
+                pedida = _aperturaPedida + 1;
+                _pasoDeLaSerie = pedida;
+                var resultado = await AbrirPasoAsync(pendientes[i], alAvanzar: true);
+                if (resultado == ResultadoApertura.Sustituida || _aperturaPedida > pedida)
+                {
+                    DejarLaSerie();
+                    return;
+                }
+
+                if (resultado == ResultadoApertura.NoDisponible) continue;
 
                 _pasosPendientes = pendientes.Skip(i + 1).ToList();
                 return;
@@ -1050,9 +1276,19 @@ public partial class DrawerGestionDocumento : ComponentBase
         catch (Exception ex)
         {
             Logger.LogError("El documento se guardó, pero no se pudo abrir el siguiente de la serie. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
+            if (pedida != _aperturaPedida)
+            {
+                DejarLaSerie();
+                return;
+            }
+
             _pasosPendientes = [];
             _drawerVisible = false;
             ToastService.Mostrar(TextosDrawerGestionDocumento.Texto("SiguienteNoDisponible"), TonoToast.Error);
+        }
+        finally
+        {
+            _pasoDeLaSerie = null;
         }
     }
 
@@ -1087,10 +1323,11 @@ public partial class DrawerGestionDocumento : ComponentBase
     {
         // Un archivo anterior que sí se subió (y que el fallo no llegó a sustituir) tampoco se
         // va a adoptar ya: si no se borra aquí, guardar lo dejaría huérfano.
-        await DescartarArchivoSinAdoptarAsync();
+        var sinAdoptar = SoltarSinAdoptar();
         _archivoUrl = _archivoUrlDelDocumento;
         _archivosElegidos = [];
         QuitarBloqueoArchivoNoAdjuntado();
+        await EliminarSinAdoptarAsync(sinAdoptar);
     }
 
     /// <summary>
@@ -1142,9 +1379,18 @@ public partial class DrawerGestionDocumento : ComponentBase
         if (BloquearGuardadoSiArchivoNoAdjuntado()) return;
         if (BloquearGuardadoSiVencimientoNoValido()) return;
 
-        _guardando = true;
+        // Con un guardado lento se puede cerrar el formulario y abrirlo para otro Documento: lo que
+        // responde el comando es de esta apertura y no toca lo que haya después en pantalla. Con otra
+        // apertura pedida que aún consulta se dice dentro y fuera: si llega, lo de dentro se pierde; si no, es lo que queda.
+        var apertura = _apertura;
+        _aperturaGuardando = apertura;
         _mensajeErrorFormulario = null;
         _erroresCampo = new Dictionary<string, string>();
+
+        var seguir = _seguirTrasGuardar;
+        var creando = _editandoId is null;
+        var archivoNuevo = _archivoUrlSubidoSinAdoptar;
+        var confirmado = false;
 
         try
         {
@@ -1198,6 +1444,7 @@ public partial class DrawerGestionDocumento : ComponentBase
                     return;
                 }
 
+                MarcarEntregado(archivoNuevo);
                 var resultado = await Mediator.Send(new CrearDocumentoCommand(
                     TrabajadorId: ambito == AmbitoAplicacion.Trabajador ? idPropietario : null,
                     ClienteId: ambito == AmbitoAplicacion.Cliente ? idPropietario : null,
@@ -1214,35 +1461,51 @@ public partial class DrawerGestionDocumento : ComponentBase
             }
             else
             {
+                MarcarEntregado(archivoNuevo);
                 var resultado = await Mediator.Send(
                     new RenovarDocumentoCommand(_editandoId.Value, fechaEmision, fechaVencimientoManual, _archivoUrl, comentarios, _versionEditando,
-                        NoCaduca: noCaduca));
+                        NoCaduca: noCaduca, VencimientoSinTocar: _vencimientoAlAbrir == (_fechaVencimientoManual, _noCaduca)));
                 mensajeError = resultado.EsFallido ? resultado.Error.Mensaje : null;
             }
 
             if (mensajeError is not null)
             {
-                _mensajeErrorFormulario = mensajeError;
+                if (apertura == _apertura) _mensajeErrorFormulario = mensajeError;
+                if (!SigueEnPantalla(apertura)) AvisarGuardadoAnteriorFallido(mensajeError);
                 return;
             }
 
             // El comando confirmó: el archivo ya tiene Documento propietario y
             // deja de ser candidato a descarte.
-            var conArchivoNuevo = _archivoUrlSubidoSinAdoptar is not null;
-            _archivoUrlSubidoSinAdoptar = null;
+            confirmado = true;
+            var conArchivoNuevo = archivoNuevo is not null;
+            if (apertura == _apertura)
+                _archivoUrlSubidoSinAdoptar = null;
 
             // Sin archivo nuevo se corrigio el mismo registro: no se dice "renovado".
             ToastService.Mostrar(
-                _editandoId is null ? "Documento creado correctamente."
+                creando ? "Documento creado correctamente."
                 : conArchivoNuevo ? "Documento renovado correctamente."
                 : TextosDrawerGestionDocumento.Texto("ToastDocumentoActualizado"),
                 TonoToast.Exito);
 
-            var pendientes = _seguirTrasGuardar ? _pasosPendientes : [];
+            if (apertura != _apertura)
+            {
+                // Recargar la pantalla con otro formulario a medias podría llevárselo por delante.
+                if (_drawerVisible)
+                    _avisarGuardadoAlCerrar = true;
+                else if (OnGuardado.HasDelegate)
+                    await OnGuardado.InvokeAsync();
+                return;
+            }
+
+            // Con otra apertura pedida no se sigue la serie: el siguiente la adelantaría.
+            var pendientes = seguir && SigueEnPantalla(apertura) ? _pasosPendientes : [];
             if (pendientes.Count == 0)
             {
                 _pasosPendientes = [];
                 _drawerVisible = false;
+                _avisarGuardadoAlCerrar = false;
                 if (OnGuardado.HasDelegate)
                     await OnGuardado.InvokeAsync();
                 return;
@@ -1253,19 +1516,48 @@ public partial class DrawerGestionDocumento : ComponentBase
             FijarInstantaneaFormulario();
             await SeguirConElSiguienteAsync(pendientes);
         }
+        catch (Exception ex) when (confirmado)
+        {
+            // El Documento está guardado y ya se dijo: lo que falló es recargar la pantalla.
+            RegistrarFalloAlRecargar(ex);
+        }
         catch (ValidationException ex)
         {
+            var mensaje = ex.Errors.FirstOrDefault()?.ErrorMessage ?? ex.Message;
+            if (!SigueEnPantalla(apertura)) AvisarGuardadoAnteriorFallido(mensaje);
+            if (apertura != _apertura) return;
+
+            // Los campos de este formulario no pintan su error: sin esto, el rechazo no se vería.
+            _mensajeErrorFormulario = mensaje;
+
             _erroresCampo = ex.Errors
                 .GroupBy(e => e.PropertyName)
                 .ToDictionary(g => g.Key, g => g.First().ErrorMessage);
         }
-        catch (Exception)
+        catch (Exception ex)
         {
-            _mensajeErrorFormulario = "No pudimos guardar los cambios. Intenta nuevamente en unos segundos.";
+            Logger.LogError("Fallo al guardar un Documento {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
+            const string mensaje = "No pudimos guardar los cambios. Intenta nuevamente en unos segundos.";
+            if (apertura == _apertura) _mensajeErrorFormulario = mensaje;
+            if (!SigueEnPantalla(apertura)) AvisarGuardadoAnteriorFallido(mensaje);
         }
         finally
         {
-            _guardando = false;
+            if (_aperturaGuardando == apertura) _aperturaGuardando = null;
         }
     }
+
+    private void MarcarEntregado(string? archivo)
+    {
+        if (archivo is not null) _archivosEntregados.Add(archivo);
+    }
+
+    /// <summary>
+    /// Falló un guardado cuyo formulario ya se cerró o se está sustituyendo: se dice fuera de él y se aclara de cuál
+    /// habla, porque puede haber otro en pantalla.
+    /// </summary>
+    private void AvisarGuardadoAnteriorFallido(string mensaje) =>
+        ToastService.Mostrar(
+            string.Format(System.Globalization.CultureInfo.CurrentCulture, TextosDrawerGestionDocumento.Texto("GuardadoAnteriorFallido"), mensaje),
+            TonoToast.Error);
 }

@@ -15,10 +15,12 @@
     EnviarReclamacionAClientesAsync: el DbContext de la petición Blazor
     Server es scoped y no admite uso concurrente.
 *@
+@using CaeManager.Application.Documentos
 @using CaeManager.Application.Reclamaciones
 @using CaeManager.Application.Reclamaciones.Commands.EnviarReclamacion
 @using CaeManager.Application.Reclamaciones.Commands.EnviarReclamacionEmpresa
 @using CaeManager.Application.Reclamaciones.Commands.EnviarReclamacionEmpresaEmpleadora
+@using CaeManager.Application.Reclamaciones.Queries.ObtenerLoteReclamacion
 @using CaeManager.Application.Reclamaciones.Queries.ObtenerLoteReclamacionPorFiltro
 @using CaeManager.Domain.Common
 @using CaeManager.Domain.Documentos
@@ -154,16 +156,22 @@
                             <tbody>
                                 @foreach (var documento in lote.Documentos)
                                 {
+                                    var aviso = AvisoDeOtroVencimiento(documento);
+                                    var idAviso = aviso is null ? null : $"otro-vencimiento-{documento.DocumentoId:N}";
                                     <tr @key="documento.DocumentoId">
                                         <td>
-                                            <input type="checkbox" aria-label="@($"Incluir {documento.TipoDocumentoNombre}" + (muestraTrabajador && documento.TrabajadorNombre is not null ? $" de {documento.TrabajadorNombre}" : "") + $", vencimiento {documento.FechaVencimiento:dd/MM/yyyy}, en la reclamación")" checked="@seleccionados.Contains(documento.DocumentoId)"
+                                            <input type="checkbox" aria-label="@($"Incluir {documento.Rotulo}" + (muestraTrabajador && documento.TrabajadorNombre is not null ? $" de {documento.TrabajadorNombre}" : "") + $", vencimiento {documento.FechaVencimiento:dd/MM/yyyy}, en la reclamación")" aria-describedby="@idAviso" checked="@seleccionados.Contains(documento.DocumentoId)"
                                                    @onchange="e => AlternarSeleccion(Clave(lote), documento.DocumentoId, (bool)e.Value!)" />
                                         </td>
                                         <td class="lote-reclamacion-documento">
-                                            @documento.TipoDocumentoNombre
+                                            @documento.Rotulo
                                             @if (muestraTrabajador && documento.TrabajadorNombre is not null)
                                             {
                                                 <span class="lote-reclamacion-titular">@documento.TrabajadorNombre</span>
+                                            }
+                                            @if (aviso is not null)
+                                            {
+                                                <span id="@idAviso" class="lote-reclamacion-titular lote-reclamacion-elegido">@aviso</span>
                                             }
                                         </td>
                                         <td>@documento.FechaVencimiento.ToString("dd/MM/yyyy")</td>
@@ -285,6 +293,8 @@
 
     /// <summary>Preseed al abrir desde un ítem concreto de la cola (p. ej. "Reclamar" sobre un Faltante ya sabe su Trabajador) — ver SelectorLoteDocumental.</summary>
     [Parameter] public AmbitoAplicacion? AmbitoInicial { get; set; }
+    /// <summary>El Centro desde el que se abre (Centro 360): acota los lotes y sus plazos a él. <c>null</c>, todos los visibles.</summary>
+    [Parameter] public Guid? CentroId { get; set; }
     [Parameter] public Guid? EntidadIdInicial { get; set; }
 
     /// <summary>
@@ -303,6 +313,12 @@
     /// Null conserva el selector de lote habitual; vacío no reclama ningún Documento.
     /// </summary>
     [Parameter] public IReadOnlyList<Guid>? DocumentoIdsIniciales { get; set; }
+
+    /// <summary>
+    /// Los vencimientos desde los que se reclama cada Documento de <see cref="DocumentoIdsIniciales"/>. Un Documento puede vencer un día
+    /// distinto en cada Centro y el lote lo reclama una sola vez, por el más próximo: si no es ninguno de estos, la fila lo dice.
+    /// </summary>
+    [Parameter] public ILookup<Guid, DateOnly>? VencimientosElegidos { get; set; }
 
     /// <summary>
     /// Obligatorio con <see cref="DocumentoIdsIniciales"/> (sin él, abrir con documentos lanza <see cref="InvalidOperationException"/>):
@@ -382,6 +398,13 @@
         }
     }
 
+    /// <summary>Dice desde qué vencimiento se reclama, si la fila va a pedir otro; null si coincide o si no se abrió desde un vencimiento.</summary>
+    private string? AvisoDeOtroVencimiento(DocumentoReclamableDto documento) =>
+        DocumentoIdsIniciales is not null && VencimientosElegidos?[documento.DocumentoId].ToList() is { Count: > 0 } elegidos
+            && !elegidos.Contains(documento.FechaVencimiento)
+            ? TextosMiTrabajo.Formato("ReclamacionOtroVencimiento", elegidos.Min().ToString("dd/MM/yyyy"))
+            : null;
+
     private async Task ResolverDocumentosInicialesAsync()
     {
         var apertura = _apertura;
@@ -402,7 +425,8 @@
                     // Cliente por titular y quedan fuera.
                     var titular = TitularIdInicial!.Value;
                     var entidad = ambito == AmbitoAplicacion.Empresa ? titular : (Guid?)null;
-                    var autorizados = await Mediator.Send(new ObtenerLoteReclamacionPorFiltroQuery(new(ambito, [], entidad), PorEmpresaEmpleadora: true));
+                    var autorizados = await Mediator.Send(new ObtenerLoteReclamacionPorFiltroQuery(
+                        new(ambito, [], entidad), PorEmpresaEmpleadora: true) { CentroId = CentroId });
                     if (apertura != _apertura) return;
                     ajenos.AddRange(autorizados.Where(l => l.TitularId != titular && l.Ambito == AmbitoAplicacion.Trabajador)
                         .SelectMany(l => l.Documentos.Select(d => d.DocumentoId)));
@@ -453,7 +477,8 @@
         try
         {
             // «Gestionar»: lo de un Trabajador de Empresa se reclama a su Empresa, por Delegación (decisión de Chris, 2026-10-18).
-            var lotes = await Mediator.Send(new ObtenerLoteReclamacionPorFiltroQuery(filtro, IncluirPendientesSinFecha, PorEmpresaEmpleadora: true));
+            var lotes = await Mediator.Send(new ObtenerLoteReclamacionPorFiltroQuery(
+                filtro, IncluirPendientesSinFecha, PorEmpresaEmpleadora: true) { CentroId = CentroId });
             if (apertura != _apertura) return;
 
             _lotes = lotes;
@@ -535,6 +560,13 @@
 
         if (marcado) marcados.Add(contactoId);
         else marcados.Remove(contactoId);
+        OlvidarErrorDelTope(ExtraDe(titularId));
+    }
+
+    /// <summary>Sin un correo a medio añadir, el único error de «Otro destinatario» es el del tope, que se mide otra vez al enviar.</summary>
+    private static void OlvidarErrorDelTope(ExtraDeTitular extra)
+    {
+        if (string.IsNullOrWhiteSpace(extra.BorradorPara)) extra.ErrorPara = null;
     }
 
     /// <summary>
@@ -546,7 +578,8 @@
         IReadOnlyList<Guid> DocumentoIds, IReadOnlyList<PendienteSinFecha> Pendientes,
         IReadOnlyList<Guid> ContactoIds, IReadOnlyList<string> Destinatarios,
         IReadOnlyList<string> CorreosAdicionales, IReadOnlyList<string> CorreosEnCopia,
-        DestinoEmpresaEmpleadoraDto? EmpresaEmpleadora = null)
+        DestinoEmpresaEmpleadoraDto? EmpresaEmpleadora, Guid? CentroId, IReadOnlyList<Guid>? CentrosParaPlazos,
+        IReadOnlyList<PlazoReclamado> Plazos)
     {
         public int TotalDocumentos => DocumentoIds.Count + Pendientes.Count;
 
@@ -688,8 +721,11 @@
         return DestinatariosExtraDeReclamacion.CabeEnElRegistro(para, copia);
     }
 
-    private static void QuitarExtra(ExtraDeTitular extra, bool enCopia, string correo) =>
+    private static void QuitarExtra(ExtraDeTitular extra, bool enCopia, string correo)
+    {
         (enCopia ? extra.Copia : extra.Para).Remove(correo);
+        OlvidarErrorDelTope(extra);
+    }
 
     private EnvioPendiente? _envioPendiente;
 
@@ -767,17 +803,15 @@
             return;
         }
 
-        // Marcar más contactos de la agenda tras añadir los manuales puede pasar el tope del registro: se dice aquí, no tras la confirmación.
-        if (extra.Para.Count + extra.Copia.Count > 0 && !CabeEnElRegistro(lote, extra, null, null))
-        {
-            extra.ErrorPara = TextosMiTrabajo.Texto("ReclamacionExtraNoCabe");
-            return;
-        }
+        // Los contactos marcados pueden pasar el tope del registro por sí solos o con los añadidos: se dice aquí, no tras la confirmación.
+        extra.ErrorPara = CabeEnElRegistro(lote, extra, null, null) ? null : TextosMiTrabajo.Texto("ReclamacionExtraNoCabe");
+        if (extra.ErrorPara is not null) return;
 
         // La vista previa dice a qué Delegación sale, no solo a qué Empresa (los contactos ya van con nombre y correo).
         _envioPendiente = new EnvioPendiente(
             lote.TitularId, TituloDeLote(lote), lote.Ambito, documentoIds, pendientes, contactoIds, destinatarios,
-            [.. extra.Para], [.. extra.Copia], lote.EmpresaEmpleadora);
+            [.. extra.Para], [.. extra.Copia], lote.EmpresaEmpleadora, CentroId, lote.CentrosParaPlazos,
+            lote.PlazosDe(documentoIds));
     }
 
     /// <summary>
@@ -856,23 +890,22 @@
         }
     }
 
-    // Un comando por ámbito del titular (ver
-    // ObtenerLoteReclamacionPorFiltroQuery): con Trabajador el titular
-    // es el Cliente resuelto vía Centro; con Empresa es la Empresa
-    // contraparte dueña de sus propios documentos. Sin CentroId en los
-    // dos casos: el selector no acota por Centro.
+    // Centro 360 usa la misma agenda en la revisión y el envío. Las selecciones de varios Centros solo acotan los plazos.
     private Task<Result<EnvioReclamacionResultado>> EnviarAsync(EnvioPendiente envio) =>
         envio.EmpresaEmpleadora is { } destino
             ? Mediator.Send(new EnviarReclamacionEmpresaEmpleadoraCommand(
                 envio.TitularId, destino.DelegacionEmpresaId, envio.DocumentoIds, ContactoIdsSeleccionados: envio.ContactoIds,
-                Pendientes: envio.Pendientes, CorreosAdicionales: envio.CorreosAdicionales, CorreosEnCopia: envio.CorreosEnCopia))
+                Pendientes: envio.Pendientes, CorreosAdicionales: envio.CorreosAdicionales, CorreosEnCopia: envio.CorreosEnCopia)
+                { CentrosParaPlazos = envio.CentrosParaPlazos, PlazosConfirmados = envio.Plazos })
             : envio.Ambito == AmbitoAplicacion.Empresa
             ? Mediator.Send(new EnviarReclamacionEmpresaCommand(
                 envio.TitularId, envio.DocumentoIds, ContactoIdsSeleccionados: envio.ContactoIds, Pendientes: envio.Pendientes,
-                CorreosAdicionales: envio.CorreosAdicionales, CorreosEnCopia: envio.CorreosEnCopia))
+                CorreosAdicionales: envio.CorreosAdicionales, CorreosEnCopia: envio.CorreosEnCopia)
+                { CentrosParaPlazos = envio.CentrosParaPlazos, PlazosConfirmados = envio.Plazos })
             : Mediator.Send(new EnviarReclamacionCommand(
-                envio.TitularId, envio.DocumentoIds, CentroId: null, ContactoIdsSeleccionados: envio.ContactoIds, Pendientes: envio.Pendientes,
-                CorreosAdicionales: envio.CorreosAdicionales, CorreosEnCopia: envio.CorreosEnCopia));
+                envio.TitularId, envio.DocumentoIds, CentroId: envio.CentroId, ContactoIdsSeleccionados: envio.ContactoIds, Pendientes: envio.Pendientes,
+                CorreosAdicionales: envio.CorreosAdicionales, CorreosEnCopia: envio.CorreosEnCopia)
+                { CentrosParaPlazos = envio.CentrosParaPlazos, PlazosConfirmados = envio.Plazos });
 
     /// <summary>
     /// Quita del cajón lo ya entregado y avisa al llamador. En la apertura del envío sale su tarjeta entera y, si era la última, el
@@ -913,13 +946,18 @@
         if (sinCambios) _revisionInicialPorTitular[clave] = ValoresRevision(clave);
     }
 
-    /// <summary>El lote sin los documentos que ya se entregaron a ese mismo destino, o null si no le queda ninguno.</summary>
+    /// <summary>
+    /// El lote sin los documentos que ya se entregaron a ese mismo destino, o null si no le queda ninguno. Una renovación
+    /// que ahora vence antes de lo que decía el correo se sigue ofreciendo: quien lo recibió no sabe que corre más prisa.
+    /// </summary>
     private LoteReclamacionAgrupadoDto? SinLoEntregado(LoteReclamacionAgrupadoDto lote)
     {
         var entregados = _entregados.Where(e => e.Clave == Clave(lote)).ToList();
         if (entregados.Count == 0) return lote;
 
-        var documentos = lote.Documentos.Where(d => !entregados.Any(e => e.DocumentoIds.Contains(d.DocumentoId))).ToList();
+        var documentos = lote.Documentos
+            .Where(d => !entregados.SelectMany(e => e.Plazos).Any(p => p.DocumentoId == d.DocumentoId && p.Fecha <= d.FechaVencimiento))
+            .ToList();
         var pendientes = lote.PendientesSinFecha?.Where(p => !entregados.Any(e => e.Pendientes.Contains(p.ComoPedido()))).ToList();
         return documentos.Count == 0 && pendientes is not { Count: > 0 }
             ? null

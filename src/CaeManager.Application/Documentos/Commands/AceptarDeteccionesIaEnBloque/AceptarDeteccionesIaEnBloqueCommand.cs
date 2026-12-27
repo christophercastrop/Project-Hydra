@@ -29,7 +29,8 @@ namespace CaeManager.Application.Documentos.Commands.AceptarDeteccionesIaEnBloqu
 /// uno en uno (si además tiene alerta, falla antes por la alerta, con su código: el rechazo es el mismo).
 /// </summary>
 [AreaDelEncargo("Documentos")]
-public record AceptarDeteccionesIaEnBloqueCommand(IReadOnlyList<Guid> RevisionIds) : ICommand<ResultadoAceptacionEnBloque>;
+public record AceptarDeteccionesIaEnBloqueCommand(
+    IReadOnlyList<Guid> RevisionIds, IReadOnlyDictionary<Guid, VersionLecturaIa>? VersionesMostradas = null) : ICommand<ResultadoAceptacionEnBloque>;
 
 public record ResultadoAceptacionRevisionIa(Guid RevisionId, bool Aceptada, string? CodigoError, string? Mensaje);
 
@@ -66,7 +67,9 @@ public class AceptarDeteccionesIaEnBloqueCommandHandler(
             try
             {
                 var resultado = await mediator.Send(
-                    new AplicarDeteccionIaDocumentoCommand(id, SoloSiLaVigenciaLaFijaElTipo: true, SoloSinAlertaDeterminista: true),
+                    new AplicarDeteccionIaDocumentoCommand(
+                        id, SoloSiLaVigenciaLaFijaElTipo: true, SoloSinAlertaDeterminista: true,
+                        VersionMostrada: request.VersionesMostradas?.GetValueOrDefault(id)),
                     cancellationToken);
                 if (resultado.EsExitoso)
                 {

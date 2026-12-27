@@ -23,7 +23,7 @@ public class MinimizacionCorreoIaTests
         if (servicio == "critica")
             await new AnthropicSegundaOpinionCriticaIa(http, opciones, NullLogger<AnthropicSegundaOpinionCriticaIa>.Instance).EvaluarAsync(correo, default);
         else if (servicio == "relevancia")
-            await new AnthropicDeteccionRelevanciaCaeService(http, opciones, NullLogger<AnthropicDeteccionRelevanciaCaeService>.Instance).DetectarAsync(correo);
+            await new AnthropicDeteccionRelevanciaCaeService(http, opciones, NullLogger<AnthropicDeteccionRelevanciaCaeService>.Instance).DetectarAsync([new(string.Empty, correo)]);
         else
             await new AnthropicDeteccionIntencionCaeService(http, opciones, NullLogger<AnthropicDeteccionIntencionCaeService>.Instance).DetectarAsync(correo);
 
@@ -48,7 +48,7 @@ public class MinimizacionCorreoIaTests
         var opciones = Options.Create(new AnthropicOptions { ApiKey = "prueba" });
 
         var resultado = await new AnthropicDeteccionRelevanciaCaeService(http, opciones, NullLogger<AnthropicDeteccionRelevanciaCaeService>.Instance)
-            .DetectarAsync("Alta del trabajador con DNI 12345678\nZ, teléfono 612 345 678");
+            .DetectarAsync([new(string.Empty, "Alta del trabajador con DNI 12345678\nZ, teléfono 612 345 678")]);
 
         resultado.EsExitoso.Should().BeTrue();
         resultado.Valor.Resumen.Should().Be("Piden el alta de 12345678\nZ; llamar al 612 345 678");

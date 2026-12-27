@@ -8,7 +8,6 @@ using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Domain.Common;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
-using System.Runtime.CompilerServices;
 
 namespace CaeManager.Application.Inbound.AccesoFisico.Informes;
 
@@ -45,6 +44,23 @@ public sealed record ResumenPermanenciaDto(
     /// de nadie (decisión del módulo del 2026-11-23), así que ahí es nulo. Nulo también sin ningún día con salida.
     /// </summary>
     public TimeSpan? MediaPorJornada { get; init; }
+
+    /// <summary>
+    /// Solo en la fila de un Trabajador cuyo nombre lleva también otra fila: sus Empresas contratistas y sus Centros en el
+    /// informe, para saber de quién son las horas sin exponer su Id (minimización). Si eso tampoco los distingue, también las
+    /// últimas cifras de su documento.
+    /// </summary>
+    public ProcedenciaPermanenciaDto? Procedencia { get; init; }
+}
+
+/// <summary>De dónde salen los ingresos de un Trabajador. Un nombre nulo es el de una Empresa contratista o un Centro no visible.</summary>
+public sealed record ProcedenciaPermanenciaDto(IReadOnlyList<string?> EmpresasContratistas, IReadOnlyList<string?> Centros)
+{
+    /// <summary>
+    /// Las tres últimas cifras del documento de identidad, solo si otra fila coincide en nombre, Empresas contratistas y Centros
+    /// tal como se leen (decisión de Chris del 2026-12-26): dos Empresas contratistas que no se pueden nombrar cuentan como iguales. Nulo en las demás y si la credencial no guarda un documento del que sacarlas.
+    /// </summary>
+    public string? UltimasCifrasDocumento { get; init; }
 }
 
 /// <summary>
@@ -142,7 +158,7 @@ public class ObtenerInformePermanenciaQueryHandler(
         var sinSalida = 0;
         var permanencia = TimeSpan.Zero;
 
-        await foreach (var ingreso in LeerPorLotesAsync(universo, cancellationToken))
+        await foreach (var ingreso in ObtenerBitacoraIngresosQueryHandler.LeerPorLotesAsync(universo, cancellationToken))
         {
             var trabajador = (ingreso.TenantOrigenId, ingreso.TrabajadorOrigenId);
             DateOnly? dia = null;
@@ -165,7 +181,7 @@ public class ObtenerInformePermanenciaQueryHandler(
             {
                 if (!grupos.TryGetValue(clave, out var grupo))
                     grupos.Add(clave, grupo = new Grupo(id));
-                grupo.Agregar(ingreso.EntradaUtc, nombre, ingreso.CentroId, trabajador, dia, duracion);
+                grupo.Agregar(ingreso, nombre, dia, duracion);
             }
         }
 
@@ -175,67 +191,42 @@ public class ObtenerInformePermanenciaQueryHandler(
             await grupo.ResolverEmpateAsync(universo, clave.Tenant, clave.Trabajador, cancellationToken);
 
         return new InformePermanenciaDto(desde, hasta, laborables,
-            Resumir(trabajadores.Values, laborables), Resumir(empresasContratistas.Values, laborables),
+            await ResumirTrabajadoresAsync(trabajadores.Values, laborables, cancellationToken), Resumir(empresasContratistas.Values, laborables),
             Resumir(porCentro.Values, laborables))
         {
             Totales = new(trabajadores.Count, empresasContratistas.Count, porCentro.Count, conSalida, sinSalida, permanencia),
         };
     }
 
-    // Con reintentos EF puede almacenar el resultado de cada consulta, incluso al enumerar de forma asíncrona.
-    // El cursor sigue el orden de la bitácora y distingue entradas del mismo instante sin usar desplazamientos.
-    private static async IAsyncEnumerable<IngresoBitacoraDto> LeerPorLotesAsync(
-        IQueryable<IngresoBitacoraDto> universo, [EnumeratorCancellation] CancellationToken cancellationToken)
-    {
-        const int tamano = 512;
-        var restantes = universo;
-        while (true)
-        {
-            var lote = restantes.OrderByDescending(i => i.EntradaUtc).ThenByDescending(i => i.EntradaId).Take(tamano);
-            var leidos = 0;
-            IngresoBitacoraDto? ultimo = null;
-            await foreach (var ingreso in lote.AsAsyncEnumerable().WithCancellation(cancellationToken))
-            {
-                ultimo = ingreso;
-                leidos++;
-                yield return ingreso;
-            }
-
-            if (leidos < tamano || ultimo is null)
-                yield break;
-
-            var fecha = ultimo.EntradaUtc;
-            var id = ultimo.EntradaId;
-            restantes = universo.Where(i => i.EntradaUtc <= fecha
-                && (i.EntradaUtc < fecha || (i.EntradaUtc == fecha && i.EntradaId.CompareTo(id) < 0)));
-        }
-    }
-
     private sealed class Grupo(Guid? id)
     {
         private readonly HashSet<DateOnly> dias = [];
-        private readonly HashSet<Guid> centrosVisitados = [];
+        private readonly Dictionary<Guid, string?> centrosVisitados = [];
+        private readonly Dictionary<Guid, string?> empresasContratistas = [];
         private readonly HashSet<(Guid Tenant, Guid Trabajador)> trabajadores = [];
         private DateTime? ultimaEntrada;
         private string? nombre;
         private bool empateDeNombres;
+        private Guid credencialId;
         private TimeSpan permanencia;
         private int conSalida;
         private int sinSalida;
 
-        public void Agregar(DateTime entrada, string? nombreActual, Guid centro, (Guid, Guid) trabajador,
-            DateOnly? dia, TimeSpan duracion)
+        public void Agregar(IngresoBitacoraDto ingreso, string? nombreActual, DateOnly? dia, TimeSpan duracion)
         {
+            var entrada = ingreso.EntradaUtc;
             if (ultimaEntrada is null || entrada > ultimaEntrada)
             {
                 ultimaEntrada = entrada;
                 nombre = nombreActual;
+                credencialId = ingreso.CredencialId;
                 empateDeNombres = false;
             }
             else if (entrada == ultimaEntrada && nombre != nombreActual)
                 empateDeNombres = true;
-            centrosVisitados.Add(centro);
-            trabajadores.Add(trabajador);
+            centrosVisitados[ingreso.CentroId] = ingreso.Centro;
+            empresasContratistas[ingreso.EmpresaContratistaId] = ingreso.EmpresaContratista;
+            trabajadores.Add((ingreso.TenantOrigenId, ingreso.TrabajadorOrigenId));
             if (dia is { } fecha)
             {
                 dias.Add(fecha);
@@ -254,6 +245,16 @@ public class ObtenerInformePermanenciaQueryHandler(
                         && i.TrabajadorOrigenId == trabajador)
                     .Select(i => i.Trabajador).FirstAsync(cancellationToken);
         }
+
+        public string? Nombre => nombre;
+
+        /// <summary>La credencial de su último ingreso en el informe.</summary>
+        public Guid CredencialId => credencialId;
+
+        public ProcedenciaPermanenciaDto Procedencia => new(Nombres(empresasContratistas), Nombres(centrosVisitados));
+
+        private static List<string?> Nombres(Dictionary<Guid, string?> porId) =>
+            porId.Values.OrderBy(n => n ?? string.Empty, StringComparer.InvariantCultureIgnoreCase).ToList();
 
         public ResumenPermanenciaDto Resumen(int laborables) =>
             new(id, nombre, dias.Count, CalcularFrecuencia(dias.Count, laborables), permanencia, conSalida, sinSalida)
@@ -286,12 +287,57 @@ public class ObtenerInformePermanenciaQueryHandler(
     internal static decimal? CalcularFrecuencia(int diasConPresencia, int diasLaborables) =>
         diasLaborables > 0 ? (decimal)diasConPresencia / diasLaborables : null;
 
-    // Orden total: dos filas que empatan en todo son indistinguibles (el Trabajador no lleva Id), así que su orden no se nota.
+    // Dos Trabajadores con el mismo nombre no se distinguen por él: sus filas dicen además de dónde salen sus ingresos.
+    // Si coincide también la procedencia, y solo entonces, se leen sus documentos para decir las últimas cifras.
+    private async Task<List<ResumenPermanenciaDto>> ResumirTrabajadoresAsync(
+        IReadOnlyCollection<Grupo> grupos, int laborables, CancellationToken cancellationToken)
+    {
+        var repetidos = grupos.Where(g => g.Nombre is not null)
+            .GroupBy(g => g.Nombre!.Trim(), StringComparer.InvariantCultureIgnoreCase)
+            .Where(g => g.Count() > 1).SelectMany(g => g).ToDictionary(g => g, g => g.Procedencia);
+        var indistinguibles = repetidos.GroupBy(par => ClaveVisible(par.Key.Nombre!, par.Value), StringComparer.InvariantCultureIgnoreCase)
+            .Where(g => g.Count() > 1).SelectMany(g => g.Select(par => par.Key)).ToHashSet();
+        var cifras = new Dictionary<Guid, string?>();
+        if (indistinguibles.Count > 0)
+        {
+            var credenciales = indistinguibles.Select(g => g.CredencialId).Distinct().ToArray();
+            cifras = (await bitacora.DocumentosDeCredencial(credenciales).ToListAsync(cancellationToken))
+                .ToDictionary(d => d.CredencialId, d => UltimasCifras(d.DocumentoIdentidad));
+        }
+
+        return Ordenar(grupos.Select(g => g.Resumen(laborables) with
+        {
+            Procedencia = !repetidos.TryGetValue(g, out var procedencia) ? null
+                : indistinguibles.Contains(g)
+                    ? procedencia with { UltimasCifrasDocumento = cifras.GetValueOrDefault(g.CredencialId) }
+                    : procedencia,
+        }));
+    }
+
+    // Lo que se lee en la fila: dos Empresas contratistas o dos Centros con el mismo nombre no distinguen a nadie.
+    private static string ClaveVisible(string nombre, ProcedenciaPermanenciaDto procedencia) =>
+        string.Join('\n', [nombre.Trim(), "·", .. procedencia.EmpresasContratistas.Distinct(), "·", .. procedencia.Centros.Distinct()]);
+
+    /// <summary>Las tres últimas cifras, sin letras ni signos; nulo si el documento no tiene más de tres: saldría entero.</summary>
+    internal static string? UltimasCifras(string? documento)
+    {
+        var cifras = string.Concat((documento ?? string.Empty).Where(char.IsAsciiDigit));
+        return cifras.Length > 3 ? cifras[^3..] : null;
+    }
+
     private static List<ResumenPermanenciaDto> Resumir(IEnumerable<Grupo> grupos, int laborables) =>
-        grupos.Select(grupo => grupo.Resumen(laborables))
+        Ordenar(grupos.Select(grupo => grupo.Resumen(laborables)));
+
+    // Dos filas que empatan en todo solo se distinguen por la procedencia, si la llevan (el Trabajador no lleva Id): desempata ella.
+    private static List<ResumenPermanenciaDto> Ordenar(IEnumerable<ResumenPermanenciaDto> resumenes) =>
+        resumenes
             .OrderBy(r => r.Nombre ?? string.Empty, StringComparer.InvariantCultureIgnoreCase).ThenBy(r => r.Id)
             .ThenByDescending(r => r.Dias).ThenByDescending(r => r.Permanencia)
             .ThenByDescending(r => r.Ingresos).ThenByDescending(r => r.IngresosSinSalida)
             .ThenByDescending(r => r.CentrosVisitados).ThenByDescending(r => r.Trabajadores)
+            .ThenBy(r => Desempate(r.Procedencia), StringComparer.Ordinal)
             .ToList();
+
+    private static string Desempate(ProcedenciaPermanenciaDto? procedencia) =>
+        procedencia is null ? string.Empty : string.Join('\n', [.. procedencia.EmpresasContratistas, .. procedencia.Centros, procedencia.UltimasCifrasDocumento]);
 }

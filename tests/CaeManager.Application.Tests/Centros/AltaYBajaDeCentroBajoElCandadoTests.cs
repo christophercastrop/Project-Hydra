@@ -1,3 +1,4 @@
+using CaeManager.Application.Centros;
 using CaeManager.Application.Centros.Commands.CrearCentro;
 using CaeManager.Application.Centros.Commands.EliminarCentro;
 using CaeManager.Application.Centros.Commands.EliminarCentros;
@@ -82,8 +83,8 @@ public class AltaYBajaDeCentroBajoElCandadoTests
 
     private Task<Result<Guid>> CrearAsync(
         IAlcanceDatosService alcance, IInvalidadorAlcance invalidador, LimitesDePrueba.CandadoEnMemoria candado) =>
-        new CrearCentroCommandHandler(_centros, _empresas, new TiposDocumentoQueryContextFalso(),
-                new TipoDocumentoCentroRepositorioFalso(), alcance, _unidad,
+        new CrearCentroCommandHandler(_centros, _empresas,
+                new RequisitosMinimosDeCentro(new TiposDocumentoQueryContextFalso(), new TipoDocumentoCentroRepositorioFalso()), alcance, _unidad,
                 LimitesDePrueba.Sobre(_empresas, new(), candado: candado), invalidador)
             .Handle(new CrearCentroCommand(_cliente.Id, _contratista.Id, "Planta de Calatayud", null, null, null, null), default);
 

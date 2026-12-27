@@ -31,7 +31,7 @@ public record SubcontrataDetalleDto(
 /// Ambos ejes salen de Relaciones Empresariales vigentes con contrapartes activas. <c>ClienteIds</c>
 /// contiene los Clientes empresariales visibles y <c>EmpresaIds</c> las Empresas propias dentro del ámbito
 /// de gestión o, para el Usuario de Cliente, del ámbito de lectura. El formulario envía por separado
-/// las contrapartes que mostró marcadas para delimitar las bajas por ausencia de <c>EditarSubcontrataCommand</c>.
+/// las contrapartes que mostró marcadas para delimitar las altas y las bajas por ausencia de <c>EditarSubcontrataCommand</c>.
 ///
 /// <para>
 /// <b>Nota interna: el corte es de aquí, no de la página.</b> La subcontrata la lee también el rol Cliente (usuario

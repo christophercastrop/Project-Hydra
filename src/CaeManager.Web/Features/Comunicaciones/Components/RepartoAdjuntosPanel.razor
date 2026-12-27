@@ -365,6 +365,13 @@ else if (_errorCarga is not null)
         }
     }
 
+    /// <summary>La página asignó un adjunto por su cuenta y no pudo releer el hilo: el reparto se vuelve a leer y conserva lo escrito.</summary>
+    public async Task ReleerAsync()
+    {
+        await CargarAsync(ConversacionId);
+        StateHasChanged();
+    }
+
     private async Task ReintentarCargaAsync()
     {
         if (_ocupado) return;
@@ -542,12 +549,16 @@ else if (_errorCarga is not null)
             ? vence
             : null;
 
+    // Esta nota responde a una asignación que no se hizo: se anuncia como cualquier otro motivo del servidor.
+    private static string? RolDeNota(FilaReparto f) => f.Edicion.FaltaElegirDocumento(f.Adjunto) ? "alert" : null;
+
     private string? NotaDeFila(FilaReparto f)
     {
         if (!f.Pendiente || f.Situacion == SituacionAdjunto.Listo) return null;
         if (!f.TieneDestino) return VegaPideElegir(f) ? null : Textos["FaltaDestino"].Value;
         if (!f.NombresConocidos) return (_selectorFallo ? Textos["NombresSinCargar"] : Textos["NombresNoIdentificados"]).Value;
         if (f.Adjunto.TipoDocumentoId is null) return Textos["FaltaTipo"].Value;
+        if (f.Edicion.FaltaElegirDocumento(f.Adjunto)) return Textos["FaltaElegirDocumento"].Value;
         return f.Edicion.FechasContradictorias ? Textos["FechaNoValida"].Value : Textos["FaltaFecha"].Value;
     }
 
@@ -643,7 +654,7 @@ else if (_errorCarga is not null)
             <div class="adjb-m">
                 @if (NotaDeFila(f) is { } nota)
                 {
-                    <span class="m-d adjb-nota-fila">@nota</span>
+                    <span class="m-d adjb-nota-fila" role="@RolDeNota(f)">@nota</span>
                 }
                 @* El menú puede seguir abierto de antes de una recarga fallida: sus acciones también esperan a releer. *@
                 <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Deshabilitado="@Bloqueado" OnClick="() => AbrirUnoAUno(f.Adjunto.Id)">@Textos["Elegir"]</Boton>
@@ -663,7 +674,7 @@ else if (_errorCarga is not null)
         }
         @if (f.Pendiente && !f.Edicion.MenuAbierto && NotaDeFila(f) is { } notaFila)
         {
-            <div class="adjb-m"><span class="m-d adjb-nota-fila">@notaFila</span></div>
+            <div class="adjb-m"><span class="m-d adjb-nota-fila" role="@RolDeNota(f)">@notaFila</span></div>
         }
         @VegaNota(f)
         @MotivoYAviso(f)
@@ -866,7 +877,7 @@ else if (_errorCarga is not null)
                 <div class="adjb-2">@Campos(f)</div>
                 @if (NotaDeFila(f) is { } nota)
                 {
-                    <span class="m-d adjb-nota-fila">@nota</span>
+                    <span class="m-d adjb-nota-fila" role="@RolDeNota(f)">@nota</span>
                 }
             }
             else
@@ -1270,6 +1281,13 @@ else if (_errorCarga is not null)
                     else
                     {
                         _filaSinAsignar = true;
+                        if (r.FaltaElegirDocumento && filas.FirstOrDefault(f => f.Adjunto.Id == r.AdjuntoId) is { } enviada)
+                        {
+                            // El motivo lo dice la nota de la fila mientras siga valiendo, cambien o no las fechas.
+                            edicion.AnotarFaltaElegir(enviada.Adjunto);
+                            edicion.Aviso = null;
+                            continue;
+                        }
                         // Si la persona cambió las fechas mientras tanto, el motivo es de las anteriores: no se pinta.
                         if (!revisiones.TryGetValue(r.AdjuntoId, out var revision) || revision == edicion.Revision)
                             edicion.Aviso = r.Detalle ?? Textos["NoAsignado"].Value;

@@ -368,6 +368,23 @@ public class AcreditacionDocumentoPlataforma : EntidadBase, IAccionAuditoriaProp
     }
 
     /// <summary>
+    /// El acceso ha pasado a otra Plataforma CAE: lo subido, validado, rechazado o marcado como no pedido ocurrió en la
+    /// anterior. Vuelve a Pendiente de subir, sin vigencia. El historial de rechazos se conserva, y la auditoría guarda
+    /// el estado anterior.
+    /// </summary>
+    public void ReiniciarPorCambioDePlataforma()
+    {
+        // La acción propia, solo en las que de verdad dicen algo de la plataforma anterior.
+        if (Estado != EstadoAcreditacion.PendienteDeSubir || !Vigencia.EstaSinConfirmar)
+            _accionAuditoria = RegistroAuditoria.AccionPlataformaCambiada;
+        Estado = EstadoAcreditacion.PendienteDeSubir;
+        UltimoCambioEstadoAManoId = null;
+        AnotarVigencia(VigenciaEnPlataforma.SinConfirmar);
+        // Como al renovar: quien escriba con la versión anterior recibe conflicto.
+        RenovarVersion();
+    }
+
+    /// <summary>
     /// Invariante del plan: renovar el Documento reinicia todas sus
     /// acreditaciones a Pendiente de subir — la versión anterior del
     /// documento ya no es la que hay que validar en ningún portal. También

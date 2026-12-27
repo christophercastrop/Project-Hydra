@@ -263,6 +263,14 @@ public static class ErroresCargaMasiva
         "Las empresas que tienes asignadas han cambiado mientras se confirmaba la carga y parte de lo que el archivo escribe ha quedado fuera de tu ámbito: no se ha escrito nada. Vuelve a cargar el archivo.");
 
     /// <summary>
+    /// Con «Reemplazar», lo que hay al confirmar ya no es lo que anunció el análisis: un registro dado por nuevo ya existe, uno
+    /// dado por existente ya no está, o se cerraría una Relación Empresarial que entonces no estaba. No se escribe nada.
+    /// </summary>
+    public static readonly Error DatosCambiadosDesdeElAnalisis = Error.Crear(
+        "Importacion.DatosCambiadosDesdeElAnalisis",
+        "Los datos han cambiado desde que se analizó el archivo y «Reemplazar» ya no haría lo que se mostró: no se ha escrito nada. Vuelve a analizar el archivo y revisa el resultado antes de confirmar.");
+
+    /// <summary>
     /// Una Empresa de un Centro nuevo del archivo, titular o no, se dio de baja mientras la carga esperaba el candado de su
     /// guardado. No se escribe nada.
     /// </summary>

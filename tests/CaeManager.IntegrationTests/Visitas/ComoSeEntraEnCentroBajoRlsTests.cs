@@ -464,7 +464,8 @@ public class ComoSeEntraEnCentroBajoRlsTests : IAsyncLifetime
             switch (request)
             {
                 case ObtenerCanalesGestionDeCentroQuery canales:
-                    return (TResponse)(object)await new ObtenerCanalesGestionDeCentroQueryHandler(runtime, runtime, alcance)
+                    return (TResponse)(object)await new ObtenerCanalesGestionDeCentroQueryHandler(runtime, runtime, alcance,
+                        new CaeManager.Application.Documentos.Acreditacion.AcreditacionesDelCanalService(runtime, new CaeManager.Infrastructure.Persistence.Repositories.AcreditacionDocumentoPlataformaRepository(runtime)))
                         .Handle(canales, cancellationToken);
                 case ObtenerVisitasAnterioresDeCentroQuery anteriores:
                     var visitas = await new ObtenerVisitasAnterioresDeCentroQueryHandler(runtime, runtime, alcance, runtime, runtime,

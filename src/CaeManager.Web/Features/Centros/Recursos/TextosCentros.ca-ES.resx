@@ -665,8 +665,14 @@
   <data name="ErrorCargarCentro360" xml:space="preserve"><value>No hem pogut carregar aquest centre</value></data>
   <data name="ReintentarCentroDescripcion360" xml:space="preserve"><value>Torna-ho a provar d’aquí a uns segons.</value></data>
   <data name="ReintentarCentro360" xml:space="preserve"><value>Tornar-ho a provar</value></data>
+  <data name="BloqueosNoLeidosCentro" xml:space="preserve"><value>No hem pogut comprovar quins treballadors tenen bloquejat l'accés. Pot haver-n'hi encara que aquí no es vegin.</value></data>
+  <data name="DocumentacionCompletaCentro" xml:space="preserve"><value>Documentació completa</value></data>
+  <data name="SinCoincidenciasBloqueosSinComprobar" xml:space="preserve"><value>No es pot filtrar per accés bloquejat fins a comprovar quins treballadors el tenen.</value></data>
+  <data name="OcultoSinComprobarBloqueo" xml:space="preserve"><value>{0} treballador amb la documentació completa no es mostra aquí</value></data>
+  <data name="OcultosSinComprobarBloqueos" xml:space="preserve"><value>{0} treballadors amb la documentació completa no es mostren aquí</value></data>
   <data name="EditarCentro360" xml:space="preserve"><value>Editar centre</value></data>
   <data name="ReclamarDocumentacionCentro360" xml:space="preserve"><value>Reclamar documentació ({0})</value></data>
+  <data name="ReclamarDocumentacionCentro360SinRecuento" xml:space="preserve"><value>Reclamar documentació</value></data>
   <data name="GenerarInformeCentro360" xml:space="preserve"><value>Generar informe del centre</value></data>
   <data name="DarBajaCentro360" xml:space="preserve"><value>Donar de baixa</value></data>
   <data name="LimpiarFiltrosCentro360" xml:space="preserve"><value>Netejar filtres</value></data>
@@ -1044,6 +1050,27 @@
   <data name="ErrorAccesoSinSegundoFactor360" xml:space="preserve"><value>No s'ha desat l'accés. Activa l'autenticació en dos passos i torna a desar-lo.</value></data>
   <data name="BloqueantesDeEmpresaEncabezado" xml:space="preserve">
     <value>Documents d'Empresa que bloquegen l'accés</value>
+  </data>
+  <data name="MotivoPlataformaPregunta" xml:space="preserve">
+    <value>Per què canvia la plataforma?</value>
+  </data>
+  <data name="MotivoPlataformaCorreccion" xml:space="preserve">
+    <value>Estava mal posada: corregeixo la plataforma</value>
+  </data>
+  <data name="MotivoPlataformaCambio" xml:space="preserve">
+    <value>El Centre ha canviat de plataforma</value>
+  </data>
+  <data name="MotivoPlataformaSeConserva" xml:space="preserve">
+    <value>El que consta als documents d’aquest accés es conserva.</value>
+  </data>
+  <data name="MotivoPlataformaNingunaVuelve" xml:space="preserve">
+    <value>Cap document d’aquest accés no ha de tornar a «Pendent de pujar».</value>
+  </data>
+  <data name="MotivoPlataformaUnaVuelve" xml:space="preserve">
+    <value>1 document d’aquest accés tornarà a «Pendent de pujar».</value>
+  </data>
+  <data name="MotivoPlataformaVuelven" xml:space="preserve">
+    <value>{0} documents d’aquest accés tornaran a «Pendent de pujar».</value>
   </data>
   <data name="AccesoPrincipalSinConfirmar" xml:space="preserve"><value>No sabem si s’ha canviat l’accés principal. Revisa quin apareix marcat abans de repetir-ho.</value></data>
 </root>

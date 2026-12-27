@@ -1,4 +1,5 @@
 using CaeManager.Application.Common;
+using CaeManager.Application.Documentos;
 using CaeManager.Application.Documentos.ValidacionOficial;
 using CaeManager.Application.Documentos.Verificacion;
 using CaeManager.Application.DocumentosIa;
@@ -347,12 +348,21 @@ public class ProcesadorAnalisisDocumentoHostedService(
             procesadosEnEsteTick++;
             seguimiento.AlEmpezarIntento(trabajo.Id);
 
+            // La verificación y la firma confirman sus propios cambios en un contexto aparte: el del reclamo conserva
+            // los testigos de ese intento y guarda solo su desenlace y el aviso. La detección no guarda: deja sus
+            // propuestas en el contexto del reclamo, y se confirman en el mismo guardado que cierra el trabajo o no
+            // se confirman (ver IDeteccionTrabajadoresService). Por eso ese cierre va dentro del try: si falla, se
+            // retiran las propuestas y el intento se registra como fallido.
+            var guardaConElCierre = trabajo.Tipo == TipoAnalisisDocumento.DeteccionTrabajadores;
+            using var alReclamar = guardaConElCierre
+                ? (ambito.ServiceProvider.GetRequiredService<IUnitOfWork>() as IRestauracionCambiosDeComando)?.CapturarRestauracion()
+                : null;
+            bool? cerrado = null;
+
             try
             {
-                // El análisis confirma sus propios cambios. El contexto del reclamo conserva
-                // los testigos de ese intento y guarda solo su desenlace y el aviso.
-                using var analisis = ambitoFactory.CreateScope();
-                var motivoDescarte = await EjecutarAnalisisAsync(analisis.ServiceProvider, trabajo, stoppingToken);
+                using var aparte = guardaConElCierre ? null : ambitoFactory.CreateScope();
+                var motivoDescarte = await EjecutarAnalisisAsync((aparte ?? ambito).ServiceProvider, trabajo, stoppingToken);
                 if (motivoDescarte is not null)
                 {
                     // No se hizo (p. ej. el Tenant propietario no tiene
@@ -373,9 +383,17 @@ public class ProcesadorAnalisisDocumentoHostedService(
                 {
                     trabajo.MarcarCompletado();
                 }
+
+                if (guardaConElCierre)
+                {
+                    await AvisarSiCorrespondeAsync(ambito.ServiceProvider, trabajo, stoppingToken);
+                    cerrado = await CerrarIntentoAsync(ambito.ServiceProvider, trabajo, tenantId, stoppingToken);
+                }
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
+                alReclamar?.Restaurar();
+
                 // Apagado normal de la aplicación: se devuelve a "Pendiente"
                 // de inmediato en vez de dejarlo en "Procesando" quince
                 // minutos hasta que RecuperarEstancadosAsync lo note en el
@@ -389,6 +407,8 @@ public class ProcesadorAnalisisDocumentoHostedService(
             }
             catch (Exception ex)
             {
+                alReclamar?.Restaurar();
+
                 // Mismo criterio de "mejor esfuerzo" que tenía la cola en
                 // memoria: el análisis puede fallar sin que eso invalide el
                 // documento ya subido. Lo que cambia es que ahora reintenta
@@ -401,13 +421,16 @@ public class ProcesadorAnalisisDocumentoHostedService(
                 seguimiento.RegistrarFallo(trabajo, ex);
             }
 
-            await AvisarSiCorrespondeAsync(ambito.ServiceProvider, trabajo, stoppingToken);
-            var cerrado = await CerrarIntentoAsync(ambito.ServiceProvider, trabajo, tenantId, stoppingToken);
+            if (cerrado is null)
+            {
+                await AvisarSiCorrespondeAsync(ambito.ServiceProvider, trabajo, stoppingToken);
+                cerrado = await CerrarIntentoAsync(ambito.ServiceProvider, trabajo, tenantId, stoppingToken);
+            }
 
             // "Documentos procesados/hora" del plan (Horizonte 2.3): un
             // documento cuenta aquí, no al subirlo — es el momento en que el
             // análisis IA terminó de verdad, con éxito, y quedó guardado.
-            if (cerrado && trabajo.Estado == EstadoTrabajoAnalisisDocumento.Completado)
+            if (cerrado.Value && trabajo.Estado == EstadoTrabajoAnalisisDocumento.Completado)
                 Observabilidad.DocumentosProcesados.Add(1, new KeyValuePair<string, object?>("Tipo", trabajo.Tipo.ToString()));
         }
 
@@ -525,10 +548,10 @@ public class ProcesadorAnalisisDocumentoHostedService(
     /// un fallo transitorio que el propio sondeo va a reintentar en
     /// segundos, no algo que el usuario tenga que atender ya.
     /// </summary>
-    private static Task AvisarSiCorrespondeAsync(
+    private async Task AvisarSiCorrespondeAsync(
         IServiceProvider servicios, TrabajoAnalisisDocumento trabajo, CancellationToken cancellationToken)
     {
-        if (trabajo.UsuarioSolicitanteId is not { } usuarioId) return Task.CompletedTask;
+        if (trabajo.UsuarioSolicitanteId is not { } usuarioId) return;
 
         var aviso = trabajo.Estado switch
         {
@@ -537,12 +560,33 @@ public class ProcesadorAnalisisDocumentoHostedService(
             _ => default((string Titulo, string Mensaje, string UrlAccion, string TextoAccion)?),
         };
 
-        if (aviso is not { } valores) return Task.CompletedTask;
+        if (aviso is not { } valores) return;
+
+        // La pantalla con las propuestas y donde se puede volver a pedir. Si no se sabe la Empresa, queda el enlace general.
+        if (trabajo.Tipo == TipoAnalisisDocumento.DeteccionTrabajadores
+            && await EmpresaDelDocumentoAsync(servicios, trabajo, cancellationToken) is { } empresaId)
+            valores = valores with { UrlAccion = $"/empresas/{empresaId}/deteccion-trabajadores", TextoAccion = "Ver detección" };
 
         servicios.GetRequiredService<INotificacionUsuarioRepository>()
             .Agregar(new NotificacionUsuario(usuarioId, valores.Titulo, valores.Mensaje, valores.UrlAccion, valores.TextoAccion));
+    }
 
-        return Task.CompletedTask;
+    /// <summary>Solo decide el enlace del aviso: un fallo aquí no puede impedir que se guarde el desenlace del análisis.</summary>
+    private async Task<Guid?> EmpresaDelDocumentoAsync(
+        IServiceProvider servicios, TrabajoAnalisisDocumento trabajo, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await servicios.GetRequiredService<IDocumentosQueryContext>().Documentos
+                .Where(d => d.Id == trabajo.DocumentoId).Select(d => d.EmpresaId).FirstOrDefaultAsync(cancellationToken);
+        }
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            logger.LogWarning(
+                "No se pudo leer la Empresa del documento {DocumentoId}: el aviso del trabajo {TrabajoId} lleva el enlace general. {Diagnostico}",
+                trabajo.DocumentoId, trabajo.Id, DiagnosticoExcepcion.Describir(ex));
+            return null;
+        }
     }
 
     // Con tres tipos, los ternarios originales ya no escalaban.
@@ -554,7 +598,7 @@ public class ProcesadorAnalisisDocumentoHostedService(
             "/documentos/revision-ia", "Ver revisión"),
         TipoAnalisisDocumento.DeteccionTrabajadores => (
             "Detección de personal terminada",
-            "Ya se ha analizado el documento que subiste en busca de altas y bajas de personal.",
+            "Ya se ha analizado el listado en busca de altas y bajas de personal.",
             "/trabajadores", "Ver trabajadores"),
         _ => (
             "Validación de documento oficial terminada",

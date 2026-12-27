@@ -60,4 +60,10 @@
   <data name="ArchivosCombinados" xml:space="preserve">
     <value>Aquests {0} fitxers s'han combinat en un sol PDF.</value>
   </data>
+  <data name="ArchivoEsperaGuardado" xml:space="preserve">
+    <value>S'està desant el document. El fitxer que acabes de triar no s'ha adjuntat.</value>
+  </data>
+  <data name="GuardadoAnteriorFallido" xml:space="preserve">
+    <value>El document del formulari anterior no s'ha desat: {0}</value>
+  </data>
 </root>
