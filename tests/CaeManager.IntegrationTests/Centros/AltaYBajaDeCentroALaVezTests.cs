@@ -171,6 +171,22 @@ public class AltaYBajaDeCentroALaVezTests : IAsyncLifetime
             .Should().Be(1, "el intento deshecho no deja rastro de una baja");
     }
 
+    /// <summary>El alta queda guardada una vez, tanto si el primer COMMIT no llegó como si llegó y se perdió su respuesta.</summary>
+    [Theory]
+    [InlineData(true, 2)]
+    [InlineData(false, 1)]
+    public async Task Un_fallo_pasajero_al_confirmar_el_alta_deja_un_solo_Centro(bool deshecho, int confirmaciones)
+    {
+        var perdida = new PerdidaDeRespuestaDelCommit(fallarPrimerIntento: deshecho);
+        await using var contexto = CrearContexto(perdida);
+
+        (await CrearCentroAsync(contexto)).Should().BeTrue();
+
+        perdida.IntentosDeConfirmacion.Should().Be(confirmaciones);
+        await using var lectura = CrearContexto();
+        (await lectura.Centros.CountAsync(c => c.Nombre == "Planta nueva")).Should().Be(1);
+    }
+
     private async Task<(bool Primera, bool Segunda)> EnOrdenAsync(string espacio, Func<Task<bool>> primera, Func<Task<bool>> segunda)
     {
         var clave = espacio + _tenant;
@@ -211,12 +227,15 @@ public class AltaYBajaDeCentroALaVezTests : IAsyncLifetime
     private async Task<bool> CrearCentroAsync()
     {
         await using var contexto = CrearContexto();
-        return (await new CrearCentroCommandHandler(new CentroRepository(contexto), contexto,
+        return await CrearCentroAsync(contexto);
+    }
+
+    private async Task<bool> CrearCentroAsync(CaeManagerDbContext contexto) =>
+        (await new CrearCentroCommandHandler(new CentroRepository(contexto), contexto,
                 new RequisitosMinimosDeCentro(contexto, new TipoDocumentoCentroRepository(contexto)), new AlcanceDatosServiceFalso(), contexto,
                 Limite(contexto), new InvalidadorAlcanceInerte())
             .Handle(new CrearCentroCommand(_cliente, _contratista, "Planta nueva", null, null, null, null), CancellationToken.None))
             .EsExitoso;
-    }
 
     private async Task<bool> DarDeBajaClienteAsync(bool lote)
     {

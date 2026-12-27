@@ -81,6 +81,15 @@ public class AltaYBajaDeCentroBajoElCandadoTests
         _unidad.VecesGuardado.Should().Be(1);
     }
 
+    [Fact]
+    public async Task El_alta_deshecha_por_un_fallo_pasajero_se_repite_entera_y_devuelve_el_Centro_guardado()
+    {
+        var resultado = await CrearAsync(new AlcanceDatosServiceFalso(), new InvalidadorAlcanceInerte(), new() { AntesDeRepetir = _centros.Centros.Clear });
+
+        _unidad.VecesGuardado.Should().Be(2, "control: hubo dos intentos");
+        _centros.Centros.Should().ContainSingle().Which.Id.Should().Be(resultado.Valor);
+    }
+
     private Task<Result<Guid>> CrearAsync(
         IAlcanceDatosService alcance, IInvalidadorAlcance invalidador, LimitesDePrueba.CandadoEnMemoria candado) =>
         new CrearCentroCommandHandler(_centros, _empresas,

@@ -36,6 +36,10 @@ public class CandadoEmpresaPropia(CaeManagerDbContext dbContext, ITransaccionDeC
         }, cancellationToken);
     }
 
+    public Task<Result> EjecutarConRecuperacionAsync(
+        Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken = default) =>
+        transaccion.EjecutarConRecuperacionAsync(ct => BloquearYEjecutarAsync(operacion, ct), cancellationToken);
+
     private async Task<Result> BloquearYEjecutarAsync(Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken)
     {
         // El Tenant de la sesión, el mismo que fija la RLS de la conexión y el que cuenta el límite.

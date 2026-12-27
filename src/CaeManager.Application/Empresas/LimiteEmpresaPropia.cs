@@ -64,6 +64,14 @@ public interface ILimiteEmpresaPropia
     /// </para>
     /// </summary>
     Task<Result> SerializarAsync(Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// El mismo candado para una operación que lee y construye dentro todo lo que guarda: ante un fallo pasajero de la base se
+    /// repite entera, y lo confirmado no se repite (<see cref="ITransaccionDeComando.EjecutarConRecuperacionAsync"/>). La
+    /// operación guarda una fila de auditoría en cada intento.
+    /// </summary>
+    Task<Result> SerializarConRecuperacionAsync(Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken = default)
+        => SerializarAsync(operacion, cancellationToken);
 }
 
 /// <summary>
@@ -74,6 +82,8 @@ public interface ILimiteEmpresaPropia
 public interface ICandadoEmpresaPropia
 {
     Task<Result> EjecutarAsync(Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken = default);
+
+    Task<Result> EjecutarConRecuperacionAsync(Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken = default);
 }
 
 public static class ErroresLimiteEmpresaPropia
@@ -98,6 +108,10 @@ public sealed class LimiteEmpresaPropia(
 {
     public Task<Result> SerializarAsync(Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken = default) =>
         candado.EjecutarAsync(operacion, cancellationToken);
+
+    public Task<Result> SerializarConRecuperacionAsync(
+        Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken = default) =>
+        candado.EjecutarConRecuperacionAsync(operacion, cancellationToken);
 
     public Task<Error?> ComprobarGuardadoAsync(int propiasSinGuardar, CancellationToken cancellationToken = default)
     {

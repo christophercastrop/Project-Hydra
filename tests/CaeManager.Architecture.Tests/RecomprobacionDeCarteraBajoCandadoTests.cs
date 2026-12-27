@@ -89,6 +89,8 @@ public class RecomprobacionDeCarteraBajoCandadoTests
     private static readonly string[] DebenEstar =
     [
         "CrearAsignacionCommandHandler",
+        "EliminarCentroCommandHandler",
+        "EliminarCentrosCommandHandler",
         "CrearDocumentoCommandHandler",
         "EjecutarImportacionCommandHandler",
         "EjecutarImportacionCombinadaCommandHandler",

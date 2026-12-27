@@ -53,7 +53,7 @@ public class CrearCentroCommandHandler(
     public async Task<Result<Guid>> Handle(CrearCentroCommand request, CancellationToken cancellationToken)
     {
         var centroId = Guid.Empty;
-        var resultado = await empresaPropia.SerializarAsync(async ct =>
+        var resultado = await empresaPropia.SerializarConRecuperacionAsync(async ct =>
         {
             invalidadorAlcance.Invalidar();
             var alta = await CrearAsync(request, ct);

@@ -1552,6 +1552,7 @@ public partial class Centros : CaeManager.Web.Components.PaginaInteractiva
             _confirmarEliminarLoteVisible = false;
             ToastService.Mostrar(Textos["ToastCentrosEliminadosSinConfirmar"].Value, TonoToast.Advertencia);
             await CargarAsync();
+            await CargarOpcionesDeFiltroAsync();
         }
         catch (Exception)
         {
