@@ -282,6 +282,79 @@ public class DespachadorBandejaSalidaTests
     }
 
     [Fact]
+    public async Task Un_evento_sin_suscriptor_se_aplaza_sin_gastar_intento_y_se_entrega_cuando_alguien_lo_atiende()
+    {
+        var atendidos = new TiposAtendidos();
+        await using var arnes = await CrearArnesAsync(s =>
+        {
+            s.AddSingleton(atendidos);
+            s.AddScoped<ISuscriptorEventoBandejaSalida, SuscriptorDeTiposAtendidos>();
+        });
+        var evento = await RegistrarAsync(arnes, _tenantX.Id, "relevo", TipoDeOtraVersion);
+        var despachador = arnes.Servicios.GetRequiredService<DespachadorBandejaSalida>();
+
+        // La versión anterior, que no conoce el tipo.
+        (await despachador.DespacharTenantAsync(_tenantX.Id, CancellationToken.None)).Should().Be(1);
+
+        var aplazado = await FilaAsync(arnes, evento);
+        aplazado.Estado.Should().Be((short)EstadoEventoBandejaSalidaEsperado.Pendiente);
+        aplazado.Intentos.Should().Be(0);
+        aplazado.DespachadoEnUtc.Should().BeNull();
+        aplazado.ReclamadoHastaUtc.Should().BeNull();
+        aplazado.UltimoError.Should().Be(EventoBandejaSalida.SinSuscriptor);
+        aplazado.SiguienteIntentoEnUtc.Should().BeAfter(_reloj.GetUtcNow().UtcDateTime);
+        (await despachador.DespacharTenantAsync(_tenantX.Id, CancellationToken.None)).Should().Be(0, "en espera no da vueltas");
+
+        // La versión nueva.
+        atendidos.Tipos.Add(TipoDeOtraVersion);
+        _reloj.Fijar(aplazado.SiguienteIntentoEnUtc.AddSeconds(1));
+        (await despachador.DespacharTenantAsync(_tenantX.Id, CancellationToken.None)).Should().Be(1);
+
+        (await EstadoAsync(arnes, evento)).Should().Be((short)EstadoEventoBandejaSalidaEsperado.Despachado);
+        (await ContarEfectosAsync(arnes)).Should().Be(1);
+        (await ContarMarcasAsync(arnes, evento)).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Un_evento_que_nadie_atiende_en_el_plazo_acaba_en_Fallido_y_no_en_Despachado()
+    {
+        await using var arnes = await CrearArnesAsync(s => s.AddScoped<ISuscriptorEventoBandejaSalida, SuscriptorContable>());
+        var evento = await RegistrarAsync(arnes, _tenantX.Id, "huerfano", TipoDeOtraVersion);
+        var despachador = arnes.Servicios.GetRequiredService<DespachadorBandejaSalida>();
+        (await despachador.DespacharTenantAsync(_tenantX.Id, CancellationToken.None)).Should().Be(1);
+
+        _reloj.Fijar(_reloj.GetUtcNow() + EventoBandejaSalida.PlazoMaximoSinSuscriptor);
+        (await despachador.DespacharTenantAsync(_tenantX.Id, CancellationToken.None)).Should().Be(1);
+
+        var final = await FilaAsync(arnes, evento);
+        final.Estado.Should().Be((short)EstadoEventoBandejaSalidaEsperado.Fallido);
+        final.DespachadoEnUtc.Should().BeNull();
+        final.Intentos.Should().Be(0);
+        _reloj.Fijar(_reloj.GetUtcNow().AddDays(30));
+        (await despachador.DespacharTenantAsync(_tenantX.Id, CancellationToken.None)).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Los_aplazados_van_detras_y_no_quitan_el_sitio_a_los_que_se_pueden_entregar()
+    {
+        await using var arnes = await CrearArnesAsync(s => s.AddScoped<ISuscriptorEventoBandejaSalida, SuscriptorContable>());
+        var aplazados = new[]
+        {
+            await RegistrarAsync(arnes, _tenantX.Id, "a1", TipoDeOtraVersion),
+            await RegistrarAsync(arnes, _tenantX.Id, "a2", TipoDeOtraVersion),
+        };
+        (await arnes.Servicios.GetRequiredService<DespachadorBandejaSalida>().DespacharTenantAsync(_tenantX.Id, CancellationToken.None))
+            .Should().Be(2);
+
+        // Los dos vuelven a estar disponibles y son anteriores al que llega ahora.
+        _reloj.Fijar(_reloj.GetUtcNow() + EventoBandejaSalida.EsperaMaximaTrasFallo);
+        var entregable = await RegistrarAsync(arnes, _tenantX.Id, "entregable");
+
+        (await ReclamarComoAsync(arnes, _tenantX.Id, maximo: 1)).Should().Equal(new[] { entregable }, "con un solo sitio, pasa delante");
+        (await ReclamarComoAsync(arnes, _tenantX.Id)).Should().BeEquivalentTo(aplazados, "y los aplazados ocupan los huecos");
+    }
+
+    [Fact]
     public async Task Un_evento_cuya_lectura_lanza_gasta_intento_y_no_aborta_el_resto_del_lote()
     {
         await using var arnes = await CrearArnesAsync(s => s.AddScoped<ISuscriptorEventoBandejaSalida, SuscriptorQueNoLeeElVeneno>());
@@ -374,12 +447,12 @@ public class DespachadorBandejaSalidaTests
             """SELECT "Id" FROM "EventosBandejaSalida" WHERE "AgregadoId" = @a AND "TenantId" = @t""", ("a", agregado), ("t", tenantId));
     }
 
-    private async Task<IReadOnlyList<Guid>> ReclamarComoAsync(ArnesDeArranqueRuntime arnes, Guid tenantId)
+    private async Task<IReadOnlyList<Guid>> ReclamarComoAsync(ArnesDeArranqueRuntime arnes, Guid tenantId, int maximo = 50)
     {
         using var _ = AmbitoTenantExplicito.Establecer(tenantId);
         using var ambito = arnes.Servicios.CreateScope();
         return await DespachadorBandejaSalida.ReclamarLoteAsync(
-            ambito.ServiceProvider.GetRequiredService<CaeManagerDbContext>(), tenantId, 50, _reloj.GetUtcNow().UtcDateTime,
+            ambito.ServiceProvider.GetRequiredService<CaeManagerDbContext>(), tenantId, maximo, _reloj.GetUtcNow().UtcDateTime,
             DespachadorBandejaSalida.PlazoReclamo, CancellationToken.None);
     }
 
@@ -503,6 +576,20 @@ public class DespachadorBandejaSalidaTests
             await dbContextDelOtro.SaveChangesAsync(cancellationToken);
             return procesadoEnUtc;
         }
+    }
+
+    private const string TipoDeOtraVersion = "Pruebas.DeOtraVersion";
+
+    /// <summary>Tipos que atiende <see cref="SuscriptorDeTiposAtendidos"/>; el test los cambia para simular un relevo.</summary>
+    private sealed class TiposAtendidos
+    {
+        public HashSet<string> Tipos { get; } = [];
+    }
+
+    private sealed class SuscriptorDeTiposAtendidos(CaeManagerDbContext dbContext, TimeProvider reloj, TiposAtendidos atendidos)
+        : SuscriptorContable(dbContext, reloj)
+    {
+        public override bool Atiende(string tipo) => atendidos.Tipos.Contains(tipo);
     }
 
     /// <summary>Lanza al decidir si atiende un tipo concreto: un fallo en la lectura del evento, antes de los suscriptores.</summary>
