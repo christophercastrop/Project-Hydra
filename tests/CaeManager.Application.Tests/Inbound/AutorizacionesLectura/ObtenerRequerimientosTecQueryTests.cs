@@ -1581,10 +1581,10 @@ public partial class ObtenerRequerimientosTecQueryTests
     }
 
     [Theory]
-    [InlineData("CERTIFICADO DE APTITUD MÉDICA", TipoDocumento.NombreCertificadoAptitud)]
-    [InlineData(TipoDocumento.NombreCertificadoAptitud, "certificado de aptitud médica")]
-    [InlineData("certificado de aptitud médica", "certificado de aptitud médica")]
-    public async Task El_certificado_de_aptitud_solo_se_empareja_por_su_nombre_exacto(string pedido, string propio)
+    [InlineData("CERTIFICADO DE APTITUD MÉDICA", TipoDocumento.NombreCertificadoAptitud, ProblemaTipoPropioTec.NombrePedidoNoValido)]
+    [InlineData(TipoDocumento.NombreCertificadoAptitud, "certificado de aptitud médica", ProblemaTipoPropioTec.NoUtilizable)]
+    [InlineData("certificado de aptitud médica", "certificado de aptitud médica", ProblemaTipoPropioTec.NombrePedidoNoValido)]
+    public async Task El_certificado_de_aptitud_solo_se_empareja_por_su_nombre_exacto(string pedido, string propio, ProblemaTipoPropioTec problema)
     {
         var tipo = new TipoDocumento(propio, null, false, 3, AmbitoAplicacion.Trabajador,
             sensibilidad: SensibilidadDocumental.DatosPersonales);
@@ -1597,7 +1597,7 @@ public partial class ObtenerRequerimientosTecQueryTests
 
         fila.Estado.Should().Be(EstadoRequerimientoTecSinVeredicto.PendienteDeSubir);
         fila.DocumentosVigentes.Should().Be(0);
-        (fila.AdmiteSubida, fila.ProblemaTipoPropio).Should().Be((false, ProblemaTipoPropioTec.Falta));
+        (fila.AdmiteSubida, fila.ProblemaTipoPropio).Should().Be((false, problema), "se dice en qué catálogo se arregla");
     }
 
     [Theory]

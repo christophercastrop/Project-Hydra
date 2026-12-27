@@ -36,6 +36,11 @@ public enum ProblemaTipoPropioTec
     /// <summary>El nombre existe, pero archivado, de otro ámbito o repetido.</summary>
     NoUtilizable,
 
+    /// <summary>
+    /// Lo que pide el Tenant TCE es el certificado de aptitud con otro nombre: ningún tipo propio le vale y se arregla en su catálogo.
+    /// </summary>
+    NombrePedidoNoValido,
+
     /// <summary>El tipo es de salud y el Tenant TCE no podría leerlo.</summary>
     DeSalud,
 }
@@ -53,11 +58,17 @@ internal static class CriterioSubidaRequerimientoTec
         var resuelto = ResolverTipoPropio(lista, nombre, sujeto);
         if (resuelto.EsExitoso)
             return null;
+        if (EsVarianteDelCertificadoDeAptitud(nombre))
+            return ProblemaTipoPropioTec.NombrePedidoNoValido;
         if (resuelto.Error == SubirDocumentoRequerimientoTecErrores.TipoDeSaludNoLegible)
             return ProblemaTipoPropioTec.DeSalud;
-        return lista.Any(tipo => tipo.CorrespondeA(nombre))
+        // El certificado con otras mayúsculas en el catálogo propio no es ese tipo, pero tampoco se puede añadir otro: hay que revisarlo.
+        return lista.Any(tipo => NombreTipoDocumento.Corresponden(tipo.Nombre, nombre))
             ? ProblemaTipoPropioTec.NoUtilizable : ProblemaTipoPropioTec.Falta;
     }
+
+    private static bool EsVarianteDelCertificadoDeAptitud(string nombre) =>
+        !NombreTipoDocumento.AdmiteVariante(nombre) && !TipoDocumento.EsNombreCertificadoAptitud(nombre);
 
     /// <summary>
     /// El tipo con el que se da de alta un documento nuevo: el activo de nombre idéntico o, si no lo hay, el único que corresponde.
@@ -65,6 +76,9 @@ internal static class CriterioSubidaRequerimientoTec
     public static Result<Guid> ResolverTipoPropio(
         IEnumerable<TipoPropioParaRequerimientoTec> candidatos, string nombre, SujetoRequerimientoTec sujeto)
     {
+        if (EsVarianteDelCertificadoDeAptitud(nombre))
+            return Result.Fallo<Guid>(SubirDocumentoRequerimientoTecErrores.NombrePedidoNoValido(nombre));
+
         var ambito = sujeto == SujetoRequerimientoTec.Trabajador ? AmbitoAplicacion.Trabajador : AmbitoAplicacion.Empresa;
         var delNombre = candidatos.Where(tipo => tipo.CorrespondeA(nombre)).ToList();
         var utilizables = delNombre.Where(tipo => !tipo.Archivado && tipo.Ambito == ambito).ToList();

@@ -2569,9 +2569,9 @@ public class SubirDocumentoRequerimientoTecCommandTests
         var fila = (await mediador.Send(new ObtenerRequerimientosTecQuery())).Should().ContainSingle().Subject;
         var resultado = await handler.Handle(Subida(requisito, _asignado.Id), CancellationToken.None);
 
-        (fila.AdmiteSubida, fila.ProblemaTipoPropio).Should().Be((false, ProblemaTipoPropioTec.Falta), "una variante no es ese tipo");
-        resultado.Error.Codigo.Should().Be("RequerimientoTec.TipoSinCorrespondencia");
-        resultado.Error.Mensaje.Should().Contain("Soporte TALVEG");
+        (fila.AdmiteSubida, fila.ProblemaTipoPropio).Should().Be((false, ProblemaTipoPropioTec.NombrePedidoNoValido), "una variante no es ese tipo");
+        resultado.Error.Codigo.Should().Be("RequerimientoTec.NombrePedidoNoValido");
+        resultado.Error.Mensaje.Should().Contain("catálogo: avísale").And.NotContain("Soporte TALVEG");
         mediador.Enviados.Should().BeEmpty();
     }
 

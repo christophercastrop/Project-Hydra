@@ -155,6 +155,11 @@ public static class SubirDocumentoRequerimientoTecErrores
         "RequerimientoTec.TipoDeSaludNoLegible",
         "Este tipo de documento tiene datos de salud que la Empresa que pide el documento no puede ver: no se sube desde aquí.");
 
+    /// <summary>El certificado de aptitud solo se reconoce por su nombre exacto: el del catálogo del Tenant TCE no lo es.</summary>
+    public static Error NombrePedidoNoValido(string nombre) => Error.Crear(
+        "RequerimientoTec.NombrePedidoNoValido",
+        $"El Cliente pide \"{nombre}\", que tiene que llamarse exactamente \"{TipoDocumento.NombreCertificadoAptitud}\" en su catálogo: avísale para que lo corrija. No se puede subir hasta entonces.");
+
     /// <summary>
     /// Sin un único tipo propio utilizable. No se aconseja crearlo a mano: con un nombre que sugiera información médica,
     /// el del certificado de aptitud incluido, nacería protegido, no serviría para subir y dejaría ocupado el nombre, que es

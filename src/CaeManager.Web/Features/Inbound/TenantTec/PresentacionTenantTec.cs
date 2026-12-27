@@ -217,6 +217,7 @@ public static class PresentacionTenantTec
         {
             ProblemaTipoPropioTec.Falta => "ReqTipoFalta",
             ProblemaTipoPropioTec.DeSalud => "ReqTipoDeSalud",
+            ProblemaTipoPropioTec.NombrePedidoNoValido => "ReqTipoNombrePedido",
             _ => "ReqTipoNoUtilizable",
         }, tipo];
 

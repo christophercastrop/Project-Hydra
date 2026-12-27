@@ -131,7 +131,8 @@ public class EditarTipoDocumentoCommandHandler(
         if (tipoDocumento is null)
             return Result.Fallo(Error.Crear("TipoDocumento.NoEncontrado", "No encontramos este tipo de documento."));
 
-        if (await repositorio.ExisteConNombreAsync(request.Nombre, request.Id, cancellationToken))
+        // Un catálogo de antes puede tener dos que solo cambian en las mayúsculas: se editan sin tocar el nombre.
+        if (request.Nombre != tipoDocumento.Nombre && await repositorio.ExisteConNombreAsync(request.Nombre, request.Id, cancellationToken))
             return Result.Fallo(Error.Crear("TipoDocumento.NombreDuplicado", "Ya existe un tipo de documento con este nombre."));
 
         // Un tipo archivado no se pide: ni de serie (TipoDocumento.Actualizar lo impide) ni en Centros nuevos (mismo

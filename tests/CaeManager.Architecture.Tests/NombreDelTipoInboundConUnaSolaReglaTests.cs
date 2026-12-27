@@ -26,7 +26,8 @@ public class NombreDelTipoInboundConUnaSolaReglaTests
     private static readonly Regex AMano = new(
         $@"{Nombre}\s*(==|!=)(?!\s*null)|(==|!=)\s*[\w.]*{Nombre}|{Nombre}\.(Equals|CompareTo)\("
         + $@"|string\.(Equals|Compare)\([^;]*?{Nombre}|(?<!nombresTipo)\.Contains\({Nombre}\)"
-        + $@"|(GroupBy|ToLookup|ToDictionary|DistinctBy)\(\w+ => {Nombre}(?![^;]*?NombreTipoDocumento\.Comparador)",
+        + $@"|(GroupBy|ToLookup|DistinctBy)\(\w+ => {Nombre}(?!\s*,\s*NombreTipoDocumento\.Comparador)"
+        + $@"|ToDictionary\(\w+ => {Nombre}(?![^;]*?NombreTipoDocumento\.Comparador)",
         RegexOptions.Singleline);
 
     [Theory]
@@ -41,6 +42,7 @@ public class NombreDelTipoInboundConUnaSolaReglaTests
     [InlineData("t.Nombre.Equals(nombre)", true)]
     [InlineData("t.Nombre.ToUpper() == nombre", true)]
     [InlineData("string.Compare(t.Nombre, nombre)", true)]
+    [InlineData("tipos.GroupBy(t => t.Nombre).ToDictionary(n => n.Key, n => n.Single(), NombreTipoDocumento.Comparador);", true)]
     [InlineData("tipos.ToLookup(t => t.Nombre, NombreTipoDocumento.Comparador);", false)]
     [InlineData("NombreTipoDocumento.Corresponden(t.Nombre, fila.TipoDocumentoNombre)", false)]
     public void El_detector_distingue_la_regla_escrita_a_mano(string codigo, bool esperado) =>
