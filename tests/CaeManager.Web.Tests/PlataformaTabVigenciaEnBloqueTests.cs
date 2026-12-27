@@ -61,6 +61,7 @@ public sealed class PlataformaTabVigenciaEnBloqueTests : BunitContext
         comandos.Select(c => c.AcreditacionId).Should().BeEquivalentTo(_mediador.SinVigenciaIds);
         comandos.Should().OnlyContain(c => c.Vigencia.FechaVencimiento == new DateOnly(2027, 3, 1));
         comandos.Should().OnlyContain(c => c.SoloSinConfirmar);
+        comandos.Should().OnlyContain(c => c.VersionEsperada == _mediador.VersionVista(c.AcreditacionId), "va con la versión que se vio al abrir");
     }
 
     [Fact]
@@ -223,7 +224,10 @@ public sealed class PlataformaTabVigenciaEnBloqueTests : BunitContext
         }
 
         private static AcreditacionDrillDownDto Fila(string tipo, EstadoAcreditacion estado) =>
-            new(Guid.NewGuid(), Guid.NewGuid(), "Iker Etxeberria", tipo, estado, null);
+            new(Guid.NewGuid(), Guid.NewGuid(), "Iker Etxeberria", tipo, estado, null) { Version = Guid.NewGuid() };
+
+        public Guid VersionVista(Guid acreditacionId) => _datos.SelectMany(p => p.Clientes).SelectMany(c => c.Documentos)
+            .Single(d => d.AcreditacionId == acreditacionId).Version;
 
         // El recibo lo fabrica el «servidor»: el valor previo es Subida/SinConfirmar aunque la fila de la
         // pantalla diga otra cosa, que es justo lo que el test de Deshacer necesita distinguir.

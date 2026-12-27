@@ -1179,9 +1179,9 @@ public partial class Documentos : CaeManager.Web.Components.PaginaInteractiva, I
     /// Las acreditaciones «Sin vigencia» del grupo que anota «Anotar vigencia (N)»: con la selección múltiple inactiva (lo
     /// normal), todas las del grupo; con ella activa, solo las de las filas marcadas.
     /// </summary>
-    private List<Guid> SinVigenciaAnotables(IEnumerable<DocumentoListaDto> filasDelGrupo) =>
+    private List<(Guid Id, Guid Version)> SinVigenciaAnotables(IEnumerable<DocumentoListaDto> filasDelGrupo) =>
         filasDelGrupo.Where(d => (!_seleccionMultiple || _seleccionados.Contains(d.Id)) && d.Grupo?.Acreditacion is { SinVigencia: true })
-            .Select(d => d.Grupo!.Acreditacion!.Id).Distinct().ToList();
+            .Select(d => (d.Grupo!.Acreditacion!.Id, d.Grupo.Acreditacion.Version)).DistinctBy(a => a.Id).ToList();
 
     private AnotarVigenciaEnBloque _anotarVigencia = default!;
     private ModalesAcreditacion _modalesAcreditacion = default!;
@@ -1225,7 +1225,7 @@ public partial class Documentos : CaeManager.Web.Components.PaginaInteractiva, I
                 _modalesAcreditacion.AbrirRechazo(acreditacion.Id, acreditacion.Version, NombreDeGrupo(documento.Grupo.Clave), documento.TipoDocumentoNombre, documento.PropietarioNombre);
                 break;
             case AccionAcreditacion.AnotarVigencia:
-                _anotarVigencia.Abrir([acreditacion.Id], NombreDeGrupo(documento.Grupo.Clave));
+                _anotarVigencia.Abrir([(acreditacion.Id, acreditacion.Version)], NombreDeGrupo(documento.Grupo.Clave));
                 break;
             case AccionAcreditacion.Gestionar:
                 _acreditacionAGestionar = (documento, [new AcreditacionResumenDto(acreditacion.Id, NombreDeGrupo(documento.Grupo.Clave), acreditacion.Estado, Version: acreditacion.Version)]);

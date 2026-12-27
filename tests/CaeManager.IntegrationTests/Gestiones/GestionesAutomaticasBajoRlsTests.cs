@@ -383,7 +383,7 @@ public class GestionesAutomaticasBajoRlsTests : IAsyncLifetime
         await using (var otra = CrearRuntime())
             (await new ConfirmarVigenciaAcreditacionCommandHandler(
                     new AcreditacionDocumentoPlataformaRepository(otra), new DocumentoRepository(otra), Alcance(otra), otra, otra, otra)
-                .Handle(new ConfirmarVigenciaAcreditacionCommand(_propio.Acreditacion, confirmada), CancellationToken.None))
+                .Handle(new ConfirmarVigenciaAcreditacionCommand(_propio.Acreditacion, confirmada, vista), CancellationToken.None))
                 .EsExitoso.Should().BeTrue("control: la otra sesión confirma la vigencia");
 
         await using (var runtime = CrearRuntime())
@@ -699,7 +699,7 @@ public class GestionesAutomaticasBajoRlsTests : IAsyncLifetime
                 new MarcarAcreditacionNoRequeridaCommand(_ajeno.Acreditacion, versionAjena), CancellationToken.None);
             var vigencia = await new ConfirmarVigenciaAcreditacionCommandHandler(
                     new AcreditacionDocumentoPlataformaRepository(runtime), new DocumentoRepository(runtime), Alcance(runtime), runtime, runtime, runtime)
-                .Handle(new ConfirmarVigenciaAcreditacionCommand(_ajeno.Acreditacion, VigenciaEnPlataforma.VenceEl(new DateOnly(2020, 1, 1))),
+                .Handle(new ConfirmarVigenciaAcreditacionCommand(_ajeno.Acreditacion, VigenciaEnPlataforma.VenceEl(new DateOnly(2020, 1, 1)), versionAjena),
                     CancellationToken.None);
             var restaurar = await new RestaurarAnotacionAcreditacionCommandHandler(
                     new AcreditacionDocumentoPlataformaRepository(runtime), new DocumentoRepository(runtime), Alcance(runtime), runtime, runtime, runtime)

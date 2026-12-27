@@ -224,9 +224,9 @@ else
                  HayCambios="() => HayCambiosVigencia" Guardando="_confirmandoVigencia" MensajeError="@_errorServidorVigencia"
                  HayErroresDeCampo="@(_errorVigencia is not null)" OnGuardar="ConfirmarAceptadoAsync"
                  TextoGuardar="@(_soloVigencia ? "Guardar vigencia" : "Marcar validado")" TextoCancelar="Cancelar">
-    @if (_idsVigenciaEnBloque.Count > 1)
+    @if (_versionesEnBloque.Count > 1)
     {
-        <p>@Textos["PlatBloqueAviso", _idsVigenciaEnBloque.Count]</p>
+        <p>@Textos["PlatBloqueAviso", _versionesEnBloque.Count]</p>
     }
     @* Se pregunta aquí, y no en una pantalla aparte, porque este es el
        momento en que el Gestor CAE lo sabe: acaba de mirar la plataforma.
@@ -426,10 +426,10 @@ else
     private readonly HashSet<Guid> _seleccionVigencia = [];
 
     /// <summary>
-    /// Acreditaciones a las que se anota la misma vigencia a la vez. Vacío: el
+    /// Acreditaciones a las que se anota la misma vigencia a la vez, con la versión que se vio al abrir. Vacío: el
     /// modal de vigencia es el de una sola fila (<see cref="_acreditacionIdVigencia"/>).
     /// </summary>
-    private List<Guid> _idsVigenciaEnBloque = [];
+    private Dictionary<Guid, Guid> _versionesEnBloque = [];
 
     private List<Guid> SeleccionadasDe(List<Guid> ids) => ids.Where(_seleccionVigencia.Contains).ToList();
 
@@ -454,7 +454,7 @@ else
             return;
 
         AbrirModalVigencia(elegidas[0], yaAceptada: true);
-        _idsVigenciaEnBloque = elegidas;
+        _versionesEnBloque = elegidas.ToDictionary(id => id, VersionVista);
     }
 
     private static int ContarRechazados(ProveedorAcreditacionesDto proveedor) =>
@@ -488,7 +488,7 @@ else
     {
         _acreditacionIdVigencia = acreditacionId;
         _versionVigencia = VersionVista(acreditacionId);
-        _idsVigenciaEnBloque = [];
+        _versionesEnBloque = [];
         _soloVigencia = yaAceptada;
         _estadoVigencia = nameof(EstadoVigenciaEnPlataforma.VenceEnFecha);
         _fechaVigencia = string.Empty;
@@ -544,7 +544,7 @@ else
             // en la plataforma, la otra solo corrige un dato de una acreditación que
             // ya estaba aceptada. Mezclarlas volvería a marcar como aceptada algo que
             // ya lo estaba, escribiendo un hecho que no ha ocurrido.
-            if (_idsVigenciaEnBloque.Count > 0)
+            if (_versionesEnBloque.Count > 0)
             {
                 // En bloque (D-23): el mismo comando unitario por cada acreditación, de
                 // modo que cada una pasa por la misma autorización y el mismo alcance de
@@ -553,9 +553,9 @@ else
                 var anotadas = 0;
                 var recibos = new List<ResultadoAnotacionAcreditacionDto>();
                 Error? primerFallo = null;
-                foreach (var id in _idsVigenciaEnBloque)
+                foreach (var (id, version) in _versionesEnBloque)
                 {
-                    var uno = await Mediator.Send(new ConfirmarVigenciaAcreditacionCommand(id, vigencia.Value, SoloSinConfirmar: true));
+                    var uno = await Mediator.Send(new ConfirmarVigenciaAcreditacionCommand(id, vigencia.Value, version, SoloSinConfirmar: true));
                     if (uno.EsFallido)
                         primerFallo ??= uno.Error;
                     else
@@ -566,7 +566,7 @@ else
                     }
                 }
 
-                var total = _idsVigenciaEnBloque.Count;
+                var total = _versionesEnBloque.Count;
 
                 // Si ninguna se anotó, el modal sigue abierto con la fecha tecleada para poder reintentar y el
                 // motivo sale en su aviso fijo; si alguna sí, se cierra, se recarga y el primer fallo va en un aviso.
@@ -579,7 +579,7 @@ else
                 if (primerFallo is not null)
                     ToastService.MostrarError(primerFallo);
 
-                _idsVigenciaEnBloque = [];
+                _versionesEnBloque = [];
                 _vigenciaVisible = false;
                 ToastService.Mostrar(Textos["PlatBloqueResultado", anotadas, total].Value, anotadas == total ? TonoToast.Exito : TonoToast.Advertencia,
                     Textos["ToastAccionDeshacer"].Value, () => DeshacerAnotacionAsync(recibos));
@@ -589,7 +589,7 @@ else
             }
 
             resultado = _soloVigencia
-                ? await Mediator.Send(new ConfirmarVigenciaAcreditacionCommand(_acreditacionIdVigencia, vigencia.Value))
+                ? await Mediator.Send(new ConfirmarVigenciaAcreditacionCommand(_acreditacionIdVigencia, vigencia.Value, _versionVigencia))
                 : await Mediator.Send(new MarcarAcreditacionAceptadaCommand(_acreditacionIdVigencia, vigencia.Value, _versionVigencia));
         }
         finally

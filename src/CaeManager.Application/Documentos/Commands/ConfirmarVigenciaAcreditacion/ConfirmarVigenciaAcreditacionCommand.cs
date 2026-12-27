@@ -27,12 +27,15 @@ namespace CaeManager.Application.Documentos.Commands.ConfirmarVigenciaAcreditaci
 /// puede cambiar mientras el modal está abierto.
 /// </para>
 /// </summary>
+/// <param name="VersionEsperada">
+/// La de la acreditación cuando se abrió el diálogo. Si ya no es esa, la fecha se escribió mirando otra cosa: no se anota.
+/// </param>
 /// <param name="SoloSinConfirmar">
 /// La anotación en bloque elige acreditaciones sin vigencia: si entre que se abrió el diálogo y se guarda otra persona
 /// confirmó una, se conserva la suya. Anotar una sola a propósito sigue corrigiendo la que hubiera.
 /// </param>
 [AreaDelEncargo("Documentos")]
-public record ConfirmarVigenciaAcreditacionCommand(Guid AcreditacionId, VigenciaEnPlataforma Vigencia, bool SoloSinConfirmar = false) : ICommand<ResultadoAnotacionAcreditacionDto>, ICambiaEstadoDeAcreditacion;
+public record ConfirmarVigenciaAcreditacionCommand(Guid AcreditacionId, VigenciaEnPlataforma Vigencia, Guid VersionEsperada, bool SoloSinConfirmar = false) : ICommand<ResultadoAnotacionAcreditacionDto>, ICambiaEstadoDeAcreditacion;
 
 public class ConfirmarVigenciaAcreditacionCommandHandler(
     IAcreditacionDocumentoPlataformaRepository acreditacionRepositorio, IDocumentoRepository documentoRepositorio,
@@ -62,6 +65,10 @@ public class ConfirmarVigenciaAcreditacionCommandHandler(
         if (request.SoloSinConfirmar && !acreditacion.Vigencia.EstaSinConfirmar)
             return Result.Fallo<ResultadoAnotacionAcreditacionDto>(Error.Crear(
                 "Acreditacion.VigenciaYaConfirmada", "Alguien confirmó antes la vigencia de un documento de la selección: se conserva la que ya tenía. Recarga la pantalla para verla."));
+
+        // Después de los motivos precisos: sigue aceptada, pero no es la que se vio (p. ej., se volvió a aceptar en otra Plataforma CAE).
+        if (acreditacion.Version != request.VersionEsperada)
+            return Result.Fallo<ResultadoAnotacionAcreditacionDto>(AcreditacionSubible.CambiadaDesdeQueSeVio);
 
         var estadoPrevio = acreditacion.Estado;
         var vigenciaPrevia = acreditacion.Vigencia;

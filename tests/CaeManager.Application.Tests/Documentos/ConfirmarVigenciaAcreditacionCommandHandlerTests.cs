@@ -1,4 +1,5 @@
 using CaeManager.Application.Documentos.Commands.ConfirmarVigenciaAcreditacion;
+using CaeManager.Application.Common;
 using CaeManager.Application.Documentos.Commands;
 using CaeManager.Application.Tests.Clientes;
 using CaeManager.Application.Tests.Plantillas;
@@ -34,10 +35,10 @@ public class ConfirmarVigenciaAcreditacionCommandHandlerTests
             _acreditaciones.Agregar(Acreditacion);
         }
 
-        public Task<Result<ResultadoAnotacionAcreditacionDto>> AnotarAsync(bool soloSinConfirmar = false) =>
+        public Task<Result<ResultadoAnotacionAcreditacionDto>> AnotarAsync(bool soloSinConfirmar = false, Guid? vista = null) =>
             new ConfirmarVigenciaAcreditacionCommandHandler(_acreditaciones, _documentos, new AlcanceDatosServiceFalso(),
                     new ProyectosQueryContextFalso(), new CentrosQueryContextFalso(), UnitOfWork)
-                .Handle(new ConfirmarVigenciaAcreditacionCommand(Acreditacion.Id, Nueva, soloSinConfirmar), CancellationToken.None);
+                .Handle(new ConfirmarVigenciaAcreditacionCommand(Acreditacion.Id, Nueva, vista ?? Acreditacion.Version, soloSinConfirmar), CancellationToken.None);
     }
 
     [Theory]
@@ -95,6 +96,25 @@ public class ConfirmarVigenciaAcreditacionCommandHandlerTests
         if (seConserva) r.Error.Codigo.Should().Be("Acreditacion.VigenciaYaConfirmada");
         m.Acreditacion.Vigencia.Should().Be(seConserva ? previa : Nueva);
         m.UnitOfWork.VecesGuardado.Should().Be(seConserva ? 0 : 1);
+    }
+
+    /// <summary>
+    /// Sigue aceptada y sin vigencia, pero ya no es la que se vio: entre medias cambió de Plataforma CAE y se volvió a aceptar. La fecha
+    /// se escribió mirando la anterior.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task La_que_cambio_desde_que_se_abrio_el_dialogo_no_se_anota(bool soloSinConfirmar)
+    {
+        var m = new Mundo();
+        m.Acreditacion.MarcarAceptada(VigenciaEnPlataforma.SinConfirmar);
+
+        var r = await m.AnotarAsync(soloSinConfirmar, vista: Guid.NewGuid());
+
+        r.Error.Codigo.Should().Be(ConcurrenciaOptimista.CodigoConflicto);
+        m.Acreditacion.Vigencia.EstaSinConfirmar.Should().BeTrue();
+        m.UnitOfWork.VecesGuardado.Should().Be(0);
     }
 
     [Fact]
