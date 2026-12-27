@@ -8,11 +8,11 @@
 @implements IDisposable
 @* Decisiones de la cartera que no han podido aplicarse, con su cierre a mano. Sin ninguna no pinta nada. Quién puede cerrar cada una
    lo decide el servidor al pedirlo: saberlo antes obligaría a leer del otro Tenant, y cada lectura deja allí su traza. *@
-@if (_error)
+@if (_error && _leidas is null)
 {
     <section class="dsa" role="status">
         <span>@TextosValidacion["SinAplicarErrorCarga"]</span>
-        <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" OnClick="LeerAsync">@TextosValidacion["Reintentar"]</Boton>
+        <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" OnClick="() => LeerAsync()">@TextosValidacion["Reintentar"]</Boton>
     </section>
 }
 else if (_leidas is { Veredictos.Count: > 0 } leidas)
@@ -39,7 +39,14 @@ else if (_leidas is { Veredictos.Count: > 0 } leidas)
                 </li>
             }
         </ul>
-        @if (HayMas(leidas))
+        @if (_error)
+        {
+            <div class="dsa-textos" role="status">
+                <span>@TextosValidacion["SinAplicarErrorCarga"]</span>
+                <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Deshabilitado="_leyendo" OnClick="() => LeerAsync(conservar: true)">@TextosValidacion["Reintentar"]</Boton>
+            </div>
+        }
+        else if (HayMas(leidas))
         {
             <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" Deshabilitado="_leyendo" OnClick="VerMasAsync">@TextosValidacion["SinAplicarVerMas"]</Boton>
         }
@@ -75,7 +82,8 @@ else if (_leidas is { Veredictos.Count: > 0 } leidas)
         return LeerAsync();
     }
 
-    private async Task LeerAsync()
+    /// <param name="conservar">Al pedir más, un fallo deja a la vista las que ya estaban.</param>
+    private async Task LeerAsync(bool conservar = false)
     {
         var peticion = ++_peticion;
         _leyendo = true;
@@ -92,7 +100,9 @@ else if (_leidas is { Veredictos.Count: > 0 } leidas)
         }
 
         if (peticion != _peticion || _retirado.IsCancellationRequested) return;
-        (_leidas, _error, _leyendo) = (leidas, error, false);
+        (_error, _leyendo) = (error, false);
+        if (error && conservar) return;
+        _leidas = leidas;
         if (!_cerrando && _leidas?.Veredictos.Any(v => v.Id == _elegida?.Id) is not true) _elegida = null;
     }
 
@@ -102,7 +112,7 @@ else if (_leidas is { Veredictos.Count: > 0 } leidas)
     private Task VerMasAsync()
     {
         _tramos++;
-        return LeerAsync();
+        return LeerAsync(conservar: true);
     }
 
     private async Task CerrarAsync()

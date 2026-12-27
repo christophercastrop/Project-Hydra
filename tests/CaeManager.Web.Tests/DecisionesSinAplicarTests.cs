@@ -84,18 +84,25 @@ public partial class ValidacionInboundConBackendTests
     }
 
     [Fact]
-    public void Si_falla_al_pedir_mas_decisiones_reintentar_trae_tambien_las_nuevas()
+    public void Si_falla_al_pedir_mas_decisiones_siguen_las_que_estaban_y_reintentar_trae_las_nuevas()
     {
         _mediador.SinAplicar.AddRange(Enumerable.Range(0, ObtenerVeredictosSinAplicarInboundQuery.Tramo + 1).Select(_ => SinAplicar()));
         var cut = Render<DocumentosPorValidar>();
         _mediador.FalloSinAplicar = new IOException("La base no responde.");
         VerMas(cut).Single().Click();
         cut.WaitForAssertion(() => cut.Find(".dsa").TextContent.Should().Contain("No se han podido leer"));
+        cut.FindAll("[data-decision]").Should().HaveCount(ObtenerVeredictosSinAplicarInboundQuery.Tramo);
+
+        Reintentar(cut).Click();
+        cut.WaitForAssertion(() => _mediador.LecturasSinAplicar.Should().Be(3));
+        cut.WaitForAssertion(() => cut.FindAll("[data-decision]").Should().HaveCount(ObtenerVeredictosSinAplicarInboundQuery.Tramo, "otro fallo tampoco las quita"));
         _mediador.FalloSinAplicar = null;
 
-        cut.Find(".dsa button").Click();
+        cut.WaitForAssertion(() => Reintentar(cut).HasAttribute("disabled").Should().BeFalse());
+        Reintentar(cut).Click();
 
         cut.WaitForAssertion(() => cut.FindAll("[data-decision]").Should().HaveCount(ObtenerVeredictosSinAplicarInboundQuery.Tramo + 1));
+        cut.Find(".dsa").TextContent.Should().NotContain("No se han podido leer");
     }
 
     [Fact]
@@ -114,6 +121,9 @@ public partial class ValidacionInboundConBackendTests
         cut.WaitForAssertion(() => VerMas(cut).Should().BeEmpty());
         cut.Find(".dsa [role=status]").TextContent.Should().Contain("Se muestran las 1 más antiguas.");
     }
+
+    private static AngleSharp.Dom.IElement Reintentar(IRenderedComponent<DocumentosPorValidar> cut) =>
+        cut.FindAll(".dsa button").Single(b => b.TextContent.Trim() == "Reintentar");
 
     private static IEnumerable<AngleSharp.Dom.IElement> VerMas(IRenderedComponent<DocumentosPorValidar> cut) =>
         cut.FindAll(".dsa button").Where(b => b.TextContent.Trim() == "Ver más decisiones");

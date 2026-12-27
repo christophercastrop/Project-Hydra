@@ -1,5 +1,6 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
+using CaeManager.Application.Tests.Common;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
@@ -11,8 +12,8 @@ namespace CaeManager.Application.Tests.Inbound.ContratosAcceso;
 public partial class EvidenciasInboundTests
 {
     private Task<VeredictosSinAplicarInboundDto> SinAplicarAsync(Guid? clienteVisible = null, ActorAuditoria? actor = null, bool nombresVisibles = true,
-        string rol = "GestorCae", int tramos = 1) =>
-        new ObtenerVeredictosSinAplicarInboundQueryHandler(new AutorizacionInboundQuePermite(), _contratos, Alcance(clienteVisible ?? _cliente),
+        string rol = "GestorCae", int tramos = 1, IAlcanceDatosService? alcance = null) =>
+        new ObtenerVeredictosSinAplicarInboundQueryHandler(new AutorizacionInboundQuePermite(), _contratos, alcance ?? Alcance(clienteVisible ?? _cliente),
                 new UsuarioFijo(_gestor, rol), new ActorFijo(actor ?? SinImpersonacion), new VeredictosQueryContextFalso(_veredictos.Lista), _tipos, _centros,
                 new DirectorioUsuariosServiceFalso(nombresVisibles), new RelojFijo(Ahora))
             .Handle(new(tramos), CancellationToken.None);
@@ -57,6 +58,18 @@ public partial class EvidenciasInboundTests
         (await SinAplicarAsync(clienteVisible: Guid.NewGuid())).Should().BeEquivalentTo(new VeredictosSinAplicarInboundDto([], 0));
         (await SinAplicarAsync(rol: "Consulta")).Should().BeEquivalentTo(new VeredictosSinAplicarInboundDto([], 0));
         (await SinAplicarAsync(actor: ConImpersonacion)).Should().BeEquivalentTo(new VeredictosSinAplicarInboundDto([], 0));
+    }
+
+    [Fact]
+    public async Task Cada_lectura_de_las_decisiones_sin_aplicar_usa_la_cartera_de_ese_momento()
+    {
+        VeredictoVencidoHace(CerrarVeredictoInboundCommand.Espera);
+        var alcance = new AlcanceMemoizadoRevocableFalso(Alcance(_cliente));
+        (await SinAplicarAsync(alcance: alcance)).Total.Should().Be(1);
+
+        alcance.Revocar();
+
+        (await SinAplicarAsync(tramos: 2, alcance: alcance)).Should().BeEquivalentTo(new VeredictosSinAplicarInboundDto([], 0));
     }
 
     [Fact]

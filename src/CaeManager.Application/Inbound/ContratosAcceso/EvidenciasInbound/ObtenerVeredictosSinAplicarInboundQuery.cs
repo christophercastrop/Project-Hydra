@@ -56,6 +56,8 @@ public class ObtenerVeredictosSinAplicarInboundQueryHandler(
             || await GuardaD12.HayImpersonacionAsync(actorAuditoria))
             return new([], 0);
 
+        // Como la cola de validación: cada petición, con la cartera de ahora y no con la que recuerde el circuito.
+        (alcanceDatos as IInvalidadorAlcance)?.Invalidar();
         var cuantas = Math.Clamp(request.Tramos, 1, ObtenerVeredictosSinAplicarInboundQuery.MaximoTramos) * ObtenerVeredictosSinAplicarInboundQuery.Tramo;
         var limite = reloj.GetUtcNow().UtcDateTime - CerrarVeredictoInboundCommand.Espera;
         var legibles = await LecturaInboundAutoridad.LegiblesAsync(contratosContext.ContratosAcceso, alcanceDatos, currentUser, cancellationToken);
