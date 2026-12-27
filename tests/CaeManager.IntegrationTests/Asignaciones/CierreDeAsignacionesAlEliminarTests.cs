@@ -79,7 +79,7 @@ public class CierreDeAsignacionesAlEliminarTests : IAsyncLifetime
             var handler = new EliminarCentroCommandHandler(
                 new CentroRepository(contexto), new AsignacionRepository(contexto),
                 new AlcanceDatosServiceFalso(), contexto, new CurrentUserServiceFalso(Guid.NewGuid()),
-                new SerializacionAltasSinBloqueo(), new InvalidadorAlcanceInerte(), new TenantActualAmbiental { TenantId = _tenant });
+                new SerializacionAltasSinBloqueo(), new InvalidadorAlcanceInerte());
 
             var resultado = await handler.Handle(
                 new EliminarCentroCommand(_centroId), CancellationToken.None);
@@ -137,7 +137,7 @@ public class CierreDeAsignacionesAlEliminarTests : IAsyncLifetime
             var handler = new EliminarCentroCommandHandler(
                 new CentroRepository(contexto), new AsignacionRepository(contexto),
                 new AlcanceDatosServiceFalso(), contexto, new CurrentUserServiceFalso(Guid.NewGuid()),
-                new SerializacionAltasSinBloqueo(), new InvalidadorAlcanceInerte(), new TenantActualAmbiental { TenantId = _tenant });
+                new SerializacionAltasSinBloqueo(), new InvalidadorAlcanceInerte());
 
             await handler.Handle(new EliminarCentroCommand(_centroId), CancellationToken.None);
         }

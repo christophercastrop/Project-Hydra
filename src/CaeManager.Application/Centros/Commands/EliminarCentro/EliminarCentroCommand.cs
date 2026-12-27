@@ -18,32 +18,22 @@ public class EliminarCentroCommandHandler(
     IUnitOfWork unitOfWork,
     ICurrentUserService currentUserService,
     ISerializacionAsignaciones serializacionAsignaciones,
-    IInvalidadorAlcance invalidadorAlcance,
-    ITenantActual tenantActual)
+    IInvalidadorAlcance invalidadorAlcance)
     : IRequestHandler<EliminarCentroCommand, Result>
 {
     /// <summary>
     /// Bajo el mismo candado que crear o reabrir una Asignación (<see cref="ISerializacionAsignaciones"/>): las que
-    /// se cierran aquí son todas las que el Centro tiene al confirmar.
+    /// se cierran aquí son todas las que el Centro tiene al confirmar. Con recuperación: el reintento se decide por la transacción
+    /// del intento anterior, no por cómo está ahora el Centro, que otra persona pudo cambiar entre medias.
     /// </summary>
-    public Task<Result> Handle(EliminarCentroCommand request, CancellationToken cancellationToken)
-    {
-        var enviadaAGuardar = false;
-        return serializacionAsignaciones.EjecutarAsync(async ct =>
+    public Task<Result> Handle(EliminarCentroCommand request, CancellationToken cancellationToken) =>
+        serializacionAsignaciones.EjecutarConRecuperacionAsync(ct =>
         {
-            // Reintento tras un COMMIT que sí se confirmó pero se comunicó como error transitorio: el Centro que un intento
-            // anterior mandó dar de baja consta de baja en la base, y no queda nada que hacer. Si ese intento se deshizo,
-            // sigue activo y se repite entero.
-            if (enviadaAGuardar && await repositorio.ObtenerIncluidoEliminadoActualizadoAsync(request.Id, tenantActual.TenantId, ct)
-                    is { EstaEliminado: true })
-                return Result.Exito();
-
             invalidadorAlcance.Invalidar();
-            return await EliminarAsync(request, () => enviadaAGuardar = true, ct);
+            return EliminarAsync(request, ct);
         }, cancellationToken);
-    }
 
-    private async Task<Result> EliminarAsync(EliminarCentroCommand request, Action antesDeGuardar, CancellationToken cancellationToken)
+    private async Task<Result> EliminarAsync(EliminarCentroCommand request, CancellationToken cancellationToken)
     {
         var centro = await repositorio.ObtenerPorIdAsync(request.Id, cancellationToken);
         // Alcance de gestión, no de lectura — ver IAlcanceDatosService.ObtenerCentroIdsParaGestionAsync.
@@ -61,7 +51,6 @@ public class EliminarCentroCommandHandler(
 
         centro.MarcarComoEliminado(usuarioId.Value);
         await CierreDeAsignaciones.PorCentroEliminadoAsync(asignaciones, centro.Id, cancellationToken);
-        antesDeGuardar();
         await repositorio.GuardarBajasAsync([centro.Id], ct => unitOfWork.SaveChangesAsync(ct), cancellationToken);
 
         return Result.Exito();

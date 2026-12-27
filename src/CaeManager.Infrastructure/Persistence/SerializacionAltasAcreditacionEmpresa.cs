@@ -16,7 +16,15 @@ public class SerializacionAltasAcreditacionEmpresa(
 {
     private const string Espacio = "app.altas_acreditacion_empresa:";
 
-    public Task<Result> EjecutarAsync(Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken = default)
+    public Task<Result> EjecutarAsync(Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken = default) =>
+        EjecutarAsync(operacion, transaccion.EjecutarAsync, cancellationToken);
+
+    public Task<Result> EjecutarConRecuperacionAsync(Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken = default) =>
+        EjecutarAsync(operacion, transaccion.EjecutarConRecuperacionAsync, cancellationToken);
+
+    private Task<Result> EjecutarAsync(
+        Func<CancellationToken, Task<Result>> operacion,
+        Func<Func<CancellationToken, Task<Result>>, CancellationToken, Task<Result>> enTransaccion, CancellationToken cancellationToken)
     {
         // Un Command que ya abrió su transacción y delega aquí el alta: el candado dura lo que ella.
         if (dbContext.Database.CurrentTransaction is not null)
@@ -28,7 +36,7 @@ public class SerializacionAltasAcreditacionEmpresa(
         // cualquier otro fallo del guardado.
         var conCambiosDelLlamante = dbContext.ChangeTracker.HasChanges();
         var intentos = 0;
-        return transaccion.EjecutarAsync(ct =>
+        return enTransaccion(ct =>
         {
             if (++intentos > 1 && conCambiosDelLlamante)
                 throw new InvalidOperationException(

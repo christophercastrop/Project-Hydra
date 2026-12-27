@@ -26,28 +26,24 @@ public class EliminarCentrosCommandHandler(
     IUnitOfWork unitOfWork,
     ICurrentUserService currentUserService,
     ISerializacionAsignaciones serializacionAsignaciones,
-    IInvalidadorAlcance invalidadorAlcance,
-    ITenantActual tenantActual)
+    IInvalidadorAlcance invalidadorAlcance)
     : IRequestHandler<EliminarCentrosCommand, Result<ResultadoEliminacionLoteDto>>
 {
-    /// <summary>El lote entero va bajo un solo candado, el mismo que en EliminarCentroCommand.</summary>
+    /// <summary>El lote entero va bajo un solo candado y con la misma recuperación que en EliminarCentroCommand.</summary>
     public async Task<Result<ResultadoEliminacionLoteDto>> Handle(EliminarCentrosCommand request, CancellationToken cancellationToken)
     {
         Result<ResultadoEliminacionLoteDto>? detalle = null;
-        // Los que mandó dar de baja el último intento que llegó a guardar.
-        IReadOnlyCollection<Guid> enviados = [];
-        var resultado = await serializacionAsignaciones.EjecutarAsync(async ct =>
+        var resultado = await serializacionAsignaciones.EjecutarConRecuperacionAsync(async ct =>
         {
             invalidadorAlcance.Invalidar();
-            detalle = await EliminarAsync(request, enviados, ids => enviados = ids, ct);
+            detalle = await EliminarAsync(request, ct);
             return detalle;
         }, cancellationToken);
         return resultado.EsExitoso ? detalle! : Result.Fallo<ResultadoEliminacionLoteDto>(resultado.Error);
     }
 
     private async Task<Result<ResultadoEliminacionLoteDto>> EliminarAsync(
-        EliminarCentrosCommand request, IReadOnlyCollection<Guid> enviadosAntes, Action<IReadOnlyCollection<Guid>> antesDeGuardar,
-        CancellationToken cancellationToken)
+        EliminarCentrosCommand request, CancellationToken cancellationToken)
     {
         // Auditoría Módulo 5, hallazgo crítico 7/9 — ver EliminarCentroCommand.
         var usuarioId = await currentUserService.ObtenerUsuarioActualIdAsync();
@@ -56,21 +52,10 @@ public class EliminarCentrosCommandHandler(
 
         var eliminados = 0;
         var idsEliminados = new List<Guid>();
-        var porGuardar = new List<Guid>();
         var errores = new List<string>();
 
         foreach (var id in request.Ids)
         {
-            // Reintento tras un COMMIT confirmado que se comunicó como error transitorio — ver EliminarCentroCommand.
-            if (enviadosAntes.Contains(id) && !idsEliminados.Contains(id)
-                && await repositorio.ObtenerIncluidoEliminadoActualizadoAsync(id, tenantActual.TenantId, cancellationToken)
-                    is { EstaEliminado: true })
-            {
-                eliminados++;
-                idsEliminados.Add(id);
-                continue;
-            }
-
             var centro = await repositorio.ObtenerPorIdAsync(id, cancellationToken);
             // Alcance de gestión, no de lectura — ver IAlcanceDatosService.ObtenerCentroIdsParaGestionAsync.
             if (centro is null || !await alcanceDatos.CentroParaGestionVisibleAsync(centro.Id, cancellationToken))
@@ -83,11 +68,9 @@ public class EliminarCentrosCommandHandler(
             await CierreDeAsignaciones.PorCentroEliminadoAsync(asignaciones, centro.Id, cancellationToken);
             eliminados++;
             idsEliminados.Add(centro.Id);
-            porGuardar.Add(centro.Id);
         }
 
-        antesDeGuardar(idsEliminados);
-        await repositorio.GuardarBajasAsync(porGuardar, ct => unitOfWork.SaveChangesAsync(ct), cancellationToken);
+        await repositorio.GuardarBajasAsync(idsEliminados, ct => unitOfWork.SaveChangesAsync(ct), cancellationToken);
 
         return Result.Exito(new ResultadoEliminacionLoteDto(eliminados, errores, idsEliminados));
     }

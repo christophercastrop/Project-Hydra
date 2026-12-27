@@ -181,7 +181,7 @@ public class EscriturasDeCentroAlcanceGestionTests
 
         EliminarCentro => await new EliminarCentroCommandHandler(
                 _centros, new AsignacionRepositorioFalso(), alcance, _unitOfWork, _usuario,
-                new CaeManager.Application.Tests.Documentos.SerializacionAltasAcreditacionEmpresaFalsa(), new CaeManager.Application.Common.InvalidadorAlcanceInerte(), new TenantActualFijoFalso())
+                new CaeManager.Application.Tests.Documentos.SerializacionAltasAcreditacionEmpresaFalsa(), new CaeManager.Application.Common.InvalidadorAlcanceInerte())
             .Handle(new EliminarCentroCommand(_centro.Id), CancellationToken.None),
 
         CrearCanalGestion => await new CrearCanalGestionCommandHandler(

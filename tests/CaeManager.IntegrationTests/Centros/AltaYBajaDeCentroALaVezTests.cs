@@ -9,10 +9,12 @@ using CaeManager.Application.Common;
 using CaeManager.Application.Empresas;
 using CaeManager.Application.Plataforma;
 using CaeManager.Domain.Asignaciones;
+using CaeManager.Domain.Auditoria;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Trabajadores;
+using CaeManager.Infrastructure.Auditing;
 using CaeManager.Infrastructure.Autorizacion;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Infrastructure.MultiTenancy;
@@ -117,6 +119,56 @@ public class AltaYBajaDeCentroALaVezTests : IAsyncLifetime
         (await lectura.Asignaciones.SingleAsync(a => a.Id == asignacion.Id)).EstaActiva.Should().BeFalse();
     }
 
+    /// <summary>
+    /// PostgreSQL confirma la baja y la respuesta no llega. Antes de que se repita, otra persona restaura el Centro y asigna a un
+    /// Trabajador: el reintento reconoce lo ya confirmado y no deshace nada de eso.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Si_se_pierde_la_respuesta_del_COMMIT_la_baja_no_se_repite_sobre_lo_que_otra_persona_hizo_despues(bool lote)
+    {
+        var centro = await SembrarCentroAsync();
+        var perdida = new PerdidaDeRespuestaDelCommit(async () =>
+        {
+            await using var otra = CrearContexto();
+            var restaurado = await otra.Centros.IgnoreQueryFilters().SingleAsync(c => c.Id == centro);
+            restaurado.EstaEliminado.Should().BeTrue("control: la baja se confirmó");
+            restaurado.Restaurar();
+            await otra.SaveChangesAsync();
+            (await AsignarAsync(centro)).Should().BeTrue();
+        });
+        await using var contexto = CrearContexto(perdida);
+
+        var eliminado = await DarDeBajaCentroAsync(centro, lote, contexto);
+
+        perdida.IntercaladaTerminada.Should().BeTrue("control: la restauración terminó antes de perder la respuesta");
+        perdida.IntentosDeConfirmacion.Should().Be(1, "lo confirmado no se repite");
+        eliminado.Should().BeTrue();
+        await using var lectura = CrearContexto();
+        (await lectura.Centros.AnyAsync(c => c.Id == centro)).Should().BeTrue();
+        (await lectura.Asignaciones.SingleAsync(a => a.CentroId == centro)).EstaActiva.Should().BeTrue();
+    }
+
+    /// <summary>La base deshizo el primer intento: el reintento da la baja y cierra las Asignaciones una sola vez.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Si_el_primer_COMMIT_no_llega_a_enviarse_la_baja_se_repite_entera(bool lote)
+    {
+        var centro = await SembrarCentroAsync();
+        (await AsignarAsync(centro)).Should().BeTrue();
+        var perdida = new PerdidaDeRespuestaDelCommit(fallarPrimerIntento: true);
+        await using var contexto = CrearContexto(perdida);
+
+        (await DarDeBajaCentroAsync(centro, lote, contexto)).Should().BeTrue();
+
+        perdida.IntentosDeConfirmacion.Should().Be(2);
+        await using var lectura = CrearContexto();
+        (await lectura.Centros.AnyAsync(c => c.Id == centro)).Should().BeFalse();
+        (await lectura.Asignaciones.SingleAsync(a => a.CentroId == centro)).EstaActiva.Should().BeFalse();
+    }
+
     private async Task<(bool Primera, bool Segunda)> EnOrdenAsync(string espacio, Func<Task<bool>> primera, Func<Task<bool>> segunda)
     {
         var clave = espacio + _tenant;
@@ -198,10 +250,10 @@ public class AltaYBajaDeCentroALaVezTests : IAsyncLifetime
         var usuario = new CurrentUserServiceFalso(Guid.NewGuid());
         if (lote)
             return (await new EliminarCentrosCommandHandler(new CentroRepository(contexto), new AsignacionRepository(contexto),
-                    new AlcanceDatosServiceFalso(), contexto, usuario, Serializacion(contexto), new InvalidadorAlcanceInerte(), new TenantActualAmbiental { TenantId = _tenant })
+                    new AlcanceDatosServiceFalso(), contexto, usuario, Serializacion(contexto), new InvalidadorAlcanceInerte())
                 .Handle(new EliminarCentrosCommand([centro]), CancellationToken.None)).Valor.Eliminados == 1;
         return (await new EliminarCentroCommandHandler(new CentroRepository(contexto), new AsignacionRepository(contexto),
-                new AlcanceDatosServiceFalso(), contexto, usuario, Serializacion(contexto), new InvalidadorAlcanceInerte(), new TenantActualAmbiental { TenantId = _tenant })
+                new AlcanceDatosServiceFalso(), contexto, usuario, Serializacion(contexto), new InvalidadorAlcanceInerte())
             .Handle(new EliminarCentroCommand(centro), CancellationToken.None)).EsExitoso;
     }
 
@@ -223,12 +275,21 @@ public class AltaYBajaDeCentroALaVezTests : IAsyncLifetime
 
     private TenantActualAmbiental Actual() => new() { TenantId = _tenant };
 
-    private CaeManagerDbContext CrearContexto()
+    private CaeManagerDbContext CrearContexto(PerdidaDeRespuestaDelCommit? perdida = null)
     {
         var actual = Actual();
         var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>()
-            .UseNpgsql(_conexion, o => o.MigrationsAssembly("CaeManager.Migrations.PostgreSQL"))
-            .AddInterceptors(new TenantSelladoInterceptor(actual)).Options;
-        return new CaeManagerDbContext(opciones, new EphemeralDataProtectionProvider(), actual);
+            .UseNpgsql(_conexion, o =>
+            {
+                o.MigrationsAssembly("CaeManager.Migrations.PostgreSQL");
+                if (perdida is not null) o.EnableRetryOnFailure();
+            });
+        // Como en la aplicación: la auditoría va delante del sellado, que pone su Tenant.
+        if (perdida is not null)
+            opciones.AddInterceptors(new AuditoriaInterceptor(new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(Guid.NewGuid()))));
+        opciones.AddInterceptors(new TenantSelladoInterceptor(actual));
+        if (perdida is not null)
+            opciones.AddInterceptors(perdida);
+        return new CaeManagerDbContext(opciones.Options, new EphemeralDataProtectionProvider(), actual);
     }
 }

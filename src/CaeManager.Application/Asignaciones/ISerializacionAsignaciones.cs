@@ -10,4 +10,11 @@ namespace CaeManager.Application.Asignaciones;
 public interface ISerializacionAsignaciones
 {
     Task<Result> EjecutarAsync(Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Bajo el mismo candado y con la recuperación de <c>ITransaccionDeComando.EjecutarConRecuperacionAsync</c>: si se pierde la
+    /// respuesta del COMMIT, lo confirmado no se repite. La operación guarda una fila de auditoría en cada intento.
+    /// </summary>
+    Task<Result> EjecutarConRecuperacionAsync(Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken = default)
+        => EjecutarAsync(operacion, cancellationToken);
 }

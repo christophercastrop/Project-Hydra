@@ -123,24 +123,26 @@ public class AltaYBajaDeCentroBajoElCandadoTests
         centro.EstaEliminado.Should().BeFalse();
     }
 
-    /// <summary>
-    /// El primer intento se confirmó y se comunicó como error transitorio: el reintento ve el Centro de baja en la base y responde
-    /// que la baja está hecha, con su Id para «Deshacer».
-    /// </summary>
+    /// <summary>La baja se confirmó y, antes del reintento, otra persona restauró el Centro y le asignó a alguien: se respeta.</summary>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task La_baja_que_se_reintenta_ya_confirmada_responde_que_esta_hecha(bool lote)
+    public async Task La_baja_ya_confirmada_no_se_repite_sobre_lo_que_otra_persona_hizo_despues(bool lote)
     {
         var centro = AgregarCentro();
-        // Lo que ve el reintento: el Centro, de baja en la base.
-        _altas.AntesDeReintentarTrasConfirmar = () => centro.EstaEliminado.Should().BeTrue();
+        _altas.AntesDeReintentarTrasConfirmar = () =>
+        {
+            centro.EstaEliminado.Should().BeTrue("control: la baja se confirmó");
+            centro.Restaurar();
+            _asignaciones.Agregar(new Asignacion(Guid.NewGuid(), centro.Id, new DateOnly(2026, 1, 15)));
+        };
 
         var eliminados = await EliminarAsync(lote, centro.Id, new AlcanceDatosServiceFalso(), new InvalidadorAlcanceInerte());
 
         eliminados.Should().Be(1);
-        _altas.UltimoResultado!.EsExitoso.Should().BeTrue();
-        _unidad.VecesGuardado.Should().Be(lote ? 2 : 1, "el lote guarda sin cambios; ninguno repite la baja");
+        _unidad.VecesGuardado.Should().Be(1);
+        centro.EstaEliminado.Should().BeFalse();
+        _asignaciones.Asignaciones.Should().ContainSingle().Which.EstaActiva.Should().BeTrue();
     }
 
     /// <summary>El primer intento se deshizo: el reintento repite la baja entera, también el cierre de las Asignaciones.</summary>
@@ -150,7 +152,7 @@ public class AltaYBajaDeCentroBajoElCandadoTests
     public async Task La_baja_que_se_reintenta_tras_deshacerse_se_repite_entera(bool lote)
     {
         var centro = AgregarCentro();
-        _altas.AntesDeReintentarTrasConfirmar = () =>
+        _altas.AntesDeReintentarTrasDeshacer = () =>
         {
             centro.Restaurar();
             _asignaciones.Agregar(new Asignacion(Guid.NewGuid(), centro.Id, new DateOnly(2026, 1, 15)));
@@ -163,29 +165,27 @@ public class AltaYBajaDeCentroBajoElCandadoTests
         _asignaciones.Asignaciones.Should().ContainSingle().Which.EstaActiva.Should().BeFalse();
     }
 
-    /// <summary>
-    /// No ver el Centro en el reintento no basta para dar la baja por hecha: tiene que constar de baja en la base.
-    /// </summary>
+    /// <summary>El primer intento se deshizo y otra persona dio de baja el Centro: el reintento no se atribuye esa baja.</summary>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task La_baja_que_se_reintenta_sin_ver_el_Centro_no_responde_que_esta_hecha(bool lote)
+    public async Task La_baja_deshecha_no_se_atribuye_la_que_hizo_otra_persona(bool lote)
     {
         var centro = AgregarCentro();
-        _altas.AntesDeReintentarTrasConfirmar = () => _centros.Centros.Remove(centro);
+        // Lo que ve el reintento: el Centro, de baja en la base por otra operación.
+        _altas.AntesDeReintentarTrasDeshacer = () => centro.EstaEliminado.Should().BeTrue();
 
         (await EliminarAsync(lote, centro.Id, new AlcanceDatosServiceFalso(), new InvalidadorAlcanceInerte())).Should().Be(0);
     }
 
     [Fact]
-    public async Task El_lote_reintentado_ya_confirmado_no_cuenta_como_eliminado_el_que_no_existia()
+    public async Task El_lote_ya_confirmado_no_cuenta_como_eliminado_el_que_no_existia()
     {
         var centro = AgregarCentro();
-        // Lo que ve el reintento: el Centro, de baja en la base.
-        _altas.AntesDeReintentarTrasConfirmar = () => centro.EstaEliminado.Should().BeTrue();
+        _altas.AntesDeReintentarTrasConfirmar = () => centro.EstaEliminado.Should().BeTrue("control: la baja se confirmó");
 
         var resultado = await new EliminarCentrosCommandHandler(_centros, _asignaciones, new AlcanceDatosServiceFalso(), _unidad,
-                new CurrentUserServiceFalso(Guid.NewGuid()), _altas, new InvalidadorAlcanceInerte(), new TenantActualFijoFalso())
+                new CurrentUserServiceFalso(Guid.NewGuid()), _altas, new InvalidadorAlcanceInerte())
             .Handle(new EliminarCentrosCommand([centro.Id, Guid.NewGuid()]), default);
 
         resultado.Valor.IdsEliminados.Should().Equal(centro.Id);
@@ -203,9 +203,9 @@ public class AltaYBajaDeCentroBajoElCandadoTests
     {
         var usuario = new CurrentUserServiceFalso(Guid.NewGuid());
         if (lote)
-            return (await new EliminarCentrosCommandHandler(_centros, _asignaciones, alcance, _unidad, usuario, _altas, invalidador, new TenantActualFijoFalso())
+            return (await new EliminarCentrosCommandHandler(_centros, _asignaciones, alcance, _unidad, usuario, _altas, invalidador)
                 .Handle(new EliminarCentrosCommand([id]), default)).Valor.Eliminados;
-        return (await new EliminarCentroCommandHandler(_centros, _asignaciones, alcance, _unidad, usuario, _altas, invalidador, new TenantActualFijoFalso())
+        return (await new EliminarCentroCommandHandler(_centros, _asignaciones, alcance, _unidad, usuario, _altas, invalidador)
             .Handle(new EliminarCentroCommand(id), default)).EsExitoso ? 1 : 0;
     }
 
