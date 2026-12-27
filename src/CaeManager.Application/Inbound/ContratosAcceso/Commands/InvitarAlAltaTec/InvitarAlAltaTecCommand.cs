@@ -207,7 +207,7 @@ public sealed class InvitarAlAltaTecCommandHandler(
         {
             // Confirmada la reserva, cancelar la petición no debe interrumpir el envío ni su cierre.
             var envio = await correo.EnviarAsync(direccion, CancellationToken.None);
-            if (envio.EsFallido && envio.Error.Codigo is not ("Email.EnvioCerrado" or "Email.NoConfigurado" or "Email.ErrorApi"))
+            if (envio.EsFallido && !FalloCorreoSinEnvio.Acreditado(envio.Error.Codigo))
                 return Result.Fallo(Incierto);
 
             var cierre = await transaccion.EjecutarConRecuperacionAsync(

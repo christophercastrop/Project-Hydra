@@ -245,6 +245,43 @@ public partial class ContratosAccesoPantallasTests
         cut.WaitForAssertion(() => cut.Find(DialogoVinculo).GetAttribute("data-fase").Should().Be("Confirmar"));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Si_no_hubo_conexion_con_el_correo_se_dice_que_no_salio_y_se_puede_reintentar(bool enLaVistaRapida)
+    {
+        var version = Guid.NewGuid();
+        var mediador = ConInvitacion(new(null, null, false, true, Habilitada: true));
+        mediador.RespuestaVinculo = Result.Fallo(VinculoTenantContratistaErrores.SinCoincidencia);
+        mediador.InvitarAsync = _ =>
+        {
+            mediador.LeerInvitacionAsync = _ => Task.FromResult<EstadoInvitacionAltaTecDto?>(
+                new(EstadoInvitacionAltaTecInbound.Fallida, version, false, true, Habilitada: true));
+            return Task.FromResult(Result.Fallo(Error.Crear(FalloCorreoSinEnvio.SinConexion, "interno")));
+        };
+        string texto;
+        if (enLaVistaRapida)
+        {
+            var cut = VistaRapida(mediador);
+            await ConfirmarVinculoAsync(cut);
+            cut.WaitForAssertion(() => cut.Find(Paso).GetAttribute("data-paso").Should().Be("sin-coincidencia"));
+            await PulsarAsync(cut, "Enviar invitación al alta");
+            await cut.Find(".modal-pie button.boton-primario").ClickAsync(new MouseEventArgs());
+            cut.WaitForAssertion(() => AccionesDelPaso(cut, "primario").Should().Equal(ReintentarInvitacion));
+            texto = cut.Find(Paso).TextContent;
+        }
+        else
+        {
+            var cut = DetalleSinVincular(mediador);
+            await AbrirInvitacionAsync(cut);
+            await PrincipalDelDialogo(cut).ClickAsync(new MouseEventArgs());
+            cut.WaitForAssertion(() => cut.Find($"{Invitacion} button").TextContent.Trim().Should().Be(ReintentarInvitacion));
+            texto = cut.Find(Invitacion).TextContent;
+        }
+
+        texto.Should().NotContain("No se ha podido completar la solicitud", "se sabe que no salió y no hay nada que revisar en el contrato");
+    }
+
     [Fact]
     public async Task La_invitacion_se_envia_desde_el_panel_y_no_se_vuelve_a_ofrecer()
     {

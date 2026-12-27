@@ -52,8 +52,8 @@ public class SmtpEmailOptions
     /// autenticar, enviar, desconectar) y del envío entero. Sin él, MailKit
     /// espera 120 s por operación: un servidor que acepta la conexión y no
     /// responde dejaba al llamador esperando minutos. Al vencer, el envío
-    /// termina como el error de red de siempre (<c>Email.ErrorRed</c>), no
-    /// como una excepción. Un valor no positivo se ignora y vale
+    /// termina como un error de red (<c>Email.ErrorRed</c>, o
+    /// <c>Email.SinConexion</c> si no había empezado a transmitir), no como una excepción. Un valor no positivo se ignora y vale
     /// <see cref="TiempoMaximoPorDefectoSegundos"/>.
     /// </summary>
     public int TiempoMaximoSegundos { get; set; } = TiempoMaximoPorDefectoSegundos;

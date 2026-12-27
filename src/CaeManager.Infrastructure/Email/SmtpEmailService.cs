@@ -40,6 +40,12 @@ public class SmtpEmailService(
     public const string CodigoErrorApi = "Email.ErrorApi";
 
     /// <summary>
+    /// La conexión se cortó o venció el tope con la transmisión empezada: el servidor pudo aceptar el mensaje. Si no había empezado,
+    /// el código es <see cref="FalloCorreoSinEnvio.SinConexion"/>.
+    /// </summary>
+    public const string CodigoErrorRed = "Email.ErrorRed";
+
+    /// <summary>
     /// Crea el cliente SMTP de cada envío. Solo los tests la sustituyen, para hacer
     /// fallar el cliente sin abrir una conexión real.
     /// </summary>
@@ -83,10 +89,13 @@ public class SmtpEmailService(
         using var tope = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         tope.CancelAfter(tiempoMaximo);
 
+        // Mientras sea false, el servidor no ha recibido el mensaje: el fallo demuestra que el correo no salió.
+        var transmitiendo = false;
         try
         {
             await cliente.ConnectAsync(config.Host!, config.Puerto, SecureSocketOptions.StartTls, tope.Token);
             await cliente.AuthenticateAsync(config.Usuario!, config.Contrasena!, tope.Token);
+            transmitiendo = true;
             await cliente.SendAsync(mensaje, tope.Token);
 
             // El servidor ya aceptó el mensaje: que cerrar la conexión tarde o falle no lo
@@ -122,7 +131,7 @@ public class SmtpEmailService(
             logger.LogError(
                 "El servidor SMTP no respondió en {Segundos} s al enviar correo ({TipoExcepcion}, correlación {Correlacion}).",
                 tiempoMaximo.TotalSeconds, ex.GetType().Name, correlacion);
-            return Result.Fallo(Error.Crear("Email.ErrorRed", "No pudimos enviar el correo."));
+            return Result.Fallo(Error.Crear(transmitiendo ? CodigoErrorRed : FalloCorreoSinEnvio.SinConexion, "No pudimos enviar el correo."));
         }
         catch (SmtpCommandException ex)
         {
@@ -144,7 +153,7 @@ public class SmtpEmailService(
             logger.LogError(
                 "Fallo de red o TLS al enviar correo vía SMTP ({TipoExcepcion}, correlación {Correlacion}).",
                 ex.GetType().Name, correlacion);
-            return Result.Fallo(Error.Crear("Email.ErrorRed", "No pudimos enviar el correo."));
+            return Result.Fallo(Error.Crear(transmitiendo ? CodigoErrorRed : FalloCorreoSinEnvio.SinConexion, "No pudimos enviar el correo."));
         }
     }
 
