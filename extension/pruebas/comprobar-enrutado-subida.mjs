@@ -850,6 +850,32 @@ for (const estado of [409, 200]) {
   }
   estadoDeLaSubida = 200;
 
+  // Deshecho: lo que se pulse después en otra copia de la pregunta no dice «anotado».
+  for (const accion of ["confirmarEnvio", "descartarEnvio"]) {
+    conectar(dentroDeOchoHoras);
+    await pedirSubida(pestana);
+    const intento = (await mensaje("obtenerEnviosPendientes", pestana)).pendientes[0].intento;
+    await mensaje("confirmarEnvio", pestana, { intento });
+    const deshecho = await mensaje("deshacerEnvio", pestana, { intento });
+    const antes = postsDeSubida().length;
+    const luego = await mensaje(accion, pestana, { intento });
+    const dicho = accion === "descartarEnvio" ? luego.yaResuelto : luego;
+    comprobar(`tras deshacer, ${accion} no dice que está anotado`,
+      deshecho?.ok === true && dicho?.ok === false && dicho.definitivo === true && dicho.error.includes("Lo deshiciste")
+      && postsDeSubida().length === antes, JSON.stringify(luego));
+  }
+  // Sin recibo (ya caducado) no se ofrece «Deshacer».
+  {
+    conectar(dentroDeOchoHoras);
+    await pedirSubida(pestana);
+    const intento = (await mensaje("obtenerEnviosPendientes", pestana)).pendientes[0].intento;
+    await mensaje("confirmarEnvio", pestana, { intento });
+    almacen.enviosConfirmados["90"][intento].caducaEn = Date.now() - 1;
+    const luego = await mensaje("confirmarEnvio", pestana, { intento });
+    comprobar("con el recibo caducado se dice anotado sin ofrecer «Deshacer»",
+      luego?.ok === true && luego.puedeDeshacer === false, JSON.stringify(luego));
+  }
+
   // Desconectar con la respuesta en camino no deja nada de la conexión anterior.
   conectar(dentroDeOchoHoras);
   await pedirSubida(pestana);

@@ -735,7 +735,19 @@ function confirmarEnvio({ intento }, idPestana, urlDeLaPestana) {
 }
 
 async function resultadoYaDado(intento, idPestana) {
-  return (await vigentesDePestana(CLAVE_ENVIOS_RESUELTOS, idPestana))[intento]?.resultado;
+  const resultado = (await vigentesDePestana(CLAVE_ENVIOS_RESUELTOS, idPestana))[intento]?.resultado;
+  // El resultado dura más que el recibo: sin recibo no se ofrece «Deshacer».
+  if (resultado?.puedeDeshacer && !(await vigentesDePestana(CLAVE_ENVIOS_CONFIRMADOS, idPestana))[intento])
+    return { ...resultado, puedeDeshacer: false };
+  return resultado;
+}
+
+// Sustituye lo que se contestaría a esa entrega, sin alargar lo que dura.
+async function corregirResultado(intento, idPestana, error) {
+  const dado = (await vigentesDePestana(CLAVE_ENVIOS_RESUELTOS, idPestana))[intento];
+  if (dado)
+    await cambiarEnPestana(CLAVE_ENVIOS_RESUELTOS, idPestana, intento,
+      { ...dado, resultado: { ok: false, definitivo: true, error } });
 }
 
 async function anotarSubida(intento, idPestana, urlDeLaPestana) {
@@ -826,6 +838,8 @@ async function deshacerEnvio({ intento }, idPestana) {
   if (!confirmado) return { ok: false, error: "Ya no se puede deshacer desde aquí. Corrígelo desde Centro 360." };
   await cambiarEnPestana(CLAVE_ENVIOS_CONFIRMADOS, idPestana, intento, undefined);
   const { acreditacionId } = confirmado;
+  // Desde aquí «anotado» puede dejar de ser cierto: si no se llega a saber cómo acabó, se manda a mirarlo.
+  await corregirResultado(intento, idPestana, "Pediste deshacerlo. Comprueba en Centro 360 cómo ha quedado.");
 
   const deshecho = await peticionAutenticada(`/extension/acreditaciones/${acreditacionId}/subida/deshacer`, {
     method: "POST",
@@ -839,6 +853,7 @@ async function deshacerEnvio({ intento }, idPestana) {
     const detalle = await leerDetalleDelProblema(deshecho.respuesta);
     return { ok: false, error: detalle ?? `TALVEG no pudo deshacerlo (${deshecho.respuesta.status}). Corrígelo desde Centro 360.` };
   }
+  await corregirResultado(intento, idPestana, "Lo deshiciste: en TALVEG vuelve a estar como antes.");
   return { ok: true };
 }
 
