@@ -96,6 +96,7 @@ public sealed class PlataformaTabBucleCorreccionTests : BunitContext
     [InlineData(EstadoAcreditacion.Aceptada, "Motivo del rechazo anterior: Firma ilegible")]
     public void El_motivo_de_una_fila_que_ya_no_esta_rechazada_se_dice_anterior(EstadoAcreditacion estado, string rotulo)
     {
+        this.ConRolDeEscritura(); // la aceptada pinta controles de escritura
         _mediador.EstadoRechazada = estado;
 
         var cut = Render<PlataformaTab>();
