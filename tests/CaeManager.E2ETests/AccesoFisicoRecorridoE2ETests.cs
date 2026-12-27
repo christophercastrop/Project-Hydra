@@ -16,6 +16,12 @@ public class AppCollectionAccesoFisico : ICollectionFixture<WebAppFixtureAccesoF
 
 public sealed class WebAppFixtureAccesoFisico : WebAppFixture
 {
+    /// <summary>
+    /// La clave del segundo factor del segundo Actor de Plataforma TALVEG. El acto fundacional solo se puede hacer una vez por
+    /// base de datos: lo hace el primer recorrido que lo necesita, y los demás entran con esta misma cuenta.
+    /// </summary>
+    public string? ClaveSegundoActor { get; set; }
+
     public string BuzonAlta { get; } = Path.Combine(Path.GetTempPath(), $"alta-tec-{Guid.NewGuid():N}");
 
     protected override IReadOnlyDictionary<string, string> VariablesDeEntornoAdicionales() =>
@@ -24,6 +30,7 @@ public sealed class WebAppFixtureAccesoFisico : WebAppFixture
             ["DatosPrueba__Inbound__Activo"] = "true",
             ["DatosPrueba__Inbound__AccesoFisico"] = "true",
             ["Inbound__Validacion__Habilitado"] = "true",
+            ["Inbound__AutorizacionUnica__Habilitada"] = "true",
             ["AltaAutonoma__Habilitada"] = "true",
             ["AltaAutonoma__DirectorioCorreoDesarrollo"] = BuzonAlta,
             ["Inbound__InvitacionAltaTec__Habilitada"] = "true",
