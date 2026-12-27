@@ -538,18 +538,20 @@ public class LecturaVegaAdjuntosEntrantesServiceTests
     }
 
     [Theory]
-    [InlineData(true, 0)]
-    [InlineData(false, 1)]
-    public async Task Solo_se_avisa_del_tope_de_Vega_si_la_pasada_lo_gasto(bool archivosAgotados, int avisos)
+    [InlineData(LimitesLecturasIa.CodigoDocumento, 2, 0)]
+    [InlineData(LimitesLecturasIa.CodigoTenant, 0, 0)]
+    [InlineData("DocumentAI.SinProveedor", 2, 1)]
+    [InlineData(null, 2, 1)]
+    public async Task Solo_se_avisa_del_tope_de_Vega_si_la_pasada_lo_gasto(string? fallo, int guardadas, int avisos)
     {
         _tope = 2;
-        if (archivosAgotados)
-            _router.Resultado = Result.Fallo<ExtraccionEstructuradaDto>(LimitesLecturasIa.DelDocumento());
+        if (fallo is not null)
+            _router.Resultado = Result.Fallo<ExtraccionEstructuradaDto>(Error.Crear(fallo, "Fallo controlado"));
         for (var i = 0; i < 3; i++)
             await AdjuntoAsync();
         var registro = new RegistroQueCapturaTodo<LecturaVegaAdjuntosEntrantesService>();
 
-        (await Crear(registro: registro).LeerPendientesAsync(default)).Should().Be(2);
+        (await Crear(registro: registro).LeerPendientesAsync(default)).Should().Be(guardadas);
 
         registro.Entradas.Count(e => e.Contenido.Contains("alcanzó su tope diario")).Should().Be(avisos);
     }

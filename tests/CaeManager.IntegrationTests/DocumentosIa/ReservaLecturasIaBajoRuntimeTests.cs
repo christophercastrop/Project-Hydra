@@ -123,7 +123,8 @@ public class ReservaLecturasIaBajoRuntimeTests
         await using var arnes = await CrearArnesAsync();
         var tenant = await CrearTenantAsync(arnes);
         var documentoId = Guid.NewGuid();
-        (await ReservarAsync(arnes, tenant, documentoId)).EsExitoso.Should().BeTrue();
+        (await EnTenantAsync(arnes, tenant, r => r.ReservarAsync(Hash, AuditoriaExtraccionIa.TipoListadoDePersonal, documentoId)))
+            .EsExitoso.Should().BeTrue("ya necesitó la IA una vez");
         for (var i = 1; i < Tope; i++)
             (await ReservarAsync(arnes, tenant, Guid.NewGuid())).EsExitoso.Should().BeTrue();
         (await ReservarAsync(arnes, tenant, documentoId)).Error.Codigo.Should().Be(LimitesLecturasIa.CodigoTenant, "control");
