@@ -1,4 +1,5 @@
 using Bunit;
+using CaeManager.Application.Common;
 using CaeManager.Application.Documentos.Commands;
 using CaeManager.Application.Documentos.Commands.ConfirmarVigenciaAcreditacion;
 using CaeManager.Application.Documentos.Commands.RestaurarAnotacionAcreditacion;
@@ -136,6 +137,26 @@ public sealed class PlataformaTabVigenciaEnBloqueTests : BunitContext
     }
 
     [Fact]
+    public async Task Si_todas_cambiaron_se_recarga_la_lista_y_el_modal_abierto_sigue_con_las_versiones_que_se_vieron()
+    {
+        var cut = await AbrirVigenciaEnBloqueConFechaAsync();
+        var vistas = _mediador.SinVigenciaIds.ToDictionary(id => id, _mediador.VersionVista);
+        _mediador.FallaConfirmarVigenciaCon = "Ha cambiado.";
+        _mediador.CodigoDelFallo = ConcurrenciaOptimista.CodigoConflicto;
+        _mediador.CambiarVersiones();
+        var lecturas = _mediador.Recibidas.OfType<ObtenerAcreditacionesPorProveedorQuery>().Count();
+
+        await cut.FindAll(".modal-pie button").Single(b => b.TextContent.Trim() == "Guardar vigencia").ClickAsync(new MouseEventArgs());
+
+        _mediador.Recibidas.OfType<ObtenerAcreditacionesPorProveedorQuery>().Should().HaveCount(lecturas + 1, "se enseña lo que hay ahora");
+        cut.Find("[role=dialog] [role=alert]").TextContent.Trim().Should().Be("Ha cambiado.");
+
+        await cut.FindAll(".modal-pie button").Single(b => b.TextContent.Trim() == "Guardar vigencia").ClickAsync(new MouseEventArgs());
+        _mediador.Recibidas.OfType<ConfirmarVigenciaAcreditacionCommand>().Should().HaveCount(4)
+            .And.OnlyContain(c => c.VersionEsperada == vistas[c.AcreditacionId], "reintentar sin volver a mirar no vale para lo nuevo");
+    }
+
+    [Fact]
     public async Task El_error_de_la_fecha_vacia_se_va_al_cambiar_la_fecha_o_el_estado_y_no_deja_el_modal_sin_Escape()
     {
         var cut = Render<PlataformaTab>();
@@ -203,10 +224,11 @@ public sealed class PlataformaTabVigenciaEnBloqueTests : BunitContext
         public List<Guid> SinVigenciaIds { get; } = [];
         public string? FallaConfirmarVigenciaCon { get; set; }
         public Guid? SoloFallaVigenciaDe { get; set; }
+        public string CodigoDelFallo { get; set; } = "vigencia.rechazada";
         public string? FallaRestaurarCon { get; set; }
         private readonly Dictionary<Guid, Guid> _versiones = [];
         public Guid VersionDe(Guid acreditacionId) => _versiones[acreditacionId];
-        private readonly IReadOnlyList<ProveedorAcreditacionesDto> _datos;
+        private IReadOnlyList<ProveedorAcreditacionesDto> _datos;
 
         public Mediador()
         {
@@ -225,6 +247,12 @@ public sealed class PlataformaTabVigenciaEnBloqueTests : BunitContext
 
         private static AcreditacionDrillDownDto Fila(string tipo, EstadoAcreditacion estado) =>
             new(Guid.NewGuid(), Guid.NewGuid(), "Iker Etxeberria", tipo, estado, null) { Version = Guid.NewGuid() };
+
+        /// <summary>Otra persona cambia todas las acreditaciones después de que la pantalla las leyera.</summary>
+        public void CambiarVersiones() => _datos = [.. _datos.Select(p => p with
+        {
+            Clientes = [.. p.Clientes.Select(c => c with { Documentos = [.. c.Documentos.Select(d => d with { Version = Guid.NewGuid() })] })]
+        })];
 
         public Guid VersionVista(Guid acreditacionId) => _datos.SelectMany(p => p.Clientes).SelectMany(c => c.Documentos)
             .Single(d => d.AcreditacionId == acreditacionId).Version;
@@ -245,7 +273,7 @@ public sealed class PlataformaTabVigenciaEnBloqueTests : BunitContext
             {
                 ObtenerAcreditacionesPorProveedorQuery => _datos,
                 ConfirmarVigenciaAcreditacionCommand c => FallaConfirmarVigenciaCon is { } motivo && (SoloFallaVigenciaDe ?? c.AcreditacionId) == c.AcreditacionId
-                    ? Result.Fallo<ResultadoAnotacionAcreditacionDto>(Error.Crear("vigencia.rechazada", motivo))
+                    ? Result.Fallo<ResultadoAnotacionAcreditacionDto>(Error.Crear(CodigoDelFallo, motivo))
                     : Result.Exito(Recibo(c.AcreditacionId)),
                 RestaurarAnotacionAcreditacionCommand => FallaRestaurarCon is { } fallo ? Result.Fallo(Error.Crear("Concurrencia.Conflicto", fallo)) : Result.Exito(),
                 _ => throw new NotSupportedException(request.GetType().Name)

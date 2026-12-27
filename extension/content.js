@@ -674,6 +674,10 @@ async function confirmarEnvioAsync(acreditacionId, documento, fila, enviado, noE
   // La pregunta era de un intento anterior: se cambia por la del último, sin anotar nada.
   if (resultado?.sustituido) {
     await mostrarEnviosPendientesAsync();
+    // Si la lista no ha llegado, esta fila sigue ahí: se puede volver a pulsar, y volverá a decir que no es la última.
+    enviado.disabled = false;
+    noEnviado.disabled = false;
+    enviado.textContent = "Lo he enviado";
     return;
   }
 

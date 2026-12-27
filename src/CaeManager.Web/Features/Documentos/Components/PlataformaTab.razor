@@ -573,6 +573,9 @@ else
                 if (anotadas == 0)
                 {
                     _errorServidorVigencia = primerFallo?.Mensaje;
+                    // Como abajo: se enseña lo que hay ahora, y el modal conserva las versiones con las que se abrió.
+                    if (primerFallo?.Codigo == ConcurrenciaOptimista.CodigoConflicto)
+                        await CargarAsync();
                     return;
                 }
 

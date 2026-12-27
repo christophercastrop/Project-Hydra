@@ -129,6 +129,9 @@
             if (anotadas == 0)
             {
                 _errorServidor = primerFallo?.Mensaje;
+                // Lo que hay detrás ya no es lo que se vio. El diálogo conserva sus versiones: hay que cerrarlo y volver a mirar.
+                if (primerFallo?.Codigo == ConcurrenciaOptimista.CodigoConflicto)
+                    await OnAnotado.InvokeAsync();
                 return;
             }
 
