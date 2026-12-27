@@ -127,7 +127,7 @@
     <value>{0} de {1} fitxers descartats, no es van desar</value>
   </data>
   <data name="ContadorErroresAyuda" xml:space="preserve">
-    <value>{0} de {1} fitxers amb error, no es van desar</value>
+    <value>{0} de {1} fitxers amb error; cada fila diu què ha passat</value>
   </data>
   <data name="LimpiarResueltos" xml:space="preserve">
     <value>Netejar creats i descartats</value>

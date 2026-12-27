@@ -208,6 +208,12 @@ public partial class SubidaMasiva : CaeManager.Web.Components.PaginaInteractiva,
 
     /// <summary>Una sola lectura (conversión + IA) a la vez en toda la pantalla, aunque se suelten lotes seguidos.</summary>
     private readonly SemaphoreSlim _turnoLectura = new(1, 1);
+
+    /// <summary>
+    /// Un solo guardado a la vez en toda la pantalla. Guardar el PDF retiene memoria del presupuesto mientras apunta su clave, y el
+    /// alta retiene el acceso a datos mientras pide memoria para comprobarlo: dos filas a la vez podrían esperarse la una a la otra.
+    /// </summary>
+    private readonly SemaphoreSlim _turnoGuardado = new(1, 1);
     private const string FiltroTodos = "todos";
     private string _filtro = FiltroTodos;
     private (string Titulo, string Detalle)? _errorLote;
@@ -1053,10 +1059,16 @@ public partial class SubidaMasiva : CaeManager.Web.Components.PaginaInteractiva,
 
         string? archivoUrl = null;
         var conservarPdf = false;
+        var conTurno = false;
         try
         {
+            // El PDF se abre antes de esperar el turno: así lo ya confirmado se guarda aunque entretanto se salga de la pantalla.
             await using (var flujoPdf = almacen.AbrirLectura(pdf))
+            {
+                await _turnoGuardado.WaitAsync();
+                conTurno = true;
                 archivoUrl = await SubidaApuntada.GuardarSubidaAsync(AlmacenamientoArchivos, Mediator, flujoPdf, "documento.pdf");
+            }
 
             var resultado = await Mediator.Send(new ConfirmarDocumentoPropuestoPorIaCommand(
                 TrabajadorId: trabajadorId,
@@ -1114,6 +1126,9 @@ public partial class SubidaMasiva : CaeManager.Web.Components.PaginaInteractiva,
         }
         finally
         {
+            if (conTurno)
+                _turnoGuardado.Release();
+
             // Tanto en éxito como en error, la pantalla no necesita seguir
             // reteniendo el PDF completo: su temporal se borra y su reserva vuelve.
             if (!conservarPdf)

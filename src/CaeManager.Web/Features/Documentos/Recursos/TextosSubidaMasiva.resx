@@ -127,7 +127,7 @@
     <value>{0} de {1} archivos descartados, no se guardaron</value>
   </data>
   <data name="ContadorErroresAyuda" xml:space="preserve">
-    <value>{0} de {1} archivos con error, no se guardaron</value>
+    <value>{0} de {1} archivos con error; cada fila dice qué pasó</value>
   </data>
   <data name="LimpiarResueltos" xml:space="preserve">
     <value>Limpiar creados y descartados</value>

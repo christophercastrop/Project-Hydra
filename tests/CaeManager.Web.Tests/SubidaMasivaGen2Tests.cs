@@ -95,6 +95,38 @@ public sealed class SubidaMasivaGen2Tests : BunitContext
         await DisposeComponentsAsync();
     }
 
+    /// <summary>Las filas se guardan de una en una: la segunda empieza cuando la primera ha terminado, y se guarda aunque ya no se esté en la pantalla.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Dos_filas_confirmadas_a_la_vez_se_guardan_de_una_en_una(bool saleDeLaPantalla)
+    {
+        PrepararPropuesta(confianza: 100, emision: new DateOnly(2026, 3, 1));
+        _mediador.CrearPendiente = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _mediador.ComandoCrearRecibido = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        var toasts = Services.GetRequiredService<ToastService>();
+        var cut = Render<SubidaMasiva>();
+        await ProcesarAsync(cut, "una.pdf");
+        await ProcesarAsync(cut, "otra.pdf");
+        var filas = (System.Collections.IList)Campo<object>(cut.Instance, "_items");
+        var confirmar = typeof(SubidaMasiva).GetMethod("ConfirmarAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+
+        var primera = cut.InvokeAsync(() => (Task)confirmar.Invoke(cut.Instance, [filas[0]])!);
+        await _mediador.ComandoCrearRecibido.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        var segunda = cut.InvokeAsync(() => (Task)confirmar.Invoke(cut.Instance, [filas[1]])!);
+        await cut.InvokeAsync(() => { });
+        _almacenamiento.Guardados.Should().Be(1, "la segunda espera a que termine el alta de la primera");
+
+        if (saleDeLaPantalla) await DisposeComponentsAsync();
+        _mediador.CrearPendiente.SetResult(Result.Exito(Guid.NewGuid()));
+        await Task.WhenAll(primera, segunda).WaitAsync(TimeSpan.FromSeconds(10));
+
+        _almacenamiento.Guardados.Should().Be(2);
+        _mediador.Recibidas.Select(r => r.Peticion).OfType<ConfirmarDocumentoPropuestoPorIaCommand>().Should().HaveCount(2);
+        toasts.Mensajes.Should().Contain(m => m.Mensaje == "Documento creado desde otra.pdf.").And.OnlyContain(m => m.Tono == TonoToast.Exito);
+        await DisposeComponentsAsync();
+    }
+
     [Fact]
     public async Task Si_el_alta_no_responde_no_se_borra_el_archivo_y_se_pide_comprobarlo()
     {
@@ -109,6 +141,8 @@ public sealed class SubidaMasivaGen2Tests : BunitContext
         _almacenamiento.Eliminados.Should().Be(0, "el Documento puede existir ya con ese archivo");
         FilaDe(cut, "propuesta.pdf").QuerySelector(".item-subida-masiva-error")!.TextContent
             .Should().Be("No sabemos si este documento se creó. Compruébalo antes de volver a subirlo.");
+        cut.Find(".progreso-subida-masiva").QuerySelectorAll("[title*='con error']").Should().ContainSingle()
+            .Which.GetAttribute("title").Should().NotContain("no se guard", "el contador no puede asegurar lo que la fila no sabe");
         await DisposeComponentsAsync();
     }
 
@@ -1554,7 +1588,7 @@ public sealed class SubidaMasivaGen2Tests : BunitContext
 
         private Task<TResponse> EsperarCreacion<TResponse>()
         {
-            ComandoCrearRecibido?.SetResult();
+            ComandoCrearRecibido?.TrySetResult();
             return (Task<TResponse>)(object)CrearPendiente!.Task;
         }
         public Task Send<TRequest>(TRequest request, CancellationToken cancellationToken = default) where TRequest : IRequest => throw new NotSupportedException();
