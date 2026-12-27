@@ -131,16 +131,18 @@ public class CerrarVeredictoInboundCommandHandler(
 
         // Al aplicar, D-12 solo mira la validación: un rechazo lo puede aplicar quien subió la versión, pero no cerrarlo. La
         // autorización se mira después del listado: si acaba entre los dos, el listado vacío no pasa por «no la subió». Si faltaba
-        // al intentar aplicarlo y ya ha vuelto, no se cierra: se puede aplicar.
+        // al intentar aplicarlo y ya ha vuelto, no se cierra: se puede aplicar. Tampoco si con ella vigente el Documento no se
+        // lista y la causa no es definitiva: no se sabe quién subió la versión.
         async Task<Error?> ErrorDeQuienCierraAsync()
         {
             var original = (await lector.DocumentosAutorizadosAsync(veredicto.ContratoAccesoId, cancellationToken))
                 .FirstOrDefault(d => d.DocumentoId == veredicto.DocumentoOrigenId);
             if (original is { SubidoPorQuienLee: true })
                 return VeredictoInboundErrores.SubidoPorQuienCierra;
-            if (original is not null
-                || await lector.AutorizacionDelContratoAsync(veredicto.ContratoAccesoId, cancellationToken) is { VigenteHoy: true })
+            if (original is not null)
                 return causa == CausaCierreVeredictoInbound.SinAutorizacion ? VeredictoInboundErrores.NoSePuedeCerrar : null;
+            if (await lector.AutorizacionDelContratoAsync(veredicto.ContratoAccesoId, cancellationToken) is { VigenteHoy: true })
+                return causa == CausaCierreVeredictoInbound.Definitiva ? null : VeredictoInboundErrores.NoSePuedeCerrar;
             var loValido = veredicto.Tipo == TipoVeredictoInbound.Validado && veredicto.RegistradoPorUsuarioId == usuarioId;
             return loValido || await currentUser.ObtenerRolEfectivoAsync() == RolAdministrador
                 ? null : VeredictoInboundErrores.CierraQuienValidoOAdministrador;

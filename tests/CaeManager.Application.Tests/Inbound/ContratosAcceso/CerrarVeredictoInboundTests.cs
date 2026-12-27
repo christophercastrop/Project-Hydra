@@ -193,6 +193,33 @@ public partial class EvidenciasInboundTests
         _lector.Llamadas.Should().BeEmpty("sin la cartera no se vuelve a leer el otro Tenant");
     }
 
+    [Fact]
+    public async Task Si_pierde_la_cartera_despues_de_comprobar_quien_subio_la_version_no_lo_cierra()
+    {
+        var veredicto = VeredictoVencidoHace(CerrarVeredictoInboundCommand.Espera);
+        var alcance = new AlcanceMemoizadoFalso(Alcance(_cliente));
+        _lector.DespuesDeListar = alcance.Revocar;
+
+        var resultado = await Cerrar(alcance: alcance, registrar: new RegistroSinArchivo()).Handle(new(veredicto.Id), CancellationToken.None);
+
+        _lector.Llamadas.Should().NotBeEmpty("la cartera se pierde después de listar");
+        resultado.Error.Should().Be(VeredictoInboundErrores.NoEncontrado);
+        veredicto.Estado.Should().Be(EstadoVeredictoInbound.EnVentana);
+        _orden.Should().NotContain("SaveChanges");
+    }
+
+    [Fact]
+    public async Task Si_el_Documento_no_se_lista_con_la_autorizacion_vigente_no_se_cierra_sin_saber_quien_lo_subio()
+    {
+        var veredicto = VeredictoVencidoHace(CerrarVeredictoInboundCommand.Espera);
+        _lector.Documentos.Clear();
+
+        var resultado = await Cerrar(registrar: new RegistroSinArchivo()).Handle(new(veredicto.Id), CancellationToken.None);
+
+        resultado.Error.Should().Be(VeredictoInboundErrores.NoSePuedeCerrar);
+        veredicto.Estado.Should().Be(EstadoVeredictoInbound.EnVentana);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -215,6 +242,12 @@ public partial class EvidenciasInboundTests
         var veredicto = VeredictoVencidoHace(TimeSpan.FromMinutes(59));
 
         (await Cerrar().Handle(new(veredicto.Id), CancellationToken.None)).Error.Should().Be(VeredictoInboundErrores.NoEncontrado);
+    }
+
+    private sealed class RegistroSinArchivo : IRequestHandler<RegistrarEvidenciaInboundCommand, Result<Guid>>
+    {
+        public Task<Result<Guid>> Handle(RegistrarEvidenciaInboundCommand request, CancellationToken cancellationToken) =>
+            throw new IOException("lectura interrumpida");
     }
 
     private sealed class RegistroSinAutorizacion(Action alIntentar) : IRequestHandler<RegistrarEvidenciaInboundCommand, Result<Guid>>
