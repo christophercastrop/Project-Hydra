@@ -755,9 +755,15 @@ for (const estado of [409, 200]) {
 
   // La versión 2 se anota y la 1 queda sin contestar: el «Deshacer» de la 2 no toca nada de la 1.
   conectar(dentroDeOchoHoras);
+  const ordenDe = async (id) => (await mensaje("obtenerEnviosPendientes", pestana(id))).pendientes[0]?.orden;
   const sinContestar = await entregar(81, "version-1");
+  const ordenAnterior = await ordenDe(81);
   const posterior = await entregar(81, "version-2");
+  const ordenPosterior = await ordenDe(81);
+  comprobar("cada entrega lleva un orden mayor que la anterior", ordenPosterior > ordenAnterior, `${ordenAnterior} ${ordenPosterior}`);
   await confirmar(81, posterior, "cambio-2");
+  comprobar("la entrega posterior se anota con su versión, no con la de la sustituida",
+    cuerpo(postsDeSubida().at(-1)).version === "version-2");
   const antesDeLaVieja = postsDeSubida().length;
   await confirmar(81, sinContestar, "cambio-1");
   comprobar("la pregunta sustituida ya no anota nada", postsDeSubida().length === antesDeLaVieja);
