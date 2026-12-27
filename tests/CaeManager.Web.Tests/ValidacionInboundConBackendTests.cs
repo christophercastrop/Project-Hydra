@@ -256,8 +256,14 @@ public class ValidacionInboundConBackendTests : BunitContext
         return HuellaDe([1]);
     }
 
+    // Click(), Change() e Input() no esperan si otro hilo aún no ha soltado la pantalla: tras un await pasa a veces, la acción queda
+    // en cola y lo siguiente se comprueba antes de tiempo. Aquí se espera a que se haga y se pinte, no a que termine el manejador:
+    // se puede usar con una respuesta retenida.
+    private static void EnPantalla(IRenderedComponent<Microsoft.AspNetCore.Components.IComponent> cut, Action accion) =>
+        cut.InvokeAsync(accion).GetAwaiter().GetResult();
+
     private static void Pulsar(IRenderedComponent<ValidacionDocumento> cut, string texto) =>
-        cut.FindAll("button").First(b => b.TextContent.Trim() == texto).Click();
+        EnPantalla(cut, () => cut.FindAll("button").First(b => b.TextContent.Trim() == texto).Click());
 
     // Elegir un motivo y recuperar el borrador tras un conflicto ceden el paso antes de llevar el foco: hay que esperar al manejador.
     private static Task PulsarYEsperar(IRenderedComponent<ValidacionDocumento> cut, string texto) =>
@@ -268,7 +274,7 @@ public class ValidacionInboundConBackendTests : BunitContext
         Pulsar(cut, CultureInfo.CurrentUICulture.Name == "ca-ES" ? "Validar document" : "Validar documento");
 
     private static void ElegirConclusion(IRenderedComponent<ValidacionDocumento> cut, string conclusion) =>
-        cut.Find($"#vd-conclusion input[value={conclusion}]").Change(conclusion);
+        EnPantalla(cut, () => cut.Find($"#vd-conclusion input[value={conclusion}]").Change(conclusion));
 
     // El motivo de rechazo son opciones a la vista; lo que falta, un desplegable.
     private static Task Elegir(IRenderedComponent<ValidacionDocumento> cut, string opcion) =>
@@ -294,7 +300,7 @@ public class ValidacionInboundConBackendTests : BunitContext
     }
 
     private void Confirmar(IRenderedComponent<ValidacionDocumento> cut) =>
-        cut.FindAll("button").Last(b => b.TextContent.Contains("Validar")).Click();
+        EnPantalla(cut, () => cut.FindAll("button").Last(b => b.TextContent.Contains("Validar")).Click());
 
     private static Task ConfirmarYEsperar(IRenderedComponent<ValidacionDocumento> cut) =>
         cut.FindAll("button").Last(b => b.TextContent.Contains("Validar")).ClickAsync(new());
@@ -371,8 +377,8 @@ public class ValidacionInboundConBackendTests : BunitContext
         cut.FindAll(".vd-nota-version").Should().HaveCount(marcadaAlAbrir ? 1 : 0);
         Pulsar(cut, "Rechazar documento");
         await Elegir(cut, "Firma o sello ausente");
-        cut.Find("textarea").Input("Falta el sello.");
-        cut.Find(".vd-pendientes-boton").Click();
+        EnPantalla(cut, () => cut.Find("textarea").Input("Falta el sello."));
+        EnPantalla(cut, () => cut.Find(".vd-pendientes-boton").Click());
 
         Marcar(!marcadaAlAbrir);
         var paginador = cut.FindComponent<PaginadorSimple>().Instance;
@@ -399,7 +405,7 @@ public class ValidacionInboundConBackendTests : BunitContext
 
         Pulsar(cut, "Rechazar documento");
         await Elegir(cut, "Firma o sello ausente");
-        cut.Find("textarea").Input("Falta el sello.");
+        EnPantalla(cut, () => cut.Find("textarea").Input("Falta el sello."));
         await PulsarYEsperar(cut, "Rechazar documento");
 
         _mediador.Comandos.Should().ContainSingle();
@@ -480,8 +486,8 @@ public class ValidacionInboundConBackendTests : BunitContext
         await cut.Find("input[data-filtro-pantalla]").InputAsync(new Microsoft.AspNetCore.Components.ChangeEventArgs { Value = "Persona 22" });
         cut.FindComponent<BarraFiltros>().Instance.Should().BeSameAs(barra);
         cut.FindAll("tr[data-documento]").Should().ContainSingle().Which.TextContent.Should().Contain("Persona 22");
-        cut.Find("[data-keytip-nombre='Agrupar']").Click();
-        cut.FindAll("[role=menuitemradio]").Single(b => b.TextContent.Trim() == "Sin agrupar").Click();
+        EnPantalla(cut, () => cut.Find("[data-keytip-nombre='Agrupar']").Click());
+        EnPantalla(cut, () => cut.FindAll("[role=menuitemradio]").Single(b => b.TextContent.Trim() == "Sin agrupar").Click());
         var franja = cut.FindComponent<FranjaEstado>().Instance;
         var tramoSinFilas = franja.Recuentos!.First(par => par.Value == 0).Key;
         await cut.InvokeAsync(() => franja.ValorChanged.InvokeAsync(tramoSinFilas));
@@ -593,7 +599,7 @@ public class ValidacionInboundConBackendTests : BunitContext
         }
         vistos.Should().Equal(ids);
         _mediador.Consultas.Should().Be(3);
-        cut.Find(".dpv-grupo button").Click();
+        EnPantalla(cut, () => cut.Find(".dpv-grupo button").Click());
         Services.GetRequiredService<ColaEnCursoValidacion>().Ids.Should().Equal(ids);
     }
 
@@ -898,7 +904,7 @@ public class ValidacionInboundConBackendTests : BunitContext
         await _mediador.InicioLectura;
         try
         {
-            await cut.Find(".vd-destino input").ChangeAsync(new() { Value = true });
+            EnPantalla(cut, () => cut.Find(".vd-destino input").Change(true));
         }
         finally
         {
@@ -907,8 +913,7 @@ public class ValidacionInboundConBackendTests : BunitContext
         }
 
         cut.Markup.Should().NotContain("No te queda nada por validar");
-        // Click() no espera si el envío aún no ha soltado la pantalla, y el selector se buscaría antes de abrirse.
-        await cut.Find(".vd-pendientes-boton").ClickAsync(new());
+        EnPantalla(cut, () => cut.Find(".vd-pendientes-boton").Click());
         cut.Find(".vd-pendientes-panel tbody a").GetAttribute("href").Should().EndWith(ids[1].ToString());
     }
 
@@ -955,8 +960,8 @@ public class ValidacionInboundConBackendTests : BunitContext
         var documento = cut.Find("section.vd-datos").TextContent;
         Pulsar(cut, "Rechazar documento");
         await Elegir(cut, "Firma o sello ausente");
-        cut.Find("textarea").Input("Falta la firma.");
-        cut.Find(".vd-pendientes-boton").Click();
+        EnPantalla(cut, () => cut.Find("textarea").Input("Falta la firma."));
+        EnPantalla(cut, () => cut.Find(".vd-pendientes-boton").Click());
         _mediador.RetenerLectura().SetException(new InvalidOperationException());
         await cut.InvokeAsync(() => cut.FindComponent<PaginadorSimple>().Instance.PaginaActualChanged.InvokeAsync(2));
 
@@ -1204,7 +1209,7 @@ public class ValidacionInboundConBackendTests : BunitContext
 
         Pulsar(cut, "Rechazar documento");
         await cut.FindAll(".vd-motivo")[^1].ClickAsync(new());
-        cut.Find("#vd-explicacion-rechazo").Input("Falta la firma");
+        EnPantalla(cut, () => cut.Find("#vd-explicacion-rechazo").Input("Falta la firma"));
         Pulsar(cut, "Cancelar");
         Pulsar(cut, "Descartar cambios");
         Pulsar(cut, "Validar documento");
@@ -1635,7 +1640,7 @@ public class ValidacionInboundConBackendTests : BunitContext
         Pulsar(cut, accion);
         if (accion == "Validar documento") return;
         await Elegir(cut, accion == "Rechazar documento" ? "Datos erróneos" : "Falta un anexo");
-        cut.Find("textarea").Input("Revisa la segunda página.");
+        EnPantalla(cut, () => cut.Find("textarea").Input("Revisa la segunda página."));
     }
 
     private Task Enviar(IRenderedComponent<ValidacionDocumento> cut, string accion) =>
@@ -1963,14 +1968,17 @@ public class ValidacionInboundConBackendTests : BunitContext
     private void EntregarAlVisor(IRenderedComponent<ValidacionDocumento> cut, byte[] contenido)
     {
         var (visor, apertura) = (VisorDe(cut), Apertura(cut));
-        var huella = _aperturas.Empezar(Usuario, apertura, Contrato, DocA, contenido);
-        _aperturas.AvisarAlVisor(visor, EntregaAlVisor.Empezada, huella);
-        _aperturas.Terminar(Usuario, apertura, Contrato, DocA, huella);
+        EnPantalla(cut, () =>
+        {
+            var huella = _aperturas.Empezar(Usuario, apertura, Contrato, DocA, contenido);
+            _aperturas.AvisarAlVisor(visor, EntregaAlVisor.Empezada, huella);
+            _aperturas.Terminar(Usuario, apertura, Contrato, DocA, huella);
+        });
     }
 
     private void Descargar(IRenderedComponent<ValidacionDocumento> cut, byte[] contenido, Guid? documento = null) =>
-        _aperturas.Terminar(Usuario, Apertura(cut), Contrato, documento ?? DocA,
-            _aperturas.Empezar(Usuario, Apertura(cut), Contrato, documento ?? DocA, contenido));
+        EnPantalla(cut, () => _aperturas.Terminar(Usuario, Apertura(cut), Contrato, documento ?? DocA,
+            _aperturas.Empezar(Usuario, Apertura(cut), Contrato, documento ?? DocA, contenido)));
 
     private void PideRepetirLaConclusion(IRenderedComponent<ValidacionDocumento> cut)
     {
@@ -2158,7 +2166,7 @@ public class ValidacionInboundConBackendTests : BunitContext
         cut.FindAll("button").Single(b => b.TextContent.Trim() == accion).HasAttribute("disabled").Should().BeFalse();
         Pulsar(cut, accion);
         await Elegir(cut, opcion);
-        cut.Find("textarea").Input("Revisa la fecha.");
+        EnPantalla(cut, () => cut.Find("textarea").Input("Revisa la fecha."));
         await PulsarYEsperar(cut, accion);
 
         var comando = _mediador.Comandos.Should().ContainSingle().Subject;
@@ -2266,12 +2274,12 @@ public class ValidacionInboundConBackendTests : BunitContext
 
         Pulsar(cut, "Rechazar documento");
         await Elegir(cut, "Firma o sello ausente");
-        cut.Find("textarea").Input("   ");
+        EnPantalla(cut, () => cut.Find("textarea").Input("   "));
         await PulsarYEsperar(cut, "Rechazar documento");
         _mediador.Comandos.Should().BeEmpty("sin explicación no sale ningún rechazo");
 
         await Elegir(cut, "Fuera de vigencia");
-        cut.Find("textarea").Input("La fecha de emisión es de 2019.");
+        EnPantalla(cut, () => cut.Find("textarea").Input("La fecha de emisión es de 2019."));
         await PulsarYEsperar(cut, "Rechazar documento");
 
         var comando = _mediador.Comandos.Should().ContainSingle().Subject;
@@ -2348,8 +2356,8 @@ public class ValidacionInboundConBackendTests : BunitContext
 
         await MarcarIncompleto();
         _mediador.Comandos.Should().BeEmpty();
-        cut.Find("select").Change("Falta un anexo");
-        cut.Find("textarea").Input("  El segundo.  ");
+        EnPantalla(cut, () => cut.Find("select").Change("Falta un anexo"));
+        EnPantalla(cut, () => cut.Find("textarea").Input("  El segundo.  "));
         await MarcarIncompleto();
 
         var comando = _mediador.Comandos.Should().ContainSingle().Subject;
@@ -2407,10 +2415,10 @@ public class ValidacionInboundConBackendTests : BunitContext
         else
         {
             if (accion == "Marcar incompleto")
-                cut.Find("select").Change("Falta la firma o el sello");
+                EnPantalla(cut, () => cut.Find("select").Change("Falta la firma o el sello"));
             else
                 await Elegir(cut, "Firma o sello ausente");
-            cut.Find("textarea").Input("Falta la firma.");
+            EnPantalla(cut, () => cut.Find("textarea").Input("Falta la firma."));
             await PulsarYEsperar(cut, accion);
         }
 
@@ -2530,7 +2538,7 @@ public class ValidacionInboundConBackendTests : BunitContext
         Pulsar(cut, "Rechazar documento");
         await Elegir(cut, "Firma o sello ausente");
         cut.Find("#vd-explicacion-rechazo").GetAttribute("maxlength").Should().Be("1000", "el límite del motivo literal");
-        cut.Find("textarea").Input("Falta la firma.");
+        EnPantalla(cut, () => cut.Find("textarea").Input("Falta la firma."));
         await PulsarYEsperar(cut, "Rechazar documento");
 
         _mediador.Comandos.Should().ContainSingle();
@@ -2573,7 +2581,7 @@ public class ValidacionInboundConBackendTests : BunitContext
         var cut = Detalle(DocA);
         Pulsar(cut, accion);
         await Elegir(cut, opcion);
-        cut.Find("textarea").Input("Revisa la fecha.");
+        EnPantalla(cut, () => cut.Find("textarea").Input("Revisa la fecha."));
         _mediador.Cola[0] = _mediador.Cola[0] with { SoloConclusionAptitud = true };
         _mediador.Respuesta = Result.Fallo<Guid>(ConcurrenciaOptimista.Conflicto("el Documento original"));
         await PulsarYEsperar(cut, accion);
@@ -2593,7 +2601,7 @@ public class ValidacionInboundConBackendTests : BunitContext
         var cut = Detalle(DocA);
         Pulsar(cut, accion);
         await Elegir(cut, opcion);
-        cut.Find("textarea").Input("Revisa la segunda página.");
+        EnPantalla(cut, () => cut.Find("textarea").Input("Revisa la segunda página."));
         // Elegir un motivo ya lleva el foco al texto; aquí cuenta el de después del conflicto.
         var focosAntes = accion == "Rechazar documento" ? 1 : 0;
         Focos().Should().HaveCount(focosAntes);
@@ -2623,7 +2631,7 @@ public class ValidacionInboundConBackendTests : BunitContext
         var antes = navegacion.Uri;
         Pulsar(cut, "Rechazar documento");
         await Elegir(cut, "Datos erróneos");
-        cut.Find("textarea").Input("Revisa la segunda página.");
+        EnPantalla(cut, () => cut.Find("textarea").Input("Revisa la segunda página."));
         _mediador.Respuesta = Result.Fallo<Guid>(ConcurrenciaOptimista.Conflicto("el Documento original"));
         var espera = _mediador.RetenerLectura();
 
@@ -2752,8 +2760,8 @@ public class ValidacionInboundConBackendTests : BunitContext
             else if (via == "atajo") await Teclear(cut, "j");
             else
             {
-                if (cut.FindAll(".vd-pendientes-panel").Count == 0) cut.Find(".vd-pendientes-boton").Click();
-                cut.FindAll(".vd-pendientes-panel tbody a")[1].Click();
+                if (cut.FindAll(".vd-pendientes-panel").Count == 0) EnPantalla(cut, () => cut.Find(".vd-pendientes-boton").Click());
+                EnPantalla(cut, () => cut.FindAll(".vd-pendientes-panel tbody a")[1].Click());
             }
         }
 
@@ -2841,7 +2849,7 @@ public class ValidacionInboundConBackendTests : BunitContext
     {
         var ids = PrepararEmpate(3);
         var cut = await FichaConBorrador(ids);
-        cut.Find(".vd-pendientes-boton").Click();
+        EnPantalla(cut, () => cut.Find(".vd-pendientes-boton").Click());
 
         await Teclear(cut, "Escape");
 
@@ -3123,7 +3131,7 @@ public class ValidacionInboundConBackendTests : BunitContext
         Abrir(Fila(DocB), cut);
         Pulsar(cut, "Rechazar documento");
         await Elegir(cut, "Firma o sello ausente");
-        cut.Find("textarea").Input("Falta la firma");
+        EnPantalla(cut, () => cut.Find("textarea").Input("Falta la firma"));
         var lecturas = _mediador.Consultas;
         _mediador.Cola.RemoveAll(p => p.Titular == "Eva Sanz" || (otroResolvioB && p.DocumentoOrigenId == DocB));
 
