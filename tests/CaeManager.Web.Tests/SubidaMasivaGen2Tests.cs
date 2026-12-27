@@ -128,6 +128,27 @@ public sealed class SubidaMasivaGen2Tests : BunitContext
     }
 
     [Fact]
+    public async Task Una_fila_que_falla_deja_el_turno_a_la_siguiente()
+    {
+        PrepararPropuesta(confianza: 100, emision: new DateOnly(2026, 3, 1));
+        _mediador.CrearPendiente = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _mediador.CrearPendiente.SetException(new TimeoutException("se perdió la respuesta"));
+        var cut = Render<SubidaMasiva>();
+        await ProcesarAsync(cut, "una.pdf");
+        await ProcesarAsync(cut, "otra.pdf");
+        var filas = (System.Collections.IList)Campo<object>(cut.Instance, "_items");
+        var confirmar = typeof(SubidaMasiva).GetMethod("ConfirmarAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+
+        await cut.InvokeAsync(() => (Task)confirmar.Invoke(cut.Instance, [filas[0]])!);
+        _mediador.CrearPendiente = null;
+        await cut.InvokeAsync(() => (Task)confirmar.Invoke(cut.Instance, [filas[1]])!).WaitAsync(TimeSpan.FromSeconds(10));
+        cut.Render();
+
+        FilaDe(cut, "otra.pdf").QuerySelector(".item-subida-masiva-badges")!.TextContent.Should().Contain("Creado");
+        await DisposeComponentsAsync();
+    }
+
+    [Fact]
     public async Task Si_el_alta_no_responde_no_se_borra_el_archivo_y_se_pide_comprobarlo()
     {
         PrepararPropuesta(confianza: 100, emision: new DateOnly(2026, 3, 1));

@@ -1057,6 +1057,9 @@ public partial class SubidaMasiva : CaeManager.Web.Components.PaginaInteractiva,
         if (_vistaPrevia?.Clave == item.ClaveLocal)
             SoltarVistaPrevia();
 
+        // Como el resto de valores, los del clic: mientras se espera el turno la fila se puede seguir editando.
+        var propuesta = PropuestaParaConfirmar(item);
+
         string? archivoUrl = null;
         var conservarPdf = false;
         var conTurno = false;
@@ -1076,7 +1079,7 @@ public partial class SubidaMasiva : CaeManager.Web.Components.PaginaInteractiva,
                 FechaEmision: fechaEmision,
                 FechaVencimientoManual: fechaVencimientoManual,
                 ArchivoUrl: archivoUrl,
-                Propuesta: PropuestaParaConfirmar(item),
+                Propuesta: propuesta,
                 NoCaduca: noCaduca));
 
             if (resultado.EsFallido)
