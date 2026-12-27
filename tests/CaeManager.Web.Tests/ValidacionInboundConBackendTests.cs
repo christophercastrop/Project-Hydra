@@ -898,7 +898,7 @@ public class ValidacionInboundConBackendTests : BunitContext
         await _mediador.InicioLectura;
         try
         {
-            cut.Find(".vd-destino input").Change(true);
+            await cut.Find(".vd-destino input").ChangeAsync(new() { Value = true });
         }
         finally
         {
@@ -907,7 +907,8 @@ public class ValidacionInboundConBackendTests : BunitContext
         }
 
         cut.Markup.Should().NotContain("No te queda nada por validar");
-        cut.Find(".vd-pendientes-boton").Click();
+        // Click() no espera si el envío aún no ha soltado la pantalla, y el selector se buscaría antes de abrirse.
+        await cut.Find(".vd-pendientes-boton").ClickAsync(new());
         cut.Find(".vd-pendientes-panel tbody a").GetAttribute("href").Should().EndWith(ids[1].ToString());
     }
 
