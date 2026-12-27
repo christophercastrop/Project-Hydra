@@ -89,6 +89,20 @@ public sealed class PlataformaTabBucleCorreccionTests : BunitContext
             .And.NotContain("Subir versión corregida");
     }
 
+    [Theory]
+    [InlineData(EstadoAcreditacion.Rechazada, "Motivo del rechazo: Firma ilegible")]
+    [InlineData(EstadoAcreditacion.PendienteDeSubir, "Motivo del rechazo anterior: Firma ilegible")]
+    [InlineData(EstadoAcreditacion.Subida, "Motivo del rechazo anterior: Firma ilegible")]
+    public void El_motivo_de_una_fila_que_ya_no_esta_rechazada_se_dice_anterior(EstadoAcreditacion estado, string rotulo)
+    {
+        _mediador.EstadoRechazada = estado;
+
+        var cut = Render<PlataformaTab>();
+
+        Fila(cut, RechazadaId).QuerySelectorAll("[aria-label]").Select(e => e.GetAttribute("aria-label"))
+            .Should().Contain(rotulo);
+    }
+
     [Fact]
     public void Un_portal_no_navegable_no_se_convierte_en_enlace()
     {

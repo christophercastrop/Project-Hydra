@@ -127,7 +127,9 @@ else
                                     </Badge>
                                     @if (documento.UltimoMotivoRechazo is { Length: > 0 } motivo)
                                     {
-                                        <VentanaContexto Etiqueta="@($"Motivo del rechazo: {motivo}")" Titulo="Motivo del rechazo">
+                                        // El motivo se conserva al volver a subir: fuera de «Rechazada» es el de antes.
+                                        var rotuloMotivo = documento.Estado == EstadoAcreditacion.Rechazada ? "Motivo del rechazo" : "Motivo del rechazo anterior";
+                                        <VentanaContexto Etiqueta="@($"{rotuloMotivo}: {motivo}")" Titulo="@rotuloMotivo">
                                             <Disparador>
                                                 <span class="plataforma-motivo-rechazo" aria-hidden="true">?</span>
                                             </Disparador>
