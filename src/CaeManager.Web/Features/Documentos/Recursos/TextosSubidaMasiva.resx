@@ -22,7 +22,16 @@
     <value>¿Salir sin terminar el lote?</value>
   </data>
   <data name="SalirMensaje" xml:space="preserve">
-    <value>{0} archivo(s) siguen sin confirmar o leyéndose. Nada se ha guardado todavía: si sales, se pierden y tendrás que volver a subirlos.</value>
+    <value>{0} archivo(s) siguen sin confirmar o leyéndose: si sales, se pierden y tendrás que volver a subirlos.</value>
+  </data>
+  <data name="SalirMensajeGuardandose" xml:space="preserve">
+    <value>{0} archivo(s) que ya confirmaste se seguirán guardando aunque salgas: comprueba si están en Documentos antes de volver a subirlos.</value>
+  </data>
+  <data name="SalirMensajeNada" xml:space="preserve">
+    <value>Ya no queda ningún archivo pendiente.</value>
+  </data>
+  <data name="SalirSinDescartar" xml:space="preserve">
+    <value>Salir</value>
   </data>
   <data name="SalirSeguir" xml:space="preserve">
     <value>Seguir con el lote</value>

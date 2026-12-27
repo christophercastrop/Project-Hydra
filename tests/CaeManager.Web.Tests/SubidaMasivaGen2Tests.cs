@@ -117,14 +117,100 @@ public sealed class SubidaMasivaGen2Tests : BunitContext
         await cut.InvokeAsync(() => { });
         _almacenamiento.Guardados.Should().Be(1, "la segunda espera a que termine el alta de la primera");
 
-        if (saleDeLaPantalla) await DisposeComponentsAsync();
+        var cuota = Services.GetRequiredService<CuotaSubidaMasiva>();
+        if (saleDeLaPantalla)
+        {
+            await DisposeComponentsAsync();
+            cuota.ReservadoGlobal.Should().BePositive("el PDF que espera su turno sigue ocupando disco");
+        }
+
         _mediador.CrearPendiente.SetResult(Result.Exito(Guid.NewGuid()));
         await Task.WhenAll(primera, segunda).WaitAsync(TimeSpan.FromSeconds(10));
+        cuota.ReservadoGlobal.Should().Be(0);
 
         _almacenamiento.Guardados.Should().Be(2);
+        _almacenamiento.BytesLeidos.Should().OnlyContain(b => b > 0, "los dos PDF se pueden leer enteros, también tras salir").And.HaveCount(2);
         _mediador.Recibidas.Select(r => r.Peticion).OfType<ConfirmarDocumentoPropuestoPorIaCommand>().Should().HaveCount(2);
         toasts.Mensajes.Should().Contain(m => m.Mensaje == "Documento creado desde otra.pdf.").And.OnlyContain(m => m.Tono == TonoToast.Exito);
         await DisposeComponentsAsync();
+    }
+
+    /// <summary>Lo que se envía es lo que la persona tenía a la vista al confirmar, aunque la fila cambie mientras espera su turno.</summary>
+    [Fact]
+    public async Task Una_fila_que_cambia_mientras_espera_su_turno_se_guarda_como_estaba_al_confirmar()
+    {
+        var (trabajador, conVencimientoManual) = PrepararPropuesta(confianza: 100, emision: new DateOnly(2026, 3, 1));
+        var automatico = Guid.NewGuid();
+        _mediador.Tipos = [CrearTipo(conVencimientoManual) with { AplicaVencimientoAutomatico = false }, CrearTipo(automatico) with { AplicaVencimientoAutomatico = true }];
+        _mediador.Deteccion = _mediador.Deteccion! with { FechaVencimientoPropuesta = new DateOnly(2027, 3, 1) };
+        _mediador.CrearPendiente = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _mediador.ComandoCrearRecibido = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cut = Render<SubidaMasiva>();
+        await ProcesarAsync(cut, "una.pdf");
+        await ProcesarAsync(cut, "otra.pdf");
+        var filas = (System.Collections.IList)Campo<object>(cut.Instance, "_items");
+        var confirmar = typeof(SubidaMasiva).GetMethod("ConfirmarAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+
+        var primera = cut.InvokeAsync(() => (Task)confirmar.Invoke(cut.Instance, [filas[0]])!);
+        await _mediador.ComandoCrearRecibido.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        var segunda = cut.InvokeAsync(() => (Task)confirmar.Invoke(cut.Instance, [filas[1]])!);
+        await cut.InvokeAsync(() => filas[1]!.GetType().GetProperty("TipoDocumentoId")!.SetValue(filas[1], automatico.ToString()));
+        _mediador.CrearPendiente.SetResult(Result.Exito(Guid.NewGuid()));
+        await Task.WhenAll(primera, segunda).WaitAsync(TimeSpan.FromSeconds(10));
+
+        var enviado = _mediador.Recibidas.Select(r => r.Peticion).OfType<ConfirmarDocumentoPropuestoPorIaCommand>().Last();
+        enviado.TrabajadorId.Should().Be(trabajador);
+        enviado.TipoDocumentoId.Should().Be(conVencimientoManual);
+        enviado.FechaVencimientoManual.Should().Be(new DateOnly(2027, 3, 1));
+        enviado.Propuesta.FechaVencimiento.Should().Be(new DateOnly(2027, 3, 1), "la propuesta es la del tipo que se confirmó");
+        await DisposeComponentsAsync();
+    }
+
+    /// <summary>Al salir, lo que se pierde y lo que se sigue guardando se dicen por separado: volver a subir lo confirmado lo duplicaría.</summary>
+    [Theory]
+    [InlineData("es-ES", false, "1 archivo(s) que ya confirmaste se seguirán guardando aunque salgas: comprueba si están en Documentos antes de volver a subirlos.", "Salir")]
+    [InlineData("es-ES", true, "1 archivo(s) siguen sin confirmar o leyéndose: si sales, se pierden y tendrás que volver a subirlos. 1 archivo(s) que ya confirmaste", "Salir y descartar")]
+    [InlineData("ca-ES", false, "1 fitxer(s) que ja has confirmat es continuaran desant encara que surtis: comprova si són a Documents abans de tornar a pujar-los.", "Sortir")]
+    [InlineData("ca-ES", true, "1 fitxer(s) continuen sense confirmar o llegint-se: si surts, es perden i hauràs de tornar a pujar-los. 1 fitxer(s) que ja has confirmat", "Sortir i descartar")]
+    public async Task Al_salir_con_una_fila_guardandose_se_dice_que_se_seguira_guardando(string cultura, bool hayOtraSinConfirmar, string mensaje, string boton)
+    {
+        var anterior = System.Globalization.CultureInfo.CurrentUICulture;
+        System.Globalization.CultureInfo.CurrentUICulture = new(cultura);
+        try
+        {
+            PrepararPropuesta(confianza: 100, emision: new DateOnly(2026, 3, 1));
+            _mediador.CrearPendiente = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            var cut = Render<SubidaMasiva>();
+            await ProcesarAsync(cut, "una.pdf");
+            if (hayOtraSinConfirmar) await ProcesarAsync(cut, "otra.pdf");
+            var filas = (System.Collections.IList)Campo<object>(cut.Instance, "_items");
+            var confirmar = typeof(SubidaMasiva).GetMethod("ConfirmarAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            var guardando = cut.InvokeAsync(() => (Task)confirmar.Invoke(cut.Instance, [filas[0]])!);
+            var navegacion = Services.GetRequiredService<NavigationManager>();
+
+            await cut.InvokeAsync(() => navegacion.NavigateTo("/documentos"));
+
+            var dialogo = cut.Find("[role=dialog]");
+            dialogo.TextContent.Should().Contain(mensaje);
+            dialogo.QuerySelectorAll("button").Select(b => b.TextContent.Trim()).Should().Contain(boton);
+            if (!hayOtraSinConfirmar) dialogo.TextContent.Should().NotContain("pierden").And.NotContain("perden");
+
+            _mediador.CrearPendiente.SetResult(Result.Exito(Guid.NewGuid()));
+            await guardando.WaitAsync(TimeSpan.FromSeconds(10));
+            if (!hayOtraSinConfirmar)
+            {
+                // Con el aviso abierto acaba lo último que quedaba: ya no hay nada que perder ni que comprobar.
+                cut.Render();
+                cut.Find("[role=dialog]").TextContent.Should().Contain(cultura == "es-ES" ? "Ya no queda ningún archivo pendiente." : "Ja no queda cap fitxer pendent.");
+                cut.FindAll("[role=dialog] button").Select(b => b.TextContent.Trim()).Should().Contain(boton);
+            }
+
+            await DisposeComponentsAsync();
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = anterior;
+        }
     }
 
     [Fact]
@@ -1623,6 +1709,7 @@ public sealed class SubidaMasivaGen2Tests : BunitContext
     private sealed class Almacenamiento : IFileStorageService
     {
         public int Guardados { get; private set; }
+        public List<long> BytesLeidos { get; } = [];
         public int Eliminados { get; private set; }
 
         public const string Clave = "carpeta-privada/clave-privada.pdf";
@@ -1642,6 +1729,9 @@ public sealed class SubidaMasivaGen2Tests : BunitContext
         {
             if (SinMemoria)
                 return Task.FromException<string>(new PresupuestoMemoriaAgotadoException());
+            using var leido = new MemoryStream();
+            contenido.CopyTo(leido);
+            BytesLeidos.Add(leido.Length);
             Guardados++;
             return Task.FromResult(Clave);
         }

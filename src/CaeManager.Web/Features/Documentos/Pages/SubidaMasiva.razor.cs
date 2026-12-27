@@ -258,13 +258,23 @@ public partial class SubidaMasiva : CaeManager.Web.Components.PaginaInteractiva,
 
     /// <summary>
     /// FS-14: lo que se perdería al salir. En cola, subiéndose, en curso (leyéndose), sin confirmar
-    /// (propuesta de la IA a la vista) o confirmándose en este momento: nada de
-    /// eso existe todavía fuera de la memoria del circuito.
+    /// (propuesta de la IA a la vista): nada de eso existe todavía fuera de la memoria del circuito.
     /// </summary>
-    private int ArchivosSinGuardar => _items.Count(i =>
-        i.Estado is EstadoItem.Cola or EstadoItem.Subiendo or EstadoItem.Procesando or EstadoItem.PendienteConfirmar || i.Confirmando);
+    private int ArchivosQueSePierden => _items.Count(i => !i.Confirmando
+        && i.Estado is EstadoItem.Cola or EstadoItem.Subiendo or EstadoItem.Procesando or EstadoItem.PendienteConfirmar);
 
-    private bool HayTrabajoSinGuardar => ArchivosSinGuardar > 0;
+    /// <summary>Los que ya se confirmaron y se están guardando o esperan su turno: salir de la pantalla no los detiene.</summary>
+    private int ArchivosGuardandose => _items.Count(i => i.Confirmando);
+
+    private bool HayTrabajoSinGuardar => ArchivosQueSePierden + ArchivosGuardandose > 0;
+
+    /// <summary>Qué pasa al salir con cada grupo: subir otra vez uno ya confirmado crearía dos Documentos.</summary>
+    private string MensajeSalir => string.Join(" ", new[]
+    {
+        ArchivosQueSePierden > 0 ? Textos["SalirMensaje", ArchivosQueSePierden].Value : null,
+        ArchivosGuardandose > 0 ? Textos["SalirMensajeGuardandose", ArchivosGuardandose].Value : null,
+        HayTrabajoSinGuardar ? null : Textos["SalirMensajeNada"].Value
+    }.Where(m => m is not null));
     private int ArchivosLeidos => TotalRecibidos - ArchivosEnCurso;
     private int PorcentajeProgreso => TotalRecibidos == 0 ? 0 : ArchivosLeidos * 100 / TotalRecibidos;
     private IReadOnlyList<ItemLote> ItemsFiltrados => _items.Where(item => _filtro switch
@@ -1306,7 +1316,7 @@ public partial class SubidaMasiva : CaeManager.Web.Components.PaginaInteractiva,
         _ciclo.Dispose();
         // Borra todos los temporales de la pantalla y devuelve su reserva
         // (también la de las miniaturas): lo pendiente de confirmar se pierde
-        // al salir, como ya avisa FS-14. La vista previa devuelve además su
+        // al salir, como ya avisa FS-14. Lo confirmado conserva la suya hasta guardarse. La vista previa devuelve además su
         // reserva del presupuesto de memoria del proceso.
         SoltarVistaPrevia();
         _almacen?.Dispose();

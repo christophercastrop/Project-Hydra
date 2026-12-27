@@ -22,7 +22,16 @@
     <value>Sortir sense acabar el lot?</value>
   </data>
   <data name="SalirMensaje" xml:space="preserve">
-    <value>{0} fitxer(s) continuen sense confirmar o llegint-se. Encara no s'ha desat res: si surts, es perden i hauràs de tornar a pujar-los.</value>
+    <value>{0} fitxer(s) continuen sense confirmar o llegint-se: si surts, es perden i hauràs de tornar a pujar-los.</value>
+  </data>
+  <data name="SalirMensajeGuardandose" xml:space="preserve">
+    <value>{0} fitxer(s) que ja has confirmat es continuaran desant encara que surtis: comprova si són a Documents abans de tornar a pujar-los.</value>
+  </data>
+  <data name="SalirMensajeNada" xml:space="preserve">
+    <value>Ja no queda cap fitxer pendent.</value>
+  </data>
+  <data name="SalirSinDescartar" xml:space="preserve">
+    <value>Sortir</value>
   </data>
   <data name="SalirSeguir" xml:space="preserve">
     <value>Continuar amb el lot</value>

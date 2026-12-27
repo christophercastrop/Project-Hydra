@@ -123,12 +123,76 @@ public sealed class AlmacenTemporalSubidaMasivaTests : IDisposable
         var pdf = await almacen.GuardarAsync(new byte[1000]);
 
         // La confirmación en vuelo: el PDF se está enviando al almacenamiento cuando la pantalla se cierra.
-        await using (almacen.AbrirLectura(pdf))
+        await using (var flujo = almacen.AbrirLectura(pdf))
+        {
+            await almacen.GuardarAsync(new byte[300]);
             almacen.Dispose();
+            cuota.ReservadoGlobal.Should().Be(1000, "el archivo abierto sigue ocupando disco; el otro ya no");
+            almacen.Eliminar(pdf);
+            cuota.ReservadoGlobal.Should().Be(1000, "borrarlo no lo suelta mientras se lee");
+            using var leido = new MemoryStream();
+            await flujo.CopyToAsync(leido);
+            leido.Length.Should().Be(1000, "lo confirmado se puede guardar entero después de cerrar la pantalla");
+        }
+
         almacen.Eliminar(pdf);
 
         Directory.Exists(almacen.Directorio).Should().BeFalse();
-        cuota.ReservadoGlobal.Should().Be(0, "Dispose ya devolvió la reserva; Eliminar después no resta de nuevo");
+        cuota.ReservadoGlobal.Should().Be(0, "al cerrar la lectura vuelve su reserva; Eliminar después no resta de nuevo");
+    }
+
+    [Fact]
+    public async Task Un_temporal_borrado_mientras_se_lee_conserva_su_reserva_hasta_la_ultima_lectura()
+    {
+        using var cuota = _temporales.Cuota(porCircuito: 10_000);
+        using var almacen = cuota.CrearAlmacen(Guid.NewGuid());
+        var pdf = await almacen.GuardarAsync(new byte[1000]);
+        await almacen.GuardarAsync(new byte[300]);
+
+        var primera = almacen.AbrirLectura(pdf);
+        var segunda = almacen.AbrirLectura(pdf);
+        almacen.Eliminar(pdf);
+        await primera.DisposeAsync();
+        await primera.DisposeAsync();
+        almacen.Reservado.Should().Be(1300, "queda una lectura abierta, y cerrar dos veces la primera no cuenta por ella");
+        segunda.Dispose();
+
+        almacen.Reservado.Should().Be(300);
+        cuota.ReservadoGlobal.Should().Be(300);
+        var otraVez = () => almacen.AbrirLectura(pdf);
+        otraVez.Should().Throw<FileNotFoundException>();
+        almacen.Reservado.Should().Be(300, "una apertura fallida no mueve la reserva");
+    }
+
+    [Fact]
+    public async Task Una_apertura_que_falla_no_deja_el_temporal_en_lectura()
+    {
+        using var cuota = _temporales.Cuota(porCircuito: 10_000);
+        using var almacen = cuota.CrearAlmacen(Guid.NewGuid());
+        var pdf = await almacen.GuardarAsync(new byte[1000]);
+        File.Delete(Directory.GetFiles(almacen.Directorio).Single());
+
+        var abrir = () => almacen.AbrirLectura(pdf);
+        abrir.Should().Throw<FileNotFoundException>();
+        almacen.Reservado.Should().Be(1000, "no se ha eliminado");
+        almacen.Eliminar(pdf);
+
+        almacen.Reservado.Should().Be(0);
+        cuota.ReservadoGlobal.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Leer_un_temporal_que_sigue_en_uso_no_devuelve_su_reserva()
+    {
+        using var cuota = _temporales.Cuota(porCircuito: 10_000);
+        using var almacen = cuota.CrearAlmacen(Guid.NewGuid());
+        var pdf = await almacen.GuardarAsync(new byte[1000]);
+
+        (await almacen.LeerAsync(pdf)).Should().HaveCount(1000);
+
+        almacen.Reservado.Should().Be(1000);
+        almacen.Eliminar(pdf);
+        almacen.Reservado.Should().Be(0);
     }
 
     [Fact]
