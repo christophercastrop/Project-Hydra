@@ -83,7 +83,7 @@
                             {
                                 <Boton Tamano="TamanoBoton.Pequeno" Variante="VarianteBoton.Destructivo"
                                        OnClick="() => CambiarActivoAsync(proveedor.Id, activo: false)"
-                                       Cargando="@(_procesandoId == proveedor.Id)">
+                                       Deshabilitado="@(_procesandoId is not null)" Cargando="@(_procesandoId == proveedor.Id)">
                                     Desactivar
                                 </Boton>
                             }
@@ -91,7 +91,7 @@
                             {
                                 <Boton Tamano="TamanoBoton.Pequeno" Variante="VarianteBoton.Secundario"
                                        OnClick="() => CambiarActivoAsync(proveedor.Id, activo: true)"
-                                       Cargando="@(_procesandoId == proveedor.Id)">
+                                       Deshabilitado="@(_procesandoId is not null)" Cargando="@(_procesandoId == proveedor.Id)">
                                     Activar
                                 </Boton>
                             }

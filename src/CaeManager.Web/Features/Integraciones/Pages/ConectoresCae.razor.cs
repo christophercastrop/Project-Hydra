@@ -51,6 +51,8 @@ public partial class ConectoresCae : CaeManager.Web.Components.PaginaInteractiva
 
     private async Task CambiarActivoAsync(Guid proveedorId, bool activo)
     {
+        // De uno en uno, relectura incluida: el aviso de que el cambio se guardó es del que se está procesando.
+        if (_procesandoId is not null) return;
         _procesandoId = proveedorId;
         _error = null;
         try

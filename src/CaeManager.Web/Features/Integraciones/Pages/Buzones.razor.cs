@@ -175,7 +175,8 @@ public partial class Buzones : CaeManager.Web.Components.PaginaIntegrableConfigu
         _procesandoId = Guid.Empty;
         try
         {
-            if (_cargaFallida || _elegiblesFallidos) await RecargarSinPropagarAsync();
+            if (_cargaFallida) await RecargarSinPropagarAsync();
+            else if (_elegiblesFallidos) await RecalcularElegiblesAsync(_cancelacion.Token);
             if (_empresasFallidas && !_dispuesto) await CargarEmpresasAsync(_cancelacion.Token);
         }
         catch (OperationCanceledException) when (_cancelacion.IsCancellationRequested)
@@ -186,6 +187,19 @@ public partial class Buzones : CaeManager.Web.Components.PaginaIntegrableConfigu
             _reintentando = false;
             _procesandoId = null;
         }
+    }
+
+    /// <summary>
+    /// Solo quién puede responder de los buzones que ya se ven: releer también el listado lo quitaría de la vista si fallara. Si la
+    /// lista ha cambiado entretanto, el servidor lo vuelve a decidir al guardar el Responsable.
+    /// </summary>
+    private async Task RecalcularElegiblesAsync(CancellationToken token)
+    {
+        var generacion = _generacionCarga;
+        var elegibles = await ObtenerElegiblesAsync(_conexiones, _candidatos, token);
+        if (elegibles is null || generacion != _generacionCarga || token.IsCancellationRequested || SoloConsulta) return;
+        _elegibles = elegibles;
+        _elegiblesFallidos = false;
     }
 
     /// <summary>

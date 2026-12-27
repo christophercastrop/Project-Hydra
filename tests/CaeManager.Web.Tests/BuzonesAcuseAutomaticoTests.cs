@@ -875,6 +875,26 @@ public partial class BuzonesAcuseAutomaticoTests : BunitContext
         selector.QuerySelectorAll("option").Should().HaveCount(3, "«Sin responsable» y las dos cuentas elegibles");
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Reintentar_los_responsables_no_quita_de_la_vista_un_listado_que_ya_no_se_puede_leer(bool tambienFallanLosResponsables)
+    {
+        var lucia = new CuentaVisibleEnRol(Guid.NewGuid(), "Lucía Sanz", "lucia@ejemplo.test", null);
+        var mediador = new MediadorBuzones { Conexiones = [Buzon("cae", responsable: lucia.Id)], FallaElCalculoDeElegibles = true };
+        var cut = Renderizar(mediador, gestores: [lucia]);
+
+        mediador.FallaElListado = true;
+        mediador.FallaElCalculoDeElegibles = tambienFallanLosResponsables;
+        cut.Find("[data-testid=reintentar-responsables]").Click();
+
+        mediador.ConsultasElegibles.Should().HaveCount(2, "control: el reintento se hizo");
+        cut.FindAll("[data-testid=aviso-buzones-no-cargados]").Should().BeEmpty();
+        cut.Find("[data-testid=interruptor-acuse]").HasAttribute("disabled").Should().BeFalse();
+        cut.FindAll("[data-testid=aviso-responsables-no-cargados]").Should().HaveCount(tambienFallanLosResponsables ? 1 : 0);
+        cut.Find("[data-testid=selector-responsable]").HasAttribute("disabled").Should().Be(tambienFallanLosResponsables);
+    }
+
     [Fact]
     public void Si_fallan_los_buzones_se_pueden_reintentar_desde_el_aviso()
     {

@@ -21,8 +21,17 @@ public class ConectoresCaeTests : BunitContext
         public bool FallaElCatalogo { get; set; }
         public Error? RechazoDelCambio { get; set; }
 
-        public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
+        /// <summary>Retiene la respuesta de los cambios hasta que se complete.</summary>
+        public TaskCompletionSource? CambioRetenido { get; set; }
+        public List<Guid> Cambios { get; } = [];
+
+        public async Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
+            if (request is CambiarActivoProveedorPlataformaCommand pedido)
+            {
+                Cambios.Add(pedido.ProveedorId);
+                if (CambioRetenido is { } retenido) await retenido.Task;
+            }
             object respuesta = request switch
             {
                 ObtenerProveedoresPlataformaCaeQuery => FallaElCatalogo
@@ -31,7 +40,7 @@ public class ConectoresCaeTests : BunitContext
                 CambiarActivoProveedorPlataformaCommand c => Cambiar(c),
                 _ => throw new NotSupportedException(request.GetType().Name),
             };
-            return Task.FromResult((TResponse)respuesta);
+            return (TResponse)respuesta;
         }
 
         private Result Cambiar(CambiarActivoProveedorPlataformaCommand comando)
@@ -92,6 +101,25 @@ public class ConectoresCaeTests : BunitContext
         mediador.FallaElCatalogo = false;
         cut.Find("[data-testid=reintentar-conectores]").Click();
         Boton(cut, "Activar").Should().NotBeNull("se ve lo guardado");
+    }
+
+    [Fact]
+    public async Task Con_un_cambio_en_curso_no_se_empieza_otro_y_si_la_relectura_falla_se_sigue_diciendo_que_se_guardo()
+    {
+        var mediador = new MediadorConectores { CambioRetenido = new(TaskCreationOptions.RunContinuationsAsynchronously) };
+        mediador.Catalogo.Add(new(Guid.NewGuid(), "plataforma-dos", "Plataforma Dos", null, false, []));
+        var cut = Renderizar(mediador);
+
+        var primero = Boton(cut, "Desactivar").ClickAsync(new());
+        Boton(cut, "Activar").HasAttribute("disabled").Should().BeTrue();
+        // Un clic que ya venía de camino tampoco lo empieza.
+        await cut.InvokeAsync(() => cut.FindComponents<CaeManager.Web.Components.DesignSystem.Boton>().Last().Instance.OnClick.InvokeAsync());
+        mediador.FallaElCatalogo = true;
+        mediador.CambioRetenido.SetResult();
+        await primero;
+
+        mediador.Cambios.Should().Equal(ConectorId);
+        await cut.WaitForAssertionAsync(() => cut.Markup.Should().Contain("El cambio se ha guardado"));
     }
 
     [Fact]
