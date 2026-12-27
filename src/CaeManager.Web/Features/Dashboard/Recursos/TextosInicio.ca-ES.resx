@@ -27,6 +27,9 @@
   <data name="SinCarteraEnEsteContextoDescripcion" xml:space="preserve">
     <value>Aquí no tens cartera assignada, però sí en altres organitzacions que operes. La teva feina pendent en elles és a La meva feina.</value>
   </data>
+  <data name="SinCarteraEnEsteContextoDescripcionSinMiTrabajo" xml:space="preserve">
+    <value>Aquí no tens cartera assignada, però sí en altres organitzacions que operes. Tria'n una al selector d'organització per veure'n la feina pendent.</value>
+  </data>
   <data name="EnlaceMiTrabajo" xml:space="preserve">
     <value>Anar a La meva feina →</value>
   </data>
@@ -71,6 +74,9 @@
   </data>
   <data name="CarteraDescripcion" xml:space="preserve">
     <value>Ets en el context de la teva pròpia organització. La teva feina és a les Empreses gestionades de la teva cartera: entra en una per veure-la en detall, o ves a La meva feina per a la cua de totes.</value>
+  </data>
+  <data name="CarteraDescripcionSinMiTrabajo" xml:space="preserve">
+    <value>Ets en el context de la teva pròpia organització. La teva feina és a les Empreses gestionades de la teva cartera: entra en una per veure-la en detall.</value>
   </data>
   <data name="CarteraCifraTrabajadoresBloqueados" xml:space="preserve">
     <value>Treballadors bloquejats</value>

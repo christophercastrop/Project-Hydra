@@ -764,6 +764,18 @@ public partial class InicioGen2Tests : BunitContext
         UrlActual.Should().NotEndWith(Inicio.RutaMiTrabajo);
     }
 
+    [Fact]
+    public void Con_Mi_trabajo_oculto_un_Tenant_sin_cartera_suya_remite_al_selector()
+    {
+        Services.AddSingleton<Microsoft.Extensions.Options.IOptions<CaeManager.Web.Components.Layout.MiTrabajoOptions>>(
+            Microsoft.Extensions.Options.Options.Create(new CaeManager.Web.Components.Layout.MiTrabajoOptions { Oculto = true }));
+
+        var cut = Renderizar(SinCarteraAqui(carteraEnOtroTenant: true), tenantActivo: PropietarioSinCartera);
+
+        cut.Find(".estado-vacio").TextContent.Should().Contain("Sin cartera en este contexto").And.Contain("selector de organización")
+            .And.NotContain("Mi trabajo");
+    }
+
     /// <summary>
     /// La cartera en el propio Tenant de origen no cuenta como «cartera en otro
     /// Tenant»: Mi trabajo no enseña el Tenant de origen, así que la salida

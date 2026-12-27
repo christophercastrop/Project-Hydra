@@ -115,6 +115,8 @@ public class MiTrabajoOcultoTests : BunitContext
 
         sin.FindAll("a.inicio-cartera-enlace").Should().BeEmpty();
         con.FindAll("a.inicio-cartera-enlace").Should().ContainSingle();
+        sin.Find(".inicio-cartera-descripcion").TextContent.Should().NotContain("Mi trabajo");
+        con.Find(".inicio-cartera-descripcion").TextContent.Should().Contain("Mi trabajo");
     }
 
     [Fact]

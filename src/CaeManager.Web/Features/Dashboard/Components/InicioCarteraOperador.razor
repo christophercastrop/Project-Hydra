@@ -29,7 +29,7 @@
             <a class="inicio-cartera-enlace" href="@RutaMiTrabajo">@Textos["EnlaceMiTrabajo"]</a>
         }
     </div>
-    <p class="inicio-cartera-descripcion">@Textos["CarteraDescripcion"]</p>
+    <p class="inicio-cartera-descripcion">@Textos[RutaMiTrabajo is null ? "CarteraDescripcionSinMiTrabajo" : "CarteraDescripcion"]</p>
 
     <dl class="inicio-cartera-cifras">
         <div class="inicio-cartera-cifra @(TrabajadoresBloqueados > 0 ? "inicio-cartera-cifra-peligro" : null)">
