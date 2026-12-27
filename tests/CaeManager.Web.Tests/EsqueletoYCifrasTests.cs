@@ -26,7 +26,8 @@ public class EsqueletoYCifrasTests : BunitContext
         cut.FindAll(selector).Should().HaveCount(cantidad);
         var raiz = cut.Find(".esqueleto");
         raiz.GetAttribute("aria-busy").Should().Be("true");
-        raiz.GetAttribute("aria-label").Should().Be("Cargando…");
+        raiz.GetAttribute("aria-hidden").Should().Be("true");
+        raiz.HasAttribute("aria-label").Should().BeFalse();
         raiz.ClassList.Should().Contain($"esqueleto-{forma.ToString().ToLowerInvariant()}");
     }
 
