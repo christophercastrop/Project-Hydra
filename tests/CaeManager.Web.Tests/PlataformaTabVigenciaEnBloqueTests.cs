@@ -113,6 +113,9 @@ public sealed class PlataformaTabVigenciaEnBloqueTests : BunitContext
 
         await cut.FindAll(".modal-pie button").Single(b => b.TextContent.Trim() == "Guardar vigencia").ClickAsync(new MouseEventArgs());
 
+        _mediador.Recibidas.OfType<ConfirmarVigenciaAcreditacionCommand>().Should().HaveCount(2)
+            .And.OnlyContain(c => c.SoloSinConfirmar && c.VersionEsperada == _mediador.VersionVista(c.AcreditacionId),
+                "es lo que deja al servidor conservar la que confirmó otra persona");
         _toasts.Mensajes.Should().Contain(t => t.Mensaje.Contains("Alguien confirmó antes la vigencia."));
         var aviso = _toasts.Mensajes.Single(t => t.TextoAccion == "Deshacer");
         aviso.Mensaje.Should().Contain("1 de 2");

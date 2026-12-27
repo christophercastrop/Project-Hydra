@@ -109,8 +109,11 @@ public class ConfirmarVigenciaAcreditacionCommandHandlerTests
     {
         var m = new Mundo();
         m.Acreditacion.MarcarAceptada(VigenciaEnPlataforma.SinConfirmar);
+        var vista = m.Acreditacion.Version;
+        m.Acreditacion.ReiniciarPorCambioDePlataforma();
+        m.Acreditacion.MarcarAceptada(VigenciaEnPlataforma.SinConfirmar);
 
-        var r = await m.AnotarAsync(soloSinConfirmar, vista: Guid.NewGuid());
+        var r = await m.AnotarAsync(soloSinConfirmar, vista);
 
         r.Error.Codigo.Should().Be(ConcurrenciaOptimista.CodigoConflicto);
         m.Acreditacion.Vigencia.EstaSinConfirmar.Should().BeTrue();
