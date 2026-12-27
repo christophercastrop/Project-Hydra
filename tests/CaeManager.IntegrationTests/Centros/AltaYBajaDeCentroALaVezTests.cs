@@ -167,6 +167,8 @@ public class AltaYBajaDeCentroALaVezTests : IAsyncLifetime
         await using var lectura = CrearContexto();
         (await lectura.Centros.AnyAsync(c => c.Id == centro)).Should().BeFalse();
         (await lectura.Asignaciones.SingleAsync(a => a.CentroId == centro)).EstaActiva.Should().BeFalse();
+        (await lectura.RegistrosAuditoria.CountAsync(r => r.EntidadId == centro))
+            .Should().Be(1, "el intento deshecho no deja rastro de una baja");
     }
 
     private async Task<(bool Primera, bool Segunda)> EnOrdenAsync(string espacio, Func<Task<bool>> primera, Func<Task<bool>> segunda)

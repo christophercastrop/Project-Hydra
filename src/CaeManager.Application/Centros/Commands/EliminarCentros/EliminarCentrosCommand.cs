@@ -29,6 +29,9 @@ public class EliminarCentrosCommandHandler(
     IInvalidadorAlcance invalidadorAlcance)
     : IRequestHandler<EliminarCentrosCommand, Result<ResultadoEliminacionLoteDto>>
 {
+    // Sin ninguna baja no hay nada que guardar ni que recuperar: no se confirma, y el lote responde con su detalle.
+    private static readonly Error NingunoEliminado = Error.Crear("Centro.NingunoEliminado", "No se eliminó ningún centro.");
+
     /// <summary>El lote entero va bajo un solo candado y con la misma recuperación que en EliminarCentroCommand.</summary>
     public async Task<Result<ResultadoEliminacionLoteDto>> Handle(EliminarCentrosCommand request, CancellationToken cancellationToken)
     {
@@ -37,9 +40,9 @@ public class EliminarCentrosCommandHandler(
         {
             invalidadorAlcance.Invalidar();
             detalle = await EliminarAsync(request, ct);
-            return detalle;
+            return detalle is { EsExitoso: true, Valor.Eliminados: 0 } ? Result.Fallo(NingunoEliminado) : detalle;
         }, cancellationToken);
-        return resultado.EsExitoso ? detalle! : Result.Fallo<ResultadoEliminacionLoteDto>(resultado.Error);
+        return resultado.EsExitoso || resultado.Error == NingunoEliminado ? detalle! : Result.Fallo<ResultadoEliminacionLoteDto>(resultado.Error);
     }
 
     private async Task<Result<ResultadoEliminacionLoteDto>> EliminarAsync(
@@ -70,7 +73,8 @@ public class EliminarCentrosCommandHandler(
             idsEliminados.Add(centro.Id);
         }
 
-        await repositorio.GuardarBajasAsync(idsEliminados, ct => unitOfWork.SaveChangesAsync(ct), cancellationToken);
+        if (eliminados > 0)
+            await repositorio.GuardarBajasAsync(idsEliminados, ct => unitOfWork.SaveChangesAsync(ct), cancellationToken);
 
         return Result.Exito(new ResultadoEliminacionLoteDto(eliminados, errores, idsEliminados));
     }

@@ -652,6 +652,13 @@ public partial class CentroDetalle : CaeManager.Web.Components.PaginaInteractiva
             ToastService.Mostrar(Textos["ToastCentroEliminado", nombre].Value, TonoToast.Exito, "Deshacer", () => DeshacerEliminarAsync(id));
             NavigationManager.NavigateTo("/centros");
         }
+        catch (ConfirmacionDeComandoInciertaException)
+        {
+            // Pudo guardarse, y otra persona pudo restaurarlo después: se enseña lo que hay antes de volver a decidir.
+            _confirmarEliminarVisible = false;
+            ToastService.Mostrar(Textos["ToastCentroEliminadoSinConfirmar"].Value, TonoToast.Advertencia);
+            await CargarAsync();
+        }
         catch (Exception)
         {
             ToastService.Mostrar(Textos["ToastCentroEliminadoError"].Value, TonoToast.Error);

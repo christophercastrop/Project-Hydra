@@ -186,6 +186,12 @@
   <data name="ToastCentroEliminadoError" xml:space="preserve">
     <value>No hem pogut eliminar el centre. Torna-ho a provar.</value>
   </data>
+  <data name="ToastCentroEliminadoSinConfirmar" xml:space="preserve">
+    <value>No sabem si s’ha eliminat el centre. Comprova si continua actiu abans de repetir-ho.</value>
+  </data>
+  <data name="ToastCentrosEliminadosSinConfirmar" xml:space="preserve">
+    <value>No sabem si s’han eliminat els centres. Comprova quins continuen a la llista abans de repetir-ho.</value>
+  </data>
   <data name="ToastCentroRestaurado" xml:space="preserve">
     <value>Centre restaurat. Les seves assignacions segueixen de baixa.</value>
   </data>

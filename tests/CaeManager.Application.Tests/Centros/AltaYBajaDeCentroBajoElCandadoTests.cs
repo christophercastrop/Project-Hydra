@@ -192,6 +192,19 @@ public class AltaYBajaDeCentroBajoElCandadoTests
         resultado.Valor.Errores.Should().ContainSingle();
     }
 
+    [Fact]
+    public async Task El_lote_en_el_que_no_cae_ninguno_no_guarda_nada_y_dice_por_que()
+    {
+        var resultado = await new EliminarCentrosCommandHandler(_centros, _asignaciones, new AlcanceDatosServiceFalso(), _unidad,
+                new CurrentUserServiceFalso(Guid.NewGuid()), _altas, new InvalidadorAlcanceInerte())
+            .Handle(new EliminarCentrosCommand([Guid.NewGuid()]), default);
+
+        resultado.EsExitoso.Should().BeTrue();
+        resultado.Valor.Eliminados.Should().Be(0);
+        resultado.Valor.Errores.Should().ContainSingle();
+        _unidad.VecesGuardado.Should().Be(0);
+    }
+
     private Centro AgregarCentro()
     {
         var centro = new Centro(_cliente.Id, _contratista.Id, "Planta de Calatayud");

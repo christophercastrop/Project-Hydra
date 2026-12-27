@@ -1545,6 +1545,14 @@ public partial class Centros : CaeManager.Web.Components.PaginaInteractiva
             await CargarAsync();
             await CargarOpcionesDeFiltroAsync();
         }
+        catch (ConfirmacionDeComandoInciertaException)
+        {
+            // Pudo guardarse, y otra persona pudo restaurarlos después: se enseña lo que hay antes de volver a decidir.
+            _seleccionados.Clear();
+            _confirmarEliminarLoteVisible = false;
+            ToastService.Mostrar(Textos["ToastCentrosEliminadosSinConfirmar"].Value, TonoToast.Advertencia);
+            await CargarAsync();
+        }
         catch (Exception)
         {
             ToastService.Mostrar("No pudimos eliminar los centros seleccionados. Intenta nuevamente.", TonoToast.Error);
