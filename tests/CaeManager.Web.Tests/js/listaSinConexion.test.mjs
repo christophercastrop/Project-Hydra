@@ -247,6 +247,15 @@ conReloj('si Blazor monta la página de nuevo, la vigilancia anterior se retira 
     assert.equal(e.dialogo.oyentes['components-reconnect-state-changed'].length, 1);
 });
 
+conReloj('una retirada tardía de la vigilancia anterior no quita la marca de la nueva', () => {
+    const e = escena();
+    const nueva = vigilar(e.raiz, e.pagina);
+    e.vigilante.dejar();
+    assert.equal(e.raiz.dataset.avisoSinConexion, 'propio');
+    nueva.dejar();
+    assert.equal('avisoSinConexion' in e.raiz.dataset, false);
+});
+
 for (const [dias, dia] of [[0, 'hoy'], [1, 'ayer'], [2, 'otro'], [-1, 'otro']]) {
     conReloj(`con una lista de hace ${dias} días dice «${dia}»`, () => {
         const e = escena([], fecha(dias));

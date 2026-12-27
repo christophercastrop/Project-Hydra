@@ -895,6 +895,8 @@ public partial class ComprobarCredencialTests
             validador.Validate(invalido).IsValid.Should().BeFalse(invalido.ToString());
         new RegistrarSalidaCommandValidator().Validate(new RegistrarSalidaCommand("t", _centro, Guid.NewGuid(), MedioRegistroAcceso.LectorTercero))
             .IsValid.Should().BeFalse("el lector de tercero registra por su propia vía (AF-13a)");
+        new RegistrarSalidaCommandValidator().Validate(new RegistrarSalidaCommand("t", _centro, Guid.NewGuid(), MedioRegistroAcceso.Manual))
+            .IsValid.Should().BeFalse("la salida sin carné tiene su propia orden");
     }
 
     // ---------------------------------------------------------------- Montaje

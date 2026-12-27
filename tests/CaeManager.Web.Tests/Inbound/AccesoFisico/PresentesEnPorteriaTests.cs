@@ -5,6 +5,7 @@ using CaeManager.Application.Inbound.AccesoFisico.Presentes;
 using CaeManager.Application.Inbound.AccesoFisico.Registrar;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.ControlAcceso.Queries.ObtenerMisCentrosDeControlAcceso;
+using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.AccesoFisico;
 using CaeManager.Infrastructure.Identity;
@@ -12,6 +13,7 @@ using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Features.Inbound.AccesoFisico.Pages;
 using FluentAssertions;
 using MediatR;
+using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.JSInterop;
 
@@ -30,6 +32,59 @@ public class PresentesEnPorteriaTests : BunitContext
     private static readonly Guid EntradaPau = Guid.Parse("cccccccc-0000-0000-0000-000000000052");
     private static readonly TimeSpan Plazo = TimeSpan.FromSeconds(5);
     private const string Modulo = "./js/descarga-pdf-unido.js";
+
+    // El módulo de descarga, a mano: bUnit no deja retener una llamada que devuelve otra referencia de JavaScript.
+    private sealed class ModuloDeDescarga : IJSObjectReference
+    {
+        public List<(string Identificador, object?[] Argumentos)> Preparadas { get; } = [];
+        public List<(string Nombre, object? Seccion)> Guardadas { get; } = [];
+        /// <summary>Si se fija, la transferencia del fichero al navegador espera a que el test la suelte.</summary>
+        public TaskCompletionSource? Retener { get; set; }
+
+        public ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args) =>
+            InvokeAsync<TValue>(identifier, CancellationToken.None, args);
+
+        public async ValueTask<TValue> InvokeAsync<TValue>(string identifier, CancellationToken cancellationToken, object?[]? args)
+        {
+            Preparadas.Add((identifier, args!));
+            if (Retener is { } retenida)
+                await retenida.Task;
+            if (identifier == "prepararFichero")
+                return (TValue)(object)new FicheroPreparado(this);
+            // Una descarga en un solo paso guardaría en cuanto llegara el fichero, haya cambiado o no la pantalla.
+            Guardadas.Add(((string)args![0]!, null));
+            return default!;
+        }
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+
+        private sealed class FicheroPreparado(ModuloDeDescarga modulo) : IJSObjectReference
+        {
+            public ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args) =>
+                InvokeAsync<TValue>(identifier, CancellationToken.None, args);
+
+            public ValueTask<TValue> InvokeAsync<TValue>(string identifier, CancellationToken cancellationToken, object?[]? args)
+            {
+                if (identifier != "descargar" || args is not [string nombre, var seccion])
+                    throw new InvalidOperationException(identifier);
+                modulo.Guardadas.Add((nombre, seccion));
+                return ValueTask.FromResult(default(TValue)!);
+            }
+
+            public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        }
+    }
+
+    private sealed class JsConModuloDeDescarga(IJSRuntime resto, ModuloDeDescarga modulo) : IJSRuntime
+    {
+        public ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args) =>
+            InvokeAsync<TValue>(identifier, CancellationToken.None, args);
+
+        public ValueTask<TValue> InvokeAsync<TValue>(string identifier, CancellationToken cancellationToken, object?[]? args) =>
+            identifier == "import" && args is [Modulo]
+                ? ValueTask.FromResult((TValue)(object)modulo)
+                : resto.InvokeAsync<TValue>(identifier, cancellationToken, args);
+    }
 
     private sealed class MediadorDePrueba : IMediator
     {
@@ -76,7 +131,7 @@ public class PresentesEnPorteriaTests : BunitContext
     private static readonly DateTime HoyALasOcho = DiaDeNegocio.InicioEnUtc(DiaDeNegocio.Hoy()).AddHours(8);
 
     private readonly MediadorDePrueba _mediador = new();
-    private readonly BunitJSModuleInterop _modulo;
+    private readonly ModuloDeDescarga _modulo = new();
     private readonly BunitJSModuleInterop _moduloConexion;
     // Las 12:00 UTC del 4 de octubre son las 14:00 en hora peninsular.
     private readonly RelojManual _reloj = new();
@@ -84,8 +139,7 @@ public class PresentesEnPorteriaTests : BunitContext
     public PresentesEnPorteriaTests()
     {
         JSInterop.Mode = JSRuntimeMode.Loose;
-        _modulo = JSInterop.SetupModule(Modulo);
-        _modulo.Mode = JSRuntimeMode.Loose;
+        Services.AddSingleton<IJSRuntime>(new JsConModuloDeDescarga(JSInterop.JSRuntime, _modulo));
         _moduloConexion = JSInterop.SetupModule("./js/lista-sin-conexion.js");
         _moduloConexion.Mode = JSRuntimeMode.Loose;
         Services.AddLocalization();
@@ -428,11 +482,13 @@ public class PresentesEnPorteriaTests : BunitContext
 
         await cut.Find("[data-accion=descargar-evacuacion]").ClickAsync(new());
 
-        cut.WaitForAssertion(() => _modulo.Invocations["descargarFichero"].Should().ContainSingle(), Plazo);
-        var argumentos = _modulo.Invocations["descargarFichero"].Single().Arguments;
-        argumentos[0].Should().Be("evacuacion-20261224-143000Z.txt");
-        argumentos[1].Should().BeOfType<DotNetStreamReference>();
-        argumentos[2].Should().Be("text/plain; charset=utf-8");
+        cut.WaitForAssertion(() => _modulo.Guardadas.Should().ContainSingle(), Plazo);
+        var preparada = _modulo.Preparadas.Should().ContainSingle().Subject;
+        preparada.Identificador.Should().Be("prepararFichero");
+        preparada.Argumentos[0].Should().BeOfType<DotNetStreamReference>();
+        preparada.Argumentos[1].Should().Be("text/plain; charset=utf-8");
+        _modulo.Guardadas[0].Nombre.Should().Be("evacuacion-20261224-143000Z.txt");
+        _modulo.Guardadas[0].Seccion.Should().BeOfType<ElementReference>("el navegador no guarda si la página ya no está");
         Enviadas<ObtenerListaEvacuacionEnPorteriaQuery>().Should().Equal(new ObtenerListaEvacuacionEnPorteriaQuery(CentroId));
     }
 
@@ -447,8 +503,160 @@ public class PresentesEnPorteriaTests : BunitContext
         await cut.Find("[data-accion=descargar-evacuacion]").ClickAsync(new());
 
         cut.WaitForAssertion(() => cut.Find(".alerta-formulario").TextContent.Should().Contain("No se ha descargado la lista de evacuación"), Plazo);
-        _modulo.Invocations["descargarFichero"].Should().BeEmpty();
+        _modulo.Preparadas.Should().BeEmpty();
         Nombres(cut).Should().HaveCount(2, "el fallo de la descarga no quita la lista");
+    }
+
+    [Theory]
+    [InlineData("otro Centro")]
+    [InlineData("permiso retirado")]
+    public async Task Una_descarga_en_curso_no_se_guarda_si_la_pantalla_deja_de_ser_la_que_la_pidio(string caso)
+    {
+        _mediador.Presentes = id => id == CentroId ? Lista(Lucia()) : new(OtroCentroId, "Otra planta", 1, [], [Pau()]);
+        var cut = await AbrirAsync();
+        var suelta = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _modulo.Retener = suelta;
+        var pulsacion = cut.Find("[data-accion=descargar-evacuacion]").ClickAsync(new());
+        cut.WaitForAssertion(() => _modulo.Preparadas.Should().ContainSingle(), Plazo);
+
+        if (caso == "otro Centro")
+        {
+            cut.Render(p => p.Add(c => c.CentroId, OtroCentroId));
+            cut.WaitForAssertion(() => Nombres(cut).Should().Equal("Pau Serra Vidal"), Plazo);
+        }
+        else
+        {
+            _mediador.Presentes = _ => SinCentro();
+            _mediador.MisCentros = [];
+            await cut.Find("[data-accion=actualizar-lista]").ClickAsync(new());
+            cut.WaitForElement("[data-pieza=presentes-no-asignado]", Plazo);
+        }
+
+        suelta.SetResult();
+        await pulsacion;
+
+        _modulo.Guardadas.Should().BeEmpty();
+        cut.FindAll(".alerta-formulario").Should().BeEmpty("no es un fallo de la descarga");
+    }
+
+    [Theory]
+    [InlineData("Autorizacion.SoloLectura", "presentes-error")]
+    [InlineData("Autorizacion.OperacionQueYaNoAutoriza", "presentes-error")]
+    [InlineData("Contexto.SeleccionObsoleta", "presentes-error")]
+    [InlineData("AutorizacionInbound.SinCapacidad", "presentes-no-asignado")]
+    public async Task Un_rechazo_de_autorizacion_al_registrar_no_deja_ningun_nombre_ni_con_una_lectura_pendiente(string codigo, string pieza)
+    {
+        var cut = await ElegirAsync(await AbrirAsync());
+        var suelta = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _mediador.Retener = (r => r is ObtenerPresentesAhoraEnPorteriaQuery, suelta);
+        var anterior = VuelveLaConexionAsync(cut);
+        _mediador.Salida = () => Result.Fallo<RegistroAccesoDto>(Error.Crear(codigo, "Denegado."));
+
+        await cut.Find("[data-accion=registrar-salida-sin-carne]").ClickAsync(new());
+        cut.WaitForElement($"[data-pieza={pieza}]", Plazo);
+        suelta.SetResult();
+
+        (await anterior).Should().BeFalse("la lectura pedida antes del rechazo no cuenta");
+        cut.Markup.Should().NotContain("Lucía").And.NotContain("Pau Serra").And.Contain("La lista no se ha cargado");
+        cut.FindAll("[data-pieza=presentes-resultado], [data-accion=descargar-evacuacion]").Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Un_bloqueo_comercial_no_se_trata_como_perdida_de_autorizacion()
+    {
+        var cut = await ElegirAsync(await AbrirAsync());
+        _mediador.Salida = () => Result.Fallo<RegistroAccesoDto>(Error.Crear("Comercial.SoloLectura", "Solo lectura."));
+
+        await cut.Find("[data-accion=registrar-salida-sin-carne]").ClickAsync(new());
+
+        cut.WaitForElement("[data-resultado=SinConfirmar]", Plazo);
+        NombresDeLaCopia(cut).Should().HaveCount(2);
+    }
+
+    [Theory]
+    [InlineData("lectura", false)]
+    [InlineData("lectura", true)]
+    [InlineData("salida", true)]
+    [InlineData("descarga", false)]
+    public async Task Una_denegacion_del_servidor_retira_la_lista_no_la_deja_como_si_fuera_un_corte(string donde, bool excluido)
+    {
+        Exception Denegacion() => excluido ? new ActoExcluidoDelEncargoException("prueba") : new UnauthorizedAccessException();
+        var cut = await AbrirAsync();
+
+        if (donde == "lectura")
+        {
+            _mediador.Presentes = _ => throw Denegacion();
+            await cut.Find("[data-accion=actualizar-lista]").ClickAsync(new());
+        }
+        else if (donde == "salida")
+        {
+            await ElegirAsync(cut);
+            _mediador.Salida = () => throw Denegacion();
+            await cut.Find("[data-accion=registrar-salida-sin-carne]").ClickAsync(new());
+        }
+        else
+        {
+            _mediador.Evacuacion = () => throw Denegacion();
+            await cut.Find("[data-accion=descargar-evacuacion]").ClickAsync(new());
+        }
+
+        cut.WaitForElement("[data-pieza=presentes-error]", Plazo);
+        cut.Markup.Should().NotContain("Lucía").And.NotContain("Pau Serra").And.Contain("La lista no se ha cargado");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Una_respuesta_de_otro_Centro_o_que_no_cuadra_no_sustituye_la_lista(bool otroCentro)
+    {
+        ConReloj();
+        var cut = await AbrirAsync();
+        _mediador.Presentes = _ => otroCentro
+            ? new(OtroCentroId, "Otra planta", 1, [], [Pau()])
+            : new(CentroId, "Planta Zaragoza Norte", 5, [], [Pau()]);
+
+        await cut.Find("[data-accion=actualizar-lista]").ClickAsync(new());
+
+        cut.WaitForAssertion(() => cut.Find("[data-pieza=presentes-aviso]").TextContent
+            .Should().Contain("No se ha podido actualizar la lista."), Plazo);
+        Nombres(cut).Should().Equal("Lucía Ferrer Gil", "Pau Serra Vidal");
+        NombresDeLaCopia(cut).Should().Equal("Lucía Ferrer Gil", "Pau Serra Vidal");
+        cut.Markup.Should().NotContain("Otra planta");
+    }
+
+    [Fact]
+    public async Task Una_salida_que_vuelve_con_la_lista_ya_retirada_no_anuncia_nada()
+    {
+        var cut = await ElegirAsync(await AbrirAsync());
+        var suelta = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _mediador.Retener = (r => r is RegistrarSalidaManualCommand, suelta);
+        var pulsacion = cut.Find("[data-accion=registrar-salida-sin-carne]").ClickAsync(new());
+        cut.WaitForAssertion(() => Enviadas<RegistrarSalidaManualCommand>().Should().ContainSingle(), Plazo);
+        _mediador.Presentes = _ => SinCentro();
+        _mediador.MisCentros = [];
+        await VuelveLaConexionAsync(cut);
+
+        suelta.SetResult();
+        await pulsacion;
+
+        cut.FindAll("[data-pieza=presentes-resultado]").Should().BeEmpty();
+        cut.FindAll("[data-pieza=presentes-no-asignado]").Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task Tras_una_respuesta_perdida_se_dice_que_entrada_comprobar_no_solo_el_nombre()
+    {
+        var otraLucia = Lucia(HoyALasOcho.AddHours(1)) with { EmpresaContratista = "Neteges Àrea S.L.", EntradaParaSalidaManualId = EntradaPau };
+        _mediador.Presentes = _ => Lista(Lucia(), otraLucia);
+        _mediador.Salida = () => throw new HttpRequestException("respuesta perdida");
+        var cut = await AbrirAsync();
+        await cut.FindAll("[data-accion=elegir-persona]")[1].ClickAsync(new());
+
+        await cut.Find("[data-accion=registrar-salida-sin-carne]").ClickAsync(new());
+
+        cut.WaitForElement("[data-resultado=SinConfirmar]", Plazo).TextContent.Should()
+            .Contain("Si ya no aparece esta entrada")
+            .And.Contain("Lucía Ferrer Gil · Neteges Àrea S.L. · Entró hoy, a las 09:00");
     }
 
     [Fact]
@@ -718,6 +926,7 @@ public class PresentesEnPorteriaTests : BunitContext
     [Fact]
     public async Task Quien_acaba_de_salir_no_queda_en_la_copia_aunque_llegue_una_lectura_anterior()
     {
+        ConReloj();
         var cut = await ElegirAsync(await AbrirAsync());
         var suelta = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         _mediador.Retener = (r => r is ObtenerPresentesAhoraEnPorteriaQuery, suelta);
@@ -729,14 +938,14 @@ public class PresentesEnPorteriaTests : BunitContext
 
         (await anterior).Should().BeFalse();
         NombresDeLaCopia(cut).Should().Equal("Pau Serra Vidal");
-        cut.Find("[data-zona=sin-conexion] h1").TextContent.Should().Be("Lista tras la salida · 1");
+        cut.Find("[data-zona=sin-conexion] h1").TextContent.Should().Be("Lista del 04/10/2026 a las 14:00, tras la salida · 1");
         cut.Find("[data-pieza=presentes-hora-copia]").TextContent.Should().Contain("total inicial de 2");
         cut.FindAll("[data-pieza=presentes-salida-pendiente]").Should().BeEmpty("esta salida sí consta");
     }
 
     [Theory]
-    [InlineData("es-ES", "Lista tras la salida · 0", "Tras descontar la salida, la lista quedó vacía.", "A esa hora no constaba nadie dentro.")]
-    [InlineData("ca-ES", "Llista després de la sortida · 0", "Després de descomptar la sortida, la llista va quedar buida.", "A aquella hora no constava ningú a dins.")]
+    [InlineData("es-ES", "Lista del 04/10/2026 a las 14:00, tras la salida · 0", "Tras descontar la salida, la lista quedó vacía.", "A esa hora no constaba nadie dentro.")]
+    [InlineData("ca-ES", "Llista del 04/10/2026 a les 14:00, després de la sortida · 0", "Després de descomptar la sortida, la llista va quedar buida.", "A aquella hora no constava ningú a dins.")]
     public Task La_copia_distingue_la_ultima_lectura_de_la_salida_que_dejo_la_lista_vacia(
         string cultura, string titulo, string vacia, string vaciaAlLeer) => EnCulturaAsync(cultura, async () =>
     {

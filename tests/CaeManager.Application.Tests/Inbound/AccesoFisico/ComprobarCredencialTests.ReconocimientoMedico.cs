@@ -169,6 +169,23 @@ public partial class ComprobarCredencialTests
     }
 
     [Fact]
+    public async Task Con_un_contrato_apto_y_otro_sin_completar_avisa_sin_decir_que_le_falta_al_segundo()
+    {
+        Encender();
+        EnRegla();
+        var otro = ContratoAcceso.Crear(_cliente, _centro, _contrato.EmpresaContratistaId, new DateOnly(2026, 2, 1), null, null);
+        otro.VincularTenantContratista(_tenantContratista);
+        _contratos.ListaContratos.Add(otro);
+        _contratos.SembrarAsignacion(otro, _tenantContratista, _trabajador);
+        Dar(_formacion, new DateOnly(2026, 6, 1), contrato: otro);
+
+        var dto = await ComprobarOk(Token());
+
+        (dto.Resultado, dto.OtroContratoSinCompletar).Should().Be((ResultadoComprobacionCredencial.Autorizado, true));
+        dto.RequisitosPendientes.Should().BeEmpty("ni siquiera el reconocimiento médico, aunque esté encendido");
+    }
+
+    [Fact]
     public async Task La_proyeccion_completa_del_Gestor_CAE_no_cambia()
     {
         Dar(_formacion, new DateOnly(2026, 6, 1));

@@ -26,6 +26,7 @@ export function vigilar(raiz, pagina) {
     const conConexion = raiz.querySelector('[data-zona="con-conexion"]');
     const sinConexion = raiz.querySelector('[data-zona="sin-conexion"]');
 
+    let dejada = false;
     let estado = "conectada"; // conectada, perdida (sin red) o rechazada (hay red, pero el servidor ya no conoce esta página)
     let caida = false;        // Blazor ha dado la conexión por perdida
     let turno = 0;            // solo cuenta la respuesta a la última petición de lista
@@ -163,7 +164,10 @@ export function vigilar(raiz, pagina) {
         if (evento.target.closest('[data-accion="recargar-lista"]')) cuandoRespondaElServidor(() => location.reload());
     }
 
+    // Una sola vez: la página que se desecha puede volver a llamar cuando otra vigilancia ya ha marcado la misma raíz.
     function dejar() {
+        if (dejada) return;
+        dejada = true;
         caida = false;
         turno++;
         clearTimeout(reintento);

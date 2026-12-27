@@ -259,7 +259,7 @@
     <value>No se ha podido confirmar la salida</value>
   </data>
   <data name="SalidaSinConfirmarDescripcion" xml:space="preserve">
-    <value>Mira la lista: si {0} ya no aparece, su salida está registrada.</value>
+    <value>Mira la lista. Si ya no aparece esta entrada, su salida está registrada: {0}.</value>
   </data>
   <data name="ActualizadoALas" xml:space="preserve">
     <value>Actualizado a las {0}</value>
@@ -318,7 +318,7 @@
     <value>Actualiza la lista para comprobar quién está dentro.</value>
   </data>
   <data name="CopiaTrasSalida" xml:space="preserve">
-    <value>Lista tras la salida · {0}</value>
+    <value>Lista del {0} a las {1}, tras la salida · {2}</value>
   </data>
   <data name="LecturaYSalida" xml:space="preserve">
     <value>Lista del {0} a las {1} (total inicial de {2}). Se ha descontado la salida del {3} a las {4}. Puede haber más cambios.</value>

@@ -17,6 +17,7 @@
 @using CaeManager.Application.Inbound.AccesoFisico.Registrar
 @using CaeManager.Application.Inbound.Autorizacion
 @using CaeManager.Application.Inbound.ControlAcceso.Queries.ObtenerMisCentrosDeControlAcceso
+@using CaeManager.Application.Tenants.Encargo
 @using CaeManager.Domain.Common
 @using CaeManager.Web.Components.Layout
 @using CaeManager.Web.Features.Inbound.AccesoFisico.Recursos
@@ -179,7 +180,8 @@
     }
     else if (_totalAntesDeLaSalida is not null)
     {
-        @CabeceraDeLaCopia(Textos["CopiaTrasSalida", _copia.Total].Value, null)
+        @* Con el día escrito: vale también pasada la medianoche. La hora es la de la última carga, no la de la salida. *@
+        @CabeceraDeLaCopia(Textos["CopiaTrasSalida", Dia(_leidaUtc), Hora(_leidaUtc), _copia.Total].Value, null)
     }
     else
     {
@@ -294,6 +296,8 @@
     // Como en PorteriaCentro: si Blazor reutiliza la instancia con otro Centro, lo que vuelva de una petición del anterior se descarta.
     private Guid? _centroPintado;
     private int _generacion;
+    // Sube cada vez que se retira la lista: lo que se pidió antes ya no se entrega ni se anuncia.
+    private int _retiradas;
 
     private RenderFragment EnlaceAPorteria =>
         @<Boton Variante="VarianteBoton.Secundario" Href="@($"/inbound/porteria/{CentroId}")" data-accion="volver-a-porteria">@Textos["VolverAPorteria"]</Boton>;
@@ -397,6 +401,13 @@
             if (lectura != _lectura)
                 return false;
             _conexionRecuperada = false;
+            // La respuesta tiene que ser de este Centro y su recuento cuadrar con sus filas; si no, no se enseña ni se guarda.
+            if (lista.CentroId != centroId || lista.Total != lista.Presentes.Count)
+            {
+                Registro.LogWarning("Lista de presentes incoherente para el Centro {CentroId}: se descarta.", centroId);
+                _sinActualizar = true;
+                return false;
+            }
             if (!string.IsNullOrWhiteSpace(lista.Centro))
             {
                 _presentes = _copia = lista;
@@ -424,6 +435,13 @@
             // La pantalla ya no está.
             return false;
         }
+        catch (Exception ex) when (EsDenegacion(ex))
+        {
+            if (lectura != _lectura)
+                return false;
+            RetirarPorDenegacion();
+            return true;
+        }
         catch (Exception)
         {
             // Con lista, sigue a la vista con su hora y se dice que no es la última; sin ella, que no se ha podido comprobar.
@@ -443,12 +461,29 @@
 
     private void RetirarLista()
     {
+        _retiradas++;
         _presentes = _copia = null;
         _totalAntesDeLaSalida = null;
         _elegida = null;
         _busqueda = string.Empty;
         _vista = Vista.Lista;
     }
+
+    // El servidor ya no autoriza: no es un corte, así que no queda ningún nombre ni vuelve con una lectura pedida antes.
+    private void RetirarPorDenegacion()
+    {
+        _lectura++;
+        RetirarLista();
+        _cargando = _sinActualizar = _conexionRecuperada = _noAsignado = _centroCerrado = false;
+    }
+
+    private static bool EsDenegacion(Exception ex) => ex is UnauthorizedAccessException or ActoExcluidoDelEncargoException;
+
+    // Los rechazos de autorización del pipeline; un bloqueo comercial o un error de la propia salida no lo son.
+    private static bool EsDenegacion(Error error) =>
+        error.Codigo == AutorizacionInboundErrores.SinCapacidad.Codigo
+        || error.Codigo.StartsWith("Autorizacion.", StringComparison.Ordinal)
+        || error.Codigo == GuardaPestanaObsoletaBehavior<RegistrarSalidaManualCommand, Result<RegistroAccesoDto>>.CodigoError;
 
     private async Task RefrescarSolaAsync()
     {
@@ -532,10 +567,12 @@
 
         _registrando = true;
         var generacion = _generacion;
+        var retiradas = _retiradas;
         try
         {
             var resultado = await Mediator.Send(new RegistrarSalidaManualCommand(CentroId, entradaId), _ciclo.Token);
-            if (generacion != _generacion)
+            // Si la lista se retiró mientras tanto, no queda de quién decir nada.
+            if (generacion != _generacion || retiradas != _retiradas)
                 return;
             if (resultado.EsExitoso)
             {
@@ -551,12 +588,11 @@
                 }
                 Mostrar(Vista.Registrada);
             }
-            else if (resultado.Error.Codigo == AutorizacionInboundErrores.SinCapacidad.Codigo)
+            else if (EsDenegacion(resultado.Error))
             {
-                // Una lectura pedida antes no puede devolver los nombres.
-                _lectura++;
-                RetirarLista();
-                _noAsignado = true;
+                RetirarPorDenegacion();
+                // Solo de «sin capacidad» se sabe que el Centro no es suyo; del resto, que no se ha podido comprobar.
+                _noAsignado = resultado.Error.Codigo == AutorizacionInboundErrores.SinCapacidad.Codigo;
             }
             else if (resultado.Error.Codigo == RegistroAccesoErrores.SinEntradaAbierta.Codigo)
             {
@@ -578,14 +614,18 @@
         {
             // La pantalla ya no está.
         }
-        catch (Exception) when (generacion == _generacion)
+        catch (Exception ex) when (generacion == _generacion && EsDenegacion(ex))
+        {
+            RetirarPorDenegacion();
+        }
+        catch (Exception) when (generacion == _generacion && retiradas == _retiradas)
         {
             // La respuesta se perdió: la salida puede estar registrada. Antes de repetir hay que mirar la lista.
             Mostrar(Vista.SinConfirmar);
         }
         catch (Exception)
         {
-            // Fallo de un registro del Centro anterior: ya no hay nada suyo en pantalla.
+            // Fallo de un registro de una lista que ya no está en pantalla.
         }
         finally
         {
@@ -602,10 +642,13 @@
         _descargando = true;
         _errorDescarga = null;
         var generacion = _generacion;
+        var retiradas = _retiradas;
+        // Otro Centro, una lista retirada o la página cerrada: lo pedido antes ya no se entrega. Se mira tras cada espera.
+        bool Vigente() => !_desechado && generacion == _generacion && retiradas == _retiradas;
         try
         {
             var lista = await Mediator.Send(new ObtenerListaEvacuacionEnPorteriaQuery(CentroId), _ciclo.Token);
-            if (generacion != _generacion)
+            if (!Vigente())
                 return;
             if (lista is null)
             {
@@ -623,23 +666,30 @@
                 }
                 _modulo = modulo;
             }
-            // El Centro puede cambiar durante la importación del módulo: no se entrega la lista del anterior.
-            if (generacion != _generacion)
+            if (!Vigente())
                 return;
             using var referencia = new DotNetStreamReference(new MemoryStream(lista.Contenido, writable: false));
-            await _modulo.InvokeVoidAsync("descargarFichero", _ciclo.Token, lista.NombreArchivo, referencia, lista.TipoMime);
+            // En dos pasos: el navegador recibe el fichero entero sin guardarlo, y solo se le pide guardar si la vista sigue siendo la misma.
+            await using var preparado = await _modulo.InvokeAsync<IJSObjectReference>("prepararFichero", _ciclo.Token, referencia, lista.TipoMime);
+            if (!Vigente())
+                return;
+            await preparado.InvokeVoidAsync("descargar", _ciclo.Token, lista.NombreArchivo, _raiz);
         }
         catch (OperationCanceledException) when (_ciclo.IsCancellationRequested)
         {
             // La pantalla ya no está.
         }
-        catch (Exception) when (generacion == _generacion)
+        catch (Exception ex) when (generacion == _generacion && EsDenegacion(ex))
+        {
+            RetirarPorDenegacion();
+        }
+        catch (Exception) when (generacion == _generacion && retiradas == _retiradas)
         {
             _errorDescarga = Textos["EvacuacionNoDescargada"].Value;
         }
         catch (Exception)
         {
-            // Fallo de una descarga del Centro anterior.
+            // Fallo de una descarga de una lista que ya no está en pantalla.
         }
         finally
         {
@@ -663,8 +713,13 @@
     private string DescripcionDelResultado => _vista switch
     {
         Vista.Registrada => $"{_elegida?.Trabajador} · {Hora(_salidaUtc)}",
-        _ => Textos["SalidaSinConfirmarDescripcion", _elegida?.Trabajador ?? string.Empty].Value,
+        _ => Textos["SalidaSinConfirmarDescripcion", _elegida is { } entrada ? DescripcionDeLaEntrada(entrada) : string.Empty].Value,
     };
+
+    // La entrada elegida y no solo el nombre: puede haber dos personas con el mismo, o haber vuelto a entrar.
+    private string DescripcionDeLaEntrada(PresenteAhoraDto entrada) =>
+        string.Join(" · ", new[] { entrada.Trabajador, entrada.EmpresaContratista, Entro(entrada.EntradaUtc) }
+            .Where(parte => !string.IsNullOrWhiteSpace(parte)));
 
     // Una entrada de otro día sigue en la lista hasta que alguien registra la salida: se dice de qué día es.
     private string Entro(DateTime entradaUtc)
@@ -705,7 +760,7 @@
         catch (JSException ex)
         {
             // Sin el módulo queda el aviso de reconexión del resto de la aplicación.
-            Registro.LogWarning(ex, "No se pudo preparar la lista para un corte de conexión.");
+            Registro.LogWarning("No se pudo preparar la lista para un corte de conexión. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
         }
     }
 
