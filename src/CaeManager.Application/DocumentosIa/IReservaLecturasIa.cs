@@ -17,8 +17,8 @@ public interface IReservaLecturasIa
     Task CompletarAsync(Guid auditoriaId, DesenlaceLecturaIa desenlace, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// El tope que impediría leer ahora este listado de personal, o <c>null</c>. El del Tenant solo se da si ya consta una lectura
-    /// suya con IA: sin ella, puede leerlo el parser local. Solo informa: quien decide es la reserva.
+    /// El límite de este Documento si ya lo agotó, o <c>null</c>. No dice el del Tenant: con ese la lectura solo espera. Informa;
+    /// quien decide es la reserva.
     /// </summary>
-    Task<Error?> LimiteAlcanzadoAsync(Guid documentoId, CancellationToken cancellationToken = default);
+    Task<Error?> LimiteDelDocumentoAsync(Guid documentoId, CancellationToken cancellationToken = default);
 }

@@ -537,6 +537,23 @@ public class LecturaVegaAdjuntosEntrantesServiceTests
         (await Crear().LeerPendientesAsync(default)).Should().Be(2, "el tope de dos sigue entero");
     }
 
+    [Theory]
+    [InlineData(true, 0)]
+    [InlineData(false, 1)]
+    public async Task Solo_se_avisa_del_tope_de_Vega_si_la_pasada_lo_gasto(bool archivosAgotados, int avisos)
+    {
+        _tope = 2;
+        if (archivosAgotados)
+            _router.Resultado = Result.Fallo<ExtraccionEstructuradaDto>(LimitesLecturasIa.DelDocumento());
+        for (var i = 0; i < 3; i++)
+            await AdjuntoAsync();
+        var registro = new RegistroQueCapturaTodo<LecturaVegaAdjuntosEntrantesService>();
+
+        (await Crear(registro: registro).LeerPendientesAsync(default)).Should().Be(2);
+
+        registro.Entradas.Count(e => e.Contenido.Contains("alcanzó su tope diario")).Should().Be(avisos);
+    }
+
     [Fact]
     public async Task Una_excepcion_del_router_devuelve_la_reserva_y_se_guarda_como_lectura_fallida()
     {

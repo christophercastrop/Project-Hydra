@@ -34,5 +34,5 @@ public class ReservaLecturasIaFalsa(AuditoriaExtraccionIaRepositorioFalso audito
         return Task.CompletedTask;
     }
 
-    public Task<Error?> LimiteAlcanzadoAsync(Guid documentoId, CancellationToken cancellationToken = default) => Task.FromResult(Limite);
+    public Task<Error?> LimiteDelDocumentoAsync(Guid documentoId, CancellationToken cancellationToken = default) => Task.FromResult(Limite);
 }

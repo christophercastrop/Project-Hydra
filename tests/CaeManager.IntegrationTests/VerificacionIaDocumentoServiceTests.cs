@@ -301,9 +301,10 @@ public class VerificacionIaDocumentoServiceTests : IAsyncLifetime
             new string('a', AuditoriaExtraccionIa.LongitudHash), "Apto médico", "anthropic", 800,
             null, 0.01m, 1, 99, null, documento.Id);
         // Otra ejecución del mismo trabajo, dado por estancado, falló después de empezar esta.
-        var deOtraEjecucion = AuditoriaExtraccionIa.Crear(
-            new string('a', AuditoriaExtraccionIa.LongitudHash), "Apto médico", AuditoriaExtraccionIa.ProveedorNinguno, 800,
-            null, null, 1, 0, "Fallo controlado", documento.Id);
+        var deOtraEjecucion = AuditoriaExtraccionIa.Reservar(
+            new string('a', AuditoriaExtraccionIa.LongitudHash), "Apto médico", documento.Id);
+        deOtraEjecucion.Conceder(auditoria.CreadaEnUtc.AddMinutes(1));
+        deOtraEjecucion.Completar(new DesenlaceLecturaIa(AuditoriaExtraccionIa.ProveedorNinguno, 800, null, null, Incidencias: "Fallo controlado"));
         _dbContext.AuditoriasExtraccionIa.AddRange(auditoria, deOtraEjecucion);
         await _dbContext.SaveChangesAsync();
 

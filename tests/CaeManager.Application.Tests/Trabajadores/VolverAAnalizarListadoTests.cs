@@ -236,14 +236,12 @@ public class VolverAAnalizarListadoTests
 
     private TrabajoAnalisisDocumento Agotado() => Agotar(Encolar());
 
-    [Theory]
-    [InlineData(LimitesLecturasIa.CodigoDocumento)]
-    [InlineData(LimitesLecturasIa.CodigoTenant)]
-    public async Task Sin_lecturas_disponibles_no_se_vuelve_a_pedir_y_despues_si(string codigo)
+    [Fact]
+    public async Task Agotadas_las_lecturas_del_Documento_no_se_vuelve_a_pedir_y_despues_si()
     {
         Agotado();
-        _lecturasIa.Limite = codigo == LimitesLecturasIa.CodigoTenant ? LimitesLecturasIa.DelTenant() : LimitesLecturasIa.DelDocumento();
-        await DebeRechazarseAsync(codigo);
+        _lecturasIa.Limite = LimitesLecturasIa.DelDocumento();
+        await DebeRechazarseAsync(LimitesLecturasIa.CodigoDocumento);
 
         _lecturasIa.Limite = null;
         (await PedirAsync()).EsExitoso.Should().BeTrue();

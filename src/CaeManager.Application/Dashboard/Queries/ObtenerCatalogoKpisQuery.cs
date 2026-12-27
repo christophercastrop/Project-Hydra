@@ -227,20 +227,25 @@ public class ObtenerCatalogoKpisQueryHandler(
         var auditoriasQuery = documentosIaContext.AuditoriasExtraccionIa
             .Where(a => a.CreadaEnUtc >= periodo.InicioUtc && a.CreadaEnUtc < periodo.FinUtc);
 
-        var costeMes = await auditoriasQuery.SumAsync(a => (a.CosteEstimado ?? 0) + (a.CosteEstimadoOcr ?? 0), cancellationToken);
+        // En una sola consulta: una lectura que termine entre dos daría una media con el peso de otro conjunto. Una sin terminar aún
+        // no tiene confianza ni tiempo, y la de un listado de personal no da confianza: contarlas como cero bajaría las dos medias.
+        var totales = await auditoriasQuery.GroupBy(_ => 1).Select(g => new
+        {
+            Coste = g.Sum(a => (a.CosteEstimado ?? 0) + (a.CosteEstimadoOcr ?? 0)),
+            Terminadas = g.Count(a => a.ProveedorCodigo != AuditoriaExtraccionIa.ProveedorReserva),
+            Tiempo = g.Sum(a => a.ProveedorCodigo != AuditoriaExtraccionIa.ProveedorReserva ? a.TiempoProcesamientoMs : 0L),
+            ConConfianza = g.Count(a => a.ProveedorCodigo != AuditoriaExtraccionIa.ProveedorReserva
+                && a.TipoEsperado != AuditoriaExtraccionIa.TipoListadoDePersonal),
+            Confianza = g.Sum(a => a.ProveedorCodigo != AuditoriaExtraccionIa.ProveedorReserva
+                && a.TipoEsperado != AuditoriaExtraccionIa.TipoListadoDePersonal ? (long)a.ConfianzaGeneral : 0L),
+        }).SingleOrDefaultAsync(cancellationToken);
 
-        // Una lectura sin terminar aún no tiene confianza ni tiempo, y la de un listado de personal no da confianza: contarlas
-        // como cero bajaría las dos medias.
-        var terminadas = auditoriasQuery.Where(a => a.ProveedorCodigo != AuditoriaExtraccionIa.ProveedorReserva);
-        var totalTerminadas = await terminadas.CountAsync(cancellationToken);
-        if (totalTerminadas == 0) return (null, 0, costeMes, null, 0);
+        return totales is null
+            ? (null, 0, 0m, null, 0)
+            : (Media(totales.Confianza, totales.ConConfianza), totales.ConConfianza, totales.Coste,
+                Media(totales.Tiempo, totales.Terminadas), totales.Terminadas);
 
-        var conConfianza = terminadas.Where(a => a.TipoEsperado != AuditoriaExtraccionIa.TipoListadoDePersonal);
-        var totalConConfianza = await conConfianza.CountAsync(cancellationToken);
-        var confianzaMedia = await conConfianza.AverageAsync(a => (double?)a.ConfianzaGeneral, cancellationToken);
-        var tiempoMedioMs = await terminadas.AverageAsync(a => (double?)a.TiempoProcesamientoMs, cancellationToken);
-
-        return (confianzaMedia, totalConConfianza, costeMes, tiempoMedioMs, totalTerminadas);
+        static double? Media(long suma, int cuantas) => cuantas == 0 ? null : (double)suma / cuantas;
     }
 
     /// <summary>

@@ -54,8 +54,8 @@ public class ReservaLecturasIaBajoRuntimeTests
 
         resultados.Count(r => r.EsExitoso).Should().Be(LimitesLecturasIaOptions.MaximoPorDocumento);
         resultados.Where(r => r.EsFallido).Should().OnlyContain(r => r.Error.Codigo == LimitesLecturasIa.CodigoDocumento);
-        (await LimiteAlcanzadoAsync(arnes, tenant, documentoId))!.Codigo.Should().Be(LimitesLecturasIa.CodigoDocumento);
-        (await LimiteAlcanzadoAsync(arnes, tenant, Guid.NewGuid())).Should().BeNull();
+        (await LimiteDelDocumentoAsync(arnes, tenant, documentoId))!.Codigo.Should().Be(LimitesLecturasIa.CodigoDocumento);
+        (await LimiteDelDocumentoAsync(arnes, tenant, Guid.NewGuid())).Should().BeNull();
         (await ReservarAsync(arnes, tenant, Guid.NewGuid())).EsExitoso.Should().BeTrue();
     }
 
@@ -116,18 +116,19 @@ public class ReservaLecturasIaBajoRuntimeTests
             .CreadaEnUtc.Should().BeOnOrAfter(concedidaDesde.AddMilliseconds(-1));
     }
 
-    /// <summary>Agotado el tope del Tenant, un listado que nunca necesitó la IA aún puede leerlo el parser local.</summary>
+    /// <summary>Agotado el tope del Tenant, un listado se puede volver a pedir: puede leerlo el parser local o esperar su turno.</summary>
     [Fact]
-    public async Task El_tope_del_Tenant_solo_se_anuncia_al_listado_que_ya_necesito_la_IA()
+    public async Task El_limite_del_Documento_no_incluye_el_del_Tenant()
     {
         await using var arnes = await CrearArnesAsync();
         var tenant = await CrearTenantAsync(arnes);
-        var conIa = Guid.NewGuid();
-        (await EnTenantAsync(arnes, tenant, r => r.ReservarAsync(Hash, AuditoriaExtraccionIa.TipoListadoDePersonal, conIa))).EsExitoso.Should().BeTrue();
-        while ((await ReservarAsync(arnes, tenant, Guid.NewGuid())).EsExitoso) { }
+        var documentoId = Guid.NewGuid();
+        (await ReservarAsync(arnes, tenant, documentoId)).EsExitoso.Should().BeTrue();
+        for (var i = 1; i < Tope; i++)
+            (await ReservarAsync(arnes, tenant, Guid.NewGuid())).EsExitoso.Should().BeTrue();
+        (await ReservarAsync(arnes, tenant, documentoId)).Error.Codigo.Should().Be(LimitesLecturasIa.CodigoTenant, "control");
 
-        (await LimiteAlcanzadoAsync(arnes, tenant, conIa))!.Codigo.Should().Be(LimitesLecturasIa.CodigoTenant);
-        (await LimiteAlcanzadoAsync(arnes, tenant, Guid.NewGuid())).Should().BeNull();
+        (await LimiteDelDocumentoAsync(arnes, tenant, documentoId)).Should().BeNull();
     }
 
     /// <summary>Un adjunto o un archivo antes del alta no tiene Documento: se cuenta por su contenido.</summary>
@@ -264,8 +265,8 @@ public class ReservaLecturasIaBajoRuntimeTests
     private static Task<Result<Guid>> ReservarAsync(ArnesDeArranqueRuntime arnes, Guid tenant, Guid? documentoId) =>
         EnTenantAsync(arnes, tenant, r => r.ReservarAsync(Hash, "Formación", documentoId));
 
-    private static Task<Error?> LimiteAlcanzadoAsync(ArnesDeArranqueRuntime arnes, Guid tenant, Guid documentoId) =>
-        EnTenantAsync(arnes, tenant, r => r.LimiteAlcanzadoAsync(documentoId));
+    private static Task<Error?> LimiteDelDocumentoAsync(ArnesDeArranqueRuntime arnes, Guid tenant, Guid documentoId) =>
+        EnTenantAsync(arnes, tenant, r => r.LimiteDelDocumentoAsync(documentoId));
 
     private static async Task<long> ContarFilasAsync(ArnesDeArranqueRuntime arnes, Guid tenant)
     {

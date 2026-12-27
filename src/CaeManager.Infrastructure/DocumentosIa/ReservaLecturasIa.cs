@@ -88,30 +88,33 @@ public sealed class ReservaLecturasIa(
             return await contexto.SaveChangesAsync(cancellationToken);
         });
 
-    public Task<Error?> LimiteAlcanzadoAsync(Guid documentoId, CancellationToken cancellationToken = default) =>
-        EnAmbitoPropioAsync(async (contexto, _) =>
-        {
-            var limite = await LimiteAsync(contexto, documentoId, hashSha256: null, cancellationToken);
-            // Un listado que nunca llegó a la IA puede bastarse con el parser local, que no gasta lecturas.
-            return limite?.Codigo == LimitesLecturasIa.CodigoTenant
-                && !await contexto.AuditoriasExtraccionIa.AnyAsync(
-                    a => a.DocumentoId == documentoId && a.TipoEsperado == AuditoriaExtraccionIa.TipoListadoDePersonal, cancellationToken)
-                ? null
-                : limite;
-        });
+    public Task<Error?> LimiteDelDocumentoAsync(Guid documentoId, CancellationToken cancellationToken = default) =>
+        EnAmbitoPropioAsync((contexto, _) => LimiteDelDocumentoAsync(LecturasEnLaVentana(contexto), documentoId, hashSha256: null, cancellationToken));
 
-    private async Task<Error?> LimiteAsync(CaeManagerDbContext contexto, Guid? documentoId, string? hashSha256, CancellationToken cancellationToken)
+    private static IQueryable<AuditoriaExtraccionIa> LecturasEnLaVentana(CaeManagerDbContext contexto)
     {
         var desde = DateTime.UtcNow - LimitesLecturasIaOptions.Ventana;
-        var lecturas = contexto.AuditoriasExtraccionIa
+        return contexto.AuditoriasExtraccionIa
             .Where(AuditoriaExtraccionIa.CuentaComoLectura)
             .Where(a => a.CreadaEnUtc > desde);
+    }
 
+    private static async Task<Error?> LimiteDelDocumentoAsync(
+        IQueryable<AuditoriaExtraccionIa> lecturas, Guid? documentoId, string? hashSha256, CancellationToken cancellationToken)
+    {
         var delMismo = documentoId is { } id
             ? lecturas.Where(a => a.DocumentoId == id)
             : lecturas.Where(a => a.DocumentoId == null && a.HashSha256 == hashSha256);
-        if (await delMismo.CountAsync(cancellationToken) >= LimitesLecturasIaOptions.MaximoPorDocumento)
-            return LimitesLecturasIa.DelDocumento();
+        return await delMismo.CountAsync(cancellationToken) >= LimitesLecturasIaOptions.MaximoPorDocumento
+            ? LimitesLecturasIa.DelDocumento()
+            : null;
+    }
+
+    private async Task<Error?> LimiteAsync(CaeManagerDbContext contexto, Guid? documentoId, string hashSha256, CancellationToken cancellationToken)
+    {
+        var lecturas = LecturasEnLaVentana(contexto);
+        if (await LimiteDelDocumentoAsync(lecturas, documentoId, hashSha256, cancellationToken) is { } delDocumento)
+            return delDocumento;
 
         return await lecturas.CountAsync(cancellationToken) >= opciones.Value.TopeDiarioPorTenant
             ? LimitesLecturasIa.DelTenant()

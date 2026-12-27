@@ -118,14 +118,8 @@ public sealed class LecturaVegaAdjuntosEntrantesService(
             .ToListAsync(cancellationToken);
 
         var pendientes = candidatos.Take(cupo).ToList();
-        if (candidatos.Count > cupo && avisosTope.PrimeraVez(tenantId, dia))
-        {
-            logger.LogWarning(
-                "La lectura por Vega en segundo plano del tenant {TenantId} alcanzó su tope diario de {TopeDiario} lecturas el {DiaUtc}; los adjuntos pendientes se leerán en días siguientes (UTC) mientras sigan en la ventana de 24 horas desde su ingesta, y los que salgan de ella no se leen.",
-                tenantId, tope, dia);
-        }
-
         var guardadas = 0;
+        var sinGastar = 0;
         foreach (var adjunto in pendientes)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -144,7 +138,9 @@ public sealed class LecturaVegaAdjuntosEntrantesService(
                 {
                     // El mismo archivo ya se leyó cuatro veces en 24 horas (llegó en varios correos): tampoco se llamó, pero se
                     // guarda como fallida. Pendiente, volvería cada minuto por delante de los demás; así lo resuelve una persona.
-                    if (resultado.Error.Codigo != LimitesLecturasIa.CodigoDocumento)
+                    if (resultado.Error.Codigo == LimitesLecturasIa.CodigoDocumento)
+                        sinGastar++;
+                    else
                         avisosTope.RegistrarLlamada(tenantId, dia);
                     lectura = LecturaVegaAdjunto.Fallida(adjunto.Id, resultado.Error.Codigo, reloj.GetUtcNow().UtcDateTime);
                 }
@@ -191,6 +187,14 @@ public sealed class LecturaVegaAdjuntosEntrantesService(
             }
 
             guardadas++;
+        }
+
+        // Con alguno que no gastó, aún queda tope para otra pasada.
+        if (candidatos.Count > cupo && sinGastar == 0 && avisosTope.PrimeraVez(tenantId, dia))
+        {
+            logger.LogWarning(
+                "La lectura por Vega en segundo plano del tenant {TenantId} alcanzó su tope diario de {TopeDiario} lecturas el {DiaUtc}; los adjuntos pendientes se leerán en días siguientes (UTC) mientras sigan en la ventana de 24 horas desde su ingesta, y los que salgan de ella no se leen.",
+                tenantId, tope, dia);
         }
 
         return guardadas;

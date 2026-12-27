@@ -159,6 +159,6 @@ public sealed class ParserLocalDeTrabajadoresSobrePdfTests
 
         public Task CompletarAsync(Guid auditoriaId, DesenlaceLecturaIa desenlace, CancellationToken cancellationToken = default) => Task.CompletedTask;
 
-        public Task<Error?> LimiteAlcanzadoAsync(Guid documentoId, CancellationToken cancellationToken = default) => Task.FromResult<Error?>(null);
+        public Task<Error?> LimiteDelDocumentoAsync(Guid documentoId, CancellationToken cancellationToken = default) => Task.FromResult<Error?>(null);
     }
 }
