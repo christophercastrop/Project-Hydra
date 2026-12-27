@@ -76,6 +76,9 @@ public class TrabajoAnalisisDocumento : EntidadConTenant
     {
         Estado = EstadoTrabajoAnalisisDocumento.Procesando;
         IniciadoEnUtc = DateTime.UtcNow;
+        // Quien lo reclama ya no lo hace esperar: si se devuelve por un apagado, se puede volver a reclamar enseguida.
+        if (SiguienteIntentoEnUtc > IniciadoEnUtc)
+            SiguienteIntentoEnUtc = IniciadoEnUtc;
     }
 
     /// <summary>
