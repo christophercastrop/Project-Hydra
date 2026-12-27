@@ -39,6 +39,7 @@ public static class CorteDeMesDeNegocio
     /// <summary>
     /// La fecha de baja más temprana con la que un Trabajador o un técnico de obra todavía cuenta en el mes que empieza en
     /// <paramref name="inicioDelMes"/>. La usan todos los recuentos facturables, para que ninguno discrepe.
+    /// La excepción es la baja que acompaña al cierre de una obra: su fecha es el último día abierto, no el primero sin estar.
     /// </summary>
     public static DateOnly PrimeraBajaQueCuentaEn(DateOnly inicioDelMes) =>
         inicioDelMes >= PrimerMesSinLaBajaDelDiaUno ? inicioDelMes.AddDays(1) : inicioDelMes;

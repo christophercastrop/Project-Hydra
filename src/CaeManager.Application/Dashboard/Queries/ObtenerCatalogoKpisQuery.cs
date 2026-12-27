@@ -437,7 +437,9 @@ public class ObtenerCatalogoKpisQueryHandler(
             from proyecto in proyectosContext.Proyectos.Where(Proyecto.ObraFacturableEnMesQueEmpiezaEl(inicio))
             where clienteIds.Contains(proyecto.ClienteId)
             join tecnico in proyectosContext.ProyectosTecnicos on proyecto.Id equals tecnico.ProyectoId
-            where tecnico.FechaAlta <= fin && (tecnico.FechaBaja == null || tecnico.FechaBaja >= primeraBaja)
+            // El cierre da de baja en su último día abierto, que sí se estuvo: el del día 1 cuenta, como la obra.
+            where tecnico.FechaAlta <= fin && (tecnico.FechaBaja == null || tecnico.FechaBaja >= primeraBaja
+                || (tecnico.FechaBaja == inicio && tecnico.MotivoBaja == MotivoBajaProyectoTecnico.CierreDelProyecto))
             select new { proyecto.ClienteId, tecnico.TrabajadorId })
             .Distinct()
             .ToListAsync(cancellationToken))

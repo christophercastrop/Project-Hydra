@@ -248,7 +248,9 @@ public class ObtenerResumenFacturacionQueryHandler(IAsignacionesQueryContext asi
         var tecnicoIds = await proyectosContext.ProyectosTecnicos
             .Where(pt => proyectoIds.Contains(pt.ProyectoId)
                       && pt.FechaAlta <= fin
-                      && (pt.FechaBaja == null || pt.FechaBaja >= primeraBaja))
+                      // El cierre da de baja en su último día abierto, que sí se estuvo: el del día 1 cuenta, como la obra.
+                      && (pt.FechaBaja == null || pt.FechaBaja >= primeraBaja
+                          || (pt.FechaBaja == inicio && pt.MotivoBaja == MotivoBajaProyectoTecnico.CierreDelProyecto)))
             .Select(pt => pt.TrabajadorId)
             .Distinct()
             .ToListAsync(ct);

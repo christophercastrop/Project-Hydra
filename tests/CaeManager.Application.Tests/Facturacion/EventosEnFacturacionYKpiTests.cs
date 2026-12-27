@@ -346,6 +346,26 @@ public class EventosEnFacturacionYKpiTests
         await ExigirTrabajadorDocumentoYTecnicoAsync(2027, 1, 1);
     }
 
+    /// <summary>
+    /// La fecha de cierre de una obra es su último día abierto: ese día se cobra, y quien estaba en ella también. Solo la baja
+    /// pedida para el técnico es el primer día que ya no está.
+    /// </summary>
+    [Theory]
+    [InlineData(true, 1)]
+    [InlineData(false, 0)]
+    public async Task El_cierre_de_una_obra_el_dia_1_factura_a_quien_seguia_en_ella(bool seguia, int tecnicos)
+    {
+        var cierre = new DateOnly(2027, 2, 1);
+        var obra = Obra(new DateOnly(2026, 11, 5), cierre);
+        Tecnico(obra, new DateOnly(2026, 11, 5), seguia ? null : cierre);
+        _contextos.Tecnicos[^1].DarDeBajaPorCierre(cierre, MotivoBajaProyectoTecnico.CierreDelProyecto);
+        Tarifa(ConceptoFacturable.TecnicoAsignadoProyecto, 10m);
+
+        Unidades(await ResumenAsync(2027, 2), ConceptoFacturable.TecnicoAsignadoProyecto).Should().Be(tecnicos);
+        (await EstimacionDeKpiAsync(cierre, new DateOnly(2027, 2, 28))).Should().Be(tecnicos * 10m);
+        Unidades(await ResumenAsync(2027, 3), ConceptoFacturable.TecnicoAsignadoProyecto).Should().Be(0);
+    }
+
     /// <summary>Los tres conceptos que dependen de una baja, en las dos consultas que los cuentan.</summary>
     private async Task ExigirTrabajadorDocumentoYTecnicoAsync(int anyo, int mes, int unidades)
     {
