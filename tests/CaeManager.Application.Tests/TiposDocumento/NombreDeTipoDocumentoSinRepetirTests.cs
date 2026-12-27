@@ -65,6 +65,7 @@ public class NombreDeTipoDocumentoSinRepetirTests
         var tipo = Agregar("epi");
 
         (await EditarAsync(tipo, "epi", orden: 7)).EsExitoso.Should().BeTrue("sin tocar el nombre se edita lo demás");
+        (await EditarAsync(tipo, " epi ", orden: 7)).EsExitoso.Should().BeTrue("se guarda sin los espacios: es el mismo nombre");
         tipo.Orden.Should().Be(7);
         (await EditarAsync(tipo, "Epi")).EsFallido.Should().BeTrue("seguiría siendo el nombre del otro");
         (await EditarAsync(tipo, "Casco")).EsExitoso.Should().BeTrue();

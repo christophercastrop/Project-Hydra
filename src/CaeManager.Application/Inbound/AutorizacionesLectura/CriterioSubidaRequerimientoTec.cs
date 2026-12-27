@@ -33,7 +33,7 @@ public enum ProblemaTipoPropioTec
     /// <summary>No hay ningún tipo con el nombre que pide el Tenant TCE (<see cref="NombreTipoDocumento"/>).</summary>
     Falta,
 
-    /// <summary>El nombre existe, pero archivado, de otro ámbito o repetido.</summary>
+    /// <summary>El nombre existe, pero archivado, de otro ámbito, repetido o, en el certificado de aptitud, escrito de otra forma.</summary>
     NoUtilizable,
 
     /// <summary>
@@ -80,8 +80,9 @@ internal static class CriterioSubidaRequerimientoTec
             return Result.Fallo<Guid>(SubirDocumentoRequerimientoTecErrores.NombrePedidoNoValido(nombre));
 
         var ambito = sujeto == SujetoRequerimientoTec.Trabajador ? AmbitoAplicacion.Trabajador : AmbitoAplicacion.Empresa;
-        var delNombre = candidatos.Where(tipo => tipo.CorrespondeA(nombre)).ToList();
-        var utilizables = delNombre.Where(tipo => !tipo.Archivado && tipo.Ambito == ambito).ToList();
+        // Con el certificado de aptitud escrito de otra forma en el catálogo propio, el tipo existe pero no vale: no se pide añadir otro.
+        var delNombre = candidatos.Where(tipo => NombreTipoDocumento.Corresponden(tipo.Nombre, nombre)).ToList();
+        var utilizables = delNombre.Where(tipo => tipo.CorrespondeA(nombre) && !tipo.Archivado && tipo.Ambito == ambito).ToList();
         if (utilizables.Where(tipo => tipo.EsIdentico(nombre)).ToList() is { Count: > 0 } identicos)
             utilizables = identicos;
         if (utilizables.Count != 1)

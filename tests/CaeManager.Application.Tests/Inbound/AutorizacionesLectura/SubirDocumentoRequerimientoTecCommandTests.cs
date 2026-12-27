@@ -2556,6 +2556,23 @@ public class SubirDocumentoRequerimientoTecCommandTests
         mediador.Enviados.Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task Con_el_certificado_de_aptitud_escrito_de_otra_forma_en_el_catalogo_propio_no_se_pide_anadir_otro()
+    {
+        var requisito = Requisito(TipoDocumento.NombreCertificadoAptitud);
+        Asignar(_asignado);
+        OtroTipo("CERTIFICADO DE APTITUD MÉDICA");
+        var (handler, mediador, _) = Montar();
+
+        var fila = (await mediador.Send(new ObtenerRequerimientosTecQuery())).Should().ContainSingle().Subject;
+        var resultado = await handler.Handle(Subida(requisito, _asignado.Id), CancellationToken.None);
+
+        (fila.AdmiteSubida, fila.ProblemaTipoPropio).Should().Be((false, ProblemaTipoPropioTec.NoUtilizable));
+        resultado.Error.Codigo.Should().Be("RequerimientoTec.TipoSinCorrespondencia");
+        resultado.Error.Mensaje.Should().Contain("escrito de otra forma").And.NotContain("lo añada");
+        mediador.Enviados.Should().BeEmpty();
+    }
+
     [Theory]
     [InlineData(TipoDocumento.NombreCertificadoAptitud)]
     [InlineData("CERTIFICADO DE APTITUD MÉDICA")]
@@ -2571,7 +2588,7 @@ public class SubirDocumentoRequerimientoTecCommandTests
 
         (fila.AdmiteSubida, fila.ProblemaTipoPropio).Should().Be((false, ProblemaTipoPropioTec.NombrePedidoNoValido), "una variante no es ese tipo");
         resultado.Error.Codigo.Should().Be("RequerimientoTec.NombrePedidoNoValido");
-        resultado.Error.Mensaje.Should().Contain("catálogo: avísale").And.NotContain("Soporte TALVEG");
+        resultado.Error.Mensaje.Should().Contain($"Avísale para que pida en su lugar el tipo \"{TipoDocumento.NombreCertificadoAptitud}\"").And.NotContain("Soporte TALVEG");
         mediador.Enviados.Should().BeEmpty();
     }
 

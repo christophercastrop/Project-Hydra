@@ -992,8 +992,8 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
     [InlineData(ProblemaTipoPropioTec.Falta, "ca-ES", "Encara no es pot pujar: falta el tipus de document «Formación en altura» al teu catàleg. Demana a Suport TALVEG que l'hi afegeixi.")]
     [InlineData(ProblemaTipoPropioTec.NoUtilizable, "es", "No se puede subir desde aquí: en tu catálogo, «Formación en altura» está archivado, repetido, escrito de otra forma o no es para este sujeto. Pide a Soporte TALVEG que lo revise.")]
     [InlineData(ProblemaTipoPropioTec.NoUtilizable, "ca-ES", "No es pot pujar des d'aquí: al teu catàleg, «Formación en altura» està arxivat, repetit, escrit d'una altra manera o no és per a aquest subjecte. Demana a Suport TALVEG que ho revisi.")]
-    [InlineData(ProblemaTipoPropioTec.NombrePedidoNoValido, "es", "No se puede subir todavía: el Cliente pide «Formación en altura», que tiene que llamarse exactamente «Certificado de aptitud médica» en su catálogo. Avísale para que lo corrija.")]
-    [InlineData(ProblemaTipoPropioTec.NombrePedidoNoValido, "ca-ES", "Encara no es pot pujar: el Client demana «Formación en altura», que s'ha de dir exactament «Certificado de aptitud médica» al seu catàleg. Avisa'l perquè ho corregeixi.")]
+    [InlineData(ProblemaTipoPropioTec.NombrePedidoNoValido, "es", "No se puede subir todavía: el Cliente pide «Formación en altura». Avísale para que pida en su lugar el tipo «Certificado de aptitud médica» de su catálogo.")]
+    [InlineData(ProblemaTipoPropioTec.NombrePedidoNoValido, "ca-ES", "Encara no es pot pujar: el Client demana «Formación en altura». Avisa'l perquè demani en lloc seu el tipus «Certificado de aptitud médica» del seu catàleg.")]
     [InlineData(ProblemaTipoPropioTec.DeSalud, "es", "No se puede subir desde aquí: en tu catálogo, «Formación en altura» está protegido como dato de salud.")]
     [InlineData(null, "es", null)]
     public async Task Si_el_catalogo_propio_no_da_el_tipo_la_lista_y_el_detalle_dicen_cual_falta(

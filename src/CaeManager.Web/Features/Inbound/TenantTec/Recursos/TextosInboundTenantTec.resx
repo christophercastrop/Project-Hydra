@@ -739,7 +739,7 @@
     <value>No se puede subir todavía: falta el tipo de documento «{0}» en tu catálogo. Pide a Soporte TALVEG que lo añada.</value>
   </data>
   <data name="ReqTipoNombrePedido" xml:space="preserve">
-    <value>No se puede subir todavía: el Cliente pide «{0}», que tiene que llamarse exactamente «Certificado de aptitud médica» en su catálogo. Avísale para que lo corrija.</value>
+    <value>No se puede subir todavía: el Cliente pide «{0}». Avísale para que pida en su lugar el tipo «Certificado de aptitud médica» de su catálogo.</value>
   </data>
   <data name="ReqTipoNoUtilizable" xml:space="preserve">
     <value>No se puede subir desde aquí: en tu catálogo, «{0}» está archivado, repetido, escrito de otra forma o no es para este sujeto. Pide a Soporte TALVEG que lo revise.</value>

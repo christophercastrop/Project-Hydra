@@ -158,7 +158,7 @@ public static class SubirDocumentoRequerimientoTecErrores
     /// <summary>El certificado de aptitud solo se reconoce por su nombre exacto: el del catálogo del Tenant TCE no lo es.</summary>
     public static Error NombrePedidoNoValido(string nombre) => Error.Crear(
         "RequerimientoTec.NombrePedidoNoValido",
-        $"El Cliente pide \"{nombre}\", que tiene que llamarse exactamente \"{TipoDocumento.NombreCertificadoAptitud}\" en su catálogo: avísale para que lo corrija. No se puede subir hasta entonces.");
+        $"El Cliente pide \"{nombre}\". Avísale para que pida en su lugar el tipo \"{TipoDocumento.NombreCertificadoAptitud}\" de su catálogo: no se puede subir hasta entonces.");
 
     /// <summary>
     /// Sin un único tipo propio utilizable. No se aconseja crearlo a mano: con un nombre que sugiera información médica,
@@ -170,7 +170,7 @@ public static class SubirDocumentoRequerimientoTecErrores
         encontrados switch
         {
             0 when existeNoUtilizable =>
-                $"Tu catálogo tiene un tipo de documento llamado \"{nombre}\", pero está archivado o no es para este sujeto: no se puede subir desde aquí. Pide a Soporte TALVEG que lo revise.",
+                $"Tu catálogo tiene un tipo de documento llamado \"{nombre}\", pero está archivado, escrito de otra forma o no es para este sujeto: no se puede subir desde aquí. Pide a Soporte TALVEG que lo revise.",
             0 => $"Tu catálogo no tiene un tipo de documento activo llamado \"{nombre}\" para este sujeto: pide a Soporte TALVEG que lo añada.",
             _ => $"Tu catálogo tiene {encontrados} tipos de documento activos llamados \"{nombre}\" para este sujeto: pide a Soporte TALVEG que deje solo uno.",
         });
