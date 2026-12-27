@@ -563,6 +563,8 @@ const SEGUNDOS_PARA_DESHACER = 10;
 let anfitrionBarra = null;
 let listaBarra = null;
 const filasDeEnvio = new Map(); // acreditacionId -> fila
+// Filas de un intento anterior cuya confirmación sigue en vuelo: siguen a la vista hasta que la persona lea cómo acabó.
+const filasAnteriores = new Set();
 
 // Orden de lo que pasa en la barra. La lista de pendientes es asíncrona: la que se
 // pidió antes de vaciar la barra, o antes de que una fila terminara, ya no vale
@@ -610,7 +612,8 @@ function asegurarBarra() {
 function quitarFilaDeEnvio(acreditacionId, fila) {
   fila.remove();
   if (filasDeEnvio.get(acreditacionId) === fila) filasDeEnvio.delete(acreditacionId);
-  if (filasDeEnvio.size === 0) quitarBarra();
+  filasAnteriores.delete(fila);
+  if (filasDeEnvio.size === 0 && filasAnteriores.size === 0) quitarBarra();
 }
 
 function quitarBarra() {
@@ -624,6 +627,7 @@ function quitarBarra() {
 function vaciarBarraDeEnvios() {
   barraVaciadaEn = ++ordenDeEnvios;
   filasDeEnvio.clear();
+  filasAnteriores.clear();
   quitarBarra();
 }
 
@@ -646,6 +650,7 @@ function pintarPregunta(fila, { acreditacionId, documento, intento }) {
   const enviado = boton("Lo he enviado", true, () => confirmarEnvioAsync(acreditacionId, documento, fila, enviado, noEnviado));
   const noEnviado = boton("No lo he enviado", false, () => descartarEnvioAsync(acreditacionId, fila));
   acciones.append(enviado, noEnviado);
+  fila.acciones = acciones;
   fila.append(texto, acciones);
 }
 
@@ -661,6 +666,9 @@ async function preguntarAlServiceWorker(mensaje) {
   try {
     return await chrome.runtime.sendMessage(mensaje);
   } catch (error) {
+    // La página sigue con la versión de la extensión que ya no está: no hay a quién preguntar ni nada guardado.
+    if (String(error.message).includes("Extension context invalidated"))
+      return { ok: false, error: "La extensión se ha actualizado. Si lo enviaste, anótalo en Centro 360 y recarga la página." };
     return { ok: false, error: `No pudimos hablar con la extensión (${error.message}).` };
   }
 }
@@ -669,16 +677,31 @@ async function confirmarEnvioAsync(acreditacionId, documento, fila, enviado, noE
   enviado.disabled = true;
   noEnviado.disabled = true;
   enviado.textContent = "Anotando…";
+  fila.enCurso = true;
   const resultado = await preguntarAlServiceWorker({ accion: "confirmarEnvio", acreditacionId, intento: fila.intento });
+  fila.enCurso = false;
 
-  // La pregunta era de un intento anterior: se cambia por la del último, sin anotar nada.
+  // Mientras se respondía se volvió a poner el documento: se dice cómo acabó el anterior, sin botones que repetir.
+  if (filasAnteriores.has(fila)) {
+    fila.replaceChildren();
+    const final = document.createElement("p");
+    const motivo = resultado?.sustituido ? "No se ha anotado." : (resultado?.error ?? "No pudimos anotarlo en TALVEG.");
+    final.textContent = resultado?.ok
+      ? `Envío anterior de «${documento}»: anotado en TALVEG como Pendiente de validar.`
+      : `Envío anterior de «${documento}»: ${motivo}${motivo.includes("Centro 360") ? "" : " Si lo enviaste, anótalo en Centro 360."}`;
+    const acciones = document.createElement("div");
+    acciones.className = "acciones";
+    acciones.appendChild(boton("Cerrar", false, () => quitarFilaDeEnvio(acreditacionId, fila)));
+    fila.appendChild(final);
+    fila.appendChild(acciones);
+    return;
+  }
+
+  // La pregunta era de un intento anterior: se cambia por la del último, sin anotar nada. Si esa lista no llega,
+  // la fila no se queda bloqueada: sigue abajo como cualquier otro fallo.
   if (resultado?.sustituido) {
     await mostrarEnviosPendientesAsync();
-    // Si la lista no ha llegado, esta fila sigue ahí: se puede volver a pulsar, y volverá a decir que no es la última.
-    enviado.disabled = false;
-    noEnviado.disabled = false;
-    enviado.textContent = "Lo he enviado";
-    return;
+    if (filasDeEnvio.get(acreditacionId) !== fila) return;
   }
 
   // Ya no está pendiente: se dice el motivo sin ofrecer otro intento, que no tendría nada que confirmar. Se queda
@@ -756,15 +779,23 @@ async function mostrarEnviosPendientesAsync() {
     // Se sustituye la fila de un intento anterior, o la que ya había terminado cuando se pidió esta lista.
     const otroIntento = Boolean(anterior) && anterior.intento !== pendiente.intento;
     if (anterior && !otroIntento && !(anterior.terminadaEn < pedidaEn)) continue;
-    anterior?.remove();
+    // Una lista pedida antes que la de la fila que se ve llega tarde: no la devuelve a un intento anterior.
+    if (otroIntento && anterior.pedidaEn > pedidaEn) continue;
+    if (anterior?.enCurso) {
+      anterior.acciones.remove();
+      filasAnteriores.add(anterior);
+    } else {
+      anterior?.remove();
+    }
     asegurarBarra();
     const fila = document.createElement("div");
     fila.className = "envio";
+    fila.pedidaEn = pedidaEn;
     pintarPregunta(fila, { acreditacionId: pendiente.acreditacionId, documento: String(pendiente.documento ?? "Documento"), intento: pendiente.intento });
     if (otroIntento && anterior.terminadaEn === undefined) {
       const aviso = document.createElement("p");
       aviso.className = "aviso";
-      aviso.textContent = "Has vuelto a poner este documento. Responde sobre este último envío.";
+      aviso.textContent = "Has vuelto a poner este documento. Responde sobre este último envío; si el anterior lo enviaste, anótalo en Centro 360.";
       fila.appendChild(aviso);
     }
     listaBarra.appendChild(fila);

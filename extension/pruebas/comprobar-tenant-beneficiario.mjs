@@ -64,10 +64,6 @@ const VERSION_LISTADA = "version-de-la-lista";
 let llamadas = [];
 let mensajesAPestana = [];
 let tenantsRetirados = new Set();
-// La página responde por el intento que se le preguntó, el último de su pestaña.
-const intentoDeLaPestana = async () =>
-  (await mensaje({ accion: "obtenerEnviosPendientes" }, pestana)).pendientes.find((p) => p.acreditacionId === ACREDITACION)?.intento;
-
 // Qué confirma cada respuesta: por defecto, el Tenant pedido, o el de origen si no se
 // pidió ninguno. `confirmar(ruta, tenant)` simula lo demás: null es un binario que
 // no sabe confirmar. `estadoDe(ruta)` fuerza un estado para una ruta.
@@ -167,6 +163,10 @@ listaDeTenants = { ...listaDeTenants, estado: 500 };
 resultado = await mensaje({ accion: "listarPendientes" });
 comprobar("si la lista falla no se cae al Tenant de origen sin decirlo",
   !resultado.ok && tenantDe("/acreditaciones-pendientes").length === 0);
+
+// La página responde por el intento que se le preguntó, el último de su pestaña.
+const intentoDeLaPestana = async () =>
+  (await mensaje({ accion: "obtenerEnviosPendientes" }, pestana)).pendientes.find((p) => p.acreditacionId === ACREDITACION)?.intento;
 
 console.log("Un flujo conserva su Tenant");
 conectar();
