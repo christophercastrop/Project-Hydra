@@ -164,6 +164,15 @@ public class AuditoriaExtraccionIa : EntidadConTenant
     public static AuditoriaExtraccionIa Reservar(string hashSha256, string tipoEsperado, Guid? documentoId) =>
         Crear(hashSha256, tipoEsperado, ProveedorReserva, 0, null, null, 0, 0, null, documentoId);
 
+    /// <summary>La ventana de los topes empieza cuando se concede la lectura, no cuando se pidió: entre medias pudo esperar turno.</summary>
+    public void Conceder(DateTime ahoraUtc)
+    {
+        if (ProveedorCodigo != ProveedorReserva)
+            throw new InvalidOperationException("Esta lectura ya está cerrada.");
+
+        CreadaEnUtc = ahoraUtc;
+    }
+
     public void Completar(DesenlaceLecturaIa desenlace)
     {
         if (ProveedorCodigo != ProveedorReserva)

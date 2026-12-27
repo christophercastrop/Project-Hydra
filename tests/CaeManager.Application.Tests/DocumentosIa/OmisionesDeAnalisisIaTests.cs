@@ -92,7 +92,7 @@ public class OmisionesDeAnalisisIaTests
         var servicio = new VerificacionIaDocumentoService(
             _mundo.DocumentosContexto, _mundo.TiposDocumentoContexto, _mundo.TrabajadoresContexto, Prohibido<IEmpresasQueryContext>(),
             Prohibido<IFileStorageService>(), Prohibido<IExtraccionMetadatosDocumentoIaService>(),
-            Prohibido<IRevisionIaDocumentoRepository>(), Prohibido<IAuditoriaExtraccionIaRepository>(),
+            Prohibido<IRevisionIaDocumentoRepository>(),
             new Instruccion(_tratamientoHabilitado), new TenantFijo(_tenantId), Prohibido<ITransaccionDocumentoBloqueado>(),
             Prohibido<IUnitOfWork>(), Prohibido<IPresupuestoMemoriaDocumentos>());
 
@@ -193,7 +193,7 @@ public class OmisionesDeAnalisisIaTests
         var servicio = new VerificacionIaDocumentoService(
             _mundo.DocumentosContexto, _mundo.TiposDocumentoContexto, _mundo.TrabajadoresContexto, Prohibido<IEmpresasQueryContext>(),
             almacen, new LecturaFallida(codigo),
-            Prohibido<IRevisionIaDocumentoRepository>(), Prohibido<IAuditoriaExtraccionIaRepository>(),
+            Prohibido<IRevisionIaDocumentoRepository>(),
             new Instruccion(true), new TenantFijo(_tenantId), Prohibido<ITransaccionDocumentoBloqueado>(),
             Prohibido<IUnitOfWork>(),
             new PresupuestoMemoriaDocumentos(Options.Create(new OpcionesPresupuestoMemoriaDocumentos()), TimeProvider.System));
@@ -221,7 +221,7 @@ public class OmisionesDeAnalisisIaTests
         var verificacion = new VerificacionIaDocumentoService(
             _mundo.DocumentosContexto, _mundo.TiposDocumentoContexto, _mundo.TrabajadoresContexto, Prohibido<IEmpresasQueryContext>(),
             almacen, new LecturaFallida(codigo),
-            Prohibido<IRevisionIaDocumentoRepository>(), Prohibido<IAuditoriaExtraccionIaRepository>(),
+            Prohibido<IRevisionIaDocumentoRepository>(),
             new Instruccion(true), new TenantFijo(_tenantId), Prohibido<ITransaccionDocumentoBloqueado>(),
             Prohibido<IUnitOfWork>(), presupuesto);
         var extraccion = new ExtraccionFija { Fallo = Error.Crear(codigo, "sin lecturas") };

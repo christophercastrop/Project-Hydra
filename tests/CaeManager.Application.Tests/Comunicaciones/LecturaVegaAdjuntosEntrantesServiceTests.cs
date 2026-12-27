@@ -533,7 +533,8 @@ public class LecturaVegaAdjuntosEntrantesServiceTests
 
         _router.Resultado = hayCupo;
         await AdjuntoAsync();
-        (await Crear().LeerPendientesAsync(default)).Should().Be(1);
+        await AdjuntoAsync();
+        (await Crear().LeerPendientesAsync(default)).Should().Be(2, "el tope de dos sigue entero");
     }
 
     [Fact]

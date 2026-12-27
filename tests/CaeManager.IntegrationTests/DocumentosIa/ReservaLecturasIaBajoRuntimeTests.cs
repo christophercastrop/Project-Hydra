@@ -81,6 +81,55 @@ public class ReservaLecturasIaBajoRuntimeTests
         (await ReservarAsync(arnes, tenant, documentoId)).EsExitoso.Should().BeTrue();
     }
 
+    /// <summary>La que espera turno cuenta 24 horas desde que se le concede: contarlas desde antes dejaría caber una de más.</summary>
+    [Fact]
+    public async Task La_ventana_empieza_al_conceder_la_lectura_y_no_al_pedirla()
+    {
+        await using var arnes = await CrearArnesAsync();
+        var tenant = await CrearTenantAsync(arnes);
+        await using var fuente = NpgsqlDataSource.Create(arnes.CadenaPropietario);
+        await using var otra = await fuente.OpenConnectionAsync();
+        await using var transaccion = await otra.BeginTransactionAsync();
+        await using (var candado = new NpgsqlCommand("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", otra, transaccion))
+        {
+            candado.Parameters.AddWithValue($"app.lecturas_ia:{tenant}");
+            await candado.ExecuteNonQueryAsync();
+        }
+
+        var pedida = Task.Run(() => ReservarAsync(arnes, tenant, Guid.NewGuid()));
+        await using (var espera = fuente.CreateCommand(
+            "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted AND database = (SELECT oid FROM pg_database WHERE datname = current_database())"))
+            for (var intento = 0; (long)(await espera.ExecuteScalarAsync())! == 0; intento++)
+            {
+                intento.Should().BeLessThan(300, "la reserva tiene que quedar esperando el candado");
+                await Task.Delay(100);
+            }
+        await Task.Delay(50);
+        var concedidaDesde = DateTime.UtcNow;
+        await transaccion.CommitAsync();
+        var reserva = (await pedida).Valor;
+
+        using var _ = AmbitoTenantExplicito.Establecer(tenant);
+        using var ambito = arnes.Servicios.CreateScope();
+        // PostgreSQL guarda microsegundos.
+        (await ambito.ServiceProvider.GetRequiredService<CaeManagerDbContext>().AuditoriasExtraccionIa.AsNoTracking().SingleAsync(a => a.Id == reserva))
+            .CreadaEnUtc.Should().BeOnOrAfter(concedidaDesde.AddMilliseconds(-1));
+    }
+
+    /// <summary>Agotado el tope del Tenant, un listado que nunca necesitó la IA aún puede leerlo el parser local.</summary>
+    [Fact]
+    public async Task El_tope_del_Tenant_solo_se_anuncia_al_listado_que_ya_necesito_la_IA()
+    {
+        await using var arnes = await CrearArnesAsync();
+        var tenant = await CrearTenantAsync(arnes);
+        var conIa = Guid.NewGuid();
+        (await EnTenantAsync(arnes, tenant, r => r.ReservarAsync(Hash, AuditoriaExtraccionIa.TipoListadoDePersonal, conIa))).EsExitoso.Should().BeTrue();
+        while ((await ReservarAsync(arnes, tenant, Guid.NewGuid())).EsExitoso) { }
+
+        (await LimiteAlcanzadoAsync(arnes, tenant, conIa))!.Codigo.Should().Be(LimitesLecturasIa.CodigoTenant);
+        (await LimiteAlcanzadoAsync(arnes, tenant, Guid.NewGuid())).Should().BeNull();
+    }
+
     /// <summary>Un adjunto o un archivo antes del alta no tiene Documento: se cuenta por su contenido.</summary>
     [Fact]
     public async Task Sin_Documento_el_limite_es_por_archivo()

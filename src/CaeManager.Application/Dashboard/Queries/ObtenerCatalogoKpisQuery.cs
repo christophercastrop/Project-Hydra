@@ -55,7 +55,10 @@ public record CatalogoKpisValoresDto(
     /// </summary>
     decimal MayorCosteIaEnUnMesNatural,
     double? TiempoMedioProcesamientoIaMs,
-    int TotalAuditoriasIaMes,
+    /// <summary>Cuántas lecturas entran en <see cref="ConfianzaMediaIa"/>: su peso al juntar varios Tenants.</summary>
+    int TotalLecturasIaConConfianza,
+    /// <summary>Cuántas lecturas entran en <see cref="TiempoMedioProcesamientoIaMs"/>: su peso al juntar varios Tenants.</summary>
+    int TotalLecturasIaTerminadas,
     decimal FacturacionEstimadaMesActual,
     KpisBpoDto Bpo,
     /// <summary>
@@ -110,7 +113,7 @@ public class ObtenerCatalogoKpisQueryHandler(
         var (incidenciasAbiertas, incidenciasPorGravedad, tiempoMedioResolucionDias, totalIncidenciasResueltas) =
             await CalcularIncidenciasAsync(centroIdsVisibles, cancellationToken);
 
-        var (confianzaMedia, costeMes, tiempoMedioMs, totalAuditoriasMes) = await CalcularIaAsync(request.Periodo, cancellationToken);
+        var (confianzaMedia, lecturasConConfianza, costeMes, tiempoMedioMs, lecturasTerminadas) = await CalcularIaAsync(request.Periodo, cancellationToken);
 
         var facturacionEstimada = await CalcularFacturacionEstimadaAsync(request.Periodo, cancellationToken);
 
@@ -135,7 +138,8 @@ public class ObtenerCatalogoKpisQueryHandler(
             CosteIaMesActual: costeMes,
             MayorCosteIaEnUnMesNatural: mayorCosteIaMensual,
             TiempoMedioProcesamientoIaMs: tiempoMedioMs,
-            TotalAuditoriasIaMes: totalAuditoriasMes,
+            TotalLecturasIaConConfianza: lecturasConConfianza,
+            TotalLecturasIaTerminadas: lecturasTerminadas,
             FacturacionEstimadaMesActual: facturacionEstimada,
             Bpo: bpo,
             PresupuestoMensualIaUsd: presupuestoMensualIaUsd);
@@ -217,25 +221,26 @@ public class ObtenerCatalogoKpisQueryHandler(
         return (abiertas, porGravedad, tiempoMedioResolucionDias, resueltas.Count);
     }
 
-    private async Task<(double? ConfianzaMedia, decimal CosteMes, double? TiempoMedioMs, int TotalAuditoriasMes)>
+    private async Task<(double? ConfianzaMedia, int LecturasConConfianza, decimal CosteMes, double? TiempoMedioMs, int LecturasTerminadas)>
         CalcularIaAsync(PeriodoKpi periodo, CancellationToken cancellationToken)
     {
         var auditoriasQuery = documentosIaContext.AuditoriasExtraccionIa
             .Where(a => a.CreadaEnUtc >= periodo.InicioUtc && a.CreadaEnUtc < periodo.FinUtc);
 
-        var totalAuditoriasMes = await auditoriasQuery.CountAsync(cancellationToken);
         var costeMes = await auditoriasQuery.SumAsync(a => (a.CosteEstimado ?? 0) + (a.CosteEstimadoOcr ?? 0), cancellationToken);
-
-        if (totalAuditoriasMes == 0) return (null, costeMes, null, 0);
 
         // Una lectura sin terminar aún no tiene confianza ni tiempo, y la de un listado de personal no da confianza: contarlas
         // como cero bajaría las dos medias.
         var terminadas = auditoriasQuery.Where(a => a.ProveedorCodigo != AuditoriaExtraccionIa.ProveedorReserva);
-        var confianzaMedia = await terminadas.Where(a => a.TipoEsperado != AuditoriaExtraccionIa.TipoListadoDePersonal)
-            .AverageAsync(a => (double?)a.ConfianzaGeneral, cancellationToken);
+        var totalTerminadas = await terminadas.CountAsync(cancellationToken);
+        if (totalTerminadas == 0) return (null, 0, costeMes, null, 0);
+
+        var conConfianza = terminadas.Where(a => a.TipoEsperado != AuditoriaExtraccionIa.TipoListadoDePersonal);
+        var totalConConfianza = await conConfianza.CountAsync(cancellationToken);
+        var confianzaMedia = await conConfianza.AverageAsync(a => (double?)a.ConfianzaGeneral, cancellationToken);
         var tiempoMedioMs = await terminadas.AverageAsync(a => (double?)a.TiempoProcesamientoMs, cancellationToken);
 
-        return (confianzaMedia, costeMes, tiempoMedioMs, totalAuditoriasMes);
+        return (confianzaMedia, totalConConfianza, costeMes, tiempoMedioMs, totalTerminadas);
     }
 
     /// <summary>

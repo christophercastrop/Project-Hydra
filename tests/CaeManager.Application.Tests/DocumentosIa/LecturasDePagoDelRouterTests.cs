@@ -49,10 +49,11 @@ public class LecturasDePagoDelRouterTests
     [InlineData(TipoContenidoDocumento.Mixto)]
     public async Task Una_lectura_reserva_una_vez_y_completa_esa_misma_fila(TipoContenidoDocumento tipo)
     {
-        (await LeerAsync(Router(tipo, Proveedor()))).EsExitoso.Should().BeTrue();
+        var resultado = await LeerAsync(Router(tipo, Proveedor()));
 
         _reservas.Reservas.Should().Be(1);
         var lectura = _auditoria.Auditorias.Should().ContainSingle().Subject;
+        resultado.Valor.AuditoriaId.Should().Be(lectura.Id);
         lectura.ProveedorCodigo.Should().Be("anthropic");
         lectura.DocumentoId.Should().Be(_documentoId);
         Cuenta(lectura).Should().BeTrue();
@@ -65,10 +66,12 @@ public class LecturasDePagoDelRouterTests
         await LeerAsync(router);
         _reservas.Limite = LimitesLecturasIa.DelTenant();
 
-        (await LeerAsync(router)).EsExitoso.Should().BeTrue();
+        var resultado = await LeerAsync(router);
 
         _reservas.Reservas.Should().Be(1);
-        Cuenta(_auditoria.Auditorias.Single(a => a.ProveedorCodigo == AuditoriaExtraccionIa.ProveedorCache)).Should().BeFalse();
+        var deLaCache = _auditoria.Auditorias.Single(a => a.ProveedorCodigo == AuditoriaExtraccionIa.ProveedorCache);
+        Cuenta(deLaCache).Should().BeFalse();
+        resultado.Valor.AuditoriaId.Should().Be(deLaCache.Id, "no la de quien la dejó en la caché");
     }
 
     [Theory]

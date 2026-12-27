@@ -175,12 +175,12 @@ public class DocumentAIRouterService(
                     ? await cacheRepositorio.VincularDocumentoAsync(cacheado.Id, docIdCache, cancellationToken)
                     : null;
 
-                await RegistrarAuditoriaAsync(
+                var auditoriaCache = await RegistrarAuditoriaAsync(
                     hash, tipoEsperado, AuditoriaExtraccionIa.ProveedorCache, cronometro.ElapsedMilliseconds,
                     costeEstimadoOcr: null, costeEstimado: 0m,
                     numeroPaginas: 0, resultadoCache.ConfianzaGeneral, "Resultado servido desde caché documental.", documentoId, cancellationToken,
                     vinculoPendiente: vinculoPendiente);
-                return Result.Exito(resultadoCache);
+                return Result.Exito(resultadoCache with { AuditoriaId = auditoriaCache });
             }
         }
 
@@ -370,7 +370,7 @@ public class DocumentAIRouterService(
             : await GuardarEnCacheAsync(hash, tipoEsperado, resultado.Valor, documentoId, cancellationToken);
         var incidencias = CombinarIncidencias(
             textoFinal.NotaLocalizacion, notaSinTexto, notasDelModelo, estructuracion.NotaIntentos);
-        await RegistrarAuditoriaAsync(
+        var auditoriaId = await RegistrarAuditoriaAsync(
             hash, tipoEsperado, estructuracion.ProveedorCodigo, cronometro.ElapsedMilliseconds,
             textoFinal.CosteEstimadoOcr, estructuracion.CosteAcumulado,
             paginasLeidas, resultado.Valor.ConfianzaGeneral, incidencias, documentoId, cancellationToken,
@@ -378,7 +378,7 @@ public class DocumentAIRouterService(
             CombinarProveedoresInvocados(textoFinal.ProveedorOcrCodigo, estructuracion.ProveedoresInvocados),
             vinculoCreado, reserva);
 
-        return resultado;
+        return Result.Exito(resultado.Valor with { AuditoriaId = auditoriaId });
     }
 
     /// <summary>
@@ -899,7 +899,8 @@ public class DocumentAIRouterService(
     /// Codex sobre este mismo cambio: sin esto, ambos <c>ProcesarAsync</c>
     /// devuelven éxito pero solo uno de los dos Documentos queda enlazado.
     /// </summary>
-    private async Task RegistrarAuditoriaAsync(
+    /// <returns>El identificador de la fila escrita.</returns>
+    private async Task<Guid> RegistrarAuditoriaAsync(
         string hash, string tipoEsperado, string proveedorCodigo, long tiempoMs, decimal? costeEstimadoOcr,
         decimal? costeEstimado, int numeroPaginas, int confianzaGeneral, string? incidencias, Guid? documentoId,
         CancellationToken cancellationToken, ExtraccionIaCache? entradaCachePendiente = null,
@@ -907,14 +908,18 @@ public class DocumentAIRouterService(
         ExtraccionIaCacheDocumento? vinculoPendiente = null, Guid? reserva = null)
     {
         // Lo que llegó a reservarse completa su fila; el resto (caché, archivo que no se pudo abrir) no se pagó y crea la suya.
-        if (reserva is { } reservaId && await auditoriaRepositorio.ObtenerPorIdAsync(reservaId, cancellationToken) is { } reservada)
-            reservada.Completar(new DesenlaceLecturaIa(
+        var auditoria = reserva is { } reservaId ? await auditoriaRepositorio.ObtenerPorIdAsync(reservaId, cancellationToken) : null;
+        if (auditoria is not null)
+            auditoria.Completar(new DesenlaceLecturaIa(
                 proveedorCodigo, tiempoMs, costeEstimadoOcr, costeEstimado, numeroPaginas, confianzaGeneral, incidencias,
                 modeloExacto, requestId, proveedoresInvocados));
         else
-            auditoriaRepositorio.Agregar(AuditoriaExtraccionIa.Crear(
+        {
+            auditoria = AuditoriaExtraccionIa.Crear(
                 hash, tipoEsperado, proveedorCodigo, tiempoMs, costeEstimadoOcr, costeEstimado, numeroPaginas, confianzaGeneral, incidencias, documentoId,
-                modeloExacto, requestId, proveedoresInvocados));
+                modeloExacto, requestId, proveedoresInvocados);
+            auditoriaRepositorio.Agregar(auditoria);
+        }
 
         try
         {
@@ -936,6 +941,8 @@ public class DocumentAIRouterService(
 
             await unitOfWork.SaveChangesAsync(cancellationToken);
         }
+
+        return auditoria.Id;
     }
 
     private ExtraccionEstructuradaDto? DeserializarDesdeCache(ExtraccionIaCache entrada)

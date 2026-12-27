@@ -34,7 +34,8 @@ public class TrabajoAnalisisDocumento : EntidadConTenant
     /// No antes de esta hora vuelve a ser candidato a
     /// <see cref="ITrabajoAnalisisDocumentoRepository.ReclamarSiguientePendienteAsync"/>
     /// tras un fallo transitorio. <c>null</c> mientras nunca falló — un
-    /// trabajo recién creado es candidato inmediato. Sin esto, un proveedor
+    /// trabajo recién creado es candidato inmediato. Reclamarlo no la borra:
+    /// ya pasó, y dice desde cuándo esperaba si hay que devolverlo. Sin esto, un proveedor
     /// caído (IA, Graph, PostgreSQL) hacía que el mismo sondeo cada 5 s
     /// reintentara el mismo trabajo sin esperar nada entre intentos,
     /// agotando <see cref="MaximoIntentos"/> en segundos en vez de dar tiempo
@@ -75,14 +76,14 @@ public class TrabajoAnalisisDocumento : EntidadConTenant
     {
         Estado = EstadoTrabajoAnalisisDocumento.Procesando;
         IniciadoEnUtc = DateTime.UtcNow;
-        SiguienteIntentoEnUtc = null;
     }
 
     /// <summary>
     /// Apagado cooperativo de la aplicación a mitad de análisis (no un
     /// fallo): vuelve a <see cref="EstadoTrabajoAnalisisDocumento.Pendiente"/>
     /// de inmediato, sin gastar un intento de <see cref="MaximoIntentos"/> ni
-    /// aplicar el backoff de <see cref="RegistrarFallo"/> — ninguno de los
+    /// aplicar el backoff de <see cref="RegistrarFallo"/> (conserva la hora
+    /// desde la que ya estaba disponible, <see cref="DisponibleDesdeUtc"/>) — ninguno de los
     /// dos tiene sentido aquí porque nada salió mal, el proceso solo se
     /// está deteniendo. Antes de esto, el trabajo se quedaba en "Procesando"
     /// hasta que <see cref="RecuperarSiEstancado"/> lo recuperase pasados
@@ -95,7 +96,6 @@ public class TrabajoAnalisisDocumento : EntidadConTenant
 
         Estado = EstadoTrabajoAnalisisDocumento.Pendiente;
         IniciadoEnUtc = null;
-        SiguienteIntentoEnUtc = null;
     }
 
     /// <summary>

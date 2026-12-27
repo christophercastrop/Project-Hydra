@@ -72,7 +72,6 @@ public class VerificacionIaDocumentoService(
     IFileStorageService almacenamiento,
     IExtraccionMetadatosDocumentoIaService extraccion,
     IRevisionIaDocumentoRepository revisionRepositorio,
-    IAuditoriaExtraccionIaRepository auditoriaRepositorio,
     IInstruccionTratamientoIaService instruccionTratamientoIa,
     ITenantActual tenantActual,
     ITransaccionDocumentoBloqueado transaccion,
@@ -237,11 +236,9 @@ public class VerificacionIaDocumentoService(
             if (hayRevisionPendiente)
                 return "Hay una revisión del Documento pendiente de decisión manual.";
 
-            // La auditoría se escribió al terminar esta extracción.
-            var auditoria = await auditoriaRepositorio.ObtenerUltimaSinDecisionPorDocumentoAsync(documentoId, ct);
-
-            if (auditoria is not null && revision.AuditoriaExtraccionIaId is null)
-                revision.VincularAuditoriaExtraccionIa(auditoria.Id);
+            // La de esta lectura, no la última del Documento: si el trabajo se dio por estancado, otra ejecución pudo dejar la suya.
+            if (extraido.AuditoriaId is { } auditoriaId && revision.AuditoriaExtraccionIaId is null)
+                revision.VincularAuditoriaExtraccionIa(auditoriaId);
             revisionRepositorio.Agregar(revision);
 
             await unitOfWork.SaveChangesAsync(ct);

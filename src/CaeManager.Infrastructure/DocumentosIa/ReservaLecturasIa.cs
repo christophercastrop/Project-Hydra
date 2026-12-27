@@ -59,6 +59,7 @@ public sealed class ReservaLecturasIa(
                 if (await LimiteAsync(contexto, documentoId, hashSha256, cancellationToken) is { } alcanzado)
                     return alcanzado;
 
+                reserva.Conceder(DateTime.UtcNow);
                 contexto.AuditoriasExtraccionIa.Add(reserva);
                 await contexto.SaveChangesAsync(cancellationToken);
                 await transaccion.CommitAsync(cancellationToken);
@@ -88,7 +89,16 @@ public sealed class ReservaLecturasIa(
         });
 
     public Task<Error?> LimiteAlcanzadoAsync(Guid documentoId, CancellationToken cancellationToken = default) =>
-        EnAmbitoPropioAsync((contexto, _) => LimiteAsync(contexto, documentoId, hashSha256: null, cancellationToken));
+        EnAmbitoPropioAsync(async (contexto, _) =>
+        {
+            var limite = await LimiteAsync(contexto, documentoId, hashSha256: null, cancellationToken);
+            // Un listado que nunca llegó a la IA puede bastarse con el parser local, que no gasta lecturas.
+            return limite?.Codigo == LimitesLecturasIa.CodigoTenant
+                && !await contexto.AuditoriasExtraccionIa.AnyAsync(
+                    a => a.DocumentoId == documentoId && a.TipoEsperado == AuditoriaExtraccionIa.TipoListadoDePersonal, cancellationToken)
+                ? null
+                : limite;
+        });
 
     private async Task<Error?> LimiteAsync(CaeManagerDbContext contexto, Guid? documentoId, string? hashSha256, CancellationToken cancellationToken)
     {

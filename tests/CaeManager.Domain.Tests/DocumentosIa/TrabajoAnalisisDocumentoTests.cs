@@ -229,4 +229,25 @@ public class TrabajoAnalisisDocumentoTests
         trabajo.DisponibleDesdeUtc.Should().Be(hasta);
         trabajo.Invoking(t => t.Aplazar(hasta)).Should().Throw<InvalidOperationException>("ya no está en curso");
     }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Devolverlo_por_un_apagado_conserva_desde_cuando_estaba_disponible(bool aplazado)
+    {
+        var trabajo = CrearTrabajo();
+        if (aplazado)
+        {
+            trabajo.MarcarEnProceso();
+            trabajo.Aplazar(DateTime.UtcNow.AddHours(1));
+        }
+        var disponibleDesde = trabajo.DisponibleDesdeUtc;
+        trabajo.MarcarEnProceso();
+
+        trabajo.DevolverAPendienteTrasCancelacion();
+
+        trabajo.Estado.Should().Be(EstadoTrabajoAnalisisDocumento.Pendiente);
+        trabajo.DisponibleDesdeUtc.Should().Be(disponibleDesde, "la hora de espera no es tiempo de cola");
+        trabajo.Intentos.Should().Be(0);
+    }
 }

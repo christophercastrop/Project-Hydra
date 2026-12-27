@@ -274,7 +274,7 @@ public class AnalisisIaSinInstruccionBajoRuntimeTests
             var tenant = sp.GetRequiredService<ITenantActual>();
             return new VerificacionIaDocumentoService(
                 contexto, contexto, contexto, contexto, new AlmacenamientoFalso(), extraccion,
-                new RevisionIaDocumentoRepository(contexto), new AuditoriaExtraccionIaRepository(contexto),
+                new RevisionIaDocumentoRepository(contexto),
                 sp.GetRequiredService<IInstruccionTratamientoIaService>(), tenant,
                 new TransaccionDocumentoBloqueado(contexto, tenant), contexto, sp.GetRequiredService<IPresupuestoMemoriaDocumentos>());
         });

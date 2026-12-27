@@ -59,7 +59,7 @@ public class VolverAAnalizarListadoCommandHandler(
                 tiposDocumentoContext, trabajadoresContext, cancellationToken) is { } motivo)
             return Result.Fallo(Error.Crear("AnalisisPersonal.NoPermitido", motivo));
 
-        // Se dice ahora en vez de dejarlo en la cola para nada; quien lo impide es la reserva, justo antes de leer.
+        // Si consta que necesita la IA, se dice ahora en vez de dejarlo en la cola para nada; quien lo impide es la reserva, justo antes de leer.
         if (await lecturasIa.LimiteAlcanzadoAsync(documento.Id, cancellationToken) is { } limite)
             return Result.Fallo(limite);
 

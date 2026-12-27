@@ -83,12 +83,13 @@ public sealed class LecturaVegaAdjuntosEntrantesService(
             return 0;
 
         // Lecturas guardadas del día UTC en curso del Tenant ambiente (filtro global y RLS), leídas o fallidas.
+        // Las que no llegaron a Vega porque el archivo agotó sus lecturas no gastan el tope.
         // Sin cota superior a propósito: una fila con la hora adelantada de otra réplica cuenta, no se escapa del tope.
         var ahora = reloj.GetUtcNow().UtcDateTime;
         var inicioDelDia = ahora.Date;
         var dia = DateOnly.FromDateTime(inicioDelDia);
         var hechasHoy = await comunicacionesContext.LecturasVegaAdjunto
-            .CountAsync(l => l.LeidaEnUtc >= inicioDelDia, cancellationToken);
+            .CountAsync(l => l.LeidaEnUtc >= inicioDelDia && l.MotivoFallo != LimitesLecturasIa.CodigoDocumento, cancellationToken);
         // Segunda cota: los intentos de lectura de hoy en esta réplica, guardaran fila o no (un guardado que falla siempre
         // no deja fila y el adjunto se volvería a leer cada minuto).
         var cupo = Math.Max(tope - Math.Max(hechasHoy, avisosTope.LlamadasDe(tenantId, dia)), 0);

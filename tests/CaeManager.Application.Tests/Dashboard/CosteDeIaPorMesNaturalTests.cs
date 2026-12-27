@@ -141,6 +141,7 @@ public class CosteDeIaPorMesNaturalTests
         valores.CosteIaMesActual.Should().Be(3m);
         valores.ConfianzaMediaIa.Should().Be(90);
         valores.TiempoMedioProcesamientoIaMs.Should().Be(200);
+        (valores.TotalLecturasIaConConfianza, valores.TotalLecturasIaTerminadas).Should().Be((1, 2));
     }
 
     private Task<CatalogoKpisValoresDto> CatalogoAsync(DateOnly desde, DateOnly hasta, decimal? presupuesto)
