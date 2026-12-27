@@ -366,6 +366,43 @@ public class EventosEnFacturacionYKpiTests
         Unidades(await ResumenAsync(2027, 3), ConceptoFacturable.TecnicoAsignadoProyecto).Should().Be(0);
     }
 
+    /// <summary>Reabrir la obra no cambia lo que se factura del mes en que se cerró, tampoco por quien ya no puede volver a ella.</summary>
+    [Theory]
+    [InlineData(2026, 12, 1)]
+    [InlineData(2027, 1, 31)]
+    [InlineData(2027, 2, 1)]
+    public async Task Reabrir_una_obra_no_cambia_el_mes_de_su_cierre_para_quien_no_puede_volver(int anyo, int mes, int dia)
+    {
+        var cierre = new DateOnly(anyo, mes, dia);
+        var inicio = new DateOnly(anyo, mes, 1);
+        var obra = Obra(new DateOnly(2026, 11, 5), cierre);
+        Tecnico(obra, new DateOnly(2026, 11, 5));
+        _contextos.Tecnicos[^1].DarDeBajaPorCierre(cierre, MotivoBajaProyectoTecnico.CierreDelProyecto);
+        Tarifa(ConceptoFacturable.TecnicoAsignadoProyecto, 10m);
+        Unidades(await ResumenAsync(anyo, mes), ConceptoFacturable.TecnicoAsignadoProyecto).Should().Be(1, "precondición: estuvo hasta el cierre");
+
+        obra.Reabrir(cierre.AddMonths(1));
+        _contextos.Tecnicos[^1].DeshacerBajaPorCierre(puedeVolver: false, cierre);
+
+        Unidades(await ResumenAsync(anyo, mes), ConceptoFacturable.TecnicoAsignadoProyecto).Should().Be(1);
+        (await EstimacionDeKpiAsync(inicio, inicio.AddMonths(1).AddDays(-1))).Should().Be(10m);
+        var siguiente = inicio.AddMonths(1);
+        Unidades(await ResumenAsync(siguiente.Year, siguiente.Month), ConceptoFacturable.TecnicoAsignadoProyecto).Should().Be(0);
+        (await EstimacionDeKpiAsync(siguiente, siguiente.AddMonths(1).AddDays(-1))).Should().Be(0m);
+    }
+
+    /// <summary>De las bajas anteriores a la columna no consta el motivo: se leen como una desasignación.</summary>
+    [Fact]
+    public async Task Una_baja_sin_motivo_el_dia_1_no_se_factura_ese_mes()
+    {
+        Tecnico(Obra(new DateOnly(2026, 11, 5), null), new DateOnly(2026, 11, 5), new DateOnly(2027, 2, 1));
+        typeof(ProyectoTecnico).GetProperty(nameof(ProyectoTecnico.MotivoBaja))!.SetValue(_contextos.Tecnicos[^1], null);
+        Tarifa(ConceptoFacturable.TecnicoAsignadoProyecto, 10m);
+
+        Unidades(await ResumenAsync(2027, 2), ConceptoFacturable.TecnicoAsignadoProyecto).Should().Be(0);
+        (await EstimacionDeKpiAsync(new DateOnly(2027, 2, 1), new DateOnly(2027, 2, 28))).Should().Be(0m);
+    }
+
     /// <summary>Los tres conceptos que dependen de una baja, en las dos consultas que los cuentan.</summary>
     private async Task ExigirTrabajadorDocumentoYTecnicoAsync(int anyo, int mes, int unidades)
     {

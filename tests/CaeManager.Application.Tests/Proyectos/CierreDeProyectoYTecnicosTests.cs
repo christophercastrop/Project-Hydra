@@ -127,6 +127,20 @@ public class CierreDeProyectoYTecnicosTests
     }
 
     [Fact]
+    public async Task Quien_no_vuelve_al_reabrir_queda_de_baja_desde_el_dia_siguiente_al_cierre()
+    {
+        var proyecto = Crear();
+        var tecnico = Asignar(proyecto, Inicio);
+        await CerrarAsync(proyecto, Hoy.AddDays(10));
+        _tecnicos.TrabajadoresEliminados.Add(tecnico.TrabajadorId);
+
+        (await ReabrirAsync(proyecto)).EsExitoso.Should().BeTrue();
+
+        tecnico.FechaBaja.Should().Be(Hoy.AddDays(11));
+        tecnico.MotivoBaja.Should().Be(MotivoBajaProyectoTecnico.Desasignado);
+    }
+
+    [Fact]
     public async Task Quien_no_vuelve_al_reabrir_conserva_su_baja_y_una_reapertura_posterior_no_lo_recupera()
     {
         var proyecto = Crear();
@@ -136,7 +150,8 @@ public class CierreDeProyectoYTecnicosTests
         _tecnicos.TrabajadoresEliminados.Add(trabajador);
         await ReabrirAsync(proyecto);
 
-        primera.FechaBaja.Should().Be(Hoy.AddDays(-10));
+        var bajaDeLaPrimera = primera.FechaBaja;
+        bajaDeLaPrimera.Should().BeOneOf([Hoy.AddDays(-10), Hoy.AddDays(-9)], "la fecha exacta, según el día del cierre, la fija ProyectoTecnicoTests");
         primera.MotivoBaja.Should().Be(MotivoBajaProyectoTecnico.Desasignado);
 
         _tecnicos.TrabajadoresEliminados.Clear();
@@ -145,7 +160,7 @@ public class CierreDeProyectoYTecnicosTests
         (await ReabrirAsync(proyecto)).EsExitoso.Should().BeTrue();
 
         segunda.EstaActivo.Should().BeTrue();
-        primera.FechaBaja.Should().Be(Hoy.AddDays(-10), "su baja es de un cierre anterior, ya deshecho");
+        primera.FechaBaja.Should().Be(bajaDeLaPrimera, "su baja es de un cierre anterior, ya deshecho");
     }
 
     [Fact]

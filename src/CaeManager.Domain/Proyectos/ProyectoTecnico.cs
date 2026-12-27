@@ -91,15 +91,31 @@ public class ProyectoTecnico : EntidadConTenant, IVersionable
     }
 
     /// <summary>
-    /// Al reabrir su Proyecto, deshace la baja que hizo el cierre a mano. Si el técnico no puede volver, la baja se queda con
-    /// su fecha pero deja de ser del cierre: ninguna reapertura posterior la confunde con las del cierre que deshace.
+    /// Al reabrir su Proyecto, deshace la baja que hizo el cierre a mano. Si el técnico no puede volver, la baja se queda pero
+    /// deja de ser del cierre: ninguna reapertura posterior la confunde con las del cierre que deshace.
+    ///
+    /// <para>
+    /// Con el motivo cambia lo que dice la fecha: la del cierre era el último día que estuvo y la de una desasignación es el
+    /// primero que ya no está, así que pasa al día siguiente y el mes del cierre se sigue facturando igual. Los cierres anteriores
+    /// a <see cref="PrimerCierreQuePasaAlDiaSiguiente"/> conservan su fecha: en sus meses la baja del día 1 aún cuenta, y moverla
+    /// cobraría uno más. También quien entró después del cierre, que no llegó a estar ningún día con la obra abierta.
+    /// </para>
     /// </summary>
-    public void DeshacerBajaPorCierre(bool puedeVolver)
+    public void DeshacerBajaPorCierre(bool puedeVolver, DateOnly fechaCierre)
     {
         if (MotivoBaja != MotivoBajaProyectoTecnico.CierreDelProyecto) return;
-        if (puedeVolver) ReactivarAlta();
-        else MotivoBaja = MotivoBajaProyectoTecnico.Desasignado;
+        if (puedeVolver)
+        {
+            ReactivarAlta();
+            return;
+        }
+
+        MotivoBaja = MotivoBajaProyectoTecnico.Desasignado;
+        if (FechaBaja == fechaCierre && fechaCierre >= PrimerCierreQuePasaAlDiaSiguiente) FechaBaja = fechaCierre.AddDays(1);
     }
+
+    /// <summary>El día anterior al primer mes en el que darse de baja el día 1 ya no cuenta (enero de 2027).</summary>
+    private static readonly DateOnly PrimerCierreQuePasaAlDiaSiguiente = new(2026, 12, 31);
 
     public void ReactivarAlta()
     {
