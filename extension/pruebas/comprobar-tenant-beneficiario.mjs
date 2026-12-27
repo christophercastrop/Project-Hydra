@@ -66,6 +66,10 @@ let mensajesAPestana = [];
 let tenantsRetirados = new Set();
 // Qué confirma cada respuesta: por defecto, el Tenant pedido, o el de origen si no se
 // pidió ninguno. `confirmar(ruta, tenant)` simula lo demás: null es un binario que
+// La página responde por el intento que se le preguntó, el último de su pestaña.
+const intentoDeLaPestana = async () =>
+  (await mensaje({ accion: "obtenerEnviosPendientes" }, pestana)).pendientes.find((p) => p.acreditacionId === ACREDITACION)?.intento;
+
 // no sabe confirmar. `estadoDe(ruta)` fuerza un estado para una ruta.
 let confirmar = (_ruta, tenant) => tenant ?? TENANT_ORIGEN;
 let estadoDe = () => null;
@@ -174,7 +178,7 @@ comprobar("el documento se pone", resultado.ok, resultado.error);
 comprobar("la subida de una pestaña va al Tenant que esa pestaña listó",
   [...tenantDe("/entrega"), ...tenantDe("/archivo")].every((t) => t === TENANT_A) && tenantDe("/archivo").length === 1);
 await mensaje({ accion: "elegirTenant", tenantId: TENANT_ORIGEN });
-resultado = await mensaje({ accion: "confirmarEnvio", acreditacionId: ACREDITACION }, pestana);
+resultado = await mensaje({ accion: "confirmarEnvio", acreditacionId: ACREDITACION, intento: await intentoDeLaPestana() }, pestana);
 comprobar("«Lo he enviado» va al Tenant del envío, no al que marca ahora el popup",
   resultado.ok && tenantDe("/subida")[0] === TENANT_A);
 comprobar("«Lo he enviado» devuelve la versión con la que se puso el documento",
@@ -225,7 +229,7 @@ await mensaje({ accion: "listarPendientes" }, pestana);
 await subir();
 tenantsRetirados.add(TENANT_A);
 const antes = tenantDe("/subida").length;
-resultado = await mensaje({ accion: "confirmarEnvio", acreditacionId: ACREDITACION }, pestana);
+resultado = await mensaje({ accion: "confirmarEnvio", acreditacionId: ACREDITACION, intento: await intentoDeLaPestana() }, pestana);
 comprobar("la confirmación no se repite sin Tenant ni con otro",
   !resultado.ok && resultado.seleccionRetirada === true
     && tenantDe("/subida").length === antes + 1 && tenantDe("/subida").at(-1) === TENANT_A);
@@ -271,23 +275,23 @@ await mensaje({ accion: "listarPendientes" }, pestana);
 await subir();
 confirmar = () => null;
 estadoDe = (ruta) => (ruta.endsWith("/subida") ? 404 : null);
-resultado = await mensaje({ accion: "confirmarEnvio", acreditacionId: ACREDITACION }, pestana);
+resultado = await mensaje({ accion: "confirmarEnvio", acreditacionId: ACREDITACION, intento: await intentoDeLaPestana() }, pestana);
 comprobar("un 404 sin confirmar no da por perdido el envío",
   sinConfirmar(resultado) && Boolean(almacen.enviosPendientes?.["7"]?.[ACREDITACION]));
 confirmar = (_ruta, tenant) => tenant;
 estadoDe = () => null;
-resultado = await mensaje({ accion: "confirmarEnvio", acreditacionId: ACREDITACION }, pestana);
+resultado = await mensaje({ accion: "confirmarEnvio", acreditacionId: ACREDITACION, intento: await intentoDeLaPestana() }, pestana);
 comprobar("con la confirmación de vuelta, «Lo he enviado» se completa", resultado.ok && resultado.puedeDeshacer);
 conectar();
 await mensaje({ accion: "elegirTenant", tenantId: TENANT_A });
 await mensaje({ accion: "listarPendientes" }, pestana);
 await subir();
 estadoDe = (ruta) => (ruta.endsWith("/subida") ? 400 : null);
-resultado = await mensaje({ accion: "confirmarEnvio", acreditacionId: ACREDITACION }, pestana);
+resultado = await mensaje({ accion: "confirmarEnvio", acreditacionId: ACREDITACION, intento: await intentoDeLaPestana() }, pestana);
 comprobar("un 400 enseña el motivo y el envío sigue por confirmar",
   !resultado.ok && resultado.error === "Detalle del 400" && Boolean(almacen.enviosPendientes?.["7"]?.[ACREDITACION]));
 estadoDe = () => null;
-resultado = await mensaje({ accion: "confirmarEnvio", acreditacionId: ACREDITACION }, pestana);
+resultado = await mensaje({ accion: "confirmarEnvio", acreditacionId: ACREDITACION, intento: await intentoDeLaPestana() }, pestana);
 comprobar("y se puede confirmar después", resultado.ok);
 confirmar = () => null;
 resultado = await mensaje({ accion: "deshacerEnvio", acreditacionId: ACREDITACION }, pestana);

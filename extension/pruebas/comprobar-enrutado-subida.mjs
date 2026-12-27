@@ -304,8 +304,14 @@ console.log(`\nbackground.js — ${process.argv[2]}\n`);
 
 // --- «Lo he enviado» (E1, D-4): poner el archivo NO anota nada en TALVEG ----
 
+// La página devuelve el intento con el que se le preguntó; si el caso no lo fija, responde por el último.
+function intentoVigente(accion, remitente, extra) {
+  return (accion === "confirmarEnvio" || accion === "descartarEnvio") && !("intento" in extra)
+    ? { intento: almacen.enviosPendientes?.[String(remitente?.tab?.id)]?.[extra.acreditacionId]?.intento }
+    : {};
+}
 function mensaje(accion, remitente, extra = {}) {
-  return new Promise((resolver) => manejadorDeMensajes({ accion, ...extra }, remitente, resolver));
+  return new Promise((resolver) => manejadorDeMensajes({ accion, ...intentoVigente(accion, remitente, extra), ...extra }, remitente, resolver));
 }
 const ACREDITACION = "22222222-2222-2222-2222-222222222222";
 const postsDeSubida = () => llamadas.filter((l) => l.metodo === "POST" && l.url.endsWith("/subida"));
@@ -663,6 +669,46 @@ const MINUTO = 60 * 1000;
   comprobar("si no hay host legible en la pestaña, no se pone el archivo", sinHost?.ok === false && sinEntregas());
   delete urlsDePestanas[7];
 }
+// El mismo documento puesto dos veces: la pregunta del primer intento no responde por el segundo.
+{
+  conectar(dentroDeOchoHoras);
+  await pedirSubida({ tab: { id: 7 } });
+  const primero = (await mensaje("obtenerEnviosPendientes", { tab: { id: 7 } })).pendientes[0].intento;
+  await pedirSubida({ tab: { id: 7 } });
+  const segundo = (await mensaje("obtenerEnviosPendientes", { tab: { id: 7 } })).pendientes[0].intento;
+  comprobar("cada vez que se pone el documento es un intento distinto", Boolean(primero) && primero !== segundo);
+  const antes = postsDeSubida().length;
+  const viejo = await mensaje("confirmarEnvio", { tab: { id: 7 } }, { acreditacionId: ACREDITACION, intento: primero });
+  comprobar("«Lo he enviado» de un intento anterior no anota nada",
+    viejo?.ok === false && viejo.sustituido === true && postsDeSubida().length === antes, JSON.stringify(viejo));
+  await mensaje("descartarEnvio", { tab: { id: 7 } }, { acreditacionId: ACREDITACION, intento: primero });
+  const quedan = (await mensaje("obtenerEnviosPendientes", { tab: { id: 7 } })).pendientes;
+  comprobar("ni «No lo he enviado» de ese intento borra el último", quedan.length === 1 && quedan[0].intento === segundo);
+}
+
+// Una respuesta que llega tarde, con el documento ya puesto otra vez, no se lleva la entrega nueva.
+for (const estado of [409, 200]) {
+  conectar(dentroDeOchoHoras);
+  await pedirSubida({ tab: { id: 7 } });
+  estadoDeLaSubida = estado;
+  const fetchDeSiempre = globalThis.fetch;
+  let soltar;
+  globalThis.fetch = async (url, opciones) => {
+    const respuesta = await fetchDeSiempre(url, opciones);
+    if (String(url).endsWith("/subida")) await new Promise((resolver) => (soltar = resolver));
+    return respuesta;
+  };
+  const lenta = mensaje("confirmarEnvio", { tab: { id: 7 } }, { acreditacionId: ACREDITACION });
+  while (!soltar) await new Promise((resolver) => setTimeout(resolver, 1));
+  await pedirSubida({ tab: { id: 7 } });
+  soltar();
+  await lenta;
+  globalThis.fetch = fetchDeSiempre;
+  const quedan = (await mensaje("obtenerEnviosPendientes", { tab: { id: 7 } })).pendientes;
+  comprobar(`un ${estado} que llega tarde no borra la entrega posterior`, quedan.length === 1, JSON.stringify(quedan));
+  estadoDeLaSubida = 200;
+}
+
 console.log(`\n${fallos === 0 ? "todo en verde" : `${fallos} fallos`}.\n`);
 console.log(`${total} comprobaciones ejecutadas.`);
 process.exit(fallos > 0 ? 1 : 0);

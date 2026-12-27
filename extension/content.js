@@ -636,7 +636,8 @@ function boton(texto, principal, alPulsar) {
   return b;
 }
 
-function pintarPregunta(fila, { acreditacionId, documento }) {
+function pintarPregunta(fila, { acreditacionId, documento, intento }) {
+  fila.intento = intento;
   fila.replaceChildren();
   const texto = document.createElement("p");
   texto.textContent = `«${documento}» está puesto en el formulario. Revísalo y pulsa Enviar en la plataforma; el estado en TALVEG no cambia hasta que lo confirmes.`;
@@ -668,7 +669,13 @@ async function confirmarEnvioAsync(acreditacionId, documento, fila, enviado, noE
   enviado.disabled = true;
   noEnviado.disabled = true;
   enviado.textContent = "Anotando…";
-  const resultado = await preguntarAlServiceWorker({ accion: "confirmarEnvio", acreditacionId });
+  const resultado = await preguntarAlServiceWorker({ accion: "confirmarEnvio", acreditacionId, intento: fila.intento });
+
+  // La pregunta era de un intento anterior: se cambia por la del último, sin anotar nada.
+  if (resultado?.sustituido) {
+    await mostrarEnviosPendientesAsync();
+    return;
+  }
 
   // Ya no está pendiente: se dice el motivo sin ofrecer otro intento, que no tendría nada que confirmar. Se queda
   // hasta que la persona lo cierre, porque puede pedirle que lo anote en otro sitio, o hasta que se vuelva a poner esa
@@ -726,7 +733,7 @@ async function deshacerEnvioAsync(acreditacionId, fila, deshacer) {
 }
 
 async function descartarEnvioAsync(acreditacionId, fila) {
-  await preguntarAlServiceWorker({ accion: "descartarEnvio", acreditacionId });
+  await preguntarAlServiceWorker({ accion: "descartarEnvio", acreditacionId, intento: fila.intento });
   pintarMensaje(fila, acreditacionId, "De acuerdo, no hemos anotado nada.", 4);
 }
 
@@ -742,13 +749,20 @@ async function mostrarEnviosPendientesAsync() {
   for (const pendiente of resultado.pendientes) {
     if (typeof pendiente?.acreditacionId !== "string") continue;
     const anterior = filasDeEnvio.get(pendiente.acreditacionId);
-    // Solo se sustituye la fila que ya había terminado cuando se pidió esta lista.
-    if (anterior && !(anterior.terminadaEn < pedidaEn)) continue;
+    // Se sustituye la fila de un intento anterior, o la que ya había terminado cuando se pidió esta lista.
+    const otroIntento = Boolean(anterior) && anterior.intento !== pendiente.intento;
+    if (anterior && !otroIntento && !(anterior.terminadaEn < pedidaEn)) continue;
     anterior?.remove();
     asegurarBarra();
     const fila = document.createElement("div");
     fila.className = "envio";
-    pintarPregunta(fila, { acreditacionId: pendiente.acreditacionId, documento: String(pendiente.documento ?? "Documento") });
+    pintarPregunta(fila, { acreditacionId: pendiente.acreditacionId, documento: String(pendiente.documento ?? "Documento"), intento: pendiente.intento });
+    if (otroIntento && anterior.terminadaEn === undefined) {
+      const aviso = document.createElement("p");
+      aviso.className = "aviso";
+      aviso.textContent = "Has vuelto a poner este documento. Responde sobre este último envío.";
+      fila.appendChild(aviso);
+    }
     listaBarra.appendChild(fila);
     filasDeEnvio.set(pendiente.acreditacionId, fila);
   }

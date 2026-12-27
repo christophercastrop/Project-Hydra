@@ -878,6 +878,32 @@ let campoPrincipal;
   respuestaDeEnviosPendientes = { ok: true, pendientes: [] };
 }
 
+// El documento se pone otra vez con la pregunta anterior a la vista: se cambia por la del último intento.
+{
+  const raiz = () => documentoSimulado.documentElement;
+  const pulsar = (nodo) => { for (const fn of nodo?.oyentes.click ?? []) fn(); };
+  const id = "99999999-9999-9999-9999-999999999999";
+  const preguntar = async (intento) => {
+    respuestaDeEnviosPendientes = { ok: true, pendientes: [{ acreditacionId: id, documento: "Carné de operador", intento }] };
+    manejadorDeMensajes({ accion: "pedirConfirmacionEnvio" }, {}, () => {});
+    await reposar();
+  };
+  const AVISO = "Has vuelto a poner este documento. Responde sobre este último envío.";
+  manejadorDeMensajes({ accion: "conexionCambiada", conectado: false, enviosBorrados: true }, {}, () => {});
+  await preguntar("intento-1");
+  const botonViejo = raiz().buscarPorTexto("Lo he enviado");
+  comprobar("la primera pregunta no lleva aviso", raiz().buscarPorTexto(AVISO) === null);
+  await preguntar("intento-2");
+  comprobar("otro intento cambia la pregunta y lo dice",
+    raiz().buscarPorTexto("Lo he enviado") !== botonViejo && raiz().buscarPorTexto(AVISO) !== null);
+  mensajesEnviados.length = 0;
+  respuestaDeConfirmarEnvio = { ok: true, puedeDeshacer: false };
+  pulsar(raiz().buscarPorTexto("Lo he enviado"));
+  await reposar();
+  comprobar("y se confirma con el intento de la pregunta que se ve",
+    mensajesEnviados.find((m) => m.accion === "confirmarEnvio" && m.acreditacionId === id)?.intento === "intento-2");
+}
+
 // 6. CONTROL POSITIVO DEL ARNÉS. Si el simulado no fuera capaz de registrar una
 //    inyección, todos los casos de arriba darían verde sin observar nada.
 {

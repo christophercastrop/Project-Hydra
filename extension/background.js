@@ -662,11 +662,26 @@ function cambiarEnPestana(clave, idPestana, acreditacionId, valor) {
 }
 
 async function anotarEnvioPendiente(idPestana, acreditacionId, documento, tenantId, version) {
+  // Cada vez que se pone el documento es un intento distinto: la pregunta que quedó de uno anterior no responde por este.
   await cambiarEnPestana(CLAVE_ENVIOS_PENDIENTES, idPestana, acreditacionId, {
+    intento: crypto.randomUUID(),
     documento,
     tenantId,
     version,
     caducaEn: Date.now() + CADUCIDAD_ENVIO_PENDIENTE_MS,
+  });
+}
+
+// Quita lo pendiente solo si sigue siendo ese intento: una respuesta que llega tarde no se lleva uno posterior.
+function quitarPendiente(idPestana, acreditacionId, intento) {
+  return enSerie(async () => {
+    const mapa = await leerPorPestana(CLAVE_ENVIOS_PENDIENTES);
+    const propios = { ...(mapa[String(idPestana)] ?? {}) };
+    if (!propios[acreditacionId] || propios[acreditacionId].intento !== intento) return;
+    delete propios[acreditacionId];
+    if (Object.keys(propios).length === 0) delete mapa[String(idPestana)];
+    else mapa[String(idPestana)] = propios;
+    await guardarPorPestana(CLAVE_ENVIOS_PENDIENTES, mapa);
   });
 }
 
@@ -675,7 +690,7 @@ async function obtenerEnviosPendientes(idPestana) {
   const vigentes = await vigentesDePestana(CLAVE_ENVIOS_PENDIENTES, idPestana);
   return {
     ok: true,
-    pendientes: Object.entries(vigentes).map(([acreditacionId, v]) => ({ acreditacionId, documento: v.documento })),
+    pendientes: Object.entries(vigentes).map(([acreditacionId, v]) => ({ acreditacionId, documento: v.documento, intento: v.intento })),
   };
 }
 
@@ -692,11 +707,13 @@ async function leerDetalleDelProblema(respuesta, alLeerProblema) {
 // «Lo he enviado»: la ÚNICA llamada que anota «Subida» en TALVEG. El servidor
 // deja un cambio de estado con origen Extensión (Historial del Centro) y
 // devuelve lo que pide el «Deshacer».
-async function confirmarEnvio({ acreditacionId }, idPestana, urlDeLaPestana) {
+async function confirmarEnvio({ acreditacionId, intento }, idPestana, urlDeLaPestana) {
   if (!idPestana) return { ok: false, error: "Esta confirmación solo se hace desde la pestaña de la plataforma." };
   const pendientes = await vigentesDePestana(CLAVE_ENVIOS_PENDIENTES, idPestana);
   if (!pendientes[acreditacionId])
     return { ok: false, error: "Ya no hay nada que confirmar aquí. Si lo enviaste, anótalo en Centro 360." };
+  if (pendientes[acreditacionId].intento !== intento)
+    return { ok: false, sustituido: true, error: "Has vuelto a poner este documento. Responde sobre este último envío." };
   // El Tenant por el que se puso el documento, no el que marque ahora el popup.
   const tenantDelEnvio = pendientes[acreditacionId].tenantId ?? null;
 
@@ -723,14 +740,14 @@ async function confirmarEnvio({ acreditacionId }, idPestana, urlDeLaPestana) {
     const portalAjeno = codigo === "Acreditacion.PortalAjeno";
     const definitivo = (marcado.respuesta.status === 409 && !portalAjeno) || marcado.respuesta.status === 404;
     if (definitivo)
-      await cambiarEnPestana(CLAVE_ENVIOS_PENDIENTES, idPestana, acreditacionId, undefined);
+      await quitarPendiente(idPestana, acreditacionId, intento);
     const motivo = detalle ?? `TALVEG no aceptó anotarlo (${marcado.respuesta.status}).`;
     // Lo demás no se puede repetir desde aquí: se dice dónde anotarlo.
     const sinAnotar = definitivo && !CODIGOS_SIN_ANOTAR_A_MANO.includes(codigo);
     return { ok: false, definitivo, error: sinAnotar ? `${motivo} Si lo enviaste, anótalo en Centro 360.` : motivo };
   }
 
-  await cambiarEnPestana(CLAVE_ENVIOS_PENDIENTES, idPestana, acreditacionId, undefined);
+  await quitarPendiente(idPestana, acreditacionId, intento);
 
   let anotado = null;
   try {
@@ -751,8 +768,8 @@ async function confirmarEnvio({ acreditacionId }, idPestana, urlDeLaPestana) {
 }
 
 // «No lo he enviado»: no se anota nada y deja de estar pendiente.
-async function descartarEnvio({ acreditacionId }, idPestana) {
-  if (idPestana) await cambiarEnPestana(CLAVE_ENVIOS_PENDIENTES, idPestana, acreditacionId, undefined);
+async function descartarEnvio({ acreditacionId, intento }, idPestana) {
+  if (idPestana) await quitarPendiente(idPestana, acreditacionId, intento);
   return { ok: true };
 }
 
