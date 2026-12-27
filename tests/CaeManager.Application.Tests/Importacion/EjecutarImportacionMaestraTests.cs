@@ -6,6 +6,7 @@ using CaeManager.Application.Importacion.Commands.EjecutarImportacionMaestra;
 using CaeManager.Application.Importacion.Maestra;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Empresas;
+using CaeManager.Domain.Trabajadores;
 using FluentAssertions;
 using Xunit;
 using ClientesFalsos = CaeManager.Application.Tests.Clientes;
@@ -42,6 +43,10 @@ public class EjecutarImportacionMaestraTests
         public ILimiteEmpresaPropia? Limite { get; set; }
         public const string NombreArchivo = "maestra.xlsx";
 
+        /// <summary>Catálogo de tipos de documento y requisitos por Centro: los que recibe un Centro nuevo.</summary>
+        public CaeManager.Application.Tests.TiposDocumento.TiposDocumentoQueryContextFalso TiposDocumento { get; } = new();
+        public CaeManager.Application.Tests.TiposDocumento.TipoDocumentoCentroRepositorioFalso RequisitosDeCentro { get; } = new();
+
         public EjecutarImportacionMaestraCommandHandler Handler()
         {
             // El arnés siembra Empresas y Trabajadores en los contextos de consulta falsos; el handler los lee releídos
@@ -51,7 +56,8 @@ public class EjecutarImportacionMaestraTests
             return new(
                 EmpresaRepositorio, Relaciones, CentroRepositorio, TrabajadorRepositorio, Centros, Empresas,
                 Operaciones, new Autorizacion(administrador), Altas, Serializacion, Historial, new Usuario(UsuarioId),
-                Limite ?? CaeManager.Application.Tests.Empresas.LimitesDePrueba.SinEmpresaPropia());
+                Limite ?? CaeManager.Application.Tests.Empresas.LimitesDePrueba.SinEmpresaPropia(),
+                new CaeManager.Application.Centros.RequisitosMinimosDeCentro(TiposDocumento, RequisitosDeCentro));
         }
 
         /// <summary>Como la pantalla: confirma con la huella de una vista previa del mismo plan y modo calculada justo antes.</summary>
@@ -99,7 +105,7 @@ public class EjecutarImportacionMaestraTests
 
     private static TrabajadorMaestraDto FilaTrabajador(string nombre = "Nombre Ficticio", string? correo = "trabajador@ejemplo.invalid", int fila = 3) =>
         new(fila, nombre, "Apellido Ejemplo", Dni, CifGestionada, "Apellido Ejemplo Nombre", "Oficial 1ª",
-            new DateOnly(1985, 6, 15), correo, null, null, YaExiste: false);
+            new DateOnly(1985, 6, 15), correo, null, null, TipoContratacion.CuentaAjena, YaExiste: false);
 
     private static ClienteEmpresarialMaestraDto FilaCliente() =>
         new(3, "Distribuciones Ficticias, S.A.", CifCliente, EsCritico: false, CifGestionada, null, YaExiste: false);
@@ -124,6 +130,58 @@ public class EjecutarImportacionMaestraTests
         e.Relaciones.Agregadas.Should().ContainSingle();
         e.CentroRepositorio.Centros.Should().ContainSingle().Which.Direccion.Should().Be("Calle Ficticia 1, 28000 Ciudad");
         e.TrabajadorRepositorio.Trabajadores.Should().ContainSingle().Which.Puesto.Should().Be("Oficial 1ª");
+    }
+
+    [Fact]
+    public async Task Un_Centro_nuevo_nace_con_los_requisitos_minimos_y_la_vista_previa_no_los_escribe()
+    {
+        var e = new Escenario();
+        var minimos = RequisitosMinimosDeCentroImportadoTests.SembrarCatalogo(e.TiposDocumento.ListaTiposDocumento);
+        var plan = Plan([FilaEmpresa()], [FilaCliente()], [FilaCentro()]);
+
+        await e.PrevisualizarAsync(plan);
+        e.RequisitosDeCentro.Relaciones.Should().BeEmpty();
+        await e.EjecutarAsync(plan);
+
+        var centro = e.CentroRepositorio.Centros.Should().ContainSingle().Subject;
+        e.RequisitosDeCentro.Relaciones.Select(r => (r.CentroId, r.TipoDocumentoId)).Should().BeEquivalentTo(minimos.Select(t => (centro.Id, t)));
+    }
+
+    [Theory]
+    [InlineData(TipoContratacion.CuentaAjena)]
+    [InlineData(TipoContratacion.Autonomo)]
+    [InlineData(TipoContratacion.Voluntario)]
+    [InlineData(TipoContratacion.Extranjero)]
+    public async Task Un_Trabajador_nuevo_se_guarda_con_el_tipo_de_contratacion_del_archivo(TipoContratacion tipo)
+    {
+        var e = new Escenario();
+
+        await e.EjecutarAsync(Plan([FilaEmpresa()], trabajadores: [FilaTrabajador() with { TipoContratacion = tipo }]));
+
+        e.TrabajadorRepositorio.Trabajadores.Should().ContainSingle().Which.TipoContratacion.Should().Be(tipo);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task El_tipo_de_contratacion_de_un_Trabajador_existente_solo_cambia_con_Reemplazar_y_queda_el_previo(bool reemplazar)
+    {
+        var e = new Escenario();
+        var gestionada = GestionadaExistente();
+        var existente = Trabajador.DeEmpresa(gestionada.Id, "Nombre Ficticio", "Apellido Ejemplo", Dni, new DateOnly(1985, 6, 15),
+            "trabajador@ejemplo.invalid", null, null, null, "Oficial 1ª");
+        e.Empresas.ListaEmpresas.Add(gestionada);
+        e.Trabajadores.ListaTrabajadores.Add(existente);
+
+        var r = (await e.EjecutarAsync(
+            Plan(trabajadores: [FilaTrabajador() with { TipoContratacion = TipoContratacion.Autonomo, YaExiste = true }]), reemplazar)).Valor;
+
+        existente.TipoContratacion.Should().Be(reemplazar ? TipoContratacion.Autonomo : TipoContratacion.CuentaAjena);
+        r.TrabajadoresActualizados.Should().Be(reemplazar ? 1 : 0);
+        r.Advertencias.Select(a => (a.Hoja, a.Fila)).Should().Equal(reemplazar ? [] : [("Trabajadores", 3)]);
+        r.ValoresSobrescritos.Should().BeEquivalentTo(reemplazar
+            ? [new ValorPrevioDto("Trabajadores", 3, "Tipo de contratación", "Cuenta ajena", "Autónomo")]
+            : Array.Empty<ValorPrevioDto>());
     }
 
     [Fact]
