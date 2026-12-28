@@ -95,7 +95,7 @@
 
                 var situacion = Describir(fila, RequerimientosTenantTecConBackend.SituacionDe(fila, suEntrega));
                 if (situacion.Length > 0)
-                    _avisos.Add(new(fila.Id, fila.TipoDocumentoNombre, fila.SujetoNombre, fila.ClienteEmpresarialNombre, fila.CentroNombre, situacion));
+                    _avisos.Add(new(fila.Id, fila.TipoDocumentoNombre, PresentacionTenantTec.ConDocumento(fila.SujetoNombre, fila.SujetoDocumento), fila.ClienteEmpresarialNombre, fila.CentroNombre, situacion));
             }
 
             Declarar(_avisos.Count switch

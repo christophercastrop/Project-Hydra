@@ -435,6 +435,34 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
         return cut;
     }
 
+    [Fact]
+    public void Dos_Trabajadores_con_el_mismo_nombre_se_distinguen_en_la_lista_en_la_ficha_y_al_subir()
+    {
+        var uno = Fila("Formación en altura", SujetoRequerimientoTec.Trabajador, "Luis Gómez Ara", conDocumento: false) with { SujetoDocumento = "****678Z" };
+        var otro = Fila("Formación en altura", SujetoRequerimientoTec.Trabajador, "Luis Gómez Ara", conDocumento: false) with { SujetoDocumento = "****001R" };
+        Services.AddSingleton<IMediator>(new MediadorDePrueba([uno, otro]));
+        Services.AddScoped<IRequerimientosTenantTec, RequerimientosTenantTecConBackend>();
+        Services.AddScoped<ISubidaDocumentoTenantTec, SubidaDocumentoTenantTecSinBackend>();
+
+        var cut = PintarTodos();
+        cut.WaitForAssertion(() => cut.FindAll("tbody tr").Should().HaveCount(2));
+        foreach (var (documento, ajeno) in new[] { ("****678Z", "****001R"), ("****001R", "****678Z") })
+        {
+            var fila = cut.FindAll("tbody tr").Single(f => f.TextContent.Contains($"Luis Gómez Ara · {documento}", StringComparison.Ordinal));
+            fila.TextContent.Should().NotContain(ajeno);
+            fila.QuerySelectorAll("[aria-label]").Select(e => e.GetAttribute("aria-label"))
+                .Should().Contain(e => e!.Contains($"Luis Gómez Ara · {documento}", StringComparison.Ordinal));
+        }
+
+        cut.FindAll("tbody tr").Single(f => f.TextContent.Contains("****001R", StringComparison.Ordinal))
+            .QuerySelector(".req-nombre")!.Click();
+        cut.WaitForAssertion(() => cut.Find("[role=dialog]").TextContent.Should().Contain("Luis Gómez Ara · ****001R"));
+
+        var subida = PintarTodos(p => p.Add(x => x.RequerimientoId, otro.Id));
+        subida.WaitForAssertion(() => subida.Find("[role=dialog]").TextContent
+            .Should().Contain("Luis Gómez Ara · ****001R").And.NotContain("****678Z"));
+    }
+
     [Theory]
     [InlineData(EstadoLecturaTenantTce.SinConsentimiento, true, true, true)]
     [InlineData(EstadoLecturaTenantTce.RevocadaPorTi, true, false, true)]
@@ -990,8 +1018,10 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
     [Theory]
     [InlineData(ProblemaTipoPropioTec.Falta, "es", "No se puede subir todavía: falta el tipo de documento «Formación en altura» en tu catálogo. Pide a Soporte TALVEG que lo añada.")]
     [InlineData(ProblemaTipoPropioTec.Falta, "ca-ES", "Encara no es pot pujar: falta el tipus de document «Formación en altura» al teu catàleg. Demana a Suport TALVEG que l'hi afegeixi.")]
-    [InlineData(ProblemaTipoPropioTec.NoUtilizable, "es", "No se puede subir desde aquí: en tu catálogo, «Formación en altura» está archivado, repetido o no es para este sujeto. Pide a Soporte TALVEG que lo revise.")]
-    [InlineData(ProblemaTipoPropioTec.NoUtilizable, "ca-ES", "No es pot pujar des d'aquí: al teu catàleg, «Formación en altura» està arxivat, repetit o no és per a aquest subjecte. Demana a Suport TALVEG que ho revisi.")]
+    [InlineData(ProblemaTipoPropioTec.NoUtilizable, "es", "No se puede subir desde aquí: en tu catálogo, «Formación en altura» está archivado, repetido, escrito de otra forma o no es para este sujeto. Pide a Soporte TALVEG que lo revise.")]
+    [InlineData(ProblemaTipoPropioTec.NoUtilizable, "ca-ES", "No es pot pujar des d'aquí: al teu catàleg, «Formación en altura» està arxivat, repetit, escrit d'una altra manera o no és per a aquest subjecte. Demana a Suport TALVEG que ho revisi.")]
+    [InlineData(ProblemaTipoPropioTec.NombrePedidoNoValido, "es", "No se puede subir todavía: el Cliente pide «Formación en altura». Avísale para que pida el tipo «Certificado de aptitud médica», escrito exactamente así; si su catálogo no lo tiene, que escriba a Soporte TALVEG.")]
+    [InlineData(ProblemaTipoPropioTec.NombrePedidoNoValido, "ca-ES", "Encara no es pot pujar: el Client demana «Formación en altura». Avisa'l perquè demani el tipus «Certificado de aptitud médica», escrit exactament així; si el seu catàleg no el té, que escrigui a Suport TALVEG.")]
     [InlineData(ProblemaTipoPropioTec.DeSalud, "es", "No se puede subir desde aquí: en tu catálogo, «Formación en altura» está protegido como dato de salud.")]
     [InlineData(null, "es", null)]
     public async Task Si_el_catalogo_propio_no_da_el_tipo_la_lista_y_el_detalle_dicen_cual_falta(

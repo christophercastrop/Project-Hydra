@@ -19,10 +19,10 @@ public class TipoDocumentoRepository(CaeManagerDbContext dbContext) : ITipoDocum
         return tipo;
     }
 
-    public Task<bool> ExisteConNombreAsync(string nombre, Guid? excluirId = null, CancellationToken cancellationToken = default) =>
-        dbContext.TiposDocumento.AnyAsync(
-            t => t.Nombre == nombre && (excluirId == null || t.Id != excluirId),
-            cancellationToken);
+    // En memoria: la base distingue mayúsculas, y un catálogo tiene decenas de tipos.
+    public async Task<bool> ExisteConNombreAsync(string nombre, Guid? excluirId = null, CancellationToken cancellationToken = default) =>
+        (await dbContext.TiposDocumento.Where(t => excluirId == null || t.Id != excluirId).Select(t => t.Nombre).ToListAsync(cancellationToken))
+            .Any(existente => TipoDocumento.EsMismoNombre(existente, nombre));
 
     public void Agregar(TipoDocumento tipoDocumento) => dbContext.TiposDocumento.Add(tipoDocumento);
 }

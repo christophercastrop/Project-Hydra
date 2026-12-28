@@ -583,7 +583,7 @@ public class PlantillaRequisitosHandlersTests
         var existente = TipoGuardado();
         var handler = new CrearRequisitoPropioCommandHandler(_plantillas, _tipos, Total(), _unitOfWork, new AutorizacionInboundQuePermite());
 
-        (await handler.Handle(new CrearRequisitoPropioCommand(plantilla.Id, existente.Nombre, AmbitoAplicacion.Trabajador, null, null, Basicos),
+        (await handler.Handle(new CrearRequisitoPropioCommand(plantilla.Id, existente.Nombre.ToUpperInvariant(), AmbitoAplicacion.Trabajador, null, null, Basicos),
                 CancellationToken.None))
             .Error.Codigo.Should().Be("PlantillaRequisitos.NombreDuplicado");
         (await handler.Handle(new CrearRequisitoPropioCommand(plantilla.Id, "Nuevo con tolerancia", AmbitoAplicacion.Trabajador, null, null,

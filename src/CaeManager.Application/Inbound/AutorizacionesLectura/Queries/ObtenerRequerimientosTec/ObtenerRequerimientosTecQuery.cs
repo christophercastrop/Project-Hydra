@@ -115,6 +115,11 @@ public sealed record RequerimientoTecDto(
     IReadOnlyList<string>? TiposEquivalentesNombres = null,
     VeredictoRequerimientoTecDto? Veredicto = null)
 {
+    /// <summary>
+    /// El documento de identidad del Trabajador enmascarado (<see cref="DniParcialAptosHoy"/>), para no confundir a dos con el
+    /// mismo nombre; vacío en la Empresa.
+    /// </summary>
+    public string SujetoDocumento { get; init; } = string.Empty;
     /// <summary>Los niveles y el catálogo admiten la subida directa. Con veredictos se exige además que el original sea inequívoco.</summary>
     public bool AdmiteSubida { get; init; }
     /// <summary>
@@ -409,7 +414,7 @@ public class ObtenerRequerimientosTecQueryHandler(
         var trabajadorIds = asignados.Select(a => a.TrabajadorId).Distinct().ToList();
         var trabajadores = await trabajadoresContext.Trabajadores
             .Where(t => trabajadorIds.Contains(t.Id) && !t.EstaEliminado && t.AnonimizadoEnUtc == null)
-            .Select(t => new { t.Id, t.Nombre, t.Apellidos, t.EmpresaId, t.TipoContratacion })
+            .Select(t => new { t.Id, t.Nombre, t.Apellidos, t.Dni, t.EmpresaId, t.TipoContratacion })
             .ToListAsync(cancellationToken);
         var trabajadoresPorId = trabajadores.ToDictionary(t => t.Id);
 
@@ -834,6 +839,7 @@ public class ObtenerRequerimientosTecQueryHandler(
                     request.ConVeredictos, VeredictoSobre, EsDeTipoArchivado) with
                 {
                     RegistrosSinArchivo = registros,
+                    SujetoDocumento = DniParcialAptosHoy.Enmascarar(trabajador.Dni),
                     AsignacionSinConfirmar = !conConfirmacion.Contains((contrato, trabajadorId)),
                     AsignacionConfirmada = request.ContratoDelPlanId.HasValue && confirmados.ContainsKey((contrato, trabajadorId)),
                     AsignacionId = request.ContratoDelPlanId.HasValue && confirmados.TryGetValue((contrato, trabajadorId), out var asignacionId)

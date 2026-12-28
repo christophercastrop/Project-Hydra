@@ -144,12 +144,14 @@ public class DocumentAIRouterService(
             IDocumentAIProvider proveedor, byte[] contenido, string nombreArchivo, CancellationToken cancellationToken)
         {
             ProveedorCodigo = proveedor.Codigo;
-            var texto = await proveedor.ExtraerTextoAsync(contenido, nombreArchivo, cancellationToken);
+            var texto = await proveedor.ExtraerTextoAsync(contenido, nombreArchivo, cancellationToken, Sumar);
             PudoCobrarse |= texto.EsExitoso || !FallosIaSinCobro.Es(texto.Error);
             if (texto.EsExitoso && texto.Valor.CosteEstimado is { } coste)
-                Coste = (Coste ?? 0m) + coste;
+                Sumar(coste);
             return texto;
         }
+
+        private void Sumar(decimal coste) => Coste = (Coste ?? 0m) + coste;
     }
 
     public async Task<Result<ExtraccionEstructuradaDto>> ProcesarAsync(
@@ -508,7 +510,8 @@ public class DocumentAIRouterService(
     /// descartado desaparecía — el gasto real quedaba infravalorado justo en
     /// los documentos que más llamadas consumen.
     /// <see cref="ResultadoEstructuracion.CosteAcumulado"/> suma todos los
-    /// intentos que devolvieron coste.
+    /// intentos que devolvieron coste, también los que respondieron algo
+    /// que no sirvió.
     ///
     /// Lo que <b>no</b> cambia es cuándo se paga un segundo modelo: si el
     /// primero responde con confianza suficiente
@@ -536,20 +539,12 @@ public class DocumentAIRouterService(
         foreach (var candidato in candidatos)
         {
             codigosIntentados.Add(candidato.Codigo);
-            var actual = await candidato.ExtraerEstructuradoAsync(texto, tipoEsperado, cancellationToken);
+            var actual = await candidato.ExtraerEstructuradoAsync(
+                texto, tipoEsperado, cancellationToken, coste => costeAcumulado = (costeAcumulado ?? 0m) + coste);
             pudoCobrarse |= actual.EsExitoso || !FallosIaSinCobro.Es(actual.Error);
 
             if (actual.EsFallido)
             {
-                // DEUDA CONOCIDA, no descuido: si el proveedor ya facturó la
-                // llamada antes de fallar (p. ej. Anthropic respondió y
-                // cobró, pero el JSON no deserializó — ver el comentario de
-                // AnthropicDocumentAIProvider.ParsearEstructurado), ese coste
-                // no llega hasta aquí. Result<ExtraccionEstructuradaDto> no
-                // tiene forma de llevarlo en el camino de fallo sin ampliar
-                // el contrato compartido IDocumentAIProvider (o el Error de
-                // Domain/Common, ~130 sitios de uso) — desproporcionado para
-                // este hallazgo (P3). Mismo hueco en los tres proveedores.
                 intentos.Add($"{candidato.Codigo}: {actual.Error.Codigo}");
                 ultimoFallo = actual;
                 continue;

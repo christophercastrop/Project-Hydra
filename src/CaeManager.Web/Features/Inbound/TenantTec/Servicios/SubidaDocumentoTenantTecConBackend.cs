@@ -24,7 +24,7 @@ namespace CaeManager.Web.Features.Inbound.TenantTec.Servicios;
 /// memoria, firma del contenido real, conversión a un único PDF y guardado cifrado. Ante un rechazo solo se intenta borrar
 /// el archivo huérfano. Se conserva el PDF si la clave ya está en uso o si algún intento pudo confirmar y el comando
 /// no puede comprobarlo. Sin fecha de emisión se rechaza antes de leer o guardar nada: poner la de hoy alargaría la vigencia.
-/// Todavía no hay filtro de contenido de datos de salud (B-20): nunca responde <see cref="ResultadoSubidaTec.NoAceptadoPorDatosDeSalud"/>.
+/// Qué documento es lo responde quien lo sube, avisado en la pantalla; <see cref="ResultadoSubidaTec.NoAceptadoPorDatosDeSalud"/> es de B-20.
 /// </para>
 /// </summary>
 public sealed class SubidaDocumentoTenantTecConBackend(
@@ -131,7 +131,7 @@ public sealed class SubidaDocumentoTenantTecConBackend(
         // El documento ya está guardado: si la segunda lectura falla, la respuesta sigue siendo «Subido», sin siguiente.
         var siguiente = await SiguientePendienteAsync(solicitud.RequerimientoId, requerimiento.ContratoAccesoId, ct);
         return new RespuestaSubidaTec(
-            ResultadoSubidaTec.Subido, siguiente?.Id, siguiente is null ? null : $"{siguiente.TipoDocumentoNombre} · {siguiente.SujetoNombre} · {siguiente.CentroNombre}");
+            ResultadoSubidaTec.Subido, siguiente?.Id, siguiente is null ? null : $"{siguiente.TipoDocumentoNombre} · {PresentacionTenantTec.ConDocumento(siguiente.SujetoNombre, siguiente.SujetoDocumento)} · {siguiente.CentroNombre}");
     }
 
     /// <summary>

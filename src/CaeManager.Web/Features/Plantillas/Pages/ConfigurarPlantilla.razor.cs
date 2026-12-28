@@ -3,6 +3,7 @@ using CaeManager.Application.Centros.Queries.ObtenerCentrosParaSelector;
 using CaeManager.Application.Clientes.Queries.ObtenerClientesParaSelector;
 using CaeManager.Application.Common;
 using CaeManager.Application.Common.Archivos;
+using CaeManager.Application.DocumentosIa;
 using CaeManager.Application.Empresas.Queries.ObtenerCentrosConActividadDeEmpresa;
 using CaeManager.Application.Empresas.Queries.ObtenerEmpresasParaSelector;
 using CaeManager.Application.HerramientasPdf;
@@ -1140,10 +1141,18 @@ public partial class ConfigurarPlantilla : CaeManager.Web.Components.PaginaInter
     {
         var deteccion = await Mediator.Send(new DetectarCamposPlantillaQuery(contenidoPdf, formatoOrigen), _ciclo.Token);
         if (!EsVigente(carga)) return;
-        // Los campos no se pudieron leer: sin decirlo, parecería un PDF sin campos.
-        if (deteccion.EsFallido && deteccion.Error.Codigo == ErroresPlantillaPdf.ArchivoNoValido)
-            Toasts.MostrarError(deteccion.Error);
-        if (deteccion.EsFallido || deteccion.Valor.Count == 0) return;
+
+        if (deteccion.EsFallido)
+        {
+            // Si el PDF no se pudo leer, evitar que parezca un PDF sin campos.
+            if (deteccion.Error.Codigo == ErroresPlantillaPdf.ArchivoNoValido)
+                Toasts.MostrarError(deteccion.Error);
+            else if (LimitesLecturasIa.EsUnLimite(deteccion.Error))
+                Toasts.Mostrar(deteccion.Error.Mensaje, TonoToast.Advertencia);
+            return;
+        }
+
+        if (deteccion.Valor.Count == 0) return;
 
         _elementos = deteccion.Valor.Select(c => new ElementoEditor
         {

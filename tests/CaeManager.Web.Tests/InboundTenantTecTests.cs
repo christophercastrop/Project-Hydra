@@ -405,7 +405,10 @@ public sealed class InboundTenantTecTests : BunitContext
         dialogo.TextContent.Should().Contain("Subir documento");
         dialogo.TextContent.Should().Contain("Aptitud médica");
         dialogo.TextContent.Should().Contain("Cliente");
-        dialogo.TextContent.Should().Contain("Sube solo el certificado de aptitud; un informe con datos de salud no se acepta ni se guarda.");
+        dialogo.QuerySelector(".aviso-certificado-aptitud")!.TextContent.Trim().Should().Be(
+            "Sube solo el certificado de aptitud, nunca el informe médico ni los resultados de las pruebas. Son datos de salud y el sistema " +
+            "no comprueba si el archivo los contiene: se guarda todo lo que subas, y las empresas autorizadas podrán consultarlo, " +
+            "descargarlo y quedarse una copia al validarlo.");
         dialogo.TextContent.Should().Contain("PDF, Word (.docx) o foto (JPG, PNG). Hasta 10 MB por archivo, 20 archivos y 50 MB en total.");
         dialogo.TextContent.Should().Contain("Usar la cámara");
         dialogo.TextContent.Should().Contain("Comprobación al momento");
@@ -581,6 +584,17 @@ public sealed class InboundTenantTecTests : BunitContext
         ConfirmarMismoDocumento(cut);
         cut.Find(".sub-comentarios textarea").Input("Dos páginas");
         return cut;
+    }
+
+    [Fact]
+    public void Al_confirmar_que_son_paginas_del_mismo_documento_se_dice_de_que_Trabajador_por_su_documento()
+    {
+        var datos = Datos().Select(r => r.Id == PendienteId ? r with { DocumentoEntidad = "****678Z" } : r).ToList();
+        var persona = datos.Single(r => r.Id == PendienteId).ReferenciaEntidad;
+
+        var cut = PrepararSubida(new SubidaDoble(true, new RespuestaSubidaTec(ResultadoSubidaTec.Subido)), new RequerimientosDoble(true, datos));
+
+        cut.Markup.Should().Contain($"páginas del mismo documento ({persona} · ****678Z)");
     }
 
     [Fact]

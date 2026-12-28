@@ -1,5 +1,6 @@
 using Bunit;
 using CaeManager.Application.Common;
+using CaeManager.Application.DocumentosIa;
 using CaeManager.Application.Plantillas.Commands.GenerarDocumentoIndividual;
 using CaeManager.Application.Plantillas.Queries.DetectarCamposPlantilla;
 using CaeManager.Application.Plantillas.Queries.ObtenerPlantillaDocumentoVersion;
@@ -59,6 +60,49 @@ public partial class ConfigurarPlantillaEditorGen2Tests
         _presupuesto.Reservado.Should().Be(ocupado.Bytes, "ni la copia del PDF ni las páginas se quedan reservadas");
         ocupado.Dispose();
         await cut.Instance.DisposeAsync();
+    }
+
+    [Theory]
+    [InlineData(LimitesLecturasIa.CodigoTenant, true)]
+    [InlineData(LimitesLecturasIa.CodigoDocumento, true)]
+    [InlineData("DocumentAIProvider.ErrorApi", false)]
+    public void Agotadas_las_lecturas_el_editor_se_abre_vacio_y_dice_por_que(string codigo, bool avisa)
+    {
+        var mediador = new MediatorFalso
+        {
+            Version = Result.Exito(Detalle(_versionId, estado: EstadoConfiguracionPlantilla.Borrador,
+                elementos: [], formato: FormatoOrigenPlantilla.PdfVisual)),
+            Retener = p => p is DetectarCamposPlantillaQuery { Formato: FormatoOrigenPlantilla.PdfVisual }
+                ? Task.FromResult<object>(Result.Fallo<IReadOnlyList<PlantillaElementoCandidatoDto>>(Error.Crear(codigo, "Motivo de la lectura.")))
+                : null
+        };
+
+        var cut = Renderizar(mediador);
+
+        cut.FindAll(".editor-plantilla-pagina").Should().HaveCount(1);
+        mediador.Enviadas.OfType<DetectarCamposPlantillaQuery>().Should().ContainSingle().Which.Formato.Should().Be(FormatoOrigenPlantilla.PdfVisual);
+        Toasts.Mensajes.Count(t => t.Tono == TonoToast.Advertencia && t.Mensaje == "Motivo de la lectura.").Should().Be(avisa ? 1 : 0);
+        Toasts.Mensajes.Should().NotContain(t => t.Tono == TonoToast.Error);
+    }
+
+    [Fact]
+    public void Un_PdfConCampos_que_se_mide_pero_falla_al_extraer_los_campos_muestra_un_error_sin_advertencias()
+    {
+        var error = Error.Crear(ErroresPlantillaPdf.ArchivoNoValido, ErroresPlantillaPdf.MensajeArchivoNoValido);
+        var mediador = new MediatorFalso
+        {
+            Version = Result.Exito(Detalle(_versionId, estado: EstadoConfiguracionPlantilla.Borrador,
+                elementos: [], formato: FormatoOrigenPlantilla.PdfConCampos)),
+            Retener = p => p is DetectarCamposPlantillaQuery { Formato: FormatoOrigenPlantilla.PdfConCampos }
+                ? Task.FromResult<object>(Result.Fallo<IReadOnlyList<PlantillaElementoCandidatoDto>>(error))
+                : null
+        };
+
+        var cut = Renderizar(mediador);
+
+        cut.FindAll(".editor-plantilla-pagina").Should().HaveCount(1);
+        mediador.Enviadas.OfType<DetectarCamposPlantillaQuery>().Should().ContainSingle().Which.Formato.Should().Be(FormatoOrigenPlantilla.PdfConCampos);
+        Toasts.Mensajes.Should().ContainSingle().Which.Should().Match<ToastMensaje>(m => m.Mensaje == error.Mensaje && m.Tono == TonoToast.Error);
     }
 
     /// <summary>

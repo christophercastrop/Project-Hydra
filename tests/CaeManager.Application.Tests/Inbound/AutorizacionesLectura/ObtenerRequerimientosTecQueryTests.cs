@@ -194,6 +194,26 @@ public partial class ObtenerRequerimientosTecQueryTests
     }
 
     [Fact]
+    public async Task Dos_Trabajadores_con_el_mismo_nombre_llevan_cada_uno_su_documento_enmascarado()
+    {
+        var homonimo = Trabajador.DeEmpresa(_propia.Id, _asignado.Nombre, _asignado.Apellidos, "00000001R");
+        _trabajadores.ListaTrabajadores.Add(homonimo);
+        _requisitos.AddRange([Requisito("Formación en altura"), Requisito("Seguro de responsabilidad civil", entidad: "Empresa")]);
+        Asignar(trabajadores: [_asignado, homonimo]);
+
+        var filas = await Leer();
+
+        var trabajadores = filas.Where(f => f.Sujeto == SujetoRequerimientoTec.Trabajador).ToList();
+        trabajadores.Select(f => f.SujetoNombre).Distinct().Should().ContainSingle();
+        trabajadores.ToDictionary(f => f.SujetoId, f => f.SujetoDocumento).Should().BeEquivalentTo(new Dictionary<Guid, string>
+        {
+            [_asignado.Id] = "****678Z",
+            [homonimo.Id] = "****001R",
+        });
+        filas.Single(f => f.Sujeto == SujetoRequerimientoTec.Empresa).SujetoDocumento.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task RevalidacionB23_el_Tec_distingue_la_capa_pendiente_y_no_hereda_la_aceptacion()
     {
         var requisito = Requisito("Formación en altura");
@@ -1581,10 +1601,10 @@ public partial class ObtenerRequerimientosTecQueryTests
     }
 
     [Theory]
-    [InlineData("CERTIFICADO DE APTITUD MÉDICA", TipoDocumento.NombreCertificadoAptitud)]
-    [InlineData(TipoDocumento.NombreCertificadoAptitud, "certificado de aptitud médica")]
-    [InlineData("certificado de aptitud médica", "certificado de aptitud médica")]
-    public async Task El_certificado_de_aptitud_solo_se_empareja_por_su_nombre_exacto(string pedido, string propio)
+    [InlineData("CERTIFICADO DE APTITUD MÉDICA", TipoDocumento.NombreCertificadoAptitud, ProblemaTipoPropioTec.NombrePedidoNoValido)]
+    [InlineData(TipoDocumento.NombreCertificadoAptitud, "certificado de aptitud médica", ProblemaTipoPropioTec.NoUtilizable)]
+    [InlineData("certificado de aptitud médica", "certificado de aptitud médica", ProblemaTipoPropioTec.NombrePedidoNoValido)]
+    public async Task El_certificado_de_aptitud_solo_se_empareja_por_su_nombre_exacto(string pedido, string propio, ProblemaTipoPropioTec problema)
     {
         var tipo = new TipoDocumento(propio, null, false, 3, AmbitoAplicacion.Trabajador,
             sensibilidad: SensibilidadDocumental.DatosPersonales);
@@ -1597,7 +1617,7 @@ public partial class ObtenerRequerimientosTecQueryTests
 
         fila.Estado.Should().Be(EstadoRequerimientoTecSinVeredicto.PendienteDeSubir);
         fila.DocumentosVigentes.Should().Be(0);
-        (fila.AdmiteSubida, fila.ProblemaTipoPropio).Should().Be((false, ProblemaTipoPropioTec.Falta));
+        (fila.AdmiteSubida, fila.ProblemaTipoPropio).Should().Be((false, problema), "se dice en qué catálogo se arregla");
     }
 
     [Theory]

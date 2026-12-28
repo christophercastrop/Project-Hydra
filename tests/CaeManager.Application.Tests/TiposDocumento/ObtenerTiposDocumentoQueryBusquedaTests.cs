@@ -60,4 +60,20 @@ public class ObtenerTiposDocumentoQueryBusquedaTests
 
         resultado.Should().BeEmpty();
     }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Dice_si_el_tipo_es_el_certificado_de_aptitud(bool marcado)
+    {
+        var tipo = new TipoDocumento(TipoDocumento.NombreCertificadoAptitud, 12, true, 1, AmbitoAplicacion.Trabajador,
+            sensibilidad: SensibilidadDocumental.CategoriaEspecialSalud);
+        tipo.EstablecerSoloConclusionAptitud(marcado);
+        var (contexto, centros) = ContextoCon(tipo);
+        var handler = new ObtenerTiposDocumentoQueryHandler(centros, contexto);
+
+        var resultado = await handler.Handle(new ObtenerTiposDocumentoQuery(), CancellationToken.None);
+
+        resultado.Should().ContainSingle().Which.SoloConclusionAptitud.Should().Be(marcado);
+    }
 }

@@ -741,8 +741,11 @@
   <data name="ReqTipoFalta" xml:space="preserve">
     <value>Encara no es pot pujar: falta el tipus de document «{0}» al teu catàleg. Demana a Suport TALVEG que l'hi afegeixi.</value>
   </data>
+  <data name="ReqTipoNombrePedido" xml:space="preserve">
+    <value>Encara no es pot pujar: el Client demana «{0}». Avisa'l perquè demani el tipus «Certificado de aptitud médica», escrit exactament així; si el seu catàleg no el té, que escrigui a Suport TALVEG.</value>
+  </data>
   <data name="ReqTipoNoUtilizable" xml:space="preserve">
-    <value>No es pot pujar des d'aquí: al teu catàleg, «{0}» està arxivat, repetit o no és per a aquest subjecte. Demana a Suport TALVEG que ho revisi.</value>
+    <value>No es pot pujar des d'aquí: al teu catàleg, «{0}» està arxivat, repetit, escrit d'una altra manera o no és per a aquest subjecte. Demana a Suport TALVEG que ho revisi.</value>
   </data>
   <data name="ReqTitulo" xml:space="preserve">
     <value>Requeriments</value>
@@ -830,12 +833,6 @@
   </data>
   <data name="SbAnteriores" xml:space="preserve">
     <value>Documents pujats abans</value>
-  </data>
-  <data name="SbAvisoSaludA" xml:space="preserve">
-    <value>Puja només el certificat d&apos;aptitud; un informe amb dades de salut no s&apos;accepta ni es desa.</value>
-  </data>
-  <data name="SbAvisoSaludB" xml:space="preserve">
-    <value> No pugis l&apos;informe mèdic ni els resultats de les proves: són dades de salut i el Client no les pot veure.</value>
   </data>
   <data name="SbCamara" xml:space="preserve">
     <value>Fes servir la càmera</value>

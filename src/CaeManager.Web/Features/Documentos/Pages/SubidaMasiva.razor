@@ -98,6 +98,11 @@
             {
                 <div @key="clavesAnuncios.De(rechazado.ClaveLocal)" role="alert">@rechazado.AnuncioError</div>
             }
+            @* Agotadas las lecturas, todo lo que queda del lote lleva el mismo aviso: se anuncia una vez, no por fila. *@
+            @foreach (var aviso in AvisosLimiteLectura)
+            {
+                <div @key="clavesAnuncios.De(aviso)" role="status">@Textos[aviso]</div>
+            }
         </div>
         <section class="panel-lote-subida-masiva" aria-label="@Textos["PanelEtiqueta"]">
             <header><span>@Textos["PanelEtiqueta"]</span>@foreach (var filtro in Filtros) { <button type="button" class="@(filtro.Valor == _filtro ? "filtro-lote activo" : "filtro-lote")" aria-pressed="@(filtro.Valor == _filtro)" @onclick="() => _filtro = filtro.Valor">@Textos[filtro.Clave]</button> }</header>
@@ -120,8 +125,9 @@
                                         @if (item.Confianza is { } confianza) { <span class="confianza-ia-subida"><span class="indicador-sistema" aria-hidden="true"></span>@Textos["Confianza", confianza]</span> }
                                         @if (DetalleItem(item) is { } detalle) { <span class="detalle-item-subida-masiva">@detalle</span> }
                                     </div>
+                                    @if (item.Estado == EstadoItem.PendienteConfirmar && item.AvisoLimiteLectura is { } avisoLimite) { <span class="item-subida-masiva-propuesta">@Textos[avisoLimite]</span> }
                                     @if (item.Estado == EstadoItem.PendienteConfirmar && item.PaginasSinLeer > 0) { <span class="item-subida-masiva-propuesta" role="status">@Textos["PaginasSinLeer", item.PaginasSinLeer]</span> }
-                                    @if (item.Estado == EstadoItem.PendienteConfirmar && item.Propuesta.EstaVacia) { <span class="item-subida-masiva-propuesta">@Textos["PropuestaSinDatos"]</span> }
+                                    @if (item.Estado == EstadoItem.PendienteConfirmar && item.Propuesta.EstaVacia && item.AvisoLimiteLectura is null) { <span class="item-subida-masiva-propuesta">@Textos["PropuestaSinDatos"]</span> }
                                     @if (item.Estado == EstadoItem.PendienteConfirmar && !item.Propuesta.EstaVacia) { <span class="item-subida-masiva-propuesta">@ResumenPropuesta(item)</span> }
                                     @if (item.Estado == EstadoItem.PendienteConfirmar && item.AvisoFirma is not null) { <span class="item-subida-masiva-propuesta">@item.AvisoFirma</span> }
                                     @if (item.Estado == EstadoItem.Subiendo)

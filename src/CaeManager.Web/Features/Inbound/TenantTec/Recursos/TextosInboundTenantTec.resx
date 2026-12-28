@@ -741,8 +741,11 @@
   <data name="ReqTipoFalta" xml:space="preserve">
     <value>No se puede subir todavía: falta el tipo de documento «{0}» en tu catálogo. Pide a Soporte TALVEG que lo añada.</value>
   </data>
+  <data name="ReqTipoNombrePedido" xml:space="preserve">
+    <value>No se puede subir todavía: el Cliente pide «{0}». Avísale para que pida el tipo «Certificado de aptitud médica», escrito exactamente así; si su catálogo no lo tiene, que escriba a Soporte TALVEG.</value>
+  </data>
   <data name="ReqTipoNoUtilizable" xml:space="preserve">
-    <value>No se puede subir desde aquí: en tu catálogo, «{0}» está archivado, repetido o no es para este sujeto. Pide a Soporte TALVEG que lo revise.</value>
+    <value>No se puede subir desde aquí: en tu catálogo, «{0}» está archivado, repetido, escrito de otra forma o no es para este sujeto. Pide a Soporte TALVEG que lo revise.</value>
   </data>
   <data name="ReqTitulo" xml:space="preserve">
     <value>Requerimientos</value>
@@ -830,12 +833,6 @@
   </data>
   <data name="SbAnteriores" xml:space="preserve">
     <value>Documentos subidos antes</value>
-  </data>
-  <data name="SbAvisoSaludA" xml:space="preserve">
-    <value>Sube solo el certificado de aptitud; un informe con datos de salud no se acepta ni se guarda.</value>
-  </data>
-  <data name="SbAvisoSaludB" xml:space="preserve">
-    <value> No subas el informe médico ni los resultados de las pruebas: son datos de salud y el Cliente no puede verlos.</value>
   </data>
   <data name="SbCamara" xml:space="preserve">
     <value>Usar la cámara</value>

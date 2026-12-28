@@ -8,6 +8,7 @@ using CaeManager.Application.Documentos.Commands.ApuntarArchivoSubido;
 using CaeManager.Application.Documentos.Commands.CrearDocumento;
 using CaeManager.Application.Documentos.Queries.DetectarCamposDocumento;
 using CaeManager.Application.DocumentosIa.Common;
+using CaeManager.Application.DocumentosIa;
 using CaeManager.Application.TiposDocumento.Queries.ObtenerTiposDocumento;
 using CaeManager.Application.Trabajadores.Queries.ObtenerTrabajadoresParaSelector;
 using CaeManager.Domain.Common;
@@ -420,6 +421,50 @@ public sealed class SubidaMasivaGen2Tests : BunitContext
             (aviso?.TextContent).Should().Be("Páginas que la IA no ha leído: 2.");
         else
             aviso.Should().BeNull();
+    }
+
+    /// <summary>
+    /// Agotadas las lecturas, cada fila lo dice y se puede rellenar a mano; el lector de pantalla lo oye una vez. Cualquier
+    /// otro fallo sigue como «sin datos».
+    /// </summary>
+    [Theory]
+    [InlineData(LimitesLecturasIa.CodigoTenant, "La IA no ha leído este archivo: se ha alcanzado el máximo de lecturas en 24 horas. Indica los datos tú.")]
+    [InlineData(LimitesLecturasIa.CodigoDocumento, "La IA no ha leído este archivo: ya se ha leído el máximo de veces en 24 horas. Indica los datos tú.")]
+    [InlineData("DocumentAIProvider.ErrorApi", null)]
+    public async Task Cada_fila_dice_que_no_se_leyo_por_haber_agotado_las_lecturas_y_se_anuncia_una_vez(string codigo, string? aviso)
+    {
+        _mediador.FalloDeteccion = Error.Crear(codigo, "Motivo interno.");
+        var cut = Render<SubidaMasiva>();
+
+        await ProcesarAsync(cut, "uno.pdf");
+        await ProcesarAsync(cut, "dos.pdf");
+
+        foreach (var nombre in new[] { "uno.pdf", "dos.pdf" })
+        {
+            var fila = FilaDe(cut, nombre);
+            fila.TextContent.Should().Contain("Pendiente de confirmar");
+            fila.QuerySelectorAll(".item-subida-masiva-propuesta").Should().ContainSingle()
+                .Which.TextContent.Should().Be(aviso ?? "La IA no propuso datos para este archivo: indícalos tú.");
+        }
+
+        cut.FindAll(".anuncios-subida-masiva [role=status]").Select(a => a.TextContent).Should().Equal(aviso is null ? [] : [aviso]);
+        cut.Markup.Should().NotContain("Motivo interno.");
+    }
+
+    [Fact]
+    public async Task El_aviso_de_lecturas_agotadas_se_va_con_la_ultima_fila_pendiente()
+    {
+        _mediador.FalloDeteccion = LimitesLecturasIa.DelTenant();
+        var cut = Render<SubidaMasiva>();
+        await ProcesarAsync(cut, "uno.pdf");
+        cut.FindAll(".anuncios-subida-masiva [role=status]").Should().ContainSingle();
+
+        await GestionarAsync(cut);
+        await cut.FindAll("button").First(b => b.TextContent.Trim() == "Descartar").ClickAsync(new MouseEventArgs());
+        await cut.FindAll("[role=dialog] button").Single(b => b.TextContent.Trim() == "Descartar").ClickAsync(new MouseEventArgs());
+
+        FilaDe(cut, "uno.pdf").TextContent.Should().Contain("Descartado");
+        cut.FindAll(".anuncios-subida-masiva [role=status]").Should().BeEmpty();
     }
 
     [Fact]
@@ -1707,6 +1752,7 @@ public sealed class SubidaMasivaGen2Tests : BunitContext
         public IReadOnlyList<TrabajadorSelectorDto> Trabajadores { get; set; } = [];
         public IReadOnlyList<TipoDocumentoListaDto> Tipos { get; set; } = [];
         public DeteccionCamposDocumentoDto? Deteccion { get; set; }
+        public Error? FalloDeteccion { get; set; }
         public TaskCompletionSource<Result<Guid>>? CrearPendiente { get; set; }
         public TaskCompletionSource? ComandoCrearRecibido { get; set; }
         public bool FallarCarga { get; set; }
@@ -1720,6 +1766,7 @@ public sealed class SubidaMasivaGen2Tests : BunitContext
             {
                 ObtenerTrabajadoresParaSelectorQuery => FallarCarga ? throw new InvalidOperationException(ComprobacionDeRegistroM9.CorreoDePrueba) : Trabajadores,
                 ObtenerTiposDocumentoQuery => Tipos,
+                DetectarCamposDocumentoQuery when FalloDeteccion is { } fallo => Result.Fallo<DeteccionCamposDocumentoDto>(fallo),
                 DetectarCamposDocumentoQuery => Result.Exito(Deteccion ?? new DeteccionCamposDocumentoDto(null, null, 0)),
                 ApuntarArchivoSubidoCommand apuntar => Apuntar(apuntar),
                 ConfirmarDocumentoPropuestoPorIaCommand when CrearPendiente is not null => EsperarCreacion<TResponse>(),

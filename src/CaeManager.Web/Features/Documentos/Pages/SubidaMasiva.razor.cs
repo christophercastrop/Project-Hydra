@@ -7,6 +7,7 @@ using SubidaNoApuntadaException = CaeManager.Application.Common.Archivos.SubidaN
 using CaeManager.Application.Documentos.Commands.ConfirmarDocumentoPropuestoPorIa;
 using CaeManager.Application.Documentos.Queries.DetectarCamposDocumento;
 using CaeManager.Application.DocumentosIa.Common;
+using CaeManager.Application.DocumentosIa;
 using CaeManager.Application.TiposDocumento.Queries.ObtenerTiposDocumento;
 using CaeManager.Application.Trabajadores.Queries.ObtenerTrabajadoresParaSelector;
 using CaeManager.Domain.Documentos;
@@ -173,6 +174,9 @@ public partial class SubidaMasiva : CaeManager.Web.Components.PaginaInteractiva,
         public PropuestaIaDocumento Propuesta { get; set; } = PropuestaIaDocumento.Vacia;
         public int? Confianza { get; set; }
         public int PaginasSinLeer { get; set; }
+
+        /// <summary>Clave del texto que dice por qué no se leyó el archivo, cuando fue por haber agotado las lecturas de la IA.</summary>
+        public string? AvisoLimiteLectura { get; set; }
         public string? MensajeError { get; set; }
         public bool ErrorIncluyeNombre { get; set; }
         public string? AnuncioError => ErrorIncluyeNombre ? MensajeError : $"{NombreArchivo}. {MensajeError}";
@@ -256,6 +260,9 @@ public partial class SubidaMasiva : CaeManager.Web.Components.PaginaInteractiva,
         .ToList();
 
     private int TotalCreados => _totalCreados;
+    private IEnumerable<string> AvisosLimiteLectura =>
+        _items.Where(i => i.Estado == EstadoItem.PendienteConfirmar).Select(i => i.AvisoLimiteLectura).OfType<string>().Distinct();
+
     private int TotalPendientes => _items.Count(i => i.Estado == EstadoItem.PendienteConfirmar);
     private int TotalDescartados => _totalDescartados;
     private int TotalErrores => _totalErrores;
@@ -797,7 +804,7 @@ public partial class SubidaMasiva : CaeManager.Web.Components.PaginaInteractiva,
         if (!EsVigente(carga)) return;
 
         // El detector clasifica por extensión. El nombre original se conserva en la fila.
-        var deteccion = await DetectarCamposAsync(contenidoPdf, "documento.pdf", token);
+        var deteccion = await DetectarCamposAsync(item, contenidoPdf, "documento.pdf", token);
         if (!EsVigente(carga)) return;
         item.Confianza = deteccion?.ConfianzaGeneral;
         item.PaginasSinLeer = deteccion?.PaginasSinLeer ?? 0;
@@ -918,12 +925,16 @@ public partial class SubidaMasiva : CaeManager.Web.Components.PaginaInteractiva,
     }
 
     /// <summary>Mejor esfuerzo, mismo criterio que el alta individual (Fase 54): si falla, el item sigue pendiente de confirmar a mano.</summary>
-    private async Task<DeteccionCamposDocumentoDto?> DetectarCamposAsync(byte[] contenidoPdf, string nombreArchivo, CancellationToken token)
+    private async Task<DeteccionCamposDocumentoDto?> DetectarCamposAsync(ItemLote item, byte[] contenidoPdf, string nombreArchivo, CancellationToken token)
     {
         try
         {
             var resultado = await Mediator.Send(new DetectarCamposDocumentoQuery(contenidoPdf, nombreArchivo, AmbitoAplicacion.Trabajador), token);
-            return resultado.EsFallido ? null : resultado.Valor;
+            if (resultado.EsExitoso) return resultado.Valor;
+
+            if (LimitesLecturasIa.EsUnLimite(resultado.Error))
+                item.AvisoLimiteLectura = resultado.Error.Codigo == LimitesLecturasIa.CodigoTenant ? "LimiteLecturasTenant" : "LimiteLecturasDocumento";
+            return null;
         }
         catch (Exception ex)
         {

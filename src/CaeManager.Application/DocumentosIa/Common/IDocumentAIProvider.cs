@@ -39,10 +39,19 @@ public interface IDocumentAIProvider
     /// estimado en <see cref="TextoExtraccionDto"/> es null si el proveedor
     /// no lo puede calcular con los datos de la respuesta.
     /// </summary>
-    Task<Result<TextoExtraccionDto>> ExtraerTextoAsync(byte[] contenidoArchivo, string nombreArchivo, CancellationToken cancellationToken = default);
+    /// <param name="alCobrarSinResultado">
+    /// Recibe lo que costó una respuesta que llegó y no sirvió (cortada, vacía o con un contenido que no se interpreta): el
+    /// <see cref="Result"/> fallido no lo lleva y se tiene que sumar igual al gasto. Se llama como mucho una vez y con un coste
+    /// mayor que cero. Si la respuesta no dice cuántos tokens usó, o no llegó entera, el coste no se conoce y no se llama.
+    /// </param>
+    Task<Result<TextoExtraccionDto>> ExtraerTextoAsync(
+        byte[] contenidoArchivo, string nombreArchivo, CancellationToken cancellationToken = default,
+        Action<decimal>? alCobrarSinResultado = null);
 
     /// <summary>Extracción estructurada con confidence score a partir de texto ya disponible (digital o ya pasado por OCR). Requiere <see cref="CapacidadesProveedorIa.ExtraccionEstructurada"/>.</summary>
-    Task<Result<ExtraccionEstructuradaDto>> ExtraerEstructuradoAsync(string texto, string tipoEsperado, CancellationToken cancellationToken = default);
+    /// <param name="alCobrarSinResultado">Como en <see cref="ExtraerTextoAsync"/>.</param>
+    Task<Result<ExtraccionEstructuradaDto>> ExtraerEstructuradoAsync(
+        string texto, string tipoEsperado, CancellationToken cancellationToken = default, Action<decimal>? alCobrarSinResultado = null);
 }
 
 /// <summary>

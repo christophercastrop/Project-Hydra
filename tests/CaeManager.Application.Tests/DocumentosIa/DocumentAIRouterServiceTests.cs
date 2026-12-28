@@ -370,6 +370,47 @@ public class DocumentAIRouterServiceTests
         auditoria.Auditorias[0].NumeroPaginas.Should().Be(1);
     }
 
+    /// <summary>Una respuesta que llegó y no sirvió se cobra igual: su coste va al gasto aunque la lectura falle.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Una_respuesta_de_pago_que_no_sirve_deja_su_coste_en_la_auditoria(bool fallaElOcr)
+    {
+        var error = Error.Crear("DocumentAIProvider.RespuestaIncompleta", "No pudimos procesar el documento automáticamente.");
+        var proveedor = new ProveedorIaFalso(
+            "anthropic", CapacidadesProveedorIa.OcrImagenAEscaneado | CapacidadesProveedorIa.ExtraccionEstructurada,
+            resultadoTexto: fallaElOcr ? Result.Fallo<TextoExtraccionDto>(error) : Result.Exito(new TextoExtraccionDto("texto ocr", CosteEstimado: 0.008m)),
+            resultadoEstructurado: Result.Fallo<ExtraccionEstructuradaDto>(error),
+            costeSiFalla: 0.05m);
+        var (router, _, auditoria, _) = CrearRouterConDependencias(Clasificacion(TipoContenidoDocumento.Escaneado, false), Result.Exito("no se usa"), proveedor);
+
+        var resultado = await router.ProcesarAsync([1, 2, 3], "documento.pdf", "Póliza de seguro");
+
+        resultado.EsFallido.Should().BeTrue();
+        var registro = auditoria.Auditorias.Should().ContainSingle().Subject;
+        registro.CosteEstimadoOcr.Should().Be(fallaElOcr ? 0.05m : 0.008m);
+        registro.CosteEstimado.Should().Be(fallaElOcr ? null : 0.05m);
+        AuditoriaExtraccionIa.CuentaComoLectura.Compile()(registro).Should().BeTrue();
+    }
+
+    /// <summary>El intento cobrado que falla se suma al del siguiente proveedor, que es el que gana.</summary>
+    [Fact]
+    public async Task El_coste_de_un_intento_fallido_se_suma_al_del_que_gana()
+    {
+        var fallido = new ProveedorIaFalso(
+            "primero", CapacidadesProveedorIa.ExtraccionEstructurada,
+            resultadoEstructurado: Result.Fallo<ExtraccionEstructuradaDto>(Error.Crear("DocumentAIProvider.RespuestaInvalida", "No.")),
+            costeSiFalla: 0.05m);
+        var ganador = new ProveedorIaFalso(
+            "segundo", CapacidadesProveedorIa.ExtraccionEstructurada,
+            resultadoEstructurado: Result.Exito(new ExtraccionEstructuradaDto("Póliza", new Dictionary<string, string?>(), 95, null, CosteEstimado: 0.02m)));
+        var (router, _, auditoria, _) = CrearRouterConDependencias(Clasificacion(TipoContenidoDocumento.Digital, true), Result.Exito("texto"), fallido, ganador);
+
+        await router.ProcesarAsync([1, 2, 3], "documento.pdf", "Póliza de seguro");
+
+        auditoria.Auditorias.Should().ContainSingle().Which.CosteEstimado.Should().Be(0.07m);
+    }
+
     [Fact]
     public async Task Registra_coste_ocr_en_auditoria_cuando_el_documento_es_escaneado()
     {

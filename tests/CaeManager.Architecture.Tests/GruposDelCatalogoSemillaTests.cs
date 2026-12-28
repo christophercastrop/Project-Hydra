@@ -25,6 +25,13 @@ public class GruposDelCatalogoSemillaTests
     }
 
     [Fact]
+    public void Ningun_tipo_semilla_repite_el_nombre_de_otro_con_otras_mayusculas()
+    {
+        TipoDocumentoSeedData.Datos.GroupBy(d => d.Nombre.Trim(), StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1).Select(g => g.Key)
+            .Should().BeEmpty("la aplicación no lo admite al crear un tipo (TipoDocumento.EsMismoNombre)");
+    }
+
+    [Fact]
     public void Las_copias_por_Tenant_heredan_grupo_y_archivan_contra_la_copia_del_sustituto()
     {
         var copias = TipoDocumentoSeedData.CrearCopiasParaTenant().ToList();
