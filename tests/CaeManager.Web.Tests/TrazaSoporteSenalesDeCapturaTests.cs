@@ -13,6 +13,7 @@ using CaeManager.Domain.Tenants;
 using CaeManager.Web.Components.Layout;
 using CaeManager.Web.Services;
 using FluentAssertions;
+using Microsoft.AspNetCore.Components;
 using Microsoft.EntityFrameworkCore.Query;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.JSInterop;
@@ -342,6 +343,18 @@ public class TrazaSoporteSenalesDeCapturaTests : BunitContext
 
         aviso.Find(".aviso-sesion-soporte").GetAttribute("data-interacciones-registradas").Should().Be("0");
         _registros.Lista.Should().NotContain(r => r.Tipo == TipoActividadSoporte.Interaccion);
+    }
+
+    [Fact]
+    public void Al_navegar_se_anota_la_ruta_sin_lo_que_se_ha_buscado()
+    {
+        var aviso = Render<TrazaSoporte>();
+        aviso.WaitForAssertion(() => _registros.Lista.Should().ContainSingle());
+
+        Services.GetRequiredService<NavigationManager>().NavigateTo("/trabajadores?q=Persona+Inventada#resultados");
+
+        aviso.WaitForAssertion(() => _registros.Lista.Should().HaveCount(2));
+        _registros.Lista[^1].Detalle.Should().EndWith("/trabajadores").And.NotContain("Inventada").And.NotContain("#");
     }
 
     private sealed class SeleccionHeredada : IClienteActivoSeleccionado

@@ -38,7 +38,7 @@
         }
         <input type="hidden" name="tenantId" value="@_destino.TenantId" />
         <input type="hidden" name="returnUrl" value="@_rutaDeRetorno" />
-        <Boton Type="submit" Variante="VarianteBoton.Primario">@Textos["EnlaceOtraEmpresaAbrir", _destino.Nombre]</Boton>
+        <Boton Type="submit" Variante="VarianteBoton.Primario" data-accion="abrir-organizacion">@Textos["EnlaceOtraEmpresaAbrir", _destino.Nombre]</Boton>
     </form>
 }
 
