@@ -475,6 +475,8 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         // por la misma entrada y la misma lectura por Tenant (EntradaVistaUnificada).
         ("Comunicaciones.ObtenerTenantsBeneficiariosVistaUnificadaQueryHandler", "IIntegracionesQueryContext"),
         ("Comunicaciones.ObtenerTenantsBeneficiariosVistaUnificadaQueryHandler", "IOperacionesQueryContext"),
+        // Lee del buzón a qué direcciones pide el correo que se responda: pasa por la puerta del envío, que comprueba el buzón. Solo lee.
+        ("Comunicaciones.ObtenerDireccionesDeRespuestaQueryHandler", "IConexionIntegracionRepository"),
         ("Comunicaciones.ObtenerTenantsBeneficiariosVistaUnificadaQueryHandler", "ITenantsQueryContext"),
         ("Comunicaciones.PedirPrioridadValidacionCommandHandler", "ICentrosQueryContext"),
         ("Comunicaciones.PedirPrioridadValidacionCommandHandler", "IIntegracionesQueryContext"),

@@ -21,9 +21,18 @@ namespace CaeManager.Application.Comunicaciones.Commands.ResponderConversacion;
 /// La sugerencia de Vega que el redactor insertó, si la hay (issue #2007). El servidor la valida
 /// (<see cref="OrigenContenidoEnvio.OrigenDelEnvioAsync"/>); sin ella, el origen sale de comparar el texto.
 /// </param>
+/// <param name="ResponderA">
+/// La dirección que anunciaba la pantalla; sin ella, la de quien escribió el último entrante. Solo vale esa o una de las que el propio
+/// correo pide para responder (Reply-To): cualquier otra no se envía. Es también la que se registra.
+/// </param>
+/// <param name="OtraDireccionVista">
+/// Se ha avisado de que el correo pide la respuesta en otra dirección y se ha elegido <paramref name="ResponderA"/>. Sin ello, un
+/// correo que la pide se rechaza con <see cref="DireccionesDeRespuesta.PideOtraDireccion"/>.
+/// </param>
 [AreaDelEncargo("Comunicaciones")]
 public record ResponderConversacionCommand(
-    Guid ConversacionId, string CuerpoHtml, Guid VersionVista, IReadOnlyList<AdjuntoParaEnviarDto>? Adjuntos = null, Guid? RespuestaSugeridaId = null)
+    Guid ConversacionId, string CuerpoHtml, Guid VersionVista, IReadOnlyList<AdjuntoParaEnviarDto>? Adjuntos = null, Guid? RespuestaSugeridaId = null,
+    string? ResponderA = null, bool OtraDireccionVista = false)
     : ICommand
 {
     /// <summary>
@@ -43,6 +52,10 @@ public class ResponderConversacionCommandValidator : AbstractValidator<Responder
         RuleFor(c => c.ConversacionId).NotEmpty().WithMessage("La respuesta debe pertenecer a una conversación.");
         RuleFor(c => c.CuerpoHtml).NotEmpty().WithMessage("La respuesta no puede estar vacía.");
         RuleFor(c => c.VersionVista).NotEmpty().WithMessage("Falta la versión de la conversación a la que se responde.");
+
+        RuleFor(c => c.ResponderA)
+            .Must(direccion => direccion is null || !string.IsNullOrWhiteSpace(direccion))
+            .WithMessage("Falta la dirección a la que se responde.");
 
         RuleFor(c => c.Adjuntos)
             .Must(a => a is null || a.Sum(x => x.Contenido.LongLength) <= LimitesAdjuntosCorreo.TamanoMaximoTotalAdjuntosBytes)
@@ -135,14 +148,14 @@ public class ResponderConversacionCommandHandler(
         if (conversacion.ConexionIntegracionId is { } conexionId)
         {
             var envioResultado = await EnviarPorGraphAsync(
-                conversacion, conexionId, request.CuerpoHtml, request.Adjuntos, request.Recordatorio,
+                conversacion, conexionId, request,
                 contenidoIaRevisada: sugerencia?.Origen == OrigenRespuestaSugerida.Vega, cancellationToken);
             if (envioResultado.EsFallido)
                 return Result.Fallo(envioResultado.Error);
             // Sent Items no está en el recurso vigilado por la suscripción (solo
             // Inbox) — un mensaje Saliente propio nunca vuelve por webhook, así
             // que no necesita MensajeExternoId para idempotencia. El Id que da Graph
-            // (solo la respuesta con marca) va a la traza de origen.
+            // (solo la que pasa por borrador) va a la traza de origen.
             var aceptado = new EnvioAceptado(
                 "Graph", DateTime.UtcNow, autorizadoPor, conversacion.TenantId, conversacion.Canal, MensajeExternoId: null);
             var (remitente, mensajeExternoId) = envioResultado.Valor;
@@ -190,8 +203,7 @@ public class ResponderConversacionCommandHandler(
 
     /// <summary>Con el envío aceptado, la dirección del buzón por el que salió y el identificador de Graph, si lo da.</summary>
     private async Task<Result<(string Remitente, string? MensajeExternoId)>> EnviarPorGraphAsync(
-        Conversacion conversacion, Guid conexionId, string cuerpoHtml, IReadOnlyList<AdjuntoParaEnviarDto>? adjuntos,
-        PropuestaRecordatorioConversacion? recordatorio, bool contenidoIaRevisada, CancellationToken cancellationToken)
+        Conversacion conversacion, Guid conexionId, ResponderConversacionCommand request, bool contenidoIaRevisada, CancellationToken cancellationToken)
     {
         var conexion = await conexionRepositorio.ObtenerActualPorIdAsync(conexionId, cancellationToken);
         if (conexion is null || conexion.Estado != EstadoConexionIntegracion.Habilitada)
@@ -209,10 +221,9 @@ public class ResponderConversacionCommandHandler(
             return Result.Fallo<(string, string?)>(Error.Crear(
                 "Conversacion.SinMensajeOrigen", "No hay ningún mensaje entrante al que responder en este hilo."));
 
-        // Solo aquí: el remitente simulado de las demos no saca nada del sistema. El destinatario
-        // de un /reply es quien escribió el mensaje al que se responde.
-        await registroSalida.RegistrarSalidaAsync(
-            OrigenSalidaComunicacion.Respuesta, conexion.Id, [ultimoMensajeEntrante.Remitente], copia: null, adjuntos, cancellationToken);
+        // Una sola dirección para el registro y para el envío: la que anunció la pantalla. El cliente de Graph comprueba que es del
+        // mensaje y que el correo sale solo ahí; por defecto responde a quien escribió, no a donde pida el correo.
+        var destino = new DestinoRespuesta(request.ResponderA?.Trim() ?? ultimoMensajeEntrante.Remitente, request.OtraDireccionVista);
 
         var accessTokenResultado = await accesoGraph.ObtenerAccessTokenVigenteYGuardarAsync(conexion, cancellationToken);
         if (accessTokenResultado.EsFallido)
@@ -224,7 +235,7 @@ public class ResponderConversacionCommandHandler(
         {
             var comprobacion = await PuertaEnvioConversacion.ComprobarAntesDeEnviarAsync(
                 repositorio, conexionRepositorio, alcanceDatos, memorias, conversacion, conexion.Id,
-                ViaEnvioConversacion.Correo, recordatorio, ct);
+                ViaEnvioConversacion.Correo, request.Recordatorio, ct);
             motivo = comprobacion.EsFallido ? comprobacion.Error : null;
             return comprobacion.EsExitoso;
         }
@@ -232,11 +243,36 @@ public class ResponderConversacionCommandHandler(
         if (!await PuedeSalirAsync(cancellationToken))
             return Result.Fallo<(string, string?)>(motivo!);
 
-        // La respuesta con marca son varias llamadas a Graph: la misma puerta otra vez justo antes del envío.
+        // La fila no se escribe hasta aquí: leer a quién se responde puede rechazar el envío, y quedaría una salida que no hubo. Va entre
+        // dos comprobaciones: la primera da el motivo si ya no puede salir, y la segunda es la última antes de la entrega. El cliente no
+        // entrega sin pasar por aquí. Un fallo al guardarla no sale como error del buzón: sube tal cual, sin correo.
+        System.Runtime.ExceptionServices.ExceptionDispatchInfo? falloAlRegistrar = null;
+        async Task<bool> ConstaYPuedeSalirAsync(CancellationToken ct)
+        {
+            if (!await PuedeSalirAsync(ct))
+                return false;
+
+            try
+            {
+                await registroSalida.RegistrarSalidaAsync(
+                    OrigenSalidaComunicacion.Respuesta, conexion.Id, [destino.Direccion], copia: null, request.Adjuntos, ct);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                falloAlRegistrar = System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(ex);
+                return false;
+            }
+
+            return await PuedeSalirAsync(ct);
+        }
+
+        // Responder son varias llamadas a Graph: la misma puerta otra vez justo antes del envío.
         var envioResultado = await graphClient.EnviarRespuestaAsync(
-            accessTokenResultado.Valor, BuzonGraph.De(conexion), ultimoMensajeEntrante.MensajeExternoId!, cuerpoHtml, adjuntos, cancellationToken,
+            accessTokenResultado.Valor, BuzonGraph.De(conexion), ultimoMensajeEntrante.MensajeExternoId!, destino,
+            request.CuerpoHtml, request.Adjuntos, cancellationToken,
             contenidoIaRevisada: contenidoIaRevisada,
-            puertaAntesDeEnviar: PuedeSalirAsync);
+            puertaAntesDeEnviar: ConstaYPuedeSalirAsync);
+        falloAlRegistrar?.Throw();
         if (envioResultado.EsFallido)
             return Result.Fallo<(string, string?)>(motivo ?? envioResultado.Error);
 

@@ -584,6 +584,8 @@
                                  Texto="@_textoRespuesta" TextoChanged="CambiarTextoRespuesta" Enviando="_enviando" OnEnviar="@EnvioDeLoPintado()"
                                  RevisionPendiente="RevisionPendiente" OnRevisionConfirmada="@ConfirmacionDeLoPintado()"
                                  NovedadesCargadas="NovedadesCargadas" OnVolverACargar="VolverACargarNovedadesAsync"
+                                 Destinatario="@DestinatarioAnunciado" DestinoPorConfirmar="@(DestinoEnPantalla is { Confirmado: false })" OtrasDirecciones="@(DestinoEnPantalla?.Otras ?? [])"
+                                 Remitente="@DestinoEnPantalla?.Remitente" OnDestinoElegido="ElegirDestino" OnDestinoConfirmado="@ConfirmacionDelDestinoPintado()"
                                  EnvioBloqueado="@(_panelSugerencia?.BloqueaEnvioPara(_textoRespuesta, SugerenciaEnRedactorVigente) == true)"
                                  Macros="MacrosDelContexto" MacroSeleccionadaId="@_macroSeleccionadaId" OnAplicarMacro="AplicarMacro"
                                  Centros="CentrosDelContexto" CentroFormatosSeleccionado="@_centroFormatosSeleccionado" OnCompartirFormatos="CompartirFormatosCentroAsync"

@@ -134,6 +134,13 @@
     /// es lo que se envía como versión vista. Cada cambio pide una confirmación distinta, para que un clic hecho antes no valga después.
     /// </summary>
     private Guid? _porConfirmarId;
+
+    /// <summary>
+    /// La versión de la conversación en la que se avisó de que el correo pide la respuesta en otra dirección. El recordatorio va a quien lo
+    /// escribió, y con otra versión el aviso ya no cuenta.
+    /// </summary>
+    private Guid? _otraDireccionVistaEn;
+    private bool OtraDireccionVista => _otraDireccionVistaEn is { } version && version == _propuesta?.VersionConversacion;
     private bool _enviando;
     private bool _descartando;
     private string? _mensajeError;
@@ -172,7 +179,7 @@
 
     /// <summary>Con clave: el botón de una confirmación no se reutiliza en la siguiente, y un clic en camino llega con la suya.</summary>
     private RenderFragment AvisoPorConfirmar(Guid confirmacionId) => @<div class="recordatorio-propuesto-aviso recordatorio-propuesto-cambio" role="status">
-        <span>@(string.IsNullOrWhiteSpace(_propuesta?.Destinatario) ? Textos["AvisoCambioSinDestinatario"] : Textos["AvisoCambio", _propuesta.Destinatario])</span>
+        <span>@(string.IsNullOrWhiteSpace(_propuesta?.Destinatario) ? Textos["AvisoCambioSinDestinatario"] : Textos[OtraDireccionVista ? "AvisoOtraDireccion" : "AvisoCambio", _propuesta.Destinatario])</span>
         <Boton @key="confirmacionId" Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Deshabilitado="_ocupado" OnClick="() => Confirmar(confirmacionId)">@Textos["BotonConfirmarDestinatario"]</Boton>
     </div>;
 
@@ -426,13 +433,18 @@
         try
         {
             var resultado = await Mediator.Send(
-                new AprobarRecordatorioConversacionCommand(conversacionId, propuestaId, borrador, _propuesta.VersionConversacion));
+                new AprobarRecordatorioConversacionCommand(conversacionId, propuestaId, borrador, _propuesta.VersionConversacion, OtraDireccionVista));
             // Incierto: pudo salir. La propuesta ya no se puede volver a aprobar, como en el éxito, y no se afirma que no se envió.
             var incierto = resultado.EsFallido && EnvioIncierto.Es(resultado.Error);
             if (resultado.EsFallido && !incierto)
             {
                 if (!await AvisarYRecargarAsync(alRechazar, alDesfasar, conversacionId, propuestaId, borrador, resultado.Error))
                     ToastService.MostrarError(resultado.Error);
+                else if (resultado.Error.Codigo == DireccionesDeRespuesta.PideOtraDireccion.Codigo)
+                {
+                    _otraDireccionVistaEn = _propuesta?.VersionConversacion;
+                    _porConfirmarId = Guid.NewGuid();
+                }
                 else
                     _mensajeError = $"{Textos["ErrorNoEnviado"]} {resultado.Error.Mensaje}";
                 return;

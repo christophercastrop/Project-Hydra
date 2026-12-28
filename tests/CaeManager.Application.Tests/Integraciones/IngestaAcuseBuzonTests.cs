@@ -223,6 +223,10 @@ public class IngestaAcuseBuzonTests
         (await IngerirAsync(Buzon(), mensaje)).Should().BeEmpty(motivo);
 
     [Fact]
+    public async Task Un_Reply_To_que_no_se_puede_leer_no_lleva_acuse() =>
+        (await IngerirAsync(Buzon(), Mensaje(responderA: [DireccionesDeRespuesta.SinLeer]))).Should().BeEmpty();
+
+    [Fact]
     public async Task Un_Reply_To_igual_al_remitente_no_excluye_el_acuse() =>
         (await IngerirAsync(Buzon(), Mensaje(responderA: ["PERSONA@ejemplo.test"]))).Should().ContainSingle();
 

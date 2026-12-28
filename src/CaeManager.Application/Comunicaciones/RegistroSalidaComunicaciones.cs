@@ -33,6 +33,11 @@ public enum OrigenSalidaComunicacion
 /// cada intento autorizado es una fila.
 /// </para>
 /// <para>
+/// La respuesta a un hilo se registra más tarde, en la puerta que el cliente de Graph pasa justo antes de entregar: antes tiene que
+/// leer a dónde pide el correo la respuesta, y si por eso no sale nada no debe quedar una fila hacia quien no recibió nada. Puede,
+/// porque guarda aparte la credencial renovada. Sigue siendo antes de salir y fallo cerrado.
+/// </para>
+/// <para>
 /// El registro falla cerrado también ante cambios pendientes en el contexto del circuito. Por eso
 /// quien tolera un guardado fallido tras enviar los descarta (<see cref="IDescarteCambiosPendientes"/>):
 /// si no, el siguiente envío de esa pantalla no saldría.

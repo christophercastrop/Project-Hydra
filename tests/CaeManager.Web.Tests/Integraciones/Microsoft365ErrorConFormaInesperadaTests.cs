@@ -78,7 +78,7 @@ public class Microsoft365ErrorConFormaInesperadaTests
         var refresco = await Cliente(HttpStatusCode.TooManyRequests, DeEntra, TimeSpan.FromSeconds(120), charset)
             .RefrescarTokensAsync("refresco", CancellationToken.None);
         var respuesta = await Cliente(HttpStatusCode.BadRequest, DeEntra, charset: charset)
-            .EnviarRespuestaAsync("token", Propio, "origen", "cuerpo", null, CancellationToken.None);
+            .EnviarRespuestaAsync("token", Propio, "origen", LecturaDelDestinoGraph.Destino, "cuerpo", null, CancellationToken.None);
         var mensaje = await Cliente(HttpStatusCode.NotFound, """{"error":{"code":"ErrorItemNotFound"}}""", charset: charset)
             .ObtenerMensajeAsync("token", Compartido, "mensaje-1", CancellationToken.None);
 
@@ -93,7 +93,7 @@ public class Microsoft365ErrorConFormaInesperadaTests
     {
         var cliente = Cliente(HttpStatusCode.BadRequest, DeEntra);
 
-        var respuesta = await cliente.EnviarRespuestaAsync("token", Propio, "origen", "cuerpo", null, CancellationToken.None);
+        var respuesta = await cliente.EnviarRespuestaAsync("token", Propio, "origen", LecturaDelDestinoGraph.Destino, "cuerpo", null, CancellationToken.None);
         var renovacion = await cliente.RenovarSuscripcionAsync("token", "suscripcion-1", CancellationToken.None);
         var borrado = await cliente.EliminarSuscripcionAsync("token", "suscripcion-1", CancellationToken.None);
 
@@ -111,6 +111,8 @@ public class Microsoft365ErrorConFormaInesperadaTests
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
+            if (LecturaDelDestinoGraph.Es(request)) return Task.FromResult(LecturaDelDestinoGraph.Respuesta());
+
             var respuesta = new HttpResponseMessage(estado) { Content = new ByteArrayContent(Encoding.UTF8.GetBytes(cuerpo)) };
             respuesta.Content.Headers.TryAddWithoutValidation("Content-Type", $"application/json; charset={charset}").Should().BeTrue();
             if (espera is { } valor)

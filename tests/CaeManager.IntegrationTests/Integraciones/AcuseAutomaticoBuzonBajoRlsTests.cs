@@ -426,7 +426,7 @@ public class AcuseAutomaticoBuzonBajoRlsTests : IAsyncLifetime
             Task.FromResult(Result.Exito(new TokensGraphDto("access", "refresh", DateTime.UtcNow.AddHours(1))));
 
         public Task<Result<string?>> EnviarRespuestaAsync(
-            string accessToken, BuzonGraph buzon, string mensajeExternoIdOrigen, string cuerpoHtml,
+            string accessToken, BuzonGraph buzon, string mensajeExternoIdOrigen, DestinoRespuesta destino, string cuerpoHtml,
             IReadOnlyList<AdjuntoParaEnviarDto>? adjuntos, CancellationToken cancellationToken, bool contenidoIaRevisada = false,
             Func<CancellationToken, Task<bool>>? puertaAntesDeEnviar = null)
         {

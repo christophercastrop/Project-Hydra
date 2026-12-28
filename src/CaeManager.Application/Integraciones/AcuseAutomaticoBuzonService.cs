@@ -165,7 +165,9 @@ public class AcuseAutomaticoBuzonService(
 
         // Por el cliente del contenedor: lo envuelve la guarda de envío C-04, que aquí decide igual que para una respuesta.
         var envio = await graphClient.EnviarRespuestaAsync(
-            token.Valor, BuzonGraph.De(conexion), mensajeExternoId, PlantillaAcuseBuzon.CuerpoHtml, adjuntos: null, cancellationToken);
+            token.Valor, BuzonGraph.De(conexion), mensajeExternoId, new DestinoRespuesta(destinatario), PlantillaAcuseBuzon.CuerpoHtml,
+            adjuntos: null, cancellationToken,
+            puertaAntesDeEnviar: ct => conexionRepositorio.SigueOperativaVerificadaAsync(conexion.Id, DateTime.UtcNow, ct));
 
         if (envio.EsFallido)
         {
