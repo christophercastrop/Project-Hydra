@@ -142,32 +142,39 @@ public class SegundoFactorDeCuentasIdentity(
             // lleva cae_app_soporte (solo SELECT), y solo ese rol puede ejecutarla.
             // Devuelve un código en vez de lanzar para que cada negativa llegue con
             // su mensaje; los valores van parametrizados por EF.
-            string codigo;
-            try
+            // Con recuperación: repetir la función tras un COMMIT ya confirmado desharía lo que otra persona haya cambiado
+            // entre medias. Audita por debajo de EF y no deja testigo, así que una respuesta perdida sale como incierta.
+            var resultado = await new TransaccionDeComando(contexto).EjecutarConcesionAsync(async ct =>
             {
-                codigo = await contexto.Database
-                    .SqlQuery<string>(
-                        $"SELECT app_restablecer_segundo_factor_por_soporte({sesionPrivilegiadaId}, {usuarioId}) AS \"Value\"")
-                    .SingleAsync(cancellationToken);
-            }
-            catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.InsufficientPrivilege)
-            {
-                // Contexto RLS firmado inválido o conexión sin el rol de soporte:
-                // nunca una escritura, y nunca un 500.
-                codigo = "contexto_no_valido";
-            }
+                string codigo;
+                try
+                {
+                    codigo = await contexto.Database
+                        .SqlQuery<string>(
+                            $"SELECT app_restablecer_segundo_factor_por_soporte({sesionPrivilegiadaId}, {usuarioId}) AS \"Value\"")
+                        .SingleAsync(ct);
+                }
+                catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.InsufficientPrivilege)
+                {
+                    // Contexto RLS firmado inválido o conexión sin el rol de soporte:
+                    // nunca una escritura, y nunca un 500.
+                    codigo = "contexto_no_valido";
+                }
+
+                return codigo == "restablecido"
+                    ? Result.Exito()
+                    : Result.Fallo(Error.Crear(
+                        "SegundoFactor.RestablecimientoPorSoporteDenegado",
+                        "La base de datos no autorizó el restablecimiento (" + codigo + "). " +
+                        "Comprueba que la sesión sigue abierta y que la cuenta es el Administrador único de la organización."));
+            }, cancellationToken);
 
             // La función escribió por debajo de EF: lo que el circuito tuviera
             // rastreado de esta cuenta y de sus tokens (la clave TOTP y los
             // códigos que acaba de borrar) ya no es cierto.
             DesengancharCuentaYTokens(usuarioId);
 
-            return codigo == "restablecido"
-                ? Result.Exito()
-                : Result.Fallo(Error.Crear(
-                    "SegundoFactor.RestablecimientoPorSoporteDenegado",
-                    "La base de datos no autorizó el restablecimiento (" + codigo + "). " +
-                    "Comprueba que la sesión sigue abierta y que la cuenta es el Administrador único de la organización."));
+            return resultado;
         }, cancellationToken);
 
     // El nombre que usa UserStoreBase para la clave TOTP (constante privada allí).

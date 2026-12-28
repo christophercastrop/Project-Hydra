@@ -16,7 +16,7 @@ public class ExtractorTrabajadoresLocalServiceTests
 {
     private static readonly byte[] Pdf = [];
 
-    private static ResultadoExtraccionLocal Leer(params PaginaPdf[] paginas) => ParserSobre(paginas).Extraer(Pdf);
+    private static ResultadoExtraccionLocal Leer(params PaginaPdf[] paginas) => ParserSobre(paginas).ExtraerAsync(Pdf).GetAwaiter().GetResult();
 
     private static PaginaPdf TablaCombinada(params (string Documento, string Nombre)[] filas) =>
         Pagina(1,
@@ -417,9 +417,15 @@ public class ExtractorTrabajadoresLocalServiceTests
     }
 
     [Fact]
-    public void Un_pdf_que_no_se_puede_leer_no_cuadra()
+    public async Task Un_pdf_que_no_se_puede_leer_no_cuadra()
     {
-        ParserQueNoLee().Extraer(Pdf).Motivo.Should().Be(MotivoNoCuadra.PdfNoLegible);
+        (await ParserQueNoLee().ExtraerAsync(Pdf)).Motivo.Should().Be(MotivoNoCuadra.PdfNoLegible);
+    }
+
+    [Fact]
+    public async Task Un_pdf_al_que_le_faltan_paginas_dice_que_le_faltan()
+    {
+        (await ParserConElFallo(ErroresLecturaPdf.DePaginasIncompletas()).ExtraerAsync(Pdf)).Motivo.Should().Be(MotivoNoCuadra.PaginasIncompletas);
     }
 
     [Fact]

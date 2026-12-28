@@ -1,4 +1,5 @@
-﻿using CaeManager.Web.Components.Layout;
+﻿using CaeManager.Infrastructure.Plantillas;
+using CaeManager.Web.Components.Layout;
 using AngleSharp.Dom;
 using Bunit;
 using CaeManager.Application.Centros;
@@ -135,9 +136,27 @@ public partial class ConfigurarPlantillaEditorGen2Tests : BunitContext
         public Task EliminarAsync(string identificador, CancellationToken cancellationToken = default) => Task.CompletedTask;
     }
 
-    private sealed class RasterizadorFalso : IRasterizadorPaginasPdfService
+    /// <summary>Mide de verdad, sin el proceso: lo que se prueba aquí es la pantalla.</summary>
+    private sealed class MedidorFalso : IMedidorPaginasPdf
     {
-        public Result<byte[]> RasterizarPagina(byte[] contenidoPdf, int indicePagina, CancellationToken cancellationToken = default) =>
+        /// <summary>Con valor, el PDF guardado no se deja abrir.</summary>
+        public Error? Fallo { get; set; }
+
+        public Exception? Excepcion { get; set; }
+
+        public Task<Result<IReadOnlyList<TamanoPaginaPdf>>> MedirAsync(byte[] contenidoPdf, CancellationToken cancellationToken = default) =>
+            Excepcion is not null
+                ? Task.FromException<Result<IReadOnlyList<TamanoPaginaPdf>>>(Excepcion)
+                : Task.FromResult(Fallo is { } fallo
+                ? Result.Fallo<IReadOnlyList<TamanoPaginaPdf>>(fallo)
+                : Result.Exito(PdfSharpMedidorPaginas.Medir(contenidoPdf)));
+    }
+
+    private readonly MedidorFalso _medidor = new();
+
+    private sealed class RasterizadorFalso : RasterizadorPorPaginas
+    {
+        protected override Result<byte[]> Pagina(int indicePagina, int? anchoPixeles) =>
             Result.Exito(new byte[] { 0x89, 0x50 });
     }
 
@@ -177,6 +196,7 @@ public partial class ConfigurarPlantillaEditorGen2Tests : BunitContext
         Services.AddScoped<IFileStorageService, AlmacenamientoFalso>();
         Services.AddSingleton<IPresupuestoMemoriaDocumentos>(_presupuesto);
         Services.AddScoped<IRasterizadorPaginasPdfService, RasterizadorFalso>();
+        Services.AddSingleton<IMedidorPaginasPdf>(_medidor);
         // Los textos del aviso de cambios sin guardar (P1-E2b) salen de TextosComunes.
         Services.AddLocalization();
     }

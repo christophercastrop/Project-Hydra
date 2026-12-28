@@ -1,4 +1,12 @@
 using System.Buffers.Binary;
+using System.Diagnostics;
+using System.Globalization;
+using System.Runtime.InteropServices;
+using CaeManager.Application.Common;
+using CaeManager.Domain.Common;
+using CaeManager.Infrastructure.DocumentosIa;
+using CaeManager.Infrastructure.Firmas;
+using CaeManager.Infrastructure.Plantillas;
 using Microsoft.Extensions.Logging.Abstractions;
 using PdfSharp.Pdf;
 using static CaeManager.Infrastructure.HerramientasPdf.ProtocoloProcesoHerramientasPdf;
@@ -8,11 +16,12 @@ namespace CaeManager.Infrastructure.HerramientasPdf;
 /// <summary>
 /// El lado del proceso aparte: <c>dotnet CaeManager.Web.dll --proceso-herramientas-pdf</c>. Program.cs entra aquí antes de
 /// construir la aplicación (sin configuración, sin base de datos, sin registro), lee una petición de la entrada estándar,
-/// abre los PDF con <see cref="PdfSharpUnidorPdf"/> (Unir, combinar subidas e inspeccionar antes de firmar en campo) o <see cref="PdfSharpDivisorPdf"/> (Dividir) y escribe la
+/// abre los PDF con <see cref="PdfSharpUnidorPdf"/> (Unir, combinar subidas e inspeccionar antes de firmar en campo),
+/// <see cref="PdfSharpDivisorPdf"/> (Dividir) o los lectores de los análisis (<see cref="LectorPdfEnProcesoAparte"/>) y escribe la
 /// respuesta en la salida estándar (<see cref="ProtocoloProcesoHerramientasPdf"/>). Corre con el entorno vacío y el límite
 /// de memoria que le pone <see cref="EjecutorProcesoHerramientasPdf"/>, que además lo mata si pasa de su tiempo. Es el único
-/// sitio desde el que se llama a esos dos motores. Tras combinar, la miniatura de la subida múltiple y la detección
-/// de campos de esa pantalla y del alta individual aún pueden abrir y descomprimir el PDF en el proceso web.
+/// sitio desde el que se llama a esos motores, también los de las plantillas, los formularios de Centro y la firma en campo, y el que
+/// convierte páginas en imagen.
 /// </summary>
 public static class ProcesoHerramientasPdf
 {
@@ -28,6 +37,9 @@ public static class ProcesoHerramientasPdf
 
     /// <summary>El guardado de la subida falló. La salida puede contener un PDF parcial.</summary>
     public const int CodigoFalloGuardado = 4;
+
+    /// <summary>No se pudo poner el tope de memoria: no se abrió nada. No dice nada del PDF.</summary>
+    public const int CodigoSinTopeDeMemoria = 5;
 
     /// <summary>
     /// En Linux, se ofrece como primera víctima del OOM killer: el límite de .NET acota su montón, no el runtime ni la memoria
@@ -48,6 +60,111 @@ public static class ProcesoHerramientasPdf
         {
             // Mejor esfuerzo: sin esto sigue habiendo límite de montón y de tiempo.
         }
+    }
+
+    /// <summary>
+    /// Pone al propio proceso el tope de memoria total que le pasó <see cref="EjecutorProcesoHerramientasPdf"/>, si le pasó
+    /// alguno. El límite de .NET solo acota su montón, y quien convierte páginas en imagen es una librería nativa: sin esto un
+    /// PDF de menos de 1 MB le hacía reservar casi 2 GB. Al llegar al tope la reserva falla y el proceso muere. Solo en Linux,
+    /// donde corre la aplicación; si no se puede poner, no se abre ningún PDF. Solo lo llama Program.cs.
+    /// </summary>
+    /// <returns>Falso si había un tope que poner y no se pudo.</returns>
+    public static bool AcotarMemoriaTotal()
+    {
+        if (!OperatingSystem.IsLinux()
+            || !ulong.TryParse(Environment.GetEnvironmentVariable(VariableMemoriaTotal), CultureInfo.InvariantCulture, out var bytes))
+            return true;
+
+        var limite = new LimiteDelSistema { Actual = (nuint)bytes, Maximo = (nuint)bytes };
+        return PonerLimite(LimiteDeDatos, ref limite) == 0;
+    }
+
+    /// <summary>En bytes. La pone quien lanza el proceso.</summary>
+    internal const string VariableMemoriaTotal = "TALVEG_PDF_MEMORIA_TOTAL";
+
+    /// <summary>RLIMIT_DATA: la memoria privada que el proceso puede escribir, con la de las librerías nativas. No cuenta el espacio solo reservado.</summary>
+    private const int LimiteDeDatos = 2;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct LimiteDelSistema
+    {
+        public nuint Actual;
+        public nuint Maximo;
+    }
+
+    [DllImport("libc", EntryPoint = "setrlimit", SetLastError = true)]
+    private static extern int PonerLimite(int recurso, ref LimiteDelSistema limite);
+
+    /// <summary>
+    /// Pasado cualquiera de los dos no se empieza otra página en la misma vuelta: el primero acota lo que el proceso web recibe
+    /// de golpe, y el segundo, lo que se retiene el turno. La primera se hace siempre. Vale también para las copias de un formulario.
+    /// </summary>
+    internal const int BytesPorVuelta = 16 * 1024 * 1024;
+
+    /// <summary>El tope de la respuesta, menos lo que ocupan sus códigos y longitudes.</summary>
+    private const int MaximoBytesJuntos = ProtocoloPlantillaPdf.MaximoBytesPaginas - 1024 * 1024;
+
+    private static readonly TimeSpan TiempoPorVuelta = TimeSpan.FromSeconds(5);
+
+    private static IReadOnlyList<Result<byte[]>> Rasterizar(byte[] pdf, IReadOnlyList<int> indices, int? anchoPixeles)
+    {
+        var conversor = new PdfToPngRasterizadorPaginasPdfService(NullLogger<PdfToPngRasterizadorPaginasPdfService>.Instance);
+        return EnUnaVuelta(indices,
+            indice => anchoPixeles is { } ancho ? conversor.RasterizarMiniatura(pdf, indice, ancho) : conversor.RasterizarPagina(pdf, indice),
+            pagina => pagina.EsExitoso ? pagina.Valor.Length : 0);
+    }
+
+    private static IReadOnlyList<ResultadoRellenoPlantilla> Componer(byte[] pdf, ProtocoloPlantillaPdf.Formulario formulario)
+    {
+        var compositor = new CompositorFormularioCentroPdf(new RellenadorPlantillaPdfService());
+        return EnUnaVuelta(formulario.Copias,
+            elementos => compositor.Componer(pdf, formulario.Formato, elementos, formulario.Abiertos,
+                formulario.PaginaTabla, formulario.Repeticiones, CancellationToken.None),
+            copia => copia.Pdf.Length);
+    }
+
+    private static List<TResultado> EnUnaVuelta<T, TResultado>(IReadOnlyList<T> pedidos, Func<T, TResultado> hacer, Func<TResultado, int> bytesDe)
+    {
+        var hechos = new List<TResultado>();
+        var inicio = Stopwatch.GetTimestamp();
+        long bytes = 0;
+        foreach (var pedido in pedidos)
+        {
+            if (hechos.Count > 0 && (bytes >= BytesPorVuelta || Stopwatch.GetElapsedTime(inicio) >= TiempoPorVuelta))
+                break;
+
+            var hecho = hacer(pedido);
+            // Juntas no cabrían en la respuesta: esta se vuelve a pedir y sale en la vuelta siguiente, sola.
+            if (hechos.Count > 0 && bytes + bytesDe(hecho) > MaximoBytesJuntos)
+                break;
+
+            hechos.Add(hecho);
+            bytes += bytesDe(hecho);
+        }
+
+        return hechos;
+    }
+
+    /// <summary>
+    /// El fallo de un motor de plantillas es del PDF: ni su texto ni el de PDFsharp salen de aquí, porque pueden llevar contenido
+    /// del archivo.
+    /// </summary>
+    private static Result<T> AbriendoPlantilla<T>(Func<T> abrir)
+    {
+        try
+        {
+            return Result.Exito(abrir());
+        }
+        catch (CamposAcroFormFaltantesException)
+        {
+            return Fallo(ErroresPlantillaPdf.CamposInexistentes);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            return Fallo(ErroresPlantillaPdf.ArchivoNoValido);
+        }
+
+        static Result<T> Fallo(string codigo) => Result.Fallo<T>(Error.Crear(codigo, ProtocoloPlantillaPdf.MensajeDePlantilla(codigo)));
     }
 
     public static int Ejecutar(Stream entrada, Stream salida)
@@ -80,6 +197,61 @@ public static class ProcesoHerramientasPdf
 
                 case OperacionInspeccionarParaFirmar:
                     EscribirInspeccion(salida, Unidor().InspeccionarParaFirmar(peticion.Pdfs[0]));
+                    break;
+
+                case OperacionLeerTexto:
+                    ProtocoloLecturaPdf.EscribirTexto(salida,
+                        new PdfSharpExtractorTextoDigitalService(NullLogger<PdfSharpExtractorTextoDigitalService>.Instance).ExtraerTextoPorPagina(peticion.Pdfs[0]));
+                    break;
+
+                case OperacionClasificar:
+                    ProtocoloLecturaPdf.EscribirClasificacion(salida,
+                        new PdfSharpClasificadorDocumentoService(NullLogger<PdfSharpClasificadorDocumentoService>.Instance).ClasificarPdf(peticion.Pdfs[0]));
+                    break;
+
+                case OperacionLocalizarFirmas:
+                    ProtocoloLecturaPdf.EscribirFirmas(salida,
+                        new PdfSharpLocalizadorFirmas(NullLogger<PdfSharpLocalizadorFirmas>.Instance).Localizar(peticion.Pdfs[0]));
+                    break;
+
+                case OperacionLeerPalabras:
+                    // El tope de tamaño de cada herramienta ya lo comprobó el proceso web.
+                    ProtocoloLecturaPdf.EscribirPalabras(salida,
+                        new PdfPigExtractorPalabrasPdf(NullLogger<PdfPigExtractorPalabrasPdf>.Instance).ExtraerPalabras(peticion.Pdfs[0], MaximoBytesPdfLectura));
+                    break;
+
+                case OperacionMedirPaginas:
+                    ProtocoloPlantillaPdf.EscribirMedidas(salida, AbriendoPlantilla(() => PdfSharpMedidorPaginas.Medir(peticion.Pdfs[0])));
+                    break;
+
+                case OperacionLeerCampos:
+                    ProtocoloPlantillaPdf.EscribirCampos(salida, AbriendoPlantilla(() => new ExtractorCamposAcroFormService().Extraer(peticion.Pdfs[0])));
+                    break;
+
+                case OperacionRellenar:
+                    if (ProtocoloPlantillaPdf.LeerParametrosRelleno(peticion.Pdfs[1]) is not { } relleno)
+                        return CodigoPeticionInvalida;
+                    ProtocoloPlantillaPdf.EscribirRelleno(salida, AbriendoPlantilla(() =>
+                        new RellenadorPlantillaPdfService().Rellenar(peticion.Pdfs[0], relleno.Formato, relleno.Elementos)));
+                    break;
+
+                case OperacionComponerFormulario:
+                    if (ProtocoloPlantillaPdf.LeerParametrosFormulario(peticion.Pdfs[1]) is not { } formulario)
+                        return CodigoPeticionInvalida;
+                    ProtocoloPlantillaPdf.EscribirFormularios(salida, AbriendoPlantilla(() => Componer(peticion.Pdfs[0], formulario)));
+                    break;
+
+                case OperacionEstamparFirma:
+                    if (ProtocoloPlantillaPdf.LeerParametrosFirma(peticion.Pdfs[1]) is not { } firma)
+                        return CodigoPeticionInvalida;
+                    ProtocoloPlantillaPdf.EscribirFirmado(salida, AbriendoPlantilla(() => new EstampadoFirmaEnCampoPdfService().Estampar(
+                        peticion.Pdfs[0], firma.FirmaPng, firma.SelloPng, firma.FirmanteNombre, firma.FirmanteRol, firma.FirmadoEnUtc, firma.Ubicacion)));
+                    break;
+
+                case OperacionRasterizar:
+                    if (ProtocoloPlantillaPdf.LeerParametrosRasterizado(peticion.Pdfs[1]) is not { } rasterizado)
+                        return CodigoPeticionInvalida;
+                    ProtocoloPlantillaPdf.EscribirPaginas(salida, Rasterizar(peticion.Pdfs[0], rasterizado.Indices, rasterizado.AnchoPixeles));
                     break;
 
                 default:

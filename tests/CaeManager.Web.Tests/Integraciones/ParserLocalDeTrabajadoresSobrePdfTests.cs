@@ -1,7 +1,10 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Trabajadores.Extraccion;
+using CaeManager.Application.DocumentosIa;
 using CaeManager.Domain.Common;
+using CaeManager.Domain.DocumentosIa;
 using CaeManager.Infrastructure.DocumentosIa;
+using CaeManager.Web.Tests.HerramientasPdf;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using UglyToad.PdfPig.Core;
@@ -25,7 +28,7 @@ public sealed class ParserLocalDeTrabajadoresSobrePdfTests
     private const double X_Alta = 470;
 
     private static readonly IExtractorTrabajadoresLocal Parser =
-        new ExtractorTrabajadoresLocalService(new PdfPigExtractorPalabrasPdf(NullLogger<PdfPigExtractorPalabrasPdf>.Instance));
+        new ExtractorTrabajadoresLocalService(new ExtractorPalabrasPdfDePrueba());
 
     private static string Dni(int numero)
     {
@@ -62,14 +65,14 @@ public sealed class ParserLocalDeTrabajadoresSobrePdfTests
     }
 
     [Fact]
-    public void Una_tabla_limpia_de_tres_trabajadores_se_lee_en_local()
+    public async Task Una_tabla_limpia_de_tres_trabajadores_se_lee_en_local()
     {
         var pdf = Ita(
             (Dni(12345678), "GARCIA LOPEZ, JUAN"),
             (Dni(87654321), "PEREZ RUIZ, MARIA DEL CARMEN"),
             (Dni(11111111), "SANZ MORA, PEDRO"));
 
-        var resultado = Parser.Extraer(pdf);
+        var resultado = await Parser.ExtraerAsync(pdf);
 
         resultado.Cuadra.Should().BeTrue();
         resultado.Trabajadores.Should().Equal(
@@ -79,7 +82,7 @@ public sealed class ParserLocalDeTrabajadoresSobrePdfTests
     }
 
     [Fact]
-    public void Un_nie_y_un_dni_repetido_se_leen_y_se_deduplican()
+    public async Task Un_nie_y_un_dni_repetido_se_leen_y_se_deduplican()
     {
         var nie = "X1234567" + ValidadorIdentificacion.LetraControlEsperada("X1234567")!.Value;
         var pdf = Ita(
@@ -87,40 +90,40 @@ public sealed class ParserLocalDeTrabajadoresSobrePdfTests
             (Dni(12345678), "GARCIA LOPEZ, JUAN"),
             (Dni(12345678), "GARCIA LOPEZ, JUAN"));
 
-        var resultado = Parser.Extraer(pdf);
+        var resultado = await Parser.ExtraerAsync(pdf);
 
         resultado.Cuadra.Should().BeTrue();
         resultado.Trabajadores.Select(t => t.Dni).Should().Equal(nie, Dni(12345678));
     }
 
     [Fact]
-    public void Un_dni_con_la_letra_erronea_no_cuadra()
+    public async Task Un_dni_con_la_letra_erronea_no_cuadra()
     {
         var pdf = Ita(
             (Dni(12345678), "GARCIA LOPEZ, JUAN"),
             (ConLetraErronea(Dni(87654321)), "PEREZ RUIZ, MARIA"));
 
-        var resultado = Parser.Extraer(pdf);
+        var resultado = await Parser.ExtraerAsync(pdf);
 
         resultado.Cuadra.Should().BeFalse();
         resultado.Motivo.Should().Be(MotivoNoCuadra.IdentificadorInvalido);
     }
 
     [Fact]
-    public void Un_pdf_sin_texto_no_cuadra()
+    public async Task Un_pdf_sin_texto_no_cuadra()
     {
         var constructor = new PdfDocumentBuilder();
         constructor.AddPage(595, 842);
 
-        Parser.Extraer(constructor.Build()).Motivo.Should().Be(MotivoNoCuadra.SinTexto);
+        (await Parser.ExtraerAsync(constructor.Build())).Motivo.Should().Be(MotivoNoCuadra.SinTexto);
     }
 
     [Theory]
     [InlineData("")]
     [InlineData("%PDF-1.4 esto no es un pdf completo")]
-    public void Un_archivo_que_no_es_un_pdf_legible_no_cuadra(string contenido)
+    public async Task Un_archivo_que_no_es_un_pdf_legible_no_cuadra(string contenido)
     {
-        Parser.Extraer(System.Text.Encoding.UTF8.GetBytes(contenido)).Motivo.Should().Be(MotivoNoCuadra.PdfNoLegible);
+        (await Parser.ExtraerAsync(System.Text.Encoding.UTF8.GetBytes(contenido))).Motivo.Should().Be(MotivoNoCuadra.PdfNoLegible);
     }
 
     [Fact]
@@ -128,7 +131,7 @@ public sealed class ParserLocalDeTrabajadoresSobrePdfTests
     {
         var ia = new IaQueCuenta();
         var servicio = new ExtraccionTrabajadoresConParserLocalService(
-            Parser, ia, NullLogger<ExtraccionTrabajadoresConParserLocalService>.Instance);
+            Parser, ia, new ReservaQueSiempreCabe(), NullLogger<ExtraccionTrabajadoresConParserLocalService>.Instance);
 
         var cuadra = await servicio.ExtraerAsync(Ita((Dni(12345678), "GARCIA LOPEZ, JUAN")));
         cuadra.EsExitoso.Should().BeTrue();
@@ -139,14 +142,27 @@ public sealed class ParserLocalDeTrabajadoresSobrePdfTests
         ia.Llamadas.Should().Be(1);
     }
 
-    private sealed class IaQueCuenta : IExtraccionTrabajadoresIaService
+    private sealed class IaQueCuenta : ILecturaDeTrabajadoresDePago
     {
         public int Llamadas { get; private set; }
 
-        public Task<Result<IReadOnlyList<TrabajadorExtraidoDto>>> ExtraerAsync(byte[] contenidoPdf, CancellationToken cancellationToken = default)
+        public Task<LecturaDeTrabajadoresDePago> LeerAsync(byte[] contenidoPdf, CancellationToken cancellationToken = default)
         {
             Llamadas++;
-            return Task.FromResult(Result.Exito<IReadOnlyList<TrabajadorExtraidoDto>>([]));
+            return Task.FromResult(new LecturaDeTrabajadoresDePago(Result.Exito<IReadOnlyList<TrabajadorExtraidoDto>>([]), "anthropic"));
         }
+    }
+
+    private sealed class ReservaQueSiempreCabe : IReservaLecturasIa
+    {
+        public Task<Result<Guid>> ReservarAsync(string hashSha256, string tipoEsperado, Guid? documentoId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result.Exito(Guid.NewGuid()));
+
+        public Task<Result> ComprobarCupoAsync(string hashSha256, Guid? documentoId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result.Exito());
+
+        public Task CompletarAsync(Guid auditoriaId, DesenlaceLecturaIa desenlace, CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task<Error?> LimiteDelDocumentoAsync(Guid documentoId, CancellationToken cancellationToken = default) => Task.FromResult<Error?>(null);
     }
 }

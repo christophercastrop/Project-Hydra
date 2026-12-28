@@ -28,6 +28,9 @@ namespace CaeManager.Application.DocumentosIa;
 /// en todos los casos (éxito, fallo o caché), nunca usada para decidir
 /// enrutado — solo para poder ver qué se procesó, con qué proveedor,
 /// cuánto tardó, cuánto costó y con qué confianza (§ 4.2).
+///
+/// Antes de la primera llamada de pago reserva la lectura (<see cref="IReservaLecturasIa"/>):
+/// si el Documento o el Tenant han agotado las suyas, no se llama a nadie.
 /// </summary>
 public class DocumentAIRouterService(
     IClasificadorDocumentoService clasificador,
@@ -37,6 +40,7 @@ public class DocumentAIRouterService(
     IDocumentAIProviderFactory proveedores,
     IExtraccionIaCacheRepository cacheRepositorio,
     IAuditoriaExtraccionIaRepository auditoriaRepositorio,
+    IReservaLecturasIa reservas,
     IUnitOfWork unitOfWork,
     ILogger<DocumentAIRouterService> logger) : IDocumentAIRouterService
 {
@@ -109,18 +113,43 @@ public class DocumentAIRouterService(
     /// llevan OCR, cuánto costaron y si todavía se puede leer más sin pasar del
     /// tope. Se crea por llamada a <see cref="ProcesarAsync"/>; no se comparte.
     /// </summary>
-    private sealed class LecturaEscaneadaPorPaginas(byte[] contenido, IDocumentAIProvider proveedorOcr, int totalPaginas)
+    private sealed class LecturaEscaneadaPorPaginas(byte[] contenido, IDocumentAIProvider proveedorOcr, int totalPaginas, UsoOcr uso)
     {
+        public UsoOcr Uso { get; } = uso;
         public byte[] Contenido { get; } = contenido;
         public IDocumentAIProvider ProveedorOcr { get; } = proveedorOcr;
         public int TotalPaginas { get; } = totalPaginas;
         public SortedDictionary<int, string> TextosPorPagina { get; } = new();
-        public decimal? CosteOcr { get; set; }
+        public decimal? CosteOcr => Uso.Coste;
         public bool Ampliada { get; set; }
 
         public bool PuedeAmpliar => !Ampliada
             && TextosPorPagina.Count < TotalPaginas
             && TextosPorPagina.Count < MaximoPaginasEscaneadasPorDocumento;
+    }
+
+    /// <summary>
+    /// Lo que se ha pedido al proveedor de OCR en una llamada a <see cref="ProcesarAsync"/>. Un fallo a medias no devuelve
+    /// texto, pero lo que se pagó hasta ahí tiene que quedar en la auditoría.
+    /// </summary>
+    private sealed class UsoOcr
+    {
+        public string? ProveedorCodigo { get; private set; }
+        public decimal? Coste { get; private set; }
+
+        /// <summary>Se llamó al proveedor y no consta que ninguna de las llamadas saliera gratis.</summary>
+        public bool PudoCobrarse { get; private set; }
+
+        public async Task<Result<TextoExtraccionDto>> LeerAsync(
+            IDocumentAIProvider proveedor, byte[] contenido, string nombreArchivo, CancellationToken cancellationToken)
+        {
+            ProveedorCodigo = proveedor.Codigo;
+            var texto = await proveedor.ExtraerTextoAsync(contenido, nombreArchivo, cancellationToken);
+            PudoCobrarse |= texto.EsExitoso || !FallosIaSinCobro.Es(texto.Error);
+            if (texto.EsExitoso && texto.Valor.CosteEstimado is { } coste)
+                Coste = (Coste ?? 0m) + coste;
+            return texto;
+        }
     }
 
     public async Task<Result<ExtraccionEstructuradaDto>> ProcesarAsync(
@@ -146,30 +175,61 @@ public class DocumentAIRouterService(
                     ? await cacheRepositorio.VincularDocumentoAsync(cacheado.Id, docIdCache, cancellationToken)
                     : null;
 
-                await RegistrarAuditoriaAsync(
-                    hash, tipoEsperado, "cache", cronometro.ElapsedMilliseconds,
+                var auditoriaCache = await RegistrarAuditoriaAsync(
+                    hash, tipoEsperado, AuditoriaExtraccionIa.ProveedorCache, cronometro.ElapsedMilliseconds,
                     costeEstimadoOcr: null, costeEstimado: 0m,
                     numeroPaginas: 0, resultadoCache.ConfianzaGeneral, "Resultado servido desde caché documental.", documentoId, cancellationToken,
                     vinculoPendiente: vinculoPendiente);
-                return Result.Exito(resultadoCache);
+                return Result.Exito(resultadoCache with { AuditoriaId = auditoriaCache });
             }
         }
+
+        // Clasificar y sacar el texto que ya trae el PDF ocupan el turno de lectura. Sin cupo no se llega a hacerlo: el análisis
+        // se aplaza, y repetiría esa lectura en cada vuelta para no usarla.
+        var cupo = await reservas.ComprobarCupoAsync(hash, documentoId, cancellationToken);
+        if (cupo.EsFallido)
+            return Result.Fallo<ExtraccionEstructuradaDto>(cupo.Error);
 
         var clasificacion = await clasificador.ClasificarAsync(contenido, nombreArchivo, cancellationToken);
         if (clasificacion.EsFallido)
         {
             await RegistrarAuditoriaAsync(
-                hash, tipoEsperado, "ninguno", cronometro.ElapsedMilliseconds,
+                hash, tipoEsperado, AuditoriaExtraccionIa.ProveedorNinguno, cronometro.ElapsedMilliseconds,
                 costeEstimadoOcr: null, costeEstimado: null, 0, 0, clasificacion.Error.Mensaje, documentoId, cancellationToken);
             return Result.Fallo<ExtraccionEstructuradaDto>(clasificacion.Error);
         }
 
-        var texto = await ObtenerTextoAsync(clasificacion.Valor, contenido, nombreArchivo, cancellationToken);
+        // El texto que ya trae el PDF se lee antes de reservar: es local y gratis, y si ahora no hay turno para leerlo, la
+        // reserva se quedaría abierta contando como una lectura de pago.
+        Result<IReadOnlyList<string>>? textoDigital = null;
+        if (clasificacion.Valor.Tipo is TipoContenidoDocumento.Digital or TipoContenidoDocumento.Mixto)
+        {
+            textoDigital = await extractorTextoDigital.ExtraerTextoPorPaginaAsync(contenido, cancellationToken);
+            // Son dos lecturas del mismo archivo: si no ven las mismas páginas, a una le falta algo.
+            if (textoDigital.EsExitoso && textoDigital.Valor.Count != clasificacion.Valor.TotalPaginas)
+                textoDigital = Result.Fallo<IReadOnlyList<string>>(ErroresLecturaPdf.DePaginasIncompletas());
+        }
+
+        // Lo que no es digital pasa por OCR, que ya es de pago. Un digital solo paga al estructurar, y su reserva espera hasta ahí.
+        Guid? reserva = null;
+        if (clasificacion.Valor.Tipo != TipoContenidoDocumento.Digital && textoDigital is not { EsFallido: true })
+        {
+            var reservada = await reservas.ReservarAsync(hash, tipoEsperado, documentoId, cancellationToken);
+            if (reservada.EsFallido)
+                return Result.Fallo<ExtraccionEstructuradaDto>(reservada.Error);
+            reserva = reservada.Valor;
+        }
+
+        var usoOcr = new UsoOcr();
+        var texto = textoDigital is { EsFallido: true } ilegible
+            ? Result.Fallo<TextoExtraidoDto>(ilegible.Error)
+            : await ObtenerTextoAsync(clasificacion.Valor, textoDigital?.Valor ?? [], contenido, nombreArchivo, usoOcr, cancellationToken);
         if (texto.EsFallido)
         {
             await RegistrarAuditoriaAsync(
-                hash, tipoEsperado, "ninguno", cronometro.ElapsedMilliseconds,
-                costeEstimadoOcr: null, costeEstimado: null, clasificacion.Valor.TotalPaginas, 0, texto.Error.Mensaje, documentoId, cancellationToken);
+                hash, tipoEsperado, AuditoriaExtraccionIa.ProveedorNinguno, cronometro.ElapsedMilliseconds,
+                usoOcr.Coste, costeEstimado: usoOcr is { ProveedorCodigo: not null, PudoCobrarse: false } ? 0m : null, clasificacion.Valor.TotalPaginas, 0, texto.Error.Mensaje, documentoId, cancellationToken,
+                proveedoresInvocados: usoOcr.ProveedorCodigo, reserva: reserva);
             return Result.Fallo<ExtraccionEstructuradaDto>(texto.Error);
         }
 
@@ -181,9 +241,9 @@ public class DocumentAIRouterService(
             if (texto.EsFallido)
             {
                 await RegistrarAuditoriaAsync(
-                    hash, tipoEsperado, "ninguno", cronometro.ElapsedMilliseconds,
+                    hash, tipoEsperado, AuditoriaExtraccionIa.ProveedorNinguno, cronometro.ElapsedMilliseconds,
                     enBlanco.CosteOcr, costeEstimado: null, clasificacion.Valor.TotalPaginas, 0, texto.Error.Mensaje, documentoId, cancellationToken,
-                    proveedoresInvocados: CombinarProveedoresInvocados(enBlanco.ProveedorOcr.Codigo));
+                    proveedoresInvocados: CombinarProveedoresInvocados(enBlanco.ProveedorOcr.Codigo), reserva: reserva);
                 return Result.Fallo<ExtraccionEstructuradaDto>(texto.Error);
             }
         }
@@ -193,9 +253,9 @@ public class DocumentAIRouterService(
         {
             const string mensaje = "No hemos encontrado texto en este documento.";
             await RegistrarAuditoriaAsync(
-                hash, tipoEsperado, "ninguno", cronometro.ElapsedMilliseconds,
+                hash, tipoEsperado, AuditoriaExtraccionIa.ProveedorNinguno, cronometro.ElapsedMilliseconds,
                 texto.Valor.CosteEstimadoOcr, costeEstimado: null, texto.Valor.PaginasLeidas ?? clasificacion.Valor.TotalPaginas, 0, mensaje, documentoId, cancellationToken,
-                proveedoresInvocados: CombinarProveedoresInvocados(texto.Valor.ProveedorOcrCodigo));
+                proveedoresInvocados: CombinarProveedoresInvocados(texto.Valor.ProveedorOcrCodigo), reserva: reserva);
             return Result.Fallo<ExtraccionEstructuradaDto>(Error.Crear(CodigoDocumentoSinTexto, mensaje));
         }
 
@@ -204,10 +264,18 @@ public class DocumentAIRouterService(
         {
             const string mensaje = "No hay ningún proveedor de IA disponible para procesar este documento.";
             await RegistrarAuditoriaAsync(
-                hash, tipoEsperado, "ninguno", cronometro.ElapsedMilliseconds,
+                hash, tipoEsperado, AuditoriaExtraccionIa.ProveedorNinguno, cronometro.ElapsedMilliseconds,
                 texto.Valor.CosteEstimadoOcr, costeEstimado: null, texto.Valor.PaginasLeidas ?? clasificacion.Valor.TotalPaginas, 0, mensaje, documentoId, cancellationToken,
-                proveedoresInvocados: CombinarProveedoresInvocados(texto.Valor.ProveedorOcrCodigo));
+                proveedoresInvocados: CombinarProveedoresInvocados(texto.Valor.ProveedorOcrCodigo), reserva: reserva);
             return Result.Fallo<ExtraccionEstructuradaDto>(Error.Crear("DocumentAIRouter.SinProveedor", mensaje));
+        }
+
+        if (reserva is null)
+        {
+            var reservada = await reservas.ReservarAsync(hash, tipoEsperado, documentoId, cancellationToken);
+            if (reservada.EsFallido)
+                return Result.Fallo<ExtraccionEstructuradaDto>(reservada.Error);
+            reserva = reservada.Valor;
         }
 
         var textoFinal = texto.Valor;
@@ -225,7 +293,17 @@ public class DocumentAIRouterService(
             && EvidenciaMinimaLectura.Faltan(resultado.Valor))
         {
             var textoInicial = textoFinal;
-            var ampliado = await AmpliarLecturaEscaneadaAsync(lectura, cancellationToken);
+            Result<TextoExtraidoDto> ampliado;
+            try
+            {
+                ampliado = await AmpliarLecturaEscaneadaAsync(lectura, cancellationToken);
+            }
+            catch (ProcesoPdfInterrumpidoException)
+            {
+                // La primera lectura vale y está pagada: se conserva, igual que si fallara el OCR del resto.
+                ampliado = Result.Fallo<TextoExtraidoDto>(
+                    Error.Crear("DocumentAIRouter.SinTurno", "No hubo turno para leer el resto de las páginas."));
+            }
 
             if (ampliado.EsExitoso)
             {
@@ -280,10 +358,11 @@ public class DocumentAIRouterService(
         if (resultado.EsFallido)
         {
             await RegistrarAuditoriaAsync(
-                hash, tipoEsperado, "ninguno", cronometro.ElapsedMilliseconds,
-                textoFinal.CosteEstimadoOcr, estructuracion.CosteAcumulado, paginasLeidas, 0,
+                hash, tipoEsperado, AuditoriaExtraccionIa.ProveedorNinguno, cronometro.ElapsedMilliseconds,
+                textoFinal.CosteEstimadoOcr,
+                estructuracion.CosteAcumulado ?? (estructuracion.PudoCobrarse || usoOcr.PudoCobrarse ? null : 0m), paginasLeidas, 0,
                 CombinarIncidencias(resultado.Error.Mensaje, estructuracion.NotaIntentos), documentoId, cancellationToken,
-                proveedoresInvocados: CombinarProveedoresInvocados(textoFinal.ProveedorOcrCodigo, estructuracion.ProveedoresInvocados));
+                proveedoresInvocados: CombinarProveedoresInvocados(textoFinal.ProveedorOcrCodigo, estructuracion.ProveedoresInvocados), reserva: reserva);
             return resultado;
         }
 
@@ -320,15 +399,15 @@ public class DocumentAIRouterService(
             : await GuardarEnCacheAsync(hash, tipoEsperado, resultado.Valor, documentoId, cancellationToken);
         var incidencias = CombinarIncidencias(
             textoFinal.NotaLocalizacion, notaSinTexto, notasDelModelo, estructuracion.NotaIntentos);
-        await RegistrarAuditoriaAsync(
+        var auditoriaId = await RegistrarAuditoriaAsync(
             hash, tipoEsperado, estructuracion.ProveedorCodigo, cronometro.ElapsedMilliseconds,
             textoFinal.CosteEstimadoOcr, estructuracion.CosteAcumulado,
             paginasLeidas, resultado.Valor.ConfianzaGeneral, incidencias, documentoId, cancellationToken,
             entradaCachePendiente, estructuracion.ModeloExacto, estructuracion.RequestId,
             CombinarProveedoresInvocados(textoFinal.ProveedorOcrCodigo, estructuracion.ProveedoresInvocados),
-            vinculoCreado);
+            vinculoCreado, reserva);
 
-        return resultado;
+        return Result.Exito(resultado.Valor with { AuditoriaId = auditoriaId });
     }
 
     /// <summary>
@@ -360,6 +439,7 @@ public class DocumentAIRouterService(
         return baseResultado with
         {
             CosteAcumulado = coste,
+            PudoCobrarse = primera.PudoCobrarse || segunda.PudoCobrarse,
             NotaIntentos = CombinarIncidencias(primera.NotaIntentos, segunda.NotaIntentos),
             ProveedoresInvocados = CombinarProveedoresInvocados(primera.ProveedoresInvocados, segunda.ProveedoresInvocados),
         };
@@ -401,7 +481,7 @@ public class DocumentAIRouterService(
     /// </summary>
     private sealed record ResultadoEstructuracion(
         Result<ExtraccionEstructuradaDto> Resultado, string ProveedorCodigo, decimal? CosteAcumulado, string? NotaIntentos,
-        string? ModeloExacto, string? RequestId, string? ProveedoresInvocados);
+        string? ModeloExacto, string? RequestId, string? ProveedoresInvocados, bool PudoCobrarse);
 
     /// <summary>
     /// Recorre los candidatos en el orden declarado por
@@ -445,17 +525,19 @@ public class DocumentAIRouterService(
         IReadOnlyList<IDocumentAIProvider> candidatos, string texto, string tipoEsperado, CancellationToken cancellationToken)
     {
         decimal? costeAcumulado = null;
+        var pudoCobrarse = false;
         var intentos = new List<string>(candidatos.Count);
         var codigosIntentados = new List<string>(candidatos.Count);
 
         Result<ExtraccionEstructuradaDto>? mejor = null;
-        var proveedorMejor = "ninguno";
+        var proveedorMejor = AuditoriaExtraccionIa.ProveedorNinguno;
         Result<ExtraccionEstructuradaDto>? ultimoFallo = null;
 
         foreach (var candidato in candidatos)
         {
             codigosIntentados.Add(candidato.Codigo);
             var actual = await candidato.ExtraerEstructuradoAsync(texto, tipoEsperado, cancellationToken);
+            pudoCobrarse |= actual.EsExitoso || !FallosIaSinCobro.Es(actual.Error);
 
             if (actual.EsFallido)
             {
@@ -502,13 +584,14 @@ public class DocumentAIRouterService(
         if (mejor is { } ganador)
         {
             return new ResultadoEstructuracion(
-                ganador, proveedorMejor, costeAcumulado, nota, ganador.Valor.ModeloExacto, ganador.Valor.RequestId, proveedoresInvocados);
+                ganador, proveedorMejor, costeAcumulado, nota, ganador.Valor.ModeloExacto, ganador.Valor.RequestId, proveedoresInvocados,
+                pudoCobrarse);
         }
 
         var error = ultimoFallo ?? Result.Fallo<ExtraccionEstructuradaDto>(Error.Crear(
             "DocumentAIRouter.SinProveedor", "No hay ningún proveedor de IA disponible para procesar este documento."));
 
-        return new ResultadoEstructuracion(error, "ninguno", costeAcumulado, nota, null, null, proveedoresInvocados);
+        return new ResultadoEstructuracion(error, AuditoriaExtraccionIa.ProveedorNinguno, costeAcumulado, nota, null, null, proveedoresInvocados, pudoCobrarse);
     }
 
     private static bool SinTexto(TextoExtraidoDto texto) =>
@@ -523,19 +606,14 @@ public class DocumentAIRouterService(
         : $"Páginas en las que no se encontró texto, en blanco o ilegibles: {string.Join(", ", paginas)}.";
 
     private async Task<Result<TextoExtraidoDto>> ObtenerTextoAsync(
-        ClasificacionDocumentoDto clasificacion, byte[] contenido, string nombreArchivo, CancellationToken cancellationToken)
+        ClasificacionDocumentoDto clasificacion, IReadOnlyList<string> textoDigital, byte[] contenido, string nombreArchivo, UsoOcr uso,
+        CancellationToken cancellationToken)
     {
         if (clasificacion.Tipo == TipoContenidoDocumento.Digital)
-        {
-            var paginas = extractorTextoDigital.ExtraerTextoPorPagina(contenido);
-            if (paginas.EsFallido)
-                return Result.Fallo<TextoExtraidoDto>(paginas.Error);
-
-            return Result.Exito(ConstruirTextoDigital(paginas.Valor));
-        }
+            return Result.Exito(ConstruirTextoDigital(textoDigital));
 
         if (clasificacion.Tipo == TipoContenidoDocumento.Mixto)
-            return await ObtenerTextoMixtoAsync(clasificacion, contenido, cancellationToken);
+            return await ObtenerTextoMixtoAsync(clasificacion, textoDigital, contenido, uso, cancellationToken);
 
         // Escaneado / Imagen: el archivo completo va al proveedor de OCR, salvo
         // un PDF escaneado largo, que se lee por páginas (ver más abajo).
@@ -549,9 +627,9 @@ public class DocumentAIRouterService(
         var proveedorOcr = proveedoresOcr[0];
 
         if (clasificacion.Tipo == TipoContenidoDocumento.Escaneado && clasificacion.TotalPaginas > PaginasDeLecturaCompleta)
-            return await ObtenerTextoEscaneadoLargoAsync(clasificacion, contenido, proveedorOcr, cancellationToken);
+            return await ObtenerTextoEscaneadoLargoAsync(clasificacion, contenido, proveedorOcr, uso, cancellationToken);
 
-        var textoOcr = await proveedorOcr.ExtraerTextoAsync(contenido, nombreArchivo, cancellationToken);
+        var textoOcr = await uso.LeerAsync(proveedorOcr, contenido, nombreArchivo, cancellationToken);
         if (textoOcr.EsFallido)
             return Result.Fallo<TextoExtraidoDto>(textoOcr.Error);
 
@@ -569,10 +647,10 @@ public class DocumentAIRouterService(
     /// dice cuántas páginas se leyeron de cuántas.
     /// </summary>
     private async Task<Result<TextoExtraidoDto>> ObtenerTextoEscaneadoLargoAsync(
-        ClasificacionDocumentoDto clasificacion, byte[] contenido, IDocumentAIProvider proveedorOcr, CancellationToken cancellationToken)
+        ClasificacionDocumentoDto clasificacion, byte[] contenido, IDocumentAIProvider proveedorOcr, UsoOcr uso, CancellationToken cancellationToken)
     {
         var total = clasificacion.TotalPaginas;
-        var lectura = new LecturaEscaneadaPorPaginas(contenido, proveedorOcr, total);
+        var lectura = new LecturaEscaneadaPorPaginas(contenido, proveedorOcr, total, uso);
 
         var iniciales = Enumerable.Range(0, PaginasInicialesEscaneado).Append(total - 1).Distinct().ToList();
         var leidas = new SortedDictionary<int, string>();
@@ -616,29 +694,70 @@ public class DocumentAIRouterService(
     }
 
     /// <summary>
-    /// Rasteriza y envía a OCR una página cada vez (misma razón que en el Caso
-    /// Mixto: el pico de memoria no debe crecer con el número de páginas). El
+    /// Rasteriza por vueltas (<see cref="PorCadaPaginaEnImagenAsync"/>) y envía a OCR una página cada vez. El
     /// coste de cada página leída se suma a <see cref="LecturaEscaneadaPorPaginas.CosteOcr"/>
     /// en el momento, de modo que un fallo a medias no lo pierde.
     /// </summary>
     private async Task<Result> LeerPaginasAsync(
         LecturaEscaneadaPorPaginas lectura, IReadOnlyList<int> indices, SortedDictionary<int, string> destino, CancellationToken cancellationToken)
     {
-        foreach (var indicePagina in indices)
+        return await PorCadaPaginaEnImagenAsync(lectura.Contenido, indices, lectura.Uso, async (indicePagina, imagen) =>
         {
-            cancellationToken.ThrowIfCancellationRequested();
-
-            var imagen = rasterizador.RasterizarPagina(lectura.Contenido, indicePagina, cancellationToken);
-            if (imagen.EsFallido)
-                return Result.Fallo(imagen.Error);
-
-            var ocr = await lectura.ProveedorOcr.ExtraerTextoAsync(imagen.Valor, $"pagina-{indicePagina + 1}.png", cancellationToken);
+            var ocr = await lectura.Uso.LeerAsync(lectura.ProveedorOcr, imagen, $"pagina-{indicePagina + 1}.png", cancellationToken);
             if (ocr.EsFallido)
                 return Result.Fallo(ocr.Error);
 
             destino[indicePagina] = ocr.Valor.Texto;
-            if (ocr.Valor.CosteEstimado is { } coste)
-                lectura.CosteOcr = (lectura.CosteOcr ?? 0m) + coste;
+            return Result.Exito();
+        }, cancellationToken);
+    }
+
+    /// <summary>Veces que se vuelve a pedir turno para convertir páginas cuando ya se pagó el OCR de otras.</summary>
+    private const int ReintentosConPaginasPagadas = 3;
+
+    /// <summary>
+    /// Convierte <paramref name="indices"/> en imágenes y se las pasa de una en una, en orden, a <paramref name="usar"/>, hasta
+    /// el primer fallo. El conversor entrega unas pocas por vuelta y cada una se suelta al usarla: el pico de memoria no crece
+    /// con el número de páginas.
+    /// </summary>
+    /// <exception cref="ProcesoPdfInterrumpidoException">
+    /// Sigue sin haber turno y ya se pagó alguna página, de esta serie o de otra anterior del mismo documento. No es un «ahora
+    /// no» que se pueda aplazar sin límite: cada repetición las pagaría otra vez.
+    /// </exception>
+    private async Task<Result> PorCadaPaginaEnImagenAsync(
+        byte[] contenido, IReadOnlyList<int> indices, UsoOcr uso, Func<int, byte[], Task<Result>> usar, CancellationToken cancellationToken)
+    {
+        var usadas = 0;
+        var reintentos = 0;
+        while (usadas < indices.Count)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            IReadOnlyList<Result<byte[]>> vuelta;
+            try
+            {
+                vuelta = await rasterizador.RasterizarAsync(contenido, indices.Skip(usadas).ToList(), anchoPixeles: null, cancellationToken);
+            }
+            catch (PresupuestoMemoriaAgotadoException) when (uso.PudoCobrarse)
+            {
+                // Dejarlo aquí haría repetir la lectura entera, y con ella el OCR ya pagado. La espera la pone el propio turno.
+                if (reintentos++ < ReintentosConPaginasPagadas)
+                    continue;
+                throw new ProcesoPdfInterrumpidoException(conLecturaPagada: true);
+            }
+
+            foreach (var imagen in vuelta)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (imagen.EsFallido)
+                    return Result.Fallo(imagen.Error);
+
+                var resultado = await usar(indices[usadas], imagen.Valor);
+                if (resultado.EsFallido)
+                    return resultado;
+
+                usadas++;
+            }
         }
 
         return Result.Exito();
@@ -667,12 +786,9 @@ public class DocumentAIRouterService(
     /// OCR por páginas que ya tienen texto embebido.
     /// </summary>
     private async Task<Result<TextoExtraidoDto>> ObtenerTextoMixtoAsync(
-        ClasificacionDocumentoDto clasificacion, byte[] contenido, CancellationToken cancellationToken)
+        ClasificacionDocumentoDto clasificacion, IReadOnlyList<string> textoPorPagina, byte[] contenido, UsoOcr uso,
+        CancellationToken cancellationToken)
     {
-        var textoPorPagina = extractorTextoDigital.ExtraerTextoPorPagina(contenido);
-        if (textoPorPagina.EsFallido)
-            return Result.Fallo<TextoExtraidoDto>(textoPorPagina.Error);
-
         var indicesEscaneadas = clasificacion.PaginasConTextoDigital
             .Select((esDigital, idx) => (esDigital, idx))
             .Where(p => !p.esDigital)
@@ -680,7 +796,7 @@ public class DocumentAIRouterService(
             .ToList();
 
         if (indicesEscaneadas.Count == 0)
-            return Result.Exito(ConstruirTextoDigital(textoPorPagina.Valor));
+            return Result.Exito(ConstruirTextoDigital(textoPorPagina));
 
         var proveedoresOcr = proveedores.ObtenerPorCapacidad(CapacidadesProveedorIa.OcrImagenAEscaneado);
         if (proveedoresOcr.Count == 0)
@@ -710,38 +826,26 @@ public class DocumentAIRouterService(
 
         var proveedorOcr = proveedoresOcr[0];
         var textosPorIndicePagina = new Dictionary<int, string>(indicesEscaneadas.Count);
-        decimal? costeOcr = null;
 
-        // Se rasteriza y se envía una página cada vez. Antes se rasterizaban
-        // TODAS antes del primer OCR y la lista entera de PNG vivía en memoria
-        // hasta terminar el documento; aquí cada imagen queda sin referencias en
-        // cuanto se ha enviado, así que el pico deja de crecer con el número de
-        // páginas.
-        foreach (var indicePagina in indicesEscaneadas)
+        var lectura = await PorCadaPaginaEnImagenAsync(contenido, indicesEscaneadas, uso, async (indicePagina, imagen) =>
         {
-            cancellationToken.ThrowIfCancellationRequested();
-
-            var imagen = rasterizador.RasterizarPagina(contenido, indicePagina, cancellationToken);
-            if (imagen.EsFallido)
-                return Result.Fallo<TextoExtraidoDto>(imagen.Error);
-
-            var nombrePagina = $"pagina-{indicePagina + 1}.png";
-            var ocr = await proveedorOcr.ExtraerTextoAsync(imagen.Valor, nombrePagina, cancellationToken);
+            var ocr = await uso.LeerAsync(proveedorOcr, imagen, $"pagina-{indicePagina + 1}.png", cancellationToken);
             if (ocr.EsFallido)
-                return Result.Fallo<TextoExtraidoDto>(ocr.Error);
+                return Result.Fallo(ocr.Error);
 
             textosPorIndicePagina[indicePagina] = ocr.Valor.Texto;
-            if (ocr.Valor.CosteEstimado.HasValue)
-                costeOcr = (costeOcr ?? 0m) + ocr.Valor.CosteEstimado.Value;
-        }
+            return Result.Exito();
+        }, cancellationToken);
+        if (lectura.EsFallido)
+            return Result.Fallo<TextoExtraidoDto>(lectura.Error);
 
         var partes = Enumerable.Range(0, clasificacion.TotalPaginas)
             .Select(i => clasificacion.PaginasConTextoDigital[i]
-                ? textoPorPagina.Valor[i]
+                ? textoPorPagina[i]
                 : textosPorIndicePagina[i])
             .ToList();
 
-        return Result.Exito(new TextoExtraidoDto(string.Join("\n\n", partes), null, costeOcr, proveedorOcr.Codigo,
+        return Result.Exito(new TextoExtraidoDto(string.Join("\n\n", partes), null, uso.Coste, proveedorOcr.Codigo,
             PaginasSinTexto: SinTextoEn(partes.Select((texto, indice) => KeyValuePair.Create(indice, texto)))));
     }
 
@@ -850,16 +954,27 @@ public class DocumentAIRouterService(
     /// Codex sobre este mismo cambio: sin esto, ambos <c>ProcesarAsync</c>
     /// devuelven éxito pero solo uno de los dos Documentos queda enlazado.
     /// </summary>
-    private async Task RegistrarAuditoriaAsync(
+    /// <returns>El identificador de la fila escrita.</returns>
+    private async Task<Guid> RegistrarAuditoriaAsync(
         string hash, string tipoEsperado, string proveedorCodigo, long tiempoMs, decimal? costeEstimadoOcr,
         decimal? costeEstimado, int numeroPaginas, int confianzaGeneral, string? incidencias, Guid? documentoId,
         CancellationToken cancellationToken, ExtraccionIaCache? entradaCachePendiente = null,
         string? modeloExacto = null, string? requestId = null, string? proveedoresInvocados = null,
-        ExtraccionIaCacheDocumento? vinculoPendiente = null)
+        ExtraccionIaCacheDocumento? vinculoPendiente = null, Guid? reserva = null)
     {
-        auditoriaRepositorio.Agregar(AuditoriaExtraccionIa.Crear(
-            hash, tipoEsperado, proveedorCodigo, tiempoMs, costeEstimadoOcr, costeEstimado, numeroPaginas, confianzaGeneral, incidencias, documentoId,
-            modeloExacto, requestId, proveedoresInvocados));
+        // Lo que llegó a reservarse completa su fila; el resto (caché, archivo que no se pudo abrir) no se pagó y crea la suya.
+        var auditoria = reserva is { } reservaId ? await auditoriaRepositorio.ObtenerPorIdAsync(reservaId, cancellationToken) : null;
+        if (auditoria is not null)
+            auditoria.Completar(new DesenlaceLecturaIa(
+                proveedorCodigo, tiempoMs, costeEstimadoOcr, costeEstimado, numeroPaginas, confianzaGeneral, incidencias,
+                modeloExacto, requestId, proveedoresInvocados));
+        else
+        {
+            auditoria = AuditoriaExtraccionIa.Crear(
+                hash, tipoEsperado, proveedorCodigo, tiempoMs, costeEstimadoOcr, costeEstimado, numeroPaginas, confianzaGeneral, incidencias, documentoId,
+                modeloExacto, requestId, proveedoresInvocados);
+            auditoriaRepositorio.Agregar(auditoria);
+        }
 
         try
         {
@@ -881,6 +996,8 @@ public class DocumentAIRouterService(
 
             await unitOfWork.SaveChangesAsync(cancellationToken);
         }
+
+        return auditoria.Id;
     }
 
     private ExtraccionEstructuradaDto? DeserializarDesdeCache(ExtraccionIaCache entrada)

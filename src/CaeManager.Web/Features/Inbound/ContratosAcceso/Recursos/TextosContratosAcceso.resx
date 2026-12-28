@@ -318,6 +318,9 @@
   <data name="BotonFinalizar" xml:space="preserve">
     <value>Finalizar</value>
   </data>
+  <data name="CredSinConfirmar" xml:space="preserve">
+    <value>No hemos podido confirmar si se ha guardado el cambio en la credencial. Revisa las credenciales del contrato antes de repetirlo.</value>
+  </data>
   <data name="ErrorAccion" xml:space="preserve">
     <value>No se pudo completar la acción. Inténtalo de nuevo.</value>
   </data>

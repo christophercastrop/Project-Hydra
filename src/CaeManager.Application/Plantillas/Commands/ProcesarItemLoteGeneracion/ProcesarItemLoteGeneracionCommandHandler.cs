@@ -1,6 +1,7 @@
 ﻿using System.Text.Json;
 using CaeManager.Application.Common;
 using CaeManager.Application.Documentos;
+using CaeManager.Application.HerramientasPdf;
 using CaeManager.Application.Plantillas.Commands.GenerarDocumentoIndividual;
 using CaeManager.Application.Proyectos;
 using CaeManager.Domain.Common;
@@ -78,7 +79,7 @@ public class ProcesarItemLoteGeneracionCommandHandler(
                 lote.PlantillaDocumentoVersionId, item.TrabajadorId, contexto.CentroId,
                 contexto.ValoresManuales.Count == 0 ? null : contexto.ValoresManuales), cancellationToken);
         }
-        catch (PresupuestoMemoriaAgotadoException)
+        catch (Exception ex) when (ex is PresupuestoMemoriaAgotadoException or EntradaPdfRetenidaException)
         {
             // Sin hueco en el presupuesto de memoria de documentos (S-C-3) la generación no llegó a
             // guardar nada: el elemento queda fallido con un motivo legible en vez de pendiente para

@@ -389,12 +389,28 @@ public class DrawerGestionDocumentoAvisoCambiosSinGuardarTests : BunitContext
         _creacion.SetException(new TimeoutException("se perdió la respuesta"));
         await guardado.WaitAsync(TimeSpan.FromSeconds(10));
         cut.Render();
-        cut.Markup.Should().Contain("No pudimos guardar los cambios");
+        cut.Markup.Should().Contain("No sabemos si el documento se guardó. Compruébalo antes de volver a intentarlo.");
 
         await cut.InvokeAsync(() => Invocar(cut, "EliminarHuerfanoAsync", "blob-en-guardado"));
         await cut.InvokeAsync(() => CerrarAsync(cut));
 
         _almacen.Borrados.Should().BeEmpty("ninguna ruta borra un archivo que el Documento puede tener ya");
+    }
+
+    [Fact]
+    public async Task Tras_cerrar_un_guardado_sin_respuesta_clara_no_se_da_por_fallido()
+    {
+        var cut = Renderizar();
+        await cut.InvokeAsync(() => cut.Instance.AbrirCrearAsync());
+        var guardado = await EmpezarGuardadoConArchivoAsync(cut);
+        await cut.InvokeAsync(() => CerrarAsync(cut));
+
+        _creacion.SetException(new TimeoutException("se perdió la respuesta"));
+        await guardado.WaitAsync(TimeSpan.FromSeconds(10));
+
+        Services.GetRequiredService<ToastService>().Mensajes.Should().ContainSingle().Which.Mensaje.Should().Be(
+            "Sobre el documento del formulario anterior: No sabemos si el documento se guardó. Compruébalo antes de volver a intentarlo.");
+        _almacen.Borrados.Should().BeEmpty();
     }
 
     [Fact]

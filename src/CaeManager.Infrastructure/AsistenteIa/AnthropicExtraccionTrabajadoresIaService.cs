@@ -25,8 +25,10 @@ public class AnthropicExtraccionTrabajadoresIaService(
     HttpClient httpClient,
     IOptions<AnthropicOptions> opciones,
     ILogger<AnthropicExtraccionTrabajadoresIaService> logger,
-    TimeProvider? reloj = null) : IExtraccionTrabajadoresIaService
+    TimeProvider? reloj = null) : IExtraccionTrabajadoresIaService, ILecturaDeTrabajadoresDePago
 {
+    private const string CodigoProveedor = AnthropicDocumentAIProvider.CodigoProveedor;
+
     private const string SystemPrompt =
         """
         Eres un sistema de extracción de datos, no un asistente conversacional.
@@ -51,13 +53,18 @@ public class AnthropicExtraccionTrabajadoresIaService(
         - No incluyas ningún trabajador cuyo DNI no puedas leer con certeza razonable.
         """ + PromptDocumental.ReglasDeAislamientoArchivoAdjunto;
 
-    public async Task<Result<IReadOnlyList<TrabajadorExtraidoDto>>> ExtraerAsync(byte[] contenidoPdf, CancellationToken cancellationToken = default)
+    /// <summary>Solo el resultado, para quien mide el modelo. La aplicación usa <see cref="LeerAsync"/>, que trae el coste.</summary>
+    public async Task<Result<IReadOnlyList<TrabajadorExtraidoDto>>> ExtraerAsync(
+        byte[] contenidoPdf, CancellationToken cancellationToken = default, Guid? documentoId = null) =>
+        (await LeerAsync(contenidoPdf, cancellationToken)).Resultado;
+
+    public async Task<LecturaDeTrabajadoresDePago> LeerAsync(byte[] contenidoPdf, CancellationToken cancellationToken = default)
     {
         var config = opciones.Value;
 
         if (string.IsNullOrWhiteSpace(config.ApiKey))
         {
-            return Result.Fallo<IReadOnlyList<TrabajadorExtraidoDto>>(Error.Crear(
+            return Fallida(Error.Crear(
                 "ExtraccionTrabajadores.NoConfigurado", "La lectura automática por IA no está disponible ahora mismo."));
         }
 
@@ -91,8 +98,8 @@ public class AnthropicExtraccionTrabajadoresIaService(
                 logger.LogError(
                     "La API de Anthropic devolvió {StatusCode} al extraer trabajadores ({Correlacion}).", (int)respuesta.StatusCode, CorrelacionRespuestaIa.Describir(respuesta));
 
-                return Result.Fallo<IReadOnlyList<TrabajadorExtraidoDto>>(Error.Crear(
-                    "ExtraccionTrabajadores.ErrorApi", "No pudimos leer el documento automáticamente."));
+                return Fallida(Error.Crear(
+                    "ExtraccionTrabajadores" + RespuestaHttpAnthropic.SufijoDeError(respuesta.StatusCode), "No pudimos leer el documento automáticamente."));
             }
 
             var cuerpo = await respuesta.Content.LeerJsonAsync<RespuestaAnthropic>(cancellationToken);
@@ -103,34 +110,34 @@ public class AnthropicExtraccionTrabajadoresIaService(
                     "La API de Anthropic no completó la extracción de trabajadores ({Correlacion}). Motivo de parada {MotivoParada}.",
                     CorrelacionRespuestaIa.Describir(respuesta), ParadaRespuestaAnthropic.ParaRegistro(cuerpo?.StopReason));
 
-                return Result.Fallo<IReadOnlyList<TrabajadorExtraidoDto>>(Error.Crear(
-                    "ExtraccionTrabajadores.RespuestaIncompleta", "No pudimos leer el documento automáticamente."));
+                return Fallida(Error.Crear(
+                    "ExtraccionTrabajadores.RespuestaIncompleta", "No pudimos leer el documento automáticamente."), cuerpo, respuesta);
             }
 
             var texto = cuerpo?.Content?.FirstOrDefault(c => c?.Type == "text")?.Text;
 
             if (string.IsNullOrWhiteSpace(texto))
             {
-                return Result.Fallo<IReadOnlyList<TrabajadorExtraidoDto>>(Error.Crear(
-                    "ExtraccionTrabajadores.RespuestaVacia", "No pudimos leer el documento automáticamente."));
+                return Fallida(Error.Crear(
+                    "ExtraccionTrabajadores.RespuestaVacia", "No pudimos leer el documento automáticamente."), cuerpo, respuesta);
             }
 
-            return ParsearListado(texto);
+            return Leida(ParsearListado(texto), cuerpo, respuesta);
         }
         catch (Exception ex) when (RespuestaHttpAnthropic.EsTiempoAgotado(ex, cancellationToken))
         {
             logger.LogWarning(
                 "Tiempo agotado al extraer trabajadores con la API de Anthropic (modelo {Modelo}). {Diagnostico}",
                 solicitud.Model, DiagnosticoExcepcion.Describir(ex));
-            return Result.Fallo<IReadOnlyList<TrabajadorExtraidoDto>>(Error.Crear(
-                "ExtraccionTrabajadores.TiempoAgotado", "No pudimos leer el documento automáticamente."));
+            return Fallida(Error.Crear(
+                "ExtraccionTrabajadores" + RespuestaHttpAnthropic.SufijoDeError(ex), "No pudimos leer el documento automáticamente."));
         }
         catch (JsonException ex)
         {
             logger.LogWarning(
                 "Respuesta ilegible de la API de Anthropic al extraer trabajadores (modelo {Modelo}). {Diagnostico}",
                 solicitud.Model, DiagnosticoExcepcion.Describir(ex));
-            return Result.Fallo<IReadOnlyList<TrabajadorExtraidoDto>>(Error.Crear(
+            return Fallida(Error.Crear(
                 "ExtraccionTrabajadores.RespuestaInvalida", "No pudimos leer el documento automáticamente."));
         }
         catch (HttpRequestException ex)
@@ -138,10 +145,23 @@ public class AnthropicExtraccionTrabajadoresIaService(
             logger.LogError(
                 "Fallo de red al contactar la API de Anthropic para extracción de trabajadores (modelo {Modelo}). {Diagnostico}",
                 solicitud.Model, DiagnosticoExcepcion.Describir(ex));
-            return Result.Fallo<IReadOnlyList<TrabajadorExtraidoDto>>(Error.Crear(
+            return Fallida(Error.Crear(
                 "ExtraccionTrabajadores.ErrorRed", "No pudimos leer el documento automáticamente."));
         }
     }
+
+    /// <summary>Con respuesta, el coste es de los tokens que declara, sirviera o no.</summary>
+    private LecturaDeTrabajadoresDePago Leida(
+        Result<IReadOnlyList<TrabajadorExtraidoDto>> resultado, RespuestaAnthropic? cuerpo, HttpResponseMessage respuesta) =>
+        new(resultado, CodigoProveedor,
+            cuerpo?.Usage is { } uso ? opciones.Value.CosteEstimado(uso.TokensEntrada, uso.TokensSalida) : null,
+            cuerpo?.Model, CorrelacionRespuestaIa.Describir(respuesta));
+
+    private LecturaDeTrabajadoresDePago Fallida(Error error, RespuestaAnthropic? cuerpo, HttpResponseMessage respuesta) =>
+        Leida(Result.Fallo<IReadOnlyList<TrabajadorExtraidoDto>>(error), cuerpo, respuesta);
+
+    private static LecturaDeTrabajadoresDePago Fallida(Error error) =>
+        new(Result.Fallo<IReadOnlyList<TrabajadorExtraidoDto>>(error), CodigoProveedor);
 
     /// <summary>
     /// El modelo, pese a la instrucción, a veces envuelve el JSON en un
@@ -217,7 +237,13 @@ public class AnthropicExtraccionTrabajadoresIaService(
 
     private sealed record RespuestaAnthropic(
         [property: JsonPropertyName("content")] IReadOnlyList<BloqueContenidoAnthropic?>? Content,
-        [property: JsonPropertyName("stop_reason")] string? StopReason = null);
+        [property: JsonPropertyName("stop_reason")] string? StopReason = null,
+        [property: JsonPropertyName("usage")] UsoAnthropic? Usage = null,
+        [property: JsonPropertyName("model")] string? Model = null);
+
+    private sealed record UsoAnthropic(
+        [property: JsonPropertyName("input_tokens")] int TokensEntrada,
+        [property: JsonPropertyName("output_tokens")] int TokensSalida);
 
     private sealed record BloqueContenidoAnthropic(
         [property: JsonPropertyName("type")] string Type,

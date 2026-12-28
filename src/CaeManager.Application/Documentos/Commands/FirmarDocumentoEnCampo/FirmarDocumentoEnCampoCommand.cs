@@ -196,13 +196,18 @@ public class FirmarDocumentoEnCampoCommandHandler(
                     "Este archivo contiene los datos de una firma digital. Si la firma sigue siendo válida, firmarlo en campo la destruiría, así que no se puede firmar en campo."));
 
             firmadoEnUtc = DateTime.UtcNow;
-            contenidoFirmado = estampador.Estampar(
-                original.Contenido, firmaPng, selloPng, firmanteNombre, firmanteRol, firmadoEnUtc, request.Ubicacion);
+            var estampado = await estampador.EstamparAsync(
+                original.Contenido, firmaPng, selloPng, firmanteNombre, firmanteRol, firmadoEnUtc, request.Ubicacion, cancellationToken);
+            if (estampado.EsFallido)
+                return Result.Fallo(Error.Crear(
+                    "Documento.FirmaEnCampoSinEstampar",
+                    "No hemos podido añadir la firma: el archivo o la imagen de la firma o del sello no se pueden abrir. Prueba con otros."));
+            contenidoFirmado = estampado.Valor;
         }
-        catch (EntradaPdfRetenidaException)
+        catch (EntradaPdfRetenidaException retenida)
         {
             // No consta que terminara el proceso que recibió el PDF: su reserva no se devuelve.
-            EntradaPdfRetenidaException.Retener(original);
+            retenida.RetenerHastaQueTermine(original);
             original = null;
             throw new PresupuestoMemoriaAgotadoException();
         }
@@ -309,6 +314,8 @@ public class FirmarDocumentoEnCampoCommandHandler(
         ErroresUnirPdf.ConContrasena => "Este archivo está protegido con contraseña y no se puede firmar en campo.",
         ErroresUnirPdf.DemasiadasPaginas =>
             $"Este archivo tiene más de {LimitesUnionPdf.MaximoPaginasFirmaEnCampo} páginas y no se puede firmar en campo.",
+        ErroresUnirPdf.FaltanPaginas =>
+            "A este archivo le faltan páginas y no se puede firmar en campo. Vuelve a exportarlo a PDF y súbelo de nuevo.",
         ErroresUnirPdf.DemasiadoGrande =>
             $"Este archivo supera los {LimitesUnionPdf.TamanoMaximoTotalMb} MB y no se puede firmar en campo.",
         ErroresUnirPdf.DemasiadoComplejo =>

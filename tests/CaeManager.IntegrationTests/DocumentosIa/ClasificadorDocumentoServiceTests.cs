@@ -33,11 +33,11 @@ public class ClasificadorDocumentoServiceTests
         new(NullLogger<PdfSharpClasificadorDocumentoService>.Instance);
 
     [Fact]
-    public async Task Clasifica_como_digital_un_pdf_con_texto_real_en_todas_las_paginas()
+    public void Clasifica_como_digital_un_pdf_con_texto_real_en_todas_las_paginas()
     {
         var pdf = CrearPdf(true, true);
 
-        var resultado = await _servicio.ClasificarAsync(pdf, "documento.pdf");
+        var resultado = _servicio.ClasificarPdf(pdf);
 
         resultado.EsExitoso.Should().BeTrue();
         resultado.Valor.Tipo.Should().Be(TipoContenidoDocumento.Digital);
@@ -46,11 +46,11 @@ public class ClasificadorDocumentoServiceTests
     }
 
     [Fact]
-    public async Task Clasifica_como_escaneado_un_pdf_sin_ningun_texto_embebido()
+    public void Clasifica_como_escaneado_un_pdf_sin_ningun_texto_embebido()
     {
         var pdf = CrearPdf(false, false);
 
-        var resultado = await _servicio.ClasificarAsync(pdf, "documento.pdf");
+        var resultado = _servicio.ClasificarPdf(pdf);
 
         resultado.EsExitoso.Should().BeTrue();
         resultado.Valor.Tipo.Should().Be(TipoContenidoDocumento.Escaneado);
@@ -58,34 +58,21 @@ public class ClasificadorDocumentoServiceTests
     }
 
     [Fact]
-    public async Task Clasifica_como_mixto_un_pdf_con_una_pagina_digital_y_otra_escaneada()
+    public void Clasifica_como_mixto_un_pdf_con_una_pagina_digital_y_otra_escaneada()
     {
         var pdf = CrearPdf(true, false);
 
-        var resultado = await _servicio.ClasificarAsync(pdf, "documento.pdf");
+        var resultado = _servicio.ClasificarPdf(pdf);
 
         resultado.EsExitoso.Should().BeTrue();
         resultado.Valor.Tipo.Should().Be(TipoContenidoDocumento.Mixto);
         resultado.Valor.PaginasConTextoDigital.Should().Equal(true, false);
     }
 
-    [Theory]
-    [InlineData("foto.jpg")]
-    [InlineData("foto.PNG")]
-    [InlineData("foto.heic")]
-    public async Task Clasifica_como_imagen_cualquier_archivo_que_no_sea_pdf(string nombreArchivo)
-    {
-        var resultado = await _servicio.ClasificarAsync([1, 2, 3], nombreArchivo);
-
-        resultado.EsExitoso.Should().BeTrue();
-        resultado.Valor.Tipo.Should().Be(TipoContenidoDocumento.Imagen);
-        resultado.Valor.TotalPaginas.Should().Be(1);
-    }
-
     [Fact]
-    public async Task Devuelve_fallo_ante_un_pdf_corrupto()
+    public void Devuelve_fallo_ante_un_pdf_corrupto()
     {
-        var resultado = await _servicio.ClasificarAsync([0x25, 0x50, 0x44, 0x46, 0x00, 0x00], "documento.pdf");
+        var resultado = _servicio.ClasificarPdf([0x25, 0x50, 0x44, 0x46, 0x00, 0x00]);
 
         resultado.EsFallido.Should().BeTrue();
         resultado.Error.Codigo.Should().Be("ClasificacionDocumento.ArchivoInvalido");
@@ -108,7 +95,7 @@ public class ClasificadorDocumentoServiceTests
     /// prueba de que el rechazo ocurrió ANTES de invocar PdfReader.Open.
     /// </summary>
     [Fact]
-    public async Task Rechaza_antes_de_abrir_un_pdf_que_declara_demasiadas_paginas()
+    public void Rechaza_antes_de_abrir_un_pdf_que_declara_demasiadas_paginas()
     {
         var bombaIlegible = System.Text.Encoding.Latin1.GetBytes(
             "%PDF-1.4\n" +
@@ -118,7 +105,7 @@ public class ClasificadorDocumentoServiceTests
             "trailer\n<</Root 1 0 R/Size 3>>\n" +
             "startxref\n0\n%%EOF");
 
-        var resultado = await _servicio.ClasificarAsync(bombaIlegible, "documento.pdf");
+        var resultado = _servicio.ClasificarPdf(bombaIlegible);
 
         resultado.EsFallido.Should().BeTrue();
         resultado.Error.Codigo.Should().Be("ClasificacionDocumento.DemasiadasPaginas");

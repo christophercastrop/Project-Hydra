@@ -152,10 +152,10 @@ public class ObtenerDashboardEjecutivoQueryHandler(IMediator mediator, ICurrentU
             TiempoMedioResolucionIncidenciasDias: PromedioPonderado(
                 porTenant.Select(p => (p.Valores.TiempoMedioResolucionIncidenciasDias, (double)p.Valores.TotalIncidenciasResueltas))),
             ConfianzaMediaIa: PromedioPonderado(
-                porTenant.Select(p => (p.Valores.ConfianzaMediaIa, (double)p.Valores.TotalAuditoriasIaMes))),
+                porTenant.Select(p => (p.Valores.ConfianzaMediaIa, (double)p.Valores.TotalLecturasIaConConfianza))),
             CosteIaMesActual: porTenant.Sum(p => p.Valores.CosteIaMesActual),
             TiempoMedioProcesamientoIaMs: PromedioPonderado(
-                porTenant.Select(p => (p.Valores.TiempoMedioProcesamientoIaMs, (double)p.Valores.TotalAuditoriasIaMes))),
+                porTenant.Select(p => (p.Valores.TiempoMedioProcesamientoIaMs, (double)p.Valores.TotalLecturasIaTerminadas))),
             FacturacionEstimadaMesActual: conImporteDeFacturacion ? porTenant.Sum(p => p.Valores.FacturacionEstimadaMesActual) : null,
             Bpo: FusionarBpo(porTenant),
             TenantsConPresupuestoIaExcedido: porTenant

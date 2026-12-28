@@ -57,7 +57,7 @@ public class ReasignarEjecutivoClienteCommandHandler(
         {
             // En transacción para que el candado compartido de cartera que toma el
             // reasignador dure hasta el guardado (IBloqueoCarteraUsuario).
-            return await transaccion.EjecutarAsync(async ct =>
+            return await transaccion.EjecutarConcesionAsync(async ct =>
             {
                 var reasignado = await reasignador.ReasignarAsync(request.ClienteId, request.NuevoEjecutivoUsuarioId, ct);
                 if (reasignado.EsFallido)

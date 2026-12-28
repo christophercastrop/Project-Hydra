@@ -161,6 +161,63 @@ public class RastroSalidaComunicacionesTests
         fila.Criterios["destinatarios"].Should().Be("c***@ejemplo.com");
     }
 
+    /// <summary>La pantalla, el correo y la fila hablan de la misma dirección, se elija la que se elija.</summary>
+    [Theory]
+    [InlineData(null, "contraparte@ejemplo.com", "c***@ejemplo.com")]
+    [InlineData("contraparte@ejemplo.com", "contraparte@ejemplo.com", "c***@ejemplo.com")]
+    [InlineData("buzon@otra.example", "buzon@otra.example", "b***@otra.example")]
+    public async Task La_respuesta_sale_a_la_direccion_que_queda_en_la_fila(string? anunciada, string destino, string enLaFila)
+    {
+        var conversacion = ConversacionConEntrante();
+        _graph.RemitenteDelOrigen = "contraparte@ejemplo.com";
+        _graph.ResponderADelOrigen = ["buzon@otra.example"];
+        var registro = new RegistroExportacionFalso();
+
+        var resultado = await HandlerRespuesta(registro).Handle(
+            new ResponderConversacionCommand(
+                conversacion.Id, "<p>respuesta</p>", conversacion.Version, ResponderA: anunciada, OtraDireccionVista: true),
+            CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue();
+        _graph.UltimoDestinoRespondido.Should().Be(destino);
+        registro.Filas.Should().ContainSingle().Which.Criterios["destinatarios"].Should().Be(enLaFila);
+    }
+
+    [Theory]
+    [InlineData(null, false, "Integraciones.Microsoft365.PideOtraDireccion")]
+    [InlineData("ajena@tercero.example", true, "Integraciones.Microsoft365.DestinatarioAjeno")]
+    public async Task Una_respuesta_sin_aviso_o_a_una_direccion_ajena_no_sale_ni_queda_en_el_hilo_ni_en_el_registro(string? anunciada, bool avisada, string codigo)
+    {
+        var conversacion = ConversacionConEntrante();
+        _graph.RemitenteDelOrigen = "contraparte@ejemplo.com";
+        _graph.ResponderADelOrigen = ["buzon@otra.example"];
+
+        var registro = new RegistroExportacionFalso();
+        var resultado = await HandlerRespuesta(registro).Handle(
+            new ResponderConversacionCommand(
+                conversacion.Id, "<p>respuesta</p>", conversacion.Version, ResponderA: anunciada, OtraDireccionVista: avisada),
+            CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be(codigo);
+        _graph.VecesEnviado.Should().Be(0);
+        registro.Filas.Should().BeEmpty("no ha salido nada hacia nadie");
+        conversacion.Mensajes.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task La_fila_de_una_respuesta_se_escribe_antes_de_entregarla()
+    {
+        var conversacion = ConversacionConEntrante();
+        int? enviosAlRegistrar = null;
+        var registro = new RegistroExportacionFalso { AlRegistrar = () => enviosAlRegistrar = _graph.VecesEnviado };
+
+        await HandlerRespuesta(registro).Handle(
+            new ResponderConversacionCommand(conversacion.Id, "<p>respuesta</p>", conversacion.Version), CancellationToken.None);
+
+        _graph.VecesEnviado.Should().Be(1);
+        enviosAlRegistrar.Should().Be(0);
+    }
+
     [Fact]
     public async Task Si_la_fila_no_se_puede_guardar_la_respuesta_no_sale()
     {

@@ -82,10 +82,20 @@ public class AsignarCentrosControlAccesoCommandHandler(
             || !await EsCuentaValidaAsync(request.UsuarioId, tenantId, cancellationToken))
             return Result.Fallo(ControlAccesoErrores.UsuarioNoValido);
 
-        // Cada intento revalida y vuelve a leer después de tomar el candado.
-        return await transaccion.EjecutarAsync(
-            ct => AsignarBajoCandadoAsync(request, tenantId, ct), cancellationToken);
+        // Cada intento revalida y vuelve a leer después de tomar el candado. Si se pierde la respuesta del COMMIT, no se repite.
+        try
+        {
+            return await transaccion.EjecutarConRecuperacionAsync(
+                ct => AsignarBajoCandadoAsync(request, tenantId, ct), cancellationToken);
+        }
+        // Un intento sin altas ni bajas no deja fila que acredite su confirmación, y tampoco había nada que confirmar.
+        catch (ConfirmacionDeComandoInciertaException) when (_sinCambios)
+        {
+            return Result.Exito();
+        }
     }
+
+    private bool _sinCambios;
 
     private Task<bool> EsCuentaValidaAsync(Guid usuarioId, Guid tenantId, CancellationToken cancellationToken) =>
         directorioUsuarios.EsCuentaActivaConRolAsync(usuarioId, tenantId, AutoridadSobreCuentas.RolControlAcceso, cancellationToken);
@@ -93,6 +103,7 @@ public class AsignarCentrosControlAccesoCommandHandler(
     private async Task<Result> AsignarBajoCandadoAsync(
         AsignarCentrosControlAccesoCommand request, Guid tenantId, CancellationToken cancellationToken)
     {
+        _sinCambios = false;
         await repositorio.BloquearDeUsuarioAsync(tenantId, request.UsuarioId, cancellationToken);
 
         if (!await autorizacionInbound.TieneAsync(CapacidadInbound.GestionarInbound, cancellationToken))
@@ -137,7 +148,10 @@ public class AsignarCentrosControlAccesoCommandHandler(
         var aAnadir = centroIds.Where(id => !yaAsignados.Contains(id)).ToList();
 
         if (aRetirar.Count == 0 && aAnadir.Count == 0)
+        {
+            _sinCambios = true;
             return Result.Exito();
+        }
 
         foreach (var asignacion in aRetirar)
             repositorio.Retirar(asignacion);

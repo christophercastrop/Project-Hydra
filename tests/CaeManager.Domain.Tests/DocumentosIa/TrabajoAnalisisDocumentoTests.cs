@@ -211,4 +211,57 @@ public class TrabajoAnalisisDocumentoTests
 
         trabajo.Estado.Should().Be(EstadoTrabajoAnalisisDocumento.Fallido, "caerse a mitad de análisis repetidamente no puede reintentar para siempre");
     }
+
+    [Fact]
+    public void Aplazar_lo_deja_pendiente_hasta_esa_hora_sin_gastar_un_intento()
+    {
+        var trabajo = CrearTrabajo();
+        trabajo.DisponibleDesdeUtc.Should().Be(trabajo.CreadoEnUtc);
+        trabajo.MarcarEnProceso();
+        var hasta = DateTime.UtcNow.AddHours(1);
+
+        trabajo.Aplazar(hasta);
+
+        trabajo.Estado.Should().Be(EstadoTrabajoAnalisisDocumento.Pendiente);
+        trabajo.Intentos.Should().Be(0);
+        trabajo.IniciadoEnUtc.Should().BeNull();
+        trabajo.SiguienteIntentoEnUtc.Should().Be(hasta);
+        trabajo.DisponibleDesdeUtc.Should().Be(hasta);
+        trabajo.Invoking(t => t.Aplazar(hasta)).Should().Throw<InvalidOperationException>("ya no está en curso");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Devolverlo_por_un_apagado_conserva_desde_cuando_estaba_disponible(bool aplazado)
+    {
+        var trabajo = CrearTrabajo();
+        if (aplazado)
+        {
+            trabajo.MarcarEnProceso();
+            trabajo.Aplazar(DateTime.UtcNow.AddMinutes(-1));
+        }
+        var disponibleDesde = trabajo.DisponibleDesdeUtc;
+        trabajo.MarcarEnProceso();
+
+        trabajo.DevolverAPendienteTrasCancelacion();
+
+        trabajo.Estado.Should().Be(EstadoTrabajoAnalisisDocumento.Pendiente);
+        trabajo.DisponibleDesdeUtc.Should().Be(disponibleDesde, "la hora de espera no es tiempo de cola");
+        trabajo.Intentos.Should().Be(0);
+    }
+
+    [Fact]
+    public void Devolverlo_por_un_apagado_no_lo_hace_esperar_a_una_hora_futura()
+    {
+        var trabajo = CrearTrabajo();
+        trabajo.RegistrarFallo("primero");
+        trabajo.SiguienteIntentoEnUtc.Should().BeAfter(DateTime.UtcNow, "control: espera entre reintentos");
+        trabajo.MarcarEnProceso();
+
+        trabajo.DevolverAPendienteTrasCancelacion();
+
+        trabajo.DisponibleDesdeUtc.Should().BeOnOrBefore(DateTime.UtcNow);
+        trabajo.Intentos.Should().Be(1);
+    }
 }

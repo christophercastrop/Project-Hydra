@@ -173,4 +173,48 @@ public class AuditoriaExtraccionIaTests
 
         accion.Should().Throw<InvalidOperationException>();
     }
+
+    /// <summary>Lo que cuenta para los topes de lecturas: todo lo que se pagó o pudo pagarse.</summary>
+    [Theory]
+    [InlineData("anthropic", "anthropic", 0.02, true)]
+    [InlineData("anthropic", null, null, true)]
+    [InlineData("ninguno", "anthropic", 0.02, true)]
+    [InlineData("ninguno", "anthropic", null, true)]
+    [InlineData("ninguno", "anthropic", 0.0, false)]
+    [InlineData("ninguno", null, null, false)]
+    [InlineData("cache", null, 0.0, false)]
+    public void Cuenta_como_lectura_lo_que_se_pago_o_pudo_pagarse(string proveedor, string? invocados, double? coste, bool cuenta)
+    {
+        var auditoria = AuditoriaExtraccionIa.Crear(
+            HashDeEjemplo(), "Certificado", proveedor, 100, null, (decimal?)coste, 1, 0, null, proveedoresInvocados: invocados);
+
+        AuditoriaExtraccionIa.CuentaComoLectura.Compile()(auditoria).Should().Be(cuenta);
+    }
+
+    [Fact]
+    public void Una_reserva_cuenta_desde_que_se_hace_y_se_cierra_una_sola_vez()
+    {
+        var documentoId = Guid.NewGuid();
+        var auditoria = AuditoriaExtraccionIa.Reservar(HashDeEjemplo(), "Certificado", documentoId);
+        AuditoriaExtraccionIa.CuentaComoLectura.Compile()(auditoria).Should().BeTrue();
+
+        auditoria.Completar(new DesenlaceLecturaIa("anthropic", 1200, 0.01m, 0.02m, 3, 92, "Página 2 ilegible.", "modelo", "peticion", "anthropic"));
+
+        auditoria.Should().BeEquivalentTo(new
+        {
+            DocumentoId = documentoId,
+            TipoEsperado = "Certificado",
+            ProveedorCodigo = "anthropic",
+            TiempoProcesamientoMs = 1200L,
+            CosteEstimadoOcr = 0.01m,
+            CosteEstimado = 0.02m,
+            NumeroPaginas = 3,
+            ConfianzaGeneral = 92,
+            Incidencias = "Página 2 ilegible.",
+            ModeloExacto = "modelo",
+            RequestId = "peticion",
+            ProveedoresInvocados = "anthropic",
+        });
+        auditoria.Invoking(a => a.Completar(new DesenlaceLecturaIa("ninguno", 1, null, 0m))).Should().Throw<InvalidOperationException>();
+    }
 }

@@ -100,7 +100,8 @@ public static class LectorRecuentoPaginasPdfSinAbrir
                 !cuerpoPages.Contains("/Type /Pages", StringComparison.Ordinal))
                 return null;
 
-            var coincidencia = Regex.Match(cuerpoPages, @"/Count\s+(\d+)", RegexOptions.None, timeoutBusquedaTextual);
+            // Un recuento escrito como referencia («/Count 301 0 R») es el número de un objeto, no de páginas: se abstiene.
+            var coincidencia = Regex.Match(cuerpoPages, @"/Count\s+(\d+)(?!\d|\s+\d+\s+R\b)", RegexOptions.None, timeoutBusquedaTextual);
             if (!coincidencia.Success) return null;
 
             // Un /Count que no cabe en long es, para cualquier tope razonable,

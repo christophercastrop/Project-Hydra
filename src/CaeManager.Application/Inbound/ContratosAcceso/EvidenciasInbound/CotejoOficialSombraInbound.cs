@@ -47,7 +47,7 @@ public static class CotejoOficialSombraInbound
             || !bloqueado.ArchivoCoincide || !bloqueado.CoincidenCon(listado)
             || catalogo.Resolver(listado) is not { SoloConclusionAptitud: false } tipo
             || exigencias.Tipo(tipo.Id) is not { } vigente
-            || !string.Equals(vigente.Nombre.Trim(), listado.TipoDocumentoNombre.Trim(), StringComparison.OrdinalIgnoreCase)
+            || !NombreTipoDocumento.Corresponden(vigente.Nombre, listado.TipoDocumentoNombre)
             || vigente.PerfilDocumentoOficial == PerfilDocumentoOficial.Ninguno)
             return null;
 

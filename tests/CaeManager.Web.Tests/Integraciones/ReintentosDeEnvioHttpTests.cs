@@ -115,9 +115,10 @@ public class ReintentosDeEnvioHttpTests
     [InlineData(Envio.RespuestaGraph, HttpRequestError.SecureConnectionError)]
     public async Task Un_envio_que_el_proveedor_no_llego_a_procesar_se_reintenta(Envio envio, HttpRequestError? falloPrevio)
     {
-        var red = new Red((peticion, numero, _) =>
+        Red? red = null;
+        red = new Red((peticion, _, _) =>
         {
-            if (numero > 1)
+            if (EsLecturaDelDestino(peticion) || red!.Peticiones.Count(p => EsElEnvio(envio, p)) > 1)
                 return Task.FromResult(Correcta(peticion));
             if (falloPrevio is { } fallo)
                 throw new HttpRequestException(fallo);
@@ -128,7 +129,7 @@ public class ReintentosDeEnvioHttpTests
         var resultado = await EnviarAsync(servicios, envio);
 
         resultado.EsExitoso.Should().BeTrue();
-        red.Peticiones.Should().HaveCount(2);
+        red.Peticiones.Count(p => EsElEnvio(envio, p)).Should().Be(2);
     }
 
     /// <summary>Si nunca se conectó, consta que no salió: se puede repetir y el borrador se borra.</summary>
@@ -259,7 +260,7 @@ public class ReintentosDeEnvioHttpTests
         return envio switch
         {
             Envio.RespuestaGraph => await graph.EnviarRespuestaAsync(
-                Token, Buzon, "origen", "cuerpo", null, CancellationToken.None),
+                Token, Buzon, "origen", LecturaDelDestinoGraph.Destino, "cuerpo", null, CancellationToken.None),
             Envio.BorradorGraph or Envio.EnvioDeBorradorGraph => await graph.EnviarNuevoMensajeAsync(
                 Token, Buzon, ["destino@ejemplo.test"], "asunto", "cuerpo", null,
                 _ => Task.FromResult(true), CancellationToken.None),
@@ -277,11 +278,16 @@ public class ReintentosDeEnvioHttpTests
             _ => peticion.Ruta.EndsWith("/linea-1/messages", StringComparison.Ordinal),
         };
 
+    private static bool EsLecturaDelDestino((HttpMethod Metodo, string Ruta) peticion) =>
+        peticion.Metodo == HttpMethod.Get && peticion.Ruta.EndsWith("/messages/origen", StringComparison.Ordinal);
+
     private static HttpResponseMessage Correcta((HttpMethod Metodo, string Ruta) peticion) =>
         new(HttpStatusCode.OK)
         {
             Content = new StringContent(
-                peticion.Ruta.EndsWith("/linea-1/messages", StringComparison.Ordinal)
+                EsLecturaDelDestino(peticion)
+                    ? LecturaDelDestinoGraph.Json()
+                : peticion.Ruta.EndsWith("/linea-1/messages", StringComparison.Ordinal)
                     ? """{"messages":[{"id":"wamid-1"}]}"""
                     : """{"id":"borrador-1","conversationId":"hilo-1"}""",
                 Encoding.UTF8, "application/json"),

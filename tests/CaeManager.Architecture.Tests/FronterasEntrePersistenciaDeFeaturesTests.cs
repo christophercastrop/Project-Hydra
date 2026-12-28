@@ -475,6 +475,8 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         // por la misma entrada y la misma lectura por Tenant (EntradaVistaUnificada).
         ("Comunicaciones.ObtenerTenantsBeneficiariosVistaUnificadaQueryHandler", "IIntegracionesQueryContext"),
         ("Comunicaciones.ObtenerTenantsBeneficiariosVistaUnificadaQueryHandler", "IOperacionesQueryContext"),
+        // Lee del buzón a qué direcciones pide el correo que se responda: pasa por la puerta del envío, que comprueba el buzón. Solo lee.
+        ("Comunicaciones.ObtenerDireccionesDeRespuestaQueryHandler", "IConexionIntegracionRepository"),
         ("Comunicaciones.ObtenerTenantsBeneficiariosVistaUnificadaQueryHandler", "ITenantsQueryContext"),
         ("Comunicaciones.PedirPrioridadValidacionCommandHandler", "ICentrosQueryContext"),
         ("Comunicaciones.PedirPrioridadValidacionCommandHandler", "IIntegracionesQueryContext"),
@@ -1069,6 +1071,7 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         // B-22: el veredicto previo vive junto a la evidencia (Domain.Inbound.EvidenciasInbound), como IEvidenciaInboundRepository.
         // Lo escriben su alta, su Deshacer, su descarte y la materialización, que lo relee con su fila bloqueada.
         ("ContratosAcceso.RegistrarVeredictoInboundCommandHandler", "IVeredictoInboundRepository"),
+        ("ContratosAcceso.CerrarVeredictoInboundCommandHandler", "IVeredictoInboundRepository"),
         ("ContratosAcceso.DeshacerVeredictoInboundCommandHandler", "IVeredictoInboundRepository"),
         ("ContratosAcceso.MaterializarVeredictosInboundCommandHandler", "IVeredictoInboundRepository"),
         ("ContratosAcceso.RegistrarEvidenciaInboundCommandHandler", "IVeredictoInboundRepository"),
@@ -1165,6 +1168,9 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("ContratosAcceso.ObtenerColaValidacionInboundQueryHandler", "IPlantillasRequisitosQueryContext"),
         ("ContratosAcceso.ObtenerColaValidacionInboundQueryHandler", "IEmpresasQueryContext"),
         ("ContratosAcceso.ObtenerColaValidacionInboundQueryHandler", "ICentrosQueryContext"),
+        // Las decisiones sin aplicar: el nombre del tipo y el del Centro, solo para pintar la fila.
+        ("ContratosAcceso.ObtenerVeredictosSinAplicarInboundQueryHandler", "ITiposDocumentoQueryContext"),
+        ("ContratosAcceso.ObtenerVeredictosSinAplicarInboundQueryHandler", "ICentrosQueryContext"),
         // Filas de los contratos de acceso (ResolutorContratosAcceso): nombre y CIF de la Empresa contratista, nombre del
         // Centro y del Cliente empresarial de cada contrato visible, solo para pintar la fila. Se leen dentro de la petición
         // Inbound porque las Queries del Núcleo no abren el ámbito Inbound y con ese papel volvían vacías.

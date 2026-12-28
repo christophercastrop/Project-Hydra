@@ -89,6 +89,10 @@ public static class LogicaValidacionInbound
     public static string TextoSubido(DateTime subidoUtc) =>
         DateTime.SpecifyKind(subidoUtc, DateTimeKind.Utc).EnHoraPeninsular().ToString("dd/MM/yyyy HH:mm", Es);
 
+    /// <summary>Con segundos, para distinguir dos decisiones seguidas sobre el mismo tipo de documento y el mismo Centro.</summary>
+    public static string TextoDecidida(DateTime decididaUtc) =>
+        DateTime.SpecifyKind(decididaUtc, DateTimeKind.Utc).EnHoraPeninsular().ToString("dd/MM/yyyy HH:mm:ss", Es);
+
     public static string TextoFecha(DateOnly? fecha) => fecha?.ToString("dd/MM/yyyy", Es) ?? "—";
 
     public static string Subtitulo(AgrupacionCola agrupacion, IStringLocalizer<TextosValidacionInbound> textos) => agrupacion switch

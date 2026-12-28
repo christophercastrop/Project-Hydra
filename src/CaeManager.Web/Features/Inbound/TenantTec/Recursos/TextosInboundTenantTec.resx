@@ -42,6 +42,9 @@
   <data name="AvEntran" xml:space="preserve">
     <value>Entran</value>
   </data>
+  <data name="AvConfirmacionIncierta" xml:space="preserve">
+    <value>No sabemos si tu respuesta se ha registrado. Compruébalo en «Mis contratos de acceso» antes de repetirla.</value>
+  </data>
   <data name="AvError" xml:space="preserve">
     <value>No se ha podido registrar tu respuesta. Inténtalo de nuevo.</value>
   </data>
@@ -739,7 +742,7 @@
     <value>No se puede subir todavía: falta el tipo de documento «{0}» en tu catálogo. Pide a Soporte TALVEG que lo añada.</value>
   </data>
   <data name="ReqTipoNoUtilizable" xml:space="preserve">
-    <value>No se puede subir desde aquí: en tu catálogo, «{0}» está archivado, repetido o no es para este sujeto.</value>
+    <value>No se puede subir desde aquí: en tu catálogo, «{0}» está archivado, repetido o no es para este sujeto. Pide a Soporte TALVEG que lo revise.</value>
   </data>
   <data name="ReqTitulo" xml:space="preserve">
     <value>Requerimientos</value>
@@ -809,6 +812,9 @@
   </data>
   <data name="SbNoAnadidos" xml:space="preserve">
     <value>No se ha añadido ningún archivo. Puedes elegir hasta {0} archivos en total.</value>
+  </data>
+  <data name="SbFaltanPaginas" xml:space="preserve">
+    <value>Al PDF le faltan páginas. Vuelve a exportarlo y súbelo de nuevo.</value>
   </data>
   <data name="SbNoConvertido" xml:space="preserve">
     <value>No se ha podido incorporar al PDF. Comprueba que se abre sin contraseña y que contiene páginas legibles.</value>
@@ -939,6 +945,9 @@
   <data name="SbFechaDecision" xml:space="preserve">
     <value>Decisión del {0}</value>
   </data>
+  <data name="SbRegistroCompletado" xml:space="preserve">
+    <value>Registro sin archivo que se sustituye: creado el {0}, emitido el {1}.</value>
+  </data>
   <data name="SbDocumentoSustituido" xml:space="preserve">
     <value>Documento que se sustituye: subido el {0}, emitido el {1}.</value>
   </data>
@@ -1053,6 +1062,9 @@
   </data>
   <data name="McAceptarContrato" xml:space="preserve">
     <value>Aceptar contrato</value>
+  </data>
+  <data name="McConfirmacionIncierta" xml:space="preserve">
+    <value>No sabemos si la confirmación se ha guardado. Vuelve a cargar la página para comprobarlo.</value>
   </data>
   <data name="McAceptacionIncierta" xml:space="preserve">
     <value>No sabemos si se ha aceptado. Vuelve a cargar la página para comprobarlo.</value>

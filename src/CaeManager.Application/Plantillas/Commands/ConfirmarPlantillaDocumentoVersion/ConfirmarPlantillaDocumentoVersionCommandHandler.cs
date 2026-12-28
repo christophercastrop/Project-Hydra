@@ -106,7 +106,11 @@ public class ConfirmarPlantillaDocumentoVersionCommandHandler(
             contenido = memoria.ToArray();
         }
 
-        var camposReales = extractorAcroForm.Extraer(contenido)
+        var campos = await extractorAcroForm.ExtraerAsync(contenido, cancellationToken);
+        if (campos.EsFallido)
+            return Result.Fallo(campos.Error);
+
+        var camposReales = campos.Valor
             .Select(c => c.NombreCampo)
             .ToHashSet(StringComparer.Ordinal);
 

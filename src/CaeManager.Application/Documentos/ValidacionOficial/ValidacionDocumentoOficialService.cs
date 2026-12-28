@@ -75,7 +75,8 @@ public class ValidacionDocumentoOficialService(
             // tenant), y no va a aparecer en un segundo intento.
             throw;
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        // Sin memoria libre ahora mismo tampoco se envuelve: no es un fallo, y quien procesa la cola lo aplaza.
+        catch (Exception ex) when (ex is not (OperationCanceledException or PresupuestoMemoriaAgotadoException))
         {
             // Cualquier otro fallo al abrir (red, el backend de
             // almacenamiento caído, un timeout) sí puede ser transitorio —
@@ -103,9 +104,9 @@ public class ValidacionDocumentoOficialService(
         else
         {
             firmas = resultadoFirmas.Valor.Firmas;
-            verificacion = Decidir(
+            verificacion = await DecidirAsync(
                 documento, perfil, resultadoFirmas.Valor, contenido,
-                await ObtenerCifPropietarioAsync(documento, cancellationToken));
+                await ObtenerCifPropietarioAsync(documento, cancellationToken), cancellationToken);
         }
 
         await ReemplazarResultadosAsync(documentoId, verificacion, firmas, cancellationToken);
@@ -128,9 +129,9 @@ public class ValidacionDocumentoOficialService(
         await unitOfWork.SaveChangesAsync(cancellationToken);
     }
 
-    private VerificacionDocumentoOficial Decidir(
+    private async Task<VerificacionDocumentoOficial> DecidirAsync(
         Documento documento, PerfilDocumentoOficial perfil, ResultadoVerificacionFirmasPdf firmas,
-        byte[] contenido, string? cifPropietario)
+        byte[] contenido, string? cifPropietario, CancellationToken cancellationToken)
     {
         var documentoId = documento.Id;
         var nivel = firmas.Nivel;
@@ -160,7 +161,7 @@ public class ValidacionDocumentoOficialService(
         // muestras reales de gestorías, donde la reimpresión es la norma.
         DatosDocumentoOficialExtraidos? extraidoPrevio = null;
         var parserDelPerfil = parsers.Obtener(perfil);
-        var textoPrevio = extractorTexto.ExtraerTextoPorPagina(contenido);
+        var textoPrevio = await extractorTexto.ExtraerTextoPorPaginaAsync(contenido, cancellationToken);
         if (textoPrevio.EsExitoso && parserDelPerfil is not null)
         {
             var normalizado = ParserDocumentoOficialBase.NormalizarTexto(textoPrevio.Valor);

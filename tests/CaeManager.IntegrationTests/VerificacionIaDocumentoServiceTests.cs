@@ -62,7 +62,7 @@ public class VerificacionIaDocumentoServiceTests : IAsyncLifetime
     private VerificacionIaDocumentoService CrearServicio(IExtraccionMetadatosDocumentoIaService extraccion, IFileStorageService? almacenamiento = null, ITransaccionDocumentoBloqueado? transaccion = null) =>
         new(_dbContext, _dbContext, _dbContext, _dbContext, almacenamiento ?? new AlmacenamientoFalso(), extraccion,
             new RevisionIaDocumentoRepository(_dbContext),
-            new AuditoriaExtraccionIaRepository(_dbContext), new InstruccionTratamientoIaSiempreHabilitada(), _tenantActual,
+            new InstruccionTratamientoIaSiempreHabilitada(), _tenantActual,
             transaccion ?? new TransaccionDocumentoBloqueado(_dbContext, _tenantActual), _dbContext,
             new CaeManager.Application.Common.PresupuestoMemoriaDocumentos(Microsoft.Extensions.Options.Options.Create(new CaeManager.Application.Common.OpcionesPresupuestoMemoriaDocumentos()), TimeProvider.System));
 
@@ -300,10 +300,16 @@ public class VerificacionIaDocumentoServiceTests : IAsyncLifetime
         var auditoria = AuditoriaExtraccionIa.Crear(
             new string('a', AuditoriaExtraccionIa.LongitudHash), "Apto médico", "anthropic", 800,
             null, 0.01m, 1, 99, null, documento.Id);
-        _dbContext.AuditoriasExtraccionIa.Add(auditoria);
+        // Otra ejecución del mismo trabajo, dado por estancado, falló después de empezar esta.
+        var deOtraEjecucion = AuditoriaExtraccionIa.Reservar(
+            new string('a', AuditoriaExtraccionIa.LongitudHash), "Apto médico", documento.Id);
+        deOtraEjecucion.Conceder(auditoria.CreadaEnUtc.AddMinutes(1));
+        deOtraEjecucion.Completar(new DesenlaceLecturaIa(AuditoriaExtraccionIa.ProveedorNinguno, 800, null, null, Incidencias: "Fallo controlado"));
+        _dbContext.AuditoriasExtraccionIa.AddRange(auditoria, deOtraEjecucion);
         await _dbContext.SaveChangesAsync();
 
-        var extraido = new MetadatosDocumentoExtraidosDto(_tipoApto.Nombre, fechaEmision, null, true, 99, null, ContrasteLimpio(fechaEmision));
+        var extraido = new MetadatosDocumentoExtraidosDto(_tipoApto.Nombre, fechaEmision, null, true, 99, null, ContrasteLimpio(fechaEmision),
+            AuditoriaId: auditoria.Id);
         var servicio = CrearServicio(new ExtraccionIaFalsa(Result.Exito(extraido)));
 
         await servicio.ProcesarDocumentoAsync(Encargo(documento));

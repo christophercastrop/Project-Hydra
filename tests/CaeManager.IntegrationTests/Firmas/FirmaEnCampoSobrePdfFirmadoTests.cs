@@ -12,6 +12,7 @@ using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
 using CaeManager.Infrastructure.Persistence.Interceptors;
 using CaeManager.Infrastructure.Persistence.Repositories;
+using CaeManager.IntegrationTests.DocumentosIa;
 using CaeManager.Web.Documentos;
 using CaeManager.Web.Reportes;
 using FluentAssertions;
@@ -234,7 +235,7 @@ public sealed class FirmaEnCampoSobrePdfFirmadoTests : IAsyncLifetime
             new ReinicioConOtraPersona(contexto, _trasPreparar), _almacen,
             new PresupuestoMemoriaDocumentos(Options.Create(new OpcionesPresupuestoMemoriaDocumentos()), TimeProvider.System),
             new UnidorPdfEnProcesoAparte(_opciones, _turnos, _lanzador, NullLogger<UnidorPdfEnProcesoAparte>.Instance),
-            new EstampadoFirmaEnCampoPdfService(), new CurrentUserServiceMutable { UsuarioId = Guid.NewGuid(), Rol = "GestorCae" },
+            new EstampadoFirmaEnCampoEnProcesoAparte(LectorPdfDePruebas.Crear()), new CurrentUserServiceMutable { UsuarioId = Guid.NewGuid(), Rol = "GestorCae" },
             new DirectorioDePrueba(), mediator: null!, new PublisherFalso(), contexto,
             NullLogger<FirmarDocumentoEnCampoCommandHandler>.Instance);
         return await handler.Handle(new FirmarDocumentoEnCampoCommand(documentoId, TrazoPng, "Madrid"), CancellationToken.None);

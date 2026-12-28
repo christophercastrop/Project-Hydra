@@ -57,8 +57,7 @@ public partial class RegistrarVeredictoInboundCommandHandler
                 var tipos = await tiposContext.TiposDocumento
                     .Where(t => !t.Archivado && t.AmbitoAplicacion == AmbitoAplicacion.Trabajador)
                     .Select(t => new { t.Id, t.Nombre, t.SoloConclusionAptitud }).ToListAsync(dentro);
-                var candidatos = tipos.Where(t => string.Equals(t.Nombre.Trim(), listado.TipoDocumentoNombre.Trim(),
-                    StringComparison.OrdinalIgnoreCase)).ToArray();
+                var candidatos = tipos.Where(t => NombreTipoDocumento.Corresponden(t.Nombre, listado.TipoDocumentoNombre)).ToArray();
                 if (candidatos.Length != 1 || candidatos[0].Id != request.TipoDocumentoId || candidatos[0].SoloConclusionAptitud)
                     return denegado;
 

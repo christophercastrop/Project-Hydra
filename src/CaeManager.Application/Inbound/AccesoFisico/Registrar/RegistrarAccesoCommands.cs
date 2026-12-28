@@ -58,9 +58,12 @@ public record RegistrarEntradaCommand(
 /// firma alterada, el <c>kid</c> desconocido y la credencial de otro Tenant TCE nunca se admiten, y la entrada con una
 /// credencial que no vale se sigue rechazando.
 /// </summary>
+/// <param name="EntradaId">La entrada que se comprobó (<see cref="ComprobacionCredencialDto.EntradaAbiertaId"/>). La salida cierra esa
+/// y ninguna otra: si otro puesto ya registró la salida y una entrada nueva, no se escribe nada, como en
+/// <see cref="RegistrarSalidaManualCommand"/>. Repetir la clave devuelve su salida solo si cerró esta misma entrada.</param>
 [AreaDelEncargo("ContratosAcceso")]
 public record RegistrarSalidaCommand(
-    string? Token, Guid CentroId, Guid ClaveIdempotencia, MedioRegistroAcceso Medio = MedioRegistroAcceso.PorteriaWeb,
+    string? Token, Guid CentroId, Guid ClaveIdempotencia, Guid EntradaId, MedioRegistroAcceso Medio = MedioRegistroAcceso.PorteriaWeb,
     DateTime? FechaDatosInstantaneaUtc = null)
     : ICommand<RegistroAccesoDto>, IComandoInbound, IComandoDeControlAcceso, ISolicitudRegistroAcceso;
 
@@ -81,6 +84,10 @@ public static class RegistroAccesoErrores
 
     public static readonly Error SinEntradaAbierta = Error.Crear(
         "RegistroAcceso.SinEntradaAbierta", "Este Trabajador no tiene una entrada abierta en este Centro: no se ha registrado la salida.");
+
+    /// <summary>La entrada abierta no es la que se comprobó: otro puesto registró movimientos entre medias.</summary>
+    public static readonly Error EntradaDistinta = Error.Crear(
+        "RegistroAcceso.EntradaDistinta", "La entrada abierta ya no es la que se comprobó: no se ha registrado la salida. Vuelve a leer la credencial.");
 
     /// <summary>La clave ya registró otro evento (otro tipo, otro Centro u otra persona): no se dice cuál.</summary>
     public static readonly Error ClaveYaUsada = Error.Crear(
@@ -118,6 +125,7 @@ public class RegistrarEntradaCommandValidator : SolicitudRegistroAccesoValidator
 
 public class RegistrarSalidaCommandValidator : SolicitudRegistroAccesoValidator<RegistrarSalidaCommand>
 {
+    public RegistrarSalidaCommandValidator() => RuleFor(c => c.EntradaId).NotEmpty();
 }
 
 public class RegistrarEntradaCommandHandler(
@@ -186,7 +194,7 @@ internal sealed class RegistradorAcceso(
             return Result.Fallo<RegistroAccesoDto>(AutorizacionInboundErrores.SinCapacidad);
 
         if (await registros.ObtenerPorClaveAsync(solicitud.ClaveIdempotencia, cancellationToken) is { } yaRegistrado)
-            return Repetido(yaRegistrado, solicitud, tipo, usuarioId);
+            return await RepetidoAsync(yaRegistrado, solicitud, tipo, usuarioId, cancellationToken);
 
         if (await comprobador.CredencialDelTenantAsync(solicitud.Token, cancellationToken) is not { } delToken)
             return Result.Fallo<RegistroAccesoDto>(RegistroAccesoErrores.CredencialNoValida);
@@ -222,7 +230,7 @@ internal sealed class RegistradorAcceso(
         // transacción que lo intentó ya se deshizo: su fila se lee fuera de ella.
         var ganador = await registros.ObtenerPorClaveAsync(solicitud.ClaveIdempotencia, cancellationToken)
             ?? throw new InvalidOperationException("El índice único rechazó la clave, pero su fila no se encuentra en el Tenant.");
-        return Repetido(ganador, solicitud, tipo, usuarioId);
+        return await RepetidoAsync(ganador, solicitud, tipo, usuarioId, cancellationToken);
     }
 
     /// <summary><c>null</c> si el índice único rechazó la clave: quien llama lee la fila ganadora fuera de la transacción.</summary>
@@ -252,7 +260,7 @@ internal sealed class RegistradorAcceso(
 
         // Un reintento con la misma clave que esperaba al cerrojo encuentra ya la fila del primero.
         if (await registros.ObtenerPorClaveAsync(solicitud.ClaveIdempotencia, cancellationToken) is { } yaRegistrado)
-            return Repetido(yaRegistrado, solicitud, tipo, usuarioId);
+            return await RepetidoAsync(yaRegistrado, solicitud, tipo, usuarioId, cancellationToken);
 
         if (!await registros.BloquearCredencialAsync(delToken.TenantId, delToken.Id, cancellationToken))
             return Result.Fallo<RegistroAccesoDto>(RegistroAccesoErrores.CredencialNoValida);
@@ -300,6 +308,10 @@ internal sealed class RegistradorAcceso(
                     comprobada.SoloSalida || comprobada.RequiereReemision || RegistroAcceso.EsEntradaAbierta(ultimo)
                         ? RegistroAccesoErrores.CredencialNoValida
                         : RegistroAccesoErrores.SinEntradaAbierta);
+
+            // Solo la entrada que se comprobó. Va después: a una credencial que no vale no se le dice que hay otra entrada.
+            if (solicitud is not RegistrarSalidaCommand salida || ultimo!.Id != salida.EntradaId)
+                return Result.Fallo<RegistroAccesoDto>(RegistroAccesoErrores.EntradaDistinta);
         }
 
         if (tipo == TipoRegistroAcceso.Entrada && DiaDeNegocio.Hoy(reloj) != hoy)
@@ -319,14 +331,18 @@ internal sealed class RegistradorAcceso(
     /// <summary>
     /// Lo ya registrado con la clave, solo si es el mismo evento: mismo tipo, mismo Centro, la misma persona que registra y la
     /// misma credencial (la firma del token, sin volver a evaluarla: un reintento vale aunque el token haya caducado entre medias).
-    /// Sin la credencial, la clave de A reutilizada con el token de B confirmaría la entrada de B sin evaluarla y sin fila. Si no
-    /// es el mismo evento, un error que no dice nada de la otra fila: la comprobación solo da la hora de la entrada abierta
-    /// que la credencial puede cerrar (decisión del 2026-12-24).
+    /// Sin la credencial, la clave de A reutilizada con el token de B confirmaría la entrada de B sin evaluarla y sin fila. En una
+    /// salida, además, la misma entrada cerrada: la fila no la guarda y se lee de la bitácora, donde es el movimiento anterior
+    /// del Trabajador en el Centro, que ya no cambia aunque después haya entrado otra vez. Si no es el mismo evento, un error que no dice nada de la otra fila: la comprobación solo da la hora y la referencia de la
+    /// entrada abierta que la credencial puede cerrar (decisión del 2026-12-24).
     /// </summary>
-    private Result<RegistroAccesoDto> Repetido(
-        RegistroAcceso registro, ISolicitudRegistroAcceso solicitud, TipoRegistroAcceso tipo, Guid usuarioId) =>
+    private async Task<Result<RegistroAccesoDto>> RepetidoAsync(
+        RegistroAcceso registro, ISolicitudRegistroAcceso solicitud, TipoRegistroAcceso tipo, Guid usuarioId,
+        CancellationToken cancellationToken) =>
         registro.Tipo == tipo && registro.CentroId == solicitud.CentroId && registro.RegistradoPorUsuarioId == usuarioId
         && comprobador.CredencialDelToken(solicitud.Token) == registro.CredencialId
+        && (solicitud is not RegistrarSalidaCommand salida
+            || (await registros.AnteriorDelTrabajadorEnCentroAsync(registro, cancellationToken))?.Id == salida.EntradaId)
             ? Result.Exito(Dto(registro, yaRegistrado: true))
             : Result.Fallo<RegistroAccesoDto>(RegistroAccesoErrores.ClaveYaUsada);
 

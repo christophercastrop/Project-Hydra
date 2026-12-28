@@ -14,13 +14,13 @@ public class PdfRegistroM9Tests
     private const string Correo = "persona@ejemplo.test";
 
     [Fact]
-    public async Task Clasificar_registra_el_hash_y_excluye_el_nombre_y_el_error_del_lector()
+    public void Clasificar_registra_el_hash_y_excluye_el_nombre_y_el_error_del_lector()
     {
         var contenido = Encoding.UTF8.GetBytes(Correo);
         var errorDelLector = CapturarErrorDePdfSharp(contenido);
         var registro = new RegistroQueCapturaTodo<PdfSharpClasificadorDocumentoService>();
 
-        var resultado = await new PdfSharpClasificadorDocumentoService(registro).ClasificarAsync(contenido, $"{Correo}.pdf");
+        var resultado = new PdfSharpClasificadorDocumentoService(registro).ClasificarPdf(contenido);
 
         resultado.Error.Codigo.Should().Be("ClasificacionDocumento.ArchivoInvalido");
         var hash = Convert.ToHexStringLower(SHA256.HashData(contenido));

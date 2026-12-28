@@ -433,13 +433,23 @@ public class Microsoft365GraphClient(
         buzon.EsCompartido ? $"users/{Uri.EscapeDataString(buzon.Direccion)}" : "me";
 
     public async Task<Result<string?>> EnviarRespuestaAsync(
-        string accessToken, BuzonGraph buzon, string mensajeExternoIdOrigen, string cuerpoHtml,
+        string accessToken, BuzonGraph buzon, string mensajeExternoIdOrigen, DestinoRespuesta destino, string cuerpoHtml,
         IReadOnlyList<AdjuntoParaEnviarDto>? adjuntos, CancellationToken cancellationToken, bool contenidoIaRevisada = false,
         Func<CancellationToken, Task<bool>>? puertaAntesDeEnviar = null)
     {
-        if (contenidoIaRevisada)
-            return await EnviarRespuestaConMarcaAsync(
-                accessToken, buzon, mensajeExternoIdOrigen, cuerpoHtml, adjuntos, puertaAntesDeEnviar, cancellationToken);
+        // Graph no responde siempre a quien escribió: si el correo trae Reply-To, usa esas direcciones. Se leen antes, para
+        // que salga a la dirección que decidió quien llama o no salga.
+        var lectura = await LeerDireccionesDeRespuestaAsync(accessToken, buzon, mensajeExternoIdOrigen, cancellationToken);
+        if (lectura.EsFallido)
+            return Result.Fallo<string?>(lectura.Error);
+        if (lectura.Valor.Comprobar(destino) is { } rechazo)
+            return Result.Fallo<string?>(rechazo);
+
+        var graphYaResponderiaAhi = lectura.Valor.SonSolo(destino.Direccion);
+        if (contenidoIaRevisada || !graphYaResponderiaAhi)
+            return await EnviarRespuestaConBorradorAsync(
+                accessToken, buzon, mensajeExternoIdOrigen, destino.Direccion, graphYaResponderiaAhi ? null : lectura.Valor, cuerpoHtml,
+                adjuntos, contenidoIaRevisada, puertaAntesDeEnviar, cancellationToken);
 
         // /reply preserva conversationId/threading automáticamente — nunca
         // reconstruir In-Reply-To/References a mano (ver
@@ -451,12 +461,73 @@ public class Microsoft365GraphClient(
         peticion.Content = JsonContent.Create(new SolicitudRespuestaGraph(
             cuerpoHtml, ConstruirMensajeDeRespuesta(adjuntos, contenidoIaRevisada)));
 
+        // La lectura anterior es otra llamada a Graph: mientras tanto la conexión puede haber dejado de estar operativa.
+        if (puertaAntesDeEnviar is not null && !await PasaPuertaAsync(puertaAntesDeEnviar, cancellationToken))
+        {
+            logger.LogWarning("La conexión dejó de estar operativa antes de responder al mensaje {MensajeId}: no se envía.", mensajeExternoIdOrigen);
+            return Result.Fallo<string?>(ErroresBuzonSinVerificar.Crear());
+        }
+
         cancellationToken.ThrowIfCancellationRequested();
         // /reply responde 202 sin cuerpo: no hay Id del correo que salió.
         return await EntregarAsync(peticion, mensajeExternoIdOrigen, "No pudimos enviar la respuesta.") is { } error
             ? Result.Fallo<string?>(error)
             : Result.Exito<string?>(null);
     }
+
+    /// <summary>Quién escribió el mensaje y a dónde pide que se le responda. Sin remitente, o si no se puede leer, falla: no se responde a ciegas.</summary>
+    private async Task<Result<DireccionesDeRespuesta>> LeerDireccionesDeRespuestaAsync(
+        string accessToken, BuzonGraph buzon, string mensajeId, CancellationToken cancellationToken)
+    {
+        var errorLectura = Error.Crear("Integraciones.Microsoft365.ErrorApi", "No pudimos comprobar a quién se responde y no ha salido nada.");
+        try
+        {
+            using var peticion = NuevaPeticionGraph(
+                HttpMethod.Get, $"{RutaBuzon(buzon)}/messages/{Uri.EscapeDataString(mensajeId)}?$select=from,replyTo", accessToken);
+            using var respuesta = await EnviarPeticionGraphAsync(peticion, cancellationToken);
+            if (!respuesta.IsSuccessStatusCode)
+            {
+                var codigoError = CodigoErrorGraph.Extraer(await respuesta.Content.ReadAsStringAsync(cancellationToken));
+                logger.LogError(
+                    "Microsoft Graph devolvió {StatusCode} al leer a quién se responde en el mensaje {MensajeId}: {CodigoError}",
+                    (int)respuesta.StatusCode, mensajeId, codigoError);
+                return Result.Fallo<DireccionesDeRespuesta>(
+                    string.Equals(codigoError, CodigoGraphElementoNoEncontrado, StringComparison.Ordinal)
+                        ? Error.Crear(CodigoMensajeNoEncontrado, "El mensaje al que se responde ya no está en el buzón.")
+                        : errorLectura);
+            }
+
+            var mensaje = await respuesta.Content.ReadFromJsonAsync<DireccionesDeMensajeGraph>(cancellationToken);
+            if (mensaje?.From?.EmailAddress?.Address is not { } remitente || string.IsNullOrWhiteSpace(remitente))
+            {
+                logger.LogError("Microsoft Graph devolvió el mensaje {MensajeId} sin remitente: no se responde.", mensajeId);
+                return Result.Fallo<DireccionesDeRespuesta>(errorLectura);
+            }
+
+            return Result.Exito(new DireccionesDeRespuesta(remitente, Direcciones(mensaje.ReplyTo)));
+        }
+        catch (HttpRequestException ex)
+        {
+            logger.LogError("Fallo de red al leer a quién se responde en el mensaje {MensajeId}. {Diagnostico}", mensajeId, DiagnosticoExcepcion.Describir(ex));
+            return Result.Fallo<DireccionesDeRespuesta>(Error.Crear(CodigosErrorMicrosoft365.ErrorRed, "No pudimos conectar con Microsoft."));
+        }
+        catch (Exception ex) when (TiempoAgotadoDeProveedor.Es(ex, cancellationToken))
+        {
+            logger.LogError("Microsoft Graph no respondió a tiempo al leer a quién se responde en el mensaje {MensajeId}. {Diagnostico}",
+                mensajeId, DiagnosticoExcepcion.Describir(ex));
+            return Result.Fallo<DireccionesDeRespuesta>(ErrorTiempoAgotado);
+        }
+        catch (Exception ex) when (ex is JsonException or NotSupportedException or InvalidOperationException)
+        {
+            logger.LogError("Microsoft Graph devolvió una respuesta ilegible al leer a quién se responde en el mensaje {MensajeId}. {Diagnostico}",
+                mensajeId, DiagnosticoExcepcion.Describir(ex));
+            return Result.Fallo<DireccionesDeRespuesta>(errorLectura);
+        }
+    }
+
+    /// <summary>Una por entrada: la que llega sin dirección se conserva como <see cref="DireccionesDeRespuesta.SinLeer"/>, no se descarta.</summary>
+    private static List<string> Direcciones(IReadOnlyList<EmailAddressGraph>? destinatarios) =>
+        (destinatarios ?? []).Select(d => d?.EmailAddress?.Address is { } a && !string.IsNullOrWhiteSpace(a) ? a : DireccionesDeRespuesta.SinLeer).ToList();
 
     /// <summary>
     /// La única llamada que entrega el correo (/reply o /send); null si Graph lo aceptó. No atiende a la cancelación de
@@ -498,14 +569,17 @@ public class Microsoft365GraphClient(
     }
 
     /// <summary>
-    /// Respuesta con la marca de contenido de Vega revisado (issue #2007, D-5). No se usa /reply porque, si Graph ignorara
-    /// en silencio las cabeceras de su «message», el correo saldría sin marca y el Mensaje diría lo contrario. Se crea el
-    /// borrador de respuesta (createReply, que conserva el hilo igual que /reply), se lee y solo se envía si lleva la
-    /// cabecera. Si no la lleva, o no se puede leer, falla cerrado: se borra el borrador y no sale nada.
+    /// Respuesta que hay que comprobar antes de que salga: la que lleva la marca de contenido de Vega revisado (issue #2007,
+    /// D-5) y la que va a una dirección distinta de la que usaría Graph. No se usa /reply porque, si Graph ignorara en
+    /// silencio las cabeceras o el destinatario de su «message», saldría sin marca o a otra dirección y el registro diría lo
+    /// contrario. Se crea el borrador (createReply, que conserva el hilo igual que /reply), se le fija el destinatario si
+    /// hace falta, se lee y solo se envía si está como tiene que estar. Si no, o si no se puede leer, falla cerrado: se
+    /// borra el borrador y no sale nada.
     /// </summary>
-    private async Task<Result<string?>> EnviarRespuestaConMarcaAsync(
-        string accessToken, BuzonGraph buzon, string mensajeExternoIdOrigen, string cuerpoHtml,
-        IReadOnlyList<AdjuntoParaEnviarDto>? adjuntos, Func<CancellationToken, Task<bool>>? puertaAntesDeEnviar,
+    /// <param name="pedidas">Las direcciones del correo si hay que fijar el destinatario; <c>null</c> si Graph ya respondería a él.</param>
+    private async Task<Result<string?>> EnviarRespuestaConBorradorAsync(
+        string accessToken, BuzonGraph buzon, string mensajeExternoIdOrigen, string destinatario, DireccionesDeRespuesta? pedidas, string cuerpoHtml,
+        IReadOnlyList<AdjuntoParaEnviarDto>? adjuntos, bool contenidoIaRevisada, Func<CancellationToken, Task<bool>>? puertaAntesDeEnviar,
         CancellationToken cancellationToken)
     {
         var errorEnvio = Error.Crear("Integraciones.Microsoft365.ErrorEnvio", "No pudimos enviar la respuesta.");
@@ -515,7 +589,7 @@ public class Microsoft365GraphClient(
                 HttpMethod.Post, $"{RutaBuzon(buzon)}/messages/{Uri.EscapeDataString(mensajeExternoIdOrigen)}/createReply", accessToken);
             peticionBorrador.Headers.TryAddWithoutValidation("Prefer", "IdType=\"ImmutableId\"");
             peticionBorrador.Content = JsonContent.Create(new SolicitudRespuestaGraph(
-                cuerpoHtml, ConstruirMensajeDeRespuesta(adjuntos, contenidoIaRevisada: true)));
+                cuerpoHtml, ConstruirMensajeDeRespuesta(adjuntos, contenidoIaRevisada)));
 
             using var respuestaBorrador = await EnviarPeticionGraphAsync(peticionBorrador, cancellationToken);
             if (!respuestaBorrador.IsSuccessStatusCode)
@@ -524,12 +598,9 @@ public class Microsoft365GraphClient(
                 logger.LogError(
                     "Microsoft Graph devolvió {StatusCode} al crear la respuesta al mensaje {MensajeId}: {CodigoError}",
                     (int)respuestaBorrador.StatusCode, mensajeExternoIdOrigen, CodigoErrorGraph.Extraer(cuerpoError));
-                // Como en el mensaje nuevo: un compartido sin «Application Mail.ReadWrite» responde por /reply pero no
-                // puede crear el borrador que exige la marca. Se nombra para que no parezca un fallo de Microsoft.
                 return Result.Fallo<string?>(
-                    buzon.EsCompartido && respuestaBorrador.StatusCode == System.Net.HttpStatusCode.Forbidden
-                        ? Error.Crear(CodigosErrorMicrosoft365.SinPermisoEscritura,
-                            "Este buzón compartido no permite enviar respuestas redactadas por Vega desde TALVEG: el administrador de Exchange debe concederle a la aplicación permiso de escritura (Mail.ReadWrite).")
+                    respuestaBorrador.StatusCode == System.Net.HttpStatusCode.Forbidden
+                        ? SinPermisoDeBorrador(buzon, pedidas, contenidoIaRevisada)
                         : errorEnvio);
             }
 
@@ -542,23 +613,27 @@ public class Microsoft365GraphClient(
 
             var borradorId = borrador.Id!;
 
-            // Desde aquí hay un borrador de Vega en el buzón. Si la lectura dice que no lleva la marca, si no pasa la puerta,
+            // Desde aquí hay un borrador en el buzón. Si la lectura dice que no está como debe, si no pasa la puerta,
             // si consta que /send no lo envió o si se cancela antes de /send, se borra con un token propio, para que no quede
-            // en Borradores listo para enviarse desde Outlook sin marca. La cancelación sigue subiendo (revisiones Codex r3 y
+            // en Borradores listo para enviarse desde Outlook sin marca o a otra dirección. La cancelación sigue subiendo (revisiones Codex r3 y
             // r4 de la #2007). Fuera de esa garantía: una excepción no prevista (ni de red, ni de JSON, ni cancelación) y un
             // /send de resultado incierto (EnvioIncierto), en el que el correo pudo salir y el borrador no se toca.
             try
             {
-                if (!await BorradorLlevaLaMarcaAsync(accessToken, buzon, borradorId, cancellationToken))
+                var antes = pedidas is null ? null : await LeerBorradorAsync(accessToken, buzon, borradorId, cancellationToken);
+                if ((pedidas is not null && !await FijarDestinatarioAsync(accessToken, buzon, borradorId, destinatario, cancellationToken))
+                    || await LeerBorradorAsync(accessToken, buzon, borradorId, cancellationToken) is not { } borradorLeido
+                    || !VaSoloA(borradorLeido, destinatario, pedidas, antes)
+                    || (contenidoIaRevisada && !LlevaLaMarca(borradorLeido)))
                 {
                     logger.LogError(
-                        "El borrador de respuesta {MensajeId} no lleva la cabecera {Cabecera}: no se envía.",
+                        "No consta que el borrador de respuesta {MensajeId} vaya solo a la dirección elegida o lleve la cabecera {Cabecera}: no se envía.",
                         borradorId, OrigenContenidoEnvio.NombreCabecera);
                     await EliminarBorradorAsync(accessToken, buzon, borradorId, CancellationToken.None);
                     return Result.Fallo<string?>(errorEnvio);
                 }
 
-                // Son tres llamadas a Graph: la conexión puede dejar de estar operativa entre crear el borrador y enviarlo.
+                // Son varias llamadas a Graph: la conexión puede dejar de estar operativa entre crear el borrador y enviarlo.
                 if (puertaAntesDeEnviar is not null && !await PasaPuertaAsync(puertaAntesDeEnviar, cancellationToken))
                 {
                     logger.LogWarning(
@@ -603,33 +678,103 @@ public class Microsoft365GraphClient(
     }
 
     /// <summary>
-    /// Lee las cabeceras del borrador; cualquier fallo de lectura (también uno de red o una respuesta ilegible) cuenta
-    /// como que no la lleva, para que quien llama borre el borrador en vez de dejarlo huérfano en Borradores.
+    /// Deja <paramref name="destinatario"/> como único destinatario del borrador. Un fallo se devuelve, sin lanzar, para que
+    /// quien llama borre el borrador.
     /// </summary>
-    private async Task<bool> BorradorLlevaLaMarcaAsync(
+    private async Task<bool> FijarDestinatarioAsync(
+        string accessToken, BuzonGraph buzon, string borradorId, string destinatario, CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var peticion = NuevaPeticionGraph(
+                HttpMethod.Patch, $"{RutaBuzon(buzon)}/messages/{Uri.EscapeDataString(borradorId)}", accessToken);
+            peticion.Content = JsonContent.Create(new DestinatariosDeMensajeGraph([new EmailAddressGraph(new DireccionGraph(destinatario))], [], []));
+            using var respuesta = await EnviarPeticionGraphAsync(peticion, cancellationToken, leerCuerpoDeExito: false);
+            if (respuesta.IsSuccessStatusCode)
+                return true;
+
+            logger.LogError("Microsoft Graph devolvió {StatusCode} al fijar el destinatario del borrador {MensajeId}.",
+                (int)respuesta.StatusCode, borradorId);
+            return false;
+        }
+        catch (Exception ex) when (ex is HttpRequestException || TiempoAgotadoDeProveedor.Es(ex, cancellationToken))
+        {
+            logger.LogWarning("No se pudo fijar el destinatario del borrador {MensajeId}. {Diagnostico}", borradorId, DiagnosticoExcepcion.Describir(ex));
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Por qué no se ha podido crear el borrador: responder por /reply solo pide Mail.Send, que es lo que tienen los buzones conectados;
+    /// crear un borrador pide Mail.ReadWrite. Se nombra, para que no parezca un fallo de Microsoft, y se dice qué se puede hacer: a la única
+    /// dirección que pide el correo sí se responde sin ese permiso.
+    /// </summary>
+    private static Error SinPermisoDeBorrador(BuzonGraph buzon, DireccionesDeRespuesta? pedidas, bool contenidoIaRevisada)
+    {
+        var quienLoConcede = buzon.EsCompartido
+            ? " El administrador de Exchange puede concedérselo a la aplicación."
+            : string.Empty;
+        return Error.Crear(CodigosErrorMicrosoft365.SinPermisoEscritura, (contenidoIaRevisada, pedidas) switch
+        {
+            (true, _) =>
+                "Este buzón no permite enviar respuestas redactadas por Vega desde TALVEG: falta el permiso de escritura (Mail.ReadWrite). No ha salido nada." + quienLoConcede,
+            (false, { Otras: [var unica] }) when pedidas.SonSolo(unica) =>
+                $"Este buzón no permite a TALVEG cambiar a quién se responde: falta el permiso de escritura (Mail.ReadWrite). No ha salido nada. Puedes responder a {unica}, que es la dirección que pide el correo, o hacerlo desde Outlook." + quienLoConcede,
+            _ =>
+                "Este buzón no permite a TALVEG cambiar a quién se responde: falta el permiso de escritura (Mail.ReadWrite). No ha salido nada. Responde a este correo desde Outlook." + quienLoConcede,
+        });
+    }
+
+    /// <summary>
+    /// El borrador va a una sola dirección, sin copias, y es la de <paramref name="destinatario"/>. Exchange puede devolver la dirección
+    /// principal de un buzón de la organización cuando se le dio un alias, así que una distinta no basta para rechazarlo:
+    /// si no hubo que fijar nada, es a quien Graph responde; si se fijó, tiene que haber cambiado respecto a
+    /// <paramref name="antes"/> (no se ignoró el cambio) y no ser otra de las que pide el correo. Sin esa lectura previa, solo vale la literal.
+    /// </summary>
+    private static bool VaSoloA(
+        BorradorDeRespuestaGraph borrador, string destinatario, DireccionesDeRespuesta? pedidas, BorradorDeRespuestaGraph? antes)
+    {
+        if (borrador.CcRecipients is { Count: > 0 } || borrador.BccRecipients is { Count: > 0 }
+            || borrador.ToRecipients is not [{ EmailAddress.Address: { } unico }] || string.IsNullOrWhiteSpace(unico))
+            return false;
+        if (pedidas is null || DireccionesDeRespuesta.Misma(unico, destinatario))
+            return true;
+
+        var previas = Direcciones(antes?.ToRecipients);
+        return previas.Count > 0
+            && !(previas is [var previa] && DireccionesDeRespuesta.Misma(previa, unico))
+            && !pedidas.ResponderA.Any(d => DireccionesDeRespuesta.Misma(d, unico));
+    }
+
+    private static bool LlevaLaMarca(BorradorDeRespuestaGraph borrador) =>
+        borrador.InternetMessageHeaders?.Any(c =>
+            string.Equals(c.Name, OrigenContenidoEnvio.NombreCabecera, StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(c.Value?.Trim(), OrigenContenidoEnvio.ValorCabeceraIaRevisada, StringComparison.Ordinal)) == true;
+
+    /// <summary>
+    /// A quién va el borrador y con qué cabeceras. Cualquier fallo de lectura (también uno de red o una respuesta ilegible) da
+    /// <c>null</c>, sin lanzar, para que quien llama borre el borrador en vez de dejarlo huérfano en Borradores.
+    /// </summary>
+    private async Task<BorradorDeRespuestaGraph?> LeerBorradorAsync(
         string accessToken, BuzonGraph buzon, string borradorId, CancellationToken cancellationToken)
     {
         try
         {
             using var peticion = NuevaPeticionGraph(
-                HttpMethod.Get, $"{RutaBuzon(buzon)}/messages/{Uri.EscapeDataString(borradorId)}?$select=internetMessageHeaders", accessToken);
+                HttpMethod.Get, $"{RutaBuzon(buzon)}/messages/{Uri.EscapeDataString(borradorId)}?$select=toRecipients,ccRecipients,bccRecipients,internetMessageHeaders", accessToken);
             peticion.Headers.TryAddWithoutValidation("Prefer", "IdType=\"ImmutableId\"");
             using var respuesta = await EnviarPeticionGraphAsync(peticion, cancellationToken);
-            if (!respuesta.IsSuccessStatusCode)
-                return false;
-
-            var mensaje = await respuesta.Content.ReadFromJsonAsync<CabecerasDeMensajeGraph>(cancellationToken);
-            return mensaje?.InternetMessageHeaders?.Any(c =>
-                string.Equals(c.Name, OrigenContenidoEnvio.NombreCabecera, StringComparison.OrdinalIgnoreCase) &&
-                string.Equals(c.Value?.Trim(), OrigenContenidoEnvio.ValorCabeceraIaRevisada, StringComparison.Ordinal)) == true;
+            return respuesta.IsSuccessStatusCode
+                ? await respuesta.Content.ReadFromJsonAsync<BorradorDeRespuestaGraph>(cancellationToken)
+                : null;
         }
         // Un tiempo agotado también es un fallo de lectura. Una cancelación pedida sí sube.
         catch (Exception ex) when (ex is HttpRequestException or System.Text.Json.JsonException ||
                                    TiempoAgotadoDeProveedor.Es(ex, cancellationToken))
         {
-            logger.LogWarning("No se pudieron leer las cabeceras del borrador de respuesta {MensajeId}. {Diagnostico}",
+            logger.LogWarning("No se pudo leer el borrador de respuesta {MensajeId}. {Diagnostico}",
                 borradorId, DiagnosticoExcepcion.Describir(ex));
-            return false;
+            return null;
         }
     }
 
@@ -790,7 +935,7 @@ public class Microsoft365GraphClient(
 
     /// <summary>
     /// El «message» de /reply o de createReply: solo si hay adjuntos o la marca de origen, porque sin él Graph responde con
-    /// el comentario tal cual. La marca solo va por createReply (<see cref="EnviarRespuestaConMarcaAsync"/>), que comprueba
+    /// el comentario tal cual. La marca solo va por createReply (<see cref="EnviarRespuestaConBorradorAsync"/>), que comprueba
     /// en el borrador que Graph la guardó.
     /// </summary>
     private static MensajeConAdjuntosGraph? ConstruirMensajeDeRespuesta(
@@ -910,9 +1055,7 @@ public class Microsoft365GraphClient(
                 Adjuntos: adjuntos,
                 Cabeceras: mensaje.InternetMessageHeaders?.Where(c => c is not null)
                     .Select(c => new CabeceraCorreoDto(c!.Name ?? string.Empty, c.Value ?? string.Empty)).ToList(),
-                ResponderA: (mensaje.ReplyTo ?? [])
-                    .Where(r => !string.IsNullOrWhiteSpace(r?.EmailAddress?.Address))
-                    .Select(r => r!.EmailAddress!.Address!).ToList()));
+                ResponderA: Direcciones(mensaje.ReplyTo)));
         }
         catch (HttpRequestException ex)
         {
@@ -1579,7 +1722,19 @@ public class Microsoft365GraphClient(
         [property: JsonPropertyName("id")] string? Id,
         [property: JsonPropertyName("conversationId")] string? ConversationId);
 
-    private sealed record CabecerasDeMensajeGraph(
+    private sealed record DireccionesDeMensajeGraph(
+        [property: JsonPropertyName("from")] EmailAddressGraph? From,
+        [property: JsonPropertyName("replyTo")] IReadOnlyList<EmailAddressGraph>? ReplyTo);
+
+    private sealed record DestinatariosDeMensajeGraph(
+        [property: JsonPropertyName("toRecipients")] IReadOnlyList<EmailAddressGraph> ToRecipients,
+        [property: JsonPropertyName("ccRecipients")] IReadOnlyList<EmailAddressGraph> CcRecipients,
+        [property: JsonPropertyName("bccRecipients")] IReadOnlyList<EmailAddressGraph> BccRecipients);
+
+    private sealed record BorradorDeRespuestaGraph(
+        [property: JsonPropertyName("toRecipients")] IReadOnlyList<EmailAddressGraph>? ToRecipients,
+        [property: JsonPropertyName("ccRecipients")] IReadOnlyList<EmailAddressGraph>? CcRecipients,
+        [property: JsonPropertyName("bccRecipients")] IReadOnlyList<EmailAddressGraph>? BccRecipients,
         [property: JsonPropertyName("internetMessageHeaders")] IReadOnlyList<CabeceraGraph>? InternetMessageHeaders);
 
     private sealed record MensajeNuevoGraph(

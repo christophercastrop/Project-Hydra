@@ -4,6 +4,7 @@ using AngleSharp.Dom;
 using Bunit;
 using CaeManager.Application.Common;
 using CaeManager.Application.Documentos.Commands.ConfirmarDocumentoPropuestoPorIa;
+using CaeManager.Application.Documentos.Commands.ApuntarArchivoSubido;
 using CaeManager.Application.Documentos.Commands.CrearDocumento;
 using CaeManager.Application.Documentos.Queries.DetectarCamposDocumento;
 using CaeManager.Application.DocumentosIa.Common;
@@ -75,33 +76,198 @@ public sealed class SubidaMasivaGen2Tests : BunitContext
 
         registro.ComprobarDiagnostico(LogLevel.Error, typeof(InvalidOperationException),
             "Fallo al crear el Documento del elemento", $"ClaveLocal={claveLocal}", "Extension=.pdf");
-        registro.DebeEstarLimpioDeDatosPersonales("nombre-privado.PDF", "nombre-privado.pdf");
+        registro.DebeEstarLimpioDeDatosPersonales("nombre-privado.PDF", "nombre-privado.pdf", Almacenamiento.Clave, "clave-privada");
         await DisposeComponentsAsync();
     }
 
     [Fact]
-    public async Task Si_falla_la_limpieza_tras_un_alta_fuera_de_cartera_se_registra_la_huella()
+    public async Task Si_el_alta_rechaza_un_dato_la_fila_dice_cual()
     {
-        var tenantPropietarioId = Guid.NewGuid();
-        var registro = Services.CapturarRegistroM9<SubidaMasiva>();
         PrepararPropuesta(confianza: 100, emision: new DateOnly(2026, 3, 1));
-        _mediador.CrearResultado = Result.Fallo<Guid>(Error.Crear("Documento.PropietarioNoEncontrado", "El trabajador no existe."));
-        _almacenamiento.ArchivoGuardado = $"{tenantPropietarioId:N}/ruta-privada.pdf";
-        _almacenamiento.FalloAlBorrar = new InvalidOperationException(ComprobacionDeRegistroM9.CorreoDePrueba);
+        _mediador.CrearPendiente = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _mediador.CrearPendiente.SetException(new FluentValidation.ValidationException([new("FechaEmision", "Indica la fecha de emisión.")]));
         var cut = Render<SubidaMasiva>();
-        await ProcesarAsync(cut, "ajeno.pdf");
-        var item = ((System.Collections.IList)Campo<object>(cut.Instance, "_items"))[0]!;
-        var claveLocal = (Guid)item.GetType().GetProperty("ClaveLocal")!.GetValue(item)!;
+        await ProcesarAsync(cut, "propuesta.pdf");
 
         await GestionarYConfirmarAsync(cut);
 
-        FilaDe(cut, "ajeno.pdf").QuerySelector(".item-subida-masiva-error")!.TextContent.Should().Be("El trabajador no existe.");
-        cut.Find(".progreso-subida-masiva").TextContent.Should().Contain("0 creados");
-        _almacenamiento.Eliminados.Should().Be(1);
-        registro.ComprobarDiagnostico(LogLevel.Error, typeof(InvalidOperationException),
-            "Quedó un archivo huérfano en almacenamiento tras un alta fallida.",
-            $"TenantId={tenantPropietarioId}", "HuellaArchivo=b5371bc2f24c", $"ClaveLocal={claveLocal}", "Extension=.pdf");
-        registro.DebeEstarLimpioDeDatosPersonales(_almacenamiento.ArchivoGuardado, "ruta-privada.pdf", "ajeno.pdf");
+        FilaDe(cut, "propuesta.pdf").QuerySelector(".item-subida-masiva-error")!.TextContent.Should().Be("Indica la fecha de emisión.");
+        await DisposeComponentsAsync();
+    }
+
+    /// <summary>Las filas se guardan de una en una: la segunda empieza cuando la primera ha terminado, y se guarda aunque ya no se esté en la pantalla.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Dos_filas_confirmadas_a_la_vez_se_guardan_de_una_en_una(bool saleDeLaPantalla)
+    {
+        PrepararPropuesta(confianza: 100, emision: new DateOnly(2026, 3, 1));
+        _mediador.CrearPendiente = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _mediador.ComandoCrearRecibido = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        var toasts = Services.GetRequiredService<ToastService>();
+        var cut = Render<SubidaMasiva>();
+        await ProcesarAsync(cut, "una.pdf");
+        await ProcesarAsync(cut, "otra.pdf");
+        var filas = (System.Collections.IList)Campo<object>(cut.Instance, "_items");
+        var confirmar = typeof(SubidaMasiva).GetMethod("ConfirmarAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+
+        var primera = cut.InvokeAsync(() => (Task)confirmar.Invoke(cut.Instance, [filas[0]])!);
+        await _mediador.ComandoCrearRecibido.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        var segunda = cut.InvokeAsync(() => (Task)confirmar.Invoke(cut.Instance, [filas[1]])!);
+        await cut.InvokeAsync(() => { });
+        _almacenamiento.Guardados.Should().Be(1, "la segunda espera a que termine el alta de la primera");
+
+        var cuota = Services.GetRequiredService<CuotaSubidaMasiva>();
+        if (saleDeLaPantalla)
+        {
+            await DisposeComponentsAsync();
+            cuota.ReservadoGlobal.Should().BePositive("el PDF que espera su turno sigue ocupando disco");
+        }
+
+        _mediador.CrearPendiente.SetResult(Result.Exito(Guid.NewGuid()));
+        await Task.WhenAll(primera, segunda).WaitAsync(TimeSpan.FromSeconds(10));
+        cuota.ReservadoGlobal.Should().Be(0);
+
+        _almacenamiento.Guardados.Should().Be(2);
+        _almacenamiento.BytesLeidos.Should().OnlyContain(b => b > 0, "los dos PDF se pueden leer enteros, también tras salir").And.HaveCount(2);
+        _mediador.Recibidas.Select(r => r.Peticion).OfType<ConfirmarDocumentoPropuestoPorIaCommand>().Should().HaveCount(2);
+        toasts.Mensajes.Should().Contain(m => m.Mensaje == "Documento creado desde otra.pdf.").And.OnlyContain(m => m.Tono == TonoToast.Exito);
+        await DisposeComponentsAsync();
+    }
+
+    /// <summary>Lo que se envía es lo que la persona tenía a la vista al confirmar, aunque la fila cambie mientras espera su turno.</summary>
+    [Fact]
+    public async Task Una_fila_que_cambia_mientras_espera_su_turno_se_guarda_como_estaba_al_confirmar()
+    {
+        var (trabajador, conVencimientoManual) = PrepararPropuesta(confianza: 100, emision: new DateOnly(2026, 3, 1));
+        var automatico = Guid.NewGuid();
+        _mediador.Tipos = [CrearTipo(conVencimientoManual) with { AplicaVencimientoAutomatico = false }, CrearTipo(automatico) with { AplicaVencimientoAutomatico = true }];
+        _mediador.Deteccion = _mediador.Deteccion! with { FechaVencimientoPropuesta = new DateOnly(2027, 3, 1) };
+        _mediador.CrearPendiente = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _mediador.ComandoCrearRecibido = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cut = Render<SubidaMasiva>();
+        await ProcesarAsync(cut, "una.pdf");
+        await ProcesarAsync(cut, "otra.pdf");
+        var filas = (System.Collections.IList)Campo<object>(cut.Instance, "_items");
+        var confirmar = typeof(SubidaMasiva).GetMethod("ConfirmarAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+
+        var primera = cut.InvokeAsync(() => (Task)confirmar.Invoke(cut.Instance, [filas[0]])!);
+        await _mediador.ComandoCrearRecibido.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        var segunda = cut.InvokeAsync(() => (Task)confirmar.Invoke(cut.Instance, [filas[1]])!);
+        await cut.InvokeAsync(() => filas[1]!.GetType().GetProperty("TipoDocumentoId")!.SetValue(filas[1], automatico.ToString()));
+        _mediador.CrearPendiente.SetResult(Result.Exito(Guid.NewGuid()));
+        await Task.WhenAll(primera, segunda).WaitAsync(TimeSpan.FromSeconds(10));
+
+        var enviado = _mediador.Recibidas.Select(r => r.Peticion).OfType<ConfirmarDocumentoPropuestoPorIaCommand>().Last();
+        enviado.TrabajadorId.Should().Be(trabajador);
+        enviado.TipoDocumentoId.Should().Be(conVencimientoManual);
+        enviado.FechaVencimientoManual.Should().Be(new DateOnly(2027, 3, 1));
+        enviado.Propuesta.FechaVencimiento.Should().Be(new DateOnly(2027, 3, 1), "la propuesta es la del tipo que se confirmó");
+        await DisposeComponentsAsync();
+    }
+
+    /// <summary>Al salir, lo que se pierde y lo que se sigue guardando se dicen por separado: volver a subir lo confirmado lo duplicaría.</summary>
+    [Theory]
+    [InlineData("es-ES", false, "1 archivo(s) que ya confirmaste se seguirán guardando aunque salgas: comprueba si están en Documentos antes de volver a subirlos.", "Salir")]
+    [InlineData("es-ES", true, "1 archivo(s) siguen sin confirmar o leyéndose: si sales, se pierden y tendrás que volver a subirlos. 1 archivo(s) que ya confirmaste", "Salir y descartar")]
+    [InlineData("ca-ES", false, "1 fitxer(s) que ja has confirmat es continuaran desant encara que surtis: comprova si són a Documents abans de tornar a pujar-los.", "Sortir")]
+    [InlineData("ca-ES", true, "1 fitxer(s) continuen sense confirmar o llegint-se: si surts, es perden i hauràs de tornar a pujar-los. 1 fitxer(s) que ja has confirmat", "Sortir i descartar")]
+    public async Task Al_salir_con_una_fila_guardandose_se_dice_que_se_seguira_guardando(string cultura, bool hayOtraSinConfirmar, string mensaje, string boton)
+    {
+        var anterior = System.Globalization.CultureInfo.CurrentUICulture;
+        System.Globalization.CultureInfo.CurrentUICulture = new(cultura);
+        try
+        {
+            PrepararPropuesta(confianza: 100, emision: new DateOnly(2026, 3, 1));
+            _mediador.CrearPendiente = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            var cut = Render<SubidaMasiva>();
+            await ProcesarAsync(cut, "una.pdf");
+            if (hayOtraSinConfirmar) await ProcesarAsync(cut, "otra.pdf");
+            var filas = (System.Collections.IList)Campo<object>(cut.Instance, "_items");
+            var confirmar = typeof(SubidaMasiva).GetMethod("ConfirmarAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            var guardando = cut.InvokeAsync(() => (Task)confirmar.Invoke(cut.Instance, [filas[0]])!);
+            var navegacion = Services.GetRequiredService<NavigationManager>();
+
+            await cut.InvokeAsync(() => navegacion.NavigateTo("/documentos"));
+
+            var dialogo = cut.Find("[role=dialog]");
+            dialogo.TextContent.Should().Contain(mensaje);
+            dialogo.QuerySelectorAll("button").Select(b => b.TextContent.Trim()).Should().Contain(boton);
+            if (!hayOtraSinConfirmar) dialogo.TextContent.Should().NotContain("pierden").And.NotContain("perden");
+
+            _mediador.CrearPendiente.SetResult(Result.Exito(Guid.NewGuid()));
+            await guardando.WaitAsync(TimeSpan.FromSeconds(10));
+            if (!hayOtraSinConfirmar)
+            {
+                // Con el aviso abierto acaba lo último que quedaba: ya no hay nada que perder ni que comprobar.
+                cut.Render();
+                cut.Find("[role=dialog]").TextContent.Should().Contain(cultura == "es-ES" ? "Ya no queda ningún archivo pendiente." : "Ja no queda cap fitxer pendent.");
+                cut.FindAll("[role=dialog] button").Select(b => b.TextContent.Trim()).Should().Contain(boton);
+            }
+
+            await DisposeComponentsAsync();
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = anterior;
+        }
+    }
+
+    [Fact]
+    public async Task Una_fila_que_falla_deja_el_turno_a_la_siguiente()
+    {
+        PrepararPropuesta(confianza: 100, emision: new DateOnly(2026, 3, 1));
+        _mediador.CrearPendiente = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _mediador.CrearPendiente.SetException(new TimeoutException("se perdió la respuesta"));
+        var cut = Render<SubidaMasiva>();
+        await ProcesarAsync(cut, "una.pdf");
+        await ProcesarAsync(cut, "otra.pdf");
+        var filas = (System.Collections.IList)Campo<object>(cut.Instance, "_items");
+        var confirmar = typeof(SubidaMasiva).GetMethod("ConfirmarAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+
+        await cut.InvokeAsync(() => (Task)confirmar.Invoke(cut.Instance, [filas[0]])!);
+        _mediador.CrearPendiente = null;
+        await cut.InvokeAsync(() => (Task)confirmar.Invoke(cut.Instance, [filas[1]])!).WaitAsync(TimeSpan.FromSeconds(10));
+        cut.Render();
+
+        FilaDe(cut, "otra.pdf").QuerySelector(".item-subida-masiva-badges")!.TextContent.Should().Contain("Creado");
+        await DisposeComponentsAsync();
+    }
+
+    [Fact]
+    public async Task Si_el_alta_no_responde_no_se_borra_el_archivo_y_se_pide_comprobarlo()
+    {
+        PrepararPropuesta(confianza: 100, emision: new DateOnly(2026, 3, 1));
+        _mediador.CrearPendiente = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _mediador.CrearPendiente.SetException(new TimeoutException("se perdió la respuesta"));
+        var cut = Render<SubidaMasiva>();
+        await ProcesarAsync(cut, "propuesta.pdf");
+
+        await GestionarYConfirmarAsync(cut);
+
+        _almacenamiento.Eliminados.Should().Be(0, "el Documento puede existir ya con ese archivo");
+        FilaDe(cut, "propuesta.pdf").QuerySelector(".item-subida-masiva-error")!.TextContent
+            .Should().Be("No sabemos si este documento se creó. Compruébalo antes de volver a subirlo.");
+        cut.Find(".progreso-subida-masiva").QuerySelectorAll("[title*='con error']").Should().ContainSingle()
+            .Which.GetAttribute("title").Should().NotContain("no se guard", "el contador no puede asegurar lo que la fila no sabe");
+        await DisposeComponentsAsync();
+    }
+
+    [Theory]
+    [InlineData(false, "Ahora no puedes guardar archivos.")]
+    [InlineData(true, "No pudimos guardar este documento. Intenta nuevamente.")]
+    public async Task Lo_que_no_se_puede_apuntar_no_se_guarda_ni_llega_al_alta(bool lanza, string mensaje)
+    {
+        PrepararPropuesta(confianza: 100, emision: new DateOnly(2026, 3, 1));
+        _mediador.Apuntar = _ => lanza ? throw new TimeoutException("base caída") : Result.Fallo(Error.Crear("ArchivoSubido.Prueba", "Ahora no puedes guardar archivos."));
+        var cut = Render<SubidaMasiva>();
+        await ProcesarAsync(cut, "propuesta.pdf");
+
+        await GestionarYConfirmarAsync(cut);
+
+        _mediador.Recibidas.Select(r => r.Peticion).OfType<ConfirmarDocumentoPropuestoPorIaCommand>().Should().BeEmpty();
+        _almacenamiento.Guardados.Should().Be(0, "se apunta antes de escribir");
+        FilaDe(cut, "propuesta.pdf").QuerySelector(".item-subida-masiva-error")!.TextContent.Should().Be(mensaje);
         await DisposeComponentsAsync();
     }
 
@@ -410,6 +576,7 @@ public sealed class SubidaMasivaGen2Tests : BunitContext
         _mediador.Recibidas.Select(r => r.Peticion).OfType<CrearDocumentoCommand>().Should().BeEmpty("la página no crea Documentos por su cuenta");
         _almacenamiento.Guardados.Should().Be(1);
         _almacenamiento.Eliminados.Should().Be(0);
+        _mediador.Recibidas.Select(r => r.Peticion).OfType<ApuntarArchivoSubidoCommand>().Should().ContainSingle().Which.Clave.Should().Be(comando.ArchivoUrl);
         registro.Entradas.Should().NotContain(entrada => entrada.Contenido.Contains("HuellaArchivo=", StringComparison.Ordinal));
         cut.Find(".item-subida-masiva-badges").TextContent.Should().Contain("Creado tras confirmar");
         await DisposeComponentsAsync();
@@ -990,11 +1157,11 @@ public sealed class SubidaMasivaGen2Tests : BunitContext
     /// Alcance de la Asignacion de Cartera. Esta pantalla no lo decide: el selector de Trabajador se pide con
     /// alcance Cartera y el alta (CrearDocumentoCommand, heredado por la confirmacion) responde «no existe» para
     /// un Trabajador fuera de ella (CrearDocumentoCommandAlcanceCarteraTests, de integracion). Aqui se fija que la
-    /// pantalla pide solo la cartera y que, si el alta rechaza a un usuario fuera de cartera, no queda Documento
-    /// ni archivo guardado y la fila lo cuenta como error.
+    /// pantalla pide solo la cartera y que, si el alta rechaza a un usuario fuera de cartera, no queda Documento,
+    /// el archivo enviado no se borra desde aqui (queda apuntado) y la fila lo cuenta como error.
     /// </summary>
     [Fact]
-    public async Task Un_usuario_fuera_de_cartera_no_crea_documento_y_el_archivo_guardado_se_retira()
+    public async Task Un_usuario_fuera_de_cartera_no_crea_documento_y_su_archivo_queda_apuntado()
     {
         PrepararPropuesta(confianza: 100, emision: new DateOnly(2026, 3, 1));
         _mediador.CrearResultado = Result.Fallo<Guid>(Error.Crear("Documento.PropietarioNoEncontrado", "El trabajador no existe."));
@@ -1010,7 +1177,8 @@ public sealed class SubidaMasivaGen2Tests : BunitContext
         fila.QuerySelector(".item-subida-masiva-badges")!.TextContent.Should().Contain("Error");
         fila.QuerySelector(".item-subida-masiva-error")!.TextContent.Should().Be("El trabajador no existe.");
         _almacenamiento.Guardados.Should().Be(1);
-        _almacenamiento.Eliminados.Should().Be(1, "sin Documento que lo posea, el archivo guardado se retira");
+        _almacenamiento.Eliminados.Should().Be(0, "un reintento de la base puede rechazar después de haber confirmado");
+        _mediador.Recibidas.Select(r => r.Peticion).OfType<ApuntarArchivoSubidoCommand>().Should().ContainSingle();
         cut.Find(".progreso-subida-masiva").TextContent.Should().Contain("0 creados").And.Contain("1 con error");
         await DisposeComponentsAsync();
     }
@@ -1224,6 +1392,20 @@ public sealed class SubidaMasivaGen2Tests : BunitContext
         await DisposeComponentsAsync();
     }
 
+    [Fact]
+    public async Task Un_PDF_al_que_le_faltan_paginas_queda_en_error_diciendo_por_que_y_no_llega_a_la_IA()
+    {
+        PrepararPropuesta(confianza: 100, emision: new DateOnly(2026, 3, 1));
+        var cut = Render<SubidaMasiva>();
+
+        await SubirLoteAsync(cut, new ArchivoContado("cortado.pdf", HerramientasPdf.LecturaPdfEnProcesoAparteTests.ConTresPaginas("3 0 R 4 0 R")));
+
+        cut.WaitForAssertion(() => FilaDe(cut, "cortado.pdf").QuerySelector(".item-subida-masiva-error")!.TextContent.Should()
+            .Contain("le faltan páginas").And.Contain("Vuelve a exportarlo"), TimeSpan.FromSeconds(10));
+        _mediador.Recibidas.Select(r => r.Peticion).OfType<DetectarCamposDocumentoQuery>().Should().BeEmpty();
+        await DisposeComponentsAsync();
+    }
+
     /// <summary>
     /// Seguimiento de S-C-3: si al confirmar el almacenamiento no tiene hueco en el presupuesto de memoria,
     /// el rechazo es pasajero: avisa con el mensaje de la cuota, la fila sigue pendiente con su PDF y se
@@ -1376,6 +1558,30 @@ public sealed class SubidaMasivaGen2Tests : BunitContext
         Directory.GetFiles(almacen.Directorio).Should().BeEmpty();
         await DisposeComponentsAsync();
     }
+
+    /// <summary>El proceso que convertía la miniatura puede seguir con el PDF: lo reservado para leerlo no se devuelve aún.</summary>
+    [Fact]
+    public async Task Si_el_proceso_de_la_miniatura_no_consta_terminado_la_reserva_de_la_lectura_espera_a_que_termine()
+    {
+        PrepararPropuesta(confianza: 100, emision: new DateOnly(2026, 3, 1));
+        var terminacion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _rasterizador.Excepcion = new CaeManager.Application.HerramientasPdf.EntradaPdfRetenidaException(terminacion.Task);
+        var cut = Render<SubidaMasiva>();
+        var presupuesto = (PresupuestoMemoriaDocumentos)Services.GetRequiredService<IPresupuestoMemoriaDocumentos>();
+
+        await SubirLoteAsync(cut, new ArchivoContado("sin-miniatura.pdf", CrearPdf()));
+        cut.WaitForAssertion(() => FilaDe(cut, "sin-miniatura.pdf").TextContent.Should().Contain("Pendiente de confirmar"), TimeSpan.FromSeconds(10));
+
+        // Un segundo archivo no hereda la retención del primero.
+        _rasterizador.Excepcion = null;
+        await SubirLoteAsync(cut, new ArchivoContado("otro.pdf", CrearPdf()));
+        cut.WaitForAssertion(() => FilaDe(cut, "otro.pdf").TextContent.Should().Contain("Pendiente de confirmar"), TimeSpan.FromSeconds(10));
+        SpinWait.SpinUntil(() => presupuesto.Reservado <= 4 * CrearPdf().Length, TimeSpan.FromSeconds(10)).Should().BeTrue();
+        presupuesto.Reservado.Should().BePositive();
+        terminacion.SetResult(true);
+        SpinWait.SpinUntil(() => presupuesto.Reservado == 0, TimeSpan.FromSeconds(10)).Should().BeTrue();
+    }
+
     private sealed class ArchivoContado(string nombre, byte[] contenido, string tipoContenido = "application/pdf") : IBrowserFile
     {
         public int Aperturas { get; private set; }
@@ -1505,6 +1711,7 @@ public sealed class SubidaMasivaGen2Tests : BunitContext
         public TaskCompletionSource? ComandoCrearRecibido { get; set; }
         public bool FallarCarga { get; set; }
         public Result<Guid>? CrearResultado { get; set; }
+        public Func<ApuntarArchivoSubidoCommand, Result> Apuntar { get; set; } = _ => Result.Exito();
 
         public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
@@ -1514,6 +1721,7 @@ public sealed class SubidaMasivaGen2Tests : BunitContext
                 ObtenerTrabajadoresParaSelectorQuery => FallarCarga ? throw new InvalidOperationException(ComprobacionDeRegistroM9.CorreoDePrueba) : Trabajadores,
                 ObtenerTiposDocumentoQuery => Tipos,
                 DetectarCamposDocumentoQuery => Result.Exito(Deteccion ?? new DeteccionCamposDocumentoDto(null, null, 0)),
+                ApuntarArchivoSubidoCommand apuntar => Apuntar(apuntar),
                 ConfirmarDocumentoPropuestoPorIaCommand when CrearPendiente is not null => EsperarCreacion<TResponse>(),
                 ConfirmarDocumentoPropuestoPorIaCommand => CrearResultado ?? Result.Exito(Guid.NewGuid()),
                 _ => throw new NotSupportedException(request.GetType().Name)
@@ -1525,7 +1733,7 @@ public sealed class SubidaMasivaGen2Tests : BunitContext
 
         private Task<TResponse> EsperarCreacion<TResponse>()
         {
-            ComandoCrearRecibido?.SetResult();
+            ComandoCrearRecibido?.TrySetResult();
             return (Task<TResponse>)(object)CrearPendiente!.Task;
         }
         public Task Send<TRequest>(TRequest request, CancellationToken cancellationToken = default) where TRequest : IRequest => throw new NotSupportedException();
@@ -1539,9 +1747,18 @@ public sealed class SubidaMasivaGen2Tests : BunitContext
     private sealed class Almacenamiento : IFileStorageService
     {
         public int Guardados { get; private set; }
+        public List<long> BytesLeidos { get; } = [];
         public int Eliminados { get; private set; }
-        public string ArchivoGuardado { get; set; } = "archivo";
-        public Exception? FalloAlBorrar { get; set; }
+
+        public const string Clave = "carpeta-privada/clave-privada.pdf";
+
+        /// <summary>Como el almacenamiento real: la clave se entrega antes de escribir.</summary>
+        public async Task<string> GuardarApuntandoAsync(
+            Stream contenido, string nombreArchivoOriginal, Func<string, CancellationToken, Task> antesDeEscribir, CancellationToken cancellationToken = default)
+        {
+            await antesDeEscribir(Clave, cancellationToken);
+            return await GuardarAsync(contenido, nombreArchivoOriginal, cancellationToken);
+        }
 
         /// <summary>Como el almacenamiento real sin hueco en el presupuesto de memoria del proceso.</summary>
         public bool SinMemoria { get; set; }
@@ -1550,33 +1767,39 @@ public sealed class SubidaMasivaGen2Tests : BunitContext
         {
             if (SinMemoria)
                 return Task.FromException<string>(new PresupuestoMemoriaAgotadoException());
+            using var leido = new MemoryStream();
+            contenido.CopyTo(leido);
+            BytesLeidos.Add(leido.Length);
             Guardados++;
-            return Task.FromResult(ArchivoGuardado);
+            return Task.FromResult(Clave);
         }
         public Task<Stream> AbrirAsync(string identificador, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task EliminarAsync(string identificador, CancellationToken cancellationToken = default)
         {
             Eliminados++;
-            return FalloAlBorrar is { } fallo ? Task.FromException(fallo) : Task.CompletedTask;
+            return Task.CompletedTask;
         }
     }
     private sealed class Conversor : IConversorWordPdfService { public Task<byte[]> ConvertirAPdfAsync(byte[] contenidoDocx, CancellationToken cancellationToken = default) => throw new NotSupportedException(); }
-    private sealed class Rasterizador : IRasterizadorPaginasPdfService
+    private sealed class Rasterizador : RasterizadorPorPaginas
     {
         /// <summary>Sin valor, no hay miniatura: es el caso de casi todos los tests.</summary>
         public byte[]? Miniatura { get; set; }
+        public Exception? Excepcion { get; set; }
         public int? AnchoPedido { get; private set; }
         public int PaginasEnteras { get; private set; }
 
-        public Result<byte[]> RasterizarPagina(byte[] contenidoPdf, int indicePagina, CancellationToken cancellationToken = default)
+        protected override Result<byte[]> Pagina(int indicePagina, int? anchoPixeles)
         {
-            PaginasEnteras++;
-            return Result.Fallo<byte[]>(Error.Crear("Pdf.SinMiniatura", "No hay miniatura."));
-        }
+            if (anchoPixeles is null)
+            {
+                PaginasEnteras++;
+                return Result.Fallo<byte[]>(Error.Crear("Pdf.SinMiniatura", "No hay miniatura."));
+            }
 
-        public Result<byte[]> RasterizarMiniatura(byte[] contenidoPdf, int indicePagina, int anchoPixeles, CancellationToken cancellationToken = default)
-        {
             AnchoPedido = anchoPixeles;
+            if (Excepcion is not null)
+                throw Excepcion;
             return Miniatura is { } miniatura
                 ? Result.Exito(miniatura)
                 : Result.Fallo<byte[]>(Error.Crear("Pdf.SinMiniatura", "No hay miniatura."));

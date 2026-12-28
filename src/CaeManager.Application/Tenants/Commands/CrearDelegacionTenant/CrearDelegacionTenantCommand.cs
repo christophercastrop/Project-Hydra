@@ -167,7 +167,7 @@ public class CrearDelegacionTenantCommandHandler(
         // sin nadie, la operación queda en la alerta de ese Operador CAE. Todo lo que se añade
         // al contexto se crea dentro: un reintento de la estrategia de ejecución empieza de cero.
         Guid delegacionId = default;
-        var escrita = await transaccion.EjecutarAsync(async ct =>
+        var escrita = await transaccion.EjecutarConcesionAsync(async ct =>
         {
             var delegacion = new DelegacionTenant(request.TenantConsultoraId, request.TenantClienteId);
             repositorio.Agregar(delegacion);

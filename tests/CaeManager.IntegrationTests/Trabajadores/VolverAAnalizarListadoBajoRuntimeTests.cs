@@ -1,7 +1,10 @@
+using Microsoft.Extensions.Options;
+using CaeManager.Infrastructure.DocumentosIa;
 using CaeManager.Application.Cumplimiento;
 using CaeManager.Application.Documentos;
 using CaeManager.Application.Documentos.Commands.VolverAAnalizarListado;
 using CaeManager.Application.Trabajadores.Queries.ObtenerAnalisisFallidosPorEmpresa;
+using CaeManager.Application.DocumentosIa;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.DocumentosIa;
@@ -29,7 +32,7 @@ public class VolverAAnalizarListadoBajoRuntimeTests
     public async Task Dos_peticiones_a_la_vez_dejan_un_solo_analisis_en_la_cola()
     {
         var tenant = new TenantActualAmbiental { TenantId = Guid.NewGuid() };
-        await using var arnes = await ArnesDeArranqueRuntime.CrearAsync(datosDePruebaActivos: false, tenantActualPersonalizado: tenant);
+        await using var arnes = await CrearArnesAsync(tenant);
         var (_, documentoId) = await SembrarFallidoAsync(arnes);
 
         await using var uno = arnes.Servicios.CreateAsyncScope();
@@ -54,7 +57,7 @@ public class VolverAAnalizarListadoBajoRuntimeTests
     public async Task El_mismo_circuito_ve_que_volvio_a_fallar_y_puede_pedirlo_otra_vez()
     {
         var tenant = new TenantActualAmbiental { TenantId = Guid.NewGuid() };
-        await using var arnes = await ArnesDeArranqueRuntime.CrearAsync(datosDePruebaActivos: false, tenantActualPersonalizado: tenant);
+        await using var arnes = await CrearArnesAsync(tenant);
         var (empresaId, documentoId) = await SembrarFallidoAsync(arnes);
         await using var circuito = arnes.Servicios.CreateAsyncScope();
 
@@ -78,7 +81,7 @@ public class VolverAAnalizarListadoBajoRuntimeTests
     public async Task El_circuito_que_ya_tenia_el_listado_ve_que_otra_persona_lo_renovo()
     {
         var tenant = new TenantActualAmbiental { TenantId = Guid.NewGuid() };
-        await using var arnes = await ArnesDeArranqueRuntime.CrearAsync(datosDePruebaActivos: false, tenantActualPersonalizado: tenant);
+        await using var arnes = await CrearArnesAsync(tenant);
         var (empresaId, documentoId) = await SembrarFallidoAsync(arnes);
         await using var circuito = arnes.Servicios.CreateAsyncScope();
         var cargado = await circuito.ServiceProvider.GetRequiredService<CaeManagerDbContext>().Documentos.SingleAsync(d => d.Id == documentoId);
@@ -97,6 +100,31 @@ public class VolverAAnalizarListadoBajoRuntimeTests
         (await PedirAsync(circuito, tenant, documentoId)).Error.Codigo.Should().Be(DocumentoEnHistorial.Codigo);
         (await FallidosAsync(circuito, empresaId)).Should().BeEmpty();
     }
+
+    [Fact]
+    public async Task Con_las_lecturas_del_Documento_agotadas_no_se_encola()
+    {
+        var tenant = new TenantActualAmbiental { TenantId = Guid.NewGuid() };
+        await using var arnes = await CrearArnesAsync(tenant);
+        var (_, documentoId) = await SembrarFallidoAsync(arnes);
+        await using var circuito = arnes.Servicios.CreateAsyncScope();
+        var reservas = circuito.ServiceProvider.GetRequiredService<IReservaLecturasIa>();
+        for (var i = 0; i < LimitesLecturasIaOptions.MaximoPorDocumento; i++)
+            (await reservas.ReservarAsync(new string('a', 64), "Listado de personal", documentoId)).EsExitoso.Should().BeTrue();
+
+        (await PedirAsync(circuito, tenant, documentoId)).Error.Codigo.Should().Be(LimitesLecturasIa.CodigoDocumento);
+
+        (await circuito.ServiceProvider.GetRequiredService<CaeManagerDbContext>().TrabajosAnalisisDocumento.AsNoTracking().SingleAsync())
+            .Estado.Should().Be(EstadoTrabajoAnalisisDocumento.Fallido);
+    }
+
+    private static Task<ArnesDeArranqueRuntime> CrearArnesAsync(TenantActualAmbiental tenant) =>
+        ArnesDeArranqueRuntime.CrearAsync(datosDePruebaActivos: false, tenantActualPersonalizado: tenant, serviciosAdicionales: s =>
+        {
+            s.AddSingleton(Options.Create(new LimitesLecturasIaOptions()));
+            s.AddSingleton<AvisosTopeLecturasIa>();
+            s.AddScoped<IReservaLecturasIa, ReservaLecturasIa>();
+        });
 
     private static async Task<(Guid EmpresaId, Guid DocumentoId)> SembrarFallidoAsync(ArnesDeArranqueRuntime arnes)
     {
@@ -132,7 +160,8 @@ public class VolverAAnalizarListadoBajoRuntimeTests
         var contexto = scope.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
         return new VolverAAnalizarListadoCommandHandler(
                 new DocumentoRepository(contexto), new TrabajoAnalisisDocumentoRepository(contexto), new AlcanceDatosServiceFalso(),
-                contexto, contexto, contexto, new IaHabilitada(), tenant, new CurrentUserServiceFalso(QuienLoPide), contexto)
+                contexto, contexto, contexto, new IaHabilitada(),
+                scope.ServiceProvider.GetRequiredService<IReservaLecturasIa>(), tenant, new CurrentUserServiceFalso(QuienLoPide), contexto)
             .Handle(new VolverAAnalizarListadoCommand(documentoId), CancellationToken.None);
     }
 

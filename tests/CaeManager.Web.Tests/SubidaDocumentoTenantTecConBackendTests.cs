@@ -464,6 +464,24 @@ public sealed class SubidaDocumentoTenantTecConBackendTests : BunitContext
     }
 
     [Fact]
+    public async Task Un_PDF_al_que_le_faltan_paginas_identifica_el_archivo_y_no_guarda_el_lote()
+    {
+        var fila = Fila("Formación en altura", "Luis Gómez Ara");
+        var mediador = new MediadorDePrueba([fila]);
+        var almacen = new AlmacenEnMemoria();
+        var solicitud = new SolicitudSubidaTec(fila.Id,
+            [Archivo("uno.pdf", PdfDeUnaPagina()), Archivo("dos.pdf", HerramientasPdf.LecturaPdfEnProcesoAparteTests.ConTresPaginas("3 0 R 4 0 R"))],
+            Emision, null, null);
+
+        var respuesta = await Adaptador(mediador, almacen).SubirAsync(solicitud);
+
+        respuesta.Resultado.Should().Be(ResultadoSubidaTec.Error);
+        respuesta.Mensaje.Should().Contain("2 (dos.pdf)").And.Contain("le faltan páginas");
+        almacen.IntentosDeGuardado.Should().Be(0);
+        mediador.Subidas.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task Un_PNG_truncado_con_cabecera_valida_identifica_el_archivo_y_no_guarda_el_lote()
     {
         var fila = Fila("Formación en altura", "Luis Gómez Ara");
@@ -637,14 +655,21 @@ public sealed class SubidaDocumentoTenantTecConBackendTests : BunitContext
     }
 
     [Theory]
-    [InlineData(EstadoDocumento.Vigente, true)]
-    [InlineData(EstadoDocumento.Vigente, false)]
-    [InlineData(EstadoDocumento.Urgente, true)]
+    [InlineData(EstadoDocumento.Vigente, true, false)]
+    [InlineData(EstadoDocumento.Vigente, false, false)]
+    [InlineData(EstadoDocumento.Urgente, true, false)]
+    [InlineData(EstadoDocumento.Vigente, true, true)]
+    [InlineData(EstadoDocumento.Vigente, false, true)]
     public async Task El_siguiente_pendiente_no_es_un_requerimiento_ya_validado_aunque_su_original_no_este(
-        EstadoDocumento vigencia, bool quedaOtro)
+        EstadoDocumento vigencia, bool quedaOtro, bool conRegistroSinArchivo)
     {
         var fila = Fila("Formación en altura", "Luis Gómez Ara");
-        var validado = Fila("Entrega de EPI", "Marta Ruiz") with { EstadoDocumento = vigencia, Veredicto = Aceptado() };
+        var validado = Fila("Entrega de EPI", "Marta Ruiz") with
+        {
+            EstadoDocumento = vigencia,
+            Veredicto = Aceptado(),
+            RegistroSinArchivo = conRegistroSinArchivo ? new(Guid.NewGuid(), Guid.NewGuid()) : null,
+        };
         var pendiente = Fila("Alta en la Seguridad Social", "Marta Ruiz");
         var mediador = new MediadorDePrueba(quedaOtro ? [fila, validado, pendiente] : [fila, validado]);
 

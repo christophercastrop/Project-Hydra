@@ -21,7 +21,9 @@ namespace CaeManager.Web.Documentos;
 /// <para>
 /// <b>Borrado.</b> <see cref="Eliminar"/> borra el fichero y devuelve su reserva;
 /// <see cref="Dispose"/> —la pantalla lo llama al cerrarse, también cuando el
-/// circuito se cae— borra todo lo que quede y devuelve la reserva entera. Lo que
+/// circuito se cae— borra todo lo que quede y devuelve su reserva. Un archivo
+/// abierto (<see cref="AbrirLectura"/>) sigue ocupando disco aunque se borre: su
+/// reserva se conserva hasta que se cierra su última lectura. Lo que
 /// sobrevive a una caída del proceso lo recoge la <see cref="CuotaSubidaMasiva"/>
 /// del proceso siguiente.
 /// </para>
@@ -48,6 +50,7 @@ public sealed class AlmacenTemporalSubidaMasiva : IDisposable
     private readonly Guid _tenantId;
     private readonly object _cerrojo = new();
     private readonly HashSet<string> _ficheros = [];
+    private readonly HashSet<ArchivoTemporal> _enLectura = [];
     private long _reservado;
     private bool _directorioCreado;
     private bool _desechado;
@@ -87,14 +90,20 @@ public sealed class AlmacenTemporalSubidaMasiva : IDisposable
     {
         lock (_cerrojo)
         {
-            // Tras Dispose la reserva entera ya se devolvió.
+            // Tras Dispose solo queda la reserva de lo que se está leyendo, que se devuelve al cerrarlo.
             if (_desechado || bytes <= 0)
                 return;
 
-            var devuelto = Math.Min(bytes, _reservado);
-            _reservado -= devuelto;
-            _cuota.Liberar(_tenantId, devuelto);
+            Devolver(bytes);
         }
+    }
+
+    /// <summary>Con <see cref="_cerrojo"/> tomado.</summary>
+    private void Devolver(long bytes)
+    {
+        var devuelto = Math.Min(bytes, _reservado);
+        _reservado -= devuelto;
+        _cuota.Liberar(_tenantId, devuelto);
     }
 
     /// <summary>
@@ -241,10 +250,77 @@ public sealed class AlmacenTemporalSubidaMasiva : IDisposable
         }
     }
 
-    /// <summary>Lectura en flujo; el llamador la desecha. Admite que el fichero se borre mientras está abierta.</summary>
-    public Stream AbrirLectura(ArchivoTemporal archivo) =>
-        new FileStream(archivo.Ruta, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete,
-            TamanoBufer, FileOptions.SequentialScan);
+    /// <summary>
+    /// Lectura en flujo; el llamador la desecha. Admite que el fichero se borre mientras está abierta: el contenido se sigue
+    /// leyendo, y su reserva vuelve al cerrarla.
+    /// </summary>
+    public Stream AbrirLectura(ArchivoTemporal archivo)
+    {
+        lock (_cerrojo)
+        {
+            ObjectDisposedException.ThrowIf(_desechado, this);
+            archivo.Lecturas++;
+            _enLectura.Add(archivo);
+        }
+
+        // Una sola vez: si abrir falla, cierra este catch y después también el finalizador del flujo a medio construir.
+        var cerrada = 0;
+        void Cerrar()
+        {
+            if (Interlocked.Exchange(ref cerrada, 1) == 0)
+                CerrarLectura(archivo);
+        }
+
+        try
+        {
+            return new LecturaDeTemporal(archivo.Ruta, Cerrar);
+        }
+        catch
+        {
+            Cerrar();
+            throw;
+        }
+    }
+
+    private void CerrarLectura(ArchivoTemporal archivo)
+    {
+        lock (_cerrojo)
+        {
+            if (--archivo.Lecturas > 0)
+                return;
+
+            _enLectura.Remove(archivo);
+            if (_desechado || archivo.Eliminado)
+                DevolverReservaDe(archivo);
+        }
+    }
+
+    /// <summary>Una sola vez por archivo, y nunca mientras se lee. Con <see cref="_cerrojo"/> tomado.</summary>
+    private void DevolverReservaDe(ArchivoTemporal archivo)
+    {
+        if (archivo.ReservaDevuelta || archivo.Lecturas > 0)
+            return;
+
+        archivo.ReservaDevuelta = true;
+        Devolver(archivo.TamanoBytes);
+    }
+
+    /// <summary>Avisa después de soltar el fichero, se deseche como se deseche.</summary>
+    private sealed class LecturaDeTemporal(string ruta, Action alCerrar)
+        : FileStream(ruta, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete, TamanoBufer, FileOptions.SequentialScan)
+    {
+        protected override void Dispose(bool disposing)
+        {
+            try
+            {
+                base.Dispose(disposing);
+            }
+            finally
+            {
+                alCerrar();
+            }
+        }
+    }
 
     public Task<byte[]> LeerAsync(ArchivoTemporal archivo, CancellationToken cancellationToken = default)
     {
@@ -265,14 +341,19 @@ public sealed class AlmacenTemporalSubidaMasiva : IDisposable
         return Task.FromResult(cabecera);
     }
 
-    /// <summary>Borra el fichero y devuelve su reserva. Idempotente.</summary>
+    /// <summary>Borra el fichero y devuelve su reserva, o la deja para cuando se cierre si se está leyendo. Idempotente.</summary>
     public void Eliminar(ArchivoTemporal archivo)
     {
         if (Interlocked.Exchange(ref archivo.EliminadoFlag, 1) == 1)
             return;
 
         BorrarFichero(archivo.Ruta);
-        Liberar(archivo.TamanoBytes);
+        lock (_cerrojo)
+        {
+            // Tras Dispose ya se devolvió, o la devolverá su lectura al cerrarse.
+            if (!_desechado)
+                DevolverReservaDe(archivo);
+        }
     }
 
     public void Dispose()
@@ -286,8 +367,7 @@ public sealed class AlmacenTemporalSubidaMasiva : IDisposable
             _desechado = true;
             pendientes = [.. _ficheros];
             _ficheros.Clear();
-            _cuota.Liberar(_tenantId, _reservado);
-            _reservado = 0;
+            Devolver(_reservado - _enLectura.Where(a => !a.ReservaDevuelta).Sum(a => a.TamanoBytes));
         }
 
         foreach (var ruta in pendientes)
@@ -376,6 +456,10 @@ public sealed class AlmacenTemporalSubidaMasiva : IDisposable
 public sealed class ArchivoTemporal
 {
     internal int EliminadoFlag;
+
+    /// <summary>Lecturas abiertas; como <see cref="ReservaDevuelta"/>, solo se toca con el cerrojo del almacén.</summary>
+    internal int Lecturas;
+    internal bool ReservaDevuelta;
 
     internal ArchivoTemporal(string ruta, long tamanoBytes)
     {

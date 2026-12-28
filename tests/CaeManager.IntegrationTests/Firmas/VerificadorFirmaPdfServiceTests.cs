@@ -201,7 +201,7 @@ public class VerificadorFirmaPdfServiceTests
     }
 
     internal static VerificadorFirmaPdfService CrearServicio(X509Certificate2Collection raices) =>
-        new(new AlmacenConfianzaFirmas(raices), NullLogger<VerificadorFirmaPdfService>.Instance);
+        new(new AlmacenConfianzaFirmas(raices), new LocalizadorFirmasPdfDePrueba(), NullLogger<VerificadorFirmaPdfService>.Instance);
 
     private static int IndiceDe(byte[] contenido, byte[] patron)
     {

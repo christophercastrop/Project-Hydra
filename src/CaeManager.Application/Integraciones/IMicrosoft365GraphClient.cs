@@ -157,12 +157,18 @@ public interface IMicrosoft365GraphClient
     /// del lado del llamador antes de invocar esto.
     /// <paramref name="contenidoIaRevisada"/> añade la cabecera
     /// <c>OrigenContenidoEnvio.NombreCabecera</c> con <c>ia-revisada</c>: el texto lo redactó Vega y lo revisó una persona
-    /// (issue #2007). No añade nada visible al cuerpo. Con la marca son tres llamadas (crear el borrador de respuesta,
-    /// comprobar que lleva la cabecera, enviarlo): <paramref name="puertaAntesDeEnviar"/>, si se pasa, se evalúa justo antes
+    /// (issue #2007). No añade nada visible al cuerpo.
+    /// <para>
+    /// Sale solo a <paramref name="destino"/>. Graph respondería a donde pida el correo (Reply-To), así que antes se lee: si pide
+    /// otra dirección y quien llama no lo sabía, o el destino no es ni el remitente ni una de las que pide, no sale nada
+    /// (<see cref="DireccionesDeRespuesta.Comprobar"/>).
+    /// </para>
+    /// Con la marca, o si el destino no es el que usaría Graph, no va por /reply: se crea el borrador de respuesta, se le fija el
+    /// destinatario, se comprueba y se envía. <paramref name="puertaAntesDeEnviar"/>, si se pasa, se evalúa justo antes
     /// de enviar, como en <see cref="EnviarNuevoMensajeAsync"/>; si devuelve false o lanza, el borrador se borra y el
     /// resultado es <see cref="ErroresBuzonSinVerificar"/>.
     /// <para>
-    /// El valor es el Id inmutable del correo que salió cuando Graph lo da (la respuesta con marca); null por /reply, que
+    /// El valor es el Id inmutable del correo que salió cuando Graph lo da (la que pasa por borrador); null por /reply, que
     /// responde sin cuerpo.
     /// </para>
     /// <para>
@@ -172,7 +178,7 @@ public interface IMicrosoft365GraphClient
     /// </para>
     /// </summary>
     Task<Result<string?>> EnviarRespuestaAsync(
-        string accessToken, BuzonGraph buzon, string mensajeExternoIdOrigen, string cuerpoHtml,
+        string accessToken, BuzonGraph buzon, string mensajeExternoIdOrigen, DestinoRespuesta destino, string cuerpoHtml,
         IReadOnlyList<AdjuntoParaEnviarDto>? adjuntos, CancellationToken cancellationToken, bool contenidoIaRevisada = false,
         Func<CancellationToken, Task<bool>>? puertaAntesDeEnviar = null);
 

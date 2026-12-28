@@ -1,3 +1,4 @@
+using CaeManager.Application.DocumentosIa;
 using System.Net;
 using System.Text;
 using System.Text.Json;
@@ -26,6 +27,39 @@ public sealed class AnthropicParadaRespuestaTests
 {
     private static readonly IOptions<AnthropicOptions> Opciones =
         Options.Create(new AnthropicOptions { ApiKey = "sk-ant-de-prueba" });
+
+    /// <summary>
+    /// Qué fallos de los dos lectores de documentos se dan por no cobrados. Un 5xx o un 408 pueden llegar con el trabajo hecho:
+    /// si pasaran por gratis, un archivo que siempre los provoca se podría leer sin límite.
+    /// </summary>
+    [Theory]
+    [InlineData(HttpStatusCode.TooManyRequests, true)]
+    [InlineData(HttpStatusCode.BadRequest, true)]
+    [InlineData(HttpStatusCode.Unauthorized, true)]
+    [InlineData(HttpStatusCode.RequestEntityTooLarge, true)]
+    [InlineData(HttpStatusCode.RequestTimeout, false)]
+    [InlineData(HttpStatusCode.InternalServerError, false)]
+    [InlineData((HttpStatusCode)529, false)]
+    [InlineData(null, true)]
+    public async Task Solo_lo_que_el_proveedor_no_proceso_consta_como_no_cobrado(HttpStatusCode? estado, bool sinCobro)
+    {
+        // Sin estado: el circuito está abierto y la petición no sale.
+        HttpClient Cliente() => new(new ManejadorDeFallo(estado));
+
+        var lectura = await new AnthropicDocumentAIProvider(Cliente(), Opciones, NullLogger<AnthropicDocumentAIProvider>.Instance)
+            .ExtraerTextoAsync([1, 2, 3], "documento.pdf");
+        var listado = await new AnthropicExtraccionTrabajadoresIaService(Cliente(), Opciones, NullLogger<AnthropicExtraccionTrabajadoresIaService>.Instance)
+            .LeerAsync([1, 2, 3]);
+
+        FallosIaSinCobro.Es(lectura.Error).Should().Be(sinCobro);
+        FallosIaSinCobro.Es(listado.Resultado.Error).Should().Be(sinCobro);
+    }
+
+    private sealed class ManejadorDeFallo(HttpStatusCode? estado) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            estado is { } codigo ? Task.FromResult(new HttpResponseMessage(codigo)) : throw new Polly.CircuitBreaker.BrokenCircuitException();
+    }
 
     [Fact]
     public async Task Ocr_cortado_por_el_tope_de_tokens_falla_en_vez_de_devolver_la_transcripcion_a_medias()

@@ -33,6 +33,8 @@ internal sealed class EjecutorProcesoHerramientasPdf
     private readonly ILanzadorProcesoAislado _lanzador;
     private readonly ILogger _logger;
     private readonly TimeProvider _reloj;
+    private readonly string _alcance;
+    private readonly IAlertaOperativa? _alerta;
 
     /// <summary>
     /// Solo con capacidad 1. Con más, otro turno podría degradar la instancia después de que este pasara la comprobación de
@@ -44,9 +46,12 @@ internal sealed class EjecutorProcesoHerramientasPdf
     /// decisión); sin él, el del sistema. Solo los tests lo cambian, para vencer los temporizadores y mover la marca de tiempo
     /// por separado.
     /// </para>
+    /// <para><paramref name="alcance"/> dice en el registro qué deja de funcionar si la instancia se degrada, y <paramref name="alerta"/> avisa a la guardia:
+    /// el registro crítico, por sí solo, no le llega.</para>
     /// </summary>
     public EjecutorProcesoHerramientasPdf(OpcionesProcesoHerramientasPdf opciones, LimitadorProcesosAislados limitador,
-        ILanzadorProcesoAislado lanzador, ILogger logger, TimeProvider? reloj = null)
+        ILanzadorProcesoAislado lanzador, ILogger logger, TimeProvider? reloj = null,
+        string alcance = "Las subidas, la firma en campo, Unir PDF y Dividir PDF", IAlertaOperativa? alerta = null)
     {
         _limitador = limitador.Capacidad == 1
             ? limitador
@@ -56,6 +61,8 @@ internal sealed class EjecutorProcesoHerramientasPdf
         _lanzador = lanzador;
         _logger = logger;
         _reloj = reloj ?? TimeProvider.System;
+        _alcance = alcance;
+        _alerta = alerta;
     }
 
     /// <summary>
@@ -81,6 +88,8 @@ internal sealed class EjecutorProcesoHerramientasPdf
         inicio.Environment["DOTNET_GCHeapHardLimit"] = $"0x{opciones.MemoriaMaximaBytes:X}";
         inicio.Environment["DOTNET_gcServer"] = "0";
         inicio.Environment["DOTNET_gcConcurrent"] = "0";
+        if (opciones.MemoriaTotalMaximaBytes is { } total)
+            inicio.Environment[ProcesoHerramientasPdf.VariableMemoriaTotal] = total.ToString(CultureInfo.InvariantCulture);
         return inicio;
     }
 
@@ -148,11 +157,11 @@ internal sealed class EjecutorProcesoHerramientasPdf
                 restante = TimeSpan.Zero;
 
             // Cancelada y sin confirmar aún: quien llama no espera más (el scope del circuito se va a disponer) y retiene su
-            // reserva, porque la escritura del lanzador quizá sigue con los PDF. El turno no se decide aquí: se suelta si el
-            // lanzador acaba confirmando la muerte del hijo antes de que venza el tope de siempre, y si no, se degrada como siempre.
+            // reserva, porque la escritura del lanzador quizá sigue con los PDF. El turno no se decide aquí: se suelta, y la
+            // reserva se devuelve, si el lanzador acaba confirmando la muerte del hijo antes de que venza el tope de siempre; si
+            // no, se degrada como siempre.
             // Así una muerte lenta (de 3 a 10 s) no deja la instancia sin estas herramientas hasta reiniciarla.
-            _ = DecidirTurnoTrasAbandonarAsync(ejecucion, turno, seguimiento, restante);
-            throw new EntradaPdfRetenidaException();
+            throw new EntradaPdfRetenidaException(DecidirTurnoTrasAbandonarAsync(ejecucion, turno, seguimiento, restante));
         }
 
         if (!ejecucion.IsCompleted || !seguimiento.ConstaTerminado)
@@ -173,7 +182,8 @@ internal sealed class EjecutorProcesoHerramientasPdf
     /// de siempre. Si confirma que no queda nada vivo, suelta el turno; si no vuelve o no lo confirma, degrada como siempre. No
     /// toca nada del scope de quien llamó: solo el turno, el seguimiento y el registro, que no son del circuito.
     /// </summary>
-    private async Task DecidirTurnoTrasAbandonarAsync(Task<SalidaProcesoAislado> ejecucion, TurnoProcesoAislado turno,
+    /// <returns>Si consta que no queda nada vivo.</returns>
+    private async Task<bool> DecidirTurnoTrasAbandonarAsync(Task<SalidaProcesoAislado> ejecucion, TurnoProcesoAislado turno,
         SeguimientoProcesoAislado seguimiento, TimeSpan tope)
     {
         await ((Task)ejecucion.WaitAsync(tope, _reloj)).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
@@ -184,9 +194,13 @@ internal sealed class EjecutorProcesoHerramientasPdf
                 TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
 
         if (ejecucion.IsCompleted && seguimiento.ConstaTerminado)
+        {
             turno.Dispose();
-        else
-            _ = Degradar(turno, seguimiento.IdProceso);
+            return true;
+        }
+
+        _ = Degradar(turno, seguimiento.IdProceso);
+        return false;
     }
 
     /// <summary>
@@ -202,8 +216,12 @@ internal sealed class EjecutorProcesoHerramientasPdf
         {
             // Sin nada del Documento: solo el identificador del proceso, que es lo que hace falta para buscarlo en el host.
             _logger.LogCritical(
-                "Las subidas, la firma en campo, Unir PDF y Dividir PDF quedan desactivadas en esta instancia hasta reiniciarla: no se pudo confirmar que terminara el proceso aislado {IdProceso}.",
+                "Sin servicio en esta instancia hasta reiniciarla: {Alcance}. No se pudo confirmar que terminara el proceso aislado {IdProceso}.",
+                _alcance,
                 idProceso?.ToString(CultureInfo.InvariantCulture) ?? "desconocido (no consta que llegara a arrancar)");
+            _alerta?.Emitir(
+                $"Sin servicio en esta instancia hasta reiniciarla: {_alcance}. No se pudo confirmar que terminara un proceso aislado.",
+                NivelAlertaOperativa.Critica);
         }
         catch (Exception)
         {
@@ -214,17 +232,17 @@ internal sealed class EjecutorProcesoHerramientasPdf
     }
 
     public Result<T> Traducir<T>(SalidaProcesoAislado salida, Func<ReadOnlyMemory<byte>, Result<T>?> leer, string operacion,
-        CodigosProcesoAparte codigos)
+        CodigosProcesoAparte codigos, Func<string, string>? mensajeDe = null)
     {
         switch (salida.Desenlace)
         {
             case DesenlaceProcesoAislado.TiempoAgotado:
                 _logger.LogWarning("PDF rechazado al {Operacion}: el proceso aparte agotó su tiempo y se mató.", operacion);
-                return Fallo<T>(codigos.TiempoAgotado ?? codigos.DemasiadoComplejo);
+                return Fallo(codigos.TiempoAgotado ?? codigos.DemasiadoComplejo);
 
             case DesenlaceProcesoAislado.SalidaDemasiadoGrande:
                 _logger.LogWarning("PDF rechazado al {Operacion}: el proceso aparte escribió de más y se mató.", operacion);
-                return Fallo<T>(codigos.DemasiadoComplejo);
+                return Fallo(codigos.DemasiadoComplejo);
         }
 
         if (salida.CodigoSalida == ProcesoHerramientasPdf.CodigoRespuestaEscrita)
@@ -233,20 +251,20 @@ internal sealed class EjecutorProcesoHerramientasPdf
                 return resultado;
 
             _logger.LogWarning("El proceso aparte respondió algo que no cuadra al {Operacion}.", operacion);
-            return Fallo<T>(codigos.Ilegible);
+            return Fallo(codigos.Ilegible);
         }
 
         if (salida.CodigoSalida == ProcesoHerramientasPdf.CodigoPeticionInvalida)
         {
             _logger.LogWarning("El proceso aparte no entendió la petición al {Operacion}.", operacion);
-            return Fallo<T>(codigos.Ilegible);
+            return Fallo(codigos.Ilegible);
         }
 
         // Sin memoria (su límite duro), o muerto por otra causa mientras abría un PDF ajeno: el PDF no se analiza sin riesgo.
         _logger.LogWarning("PDF rechazado al {Operacion}: el proceso aparte terminó con el código {Codigo}.", operacion, salida.CodigoSalida);
-        return Fallo<T>(codigos.DemasiadoComplejo);
-    }
+        return Fallo(codigos.DemasiadoComplejo);
 
-    private static Result<T> Fallo<T>(string codigo) =>
-        Result.Fallo<T>(Error.Crear(codigo, ProtocoloProcesoHerramientasPdf.MensajeDe(codigo)));
+        Result<T> Fallo(string codigo) =>
+            Result.Fallo<T>(Error.Crear(codigo, (mensajeDe ?? ProtocoloProcesoHerramientasPdf.MensajeDe)(codigo)));
+    }
 }

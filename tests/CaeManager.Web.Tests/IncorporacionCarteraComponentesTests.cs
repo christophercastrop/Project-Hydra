@@ -435,6 +435,25 @@ public class IncorporacionCarteraComponentesTests : BunitContext
     [Theory]
     [InlineData("es-ES")]
     [InlineData("ca-ES")]
+    public async Task Si_no_se_sabe_si_se_asumio_no_se_invita_a_repetir(string cultura)
+    {
+        System.Globalization.CultureInfo.CurrentUICulture = new System.Globalization.CultureInfo(cultura);
+        var operacion = EnAlerta("Talleres Norte", SituacionDePrincipal.SinNadieAsignado);
+        _mediator.Alerta = new AlertaDePrincipal(true, [operacion]);
+        _mediator.AlComando = _ => Result.Fallo(CaeManager.Application.Common.ConcesionConRecuperacion.ConfirmacionIncierta);
+        var pagina = Render<SolicitudesCartera>();
+
+        await BotonAsumir(pagina, operacion).ClickAsync(new());
+
+        Toasts.Mensajes.Should().ContainSingle(t => t.Tono == TonoToast.Error
+            && t.Mensaje == Textos["ErrorConfirmacionIncierta"].Value && t.Mensaje != Textos["ErrorGenerico"].Value);
+        Textos["ErrorConfirmacionIncierta"].ResourceNotFound.Should().BeFalse();
+        _mediator.ConsultasDeAlerta.Should().Be(2);
+    }
+
+    [Theory]
+    [InlineData("es-ES")]
+    [InlineData("ca-ES")]
     public async Task D3_Asumir_denegado_por_Outbound_cerrado_muestra_su_mensaje_y_no_el_generico(string cultura)
     {
         System.Globalization.CultureInfo.CurrentUICulture = new System.Globalization.CultureInfo(cultura);

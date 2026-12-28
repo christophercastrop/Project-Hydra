@@ -19,8 +19,10 @@ public interface ITrabajoAnalisisDocumentoRepository
 
     /// <summary>
     /// Reclama atómicamente el trabajo <see cref="EstadoTrabajoAnalisisDocumento.Pendiente"/>
-    /// más antiguo cuyo <see cref="TrabajoAnalisisDocumento.SiguienteIntentoEnUtc"/>
-    /// ya pasó (o nunca se fijó), lo marca <see cref="EstadoTrabajoAnalisisDocumento.Procesando"/>
+    /// que lleva más tiempo disponible (<see cref="TrabajoAnalisisDocumento.DisponibleDesdeUtc"/>): su
+    /// <see cref="TrabajoAnalisisDocumento.SiguienteIntentoEnUtc"/>
+    /// ya pasó (o nunca se fijó). Uno aplazado vuelve detrás de los que ya esperaban: por fecha de creación, unos pocos
+    /// que se aplazan una y otra vez no dejarían pasar a los demás. Lo marca <see cref="EstadoTrabajoAnalisisDocumento.Procesando"/>
     /// y confirma ambas cosas dentro de una única transacción con
     /// <c>FOR UPDATE SKIP LOCKED</c>.
     ///

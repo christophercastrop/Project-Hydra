@@ -1,3 +1,4 @@
+using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.AccesoFisico.Credenciales;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Domain.Common;
@@ -433,6 +434,14 @@ public partial class PanelCredencialesContrato : IDisposable
         try
         {
             await accion();
+        }
+        catch (ConfirmacionDeComandoInciertaException)
+        {
+            // Pudo guardarse: no se invita a repetir. Se cierra el diálogo, se avisa y se relee la ficha.
+            _dialogo = DialogoCredencial.Ninguno;
+            var aviso = Textos["CredSinConfirmar"].Value;
+            ToastService.Mostrar(AvisoDeOtraFicha?.Invoke(aviso) ?? aviso, TonoToast.Advertencia);
+            await LeerAsync();
         }
         catch (Exception)
         {

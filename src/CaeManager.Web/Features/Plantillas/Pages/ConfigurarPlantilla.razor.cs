@@ -5,6 +5,8 @@ using CaeManager.Application.Common;
 using CaeManager.Application.Common.Archivos;
 using CaeManager.Application.Empresas.Queries.ObtenerCentrosConActividadDeEmpresa;
 using CaeManager.Application.Empresas.Queries.ObtenerEmpresasParaSelector;
+using CaeManager.Application.HerramientasPdf;
+using CaeManager.Application.Plantillas.Commands.AgregarVersionPlantilla;
 using CaeManager.Application.Plantillas.Commands.ConfirmarPlantillaDocumentoVersion;
 using CaeManager.Application.Plantillas.Commands.CrearPlantillaDocumento;
 using CaeManager.Application.Plantillas.Commands.GenerarDocumentoIndividual;
@@ -26,7 +28,6 @@ using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Forms;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.JSInterop;
-using PdfSharp.Pdf.IO;
 
 namespace CaeManager.Web.Features.Plantillas.Pages;
 
@@ -129,6 +130,13 @@ public partial class ConfigurarPlantilla : CaeManager.Web.Components.PaginaInter
     private bool _noEncontrada;
 
     /// <summary>
+    /// El PDF guardado de esta versión no se puede abrir: repetirlo da lo mismo, así que en vez de «Reintentar» se ofrece subir
+    /// otro. Solo lo descubre una versión guardada antes de que se comprobara al subirla, o un PDF que se abre y no se puede pintar.
+    /// </summary>
+    private bool _archivoIlegible;
+    private bool _sustituyendoArchivo;
+
+    /// <summary>
     /// Versión que la ruta pidió cargar. Se fija ANTES del primer await de la
     /// carga —a diferencia de <see cref="_versionIdActual"/>, que solo existe
     /// cuando el editor ya está montado—: así un repintado con la misma ruta
@@ -172,7 +180,7 @@ public partial class ConfigurarPlantilla : CaeManager.Web.Components.PaginaInter
     private bool EsAlta => PlantillaDocumentoVersionId is null && _versionIdActual is null;
 
     /// <summary>Hay una versión montada en el editor (ni alta, ni cargando, ni en error).</summary>
-    private bool EnEditor => !EsAlta && _versionIdActual is not null && !_cargandoEditor && !_errorCarga && !_noEncontrada;
+    private bool EnEditor => !EsAlta && _versionIdActual is not null && !_cargandoEditor && !_errorCarga && !_noEncontrada && !_archivoIlegible;
 
     private string TituloPagina => EsAlta
         ? "Nueva plantilla"
@@ -294,6 +302,7 @@ public partial class ConfigurarPlantilla : CaeManager.Web.Components.PaginaInter
             _cargandoEditor = false;
             _errorCarga = false;
             _noEncontrada = false;
+            _archivoIlegible = false;
             // El editor anterior ya no se muestra: sus páginas dejan de retenerse.
             SoltarReservasEditor();
             _paginas = [];
@@ -319,6 +328,7 @@ public partial class ConfigurarPlantilla : CaeManager.Web.Components.PaginaInter
         _cargandoEditor = true;
         _errorCarga = false;
         _noEncontrada = false;
+        _archivoIlegible = false;
 
         // Se abre una versión existente: el PDF elegido en el alta, si lo hubo, ya no tiene a dónde ir.
         SoltarArchivoSeleccionado();
@@ -329,6 +339,7 @@ public partial class ConfigurarPlantilla : CaeManager.Web.Components.PaginaInter
         _paginas = [];
         StateHasChanged();
 
+        LecturaAlmacenadaParaAnalisis? lectura = null;
         try
         {
             var resultado = await Mediator.Send(new ObtenerPlantillaDocumentoVersionQuery(versionId), _ciclo.Token);
@@ -354,7 +365,7 @@ public partial class ConfigurarPlantilla : CaeManager.Web.Components.PaginaInter
             // La copia del PDF sigue reservada en el presupuesto de memoria mientras se inicia el editor
             // (rasterizar y detectar derivan de ella); el flujo del almacenamiento solo retiene la suya
             // mientras está abierto (OWASP API4:2023, ASVS 4.0.3 V12.1.1).
-            using var lectura = await LecturaAlmacenadaParaAnalisis.LeerAsync(
+            lectura = await LecturaAlmacenadaParaAnalisis.LeerAsync(
                 AlmacenamientoArchivos, PresupuestoMemoria, detalle.ArchivoOriginalUrl, _ciclo.Token);
 
             if (!EsVigente(carga))
@@ -363,6 +374,17 @@ public partial class ConfigurarPlantilla : CaeManager.Web.Components.PaginaInter
             await IniciarEditorAsync(
                 carga, versionId, detalle.PlantillaDocumentoId, detalle.NombrePlantilla, detalle.AmbitoAplicacion, detalle.FormatoOrigen,
                 detalle.EstadoConfiguracion, lectura.Contenido, ElementosIniciales(detalle));
+        }
+        catch (EntradaPdfRetenidaException retenida)
+        {
+            // El proceso que abría el PDF puede seguir con él: lo reservado no se devuelve hasta que conste que terminó.
+            retenida.RetenerHastaQueTermine(lectura);
+            lectura = null;
+            if (EsVigente(carga))
+            {
+                _errorCarga = true;
+                Toasts.Mostrar(PresupuestoMemoriaAgotadoException.MensajeUsuario, TonoToast.Error);
+            }
         }
         catch (Exception) when (!EsVigente(carga))
         {
@@ -381,6 +403,7 @@ public partial class ConfigurarPlantilla : CaeManager.Web.Components.PaginaInter
         }
         finally
         {
+            lectura?.Dispose();
             if (EsVigente(carga))
             {
                 _cargandoEditor = false;
@@ -515,6 +538,7 @@ public partial class ConfigurarPlantilla : CaeManager.Web.Components.PaginaInter
         _creando = true;
         StateHasChanged();
         Guid? versionCreadaId = null;
+        ReservaMemoriaDocumentos? reservaContenido = null;
 
         // El almacenamiento reserva por su cuenta el claro y el cifrado del guardado (DiskFileStorageService.GuardarAsync):
         // si la reserva del PDF elegido siguiera retenida, el guardado esperaría a esta misma página (y, con una petición
@@ -549,7 +573,7 @@ public partial class ConfigurarPlantilla : CaeManager.Web.Components.PaginaInter
             // El PDF elegido ya está en memoria desde que se seleccionó: mientras se inicia el editor (rasterizar y
             // detectar derivan de él) se reserva del presupuesto del proceso. Después de crear, no durante: el guardado
             // reserva por su cuenta y esperaría a esta reserva (OWASP API4:2023, ASVS 4.0.3 V12.1.1).
-            using var reservaContenido = await PresupuestoMemoria.ReservarAsync(
+            reservaContenido = await PresupuestoMemoria.ReservarAsync(
                 contenidoPdf.Length * (long)LecturaAlmacenadaParaAnalisis.FactorMemoriaAnalisis);
             await IniciarEditorAsync(
                 carga, resultado.Valor.PlantillaDocumentoVersionId, resultado.Valor.PlantillaDocumentoId, _nombre, _ambitoAplicacion,
@@ -557,8 +581,14 @@ public partial class ConfigurarPlantilla : CaeManager.Web.Components.PaginaInter
 
             Navigation.NavigateTo($"/plantillas/{resultado.Valor.PlantillaDocumentoVersionId}/editar", replace: true);
         }
-        catch (PresupuestoMemoriaAgotadoException)
+        catch (Exception ex) when (ex is PresupuestoMemoriaAgotadoException or EntradaPdfRetenidaException)
         {
+            if (ex is EntradaPdfRetenidaException retenida)
+            {
+                retenida.RetenerHastaQueTermine(reservaContenido);
+                reservaContenido = null;
+            }
+
             Toasts.Mostrar(PresupuestoMemoriaAgotadoException.MensajeUsuario, TonoToast.Error);
 
             // La plantilla ya se creó: se lleva a su editor, que la carga desde el servidor y deja reintentar,
@@ -572,6 +602,8 @@ public partial class ConfigurarPlantilla : CaeManager.Web.Components.PaginaInter
         }
         finally
         {
+            reservaContenido?.Dispose();
+
             // Creada la plantilla, el PDF vive en el servidor y el editor lo recarga de ahí: ya no se retiene. Si no se creó,
             // el formulario sigue ofreciendo Crear y el archivo vuelve a contarse.
             // Con la página ya desechada durante el Send no hay nada que retener (y _ciclo ya no se puede leer).
@@ -618,7 +650,15 @@ public partial class ConfigurarPlantilla : CaeManager.Web.Components.PaginaInter
 
         try
         {
-            _paginas = await RasterizarPaginasAsync(contenidoPdf);
+            if (await RasterizarPaginasAsync(contenidoPdf, carga) is not { } paginas)
+            {
+                // El PDF no se puede abrir: ni detectar ni generar llegarían a nada, y volverían a intentarlo.
+                if (EsVigente(carga))
+                    _archivoIlegible = true;
+                return;
+            }
+
+            _paginas = paginas;
 
             if (_elementos.Count == 0 && estadoConfiguracion == EstadoConfiguracionPlantilla.Borrador)
                 await EjecutarDeteccionInicialAsync(carga, formatoOrigen, contenidoPdf);
@@ -789,7 +829,7 @@ public partial class ConfigurarPlantilla : CaeManager.Web.Components.PaginaInter
             else
                 Toasts.Mostrar("Documento generado.", TonoToast.Exito);
         }
-        catch (PresupuestoMemoriaAgotadoException)
+        catch (Exception ex) when (ex is PresupuestoMemoriaAgotadoException or EntradaPdfRetenidaException)
         {
             // Saturación transitoria: no se generó nada y el formulario conserva lo escrito.
             Toasts.Mostrar(PresupuestoMemoriaAgotadoException.MensajeUsuario, TonoToast.Error);
@@ -976,88 +1016,114 @@ public partial class ConfigurarPlantilla : CaeManager.Web.Components.PaginaInter
     }
 
     /// <summary>
-    /// REC-186: contenidoPdf llega de <c>ManejarArchivoSeleccionadoAsync</c>
-    /// (subida directa por InputFile, hasta <see
-    /// cref="LimitesArchivoSubido.TamanoMaximoBytes"/> = 10 MB — un tope de bytes que un
-    /// árbol de páginas compacto no toca, mismo vector que
-    /// ConversorArchivosPdf/REC-176) o del blob ya guardado con esos mismos
-    /// bytes (<c>CargarVersionExistenteAsync</c>). Es el único de los ocho
-    /// sitios de REC-186 con un <c>PdfReader.Open</c> directamente en Web en
-    /// vez de en Infrastructure. Pública solo para poder testearla
-    /// directamente (función pura, sin InternalsVisibleTo en
-    /// CaeManager.Web — mismo patrón que
-    /// <c>WebhookWhatsAppEndpoints.FirmaValida</c>).
+    /// Las páginas para el fondo del editor, o <c>null</c> si el PDF no se puede abrir. Vacía si se abre pero alguna página no se
+    /// puede pintar (es demasiado grande): el editor funciona sin fondo. El PDF lo subió alguien, así que nunca se abre aquí:
+    /// medirlo y pintarlo van a un proceso aparte.
     /// </summary>
-    public static void ComprobarRecuentoDePaginas(byte[] contenidoPdf)
+    private async Task<List<PaginaEditor>?> RasterizarPaginasAsync(byte[] contenidoPdf, int carga)
     {
-        // ANTES de abrir con PdfReader (más abajo) — mismo patrón que
-        // ConversorArchivosPdf (REC-176): abstención (null) no cambia nada,
-        // PdfReader.Open sigue siendo la red de seguridad para lo que este
-        // pre-escaneo no cubre.
-        if (LectorRecuentoPaginasPdfSinAbrir.IntentarLeerRecuentoDePaginasSinAbrir(contenidoPdf) is { } paginasDeclaradas &&
-            paginasDeclaradas > MaximoPaginasPlantilla)
-        {
-            throw new InvalidDataException(
-                $"El PDF de la plantilla declara más de {MaximoPaginasPlantilla} páginas y no se puede procesar.");
-        }
-    }
-
-    /// <summary>Mismo umbral reutilizado que los sitios de Infrastructure — ver <see cref="ComprobarRecuentoDePaginas"/>.</summary>
-    private const int MaximoPaginasPlantilla = 2000;
-
-    private async Task<List<PaginaEditor>> RasterizarPaginasAsync(byte[] contenidoPdf)
-    {
-        ComprobarRecuentoDePaginas(contenidoPdf);
-
-        using var documento = PdfReader.Open(new MemoryStream(contenidoPdf), PdfDocumentOpenMode.Import);
+        var medidas = await MedidorPaginas.MedirAsync(contenidoPdf, _ciclo.Token);
+        if (medidas.EsFallido)
+            return null;
 
         var paginas = new List<PaginaEditor>();
+        // Aparte de las del campo hasta terminar: con la espera de cada vuelta, otra carga puede haber montado ya las suyas.
+        var reservas = new List<ReservaMemoriaDocumentos>();
         try
         {
-            for (var i = 0; i < documento.PageCount; i++)
+            while (paginas.Count < medidas.Valor.Count)
             {
-                // El editor sí necesita todas las páginas a la vez —es su razón de
-                // ser— pero se piden de una en una: así el pico de memoria es el
-                // PNG actual más lo ya convertido a base64, no el doble por tener
-                // además la lista completa de byte[] en vuelo.
-                var resultado = Rasterizador.RasterizarPagina(contenidoPdf, i);
-                if (resultado.EsFallido)
+                var pendientes = Enumerable.Range(paginas.Count, medidas.Valor.Count - paginas.Count).ToList();
+                foreach (var imagen in await Rasterizador.RasterizarAsync(contenidoPdf, pendientes, anchoPixeles: null, _ciclo.Token))
                 {
-                    SoltarReservasEditor();
-                    return [];
+                    if (!EsVigente(carga))
+                        throw new OperationCanceledException();
+                    if (imagen.EsFallido)
+                    {
+                        Soltar();
+                        return imagen.Error.Codigo == ErroresLecturaPdf.LimiteSuperado ? null : [];
+                    }
+
+                    var imagenBase64 = Convert.ToBase64String(imagen.Valor);
+
+                    // El editor retiene el base64 de todas las páginas mientras está abierto: cada una se reserva al
+                    // generarse, sin esperar (esperar reteniendo las anteriores se esperaría a sí mismo) y sin recortar.
+                    // Si no cabe, el editor no se abre y se avisa de la saturación (OWASP API4:2023, ASVS 4.0.3 V12.1.1).
+                    if (!PresupuestoMemoria.TryReservar(imagenBase64.Length * (long)sizeof(char), out var retenida))
+                        throw new PresupuestoMemoriaAgotadoException();
+                    reservas.Add(retenida);
+
+                    var medida = medidas.Valor[paginas.Count];
+                    paginas.Add(new PaginaEditor
+                    {
+                        NumeroPagina = paginas.Count + 1,
+                        ImagenBase64 = imagenBase64,
+                        // El ancho/alto se toma del PDF, no de la imagen: el PNG no trae una resolución fiable (XImage cae a
+                        // 96 dpi aunque se convirtió a 150), y desplazaba el estampado un ~1,56x respecto al PDF.
+                        AnchoPuntos = medida.AnchoPuntos,
+                        AltoPuntos = medida.AltoPuntos,
+                    });
                 }
-
-                var png = resultado.Valor;
-                var paginaPdf = documento.Pages[i];
-                var imagenBase64 = Convert.ToBase64String(png);
-
-                // El editor retiene el base64 de todas las páginas mientras está abierto: cada una se reserva al
-                // generarse, sin esperar (esperar reteniendo las anteriores se esperaría a sí mismo) y sin recortar.
-                // Si no cabe, el editor no se abre y se avisa de la saturación (OWASP API4:2023, ASVS 4.0.3 V12.1.1).
-                if (!PresupuestoMemoria.TryReservar(imagenBase64.Length * (long)sizeof(char), out var retenida))
-                    throw new PresupuestoMemoriaAgotadoException();
-                _reservasEditor.Add(retenida);
-
-                paginas.Add(new PaginaEditor
-                {
-                    NumeroPagina = i + 1,
-                    ImagenBase64 = imagenBase64,
-                    // El ancho/alto se toma del PDF real, no de la imagen rasterizada: el PNG
-                    // generado por el rasterizador no trae metadatos de resolución fiables (XImage
-                    // cae a 96 dpi por defecto aunque se renderizó a 150), lo que inflaba el espacio
-                    // de coordenadas del editor un ~1,56x respecto al PDF y desplazaba el estampado.
-                    AnchoPuntos = paginaPdf.Width.Point,
-                    AltoPuntos = paginaPdf.Height.Point,
-                });
             }
         }
         catch
         {
-            SoltarReservasEditor();
+            Soltar();
             throw;
         }
 
+        _reservasEditor.AddRange(reservas);
         return paginas;
+
+        void Soltar() => reservas.ForEach(r => r.Dispose());
+    }
+
+    /// <summary>Sube otro PDF para una plantilla cuyo archivo no se puede abrir: nace una versión nueva, que se abre aquí mismo.</summary>
+    private async Task SustituirArchivoAsync(InputFileChangeEventArgs e)
+    {
+        if (_desechado || _sustituyendoArchivo)
+            return;
+
+        if (e.File.Size > LimitesArchivoSubido.TamanoMaximoBytes)
+        {
+            Toasts.Mostrar(TextosArchivo["ArchivoSubidoSuperaMaximo", e.File.Name, LimitesArchivoSubido.TamanoMaximoMb].Value, TonoToast.Error);
+            return;
+        }
+
+        var carga = _cargaVigente;
+        var plantillaId = _documentoId;
+        _sustituyendoArchivo = true;
+        try
+        {
+            byte[] contenido;
+            // Se suelta antes de guardar: el almacenamiento reserva por su cuenta y esperaría a esta misma reserva.
+            using (var lectura = await ArchivoSubidoReservado.LeerAsync(e.File, PresupuestoMemoria, _ciclo.Token))
+                contenido = lectura.Contenido;
+
+            var resultado = await Mediator.Send(new AgregarVersionPlantillaCommand(plantillaId, contenido, e.File.Name), _ciclo.Token);
+            if (!EsVigente(carga))
+                return;
+
+            if (resultado.EsFallido)
+                Toasts.MostrarError(resultado.Error);
+            else
+                Navigation.NavigateTo($"/plantillas/{resultado.Valor.PlantillaDocumentoVersionId}/editar", replace: true);
+        }
+        catch (OperationCanceledException) when (_desechado)
+        {
+        }
+        catch (Exception ex) when (ex is PresupuestoMemoriaAgotadoException or EntradaPdfRetenidaException)
+        {
+            Toasts.Mostrar(PresupuestoMemoriaAgotadoException.MensajeUsuario, TonoToast.Error);
+        }
+        catch (IOException)
+        {
+            Toasts.Mostrar(TextosArchivo["ArchivoSubidoNoLeido", e.File.Name].Value, TonoToast.Error);
+        }
+        finally
+        {
+            _sustituyendoArchivo = false;
+        }
     }
 
     /// <summary>Páginas del editor (base64) que esta instancia retiene del presupuesto de memoria mientras está abierto.</summary>
@@ -1073,7 +1139,11 @@ public partial class ConfigurarPlantilla : CaeManager.Web.Components.PaginaInter
     private async Task EjecutarDeteccionInicialAsync(int carga, FormatoOrigenPlantilla formatoOrigen, byte[] contenidoPdf)
     {
         var deteccion = await Mediator.Send(new DetectarCamposPlantillaQuery(contenidoPdf, formatoOrigen), _ciclo.Token);
-        if (!EsVigente(carga) || deteccion.EsFallido || deteccion.Valor.Count == 0) return;
+        if (!EsVigente(carga)) return;
+        // Los campos no se pudieron leer: sin decirlo, parecería un PDF sin campos.
+        if (deteccion.EsFallido && deteccion.Error.Codigo == ErroresPlantillaPdf.ArchivoNoValido)
+            Toasts.MostrarError(deteccion.Error);
+        if (deteccion.EsFallido || deteccion.Valor.Count == 0) return;
 
         _elementos = deteccion.Valor.Select(c => new ElementoEditor
         {
@@ -1431,7 +1501,7 @@ public partial class ConfigurarPlantilla : CaeManager.Web.Components.PaginaInter
     /// AvisoCambiosSinGuardar al navegar. Guardar, confirmar y generar refijan la
     /// instantánea antes de su propia navegación.
     /// </summary>
-    private bool HayCambiosSinGuardar => !_cargandoEditor && !_errorCarga && !_noEncontrada && _instantanea.Difiere(ValoresFormulario());
+    private bool HayCambiosSinGuardar => !_cargandoEditor && !_errorCarga && !_noEncontrada && !_archivoIlegible && _instantanea.Difiere(ValoresFormulario());
 
     private object?[] ValoresFormulario() =>
     [

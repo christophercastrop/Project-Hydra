@@ -85,10 +85,12 @@ internal static class TablaSinteticaPdf
         new ExtractorTrabajadoresLocalService(new ExtractorPalabrasFalso(
             Result.Fallo<IReadOnlyList<PaginaPdf>>(Error.Crear("ExtractorPalabrasPdf.ArchivoInvalido", "No se pudo leer."))));
 
+    public static IExtractorTrabajadoresLocal ParserConElFallo(Error fallo) =>
+        new ExtractorTrabajadoresLocalService(new ExtractorPalabrasFalso(Result.Fallo<IReadOnlyList<PaginaPdf>>(fallo)));
+
     private sealed class ExtractorPalabrasFalso(Result<IReadOnlyList<PaginaPdf>> resultado) : IExtractorPalabrasPdf
     {
-        public Result<IReadOnlyList<PaginaPdf>> ExtraerPalabras(byte[] contenidoPdf) => resultado;
-
-        public Result<IReadOnlyList<PaginaPdf>> ExtraerPalabras(byte[] contenidoPdf, long tamanoMaximoBytes) => resultado;
+        public Task<Result<IReadOnlyList<PaginaPdf>>> ExtraerPalabrasAsync(
+            byte[] contenidoPdf, long tamanoMaximoBytes, CancellationToken cancellationToken) => Task.FromResult(resultado);
     }
 }

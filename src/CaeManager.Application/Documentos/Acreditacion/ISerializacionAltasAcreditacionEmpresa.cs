@@ -46,4 +46,11 @@ namespace CaeManager.Application.Documentos.Acreditacion;
 public interface ISerializacionAltasAcreditacionEmpresa
 {
     Task<Result> EjecutarAsync(Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Bajo el mismo candado, para lo que otra persona puede retirar enseguida (ver
+    /// <see cref="Common.ConcesionConRecuperacion"/>): no se repite sobre una retirada posterior.
+    /// </summary>
+    Task<Result> EjecutarConcesionAsync(Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken = default)
+        => EjecutarAsync(operacion, cancellationToken);
 }

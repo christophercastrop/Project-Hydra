@@ -188,6 +188,13 @@ namespace CaeManager.Web.Features.Inbound.ContratosAcceso.Components
                 Avisar(Textos["Guardado"], TonoToast.Exito);
                 await AlActualizar.InvokeAsync(Contrato.Id);
             }
+            catch (ConfirmacionDeComandoInciertaException)
+            {
+                // No se sabe si se guardó: se cierra el diálogo y se relee la ficha.
+                _accion = null;
+                Avisar(Textos["SinConfirmar"], TonoToast.Advertencia);
+                await AlActualizar.InvokeAsync(Contrato.Id);
+            }
             catch (Exception)
             {
                 MostrarError(Comunes["ErrorAccion"]);

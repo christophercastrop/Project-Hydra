@@ -22,7 +22,16 @@
     <value>¿Salir sin terminar el lote?</value>
   </data>
   <data name="SalirMensaje" xml:space="preserve">
-    <value>{0} archivo(s) siguen sin confirmar o leyéndose. Nada se ha guardado todavía: si sales, se pierden y tendrás que volver a subirlos.</value>
+    <value>{0} archivo(s) siguen sin confirmar o leyéndose: si sales, se pierden y tendrás que volver a subirlos.</value>
+  </data>
+  <data name="SalirMensajeGuardandose" xml:space="preserve">
+    <value>{0} archivo(s) que ya confirmaste se seguirán guardando aunque salgas: comprueba si están en Documentos antes de volver a subirlos.</value>
+  </data>
+  <data name="SalirMensajeNada" xml:space="preserve">
+    <value>Ya no queda ningún archivo pendiente.</value>
+  </data>
+  <data name="SalirSinDescartar" xml:space="preserve">
+    <value>Salir</value>
   </data>
   <data name="SalirSeguir" xml:space="preserve">
     <value>Seguir con el lote</value>
@@ -127,7 +136,7 @@
     <value>{0} de {1} archivos descartados, no se guardaron</value>
   </data>
   <data name="ContadorErroresAyuda" xml:space="preserve">
-    <value>{0} de {1} archivos con error, no se guardaron</value>
+    <value>{0} de {1} archivos con error; cada fila dice qué pasó</value>
   </data>
   <data name="LimpiarResueltos" xml:space="preserve">
     <value>Limpiar creados y descartados</value>
@@ -360,6 +369,9 @@
   <data name="FechaFutura" xml:space="preserve">
     <value>La fecha de emisión no puede ser futura.</value>
   </data>
+  <data name="ErrorSinRespuesta" xml:space="preserve">
+    <value>No sabemos si este documento se creó. Compruébalo antes de volver a subirlo.</value>
+  </data>
   <data name="ErrorGuardar" xml:space="preserve">
     <value>No pudimos guardar este documento. Intenta nuevamente.</value>
   </data>
@@ -374,6 +386,9 @@
   </data>
   <data name="ErrorContenido" xml:space="preserve">
     <value>El contenido real no coincide con la extensión — se omitió.</value>
+  </data>
+  <data name="ErrorFaltanPaginas" xml:space="preserve">
+    <value>Al PDF le faltan páginas. Vuelve a exportarlo y súbelo de nuevo.</value>
   </data>
   <data name="ErrorConversionOcupada" xml:space="preserve">
     <value>La conversión de Word está ocupada con otros archivos. Vuelve a intentarlo en un minuto o sube el archivo ya convertido a PDF.</value>

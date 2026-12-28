@@ -25,7 +25,7 @@ public class Microsoft365CabeceraOrigenContenidoTests
     {
         /// <summary>Lo que Graph devuelve al leer las cabeceras del borrador; null, que no las guardó.</summary>
         public string? CabecerasDelBorrador { get; set; } =
-            $$"""{"internetMessageHeaders":[{"name":"{{OrigenContenidoEnvio.NombreCabecera}}","value":"{{OrigenContenidoEnvio.ValorCabeceraIaRevisada}}"}]}""";
+            $$"""{"{{LecturaDelDestinoGraph.Destinatarios}},"internetMessageHeaders":[{"name":"{{OrigenContenidoEnvio.NombreCabecera}}","value":"{{OrigenContenidoEnvio.ValorCabeceraIaRevisada}}"}]}""";
 
         /// <summary>Lo que Graph responde a createReply.</summary>
         public HttpStatusCode EstadoCrearRespuesta { get; set; } = HttpStatusCode.Created;
@@ -75,6 +75,8 @@ public class Microsoft365CabeceraOrigenContenidoTests
                 return Json(HttpStatusCode.Created, """{"id":"m1","conversationId":"c1"}""");
             }
 
+            if (LecturaDelDestinoGraph.Es(request)) return LecturaDelDestinoGraph.Respuesta();
+
             if (request.Method == HttpMethod.Get)
             {
                 if (FalloDeLectura is not null) throw FalloDeLectura;
@@ -85,7 +87,7 @@ public class Microsoft365CabeceraOrigenContenidoTests
                 }
 
                 return CabecerasDelBorrador is null
-                    ? Json(HttpStatusCode.OK, """{"internetMessageHeaders":null}""")
+                    ? Json(HttpStatusCode.OK, $$"""{"{{LecturaDelDestinoGraph.Destinatarios}},"internetMessageHeaders":null}""")
                     : Json(HttpStatusCode.OK, CabecerasDelBorrador);
             }
 
@@ -109,7 +111,7 @@ public class Microsoft365CabeceraOrigenContenidoTests
     private static Task<CaeManager.Domain.Common.Result<string?>> ResponderAsync(
         GraphSimulado graph, bool contenidoIaRevisada, IReadOnlyList<AdjuntoParaEnviarDto>? adjuntos = null, bool compartido = false) =>
         Cliente(graph).EnviarRespuestaAsync(
-            "token", new BuzonGraph("buzon@tenant.example", compartido), "origen-1", Cuerpo, adjuntos, CancellationToken.None,
+            "token", new BuzonGraph("buzon@tenant.example", compartido), "origen-1", LecturaDelDestinoGraph.Destino, Cuerpo, adjuntos, CancellationToken.None,
             contenidoIaRevisada: contenidoIaRevisada);
 
     /// <summary>
@@ -124,7 +126,7 @@ public class Microsoft365CabeceraOrigenContenidoTests
         var resultado = await ResponderAsync(graph, contenidoIaRevisada: true, compartido: true);
 
         resultado.Error.Codigo.Should().Be(CodigosErrorMicrosoft365.SinPermisoEscritura);
-        graph.Llamadas.Should().Equal("POST createReply");
+        graph.Llamadas.Should().Equal("GET origen-1", "POST createReply");
     }
 
     public static TheoryData<string> FallosDeLectura => ["red", "timeout"];
@@ -142,7 +144,7 @@ public class Microsoft365CabeceraOrigenContenidoTests
         var resultado = await ResponderAsync(graph, contenidoIaRevisada: true);
 
         resultado.EsFallido.Should().BeTrue();
-        graph.Llamadas.Should().Equal("POST createReply", "GET borrador-1", "DELETE borrador-1");
+        graph.Llamadas.Should().Equal("GET origen-1", "POST createReply", "GET borrador-1", "DELETE borrador-1");
     }
 
     /// <summary>
@@ -156,11 +158,11 @@ public class Microsoft365CabeceraOrigenContenidoTests
         var graph = new GraphSimulado { CancelarAlLeer = cts };
 
         var envio = () => Cliente(graph).EnviarRespuestaAsync(
-            "token", new BuzonGraph("buzon@tenant.example", false), "origen-1", Cuerpo, null, cts.Token,
+            "token", new BuzonGraph("buzon@tenant.example", false), "origen-1", LecturaDelDestinoGraph.Destino, Cuerpo, null, cts.Token,
             contenidoIaRevisada: true);
 
         await envio.Should().ThrowAsync<OperationCanceledException>();
-        graph.Llamadas.Should().Equal("POST createReply", "GET borrador-1", "DELETE borrador-1");
+        graph.Llamadas.Should().Equal("GET origen-1", "POST createReply", "GET borrador-1", "DELETE borrador-1");
         graph.BorradoConTokenCancelado.Should().BeFalse();
     }
 
@@ -175,11 +177,11 @@ public class Microsoft365CabeceraOrigenContenidoTests
         var graph = new GraphSimulado { CabecerasDelBorrador = null, CancelarAlBorrar = cts };
 
         var resultado = await Cliente(graph).EnviarRespuestaAsync(
-            "token", new BuzonGraph("buzon@tenant.example", false), "origen-1", Cuerpo, null, cts.Token,
+            "token", new BuzonGraph("buzon@tenant.example", false), "origen-1", LecturaDelDestinoGraph.Destino, Cuerpo, null, cts.Token,
             contenidoIaRevisada: true);
 
         resultado.EsFallido.Should().BeTrue();
-        graph.Llamadas.Should().Equal("POST createReply", "GET borrador-1", "DELETE borrador-1");
+        graph.Llamadas.Should().Equal("GET origen-1", "POST createReply", "GET borrador-1", "DELETE borrador-1");
         graph.BorradoConTokenCancelado.Should().BeFalse();
     }
 
@@ -190,11 +192,11 @@ public class Microsoft365CabeceraOrigenContenidoTests
         var graph = new GraphSimulado();
 
         var resultado = await Cliente(graph).EnviarRespuestaAsync(
-            "token", new BuzonGraph("buzon@tenant.example", false), "origen-1", Cuerpo, null, CancellationToken.None,
+            "token", new BuzonGraph("buzon@tenant.example", false), "origen-1", LecturaDelDestinoGraph.Destino, Cuerpo, null, CancellationToken.None,
             contenidoIaRevisada: true, puertaAntesDeEnviar: _ => Task.FromResult(false));
 
         resultado.Error.Codigo.Should().Be(ErroresBuzonSinVerificar.Crear().Codigo);
-        graph.Llamadas.Should().Equal("POST createReply", "GET borrador-1", "DELETE borrador-1");
+        graph.Llamadas.Should().Equal("GET origen-1", "POST createReply", "GET borrador-1", "DELETE borrador-1");
     }
 
     /// <summary>La respuesta con marca devuelve el Id inmutable del correo que salió; /reply no da ninguno.</summary>
@@ -231,7 +233,7 @@ public class Microsoft365CabeceraOrigenContenidoTests
         var resultado = await ResponderAsync(graph, contenidoIaRevisada: true);
 
         resultado.EsExitoso.Should().BeTrue();
-        graph.Llamadas.Should().Equal("POST createReply", "GET borrador-1", "POST send");
+        graph.Llamadas.Should().Equal("GET origen-1", "POST createReply", "GET borrador-1", "POST send");
         var json = JsonDocument.Parse(graph.CuerpoCrearRespuesta!).RootElement;
         Cabeceras(json.GetProperty("message")).Should().Equal(("X-TALVEG-Origen-Contenido", "ia-revisada"));
         json.GetProperty("message").TryGetProperty("attachments", out _).Should().BeFalse();
@@ -247,7 +249,7 @@ public class Microsoft365CabeceraOrigenContenidoTests
         var resultado = await ResponderAsync(graph, contenidoIaRevisada: true);
 
         resultado.EsFallido.Should().BeTrue();
-        graph.Llamadas.Should().Equal("POST createReply", "GET borrador-1", "DELETE borrador-1");
+        graph.Llamadas.Should().Equal("GET origen-1", "POST createReply", "GET borrador-1", "DELETE borrador-1");
     }
 
     [Fact]
@@ -255,7 +257,7 @@ public class Microsoft365CabeceraOrigenContenidoTests
     {
         var graph = new GraphSimulado
         {
-            CabecerasDelBorrador = $$"""{"internetMessageHeaders":[{"name":"{{OrigenContenidoEnvio.NombreCabecera}}","value":"otra"}]}""",
+            CabecerasDelBorrador = $$"""{"{{LecturaDelDestinoGraph.Destinatarios}},"internetMessageHeaders":[{"name":"{{OrigenContenidoEnvio.NombreCabecera}}","value":"otra"}]}""",
         };
 
         var resultado = await ResponderAsync(graph, contenidoIaRevisada: true);
@@ -272,7 +274,7 @@ public class Microsoft365CabeceraOrigenContenidoTests
         var resultado = await ResponderAsync(graph, contenidoIaRevisada: false);
 
         resultado.EsExitoso.Should().BeTrue();
-        graph.Llamadas.Should().Equal("POST reply");
+        graph.Llamadas.Should().Equal("GET origen-1", "POST reply");
         var json = JsonDocument.Parse(graph.CuerpoRespuesta!).RootElement;
         json.GetProperty("message").ValueKind.Should().Be(JsonValueKind.Null);
         json.GetProperty("comment").GetString().Should().Be(Cuerpo);

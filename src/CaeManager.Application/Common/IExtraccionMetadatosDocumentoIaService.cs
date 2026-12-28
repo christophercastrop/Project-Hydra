@@ -41,6 +41,7 @@ public interface IExtraccionMetadatosDocumentoIaService
 /// identificación fiscal de quien emplea a esa persona según el documento; null si no las dice. Solo se cotejan con la
 /// Empresa del Trabajador (<c>CotejoEmpleadorDocumento</c>): en la revisión solo queda la alerta y, como el nombre
 /// anterior, forman parte de la extracción en caché.
+/// <paramref name="AuditoriaId"/> es la fila de auditoría de esta lectura, y no de otra del mismo Documento.
 /// </summary>
 public record MetadatosDocumentoExtraidosDto(
     string? TipoDetectado,
@@ -53,4 +54,5 @@ public record MetadatosDocumentoExtraidosDto(
     int PaginasSinLeer = 0,
     string? NombreTitularDetectado = null,
     string? NombreEmpleadorDetectado = null,
-    string? IdentificadorEmpleadorDetectado = null);
+    string? IdentificadorEmpleadorDetectado = null,
+    Guid? AuditoriaId = null);

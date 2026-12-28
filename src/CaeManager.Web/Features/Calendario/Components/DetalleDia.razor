@@ -83,7 +83,7 @@
             @foreach (var grupo in GruposReclamables)
             {
                 var ids = grupo.DocumentoIds;
-                <Boton Variante="VarianteBoton.Primario" OnClick="() => Reclamar(ids)">
+                <Boton Variante="VarianteBoton.Primario" data-accion="reclamar" OnClick="() => Reclamar(ids)">
                     @EtiquetaReclamar(grupo)
                 </Boton>
             }

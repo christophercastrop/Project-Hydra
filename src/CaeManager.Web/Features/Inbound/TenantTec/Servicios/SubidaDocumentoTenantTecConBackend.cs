@@ -149,7 +149,8 @@ public sealed class SubidaDocumentoTenantTecConBackend(
                 .Where(f => f.Id != subidoId && f.AdmiteSubida && f.PendienteDeValidacion is null
                     && f.Estado is EstadoRequerimientoTecSinVeredicto.PendienteDeSubir
                         or EstadoRequerimientoTecSinVeredicto.RechazadoPorReingreso
-                    && LaListaDejaSubir(f))
+                    // Completar un registro con la aceptada en vigor se puede hacer desde la lista, pero no está pendiente.
+                    && LaListaDejaSubir(f with { RegistroSinArchivo = null }))
                 // Orden estable: dentro y fuera del contrato se respeta el de la lectura.
                 .OrderByDescending(f => f.ContratoAccesoId == contratoId)
                 .FirstOrDefault();
@@ -264,6 +265,10 @@ public sealed class SubidaDocumentoTenantTecConBackend(
                 var motivo = ex.Motivo == MotivoFalloConversionWordPdf.TiempoAgotado
                     ? textos["SbWordTiempoAgotado"] : textos["SbNoConvertido"];
                 return (null, Fallo(indice, motivo), null);
+            }
+            catch (PdfConPaginasPerdidasException ex)
+            {
+                return (null, Fallo(ex.Entrada, textos["SbFaltanPaginas"]), null);
             }
             catch (Exception ex) when (origen is int indice
                 && (ex is InvalidDataException || !ConversorArchivosPdf.EsWord(archivos[indice].NombreArchivo))

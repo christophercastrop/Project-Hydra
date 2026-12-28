@@ -129,4 +129,7 @@
   <data name="Guardado" xml:space="preserve">
     <value>S’han actualitzat les Activitats del contracte.</value>
   </data>
+  <data name="SinConfirmar" xml:space="preserve">
+    <value>No hem pogut confirmar si s'ha desat el canvi. Revisa les Activitats del contracte abans de repetir-lo.</value>
+  </data>
 </root>

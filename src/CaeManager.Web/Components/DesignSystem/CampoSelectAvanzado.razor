@@ -88,12 +88,15 @@
                 aria-label="@(string.IsNullOrWhiteSpace(Etiqueta) ? EtiquetaAccesible : null)">
                 @{
                     // Una fila de opción; la pintan igual la lista plana y la agrupada (context = posición en _visibles).
+                    // El clic lleva el valor de la fila pintada, no su posición: la lista puede haberse filtrado desde que se pintó.
                     RenderFragment<int> FilaOpcion = posicion =>
-                        @<li id="@IdOpcion(_visibles[posicion])" role="option" data-valor="@OpcionEn(posicion).Valor"
+                    {
+                        var valorDeLaFila = OpcionEn(posicion).Valor;
+                        return @<li id="@IdOpcion(_visibles[posicion])" role="option" data-valor="@OpcionEn(posicion).Valor"
                              aria-selected="@(EsElegida(posicion) ? "true" : "false")"
                              aria-disabled="@(OpcionEn(posicion).Deshabilitada ? "true" : null)"
                              class="@ClaseOpcion(posicion, EsElegida(posicion), OpcionEn(posicion).Deshabilitada)"
-                             @onclick="() => ElegirAsync(posicion)">
+                             @onclick="() => ElegirValorAsync(valorDeLaFila)">
                             @if (OpcionEn(posicion).Tono is { } tono)
                             {
                                 <span class="@ClasePunto(tono)" aria-hidden="true"></span>
@@ -112,6 +115,7 @@
                                 }
                             </span>
                         </li>;
+                    };
                 }
                 @if (HayGrupos)
                 {
@@ -568,7 +572,19 @@
 
         if (posicion < 0 || posicion >= _visibles.Count) return;
 
-        var opcion = _todas[_visibles[posicion]];
+        await ElegirOpcionAsync(_todas[_visibles[posicion]]);
+    }
+
+    private async Task ElegirValorAsync(string valor)
+    {
+        if (Deshabilitado) return;
+
+        // Solo si la opción sigue existiendo: el padre puede haber cambiado las opciones.
+        if (_todas.FirstOrDefault(o => o.Valor == valor) is { } opcion) await ElegirOpcionAsync(opcion);
+    }
+
+    private async Task ElegirOpcionAsync(OpcionSelect opcion)
+    {
         if (opcion.Deshabilitada) return;
 
         Cerrar(devolverFoco: true);

@@ -31,7 +31,7 @@ public class RestaurarCentroCommandHandler(
     /// eliminado pudo crearse otro Centro con su nombre o darse de baja una de sus Empresas.
     /// </summary>
     public async Task<Result> Handle(RestaurarCentroCommand request, CancellationToken cancellationToken) =>
-        await serializacionAltas.EjecutarAsync(ct => RestaurarAsync(request, ct), cancellationToken);
+        await serializacionAltas.EjecutarConcesionAsync(ct => RestaurarAsync(request, ct), cancellationToken);
 
     private static readonly ResourceManager Textos = new(
         "CaeManager.Application.Centros.Recursos.ErroresCentro", typeof(RestaurarCentroCommandHandler).Assembly);

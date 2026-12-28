@@ -1,13 +1,15 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.DocumentosIa.Common;
 using CaeManager.Domain.Common;
+using CaeManager.Infrastructure.HerramientasPdf;
 using Microsoft.Extensions.Logging;
 using PDFtoImage;
 
 namespace CaeManager.Infrastructure.DocumentosIa;
 
+/// <summary>Convierte con PDFium. Solo corre en el proceso aparte: el proceso web usa <see cref="RasterizadorPaginasPdfEnProcesoAparte"/>.</summary>
 public class PdfToPngRasterizadorPaginasPdfService(
-    ILogger<PdfToPngRasterizadorPaginasPdfService> logger) : IRasterizadorPaginasPdfService
+    ILogger<PdfToPngRasterizadorPaginasPdfService> logger)
 {
     private const int PuntosPorPulgada = 72;
     private const int Dpi = 150;
@@ -27,6 +29,12 @@ public class PdfToPngRasterizadorPaginasPdfService(
     /// haber dañado al resto de sesiones.
     /// </summary>
     internal const long MaximoBytesBitmapPagina = 192L * 1024 * 1024;
+
+    /// <summary>
+    /// Alto máximo de una miniatura, en veces su ancho. Quien pide un ancho espera una imagen de ese orden de tamaño, y en una
+    /// página muy alargada el alto que da la proporción la hace cientos de veces mayor. Un A4 va por 1,4.
+    /// </summary>
+    internal const int MaximoAltoPorAncho = 5;
 
     private const int BytesPorPixel = 4;
 
@@ -72,14 +80,15 @@ public class PdfToPngRasterizadorPaginasPdfService(
         {
             var tamano = global::PDFtoImage.Conversion.GetPageSize(contenidoPdf, new Index(indicePagina), password: null);
             var bytesBitmap = BytesDelBitmap(tamano.Width, tamano.Height, anchoPixeles);
-            if (bytesBitmap > MaximoBytesBitmapPagina)
+            if (bytesBitmap > MaximoBytesBitmapPagina
+                || (anchoPixeles is not null && tamano.Height > (double)tamano.Width * MaximoAltoPorAncho))
             {
                 logger.LogWarning(
-                    "Se rechaza la página {Pagina} del PDF: mide {Ancho} x {Alto} pt y pediría un bitmap de más de {TopeMiB} MiB.",
+                    "Se rechaza la página {Pagina} del PDF: mide {Ancho} x {Alto} pt, y su imagen pasaría de {TopeMiB} MiB o, con el ancho pedido, sería demasiado alta.",
                     indicePagina, tamano.Width, tamano.Height, MaximoBytesBitmapPagina / (1024 * 1024));
 
                 return Result.Fallo<byte[]>(
-                    Error.Crear("Rasterizador.PaginaDemasiadoGrande", "Una página de este documento es demasiado grande para convertirla."));
+                    Error.Crear(ProtocoloPlantillaPdf.PaginaDemasiadoGrande, "Una página de este documento es demasiado grande para convertirla."));
             }
 
             using var ms = new MemoryStream();
@@ -96,7 +105,7 @@ public class PdfToPngRasterizadorPaginasPdfService(
                 indicePagina, DiagnosticoExcepcion.Describir(ex));
 
             return Result.Fallo<byte[]>(
-                Error.Crear("Rasterizador.FalloConversion", "No pudimos convertir las páginas de este documento."));
+                Error.Crear(ProtocoloPlantillaPdf.FalloConversion, "No pudimos convertir las páginas de este documento."));
         }
     }
 }

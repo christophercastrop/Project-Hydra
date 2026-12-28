@@ -553,8 +553,8 @@
 
     // Ni una salida cuando la comprobación no trae una entrada que esta credencial pueda cerrar.
     private Task RegistrarSalidaAsync(Guid pintada) =>
-        !EsDeOtraComprobacion(pintada) && _comprobacion is { } comprobada && PuedeSalir(comprobada)
-            ? RegistrarAsync(token => new RegistrarSalidaCommand(token, CentroId, _claveSalida), "SalidaRegistrada")
+        !EsDeOtraComprobacion(pintada) && _comprobacion is { EntradaAbiertaId: { } entradaId }
+            ? RegistrarAsync(token => new RegistrarSalidaCommand(token, CentroId, _claveSalida, entradaId), "SalidaRegistrada")
             : Task.CompletedTask;
 
     // Un clic de un botón de otra comprobación no registra a nadie: ni a quien se pulsó ni a quien se ve ahora. Se dice, salvo con
@@ -634,8 +634,24 @@
                     else if (codigo == RegistroAccesoErrores.CredencialNoValida.Codigo)
                         Olvidar();
                     // Otro puesto cerró la entrada después de leer: ya no hay salida que ofrecer ni hora que enseñar.
+                    // Con «solo salida» no queda nada que hacer con ella.
                     else if (codigo == RegistroAccesoErrores.SinEntradaAbierta.Codigo)
-                        _comprobacion = comprobada with { DentroDesdeUtc = null };
+                    {
+                        if (comprobada.SoloSalida)
+                            Olvidar();
+                        else
+                            _comprobacion = comprobada with { DentroDesdeUtc = null, EntradaAbiertaId = null };
+                    }
+                    // Otro puesto registró la salida y otra entrada: la hora pintada es de la anterior. El código vuelve al campo
+                    // para que otro Intro muestre la actual. Si allí espera otra credencial, Intro comprobaría esa: el aviso pide
+                    // volver a leer la de esta persona.
+                    else if (codigo == RegistroAccesoErrores.EntradaDistinta.Codigo)
+                    {
+                        Olvidar();
+                        DevolverAlCampo(token);
+                        if (_codigo.Trim() != token)
+                            _error = Textos["ErrorEntradaDistintaConOtraLectura", comprobada.Nombre ?? string.Empty].Value;
+                    }
                 }
                 return true;
             }
@@ -672,6 +688,7 @@
         codigo == RegistroAccesoErrores.CredencialNoValida.Codigo ? Textos["ErrorCredencialNoValida"].Value
         : codigo == RegistroAccesoErrores.EntradaNoAutorizada.Codigo ? Textos["ErrorEntradaNoAutorizada"].Value
         : codigo == RegistroAccesoErrores.SinEntradaAbierta.Codigo ? Textos["ErrorSinEntradaAbierta"].Value
+        : codigo == RegistroAccesoErrores.EntradaDistinta.Codigo ? Textos["ErrorEntradaDistinta"].Value
         : codigo == RegistroAccesoErrores.ClaveYaUsada.Codigo ? Textos["ErrorClaveYaUsada"].Value
         : Textos["ErrorGenerico"].Value;
 
@@ -686,7 +703,7 @@
 
     // «Solo salida» la ofrece en su propia rama, sin la hora de la entrada.
     private static bool PuedeSalir(ComprobacionCredencialDto comprobada) =>
-        comprobada.SoloSalida || comprobada.DentroDesdeUtc is not null;
+        comprobada.EntradaAbiertaId is not null;
 
     private static string Color(ResultadoComprobacionCredencial resultado) => resultado switch
     {

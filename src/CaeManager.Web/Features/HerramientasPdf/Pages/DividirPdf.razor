@@ -82,7 +82,7 @@
         <ChildContent>
             @if (_paginaAmpliada is { } ampliada && (Grande(ampliada) ?? Miniatura(ampliada)) is { } imagen)
             {
-                <img class="pagina-ampliada" src="data:image/png;base64,@imagen" alt="@Textos["PaginaAmpliada", ampliada]" />
+                <img class="pagina-ampliada" src="@imagen" alt="@Textos["PaginaAmpliada", ampliada]" />
             }
             else
             {
@@ -292,7 +292,7 @@
                         <button type="button" class="hoja-pdf" aria-label="@Textos["VerPagina", pagina]" @onclick="() => _paginaAmpliada = pagina">
                             @if (Miniatura(pagina) is { } miniatura)
                             {
-                                <img src="data:image/png;base64,@miniatura" alt="" />
+                                <img src="@miniatura" alt="" />
                             }
                         </button>
                         <span class="numero-pagina">@pagina</span>
@@ -339,7 +339,7 @@
                 <div class="vista-tramo">
                     @if ((Grande(rango.Inicial) ?? Miniatura(rango.Inicial)) is { } miniatura)
                     {
-                        <img src="data:image/png;base64,@miniatura" alt="@Textos["VerPagina", rango.Inicial]" />
+                        <img src="@miniatura" alt="@Textos["VerPagina", rango.Inicial]" />
                     }
                     else
                     {

@@ -177,4 +177,7 @@
   <data name="Valores" xml:space="preserve">
     <value>Condiciones del ajuste · {0}</value>
   </data>
+  <data name="SinConfirmar" xml:space="preserve">
+    <value>No hemos podido confirmar si se ha guardado el ajuste. Revisa los ajustes del contrato antes de repetirlo.</value>
+  </data>
 </root>

@@ -33,6 +33,18 @@ public class DocumentAIRouterServiceTests
         Result<ClasificacionDocumentoDto> clasificacion, Result<IReadOnlyList<string>> textoPorPagina, params IDocumentAIProvider[] proveedores) =>
         CrearRouterConRegistro(clasificacion, textoPorPagina, NullLogger<DocumentAIRouterService>.Instance, proveedores);
 
+    private static DocumentAIRouterService CrearRouterDeTresEscaneadas(RasterizadorPaginasFalso rasterizador, IDocumentAIProvider proveedor)
+    {
+        // 4 páginas: 0 digital, 1-3 escaneadas.
+        var auditoria = new AuditoriaExtraccionIaRepositorioFalso();
+        return new DocumentAIRouterService(
+            new ClasificadorDocumentoServiceFalso(Clasificacion(TipoContenidoDocumento.Mixto, true, false, false, false)),
+            new ExtractorTextoDigitalServiceFalso(Result.Exito<IReadOnlyList<string>>(["p0", "ignorado", "ignorado", "ignorado"])),
+            new LocalizadorPaginasRelevantesService(), rasterizador, new DocumentAIProviderFactory([proveedor]),
+            new ExtraccionIaCacheRepositorioFalso(), auditoria, new ReservaLecturasIaFalsa(auditoria), new UnitOfWorkFalso(),
+            NullLogger<DocumentAIRouterService>.Instance);
+    }
+
     private static (DocumentAIRouterService Router, ExtraccionIaCacheRepositorioFalso Cache, AuditoriaExtraccionIaRepositorioFalso Auditoria, RasterizadorPaginasFalso Rasterizador) CrearRouterConRegistro(
         Result<ClasificacionDocumentoDto> clasificacion, Result<IReadOnlyList<string>> textoPorPagina,
         ILogger<DocumentAIRouterService> registro, params IDocumentAIProvider[] proveedores)
@@ -48,6 +60,7 @@ public class DocumentAIRouterServiceTests
             new DocumentAIProviderFactory(proveedores),
             cache,
             auditoria,
+            new ReservaLecturasIaFalsa(auditoria),
             new UnitOfWorkFalso(),
             registro);
         return (router, cache, auditoria, rasterizador);
@@ -87,7 +100,7 @@ public class DocumentAIRouterServiceTests
     public async Task Caso_1_documento_digital_no_llama_a_ningun_proveedor_de_ocr()
     {
         var proveedor = new ProveedorIaFalso("anthropic", CapacidadesProveedorIa.OcrImagenAEscaneado | CapacidadesProveedorIa.ExtraccionEstructurada);
-        var router = CrearRouter(Clasificacion(TipoContenidoDocumento.Digital, true, true), Result.Exito("texto digital real"), proveedor);
+        var router = CrearRouter(Clasificacion(TipoContenidoDocumento.Digital, true), Result.Exito("texto digital real"), proveedor);
 
         var resultado = await router.ProcesarAsync([1, 2, 3], "documento.pdf", "Reconocimiento médico");
 
@@ -789,31 +802,77 @@ public class DocumentAIRouterServiceTests
     /// final no distinguiría las dos implementaciones.
     /// </summary>
     [Fact]
-    public async Task Caso_4_mixto_rasteriza_y_envia_pagina_a_pagina_sin_retenerlas_todas()
+    public async Task Caso_4_mixto_pide_las_paginas_que_faltan_solo_cuando_ya_ha_usado_las_anteriores()
     {
-        RasterizadorPaginasFalso? rasterizadorObservado = null;
+        var rasterizador = new RasterizadorPaginasFalso(porVuelta: 2);
         var paginasRasterizadasEnCadaOcr = new List<int>();
+        var proveedor = ProveedorQueLeeYExtrae(() => paginasRasterizadasEnCadaOcr.Add(rasterizador.VecesLlamado));
 
-        var proveedor = new ProveedorIaFalso(
-            "mistral-ocr+anthropic",
-            CapacidadesProveedorIa.OcrImagenAEscaneado | CapacidadesProveedorIa.ExtraccionEstructurada,
-            resultadoTexto: Result.Exito(new TextoExtraccionDto("texto ocr")),
-            resultadoEstructurado: Result.Exito(new ExtraccionEstructuradaDto("Contrato", new Dictionary<string, string?>(), 90, null)),
-            alExtraerTexto: () => paginasRasterizadasEnCadaOcr.Add(rasterizadorObservado!.VecesLlamado));
+        await CrearRouterDeTresEscaneadas(rasterizador, proveedor).ProcesarAsync([1, 2, 3], "contrato.pdf", "Contrato");
 
-        // 4 páginas: 0 digital, 1-3 escaneadas.
-        var textoPorPagina = Result.Exito<IReadOnlyList<string>>(["p0", "ignorado", "ignorado", "ignorado"]);
-        var clasificacion = Clasificacion(TipoContenidoDocumento.Mixto, true, false, false, false);
-        var (router, _, _, rasterizador) = CrearRouterConDependencias(clasificacion, textoPorPagina, proveedor);
-        rasterizadorObservado = rasterizador;
-
-        await router.ProcesarAsync([1, 2, 3], "contrato.pdf", "Contrato");
-
-        // En el OCR de la página k solo se ha rasterizado hasta la k: 1, 2, 3.
-        paginasRasterizadasEnCadaOcr.Should().Equal(new[] { 1, 2, 3 },
-            "cada página se rasteriza justo antes de enviarla, no todas por adelantado");
+        paginasRasterizadasEnCadaOcr.Should().Equal(new[] { 2, 2, 3 },
+            "la tercera no se pide hasta haber leído las dos que cabían en la primera vuelta");
         rasterizador.UltimosIndicesRasterizados.Should().Equal(new[] { 1, 2, 3 });
     }
+
+    /// <summary>Dejarlo a medias haría repetir la lectura entera, y con ella el OCR de las páginas ya pagadas.</summary>
+    [Fact]
+    public async Task Si_a_mitad_del_documento_no_hay_turno_para_convertir_se_reintenta_sin_repetir_el_OCR_pagado()
+    {
+        var rasterizador = new RasterizadorPaginasFalso(porVuelta: 2) { SinTurnoLaPrimeraVez = { 3 } };
+        var proveedor = ProveedorQueLeeYExtrae();
+
+        var resultado = await CrearRouterDeTresEscaneadas(rasterizador, proveedor).ProcesarAsync([1, 2, 3], "contrato.pdf", "Contrato");
+
+        resultado.EsExitoso.Should().BeTrue();
+        proveedor.VecesLlamadoParaTexto.Should().Be(3, "una vez por página");
+    }
+
+    [Fact]
+    public async Task Sin_turno_antes_de_la_primera_pagina_no_se_paga_nada_y_se_puede_repetir_mas_tarde()
+    {
+        var rasterizador = new RasterizadorPaginasFalso { SinTurnoLaPrimeraVez = { 1 } };
+        var proveedor = ProveedorQueLeeYExtrae();
+
+        var procesar = () => CrearRouterDeTresEscaneadas(rasterizador, proveedor).ProcesarAsync([1, 2, 3], "contrato.pdf", "Contrato");
+
+        await procesar.Should().ThrowExactlyAsync<PresupuestoMemoriaAgotadoException>();
+        proveedor.VecesLlamadoParaTexto.Should().Be(0);
+    }
+
+    /// <summary>Un «ahora no» se aplaza sin contar intentos, y cada vuelta pagaría otra vez las páginas que ya se leyeron.</summary>
+    [Fact]
+    public async Task Si_no_vuelve_a_haber_turno_con_paginas_ya_pagadas_la_lectura_cuenta_como_un_intento()
+    {
+        var rasterizador = new RasterizadorPaginasFalso(porVuelta: 2) { SinTurnoDesde = 3 };
+        var proveedor = ProveedorQueLeeYExtrae();
+
+        var procesar = () => CrearRouterDeTresEscaneadas(rasterizador, proveedor).ProcesarAsync([1, 2, 3], "contrato.pdf", "Contrato");
+
+        (await procesar.Should().ThrowExactlyAsync<ProcesoPdfInterrumpidoException>()).Which.ConLecturaPagada.Should().BeTrue();
+        proveedor.VecesLlamadoParaTexto.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task Una_pagina_que_agota_el_proceso_termina_la_lectura_sin_insistir()
+    {
+        var rasterizador = new RasterizadorPaginasFalso(porVuelta: 1) { AgotaElProceso = 2 };
+        var proveedor = ProveedorQueLeeYExtrae();
+
+        var resultado = await CrearRouterDeTresEscaneadas(rasterizador, proveedor).ProcesarAsync([1, 2, 3], "contrato.pdf", "Contrato");
+
+        resultado.Error.Codigo.Should().Be(ErroresLecturaPdf.LimiteSuperado);
+        rasterizador.UltimosIndicesRasterizados.Should().Equal(1);
+        proveedor.VecesLlamadoParaTexto.Should().Be(1);
+        proveedor.VecesLlamadoParaEstructurado.Should().Be(0, "no se interpreta un documento al que le faltan páginas");
+    }
+
+    private static ProveedorIaFalso ProveedorQueLeeYExtrae(Action? alExtraerTexto = null) => new(
+        "mistral-ocr+anthropic",
+        CapacidadesProveedorIa.OcrImagenAEscaneado | CapacidadesProveedorIa.ExtraccionEstructurada,
+        resultadoTexto: Result.Exito(new TextoExtraccionDto("texto ocr")),
+        resultadoEstructurado: Result.Exito(new ExtraccionEstructuradaDto("Contrato", new Dictionary<string, string?>(), 90, null)),
+        alExtraerTexto: alExtraerTexto);
 
     /// <summary>
     /// El bucle de OCR es el único punto del pipeline donde el gasto crece
@@ -866,6 +925,7 @@ public class DocumentAIRouterServiceTests
             new DocumentAIProviderFactory([proveedor]),
             cache,
             auditoria,
+            new ReservaLecturasIaFalsa(auditoria),
             new UnitOfWorkFalso(),
             NullLogger<DocumentAIRouterService>.Instance);
 
@@ -926,6 +986,7 @@ public class DocumentAIRouterServiceTests
             new DocumentAIProviderFactory([proveedor]),
             cache,
             auditoria,
+            new ReservaLecturasIaFalsa(auditoria),
             unitOfWork,
             NullLogger<DocumentAIRouterService>.Instance);
 
@@ -988,6 +1049,7 @@ public class DocumentAIRouterServiceTests
             new DocumentAIProviderFactory([proveedor]),
             cache,
             auditoria,
+            new ReservaLecturasIaFalsa(auditoria),
             unitOfWork,
             NullLogger<DocumentAIRouterService>.Instance);
         var documentoId = Guid.NewGuid();

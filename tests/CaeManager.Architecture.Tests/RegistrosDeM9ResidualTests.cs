@@ -52,6 +52,7 @@ public class RegistrosDeM9ResidualTests
         "src/CaeManager.Infrastructure/Comercial/StripePaymentProvider.cs",
         "src/CaeManager.Infrastructure/Coordinacion/NotificadorMensajesTiempoReal.cs",
         "src/CaeManager.Infrastructure/Coordinacion/VerificacionSignalRRedisHostedService.cs",
+        "src/CaeManager.Infrastructure/Firmas/LocalizadorFirmasPdf.cs",
         "src/CaeManager.Infrastructure/Firmas/VerificadorFirmaPdfService.cs",
         "src/CaeManager.Infrastructure/HerramientasPdf/LanzadorProcesoAislado.cs",
         "src/CaeManager.Infrastructure/Identity/PreferenciasCuentaPropia.cs",

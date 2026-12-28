@@ -1,5 +1,6 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Cumplimiento;
+using CaeManager.Application.DocumentosIa;
 using CaeManager.Domain.Comunicaciones;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -82,12 +83,13 @@ public sealed class LecturaVegaAdjuntosEntrantesService(
             return 0;
 
         // Lecturas guardadas del día UTC en curso del Tenant ambiente (filtro global y RLS), leídas o fallidas.
+        // Las que no llegaron a Vega porque el archivo agotó sus lecturas no gastan el tope.
         // Sin cota superior a propósito: una fila con la hora adelantada de otra réplica cuenta, no se escapa del tope.
         var ahora = reloj.GetUtcNow().UtcDateTime;
         var inicioDelDia = ahora.Date;
         var dia = DateOnly.FromDateTime(inicioDelDia);
         var hechasHoy = await comunicacionesContext.LecturasVegaAdjunto
-            .CountAsync(l => l.LeidaEnUtc >= inicioDelDia, cancellationToken);
+            .CountAsync(l => l.LeidaEnUtc >= inicioDelDia && l.MotivoFallo != LimitesLecturasIa.CodigoDocumento, cancellationToken);
         // Segunda cota: los intentos de lectura de hoy en esta réplica, guardaran fila o no (un guardado que falla siempre
         // no deja fila y el adjunto se volvería a leer cada minuto).
         var cupo = Math.Max(tope - Math.Max(hechasHoy, avisosTope.LlamadasDe(tenantId, dia)), 0);
@@ -116,14 +118,8 @@ public sealed class LecturaVegaAdjuntosEntrantesService(
             .ToListAsync(cancellationToken);
 
         var pendientes = candidatos.Take(cupo).ToList();
-        if (candidatos.Count > cupo && avisosTope.PrimeraVez(tenantId, dia))
-        {
-            logger.LogWarning(
-                "La lectura por Vega en segundo plano del tenant {TenantId} alcanzó su tope diario de {TopeDiario} lecturas el {DiaUtc}; los adjuntos pendientes se leerán en días siguientes (UTC) mientras sigan en la ventana de 24 horas desde su ingesta, y los que salgan de ella no se leen.",
-                tenantId, tope, dia);
-        }
-
         var guardadas = 0;
+        var gastadas = 0;
         foreach (var adjunto in pendientes)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -134,9 +130,16 @@ public sealed class LecturaVegaAdjuntosEntrantesService(
                 // Sin caché documental: ni se sirve de una lectura anterior ni deja una para otros (DN-K).
                 var resultado = await lector.LeerAsync(
                     adjunto.ArchivoUrl, adjunto.NombreArchivo, TipoEsperadoSinPresuponer, usarCache: false, cancellationToken);
+                // El Tenant agotó sus lecturas de pago: no se llamó a Vega y el adjunto sigue pendiente para otra pasada.
+                if (resultado.EsFallido && resultado.Error.Codigo == LimitesLecturasIa.CodigoTenant)
+                    break;
+
                 if (resultado.EsFallido)
                 {
-                    avisosTope.RegistrarLlamada(tenantId, dia);
+                    // El mismo archivo ya se leyó cuatro veces en 24 horas (llegó en varios correos): tampoco se llamó, pero se
+                    // guarda como fallida. Pendiente, volvería cada minuto por delante de los demás; así lo resuelve una persona.
+                    if (resultado.Error.Codigo != LimitesLecturasIa.CodigoDocumento)
+                        ContarLlamada();
                     lectura = LecturaVegaAdjunto.Fallida(adjunto.Id, resultado.Error.Codigo, reloj.GetUtcNow().UtcDateTime);
                 }
                 else if (resultado.Valor is not { } leida)
@@ -146,15 +149,23 @@ public sealed class LecturaVegaAdjuntosEntrantesService(
                 }
                 else
                 {
-                    avisosTope.RegistrarLlamada(tenantId, dia);
+                    ContarLlamada();
                     lectura = Construir(adjunto.Id, leida);
                 }
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
                 // La llamada pudo llegar a Vega: cuenta para el tope aunque no deje fila.
-                avisosTope.RegistrarLlamada(tenantId, dia);
+                ContarLlamada();
                 throw;
+            }
+            catch (ProcesoPdfInterrumpidoException ex)
+            {
+                // Pendiente volvería cada minuto por delante de los demás, y no hay intentos que contar: lo resuelve una persona.
+                // Cuenta para el tope solo si llegó a leer alguna página.
+                if (ex.ConLecturaPagada)
+                    ContarLlamada();
+                lectura = LecturaVegaAdjunto.Fallida(adjunto.Id, MotivoExcepcion, reloj.GetUtcNow().UtcDateTime);
             }
             catch (PresupuestoMemoriaAgotadoException)
             {
@@ -164,7 +175,7 @@ public sealed class LecturaVegaAdjuntosEntrantesService(
             }
             catch (Exception ex)
             {
-                avisosTope.RegistrarLlamada(tenantId, dia);
+                ContarLlamada();
                 logger.LogWarning(
                     "Vega no pudo leer el adjunto {AdjuntoId}; se guarda como lectura fallida. {Diagnostico}",
                     adjunto.Id, DiagnosticoExcepcion.Describir(ex));
@@ -184,7 +195,21 @@ public sealed class LecturaVegaAdjuntosEntrantesService(
             guardadas++;
         }
 
+        // Si la pasada no gastó todo el cupo, lo que queda por leer no espera por este tope.
+        if (candidatos.Count > cupo && gastadas == cupo && avisosTope.PrimeraVez(tenantId, dia))
+        {
+            logger.LogWarning(
+                "La lectura por Vega en segundo plano del tenant {TenantId} alcanzó su tope diario de {TopeDiario} lecturas el {DiaUtc}; los adjuntos pendientes se leerán en días siguientes (UTC) mientras sigan en la ventana de 24 horas desde su ingesta, y los que salgan de ella no se leen.",
+                tenantId, tope, dia);
+        }
+
         return guardadas;
+
+        void ContarLlamada()
+        {
+            gastadas++;
+            avisosTope.RegistrarLlamada(tenantId, dia);
+        }
     }
 
     /// <summary>

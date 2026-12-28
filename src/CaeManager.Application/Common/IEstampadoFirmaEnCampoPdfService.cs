@@ -1,3 +1,5 @@
+using CaeManager.Domain.Common;
+
 namespace CaeManager.Application.Common;
 
 /// <summary>
@@ -10,12 +12,17 @@ namespace CaeManager.Application.Common;
 /// </summary>
 public interface IEstampadoFirmaEnCampoPdfService
 {
-    byte[] Estampar(
+    /// <summary>
+    /// El original y las imágenes los sube el usuario: se abren en un proceso aparte. Si alguno no se puede abrir, un fallo sin
+    /// más detalle, y no se estampa nada.
+    /// </summary>
+    Task<Result<byte[]>> EstamparAsync(
         byte[] pdfOriginal,
         byte[] firmaPng,
         byte[]? selloPng,
         string firmanteNombre,
         string firmanteRol,
         DateTime firmadoEnUtc,
-        string? ubicacion);
+        string? ubicacion,
+        CancellationToken cancellationToken = default);
 }

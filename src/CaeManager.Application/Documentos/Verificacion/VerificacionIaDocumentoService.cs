@@ -72,7 +72,6 @@ public class VerificacionIaDocumentoService(
     IFileStorageService almacenamiento,
     IExtraccionMetadatosDocumentoIaService extraccion,
     IRevisionIaDocumentoRepository revisionRepositorio,
-    IAuditoriaExtraccionIaRepository auditoriaRepositorio,
     IInstruccionTratamientoIaService instruccionTratamientoIa,
     ITenantActual tenantActual,
     ITransaccionDocumentoBloqueado transaccion,
@@ -145,7 +144,13 @@ public class VerificacionIaDocumentoService(
             // de éxito) en vez de tragárselo como antes.
             throw;
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (DocumentoMayorQueElPresupuestoException)
+        {
+            // Pesa más de lo que se puede leer aquí: esperar no lo cambia, así que acaba en manos de una persona.
+            throw new DocumentoSinTextoException($"El Documento {documentoId} es demasiado grande para verificarlo automáticamente.");
+        }
+        // Sin memoria libre ahora mismo tampoco se envuelve: no es un fallo, y quien procesa la cola lo aplaza.
+        catch (Exception ex) when (ex is not (OperationCanceledException or PresupuestoMemoriaAgotadoException))
         {
             // Cualquier otro fallo al abrir (red, el backend de almacenamiento
             // caído, un timeout) sí puede ser transitorio — se envuelve para
@@ -168,9 +173,13 @@ public class VerificacionIaDocumentoService(
 
         if (resultadoExtraccion.EsFallido)
         {
+            LimitesLecturasIa.LanzarSiEsUnLimite(resultadoExtraccion.Error);
+
             // Sin texto en ninguna página, otro intento pagaría el mismo OCR para nada: tipo propio, sin
             // reintentos (ver SeguimientoReintentosAnalisisIa).
-            if (resultadoExtraccion.Error.Codigo == DocumentAIRouterService.CodigoDocumentoSinTexto)
+            // Lo mismo si leerlo pasó de los límites de la lectura local o le faltan páginas.
+            if (resultadoExtraccion.Error.Codigo is DocumentAIRouterService.CodigoDocumentoSinTexto
+                or ErroresLecturaPdf.LimiteSuperado or ErroresLecturaPdf.PaginasIncompletas)
                 throw new DocumentoSinTextoException($"La verificación IA no encontró texto en el Documento {documentoId}.");
 
             // Mismo criterio que el catch de arriba: un Result fallido del
@@ -235,11 +244,9 @@ public class VerificacionIaDocumentoService(
             if (hayRevisionPendiente)
                 return "Hay una revisión del Documento pendiente de decisión manual.";
 
-            // La auditoría se escribió al terminar esta extracción.
-            var auditoria = await auditoriaRepositorio.ObtenerUltimaSinDecisionPorDocumentoAsync(documentoId, ct);
-
-            if (auditoria is not null && revision.AuditoriaExtraccionIaId is null)
-                revision.VincularAuditoriaExtraccionIa(auditoria.Id);
+            // La de esta lectura, no la última del Documento: si el trabajo se dio por estancado, otra ejecución pudo dejar la suya.
+            if (extraido.AuditoriaId is { } auditoriaId && revision.AuditoriaExtraccionIaId is null)
+                revision.VincularAuditoriaExtraccionIa(auditoriaId);
             revisionRepositorio.Agregar(revision);
 
             await unitOfWork.SaveChangesAsync(ct);

@@ -115,7 +115,7 @@
     <value>Añade el primero con su dirección.</value>
   </data>
   <data name="AvisoCargaFallida" xml:space="preserve">
-    <value>No pudimos cargar los buzones. Vuelve a intentarlo en unos minutos.</value>
+    <value>No pudimos cargar los buzones.</value>
   </data>
   <data name="PieBuzones" xml:space="preserve">
     <value>Cada conversación que abre un hilo nuevo se asigna al Responsable del buzón; queda sin asignar si el buzón no tiene Responsable o si este ya no puede atenderla. Si el correo continúa un hilo cerrado, la conversación nueva conserva a la persona que tenía asignada la anterior. Administrador, Dirección CAE y Consulta ven las conversaciones sin necesitar empresas asignadas; Coordinador CAE y Gestor CAE, según las empresas que tengan asignadas o que su organización opere.</value>
@@ -245,5 +245,11 @@
   </data>
   <data name="AvisoCargaEmpresaFallida" xml:space="preserve">
     <value>No pudimos cargar los buzones de {0}. Inténtalo de nuevo en unos minutos.</value>
+  </data>
+  <data name="AvisoEmpresasNoCargadas" xml:space="preserve">
+    <value>No pudimos comprobar si gestionas los buzones de otras empresas.</value>
+  </data>
+  <data name="AvisoResponsablesNoCargados" xml:space="preserve">
+    <value>No pudimos cargar quién puede ser responsable de cada buzón. Mientras tanto no se puede cambiar.</value>
   </data>
 </root>

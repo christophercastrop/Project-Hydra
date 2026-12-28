@@ -61,6 +61,15 @@ public interface IServicioValidacionInbound
     /// </summary>
     Task<AplicacionVeredicto> AplicarVencidoAsync(Guid veredictoId);
 
+    /// <summary>Las decisiones de la cartera que siguen sin aplicarse. Sin leer nada si la validación está apagada.</summary>
+    Task<RespuestaValidacion<VeredictosSinAplicarInboundDto>> ObtenerSinAplicarAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Pide cerrar una decisión que no se puede aplicar: el servidor intenta aplicarla antes. Si la respuesta se pierde, dice en qué
+    /// quedó según el estado guardado.
+    /// </summary>
+    Task<RespuestaValidacion<CierreVeredictoInbound?>> CerrarSinAplicarAsync(Guid veredictoId);
+
     Task<RespuestaValidacion<LoteRegistrado>> ValidarLoteAsync(IReadOnlyList<Guid> documentoIds, CancellationToken cancellationToken = default);
 
     Task<RespuestaValidacion<LoteRegistrado>> DeshacerLoteAsync(Guid loteId, CancellationToken cancellationToken = default);

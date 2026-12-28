@@ -249,6 +249,9 @@
   <data name="Entidad_TrabajadorContratista" xml:space="preserve">
     <value>Treballador d'Empresa contractista</value>
   </data>
+  <data name="Entidad_VeredictoInbound" xml:space="preserve">
+    <value>Decisió de validació</value>
+  </data>
   <data name="Entidad_ContratoAcceso" xml:space="preserve">
     <value>Contracte d'accés</value>
   </data>
@@ -260,6 +263,15 @@
   </data>
   <data name="Accion_AsignacionConfirmada" xml:space="preserve">
     <value>Assignació de treballador confirmada</value>
+  </data>
+  <data name="Accion_CerradaSinLectura" xml:space="preserve">
+    <value>Decisió de validació tancada a mà: lectura no autoritzada</value>
+  </data>
+  <data name="Accion_CerradaSinArchivo" xml:space="preserve">
+    <value>Decisió de validació tancada a mà: fitxer no disponible</value>
+  </data>
+  <data name="Accion_DecisionCerrada" xml:space="preserve">
+    <value>Decisió de validació tancada a mà</value>
   </data>
   <data name="Accion_AsignacionRechazada" xml:space="preserve">
     <value>Assignació de treballador rebutjada</value>

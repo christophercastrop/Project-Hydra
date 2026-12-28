@@ -22,7 +22,16 @@
     <value>Sortir sense acabar el lot?</value>
   </data>
   <data name="SalirMensaje" xml:space="preserve">
-    <value>{0} fitxer(s) continuen sense confirmar o llegint-se. Encara no s'ha desat res: si surts, es perden i hauràs de tornar a pujar-los.</value>
+    <value>{0} fitxer(s) continuen sense confirmar o llegint-se: si surts, es perden i hauràs de tornar a pujar-los.</value>
+  </data>
+  <data name="SalirMensajeGuardandose" xml:space="preserve">
+    <value>{0} fitxer(s) que ja has confirmat es continuaran desant encara que surtis: comprova si són a Documents abans de tornar a pujar-los.</value>
+  </data>
+  <data name="SalirMensajeNada" xml:space="preserve">
+    <value>Ja no queda cap fitxer pendent.</value>
+  </data>
+  <data name="SalirSinDescartar" xml:space="preserve">
+    <value>Sortir</value>
   </data>
   <data name="SalirSeguir" xml:space="preserve">
     <value>Continuar amb el lot</value>
@@ -127,7 +136,7 @@
     <value>{0} de {1} fitxers descartats, no es van desar</value>
   </data>
   <data name="ContadorErroresAyuda" xml:space="preserve">
-    <value>{0} de {1} fitxers amb error, no es van desar</value>
+    <value>{0} de {1} fitxers amb error; cada fila diu què ha passat</value>
   </data>
   <data name="LimpiarResueltos" xml:space="preserve">
     <value>Netejar creats i descartats</value>
@@ -360,6 +369,9 @@
   <data name="FechaFutura" xml:space="preserve">
     <value>La data d'emissió no pot ser futura.</value>
   </data>
+  <data name="ErrorSinRespuesta" xml:space="preserve">
+    <value>No sabem si aquest document s'ha creat. Comprova-ho abans de tornar-lo a pujar.</value>
+  </data>
   <data name="ErrorGuardar" xml:space="preserve">
     <value>No hem pogut desar aquest document. Torna-ho a provar.</value>
   </data>
@@ -374,6 +386,9 @@
   </data>
   <data name="ErrorContenido" xml:space="preserve">
     <value>El contingut real no coincideix amb l'extensió — s'ha omès.</value>
+  </data>
+  <data name="ErrorFaltanPaginas" xml:space="preserve">
+    <value>Al PDF li falten pàgines. Torna a exportar-lo i puja'l de nou.</value>
   </data>
   <data name="ErrorConversionOcupada" xml:space="preserve">
     <value>La conversió de Word està ocupada amb altres fitxers. Torna-ho a provar d'aquí a un minut o puja el fitxer ja convertit a PDF.</value>

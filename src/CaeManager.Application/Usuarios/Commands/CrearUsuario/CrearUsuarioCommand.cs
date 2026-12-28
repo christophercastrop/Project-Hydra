@@ -155,7 +155,7 @@ public class CrearUsuarioCommandHandler(
         Result escrita;
         try
         {
-            escrita = await transaccion.EjecutarAsync(async ct =>
+            escrita = await transaccion.EjecutarConcesionAsync(async ct =>
             {
                 // Cada reintento de la estrategia de ejecución empieza de cero.
                 usuarioId = default;

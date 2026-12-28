@@ -1,3 +1,4 @@
+using CaeManager.Application.Common;
 using CaeManager.Application.Plantillas.Commands.CrearPlantillaDocumento;
 using CaeManager.Application.Tests.Clientes;
 using CaeManager.Application.Tests.Common;
@@ -29,7 +30,7 @@ public class CrearPlantillaDocumentoCommandHandlerTests
         var (contexto, tipoId) = ContextoConTipoDocumentoDeTrabajador();
         var almacenamiento = new FileStorageServiceFalso();
         var handler = new CrearPlantillaDocumentoCommandHandler(new PlantillaDocumentoRepositorioFalso(),
-            new PlantillaDocumentoVersionRepositorioFalso(), contexto, almacenamiento, new AlcanceDatosServiceFalso(), new UnitOfWorkFalso());
+            new PlantillaDocumentoVersionRepositorioFalso(), contexto, almacenamiento, new MedidorPaginasPdfFalso(), new AlcanceDatosServiceFalso(), new UnitOfWorkFalso());
         var resultado = await handler.Handle(ComandoValido(tipoId) with { Contenido = "MZ"u8.ToArray() }, CancellationToken.None);
         resultado.Error.Codigo.Should().Be("Plantilla.ArchivoNoValido");
         almacenamiento.ArchivosGuardados.Should().Be(0);
@@ -43,7 +44,7 @@ public class CrearPlantillaDocumentoCommandHandlerTests
         var (contexto, tipoId) = ContextoConTipoDocumentoDeTrabajador();
         var almacenamiento = new FileStorageServiceFalso();
         var handler = new CrearPlantillaDocumentoCommandHandler(new PlantillaDocumentoRepositorioFalso(),
-            new PlantillaDocumentoVersionRepositorioFalso(), contexto, almacenamiento, new AlcanceDatosServiceFalso(), new UnitOfWorkFalso());
+            new PlantillaDocumentoVersionRepositorioFalso(), contexto, almacenamiento, new MedidorPaginasPdfFalso(), new AlcanceDatosServiceFalso(), new UnitOfWorkFalso());
         byte[] contenido = nombre.EndsWith(".png", StringComparison.Ordinal)
             ? [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00]
             : [0x50, 0x4B, 0x03, 0x04, 0x14, 0x00];
@@ -64,7 +65,7 @@ public class CrearPlantillaDocumentoCommandHandlerTests
         var almacenamiento = new FileStorageServiceFalso();
         var unitOfWork = new UnitOfWorkFalso();
         var handler = new CrearPlantillaDocumentoCommandHandler(
-            documentos, versiones, tiposDocumentoContexto, almacenamiento, new AlcanceDatosServiceFalso(), unitOfWork);
+            documentos, versiones, tiposDocumentoContexto, almacenamiento, new MedidorPaginasPdfFalso(), new AlcanceDatosServiceFalso(), unitOfWork);
 
         var resultado = await handler.Handle(ComandoValido(tipoDocumentoId), CancellationToken.None);
 
@@ -86,7 +87,7 @@ public class CrearPlantillaDocumentoCommandHandlerTests
         var versiones = new PlantillaDocumentoVersionRepositorioFalso();
         var almacenamiento = new FileStorageServiceFalso();
         var handler = new CrearPlantillaDocumentoCommandHandler(
-            documentos, versiones, tiposDocumentoContexto, almacenamiento, new AlcanceDatosServiceFalso(), new UnitOfWorkFalso());
+            documentos, versiones, tiposDocumentoContexto, almacenamiento, new MedidorPaginasPdfFalso(), new AlcanceDatosServiceFalso(), new UnitOfWorkFalso());
 
         var resultado = await handler.Handle(ComandoValido(tipoDocumentoId), CancellationToken.None);
 
@@ -103,7 +104,7 @@ public class CrearPlantillaDocumentoCommandHandlerTests
         var alcance = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, centroIdsVisibles: [Guid.NewGuid()]);
         var handler = new CrearPlantillaDocumentoCommandHandler(
             new PlantillaDocumentoRepositorioFalso(), new PlantillaDocumentoVersionRepositorioFalso(),
-            tiposDocumentoContexto, new FileStorageServiceFalso(), alcance, new UnitOfWorkFalso());
+            tiposDocumentoContexto, new FileStorageServiceFalso(), new MedidorPaginasPdfFalso(), alcance, new UnitOfWorkFalso());
 
         var resultado = await handler.Handle(ComandoValido(tipoDocumentoId, centroId: centroAjeno), CancellationToken.None);
 
@@ -119,7 +120,7 @@ public class CrearPlantillaDocumentoCommandHandlerTests
         var alcance = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [Guid.NewGuid()]);
         var handler = new CrearPlantillaDocumentoCommandHandler(
             new PlantillaDocumentoRepositorioFalso(), new PlantillaDocumentoVersionRepositorioFalso(),
-            tiposDocumentoContexto, new FileStorageServiceFalso(), alcance, new UnitOfWorkFalso());
+            tiposDocumentoContexto, new FileStorageServiceFalso(), new MedidorPaginasPdfFalso(), alcance, new UnitOfWorkFalso());
 
         var resultado = await handler.Handle(ComandoValido(tipoDocumentoId, clienteId: clienteAjeno), CancellationToken.None);
 
@@ -132,7 +133,7 @@ public class CrearPlantillaDocumentoCommandHandlerTests
     {
         var handler = new CrearPlantillaDocumentoCommandHandler(
             new PlantillaDocumentoRepositorioFalso(), new PlantillaDocumentoVersionRepositorioFalso(),
-            new TiposDocumentoQueryContextFalso(), new FileStorageServiceFalso(), new AlcanceDatosServiceFalso(), new UnitOfWorkFalso());
+            new TiposDocumentoQueryContextFalso(), new FileStorageServiceFalso(), new MedidorPaginasPdfFalso(), new AlcanceDatosServiceFalso(), new UnitOfWorkFalso());
 
         var resultado = await handler.Handle(ComandoValido(Guid.NewGuid()), CancellationToken.None);
 
@@ -148,11 +149,28 @@ public class CrearPlantillaDocumentoCommandHandlerTests
         contexto.ListaTiposDocumento.Add(tipoDeEmpresa);
         var handler = new CrearPlantillaDocumentoCommandHandler(
             new PlantillaDocumentoRepositorioFalso(), new PlantillaDocumentoVersionRepositorioFalso(),
-            contexto, new FileStorageServiceFalso(), new AlcanceDatosServiceFalso(), new UnitOfWorkFalso());
+            contexto, new FileStorageServiceFalso(), new MedidorPaginasPdfFalso(), new AlcanceDatosServiceFalso(), new UnitOfWorkFalso());
 
         var resultado = await handler.Handle(ComandoValido(tipoDeEmpresa.Id), CancellationToken.None);
 
         resultado.EsFallido.Should().BeTrue();
         resultado.Error.Codigo.Should().Be("Plantilla.AmbitoIncorrecto");
+    }
+
+    /// <summary>Guardada, la plantilla no se podría configurar ni usar: se rechaza antes de tocar el almacenamiento.</summary>
+    [Fact]
+    public async Task Un_pdf_que_no_se_puede_abrir_no_llega_a_guardarse()
+    {
+        var (contexto, tipoId) = ContextoConTipoDocumentoDeTrabajador();
+        var documentos = new PlantillaDocumentoRepositorioFalso();
+        var almacenamiento = new FileStorageServiceFalso();
+        var handler = new CrearPlantillaDocumentoCommandHandler(documentos, new PlantillaDocumentoVersionRepositorioFalso(), contexto,
+            almacenamiento, new MedidorPaginasPdfFalso(ilegible: true), new AlcanceDatosServiceFalso(), new UnitOfWorkFalso());
+
+        var resultado = await handler.Handle(ComandoValido(tipoId), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be(ErroresPlantillaPdf.ArchivoNoValido);
+        almacenamiento.ArchivosGuardados.Should().Be(0);
+        documentos.Lista.Should().BeEmpty();
     }
 }

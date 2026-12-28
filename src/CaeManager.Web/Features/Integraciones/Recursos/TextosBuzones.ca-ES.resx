@@ -115,7 +115,7 @@
     <value>Afegeix la primera amb la seva adreça.</value>
   </data>
   <data name="AvisoCargaFallida" xml:space="preserve">
-    <value>No hem pogut carregar les bústies. Torna-ho a provar d&apos;aquí a uns minuts.</value>
+    <value>No hem pogut carregar les bústies.</value>
   </data>
   <data name="PieBuzones" xml:space="preserve">
     <value>Cada conversa que obre un fil nou s'assigna al Responsable de la bústia; queda sense assignar si la bústia no té Responsable o si aquest ja no la pot atendre. Si el correu continua un fil tancat, la conversa nova conserva la persona que tenia assignada l'anterior. Administrador, Direcció CAE i Consulta veuen les converses sense necessitar empreses assignades; Coordinador CAE i Gestor CAE, segons les empreses que tinguin assignades o que la seva organització operi.</value>
@@ -245,5 +245,11 @@
   </data>
   <data name="AvisoCargaEmpresaFallida" xml:space="preserve">
     <value>No hem pogut carregar les bústies de {0}. Torna-ho a provar d&apos;aquí a uns minuts.</value>
+  </data>
+  <data name="AvisoEmpresasNoCargadas" xml:space="preserve">
+    <value>No hem pogut comprovar si gestiones les bústies d&apos;altres empreses.</value>
+  </data>
+  <data name="AvisoResponsablesNoCargados" xml:space="preserve">
+    <value>No hem pogut carregar qui pot ser responsable de cada bústia. Mentrestant no es pot canviar.</value>
   </data>
 </root>

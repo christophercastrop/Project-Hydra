@@ -67,6 +67,21 @@ public class ProcesadorAnalisisDocumentoHostedService(
     private const int LoteMaximoPorTenant = 20;
 
     /// <summary>
+    /// Cuánto espera un análisis cuando su Tenant agotó las lecturas de pago (<see cref="LimitesLecturasIaOptions"/>). El cupo
+    /// es de una ventana móvil y se libera poco a poco: no hace falta esperar al día siguiente.
+    /// </summary>
+    private static readonly TimeSpan EsperaPorTopeDiario = TimeSpan.FromHours(1);
+
+    /// <summary>Cuánto espera un análisis que no encontró turno o memoria para leer su archivo.</summary>
+    private static readonly TimeSpan EsperaPorFaltaDeTurno = TimeSpan.FromMinutes(2);
+
+    /// <summary>
+    /// Hasta qué edad se aplaza un análisis por falta de turno sin gastar un intento. Pasada, cada falta cuenta como un fallo:
+    /// así no espera sin fin si la instancia se ha quedado sin poder leer PDF.
+    /// </summary>
+    private static readonly TimeSpan EdadMaximaParaAplazarPorTurno = TimeSpan.FromHours(24);
+
+    /// <summary>
     /// Cuánto puede llevar un trabajo en "Procesando" antes de asumir que el
     /// proceso que lo reclamó se cayó o se redesplegó a mitad de análisis.
     /// Generoso a propósito: los análisis IA tardan segundos, no minutos, así
@@ -131,6 +146,14 @@ public class ProcesadorAnalisisDocumentoHostedService(
     private DateTime? _ultimaMedicionProfundidadUtc;
     private DateTime? _ultimaAlertaColaEstancadaUtc;
 
+    /// <summary>
+    /// Desde cuándo lleva cada trabajo sin encontrar turno, sin ningún otro desenlace entre medias, y la última vez que se vio.
+    /// Aplazarlo mueve la fecha desde la que está disponible, así que la antigüedad de la cola no lo ve. En memoria: un reinicio
+    /// también devuelve el turno. Lo que lleva sin verse <see cref="UmbralColaEstancada"/> se olvida: mientras tanto pudo
+    /// atenderlo otra réplica.
+    /// </summary>
+    private readonly Dictionary<Guid, (DateTime Desde, DateTime UltimaVez)> _sinTurno = [];
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         // P41c: todo lo que haga este servicio de fondo lo hace la propia
@@ -157,7 +180,7 @@ public class ProcesadorAnalisisDocumentoHostedService(
     }
 
     /// <summary>Devuelve si algún Tenant tenía trabajo que reclamar en este tick (ver <see cref="RetrocesoSondeo"/>).</summary>
-    private async Task<bool> SondearTodosLosTenantsAsync(CancellationToken stoppingToken)
+    internal async Task<bool> SondearTodosLosTenantsAsync(CancellationToken stoppingToken)
     {
         var huboTrabajo = false;
         List<Guid> tenantsActivos;
@@ -242,11 +265,11 @@ public class ProcesadorAnalisisDocumentoHostedService(
                 total += await repositorio.ContarActivosAsync(stoppingToken);
 
                 // Reutiliza la misma consulta que ya usa el sondeo real (ordena
-                // por CreadoEnUtc ascendente) solo para leer su antigüedad — no
+                // por antigüedad ascendente) solo para leer su antigüedad — no
                 // hace falta un método de repositorio nuevo para esto.
                 var pendienteDelTenant = await repositorio.ObtenerSiguientePendienteAsync(stoppingToken);
                 if (pendienteDelTenant is not null &&
-                    (masAntiguoPendiente is null || pendienteDelTenant.CreadoEnUtc < masAntiguoPendiente.CreadoEnUtc))
+                    (masAntiguoPendiente is null || pendienteDelTenant.DisponibleDesdeUtc < masAntiguoPendiente.DisponibleDesdeUtc))
                 {
                     masAntiguoPendiente = pendienteDelTenant;
                 }
@@ -273,15 +296,34 @@ public class ProcesadorAnalisisDocumentoHostedService(
         if (masAntiguoPendiente is null) return;
 
         var ahora = DateTime.UtcNow;
-        var antiguedad = ahora - masAntiguoPendiente.CreadoEnUtc;
+        var antiguedad = ahora - masAntiguoPendiente.DisponibleDesdeUtc;
         if (antiguedad < UmbralColaEstancada) return;
 
+        AlertarColaEstancada(ahora,
+            $"Cola de análisis IA estancada: el trabajo pendiente más antiguo (documento {masAntiguoPendiente.DocumentoId}) lleva {antiguedad.TotalMinutes:F0} min esperando (umbral {UmbralColaEstancada.TotalMinutes:F0} min).");
+    }
+
+    private void AvisarSiSigueSinTurno(TrabajoAnalisisDocumento trabajo)
+    {
+        var ahora = reloj.GetUtcNow().UtcDateTime;
+        foreach (var (id, visto) in _sinTurno)
+            if (ahora - visto.UltimaVez > UmbralColaEstancada)
+                _sinTurno.Remove(id);
+
+        var desde = _sinTurno.TryGetValue(trabajo.Id, out var anterior) ? anterior.Desde : ahora;
+        _sinTurno[trabajo.Id] = (desde, ahora);
+
+        var espera = ahora - desde;
+        if (espera >= UmbralColaEstancada)
+            AlertarColaEstancada(ahora,
+                $"Cola de análisis IA estancada: el trabajo {trabajo.Id} lleva {espera.TotalMinutes:F0} min sin encontrar turno o memoria para leer su archivo (umbral {UmbralColaEstancada.TotalMinutes:F0} min).");
+    }
+
+    private void AlertarColaEstancada(DateTime ahora, string mensaje)
+    {
         if (_ultimaAlertaColaEstancadaUtc is { } ultima && ahora - ultima < CooldownAlertaColaEstancada) return;
         _ultimaAlertaColaEstancadaUtc = ahora;
-
-        alertaOperativa.Emitir(
-            $"Cola de análisis IA estancada: el trabajo pendiente más antiguo (documento {masAntiguoPendiente.DocumentoId}) lleva {antiguedad.TotalMinutes:F0} min esperando (umbral {UmbralColaEstancada.TotalMinutes:F0} min).",
-            NivelAlertaOperativa.Critica);
+        alertaOperativa.Emitir(mensaje, NivelAlertaOperativa.Critica);
     }
 
     /// <summary>Devuelve si reclamó al menos un trabajo de este Tenant.</summary>
@@ -358,6 +400,7 @@ public class ProcesadorAnalisisDocumentoHostedService(
                 ? (ambito.ServiceProvider.GetRequiredService<IUnitOfWork>() as IRestauracionCambiosDeComando)?.CapturarRestauracion()
                 : null;
             bool? cerrado = null;
+            var sinTurno = false;
 
             try
             {
@@ -405,6 +448,26 @@ public class ProcesadorAnalisisDocumentoHostedService(
                 await CerrarIntentoAsync(ambito.ServiceProvider, trabajo, tenantId, CancellationToken.None);
                 throw;
             }
+            catch (TopeDiarioLecturasIaException)
+            {
+                alReclamar?.Restaurar();
+                trabajo.Aplazar(DateTime.UtcNow + EsperaPorTopeDiario);
+                logger.LogInformation(
+                    "Análisis {Tipo} del trabajo {TrabajoId} (tenant {TenantId}) aplazado {Espera}: sin lecturas con IA disponibles.",
+                    trabajo.Tipo, trabajo.Id, tenantId, EsperaPorTopeDiario);
+            }
+            catch (PresupuestoMemoriaAgotadoException ex) when (ex is not (DocumentoMayorQueElPresupuestoException or ProcesoPdfInterrumpidoException)
+                && DateTime.UtcNow - trabajo.CreadoEnUtc < EdadMaximaParaAplazarPorTurno)
+            {
+                // No se leyó nada y no dice nada del documento: otro ocupaba el turno o la memoria.
+                alReclamar?.Restaurar();
+                trabajo.Aplazar(DateTime.UtcNow + EsperaPorFaltaDeTurno);
+                sinTurno = true;
+                AvisarSiSigueSinTurno(trabajo);
+                logger.LogInformation(
+                    "Análisis {Tipo} del trabajo {TrabajoId} (tenant {TenantId}) aplazado {Espera}: sin turno o memoria para leer el archivo.",
+                    trabajo.Tipo, trabajo.Id, tenantId, EsperaPorFaltaDeTurno);
+            }
             catch (Exception ex)
             {
                 alReclamar?.Restaurar();
@@ -421,6 +484,9 @@ public class ProcesadorAnalisisDocumentoHostedService(
                 seguimiento.RegistrarFallo(trabajo, ex);
             }
 
+            if (!sinTurno)
+                _sinTurno.Remove(trabajo.Id);
+
             if (cerrado is null)
             {
                 await AvisarSiCorrespondeAsync(ambito.ServiceProvider, trabajo, stoppingToken);
@@ -432,6 +498,10 @@ public class ProcesadorAnalisisDocumentoHostedService(
             // análisis IA terminó de verdad, con éxito, y quedó guardado.
             if (cerrado.Value && trabajo.Estado == EstadoTrabajoAnalisisDocumento.Completado)
                 Observabilidad.DocumentosProcesados.Add(1, new KeyValuePair<string, object?>("Tipo", trabajo.Tipo.ToString()));
+
+            // El siguiente esperaría el mismo turno: con el lote entero, este Tenant tendría parados a los demás varios minutos.
+            if (sinTurno)
+                return true;
         }
 
         return procesadosEnEsteTick > 0;
@@ -602,7 +672,7 @@ public class ProcesadorAnalisisDocumentoHostedService(
             "/trabajadores", "Ver trabajadores"),
         _ => (
             "Validación de documento oficial terminada",
-            "Ya se ha verificado la firma digital del documento que subiste y cotejado sus datos.",
+            "Ha terminado la comprobación automática del documento que subiste. Mira el resultado por si hay que revisarlo a mano.",
             "/documentos", "Ver documentos"),
     };
 

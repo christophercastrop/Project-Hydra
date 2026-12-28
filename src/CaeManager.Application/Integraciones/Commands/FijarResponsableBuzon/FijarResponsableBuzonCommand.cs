@@ -51,7 +51,7 @@ public class FijarResponsableBuzonCommandHandler(
             return Result.Fallo(Error.Crear(
                 "Integraciones.Buzon.SoloAdministrador", "Solo el Administrador puede cambiar el responsable del buzón."));
 
-        return await transaccion.EjecutarAsync(async ct =>
+        return await transaccion.EjecutarConcesionAsync(async ct =>
         {
             var conexion = await conexionRepositorio.ObtenerPorIdAsync(request.ConexionId, ct);
             if (conexion is null

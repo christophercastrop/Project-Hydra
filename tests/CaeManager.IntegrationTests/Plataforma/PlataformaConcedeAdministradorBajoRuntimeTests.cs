@@ -126,6 +126,27 @@ public class PlataformaConcedeAdministradorBajoRuntimeTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Si_se_pierde_la_respuesta_no_se_repite_sobre_un_cambio_posterior_y_se_avisa()
+    {
+        var sesion = await AbrirSesionConCapacidadAsync();
+        var perdida = new PerdidaDeRespuestaDelCommit(() =>
+            EjecutarAsync(@"UPDATE ""AspNetUserRoles"" SET ""RoleId"" = (SELECT ""Id"" FROM ""AspNetRoles"" WHERE ""Name"" = 'GestorCae') WHERE ""UserId"" = @u;", _gestoraDeA));
+
+        await using (var contexto = CrearContexto(_tenantA, sesionPrivilegiadaId: sesion, perdida: perdida))
+        {
+            var resultado = await new ConcesionAdministradorPorPlataforma(contexto, new PuertaAccesoDatos())
+                .ConcederAsync(sesion, _gestoraDeA, Motivo, CancellationToken.None);
+            resultado.EsFallido.Should().BeTrue();
+            resultado.Error.Codigo.Should().Be(ConcesionConRecuperacion.ConfirmacionIncierta.Codigo);
+        }
+
+        perdida.IntercaladaTerminada.Should().BeTrue();
+        perdida.IntentosDeConfirmacion.Should().Be(1);
+        (await RolesAsync(_gestoraDeA)).Should().Be("GestorCae", "el cambio posterior se conserva");
+        (await LeerAuditoriaDeSesionAsync(sesion)).Should().ContainSingle();
+    }
+
+    [Fact]
     public async Task Sirve_una_cuenta_que_sigue_sin_activar()
     {
         var sesion = await AbrirSesionConCapacidadAsync();
@@ -645,7 +666,8 @@ WHERE ""ViaAcceso"" = 'SesionPrivilegiada' AND ""ViaAccesoId"" = @u;";
     /// siembra pasa la cadena del propietario.
     /// </summary>
     private CaeManagerDbContext CrearContexto(
-        Guid tenantId, Guid? sesionPrivilegiadaId = null, string? cadena = null, Guid? actor = null, Guid? tenantOrigen = null)
+        Guid tenantId, Guid? sesionPrivilegiadaId = null, string? cadena = null, Guid? actor = null, Guid? tenantOrigen = null,
+        PerdidaDeRespuestaDelCommit? perdida = null)
     {
         var tenantActual = new TenantActualAmbiental { TenantId = tenantId };
         var seleccion = new ClienteActivoSeleccionadoFalso(
@@ -653,7 +675,12 @@ WHERE ""ViaAcceso"" = 'SesionPrivilegiada' AND ""ViaAccesoId"" = @u;";
         var options = new DbContextOptionsBuilder<CaeManagerDbContext>()
             .UseNpgsql(
                 cadena ?? BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadenaConexion),
-                npgsql => npgsql.MigrationsAssembly("CaeManager.Migrations.PostgreSQL"))
+                npgsql =>
+                {
+                    npgsql.MigrationsAssembly("CaeManager.Migrations.PostgreSQL");
+                    if (perdida is not null) npgsql.EnableRetryOnFailure(1);
+                })
+            .AddInterceptors(perdida is null ? [] : [perdida])
             .AddInterceptors(
                 new TenantSelladoInterceptor(tenantActual),
                 new TenantRlsConnectionInterceptor(

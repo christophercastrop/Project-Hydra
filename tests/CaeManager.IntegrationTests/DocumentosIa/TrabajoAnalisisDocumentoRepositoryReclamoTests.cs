@@ -172,6 +172,31 @@ public class TrabajoAnalisisDocumentoRepositoryReclamoTests : IAsyncLifetime
             "si esta aserción fallara con la anterior en verde, el aislamiento real sería el de EF, no el de PostgreSQL");
     }
 
+    /// <summary>Uno que se aplaza y vuelve cada poco no puede pasar siempre por delante de los que esperan su primera vez.</summary>
+    [Fact]
+    public async Task ReclamarSiguientePendienteAsync_pone_un_aplazado_que_ya_vencio_detras_de_quien_esperaba_antes()
+    {
+        var aplazado = new TrabajoAnalisisDocumento(Guid.NewGuid(), null, TipoAnalisisDocumento.VerificacionIa);
+        aplazado.MarcarEnProceso();
+        aplazado.Aplazar(DateTime.UtcNow.AddMilliseconds(500));
+        var posterior = new TrabajoAnalisisDocumento(Guid.NewGuid(), null, TipoAnalisisDocumento.VerificacionIa);
+        posterior.CreadoEnUtc.Should().BeOnOrAfter(aplazado.CreadoEnUtc);
+        await using (var contexto = CrearContexto(_tenantA))
+        {
+            var repositorio = new TrabajoAnalisisDocumentoRepository(contexto);
+            repositorio.Agregar(aplazado);
+            repositorio.Agregar(posterior);
+            await contexto.SaveChangesAsync();
+        }
+        await Task.Delay(700);
+
+        await using var contexto2 = CrearContexto(_tenantA);
+        var reclamos = new TrabajoAnalisisDocumentoRepository(contexto2);
+
+        (await reclamos.ReclamarSiguientePendienteAsync())!.Id.Should().Be(posterior.Id);
+        (await reclamos.ReclamarSiguientePendienteAsync())!.Id.Should().Be(aplazado.Id);
+    }
+
     [Fact]
     public async Task ReclamarSiguientePendienteAsync_no_reclama_uno_todavia_en_backoff()
     {

@@ -18,8 +18,9 @@ public class RouterExtraccionMetadatosDocumentoIaServiceTests
             ["tieneFirma"] = "true",
             ["aseguradora"] = "Mapfre"
         };
+        var auditoriaId = Guid.NewGuid();
         var router = new DocumentAIRouterServiceFalso(
-            Result.Exito(new ExtraccionEstructuradaDto("Póliza de seguro", campos, 95, null)));
+            Result.Exito(new ExtraccionEstructuradaDto("Póliza de seguro", campos, 95, null) { AuditoriaId = auditoriaId }));
         var servicio = new RouterExtraccionMetadatosDocumentoIaService(router);
 
         var resultado = await servicio.ExtraerAsync([1, 2, 3], "Reconocimiento médico");
@@ -30,6 +31,7 @@ public class RouterExtraccionMetadatosDocumentoIaServiceTests
         resultado.Valor.FechaVencimientoDetectada.Should().Be(new DateOnly(2027, 1, 15));
         resultado.Valor.TieneFirma.Should().BeTrue();
         resultado.Valor.ConfianzaGeneral.Should().Be(95);
+        resultado.Valor.AuditoriaId.Should().Be(auditoriaId);
     }
 
     /// <summary>El nombre del trabajador que leyó la IA llega a la verificación para la alerta de titular; vacío es «no leído».</summary>

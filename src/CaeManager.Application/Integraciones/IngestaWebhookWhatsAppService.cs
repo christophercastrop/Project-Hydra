@@ -399,7 +399,7 @@ public class IngestaWebhookWhatsAppService(
         }
 
         if (alcance == Alcance.Entero && mensaje.MediaId is not null)
-            await DescargarYGuardarMediaAsync(linea, mensajeCreado, mensaje, cancellationToken);
+            await DescargarYGuardarMediaAsync(evento, linea, mensajeCreado, mensaje, cancellationToken);
 
         _avisosPorGuardar.Add(new MensajeWhatsAppRecibidoEvent(evento.TenantId, conversacion.Id));
 
@@ -537,14 +537,16 @@ public class IngestaWebhookWhatsAppService(
 
     /// <summary>Mejor esfuerzo — un media que falla no pierde el mensaje (ya persistido con su placeholder/caption).</summary>
     private async Task DescargarYGuardarMediaAsync(
-        LineaWhatsApp linea, Mensaje mensajeCreado, MensajeEntranteWhatsAppDto mensaje, CancellationToken cancellationToken)
+        EventoWebhook evento, LineaWhatsApp linea, Mensaje mensajeCreado, MensajeEntranteWhatsAppDto mensaje,
+        CancellationToken cancellationToken)
     {
         var descarga = await whatsAppClient.DescargarMediaAsync(linea.TokenAcceso, mensaje.MediaId!, cancellationToken);
         if (descarga.EsFallido)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            logger.LogWarning("No se pudo descargar el adjunto {MediaId} del mensaje {Wamid} ({CodigoError}).",
-                mensaje.MediaId, mensaje.Wamid, descarga.Error.Codigo);
+            // El Id propio lleva al mensaje guardado. Si el fallo es de los que se repiten, ese Id no llega a guardarse: queda el evento.
+            logger.LogWarning("No se pudo descargar el adjunto {MediaId} del mensaje {MensajeId} del evento {EventoId} ({CodigoError}).",
+                mensaje.MediaId, mensajeCreado.Id, evento.Id, descarga.Error.Codigo);
             if (CodigosErrorWhatsApp.EsDescargaReintentable(descarga.Error))
                 throw new InvalidOperationException(FalloDeLaIngesta);
 

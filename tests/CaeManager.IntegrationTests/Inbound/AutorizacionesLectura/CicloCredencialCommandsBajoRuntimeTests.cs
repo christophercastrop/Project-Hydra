@@ -169,7 +169,36 @@ public partial class LecturaInboundBajoRuntimeTests
     private CurrentUserServiceFalso GestorInbound(Guid usuarioId, bool porOperacion = true) =>
         new(usuarioId, Roles.GestorCae, _lector.Id, porOperacion: porOperacion, papel: PapelActivo.Inbound);
 
-    private async Task<CredencialAcceso> EmitirParaAnaAsync()
+    [Fact]
+    public async Task La_emision_recupera_su_confirmacion_sin_repetirse()
+    {
+        using var peticion = AmbitoPeticionInbound.Abrir();
+        await SembrarEvidenciaDeAnaAsync();
+        var usuario = GestorInbound(_usuarioLector);
+        var actor = new ActorCorreccion(ActorAuditoria.Normal(_usuarioLector));
+        Result? revocacion = null;
+        var perdida = new PerdidaDeRespuestaDelCommit(async () =>
+        {
+            using var otraPeticion = AmbitoPeticionInbound.Abrir();
+            await using var otro = Contexto(_lector.Id, usuarioActual: usuario, actorAuditoria: actor);
+            var emitida = await otro.CredencialesAcceso.AsNoTracking().SingleAsync();
+            revocacion = await new OperacionesCredencial(otro, _lector.Id, usuario).RevocarAsync(emitida);
+        }, cuando: c => c!.ChangeTracker.Entries<CredencialAcceso>().Any());
+
+        await using var db = Contexto(_lector.Id, usuarioActual: usuario, actorAuditoria: actor, interceptor: perdida,
+            conReintentos: true);
+        var resultado = await new OperacionesCredencial(db, _lector.Id, usuario).EmitirAsync(_contratista.Id, _ana);
+
+        perdida.IntercaladaTerminada.Should().BeTrue();
+        revocacion!.EsExitoso.Should().BeTrue();
+        resultado.EsExitoso.Should().BeTrue();
+        await using var lectura = Contexto(_lector.Id);
+        var unica = (await lectura.CredencialesAcceso.ToListAsync()).Should().ContainSingle().Subject;
+        unica.Id.Should().Be(resultado.Valor);
+        unica.Estado.Should().Be(EstadoCredencialAcceso.Revocada);
+    }
+
+    private async Task SembrarEvidenciaDeAnaAsync()
     {
         await using (var siembra = Contexto(_lector.Id))
         {
@@ -184,7 +213,11 @@ public partial class LecturaInboundBajoRuntimeTests
                 _usuarioLector, DateTime.UtcNow));
             await siembra.SaveChangesAsync();
         }
+    }
 
+    private async Task<CredencialAcceso> EmitirParaAnaAsync()
+    {
+        await SembrarEvidenciaDeAnaAsync();
         var usuario = GestorInbound(_usuarioLector);
         await using var db = Contexto(_lector.Id, usuarioActual: usuario);
         var resultado = await new OperacionesCredencial(db, _lector.Id, usuario).EmitirAsync(_contratista.Id, _ana);

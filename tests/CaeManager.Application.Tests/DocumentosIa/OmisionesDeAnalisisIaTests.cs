@@ -92,7 +92,7 @@ public class OmisionesDeAnalisisIaTests
         var servicio = new VerificacionIaDocumentoService(
             _mundo.DocumentosContexto, _mundo.TiposDocumentoContexto, _mundo.TrabajadoresContexto, Prohibido<IEmpresasQueryContext>(),
             Prohibido<IFileStorageService>(), Prohibido<IExtraccionMetadatosDocumentoIaService>(),
-            Prohibido<IRevisionIaDocumentoRepository>(), Prohibido<IAuditoriaExtraccionIaRepository>(),
+            Prohibido<IRevisionIaDocumentoRepository>(),
             new Instruccion(_tratamientoHabilitado), new TenantFijo(_tenantId), Prohibido<ITransaccionDocumentoBloqueado>(),
             Prohibido<IUnitOfWork>(), Prohibido<IPresupuestoMemoriaDocumentos>());
 
@@ -179,11 +179,13 @@ public class OmisionesDeAnalisisIaTests
     }
 
     /// <summary>
-    /// Un archivo sin texto en ninguna página falla con el tipo que <see cref="SeguimientoReintentosAnalisisIa"/> no
+    /// Un archivo sin texto en ninguna página, o que pasa el límite al leerlo, falla con el tipo que <see cref="SeguimientoReintentosAnalisisIa"/> no
     /// reintenta; cualquier otro fallo de la lectura sigue siendo reintentable.
     /// </summary>
     [Theory]
     [InlineData("DocumentAIRouter.DocumentoSinTexto", EstadoTrabajoAnalisisDocumento.Fallido)]
+    [InlineData(ErroresLecturaPdf.LimiteSuperado, EstadoTrabajoAnalisisDocumento.Fallido)]
+    [InlineData(ErroresLecturaPdf.PaginasIncompletas, EstadoTrabajoAnalisisDocumento.Fallido)]
     [InlineData("DocumentAIRouter.SinProveedor", EstadoTrabajoAnalisisDocumento.Pendiente)]
     public async Task Solo_la_lectura_sin_texto_deja_el_trabajo_sin_reintentos(string codigo, EstadoTrabajoAnalisisDocumento estado)
     {
@@ -193,7 +195,7 @@ public class OmisionesDeAnalisisIaTests
         var servicio = new VerificacionIaDocumentoService(
             _mundo.DocumentosContexto, _mundo.TiposDocumentoContexto, _mundo.TrabajadoresContexto, Prohibido<IEmpresasQueryContext>(),
             almacen, new LecturaFallida(codigo),
-            Prohibido<IRevisionIaDocumentoRepository>(), Prohibido<IAuditoriaExtraccionIaRepository>(),
+            Prohibido<IRevisionIaDocumentoRepository>(),
             new Instruccion(true), new TenantFijo(_tenantId), Prohibido<ITransaccionDocumentoBloqueado>(),
             Prohibido<IUnitOfWork>(),
             new PresupuestoMemoriaDocumentos(Options.Create(new OpcionesPresupuestoMemoriaDocumentos()), TimeProvider.System));
@@ -207,6 +209,124 @@ public class OmisionesDeAnalisisIaTests
         trabajo.Estado.Should().Be(estado);
         _llamadasProhibidas.Should().BeEmpty();
     }
+
+    /// <summary>Un tope no es un fallo del proveedor: el del Tenant aplaza el análisis y el del Documento lo termina.</summary>
+    [Theory]
+    [InlineData(LimitesLecturasIa.CodigoTenant, typeof(TopeDiarioLecturasIaException))]
+    [InlineData(LimitesLecturasIa.CodigoDocumento, typeof(LimiteLecturasDocumentoException))]
+    public async Task Un_tope_de_lecturas_sale_del_analisis_con_su_propio_tipo(string codigo, Type tipoEsperado)
+    {
+        var almacen = new FileStorageServiceFalso();
+        var presupuesto = new PresupuestoMemoriaDocumentos(Options.Create(new OpcionesPresupuestoMemoriaDocumentos()), TimeProvider.System);
+        var verificado = DeTrabajador(Tipo(AmbitoAplicacion.Trabajador).Id, await almacen.GuardarAsync(new MemoryStream([1, 2, 3]), "apto.pdf"));
+        var listado = DeEmpresa(Tipo(AmbitoAplicacion.Empresa).Id, await almacen.GuardarAsync(new MemoryStream([1, 2, 3]), "ita.pdf"));
+        var verificacion = new VerificacionIaDocumentoService(
+            _mundo.DocumentosContexto, _mundo.TiposDocumentoContexto, _mundo.TrabajadoresContexto, Prohibido<IEmpresasQueryContext>(),
+            almacen, new LecturaFallida(codigo),
+            Prohibido<IRevisionIaDocumentoRepository>(),
+            new Instruccion(true), new TenantFijo(_tenantId), Prohibido<ITransaccionDocumentoBloqueado>(),
+            Prohibido<IUnitOfWork>(), presupuesto);
+        var extraccion = new ExtraccionFija { Fallo = Error.Crear(codigo, "sin lecturas") };
+        var deteccion = new DeteccionTrabajadoresService(
+            _mundo.DocumentosContexto, _empresas, _mundo.TiposDocumentoContexto, _mundo.TrabajadoresContexto,
+            almacen, extraccion, Prohibido<IDeteccionTrabajadorRepository>(), Prohibido<INotificacionUsuarioRepository>(),
+            new Instruccion(true), new TenantFijo(_tenantId), Prohibido<IUnitOfWork>(), presupuesto);
+
+        (await Assert.ThrowsAnyAsync<Exception>(() => verificacion.ProcesarDocumentoAsync(
+            new EncargoVerificacionIa(verificado.Id, DateTime.UtcNow, verificado.Version)))).Should().BeOfType(tipoEsperado);
+        (await Assert.ThrowsAnyAsync<Exception>(() => deteccion.ProcesarDocumentoAsync(listado.Id))).Should().BeOfType(tipoEsperado);
+
+        extraccion.DocumentoLeido.Should().Be(listado.Id, "sin el Documento no se podrían contar sus lecturas");
+        _llamadasProhibidas.Should().BeEmpty();
+    }
+
+    /// <summary>Quien no sale en las páginas que faltan sigue trabajando: ni una detección, ni otro intento que daría lo mismo.</summary>
+    [Theory]
+    [InlineData(ErroresLecturaPdf.PaginasIncompletas)]
+    [InlineData(ErroresLecturaPdf.LimiteSuperado)]
+    public async Task Un_listado_que_no_se_pudo_leer_entero_no_propone_ninguna_baja_y_no_se_reintenta(string codigo)
+    {
+        _mundo.Trabajador();
+        var almacen = new FileStorageServiceFalso();
+        var documento = DeEmpresa(Tipo(AmbitoAplicacion.Empresa).Id, await almacen.GuardarAsync(new MemoryStream([1, 2, 3]), "ita.pdf"));
+        var servicio = Deteccion(almacen, new ExtraccionFija { Fallo = Error.Crear(codigo, "No se pudo leer.") }, Presupuesto());
+        var trabajo = new TrabajoAnalisisDocumento(documento.Id, null, TipoAnalisisDocumento.DeteccionTrabajadores);
+
+        var fallo = await Assert.ThrowsAnyAsync<Exception>(() => servicio.ProcesarDocumentoAsync(documento.Id));
+        using var seguimiento = new SeguimientoReintentosAnalisisIa(new AlertaOperativaFalsa());
+        seguimiento.AlEmpezarIntento(trabajo.Id);
+        seguimiento.RegistrarFallo(trabajo, fallo);
+
+        trabajo.Estado.Should().Be(EstadoTrabajoAnalisisDocumento.Fallido);
+        _llamadasProhibidas.Should().BeEmpty();
+    }
+
+    /// <summary>Sin memoria libre no se ha leído nada: sale con su tipo, que quien procesa la cola aplaza sin gastar un intento.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Sin_memoria_para_abrir_el_archivo_la_falta_de_memoria_sale_sin_envolver(bool verificacion)
+    {
+        var almacen = new AlmacenSinMemoria();
+        var documento = verificacion ? DeTrabajador(Tipo(AmbitoAplicacion.Trabajador).Id) : DeEmpresa(Tipo(AmbitoAplicacion.Empresa).Id);
+        var analizar = verificacion
+            ? () => new VerificacionIaDocumentoService(
+                _mundo.DocumentosContexto, _mundo.TiposDocumentoContexto, _mundo.TrabajadoresContexto, Prohibido<IEmpresasQueryContext>(),
+                almacen, Prohibido<IExtraccionMetadatosDocumentoIaService>(), Prohibido<IRevisionIaDocumentoRepository>(),
+                new Instruccion(true), new TenantFijo(_tenantId), Prohibido<ITransaccionDocumentoBloqueado>(),
+                Prohibido<IUnitOfWork>(), Presupuesto()).ProcesarDocumentoAsync(
+                    new EncargoVerificacionIa(documento.Id, DateTime.UtcNow, documento.Version))
+            : (Func<Task>)(() => Deteccion(almacen, new ExtraccionFija(), Presupuesto())
+                .ProcesarDocumentoAsync(documento.Id));
+
+        await analizar.Should().ThrowExactlyAsync<PresupuestoMemoriaAgotadoException>();
+    }
+
+    /// <summary>
+    /// Un archivo que no cabe ni con toda la memoria libre no se aplaza sin fin: el análisis se da por fallido a la primera, sin
+    /// leerlo, y se avisa a la persona para que lo revise.
+    /// </summary>
+    [Theory]
+    [InlineData(TipoAnalisisDocumento.VerificacionIa)]
+    [InlineData(TipoAnalisisDocumento.DeteccionTrabajadores)]
+    public async Task Un_archivo_que_no_cabe_nunca_en_memoria_acaba_en_una_persona(TipoAnalisisDocumento tipo)
+    {
+        _mundo.Trabajador();
+        var almacen = new FileStorageServiceFalso();
+        var archivo = await almacen.GuardarAsync(new MemoryStream(new byte[LimitesArchivoSubido.TamanoMaximoBytes * 2]), "grande.pdf");
+        var presupuesto = new PresupuestoMemoriaDocumentos(Options.Create(new OpcionesPresupuestoMemoriaDocumentos
+        { MaximoBytes = OpcionesPresupuestoMemoriaDocumentos.MinimoBytes }), TimeProvider.System);
+        var esVerificacion = tipo == TipoAnalisisDocumento.VerificacionIa;
+        var documento = esVerificacion
+            ? DeTrabajador(Tipo(AmbitoAplicacion.Trabajador).Id, archivo)
+            : DeEmpresa(Tipo(AmbitoAplicacion.Empresa).Id, archivo);
+        var trabajo = new TrabajoAnalisisDocumento(documento.Id, null, tipo, documento.Version);
+        Func<Task> analizar = esVerificacion
+            ? () => new VerificacionIaDocumentoService(
+                _mundo.DocumentosContexto, _mundo.TiposDocumentoContexto, _mundo.TrabajadoresContexto, Prohibido<IEmpresasQueryContext>(),
+                almacen, Prohibido<IExtraccionMetadatosDocumentoIaService>(), Prohibido<IRevisionIaDocumentoRepository>(),
+                new Instruccion(true), new TenantFijo(_tenantId), Prohibido<ITransaccionDocumentoBloqueado>(),
+                Prohibido<IUnitOfWork>(), presupuesto).ProcesarDocumentoAsync(EncargoVerificacionIa.De(trabajo))
+            : () => Deteccion(almacen, Prohibido<IExtraccionTrabajadoresIaService>(), presupuesto).ProcesarDocumentoAsync(documento.Id);
+
+        var fallo = (await analizar.Should().ThrowAsync<Exception>()).Which;
+        using var seguimiento = new SeguimientoReintentosAnalisisIa(new AlertaOperativaFalsa());
+        seguimiento.RegistrarFallo(trabajo, fallo);
+
+        fallo.Should().NotBeAssignableTo<PresupuestoMemoriaAgotadoException>("esa la aplaza quien procesa la cola");
+        trabajo.Estado.Should().Be(EstadoTrabajoAnalisisDocumento.Fallido);
+        _llamadasProhibidas.Should().BeEmpty();
+        presupuesto.Reservado.Should().Be(0);
+    }
+
+    private DeteccionTrabajadoresService Deteccion(
+        IFileStorageService almacen, IExtraccionTrabajadoresIaService extraccion, IPresupuestoMemoriaDocumentos presupuesto) =>
+        new(_mundo.DocumentosContexto, _empresas, _mundo.TiposDocumentoContexto, _mundo.TrabajadoresContexto,
+            almacen, extraccion, Prohibido<IDeteccionTrabajadorRepository>(), Prohibido<INotificacionUsuarioRepository>(),
+            new Instruccion(true), new TenantFijo(_tenantId), Prohibido<IUnitOfWork>(), presupuesto);
+
+    private static PresupuestoMemoriaDocumentos Presupuesto() =>
+        new(Options.Create(new OpcionesPresupuestoMemoriaDocumentos()), TimeProvider.System);
 
     private sealed class LecturaFallida(string codigo) : IExtraccionMetadatosDocumentoIaService
     {
@@ -227,11 +347,17 @@ public class OmisionesDeAnalisisIaTests
     private sealed class ExtraccionFija(params TrabajadorExtraidoDto[] listado) : IExtraccionTrabajadoresIaService
     {
         public int Llamadas { get; private set; }
+        public Guid? DocumentoLeido { get; private set; }
+        public Error? Fallo { get; init; }
 
-        public Task<Result<IReadOnlyList<TrabajadorExtraidoDto>>> ExtraerAsync(byte[] contenidoPdf, CancellationToken cancellationToken = default)
+        public Task<Result<IReadOnlyList<TrabajadorExtraidoDto>>> ExtraerAsync(
+            byte[] contenidoPdf, CancellationToken cancellationToken = default, Guid? documentoId = null)
         {
             Llamadas++;
-            return Task.FromResult(Result.Exito<IReadOnlyList<TrabajadorExtraidoDto>>(listado));
+            DocumentoLeido = documentoId;
+            return Task.FromResult(Fallo is { } fallo
+                ? Result.Fallo<IReadOnlyList<TrabajadorExtraidoDto>>(fallo)
+                : Result.Exito<IReadOnlyList<TrabajadorExtraidoDto>>(listado));
         }
     }
 

@@ -165,6 +165,29 @@ public class RecordatorioPropuestoTests : BunitContext
     }
 
     [Fact]
+    public void Si_el_correo_pide_otra_direccion_se_avisa_y_solo_sale_a_quien_se_ve_tras_confirmarlo()
+    {
+        Proponer();
+        _mediator.ResultadoAprobar = Result.Fallo(DireccionesDeRespuesta.PideOtraDireccion);
+        var componente = Renderizar();
+        Revisar(componente);
+
+        Pulsar(componente, "Aprobar y enviar");
+        Pulsar(componente, "Aprobar y enviar");
+
+        _mediator.Enviados.OfType<AprobarRecordatorioConversacionCommand>().Should().ContainSingle("falta confirmar")
+            .Which.OtraDireccionVista.Should().BeFalse();
+        componente.Markup.Should().Contain("Este correo pide que se le responda en otra dirección").And.Contain("irá a cae@mnorte.example");
+
+        _mediator.ResultadoAprobar = Result.Exito();
+        componente.FindAll("button").Single(b => b.TextContent.Trim() == "Confirmar destinatario").Click();
+        Pulsar(componente, "Aprobar y enviar");
+
+        _mediator.Enviados.OfType<AprobarRecordatorioConversacionCommand>().Last().OtraDireccionVista.Should().BeTrue();
+        Toasts.Mensajes.Should().Contain(t => t.Mensaje == "Recordatorio enviado a cae@mnorte.example.");
+    }
+
+    [Fact]
     public void Si_no_se_sabe_si_salio_se_avisa_y_no_se_ofrece_enviarlo_otra_vez()
     {
         Proponer();

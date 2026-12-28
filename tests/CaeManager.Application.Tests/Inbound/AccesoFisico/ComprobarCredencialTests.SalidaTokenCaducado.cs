@@ -39,7 +39,7 @@ public partial class ComprobarCredencialTests
         EnRegla();
         (await Entrar(Token())).EsExitoso.Should().BeTrue();
         var clave = Guid.NewGuid();
-        var comando = new RegistrarSalidaCommand(Token(fechaMaxima: Ayer), _centro, clave);
+        var comando = new RegistrarSalidaCommand(Token(fechaMaxima: Ayer), _centro, clave, EntradaAbierta());
 
         var resultado = quien == "portería"
             ? await Registrar(comando, null, null, null)
@@ -72,7 +72,7 @@ public partial class ComprobarCredencialTests
         (await Entrar(Token())).EsExitoso.Should().BeTrue();
 
         var resultado = await Registrar(new RegistrarSalidaCommand(
-            Token(fechaMaxima: Ayer), _centro, Guid.NewGuid(), MedioRegistroAcceso.SinConexion, Ahora.UtcDateTime.AddHours(-1)), null, null, null);
+            Token(fechaMaxima: Ayer), _centro, Guid.NewGuid(), EntradaAbierta(), MedioRegistroAcceso.SinConexion, Ahora.UtcDateTime.AddHours(-1)), null, null, null);
 
         resultado.EsExitoso.Should().BeTrue();
         _registros.Filas[^1].Medio.Should().Be(MedioRegistroAcceso.SinConexion);
@@ -186,7 +186,7 @@ public partial class ComprobarCredencialTests
             new UsuarioActual(_portero), new ConSesionPrivilegiadaFalsa(sesion), new SinTenantFalso());
         var handlerAlcanzado = false;
 
-        var resultado = await behavior.Handle(new RegistrarSalidaCommand(Token(fechaMaxima: Ayer), _centro, Guid.NewGuid()),
+        var resultado = await behavior.Handle(new RegistrarSalidaCommand(Token(fechaMaxima: Ayer), _centro, Guid.NewGuid(), EntradaAbierta()),
             _ =>
             {
                 handlerAlcanzado = true;

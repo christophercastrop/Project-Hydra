@@ -700,9 +700,11 @@ public sealed class UnidorPdfEnProcesoAparteTests
         var union = Ejecutar(Peticion(ProtocoloProcesoHerramientasPdf.OperacionUnir, uno, dos));
         ProtocoloProcesoHerramientasPdf.LeerUnion(union.Salida)!.Valor.NumeroPaginas.Should().Be(3);
 
-        Ejecutar(Peticion(9, uno)).Codigo.Should().Be(ProcesoHerramientasPdf.CodigoPeticionInvalida, "operación desconocida");
+        Ejecutar(Peticion(byte.MaxValue, uno)).Codigo.Should().Be(ProcesoHerramientasPdf.CodigoPeticionInvalida, "operación desconocida");
         Ejecutar(Peticion(ProtocoloProcesoHerramientasPdf.OperacionInspeccionar, uno, dos)).Codigo
             .Should().Be(ProcesoHerramientasPdf.CodigoPeticionInvalida, "una inspección es de un solo PDF");
+        Ejecutar(Peticion(ProtocoloProcesoHerramientasPdf.OperacionLeerTexto, uno, dos)).Codigo
+            .Should().Be(ProcesoHerramientasPdf.CodigoPeticionInvalida, "una lectura es de un solo PDF");
         Ejecutar([.. Peticion(ProtocoloProcesoHerramientasPdf.OperacionInspeccionar, uno), 0]).Codigo
             .Should().Be(ProcesoHerramientasPdf.CodigoPeticionInvalida, "nada detrás de la petición");
         Ejecutar(Peticion(ProtocoloProcesoHerramientasPdf.OperacionInspeccionar, uno)[..^1]).Codigo

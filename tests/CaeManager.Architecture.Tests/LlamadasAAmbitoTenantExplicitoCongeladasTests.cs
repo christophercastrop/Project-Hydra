@@ -542,6 +542,8 @@ public class LlamadasAAmbitoTenantExplicitoCongeladasTests
             new(Categoria.IdentificacionDeCuentaSinSesion, "3 llamadas — user.TenantId de la cuenta que Identity acaba de resolver en el inicio de sesión (o que validó el token «no he sido yo»), para leer la política de países, leer su historial e insertar su RegistroInicioSesion, y avisar al Administrador de su Tenant propietario"),
         ["src/CaeManager.Infrastructure/Identity/RegistroSesionesUsuario.cs"] =
             new(Categoria.IdentificacionDeCuentaSinSesion, "2 llamadas — el Tenant propietario de la cuenta: user.TenantId que SignInManagerCuentaDesactivada acaba de resolver al emitir la cookie, para insertar su SesionUsuario; y cuenta.TenantId leída con AmbitoIdentificacionSinTenant para revocar una o todas sus sesiones, nunca el Tenant del workspace abierto; revocar una sesión exige además, por la RLS (solo_la_propia_cuenta_revoca), que la cuenta firme el contexto, y revocar varias va por app_revocar_sesiones_de_cuenta, que exige ese Tenant firmado"),
+        ["src/CaeManager.Infrastructure/DocumentosIa/ReservaLecturasIa.cs"] =
+            new(Categoria.DelegacionOClienteYaValidado, "1 llamada — ITenantActual.TenantId de quien llama, sin cambiarlo: solo lleva a un ámbito de servicios propio el mismo Tenant ya autorizado, para contar y reservar sus lecturas de pago"),
         ["src/CaeManager.Infrastructure/Identity/SelloSeguridadCuenta.cs"] =
             new(Categoria.IdentificacionDeCuentaSinSesion, "1 llamada — user.TenantId que SignInManagerCuentaDesactivada acaba de resolver al emitir la cookie, para comprobar el sello vigente de esa misma cuenta en su Tenant propietario, nunca en el del Workspace operativo derivado abierto"),
         ["src/CaeManager.Web/Program.cs"] =
@@ -552,6 +554,8 @@ public class LlamadasAAmbitoTenantExplicitoCongeladasTests
             new(Categoria.ServicioDePlataformaConGuardaPropia, "tenantId ya comprobado contra la allowlist de nombres de demo del propio servicio"),
         ["src/CaeManager.Infrastructure/Exportacion/ExportacionCompletaTenant.cs"] =
             new(Categoria.ServicioDePlataformaConGuardaPropia, "tenantId del argumento de CLI --exportar-tenant, solo tras exigir contra PostgreSQL que la identidad está sometida a RLS; bajo ese ámbito exige un Actor de Plataforma TALVEG con concesión AdminPlataforma vigente sobre ese Tenant y audita antes de leer, y cada fila se compara otra vez con ese Tenant"),
+        ["src/CaeManager.Infrastructure/Persistence/TransaccionDeComando.cs"] =
+            new(Categoria.ServicioDePlataformaConGuardaPropia, "1 llamada — el TenantId del RegistroAuditoria que este mismo intento acaba de insertar, ya bajo RLS y con el ámbito que abrió la operación, para comprobar por su Id si esa fila existe tras perder la respuesta del COMMIT; solo lectura, un booleano, y nunca un Tenant de la petición"),
         ["src/CaeManager.Web/Services/TrazaSoporteService.cs"] =
             new(Categoria.ServicioDePlataformaConGuardaPropia, "tenantId del tenant visitado de una sesión de soporte ya abierta y resuelta por ResolverSesionAsync"),
 
@@ -717,9 +721,11 @@ public class LlamadasAAmbitoTenantExplicitoCongeladasTests
             ["src/CaeManager.Infrastructure/Identity/AlmacenUsuarios.cs"] = 2,
             ["src/CaeManager.Infrastructure/Identity/TenantClaimsPrincipalFactory.cs"] = 1,
             ["src/CaeManager.Infrastructure/Persistence/GeneracionPoliticaExtension.cs"] = 1,
+            ["src/CaeManager.Infrastructure/Persistence/TransaccionDeComando.cs"] = 1,
             ["src/CaeManager.Infrastructure/Seguridad/VigilanciaInicioSesionService.cs"] = 3,
             ["src/CaeManager.Infrastructure/Identity/RegistroSesionesUsuario.cs"] = 2,
             ["src/CaeManager.Infrastructure/Identity/SelloSeguridadCuenta.cs"] = 1,
+            ["src/CaeManager.Infrastructure/DocumentosIa/ReservaLecturasIa.cs"] = 1,
             // 2 → 4 → 2 (2026-11-20, D3 R1): sin principal actual, la lectura de la línea Outbound del Tenant de origen y la
             // del Tenant beneficiario pasaron a EscaladoDePrincipalDeCartera.BeneficiariosDondeSePuedeAsumirAsync, la regla
             // única que también aplica «Asumir».

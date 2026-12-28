@@ -15,4 +15,7 @@
   <data name="TipoEsperadoSinIndicar" xml:space="preserve">
     <value>Sin tipo indicado</value>
   </data>
+  <data name="LecturaSinTerminar" xml:space="preserve">
+    <value>En curso o interrumpida</value>
+  </data>
 </root>

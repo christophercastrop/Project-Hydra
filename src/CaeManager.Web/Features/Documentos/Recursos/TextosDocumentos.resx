@@ -800,6 +800,15 @@
   <data name="PlantillasCentrosNoCargados" xml:space="preserve">
     <value>No pudimos cargar todos los centros donde trabaja esta empresa. Vuelve a elegirla para intentarlo de nuevo.</value>
   </data>
+  <data name="PlantillasArchivoIlegibleTitulo" xml:space="preserve">
+    <value>No podemos abrir el PDF de esta plantilla</value>
+  </data>
+  <data name="PlantillasArchivoIlegibleDescripcion" xml:space="preserve">
+    <value>El archivo está dañado o es demasiado complejo. Sube otro PDF para seguir con esta plantilla: se creará una versión nueva.</value>
+  </data>
+  <data name="PlantillasArchivoIlegibleSustituir" xml:space="preserve">
+    <value>PDF nuevo</value>
+  </data>
   <data name="PlantillasLoteSinTerminar" xml:space="preserve">
     <value>Faltan {0} de {1} documentos por generar. {2}</value>
   </data>

@@ -70,7 +70,8 @@ public class ExtraccionIaCache : EntidadConTenant
     /// </summary>
     // 2026-12-24: el prompt estructurado pide el empleador del trabajador, aparte de la empresa que emite el documento.
     // 2026-12-25: las páginas en las que no se encuentra texto cuentan como sin leer y un documento sin texto no se estructura.
-    public const string VersionPipelineActual = "2026-12-25";
+    // 2026-12-27: un PDF al que le faltan páginas no se da por leído; las lecturas anteriores pudieron guardarse incompletas.
+    public const string VersionPipelineActual = "2026-12-27";
 
     public string HashSha256 { get; private set; } = string.Empty;
 
