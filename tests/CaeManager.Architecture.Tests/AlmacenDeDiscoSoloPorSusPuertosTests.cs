@@ -321,4 +321,27 @@ public class AlmacenDeDiscoSoloPorSusPuertosTests
             tipo = tipo.DeclaringType;
         return tipo;
     }
+
+    /// <summary>
+    /// La versión por defecto de <c>GuardarApuntandoAsync</c> avisa después de guardar y solo vale para dobles de prueba: un
+    /// almacén de la aplicación que no la sustituya podría dejar un archivo sin apuntar.
+    /// </summary>
+    [Fact]
+    public void Todo_almacen_de_la_aplicacion_apunta_la_clave_antes_de_escribir()
+    {
+        var puerto = typeof(CaeManager.Application.Common.IFileStorageService);
+        var metodo = puerto.GetMethod(nameof(CaeManager.Application.Common.IFileStorageService.GuardarApuntandoAsync))!;
+        var almacenes = new[] { puerto.Assembly, typeof(CaeManager.Infrastructure.FileStorage.DiskFileStorageService).Assembly, typeof(Program).Assembly }
+            .SelectMany(ensamblado => ensamblado.GetTypes())
+            .Where(tipo => tipo is { IsClass: true, IsAbstract: false } && puerto.IsAssignableFrom(tipo))
+            .ToList();
+
+        almacenes.Should().NotBeEmpty();
+        foreach (var almacen in almacenes)
+        {
+            var mapa = almacen.GetInterfaceMap(puerto);
+            mapa.TargetMethods[Array.IndexOf(mapa.InterfaceMethods, metodo)].DeclaringType
+                .Should().NotBe(puerto, $"{almacen.Name} tiene que apuntar antes de escribir");
+        }
+    }
 }

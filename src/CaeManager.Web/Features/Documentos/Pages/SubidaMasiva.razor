@@ -204,12 +204,12 @@
 
 @* FS-14 (auditoría UX de flujos sin salida, 2026-09-24): el lote vive solo en la
    memoria del circuito —nada se guarda hasta confirmar cada archivo—, y salir lo
-   perdía sin aviso. Mientras quedan archivos en cola, subiéndose, en curso o sin
+   perdía sin aviso. Lo ya confirmado, en cambio, se sigue guardando: se dice aparte. Mientras quedan archivos en cola, subiéndose, en curso o sin
    confirmar, salir por la aplicación pide confirmación y ofrece seguir con el lote;
    recargar o cerrar la pestaña dispara el aviso del propio navegador. *@
 <AvisoCambiosSinGuardar HayCambios="() => HayTrabajoSinGuardar"
                         Titulo="@Textos["SalirTitulo"]"
-                        Mensaje="@Textos["SalirMensaje", ArchivosSinGuardar]"
+                        Mensaje="@MensajeSalir"
                         TextoSeguir="@Textos["SalirSeguir"]"
-                        TextoDescartar="@Textos["SalirDescartar"]" />
+                        TextoDescartar="@Textos[ArchivosQueSePierden > 0 ? "SalirDescartar" : "SalirSinDescartar"]" />
 </LimiteDeErrores>

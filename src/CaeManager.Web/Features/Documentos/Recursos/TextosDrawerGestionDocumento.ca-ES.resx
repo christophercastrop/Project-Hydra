@@ -66,4 +66,10 @@
   <data name="GuardadoAnteriorFallido" xml:space="preserve">
     <value>El document del formulari anterior no s'ha desat: {0}</value>
   </data>
+  <data name="GuardadoSinRespuesta" xml:space="preserve">
+    <value>No sabem si el document s'ha desat. Comprova-ho abans de tornar-ho a provar.</value>
+  </data>
+  <data name="AvisoDelFormularioAnterior" xml:space="preserve">
+    <value>Sobre el document del formulari anterior: {0}</value>
+  </data>
 </root>

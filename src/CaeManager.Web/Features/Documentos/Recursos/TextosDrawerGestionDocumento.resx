@@ -66,4 +66,10 @@
   <data name="GuardadoAnteriorFallido" xml:space="preserve">
     <value>El documento del formulario anterior no se guardó: {0}</value>
   </data>
+  <data name="GuardadoSinRespuesta" xml:space="preserve">
+    <value>No sabemos si el documento se guardó. Compruébalo antes de volver a intentarlo.</value>
+  </data>
+  <data name="AvisoDelFormularioAnterior" xml:space="preserve">
+    <value>Sobre el documento del formulario anterior: {0}</value>
+  </data>
 </root>
