@@ -105,7 +105,7 @@ public class GuardaEnvioCorreoTests
         var guarda = GuardaGraph(interno, Opciones(null));
 
         var nuevo = await guarda.EnviarNuevoMensajeAsync("t", new BuzonGraph("b", false), [Tercero], "a", "c", null, Pasa, default);
-        var respuesta = await guarda.EnviarRespuestaAsync("t", new BuzonGraph("b", false), "origen", "c", null, default);
+        var respuesta = await guarda.EnviarRespuestaAsync("t", new BuzonGraph("b", false), "origen", new DestinoRespuesta(Permitido), "c", null, default);
 
         nuevo.EsFallido.Should().BeTrue();
         nuevo.Error.Codigo.Should().Be(EnvioCorreoOptions.CodigoErrorEnvioCerrado);
@@ -130,12 +130,12 @@ public class GuardaEnvioCorreoTests
     }
 
     [Fact]
-    public async Task SoloPermitidos_no_deja_salir_una_respuesta_de_Graph_porque_su_destinatario_no_se_conoce_aqui()
+    public async Task SoloPermitidos_no_deja_salir_ninguna_respuesta_de_Graph()
     {
         var interno = new EspiaGraph();
 
         var resultado = await GuardaGraph(interno, Opciones("SoloPermitidos", Permitido))
-            .EnviarRespuestaAsync("t", new BuzonGraph("b", false), "origen", "c", null, default);
+            .EnviarRespuestaAsync("t", new BuzonGraph("b", false), "origen", new DestinoRespuesta(Permitido), "c", null, default);
 
         resultado.EsFallido.Should().BeTrue();
         interno.Respuestas.Should().Be(0);
@@ -148,7 +148,7 @@ public class GuardaEnvioCorreoTests
         var guarda = GuardaGraph(interno, Opciones("Abierto"));
 
         (await guarda.EnviarNuevoMensajeAsync("t", new BuzonGraph("b", false), [Tercero], "a", "c", null, Pasa, default)).EsExitoso.Should().BeTrue();
-        (await guarda.EnviarRespuestaAsync("t", new BuzonGraph("b", false), "origen", "c", null, default)).EsExitoso.Should().BeTrue();
+        (await guarda.EnviarRespuestaAsync("t", new BuzonGraph("b", false), "origen", new DestinoRespuesta(Permitido), "c", null, default)).EsExitoso.Should().BeTrue();
         interno.MensajesNuevos.Should().Be(1);
         interno.Respuestas.Should().Be(1);
     }
@@ -166,7 +166,7 @@ public class GuardaEnvioCorreoTests
         var guarda = GuardaGraph(interno, Opciones("Abierto"));
 
         await guarda.EnviarNuevoMensajeAsync("t", new BuzonGraph("b", false), [Tercero], "a", "c", null, Pasa, default, contenidoIaRevisada: marca);
-        await guarda.EnviarRespuestaAsync("t", new BuzonGraph("b", false), "origen", "c", null, default, marca);
+        await guarda.EnviarRespuestaAsync("t", new BuzonGraph("b", false), "origen", new DestinoRespuesta(Permitido), "c", null, default, marca);
 
         interno.MarcasIa.Should().Equal(marca, marca);
     }
@@ -474,7 +474,7 @@ public class GuardaEnvioCorreoTests
         public List<bool> MarcasIa { get; } = [];
 
         public Task<Result<string?>> EnviarRespuestaAsync(
-            string accessToken, BuzonGraph buzon, string mensajeExternoIdOrigen, string cuerpoHtml,
+            string accessToken, BuzonGraph buzon, string mensajeExternoIdOrigen, DestinoRespuesta destino, string cuerpoHtml,
             IReadOnlyList<AdjuntoParaEnviarDto>? adjuntos, CancellationToken cancellationToken, bool contenidoIaRevisada = false,
             Func<CancellationToken, Task<bool>>? puertaAntesDeEnviar = null)
         {

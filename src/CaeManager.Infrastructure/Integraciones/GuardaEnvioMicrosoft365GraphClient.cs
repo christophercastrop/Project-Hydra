@@ -12,7 +12,7 @@ namespace CaeManager.Infrastructure.Integraciones;
 /// delegan siempre, porque cerrar la salida no puede dejar a la Conexión sin entrada ni sin renovar.
 ///
 /// <para>
-/// Una respuesta a un hilo no dice aquí a quién va: lo resuelve Graph desde el mensaje de origen. Por
+/// Que una respuesta vaya de verdad a su <see cref="DestinoRespuesta"/> lo comprueba el cliente, después de esta guarda. Por
 /// eso <see cref="ModoEnvioCorreo.SoloPermitidos"/> no la deja salir y solo sale con la guarda abierta.
 /// </para>
 /// </summary>
@@ -22,7 +22,7 @@ public sealed class GuardaEnvioMicrosoft365GraphClient(
     ILogger<GuardaEnvioMicrosoft365GraphClient> logger) : IMicrosoft365GraphClient
 {
     public Task<Result<string?>> EnviarRespuestaAsync(
-        string accessToken, BuzonGraph buzon, string mensajeExternoIdOrigen, string cuerpoHtml,
+        string accessToken, BuzonGraph buzon, string mensajeExternoIdOrigen, DestinoRespuesta destino, string cuerpoHtml,
         IReadOnlyList<AdjuntoParaEnviarDto>? adjuntos, CancellationToken cancellationToken, bool contenidoIaRevisada = false,
         Func<CancellationToken, Task<bool>>? puertaAntesDeEnviar = null)
     {
@@ -30,7 +30,7 @@ public sealed class GuardaEnvioMicrosoft365GraphClient(
 
         if (config.PermiteEnvioA([]))
             return interno.EnviarRespuestaAsync(
-                accessToken, buzon, mensajeExternoIdOrigen, cuerpoHtml, adjuntos, cancellationToken, contenidoIaRevisada,
+                accessToken, buzon, mensajeExternoIdOrigen, destino, cuerpoHtml, adjuntos, cancellationToken, contenidoIaRevisada,
                 puertaAntesDeEnviar);
 
         AnotarBloqueo(config, "respuesta");

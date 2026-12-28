@@ -39,6 +39,13 @@
     gap: 8px;
 }
 
+.composer-para {
+    margin: 0;
+    font: var(--font-body-sm);
+    color: var(--color-text-muted);
+    overflow-wrap: anywhere;
+}
+
 .composer-correo-prellenados {
     display: flex;
     gap: 8px;

@@ -31,7 +31,7 @@ public class Microsoft365GraphClientRegistroSinDatosPersonalesTests
     [InlineData(FalloGraph.Perfil, LogLevel.Error, "Fallo de red al leer el perfil", null)]
     [InlineData(FalloGraph.Respuesta, LogLevel.Error, "Fallo de red al enviar el correo", "MensajeId=" + IdMensajeOrigen)]
     [InlineData(FalloGraph.RespuestaConMarca, LogLevel.Error, "Fallo de red al responder al mensaje", "MensajeId=" + IdMensajeOrigen)]
-    [InlineData(FalloGraph.CabecerasBorrador, LogLevel.Warning, "No se pudieron leer las cabeceras", "MensajeId=" + IdBorrador)]
+    [InlineData(FalloGraph.CabecerasBorrador, LogLevel.Warning, "No se pudo leer el borrador de respuesta", "MensajeId=" + IdBorrador)]
     [InlineData(FalloGraph.MensajeNuevo, LogLevel.Error, "Fallo de red al enviar un mensaje nuevo", null)]
     [InlineData(FalloGraph.ComprobacionConexion, LogLevel.Error, "No se pudo comprobar la conexión", null)]
     [InlineData(FalloGraph.BorradoBorrador, LogLevel.Warning, "No se pudo eliminar el borrador huérfano", "MensajeId=" + IdBorrador)]
@@ -53,6 +53,8 @@ public class Microsoft365GraphClientRegistroSinDatosPersonalesTests
         };
 
         var respuestas = new Queue<Func<HttpResponseMessage>>();
+        if (fallo is FalloGraph.Respuesta or FalloGraph.RespuestaConMarca or FalloGraph.CabecerasBorrador)
+            respuestas.Enqueue(() => LecturaDelDestinoGraph.Respuesta());
         if (fallo is FalloGraph.CabecerasBorrador or FalloGraph.ComprobacionConexion or FalloGraph.BorradoBorrador)
             respuestas.Enqueue(() => new HttpResponseMessage(HttpStatusCode.Created)
             {
@@ -79,7 +81,7 @@ public class Microsoft365GraphClientRegistroSinDatosPersonalesTests
         {
             FalloGraph.Perfil => await graph.ObtenerBuzonEmailAsync(token, cancelacion),
             FalloGraph.Respuesta or FalloGraph.RespuestaConMarca or FalloGraph.CabecerasBorrador =>
-                await graph.EnviarRespuestaAsync(token, buzon, IdMensajeOrigen, "cuerpo", null, cancelacion,
+                await graph.EnviarRespuestaAsync(token, buzon, IdMensajeOrigen, LecturaDelDestinoGraph.Destino, "cuerpo", null, cancelacion,
                     contenidoIaRevisada: fallo != FalloGraph.Respuesta),
             FalloGraph.MensajeNuevo or FalloGraph.ComprobacionConexion or FalloGraph.BorradoBorrador =>
                 await graph.EnviarNuevoMensajeAsync(token, buzon, [DireccionBuzon], "asunto", "cuerpo", null,

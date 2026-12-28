@@ -139,4 +139,5 @@ Gracias.</value>
   <data name="ToastErrorDeshacer" xml:space="preserve">
     <value>No se pudo deshacer el descarte. Inténtalo de nuevo.</value>
   </data>
+  <data name="AvisoOtraDireccion" xml:space="preserve"><value>Este correo pide que se le responda en otra dirección. El recordatorio no ha salido: si lo confirmas, irá a {0}. Para usar la otra, responde desde la conversación.</value></data>
 </root>

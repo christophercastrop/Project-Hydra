@@ -123,6 +123,10 @@ public record VisitaDelHiloDto(Guid Id, string CentroNombre, DateOnly FechaInici
 /// lista con la versión anterior, y quien decida con ella recibe un conflicto en vez de decidir sobre un mensaje que pudo no ver.</param>
 /// <param name="EstadoDesdeUtc">Desde cuándo está el hilo en <paramref name="Estado"/>: con él se dice desde cuándo se espera.</param>
 /// <param name="Visitas">Por fecha de entrada. Vacía para el Tenant solo Inbound (D6=a), al que no se le proyectan Visitas.</param>
+/// <param name="DestinatarioRespuesta">
+/// A quién se responde por correo: quien escribió el último entrante de <see cref="RecordatoriosPropuestosPendientes.AQuienResponderia"/>, el
+/// mismo del envío mientras la conversación siga en <paramref name="Version"/>. Nulo sin buzón conectado o sin ninguno.
+/// </param>
 public record ConversacionDetalleDto(
     Guid Id,
     Guid? ClienteId,
@@ -147,7 +151,8 @@ public record ConversacionDetalleDto(
     long NumeroTicket = 0,
     Guid? ConexionEntradaId = null,
     DateTime? EstadoDesdeUtc = null,
-    IReadOnlyList<VisitaDelHiloDto>? Visitas = null);
+    IReadOnlyList<VisitaDelHiloDto>? Visitas = null,
+    string? DestinatarioRespuesta = null);
 
 /// <summary>
 /// El acceso se decide con las anclas que la conversación tiene en la base, y todo lo que se devuelve (mensajes, adjuntos,
@@ -225,7 +230,7 @@ public class ObtenerConversacionPorIdQueryHandler(
             .Where(m => m.ConversacionId == request.Id)
             .OrderBy(m => m.FechaUtc)
             .ThenBy(m => m.Id)
-            .Select(m => new { m.Id, m.Direccion, m.Canal, m.Remitente, m.CuerpoHtml, m.FechaUtc, m.EstadoEntrega, m.ErrorEntrega, m.EsAutomatico })
+            .Select(m => new { m.Id, m.Direccion, m.Canal, m.Remitente, m.CuerpoHtml, m.FechaUtc, m.EstadoEntrega, m.ErrorEntrega, m.EsAutomatico, m.MensajeExternoId })
             .ToListAsync(cancellationToken);
 
         // Ninguna lectura por identificadores sale con la lista vacía: no traería filas y es una sentencia de más
@@ -420,7 +425,12 @@ public class ObtenerConversacionPorIdQueryHandler(
             conversacion.FechaUltimoMensajeEntranteUtc, sugerenciaVinculacion, esConversacionInformativaPreCae,
             esConversacionInformativaPreCae ? clasificacionRelevancia!.Resumen : null, conversacion.Prioridad,
             conversacion.NumeroTicket,
-            conversacion.ConexionIntegracionId, conversacion.EstadoDesdeUtc, visitasDelHilo);
+            conversacion.ConexionIntegracionId, conversacion.EstadoDesdeUtc, visitasDelHilo,
+            conversacion.ConexionIntegracionId is null
+                ? null
+                // Ya vienen en el orden del envío (fecha e Id): el último es al que se responde.
+                : mensajesCrudos.LastOrDefault(m => m.Direccion == DireccionMensaje.Entrante && m.Canal == CanalConversacion.Correo
+                                                    && m.MensajeExternoId != null)?.Remitente);
     }
 
     private const int MaximoDocumentosDelPropietario = 5;

@@ -32,4 +32,10 @@
   <data name="VolverACargar" xml:space="preserve"><value>Volver a cargar</value></data>
   <data name="EtiquetaRespuestaCorreo" xml:space="preserve"><value>Respuesta por correo</value></data>
   <data name="EtiquetaMensajeContinuacionCorreo" xml:space="preserve"><value>Mensaje para continuar por correo</value></data>
+  <data name="Para" xml:space="preserve"><value>Para: {0}</value></data>
+  <data name="AvisoOtraDireccion" xml:space="preserve"><value>Este correo pide que se le responda en {0}, una dirección distinta de la de quien lo envió. Tu respuesta no ha salido. Elige a quién va y confírmalo.</value></data>
+  <data name="AvisoOtraDireccionSinLeer" xml:space="preserve"><value>Este correo pide que se le responda en otra dirección que no se ha podido leer. Tu respuesta no ha salido. Puedes confirmar que va a quien lo envió.</value></data>
+  <data name="ResponderA" xml:space="preserve"><value>Responder a</value></data>
+  <data name="ResponderAlRemitente" xml:space="preserve"><value>{0} (quien lo envió)</value></data>
+  <data name="ConfirmarDestino" xml:space="preserve"><value>Responder a {0}</value></data>
 </root>

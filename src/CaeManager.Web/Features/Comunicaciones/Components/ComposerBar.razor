@@ -74,8 +74,9 @@
     {
         // El envío de este pintado, no el que haya al llegar el clic o la tecla: lleva la versión de la conversación que se veía. Con la
         // revisión por confirmar no lleva ninguno: lo que se active aquí sigue sin enviar aunque llegue ya confirmada.
-        var enviar = RevisionPendiente ? default : OnEnviar;
+        var enviar = RevisionPendiente || DestinoPorConfirmar ? default : OnEnviar;
         var confirmar = OnRevisionConfirmada;
+        var confirmarDestino = OnDestinoConfirmado;
 
         @* Fuera de .composer-correo: una tecla sobre estos botones no debe llegar al atajo de envío. *@
         @if (RevisionPendiente && !Enviando)
@@ -95,9 +96,32 @@
             </div>
         }
 
+        @if (DestinoPorConfirmar && !Enviando)
+        {
+            <div class="composer-banner composer-banner-cerrado composer-banner-accion" role="status" data-testid="aviso-otra-direccion">
+                <Icono Nombre="alertas" Tamano="TamanoIcono.Pequeno" />
+                <span>@AvisoOtraDireccion</span>
+                @if (OtrasDirecciones.Count > 0)
+                {
+                    <CampoSelect Etiqueta="@TextosAccesibles["ResponderA"]" Valor="@Destinatario" ValorChanged="v => OnDestinoElegido.InvokeAsync(v)">
+                        <option value="@Remitente">@TextosAccesibles["ResponderAlRemitente", Remitente ?? string.Empty]</option>
+                        @foreach (var direccion in OtrasDirecciones)
+                        {
+                            <option value="@direccion">@direccion</option>
+                        }
+                    </CampoSelect>
+                }
+                <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" FijarAlPintar="true" OnClick="() => ConfirmarDestinoAsync(confirmarDestino)" data-testid="confirmar-destino">@TextosAccesibles["ConfirmarDestino", Destinatario ?? string.Empty]</Boton>
+            </div>
+        }
+
         @* Ctrl/Cmd+Intro envía (el keydown del textarea burbujea hasta aquí). Intro solo
            sigue siendo salto de línea: un correo es texto largo, no un chat. *@
         <div class="composer-correo" @onkeydown="e => ManejarAtajoCorreoAsync(e, enviar)">
+            @if (!string.IsNullOrWhiteSpace(Destinatario))
+            {
+                <p class="composer-para" data-testid="composer-para">@TextosAccesibles["Para", Destinatario]</p>
+            }
             <div class="composer-correo-prellenados">
                 @if (Centros.Count > 0)
                 {
@@ -137,7 +161,7 @@
                     <Icono Nombre="adjunto" Tamano="TamanoIcono.Pequeno" /> Adjuntar
                     <InputFile OnChange="e => OnArchivosSeleccionados.InvokeAsync(e)" multiple />
                 </label>
-                <Boton Variante="VarianteBoton.Primario" Cargando="Enviando" Deshabilitado="@(string.IsNullOrWhiteSpace(Texto) || VariablesPendientes.Count > 0 || EnvioBloqueado || RevisionPendiente)" FijarAlPintar="true" OnClick="() => enviar.InvokeAsync()">
+                <Boton Variante="VarianteBoton.Primario" Cargando="Enviando" Deshabilitado="@(string.IsNullOrWhiteSpace(Texto) || VariablesPendientes.Count > 0 || EnvioBloqueado || RevisionPendiente || DestinoPorConfirmar)" FijarAlPintar="true" OnClick="() => enviar.InvokeAsync()">
                     Enviar
                 </Boton>
             </div>
@@ -205,7 +229,31 @@
     [Parameter] public bool NovedadesCargadas { get; set; }
     [Parameter] public EventCallback OnVolverACargar { get; set; }
 
+    /// <summary>A dónde sale el correo: se enseña siempre que se sabe.</summary>
+    [Parameter] public string? Destinatario { get; set; }
+
+    /// <summary>
+    /// El correo pide la respuesta en otra dirección (<see cref="OtrasDirecciones"/>, vacía si no se ha podido leer) y no ha salido nada: ni
+    /// Enviar ni Ctrl+Intro valen hasta confirmar a cuál va. La de partida es la de <see cref="Remitente"/>.
+    /// </summary>
+    [Parameter] public bool DestinoPorConfirmar { get; set; }
+    [Parameter] public IReadOnlyList<string> OtrasDirecciones { get; set; } = [];
+    [Parameter] public string? Remitente { get; set; }
+    [Parameter] public EventCallback<string> OnDestinoElegido { get; set; }
+    [Parameter] public EventCallback OnDestinoConfirmado { get; set; }
+
+    private string AvisoOtraDireccion => OtrasDirecciones.Count > 0
+        ? TextosAccesibles["AvisoOtraDireccion", string.Join(", ", OtrasDirecciones)]
+        : TextosAccesibles["AvisoOtraDireccionSinLeer"];
+
     private CampoTextarea? _campoCorreo;
+
+    /// <summary>Como al confirmar la revisión: el botón desaparece y el foco va al texto, no a «Enviar».</summary>
+    private async Task ConfirmarDestinoAsync(EventCallback confirmar)
+    {
+        await confirmar.InvokeAsync();
+        if (await TrasRepintarAsync(() => !DestinoPorConfirmar) && _campoCorreo is { } campo) await campo.EnfocarAsync();
+    }
 
     /// <summary>El botón desaparece al confirmar: el foco va al texto, no a «Enviar», donde una tecla repetida lo activaría.</summary>
     private async Task ConfirmarRevisionAsync(EventCallback confirmar)
@@ -289,7 +337,7 @@
     /// </summary>
     private Task ManejarAtajoCorreoAsync(Microsoft.AspNetCore.Components.Web.KeyboardEventArgs e, EventCallback enviar)
     {
-        var puedeEnviar = !Enviando && !EnvioBloqueado && !RevisionPendiente && !(string.IsNullOrWhiteSpace(Texto) || VariablesPendientes.Count > 0);
+        var puedeEnviar = !Enviando && !EnvioBloqueado && !RevisionPendiente && !DestinoPorConfirmar && !(string.IsNullOrWhiteSpace(Texto) || VariablesPendientes.Count > 0);
         return e.Key == "Enter" && !e.Repeat && (e.CtrlKey || e.MetaKey) && puedeEnviar ? enviar.InvokeAsync() : Task.CompletedTask;
     }
 
