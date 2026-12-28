@@ -182,6 +182,7 @@ public partial class Empresas : CaeManager.Web.Components.PaginaInteractiva, IDi
     private List<EmpresaListaDto> _elementosPagina = [];
     private Guid? _idEnfocado;
     private bool _eliminandoLote;
+    private bool _leyendoEfectoBaja;
     private bool _confirmarEliminarLoteVisible;
 
     // DDL-072: "Mi empresa" en perfil Cliente Directo, "Empresas" en perfil
@@ -1056,6 +1057,12 @@ public partial class Empresas : CaeManager.Web.Components.PaginaInteractiva, IDi
         {
             var idsPedidos = _seleccionados.ToList();
             var resultado = await Mediator.Send(new EliminarEmpresasCommand(idsPedidos));
+            if (resultado.EsFallido)
+            {
+                ToastService.MostrarError(resultado.Error);
+                return;
+            }
+
             var dto = resultado.Valor;
 
             // FS-09: el aviso ofrece «Deshacer» sobre los que sí cayeron.

@@ -1,6 +1,7 @@
 @using CaeManager.Application.Common
 @using CaeManager.Application.HerramientasPdf
 @using CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRequerimientosTec
+@using CaeManager.Web.Features.Documentos.Components
 @using CaeManager.Web.Features.Inbound.TenantTec.Recursos
 @using CaeManager.Web.Features.Inbound.TenantTec.Servicios
 @using CaeManager.Web.Recursos
@@ -13,8 +14,7 @@
 @inject ILogger<SubirDocumento> Registro
 
 @* «Subir documento» del Tenant TEC, en un drawer sobre la lista de requerimientos. La subida guarda el documento desde la demo
-   Inbound P2 (SubidaDocumentoTenantTecConBackend); las comprobaciones C0/C1 y el filtro de contenido de salud siguen siendo de
-   B-20. Sin backend, «Subir documento» queda deshabilitado y lo dice. *@
+   Inbound P2 (SubidaDocumentoTenantTecConBackend); las comprobaciones C0/C1 siguen siendo de B-20. Sin backend, «Subir documento» queda deshabilitado y lo dice. *@
 @{
     var claves = new ClavesDeHermanos();
     var r = Requerimiento;
@@ -66,7 +66,7 @@
         {
             <dl class="sub-datos">
                 <dt>@Textos["SbPara"]</dt>
-                <dd>@r.ReferenciaEntidad</dd>
+                <dd>@r.EntidadIdentificada</dd>
                 <dt>@Textos["SbCentro"]</dt>
                 <dd>@r.Centro</dd>
                 <dt>@Textos["SbCliente"]</dt>
@@ -130,9 +130,7 @@
 
             @if (r.EsAptitudMedica)
             {
-                <div role="note" class="sub-aviso-salud">
-                    <span><strong>@Textos["SbAvisoSaludA"]</strong>@Textos["SbAvisoSaludB"]</span>
-                </div>
+                <AvisoCertificadoAptitud />
             }
 
             @if (r.Historial.Count > 0)
@@ -212,7 +210,7 @@
             {
                 <label class="campo-checkbox sub-mismo-documento" for="sub-mismo-documento">
                     <input type="checkbox" id="sub-mismo-documento" @bind="_mismoDocumento" disabled="@_subiendo" />
-                    <span>@Textos["SbMismoDocumento", _archivos.Count, r.ReferenciaEntidad]</span>
+                    <span>@Textos["SbMismoDocumento", _archivos.Count, r.EntidadIdentificada]</span>
                 </label>
             }
 

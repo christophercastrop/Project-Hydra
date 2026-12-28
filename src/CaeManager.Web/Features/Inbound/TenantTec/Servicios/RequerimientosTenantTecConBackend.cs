@@ -144,7 +144,10 @@ public sealed class RequerimientosTenantTecConBackend(IMediator mediator, IStrin
             // distingue, para que la ficha no diga nada del veredicto.
             Impedimento: estado == EstadoRequerimientoTec.Validado && !puedeSubir && !f.EsAptitudMedica ? null : ImpedimentoDe(f),
             InicioContrato: _inicios.TryGetValue(f.ContratoAccesoId, out var inicioContrato) ? inicioContrato : null,
-            SeResuelveEnQuienLee: _seResuelvenEnQuienLee.Contains(f.ContratoAccesoId));
+            SeResuelveEnQuienLee: _seResuelvenEnQuienLee.Contains(f.ContratoAccesoId))
+        {
+            DocumentoEntidad = f.SujetoDocumento,
+        };
     }
 
     /// <summary>La lista y el siguiente pendiente tras una subida usan esta misma regla. No mira si el requerimiento admite la subida.</summary>

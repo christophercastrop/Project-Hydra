@@ -43,6 +43,7 @@ public class ResolverDeteccionAusenteCommandHandler(
     IDeteccionTrabajadorRepository deteccionRepositorio,
     ITrabajadorRepository trabajadorRepositorio,
     IAsignacionRepository asignaciones,
+    IBajaDeTecnicosDeTrabajador tecnicos,
     IAlcanceDatosService alcanceDatos,
     ICurrentUserService currentUserService,
     ITransaccionDeComando transaccion,
@@ -99,7 +100,7 @@ public class ResolverDeteccionAusenteCommandHandler(
             return Result.Fallo<ResultadoResolucionAusente>(Error.Crear("Deteccion.SinIdentidad", "No se pudo confirmar tu identidad. Vuelve a iniciar sesión e inténtalo de nuevo."));
 
         trabajador.MarcarComoEliminado(usuarioId.Value);
-        await CierreDeAsignaciones.PorTrabajadorEliminadoAsync(asignaciones, trabajador.Id, cancellationToken);
+        await CierreDeAsignaciones.PorTrabajadorEliminadoAsync(asignaciones, tecnicos, trabajador.Id, cancellationToken);
         deteccion.Resolver("Desactivado");
         await unitOfWork.SaveChangesAsync(cancellationToken);
 

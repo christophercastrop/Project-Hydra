@@ -54,6 +54,19 @@ public class LecturasActualizadasBajoElCandadoTests : IAsyncLifetime
         circuito.Entry(actual).State.Should().Be(EntityState.Unchanged);
     }
 
+    [Theory]
+    [InlineData("Seguro RC lecturas actualizadas", true)]
+    [InlineData(" SEGURO RC LECTURAS ACTUALIZADAS ", true)]
+    [InlineData("Seguro RC lecturas actualizadas 2", false)]
+    public async Task Un_nombre_que_solo_cambia_en_mayusculas_o_espacios_cuenta_como_existente(string nombre, bool existe)
+    {
+        await using var contexto = CrearContexto();
+        var repositorio = new TipoDocumentoRepository(contexto);
+
+        (await repositorio.ExisteConNombreAsync(nombre)).Should().Be(existe);
+        (await repositorio.ExisteConNombreAsync(nombre, _tipoId)).Should().BeFalse("el propio tipo no se cuenta");
+    }
+
     [Fact]
     public async Task La_lectura_actualizada_no_pisa_los_cambios_pendientes_de_la_operacion_en_curso()
     {

@@ -13,6 +13,7 @@ using CaeManager.Web.Features.Blindaje42.Components;
 using CaeManager.Application.Centros;
 using CaeManager.Application.Centros.Queries.ObtenerCentros;
 using CaeManager.Application.Centros.Queries.ObtenerDocumentacionBloqueantePendiente;
+using CaeManager.Application.Empresas.Queries.ObtenerEfectoBajaEmpresas;
 using CaeManager.Application.Clientes.Queries.ObtenerClientePorId;
 using CaeManager.Application.Clientes.Queries.ObtenerEmpresasDeCliente;
 using CaeManager.Application.Clientes.Queries.ObtenerPlataformaCaeCliente;
@@ -114,6 +115,7 @@ public partial class Cliente360PaginaTests : BunitContext
         private object? Responder(object request) => request switch
         {
             EliminarClienteCommand => ResultadoBaja,
+            ObtenerEfectoBajaEmpresasQuery => new EfectoBajaEmpresasDto([], [], false, false),
             RestaurarClienteCommand => LanzarAlRestaurar ? throw new InvalidOperationException("Fallo simulado") : ResultadoRestaurar,
             ObtenerClientePorIdQuery q => FallaDetalle
                 ? throw new InvalidOperationException("Fallo de cabecera") : Detalles.GetValueOrDefault(q.Id),

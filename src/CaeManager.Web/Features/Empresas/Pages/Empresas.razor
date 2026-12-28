@@ -475,8 +475,10 @@
     VisibleChanged="v => _confirmarEliminarLoteVisible = v"
     Titulo="@($"¿Eliminar {_seleccionados.Count} empresa(s)?")"
     Mensaje="Se ocultarán de las listas activas. Podrás deshacerlo desde el aviso que aparecerá; después, solo un Administrador de la organización puede recuperarlas desde Auditoría."
-    EnProgreso="_eliminandoLote"
-    OnConfirmar="ConfirmarEliminarLoteAsync" />
+    ConfirmarDeshabilitado="_leyendoEfectoBaja" EnProgreso="_eliminandoLote"
+    OnConfirmar="ConfirmarEliminarLoteAsync">
+    <CaeManager.Web.Features.Empresas.Components.EfectoBajaEmpresas EmpresaIds="_seleccionados" CargandoChanged="v => _leyendoEfectoBaja = v" />
+</DialogoConfirmacion>
 
 <CorreccionIncidenciaDocumental @ref="_correccion" OnCorregida="RefrescarTrasCorreccionAsync" />
 </LimiteDeErrores>

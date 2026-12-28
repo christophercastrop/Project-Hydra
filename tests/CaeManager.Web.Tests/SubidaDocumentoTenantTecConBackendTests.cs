@@ -644,14 +644,14 @@ public sealed class SubidaDocumentoTenantTecConBackendTests : BunitContext
     {
         var fila = Fila("Formación en altura", "Luis Gómez Ara");
         var deOtroContrato = Fila("Entrega de EPI", "Marta Ruiz") with { ContratoAccesoId = Guid.NewGuid(), CentroNombre = "Plataforma Teruel" };
-        var delMismo = Fila("Alta en la Seguridad Social", "Marta Ruiz");
+        var delMismo = Fila("Alta en la Seguridad Social", "Marta Ruiz") with { SujetoDocumento = "****678Z" };
         var mediador = new MediadorDePrueba([fila, deOtroContrato, delMismo]);
 
         var respuesta = await Adaptador(mediador, new AlmacenEnMemoria())
             .SubirAsync(Solicitud(fila.Id, PdfDeUnaPagina(), emision: DiaDeNegocio.Hoy().AddDays(-3)));
 
         respuesta.SiguientePendienteId.Should().Be(delMismo.Id);
-        respuesta.SiguientePendiente.Should().Be("Alta en la Seguridad Social · Marta Ruiz · Planta Zaragoza Norte");
+        respuesta.SiguientePendiente.Should().Be("Alta en la Seguridad Social · Marta Ruiz · ****678Z · Planta Zaragoza Norte");
     }
 
     [Theory]

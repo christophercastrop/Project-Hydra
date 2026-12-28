@@ -12,7 +12,7 @@ namespace CaeManager.Architecture.Tests;
 /// factorías de contraparte) y de los seeders de demostración que pueda dejar una Empresa propia activa más (construirla,
 /// restaurarla de la Papelera, cambiar en bloque <c>EsPropia</c> o <c>EstaEliminado</c>) tiene que pasar por
 /// <c>ILimiteEmpresaPropia.ComprobarAltaAsync</c> o <c>ComprobarGuardadoAsync</c>, y la comprobación que decide y el
-/// guardado tienen que ir dentro del delegado pasado a <c>ILimiteEmpresaPropia.SerializarAsync</c>, el candado por Tenant.
+/// guardado tienen que ir dentro del delegado pasado a <c>SerializarAsync</c> o <c>EjecutarConcesionAsync</c> de <c>ILimiteEmpresaPropia</c>.
 /// <para>
 /// Instrumento sintáctico con Roslyn, por método (revisión Codex r1 de la PR #2193, MEDIO): ve <c>new Empresa(...)</c> con
 /// nombre calificado o con alias de <c>using</c>, <c>new(...)</c> con tipo destino Empresa en una declaración, una
@@ -23,7 +23,7 @@ namespace CaeManager.Architecture.Tests;
 /// Empresa restaurada a través de una variable con nombre y origen ajenos a Empresa, se le escapan.
 /// </para>
 /// <para>
-/// El candado (revisión Codex r2 de la PR #2193, MEDIO 2): cuenta solo un <c>SerializarAsync</c> cuyo receptor está
+/// El candado (revisión Codex r2 de la PR #2193, MEDIO 2): en ambas variantes solo cuenta el candado cuyo receptor está
 /// declarado en el tipo como <c>ILimiteEmpresaPropia</c>, y solo si lo que alcanza su delegado (él mismo y las funciones
 /// locales y métodos del tipo a los que llama por su nombre) comprueba el límite con ese receptor y guarda. La escritura
 /// tiene que estar en un método que ese alcance contenga entero, o en el método que contiene el delegado, dentro o fuera
@@ -434,6 +434,8 @@ public class AltaDeEmpresaPropiaSoloTrasElLimiteTests
     {
         EscriturasDeEmpresaPropia.Analizar("Fragmento.cs", codigo)
             .Should().ContainSingle(caso).Which.BajoElCandado.Should().BeFalse(caso);
+        EscriturasDeEmpresaPropia.Analizar("Fragmento.cs", codigo.Replace("SerializarAsync", "EjecutarConcesionAsync", StringComparison.Ordinal))
+            .Should().ContainSingle(caso).Which.BajoElCandado.Should().BeFalse(caso);
     }
 
     // Las tres formas de los escritores reales: todo dentro del delegado (alta y restauraciones), preparar fila a fila y
@@ -563,6 +565,8 @@ public class AltaDeEmpresaPropiaSoloTrasElLimiteTests
     {
         EscriturasDeEmpresaPropia.Analizar("Fragmento.cs", codigo)
             .Should().ContainSingle(caso).Which.Should().Match<EscriturasDeEmpresaPropia.Escritura>(e => e.MiembroComprueba && e.BajoElCandado, caso);
+        EscriturasDeEmpresaPropia.Analizar("Fragmento.cs", codigo.Replace("SerializarAsync", "EjecutarConcesionAsync", StringComparison.Ordinal))
+            .Should().ContainSingle(caso).Which.Should().Match<EscriturasDeEmpresaPropia.Escritura>(e => e.MiembroComprueba && e.BajoElCandado, caso);
     }
 
     [Fact]
@@ -683,7 +687,7 @@ internal static class EscriturasDeEmpresaPropia
     }
 
     /// <summary>
-    /// Los delegados que un tipo pasa a <c>SerializarAsync</c> de un receptor declarado en él como
+    /// Los delegados que un tipo pasa a la serialización ordinaria o con recuperación de un receptor declarado en él como
     /// <c>ILimiteEmpresaPropia</c> (campo, propiedad o parámetro, también del constructor primario), y lo que alcanzan.
     /// Revisión Codex r2 de la PR #2193, MEDIO 2: no basta con que la clase invoque algo llamado <c>SerializarAsync</c>;
     /// la comprobación que decide y el guardado tienen que ir dentro de ese delegado. «Dentro» incluye las funciones
@@ -707,7 +711,7 @@ internal static class EscriturasDeEmpresaPropia
                 .ToLookup(x => x.Nombre, x => x.Nodo, StringComparer.Ordinal);
 
             foreach (var serializa in tipo.DescendantNodes().OfType<InvocationExpressionSyntax>()
-                         .Where(i => EsDelLimite(i, ["SerializarAsync"])))
+                         .Where(i => EsDelLimite(i, ["SerializarAsync", "EjecutarConcesionAsync"])))
             {
                 if (serializa.ArgumentList.Arguments.FirstOrDefault()?.Expression is not AnonymousFunctionExpressionSyntax delegado)
                     continue;

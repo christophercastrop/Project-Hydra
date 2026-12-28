@@ -198,10 +198,10 @@ public class InyeccionEnDocumentoNoDecideTests
 
         public int Llamadas { get; private set; }
 
-        public Task<Result<TextoExtraccionDto>> ExtraerTextoAsync(byte[] contenidoArchivo, string nombreArchivo, CancellationToken cancellationToken = default) =>
+        public Task<Result<TextoExtraccionDto>> ExtraerTextoAsync(byte[] contenidoArchivo, string nombreArchivo, CancellationToken cancellationToken = default, Action<decimal>? alCobrarSinResultado = null) =>
             throw new InvalidOperationException("Un documento digital no pasa por OCR.");
 
-        public Task<Result<ExtraccionEstructuradaDto>> ExtraerEstructuradoAsync(string texto, string tipoEsperado, CancellationToken cancellationToken = default)
+        public Task<Result<ExtraccionEstructuradaDto>> ExtraerEstructuradoAsync(string texto, string tipoEsperado, CancellationToken cancellationToken = default, Action<decimal>? alCobrarSinResultado = null)
         {
             TextoRecibido = texto;
             Llamadas++;

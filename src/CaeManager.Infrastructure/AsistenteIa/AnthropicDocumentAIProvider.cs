@@ -122,7 +122,8 @@ public class AnthropicDocumentAIProvider(
         - Responde únicamente con el objeto JSON.
         """;
 
-    public async Task<Result<TextoExtraccionDto>> ExtraerTextoAsync(byte[] contenidoArchivo, string nombreArchivo, CancellationToken cancellationToken = default)
+    public async Task<Result<TextoExtraccionDto>> ExtraerTextoAsync(
+        byte[] contenidoArchivo, string nombreArchivo, CancellationToken cancellationToken = default, Action<decimal>? alCobrarSinResultado = null)
     {
         var config = opciones.Value;
 
@@ -150,7 +151,7 @@ public class AnthropicDocumentAIProvider(
             ]);
 
         // Una página en blanco no es un fallo: la instrucción pide justo una cadena vacía.
-        var respuesta = await EnviarAsync(solicitud, "DocumentAIProvider", cancellationToken, admiteTextoVacio: true);
+        var respuesta = await EnviarAsync(solicitud, "DocumentAIProvider", cancellationToken, alCobrarSinResultado, admiteTextoVacio: true);
         if (respuesta.EsFallido)
             return Result.Fallo<TextoExtraccionDto>(respuesta.Error);
 
@@ -161,7 +162,7 @@ public class AnthropicDocumentAIProvider(
     private static bool EsPdf(string nombreArchivo) => nombreArchivo.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase);
 
     public async Task<Result<ExtraccionEstructuradaDto>> ExtraerEstructuradoAsync(
-        string texto, string tipoEsperado, CancellationToken cancellationToken = default)
+        string texto, string tipoEsperado, CancellationToken cancellationToken = default, Action<decimal>? alCobrarSinResultado = null)
     {
         var config = opciones.Value;
 
@@ -183,20 +184,35 @@ public class AnthropicDocumentAIProvider(
                 ])
             ]);
 
-        var respuesta = await EnviarAsync(solicitud, "DocumentAIProvider", cancellationToken);
+        var respuesta = await EnviarAsync(solicitud, "DocumentAIProvider", cancellationToken, alCobrarSinResultado);
         if (respuesta.EsFallido)
             return Result.Fallo<ExtraccionEstructuradaDto>(respuesta.Error);
 
         var costeEstimado = CalcularCoste(respuesta.Valor.TokensEntrada, respuesta.Valor.TokensSalida);
-        return ParsearEstructurado(respuesta.Valor.Texto, costeEstimado, respuesta.Valor.ModeloExacto, respuesta.Valor.RequestId);
+        var extraccion = ParsearEstructurado(respuesta.Valor.Texto, costeEstimado, respuesta.Valor.ModeloExacto, respuesta.Valor.RequestId);
+        if (extraccion.EsFallido)
+            AvisarDelCobro(costeEstimado, alCobrarSinResultado);
+
+        return extraccion;
     }
 
     /// <summary>Coste orientativo, solo para auditoría (ver Project-Hydra-Negocio/tecnico/docs/ARQUITECTURA-IA-DOCUMENTAL.md § 4.2) — nunca se usa para decidir enrutado.</summary>
     private decimal CalcularCoste(int tokensEntrada, int tokensSalida) => opciones.Value.CosteEstimado(tokensEntrada, tokensSalida);
 
+    /// <summary>Un cero calculado (respuesta sin tokens declarados, tarifa a cero) no prueba que no se cobrara: no se comunica.</summary>
+    private static void AvisarDelCobro(decimal coste, Action<decimal>? alCobrarSinResultado)
+    {
+        if (coste > 0m)
+            alCobrarSinResultado?.Invoke(coste);
+    }
+
+    private void AvisarDelCobro(RespuestaAnthropic? cuerpo, Action<decimal>? alCobrarSinResultado) =>
+        AvisarDelCobro(CalcularCoste(cuerpo?.Usage?.TokensEntrada ?? 0, cuerpo?.Usage?.TokensSalida ?? 0), alCobrarSinResultado);
+
     /// <param name="admiteTextoVacio">Solo la lectura de texto: con parada normal, una respuesta sin texto es un resultado.</param>
     private async Task<Result<RespuestaConUso>> EnviarAsync(
-        SolicitudAnthropic solicitud, string prefijoError, CancellationToken cancellationToken, bool admiteTextoVacio = false)
+        SolicitudAnthropic solicitud, string prefijoError, CancellationToken cancellationToken, Action<decimal>? alCobrarSinResultado,
+        bool admiteTextoVacio = false)
     {
         using var peticion = new HttpRequestMessage(HttpMethod.Post, "https://api.anthropic.com/v1/messages")
         {
@@ -225,6 +241,7 @@ public class AnthropicDocumentAIProvider(
                     "La API de Anthropic no completó la lectura del documento ({Correlacion}). Motivo de parada {MotivoParada}.",
                     CorrelacionRespuestaIa.Describir(respuesta), ParadaRespuestaAnthropic.ParaRegistro(cuerpo?.StopReason));
 
+                AvisarDelCobro(cuerpo, alCobrarSinResultado);
                 return Result.Fallo<RespuestaConUso>(Error.Crear(
                     $"{prefijoError}.RespuestaIncompleta", "No pudimos procesar el documento automáticamente."));
             }
@@ -237,6 +254,7 @@ public class AnthropicDocumentAIProvider(
                 && contenido.All(c => c is { Type: "text", Text: not null });
             if (string.IsNullOrWhiteSpace(texto) && !(admiteTextoVacio && terminoSinTexto))
             {
+                AvisarDelCobro(cuerpo, alCobrarSinResultado);
                 return Result.Fallo<RespuestaConUso>(Error.Crear($"{prefijoError}.RespuestaVacia", "No pudimos procesar el documento automáticamente."));
             }
 
@@ -274,18 +292,9 @@ public class AnthropicDocumentAIProvider(
     /// <summary>
     /// Igual red de seguridad que el resto de servicios de Anthropic: el
     /// modelo a veces envuelve el JSON en un bloque de código markdown pese
-    /// a la instrucción.
-    ///
-    /// DEUDA CONOCIDA, no descuido: <paramref name="costeEstimado"/> ya se ha
-    /// incurrido cuando se llega aquí — la llamada HTTP respondió y se
-    /// factura por tokens de entrada y salida, se pueda parsear la respuesta
-    /// o no — pero los tres <c>Result.Fallo</c> de este método lo descartan.
-    /// <c>Error</c> (Domain/Common, ~130 sitios de uso) no lleva un campo
-    /// para esto a propósito: es un primitivo de "fallo de negocio
-    /// esperable" compartido por todo el sistema, y colarle una propiedad de
-    /// coste de un proveedor de IA es una fuga de contexto acotado hacia un
-    /// tipo universal — precio desproporcionado para este hallazgo (P3).
-    /// El contrato compartido no permite transportar el coste en caso de fallo.
+    /// a la instrucción. <paramref name="costeEstimado"/> ya se ha incurrido
+    /// al llegar aquí: si no se puede interpretar, quien llama lo comunica
+    /// aparte (ver <see cref="IDocumentAIProvider.ExtraerTextoAsync"/>).
     /// </summary>
     private Result<ExtraccionEstructuradaDto> ParsearEstructurado(string texto, decimal costeEstimado, string? modeloExacto, string? requestId)
     {

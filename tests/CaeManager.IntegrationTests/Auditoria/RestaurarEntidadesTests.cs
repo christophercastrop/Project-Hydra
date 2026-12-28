@@ -1,3 +1,4 @@
+using CaeManager.Application.Proyectos;
 using CaeManager.Domain.Auditoria;
 using CaeManager.Application.Auditoria.Queries;
 using CaeManager.Application.Common;
@@ -6,6 +7,7 @@ using CaeManager.Application.Centros.Commands.EliminarCentro;
 using CaeManager.Application.Centros.Commands.RestaurarCentro;
 using CaeManager.Application.Clientes.Commands.RestaurarCliente;
 using CaeManager.Application.Documentos.Commands.RestaurarDocumento;
+using CaeManager.Application.Empresas;
 using CaeManager.Application.Empresas.Commands.RestaurarEmpresa;
 using CaeManager.Application.Gestiones.Commands.RestaurarGestion;
 using CaeManager.Application.Plataforma;
@@ -240,6 +242,61 @@ public class RestaurarEntidadesTests : IAsyncLifetime
         (await contextoRestaurar.Centros.SingleAsync(c => c.Id == centroId)).EstaEliminado.Should().BeFalse();
     }
 
+    [Theory]
+    [InlineData("Empresa")]
+    [InlineData("Cliente")]
+    [InlineData("Subcontrata")]
+    public async Task Restaurar_una_empresa_no_se_repite_sobre_una_baja_posterior(string via)
+    {
+        Guid id;
+        await using (var contexto = CrearContexto(_tenant))
+        {
+            var empresa = via switch
+            {
+                "Cliente" => Empresa.CrearComoCliente("Cliente empresarial", "B12345674", false, null, null),
+                "Subcontrata" => Empresa.CrearComoSubcontrata("Empresa subcontratada", "B10380210", "Gestionada"),
+                _ => new Empresa("Empresa a restaurar", "B87654323"),
+            };
+            contexto.Empresas.Add(empresa);
+            await contexto.SaveChangesAsync();
+            empresa.MarcarComoEliminado(Guid.NewGuid());
+            await contexto.SaveChangesAsync();
+            id = empresa.Id;
+        }
+
+        var perdida = new PerdidaDeRespuestaDelCommit(async () =>
+        {
+            await using var otra = CrearContexto(_tenant);
+            (await otra.Empresas.SingleAsync(e => e.Id == id)).MarcarComoEliminado(Guid.NewGuid());
+            await otra.SaveChangesAsync();
+        });
+        await using (var contexto = CrearContexto(_tenant, perdida))
+        {
+            var tenant = new TenantActualAmbiental { TenantId = _tenant };
+            var limite = new LimiteEmpresaPropia(contexto, tenant, new AlertaOperativaInerte(),
+                new CandadoEmpresaPropia(contexto, new TransaccionDeComando(contexto), tenant));
+            var alcance = new AlcanceDatosServiceFalso();
+            var relaciones = new RelacionEmpresarialRepository(contexto);
+            var resultado = via switch
+            {
+                "Cliente" => await new RestaurarClienteCommandHandler(contexto, tenant, alcance, contexto, limite)
+                    .Handle(new RestaurarClienteCommand(id), default),
+                "Subcontrata" => await new RestaurarSubcontrataCommandHandler(
+                        contexto, tenant, alcance, contexto, limite, relaciones, OutboundTenantTecAbierto.Instancia)
+                    .Handle(new RestaurarSubcontrataCommand(id), default),
+                _ => await new RestaurarEmpresaCommandHandler(
+                        contexto, tenant, alcance, contexto, limite, relaciones, OutboundTenantTecAbierto.Instancia)
+                    .Handle(new RestaurarEmpresaCommand(id), default),
+            };
+            resultado.EsExitoso.Should().BeTrue(resultado.EsFallido ? resultado.Error.Mensaje : "");
+        }
+
+        perdida.IntercaladaTerminada.Should().BeTrue();
+        perdida.IntentosDeConfirmacion.Should().Be(1);
+        await using var lectura = CrearContexto(_tenant);
+        (await lectura.Empresas.IgnoreQueryFilters().SingleAsync(e => e.Id == id)).EstaEliminado.Should().BeTrue();
+    }
+
     /// <summary>
     /// Alguien elimina otra vez justo después de confirmarse la restauración, y quien restauraba no recibe la respuesta: el
     /// reintento reconoce la suya y no deshace la segunda eliminación.
@@ -362,7 +419,7 @@ public class RestaurarEntidadesTests : IAsyncLifetime
             (await alcance.AlcanzaElTenantEnteroAsync()).Should().Be(tenantEntero);
 
             var eliminar = new EliminarCentroCommandHandler(new CentroRepository(contexto), new AsignacionRepository(contexto),
-                alcance, contexto, usuario);
+                alcance, contexto, usuario, new SerializacionAltasSinBloqueo(), new InvalidadorAlcanceInerte());
             (await eliminar.Handle(new EliminarCentroCommand(centroId), default)).EsExitoso.Should().BeTrue();
         }
 
@@ -581,7 +638,7 @@ public class RestaurarEntidadesTests : IAsyncLifetime
                 .Should().Be(alcanzaElTenantEntero);
 
             var eliminar = new EliminarTrabajadorCommandHandler(
-                new TrabajadorRepository(contexto), new AsignacionRepository(contexto), alcance, contexto, usuario);
+                new TrabajadorRepository(contexto), new AsignacionRepository(contexto), new BajaDeTecnicosDeTrabajador(new ProyectoTecnicoRepository(contexto)), alcance, contexto, usuario);
             var resultadoBorrado = await eliminar.Handle(new EliminarTrabajadorCommand(trabajadorId), CancellationToken.None);
             resultadoBorrado.EsExitoso.Should().BeTrue();
         }

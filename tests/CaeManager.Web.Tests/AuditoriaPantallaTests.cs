@@ -420,6 +420,8 @@ public class AuditoriaPantallaTests : BunitContext
         };
         _mediador.Comandos.Should().ContainSingle().Which.Should().Be(esperado);
         _mediador.Consultas.Should().HaveCount(2, "tras restaurar se recarga la página vigente");
+        var aviso = Services.GetRequiredService<ToastService>().Mensajes.Should().ContainSingle().Which.Mensaje;
+        aviso.Contains("hay que volver a asignarlo").Should().Be(entidad == "Trabajador");
     }
 
     /// <summary>

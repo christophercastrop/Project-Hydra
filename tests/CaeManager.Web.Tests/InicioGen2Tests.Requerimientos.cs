@@ -131,6 +131,20 @@ public partial class InicioGen2Tests
         cut.FindAll(EnlacesRequerimientos).Should().ContainSingle().Which.TextContent.Should().Contain("Sin vigencia");
     }
 
+    [Fact]
+    public void Dos_Trabajadores_con_el_mismo_nombre_se_distinguen_en_Inicio_por_su_documento()
+    {
+        var cut = ConRequerimientos(
+        [
+            Fila("Formación en altura", SujetoRequerimientoTec.Trabajador, "Marta Ruiz", false) with { SujetoDocumento = "****678Z" },
+            Fila("Formación en altura", SujetoRequerimientoTec.Trabajador, "Marta Ruiz", false) with { SujetoDocumento = "****001R" },
+        ]);
+
+        cut.FindAll(EnlacesRequerimientos).Select(a => a.TextContent).Should().SatisfyRespectively(
+            a => a.Should().Contain("Marta Ruiz · ****678Z"),
+            a => a.Should().Contain("Marta Ruiz · ****001R"));
+    }
+
     private IRenderedComponent<Inicio> ConRequerimientos(IReadOnlyList<RequerimientoTecDto> filas,
         string rol = Roles.Administrador, string cultura = "es-ES", bool esTec = true, ProximoVencimientoDto? proximo = null) =>
         ConLecturaDeRequerimientos(filas, rol, cultura, esTec, proximo);

@@ -778,4 +778,31 @@
     <value>Mostrant {0} de {1} documents</value>
     <comment>Encapçalament de la targeta de Plataformes: documents visibles dels que hi ha.</comment>
   </data>
+  <data name="EfectoBajaComprobando" xml:space="preserve">
+    <value>Comprovant a quins Centres afecta…</value>
+  </data>
+  <data name="EfectoBajaSinComprobar" xml:space="preserve">
+    <value>No hem pogut comprovar a quins Centres afecta. Si l'empresa té contractes d'accés, la seva gent deixarà de poder entrar des de demà.</value>
+  </data>
+  <data name="EfectoBajaContratos" xml:space="preserve">
+    <value>Des de demà, els seus Treballadors i els de les empreses que subcontracta deixaran de poder entrar per aquests contractes d'accés:</value>
+  </data>
+  <data name="EfectoBajaContratoDesde" xml:space="preserve">
+    <value>contracte des del {0}</value>
+  </data>
+  <data name="EfectoBajaSubcontratada" xml:space="preserve">
+    <value>Participa com a empresa subcontractada en aquests contractes d'accés:</value>
+  </data>
+  <data name="EfectoBajaCentros" xml:space="preserve">
+    <value>També figura com a Empresa contractista en aquests Centres:</value>
+  </data>
+  <data name="EfectoBajaHayMas" xml:space="preserve">
+    <value>Hi ha més Centres afectats que tu no veus.</value>
+  </data>
+  <data name="EfectoBajaHayMasContratos" xml:space="preserve">
+    <value>Hi ha contractes d'accés que tu no veus. Des de demà, la seva gent pot deixar de poder entrar-hi.</value>
+  </data>
+  <data name="EfectoBajaResto" xml:space="preserve">
+    <value>i {0} més</value>
+  </data>
 </root>

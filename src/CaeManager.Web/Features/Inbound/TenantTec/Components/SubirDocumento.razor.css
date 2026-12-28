@@ -14,13 +14,6 @@
     font-weight: 600;
 }
 
-.sub-aviso-salud {
-    margin: 0 0 12px;
-    padding: 12px 14px;
-    border-radius: 10px;
-    background: var(--color-warning-50);
-}
-
 .sub-archivos {
     padding-inline-start: 24px;
     overflow-wrap: anywhere;

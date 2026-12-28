@@ -199,10 +199,14 @@ public class EjecutarImportacionCommandHandler(
                 .Select(e => new { e.RazonSocial, e.Id }).ToListAsync(cancellationToken),
             e => e.RazonSocial, e => e.Id);
         clientesPorNombre.EsVisible = ambito.Cliente;
-        var centrosPorNombre = CatalogoPorNombre<Guid>.De(
-            await centrosContext.Centros.Select(c => new { c.Nombre, c.Id }).ToListAsync(cancellationToken),
-            c => c.Nombre, c => c.Id);
-        centrosPorNombre.EsVisible = ambito.Centro;
+        async Task<CatalogoPorNombre<Guid>> LeerCentrosPorNombreAsync(CancellationToken ct)
+        {
+            var catalogo = CatalogoPorNombre<Guid>.De(
+                await centrosContext.Centros.Select(c => new { c.Nombre, c.Id }).ToListAsync(ct), c => c.Nombre, c => c.Id);
+            catalogo.EsVisible = ambito.Centro;
+            return catalogo;
+        }
+        var centrosPorNombre = await LeerCentrosPorNombreAsync(cancellationToken);
         var empresasPorRazonSocial = CatalogoPorNombre<Guid>.De(
             await empresasContext.Empresas.Select(e => new { e.RazonSocial, e.Id }).ToListAsync(cancellationToken),
             e => e.RazonSocial, e => e.Id);
@@ -565,6 +569,9 @@ public class EjecutarImportacionCommandHandler(
                 .Where(a => a.FechaBaja is not null && a.FechaBaja.Value != a.FechaAlta && hoy < a.FechaBaja.Value)
                 .Select(a => (a.TrabajadorId, a.CentroId))
                 .ToHashSet();
+            // El catálogo de Centros se leyó antes de esperar. Releído: uno dado de baja entretanto ya no existe para esta hoja, y
+            // un homónimo creado entretanto deja el nombre ambiguo.
+            var centrosDeAhora = await LeerCentrosPorNombreAsync(ct);
 
             // A diferencia de las demás hojas, el análisis NO deduplica pares
             // (trabajador, centro) repetidos dentro del propio archivo: la hoja
@@ -599,7 +606,7 @@ public class EjecutarImportacionCommandHandler(
                     continue;
                 }
 
-                var busquedaCentro = centrosPorNombre.Buscar(fila.NombreCentro, out var centroId);
+                var busquedaCentro = centrosDeAhora.Buscar(fila.NombreCentro, out var centroId);
                 if (busquedaCentro == ResultadoBusquedaPorNombre.Ambiguo)
                 {
                     // Esta plantilla no recoge el Cliente empresarial del Centro, así que no hay forma de elegir entre

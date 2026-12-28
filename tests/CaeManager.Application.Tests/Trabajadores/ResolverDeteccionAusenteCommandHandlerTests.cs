@@ -1,5 +1,7 @@
+using CaeManager.Application.Proyectos;
 using CaeManager.Application.Tests.Asignaciones;
 using CaeManager.Application.Tests.Clientes;
+using CaeManager.Application.Tests.Proyectos;
 using CaeManager.Application.Trabajadores.Commands.ResolverDeteccionAusente;
 using CaeManager.Domain.Trabajadores;
 using FluentAssertions;
@@ -13,7 +15,7 @@ public class ResolverDeteccionAusenteCommandHandlerTests
         DeteccionTrabajadorRepositorioFalso deteccionRepositorio, TrabajadorRepositorioFalso trabajadorRepositorio,
         UnitOfWorkFalso unitOfWork, Guid? usuarioActualId = null,
         AsignacionRepositorioFalso? asignaciones = null, bool sinIdentidad = false) =>
-        new(deteccionRepositorio, trabajadorRepositorio, asignaciones ?? new AsignacionRepositorioFalso(),
+        new(deteccionRepositorio, trabajadorRepositorio, asignaciones ?? new AsignacionRepositorioFalso(), new BajaDeTecnicosDeTrabajador(new ProyectoTecnicoRepositorioFalso()),
             new AlcanceDatosServiceFalso(),
             new CurrentUserServiceFalso(sinIdentidad ? null : usuarioActualId ?? Guid.NewGuid()), new TransaccionDeComandoFalsa(), unitOfWork);
 
@@ -135,7 +137,7 @@ public class ResolverDeteccionAusenteCommandHandlerTests
         var unitOfWork = new UnitOfWorkFalso();
         var alcance = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, empresaIdsParaGestion: [Guid.NewGuid()]);
         var handler = new ResolverDeteccionAusenteCommandHandler(deteccionRepositorio, trabajadorRepositorio,
-            new AsignacionRepositorioFalso(), alcance, new CurrentUserServiceFalso(Guid.NewGuid()), new TransaccionDeComandoFalsa(), unitOfWork);
+            new AsignacionRepositorioFalso(), new BajaDeTecnicosDeTrabajador(new ProyectoTecnicoRepositorioFalso()), alcance, new CurrentUserServiceFalso(Guid.NewGuid()), new TransaccionDeComandoFalsa(), unitOfWork);
 
         var fueraDeCartera = await handler.Handle(new ResolverDeteccionAusenteCommand(deteccion.Id, Desactivar: true), CancellationToken.None);
         var inexistente = await handler.Handle(new ResolverDeteccionAusenteCommand(Guid.NewGuid(), Desactivar: true), CancellationToken.None);

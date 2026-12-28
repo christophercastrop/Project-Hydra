@@ -37,9 +37,10 @@ public class RestaurarClienteCommandHandler(
 {
     public async Task<Result> Handle(RestaurarClienteCommand request, CancellationToken cancellationToken)
     {
-        var empresa = await empresasContext.Empresas
+        var consulta = empresasContext.Empresas
             .IgnoreQueryFilters()
-            .FirstOrDefaultAsync(e => e.Id == request.Id && e.TenantId == tenantActual.TenantId, cancellationToken);
+            .Where(e => e.Id == request.Id && e.TenantId == tenantActual.TenantId);
+        var empresa = await consulta.AsNoTracking().FirstOrDefaultAsync(cancellationToken);
 
         if (empresa is null || !empresa.EstaEliminado)
             return Result.Fallo(Error.Crear("Cliente.NoEncontrado", "No encontramos este Cliente eliminado."));
@@ -51,19 +52,24 @@ public class RestaurarClienteCommandHandler(
 
         // D-P11: este comando no comprueba el papel de la Empresa, así que también puede devolver a activa una
         // Empresa propia; entonces pasa por el mismo límite que RestaurarEmpresaCommand, bajo el mismo candado.
-        return await limiteEmpresaPropia.SerializarAsync(async ct =>
+        return await limiteEmpresaPropia.EjecutarConcesionAsync(async ct =>
         {
+            // Un intento deshecho descarta lo rastreado. Cada intento lee bajo el candado la fila que va a guardar.
+            var empresaActual = await consulta.FirstOrDefaultAsync(ct);
+            if (empresaActual is null || !empresaActual.EstaEliminado)
+                return Result.Fallo(Error.Crear("Cliente.NoEncontrado", "No encontramos este Cliente eliminado."));
+
             // La Asignación de Cartera se vuelve a decidir después de esperar el candado, sin el alcance memoizado de
             // antes de la espera (issue #2118).
             invalidadorAlcance?.Invalidar();
-            if (!await alcanceDatos.ClienteVisibleAsync(empresa.Id, ct))
+            if (!await alcanceDatos.ClienteVisibleAsync(empresaActual.Id, ct))
                 return Result.Fallo(Error.Crear("Cliente.NoEncontrado", "No encontramos este Cliente eliminado."));
 
-            if (empresa.EsPropia
+            if (empresaActual.EsPropia
                 && await limiteEmpresaPropia.ComprobarAltaAsync(0, esIntento: true, ct) is { } limite)
                 return Result.Fallo(limite);
 
-            empresa.Restaurar();
+            empresaActual.Restaurar();
             await unitOfWork.SaveChangesAsync(ct);
             return Result.Exito();
         }, cancellationToken);

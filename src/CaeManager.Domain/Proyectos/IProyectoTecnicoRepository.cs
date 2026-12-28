@@ -12,6 +12,10 @@ public interface IProyectoTecnicoRepository
     /// </summary>
     Task<IReadOnlyList<ProyectoTecnico>> ObtenerActivosDeProyectoAsync(Guid proyectoId, CancellationToken cancellationToken = default);
 
+    /// <summary>Las altas de un Trabajador, en cualquier Proyecto, sin baja o con una posterior a <paramref name="fecha"/>.</summary>
+    Task<IReadOnlyList<ProyectoTecnico>> ObtenerSinBajaCumplidaDeTrabajadorAsync(
+        Guid trabajadorId, DateOnly fecha, CancellationToken cancellationToken = default);
+
     /// <summary>
     /// Todos los que dio de baja el cierre a mano del Proyecto (<see cref="MotivoBajaProyectoTecnico.CierreDelProyecto"/>),
     /// cada uno con si puede volver a estar activo al reabrirlo.

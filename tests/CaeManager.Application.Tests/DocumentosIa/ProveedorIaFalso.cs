@@ -12,7 +12,8 @@ public class ProveedorIaFalso(
     bool estaDisponible = true,
     Action? alExtraerTexto = null,
     Func<string, Result<ExtraccionEstructuradaDto>>? estructuradoPorTexto = null,
-    Func<string, Result<TextoExtraccionDto>>? textoPorNombreArchivo = null) : IDocumentAIProvider
+    Func<string, Result<TextoExtraccionDto>>? textoPorNombreArchivo = null,
+    decimal? costeSiFalla = null) : IDocumentAIProvider
 {
     public string Codigo => codigo;
     public CapacidadesProveedorIa Capacidades => capacidades;
@@ -27,7 +28,7 @@ public class ProveedorIaFalso(
     /// <summary>Nombre del archivo de cada llamada de OCR, en orden: las páginas rasterizadas llegan como «pagina-N.png».</summary>
     public List<string> NombresArchivoRecibidosParaTexto { get; } = [];
 
-    public Task<Result<TextoExtraccionDto>> ExtraerTextoAsync(byte[] contenidoArchivo, string nombreArchivo, CancellationToken cancellationToken = default)
+    public Task<Result<TextoExtraccionDto>> ExtraerTextoAsync(byte[] contenidoArchivo, string nombreArchivo, CancellationToken cancellationToken = default, Action<decimal>? alCobrarSinResultado = null)
     {
         VecesLlamadoParaTexto++;
         // Gancho para observar el ESTADO del pipeline en mitad del bucle de
@@ -35,19 +36,24 @@ public class ProveedorIaFalso(
         // página a página en vez de rasterizarlas todas primero.
         alExtraerTexto?.Invoke();
         NombresArchivoRecibidosParaTexto.Add(nombreArchivo);
-        if (textoPorNombreArchivo is not null)
-            return Task.FromResult(textoPorNombreArchivo(nombreArchivo));
-
-        return Task.FromResult(resultadoTexto ?? Result.Exito(new TextoExtraccionDto("texto falso")));
+        return Task.FromResult(ConCoste(
+            textoPorNombreArchivo?.Invoke(nombreArchivo) ?? resultadoTexto ?? Result.Exito(new TextoExtraccionDto("texto falso")), alCobrarSinResultado));
     }
 
-    public Task<Result<ExtraccionEstructuradaDto>> ExtraerEstructuradoAsync(string texto, string tipoEsperado, CancellationToken cancellationToken = default)
+    public Task<Result<ExtraccionEstructuradaDto>> ExtraerEstructuradoAsync(string texto, string tipoEsperado, CancellationToken cancellationToken = default, Action<decimal>? alCobrarSinResultado = null)
     {
         VecesLlamadoParaEstructurado++;
         UltimoTextoRecibidoParaEstructurar = texto;
-        if (estructuradoPorTexto is not null)
-            return Task.FromResult(estructuradoPorTexto(texto));
+        return Task.FromResult(ConCoste(
+            estructuradoPorTexto?.Invoke(texto) ?? resultadoEstructurado
+                ?? Result.Exito(new ExtraccionEstructuradaDto(tipoEsperado, new Dictionary<string, string?>(), 99, null)), alCobrarSinResultado));
+    }
 
-        return Task.FromResult(resultadoEstructurado ?? Result.Exito(new ExtraccionEstructuradaDto(tipoEsperado, new Dictionary<string, string?>(), 99, null)));
+    /// <summary>Como un proveedor real: una respuesta de pago que no sirve se comunica aparte del resultado.</summary>
+    private Result<T> ConCoste<T>(Result<T> resultado, Action<decimal>? alCobrarSinResultado)
+    {
+        if (resultado.EsFallido && costeSiFalla is { } coste)
+            alCobrarSinResultado?.Invoke(coste);
+        return resultado;
     }
 }

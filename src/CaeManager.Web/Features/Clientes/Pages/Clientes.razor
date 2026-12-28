@@ -512,8 +512,10 @@
     Titulo="@($"¿Dar de baja {_seleccionados.Count} Cliente(s)?")"
     Mensaje="Se ocultarán de las listas activas. Los que tengan centros activos no se podrán dar de baja."
     TextoBotonConfirmar="@Textos["DarDeBaja"]"
-    EnProgreso="_eliminandoLote"
-    OnConfirmar="ConfirmarEliminarLoteAsync" />
+    ConfirmarDeshabilitado="_leyendoEfectoBaja" EnProgreso="_eliminandoLote"
+    OnConfirmar="ConfirmarEliminarLoteAsync">
+    <CaeManager.Web.Features.Empresas.Components.EfectoBajaEmpresas EmpresaIds="_seleccionados" CargandoChanged="v => _leyendoEfectoBaja = v" />
+</DialogoConfirmacion>
 
 @* Borrar un filtro guardado no tiene deshacer (el handler lo elimina), así que
    pide confirmación como cualquier otra acción destructiva. El mensaje dice el

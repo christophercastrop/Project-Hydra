@@ -25,6 +25,11 @@ public static class MotivosDeOmision
     public static string EmpresaDeFilaClienteSinImportar(string razonSocial) =>
         string.Format(CultureInfo.CurrentCulture, Textos.GetString(nameof(EmpresaDeFilaClienteSinImportar))!, razonSocial);
 
+    /// <summary>No es una omisión: el resto de la fila se aplica. Las Relaciones con estos Clientes no se cierran.</summary>
+    public static string RelacionConOperacionViva(IEnumerable<string> clientes) =>
+        string.Format(CultureInfo.CurrentCulture, Textos.GetString(nameof(RelacionConOperacionViva))!,
+            string.Join(", ", clientes.Order(StringComparer.CurrentCultureIgnoreCase).Select(c => $"«{c}»")));
+
     public const string HojaDocumentos = "Documentos";
     public const string HojaClientes = "Clientes";
 

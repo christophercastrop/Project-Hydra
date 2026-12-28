@@ -2326,7 +2326,7 @@ public partial class TrabajadoresListaGen2Tests : BunitContext
         await cut.Find(".lista-filas-acordeon input[aria-label='Seleccionar a Ana Moreno']").ChangeAsync(new ChangeEventArgs { Value = true });
         await cut.Find(".lista-filas-acordeon input[aria-label='Seleccionar a Bea Alonso']").ChangeAsync(new ChangeEventArgs { Value = true });
         await cut.FindAll(".barra-acciones-lote button").Single(b => b.TextContent.Trim() == "Eliminar seleccionados").ClickAsync(new MouseEventArgs());
-        cut.Find("[role=dialog]").TextContent.Should().Contain("Podrás deshacer la eliminación desde el aviso que aparecerá, pero las asignaciones seguirán de baja");
+        cut.Find("[role=dialog]").TextContent.Should().Contain("Podrás deshacer la eliminación desde el aviso que aparecerá, pero las asignaciones seguirán de baja y no volverán a sus Proyectos");
         await cut.FindAll("[role=dialog] button").Single(b => b.TextContent.Trim() == "Eliminar").ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() => Columna(cut, 0).Should().Equal("Alonso"));
 
@@ -2336,7 +2336,7 @@ public partial class TrabajadoresListaGen2Tests : BunitContext
         mediador.Enviadas.OfType<RestaurarTrabajadorCommand>().Should().Equal([new RestaurarTrabajadorCommand(ana.Dto.Id)],
             "se restaura solo lo que el lote eliminó, no el superviviente");
         cut.WaitForAssertion(() => Columna(cut, 0).Should().Equal("Alonso", "Moreno"));
-        Services.GetRequiredService<ToastService>().Mensajes.Should().Contain(m => m.Mensaje == "1 trabajador(es) restaurado(s).");
+        Services.GetRequiredService<ToastService>().Mensajes.Should().Contain(m => m.Mensaje.StartsWith("1 trabajador(es) restaurado(s). Los que estaban asignados a Centros o Proyectos hay que volver a asignarlos."));
     }
 
     /// <summary>Con los ids del lote, la ficha de un superviviente sigue abierta (antes se retiraban todas las pedidas).</summary>

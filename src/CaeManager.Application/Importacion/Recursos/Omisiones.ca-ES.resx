@@ -12,4 +12,5 @@
   <data name="ClienteConOtroCif" xml:space="preserve"><value>Al full Clientes d’aquest arxiu, «{0}» porta un CIF que no és el d’aquest client al sistema o en una altra fila, i no es pot saber a quin es refereix aquesta fila. Corregeix el CIF o el nom i torna a importar.</value></data>
   <data name="EmpresaConOtroCif" xml:space="preserve"><value>Al full Clientes d’aquest arxiu, «{0}» porta un CIF que no és el d’aquesta empresa al sistema o en una altra fila, i no es pot saber a quina es refereix aquesta fila. Corregeix el CIF o el nom i torna a importar.</value></data>
   <data name="EmpresaDeFilaClienteSinImportar" xml:space="preserve"><value>«{0}» figura al full Clientes d’aquest arxiu, però aquesta fila no s’ha importat amb aquest nom. Revisa’n les dades i torna a importar.</value></data>
+  <data name="RelacionConOperacionViva" xml:space="preserve"><value>No s’ha tancat l’associació amb {0}: l’empresa encara té centres o treballadors actius amb aquest client, al sistema o en aquest arxiu. Retira primer aquesta operació i torna a importar.</value></data>
 </root>

@@ -187,6 +187,11 @@
             <p class="texto-vacio-seccion">Este tipo de documento no calcula el vencimiento automáticamente — indícalo a mano, o marca «No caduca». Sin ninguna de las dos, la vigencia queda sin confirmar.</p>
         }
 
+        @if (EsCertificadoAptitud)
+        {
+            <AvisoCertificadoAptitud />
+        }
+
         <div class="campo" role="group" aria-labelledby="gestion-documento-archivo">
             <label id="gestion-documento-archivo">Archivo (PDF, JPG, PNG o Word, máx. 10 MB por archivo)</label>
             @* Con otra apertura, una zona nueva: la anterior sigue anunciando el archivo que se eligió en ella. *@

@@ -291,6 +291,13 @@ public class TipoDocumento : EntidadConTenant
     /// </summary>
     public const string NombreCertificadoAptitud = "Certificado de aptitud médica";
 
+    /// <summary>
+    /// ¿Nombran el mismo tipo? Sin espacios exteriores ni distinción de mayúsculas; los acentos y lo demás cuentan. Con esta regla
+    /// se impide repetir un nombre en un catálogo y se emparejan los de dos Tenants en Inbound.
+    /// </summary>
+    public static bool EsMismoNombre(string? uno, string? otro) =>
+        string.Equals(uno?.Trim(), otro?.Trim(), StringComparison.OrdinalIgnoreCase);
+
     /// <summary>¿Es el nombre exacto del certificado de aptitud? Única regla para decidirlo.</summary>
     public static bool EsNombreCertificadoAptitud(string nombre) =>
         string.Equals(nombre, NombreCertificadoAptitud, StringComparison.Ordinal);

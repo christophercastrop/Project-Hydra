@@ -130,7 +130,7 @@
     <value>Asignar a un centro</value>
   </data>
   <data name="DialogoEliminarLoteMensaje" xml:space="preserve">
-    <value>Se ocultarán de las listas activas y sus asignaciones activas quedarán dadas de baja. Podrás deshacer la eliminación desde el aviso que aparecerá, pero las asignaciones seguirán de baja; después, solo un Administrador de esta organización puede recuperarlos desde Auditoría.</value>
+    <value>Se ocultarán de las listas activas y sus asignaciones activas quedarán dadas de baja, igual que su alta como técnicos en los Proyectos. Podrás deshacer la eliminación desde el aviso que aparecerá, pero las asignaciones seguirán de baja y no volverán a sus Proyectos; después, solo un Administrador de esta organización puede recuperarlos desde Auditoría.</value>
   </data>
   <data name="EtiquetaCentro" xml:space="preserve">
     <value>Centro</value>
@@ -226,10 +226,10 @@
     <value>{0} eliminado(s). {1} no se pudieron borrar: {2}</value>
   </data>
   <data name="ToastLoteRestaurados" xml:space="preserve">
-    <value>{0} trabajador(es) restaurado(s).</value>
+    <value>{0} trabajador(es) restaurado(s). Los que estaban asignados a Centros o Proyectos hay que volver a asignarlos.</value>
   </data>
   <data name="ToastLoteRestauradosConErrores" xml:space="preserve">
-    <value>{0} restaurado(s). {1} no se pudieron restaurar: {2}</value>
+    <value>{0} restaurado(s). {1} no se pudieron restaurar: {2} Los restaurados que estaban asignados a Centros o Proyectos hay que volver a asignarlos.</value>
   </data>
   <data name="ErrorEliminarLote" xml:space="preserve">
     <value>No pudimos eliminar los trabajadores seleccionados. Intenta nuevamente.</value>
@@ -661,7 +661,7 @@
     <value>No aparece en el último documento de personal de la Empresa</value>
   </data>
   <data name="BajaDeteccionAyuda" xml:space="preserve">
-    <value>Confirmar la baja le da de baja y cierra sus asignaciones. Si el documento que subieron estaba incompleto, ignórala.</value>
+    <value>Confirmar la baja le da de baja, cierra sus asignaciones y lo retira de sus Proyectos. Si el documento que subieron estaba incompleto, ignórala.</value>
   </data>
   <data name="BajaDeteccionConfirmar" xml:space="preserve">
     <value>Confirmar baja</value>
@@ -676,7 +676,7 @@
     <value>¿Dar de baja a este trabajador?</value>
   </data>
   <data name="BajaDeteccionDialogoMensaje" xml:space="preserve">
-    <value>{0} dejará de estar activo y se cerrarán sus asignaciones a Centros. Desde aquí no se puede deshacer.</value>
+    <value>{0} dejará de estar activo y se cerrarán sus asignaciones a Centros y su alta como técnico en los Proyectos. Desde aquí no se puede deshacer.</value>
   </data>
   <data name="ToastBajaDeteccionConfirmada" xml:space="preserve">
     <value>Trabajador dado de baja.</value>

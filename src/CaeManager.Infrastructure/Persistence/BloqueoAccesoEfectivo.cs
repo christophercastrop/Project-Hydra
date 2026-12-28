@@ -180,7 +180,7 @@ public class BloqueoAccesoEfectivo(
         FormattableStringFactory.Create(antes + filtro.Format + despues, filtro.GetArguments());
 
     /// <summary>EF envuelve el error transitorio cuando el contexto no tiene estrategia de reintentos.</summary>
-    private static bool EsEsperaAgotada(Exception? excepcion) =>
+    internal static bool EsEsperaAgotada(Exception? excepcion) =>
         excepcion is PostgresException { SqlState: PostgresErrorCodes.LockNotAvailable }
         || excepcion?.InnerException is { } interior && EsEsperaAgotada(interior);
 }

@@ -78,6 +78,7 @@ public partial class Centro360Gen2Tests : BunitContext
         public Dictionary<Guid, List<DocumentacionEmpresaCentroDto>> DocumentacionEmpresas { get; } = [];
         public Dictionary<Guid, List<DocumentacionRequeridaCentroDto>> Requisitos { get; } = [];
         public Dictionary<Guid, CentroDetalleDto> Detalles { get; } = [];
+        public Func<Result> BajaDeCentro { get; init; } = Result.Exito;
         public Dictionary<Guid, List<RegistroAuditoriaListaDto>> Auditoria { get; } = [];
         public Dictionary<Guid, CentroListaDto> Resumenes { get; } = [];
         public Dictionary<Guid, List<VisitaResumenDto>> Visitas { get; } = [];
@@ -177,7 +178,7 @@ public partial class Centro360Gen2Tests : BunitContext
                 (IReadOnlyList<CaeManager.Application.Centros.Queries.ObtenerCambiosEstadoPlataformaDeCentro.CambioEstadoPlataformaCentroDto>)[],
             DarDeBajaAsignacionesCommand => ResultadoBaja,
             CrearAsignacionCommand => ResultadoCrearAsignacion,
-            EliminarCentroCommand => Result.Exito(),
+            EliminarCentroCommand => BajaDeCentro(),
             RestaurarCentroCommand => Result.Exito(),
             CaeManager.Application.Centros.Commands.EditarFichaCentro.EditarFichaCentroCommand c => GuardarFicha(c),
             CaeManager.Application.Centros.Commands.GuardarNotaInternaCentro.GuardarNotaInternaCentroCommand c => GuardarNota(c.Id, c.Notas),
@@ -2275,6 +2276,31 @@ public partial class Centro360Gen2Tests : BunitContext
             "una pantalla sin filtro cuya URL siga llevándolo lo repone al recargar");
         cut.FindAll(".barra-filtros button").Where(b => b.TextContent.Trim() == "Limpiar filtros")
             .Should().BeEmpty("sin filtros puestos no hay nada que limpiar");
+    }
+
+    /// <summary>Si no se sabe si la baja se guardó, ni se da por hecha ni se invita a repetirla: se relee la ficha.</summary>
+    [Fact]
+    public async Task La_baja_sin_confirmar_lo_dice_y_relee_la_ficha()
+    {
+        this.ConRolDeEscritura();
+        var id = Guid.NewGuid();
+        var mediador = Registrar(new MediatorFalso { BajaDeCentro = () => throw new ConfirmacionDeComandoInciertaException(new TimeoutException()) });
+        mediador.Detalles[id] = Detalle(id, "Almacén Sur");
+        mediador.Resumenes[id] = Resumen(id, "Almacén Sur", porcentaje: 100, estado: EstadoCentro.Vigente);
+        var cut = Renderizar(id);
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain("Almacén Sur"));
+        cut.Find(".menu-acciones-disparador").Click();
+        await cut.FindAll(".menu-acciones-item").Single(i => i.TextContent.Trim() == "Dar de baja").ClickAsync(new MouseEventArgs());
+        var lecturas = mediador.Enviadas.OfType<ObtenerCentroPorIdQuery>().Count();
+
+        await cut.FindAll("[role=dialog] button").Single(b => b.TextContent.Trim() == "Eliminar").ClickAsync(new MouseEventArgs());
+
+        var aviso = Services.GetRequiredService<ToastService>().Mensajes.Should().ContainSingle().Subject;
+        aviso.Tono.Should().Be(TonoToast.Advertencia);
+        aviso.Mensaje.Should().StartWith("No sabemos si se eliminó");
+        aviso.TextoAccion.Should().BeNull();
+        mediador.Enviadas.OfType<ObtenerCentroPorIdQuery>().Should().HaveCountGreaterThan(lecturas);
+        cut.FindAll("[role=dialog]").Should().BeEmpty();
     }
 
     /// <summary>D-16: la ficha del Centro ofrece «Eliminar centro» con confirmación y «Deshacer».</summary>

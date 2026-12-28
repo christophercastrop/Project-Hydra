@@ -391,7 +391,8 @@
         }
         <DialogoConfirmacion @bind-Visible="_bajaVisible" Titulo="@Textos["BajaTitulo"]"
                              Mensaje="@Textos["BajaMensaje", _detalle.RazonSocial]" TextoBotonConfirmar="@Textos["DarDeBaja"]"
-                             EnProgreso="_dandoDeBaja" OnConfirmar="DarDeBajaAsync">
+                             ConfirmarDeshabilitado="_leyendoEfectoBaja" EnProgreso="_dandoDeBaja" OnConfirmar="DarDeBajaAsync">
+            <CaeManager.Web.Features.Empresas.Components.EfectoBajaEmpresas EmpresaIds="[_detalle.Id]" CargandoChanged="v => _leyendoEfectoBaja = v" />
             @if (_errorBaja is not null)
             {
                 <p role="alert">@_errorBaja</p>

@@ -1,5 +1,6 @@
 ﻿using CaeManager.Application.Common;
 using CaeManager.Application.Cumplimiento;
+using CaeManager.Application.Proyectos;
 using CaeManager.Application.Trabajadores.Commands.ResolverDeteccionAusente;
 using CaeManager.Application.Trabajadores.Commands.ResolverDeteccionNuevo;
 using CaeManager.Application.Trabajadores.Deteccion;
@@ -256,7 +257,7 @@ public class DeteccionTrabajadoresServiceTests : IAsyncLifetime
         var detecciones = new DeteccionTrabajadorRepository(_dbContext);
         var trabajadores = new TrabajadorRepository(_dbContext);
         var ausente = await new ResolverDeteccionAusenteCommandHandler(
-                detecciones, trabajadores, new AsignacionRepository(_dbContext), ambito,
+                detecciones, trabajadores, new AsignacionRepository(_dbContext), new BajaDeTecnicosDeTrabajador(new ProyectoTecnicoRepository(_dbContext)), ambito,
                 new CurrentUserServiceFalso(Guid.NewGuid()), new TransaccionDeComando(_dbContext), _dbContext)
             .Handle(new ResolverDeteccionAusenteCommand(baja.Id, confirmar), CancellationToken.None);
         var nuevo = await new ResolverDeteccionNuevoCommandHandler(

@@ -19,6 +19,11 @@ public class ProyectoTecnicoRepositorioFalso : IProyectoTecnicoRepository
         Task.FromResult<IReadOnlyList<ProyectoTecnico>>(
             ProyectosTecnicos.Where(pt => pt.ProyectoId == proyectoId && pt.EstaActivo).ToList());
 
+    public Task<IReadOnlyList<ProyectoTecnico>> ObtenerSinBajaCumplidaDeTrabajadorAsync(
+        Guid trabajadorId, DateOnly fecha, CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<ProyectoTecnico>>(
+            ProyectosTecnicos.Where(pt => pt.TrabajadorId == trabajadorId && (pt.FechaBaja is null || pt.FechaBaja > fecha)).ToList());
+
     public Task<IReadOnlyList<BajaPorCierreDeProyecto>> ObtenerDadosDeBajaPorCierreAsync(Guid proyectoId, CancellationToken cancellationToken = default) =>
         Task.FromResult<IReadOnlyList<BajaPorCierreDeProyecto>>(ProyectosTecnicos
             .Where(pt => pt.ProyectoId == proyectoId && pt.MotivoBaja == MotivoBajaProyectoTecnico.CierreDelProyecto)

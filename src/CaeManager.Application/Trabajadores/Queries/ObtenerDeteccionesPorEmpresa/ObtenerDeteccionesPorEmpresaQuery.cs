@@ -17,7 +17,8 @@ public record ObtenerDeteccionesPorEmpresaQuery(Guid EmpresaId) : IRequest<Resul
 /// Solo tiene sentido para <see cref="Trabajadores.TipoDeteccion.Ausente"/>: cuántas
 /// asignaciones activas de <see cref="TrabajadorExistenteId"/> cerraría
 /// <c>ResolverDeteccionAusenteCommand</c> si se confirma la baja — mismo
-/// criterio (<c>FechaBaja == null</c>) que <c>CierreDeAsignaciones.PorTrabajadorEliminadoAsync</c>.
+/// criterio que <c>CierreDeAsignaciones.PorTrabajadorEliminadoAsync</c>: sin baja, o con una que aún no ha llegado. No
+/// cuenta la que se canceló antes de empezar, que guarda la misma fecha de alta y de baja.
 /// Siempre 0 para <see cref="Trabajadores.TipoDeteccion.Nuevo"/>, que no tiene trabajador existente.
 /// </param>
 public record DeteccionTrabajadorDto(
@@ -55,13 +56,13 @@ public class ObtenerDeteccionesPorEmpresaQueryHandler(
             .Select(d => d.TrabajadorExistenteId!.Value)
             .ToList();
 
-        // Mismo criterio que ObtenerActivasPorTrabajadorAsync/CierreDeAsignaciones:
-        // FechaBaja == null. Una sola consulta agrupada para todas las
+        // Mismo criterio que CierreDeAsignaciones: sin baja, o con una que aún no ha llegado. Una sola consulta agrupada para todas las
         // detecciones Ausente de la página, en vez de una por fila.
+        var hoy = DiaDeNegocio.Hoy();
         var asignacionesActivasPorTrabajador = trabajadorIds.Count == 0
             ? new Dictionary<Guid, int>()
             : await asignacionesContext.Asignaciones
-                .Where(a => a.FechaBaja == null && trabajadorIds.Contains(a.TrabajadorId))
+                .Where(a => (a.FechaBaja == null || (a.FechaBaja > hoy && a.FechaBaja != a.FechaAlta)) && trabajadorIds.Contains(a.TrabajadorId))
                 .GroupBy(a => a.TrabajadorId)
                 .Select(g => new { TrabajadorId = g.Key, Cuenta = g.Count() })
                 .ToDictionaryAsync(x => x.TrabajadorId, x => x.Cuenta, cancellationToken);

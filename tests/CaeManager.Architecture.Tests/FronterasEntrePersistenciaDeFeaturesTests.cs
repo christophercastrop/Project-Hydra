@@ -732,6 +732,8 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("Empresas.ObtenerCentrosConActividadDeEmpresaQueryHandler", "IAsignacionesQueryContext"),
         ("Empresas.ObtenerCentrosConActividadDeEmpresaQueryHandler", "ICentrosQueryContext"),
         ("Empresas.ObtenerCentrosConActividadDeEmpresaQueryHandler", "IClientesQueryContext"),
+        // Los Centros en los que la Empresa figura como contratista, para enseñarlos antes de darla de baja.
+        ("Empresas.ObtenerEfectoBajaEmpresasQueryHandler", "ICentrosQueryContext"),
         ("Empresas.ObtenerVigenciaEmpresaQueryHandler", "IAsignacionesQueryContext"),
         ("Empresas.ObtenerVigenciaEmpresaQueryHandler", "ICentrosQueryContext"),
         ("Empresas.ObtenerVigenciaEmpresaQueryHandler", "IConfiguracionQueryContext"),

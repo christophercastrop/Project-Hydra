@@ -284,7 +284,8 @@ public class GenerarDocumentoIndividualCommandHandler(
         if (guardado.EsFallido)
         {
             // GuardarAsync solo devuelve éxito o lanza: un fallo aquí es el rechazo de la Asignación de Cartera bajo el
-            // candado. El PDF guardado arriba puede llevar datos de la Empresa y de sus contactos a los que quien lo pidió
+            // candado, o que el candado no se consiguió a tiempo (Guardado.OtroEnCurso). El PDF guardado arriba
+            // puede llevar datos de la Empresa y de sus contactos a los que quien lo pidió
             // ya no tiene acceso, así que se elimina si ningún Documento lo referencia. Que este intento rechazara no lo
             // prueba: si un commit anterior se confirmó en la base pero devolvió un error transitorio, la estrategia de
             // reintentos repitió la operación y este rechazo llega sobre un Documento ya confirmado. Por eso se pregunta a

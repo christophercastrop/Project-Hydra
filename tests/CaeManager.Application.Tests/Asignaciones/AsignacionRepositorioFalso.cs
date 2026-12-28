@@ -37,9 +37,15 @@ public class AsignacionRepositorioFalso : IAsignacionRepository
         Task.FromResult<IReadOnlyList<Asignacion>>(
             Asignaciones.Where(a => a.CentroId == centroId && a.FechaBaja is null).ToList());
 
-    public Task<IReadOnlyList<Asignacion>> ObtenerActivasPorTrabajadorAsync(Guid trabajadorId, CancellationToken cancellationToken = default) =>
+    public Task<IReadOnlyList<Asignacion>> ObtenerSinBajaCumplidaPorCentroAsync(
+        Guid centroId, DateOnly fecha, CancellationToken cancellationToken = default) =>
         Task.FromResult<IReadOnlyList<Asignacion>>(
-            Asignaciones.Where(a => a.TrabajadorId == trabajadorId && a.FechaBaja is null).ToList());
+            Asignaciones.Where(a => a.CentroId == centroId && (a.FechaBaja is null || a.FechaBaja > fecha)).ToList());
+
+    public Task<IReadOnlyList<Asignacion>> ObtenerSinBajaCumplidaPorTrabajadorAsync(
+        Guid trabajadorId, DateOnly fecha, CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<Asignacion>>(
+            Asignaciones.Where(a => a.TrabajadorId == trabajadorId && (a.FechaBaja is null || a.FechaBaja > fecha)).ToList());
 
     public void Agregar(Asignacion asignacion) => Asignaciones.Add(asignacion);
 }

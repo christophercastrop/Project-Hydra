@@ -22,6 +22,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using CaeManager.Application.Documentos.Queries.DetectarCamposDocumento;
+using CaeManager.Application.DocumentosIa;
 using CaeManager.Web.Features.Documentos.Recursos;
 using Microsoft.Extensions.Localization;
 using PdfSharp.Pdf;
@@ -47,6 +48,7 @@ public class DrawerGestionDocumentoArchivoNoAdjuntadoTests : BunitContext
 
         /// <summary>Lo detectado en el archivo, o la respuesta al alias, no llegan hasta que el test los suelta.</summary>
         public TaskCompletionSource<DeteccionCamposDocumentoDto>? DeteccionPendiente { get; set; }
+        public Error? FalloDeteccion { get; set; }
         public TaskCompletionSource<Result>? AliasPendiente { get; set; }
 
         public async Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
@@ -88,7 +90,9 @@ public class DrawerGestionDocumentoArchivoNoAdjuntadoTests : BunitContext
         {
             Detectados.Add(consulta.Contenido);
             ReservadoAlDetectar.Add(LeerReservado());
-            return Result.Exito(new DeteccionCamposDocumentoDto(null, null, 0));
+            return FalloDeteccion is { } fallo
+                ? Result.Fallo<DeteccionCamposDocumentoDto>(fallo)
+                : Result.Exito(new DeteccionCamposDocumentoDto(null, null, 0));
         }
 
         private Result<Guid> Anotar(CrearDocumentoCommand comando)
@@ -244,6 +248,23 @@ public class DrawerGestionDocumentoArchivoNoAdjuntadoTests : BunitContext
             "Quedó un archivo huérfano en almacenamiento al descartar una subida.",
             $"TenantId={tenantPropietarioId}", "HuellaArchivo=b5371bc2f24c");
         registro.DebeEstarLimpioDeDatosPersonales(archivoUrl, "ruta-privada.pdf");
+    }
+
+    [Theory]
+    [InlineData(LimitesLecturasIa.CodigoTenant, true)]
+    [InlineData(LimitesLecturasIa.CodigoDocumento, true)]
+    [InlineData("DocumentAIProvider.ErrorApi", false)]
+    public async Task Agotadas_las_lecturas_se_dice_por_que_no_hay_sugerencia_y_el_archivo_queda_adjunto(string codigo, bool avisa)
+    {
+        _mediator.FalloDeteccion = Error.Crear(codigo, "Motivo de la lectura.");
+        var cut = await AbrirAltaListaParaGuardarAsync();
+        _almacen.Respuestas.Enqueue("archivo.pdf");
+
+        Subir(cut, CrearPdf());
+
+        cut.WaitForAssertion(() => cut.FindAll(".zona-soltar-archivo-con-archivo").Should().ContainSingle());
+        cut.WaitForAssertion(() => _mediator.Detectados.Should().ContainSingle());
+        cut.WaitForAssertion(() => Toasts.Count(t => t.Tono == TonoToast.Advertencia && t.Mensaje == "Motivo de la lectura.").Should().Be(avisa ? 1 : 0));
     }
 
     [Fact]

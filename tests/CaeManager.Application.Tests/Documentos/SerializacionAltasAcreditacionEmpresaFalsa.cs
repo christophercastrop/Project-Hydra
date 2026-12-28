@@ -41,4 +41,31 @@ public sealed class SerializacionAltasAcreditacionEmpresaFalsa : ISerializacionA
         UltimoResultado = await operacion(cancellationToken);
         return UltimoResultado;
     }
+
+    /// <summary>
+    /// Se ejecuta tras un primer intento con éxito que la base deshizo, y la operación se repite. Solo con recuperación.
+    /// </summary>
+    public Action? AntesDeReintentarTrasDeshacer { get; set; }
+
+    /// <summary>
+    /// Con recuperación, un intento confirmado no se repite: con <see cref="AntesDeReintentarTrasConfirmar"/> se devuelve su
+    /// resultado.
+    /// </summary>
+    public async Task<Result> EjecutarConRecuperacionAsync(
+        Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken = default)
+    {
+        Llamadas++;
+        AlTomarElCandado?.Invoke();
+        UltimoResultado = await operacion(cancellationToken);
+        if (UltimoResultado.EsFallido)
+            return UltimoResultado;
+
+        AntesDeReintentarTrasConfirmar?.Invoke();
+        if (AntesDeReintentarTrasDeshacer is not { } trasDeshacer)
+            return UltimoResultado;
+
+        trasDeshacer();
+        UltimoResultado = await operacion(cancellationToken);
+        return UltimoResultado;
+    }
 }

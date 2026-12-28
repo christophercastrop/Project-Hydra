@@ -1,3 +1,4 @@
+using CaeManager.Application.Centros;
 using CaeManager.Application.Comercial.LineaOutbound;
 using CaeManager.Application.Common;
 using CaeManager.Application.Empresas;
@@ -62,8 +63,6 @@ public sealed class CrearCentroPropioCommandHandler(
         if (!await tenantSoloInbound.EsSoloInboundAsync(tenantId, cancellationToken))
             return Result.Fallo<Guid>(CentroPropioErrores.NoDisponible);
 
-        // Normalizado antes de consultar: «Nave 1» y « Nave 1 » son el mismo Centro.
-        var nombre = request.Nombre.Trim();
         var centroId = Guid.Empty;
         var resultado = await empresaPropia.SerializarAsync(async ct =>
         {
@@ -71,11 +70,11 @@ public sealed class CrearCentroPropioCommandHandler(
             invalidadorAlcance.Invalidar();
             if (await EmpresaPropiaTitular.ResolverAsync(empresasContext, tenantActual, alcanceDatos, ct) is not { } propiaId)
                 return Result.Fallo(CentroPropioErrores.SinEmpresaPropia);
-            if (await repositorio.ExisteConNombreEnClienteAsync(propiaId, nombre, cancellationToken: ct))
+            if (await CentroPropio.NombreOcupadoAsync(repositorio, propiaId, request.Nombre, excluirId: null, ct))
                 return Result.Fallo(CentroPropioErrores.NombreDuplicado);
 
             var centro = new Centro(
-                propiaId, propiaId, nombre, Opcional(request.CodigoCentro), Opcional(request.Direccion), Opcional(request.Contacto));
+                propiaId, propiaId, request.Nombre, Opcional(request.CodigoCentro), Opcional(request.Direccion), Opcional(request.Contacto));
             repositorio.Agregar(centro);
             await unitOfWork.SaveChangesAsync(ct);
             centroId = centro.Id;

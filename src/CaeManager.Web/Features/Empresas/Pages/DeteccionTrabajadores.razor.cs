@@ -440,7 +440,7 @@ public partial class DeteccionTrabajadores : CaeManager.Web.Components.PaginaInt
     };
 
     private const string SufijoMensajeConfirmarBaja =
-        " Deja de aparecer en los listados, y desde esta pantalla no se puede deshacer. La única evidencia es que no figura en el documento leído por IA: si sabes que sigue en plantilla, elige «Mantener activo».";
+        " Si es técnico en algún Proyecto, también causa baja en él. Deja de aparecer en los listados, y desde esta pantalla no se puede deshacer. La única evidencia es que no figura en el documento leído por IA: si sabes que sigue en plantilla, elige «Mantener activo».";
 
     /// <summary>
     /// El diálogo de confirmación dice cuántas asignaciones vigentes se

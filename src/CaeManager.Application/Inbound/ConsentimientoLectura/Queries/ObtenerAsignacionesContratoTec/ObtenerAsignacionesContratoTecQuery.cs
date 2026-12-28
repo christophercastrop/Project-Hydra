@@ -22,8 +22,12 @@ namespace CaeManager.Application.Inbound.ConsentimientoLectura.Queries.ObtenerAs
 public sealed record AsignacionContratoTecDto(
     Guid AsignacionId, Guid TrabajadorId, string Nombre, string Apellidos, string? Puesto, string Documento, bool EsNie, bool Confirmada);
 
-/// <summary>Un Trabajador propio del Tenant TEC que se puede elegir en «Asignar Trabajadores»; <paramref name="YaAsignado"/> si ya tiene una asignación vigente al contrato.</summary>
-public sealed record TrabajadorAsignableTecDto(Guid TrabajadorId, string Nombre, string Apellidos, string? Puesto, bool YaAsignado);
+/// <summary>
+/// Un Trabajador propio del Tenant TEC que se puede elegir en «Asignar Trabajadores»; <paramref name="YaAsignado"/> si ya tiene una
+/// asignación vigente al contrato. <paramref name="Documento"/>, enmascarado como en <see cref="AsignacionContratoTecDto"/>.
+/// </summary>
+public sealed record TrabajadorAsignableTecDto(
+    Guid TrabajadorId, string Nombre, string Apellidos, string? Puesto, bool YaAsignado, string Documento = "");
 
 /// <summary>
 /// El contrato de acceso visto por el Tenant TEC, con sus asignaciones y los Trabajadores que puede asignar.
@@ -164,7 +168,8 @@ public class ObtenerAsignacionesContratoTecQueryHandler(
             .ToList();
 
         var asignables = trabajadores
-            .Select(t => new TrabajadorAsignableTecDto(t.Id, t.Nombre, t.Apellidos, t.Puesto, asignadosIds.Contains(t.Id)))
+            .Select(t => new TrabajadorAsignableTecDto(t.Id, t.Nombre, t.Apellidos, t.Puesto, asignadosIds.Contains(t.Id),
+                DniParcialAptosHoy.Enmascarar(t.Dni)))
             .OrderBy(t => t.YaAsignado ? 1 : 0).ThenBy(t => t.Nombre).ThenBy(t => t.Apellidos)
             .ToList();
 

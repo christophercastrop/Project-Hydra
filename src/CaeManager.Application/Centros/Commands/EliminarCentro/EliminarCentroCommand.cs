@@ -16,10 +16,24 @@ public class EliminarCentroCommandHandler(
     IAsignacionRepository asignaciones,
     IAlcanceDatosService alcanceDatos,
     IUnitOfWork unitOfWork,
-    ICurrentUserService currentUserService)
+    ICurrentUserService currentUserService,
+    ISerializacionAsignaciones serializacionAsignaciones,
+    IInvalidadorAlcance invalidadorAlcance)
     : IRequestHandler<EliminarCentroCommand, Result>
 {
-    public async Task<Result> Handle(EliminarCentroCommand request, CancellationToken cancellationToken)
+    /// <summary>
+    /// Bajo el mismo candado que crear o reabrir una Asignación (<see cref="ISerializacionAsignaciones"/>): las que
+    /// se cierran aquí son todas las que el Centro tiene al confirmar. Con recuperación: el reintento se decide por la transacción
+    /// del intento anterior, no por cómo está ahora el Centro, que otra persona pudo cambiar entre medias.
+    /// </summary>
+    public Task<Result> Handle(EliminarCentroCommand request, CancellationToken cancellationToken) =>
+        serializacionAsignaciones.EjecutarConRecuperacionAsync(ct =>
+        {
+            invalidadorAlcance.Invalidar();
+            return EliminarAsync(request, ct);
+        }, cancellationToken);
+
+    private async Task<Result> EliminarAsync(EliminarCentroCommand request, CancellationToken cancellationToken)
     {
         var centro = await repositorio.ObtenerPorIdAsync(request.Id, cancellationToken);
         // Alcance de gestión, no de lectura — ver IAlcanceDatosService.ObtenerCentroIdsParaGestionAsync.

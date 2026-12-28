@@ -1,3 +1,4 @@
+using System.Data;
 using System.Data.Common;
 using CaeManager.Application.Common;
 using CaeManager.Domain.Common;
@@ -8,6 +9,7 @@ using FluentAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Npgsql;
 using Xunit;
 
 namespace CaeManager.Web.Tests;
@@ -53,13 +55,43 @@ public class SerializacionAltasAcreditacionEmpresaReintentoTests
         transaccion.Intentos.Should().Be(2);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Si_el_candado_no_se_libera_dentro_del_tope_no_se_ejecuta_nada_ni_se_reintenta(bool deEmpresaPropia)
+    {
+        var candado = new CandadoSinServidor { Ocupado = true };
+        using var contexto = CrearContextoSinServidor(candado);
+        var transaccion = new TransaccionQueReintentaUnaVez();
+        var operacion = new OperacionQueFallaLaPrimeraVez();
+
+        var resultado = deEmpresaPropia
+            ? await new CandadoEmpresaPropia(contexto, transaccion, Tenant()).EjecutarAsync(operacion.EjecutarAsync)
+            : await new SerializacionAltasAcreditacionEmpresa(contexto, transaccion, Tenant()).EjecutarAsync(operacion.EjecutarAsync);
+
+        resultado.Error.Should().Be(ErroresGuardadoSimultaneo.OtroGuardadoEnCurso);
+        (operacion.Ejecuciones, transaccion.Intentos).Should().Be((0, 1), "un reintento repetiría la espera entera");
+    }
+
+    [Fact]
+    public async Task El_tope_se_fija_para_tomar_el_candado_y_despues_vuelve_el_que_habia()
+    {
+        var candado = new CandadoSinServidor();
+        using var contexto = CrearContextoSinServidor(candado);
+
+        await new CandadoEmpresaPropia(contexto, new TransaccionQueReintentaUnaVez(), Tenant())
+            .EjecutarAsync(_ => Task.FromResult(Result.Exito()));
+
+        candado.Ordenes.Should().Equal("tope 20s", "candado", $"tope {CandadoSinServidor.TopeQueHabia}");
+    }
+
     private static TenantActualAmbiental Tenant() => new() { TenantId = Guid.NewGuid() };
 
-    private static CaeManagerDbContext CrearContextoSinServidor()
+    private static CaeManagerDbContext CrearContextoSinServidor(CandadoSinServidor? candado = null)
     {
         var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>()
             .UseNpgsql("Host=localhost;Database=sin-servidor;Username=x;Password=x")
-            .AddInterceptors(new ConexionSinServidor(), new CandadoSinServidor())
+            .AddInterceptors(new ConexionSinServidor(), candado ?? new CandadoSinServidor())
             .Options;
         return new CaeManagerDbContext(opciones, new EphemeralDataProtectionProvider(), Tenant());
     }
@@ -101,10 +133,32 @@ public class SerializacionAltasAcreditacionEmpresaReintentoTests
             ValueTask.FromResult(InterceptionResult.Suppress());
     }
 
+    /// <summary>Responde al tope de espera y al candado, y apunta en qué orden se piden.</summary>
     private sealed class CandadoSinServidor : DbCommandInterceptor
     {
+        internal const string TopeQueHabia = "7s";
+
+        /// <summary>Si otra operación retiene el candado más que el tope: lo que responde PostgreSQL entonces.</summary>
+        public bool Ocupado { get; init; }
+
+        public List<string> Ordenes { get; } = [];
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            var fila = new DataTable { Columns = { { "Value", typeof(string) } } };
+            fila.Rows.Add(TopeQueHabia);
+            return ValueTask.FromResult(InterceptionResult<DbDataReader>.SuppressWithResult(fila.CreateDataReader()));
+        }
+
         public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
-            DbCommand command, CommandEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default) =>
-            ValueTask.FromResult(InterceptionResult<int>.SuppressWithResult(0));
+            DbCommand command, CommandEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            var esElCandado = command.CommandText.Contains("pg_advisory_xact_lock", StringComparison.Ordinal);
+            Ordenes.Add(esElCandado ? "candado" : $"tope {command.Parameters[0].Value}");
+            return esElCandado && Ocupado
+                ? throw new PostgresException("canceling statement due to lock timeout", "ERROR", "ERROR", PostgresErrorCodes.LockNotAvailable)
+                : ValueTask.FromResult(InterceptionResult<int>.SuppressWithResult(0));
+        }
     }
 }

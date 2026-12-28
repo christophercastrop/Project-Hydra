@@ -36,20 +36,22 @@ public class CandadoEmpresaPropia(CaeManagerDbContext dbContext, ITransaccionDeC
         }, cancellationToken);
     }
 
+    public Task<Result> EjecutarConRecuperacionAsync(
+        Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken = default) =>
+        transaccion.EjecutarConRecuperacionAsync(ct => BloquearYEjecutarAsync(operacion, ct), cancellationToken);
+
     private async Task<Result> BloquearYEjecutarAsync(Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken)
     {
         // El Tenant de la sesión, el mismo que fija la RLS de la conexión y el que cuenta el límite.
         var tenantId = tenantActual.TenantId
                        ?? throw new InvalidOperationException("El límite de Empresa propia exige un Tenant en curso.");
 
-        await TomarAsync(dbContext, tenantId, cancellationToken);
-        return await operacion(cancellationToken);
+        return await TomarAsync(dbContext, tenantId, cancellationToken)
+            ? await operacion(cancellationToken)
+            : Result.Fallo(ErroresGuardadoSimultaneo.OtroGuardadoEnCurso);
     }
 
-    internal static async Task TomarAsync(CaeManagerDbContext dbContext, Guid tenantId, CancellationToken cancellationToken)
-    {
-        var clave = Espacio + tenantId;
-        await dbContext.Database.ExecuteSqlAsync(
-            $"SELECT pg_advisory_xact_lock(hashtextextended({clave}, 0))", cancellationToken);
-    }
+    /// <returns><c>false</c> si otra operación lo retuvo más que el tope: la transacción queda anulada y hay que deshacerla.</returns>
+    internal static Task<bool> TomarAsync(CaeManagerDbContext dbContext, Guid tenantId, CancellationToken cancellationToken) =>
+        CandadoDeTenantConTope.TomarAsync(dbContext, Espacio + tenantId, cancellationToken);
 }

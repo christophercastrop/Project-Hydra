@@ -3,6 +3,7 @@ using CaeManager.Application.Tests.Plantillas;
 using CaeManager.Application.Tests.Reportes;
 using CaeManager.Application.Trabajadores.Queries.ObtenerDeteccionesPorEmpresa;
 using CaeManager.Domain.Asignaciones;
+using CaeManager.Domain.Common;
 using CaeManager.Domain.Trabajadores;
 using FluentAssertions;
 using Xunit;
@@ -30,10 +31,10 @@ public class ObtenerDeteccionesPorEmpresaQueryTests
 
     /// <summary>
     /// DATO NUEVO del mockup Gen 2 («Qué se pierde al dar de baja»): la
-    /// detección Ausente trae cuántas asignaciones ACTIVAS (FechaBaja == null,
+    /// detección Ausente trae cuántas asignaciones ACTIVAS (sin baja o con una futura,
     /// mismo criterio que CierreDeAsignaciones.PorTrabajadorEliminadoAsync) tiene
     /// el trabajador. Una detección Nuevo, que no tiene TrabajadorExistenteId,
-    /// siempre trae 0. Una asignación ya cerrada no cuenta.
+    /// siempre trae 0. Una asignación ya cerrada, o cancelada antes de empezar, no cuenta.
     /// </summary>
     [Fact]
     public async Task Trae_las_asignaciones_activas_del_trabajador_de_cada_deteccion_ausente()
@@ -53,6 +54,10 @@ public class ObtenerDeteccionesPorEmpresaQueryTests
         var asignaciones = new AsignacionesQueryContextFalso();
         asignaciones.ListaAsignaciones.Add(new Asignacion(trabajadorConDosActivas.Id, Guid.NewGuid(), new DateOnly(2026, 1, 1)));
         asignaciones.ListaAsignaciones.Add(new Asignacion(trabajadorConDosActivas.Id, Guid.NewGuid(), new DateOnly(2026, 2, 1)));
+        asignaciones.ListaAsignaciones[^1].DarDeBaja(DiaDeNegocio.Hoy().AddDays(30));
+        var cancelada = new Asignacion(trabajadorConDosActivas.Id, Guid.NewGuid(), DiaDeNegocio.Hoy().AddDays(20));
+        cancelada.CerrarPorAmbitoEliminado(DiaDeNegocio.Hoy());
+        asignaciones.ListaAsignaciones.Add(cancelada);
         var cerrada = new Asignacion(trabajadorConDosActivas.Id, Guid.NewGuid(), new DateOnly(2025, 1, 1));
         cerrada.DarDeBaja(new DateOnly(2025, 6, 1));
         asignaciones.ListaAsignaciones.Add(cerrada);
@@ -64,7 +69,7 @@ public class ObtenerDeteccionesPorEmpresaQueryTests
 
         resultado.EsExitoso.Should().BeTrue();
         resultado.Valor.Should().ContainSingle(d => d.TrabajadorExistenteId == trabajadorConDosActivas.Id)
-            .Which.AsignacionesActivas.Should().Be(2, "una asignación ya cerrada no cuenta");
+            .Which.AsignacionesActivas.Should().Be(2, "no cuentan ni la cerrada ni la cancelada antes de empezar; la que tiene baja futura, sí");
         resultado.Valor.Should().ContainSingle(d => d.TrabajadorExistenteId == trabajadorSinActivas.Id)
             .Which.AsignacionesActivas.Should().Be(0);
         resultado.Valor.Should().ContainSingle(d => d.Tipo == TipoDeteccion.Nuevo)
