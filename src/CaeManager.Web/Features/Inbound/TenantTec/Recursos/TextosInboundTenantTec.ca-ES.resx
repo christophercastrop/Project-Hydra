@@ -42,6 +42,9 @@
   <data name="AvEntran" xml:space="preserve">
     <value>Entren</value>
   </data>
+  <data name="AvConfirmacionIncierta" xml:space="preserve">
+    <value>No sabem si la teva resposta s&apos;ha registrat. Comprova-ho a «Els meus contractes d&apos;accés» abans de repetir-la.</value>
+  </data>
   <data name="AvError" xml:space="preserve">
     <value>No s&apos;ha pogut registrar la teva resposta. Torna-ho a provar.</value>
   </data>
@@ -1056,6 +1059,9 @@
   </data>
   <data name="McAceptarContrato" xml:space="preserve">
     <value>Acceptar el contracte</value>
+  </data>
+  <data name="McConfirmacionIncierta" xml:space="preserve">
+    <value>No sabem si la confirmació s'ha desat. Torna a carregar la pàgina per comprovar-ho.</value>
   </data>
   <data name="McAceptacionIncierta" xml:space="preserve">
     <value>No sabem si s'ha acceptat. Torna a carregar la pàgina per comprovar-ho.</value>

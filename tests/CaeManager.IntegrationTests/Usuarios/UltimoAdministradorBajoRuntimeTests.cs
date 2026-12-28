@@ -175,6 +175,55 @@ public class UltimoAdministradorBajoRuntimeTests
         (await LeerRolesAsync(arnes.CadenaPropietario, administradorId)).Should().Equal(Roles.GestorCae);
     }
 
+    [Fact]
+    public async Task Dar_el_rol_de_Administrador_no_se_repite_sobre_una_degradacion_posterior_si_se_pierde_la_respuesta()
+    {
+        var cuentaId = Guid.NewGuid();
+        var armada = false;
+        ArnesDeArranqueRuntime? arnes = null;
+        var perdida = new PerdidaDeRespuestaDelCommit(
+            async () => (await EditarAsync(arnes!, cuentaId, "Cuenta", Roles.GestorCae)).EsExitoso.Should().BeTrue(),
+            cuando: _ => armada);
+        await using var propio = arnes = await CrearArnesAsync(Guid.NewGuid(), perdida);
+        await CrearCuentaAsync(arnes, Guid.NewGuid(), "otro@caemanager.local", Contrasena, Roles.Administrador);
+        await CrearCuentaAsync(arnes, cuentaId, "cuenta@caemanager.local", Contrasena, Roles.GestorCae);
+        armada = true;
+
+        var resultado = await EditarAsync(arnes, cuentaId, "Cuenta", Roles.Administrador);
+
+        resultado.EsExitoso.Should().BeTrue(resultado.EsFallido ? resultado.Error.Mensaje : "");
+        perdida.IntercaladaTerminada.Should().BeTrue();
+        (await LeerRolesAsync(arnes.CadenaPropietario, cuentaId)).Should().Equal([Roles.GestorCae], "la degradación posterior se conserva");
+    }
+
+    /// <summary>
+    /// Un guardado sin transacción explícita lo repite EF, y la fila de auditoría, con su mismo Id, choca y lo deshace.
+    /// </summary>
+    [Fact]
+    public async Task Un_guardado_sin_transaccion_propia_no_se_repite_sobre_un_borrado_posterior()
+    {
+        var armada = false;
+        ArnesDeArranqueRuntime? arnes = null;
+        var perdida = new PerdidaDeRespuestaDelCommit(async () =>
+        {
+            await using var c = new NpgsqlConnection(arnes!.CadenaPropietario);
+            await c.OpenAsync();
+            await using var borrar = new NpgsqlCommand("DELETE FROM \"ConexionesIntegracion\"", c);
+            (await borrar.ExecuteNonQueryAsync()).Should().Be(1);
+        }, cuando: _ => armada);
+        await using var propio = arnes = await CrearArnesAsync(Guid.NewGuid(), perdida);
+        armada = true;
+        var guardar = () => CrearBuzonAsync(arnes);
+        var error = (await guardar.Should().ThrowAsync<DbUpdateException>()).Which;
+        perdida.IntercaladaTerminada.Should().BeTrue();
+        ((PostgresException)error.InnerException!).SqlState.Should().Be("23505");
+        ((PostgresException)error.InnerException!).ConstraintName.Should().StartWith("RegistrosAuditoria_p");
+        await using var l = new NpgsqlConnection(arnes.CadenaPropietario);
+        await l.OpenAsync();
+        await using var contar = new NpgsqlCommand("SELECT count(*) FROM \"ConexionesIntegracion\"", l);
+        (await contar.ExecuteScalarAsync()).Should().Be(0L);
+    }
+
     /// <summary>
     /// El runtime no tiene EXECUTE sobre <c>app_bloquear_administradores_de_tenant</c> y repite su
     /// clave en C#: si se separaran, las retiradas dejarían de serializarse con las altas sin que
@@ -404,12 +453,15 @@ public class UltimoAdministradorBajoRuntimeTests
             .Handle(new FijarResponsableBuzonCommand(buzonId, usuarioId), default);
     }
 
-    private static Task<ArnesDeArranqueRuntime> CrearArnesAsync(Guid actorId) =>
+    private static Task<ArnesDeArranqueRuntime> CrearArnesAsync(Guid actorId, PerdidaDeRespuestaDelCommit? perdida = null) =>
         ArnesDeArranqueRuntime.CrearAsync(
             datosDePruebaActivos: false,
             tenantActualPersonalizado: new TenantFijo(TenantA),
             actorAuditoriaPersonalizado: new ActorFijo(ActorAuditoria.Normal(actorId)),
-            currentUserServicePersonalizado: new UsuarioFijo(actorId, Roles.Administrador, TenantA));
+            currentUserServicePersonalizado: new UsuarioFijo(actorId, Roles.Administrador, TenantA),
+            serviciosAdicionales: perdida is null
+                ? null
+                : servicios => servicios.ConfigureDbContext<CaeManagerDbContext>(o => o.AddInterceptors(perdida)));
 
     private static GestionCuentasUsuarioIdentity Puerto(IServiceProvider sp)
     {
@@ -453,7 +505,7 @@ public class UltimoAdministradorBajoRuntimeTests
         var sp = ambito.ServiceProvider;
         return await new EditarUsuarioCommandHandler(
                 Puerto(sp), sp.GetRequiredService<ICurrentUserService>(), sp.GetRequiredService<ITenantActual>(),
-                new TransaccionDeComando(sp.GetRequiredService<CaeManagerDbContext>()), null!, Administradores(sp),
+                new TransaccionDeComando(sp.GetRequiredService<CaeManagerDbContext>()), new SinAsignacionAutomatica(), Administradores(sp),
                 new BloqueoCarteraUsuario(sp.GetRequiredService<CaeManagerDbContext>()))
             .Handle(new EditarUsuarioCommand(usuarioId, nombre, rol, null, null, false), default);
     }
@@ -603,5 +655,11 @@ public class UltimoAdministradorBajoRuntimeTests
         public Task<string?> ObtenerRolOrigenAsync() => Task.FromResult<string?>(rol);
         public Task<Guid?> ObtenerTenantOrigenIdAsync() => Task.FromResult<Guid?>(tenantOrigenId);
         public Task<bool> TieneDobleFactorActivoAsync() => Task.FromResult(true);
+    }
+
+    private sealed class SinAsignacionAutomatica : CaeManager.Application.Operaciones.IAsignacionAutomaticaDePrincipal
+    {
+        public Task<bool> AlAbrirOperacionAsync(CaeManager.Domain.Operaciones.AsignacionOperacion operacion, CancellationToken cancellationToken = default) => Task.FromResult(true);
+        public Task<bool> AlPrimerElegibleAsync(Guid usuarioId, Guid operadorTenantId, CancellationToken cancellationToken = default) => Task.FromResult(true);
     }
 }

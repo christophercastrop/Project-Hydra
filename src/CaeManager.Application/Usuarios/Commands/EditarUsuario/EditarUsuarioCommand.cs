@@ -172,7 +172,7 @@ public class EditarUsuarioCommandHandler(
         // rechazo no deja guardados los datos calculados para el rol que no se concedió (el
         // permiso sensible revocado a quien sigue siendo Administrador).
         ResultadoCambioRol cambio = null!;
-        var escrita = await transaccion.EjecutarAsync(async ct =>
+        var escrita = await transaccion.EjecutarConcesionAsync(async ct =>
         {
             if (concedeRol && request.Rol != AutoridadSobreCuentas.Administrador)
             {

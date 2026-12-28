@@ -158,10 +158,11 @@ public class TransaccionDeComando(
 
     // Tras perderse el WAL de asignación, otra transacción puede confirmar incluso el mismo xid8.
     // Solo sirve una auditoría insertada en este intento. El contexto puede rastrear filas antiguas
-    // y se vacía tras el fallo del COMMIT. Conservamos solo el Id y la tabla, con los filtros y la RLS al leer.
+    // y se vacía tras el fallo del COMMIT. Conservamos solo el Id, el Tenant y la tabla, con los filtros y la RLS al leer.
     private sealed class TestigoAuditoria
     {
         private Guid? _id;
+        private Guid _tenantId;
         private bool _dePlataforma;
 
         public void Registrar(object? origen, EntityStateChangedEventArgs cambio)
@@ -169,7 +170,10 @@ public class TransaccionDeComando(
             if (_id is not null || cambio.OldState != EntityState.Added || cambio.NewState != EntityState.Unchanged)
                 return;
             if (cambio.Entry.Entity is RegistroAuditoria registro)
+            {
                 _id = registro.Id;
+                _tenantId = registro.TenantId;
+            }
             else if (cambio.Entry.Entity is RegistroAuditoriaPlataforma plataforma)
             {
                 _id = plataforma.Id;
@@ -177,13 +181,19 @@ public class TransaccionDeComando(
             }
         }
 
-        public Task<bool> ExisteAsync(CaeManagerDbContext contexto, CancellationToken ct)
+        public async Task<bool> ExisteAsync(CaeManagerDbContext contexto, CancellationToken ct)
         {
             if (_id is not { } id)
-                return Task.FromResult(false);
-            return _dePlataforma
-                ? contexto.RegistrosAuditoriaPlataforma.AnyAsync(r => r.Id == id, ct)
-                : contexto.RegistrosAuditoria.AnyAsync(r => r.Id == id, ct);
+                return false;
+            if (_dePlataforma)
+                return await contexto.RegistrosAuditoriaPlataforma.AnyAsync(r => r.Id == id, ct);
+            if (_tenantId == contexto.TenantPropietarioId)
+                return await contexto.RegistrosAuditoria.AnyAsync(r => r.Id == id, ct);
+
+            // Una Asignación de Cartera se escribe, y se audita, con el Tenant propietario como Tenant activo. Aquí ya se ha
+            // salido de ese ámbito: sin volver a él, el filtro y la RLS esconden la fila que este mismo intento guardó.
+            using (AmbitoTenantExplicito.Establecer(_tenantId))
+                return await contexto.RegistrosAuditoria.AnyAsync(r => r.Id == id, ct);
         }
     }
 

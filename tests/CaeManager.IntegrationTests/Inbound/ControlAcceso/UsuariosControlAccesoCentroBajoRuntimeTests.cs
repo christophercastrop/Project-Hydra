@@ -9,6 +9,7 @@ using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Inbound.ControlAcceso;
 using CaeManager.Domain.Operaciones;
 using CaeManager.Domain.Tenants;
+using CaeManager.Infrastructure.Auditing;
 using CaeManager.Infrastructure.Autorizacion;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Infrastructure.Inbound.Persistence;
@@ -212,6 +213,52 @@ public class UsuariosControlAccesoCentroBajoRuntimeTests : IAsyncLifetime
 
         resultados[0].EsExitoso.Should().BeTrue();
         resultados[1].Error.Should().Be(ControlAccesoErrores.CambioConcurrente);
+        (await CentrosDeAsync(_x.Id, _usuarioX, _portero)).Should().Equal(_centroX1);
+    }
+
+    [Fact]
+    public async Task El_guardado_recupera_su_confirmacion_sin_repetirse()
+    {
+        await SembrarCuentaDeControlDeAccesoAsync();
+        var tenant = new TenantActualAmbiental { TenantId = _x.Id };
+        var actor = new CurrentUserServiceFalso(_usuarioX, Roles.Administrador, _x.Id, papel: PapelActivo.TenantDeOrigen);
+        var perdida = new PerdidaDeRespuestaDelCommit(async () =>
+        {
+            await using var otra = Contexto(tenant, actor);
+            var retirada = await EjecutarGuardadoAsync(otra, actor, tenant, new(_portero, [], [_centroX1]), otra, default);
+            retirada.EsExitoso.Should().BeTrue(retirada.Error.Mensaje);
+        });
+        await using var contexto = Contexto(tenant, actor, perdida);
+
+        var resultado = await EjecutarGuardadoAsync(contexto, actor, tenant, new(_portero, [_centroX1], []), contexto, default);
+
+        resultado.EsExitoso.Should().BeTrue(resultado.Error.Mensaje);
+        perdida.IntercaladaTerminada.Should().BeTrue();
+        perdida.IntentosDeConfirmacion.Should().Be(1);
+        (await CentrosDeAsync(_x.Id, _usuarioX, _portero)).Should().BeEmpty("la retirada posterior se conserva");
+    }
+
+    [Fact]
+    public async Task Guardar_la_misma_seleccion_sin_respuesta_de_confirmacion_termina_como_sin_cambios()
+    {
+        await SembrarCuentaDeControlDeAccesoAsync();
+        var tenant = new TenantActualAmbiental { TenantId = _x.Id };
+        var actor = new CurrentUserServiceFalso(_usuarioX, Roles.Administrador, _x.Id, papel: PapelActivo.TenantDeOrigen);
+        await using (var preparacion = Contexto(tenant, actor))
+        {
+            var alta = await EjecutarGuardadoAsync(preparacion, actor, tenant, new(_portero, [_centroX1], []), preparacion, default);
+            alta.EsExitoso.Should().BeTrue(alta.Error.Mensaje);
+        }
+
+        var perdida = new PerdidaDeRespuestaDelCommit();
+        await using var contexto = Contexto(tenant, actor, perdida);
+
+        var resultado = await EjecutarGuardadoAsync(
+            contexto, actor, tenant, new(_portero, [_centroX1], [_centroX1]), contexto, default);
+
+        resultado.EsExitoso.Should().BeTrue(resultado.Error.Mensaje);
+        perdida.Provocada.Should().BeTrue();
+        perdida.IntentosDeConfirmacion.Should().Be(1);
         (await CentrosDeAsync(_x.Id, _usuarioX, _portero)).Should().Equal(_centroX1);
     }
 
@@ -442,11 +489,19 @@ public class UsuariosControlAccesoCentroBajoRuntimeTests : IAsyncLifetime
         Contexto(new TenantActualAmbiental { TenantId = tenantId },
             usuario is { } id ? new CurrentUserServiceFalso(id, Roles.GestorCae, tenantOrigenId: tenantId) : null);
 
-    private CaeManagerDbContext Contexto(ITenantActual tenant, ICurrentUserService? actual)
+    // Con «perdida»: estrategia de reintentos y auditoría, como en la aplicación (la recuperación la usa de testigo).
+    private CaeManagerDbContext Contexto(ITenantActual tenant, ICurrentUserService? actual, PerdidaDeRespuestaDelCommit? perdida = null)
     {
         var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>().UseNpgsql(
             actual is null ? _cadena : BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena),
-            n => n.MigrationsAssembly("CaeManager.Migrations.PostgreSQL"));
+            n =>
+            {
+                n.MigrationsAssembly("CaeManager.Migrations.PostgreSQL");
+                if (perdida is not null) n.EnableRetryOnFailure(1);
+            });
+        if (perdida is not null)
+            opciones.AddInterceptors(perdida,
+                new AuditoriaInterceptor(new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(_usuarioX))));
         opciones.AddInterceptors(new TenantSelladoInterceptor(tenant));
         if (actual is not null)
             opciones.AddInterceptors(

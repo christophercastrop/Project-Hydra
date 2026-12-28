@@ -554,6 +554,8 @@ public class LlamadasAAmbitoTenantExplicitoCongeladasTests
             new(Categoria.ServicioDePlataformaConGuardaPropia, "tenantId ya comprobado contra la allowlist de nombres de demo del propio servicio"),
         ["src/CaeManager.Infrastructure/Exportacion/ExportacionCompletaTenant.cs"] =
             new(Categoria.ServicioDePlataformaConGuardaPropia, "tenantId del argumento de CLI --exportar-tenant, solo tras exigir contra PostgreSQL que la identidad está sometida a RLS; bajo ese ámbito exige un Actor de Plataforma TALVEG con concesión AdminPlataforma vigente sobre ese Tenant y audita antes de leer, y cada fila se compara otra vez con ese Tenant"),
+        ["src/CaeManager.Infrastructure/Persistence/TransaccionDeComando.cs"] =
+            new(Categoria.ServicioDePlataformaConGuardaPropia, "1 llamada — el TenantId del RegistroAuditoria que este mismo intento acaba de insertar, ya bajo RLS y con el ámbito que abrió la operación, para comprobar por su Id si esa fila existe tras perder la respuesta del COMMIT; solo lectura, un booleano, y nunca un Tenant de la petición"),
         ["src/CaeManager.Web/Services/TrazaSoporteService.cs"] =
             new(Categoria.ServicioDePlataformaConGuardaPropia, "tenantId del tenant visitado de una sesión de soporte ya abierta y resuelta por ResolverSesionAsync"),
 
@@ -719,6 +721,7 @@ public class LlamadasAAmbitoTenantExplicitoCongeladasTests
             ["src/CaeManager.Infrastructure/Identity/AlmacenUsuarios.cs"] = 2,
             ["src/CaeManager.Infrastructure/Identity/TenantClaimsPrincipalFactory.cs"] = 1,
             ["src/CaeManager.Infrastructure/Persistence/GeneracionPoliticaExtension.cs"] = 1,
+            ["src/CaeManager.Infrastructure/Persistence/TransaccionDeComando.cs"] = 1,
             ["src/CaeManager.Infrastructure/Seguridad/VigilanciaInicioSesionService.cs"] = 3,
             ["src/CaeManager.Infrastructure/Identity/RegistroSesionesUsuario.cs"] = 2,
             ["src/CaeManager.Infrastructure/Identity/SelloSeguridadCuenta.cs"] = 1,

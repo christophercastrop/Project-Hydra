@@ -223,6 +223,29 @@ public partial class ConsentimientoLecturaCommandsBajoRuntimeTests : IAsyncLifet
     }
 
     [Fact]
+    public async Task El_consentimiento_recupera_su_confirmacion_sin_repetirse()
+    {
+        var revocar = new RevocarConsentimientoLecturaCommand(await ConsentimientoVigenteAsync());
+        (await EjecutarAsync(_tec.Id, _usuarioTec, (c, u, t) => RevocarGlobal(c, u, t).Handle(revocar, default)))
+            .EsExitoso.Should().BeTrue();
+        var perdida = new PerdidaDeRespuestaDelCommit(async () =>
+        {
+            var retirar = new RevocarConsentimientoLecturaCommand(await ConsentimientoVigenteAsync());
+            (await EjecutarAsync(_tec.Id, _usuarioTec, (c, u, t) => RevocarGlobal(c, u, t).Handle(retirar, default)))
+                .EsExitoso.Should().BeTrue();
+        });
+        await using var contexto = Contexto(_tec.Id, _usuarioTec, perdida: perdida);
+
+        var resultado = await Dar(contexto, Usuario(_tec.Id, _usuarioTec), _tec.Id).Handle(Solicitud(), default);
+
+        resultado.EsExitoso.Should().BeTrue(resultado.Error.Mensaje);
+        perdida.IntercaladaTerminada.Should().BeTrue();
+        perdida.IntentosDeConfirmacion.Should().Be(1);
+        (await ConsentimientosAsync(_tec.Id)).Should().HaveCount(2).And.OnlyContain(c => c.Revocado);
+        await NoLeeAsync("la revocación posterior se conserva");
+    }
+
+    [Fact]
     public async Task Con_solo_una_Empresa_contraparte_no_hay_autorizante_ni_se_puede_conceder()
     {
         // Mutante: usar la única Empresa del Tenant TEC cuando no hay ninguna propia.
@@ -598,13 +621,19 @@ public partial class ConsentimientoLecturaCommandsBajoRuntimeTests : IAsyncLifet
     // Sin usuario: identidad propietaria (siembra). Con usuario: cae_app_runtime con contexto firmado. Con
     // propietarioFirmado: identidad propietaria con el contexto firmado del usuario, para llamar a funciones de lectura
     // Inbound sobre las que el runtime aún no tiene EXECUTE (como LecturaInboundBajoRuntimeTests).
-    private CaeManagerDbContext Contexto(Guid tenantId, Guid? usuario = null, Guid? tenantDeLaSesion = null, bool propietarioFirmado = false)
+    private CaeManagerDbContext Contexto(Guid tenantId, Guid? usuario = null, Guid? tenantDeLaSesion = null, bool propietarioFirmado = false,
+        PerdidaDeRespuestaDelCommit? perdida = null)
     {
         ICurrentUserService? usuarioActual = usuario is { } id ? Usuario(tenantDeLaSesion ?? tenantId, id) : null;
         var tenant = new TenantActualAmbiental { TenantId = tenantId };
         var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>().UseNpgsql(
             usuarioActual is null || propietarioFirmado ? _cadena : BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena),
-            n => n.MigrationsAssembly("CaeManager.Migrations.PostgreSQL"));
+            n =>
+            {
+                n.MigrationsAssembly("CaeManager.Migrations.PostgreSQL");
+                if (perdida is not null) n.EnableRetryOnFailure(1);
+            });
+        if (perdida is not null) opciones.AddInterceptors(perdida);
         // Antes del sellado, como en la aplicación: las filas de auditoría también llevan el Tenant.
         if (usuario is { } actor)
             opciones.AddInterceptors(new AuditoriaInterceptor(new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(actor))));

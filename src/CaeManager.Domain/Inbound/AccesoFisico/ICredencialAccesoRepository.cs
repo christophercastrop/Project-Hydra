@@ -12,6 +12,8 @@ public interface ICredencialAccesoRepository
     /// espera, ya bloqueados (A-3). Con <paramref name="incluirTodosLosDelTenantTec"/> bloquea además todos los contratos del
     /// Tenant TEC en el Tenant TCE: solo lo pide revocar por fin de la relación, que afirma que no queda ninguno y tiene que
     /// esperar a la renovación de uno que hoy no está vigente. Emitir y regenerar no lo necesitan.
+    /// Si se pierde la respuesta de la confirmación, la operación no se repite a ciegas: se devuelve su resultado cuando consta
+    /// confirmada y, si no puede saberse, se lanza la excepción de confirmación incierta.
     /// </summary>
     Task<Result<T>> ConVigenciaBloqueadaAsync<T>(
         Guid contratoId, Guid tenantOrigenId, Guid trabajadorId, bool incluirTodosLosDelTenantTec,

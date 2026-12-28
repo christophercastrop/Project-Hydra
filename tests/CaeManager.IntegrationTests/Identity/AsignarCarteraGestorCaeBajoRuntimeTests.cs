@@ -295,6 +295,23 @@ public class AsignarCarteraGestorCaeBajoRuntimeTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Asignar_no_se_repite_sobre_una_retirada_posterior_si_se_pierde_la_respuesta()
+    {
+        var perdida = new PerdidaDeRespuestaDelCommit(async () =>
+            (await Ejecutar(_administrador, Roles.Administrador, _operador.Id,
+                new AsignarCarteraGestorCaeCommand(_gestor, null, [_beneficiarioA.Id]))).EsExitoso.Should().BeTrue());
+
+        var resultado = await Ejecutar(_administrador, Roles.Administrador, _operador.Id,
+            new AsignarCarteraGestorCaeCommand(_gestor, [_beneficiarioA.Id], null), interceptor: perdida);
+
+        resultado.EsExitoso.Should().BeTrue(resultado.EsFallido ? resultado.Error.Codigo : null);
+        perdida.IntercaladaTerminada.Should().BeTrue();
+        await using var propietario = ContextoPropietario(_operador.Id);
+        (await propietario.AsignacionesCartera.AsNoTracking().SingleAsync(c => c.UsuarioId == _gestor))
+            .Estado.Should().NotBe(EstadoAsignacion.Vigente, "la retirada posterior se conserva");
+    }
+
+    [Fact]
     public async Task Retirar_conserva_la_fila_heredada_si_le_queda_otra_cartera_vigente_de_otro_rol_en_ese_Tenant()
     {
         await SembrarCarteraPorSolicitudAceptadaAsync(_gestor, _beneficiarioA);
@@ -459,7 +476,7 @@ public class AsignarCarteraGestorCaeBajoRuntimeTests : IAsyncLifetime
     /// <summary>Handler de producción sobre un contexto de runtime, en una sesión del Operador CAE.</summary>
     private Task<CaeManager.Domain.Common.Result> Ejecutar(
         Guid usuarioId, string rolDeSesion, Guid origen, AsignarCarteraGestorCaeCommand comando,
-        ActorAuditoria? actor = null, Func<Guid, Task>? antesDeIncorporar = null) =>
+        ActorAuditoria? actor = null, Func<Guid, Task>? antesDeIncorporar = null, PerdidaDeRespuestaDelCommit? interceptor = null) =>
         EnArnes(usuarioId, rolDeSesion, origen, actor, (usuario, contexto, directorio) =>
         {
             var catalogo = new CatalogoIncorporacionCartera(contexto, usuario);
@@ -468,7 +485,7 @@ public class AsignarCarteraGestorCaeBajoRuntimeTests : IAsyncLifetime
                 antesDeIncorporar is null ? catalogo : new CatalogoConGancho(catalogo, antesDeIncorporar),
                 new TransaccionDeComando(contexto), new BloqueoCarteraUsuario(contexto), CaeManager.IntegrationTests.OutboundTenantTecAbierto.Instancia);
             return handler.Handle(comando, CancellationToken.None);
-        });
+        }, interceptor);
 
     private Task<IReadOnlyList<CaeManager.Application.Usuarios.MiembroDeEquipo>> Equipo(Guid usuarioId, string rolDeSesion, Guid origen) =>
         EnArnes(usuarioId, rolDeSesion, origen, null, (usuario, contexto, directorio) =>
@@ -477,7 +494,8 @@ public class AsignarCarteraGestorCaeBajoRuntimeTests : IAsyncLifetime
 
     private async Task<T> EnArnes<T>(
         Guid usuarioId, string rolDeSesion, Guid origen, ActorAuditoria? actor,
-        Func<UsuarioDeSesion, CaeManagerDbContext, DirectorioUsuariosTenant, Task<T>> ejecutar)
+        Func<UsuarioDeSesion, CaeManagerDbContext, DirectorioUsuariosTenant, Task<T>> ejecutar,
+        PerdidaDeRespuestaDelCommit? interceptor = null)
     {
         var usuario = new UsuarioDeSesion(usuarioId, rolDeSesion, origen);
         var tenantActual = new TenantSegunAmbito(origen);
@@ -493,6 +511,7 @@ public class AsignarCarteraGestorCaeBajoRuntimeTests : IAsyncLifetime
                 new TenantSelladoInterceptor(tenantActual),
                 new TenantRlsConnectionInterceptor(tenantActual, new SinTenantSeleccionado(), usuario, BaseDatosPostgresDePruebas.FirmanteContextoRls),
                 new ConcurrenciaOptimistaInterceptor())
+            .AddInterceptors(interceptor is null ? [] : [interceptor])
             .Options;
 
         await using var contexto = new CaeManagerDbContext(options, new EphemeralDataProtectionProvider(), tenantActual);

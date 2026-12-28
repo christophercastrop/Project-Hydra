@@ -168,6 +168,9 @@
   <data name="SinAccesoDetalle" xml:space="preserve">
     <value>Les sol·licituds d'incorporació a cartera són dels Gestors CAE i els Coordinadors CAE de la teva organització.</value>
   </data>
+  <data name="ErrorConfirmacionIncierta" xml:space="preserve">
+    <value>No sabem si el canvi s'ha desat. Comprova a la llista com ha quedat abans de repetir-lo.</value>
+  </data>
   <data name="ErrorGenerico" xml:space="preserve">
     <value>No s'ha pogut completar l'acció. Torna-ho a provar.</value>
   </data>

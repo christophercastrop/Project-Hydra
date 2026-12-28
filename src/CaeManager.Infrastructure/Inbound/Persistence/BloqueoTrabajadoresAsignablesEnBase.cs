@@ -17,9 +17,9 @@ namespace CaeManager.Infrastructure.Inbound.Persistence;
 /// </para>
 /// <para>
 /// Lee con el DbContext del Tenant activo: la RLS acota las filas bloqueadas a ese Tenant (un Id de otro Tenant no bloquea nada
-/// y la relectura de la operación lo rechaza). Sin cambiar el esquema ni ninguna función de la base, y sin otra identidad. Se
-/// puede reintentar: la operación vuelve a leer en cada intento y <see cref="TransaccionDeComando"/> vacía el contexto si un
-/// intento falla.
+/// y la relectura de la operación lo rechaza). Sin cambiar el esquema ni ninguna función de la base, y sin otra identidad. La
+/// operación solo se repite si su intento no llegó a confirmarse (<see cref="ITransaccionDeComando.EjecutarConRecuperacionAsync"/>):
+/// entonces vuelve a leer, con el contexto ya vacío.
 /// </para>
 /// </summary>
 public sealed class BloqueoTrabajadoresAsignablesEnBase(CaeManagerDbContext dbContext, ITransaccionDeComando? transaccion = null)
@@ -32,7 +32,7 @@ public sealed class BloqueoTrabajadoresAsignablesEnBase(CaeManagerDbContext dbCo
         if (dbContext.Database.CurrentTransaction is not null)
             return BloquearYEjecutarAsync(trabajadorIds, operacion, cancellationToken);
 
-        return (transaccion ?? new TransaccionDeComando(dbContext)).EjecutarAsync(
+        return (transaccion ?? new TransaccionDeComando(dbContext)).EjecutarConRecuperacionAsync(
             ct => BloquearYEjecutarAsync(trabajadorIds, operacion, ct), cancellationToken);
     }
 

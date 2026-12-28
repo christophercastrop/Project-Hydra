@@ -22,37 +22,44 @@ public sealed class AjusteSegundoFactorPorPlataforma(
         CancellationToken cancellationToken) =>
         puertaAccesoDatos.EjecutarAsync(async () =>
         {
-            string codigo;
-            try
+            // Con recuperación: repetir la función tras un COMMIT ya confirmado desharía lo que otra persona haya cambiado
+            // entre medias. Audita por debajo de EF y no deja testigo, así que una respuesta perdida sale como incierta.
+            var resultado = await new TransaccionDeComando(contexto).EjecutarConcesionAsync(async ct =>
             {
-                codigo = await contexto.Database
-                    .SqlQuery<string>(
-                        $"SELECT app_cambiar_segundo_factor_tenant_por_plataforma({sesionPrivilegiadaId}, {exigeSegundoFactorTodosLosPerfiles}, {motivo}) AS \"Value\"")
-                    .SingleAsync(cancellationToken);
-            }
-            catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.InsufficientPrivilege)
-            {
-                // Contexto RLS firmado inválido o conexión sin el rol de soporte: nunca una
-                // escritura, y nunca un 500.
-                codigo = "contexto_no_valido";
-            }
+                string codigo;
+                try
+                {
+                    codigo = await contexto.Database
+                        .SqlQuery<string>(
+                            $"SELECT app_cambiar_segundo_factor_tenant_por_plataforma({sesionPrivilegiadaId}, {exigeSegundoFactorTodosLosPerfiles}, {motivo}) AS \"Value\"")
+                        .SingleAsync(ct);
+                }
+                catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.InsufficientPrivilege)
+                {
+                    // Contexto RLS firmado inválido o conexión sin el rol de soporte: nunca una
+                    // escritura, y nunca un 500.
+                    codigo = "contexto_no_valido";
+                }
+
+                return codigo switch
+                {
+                    "cambiado" => Result.Exito(),
+                    "sin_cambios" => Result.Fallo(Error.Crear(
+                        "SeguridadAcceso.SinCambios", "La organización ya tiene ese ajuste.")),
+                    "motivo_no_valido" => Result.Fallo(Error.Crear(
+                        "SeguridadAcceso.MotivoNoValido", "Indica el motivo y la referencia de la petición.")),
+                    _ => Result.Fallo(Error.Crear(
+                        "SeguridadAcceso.AjustePorPlataformaDenegado",
+                        "La base de datos no autorizó el cambio (" + codigo + "). " +
+                        "Comprueba que la sesión de soporte sigue abierta y tiene la concesión para esta organización.")),
+                };
+            }, cancellationToken);
 
             // La función escribió por debajo de EF: lo que el circuito tuviera rastreado de los
             // parámetros ya no es cierto.
             Desenganchar();
 
-            return codigo switch
-            {
-                "cambiado" => Result.Exito(),
-                "sin_cambios" => Result.Fallo(Error.Crear(
-                    "SeguridadAcceso.SinCambios", "La organización ya tiene ese ajuste.")),
-                "motivo_no_valido" => Result.Fallo(Error.Crear(
-                    "SeguridadAcceso.MotivoNoValido", "Indica el motivo y la referencia de la petición.")),
-                _ => Result.Fallo(Error.Crear(
-                    "SeguridadAcceso.AjustePorPlataformaDenegado",
-                    "La base de datos no autorizó el cambio (" + codigo + "). " +
-                    "Comprueba que la sesión de soporte sigue abierta y tiene la concesión para esta organización.")),
-            };
+            return resultado;
         }, cancellationToken);
 
     private void Desenganchar()

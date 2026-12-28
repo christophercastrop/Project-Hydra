@@ -50,7 +50,7 @@ public class AsignarEjecutivoConversacionCommandHandler(
         if (repositorio.HayCambiosPendientes())
             return Result.Fallo(AlcanceDeMensajesDeConversacion.CambiosSinGuardar);
 
-        return await transaccion.EjecutarAsync(ct => AsignarAsync(request, ct), cancellationToken);
+        return await transaccion.EjecutarConcesionAsync(ct => AsignarAsync(request, ct), cancellationToken);
     }
 
     private async Task<Result> AsignarAsync(AsignarEjecutivoConversacionCommand request, CancellationToken cancellationToken)

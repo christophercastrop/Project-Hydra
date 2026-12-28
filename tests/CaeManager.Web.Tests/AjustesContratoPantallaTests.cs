@@ -267,6 +267,22 @@ public class AjustesContratoPantallaTests : BunitContext
     }
 
     [Fact]
+    public async Task Sin_confirmacion_y_con_el_contrato_ya_cerrado_se_conserva_la_advertencia()
+    {
+        var panel = Panel(Lectura());
+        panel.Find("[data-accion=crear-ajuste]").Click();
+        panel.FindAll("select").Last().Change("no");
+        panel.Find("textarea").Input("Solo aviso");
+        _mediador.Datos = Lectura() with { ContratoCerrado = true };
+        _mediador.Alta = Task.FromException<Result<Guid>>(new ConfirmacionDeComandoInciertaException(new TimeoutException()));
+        await GuardarAsync(panel);
+
+        panel.Find("[role=alert]").TextContent.Should().Be(
+            "No hemos podido confirmar si se ha guardado el ajuste. Revisa los ajustes del contrato antes de repetirlo.");
+        panel.FindAll("textarea, [data-accion=crear-ajuste], [data-accion=incluir-requisito]").Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task Un_fin_sin_cambios_deja_el_dialogo_abierto_para_elegir_otro_dia()
     {
         var panel = Panel(Lectura(Ajuste(Hoy)));
