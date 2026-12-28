@@ -77,6 +77,7 @@ public sealed class InboundContratosAccesoTecTests : BunitContext
 
         public bool FallaAlConfirmar { get; set; }
         public bool AceptacionIncierta { get; set; }
+        public bool ConfirmacionIncierta { get; set; }
 
         public Task<PanoramaContratosTec?> ObtenerAsync(CancellationToken ct = default)
         {
@@ -93,6 +94,8 @@ public sealed class InboundContratosAccesoTecTests : BunitContext
             VecesConfirmado++;
             if (FallaAlConfirmar)
                 throw new InvalidOperationException("caída al confirmar");
+            if (ConfirmacionIncierta)
+                throw new ConfirmacionDeComandoInciertaException(new TimeoutException());
             return ConfirmacionRetenida ?? Task.FromResult(Respuesta);
         }
 
@@ -287,6 +290,23 @@ public sealed class InboundContratosAccesoTecTests : BunitContext
         fila.QuerySelector("button")!.HasAttribute("disabled").Should().BeTrue();
         fila.QuerySelector("[role=status]")!.TextContent.Should().Be("No sabemos si se ha aceptado. Vuelve a cargar la página para comprobarlo.");
         Fila(cut, "Fábrica Vigo Bouzas").QuerySelector("button")!.HasAttribute("disabled").Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("es-ES", "No sabemos si la confirmación se ha guardado. Vuelve a cargar la página para comprobarlo.")]
+    [InlineData("ca-ES", "No sabem si la confirmació s'ha desat. Torna a carregar la pàgina per comprovar-ho.")]
+    public void Si_la_confirmacion_del_cliente_es_incierta_se_dice_y_no_se_puede_repetir(string cultura, string aviso)
+    {
+        System.Globalization.CultureInfo.CurrentUICulture = new System.Globalization.CultureInfo(cultura);
+        var doble = new ContratosDoble(Datos()) { ConfirmacionIncierta = true };
+        var cut = Pintar(doble);
+        Grupo(cut, ConservasId).QuerySelector("button")!.Click();
+
+        doble.VecesConfirmado.Should().Be(1);
+        doble.VecesObtenido.Should().Be(2);
+        var grupo = Grupo(cut, ConservasId);
+        grupo.QuerySelector("button")!.HasAttribute("disabled").Should().BeTrue();
+        grupo.QuerySelector("[role=status]")!.TextContent.Should().Be(aviso);
     }
 
     [Fact]

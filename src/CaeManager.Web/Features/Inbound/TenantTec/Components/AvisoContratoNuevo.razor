@@ -103,7 +103,7 @@
                 // shortcut: sin Rechazar mientras el rechazo del vínculo TEC-TCE no se pueda deshacer desde la UI (decisión de Chris, 2026-12-05); reponer cuando exista la reversión
             }
             <Boton Variante="VarianteBoton.Secundario" Deshabilitado="_enviando" OnClick="() => VisibleChanged.InvokeAsync(false)">@Textos["MasTarde"]</Boton>
-            <Boton Variante="VarianteBoton.Primario" Cargando="_enviando" OnClick="() => ConfirmarAsync(a)">@Textos["Confirmar"]</Boton>
+            <Boton Variante="VarianteBoton.Primario" Cargando="_enviando" Deshabilitado="_incierta" OnClick="() => ConfirmarAsync(a)">@Textos["Confirmar"]</Boton>
         </Pie>
     </Modal>
 }
@@ -111,6 +111,8 @@
 @code {
     private bool _enviando;
     private string? _error;
+    private bool _incierta;
+    private Guid? _clienteDelAviso;
 
     [Parameter] public AvisoContratoTec? Aviso { get; set; }
     [Parameter] public bool Visible { get; set; }
@@ -118,6 +120,19 @@
 
     /// <summary>La persona ha confirmado el par con el Tenant TCE del aviso.</summary>
     [Parameter] public EventCallback OnConfirmado { get; set; }
+
+    protected override void OnParametersSet()
+    {
+        if (_clienteDelAviso == Aviso?.ClienteEmpresarialId)
+        {
+            return;
+        }
+
+        // Otro Cliente empresarial: lo que no se supo del anterior no le impide responder a este.
+        _clienteDelAviso = Aviso?.ClienteEmpresarialId;
+        _error = null;
+        _incierta = false;
+    }
 
     private RenderFragment AvisoDeError => @<span role="alert">@_error</span>;
 
@@ -127,7 +142,7 @@
 
     private async Task ConfirmarAsync(AvisoContratoTec aviso)
     {
-        if (_enviando)
+        if (_enviando || _incierta)
         {
             return;
         }
@@ -146,6 +161,14 @@
             {
                 _error = Textos["AvError"];
             }
+        }
+        catch (ConfirmacionDeComandoInciertaException excepcion)
+        {
+            // Pudo guardarse, y otra persona pudo rechazarlo después: no se invita a repetir ni se deja pulsar otra vez.
+            Registro.LogWarning("No se conoce el resultado de la confirmación del Cliente empresarial {ClienteEmpresarialId}. {Diagnostico}",
+                aviso.ClienteEmpresarialId, DiagnosticoExcepcion.Describir(excepcion));
+            _error = Textos["AvConfirmacionIncierta"];
+            _incierta = true;
         }
         catch (Exception excepcion) when (excepcion is not OperationCanceledException)
         {

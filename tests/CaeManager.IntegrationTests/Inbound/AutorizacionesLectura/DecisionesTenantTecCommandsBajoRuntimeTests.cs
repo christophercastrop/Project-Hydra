@@ -25,6 +25,7 @@ using CaeManager.Domain.Inbound.ConsentimientoLectura;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Tenants;
 using CaeManager.Domain.Trabajadores;
+using CaeManager.Infrastructure.Auditing;
 using CaeManager.Infrastructure.Autorizacion;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Infrastructure.Inbound.Autorizacion;
@@ -869,6 +870,82 @@ public class DecisionesTenantTecCommandsBajoRuntimeTests : IAsyncLifetime
             .Error.Codigo.Should().Be(DecisionesTenantTecErrores.YaAsignado.Codigo, "la nueva, pendiente, sí ocupa el hueco");
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task La_asignacion_recupera_su_confirmacion_sin_repetirse(bool enLote)
+    {
+        (await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Par().Handle(new DecidirTenantTceCommand(_tce.Id, true), default)))
+            .EsExitoso.Should().BeTrue();
+        var perdida = new PerdidaDeRespuestaDelCommit(async () =>
+        {
+            Guid creada;
+            await using (var lectura = Contexto(_tec.Id, _usuarioTec))
+                creada = (await lectura.AsignacionesTrabajadorContratoAcceso.SingleAsync()).Id;
+            (await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Retirar().Handle(new RetirarTrabajadorContratoAccesoCommand(creada), default)))
+                .EsExitoso.Should().BeTrue();
+        });
+
+        var exito = enLote
+            ? (await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Lote().Handle(
+                new AsignarTrabajadoresContratoAccesoCommand(_pendiente, _centro, [_ana]), default), interceptor: perdida)).EsExitoso
+            : (await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Asignar().Handle(
+                new AsignarTrabajadorContratoAccesoCommand(_pendiente, _centro, _ana), default), interceptor: perdida)).EsExitoso;
+
+        exito.Should().BeTrue();
+        perdida.IntercaladaTerminada.Should().BeTrue();
+        perdida.IntentosDeConfirmacion.Should().Be(1);
+        await using var contexto = Contexto(_tec.Id, _usuarioTec);
+        (await contexto.AsignacionesTrabajadorContratoAcceso.SingleAsync()).EstaVigente.Should().BeFalse("la retirada posterior se conserva");
+    }
+
+    [Fact]
+    public async Task La_confirmacion_del_Tenant_TCE_no_se_repite_sobre_un_rechazo_posterior()
+    {
+        var perdida = new PerdidaDeRespuestaDelCommit(async () =>
+            (await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Par().Handle(new DecidirTenantTceCommand(_tce.Id, false), default)))
+                .EsExitoso.Should().BeTrue());
+
+        var resultado = await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Par().Handle(
+            new DecidirTenantTceCommand(_tce.Id, true), default), interceptor: perdida);
+
+        resultado.EsExitoso.Should().BeTrue("la confirmación quedó guardada");
+        perdida.IntercaladaTerminada.Should().BeTrue();
+        perdida.IntentosDeConfirmacion.Should().Be(1);
+        await using var contexto = Contexto(_tec.Id, _usuarioTec);
+        (await contexto.ConfirmacionesTenantTce.CountAsync(c => c.TenantTceId == _tce.Id)).Should().Be(2);
+        (await contexto.ConfirmacionesTenantTce.SingleAsync(c => c.TenantTceId == _tce.Id && c.SustituidaEnUtc == null))
+            .Estado.Should().Be(EstadoConfirmacionTenantTce.Rechazado, "el rechazo posterior se conserva");
+    }
+
+    [Fact]
+    public async Task Restaurar_un_Trabajador_no_se_repite_sobre_una_eliminacion_posterior()
+    {
+        await EliminarAsync();
+        var perdida = new PerdidaDeRespuestaDelCommit(EliminarAsync);
+
+        await using (var contexto = Contexto(_tec.Id, _usuarioTec, interceptor: perdida))
+        {
+            var resultado = await new RestaurarTrabajadorCommandHandler(contexto, new TenantActualAmbiental { TenantId = _tec.Id },
+                new AlcanceDatosServiceFalso(), new CatalogoTrabajadoresEmpresaRepository(contexto), contexto,
+                new TransaccionDeComando(contexto), []).Handle(new RestaurarTrabajadorCommand(_ana), default);
+
+            resultado.EsExitoso.Should().BeTrue(resultado.EsFallido ? resultado.Error.Mensaje : "");
+        }
+
+        perdida.IntercaladaTerminada.Should().BeTrue();
+        perdida.IntentosDeConfirmacion.Should().Be(1);
+        await using var lectura = Contexto(_tec.Id);
+        (await lectura.Trabajadores.AnyAsync(t => t.Id == _ana)).Should().BeFalse("la eliminación posterior se conserva");
+
+        async Task EliminarAsync()
+        {
+            await using var contexto = Contexto(_tec.Id);
+            (await contexto.Trabajadores.SingleAsync(t => t.Id == _ana)).MarcarComoEliminado(_usuarioTec);
+            await contexto.SaveChangesAsync();
+        }
+    }
+
     // Mutación I05: volver a decidir tras el COMMIT y devolver ContratoNoPendiente.
     [Theory]
     [InlineData(DecisionContratoTec.Aceptar, ResultadoDecisionContratoTec.Aceptado, "Activo", RegistroAuditoria.AccionContratoAceptado)]
@@ -1696,6 +1773,9 @@ public class DecisionesTenantTecCommandsBajoRuntimeTests : IAsyncLifetime
                 if (interceptor is not null) n.EnableRetryOnFailure(1);
             });
         if (interceptor is not null) opciones.AddInterceptors(interceptor);
+        // La recuperación de una confirmación usa de testigo la fila de auditoría, como en la aplicación.
+        if (interceptor is PerdidaDeRespuestaDelCommit && usuario is { } actor)
+            opciones.AddInterceptors(new AuditoriaInterceptor(new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(actor))));
         if (consulta is not null) opciones.AddInterceptors(consulta);
         opciones.AddInterceptors(new TenantSelladoInterceptor(tenant));
         if (usuarioActual is not null)

@@ -68,7 +68,7 @@ public class AnadirActividadContratoCommandHandler(
         var id = Guid.Empty;
         // En una transacción para que un choque con la exclusión por periodo (23P01) deshaga y vacíe el contexto: el alta
         // rechazada no queda pendiente para el siguiente guardado del circuito.
-        var resultado = await transaccion.EjecutarAsync(async ct =>
+        var resultado = await transaccion.EjecutarConRecuperacionAsync(async ct =>
         {
             // Bloqueado frente al cierre hasta el COMMIT: un cierre en curso se espera y entonces el contrato se lee cerrado.
             var contrato = await ContratoAccesoAutorizacion.ReleerParaTransicionAsync(request.ContratoAccesoId,

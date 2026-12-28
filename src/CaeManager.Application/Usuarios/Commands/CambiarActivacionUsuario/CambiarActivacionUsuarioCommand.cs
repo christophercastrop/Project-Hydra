@@ -220,7 +220,7 @@ public class CambiarActivacionUsuarioCommandHandler(
         var sinGestorCae = new List<TenantEnCarteraDeGestor>();
         Guid? operadorDelAviso = null;
 
-        var resultado = await transaccion.EjecutarAsync(async ct =>
+        var resultado = await transaccion.EjecutarConcesionAsync(async ct =>
         {
             sinGestorCae.Clear();
             if (!request.Activar)
@@ -273,6 +273,10 @@ public class CambiarActivacionUsuarioCommandHandler(
                 await avisoSinGestorCae.AvisarAsync(operador, cuenta.NombreCompleto, sinGestorCae, CancellationToken.None);
             return resultado;
         }
+
+        // Sin saber si se guardó, no se puede decir «no pudimos».
+        if (resultado.Error.Codigo == ConcesionConRecuperacion.ConfirmacionIncierta.Codigo)
+            return resultado;
 
         return resultado.Error.Codigo == AutoridadSobreCuentas.NoEncontrado.Codigo
             ? Result.Fallo(AutoridadSobreCuentas.CuentaInexistente)

@@ -1,4 +1,5 @@
 using CaeManager.Application.Comercial.LineaOutbound;
+using CaeManager.Application.Common;
 using CaeManager.Application.Usuarios.Commands.AsumirPrincipalDeOperacion;
 using CaeManager.Application.Usuarios.Queries.ObtenerOperacionesSinPrincipal;
 using CaeManager.Web.Components.DesignSystem;
@@ -53,6 +54,10 @@ public partial class PanelOperacionesSinPrincipal
     {
         if (error.Codigo == ErroresLimiteTenantTec.OutboundCerrado.Codigo)
             return Textos["ErrorAsumirOutboundCerrado"].Value;
+
+        // Pudo guardarse: el genérico invita a repetir.
+        if (error.Codigo == ConcesionConRecuperacion.ConfirmacionIncierta.Codigo)
+            return Textos["ErrorConfirmacionIncierta"].Value;
 
         if (error.Codigo.StartsWith(PrefijoCodigo, StringComparison.Ordinal))
         {

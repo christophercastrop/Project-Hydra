@@ -10,7 +10,8 @@ namespace CaeManager.IntegrationTests;
 
 /// <summary>Falla una vez después del COMMIT real, con opción de intercalar otra escritura antes del reintento.</summary>
 internal sealed class PerdidaDeRespuestaDelCommit(
-    Func<Task>? despuesDeConfirmar = null, bool fallarPrimerIntento = false, bool romperConexion = false)
+    Func<Task>? despuesDeConfirmar = null, bool fallarPrimerIntento = false, bool romperConexion = false,
+    Func<DbContext?, bool>? cuando = null)
     : DbTransactionInterceptor
 {
     public bool Provocada { get; private set; }
@@ -32,7 +33,8 @@ internal sealed class PerdidaDeRespuestaDelCommit(
     public override async Task TransactionCommittedAsync(
         DbTransaction transaction, TransactionEndEventData eventData, CancellationToken cancellationToken = default)
     {
-        if (Provocada) return;
+        // Con «cuando», deja pasar las confirmaciones anteriores del mismo contexto (lecturas en instantánea).
+        if (Provocada || cuando is not null && !cuando(eventData.Context)) return;
         Provocada = true;
         if (despuesDeConfirmar is not null)
         {

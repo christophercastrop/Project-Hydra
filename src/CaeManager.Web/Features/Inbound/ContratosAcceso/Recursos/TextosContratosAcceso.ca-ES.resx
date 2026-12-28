@@ -318,6 +318,9 @@
   <data name="BotonFinalizar" xml:space="preserve">
     <value>Finalitzar</value>
   </data>
+  <data name="CredSinConfirmar" xml:space="preserve">
+    <value>No hem pogut confirmar si s&apos;ha desat el canvi a la credencial. Revisa les credencials del contracte abans de repetir-lo.</value>
+  </data>
   <data name="ErrorAccion" xml:space="preserve">
     <value>No s&apos;ha pogut completar l&apos;acció. Torna-ho a provar.</value>
   </data>

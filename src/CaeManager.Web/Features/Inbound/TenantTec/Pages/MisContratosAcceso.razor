@@ -99,8 +99,12 @@
                                             {
                                                 // shortcut: sin Rechazar mientras el rechazo del vínculo TEC-TCE no se pueda deshacer desde la UI (decisión de Chris, 2026-12-05); reponer cuando exista la reversión
                                                 @* La confirmación conjunta también acepta los pendientes ocultos por los filtros y los que lleguen después de esta lectura: el botón no promete cuántos. *@
-                                                <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Deshabilitado="@(_enviando || cliente.Contratos.Any(AceptacionIncierta))"
+                                                <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Deshabilitado="@(_enviando || ClienteIncierto(cliente) || cliente.Contratos.Any(AceptacionIncierta))"
                                                        OnClick="() => ConfirmarClienteAsync(cliente)">@Textos["McConfirmarCliente"]</Boton>
+                                                if (ClienteIncierto(cliente))
+                                                {
+                                                    <span class="mc-sub" role="status">@Textos["McConfirmacionIncierta"]</span>
+                                                }
                                             }
                                         </span>
                                     </div>
@@ -178,6 +182,7 @@
     private bool _errorCarga;
     private bool _confirmacionIncierta;
     private readonly HashSet<Guid> _aceptacionesInciertas = [];
+    private readonly HashSet<Guid> _clientesInciertos = [];
     private bool _enviando;
     private bool _soloLectura;
     private DateTime? _cargadoA;
@@ -315,14 +320,17 @@
     private bool AceptacionIncierta(ContratoAccesoTec contrato) =>
         contrato.Estado == EstadoContratoTec.PendienteDeAceptar && _aceptacionesInciertas.Contains(contrato.ContratoAccesoId);
 
-    private Task ConfirmarClienteAsync(ClienteContratosTec cliente) => DecidirAsync(
+    private bool ClienteIncierto(ClienteContratosTec cliente) =>
+        cliente.Confirmacion != ConfirmacionClienteTec.Confirmado && _clientesInciertos.Contains(cliente.TenantTceId);
+
+    private Task ConfirmarClienteAsync(ClienteContratosTec cliente) => ClienteIncierto(cliente) ? Task.CompletedTask : DecidirAsync(
         () => Contratos.ConfirmarClienteAsync(cliente.TenantTceId), "McErrorConfirmar",
         r => r.ContratosAceptados switch
         {
             0 => Textos["McConfirmadoToast0", cliente.Cliente],
             1 => Textos["McConfirmadoToast1", cliente.Cliente],
             var n => Textos["McConfirmadoToast", cliente.Cliente, n],
-        });
+        }, tenantTceId: cliente.TenantTceId);
 
     private Task AceptarContratoAsync()
     {
@@ -336,7 +344,7 @@
     }
 
     private async Task DecidirAsync(Func<Task<RespuestaDecisionTec>> accion, string claveError,
-        Func<RespuestaDecisionTec, string> textoExito, Guid? contratoAccesoId = null)
+        Func<RespuestaDecisionTec, string> textoExito, Guid? contratoAccesoId = null, Guid? tenantTceId = null)
     {
         if (_soloLectura || _enviando)
         {
@@ -371,6 +379,8 @@
             _confirmacionIncierta = true;
             if (contratoAccesoId is { } id)
                 _aceptacionesInciertas.Add(id);
+            if (tenantTceId is { } cliente)
+                _clientesInciertos.Add(cliente);
             await CargarAsync();
             WorkspaceService.RefrescarVistaRapidaDeContratoRecibido();
         }

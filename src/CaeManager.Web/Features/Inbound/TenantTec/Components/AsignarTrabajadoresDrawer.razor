@@ -7,6 +7,7 @@
 @inject IAsignacionesContratoTenantTec Asignaciones
 @inject IStringLocalizer<TextosInboundTenantTec> Textos
 @inject ILogger<AsignarTrabajadoresDrawer> Registro
+@inject ToastService Toasts
 
 @* Maqueta «Acceso a Centros · confirmar, asignar y emitir» (2026-12-05), tableros 2.2 (selección) y 2.4 (vacío, error, carga y
    sin permiso). Sin el bloque del máximo de 2.2 ni el aviso de 2.3: el Tenant TEC todavía no lee el máximo del contrato, y un
@@ -187,6 +188,17 @@
                     _fallo = resultado;
                     break;
             }
+        }
+        catch (ConfirmacionDeComandoInciertaException excepcion)
+        {
+            // Pudo quedar asignado: la selección no se reenvía. Se cierra, se avisa y se relee el contrato.
+            Registro.LogError("Sin confirmación de la asignación de Trabajadores a un contrato de acceso del Tenant TEC. {Diagnostico}",
+                DiagnosticoExcepcion.Describir(excepcion));
+            _seleccion.Clear();
+            _busqueda = string.Empty;
+            await VisibleChanged.InvokeAsync(false);
+            Toasts.Mostrar($"{Textos["AcErrorTitulo"]}. {Textos["AcErrorTexto"]}", TonoToast.Error);
+            await AlAsignar.InvokeAsync();
         }
         catch (Exception excepcion) when (excepcion is not OperationCanceledException)
         {

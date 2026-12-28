@@ -1554,6 +1554,29 @@ public sealed partial class InboundAsignacionesContratoTecTests : BunitContext
     }
 
     [Fact]
+    public void Asignacion_sin_confirmacion_descarta_la_seleccion_relee_y_cierra_el_drawer()
+    {
+        var doble = new AsignacionesDoble(null)
+        {
+            AsignacionRetenida = Task.FromException<ResultadoAsignacionTec>(
+                new CaeManager.Application.Common.ConfirmacionDeComandoInciertaException(new TimeoutException())),
+        };
+        var relecturas = 0;
+        var visibilidad = new List<bool>();
+        var cut = PintarDrawer(doble, Detalle(), () => relecturas++, visibilidad.Add);
+        Marcar(cut, MarcosId);
+
+        Primario(cut).Click();
+
+        cut.WaitForAssertion(() => relecturas.Should().Be(1));
+        visibilidad.Should().Equal(false);
+        cut.Find("[data-seleccionados]").TextContent.Should().Contain("0");
+        doble.Asignados.Should().ContainSingle();
+        Services.GetRequiredService<ToastService>().Mensajes.Should().ContainSingle()
+            .Which.Mensaje.Should().Contain("Revisa las asignaciones del contrato");
+    }
+
+    [Fact]
     public void Drawer_lista_los_Trabajadores_de_la_Empresa_con_el_aviso_de_pendientes()
     {
         var cut = PintarDrawer(new AsignacionesDoble(null), Detalle());

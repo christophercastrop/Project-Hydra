@@ -78,7 +78,7 @@ public static class ResponsabilidadInboundGestorCae
     {
         try
         {
-            return await transaccion.EjecutarAsync(async ct =>
+            return await transaccion.EjecutarConcesionAsync(async ct =>
             {
                 await bloqueoCartera.BloquearCompartidoAsync([ctx.GestorUsuarioId], ct);
 

@@ -133,7 +133,7 @@ public class AsignarCarteraGestorCaeCommandHandler(
 
         try
         {
-            return await transaccion.EjecutarAsync(async ct =>
+            return await transaccion.EjecutarConcesionAsync(async ct =>
             {
                 // Candado de FS-25 sobre el Gestor CAE. Asignar toma el compartido (espera a una
                 // desactivación con traspaso en curso y ve su resultado). Retirar toma el EXCLUSIVO:

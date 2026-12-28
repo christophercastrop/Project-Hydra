@@ -229,6 +229,13 @@
         {
             // La pantalla ya no está.
         }
+        catch (ConfirmacionDeComandoInciertaException)
+        {
+            if (token.IsCancellationRequested) return;
+            // No se sabe si se guardó: la selección de partida ya no sirve y hay que volver a leerla.
+            LimpiarSeleccion();
+            _error = Textos["AsignarSinConfirmar"];
+        }
         finally
         {
             if (!token.IsCancellationRequested) _guardando = false;

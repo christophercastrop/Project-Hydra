@@ -206,7 +206,7 @@ public class CrearAjusteRequisitoContratoCommandHandler(
 
         var id = Guid.Empty;
         // En una transacción para que un choque con la exclusión por periodo (23P01) deshaga y vacíe el contexto.
-        var resultado = await transaccion.EjecutarAsync(async ct =>
+        var resultado = await transaccion.EjecutarConRecuperacionAsync(async ct =>
         {
             // Bloqueado frente al cierre hasta el COMMIT: un cierre en curso se espera y entonces el contrato se lee cerrado.
             var contrato = await contratos.ObtenerBloqueandoCierreAsync(request.ContratoAccesoId, ct);

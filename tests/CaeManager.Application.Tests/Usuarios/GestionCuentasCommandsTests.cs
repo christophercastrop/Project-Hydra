@@ -564,6 +564,38 @@ public partial class GestionCuentasCommandsTests
         _bloqueoDelRelevo.Compartidos.Should().Equal([Coordinador], "quien recibe la marca no puede estar desactivándose a la vez");
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Sin_saber_si_la_activacion_se_guardo_no_afirma_que_fallara(bool activar)
+    {
+        var puerto = new GestionCuentasFalsa { [Cuenta] = CuentaPropia("GestorCae") };
+        var handler = new CambiarActivacionUsuarioCommandHandler(puerto, ActorCon("Administrador"), EnSuTenant,
+            new TransaccionIncierta(), new CaeManager.Application.Tests.Clientes.BloqueoCarteraUsuarioFalso(),
+            new CatalogoIncorporacionCarteraFalso(), new DirectorioDestinosCarteraFalso(null), new DirectorioRolesEnOrigen(),
+            HayOtroAdministrador, new AvisoSinGestorCaeAnotado(), CaeManager.Application.Tests.Comercial.OutboundCerradoTenantTecFijo.Abierto(),
+            new CaeManager.Application.Tests.Operaciones.ResponsabilidadInboundFalsa());
+
+        DebePedirQueSeCompruebe((await handler.Handle(new(Cuenta, activar), default)).Error);
+    }
+
+    [Fact]
+    public async Task Editar_sin_saber_si_se_guardo_pide_comprobarlo_en_vez_de_lanzar()
+    {
+        var puerto = new GestionCuentasFalsa { [Cuenta] = CuentaPropia("GestorCae") };
+        var handler = new EditarUsuarioCommandHandler(puerto, ActorCon("Administrador"), EnSuTenant, new TransaccionIncierta(),
+            new AsignacionAutomaticaInerte(), HayOtroAdministrador, new BloqueoCarteraUsuarioFalso());
+
+        DebePedirQueSeCompruebe((await handler.Handle(Edicion("GestorCae"), default)).Error);
+    }
+
+    // Error se compara solo por el código, y lo que se lee en pantalla es el mensaje.
+    private static void DebePedirQueSeCompruebe(Error error)
+    {
+        error.Should().Be(ConcesionConRecuperacion.ConfirmacionIncierta);
+        error.Mensaje.Should().Be(ConcesionConRecuperacion.ConfirmacionIncierta.Mensaje);
+    }
+
     [Fact]
     public async Task Reactivar_no_devuelve_ni_mueve_la_marca()
     {
@@ -2162,6 +2194,20 @@ public partial class GestionCuentasCommandsTests
             new CatalogoIncorporacionCarteraFalso(), new DirectorioDestinosCarteraFalso(null), new DirectorioRolesEnOrigen(),
             administradores, new AvisoSinGestorCaeAnotado(), CaeManager.Application.Tests.Comercial.OutboundCerradoTenantTecFijo.Abierto(),
             new CaeManager.Application.Tests.Operaciones.ResponsabilidadInboundFalsa());
+
+    /// <summary>La operación pudo confirmarse, pero no hay forma de saberlo.</summary>
+    private sealed class TransaccionIncierta : ITransaccionDeComando
+    {
+        public Task<Result> EjecutarAsync(Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken = default) =>
+            throw new InvalidOperationException("Una concesión no usa la transacción sin recuperación.");
+
+        public async Task<Result> EjecutarConRecuperacionAsync(
+            Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken = default)
+        {
+            (await operacion(cancellationToken)).EsExitoso.Should().BeTrue();
+            throw new ConfirmacionDeComandoInciertaException(new TimeoutException());
+        }
+    }
 
     private sealed class TransaccionQueReintenta(List<string> eventos) : ITransaccionDeComando
     {

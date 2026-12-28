@@ -1,4 +1,5 @@
 using Bunit;
+using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.AccesoFisico.Credenciales;
 using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
 using CaeManager.Domain.Common;
@@ -245,6 +246,24 @@ public class PanelCredencialesContratoTests : BunitContext
         _mediador.Enviadas.OfType<RevocarCredencialCommand>().Should().HaveCount(2).And.Subject.Last()
             .Should().Be(new RevocarCredencialCommand(CredencialSara, MotivoRevocacionCredencial.Otro, VersionSara),
                 "la versión es la que se vio al abrir el diálogo, aunque la relectura traiga otra");
+    }
+
+    [Fact]
+    public async Task Emitir_sin_confirmacion_cierra_el_dialogo_avisa_y_relee_sin_invitar_a_repetir()
+    {
+        _mediador.Lectura = Ficha();
+        _mediador.AlEmitir = () => throw new ConfirmacionDeComandoInciertaException(new TimeoutException());
+        var cut = Panel();
+        await FilaDe(cut, Ivan).QuerySelector("button")!.ClickAsync(new MouseEventArgs());
+
+        await PulsarAsync(cut, "Emitir credencial");
+
+        var aviso = Services.GetRequiredService<ToastService>().Mensajes.Should().ContainSingle().Subject;
+        aviso.Mensaje.Should().StartWith("No hemos podido confirmar");
+        aviso.Tono.Should().Be(TonoToast.Advertencia);
+        cut.Markup.Should().NotContain("Inténtalo de nuevo");
+        cut.FindAll("[role=dialog]").Should().BeEmpty();
+        _mediador.Enviadas.OfType<ObtenerCredencialesContratoAccesoQuery>().Should().HaveCount(2);
     }
 
     public enum TrasReleer

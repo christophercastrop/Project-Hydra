@@ -2311,7 +2311,7 @@ public sealed class InboundTenantTecTests : BunitContext
 
     // ---- Tarjeta 4 · Aviso de contrato nuevo ---------------------------------------------------------------------------
 
-    private sealed class AvisosDoble(IReadOnlyList<AvisoContratoTec>? pendientes = null, bool falla = false) : IAvisoContratoTenantTec
+    private sealed class AvisosDoble(IReadOnlyList<AvisoContratoTec>? pendientes = null, bool falla = false, bool incierta = false) : IAvisoContratoTenantTec
     {
         public bool Disponible => true;
 
@@ -2328,7 +2328,9 @@ public sealed class InboundTenantTecTests : BunitContext
         public Task<ResultadoAccionTec> ConfirmarAsync(Guid clienteEmpresarialId, CancellationToken ct = default)
         {
             Llamadas.Add($"confirmar:{clienteEmpresarialId}");
-            return Task.FromResult(ResultadoAccionTec.Hecho);
+            return incierta
+                ? throw new ConfirmacionDeComandoInciertaException(new TimeoutException())
+                : Task.FromResult(ResultadoAccionTec.Hecho);
         }
     }
 
@@ -2408,6 +2410,34 @@ public sealed class InboundTenantTecTests : BunitContext
 
         avisos.Llamadas.Should().Equal($"confirmar:{OtroClienteEmpresarialId}");
         confirmados.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task AvisoContratoNuevo_con_confirmacion_incierta_remite_a_comprobarlo_y_no_deja_repetir_a_ciegas()
+    {
+        var avisos = new AvisosDoble(incierta: true);
+        Services.AddScoped<IAvisoContratoTenantTec>(_ => avisos);
+        var confirmados = 0;
+        var cut = Render<AvisoContratoNuevo>(p => p
+            .Add(x => x.Aviso, Aviso())
+            .Add(x => x.Visible, true)
+            .Add(x => x.OnConfirmado, EventCallback.Factory.Create(this, () => confirmados++)));
+
+        await BotonDelDialogo(cut, "Confirmar").ClickAsync(new MouseEventArgs());
+
+        var texto = cut.Find("[role=dialog]").TextContent;
+        texto.Should().Contain("No sabemos si tu respuesta se ha registrado. Compruébalo en «Mis contratos de acceso» antes de repetirla.");
+        texto.Should().NotContain("Inténtalo de nuevo");
+        BotonDelDialogo(cut, "Confirmar").HasAttribute("disabled").Should().BeTrue();
+        confirmados.Should().Be(0);
+
+        await BotonDelDialogo(cut, "Confirmar").ClickAsync(new MouseEventArgs());
+        avisos.Llamadas.Should().ContainSingle();
+
+        // Lo que no se supo de un Cliente empresarial no bloquea el aviso del siguiente.
+        cut.Render(p => p.Add(x => x.Aviso, Aviso() with { ClienteEmpresarialId = Guid.NewGuid() }));
+        BotonDelDialogo(cut, "Confirmar").HasAttribute("disabled").Should().BeFalse();
+        cut.Find("[role=dialog]").TextContent.Should().NotContain("No sabemos si tu respuesta");
     }
 
     [Fact]
