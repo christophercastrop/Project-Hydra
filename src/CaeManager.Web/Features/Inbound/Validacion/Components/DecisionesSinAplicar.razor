@@ -1,0 +1,138 @@
+@namespace CaeManager.Web.Features.Inbound.Validacion.Components
+@using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound
+@using CaeManager.Domain.Inbound.EvidenciasInbound
+@using CaeManager.Web.Features.Inbound.Validacion.Recursos
+@inject IServicioValidacionInbound Servicio
+@inject ToastService Toast
+@inject Microsoft.Extensions.Localization.IStringLocalizer<TextosValidacionInbound> TextosValidacion
+@implements IDisposable
+@* Decisiones de la cartera que no han podido aplicarse, con su cierre a mano. Sin ninguna no pinta nada. Quién puede cerrar cada una
+   lo decide el servidor al pedirlo: saberlo antes obligaría a leer del otro Tenant, y cada lectura deja allí su traza. *@
+@if (_error)
+{
+    <section class="dsa" role="status">
+        <span>@TextosValidacion["SinAplicarErrorCarga"]</span>
+        <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" OnClick="LeerAsync">@TextosValidacion["Reintentar"]</Boton>
+    </section>
+}
+else if (_leidas is { Veredictos.Count: > 0 } leidas)
+{
+    <section class="dsa" aria-labelledby="dsa-titulo">
+        <h2 id="dsa-titulo" class="dsa-titulo">@(leidas.Total == 1 ? TextosValidacion["SinAplicarTituloUna"] : TextosValidacion["SinAplicarTitulo", leidas.Total])</h2>
+        <p class="dsa-detalle">
+            @TextosValidacion["SinAplicarDetalle"]
+            @if (leidas.Total > leidas.Veredictos.Count)
+            {
+                @(" " + TextosValidacion["SinAplicarMostradas", leidas.Veredictos.Count])
+            }
+        </p>
+        <ul class="dsa-lista">
+            @foreach (var decision in leidas.Veredictos)
+            {
+                <li @key="decision.Id" class="dsa-fila" data-decision="@decision.Id">
+                    <div class="dsa-textos">
+                        <strong>@decision.TipoDocumento</strong> · @TextoCentro(decision)
+                        <div class="dsa-detalle">@TextoDecidida(decision)</div>
+                    </div>
+                    <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Deshabilitado="_cerrando" OnClick="() => _elegida = decision"
+                           aria-label="@TextosValidacion["SinAplicarCerrarAria", decision.TipoDocumento, TextoCentro(decision), TextoDecidida(decision)]">@TextosValidacion["SinAplicarCerrar"]</Boton>
+                </li>
+            }
+        </ul>
+    </section>
+}
+
+<DialogoConfirmacion Visible="@(_elegida is not null)" VisibleChanged="v => { if (!v) _elegida = null; }"
+                     Titulo="@TextosValidacion["SinAplicarConfirmarTitulo", _elegida?.TipoDocumento ?? string.Empty]"
+                     Mensaje="@MensajeDeConfirmacion()" TextoBotonConfirmar="@TextosValidacion["SinAplicarCerrar"]"
+                     VarianteConfirmar="VarianteBoton.Primario" EnProgreso="_cerrando" OnConfirmar="CerrarAsync" />
+
+@code {
+    /// <summary>Cambia con cada lectura de la cola: este bloque se vuelve a leer con ella.</summary>
+    [Parameter, EditorRequired] public int Lectura { get; set; }
+
+    /// <summary>Tras cerrar o aplicar una: su documento puede haber vuelto a la cola.</summary>
+    [Parameter] public EventCallback OnCerrada { get; set; }
+
+    private readonly CancellationTokenSource _retirado = new();
+    private VeredictosSinAplicarInboundDto? _leidas;
+    private VeredictoSinAplicarInboundDto? _elegida;
+    private int? _lecturaVista;
+    private int _peticion;
+    private bool _error;
+    private bool _cerrando;
+
+    protected override Task OnParametersSetAsync()
+    {
+        if (_lecturaVista == Lectura) return Task.CompletedTask;
+        _lecturaVista = Lectura;
+        return LeerAsync();
+    }
+
+    private async Task LeerAsync()
+    {
+        var peticion = ++_peticion;
+        VeredictosSinAplicarInboundDto? leidas = null;
+        var error = false;
+        try
+        {
+            leidas = (await Servicio.ObtenerSinAplicarAsync(_retirado.Token)).Valor;
+        }
+        catch (Exception)
+        {
+            // El detalle ya queda en el registro de Application; aquí no se confunde con «no hay ninguna».
+            error = true;
+        }
+
+        if (peticion != _peticion || _retirado.IsCancellationRequested) return;
+        (_leidas, _error) = (leidas, error);
+        if (!_cerrando && _leidas?.Veredictos.Any(v => v.Id == _elegida?.Id) is not true) _elegida = null;
+    }
+
+    private async Task CerrarAsync()
+    {
+        if (_cerrando || _elegida is not { } decision) return;
+        _cerrando = true;
+        RespuestaValidacion<CierreVeredictoInbound?> respuesta;
+        try
+        {
+            respuesta = await Servicio.CerrarSinAplicarAsync(decision.Id);
+        }
+        finally
+        {
+            _cerrando = false;
+            _elegida = null;
+        }
+
+        // El aviso se dice aunque la lista se haya retirado: la orden ya se envió.
+        Toast.Mostrar(respuesta.Mensaje ?? TextosValidacion[respuesta.Valor switch
+        {
+            CierreVeredictoInbound.Aplicado => "SinAplicarHechoAplicada",
+            CierreVeredictoInbound.Cerrado => "SinAplicarHechoCerrada",
+            CierreVeredictoInbound.CerradoSinAutorizacion => "SinAplicarHechoSinAutorizacion",
+            CierreVeredictoInbound.CerradoSinArchivo => "SinAplicarHechoSinArchivo",
+            _ => "SinAplicarErrorCierre"
+        }]);
+        // La lectura que la quitaría se puede cancelar al filtrar la cola.
+        if (respuesta.Valor is not null && _leidas is { } leidas && leidas.Veredictos.Any(v => v.Id == decision.Id))
+            _leidas = new([.. leidas.Veredictos.Where(v => v.Id != decision.Id)], leidas.Total - 1);
+        if (!_retirado.IsCancellationRequested) await OnCerrada.InvokeAsync();
+    }
+
+    private string MensajeDeConfirmacion() => _elegida is { } decision
+        ? TextosValidacion["SinAplicarConfirmar", TextoCentro(decision), TextoDecidida(decision)]
+        : string.Empty;
+
+    private string TextoCentro(VeredictoSinAplicarInboundDto decision) => decision.Centro ?? TextosValidacion["SinAplicarCentroEliminado"];
+
+    private string TextoDecidida(VeredictoSinAplicarInboundDto decision)
+    {
+        var que = TextosValidacion[decision.Tipo == TipoVeredictoInbound.Validado ? "SinAplicarValidado" : "SinAplicarRechazado"];
+        var cuando = LogicaValidacionInbound.TextoDecidida(decision.RegistradoEnUtc);
+        return decision.RegistradoPor is { } quien
+            ? TextosValidacion["SinAplicarDecidida", que, quien, cuando]
+            : TextosValidacion["SinAplicarDecididaSinNombre", que, cuando];
+    }
+
+    public void Dispose() => _retirado.Cancel();
+}

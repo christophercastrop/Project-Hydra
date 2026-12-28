@@ -6,7 +6,11 @@ using CaeManager.Domain.Auditoria;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
 using CaeManager.Domain.Operaciones;
+using CaeManager.Infrastructure.Autorizacion;
 using CaeManager.Infrastructure.DependencyInjection;
+using CaeManager.Infrastructure.Identity;
+using CaeManager.Infrastructure.Inbound.Autorizacion;
+using CaeManager.Infrastructure.Inbound.Persistence;
 using CaeManager.Infrastructure.Inbound.Validacion;
 using CaeManager.Web.Services;
 using FluentAssertions;
@@ -204,6 +208,65 @@ public partial class EvidenciasInboundBajoRuntimeTests
         (await lectura.EvidenciasInbound.AnyAsync()).Should().BeFalse("la decisión no pasa nunca al Documento nuevo");
     }
 
+    [Fact]
+    public async Task Sin_autorizacion_vigente_un_Administrador_cierra_a_mano_la_decision_de_otro_y_queda_a_su_nombre()
+    {
+        var espera = VeredictoInbound.VentanaDeshacer + CerrarVeredictoInboundCommand.Espera + TimeSpan.FromSeconds(1);
+        var reloj = await RelojDeVeredictos.FijarAsync(_cadena);
+        await reloj.AvanzarAsync(-espera);
+        await using var contexto = AbrirContexto();
+        var alta = await RegistroPrevio(contexto, Alcance(), reloj: reloj).Handle(new RegistrarVeredictoInboundCommand(
+            _contrato.Id, _formacion, _tipoFormacionX, Vistas(_formacion), HuellaOriginal), CancellationToken.None);
+        alta.EsExitoso.Should().BeTrue();
+        await reloj.AvanzarAsync(espera);
+        await using (var tec = Contexto(_contratista.Id, _usuarioContratista))
+        {
+            (await tec.ConsentimientosLecturaDocumental.SingleAsync(c => c.Id == _consentimiento)).Revocar(_usuarioContratista, DateTime.UtcNow);
+            await tec.SaveChangesAsync();
+        }
+        await using var otro = Contexto(_lector.Id, _relevoLector, conAuditoria: true);
+        CerrarVeredictoInboundCommandHandler Cerrar(string rol) => new(new AutorizacionInboundQuePermite(), otro, Alcance(),
+            new InvalidadorAlcanceInerte(), new CurrentUserServiceFalso(_relevoLector, rol, tenantOrigenId: _lector.Id),
+            new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(_relevoLector)), otro, new VeredictoInboundRepository(otro),
+            CrearRegistro(otro, otro, reloj: reloj, usuario: Relevo()), new LectorDocumentosInboundEnBase(otro), otro, otro, reloj,
+            NullLogger<CerrarVeredictoInboundCommandHandler>.Instance);
+
+        async Task<VeredictosSinAplicarInboundDto> SinAplicarAsync(Guid tenant)
+        {
+            await using var lista = Contexto(tenant, _relevoLector);
+            return await new ObtenerVeredictosSinAplicarInboundQueryHandler(new AutorizacionInboundQuePermite(), lista, Alcance(),
+                new CurrentUserServiceFalso(_relevoLector, Roles.GestorCae, tenantOrigenId: tenant),
+                new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(_relevoLector)), lista, lista, lista,
+                new DirectorioSinNombres(), reloj)
+                .Handle(new(), CancellationToken.None);
+        }
+
+        var pendientes = await SinAplicarAsync(_lector.Id);
+        pendientes.Total.Should().Be(1);
+        pendientes.Veredictos.Should().ContainSingle().Which.Should().Match<VeredictoSinAplicarInboundDto>(
+            v => v.Id == alta.Valor && !string.IsNullOrEmpty(v.Centro) && v.TipoDocumento.Length > 0);
+        (await SinAplicarAsync(_contratista.Id)).Veredictos.Should().BeEmpty("el Tenant de la Empresa contratista no ve decisiones ajenas");
+        await using (var datos = Contexto(_lector.Id))
+        {
+            (await datos.Centros.SingleAsync(c => c.Id == _contrato.CentroId)).MarcarComoEliminado(_usuarioLector);
+            await datos.SaveChangesAsync();
+        }
+        (await SinAplicarAsync(_lector.Id)).Veredictos.Should().ContainSingle().Which.Centro.Should().BeNull("eliminado el Centro, la decisión se puede cerrar igual");
+
+        (await Cerrar(Roles.GestorCae).Handle(new(alta.Valor), CancellationToken.None)).Error
+            .Should().Be(VeredictoInboundErrores.CierraQuienValidoOAdministrador);
+        (await DecisionAsync(alta.Valor)).Estado.Should().Be(EstadoVeredictoInbound.EnVentana);
+        (await Cerrar(Roles.Administrador).Handle(new(alta.Valor), CancellationToken.None)).Valor
+            .Should().Be(CierreVeredictoInbound.CerradoSinAutorizacion);
+
+        (await SinAplicarAsync(_lector.Id)).Total.Should().Be(0);
+        (await DecisionAsync(alta.Valor)).Estado.Should().Be(EstadoVeredictoInbound.Descartado);
+        await using var lectura = Contexto(_lector.Id);
+        (await lectura.EvidenciasInbound.AnyAsync()).Should().BeFalse();
+        var fila = await lectura.RegistrosAuditoria.SingleAsync(r => r.EntidadId == alta.Valor && r.Accion == RegistroAuditoria.AccionDecisionCerradaSinLectura);
+        fila.ActorRealUsuarioId.Should().Be(_relevoLector);
+    }
+
     private async Task<VeredictoInbound> DecisionAsync(Guid id)
     {
         await using var contexto = Contexto(_lector.Id);
@@ -253,6 +316,14 @@ public partial class EvidenciasInboundBajoRuntimeTests
         builder.Services.AddScoped<ITenantActual, TenantActual>();
         builder.Services.AddScoped<AuthenticationStateProvider, SinCircuitoAbierto>();
         return builder.Services.BuildServiceProvider(validateScopes: true);
+    }
+
+    /// <summary>Los nombres de las cuentas no son de esta prueba.</summary>
+    private sealed class DirectorioSinNombres() : DirectorioUsuariosTenant(null!, null!, null!, null!, null!, null!)
+    {
+        public override Task<IReadOnlyDictionary<Guid, string>> ObtenerNombresVisiblesAsync(
+            IReadOnlyCollection<Guid> usuarioIds, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyDictionary<Guid, string>>(new Dictionary<Guid, string>());
     }
 
     /// <summary>Fuera de un circuito, el proveedor de Blazor lanza.</summary>

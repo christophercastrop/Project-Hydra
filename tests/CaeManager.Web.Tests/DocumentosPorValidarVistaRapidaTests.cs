@@ -1,6 +1,7 @@
 using System.Globalization;
 using Bunit;
 using CaeManager.Application.Common;
+using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Components.Workspace;
 using CaeManager.Web.Features.Inbound.Validacion;
@@ -637,6 +638,12 @@ public class DocumentosPorValidarVistaRapidaTests : BunitContext
         public Task<string?> ObtenerHuellaPedidaAsync(Guid id) => Ajena("huella", Task.FromResult<string?>(null));
         public Task<string?> ObtenerHuellaEntregadaAsync(Guid id) => Ajena("huella", Task.FromResult<string?>(null));
         public IDisposable AlCambiarDescarga(Action aviso) => new CancellationTokenSource();
+
+        public Task<RespuestaValidacion<VeredictosSinAplicarInboundDto>> ObtenerSinAplicarAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult(RespuestaValidacion<VeredictosSinAplicarInboundDto>.NoDisponible);
+
+        public Task<RespuestaValidacion<CierreVeredictoInbound?>> CerrarSinAplicarAsync(Guid veredictoId) =>
+            Task.FromResult(RespuestaValidacion<CierreVeredictoInbound?>.NoDisponible);
         public Task<RespuestaValidacion<VeredictoRegistrado>> ValidarAsync(SolicitudValidar solicitud, CancellationToken cancellationToken = default) =>
             Ajena("validar", Task.FromResult(RespuestaValidacion<VeredictoRegistrado>.NoDisponible));
         public Task<RespuestaValidacion<VeredictoRegistrado>> RechazarAsync(SolicitudRechazar solicitud, CancellationToken cancellationToken = default) =>

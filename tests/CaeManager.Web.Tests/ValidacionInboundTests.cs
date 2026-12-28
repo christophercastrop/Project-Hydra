@@ -1,5 +1,6 @@
 using System.Globalization;
 using Bunit;
+using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
 using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Components.Workspace;
@@ -1263,6 +1264,12 @@ public partial class ValidacionInboundTests : BunitContext
         public Task<string?> ObtenerHuellaEntregadaAsync(Guid id) => Task.FromResult<string?>("huella");
 
         public IDisposable AlCambiarDescarga(Action aviso) => new CancellationTokenSource();
+
+        public Task<RespuestaValidacion<VeredictosSinAplicarInboundDto>> ObtenerSinAplicarAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult(RespuestaValidacion<VeredictosSinAplicarInboundDto>.NoDisponible);
+
+        public Task<RespuestaValidacion<CierreVeredictoInbound?>> CerrarSinAplicarAsync(Guid veredictoId) =>
+            Task.FromResult(RespuestaValidacion<CierreVeredictoInbound?>.NoDisponible);
 
         public Task<RespuestaValidacion<VeredictoRegistrado>> ValidarAsync(SolicitudValidar solicitud, CancellationToken cancellationToken = default)
         {

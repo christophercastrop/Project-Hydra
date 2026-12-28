@@ -828,4 +828,76 @@
   <data name="SinDocumentosConEsteFiltro" xml:space="preserve">
     <value>No hay documentos por validar con este filtro.</value>
   </data>
+  <data name="SinAplicarTituloUna" xml:space="preserve">
+    <value>1 decisión sin aplicar</value>
+  </data>
+  <data name="SinAplicarTitulo" xml:space="preserve">
+    <value>{0} decisiones sin aplicar</value>
+  </data>
+  <data name="SinAplicarDetalle" xml:space="preserve">
+    <value>Se tomaron hace más de una hora y no han podido tener efecto. Sus documentos no salen en la cola hasta que se apliquen o se cierren.</value>
+  </data>
+  <data name="SinAplicarMostradas" xml:space="preserve">
+    <value>Se muestran las {0} más antiguas.</value>
+  </data>
+  <data name="SinAplicarValidado" xml:space="preserve">
+    <value>Validado</value>
+  </data>
+  <data name="SinAplicarRechazado" xml:space="preserve">
+    <value>Rechazado</value>
+  </data>
+  <data name="SinAplicarDecidida" xml:space="preserve">
+    <value>{0} por {1} el {2}</value>
+  </data>
+  <data name="SinAplicarDecididaSinNombre" xml:space="preserve">
+    <value>{0} el {1}</value>
+  </data>
+  <data name="SinAplicarCerrar" xml:space="preserve">
+    <value>Cerrar sin aplicar</value>
+  </data>
+  <data name="SinAplicarCerrarAria" xml:space="preserve">
+    <value>Cerrar sin aplicar la decisión sobre {0} en {1}. {2}</value>
+  </data>
+  <data name="SinAplicarConfirmarTitulo" xml:space="preserve">
+    <value>Cerrar la decisión sobre {0}</value>
+  </data>
+  <data name="SinAplicarConfirmar" xml:space="preserve">
+    <value>{0}. {1}. Antes de cerrarla se intentará aplicar otra vez. Si no se puede, quedará sin efecto y el documento volverá a la cola cuando esté disponible. La Auditoría guardará que la cerraste tú.</value>
+  </data>
+  <data name="SinAplicarHechoAplicada" xml:space="preserve">
+    <value>La decisión ya se podía aplicar y se ha aplicado.</value>
+  </data>
+  <data name="SinAplicarHechoCerrada" xml:space="preserve">
+    <value>Decisión cerrada sin aplicar.</value>
+  </data>
+  <data name="SinAplicarHechoSinAutorizacion" xml:space="preserve">
+    <value>Decisión cerrada. La autorización para leer el documento no está vigente.</value>
+  </data>
+  <data name="SinAplicarHechoSinArchivo" xml:space="preserve">
+    <value>Decisión cerrada. El archivo no se ha podido leer o guardar. Si al abrir el documento tampoco se ve, pide a la Empresa contratista que lo vuelva a subir.</value>
+  </data>
+  <data name="SinAplicarSubidoPorTi" xml:space="preserve">
+    <value>Este documento lo subiste tú: la decisión la cierra otra persona.</value>
+  </data>
+  <data name="SinAplicarSoloValidadorOAdministrador" xml:space="preserve">
+    <value>La autorización para leer este documento ya no está vigente. La decisión solo la puede cerrar quien lo validó o un Administrador.</value>
+  </data>
+  <data name="SinAplicarNoSePuede" xml:space="preserve">
+    <value>Esta decisión no se puede cerrar ahora. Si sigue así, avisa a Soporte TALVEG.</value>
+  </data>
+  <data name="SinAplicarYaResuelta" xml:space="preserve">
+    <value>Esta decisión ya no está pendiente o ya no llevas ese Centro.</value>
+  </data>
+  <data name="SinAplicarErrorCierre" xml:space="preserve">
+    <value>No se ha podido cerrar la decisión. Vuelve a intentarlo.</value>
+  </data>
+  <data name="SinAplicarSinComprobar" xml:space="preserve">
+    <value>No hemos podido comprobar si la decisión se cerró. Actualiza la lista antes de repetirlo.</value>
+  </data>
+  <data name="SinAplicarCentroEliminado" xml:space="preserve">
+    <value>Centro eliminado</value>
+  </data>
+  <data name="SinAplicarErrorCarga" xml:space="preserve">
+    <value>No se han podido leer las decisiones sin aplicar.</value>
+  </data>
 </root>

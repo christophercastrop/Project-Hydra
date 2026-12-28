@@ -46,6 +46,19 @@ public static class VeredictoInboundErrores
     public static readonly Error OriginalRetirado = Error.Crear(
         "VeredictoInbound.OriginalRetirado", "El Documento original se renovó o se retiró después del veredicto.");
 
+    public static readonly Error AutorizacionNoVigente = Error.Crear(
+        "VeredictoInbound.AutorizacionNoVigente", "La autorización para leer los documentos de este contrato no está vigente.");
+
+    public static readonly Error NoSePuedeCerrar = Error.Crear(
+        "VeredictoInbound.NoSePuedeCerrar", "Esta decisión todavía no se puede cerrar. Vuelve a intentarlo más tarde.");
+
+    public static readonly Error CierraQuienValidoOAdministrador = Error.Crear(
+        "VeredictoInbound.CierraQuienValidoOAdministrador",
+        "La autorización para leer este documento ya no está vigente: esta decisión solo la puede cerrar quien lo validó o un Administrador.");
+
+    public static readonly Error SubidoPorQuienCierra = Error.Crear(
+        "VeredictoInbound.SubidoPorQuienCierra", "Este documento lo subiste tú: esta decisión la cierra otra persona.");
+
     public static readonly Error ArchivoNoExaminado = Error.Crear(
         "VeredictoInbound.ArchivoNoExaminado",
         "El archivo del documento no es el que habías recibido. Ábrelo o descárgalo, revísalo y vuelve a decidir.");
@@ -519,16 +532,10 @@ public class MaterializarVeredictosInboundCommandHandler(
         ExceptionDispatchInfo? primerFallo = null;
         foreach (var veredicto in vencidos)
         {
-            var rechazo = veredicto.Tipo == TipoVeredictoInbound.Rechazado && veredicto.CausaRechazo is { } causa
-                ? new RechazoInicialEvidenciaInbound(causa, veredicto.MotivoRechazo ?? string.Empty)
-                : null;
             Result<Guid> resultado;
             try
             {
-                resultado = await registrar.Handle(new RegistrarEvidenciaInboundCommand(
-                    veredicto.ContratoAccesoId, veredicto.DocumentoOrigenId, veredicto.TipoDocumentoId, Conclusion: null,
-                    new FechasDocumentoVistas(veredicto.FechaEmisionVista, veredicto.FechaVencimientoVista), rechazo, veredicto.Id),
-                    cancellationToken);
+                resultado = await registrar.Handle(RegistroDe(veredicto), cancellationToken);
             }
             catch (Exception error) when (EsDelAlmacen(error))
             {
@@ -558,15 +565,22 @@ public class MaterializarVeredictosInboundCommandHandler(
         return Result.Exito(materializados);
     }
 
+    internal static RegistrarEvidenciaInboundCommand RegistroDe(VeredictoInbound veredicto) => new(
+        veredicto.ContratoAccesoId, veredicto.DocumentoOrigenId, veredicto.TipoDocumentoId, Conclusion: null,
+        new FechasDocumentoVistas(veredicto.FechaEmisionVista, veredicto.FechaVencimientoVista),
+        veredicto.Tipo == TipoVeredictoInbound.Rechazado && veredicto.CausaRechazo is { } causa
+            ? new RechazoInicialEvidenciaInbound(causa, veredicto.MotivoRechazo ?? string.Empty) : null,
+        veredicto.Id);
+
     // Lo que lanza el almacén al leer o copiar. Lo demás (la base, la cancelación, el presupuesto de memoria agotado) corta
     // el bucle en el acto.
-    private static bool EsDelAlmacen(Exception error) =>
+    internal static bool EsDelAlmacen(Exception error) =>
         error is InvalidDataException or CryptographicException or IOException or UnauthorizedAccessException;
 
     // El original o su par cambiaron de forma que este veredicto ya no puede aplicarse nunca. D-12 se comprueba con quien
     // materializa: si subió él la versión, el veredicto de otro Gestor CAE no se descarta, queda para quien lo dio o para
     // otro Gestor CAE con el contrato en su cartera.
-    private static bool EsDefinitivo(Error error, bool deQuienLlama) =>
+    internal static bool EsDefinitivo(Error error, bool deQuienLlama) =>
         error == EvidenciaInboundErrores.YaRegistrada
         || error == VeredictoInboundErrores.NoAplicable
         || error == VeredictoInboundErrores.OriginalCambiado

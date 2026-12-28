@@ -32,7 +32,7 @@ namespace CaeManager.Web.Tests;
 /// (Rechazar, con su causa y su motivo), el motivo sigue siendo obligatorio, el veredicto previo ofrece Deshacer durante 10 s y el
 /// documento resuelto deja la cola. Datos ficticios.
 /// </summary>
-public class ValidacionInboundConBackendTests : BunitContext
+public partial class ValidacionInboundConBackendTests : BunitContext
 {
     private static readonly Guid Contrato = Guid.Parse("00000000-0000-0000-0000-0000000000c1");
     private static readonly Guid DocA = Guid.Parse("00000000-0000-0000-0000-0000000000d1");
@@ -3264,8 +3264,15 @@ public class ValidacionInboundConBackendTests : BunitContext
             if (request is ObtenerEstadoVeredictoInboundQuery estado)
                 return (TResponse)(object?)(!Revocado && Estados.TryGetValue(estado.VeredictoId, out var actual)
                     ? actual : (EstadoVeredictoInbound?)null)!;
+            if (request is CerrarVeredictoInboundCommand cerrar && FalloAlCerrar is { } falloAlCerrar)
+            {
+                Cerrados.Add(cerrar.VeredictoId);
+                throw falloAlCerrar;
+            }
             object respuesta = request switch
             {
+                ObtenerVeredictosSinAplicarInboundQuery => LeerSinAplicar(),
+                CerrarVeredictoInboundCommand cierre => Cerrar(cierre),
                 MaterializarVeredictosInboundCommand materializar => Materializar(materializar),
                 ObtenerColaValidacionInboundQuery => Consultar(),
                 RegistrarVeredictoInboundCommand comando => Registrar(comando),
@@ -3284,6 +3291,27 @@ public class ValidacionInboundConBackendTests : BunitContext
                 await espera.Task.WaitAsync(_retenerInclusoSiSeCancela ? CancellationToken.None : cancellationToken);
             }
             return (TResponse)respuesta;
+        }
+
+        public List<VeredictoSinAplicarInboundDto> SinAplicar { get; } = [];
+        public int? TotalSinAplicar { get; set; }
+        public Exception? FalloSinAplicar { get; set; }
+        public int LecturasSinAplicar { get; private set; }
+        public List<Guid> Cerrados { get; } = [];
+        public Exception? FalloAlCerrar { get; set; }
+        public Result<CierreVeredictoInbound> RespuestaAlCerrar { get; set; } = Result.Exito(CierreVeredictoInbound.Cerrado);
+
+        private VeredictosSinAplicarInboundDto LeerSinAplicar()
+        {
+            LecturasSinAplicar++;
+            return FalloSinAplicar is { } fallo ? throw fallo : new([.. SinAplicar], TotalSinAplicar ?? SinAplicar.Count);
+        }
+
+        private Result<CierreVeredictoInbound> Cerrar(CerrarVeredictoInboundCommand comando)
+        {
+            Cerrados.Add(comando.VeredictoId);
+            if (RespuestaAlCerrar.EsExitoso) SinAplicar.RemoveAll(v => v.Id == comando.VeredictoId);
+            return RespuestaAlCerrar;
         }
 
         public Exception? Excepcion { get; set; }

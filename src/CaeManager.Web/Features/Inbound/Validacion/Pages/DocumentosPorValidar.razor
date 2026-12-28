@@ -34,6 +34,12 @@
                        OnDeshacer="DeshacerLoteAsync" OnVencido="CerrarAvisoLote" />
     }
 
+    @* Aparte de la cola: el documento de una decisión sin aplicar no sale en ella. Se retira con la lista si cambia la identidad o el Tenant. *@
+    @if (_cola is not null)
+    {
+        <DecisionesSinAplicar Lectura="_lecturas" OnCerrada="CargarAsync" />
+    }
+
     @if (_cargando && _cola is null)
     {
         <EstadoCargando Filas="4" />

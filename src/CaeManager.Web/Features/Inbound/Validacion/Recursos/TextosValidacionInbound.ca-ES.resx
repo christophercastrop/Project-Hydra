@@ -828,4 +828,76 @@
   <data name="SinDocumentosConEsteFiltro" xml:space="preserve">
     <value>No hi ha documents per validar amb aquest filtre.</value>
   </data>
+  <data name="SinAplicarTituloUna" xml:space="preserve">
+    <value>1 decisió sense aplicar</value>
+  </data>
+  <data name="SinAplicarTitulo" xml:space="preserve">
+    <value>{0} decisions sense aplicar</value>
+  </data>
+  <data name="SinAplicarDetalle" xml:space="preserve">
+    <value>Es van prendre fa més d'una hora i no han pogut tenir efecte. Els seus documents no surten a la cua fins que s'apliquin o es tanquin.</value>
+  </data>
+  <data name="SinAplicarMostradas" xml:space="preserve">
+    <value>Es mostren les {0} més antigues.</value>
+  </data>
+  <data name="SinAplicarValidado" xml:space="preserve">
+    <value>Validat</value>
+  </data>
+  <data name="SinAplicarRechazado" xml:space="preserve">
+    <value>Rebutjat</value>
+  </data>
+  <data name="SinAplicarDecidida" xml:space="preserve">
+    <value>{0} per {1} el {2}</value>
+  </data>
+  <data name="SinAplicarDecididaSinNombre" xml:space="preserve">
+    <value>{0} el {1}</value>
+  </data>
+  <data name="SinAplicarCerrar" xml:space="preserve">
+    <value>Tancar sense aplicar</value>
+  </data>
+  <data name="SinAplicarCerrarAria" xml:space="preserve">
+    <value>Tancar sense aplicar la decisió sobre {0} a {1}. {2}</value>
+  </data>
+  <data name="SinAplicarConfirmarTitulo" xml:space="preserve">
+    <value>Tancar la decisió sobre {0}</value>
+  </data>
+  <data name="SinAplicarConfirmar" xml:space="preserve">
+    <value>{0}. {1}. Abans de tancar-la s'intentarà aplicar una altra vegada. Si no es pot, quedarà sense efecte i el document tornarà a la cua quan estigui disponible. L'Auditoria desarà que l'has tancada tu.</value>
+  </data>
+  <data name="SinAplicarHechoAplicada" xml:space="preserve">
+    <value>La decisió ja es podia aplicar i s'ha aplicat.</value>
+  </data>
+  <data name="SinAplicarHechoCerrada" xml:space="preserve">
+    <value>Decisió tancada sense aplicar.</value>
+  </data>
+  <data name="SinAplicarHechoSinAutorizacion" xml:space="preserve">
+    <value>Decisió tancada. L'autorització per llegir el document no està vigent.</value>
+  </data>
+  <data name="SinAplicarHechoSinArchivo" xml:space="preserve">
+    <value>Decisió tancada. El fitxer no s'ha pogut llegir o desar. Si en obrir el document tampoc es veu, demana a l'Empresa contractista que el torni a pujar.</value>
+  </data>
+  <data name="SinAplicarSubidoPorTi" xml:space="preserve">
+    <value>Aquest document el vas pujar tu: la decisió la tanca una altra persona.</value>
+  </data>
+  <data name="SinAplicarSoloValidadorOAdministrador" xml:space="preserve">
+    <value>L'autorització per llegir aquest document ja no està vigent. La decisió només la pot tancar qui el va validar o un Administrador.</value>
+  </data>
+  <data name="SinAplicarNoSePuede" xml:space="preserve">
+    <value>Aquesta decisió no es pot tancar ara. Si continua així, avisa Suport TALVEG.</value>
+  </data>
+  <data name="SinAplicarYaResuelta" xml:space="preserve">
+    <value>Aquesta decisió ja no està pendent o ja no portes aquest Centre.</value>
+  </data>
+  <data name="SinAplicarErrorCierre" xml:space="preserve">
+    <value>No s'ha pogut tancar la decisió. Torna-ho a provar.</value>
+  </data>
+  <data name="SinAplicarSinComprobar" xml:space="preserve">
+    <value>No hem pogut comprovar si la decisió s'ha tancat. Actualitza la llista abans de repetir-ho.</value>
+  </data>
+  <data name="SinAplicarCentroEliminado" xml:space="preserve">
+    <value>Centre eliminat</value>
+  </data>
+  <data name="SinAplicarErrorCarga" xml:space="preserve">
+    <value>No s'han pogut llegir les decisions sense aplicar.</value>
+  </data>
 </root>

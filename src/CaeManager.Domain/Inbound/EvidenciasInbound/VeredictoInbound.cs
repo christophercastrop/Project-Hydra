@@ -76,8 +76,18 @@ public enum EstadoVeredictoInbound
 /// </para>
 /// </summary>
 public class VeredictoInbound : EntidadConTenant, CaeManager.Domain.Auditoria.IPropiedadesSensiblesAuditoria,
-    CaeManager.Domain.Auditoria.IAccionAuditoriaAlta
+    CaeManager.Domain.Auditoria.IAccionAuditoriaAlta, CaeManager.Domain.Auditoria.IAccionAuditoriaPropia
 {
+    // Solo campo: EF no lo mapea.
+    private string? _accionAuditoria;
+
+    string? CaeManager.Domain.Auditoria.IAccionAuditoriaPropia.ConsumirAccionAuditoria()
+    {
+        var accion = _accionAuditoria;
+        _accionAuditoria = null;
+        return accion;
+    }
+
     string? CaeManager.Domain.Auditoria.IAccionAuditoriaAlta.AccionAuditoriaAlta =>
         Via == ViaVeredictoInbound.Lote && Tipo == TipoVeredictoInbound.Validado ? "Validado en lote" : null;
 
@@ -241,7 +251,7 @@ public class VeredictoInbound : EntidadConTenant, CaeManager.Domain.Auditoria.IP
 
     /// <summary>
     /// Anota que, pasada la ventana, los efectos ya no pueden aplicarse: el veredicto no deja evidencia y el par queda libre
-    /// para decidir de nuevo. Quien lo descarta explica el motivo en la Auditoría.
+    /// para decidir de nuevo. El motivo queda en el registro de la aplicación, no en la Auditoría.
     /// </summary>
     public void Descartar(DateTime ahoraUtc)
     {
@@ -253,6 +263,18 @@ public class VeredictoInbound : EntidadConTenant, CaeManager.Domain.Auditoria.IP
 
         Estado = EstadoVeredictoInbound.Descartado;
         DescartadoEnUtc = ahoraUtc;
+    }
+
+    /// <summary><see cref="Descartar"/> por decisión de una persona: la acción de su fila de auditoría dice la causa.</summary>
+    public void CerrarAMano(CausaCierreVeredictoInbound causa, DateTime ahoraUtc)
+    {
+        Descartar(ahoraUtc);
+        _accionAuditoria = causa switch
+        {
+            CausaCierreVeredictoInbound.SinAutorizacion => CaeManager.Domain.Auditoria.RegistroAuditoria.AccionDecisionCerradaSinLectura,
+            CausaCierreVeredictoInbound.SinArchivo => CaeManager.Domain.Auditoria.RegistroAuditoria.AccionDecisionCerradaSinArchivo,
+            _ => CaeManager.Domain.Auditoria.RegistroAuditoria.AccionDecisionCerrada
+        };
     }
 
     // PostgreSQL guarda microsegundos y Npgsql trunca los ticks sobrantes: un instante a menos de 1 µs del fin de la ventana

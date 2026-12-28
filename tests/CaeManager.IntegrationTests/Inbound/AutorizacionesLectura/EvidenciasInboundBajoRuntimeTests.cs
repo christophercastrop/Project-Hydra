@@ -2903,10 +2903,10 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
     }
 
     private RegistrarEvidenciaInboundCommandHandler CrearRegistro(CaeManagerDbContext contexto, IUnitOfWork unidad,
-        IAlcanceDatosService? alcance = null, IInvalidadorAlcance? invalidador = null, TimeProvider? reloj = null)
+        IAlcanceDatosService? alcance = null, IInvalidadorAlcance? invalidador = null, TimeProvider? reloj = null, ICurrentUserService? usuario = null)
     {
         var almacen = Almacen(_lector.Id);
-        return new(contexto, contexto, contexto, contexto, alcance ?? Alcance(), Usuario(), new LectorDocumentosInboundEnBase(contexto),
+        return new(contexto, contexto, contexto, contexto, alcance ?? Alcance(), usuario ?? Usuario(), new LectorDocumentosInboundEnBase(contexto),
             new CaeManager.Infrastructure.Inbound.FileStorage.AdaptadorAlmacenOriginalesInbound(
                 new CaeManager.Infrastructure.FileStorage.LecturaDeDiscoDelTenantPropietario(almacen)), almacen,
             new EvidenciaInboundRepository(contexto), unidad, reloj ?? TimeProvider.System, contexto,
