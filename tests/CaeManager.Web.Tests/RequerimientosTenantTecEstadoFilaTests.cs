@@ -114,7 +114,8 @@ public sealed class RequerimientosTenantTecEstadoFilaTests : BunitContext
         DebePintar(CeldaEstado(cut), rotulo, tono);
         // Bajo el estado no hay textos de motivo ni vigencia: la vigencia va con la fecha, en «Vence».
         CeldaEstado(cut).QuerySelectorAll(".estado-fila-motivo, [data-vigencia]").Should().BeEmpty();
-        CeldaVence(cut).QuerySelectorAll("[data-vigencia]").Should().ContainSingle();
+        // En lo que falta por subir solo va la fecha: «Vigente» parecería que ya está entregado.
+        CeldaVence(cut).QuerySelectorAll("[data-vigencia]").Should().HaveCount(estado == EstadoRequerimientoTec.PendienteDeSubir ? 0 : 1);
     });
 
     [Theory]
@@ -326,6 +327,20 @@ public sealed class RequerimientosTenantTecEstadoFilaTests : BunitContext
         cut.FindAll("tbody [data-problema-tipo]").Should().BeEmpty();
         cut.Find("tbody .req-nombre").Click();
         cut.Find("[role=dialog] [data-problema-tipo]").TextContent.Should().Contain("Aptitud médica");
+    }
+
+    [Theory]
+    [InlineData(VigenciaRequerimientoTec.Vigente, "", "Vence: 04/03/2027")]
+    [InlineData(VigenciaRequerimientoTec.Vencido, "Vencido", "Vencido · hasta 04/03/2027")]
+    public void Un_documento_pendiente_de_subir_no_se_rotula_vigente(VigenciaRequerimientoTec vigencia, string enLaLista, string enLaFicha)
+    {
+        var cut = Pantalla(Fila(EstadoRequerimientoTec.PendienteDeSubir, vigencia, hasta: new DateOnly(2027, 3, 4)));
+
+        var vence = cut.Find("tbody td[data-celda=vence]");
+        vence.TextContent.Should().Contain("04/03/2027");
+        (vence.QuerySelector("[data-vigencia]")?.TextContent ?? string.Empty).Should().StartWith(enLaLista).And.NotContain("Vigente");
+        cut.Find("tbody .req-nombre").Click();
+        cut.Find("[role=dialog]").TextContent.Should().Contain(enLaFicha).And.NotContain("Vigente ·");
     }
 
     [Fact]

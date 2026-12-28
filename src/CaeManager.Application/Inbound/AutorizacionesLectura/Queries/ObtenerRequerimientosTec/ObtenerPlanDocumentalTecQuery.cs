@@ -223,7 +223,8 @@ public sealed class ObtenerPlanDocumentalTecQueryHandler(IAutorizacionInbound au
             _ => lectura ? TareaDocumentalTec.PendienteDeValidar : TareaDocumentalTec.GuardadoSinEntrega
         };
         // Renovar una aceptación vencida sustituye a su original (decisión del 2026-12-18), aunque no quede ninguno vigente.
-        var renovacionVencida = fila.DocumentosVigentes == 0 && fila.RenovacionOfrecida is not null;
+        // Un registro sin archivo se sustituye igual, también con la aceptación en vigor.
+        var renovacionVencida = fila.DocumentosVigentes == 0 && (fila.RenovacionOfrecida ?? fila.RegistroSinArchivo) is not null;
         var original = fila.AdmiteSubida && (fila.DocumentosVigentes == 1 || fila.RechazoSustituta is not null || renovacionVencida)
             ? fila.OriginalParaCotejo : null;
         var alta = fila.DocumentosVigentes == 0 && !renovacionVencida

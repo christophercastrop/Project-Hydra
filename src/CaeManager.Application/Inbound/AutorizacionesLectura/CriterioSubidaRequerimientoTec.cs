@@ -13,13 +13,24 @@ internal sealed record TipoPropioParaRequerimientoTec(
     public static readonly Expression<Func<TipoDocumento, TipoPropioParaRequerimientoTec>> Proyeccion =
         tipo => new(tipo.Id, tipo.Nombre, tipo.AmbitoAplicacion, tipo.Archivado, tipo.Sensibilidad, tipo.SoloConclusionAptitud);
 
-    public bool EsLegible => Sensibilidad != SensibilidadDocumental.CategoriaEspecialSalud || SoloConclusionAptitud;
+    /// <summary>Si el Tenant TCE podría leer un documento de este tipo para lo que pide con <paramref name="nombre"/>.</summary>
+    public bool EsLegiblePara(string nombre) =>
+        (Sensibilidad != SensibilidadDocumental.CategoriaEspecialSalud || SoloConclusionAptitud)
+        && CorrespondeA(nombre);
+
+    /// <summary>Si su nombre vale para lo que se pide: el certificado de aptitud, solo con su nombre exacto en los dos catálogos.</summary>
+    public bool CorrespondeA(string nombre) =>
+        NombreTipoDocumento.AdmiteVariante(nombre)
+            ? NombreTipoDocumento.Corresponden(Nombre, nombre)
+            : TipoDocumento.EsNombreCertificadoAptitud(nombre) && EsIdentico(nombre);
+
+    public bool EsIdentico(string nombre) => string.Equals(Nombre, nombre, StringComparison.Ordinal);
 }
 
 /// <summary>Por qué el catálogo del Tenant TEC no da un tipo propio con el que subir lo que pide una fila.</summary>
 public enum ProblemaTipoPropioTec
 {
-    /// <summary>No hay ningún tipo con el nombre exacto que pide el Tenant TCE.</summary>
+    /// <summary>No hay ningún tipo con el nombre que pide el Tenant TCE (<see cref="NombreTipoDocumento"/>).</summary>
     Falta,
 
     /// <summary>El nombre existe, pero archivado, de otro ámbito o repetido.</summary>
@@ -44,22 +55,27 @@ internal static class CriterioSubidaRequerimientoTec
             return null;
         if (resuelto.Error == SubirDocumentoRequerimientoTecErrores.TipoDeSaludNoLegible)
             return ProblemaTipoPropioTec.DeSalud;
-        return lista.Any(tipo => string.Equals(tipo.Nombre, nombre, StringComparison.Ordinal))
+        return lista.Any(tipo => tipo.CorrespondeA(nombre))
             ? ProblemaTipoPropioTec.NoUtilizable : ProblemaTipoPropioTec.Falta;
     }
 
+    /// <summary>
+    /// El tipo con el que se da de alta un documento nuevo: el activo de nombre idéntico o, si no lo hay, el único que corresponde.
+    /// </summary>
     public static Result<Guid> ResolverTipoPropio(
         IEnumerable<TipoPropioParaRequerimientoTec> candidatos, string nombre, SujetoRequerimientoTec sujeto)
     {
         var ambito = sujeto == SujetoRequerimientoTec.Trabajador ? AmbitoAplicacion.Trabajador : AmbitoAplicacion.Empresa;
-        var delNombre = candidatos.Where(tipo => string.Equals(tipo.Nombre, nombre, StringComparison.Ordinal)).ToList();
+        var delNombre = candidatos.Where(tipo => tipo.CorrespondeA(nombre)).ToList();
         var utilizables = delNombre.Where(tipo => !tipo.Archivado && tipo.Ambito == ambito).ToList();
+        if (utilizables.Where(tipo => tipo.EsIdentico(nombre)).ToList() is { Count: > 0 } identicos)
+            utilizables = identicos;
         if (utilizables.Count != 1)
             return Result.Fallo<Guid>(SubirDocumentoRequerimientoTecErrores.TipoSinCorrespondencia(
                 nombre, utilizables.Count, existeNoUtilizable: delNombre.Count > utilizables.Count));
 
         var tipo = utilizables[0];
-        return tipo.EsLegible
+        return tipo.EsLegiblePara(nombre)
             ? Result.Exito(tipo.Id)
             : Result.Fallo<Guid>(SubirDocumentoRequerimientoTecErrores.TipoDeSaludNoLegible);
     }

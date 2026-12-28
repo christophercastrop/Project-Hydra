@@ -90,7 +90,7 @@
             @* Sale del mismo original que se envía, no de la fila: pueden ser documentos distintos. *@
             @if (_original is { Fechas: var fechas })
             {
-                <p data-documento-sustituido>@Textos["SbDocumentoSustituido", PresentacionTenantTec.FechaHoraPeninsular(fechas.SubidoEnUtc), PresentacionTenantTec.Fecha(fechas.Emision)]</p>
+                <p data-documento-sustituido>@Textos[fechas.SinArchivo ? "SbRegistroCompletado" : "SbDocumentoSustituido", PresentacionTenantTec.FechaHoraPeninsular(fechas.SubidoEnUtc), PresentacionTenantTec.Fecha(fechas.Emision)]</p>
             }
             @if (r.RevisionParaElPago is { } pago)
             {

@@ -39,18 +39,19 @@ public sealed class ObtenerHistorialDocumentalTecQueryHandler(IAutorizacionInbou
 
         // La descarga vuelve a pasar por ObtenerDocumentoPorIdQuery. No exponer claves, comentarios ni enlaces.
         var consulta = SustitucionesInbound.Versiones(documentos)
-            .Where(d => !d.EsRenuncia && d.TenantId == propietario && d.TipoDocumentoId == origen.Tipo
+            .Where(d => !d.EsRenuncia && d.TenantId == propietario && origen.Tipos.Contains(d.TipoDocumentoId)
                 && d.TrabajadorId == origen.Trabajador && d.EmpresaId == origen.Empresa)
             .OrderByDescending(d => d.CreadoEnUtc).ThenByDescending(d => d.Id)
             .Select(d => new VersionDocumentalTecDto(d.Id, d.Version, d.CreadoEnUtc, d.FechaEmision, d.FechaVencimiento,
                 d.SustituidoEnUtc, d.ArchivoUrl != null));
         var versiones = await consulta.ToListAsync(ct);
-        if (versiones.Count == 0 || await ResolverAsync() != origen)
+        if (versiones.Count == 0 || await ResolverAsync() is not { } despues
+            || despues.Trabajador != origen.Trabajador || despues.Empresa != origen.Empresa || !despues.Tipos.SequenceEqual(origen.Tipos))
             return [];
         var actuales = await consulta.ToListAsync(ct);
         return versiones.SequenceEqual(actuales) && await PermitidoAsync() ? actuales : [];
 
-        async Task<(Guid Tipo, Guid? Trabajador, Guid? Empresa)?> ResolverAsync()
+        async Task<(List<Guid> Tipos, Guid? Trabajador, Guid? Empresa)?> ResolverAsync()
         {
             invalidador.Invalidar();
             if (!await PermitidoAsync())
@@ -62,12 +63,16 @@ public sealed class ObtenerHistorialDocumentalTecQueryHandler(IAutorizacionInbou
             if (visibles.Length != 1 || visibles[0] is not { AdmiteSubida: true, EsAptitudMedica: false } fila
                 || fila.SujetoId == Guid.Empty || fila.Sujeto is not (SujetoRequerimientoTec.Trabajador or SujetoRequerimientoTec.Empresa))
                 return null;
-            var candidatos = await tipos.TiposDocumento.AsNoTracking()
-                .Where(t => t.Nombre == fila.TipoDocumentoNombre && t.TenantId == propietario)
-                .Select(TipoPropioParaRequerimientoTec.Proyeccion).ToListAsync(ct);
+            var candidatos = (await tipos.TiposDocumento.AsNoTracking()
+                .Where(t => t.TenantId == propietario)
+                .Select(TipoPropioParaRequerimientoTec.Proyeccion).ToListAsync(ct))
+                .Where(t => NombreTipoDocumento.Corresponden(t.Nombre, fila.TipoDocumentoNombre)).ToList();
             var tipo = CriterioSubidaRequerimientoTec.ResolverTipoPropio(candidatos, fila.TipoDocumentoNombre, fila.Sujeto);
             if (tipo.EsFallido || candidatos.Any(t => t.Id == tipo.Valor && t.Sensibilidad == SensibilidadDocumental.CategoriaEspecialSalud))
                 return null;
+            // Los mismos tipos que cuenta el requerimiento, sin ninguno de salud.
+            var delRequerimiento = candidatos.Where(t => t.EsLegiblePara(fila.TipoDocumentoNombre)
+                && t.Sensibilidad != SensibilidadDocumental.CategoriaEspecialSalud).Select(t => t.Id).Order().ToList();
             Guid? trabajador = fila.Sujeto == SujetoRequerimientoTec.Trabajador ? fila.SujetoId : null;
             Guid? empresa = trabajador is null ? fila.SujetoId : null;
             invalidador.Invalidar();
@@ -76,7 +81,7 @@ public sealed class ObtenerHistorialDocumentalTecQueryHandler(IAutorizacionInbou
                 : empresa is { } propia && await alcance.EmpresaVisibleAsync(propia, ct);
             if (!visible || !await PermitidoAsync())
                 return null;
-            return (tipo.Valor, trabajador, empresa);
+            return (delRequerimiento, trabajador, empresa);
         }
 
         async Task<bool> PermitidoAsync() => tenant.TenantId == propietario && await usuario.ObtenerUsuarioActualIdAsync() == actor

@@ -739,7 +739,7 @@
     <value>Encara no es pot pujar: falta el tipus de document «{0}» al teu catàleg. Demana a Suport TALVEG que l'hi afegeixi.</value>
   </data>
   <data name="ReqTipoNoUtilizable" xml:space="preserve">
-    <value>No es pot pujar des d'aquí: al teu catàleg, «{0}» està arxivat, repetit o no és per a aquest subjecte.</value>
+    <value>No es pot pujar des d'aquí: al teu catàleg, «{0}» està arxivat, repetit o no és per a aquest subjecte. Demana a Suport TALVEG que ho revisi.</value>
   </data>
   <data name="ReqTitulo" xml:space="preserve">
     <value>Requeriments</value>
@@ -938,6 +938,9 @@
   </data>
   <data name="SbFechaDecision" xml:space="preserve">
     <value>Decisió del {0}</value>
+  </data>
+  <data name="SbRegistroCompletado" xml:space="preserve">
+    <value>Registre sense arxiu que se substitueix: creat el {0}, emès el {1}.</value>
   </data>
   <data name="SbDocumentoSustituido" xml:space="preserve">
     <value>Document que se substitueix: pujat el {0}, emès el {1}.</value>

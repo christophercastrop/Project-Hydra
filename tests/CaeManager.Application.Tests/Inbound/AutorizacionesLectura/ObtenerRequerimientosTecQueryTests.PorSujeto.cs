@@ -60,7 +60,7 @@ public partial class ObtenerRequerimientosTecQueryTests
         _requisitos.Add(requisito);
         Asignar(trabajadores: [_asignado]);
         DocumentoDe(_asignado, _seguro, VigenciaDocumento.NoCaduca);
-        var baja = Documento.DeEmpresa(esDeLaPropia ? _propia.Id : otra.Id, _seguro.Id, _hoy.AddMonths(-1), VigenciaDocumento.VenceEl(_hoy.AddDays(90)));
+        var baja = Documento.DeEmpresa(esDeLaPropia ? _propia.Id : otra.Id, _seguro.Id, _hoy.AddMonths(-1), VigenciaDocumento.VenceEl(_hoy.AddDays(90)), "clave-original");
         Veredicto(requisito, baja, EstadoVeredictoTec.Aceptada, Validada);
         _veredictos.Bajas[baja.Id] = new(baja.TipoDocumentoId, null, baja.EmpresaId, baja.CreadoEnUtc);
 
@@ -137,8 +137,8 @@ public partial class ObtenerRequerimientosTecQueryTests
         foreach (var trabajador in plantilla)
             foreach (var tipo in new[] { _formacion, epi, epiHomonimo })
                 SembrarOriginales(azar, trabajador.Id, vigencia =>
-                    Documento.DeTrabajador(trabajador.Id, tipo.Id, _hoy.AddDays(-azar.Next(1, 90)), vigencia));
-        SembrarOriginales(azar, _propia.Id, vigencia => Documento.DeEmpresa(_propia.Id, _seguro.Id, _hoy.AddDays(-azar.Next(1, 90)), vigencia));
+                    Documento.DeTrabajador(trabajador.Id, tipo.Id, _hoy.AddDays(-azar.Next(1, 90)), vigencia, "clave-original"));
+        SembrarOriginales(azar, _propia.Id, vigencia => Documento.DeEmpresa(_propia.Id, _seguro.Id, _hoy.AddDays(-azar.Next(1, 90)), vigencia, "clave-original"));
     }
 
     private void SembrarOriginales(Random azar, Guid sujetoId, Func<VigenciaDocumento, Documento> crear)
