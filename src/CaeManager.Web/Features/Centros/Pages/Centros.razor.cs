@@ -1521,6 +1521,12 @@ public partial class Centros : CaeManager.Web.Components.PaginaInteractiva
         {
             var idsPedidos = _seleccionados.ToList();
             var resultado = await Mediator.Send(new EliminarCentrosCommand(idsPedidos));
+            if (resultado.EsFallido)
+            {
+                ToastService.MostrarError(resultado.Error);
+                return;
+            }
+
             var dto = resultado.Valor;
 
             // FS-09: el aviso ofrece «Deshacer» sobre los que sí cayeron.
@@ -1542,6 +1548,15 @@ public partial class Centros : CaeManager.Web.Components.PaginaInteractiva
 
             _seleccionados.Clear();
             _confirmarEliminarLoteVisible = false;
+            await CargarAsync();
+            await CargarOpcionesDeFiltroAsync();
+        }
+        catch (ConfirmacionDeComandoInciertaException)
+        {
+            // Pudo guardarse, y otra persona pudo restaurarlos después: se enseña lo que hay antes de volver a decidir.
+            _seleccionados.Clear();
+            _confirmarEliminarLoteVisible = false;
+            ToastService.Mostrar(Textos["ToastCentrosEliminadosSinConfirmar"].Value, TonoToast.Advertencia);
             await CargarAsync();
             await CargarOpcionesDeFiltroAsync();
         }

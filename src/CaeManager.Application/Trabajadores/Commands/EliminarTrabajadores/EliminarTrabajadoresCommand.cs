@@ -22,6 +22,7 @@ public class EliminarTrabajadoresCommandValidator : AbstractValidator<EliminarTr
 public class EliminarTrabajadoresCommandHandler(
     ITrabajadorRepository repositorio,
     IAsignacionRepository asignaciones,
+    IBajaDeTecnicosDeTrabajador tecnicos,
     IAlcanceDatosService alcanceDatos,
     IUnitOfWork unitOfWork,
     ICurrentUserService currentUserService)
@@ -48,7 +49,7 @@ public class EliminarTrabajadoresCommandHandler(
             }
 
             trabajador.MarcarComoEliminado(usuarioId.Value);
-            await CierreDeAsignaciones.PorTrabajadorEliminadoAsync(asignaciones, trabajador.Id, cancellationToken);
+            await CierreDeAsignaciones.PorTrabajadorEliminadoAsync(asignaciones, tecnicos, trabajador.Id, cancellationToken);
             eliminados++;
             idsEliminados.Add(trabajador.Id);
         }

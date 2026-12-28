@@ -1,7 +1,13 @@
 using System.Reflection;
 using System.Reflection.Emit;
 using System.Text.RegularExpressions;
+using CaeManager.Application.Asignaciones;
+using CaeManager.Application.Centros.Commands.CrearCentro;
+using CaeManager.Application.Centros.Commands.EditarCentro;
+using CaeManager.Application.Centros.Commands.EliminarCentro;
+using CaeManager.Application.Centros.Commands.EliminarCentros;
 using CaeManager.Application.Common;
+using CaeManager.Application.Empresas;
 using CaeManager.Infrastructure.Persistence;
 using FluentAssertions;
 using Xunit;
@@ -24,8 +30,11 @@ public class OperacionesQueConcedenTests
 
     private static readonly string[] Envolturas =
     [
+        "CaeManager.Application.Asignaciones.ISerializacionAsignaciones.EjecutarConRecuperacionAsync",
         "CaeManager.Application.Documentos.Acreditacion.ISerializacionAltasAcreditacionEmpresa.EjecutarConcesionAsync",
+        "CaeManager.Application.Empresas.ILimiteEmpresaPropia.SerializarConRecuperacionAsync",
         "CaeManager.Application.Empresas.LimiteEmpresaPropia.SerializarAsync",
+        "CaeManager.Application.Empresas.LimiteEmpresaPropia.SerializarConRecuperacionAsync",
         "CaeManager.Infrastructure.Exportacion.CandadoExportacionCompleta.EjecutarAsync x3",
         "CaeManager.Infrastructure.Inbound.Persistence.BloqueoAsignacionTrabajadorContratoEnBase.EjecutarAsync x2",
         "CaeManager.Infrastructure.Inbound.Persistence.BloqueoAsignacionTrabajadorContratoEnBase.EjecutarConAsignacionBloqueadaAsync",
@@ -35,13 +44,21 @@ public class OperacionesQueConcedenTests
         "CaeManager.Infrastructure.Inbound.Persistence.UsoCifEmpresaContratistaEnBase.EjecutarConContratosBloqueadosAsync x3",
         "CaeManager.Infrastructure.Persistence.CaeManagerDbContext.ConVigenciaDeCentrosAsync",
         "CaeManager.Infrastructure.Persistence.CandadoEmpresaPropia.EjecutarAsync x3",
+        "CaeManager.Infrastructure.Persistence.CandadoEmpresaPropia.EjecutarConRecuperacionAsync",
         "CaeManager.Infrastructure.Persistence.SerializacionAltasAcreditacionEmpresa.EjecutarAsync x4",
         "CaeManager.Infrastructure.Persistence.SerializacionAltasAcreditacionEmpresa.EjecutarConcesionAsync",
+        "CaeManager.Infrastructure.Persistence.SerializacionAltasAcreditacionEmpresa.EjecutarConRecuperacionAsync",
     ];
 
     private static readonly Dictionary<string, string> Clasificados = new (string Motivo, string[] Usos)[]
     {
         ("Candado o envoltura: ejecuta lo que le pasan, y también se clasifica a quien lo llama.", Envolturas),
+        ("Usa la recuperación a través de su candado: lo confirmado no se repite.",
+        [
+            "CaeManager.Application.Centros.Commands.CrearCentro.CrearCentroCommandHandler.Handle",
+            "CaeManager.Application.Centros.Commands.EliminarCentro.EliminarCentroCommandHandler.Handle",
+            "CaeManager.Application.Centros.Commands.EliminarCentros.EliminarCentrosCommandHandler.Handle",
+        ]),
         ("Da algo, pero solo mientras la solicitud o el elemento sigue en el estado que la operación cambia, y lo lee dentro.",
         [
             "CaeManager.Application.Cumplimiento.Subencargados.ActivarSubencargadoCommandHandler.Handle",
@@ -142,10 +159,7 @@ public class OperacionesQueConcedenTests
         ]),
         ("Recupera de la papelera algo que la portería no mira. Un Documento eliminado no quita la aptitud ya valorada: se calcula con la copia validada.",
         [
-            "CaeManager.Application.Clientes.Commands.RestaurarCliente.RestaurarClienteCommandHandler.Handle",
             "CaeManager.Application.Documentos.Commands.RestaurarDocumento.RestaurarDocumentoCommandHandler.Handle",
-            "CaeManager.Application.Empresas.Commands.RestaurarEmpresa.RestaurarEmpresaCommandHandler.Handle",
-            "CaeManager.Application.Subcontratas.Commands.RestaurarSubcontrata.RestaurarSubcontrataCommandHandler.Handle",
             "CaeManager.Application.Vehiculos.Commands.RestaurarVehiculo.RestaurarVehiculoCommandHandler.Handle",
         ]),
         ("Ejecuta otras operaciones dentro de la suya: cada paso se marca hecho en la misma transacción.",
@@ -195,6 +209,23 @@ public class OperacionesQueConcedenTests
         string.Join(Environment.NewLine, Clasificados.Keys.Except(usos).Order()).Should().BeEmpty("una entrada que ya no se usa dejaría pasar un uso futuro sin mirarlo");
     }
 
+    // La clasificación cuenta llamadas al candado, pero las dos variantes tienen el mismo llamante.
+    [Theory]
+    [InlineData(typeof(CrearCentroCommandHandler), typeof(ILimiteEmpresaPropia), nameof(ILimiteEmpresaPropia.SerializarConRecuperacionAsync))]
+    [InlineData(typeof(EditarCentroCommandHandler), typeof(ILimiteEmpresaPropia), nameof(ILimiteEmpresaPropia.SerializarConRecuperacionAsync))]
+    [InlineData(typeof(EliminarCentroCommandHandler), typeof(ISerializacionAsignaciones), nameof(ISerializacionAsignaciones.EjecutarConRecuperacionAsync))]
+    [InlineData(typeof(EliminarCentrosCommandHandler), typeof(ISerializacionAsignaciones), nameof(ISerializacionAsignaciones.EjecutarConRecuperacionAsync))]
+    public void Las_escrituras_de_Centros_usan_una_sola_vez_la_variante_con_recuperacion(Type manejador, Type candado, string variante)
+    {
+        var llamadas = manejador.GetNestedTypes(Todo).Prepend(manejador)
+            .SelectMany(tipo => tipo.GetMethods(Todo).Where(m => MetodoEscrito(tipo, m) == "Handle"))
+            .SelectMany(Llamadas)
+            .Where(m => m.DeclaringType == candado && EsEnvoltura(m))
+            .Select(m => m.Name);
+
+        llamadas.Should().Equal(variante);
+    }
+
     /// <summary>Control: el lector de IL ve las concesiones. Si dejara de verlas, la prueba de arriba pasaría en vacío.</summary>
     [Fact]
     public void Las_operaciones_que_conceden_usan_la_transaccion_con_recuperacion()
@@ -203,11 +234,14 @@ public class OperacionesQueConcedenTests
         [
             "CaeManager.Application.Centros.Commands.RestaurarCentro.RestaurarCentroCommandHandler.Handle",
             "CaeManager.Application.Clientes.Commands.ReasignarEjecutivoCliente.ReasignarEjecutivoClienteCommandHandler.Handle",
+            "CaeManager.Application.Clientes.Commands.RestaurarCliente.RestaurarClienteCommandHandler.Handle",
             "CaeManager.Application.Comunicaciones.Commands.AsignarEjecutivoConversacion.AsignarEjecutivoConversacionCommandHandler.Handle",
             "CaeManager.Application.Configuracion.Commands.ActualizarSeguridadAcceso.ActualizarSeguridadAccesoCommandHandler.Handle",
+            "CaeManager.Application.Empresas.Commands.RestaurarEmpresa.RestaurarEmpresaCommandHandler.Handle",
             "CaeManager.Application.Inbound.ConsentimientoLectura.Commands.DecidirTenantTce.DecidirTenantTceCommandHandler.Handle",
             "CaeManager.Application.Inbound.ControlAcceso.Commands.AsignarCentrosControlAcceso.AsignarCentrosControlAccesoCommandHandler.Handle",
             "CaeManager.Application.Integraciones.Commands.FijarResponsableBuzon.FijarResponsableBuzonCommandHandler.Handle",
+            "CaeManager.Application.Subcontratas.Commands.RestaurarSubcontrata.RestaurarSubcontrataCommandHandler.Handle",
             "CaeManager.Application.Tenants.Commands.CrearDelegacionTenant.CrearDelegacionTenantCommandHandler.Handle",
             "CaeManager.Application.Tenants.Commands.ReactivarDelegacionTenant.ReactivarDelegacionTenantCommandHandler.Handle",
             "CaeManager.Application.Trabajadores.Commands.RestaurarTrabajador.RestaurarTrabajadorCommandHandler.Handle",

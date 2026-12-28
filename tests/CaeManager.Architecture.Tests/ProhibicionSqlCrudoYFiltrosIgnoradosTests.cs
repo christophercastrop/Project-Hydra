@@ -373,6 +373,13 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         [("src/CaeManager.Infrastructure/Persistence/CaeManagerDbContext.AsignacionesConfirmadas.cs",
             """var filas = Database.SqlQuery<AsignacionIndividualConfirmada>(consulta);""")] = 1,
 
+        // Segunda parte de la misma lectura: de los contratos que devolvió la función, los que conservan de alta la Empresa contratista
+        // y las que la subcontratan. Solo resta contratos, nunca añade. Es recursiva sobre la participación padre y necesita ver la
+        // Empresa dada de baja, que el filtro global oculta. Lee tablas del Tenant TCE bajo la RLS del contexto firmado y cada salto
+        // y cada unión llevan el TenantId de la fila de partida. Parámetros interpolados.
+        [("src/CaeManager.Infrastructure/Persistence/CaeManagerDbContext.AsignacionesConfirmadas.cs",
+            "(await Database.SqlQuery<Guid>($\"\"\"")] = 1,
+
         // Cerrojo de la pareja contrato de acceso y Trabajador: exclusivo en la retirada de la asignación (Tenant TEC) y
         // compartido en la emisión y la regeneración de la credencial de acceso (Tenant TCE), que no puede bloquear con
         // FOR SHARE una fila que la RLS le oculta. Mismo régimen que el candado de cartera y el de Empresa propia: solo toma
@@ -947,12 +954,12 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         [("src/CaeManager.Infrastructure/Persistence/CerrojoAltasTenantPropietario.cs", "return dbContext.Database.ExecuteSqlRawAsync(\"SET LOCAL lock_timeout = '5s'; LOCK TABLE public.\\\"Tenants\\\" IN SHARE MODE\", cancellationToken);")] = 1,
 
         // Regla A-1 (revisión Codex de la PR #2074): mismo candado, por Tenant, para que el alta de un
-        // Documento de Empresa y la de un acceso de plataforma no se pierdan el par. No toca filas.
-        [("src/CaeManager.Infrastructure/Persistence/SerializacionAltasAcreditacionEmpresa.cs", "await dbContext.Database.ExecuteSqlAsync(")] = 1,
+        // Documento de Empresa y la de un acceso de plataforma no se pierdan el par. No toca filas. Va con el siguiente.
 
         // D-P11 (revisión Codex r1 de la PR #2193, ALTO): mismo candado, por Tenant propietario, para que dos altas o
         // restauraciones concurrentes no dejen dos Empresas propias activas. Solo toma pg_advisory_xact_lock; no toca filas.
-        [("src/CaeManager.Infrastructure/Persistence/CandadoEmpresaPropia.cs", "await dbContext.Database.ExecuteSqlAsync(")] = 1,
+        // Los dos lo toman en CandadoDeTenantConTope, con el mismo tope de espera (lock_timeout local, repuesto después).
+        [("src/CaeManager.Infrastructure/Persistence/CandadoDeTenantConTope.cs", "await dbContext.Database.ExecuteSqlAsync(")] = 1,
 
         // lectura con FOR SHARE, parametrizada y con filtro de Tenant explicito, que coteja el CIF con la unica Empresa propia viva.
         [("src/CaeManager.Infrastructure/Persistence/Repositories/CifPropietarioTenantRepository.cs", "var cifs = await dbContext.Database.SqlQuery<string?>($\"\"\"")] = 1,

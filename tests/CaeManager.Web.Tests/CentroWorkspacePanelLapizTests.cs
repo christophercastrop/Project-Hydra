@@ -111,6 +111,7 @@ public partial class CentroWorkspacePanelLapizTests : BunitContext
             ObtenerCentroPorIdQuery when _cargasQueFallan-- > 0 => throw new InvalidOperationException("Fallo simulado de la carga."),
             ObtenerCentroPorIdQuery q when _otrosCentros.TryGetValue(q.Id, out var otro) => detalle with { Id = q.Id, Nombre = otro },
             ObtenerCentroPorIdQuery => detalle,
+            EditarCentroCommand when _edicionIncierta => throw new ConfirmacionDeComandoInciertaException(new TimeoutException()),
             EditarCentroCommand when _edicion is not null => _edicion,
             EstablecerGestionCaeCentroCommand when _edicion is not null => _edicion,
             ObtenerUltimaReclamacionClienteQuery => null,

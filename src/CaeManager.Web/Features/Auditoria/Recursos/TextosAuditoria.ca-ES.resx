@@ -297,4 +297,7 @@
   <data name="ExcelColumnaIdentificadorRegistro" xml:space="preserve">
     <value>Identificador del registre</value>
   </data>
+  <data name="TrabajadorRestaurado" xml:space="preserve">
+    <value>Treballador restaurat. Si estava assignat a Centres o Projectes, cal tornar-lo a assignar.</value>
+  </data>
 </root>

@@ -42,6 +42,45 @@ public class EjecutarImportacionCombinadaRegistrosPosterioresTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
+    public async Task Fusionar_revalida_la_Relacion_Empresarial_pedida_antes_de_guardar_el_Centro(bool seCierra)
+    {
+        ExistenLasEmpresas();
+        var relacion = RelacionEmpresarial.Crear(_propia.Id, _cliente.Id, DateTime.UtcNow.AddDays(-1));
+        _escenario.RelacionesExistentes.Add(relacion);
+        var candado = new LimitesDePrueba.CandadoEnMemoria
+        {
+            AlTomarlo = () =>
+            {
+                if (seCierra) relacion.Cerrar(DateTime.UtcNow);
+            },
+        };
+        _escenario.Limite = LimitesDePrueba.Sobre(new EmpresasQueryContextFalso(), new AlertaOperativaFalsa(), candado: candado);
+        var plan = EscenarioImportacionCombinada.Plan(
+            empresas: [new EmpresaCombinadaImportadaDto(Proveedora, [NombreCliente], YaExiste: true, Fila: 2, ClientesConRelacion: [_cliente.Id])],
+            centros: [new CentroImportadoDto("Centro A", NombreCliente, Proveedora, null, null, null, null, YaExiste: false)]);
+
+        var resultado = await ConfirmarAsync(plan, reemplazar: false);
+
+        candado.Ejecuciones.Should().Be(1);
+        _escenario.Relaciones.Agregadas.Should().BeEmpty();
+        if (seCierra)
+        {
+            resultado.EsFallido.Should().BeTrue();
+            resultado.Error.Codigo.Should().Be("Importacion.RelacionCerradaAlConfirmar");
+            _guardado.Should().BeFalse();
+            _escenario.OperacionImportacionRepositorio.VecesDescartado.Should().BePositive();
+            (await _escenario.OperacionImportacionRepositorio.ExisteAsync(plan.OperacionId)).Should().BeFalse();
+            return;
+        }
+
+        resultado.EsExitoso.Should().BeTrue();
+        resultado.Valor.CentrosCreados.Should().Be(1);
+        _guardado.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
     public async Task Solo_se_cierran_las_Relaciones_que_habia_al_analizar(bool estabaAlAnalizar)
     {
         ExistenLasEmpresas();
@@ -60,6 +99,73 @@ public class EjecutarImportacionCombinadaRegistrosPosterioresTests
 
         resultado.EsExitoso.Should().BeTrue();
         _escenario.Relaciones.Cerradas.Should().Equal((_propia.Id, _cliente.Id));
+    }
+
+    /// <summary>
+    /// La regla de la edición de la Empresa (PD-1): la Relación con operación viva se queda, se avisa y lo demás se aplica. También
+    /// si el Centro llega en el mismo archivo, aunque su fila se omita.
+    /// </summary>
+    [Theory]
+    [InlineData("en el sistema")]
+    [InlineData("en el archivo")]
+    [InlineData("en el archivo, omitido")]
+    [InlineData("asignación")]
+    public async Task La_Relacion_con_operacion_viva_no_se_cierra_y_las_demas_si(string operacion)
+    {
+        var otro = Empresa.CrearComoCliente("Cliente Dos S.A.", "B12345674", esCritico: false, notas: null, ejecutivoUsuarioId: null);
+        ExistenLasEmpresas();
+        _escenario.EmpresaRepositorio.Empresas.Add(otro);
+        foreach (var cliente in new[] { _cliente, otro })
+            _escenario.RelacionesExistentes.Add(RelacionEmpresarial.Crear(_propia.Id, cliente.Id, DateTime.UtcNow));
+        IReadOnlyList<CentroImportadoDto> centros = [];
+        switch (operacion)
+        {
+            case "en el sistema":
+                _escenario.CentrosContexto.ListaCentros.Add(new Centro(_cliente.Id, _propia.Id, "Centro A", null, null, null, null));
+                break;
+            case "asignación":
+                var centro = new Centro(otro.Id, _cliente.Id, "Centro B", null, null, null, null);
+                var trabajador = Trabajador.DeSubcontrata(_propia.Id, "Ana", "Prueba", Dni);
+                _escenario.CentrosContexto.ListaCentros.Add(centro);
+                _escenario.TrabajadoresContexto.ListaTrabajadores.Add(trabajador);
+                _escenario.AsignacionesContexto.ListaAsignaciones.Add(new CaeManager.Domain.Asignaciones.Asignacion(trabajador.Id, centro.Id, new DateOnly(2026, 1, 1)));
+                break;
+            default:
+                // La fila se omite cuando el Centro de ese nombre ya es de otra Empresa.
+                var deOtraEmpresa = operacion == "en el archivo, omitido";
+                if (deOtraEmpresa)
+                    _escenario.CentrosContexto.ListaCentros.Add(new Centro(_cliente.Id, otro.Id, "Centro A", null, null, null, null));
+                centros = [new CentroImportadoDto("Centro A", NombreCliente.ToUpperInvariant(), Proveedora, null, null, null, null, YaExiste: deOtraEmpresa, Fila: 3)];
+                break;
+        }
+
+        var resultado = await ConfirmarAsync(EscenarioImportacionCombinada.Plan(
+            empresas: [new EmpresaCombinadaImportadaDto(Proveedora, [], YaExiste: true, Fila: 2, ClientesConRelacion: [_cliente.Id, otro.Id])],
+            centros: centros));
+
+        resultado.EsExitoso.Should().BeTrue();
+        _guardado.Should().BeTrue();
+        _escenario.Relaciones.Cerradas.Should().Equal((_propia.Id, otro.Id));
+        resultado.Valor.EmpresasActualizadas.Should().Be(1);
+        resultado.Valor.CentrosCreados.Should().Be(operacion == "en el archivo" ? 1 : 0);
+        resultado.Valor.Omitidos.Should().HaveCount(operacion == "en el archivo, omitido" ? 1 : 0);
+        var aviso = resultado.Valor.Advertencias.Should().ContainSingle().Subject;
+        (aviso.Hoja, aviso.Fila, aviso.Motivo).Should().Be(("Empresas", 2, MotivosDeOmision.RelacionConOperacionViva([NombreCliente])));
+    }
+
+    [Fact]
+    public async Task Si_no_se_cierra_ninguna_la_Empresa_no_cuenta_como_actualizada()
+    {
+        ExistenLasEmpresas();
+        ExistenElCentroYElTrabajador();
+        _escenario.RelacionesExistentes.Add(RelacionEmpresarial.Crear(_propia.Id, _cliente.Id, DateTime.UtcNow));
+
+        var resultado = await ConfirmarAsync(EscenarioImportacionCombinada.Plan(
+            empresas: [new EmpresaCombinadaImportadaDto(Proveedora, [], YaExiste: true, Fila: 2, ClientesConRelacion: [_cliente.Id])]));
+
+        _escenario.Relaciones.Cerradas.Should().BeEmpty();
+        resultado.Valor.EmpresasActualizadas.Should().Be(0);
+        resultado.Valor.Advertencias.Should().ContainSingle();
     }
 
     public static TheoryData<string> Hojas => ["Clientes", "Empresas", "Centros", "Trabajadores"];

@@ -16,13 +16,18 @@ public class SerializacionAltasAcreditacionEmpresa(
 {
     private const string Espacio = "app.altas_acreditacion_empresa:";
 
-    public Task<Result> EjecutarAsync(Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken = default)
-        => EjecutarAsync(operacion, concesion: false, cancellationToken);
+    public Task<Result> EjecutarAsync(Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken = default) =>
+        EjecutarAsync(operacion, transaccion.EjecutarAsync, cancellationToken);
 
-    public Task<Result> EjecutarConcesionAsync(Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken = default)
-        => EjecutarAsync(operacion, concesion: true, cancellationToken);
+    public Task<Result> EjecutarConRecuperacionAsync(Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken = default) =>
+        EjecutarAsync(operacion, transaccion.EjecutarConRecuperacionAsync, cancellationToken);
 
-    private Task<Result> EjecutarAsync(Func<CancellationToken, Task<Result>> operacion, bool concesion, CancellationToken cancellationToken)
+    public Task<Result> EjecutarConcesionAsync(Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken = default) =>
+        EjecutarAsync(operacion, transaccion.EjecutarConcesionAsync, cancellationToken);
+
+    private Task<Result> EjecutarAsync(
+        Func<CancellationToken, Task<Result>> operacion,
+        Func<Func<CancellationToken, Task<Result>>, CancellationToken, Task<Result>> enTransaccion, CancellationToken cancellationToken)
     {
         // Un Command que ya abrió su transacción y delega aquí el alta: el candado dura lo que ella.
         if (dbContext.Database.CurrentTransaction is not null)
@@ -34,17 +39,13 @@ public class SerializacionAltasAcreditacionEmpresa(
         // cualquier otro fallo del guardado.
         var conCambiosDelLlamante = dbContext.ChangeTracker.HasChanges();
         var intentos = 0;
-        return concesion
-            ? transaccion.EjecutarConcesionAsync(IntentarAsync, cancellationToken)
-            : transaccion.EjecutarAsync(IntentarAsync, cancellationToken);
-
-        Task<Result> IntentarAsync(CancellationToken ct)
+        return enTransaccion(ct =>
         {
             if (++intentos > 1 && conCambiosDelLlamante)
                 throw new InvalidOperationException(
                     "El alta no se reintenta: el intento anterior descartó cambios pendientes de quien la invocó.");
             return BloquearYEjecutarAsync(operacion, ct);
-        }
+        }, cancellationToken);
     }
 
     private async Task<Result> BloquearYEjecutarAsync(Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken)
@@ -53,10 +54,8 @@ public class SerializacionAltasAcreditacionEmpresa(
         var tenantId = tenantActual.TenantId
                        ?? throw new InvalidOperationException("Las altas con acreditación de Documentos de Empresa exigen un Tenant en curso.");
 
-        var clave = Espacio + tenantId;
-        await dbContext.Database.ExecuteSqlAsync(
-            $"SELECT pg_advisory_xact_lock(hashtextextended({clave}, 0))", cancellationToken);
-
-        return await operacion(cancellationToken);
+        return await CandadoDeTenantConTope.TomarAsync(dbContext, Espacio + tenantId, cancellationToken)
+            ? await operacion(cancellationToken)
+            : Result.Fallo(ErroresGuardadoSimultaneo.OtroGuardadoEnCurso);
     }
 }

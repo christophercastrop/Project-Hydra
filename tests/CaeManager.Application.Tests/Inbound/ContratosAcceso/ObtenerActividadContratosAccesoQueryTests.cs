@@ -59,6 +59,17 @@ public class ObtenerActividadContratosAccesoQueryTests
     }
 
     [Fact]
+    public async Task Las_de_una_Empresa_dada_de_baja_siguen_ocupando_cupo()
+    {
+        var contrato = Crear(_tec);
+        _contratos.SembrarAsignacion(contrato, _tec, Guid.NewGuid());
+        _contratos.ContratosConEmpresaDeBaja.Add(contrato.Id);
+        (await _contratos.ListarAsignacionesConfirmadasAsync(_tec, null, null, CancellationToken.None)).Should().BeEmpty("no dan acceso");
+
+        (await Consultar(contrato.Id)).Should().BeEquivalentTo(new Dictionary<Guid, int> { [contrato.Id] = 1 });
+    }
+
+    [Fact]
     public async Task Omite_los_contratos_ajenos_o_fuera_de_cartera_antes_de_leer_asignaciones()
     {
         var ajeno = Crear(_tec, tce: Guid.NewGuid());

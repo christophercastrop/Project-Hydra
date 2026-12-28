@@ -61,6 +61,8 @@ public static class ApplicationServiceCollectionExtensions
         // La autorización de Inbound (B-03): capacidades desde el papel activo y el rol; todo handler Inbound la llama.
         services.AddScoped<CaeManager.Application.Inbound.Autorizacion.IAutorizacionInbound,
             CaeManager.Application.Inbound.Autorizacion.AutorizacionInbound>();
+        services.AddScoped<CaeManager.Application.Empresas.IContratosDeAccesoDeEmpresa,
+            CaeManager.Application.Inbound.ContratosAcceso.ContratosDeAccesoDeEmpresaInbound>();
         services.AddScoped<ILectorCoberturaInbound, CaeManager.Application.Inbound.ContratosAcceso.Alcance.LectorCoberturaInbound>();
         services.AddScoped<IPermisoDeclararPerfilTrabajador, DeclararPerfilTrabajadorCommandHandler>();
         // Coste de acceso a datos del mismo scope (lo lee la cabecera Server-Timing).
@@ -71,6 +73,8 @@ public static class ApplicationServiceCollectionExtensions
         // Puerto del Núcleo por el que Facturación lee la liquidación del Operador CAE sin depender de Outbound (D-F2).
         services.AddScoped<CaeManager.Application.Common.IFuenteLiquidacionOperadorCae,
             CaeManager.Application.Dashboard.TarifasOperadorCae.FuenteLiquidacionOperadorCae>();
+        // Puerto del Núcleo por el que eliminar a un Trabajador le da de baja en los Proyectos, que son de Outbound.
+        services.AddScoped<Asignaciones.IBajaDeTecnicosDeTrabajador, BajaDeTecnicosDeTrabajador>();
         // Puerto del Núcleo por el que la tabla de Buzones lee de Comunicaciones su último correo y sus conversaciones abiertas sin depender de Outbound.
         services.AddScoped<CaeManager.Application.Integraciones.IActividadBuzones,
             CaeManager.Application.Comunicaciones.Queries.ObtenerActividadBuzones.ActividadBuzonesService>();

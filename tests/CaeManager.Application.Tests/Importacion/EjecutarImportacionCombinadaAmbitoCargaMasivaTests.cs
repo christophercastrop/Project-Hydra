@@ -160,6 +160,34 @@ public class EjecutarImportacionCombinadaAmbitoCargaMasivaTests
         resultado.EmpresasActualizadas.Should().Be(1);
     }
 
+    /// <summary>
+    /// Con cartera acotada, el aviso de la Relación que se queda solo nombra Clientes del ámbito y no nombra el Centro que la sostiene,
+    /// que puede no verse; la Relación con un Cliente de fuera ni se cierra ni se menciona.
+    /// </summary>
+    [Fact]
+    public async Task El_aviso_de_una_Relacion_con_operacion_viva_no_nombra_nada_fuera_del_ambito()
+    {
+        var (escenario, dentro, fuera, proveedora) = Escenario();
+        foreach (var cliente in new[] { dentro, fuera })
+        {
+            escenario.RelacionesExistentes.Add(RelacionEmpresarial.Crear(proveedora.Id, cliente.Id, DateTime.UtcNow));
+            escenario.CentrosContexto.ListaCentros.Add(new Centro(cliente.Id, proveedora.Id, "Planta Reservada", null, null, null, null));
+        }
+
+        escenario.Relaciones.Permitir = true;
+        var plan = EscenarioImportacionCombinada.Plan(empresas:
+            [new EmpresaCombinadaImportadaDto(Proveedora, [], YaExiste: true, Fila: 2, ClientesConRelacion: [dentro.Id])]);
+
+        var resultado = await escenario.EjecutarAsync(plan, reemplazar: true,
+            alcance: Cartera(clientes: [dentro.Id], empresas: [proveedora.Id]), autoridad: AutoridadCargaMasiva.Acotada);
+
+        escenario.Relaciones.Cerradas.Should().BeEmpty();
+        resultado.EmpresasActualizadas.Should().Be(0);
+        resultado.Advertencias.Should().Equal(
+            new ItemImportacionDto("Empresas", 2, Proveedora, MotivosDeOmision.RelacionConOperacionViva([dentro.RazonSocial])));
+        resultado.Advertencias[0].Motivo.Should().Contain(ClienteDentro).And.NotContain("Planta Reservada").And.NotContain(ClienteFuera);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

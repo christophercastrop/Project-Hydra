@@ -1,4 +1,6 @@
+using System.Globalization;
 using CaeManager.Application.Common;
+using CaeManager.Application.Empresas;
 using CaeManager.Application.Inbound.AccesoFisico.Comprobar;
 using CaeManager.Application.Inbound.AccesoFisico.Registrar;
 using CaeManager.Application.Inbound.Autorizacion;
@@ -189,17 +191,18 @@ public class CredencialesTecBajoRuntimeTests : IAsyncLifetime
 
     public Task DisposeAsync() => BaseDatosPostgresDePruebas.EliminarAsync(_cadena);
 
-    private async Task<IReadOnlyList<AsignacionIndividualConfirmada>> LeerAsignaciones(Guid tenantFirmado, Guid? centro = null, bool cotejar = false)
+    private async Task<IReadOnlyList<AsignacionIndividualConfirmada>> LeerAsignaciones(Guid tenantFirmado, Guid? centro = null, bool cotejar = false,
+        bool conEmpresaDeBaja = false)
     {
         await using var conexion = new NpgsqlConnection(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena));
         await conexion.OpenAsync();
         await using var transaccion = await conexion.BeginTransactionAsync();
-        return await LeerAsignaciones(transaccion, tenantFirmado, centro, cotejar);
+        return await LeerAsignaciones(transaccion, tenantFirmado, centro, cotejar, conEmpresaDeBaja: conEmpresaDeBaja);
     }
 
     private async Task<IReadOnlyList<AsignacionIndividualConfirmada>> LeerAsignaciones(
         NpgsqlTransaction transaccion, Guid tenantFirmado, Guid? centro = null, bool cotejar = false,
-        bool todosLosTrabajadores = false, Guid? evidenciaParaEmitir = null)
+        bool todosLosTrabajadores = false, Guid? evidenciaParaEmitir = null, bool conEmpresaDeBaja = false)
     {
         var conexion = transaccion.Connection!;
         await ContextoRlsDePruebas.FijarAsync(conexion, tenantId: tenantFirmado, tenantOrigenId: tenantFirmado,
@@ -209,7 +212,8 @@ public class CredencialesTecBajoRuntimeTests : IAsyncLifetime
             new DbContextOptionsBuilder<CaeManagerDbContext>().UseNpgsql(conexion).Options, new EphemeralDataProtectionProvider(), tenant);
         await contexto.Database.UseTransactionAsync(transaccion);
         return await ((IContratosAccesoQueryContext)contexto).ListarAsignacionesConfirmadasAsync(
-            _tec.Id, centro, todosLosTrabajadores ? null : _conCarne, default, cotejar, evidenciaParaEmitir);
+            _tec.Id, centro, todosLosTrabajadores ? null : _conCarne, default, cotejar, evidenciaParaEmitir,
+            conEmpresaDeBaja: conEmpresaDeBaja);
     }
 
     [Fact]
@@ -535,8 +539,162 @@ public class CredencialesTecBajoRuntimeTests : IAsyncLifetime
             .AnyAsync(ContratoAcceso.EstaVigenteEn(_hoy))).Should().BeTrue("solo se dio de baja el Centro");
     }
 
+    /// <summary>
+    /// Dar de baja la Empresa contratista en el Tenant TCE corta el acceso de su gente desde el día siguiente, sin tocar el contrato.
+    /// El día de la baja todavía cuenta, y es el de Madrid: a las 00:30 de hoy en UTC aún es ayer. Restaurarla lo devuelve.
+    /// </summary>
+    [Theory]
+    [InlineData(0, "00:30", true)]
+    [InlineData(-1, "23:30", false)]
+    public async Task La_baja_de_la_Empresa_contratista_corta_el_acceso_desde_el_dia_siguiente(int dia, string hora, bool daAcceso)
+    {
+        (await LeerAsignaciones(_tce.Id)).Should().HaveCount(2, "control de partida");
+        var contratista = await ContratistaAsync();
+        await DarDeBajaEmpresaAsync(contratista, dia, hora);
+
+        (await LeerAsignaciones(_tce.Id)).Should().HaveCount(daAcceso ? 2 : 0);
+        (await LeerAsignaciones(_tce.Id, cotejar: true)).Should().HaveCount(daAcceso ? 2 : 0);
+        (await LeerAsignaciones(_tce.Id, conEmpresaDeBaja: true)).Should().HaveCount(2, "siguen ocupando cupo");
+
+        await using (var tce = Contexto(_tce.Id))
+        {
+            (await tce.ContratosAcceso.SingleAsync(c => c.Id == _contratoSinFin)).Estado.Should().Be(EstadoContratoAcceso.Activo);
+            (await tce.Empresas.IgnoreQueryFilters().SingleAsync(e => e.Id == contratista)).Restaurar();
+            await tce.SaveChangesAsync();
+        }
+        (await LeerAsignaciones(_tce.Id)).Should().HaveCount(2, "restaurarla devuelve el acceso");
+    }
+
+    /// <summary>
+    /// Otra Empresa del mismo contrato no arrastra a la contratista: ni la que ella subcontrata, ni la que entró por su cuenta. La
+    /// que la subcontrata a ella, sí.
+    /// </summary>
+    [Theory]
+    [InlineData("subcontratada por ella", 2)]
+    [InlineData("independiente", 2)]
+    [InlineData("la que la subcontrata", 1)]
+    [InlineData("dos niveles por encima", 1)]
+    public async Task La_baja_de_otra_Empresa_del_contrato_solo_cuenta_si_esta_por_encima(string relacion, int esperadas)
+    {
+        Guid otra;
+        await using (var tce = Contexto(_tce.Id))
+        {
+            var empresa = Empresa.CrearComoContraparte("Otra Empresa del contrato", "B10380202");
+            tce.Empresas.Add(empresa);
+            await tce.SaveChangesAsync();
+            otra = empresa.Id;
+            var contrato = await tce.ContratosAcceso.Include(c => c.Participaciones).SingleAsync(c => c.Id == _contratoSinFin);
+            var primera = contrato.Participaciones.Single();
+            var nueva = contrato.AnadirParticipacion(otra, contrato.FechaInicio,
+                participacionPadreId: relacion == "subcontratada por ella" ? primera.Id : null);
+            await tce.SaveChangesAsync();
+            var directa = nueva;
+            if (relacion == "dos niveles por encima")
+            {
+                var intermedia = Empresa.CrearComoContraparte("Empresa intermedia del contrato", "B12345674");
+                tce.Empresas.Add(intermedia);
+                await tce.SaveChangesAsync();
+                directa = contrato.AnadirParticipacion(intermedia.Id, contrato.FechaInicio, participacionPadreId: nueva.Id);
+                await tce.SaveChangesAsync();
+            }
+            if (relacion is "la que la subcontrata" or "dos niveles por encima")
+            {
+                // La contratista sale y vuelve a entrar a través de la otra: el padre de una participación no se cambia.
+                var ahora = DateTime.UtcNow;
+                contrato.RetirarParticipacion(primera.EmpresaContratistaId, _hoy.AddDays(-1), _gestorTce, ahora);
+                await tce.SaveChangesAsync();
+                contrato.AnadirParticipacion(primera.EmpresaContratistaId, _hoy, TratamientoRequisitosReingreso.Conservar, _gestorTce, ahora, directa.Id);
+                await tce.SaveChangesAsync();
+            }
+        }
+        (await LeerAsignaciones(_tce.Id)).Should().HaveCount(2, "control de partida");
+
+        await DarDeBajaEmpresaAsync(otra);
+
+        (await LeerAsignaciones(_tce.Id)).Should().HaveCount(esperadas, "el otro contrato no la tiene");
+    }
+
+    /// <summary>
+    /// El carné se emitió antes de la baja. El día de la baja todavía da acceso; desde el siguiente ya no autoriza una entrada, y
+    /// quien seguía dentro puede salir. Si la Empresa se restaura, el mismo carné vuelve a dar acceso.
+    /// </summary>
+    [Theory]
+    [InlineData(0, false, true)]
+    [InlineData(-1, false, false)]
+    [InlineData(-1, true, true)]
+    public async Task Con_la_Empresa_dada_de_baja_se_registra_la_salida_de_quien_seguia_dentro(int dia, bool restaurada, bool daAcceso) =>
+        await SalirConElCarneAnteriorAsync(async () =>
+        {
+            var contratista = await ContratistaAsync();
+            await DarDeBajaEmpresaAsync(contratista, dia);
+            if (!restaurada)
+                return;
+            await using var tce = Contexto(_tce.Id);
+            (await tce.Empresas.IgnoreQueryFilters().SingleAsync(e => e.Id == contratista)).Restaurar();
+            await tce.SaveChangesAsync();
+        }, carneRetirado: false, daAcceso);
+
     [Fact]
-    public async Task El_QR_anterior_permite_cerrar_la_entrada_aunque_el_carne_ya_no_se_ofrezca()
+    public async Task Antes_de_la_baja_se_leen_los_contratos_de_la_Empresa_con_el_rol_de_la_aplicacion()
+    {
+        var contratista = await ContratistaAsync();
+        Guid subcontratada;
+        await using (var tce = Contexto(_tce.Id))
+        {
+            var empresa = Empresa.CrearComoContraparte("Otra Empresa del contrato", "B10380202");
+            tce.Empresas.Add(empresa);
+            await tce.SaveChangesAsync();
+            subcontratada = empresa.Id;
+            var contrato = await tce.ContratosAcceso.Include(c => c.Participaciones).SingleAsync(c => c.Id == _contratoSinFin);
+            contrato.AnadirParticipacion(subcontratada, contrato.FechaInicio, participacionPadreId: contrato.Participaciones.Single().Id);
+            await tce.SaveChangesAsync();
+        }
+
+        async Task<ContratosDeAccesoDeEmpresas> LeerAsync(Guid tenant, Guid empresa)
+        {
+            await using var conexion = new NpgsqlConnection(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena));
+            await conexion.OpenAsync();
+            await using var transaccion = await conexion.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead);
+            await ContextoRlsDePruebas.FijarAsync(conexion, tenantId: tenant, tenantOrigenId: tenant, usuarioId: _gestorTce, local: true,
+                transaccion: transaccion);
+            await using var contexto = new CaeManagerDbContext(new DbContextOptionsBuilder<CaeManagerDbContext>().UseNpgsql(conexion).Options,
+                new EphemeralDataProtectionProvider(), new TenantActualAmbiental { TenantId = tenant });
+            await contexto.Database.UseTransactionAsync(transaccion);
+            return await new ContratosDeAccesoDeEmpresaInbound(contexto, contexto, new AlcanceDatosServiceFalso(), new AutorizacionInboundQuePermite())
+                .ListarSinTerminarAsync([empresa]);
+        }
+
+        var deLaContratista = await LeerAsync(_tce.Id, contratista);
+        deLaContratista.Visibles.Should().HaveCount(3, "el finalizado no sale").And.OnlyContain(c => !c.SoloComoSubcontratada);
+        deLaContratista.HayOcultos.Should().BeFalse();
+        var deLaSubcontratada = (await LeerAsync(_tce.Id, subcontratada)).Visibles.Should().ContainSingle().Which;
+        (deLaSubcontratada.Id, deLaSubcontratada.Centro, deLaSubcontratada.SoloComoSubcontratada)
+            .Should().Be((_contratoSinFin, "Nave logística norte", true));
+        (await LeerAsync(_otroTec.Id, contratista)).Should().BeEquivalentTo(new ContratosDeAccesoDeEmpresas([], false), "es de otro Tenant");
+    }
+
+    private async Task<Guid> ContratistaAsync()
+    {
+        await using var tce = Contexto(_tce.Id);
+        return (await tce.ContratosAcceso.SingleAsync(c => c.Id == _contratoSinFin)).EmpresaContratistaId;
+    }
+
+    private async Task DarDeBajaEmpresaAsync(Guid empresaId, int dia = -1, string horaDeMadrid = "12:00")
+    {
+        await using var tce = Contexto(_tce.Id);
+        (await tce.Empresas.SingleAsync(e => e.Id == empresaId)).MarcarComoEliminado(_gestorTce);
+        await tce.SaveChangesAsync();
+        var enMadrid = _hoy.AddDays(dia).ToDateTime(TimeOnly.Parse(horaDeMadrid, CultureInfo.InvariantCulture));
+        var momento = TimeZoneInfo.ConvertTimeToUtc(enMadrid, TimeZoneInfo.FindSystemTimeZoneById("Europe/Madrid"));
+        (await tce.Database.ExecuteSqlAsync(
+            $"""UPDATE public."Empresas" SET "EliminadoEnUtc" = {momento} WHERE "Id" = {empresaId}""")).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task El_QR_anterior_permite_cerrar_la_entrada_aunque_el_carne_ya_no_se_ofrezca() =>
+        await SalirConElCarneAnteriorAsync(DarDeBajaCentroSinFinAsync, carneRetirado: true);
+
+    private async Task SalirConElCarneAnteriorAsync(Func<Task> pierdeElAcceso, bool carneRetirado, bool daAcceso = false)
     {
         var fila = (await LeerComoRuntimeAsync(_tec.Id, _usuarioTec)).Single(f => f.CredencialId == _credencialReemitida);
         var directorio = Directory.CreateTempSubdirectory("carne-tec-");
@@ -561,10 +719,11 @@ public class CredencialesTecBajoRuntimeTests : IAsyncLifetime
                 await tce.SaveChangesAsync();
             }
 
-            await DarDeBajaCentroSinFinAsync();
-            (await LeerComoRuntimeAsync(_tec.Id, _usuarioTec)).Should().NotContain(f => f.CredencialId == fila.CredencialId);
+            await pierdeElAcceso();
+            if (carneRetirado)
+                (await LeerComoRuntimeAsync(_tec.Id, _usuarioTec)).Should().NotContain(f => f.CredencialId == fila.CredencialId);
 
-            await ComprobarYSalirComoPorteriaAsync(portero, firmante, token, fila);
+            await ComprobarYSalirComoPorteriaAsync(portero, firmante, token, fila, centroDeBaja: carneRetirado, daAcceso);
         }
         finally
         {
@@ -572,7 +731,8 @@ public class CredencialesTecBajoRuntimeTests : IAsyncLifetime
         }
     }
 
-    private async Task ComprobarYSalirComoPorteriaAsync(Guid portero, IFirmanteCredencialAcceso firmante, string token, Fila fila)
+    private async Task ComprobarYSalirComoPorteriaAsync(
+        Guid portero, IFirmanteCredencialAcceso firmante, string token, Fila fila, bool centroDeBaja, bool daAcceso)
     {
         await using var conexion = new NpgsqlConnection(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena));
         await conexion.OpenAsync();
@@ -596,8 +756,14 @@ public class CredencialesTecBajoRuntimeTests : IAsyncLifetime
             contexto, contexto);
         var resultado = await comprobar.Handle(new(token, fila.CentroId), default);
         resultado.EsExitoso.Should().BeTrue(resultado.Error.Codigo);
-        resultado.Valor.SoloSalida.Should().BeTrue();
-        resultado.Valor.Resultado.Should().Be(ResultadoComprobacionCredencial.CredencialNoValida);
+        resultado.Valor.SoloSalida.Should().Be(centroDeBaja);
+        if (daAcceso)
+            resultado.Valor.Resultado.Should().NotBe(ResultadoComprobacionCredencial.NoAutorizado, "el día de la baja todavía cuenta");
+        else
+            resultado.Valor.Resultado.Should().Be(centroDeBaja
+                ? ResultadoComprobacionCredencial.CredencialNoValida : ResultadoComprobacionCredencial.NoAutorizado);
+        if (!centroDeBaja)
+            resultado.Valor.DentroDesdeUtc.Should().NotBeNull("sigue dentro y puede salir");
 
         var salir = new RegistrarSalidaCommandHandler(firmante, credenciales, asignaciones, contexto, contexto, contexto, contexto,
             new AlcanceDatosServiceFalso(), usuario, autorizacion, registros, new TransaccionDeComando(contexto), TimeProvider.System);
@@ -605,6 +771,21 @@ public class CredencialesTecBajoRuntimeTests : IAsyncLifetime
         salida.EsExitoso.Should().BeTrue(salida.Error.Codigo);
         (await contexto.RegistrosAcceso.AsNoTracking().Where(r => r.CredencialId == fila.CredencialId && r.CentroId == fila.CentroId)
             .OrderBy(r => r.OcurridoEnUtc).Select(r => r.Tipo).ToListAsync()).Should().Equal(TipoRegistroAcceso.Entrada, TipoRegistroAcceso.Salida);
+        if (centroDeBaja)
+            return;
+
+        var entrar = new RegistrarEntradaCommandHandler(firmante, credenciales, asignaciones, contexto, contexto, contexto, contexto,
+            new AlcanceDatosServiceFalso(), usuario, autorizacion, registros, new TransaccionDeComando(contexto), TimeProvider.System);
+        var entrada = await entrar.Handle(new(token, fila.CentroId, Guid.NewGuid()), default);
+        if (!daAcceso)
+        {
+            entrada.Error.Codigo.Should().Be(RegistroAccesoErrores.EntradaNoAutorizada.Codigo, "ya no puede volver a entrar");
+            return;
+        }
+
+        entrada.EsExitoso.Should().BeTrue(entrada.Error.Codigo);
+        (await contexto.RegistrosAcceso.AsNoTracking().CountAsync(r => r.CredencialId == fila.CredencialId && r.CentroId == fila.CentroId
+            && r.Tipo == TipoRegistroAcceso.Entrada)).Should().Be(2, "la de antes de la baja y la de ahora");
     }
 
     [Theory]

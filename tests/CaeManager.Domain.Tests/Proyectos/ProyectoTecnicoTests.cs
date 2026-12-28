@@ -102,6 +102,29 @@ public class ProyectoTecnicoTests
         proyectoTecnico.MotivoBaja.Should().Be(MotivoBajaProyectoTecnico.CierreDelProyecto);
     }
 
+    /// <summary>
+    /// La baja del cierre lleva el último día que se estuvo y la de una desasignación el primero que ya no: al cambiar de motivo
+    /// pasa al día siguiente. Los cierres anteriores al 31 de diciembre de 2026, y quien entró después del cierre, no se mueven.
+    /// </summary>
+    [Theory]
+    [InlineData("2026-11-05", "2026-11-30", "2026-11-30")]
+    [InlineData("2026-11-05", "2026-12-30", "2026-12-30")]
+    [InlineData("2026-11-05", "2026-12-31", "2027-01-01")]
+    [InlineData("2026-11-05", "2027-02-01", "2027-02-02")]
+    [InlineData("2027-02-01", "2027-02-01", "2027-02-02")]
+    [InlineData("2027-03-01", "2027-02-20", "2027-03-01")]
+    public void DeshacerBajaPorCierre_de_quien_no_puede_volver_pasa_al_primer_dia_que_ya_no_estuvo(string alta, string cierre, string esperada)
+    {
+        var fechaCierre = DateOnly.Parse(cierre);
+        var proyectoTecnico = new ProyectoTecnico(ProyectoIdValido, TrabajadorIdValido, DateOnly.Parse(alta));
+        proyectoTecnico.DarDeBajaPorCierre(fechaCierre, MotivoBajaProyectoTecnico.CierreDelProyecto);
+
+        proyectoTecnico.DeshacerBajaPorCierre(puedeVolver: false, fechaCierre);
+
+        proyectoTecnico.FechaBaja.Should().Be(DateOnly.Parse(esperada));
+        proyectoTecnico.MotivoBaja.Should().Be(MotivoBajaProyectoTecnico.Desasignado);
+    }
+
     [Fact]
     public void DarDeBajaPorCierre_no_reescribe_una_baja_anterior()
     {

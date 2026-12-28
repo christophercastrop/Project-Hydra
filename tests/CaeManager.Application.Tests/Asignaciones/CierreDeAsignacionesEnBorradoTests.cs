@@ -1,13 +1,18 @@
+using CaeManager.Application.Asignaciones;
 using CaeManager.Application.Centros.Commands.EliminarCentro;
 using CaeManager.Application.Centros.Commands.EliminarCentros;
+using CaeManager.Application.Proyectos;
 using CaeManager.Application.Tests.Centros;
 using CaeManager.Application.Tests.Clientes;
+using CaeManager.Application.Tests.Proyectos;
 using CaeManager.Application.Tests.Trabajadores;
 using CaeManager.Application.Trabajadores.Commands.EliminarTrabajador;
 using CaeManager.Application.Trabajadores.Commands.EliminarTrabajadores;
 using CaeManager.Application.Trabajadores.Commands.ResolverDeteccionAusente;
 using CaeManager.Domain.Asignaciones;
 using CaeManager.Domain.Centros;
+using CaeManager.Domain.Common;
+using CaeManager.Domain.Proyectos;
 using CaeManager.Domain.Trabajadores;
 using FluentAssertions;
 using Xunit;
@@ -45,6 +50,13 @@ public class CierreDeAsignacionesEnBorradoTests
         return asignacion;
     }
 
+    private static ProyectoTecnico Tecnico(ProyectoTecnicoRepositorioFalso repositorio, Guid trabajadorId, DateOnly? alta = null)
+    {
+        var tecnico = new ProyectoTecnico(Guid.NewGuid(), trabajadorId, alta ?? Alta);
+        repositorio.Agregar(tecnico);
+        return tecnico;
+    }
+
     // ---------- Centro ----------
 
     [Fact]
@@ -57,7 +69,8 @@ public class CierreDeAsignacionesEnBorradoTests
         var asignacion = Asignar(asignaciones, Guid.NewGuid(), centro.Id);
         var unitOfWork = new UnitOfWorkFalso();
         var handler = new EliminarCentroCommandHandler(
-            centros, asignaciones, new AlcanceDatosServiceFalso(), unitOfWork, new CurrentUserServiceFalso(Guid.NewGuid()));
+            centros, asignaciones, new AlcanceDatosServiceFalso(), unitOfWork, new CurrentUserServiceFalso(Guid.NewGuid()),
+            new CaeManager.Application.Tests.Documentos.SerializacionAltasAcreditacionEmpresaFalsa(), new CaeManager.Application.Common.InvalidadorAlcanceInerte());
 
         var resultado = await handler.Handle(new EliminarCentroCommand(centro.Id), CancellationToken.None);
 
@@ -78,7 +91,8 @@ public class CierreDeAsignacionesEnBorradoTests
         var ajena = Asignar(asignaciones, Guid.NewGuid(), otroCentro.Id);
         var unitOfWork = new UnitOfWorkFalso();
         var handler = new EliminarCentroCommandHandler(
-            centros, asignaciones, new AlcanceDatosServiceFalso(), unitOfWork, new CurrentUserServiceFalso(Guid.NewGuid()));
+            centros, asignaciones, new AlcanceDatosServiceFalso(), unitOfWork, new CurrentUserServiceFalso(Guid.NewGuid()),
+            new CaeManager.Application.Tests.Documentos.SerializacionAltasAcreditacionEmpresaFalsa(), new CaeManager.Application.Common.InvalidadorAlcanceInerte());
 
         await handler.Handle(new EliminarCentroCommand(centro.Id), CancellationToken.None);
 
@@ -98,7 +112,8 @@ public class CierreDeAsignacionesEnBorradoTests
         var unitOfWork = new UnitOfWorkFalso();
         var alcance = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, centroIdsVisibles: []);
         var handler = new EliminarCentroCommandHandler(
-            centros, asignaciones, alcance, unitOfWork, new CurrentUserServiceFalso(Guid.NewGuid()));
+            centros, asignaciones, alcance, unitOfWork, new CurrentUserServiceFalso(Guid.NewGuid()),
+            new CaeManager.Application.Tests.Documentos.SerializacionAltasAcreditacionEmpresaFalsa(), new CaeManager.Application.Common.InvalidadorAlcanceInerte());
 
         var resultado = await handler.Handle(new EliminarCentroCommand(centro.Id), CancellationToken.None);
 
@@ -120,7 +135,8 @@ public class CierreDeAsignacionesEnBorradoTests
         var unaDelSegundo = Asignar(asignaciones, Guid.NewGuid(), segundo.Id);
         var unitOfWork = new UnitOfWorkFalso();
         var handler = new EliminarCentrosCommandHandler(
-            centros, asignaciones, new AlcanceDatosServiceFalso(), unitOfWork, new CurrentUserServiceFalso(Guid.NewGuid()));
+            centros, asignaciones, new AlcanceDatosServiceFalso(), unitOfWork, new CurrentUserServiceFalso(Guid.NewGuid()),
+            new CaeManager.Application.Tests.Documentos.SerializacionAltasAcreditacionEmpresaFalsa(), new CaeManager.Application.Common.InvalidadorAlcanceInerte());
 
         var resultado = await handler.Handle(
             new EliminarCentrosCommand([primero.Id, segundo.Id]), CancellationToken.None);
@@ -143,14 +159,93 @@ public class CierreDeAsignacionesEnBorradoTests
         var asignaciones = new AsignacionRepositorioFalso();
         var asignacion = Asignar(asignaciones, trabajador.Id, Guid.NewGuid());
         var unitOfWork = new UnitOfWorkFalso();
+        var tecnicos = new ProyectoTecnicoRepositorioFalso();
+        var enObra = Tecnico(tecnicos, trabajador.Id);
+        var enOtraObra = Tecnico(tecnicos, trabajador.Id);
+        var deOtro = Tecnico(tecnicos, Guid.NewGuid());
         var handler = new EliminarTrabajadorCommandHandler(
-            trabajadores, asignaciones, new AlcanceDatosServiceFalso(), unitOfWork, new CurrentUserServiceFalso(Guid.NewGuid()));
+            trabajadores, asignaciones, new BajaDeTecnicosDeTrabajador(tecnicos), new AlcanceDatosServiceFalso(), unitOfWork, new CurrentUserServiceFalso(Guid.NewGuid()));
 
         var resultado = await handler.Handle(
             new EliminarTrabajadorCommand(trabajador.Id), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
         asignacion.EstaActiva.Should().BeFalse();
+        enObra.FechaBaja.Should().Be(DiaDeNegocio.Hoy());
+        enObra.MotivoBaja.Should().Be(MotivoBajaProyectoTecnico.Desasignado, "reabrir la obra no lo devuelve");
+        enOtraObra.EstaActivo.Should().BeFalse();
+        deOtro.EstaActivo.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Eliminar_un_trabajador_no_mueve_la_baja_que_ya_tenia_y_admite_un_alta_futura()
+    {
+        var trabajador = CrearTrabajador();
+        var trabajadores = new TrabajadorRepositorioFalso();
+        trabajadores.Agregar(trabajador);
+        var tecnicos = new ProyectoTecnicoRepositorioFalso();
+        var yaDeBaja = Tecnico(tecnicos, trabajador.Id);
+        var bajaAnterior = DiaDeNegocio.Hoy().AddDays(-10);
+        yaDeBaja.DarDeBaja(bajaAnterior, MotivoBajaProyectoTecnico.CierreDelProyecto);
+        var altaFutura = DiaDeNegocio.Hoy().AddDays(15);
+        var conAltaFutura = Tecnico(tecnicos, trabajador.Id, altaFutura);
+        var handler = new EliminarTrabajadorCommandHandler(
+            trabajadores, new AsignacionRepositorioFalso(), new BajaDeTecnicosDeTrabajador(tecnicos), new AlcanceDatosServiceFalso(), new UnitOfWorkFalso(),
+            new CurrentUserServiceFalso(Guid.NewGuid()));
+
+        var resultado = await handler.Handle(new EliminarTrabajadorCommand(trabajador.Id), CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue();
+        yaDeBaja.FechaBaja.Should().Be(bajaAnterior);
+        yaDeBaja.MotivoBaja.Should().Be(MotivoBajaProyectoTecnico.CierreDelProyecto);
+        conAltaFutura.FechaBaja.Should().Be(altaFutura);
+    }
+
+    [Fact]
+    public async Task Eliminar_un_trabajador_adelanta_las_bajas_que_tenia_con_fecha_futura()
+    {
+        var hoy = DiaDeNegocio.Hoy();
+        var trabajador = CrearTrabajador();
+        var trabajadores = new TrabajadorRepositorioFalso();
+        trabajadores.Agregar(trabajador);
+        var asignaciones = new AsignacionRepositorioFalso();
+        var enCentro = Asignar(asignaciones, trabajador.Id, Guid.NewGuid());
+        enCentro.DarDeBaja(hoy.AddDays(60));
+        var tecnicos = new ProyectoTecnicoRepositorioFalso();
+        var deBajaFutura = Tecnico(tecnicos, trabajador.Id);
+        deBajaFutura.DarDeBaja(hoy.AddDays(60));
+        var enObraConCierreFuturo = Tecnico(tecnicos, trabajador.Id);
+        enObraConCierreFuturo.DarDeBajaPorCierre(hoy.AddDays(60), MotivoBajaProyectoTecnico.CierreDelProyecto);
+        var handler = new EliminarTrabajadorCommandHandler(
+            trabajadores, asignaciones, new BajaDeTecnicosDeTrabajador(tecnicos), new AlcanceDatosServiceFalso(), new UnitOfWorkFalso(),
+            new CurrentUserServiceFalso(Guid.NewGuid()));
+
+        (await handler.Handle(new EliminarTrabajadorCommand(trabajador.Id), CancellationToken.None)).EsExitoso.Should().BeTrue();
+
+        enCentro.FechaBaja.Should().Be(hoy);
+        deBajaFutura.FechaBaja.Should().Be(hoy);
+        enObraConCierreFuturo.FechaBaja.Should().Be(hoy);
+        enObraConCierreFuturo.MotivoBaja.Should().Be(MotivoBajaProyectoTecnico.Desasignado);
+
+        // Reabrir la obra ya no encuentra una baja del cierre que mover.
+        enObraConCierreFuturo.DeshacerBajaPorCierre(puedeVolver: false, hoy.AddDays(60));
+        enObraConCierreFuturo.FechaBaja.Should().Be(hoy);
+    }
+
+    [Fact]
+    public async Task Eliminar_un_centro_adelanta_la_baja_futura_de_sus_asignaciones()
+    {
+        var asignaciones = new AsignacionRepositorioFalso();
+        var centroId = Guid.NewGuid();
+        var futura = Asignar(asignaciones, Guid.NewGuid(), centroId);
+        futura.DarDeBaja(DiaDeNegocio.Hoy().AddDays(60));
+        var cumplida = Asignar(asignaciones, Guid.NewGuid(), centroId);
+        cumplida.DarDeBaja(DiaDeNegocio.Hoy().AddDays(-1));
+
+        (await CierreDeAsignaciones.PorCentroEliminadoAsync(asignaciones, centroId)).Should().Be(1);
+
+        futura.FechaBaja.Should().Be(DiaDeNegocio.Hoy());
+        cumplida.FechaBaja.Should().Be(DiaDeNegocio.Hoy().AddDays(-1));
     }
 
     [Fact]
@@ -165,13 +260,18 @@ public class CierreDeAsignacionesEnBorradoTests
         var unaDelPrimero = Asignar(asignaciones, primero.Id, Guid.NewGuid());
         var unaDelSegundo = Asignar(asignaciones, segundo.Id, Guid.NewGuid());
         var unitOfWork = new UnitOfWorkFalso();
+        var tecnicos = new ProyectoTecnicoRepositorioFalso();
+        var primeroEnObra = Tecnico(tecnicos, primero.Id);
+        var segundoEnObra = Tecnico(tecnicos, segundo.Id);
         var handler = new EliminarTrabajadoresCommandHandler(
-            trabajadores, asignaciones, new AlcanceDatosServiceFalso(), unitOfWork, new CurrentUserServiceFalso(Guid.NewGuid()));
+            trabajadores, asignaciones, new BajaDeTecnicosDeTrabajador(tecnicos), new AlcanceDatosServiceFalso(), unitOfWork, new CurrentUserServiceFalso(Guid.NewGuid()));
 
         var resultado = await handler.Handle(
             new EliminarTrabajadoresCommand([primero.Id, segundo.Id]), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
+        primeroEnObra.EstaActivo.Should().BeFalse();
+        segundoEnObra.EstaActivo.Should().BeFalse();
         unaDelPrimero.EstaActiva.Should().BeFalse();
         unaDelSegundo.EstaActiva.Should().BeFalse();
     }
@@ -193,8 +293,10 @@ public class CierreDeAsignacionesEnBorradoTests
         var asignaciones = new AsignacionRepositorioFalso();
         var asignacion = Asignar(asignaciones, trabajador.Id, Guid.NewGuid());
         var unitOfWork = new UnitOfWorkFalso();
+        var tecnicos = new ProyectoTecnicoRepositorioFalso();
+        var enObra = Tecnico(tecnicos, trabajador.Id);
         var handler = new ResolverDeteccionAusenteCommandHandler(
-            detecciones, trabajadores, asignaciones, new AlcanceDatosServiceFalso(),
+            detecciones, trabajadores, asignaciones, new BajaDeTecnicosDeTrabajador(tecnicos), new AlcanceDatosServiceFalso(),
             new CurrentUserServiceFalso(Guid.NewGuid()), new TransaccionDeComandoFalsa(), unitOfWork);
 
         var resultado = await handler.Handle(
@@ -203,6 +305,7 @@ public class CierreDeAsignacionesEnBorradoTests
         resultado.EsExitoso.Should().BeTrue();
         trabajador.EstaEliminado.Should().BeTrue();
         asignacion.EstaActiva.Should().BeFalse();
+        enObra.EstaActivo.Should().BeFalse();
     }
 
     [Fact]
@@ -223,8 +326,10 @@ public class CierreDeAsignacionesEnBorradoTests
         var asignaciones = new AsignacionRepositorioFalso();
         var asignacion = Asignar(asignaciones, trabajador.Id, Guid.NewGuid());
         var unitOfWork = new UnitOfWorkFalso();
+        var tecnicos = new ProyectoTecnicoRepositorioFalso();
+        var enObra = Tecnico(tecnicos, trabajador.Id);
         var handler = new ResolverDeteccionAusenteCommandHandler(
-            detecciones, trabajadores, asignaciones, new AlcanceDatosServiceFalso(),
+            detecciones, trabajadores, asignaciones, new BajaDeTecnicosDeTrabajador(tecnicos), new AlcanceDatosServiceFalso(),
             new CurrentUserServiceFalso(Guid.NewGuid()), new TransaccionDeComandoFalsa(), unitOfWork);
 
         var resultado = await handler.Handle(
@@ -233,5 +338,6 @@ public class CierreDeAsignacionesEnBorradoTests
         resultado.EsExitoso.Should().BeTrue();
         trabajador.EstaEliminado.Should().BeFalse();
         asignacion.EstaActiva.Should().BeTrue();
+        enObra.EstaActivo.Should().BeTrue();
     }
 }

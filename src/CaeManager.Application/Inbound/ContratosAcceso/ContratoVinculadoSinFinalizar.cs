@@ -65,6 +65,18 @@ public static class ContratoVinculadoSinFinalizar
                 && p.ParticipacionPadreId != null
                 && p.Estado == EstadoParticipacionContrato.Activa));
 
+    /// <summary>
+    /// Los contratos cuyo acceso se corta al dar de baja esas Empresas: con alguna de ellas en una participación Activa (la primera la
+    /// crea el alta del contrato), esté o no vinculada con su Tenant TEC, y sin estado final. Un Activo con cierre real posterior a
+    /// <paramref name="hoy"/> también cuenta: da acceso hasta ese día.
+    /// </summary>
+    public static Expression<Func<ContratoAcceso, bool>> QueDependenDeLasEmpresas(IReadOnlyCollection<Guid> empresaIds, DateOnly hoy) =>
+        Y(O(SinEstadoFinal, c => c.Estado == EstadoContratoAcceso.Activo && c.FechaCierreReal > hoy), c =>
+            c.Participaciones.Any(p =>
+                !p.EstaEliminado
+                && empresaIds.Contains(p.EmpresaContratistaId)
+                && p.Estado == EstadoParticipacionContrato.Activa));
+
     private static Expression<Func<ContratoAcceso, bool>> VinculadoPorElContrato(Guid empresaId) => c =>
         c.EmpresaContratistaId == empresaId && c.TenantContratistaId != null;
 

@@ -26,8 +26,8 @@ namespace CaeManager.Application.Tests.Inbound.CentrosPropios;
 
 /// <summary>
 /// Las demás escrituras que pueden romper lo que garantiza el alta de un Centro propio (issue 748): dar de baja su Empresa
-/// titular, renombrarlo y restaurarlo. Todas comprueban y guardan bajo el candado de Empresa propia. Del Centro de un Cliente
-/// empresarial, solo lo toma la restauración. El candado real se prueba en <c>PuertaLineaInboundBajoRuntimeTests</c> (integración).
+/// titular, renombrarlo y restaurarlo. Todas comprueban y guardan bajo el candado de Empresa propia, también las de un Centro de
+/// un Cliente empresarial. El candado real se prueba en <c>PuertaLineaInboundBajoRuntimeTests</c> (integración).
 /// </summary>
 public class EscriturasSobreCentrosPropiosTests
 {
@@ -302,12 +302,65 @@ public class EscriturasSobreCentrosPropiosTests
         centro.Nombre.Should().Be("Nave sur");
     }
 
-    [Fact]
-    public async Task Renombrar_el_Centro_de_un_Cliente_empresarial_no_toma_el_candado()
+    /// <summary>
+    /// Los dos Centros ya se llaman igual: corregir el contacto de uno no lo empeora. Sin el candado, tampoco espera a una
+    /// importación en curso. Cambiar solo mayúsculas o espacios de los extremos es conservar el nombre.
+    /// </summary>
+    [Theory]
+    [InlineData(true, "Nave norte")]
+    [InlineData(true, " nave NORTE ")]
+    [InlineData(false, "Nave norte")]
+    [InlineData(false, " nave NORTE ")]
+    public async Task Un_Centro_repetido_se_edita_sin_cambiarle_el_nombre_y_sin_tomar_el_candado(bool propio, string nombre)
     {
+        var centro = Sembrar(propio ? _propia : _cliente, "Nave norte");
+        Sembrar(propio ? _propia : _cliente, "Nave norte");
+        var alcance = new AlcanceDatosServiceFalso();
+
+        var resultado = await new EditarCentroCommandHandler(_centros, alcance, _unidad, _empresas, Limite, Invalidador(alcance))
+            .Handle(new EditarCentroCommand(centro.Id, nombre, null, null, "Marta, 600 000 000", null), CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue();
+        (centro.Nombre, centro.Contacto).Should().Be((nombre.Trim(), "Marta, 600 000 000"));
+        (_candado.Ejecuciones, _unidad.VecesGuardado).Should().Be((0, 1));
+    }
+
+    [Fact]
+    public async Task Sin_cambiar_el_nombre_tampoco_se_edita_un_Centro_con_una_version_anterior_ni_fuera_del_alcance()
+    {
+        var centro = Sembrar(_cliente, "Planta 1");
+        var alcance = new AlcanceMemoizadoRevocableFalso(new AlcanceDatosServiceFalso());
+        Task<Result> EditarAsync(Guid version) =>
+            new EditarCentroCommandHandler(_centros, alcance, _unidad, _empresas, Limite, Invalidador(alcance))
+                .Handle(new EditarCentroCommand(centro.Id, "Planta 1", null, null, "Marta", null, version), CancellationToken.None);
+
+        (await EditarAsync(Guid.NewGuid())).EsFallido.Should().BeTrue("otra persona lo cambió después de abrirlo");
+        alcance.Revocar();
+        (await EditarAsync(centro.Version)).Error.Codigo.Should().Be("Centro.NoEncontrado");
+
+        (centro.Contacto, _unidad.VecesGuardado).Should().Be((null, 0));
+    }
+
+    [Fact]
+    public async Task Renombrar_el_Centro_de_un_Cliente_empresarial_guarda_con_el_candado_tomado()
+    {
+        _unidad.AlGuardar = () => _candado.Dentro.Should().BeTrue("se guarda con el candado tomado");
+
         (await RenombrarAsync(Sembrar(_cliente, "Planta 1"), "Planta 2")).EsExitoso.Should().BeTrue();
 
-        _candado.Ejecuciones.Should().Be(0);
+        (_candado.Ejecuciones, _unidad.VecesGuardado).Should().Be((1, 1));
+    }
+
+    [Fact]
+    public async Task Renombrar_el_Centro_de_un_Cliente_empresarial_detecta_el_nombre_confirmado_mientras_espera()
+    {
+        var centro = Sembrar(_cliente, "Planta 1");
+        _alTomarElCandado = () => Sembrar(_cliente, "Planta 2");
+
+        (await RenombrarAsync(centro, " planta 2 ")).Error.Mensaje.Should().Be("Este Cliente ya tiene un centro con este nombre.");
+
+        centro.Nombre.Should().Be("Planta 1");
+        _unidad.VecesGuardado.Should().Be(0);
     }
 
     // ---- Restaurar
@@ -415,7 +468,7 @@ public class EscriturasSobreCentrosPropiosTests
         centro.EstaEliminado.Should().BeFalse();
     }
 
-    /// <summary>Anota el nombre con el que se pregunta: el doble en memoria ya recorta espacios y la base no.</summary>
+    /// <summary>Anota el nombre con el que se pregunta: la base compara el texto tal cual llega, sin recortarlo.</summary>
     private sealed class NombresConsultados(ICentroRepository interno, List<string> nombres) : ICentroRepository
     {
         public Task<bool> ExisteConNombreEnClienteAsync(

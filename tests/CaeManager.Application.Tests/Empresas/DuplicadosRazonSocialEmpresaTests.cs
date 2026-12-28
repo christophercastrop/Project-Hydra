@@ -413,7 +413,8 @@ public class DuplicadosRazonSocialEmpresaTests
             new CaeManager.Application.Tests.Plantillas.TrabajadoresQueryContextFalso(),
             new CaeManager.Application.Tests.Importacion.OperacionImportacionSobreUnitOfWorkFalso(uow), new AdministracionPermitida(),
             new CaeManager.Application.Tests.Clientes.AlcanceDatosServiceFalso(), CaeManager.Application.Tests.Empresas.LimitesDePrueba.SinEmpresaPropia(),
-            new CaeManager.Application.Centros.RequisitosMinimosDeCentro(new CaeManager.Application.Tests.TiposDocumento.TiposDocumentoQueryContextFalso(), new CaeManager.Application.Tests.TiposDocumento.TipoDocumentoCentroRepositorioFalso()));
+            new CaeManager.Application.Centros.RequisitosMinimosDeCentro(new CaeManager.Application.Tests.TiposDocumento.TiposDocumentoQueryContextFalso(), new CaeManager.Application.Tests.TiposDocumento.TipoDocumentoCentroRepositorioFalso()),
+            new CaeManager.Application.RelacionesEmpresariales.GuardDeCierreDeArista(new CaeManager.Application.Tests.Plantillas.CentrosQueryContextFalso(), new CaeManager.Application.Tests.Reportes.AsignacionesQueryContextFalso(), new CaeManager.Application.Tests.Plantillas.TrabajadoresQueryContextFalso()));
         return handler.Handle(new EjecutarImportacionCombinadaCommand(plan, reemplazar), default);
     }
 

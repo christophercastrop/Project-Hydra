@@ -244,6 +244,9 @@ public class HandlersInboundDeniegaSinCapacidadTests
         "AccesoFisico.Comprobar.ComprobadorCredencialEnCentro",
         // La apertura individual vuelve a comprobar ambas capacidades al bloquear el Documento original.
         "ContratosAcceso.EvidenciasInbound.CapturaSombraInbound",
+        // Puerto del Núcleo: lo pide ObtenerEfectoBajaEmpresasQueryHandler, que no es de Inbound. Sin la capacidad no describe ninguno;
+        // lo prueba ContratosDeAccesoDeEmpresaInboundTests.
+        "ContratosAcceso.ContratosDeAccesoDeEmpresaInbound",
         // Los dos handlers de edición de la inducción revalidan la cartera y las capacidades del Tenant TCE.
         "InformacionCentro.AccesoInduccion",
     ];

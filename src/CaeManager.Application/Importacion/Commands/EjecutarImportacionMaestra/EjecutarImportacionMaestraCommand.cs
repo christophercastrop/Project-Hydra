@@ -269,8 +269,9 @@ public class EjecutarImportacionMaestraCommandHandler(
             //   crear porque no existe): otra importación maestra del mismo Tenant que cree ese Centro espera a que esta
             //   guarde, y al releer lo ve, así que su vista previa ya no coincide y no escribe. Sin el candado, las dos
             //   pasarían la comparación y el Centro quedaría duplicado: no hay índice único por Cliente empresarial y
-            //   nombre del Centro. Revisión Codex de la PR #2164, r2, MEDIO 2. El alta manual de un Centro y la plantilla
-            //   combinada sin hoja de Asignaciones no toman este candado: frente a ellas la carrera sigue abierta.
+            //   nombre del Centro. Revisión Codex de la PR #2164, r2, MEDIO 2. El alta manual de un Centro
+            //   y la plantilla combinada con Centros nuevos comprueban el nombre bajo el candado de Empresa propia, que
+            //   también se toma más abajo.
             if (!escribir)
                 return await ProcesarAsync(plan, reemplazar, huellaEsperada: null, cancellationToken);
 
@@ -610,7 +611,7 @@ public class EjecutarImportacionMaestraCommandHandler(
 
         // ---- Centros (Cliente empresarial + nombre) ----
         var clientePorId = todas.Concat(clientesPorCif.Values).Concat(gestionadasPorCif.Values).DistinctBy(e => e.Id).ToDictionary(e => e.Id);
-        static string ClaveCentro(Guid idDelCliente, string nombre) => $"{idDelCliente:N}|{nombre}";
+        static string ClaveCentro(Guid idDelCliente, string nombre) => $"{idDelCliente:N}|{Centro.NormalizarNombre(nombre)}";
         // Para la huella: CIF del Cliente empresarial y nombre (la clave de la fila), y la Empresa gestionada a la que va.
         static string ClaveNaturalCentro(CentroMaestraDto fila) => $"{fila.CifCliente}|{fila.Nombre}|{fila.CifEmpresaGestionada}";
         // Releídos los que el contexto (uno por circuito en Blazor Server) ya rastreaba: la modalidad de gestión CAE que

@@ -1,0 +1,96 @@
+@*
+    Lo que se ve afectado al dar de baja una o varias Empresas, dentro del diálogo que lo confirma. Lo usan Empresas, Clientes y
+    Subcontratas, que dan de baja la misma fila. Informa y no impide: si la lectura falla, el aviso dice igualmente que se corta el acceso.
+*@
+@using CaeManager.Application.Empresas.Queries.ObtenerEfectoBajaEmpresas
+@using CaeManager.Web.Features.Empresas.Recursos
+@using MediatR
+@using Microsoft.Extensions.Localization
+@implements IDisposable
+@inject IMediator Mediator
+@inject IStringLocalizer<TextosEmpresas> Textos
+
+@if (_cargando)
+{
+    <p role="status">@Textos["EfectoBajaComprobando"]</p>
+}
+else if (_efecto is null)
+{
+    <p role="alert">@Textos["EfectoBajaSinComprobar"]</p>
+}
+else
+{
+    @Lista("EfectoBajaContratos", _efecto.ContratosDeAcceso.Where(c => !c.SoloComoSubcontratada).Select(Nombre).ToList())
+    @Lista("EfectoBajaSubcontratada", _efecto.ContratosDeAcceso.Where(c => c.SoloComoSubcontratada).Select(Nombre).ToList())
+    @Lista("EfectoBajaCentros", _efecto.Centros)
+    @if (_efecto.HayMasContratos)
+    {
+        <p>@Textos["EfectoBajaHayMasContratos"]</p>
+    }
+    @if (_efecto.HayMasCentros)
+    {
+        <p>@Textos["EfectoBajaHayMas"]</p>
+    }
+}
+
+@code {
+    private const int MaximoPorLista = 8;
+
+    [Parameter, EditorRequired] public IReadOnlyCollection<Guid> EmpresaIds { get; set; } = [];
+
+    /// <summary>Mientras lee: el diálogo no deja confirmar sin haber enseñado el efecto. Si la lectura falla, sí.</summary>
+    [Parameter] public EventCallback<bool> CargandoChanged { get; set; }
+
+    private HashSet<Guid> _leidas = [];
+    private EfectoBajaEmpresasDto? _efecto;
+    private bool _cargando = true;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_leidas.SetEquals(EmpresaIds))
+            return;
+
+        var pedidas = EmpresaIds.ToHashSet();
+        _leidas = pedidas;
+        _cargando = true;
+        await CargandoChanged.InvokeAsync(true);
+        EfectoBajaEmpresasDto? efecto = null;
+        try
+        {
+            efecto = await Mediator.Send(new ObtenerEfectoBajaEmpresasQuery(pedidas));
+        }
+        catch (Exception)
+        {
+            // Se queda sin efecto: el diálogo lo dice y deja decidir.
+        }
+
+        // Otra selección llegó mientras se leía esta: la suya manda.
+        if (!ReferenceEquals(_leidas, pedidas))
+            return;
+        _efecto = efecto;
+        _cargando = false;
+        await CargandoChanged.InvokeAsync(false);
+    }
+
+    /// <summary>Una lectura que termina con el diálogo ya cerrado no habla por el que se abra después.</summary>
+    public void Dispose() => _leidas = [];
+
+    private string Nombre(ContratoAfectadoDto contrato) =>
+        $"{contrato.Centro} · {contrato.Nombre ?? Textos["EfectoBajaContratoDesde", contrato.FechaInicio.ToString("dd/MM/yyyy")].Value}";
+
+    private RenderFragment Lista(string titulo, IReadOnlyList<string> elementos) =>
+        @<text>@if (elementos.Count > 0)
+            {
+                <p>@Textos[titulo]</p>
+                <ul>
+                    @foreach (var elemento in elementos.Take(MaximoPorLista))
+                    {
+                        <li>@elemento</li>
+                    }
+                    @if (elementos.Count > MaximoPorLista)
+                    {
+                        <li>@Textos["EfectoBajaResto", elementos.Count - MaximoPorLista]</li>
+                    }
+                </ul>
+            }</text>;
+}

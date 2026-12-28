@@ -11,7 +11,8 @@ namespace CaeManager.Application.Empresas;
 /// Papelera. Una prueba de arquitectura exige que todo método fuera de Domain y de los seeders que construya una
 /// <c>Empresa</c> con su constructor público, o restaure una de la Papelera, llame a <see cref="ComprobarAltaAsync"/>
 /// o a <see cref="ComprobarGuardadoAsync"/>, y que la comprobación que decide y el guardado vayan dentro del delegado
-/// que pasa a <see cref="SerializarAsync"/>.
+/// que pasa a <see cref="SerializarAsync"/> o, para las restauraciones, a la variante con recuperación
+/// mediante <c>EjecutarConcesionAsync</c>.
 /// <para>
 /// Los Clientes empresariales y las Subcontratas (<c>EsPropia = false</c>) no cuentan ni tienen límite.
 /// </para>
@@ -59,11 +60,20 @@ public interface ILimiteEmpresaPropia
     /// reintenta: un intento fallido descarta lo rastreado.
     /// <para>
     /// Lo toman también, para no confirmarse a la vez, la baja de cualquier Empresa y las operaciones que la necesitan activa:
-    /// el alta y la restauración de sus Vehículos, las escrituras de los Centros propios y la restauración de cualquier Centro
-    /// (<c>BajaDeEmpresa</c>).
+    /// el alta y la restauración de sus Vehículos, y el alta (a mano o en una importación) y la
+    /// restauración de cualquier Centro (<c>BajaDeEmpresa</c>). Cambiar el nombre de un Centro también lo toma, para que no se
+    /// repita dentro de la misma Empresa titular; editarlo sin cambiar el nombre, no.
     /// </para>
     /// </summary>
     Task<Result> SerializarAsync(Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// El mismo candado para una operación que lee y construye dentro todo lo que guarda: ante un fallo pasajero de la base se
+    /// repite entera, y lo confirmado no se repite (<see cref="ITransaccionDeComando.EjecutarConRecuperacionAsync"/>). La
+    /// operación guarda una fila de auditoría en cada intento.
+    /// </summary>
+    Task<Result> SerializarConRecuperacionAsync(Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken = default)
+        => SerializarAsync(operacion, cancellationToken);
 }
 
 /// <summary>
@@ -74,6 +84,8 @@ public interface ILimiteEmpresaPropia
 public interface ICandadoEmpresaPropia
 {
     Task<Result> EjecutarAsync(Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken = default);
+
+    Task<Result> EjecutarConRecuperacionAsync(Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken = default);
 }
 
 public static class ErroresLimiteEmpresaPropia
@@ -98,6 +110,10 @@ public sealed class LimiteEmpresaPropia(
 {
     public Task<Result> SerializarAsync(Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken = default) =>
         candado.EjecutarAsync(operacion, cancellationToken);
+
+    public Task<Result> SerializarConRecuperacionAsync(
+        Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken = default) =>
+        candado.EjecutarConRecuperacionAsync(operacion, cancellationToken);
 
     public Task<Error?> ComprobarGuardadoAsync(int propiasSinGuardar, CancellationToken cancellationToken = default)
     {

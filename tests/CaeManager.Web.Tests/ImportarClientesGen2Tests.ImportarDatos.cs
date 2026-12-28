@@ -395,6 +395,7 @@ public partial class ImportarClientesGen2Tests
         var aviso = Texto(cut.Find(".aviso-reemplazar-importacion"));
         aviso.Should().Contain("los 4 registros que ya existían toman lo que traiga el archivo")
             .And.Contain("se cierran, también si la celda viene vacía")
+            .And.Contain("se mantienen las de los Clientes con los que la Empresa todavía tenga centros o trabajadores activos")
             .And.Contain("Un texto o una fecha que el archivo deje en blanco no borra lo que había");
 
         await cut.Find("label.opcion-reemplazar-importacion input").ChangeAsync(new ChangeEventArgs { Value = false });

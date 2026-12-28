@@ -173,8 +173,8 @@ public class CentrosPropiosTests
     }
 
     /// <summary>
-    /// Otras escrituras de Centros no pasan por el candado ni recortan el nombre antes de comparar (issue 770), así que la base
-    /// puede traer ya dos Centros propios con el mismo nombre. El alta lo rechaza con su motivo y los demás nombres siguen libres.
+    /// La base puede traer dos Centros propios con el mismo nombre, de antes de que todas las escrituras de Centros lo comprobaran
+    /// bajo el candado (issue 770). El alta lo rechaza con su motivo y los demás nombres siguen libres.
     /// </summary>
     [Fact]
     public async Task Con_nombres_ya_repetidos_por_otra_via_el_alta_rechaza_ese_nombre_y_admite_los_demas()

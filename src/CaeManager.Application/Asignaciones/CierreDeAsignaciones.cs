@@ -32,17 +32,28 @@ namespace CaeManager.Application.Asignaciones;
 /// </remarks>
 public static class CierreDeAsignaciones
 {
-    /// <summary>Cierra las asignaciones activas del centro que acaba de eliminarse.</summary>
+    /// <summary>Cierra las asignaciones del centro que acaba de eliminarse, también las que tuvieran una baja futura.</summary>
     /// <returns>Cuántas se cerraron.</returns>
     public static Task<int> PorCentroEliminadoAsync(
-        IAsignacionRepository asignaciones, Guid centroId, CancellationToken cancellationToken = default) =>
-        CerrarAsync(asignaciones.ObtenerActivasPorCentroAsync(centroId, cancellationToken));
+        IAsignacionRepository asignaciones, Guid centroId, CancellationToken cancellationToken = default)
+    {
+        var hoy = DiaDeNegocio.Hoy();
+        return CerrarAsync(asignaciones.ObtenerSinBajaCumplidaPorCentroAsync(centroId, hoy, cancellationToken), hoy);
+    }
 
-    /// <summary>Cierra las asignaciones activas del trabajador que acaba de eliminarse.</summary>
-    /// <returns>Cuántas se cerraron.</returns>
-    public static Task<int> PorTrabajadorEliminadoAsync(
-        IAsignacionRepository asignaciones, Guid trabajadorId, CancellationToken cancellationToken = default) =>
-        CerrarAsync(asignaciones.ObtenerActivasPorTrabajadorAsync(trabajadorId, cancellationToken));
+    /// <summary>
+    /// Cierra las asignaciones del trabajador que acaba de eliminarse y le da de baja como técnico en sus Proyectos, también
+    /// donde tuviera una baja futura. Restaurarlo no reabre ni unas ni otras.
+    /// </summary>
+    /// <returns>Cuántas asignaciones se cerraron.</returns>
+    public static async Task<int> PorTrabajadorEliminadoAsync(
+        IAsignacionRepository asignaciones, IBajaDeTecnicosDeTrabajador tecnicos, Guid trabajadorId,
+        CancellationToken cancellationToken = default)
+    {
+        var hoy = DiaDeNegocio.Hoy();
+        await tecnicos.DarDeBajaAsync(trabajadorId, hoy, cancellationToken);
+        return await CerrarAsync(asignaciones.ObtenerSinBajaCumplidaPorTrabajadorAsync(trabajadorId, hoy, cancellationToken), hoy);
+    }
 
     /// <remarks>
     /// La fecha se toma aquí y no llega por el comando porque ninguna de las
@@ -52,9 +63,8 @@ public static class CierreDeAsignaciones
     /// de modo que el borrado y el cierre entran en la misma transacción y no
     /// existe la ventana en la que el centro está muerto y la asignación viva.
     /// </remarks>
-    private static async Task<int> CerrarAsync(Task<IReadOnlyList<Asignacion>> consulta)
+    private static async Task<int> CerrarAsync(Task<IReadOnlyList<Asignacion>> consulta, DateOnly hoy)
     {
-        var hoy = DiaDeNegocio.Hoy();
         var activas = await consulta;
 
         foreach (var asignacion in activas)

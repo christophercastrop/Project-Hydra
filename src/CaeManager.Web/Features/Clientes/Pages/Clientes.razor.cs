@@ -404,6 +404,7 @@ public partial class Clientes : CaeManager.Web.Components.PaginaInteractiva, IDi
     private List<ClienteListaDto> _elementosPagina = [];
     private Guid? _idEnfocado;
     private bool _eliminandoLote;
+    private bool _leyendoEfectoBaja;
     private bool _confirmarEliminarLoteVisible;
 
     private IReadOnlyList<FiltroGuardadoDto> _filtrosGuardados = [];
@@ -1272,6 +1273,12 @@ public partial class Clientes : CaeManager.Web.Components.PaginaInteractiva, IDi
         {
             var idsPedidos = _seleccionados.ToList();
             var resultado = await Mediator.Send(new EliminarClientesCommand(idsPedidos));
+            if (resultado.EsFallido)
+            {
+                ToastService.MostrarError(resultado.Error);
+                return;
+            }
+
             var dto = resultado.Valor;
             IReadOnlyList<Guid> eliminados = dto.IdsEliminados ?? [];
 

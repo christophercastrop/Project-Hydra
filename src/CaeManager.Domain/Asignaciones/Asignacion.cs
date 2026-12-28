@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using CaeManager.Domain.Common;
 
 namespace CaeManager.Domain.Asignaciones;
@@ -39,6 +40,15 @@ public class Asignacion : EntidadConTenant
 
         FechaBaja = fechaBaja;
     }
+
+    /// <summary>
+    /// Única definición de qué asignaciones cuentan en un mes facturable, traducible a SQL. La baja es el primer día que ya no se
+    /// está, y <paramref name="primeraBajaQueCuenta"/> dice desde cuál se cobra el mes. Quien se da de baja el día de su alta sí
+    /// cuenta, salvo que esa baja sea anterior a la primera que cuenta (la regla del día 1). También un alta futura cerrada por <see cref="CerrarPorAmbitoEliminado"/>: guarda la misma fecha y no se distingue.
+    /// </summary>
+    public static Expression<Func<Asignacion, bool>> FacturableEnMes(DateOnly fin, DateOnly primeraBajaQueCuenta) => asignacion =>
+        asignacion.FechaAlta <= fin
+        && (asignacion.FechaBaja == null || asignacion.FechaBaja >= primeraBajaQueCuenta);
 
     public void ReactivarAlta()
     {
@@ -98,7 +108,8 @@ public class Asignacion : EntidadConTenant
     /// </remarks>
     public void CerrarPorAmbitoEliminado(DateOnly fecha)
     {
-        if (FechaBaja is not null) return;
+        // Una baja ya cumplida es historial. Una con fecha futura se adelanta: el extremo que desaparece no llega a ese día.
+        if (FechaBaja <= fecha) return;
 
         FechaBaja = fecha < FechaAlta ? FechaAlta : fecha;
     }

@@ -515,8 +515,10 @@ public partial class LecturaInboundBajoRuntimeTests(ITestOutputHelper salida)
         public IQueryable<RiesgoContrato> RiesgosContrato => contexto.RiesgosContrato;
         public Task<IReadOnlyList<AsignacionIndividualConfirmada>> ListarAsignacionesConfirmadasAsync(
             Guid tenantTecId, Guid? centroId, Guid? trabajadorId, CancellationToken cancellationToken,
-            bool cotejarIdentidad = false, Guid? evidenciaParaEmitir = null, Guid[]? contratosVisibles = null) =>
-            contexto.ListarAsignacionesConfirmadasAsync(tenantTecId, centroId, trabajadorId, cancellationToken, cotejarIdentidad, evidenciaParaEmitir, contratosVisibles);
+            bool cotejarIdentidad = false, Guid? evidenciaParaEmitir = null, Guid[]? contratosVisibles = null,
+            bool conEmpresaDeBaja = false) =>
+            contexto.ListarAsignacionesConfirmadasAsync(tenantTecId, centroId, trabajadorId, cancellationToken, cotejarIdentidad, evidenciaParaEmitir, contratosVisibles,
+                conEmpresaDeBaja);
         public Task<T> EnInstantaneaDeLecturaAsync<T>(Func<CancellationToken, Task<T>> lectura, CancellationToken cancellationToken = default) =>
             contexto.EnInstantaneaDeLecturaAsync(lectura, cancellationToken);
     }

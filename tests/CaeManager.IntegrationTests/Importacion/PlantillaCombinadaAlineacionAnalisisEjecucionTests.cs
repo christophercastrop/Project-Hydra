@@ -334,6 +334,44 @@ public class PlantillaCombinadaAlineacionAnalisisEjecucionTests : IAsyncLifetime
     }
 
     /// <summary>
+    /// Con «Reemplazar», la Relación que el archivo no cita se queda si la Empresa tiene un Centro de ese Cliente, guardado o en el
+    /// propio archivo; la de otro Cliente sin operación se cierra en la misma carga.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Al_reemplazar_la_Relacion_con_un_Centro_vivo_se_queda_y_la_otra_se_cierra(bool elCentroVieneEnElArchivo)
+    {
+        var norte = Empresa.CrearComoCliente("Cliente Norte S.A.", "B12345674", esCritico: false, notas: null, ejecutivoUsuarioId: null);
+        var sur = Empresa.CrearComoCliente("Cliente Sur S.A.", "A58818501", esCritico: false, notas: null, ejecutivoUsuarioId: null);
+        var proveedora = new Empresa(EmpresaProveedora);
+        await SembrarAsync(norte, sur, proveedora);
+        await using (var seed = CrearContexto())
+        {
+            seed.RelacionesEmpresariales.AddRange(
+                RelacionEmpresarial.Crear(proveedora.Id, norte.Id, DateTime.UtcNow.AddDays(-1)),
+                RelacionEmpresarial.Crear(proveedora.Id, sur.Id, DateTime.UtcNow.AddDays(-1)));
+            if (!elCentroVieneEnElArchivo)
+                seed.Centros.Add(new Centro(norte.Id, proveedora.Id, NombreCentro, null, null, null, null));
+            await seed.SaveChangesAsync();
+        }
+
+        using var libro = NuevoLibroBase();
+        libro.Worksheets.Worksheet("Empresas").Cell(2, 1).Value = EmpresaProveedora;
+        if (elCentroVieneEnElArchivo) EscribirCentro(libro, norte.RazonSocial, EmpresaProveedora);
+
+        var resultado = await ConfirmarAsync(await AnalizarAsync(libro), reemplazar: true, conCandado: true);
+
+        resultado.EsExitoso.Should().BeTrue();
+        resultado.Valor.Advertencias.Select(a => (a.Hoja, a.Fila, a.Motivo)).Should()
+            .Equal(("Empresas", 2, MotivosDeOmision.RelacionConOperacionViva([norte.RazonSocial])));
+        await using var verificacion = CrearContexto();
+        (await verificacion.RelacionesEmpresariales.Where(r => r.VigenciaHasta == null).Select(r => r.ClienteId).ToListAsync())
+            .Should().Equal(norte.Id);
+        (await verificacion.Centros.CountAsync()).Should().Be(1);
+    }
+
+    /// <summary>
     /// Con «Reemplazar», del Excel a la base: la Relación que había al analizar y el archivo no cita se cierra; si entre medias
     /// se crea otra, no se escribe nada y se pide otro análisis.
     /// </summary>
@@ -516,7 +554,8 @@ public class PlantillaCombinadaAlineacionAnalisisEjecucionTests : IAsyncLifetime
                 ? new LimiteEmpresaPropia(contexto, _tenantActual, new AlertaOperativaInerte(),
                     new CandadoEmpresaPropia(contexto, new TransaccionDeComando(contexto), _tenantActual))
                 : new LimiteEmpresaPropiaSinAplicar(),
-            new CaeManager.Application.Centros.RequisitosMinimosDeCentro(contexto, new TipoDocumentoCentroRepository(contexto)));
+            new CaeManager.Application.Centros.RequisitosMinimosDeCentro(contexto, new TipoDocumentoCentroRepository(contexto)),
+            new CaeManager.Application.RelacionesEmpresariales.GuardDeCierreDeArista(contexto, contexto, contexto));
 
         return await handler.Handle(
             new EjecutarImportacionCombinadaCommand(plan, ReemplazarExistentes: reemplazar), CancellationToken.None);

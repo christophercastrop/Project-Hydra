@@ -148,10 +148,8 @@ public class ObtenerResumenFacturacionQueryHandler(IAsignacionesQueryContext asi
     {
         if (centroIds.Count == 0) return 0;
 
-        var ids = await asignacionesContext.Asignaciones
-            .Where(a => centroIds.Contains(a.CentroId)
-                     && a.FechaAlta <= fin
-                     && (a.FechaBaja == null || a.FechaBaja >= inicio))
+        var ids = await CorteDeMesDeNegocio.AsignacionesEnMes(asignacionesContext.Asignaciones, inicio, fin)
+            .Where(a => centroIds.Contains(a.CentroId))
             .Select(a => a.TrabajadorId)
             .Distinct()
             .ToListAsync(ct);
@@ -210,10 +208,8 @@ public class ObtenerResumenFacturacionQueryHandler(IAsignacionesQueryContext asi
     {
         if (centroIds.Count == 0) return 0;
 
-        var trabajadorIds = await asignacionesContext.Asignaciones
-            .Where(a => centroIds.Contains(a.CentroId)
-                     && a.FechaAlta <= finFecha
-                     && (a.FechaBaja == null || a.FechaBaja >= inicioFecha))
+        var trabajadorIds = await CorteDeMesDeNegocio.AsignacionesEnMes(asignacionesContext.Asignaciones, inicioFecha, finFecha)
+            .Where(a => centroIds.Contains(a.CentroId))
             .Select(a => a.TrabajadorId)
             .Distinct()
             .ToListAsync(ct);
@@ -231,22 +227,12 @@ public class ObtenerResumenFacturacionQueryHandler(IAsignacionesQueryContext asi
             .CountAsync(ct);
     }
 
-    /// <summary>Técnicos únicos con alta en alguna obra del cliente que factura ese mes (<see cref="Proyecto.ObraFacturableEnMesQueEmpiezaEl"/>), activa en algún punto del período — factura la obra, no la gestión CAE tradicional.</summary>
+    /// <summary>Técnicos únicos de las obras del cliente que cuentan ese mes (<see cref="CorteDeMesDeNegocio.TecnicosEnMes"/>) — factura la obra, no la gestión CAE tradicional.</summary>
     private async Task<int> ContarTecnicosAsignadosProyectoAsync(Guid clienteId, DateOnly inicio, DateOnly fin, DateTime corte, CancellationToken ct)
     {
-        var proyectoIds = await proyectosContext.Proyectos
-            .Where(p => p.ClienteId == clienteId && p.CreadoEnUtc <= corte)
-            .Where(Proyecto.ObraFacturableEnMesQueEmpiezaEl(inicio))
-            .Select(p => p.Id)
-            .ToListAsync(ct);
-
-        if (proyectoIds.Count == 0) return 0;
-
-        var tecnicoIds = await proyectosContext.ProyectosTecnicos
-            .Where(pt => proyectoIds.Contains(pt.ProyectoId)
-                      && pt.FechaAlta <= fin
-                      && (pt.FechaBaja == null || pt.FechaBaja >= inicio))
-            .Select(pt => pt.TrabajadorId)
+        var proyectos = proyectosContext.Proyectos.Where(p => p.ClienteId == clienteId && p.CreadoEnUtc <= corte);
+        var tecnicoIds = await CorteDeMesDeNegocio.TecnicosEnMes(proyectos, proyectosContext.ProyectosTecnicos, inicio, fin)
+            .Select(t => t.TrabajadorId)
             .Distinct()
             .ToListAsync(ct);
 

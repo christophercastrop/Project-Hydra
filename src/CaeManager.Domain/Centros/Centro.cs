@@ -206,12 +206,15 @@ public class Centro : EntidadBase
 
     public bool ContratoCaducado(DateOnly hoy) => ContratoVigenteHasta is not null && ContratoVigenteHasta < hoy;
 
+    /// <summary>El nombre como se guarda. Quien lo compare con los guardados lo pasa antes por aquí.</summary>
+    public static string NormalizarNombre(string nombre) => nombre.Trim();
+
     private void EstablecerNombre(string nombre)
     {
         if (string.IsNullOrWhiteSpace(nombre))
             throw new ArgumentException("El nombre del centro es obligatorio.", nameof(nombre));
 
-        var normalizado = nombre.Trim();
+        var normalizado = NormalizarNombre(nombre);
 
         if (normalizado.Length > LongitudMaximaNombre)
             throw new ArgumentException(

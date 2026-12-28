@@ -433,7 +433,9 @@ public partial class Auditoria : CaeManager.Web.Components.PaginaIntegrableConfi
 
         _restaurando.Remove(registro.Id);
         ToastService.Mostrar(
-            resultado.EsExitoso ? $"{NombreEntidad(registro.EntidadTipo)} restaurado(a) correctamente." : resultado.Error.Mensaje,
+            resultado.EsFallido ? resultado.Error.Mensaje
+            : registro.EntidadTipo == "Trabajador" ? Textos["TrabajadorRestaurado"].Value
+            : $"{NombreEntidad(registro.EntidadTipo)} restaurado(a) correctamente.",
             resultado.EsExitoso ? TonoToast.Exito : TonoToast.Error);
 
         if (resultado.EsExitoso)

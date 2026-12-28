@@ -35,8 +35,12 @@ public class EditarCentroCommandValidator : AbstractValidator<EditarCentroComman
 }
 
 /// <remarks>
-/// El nombre de un Centro propio se compara y se guarda bajo el candado de Empresa propia, el mismo de su alta (ver
-/// <see cref="CentroPropio"/>): el Centro y la cartera se releen después de esperarlo. Para los demás Centros no hay candado.
+/// Un nombre nuevo se compara y se guarda bajo el candado de Empresa propia, el mismo del alta, la restauración y las
+/// importaciones de Centros (ver <see cref="CentroPropio"/>). El Centro y la cartera se leen después de esperarlo.
+///
+/// Si el nombre es el que el Centro ya tiene, ni se compara ni se espera el candado: quien ya tiene dos Centros iguales puede
+/// corregir lo demás, y una importación en curso no retiene la edición. Lo decide la fila recién leída; si otra operación la
+/// cambia antes de guardar, su versión ya no coincide y no se guarda nada.
 /// </remarks>
 public class EditarCentroCommandHandler(
     ICentroRepository repositorio, IAlcanceDatosService alcanceDatos, IUnitOfWork unitOfWork,
@@ -45,17 +49,17 @@ public class EditarCentroCommandHandler(
 {
     public async Task<Result> Handle(EditarCentroCommand request, CancellationToken cancellationToken)
     {
-        if (await ObtenerGestionableAsync(request.Id, cancellationToken) is not { } centro)
+        invalidadorAlcance.Invalidar();
+        if (await ObtenerGestionableAsync(request.Id, cancellationToken) is not { } actual)
             return Result.Fallo(NoEncontrado);
+        if (CentroPropio.ConservaElNombre(actual, request.Nombre))
+            return await EditarAsync(request, actual, cancellationToken);
 
-        if (await CentroPropio.TitularAsync(empresasContext, centro, cancellationToken) is null)
-            return await EditarAsync(request, centro, esPropio: false, cancellationToken);
-
-        return await empresaPropia.SerializarAsync(async ct =>
+        return await empresaPropia.SerializarConRecuperacionAsync(async ct =>
         {
             invalidadorAlcance.Invalidar();
-            return await ObtenerGestionableAsync(request.Id, ct) is { } actual
-                ? await EditarAsync(request, actual, esPropio: true, ct)
+            return await ObtenerGestionableAsync(request.Id, ct) is { } centro
+                ? await EditarAsync(request, centro, ct)
                 : Result.Fallo(NoEncontrado);
         }, cancellationToken);
     }
@@ -70,18 +74,16 @@ public class EditarCentroCommandHandler(
             : null;
 
     private async Task<Result> EditarAsync(
-        EditarCentroCommand request, Centro centro, bool esPropio, CancellationToken cancellationToken)
+        EditarCentroCommand request, Centro centro, CancellationToken cancellationToken)
     {
         if (ConcurrenciaOptimista.Verificar(centro, request.Version, "este centro") is { } conflicto)
             return Result.Fallo(conflicto);
 
-        if (esPropio)
-        {
-            if (await CentroPropio.NombreOcupadoAsync(repositorio, centro, request.Nombre, cancellationToken))
-                return Result.Fallo(CentroPropio.NombreDuplicado);
-        }
-        else if (await repositorio.ExisteConNombreEnClienteAsync(centro.ClienteId, request.Nombre, request.Id, cancellationToken))
-            return Result.Fallo(Error.Crear("Centro.NombreDuplicado", "Este Cliente ya tiene un centro con este nombre."));
+        if (!CentroPropio.ConservaElNombre(centro, request.Nombre)
+            && await CentroPropio.NombreOcupadoAsync(repositorio, centro, request.Nombre, cancellationToken))
+            return Result.Fallo(await CentroPropio.TitularAsync(empresasContext, centro, cancellationToken) is null
+                ? Error.Crear("Centro.NombreDuplicado", "Este Cliente ya tiene un centro con este nombre.")
+                : CentroPropio.NombreDuplicado);
 
         centro.Actualizar(request.Nombre, request.CodigoCentro, request.Direccion, request.Contacto, request.ContratoVigenteHasta);
         await unitOfWork.SaveChangesAsync(cancellationToken);
