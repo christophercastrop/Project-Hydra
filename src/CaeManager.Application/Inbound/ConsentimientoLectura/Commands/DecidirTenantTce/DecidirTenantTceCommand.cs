@@ -93,7 +93,7 @@ public class DecidirTenantTceCommandHandler(
 
         // La decisión vigente se lee dentro: ITransaccionDeComando puede repetir la operación, y CambiarDecision cambia
         // la fila leída.
-        var resultado = await transaccion.EjecutarAsync(async ct =>
+        var resultado = await transaccion.EjecutarConRecuperacionAsync(async ct =>
         {
             aceptados = 0;
             var vigente = await repositorio.ObtenerConfirmacionVigenteAsync(request.TenantTceId, ct);

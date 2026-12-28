@@ -158,7 +158,7 @@ public class ReactivarDelegacionTenantCommandHandler(
         // ciega por RLS a los demás. No amplía la autoridad, que ya se decidió arriba.
         using (AmbitoTenantExplicito.Establecer(tenantPropietarioId))
         {
-            return await transaccion.EjecutarAsync(
+            return await transaccion.EjecutarConcesionAsync(
                 ct => ReactivarAsync(delegacion.Id, tenantPropietarioId, ct), cancellationToken);
         }
     }

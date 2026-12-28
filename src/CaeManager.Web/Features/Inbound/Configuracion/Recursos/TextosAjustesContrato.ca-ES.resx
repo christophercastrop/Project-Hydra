@@ -177,4 +177,7 @@
   <data name="Valores" xml:space="preserve">
     <value>Condicions de l’ajust · {0}</value>
   </data>
+  <data name="SinConfirmar" xml:space="preserve">
+    <value>No hem pogut confirmar si s'ha desat l'ajust. Revisa els ajustos del contracte abans de repetir-lo.</value>
+  </data>
 </root>

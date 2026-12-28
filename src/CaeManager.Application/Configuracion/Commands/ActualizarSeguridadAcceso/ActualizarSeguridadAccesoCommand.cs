@@ -57,7 +57,7 @@ public class ActualizarSeguridadAccesoCommandHandler(
 
         // Una transacción: la generación de la política de la extensión sube en la base primero, comparando con el plazo
         // confirmado y dejando la fila bloqueada, y el plazo se guarda después. Si algo falla, no queda ni lo uno ni lo otro.
-        return await transaccion.EjecutarAsync(async ct =>
+        return await transaccion.EjecutarConcesionAsync(async ct =>
         {
             if (!await repositorio.SubirGeneracionPoliticaExtensionSiAcortaAsync(request.MinutosInactividadSesion, ct))
                 return Result.Fallo(SinAjustes);

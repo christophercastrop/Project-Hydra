@@ -98,7 +98,7 @@ public class AsignarRolACuentaCommandHandler(
             && origen == tenantActual.TenantId
             && EscaladoDePrincipalDeCartera.Niveles.Contains(request.Rol);
 
-        var resultado = await transaccion.EjecutarAsync(async ct =>
+        var resultado = await transaccion.EjecutarConcesionAsync(async ct =>
         {
             var asignado = await cuentas.AsignarRolAsync(request.UsuarioId, request.Rol, ct);
             if (asignado.EsFallido || !puedeSerElegible)

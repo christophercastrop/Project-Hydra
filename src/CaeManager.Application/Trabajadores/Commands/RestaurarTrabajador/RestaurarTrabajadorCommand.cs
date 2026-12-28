@@ -21,7 +21,8 @@ public class RestaurarTrabajadorCommandHandler(
     : IRequestHandler<RestaurarTrabajadorCommand, Result>
 {
     public Task<Result> Handle(RestaurarTrabajadorCommand request, CancellationToken cancellationToken) =>
-        transaccion.EjecutarAsync(ct => RestaurarAsync(request, ct), cancellationToken);
+        // Devuelve el acceso en portería: si otra persona lo elimina entre medias, no se restaura otra vez.
+        transaccion.EjecutarConcesionAsync(ct => RestaurarAsync(request, ct), cancellationToken);
 
     private async Task<Result> RestaurarAsync(RestaurarTrabajadorCommand request, CancellationToken cancellationToken)
     {

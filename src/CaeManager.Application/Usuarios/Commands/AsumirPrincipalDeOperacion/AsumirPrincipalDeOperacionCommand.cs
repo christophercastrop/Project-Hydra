@@ -108,7 +108,7 @@ public class AsumirPrincipalDeOperacionCommandHandler(
 
         try
         {
-            return await transaccion.EjecutarAsync(async ct =>
+            return await transaccion.EjecutarConcesionAsync(async ct =>
             {
                 await bloqueoCartera.BloquearCompartidoAsync([previa.Valor.ActorUsuarioId], ct);
 

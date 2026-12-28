@@ -71,7 +71,7 @@ public class DarConsentimientoLecturaCommandHandler(
         var autoridad = await ComprobarAutoridadAsync(cancellationToken);
         return autoridad.EsFallido
             ? Result.Fallo(autoridad.Error)
-            : await transaccion.EjecutarAsync(ct => ConcederAsync(request, ct), cancellationToken);
+            : await transaccion.EjecutarConRecuperacionAsync(ct => ConcederAsync(request, ct), cancellationToken);
     }
 
     private Task<Result<Guid>> ComprobarAutoridadAsync(CancellationToken cancellationToken) =>

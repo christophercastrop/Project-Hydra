@@ -75,4 +75,7 @@
   <data name="MisCentrosColumnaCentro" xml:space="preserve">
     <value>Centro</value>
   </data>
+  <data name="AsignarSinConfirmar" xml:space="preserve">
+    <value>No hemos podido confirmar si se han guardado los Centros. Cierra y vuelve a abrir para comprobarlo antes de repetir el cambio.</value>
+  </data>
 </root>

@@ -310,6 +310,8 @@ else
                 await AlRecargar.InvokeAsync(resultado.Error.Codigo == ConcurrenciaOptimista.CodigoConflicto
                     ? Textos["Conflicto"].Value : Textos["Revisar"].Value);
         }
+        // No se sabe si se guardó: se cierra el diálogo y se releen los ajustes.
+        catch (ConfirmacionDeComandoInciertaException) { await AlRecargar.InvokeAsync(Textos["SinConfirmar"].Value); }
         catch (Exception) { _error = Comunes["ErrorGuardar"]; }
         finally { _guardando = false; }
     }

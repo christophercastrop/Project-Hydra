@@ -75,4 +75,7 @@
   <data name="MisCentrosColumnaCentro" xml:space="preserve">
     <value>Centre</value>
   </data>
+  <data name="AsignarSinConfirmar" xml:space="preserve">
+    <value>No hem pogut confirmar si s'han desat els Centres. Tanca i torna a obrir per comprovar-ho abans de repetir el canvi.</value>
+  </data>
 </root>

@@ -24,6 +24,7 @@ using CaeManager.Domain.Proyectos;
 using CaeManager.Domain.RelacionesEmpresariales;
 using CaeManager.Domain.Trabajadores;
 using CaeManager.Domain.Vehiculos;
+using CaeManager.Infrastructure.Auditing;
 using CaeManager.Infrastructure.Autorizacion;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Infrastructure.MultiTenancy;
@@ -237,6 +238,52 @@ public class RestaurarEntidadesTests : IAsyncLifetime
 
         resultado.EsExitoso.Should().BeTrue();
         (await contextoRestaurar.Centros.SingleAsync(c => c.Id == centroId)).EstaEliminado.Should().BeFalse();
+    }
+
+    /// <summary>
+    /// Alguien elimina otra vez justo después de confirmarse la restauración, y quien restauraba no recibe la respuesta: el
+    /// reintento reconoce la suya y no deshace la segunda eliminación.
+    /// </summary>
+    [Fact]
+    public async Task Restaurar_un_centro_no_se_repite_sobre_una_eliminacion_posterior()
+    {
+        Guid centroId;
+        await using (var contexto = CrearContexto(_tenant))
+        {
+            var cliente = Empresa.CrearComoCliente("Cliente del Centro S.L.", "B12345674", false, null, null);
+            var empresa = new Empresa("Empresa del Centro S.L.", "B87654323");
+            contexto.Empresas.AddRange(cliente, empresa);
+            await contexto.SaveChangesAsync();
+            var centro = new Centro(cliente.Id, empresa.Id, "Centro a restaurar");
+            contexto.Centros.Add(centro);
+            await contexto.SaveChangesAsync();
+            centro.MarcarComoEliminado(Guid.NewGuid());
+            await contexto.SaveChangesAsync();
+            centroId = centro.Id;
+        }
+
+        var perdida = new PerdidaDeRespuestaDelCommit(async () =>
+        {
+            await using var otra = CrearContexto(_tenant);
+            (await otra.Centros.SingleAsync(c => c.Id == centroId)).MarcarComoEliminado(Guid.NewGuid());
+            await otra.SaveChangesAsync();
+        });
+        await using (var contexto = CrearContexto(_tenant, perdida))
+        {
+            var tenant = new TenantActualAmbiental { TenantId = _tenant };
+            var resultado = await new RestaurarCentroCommandHandler(
+                contexto, tenant, new AlcanceDatosServiceFalso(), contexto, AltaAcreditacionesDePrueba.Con(contexto),
+                new SerializacionAltasAcreditacionEmpresa(contexto, new TransaccionDeComando(contexto), tenant),
+                new CentroRepository(contexto), new InvalidadorAlcanceInerte(), contexto, new LimiteEmpresaPropiaSinAplicar())
+                .Handle(new RestaurarCentroCommand(centroId), default);
+
+            resultado.EsExitoso.Should().BeTrue(resultado.EsFallido ? resultado.Error.Mensaje : "");
+        }
+
+        perdida.IntercaladaTerminada.Should().BeTrue();
+        perdida.IntentosDeConfirmacion.Should().Be(1);
+        await using var lectura = CrearContexto(_tenant);
+        (await lectura.Centros.AnyAsync(c => c.Id == centroId)).Should().BeFalse("la eliminación posterior se conserva");
     }
 
     [Theory]
@@ -1326,14 +1373,20 @@ public class RestaurarEntidadesTests : IAsyncLifetime
         (await contextoRestaurar.VerificacionesExternaSubcontrata.SingleAsync(v => v.Id == verificacionId)).EstaEliminado.Should().BeFalse();
     }
 
-    private CaeManagerDbContext CrearContexto(Guid tenantId)
+    private CaeManagerDbContext CrearContexto(Guid tenantId, PerdidaDeRespuestaDelCommit? perdida = null)
     {
         var tenantActual = new TenantActualAmbiental { TenantId = tenantId };
         var options = new DbContextOptionsBuilder<CaeManagerDbContext>()
-            .UseNpgsql(_cadenaConexion, npgsql => npgsql.MigrationsAssembly("CaeManager.Migrations.PostgreSQL"))
-            .AddInterceptors(new TenantSelladoInterceptor(tenantActual))
-            .Options;
+            .UseNpgsql(_cadenaConexion, npgsql =>
+            {
+                npgsql.MigrationsAssembly("CaeManager.Migrations.PostgreSQL");
+                if (perdida is not null) npgsql.EnableRetryOnFailure(1);
+            });
+        // La recuperación de una confirmación usa de testigo la fila de auditoría, como en la aplicación.
+        if (perdida is not null)
+            options.AddInterceptors(perdida, new AuditoriaInterceptor(new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(Guid.NewGuid()))));
+        options.AddInterceptors(new TenantSelladoInterceptor(tenantActual));
 
-        return new CaeManagerDbContext(options, new EphemeralDataProtectionProvider(), tenantActual);
+        return new CaeManagerDbContext(options.Options, new EphemeralDataProtectionProvider(), tenantActual);
     }
 }

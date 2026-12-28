@@ -129,4 +129,7 @@
   <data name="Guardado" xml:space="preserve">
     <value>Se han actualizado las Actividades del contrato.</value>
   </data>
+  <data name="SinConfirmar" xml:space="preserve">
+    <value>No hemos podido confirmar si se ha guardado el cambio. Revisa las Actividades del contrato antes de repetirlo.</value>
+  </data>
 </root>

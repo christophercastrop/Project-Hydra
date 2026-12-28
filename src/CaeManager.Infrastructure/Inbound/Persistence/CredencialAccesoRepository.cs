@@ -21,7 +21,9 @@ public class CredencialAccesoRepository(CaeManagerDbContext dbContext) : ICreden
         if (dbContext.Database.CurrentTransaction is not null || System.Transactions.Transaction.Current is not null)
             throw new InvalidOperationException("La emisión de la credencial necesita su propia transacción.");
 
-        return (Result<T>)await new TransaccionDeComando(dbContext).EjecutarAsync(async ct =>
+        // Con recuperación: si se pierde la respuesta del COMMIT, se comprueba antes de repetir. Cada operación que guarda
+        // deja su fila de auditoría, que es lo que permite atribuirse la confirmación.
+        return (Result<T>)await new TransaccionDeComando(dbContext).EjecutarConRecuperacionAsync(async ct =>
         {
             // Una foto fijada antes de esperar el cerrojo del Tenant TEC no vería la retirada confirmada.
             if (dbContext.Database.CurrentTransaction!.GetDbTransaction().IsolationLevel != System.Data.IsolationLevel.ReadCommitted)
