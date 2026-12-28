@@ -43,10 +43,15 @@ internal static class AcotadorEstructuraPdf
     /// <summary>Lo que se mira de un flujo sin cabecera de objeto cerca, para saber si es de estructura (y rechazarlo).</summary>
     private const int VentanaSinCabecera = 1024;
 
-    private static readonly TimeSpan TiempoMaximoRegex = TimeSpan.FromMilliseconds(200);
-    private static readonly Regex NombreCodificado = new("#([0-9A-Fa-f]{2})", RegexOptions.CultureInvariant, TiempoMaximoRegex);
-    private static readonly Regex CabeceraObjeto = new(@"\d+[ \t\r\n\f\0]+\d+[ \t\r\n\f\0]+obj", RegexOptions.CultureInvariant, TiempoMaximoRegex);
-    private static readonly Regex Entero = new(@"^\s*(\d{1,12})", RegexOptions.CultureInvariant, TiempoMaximoRegex);
+    /// <summary>
+    /// Sin retroceso, el coste es proporcional al texto y no hace falta un plazo. Con plazo, un PDF válido se rechazaba por
+    /// complejo si la máquina iba cargada: el reloj corre también mientras el hilo espera su turno de procesador.
+    /// </summary>
+    private const RegexOptions Lineal = RegexOptions.CultureInvariant | RegexOptions.NonBacktracking;
+    private static readonly Regex NombreCodificado = new("#([0-9A-Fa-f]{2})", Lineal);
+    private static readonly Regex CabeceraObjeto = new(@"\d+[ \t\r\n\f\0]+\d+[ \t\r\n\f\0]+obj", Lineal);
+    private static readonly Regex Entero = new(@"^\s*(\d{1,12})", Lineal);
+    private static readonly Regex BarraConBlancos = new(@"\s*/\s*", Lineal);
 
     /// <summary>Bytes de estructura descomprimidos, o <c>null</c> si el PDF pasa de los topes o no se puede medir.</summary>
     public static long? Medir(byte[] pdf, int maximoObjetos = LimitesUnionPdf.MaximoObjetosPorPdf,
@@ -262,7 +267,7 @@ internal static class AcotadorEstructuraPdf
     {
         var sinEscapes = NombreCodificado.Replace(diccionario, m => ((char)Convert.ToByte(m.Groups[1].Value, 16)).ToString());
         // Los blancos entre una clave y su nombre no cambian nada: /Type /ObjStm y /Type/ObjStm son lo mismo.
-        return Regex.Replace(sinEscapes, @"\s*/\s*", "/", RegexOptions.None, TiempoMaximoRegex);
+        return BarraConBlancos.Replace(sinEscapes, "/");
     }
 
     /// <summary>La clave o la secuencia de nombres, seguida de algo que no continúa el nombre.</summary>

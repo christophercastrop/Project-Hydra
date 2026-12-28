@@ -1,10 +1,12 @@
 using System.Security.Cryptography;
 using CaeManager.Application.Common;
 using CaeManager.Application.Common.Archivos;
+using CaeManager.Application.HerramientasPdf;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRequerimientosTec;
 using CaeManager.Application.Inbound.FormulariosCentro;
 using CaeManager.Domain.Auditoria;
+using CaeManager.Domain.Common;
 using CaeManager.Domain.Contactos;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Inbound.FormulariosCentro;
@@ -20,6 +22,7 @@ using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
 using CaeManager.Infrastructure.Persistence.Interceptors;
 using CaeManager.Infrastructure.Plantillas;
+using CaeManager.IntegrationTests.DocumentosIa;
 using CaeManager.Web.Reportes;
 using FluentAssertions;
 using MediatR;
@@ -107,9 +110,11 @@ public partial class RequerimientosTecBajoRuntimeTests
         var almacen = new AlmacenFormulario(pdf, _tce.Id);
         var lector = new LectorArchivoFormularioCentroTecEnBase(db, new AdaptadorAlmacenOriginalesInbound(almacen));
         var memoria = new PresupuestoMemoriaDocumentos(Options.Create(new OpcionesPresupuestoMemoriaDocumentos()), TimeProvider.System);
+        var lectorPdf = LectorPdfDePruebas.Crear();
+        var medidor = new MedidorPaginasPdfEnProcesoAparte(lectorPdf);
         var handler = new DescargarFormularioCentroTecQueryHandler(puerta, tenant, usuario, new RequisitosDelPlan(consulta),
             lector, db, db, new CaeManager.Application.Contactos.NombresDeEmpresaPropia(db, db, tenant),
-            memoria, new CompositorFormularioCentroPdf(new RellenadorPlantillaPdfService()));
+            memoria, new CompositorFormularioCentroEnProcesoAparte(lectorPdf));
         var peticion = new DescargarFormularioCentroTecQuery(_activo, publicacion.Id, "es", [persona], []);
         (await handler.Handle(peticion, default)).Should().BeNull("la asignación está pendiente");
         almacen.Aperturas.Should().Be(0);
@@ -154,6 +159,13 @@ public partial class RequerimientosTecBajoRuntimeTests
         almacen.Contenido = [1, 2, 3];
         (await handler.Handle(peticion, default)).Should().BeNull();
         almacen.Contenido = pdf;
+        // Si no consta que el proceso que recibió el PDF terminara, su memoria no se devuelve.
+        var retenida = new PresupuestoMemoriaDocumentos(Options.Create(new OpcionesPresupuestoMemoriaDocumentos()), TimeProvider.System);
+        var descargar = () => new DescargarFormularioCentroTecQueryHandler(puerta, tenant, usuario, new RequisitosDelPlan(consulta),
+            lector, db, db, new CaeManager.Application.Contactos.NombresDeEmpresaPropia(db, db, tenant),
+            retenida, new ProcesoQueNoConstaTerminado()).Handle(peticion, default);
+        await descargar.Should().ThrowAsync<PresupuestoMemoriaAgotadoException>();
+        retenida.Reservado.Should().BePositive();
         var registro = new GeneracionesFormularioCentroTec(db);
         var generar = new GenerarFormularioCentroTecCommandHandler(puerta, tenant, usuario,
             new RequisitosDelPlan(consulta, handler), almacen, registro, new TransaccionDeComando(db),
@@ -182,7 +194,7 @@ public partial class RequerimientosTecBajoRuntimeTests
             var devoluciones = new DevolucionesFormularioCentroTec(db);
             SubirFormularioCentroTecCommandHandler Subida(CaeManagerDbContext contexto, AlmacenFormulario destino) =>
                 new(puerta, tenant, usuario, destino, new DevolucionesFormularioCentroTec(contexto),
-                    new TransaccionDeComando(contexto), memoria, new InspectorDevolucionCentro(),
+                    new TransaccionDeComando(contexto), memoria, medidor,
                     NullLogger<SubirFormularioCentroTecCommandHandler>.Instance);
             var subir = Subida(db, almacen);
             SubirFormularioCentroTecCommand Enviar(byte[] contenido, Guid? anterior = null) =>
@@ -194,6 +206,12 @@ public partial class RequerimientosTecBajoRuntimeTests
                 .Be(SubirFormularioCentroTecCommandHandler.PdfInvalido);
             (await subir.Handle(Enviar(pdf) with { Longitud = pdf.Length - 1 }, default)).Error.Should()
                 .Be(SubirFormularioCentroTecCommandHandler.PdfInvalido);
+            var retenidaAlSubir = new PresupuestoMemoriaDocumentos(Options.Create(new OpcionesPresupuestoMemoriaDocumentos()), TimeProvider.System);
+            var subirSinConstancia = () => new SubirFormularioCentroTecCommandHandler(puerta, tenant, usuario, almacen, devoluciones,
+                new TransaccionDeComando(db), retenidaAlSubir, new ProcesoQueNoConstaTerminado(),
+                NullLogger<SubirFormularioCentroTecCommandHandler>.Instance).Handle(Enviar(pdf), default);
+            await subirSinConstancia.Should().ThrowAsync<PresupuestoMemoriaAgotadoException>();
+            retenidaAlSubir.Reservado.Should().BePositive();
             almacen.Claves.Should().HaveCount(1);
             var primera = (await subir.Handle(Enviar(pdf), default)).Valor;
             primera.NumeroVersion.Should().Be(1);
@@ -287,7 +305,7 @@ public partial class RequerimientosTecBajoRuntimeTests
         (await handler.Handle(peticion, default)).Should().BeNull("la publicación se retiró al abrir el archivo");
         (await new DevolucionesFormularioCentroTec(db).ObtenerAsync((await copias.SingleAsync()).Id, default))
             .Should().BeNull("se retiró la única publicación para este idioma");
-        almacen.Aperturas.Should().Be(4);
+        almacen.Aperturas.Should().Be(5);
         almacen.AlAbrir = null;
         var republicada = PublicacionFormularioCentro.Publicar(requisitos, nivel.Id, tipo, plantilla, version,
             "es", [], [nombre.Id], 10, 25, _usuarioTce, DateTime.UtcNow);
@@ -296,7 +314,7 @@ public partial class RequerimientosTecBajoRuntimeTests
         var anterior = await db.Set<DevolucionFormularioCentroTec>().SingleAsync(d => d.NumeroVersion == 2);
         var actualizada = new SubirFormularioCentroTecCommandHandler(puerta, tenant, usuario,
             new AlmacenFormulario(pdf, _tce.Id) { Tenant = _tec.Id }, new DevolucionesFormularioCentroTec(db),
-            new TransaccionDeComando(db), memoria, new InspectorDevolucionCentro(),
+            new TransaccionDeComando(db), memoria, medidor,
             NullLogger<SubirFormularioCentroTecCommandHandler>.Instance);
         var recibo = await actualizada.Handle(new(anterior.GeneracionId, anterior.Id,
             new MemoryStream(pdf, writable: false), pdf.Length), default);
@@ -311,7 +329,7 @@ public partial class RequerimientosTecBajoRuntimeTests
         (await handler.Handle(personal with { Ediciones = [personal.Ediciones[0], personal.Ediciones[0]] }, default)).Should().BeNull();
         var demasiadoLargo = new string('x', PlantillaElemento.LongitudMaximaValorConstante + 1);
         (await handler.Handle(personal with { Ediciones = [new(responsable.Id, persona, demasiadoLargo)] }, default)).Should().BeNull();
-        almacen.Aperturas.Should().Be(4);
+        almacen.Aperturas.Should().Be(5);
         using (var descarga = await handler.Handle(personal, default))
         {
             descarga.Should().NotBeNull();
@@ -329,7 +347,7 @@ public partial class RequerimientosTecBajoRuntimeTests
             (await db.Set<DevolucionFormularioCentroTec>().SingleAsync(d => d.NumeroVersion == 1)).ArchivoUrl);
         (await handler.Handle(personal, default)).Should().BeNull("ya no hay una asignación vigente");
         (await new DevolucionesFormularioCentroTec(db).ObtenerAsync(anterior.GeneracionId, default)).Should().BeNull();
-        almacen.Aperturas.Should().Be(6);
+        almacen.Aperturas.Should().Be(7);
         memoria.Reservado.Should().Be(0);
     }
 
@@ -398,5 +416,15 @@ public partial class RequerimientosTecBajoRuntimeTests
         public Guid? TenantIdSeleccionado => null;
         public Guid? AsignacionOperacionIdSeleccionada => null;
         public Guid? SesionPrivilegiadaIdSeleccionada => null;
+    }
+
+    private sealed class ProcesoQueNoConstaTerminado : IMedidorPaginasPdf, ICompositorFormularioCentroPdf
+    {
+        public Task<Result<IReadOnlyList<TamanoPaginaPdf>>> MedirAsync(byte[] contenidoPdf, CancellationToken cancellationToken = default) =>
+            throw new EntradaPdfRetenidaException();
+
+        public Task<Result<IReadOnlyList<ResultadoRellenoPlantilla>>> ComponerAsync(byte[] original, FormatoOrigenPlantilla formato,
+            IReadOnlyList<IReadOnlyList<ElementoRellenoPlantilla>> copias, IReadOnlySet<Guid> abiertos,
+            int? paginaTabla, int repeticiones, CancellationToken ct) => throw new EntradaPdfRetenidaException();
     }
 }

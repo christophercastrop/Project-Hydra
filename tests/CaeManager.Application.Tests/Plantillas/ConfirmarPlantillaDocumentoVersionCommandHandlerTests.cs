@@ -1,6 +1,7 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Plantillas.Commands.ConfirmarPlantillaDocumentoVersion;
 using CaeManager.Application.Tests.Clientes;
+using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Plantillas;
 using FluentAssertions;
@@ -37,7 +38,8 @@ public class ConfirmarPlantillaDocumentoVersionCommandHandlerTests
 
     private sealed class ExtractorAcroFormFalso(IReadOnlyList<CampoAcroFormDetectado> campos) : IExtractorCamposAcroFormService
     {
-        public IReadOnlyList<CampoAcroFormDetectado> Extraer(byte[] pdfOriginal) => campos;
+        public Task<Result<IReadOnlyList<CampoAcroFormDetectado>>> ExtraerAsync(
+            byte[] pdfOriginal, CancellationToken cancellationToken = default) => Task.FromResult(Result.Exito(campos));
     }
 
     /// <summary>El contenido es irrelevante para estos tests: el cotejo lo decide <see cref="ExtractorAcroFormFalso"/>, no el PDF real.</summary>

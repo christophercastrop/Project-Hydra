@@ -157,7 +157,7 @@ public sealed class InfraestructuraRegistroM9ResidualTests
     }
 
     [Fact]
-    public async Task El_verificador_registra_el_PDF_ilegible_sin_el_texto_del_analizador()
+    public void El_localizador_de_firmas_registra_el_PDF_ilegible_sin_el_texto_del_analizador()
     {
         var bytes = Encoding.ASCII.GetBytes($"%PDF-1.7\nstartxref\n({Correo})\n%%EOF\n");
         Action abrir = () =>
@@ -166,10 +166,9 @@ public sealed class InfraestructuraRegistroM9ResidualTests
             using var pdf = PdfReader.Open(entrada, PdfDocumentOpenMode.Import);
         };
         abrir.Should().Throw<PdfReaderException>().WithMessage($"*{Correo}*");
-        var registro = new RegistroQueCapturaTodo<VerificadorFirmaPdfService>();
-        var verificador = new VerificadorFirmaPdfService(new AlmacenConfianzaFirmas(new X509Certificate2Collection()), registro);
+        var registro = new RegistroQueCapturaTodo<PdfSharpLocalizadorFirmas>();
 
-        var resultado = await verificador.VerificarAsync(bytes);
+        var resultado = new PdfSharpLocalizadorFirmas(registro).Localizar(bytes);
 
         resultado.Error.Codigo.Should().Be("VerificadorFirmaPdf.ArchivoInvalido");
         registro.DebeRegistrarDiagnostico("No se pudo leer el PDF para verificar firmas",

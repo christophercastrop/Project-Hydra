@@ -13,6 +13,7 @@ using CaeManager.Application.Tests.TiposDocumento;
 using CaeManager.Domain.Asignaciones;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Contactos;
+using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Plantillas;
@@ -35,10 +36,16 @@ public partial class GenerarDocumentoIndividualCommandHandlerTests
         public IReadOnlyList<AvisoValorNoReconocido> ValoresNoReconocidosARetornar { get; set; } = [];
         public byte[] PdfARetornar { get; set; } = "%PDF-generado"u8.ToArray();
 
-        public ResultadoRellenoPlantilla Rellenar(byte[] pdfOriginal, FormatoOrigenPlantilla formato, IReadOnlyList<ElementoRellenoPlantilla> elementos)
+        /// <summary>Con valor, el PDF de la plantilla no se deja abrir.</summary>
+        public Error? Fallo { get; set; }
+
+        public Task<Result<ResultadoRellenoPlantilla>> RellenarAsync(byte[] pdfOriginal, FormatoOrigenPlantilla formato,
+            IReadOnlyList<ElementoRellenoPlantilla> elementos, CancellationToken cancellationToken = default)
         {
             UltimosElementos = elementos;
-            return new ResultadoRellenoPlantilla(PdfARetornar, ValoresNoReconocidosARetornar);
+            return Task.FromResult(Fallo is { } fallo
+                ? Result.Fallo<ResultadoRellenoPlantilla>(fallo)
+                : Result.Exito(new ResultadoRellenoPlantilla(PdfARetornar, ValoresNoReconocidosARetornar)));
         }
     }
 

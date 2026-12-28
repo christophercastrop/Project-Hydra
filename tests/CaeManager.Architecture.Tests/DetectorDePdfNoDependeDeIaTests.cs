@@ -42,10 +42,12 @@ public class DetectorDePdfNoDependeDeIaTests
         "CaeManager.Infrastructure.HerramientasPdf.DivisorPdfEnProcesoAparte",
         "CaeManager.Infrastructure.HerramientasPdf.PdfSharpDivisorPdf",
         "CaeManager.Infrastructure.DocumentosIa.PdfPigExtractorPalabrasPdf",
+        "CaeManager.Infrastructure.DocumentosIa.ExtractorPalabrasPdfEnProcesoAparte",
+        "CaeManager.Infrastructure.HerramientasPdf.LectorPdfEnProcesoAparte",
     ];
 
     private static readonly string[] DependenciasDelProcesoAparte =
-        ["OpcionesProcesoHerramientasPdf", "LimitadorProcesosAislados", "ILanzadorProcesoAislado"];
+        ["OpcionesProcesoHerramientasPdf", "LimitadorProcesosAislados", "ILanzadorProcesoAislado", "LectorPdfEnProcesoAparte"];
 
     /// <summary>Misma lista que <c>ConsumidoresDeIaConsultanLaInstruccionDeTratamientoTests.PuertosDeIa</c>.</summary>
     private static readonly string[] PuertosDeIa =
@@ -119,12 +121,30 @@ public class DetectorDePdfNoDependeDeIaTests
 
         var dependencias = ImplementacionesDeLaDeteccion
             .Select(nombre => Tipo(nombre) ?? throw new InvalidOperationException($"No existe {nombre}: el ratchet se habría quedado ciego."))
-            .SelectMany(t => t.GetConstructors().SelectMany(c => c.GetParameters()).Select(p => p.ParameterType))
+            .SelectMany(t => t.GetConstructors().SelectMany(c => c.GetParameters())
+                .Where(p => t.Name != "LectorPdfEnProcesoAparte" || p.ParameterType.Name != "IAlertaOperativa")
+                .Select(p => p.ParameterType))
             .ToList();
 
-        // El envoltorio de Dividir recibe además lo que lanza el proceso aparte, que es local: ni red ni proveedor.
+        // El envoltorio de Dividir recibe además lo que lanza el proceso aparte, que es local: ni red ni proveedor. El lector
+        // tiene también el aviso a la guardia, que sí sale de TALVEG: lo que dice lo fija la prueba de abajo.
         dependencias.Should().OnlyContain(t => t.Name.StartsWith("ILogger", StringComparison.Ordinal)
             || DependenciasDelProcesoAparte.Contains(t.Name));
+    }
+
+    /// <summary>El aviso a la guardia solo dice qué deja de funcionar: ni el PDF, ni su texto, ni de qué Documento es.</summary>
+    [Fact]
+    public void Lo_unico_que_sale_en_el_aviso_a_la_guardia_es_que_se_quedo_sin_servicio()
+    {
+        var usos = Fuentes()
+            .SelectMany(f => Regex.Matches(f.Contenido, @"\b_?alerta\??\.\w+\((?<que>[^;]*)\);", RegexOptions.None, TimeSpan.FromSeconds(5))
+                .Select(m => (f.Ruta, Que: m.Groups["que"].Value)))
+            .ToList();
+
+        var uso = usos.Should().ContainSingle().Subject;
+        uso.Ruta.Should().Be("EjecutorProcesoHerramientasPdf.cs");
+        Regex.Matches(uso.Que, @"\{(?<valor>[^}]*)\}", RegexOptions.None, TimeSpan.FromSeconds(5)).Select(m => m.Groups["valor"].Value)
+            .Should().Equal("_alcance");
     }
 
     [Fact]
@@ -137,7 +157,13 @@ public class DetectorDePdfNoDependeDeIaTests
             $@"\b({string.Join('|', PuertosDeIa)})\b|\busing\s+CaeManager\.\w+\.(DocumentosIa|AsistenteIa)\b|IServiceProvider",
             RegexOptions.None, TimeSpan.FromSeconds(5));
 
-        fuentes.Where(f => patron.IsMatch(f.Contenido)).Select(f => f.Ruta).Should().BeEmpty();
+        // El punto de entrada del proceso aparte es común con las lecturas de los análisis, y sus lectores viven en ese espacio.
+        // Ahí no hay servicios, configuración ni red: se le admite ese using y nada más, y tiene que seguir haciéndole falta.
+        const string usingAdmitido = "using CaeManager.Infrastructure.DocumentosIa;";
+        fuentes.Single(f => f.Ruta == "ProcesoHerramientasPdf.cs").Contenido.Should().Contain(usingAdmitido);
+
+        fuentes.Where(f => patron.IsMatch(f.Ruta == "ProcesoHerramientasPdf.cs" ? f.Contenido.Replace(usingAdmitido, "", StringComparison.Ordinal) : f.Contenido))
+            .Select(f => f.Ruta).Should().BeEmpty();
     }
 
     [Fact]

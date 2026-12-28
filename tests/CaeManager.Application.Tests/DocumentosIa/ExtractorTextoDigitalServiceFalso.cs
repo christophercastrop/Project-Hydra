@@ -5,5 +5,11 @@ namespace CaeManager.Application.Tests.DocumentosIa;
 
 public class ExtractorTextoDigitalServiceFalso(Result<IReadOnlyList<string>> resultado) : IExtractorTextoDigitalService
 {
-    public Result<IReadOnlyList<string>> ExtraerTextoPorPagina(byte[] contenidoPdf) => resultado;
+    public int Lecturas { get; private set; }
+
+    public Task<Result<IReadOnlyList<string>>> ExtraerTextoPorPaginaAsync(byte[] contenidoPdf, CancellationToken cancellationToken = default)
+    {
+        Lecturas++;
+        return Task.FromResult(resultado);
+    }
 }

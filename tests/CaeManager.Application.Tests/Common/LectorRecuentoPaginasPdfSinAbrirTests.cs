@@ -118,6 +118,22 @@ public class LectorRecuentoPaginasPdfSinAbrirTests
         LectorRecuentoPaginasPdfSinAbrir.IntentarLeerRecuentoDePaginasSinAbrir(conClavePrefijo).Should().Be(7);
     }
 
+    [Theory]
+    [InlineData("301 0 R", null)]
+    [InlineData("301\n0\nR", null)]
+    [InlineData("301", 301L)]
+    [InlineData("301/Rotate 0", 301L)]
+    [InlineData("301 /Kids[3 0 R]", 301L)]
+    public void Un_recuento_escrito_como_referencia_no_se_toma_por_un_numero_de_paginas(string recuento, long? esperado)
+    {
+        var pdf = System.Text.Encoding.Latin1.GetBytes(
+            "%PDF-1.4\n1 0 obj\n<</Type/Catalog/Pages 2 0 R>>\nendobj\n" +
+            $"2 0 obj\n<</Type/Pages/Count {recuento}>>\nendobj\n301 0 obj\n3\nendobj\n" +
+            "trailer\n<</Root 1 0 R/Size 302>>\n%%EOF");
+
+        LectorRecuentoPaginasPdfSinAbrir.IntentarLeerRecuentoDePaginasSinAbrir(pdf).Should().Be(esperado);
+    }
+
     [Fact]
     public void Se_abstiene_ante_un_numero_de_objeto_que_no_cabe_en_un_entero()
     {

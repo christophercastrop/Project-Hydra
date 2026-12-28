@@ -78,7 +78,7 @@ public class TrabajoAnalisisDocumentoRepository(CaeManagerDbContext dbContext) :
                         SELECT * FROM "TrabajosAnalisisDocumento"
                         WHERE "Estado" = 'Pendiente'
                           AND ("SiguienteIntentoEnUtc" IS NULL OR "SiguienteIntentoEnUtc" <= {ahoraUtc})
-                        ORDER BY "CreadoEnUtc"
+                        ORDER BY COALESCE("SiguienteIntentoEnUtc", "CreadoEnUtc"), "CreadoEnUtc"
                         LIMIT 1
                         FOR UPDATE SKIP LOCKED
                         """)

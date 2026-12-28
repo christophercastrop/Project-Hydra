@@ -327,7 +327,7 @@ public class UnirPdfQueryHandler(
             // posiciones de ese proceso, para que la pantalla retenga también lo suyo de esas y devuelva lo de las demás.
             foreach (var reserva in enElProceso)
             {
-                EntradaPdfRetenidaException.Retener(reserva);
+                retenida.RetenerHastaQueTermine(reserva);
                 reservas.Remove(reserva);
             }
 
@@ -463,7 +463,7 @@ public class UnirPdfQueryHandler(
     private static string CodigoDeEntrada(string codigo) => codigo switch
     {
         ErroresUnirPdf.ConContrasena or ErroresUnirPdf.DemasiadoGrande or ErroresUnirPdf.DemasiadasPaginas
-            or ErroresUnirPdf.DemasiadoComplejo => codigo,
+            or ErroresUnirPdf.DemasiadoComplejo or ErroresUnirPdf.FaltanPaginas => codigo,
         _ => ErroresUnirPdf.Ilegible,
     };
 

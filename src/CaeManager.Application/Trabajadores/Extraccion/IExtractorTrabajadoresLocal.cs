@@ -11,7 +11,8 @@ namespace CaeManager.Application.Trabajadores.Extraccion;
 /// </summary>
 public interface IExtractorTrabajadoresLocal
 {
-    ResultadoExtraccionLocal Extraer(byte[] contenidoPdf);
+    /// <exception cref="PresupuestoMemoriaAgotadoException">Sin turno ahora para leerlo: transitorio, no dice nada del documento.</exception>
+    Task<ResultadoExtraccionLocal> ExtraerAsync(byte[] contenidoPdf, CancellationToken cancellationToken = default);
 }
 
 /// <summary>
@@ -31,15 +32,13 @@ public sealed record PaginaPdf(int Numero, IReadOnlyList<PalabraPdf> Palabras, d
 /// <summary>Puerto de lectura de palabras con posición de un PDF; la implementación real (PdfPig) vive en Infrastructure.</summary>
 public interface IExtractorPalabrasPdf
 {
-    /// <summary>Lee con el tope de tamaño de la subida (<see cref="Common.LimitesArchivoSubido.TamanoMaximoBytes"/>).</summary>
-    Result<IReadOnlyList<PaginaPdf>> ExtraerPalabras(byte[] contenidoPdf);
-
-    /// <summary>Lee con un tope propio: Dividir admite originales mayores que un Documento. El resto de topes no cambia.</summary>
-    Result<IReadOnlyList<PaginaPdf>> ExtraerPalabras(byte[] contenidoPdf, long tamanoMaximoBytes);
+    /// <param name="tamanoMaximoBytes">El de quien lee: Dividir admite originales mayores que un Documento. El resto de topes no cambia.</param>
+    /// <exception cref="PresupuestoMemoriaAgotadoException">Sin turno ahora para leerlo: transitorio, no se leyó nada.</exception>
+    Task<Result<IReadOnlyList<PaginaPdf>>> ExtraerPalabrasAsync(byte[] contenidoPdf, long tamanoMaximoBytes, CancellationToken cancellationToken);
 }
 
 /// <summary>
-/// Topes de lectura que comparten el adaptador (que corta antes de materializar el documento) y el
+/// Topes de lectura que comparten el lector (que corta antes de materializar el documento) y el
 /// parser (que los vuelve a comprobar sobre lo recibido): si divergieran, se leería entero lo que
 /// luego se tira.
 /// </summary>
@@ -59,8 +58,14 @@ public static class LimitesLecturaPalabrasPdf
 /// </summary>
 public enum MotivoNoCuadra
 {
-    /// <summary>El PDF no se pudo abrir, está cifrado o excede los topes de tamaño, páginas o tiempo.</summary>
+    /// <summary>El PDF no se pudo abrir, está cifrado o excede los topes de tamaño, páginas, tiempo o memoria.</summary>
     PdfNoLegible,
+
+    /// <summary>
+    /// El PDF declara más páginas de las que se pudieron leer. Con otro lector faltarían igual, y un listado incompleto daría de
+    /// baja a quien figura en lo que falta: no se lee tampoco con IA.
+    /// </summary>
+    PaginasIncompletas,
 
     /// <summary>No hay palabras en todo el documento: escaneado o vacío.</summary>
     SinTexto,

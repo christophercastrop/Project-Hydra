@@ -65,6 +65,9 @@ public static class ErroresUnirPdf
     public const string DemasiadoGrande = "UnirPdf.DemasiadoGrande";
     public const string DemasiadasPaginas = "UnirPdf.DemasiadasPaginas";
 
+    /// <summary>El PDF declara más páginas de las que tiene: copiar las que hay daría por entero un archivo cortado.</summary>
+    public const string FaltanPaginas = "UnirPdf.FaltanPaginas";
+
     /// <summary>El PDF declara más objetos o más estructura comprimida de la que se analiza sin riesgo.</summary>
     public const string DemasiadoComplejo = "UnirPdf.DemasiadoComplejo";
 
@@ -127,19 +130,30 @@ public interface IUnidorPdf
 /// <summary>
 /// No consta que terminara el proceso aparte que recibió estos PDF (no se pudo matar, no salió, una escritura de su entrada
 /// sigue pendiente o el lanzador no volvió): los PDF pueden seguir referenciados y el turno de ese proceso queda retenido
-/// hasta reiniciar la instancia. Quien reservó memoria del presupuesto para esos PDF tampoco la devuelve: la pasa a
-/// <see cref="Retener"/>. Para la persona es el mismo «inténtalo más tarde» que
+/// hasta que conste, o hasta reiniciar la instancia. Quien reservó memoria del presupuesto para esos PDF tampoco la devuelve: la
+/// pasa a <see cref="RetenerHastaQueTermine"/>. Para la persona es el mismo «inténtalo más tarde» que
 /// <see cref="Common.PresupuestoMemoriaAgotadoException"/>.
 /// </summary>
 public sealed class EntradaPdfRetenidaException : Exception
 {
-    private static readonly System.Collections.Concurrent.ConcurrentBag<IDisposable> Retenidas = [];
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<IDisposable, byte> Retenidas =
+        new(ReferenceEqualityComparer.Instance);
 
-    /// <summary>Sin decir qué entradas: quien la recibe retiene todo lo que reservó para los PDF (el lado seguro).</summary>
-    public EntradaPdfRetenidaException()
-        : base(Common.PresupuestoMemoriaAgotadoException.MensajeUsuario)
+    private readonly Task<bool>? _terminacion;
+
+    /// <summary>Se da ya por perdida, sin decir qué entradas: quien la recibe retiene todo lo que reservó para los PDF.</summary>
+    public EntradaPdfRetenidaException() : this(terminacion: null)
     {
     }
+
+    /// <summary>Sin decir qué entradas: quien la recibe retiene todo lo que reservó para los PDF (el lado seguro).</summary>
+    /// <param name="terminacion">
+    /// Acaba en verdadero si más tarde consta que no queda nada vivo de esa ejecución, y en falso si se da por perdida. Sin ella,
+    /// ya se da por perdida.
+    /// </param>
+    public EntradaPdfRetenidaException(Task<bool>? terminacion)
+        : base(Common.PresupuestoMemoriaAgotadoException.MensajeUsuario) =>
+        _terminacion = terminacion;
 
     /// <summary>Solo quedan referenciados los PDF de <paramref name="posiciones"/> (posiciones de la entrada de la unión).</summary>
     public EntradaPdfRetenidaException(IReadOnlyList<int> posiciones, Exception? interna)
@@ -147,6 +161,7 @@ public sealed class EntradaPdfRetenidaException : Exception
     {
         ArgumentNullException.ThrowIfNull(posiciones);
         Posiciones = posiciones;
+        _terminacion = (interna as EntradaPdfRetenidaException)?._terminacion;
     }
 
     /// <summary>
@@ -158,7 +173,7 @@ public sealed class EntradaPdfRetenidaException : Exception
     /// <summary>Verdadero si el PDF de la posición <paramref name="posicion"/> puede seguir referenciado.</summary>
     public bool Retiene(int posicion) => Posiciones is null || Posiciones.Contains(posicion);
 
-    /// <summary>Reservas que no se devuelven nunca en esta instancia, igual que el turno del proceso que no consta terminado.</summary>
+    /// <summary>Reservas que siguen sin devolverse, igual que el turno del proceso que no consta terminado.</summary>
     public static int NumeroRetenidas => Retenidas.Count;
 
     /// <summary>
@@ -168,6 +183,24 @@ public sealed class EntradaPdfRetenidaException : Exception
     public static void Retener(IDisposable? reserva)
     {
         if (reserva is not null)
-            Retenidas.Add(reserva);
+            Retenidas.TryAdd(reserva, 0);
+    }
+
+    /// <summary>
+    /// Como <see cref="Retener"/>, pero <paramref name="reserva"/> se devuelve si más tarde consta que ese proceso terminó: con
+    /// una cancelación lenta, a la vez que su turno. Sin esto, unas pocas agotarían el presupuesto de la instancia con los
+    /// procesos ya muertos.
+    /// </summary>
+    public void RetenerHastaQueTermine(IDisposable? reserva)
+    {
+        Retener(reserva);
+        if (reserva is not null && _terminacion is not null)
+            _ = DevolverAlTerminarAsync(reserva, _terminacion);
+    }
+
+    private static async Task DevolverAlTerminarAsync(IDisposable reserva, Task<bool> terminacion)
+    {
+        if (await terminacion.ConfigureAwait(false) && Retenidas.TryRemove(reserva, out _))
+            reserva.Dispose();
     }
 }

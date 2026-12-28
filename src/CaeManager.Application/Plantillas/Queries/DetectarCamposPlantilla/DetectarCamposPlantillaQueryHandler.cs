@@ -1,6 +1,8 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Cumplimiento;
 using CaeManager.Application.DocumentosIa;
+using CaeManager.Application.DocumentosIa.Common;
+using CaeManager.Application.HerramientasPdf;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Plantillas;
 using MediatR;
@@ -40,7 +42,7 @@ public class DetectarCamposPlantillaQueryHandler(
         return request.Formato switch
         {
             FormatoOrigenPlantilla.PdfConCampos =>
-                Result.Exito(DetectarPorAcroForm(request.Contenido, conocimiento)),
+                await DetectarPorAcroFormAsync(request.Contenido, conocimiento, cancellationToken),
             FormatoOrigenPlantilla.PdfVisual =>
                 await DetectarPorTextoAsync(request.Contenido, conocimiento, cancellationToken),
             _ => Result.Fallo<IReadOnlyList<PlantillaElementoCandidatoDto>>(Error.Crear(
@@ -60,12 +62,14 @@ public class DetectarCamposPlantillaQueryHandler(
             .ToDictionary(g => g.Key, g => g.OrderByDescending(f => f.Prioridad).First().FuenteDatoCandidata);
     }
 
-    private IReadOnlyList<PlantillaElementoCandidatoDto> DetectarPorAcroForm(
-        byte[] contenido, IReadOnlyDictionary<string, FuenteDatoPlantilla> conocimiento)
+    private async Task<Result<IReadOnlyList<PlantillaElementoCandidatoDto>>> DetectarPorAcroFormAsync(
+        byte[] contenido, IReadOnlyDictionary<string, FuenteDatoPlantilla> conocimiento, CancellationToken cancellationToken)
     {
-        var campos = extractorAcroForm.Extraer(contenido);
+        var campos = await extractorAcroForm.ExtraerAsync(contenido, cancellationToken);
+        if (campos.EsFallido)
+            return Result.Fallo<IReadOnlyList<PlantillaElementoCandidatoDto>>(campos.Error);
 
-        return campos
+        return Result.Exito<IReadOnlyList<PlantillaElementoCandidatoDto>>(campos.Valor
             .Select(campo =>
             {
                 var (fuente, confianza) = BuscarCoincidencia(NormalizadorEtiquetaCampo.Normalizar(campo.NombreCampo), conocimiento);
@@ -81,7 +85,7 @@ public class DetectarCamposPlantillaQueryHandler(
                     FuenteDatoSugerida: fuente,
                     Confianza: confianza);
             })
-            .ToList();
+            .ToList());
     }
 
     /// <summary>
@@ -117,7 +121,17 @@ public class DetectarCamposPlantillaQueryHandler(
         // Sin documentoId: una plantilla en blanco no es un Documento, nunca lo será
         // (ver el propio doc-comment de ProcesarAsync — ese enlace es para verificar
         // un Documento ya creado, VerificacionIaDocumentoService).
-        var resultado = await router.ProcesarAsync(contenido, "plantilla.pdf", TipoEsperadoPlantilla, cancellationToken: cancellationToken);
+        Result<ExtraccionEstructuradaDto> resultado;
+        try
+        {
+            resultado = await router.ProcesarAsync(contenido, "plantilla.pdf", TipoEsperadoPlantilla, cancellationToken: cancellationToken);
+        }
+        catch (Exception ex) when (ex is PresupuestoMemoriaAgotadoException or EntradaPdfRetenidaException)
+        {
+            // La lectura de PDF está ocupada: el editor se abre igual, sin candidatos propuestos.
+            return Result.Exito<IReadOnlyList<PlantillaElementoCandidatoDto>>([]);
+        }
+
         if (resultado.EsFallido)
             return Result.Fallo<IReadOnlyList<PlantillaElementoCandidatoDto>>(resultado.Error);
 

@@ -1,4 +1,5 @@
 using CaeManager.Application.Common;
+using CaeManager.Domain.Common;
 using CaeManager.Domain.Plantillas;
 
 namespace CaeManager.Application.Inbound.FormulariosCentro;
@@ -50,9 +51,14 @@ internal sealed record CopiaFormularioTec(Guid VersionId, string Idioma, IReadOn
     public override string ToString() => nameof(CopiaFormularioTec);
 }
 
+/// <summary>El original lo sube un usuario: se abre y se compone en un proceso aparte.</summary>
 public interface ICompositorFormularioCentroPdf
 {
-    ResultadoRellenoPlantilla Componer(byte[] original, FormatoOrigenPlantilla formato,
-        IReadOnlyList<ElementoRellenoPlantilla> elementos, IReadOnlySet<Guid> abiertos,
+    /// <summary>
+    /// Compone las primeras copias de <paramref name="copias"/>, en su orden: al menos una y las que quepan en una vuelta. Las que
+    /// falten se piden después. Si una no se puede componer, falla la petición entera.
+    /// </summary>
+    Task<Result<IReadOnlyList<ResultadoRellenoPlantilla>>> ComponerAsync(byte[] original, FormatoOrigenPlantilla formato,
+        IReadOnlyList<IReadOnlyList<ElementoRellenoPlantilla>> copias, IReadOnlySet<Guid> abiertos,
         int? paginaTabla, int repeticiones, CancellationToken ct);
 }

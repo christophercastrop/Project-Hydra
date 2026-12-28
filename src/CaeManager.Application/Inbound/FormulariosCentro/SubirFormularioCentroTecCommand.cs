@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using CaeManager.Application.Common;
 using CaeManager.Application.Common.Archivos;
+using CaeManager.Application.HerramientasPdf;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.AutorizacionesLectura;
 using CaeManager.Application.Tenants.Encargo;
@@ -22,11 +23,6 @@ public sealed record ReciboFormularioCentroTec(Guid DevolucionId, int NumeroVers
 public sealed record EstadoDevolucionCentroTec(GeneracionFormularioCentroTec Copia,
     DevolucionFormularioCentroTec? Ultima, bool EdicionAnterior);
 
-public interface IInspectorDevolucionCentro
-{
-    bool EsPdfLegible(byte[] contenido);
-}
-
 public interface IDevolucionesFormularioCentroTec
 {
     bool AdmiteOperacionIndependiente { get; }
@@ -37,7 +33,7 @@ public interface IDevolucionesFormularioCentroTec
 
 public sealed class SubirFormularioCentroTecCommandHandler(IAutorizacionInbound autorizacion, ITenantActual tenant,
     ICurrentUserService usuario, IFileStorageService almacen, IDevolucionesFormularioCentroTec registro,
-    ITransaccionDeComando transaccion, IPresupuestoMemoriaDocumentos memoria, IInspectorDevolucionCentro inspector,
+    ITransaccionDeComando transaccion, IPresupuestoMemoriaDocumentos memoria, IMedidorPaginasPdf medidor,
     ILogger<SubirFormularioCentroTecCommandHandler> logger)
     : IRequestHandler<SubirFormularioCentroTecCommand, Result<ReciboFormularioCentroTec>>
 {
@@ -69,7 +65,7 @@ public sealed class SubirFormularioCentroTecCommandHandler(IAutorizacionInbound 
         if (!memoria.TryReservar(request.Longitud * 4, out var reserva))
             throw new PresupuestoMemoriaAgotadoException();
 
-        using var retenida = reserva;
+        IDisposable? reservado = reserva;
         var contenido = new byte[(int)request.Longitud];
         Func<Task>? compensar = null;
         try
@@ -84,7 +80,7 @@ public sealed class SubirFormularioCentroTecCommandHandler(IAutorizacionInbound 
             }
             if (await request.Pdf.ReadAsync(new byte[1], ct) != 0
                 || !ValidadorFirmaArchivo.EsDocumentoValido(contenido, "firmado.pdf")
-                || contenido.AsSpan().LastIndexOf("%%EOF"u8) < 0 || !inspector.EsPdfLegible(contenido))
+                || contenido.AsSpan().LastIndexOf("%%EOF"u8) < 0 || (await medidor.MedirAsync(contenido, ct)).EsFallido)
                 return Fallo(PdfInvalido);
             reserva.ReducirA(request.Longitud);
 
@@ -122,6 +118,13 @@ public sealed class SubirFormularioCentroTecCommandHandler(IAutorizacionInbound 
             compensar = null;
             return Result.Exito(recibo!);
         }
+        catch (EntradaPdfRetenidaException retenida)
+        {
+            // No consta que terminara el proceso que recibió el PDF: su reserva no se devuelve.
+            retenida.RetenerHastaQueTermine(reservado);
+            reservado = null;
+            throw new PresupuestoMemoriaAgotadoException();
+        }
         catch (ConfirmacionDeComandoInciertaException)
         {
             compensar = null;
@@ -135,6 +138,8 @@ public sealed class SubirFormularioCentroTecCommandHandler(IAutorizacionInbound 
                 try { await compensar(); }
                 catch (Exception) { logger.LogWarning("No se pudo retirar una devolución temporal de un formulario de Centro."); }
             }
+
+            reservado?.Dispose();
         }
 
         async Task<bool> VigenteAsync(CancellationToken token) =>

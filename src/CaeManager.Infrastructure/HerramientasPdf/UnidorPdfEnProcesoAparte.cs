@@ -34,6 +34,30 @@ public sealed record OpcionesProcesoHerramientasPdf
     /// <summary>Abrir el original de nuevo y escribir un tramo de hasta vez y media su tamaño.</summary>
     public TimeSpan TiempoMaximoExtraerTramo { get; init; } = TimeSpan.FromSeconds(90);
 
+    /// <summary>
+    /// El montón del proceso que lee un PDF para un análisis (<see cref="LectorPdfEnProcesoAparte"/>). Va aparte del de
+    /// <see cref="MemoriaMaximaBytes"/>: puede haber a la vez un proceso de lectura y los de las demás herramientas.
+    /// </summary>
+    public long MemoriaMaximaLecturaBytes { get; init; } = 512L * 1024 * 1024;
+
+    /// <summary>
+    /// Tope de toda la memoria del proceso, con la de las librerías nativas (<see cref="ProcesoHerramientasPdf.AcotarMemoriaTotal"/>).
+    /// Solo lo lleva el que convierte páginas en imagen, que es el único que trabaja fuera del montón de .NET.
+    /// </summary>
+    public long? MemoriaTotalMaximaBytes { get; init; }
+
+    /// <summary>
+    /// Una página admite un mapa de bits de hasta 192 MiB, y a la vez viven el PDF (hasta 200 MiB) y el PNG. Comparte turno con
+    /// las lecturas, así que no se suma a <see cref="MemoriaMaximaLecturaBytes"/>.
+    /// </summary>
+    public long MemoriaTotalRasterizadoBytes { get; init; } = 768L * 1024 * 1024;
+
+    /// <summary>Una vuelta de páginas en imagen. El proceso deja de empezar páginas a los 5 s: el resto es para la última.</summary>
+    public TimeSpan TiempoMaximoRasterizado { get; init; } = TimeSpan.FromSeconds(30);
+
+    /// <summary>Clasificar un PDF, sacar su texto, situar sus firmas o abrir y rellenar el de una plantilla.</summary>
+    public TimeSpan TiempoMaximoLectura { get; init; } = TimeSpan.FromSeconds(20);
+
     /// <summary>Lo que se espera turno (<see cref="LimitadorProcesosAislados"/>) antes de pedir que se reintente.</summary>
     public TimeSpan EsperaMaximaTurno { get; init; } = TimeSpan.FromSeconds(30);
 

@@ -101,9 +101,9 @@ public class SubidaMasivaSoloLecturaTests : BunitContext
             throw new NotSupportedException("Consulta no debería llegar a convertir ningún archivo.");
     }
 
-    private sealed class RasterizadorQueNadieDebeTocar : IRasterizadorPaginasPdfService
+    private sealed class RasterizadorQueNadieDebeTocar : RasterizadorPorPaginas
     {
-        public Result<byte[]> RasterizarPagina(byte[] contenidoPdf, int indicePagina, CancellationToken cancellationToken = default) =>
+        protected override Result<byte[]> Pagina(int indicePagina, int? anchoPixeles) =>
             throw new NotSupportedException("Consulta no debería llegar a rasterizar ningún archivo.");
     }
 

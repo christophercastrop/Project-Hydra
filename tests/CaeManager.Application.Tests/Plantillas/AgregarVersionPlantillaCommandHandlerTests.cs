@@ -1,3 +1,4 @@
+using CaeManager.Application.Common;
 using CaeManager.Application.Plantillas.Commands.AgregarVersionPlantilla;
 using CaeManager.Application.Tests.Clientes;
 using CaeManager.Application.Tests.Common;
@@ -37,7 +38,7 @@ public class AgregarVersionPlantillaCommandHandlerTests
     {
         var (plantillas, versiones, plantilla) = ConstruirPlantillaConVersionConfirmada("%PDF-anterior"u8.ToArray());
         var almacenamiento = new FileStorageServiceFalso();
-        var handler = new AgregarVersionPlantillaCommandHandler(plantillas, versiones, almacenamiento,
+        var handler = new AgregarVersionPlantillaCommandHandler(plantillas, versiones, almacenamiento, new MedidorPaginasPdfFalso(),
             new AlcanceDatosServiceFalso(), new UnitOfWorkFalso(), NullLogger<AgregarVersionPlantillaCommandHandler>.Instance);
         var resultado = await handler.Handle(new AgregarVersionPlantillaCommand(plantilla.Id, "MZ"u8.ToArray(), "nueva.pdf"), CancellationToken.None);
         resultado.Error.Codigo.Should().Be("Plantilla.ArchivoNoValido");
@@ -51,7 +52,7 @@ public class AgregarVersionPlantillaCommandHandlerTests
     {
         var (plantillas, versiones, plantilla) = ConstruirPlantillaConVersionConfirmada("%PDF-anterior"u8.ToArray());
         var almacenamiento = new FileStorageServiceFalso();
-        var handler = new AgregarVersionPlantillaCommandHandler(plantillas, versiones, almacenamiento,
+        var handler = new AgregarVersionPlantillaCommandHandler(plantillas, versiones, almacenamiento, new MedidorPaginasPdfFalso(),
             new AlcanceDatosServiceFalso(), new UnitOfWorkFalso(), NullLogger<AgregarVersionPlantillaCommandHandler>.Instance);
         byte[] contenido = nombre.EndsWith(".png", StringComparison.Ordinal)
             ? [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00]
@@ -68,7 +69,7 @@ public class AgregarVersionPlantillaCommandHandlerTests
     {
         var (plantillas, versiones, plantilla) = ConstruirPlantillaConVersionConfirmada([1, 2, 3]);
         var handler = new AgregarVersionPlantillaCommandHandler(
-            plantillas, versiones, new FileStorageServiceFalso(), new AlcanceDatosServiceFalso(), new UnitOfWorkFalso(), NullLogger<AgregarVersionPlantillaCommandHandler>.Instance);
+            plantillas, versiones, new FileStorageServiceFalso(), new MedidorPaginasPdfFalso(), new AlcanceDatosServiceFalso(), new UnitOfWorkFalso(), NullLogger<AgregarVersionPlantillaCommandHandler>.Instance);
 
         var resultado = await handler.Handle(
             new AgregarVersionPlantillaCommand(plantilla.Id, "%PDF-nueva"u8.ToArray(), "nueva.pdf"), CancellationToken.None);
@@ -85,7 +86,7 @@ public class AgregarVersionPlantillaCommandHandlerTests
     {
         var (plantillas, versiones, plantilla) = ConstruirPlantillaConVersionConfirmada([1, 2, 3]);
         var handler = new AgregarVersionPlantillaCommandHandler(
-            plantillas, versiones, new FileStorageServiceFalso(), new AlcanceDatosServiceFalso(), new UnitOfWorkFalso(), NullLogger<AgregarVersionPlantillaCommandHandler>.Instance);
+            plantillas, versiones, new FileStorageServiceFalso(), new MedidorPaginasPdfFalso(), new AlcanceDatosServiceFalso(), new UnitOfWorkFalso(), NullLogger<AgregarVersionPlantillaCommandHandler>.Instance);
 
         var resultado = await handler.Handle(
             new AgregarVersionPlantillaCommand(plantilla.Id, "%PDF-nueva"u8.ToArray(), "nueva.pdf"), CancellationToken.None);
@@ -100,7 +101,7 @@ public class AgregarVersionPlantillaCommandHandlerTests
         var contenido = "%PDF-igual"u8.ToArray();
         var (plantillas, versiones, plantilla) = ConstruirPlantillaConVersionConfirmada(contenido);
         var handler = new AgregarVersionPlantillaCommandHandler(
-            plantillas, versiones, new FileStorageServiceFalso(), new AlcanceDatosServiceFalso(), new UnitOfWorkFalso(), NullLogger<AgregarVersionPlantillaCommandHandler>.Instance);
+            plantillas, versiones, new FileStorageServiceFalso(), new MedidorPaginasPdfFalso(), new AlcanceDatosServiceFalso(), new UnitOfWorkFalso(), NullLogger<AgregarVersionPlantillaCommandHandler>.Instance);
 
         var resultado = await handler.Handle(
             new AgregarVersionPlantillaCommand(plantilla.Id, contenido, "identico.pdf"), CancellationToken.None);
@@ -114,7 +115,7 @@ public class AgregarVersionPlantillaCommandHandlerTests
     {
         var (plantillas, versiones, plantilla) = ConstruirPlantillaConVersionConfirmada([1, 2, 3]);
         var handler = new AgregarVersionPlantillaCommandHandler(
-            plantillas, versiones, new FileStorageServiceFalso(), new AlcanceDatosServiceFalso(), new UnitOfWorkFalso(), NullLogger<AgregarVersionPlantillaCommandHandler>.Instance);
+            plantillas, versiones, new FileStorageServiceFalso(), new MedidorPaginasPdfFalso(), new AlcanceDatosServiceFalso(), new UnitOfWorkFalso(), NullLogger<AgregarVersionPlantillaCommandHandler>.Instance);
 
         var resultado = await handler.Handle(
             new AgregarVersionPlantillaCommand(plantilla.Id, "%PDF-distinto"u8.ToArray(), "distinto.pdf"), CancellationToken.None);
@@ -127,7 +128,7 @@ public class AgregarVersionPlantillaCommandHandlerTests
     {
         var handler = new AgregarVersionPlantillaCommandHandler(
             new PlantillaDocumentoRepositorioFalso(), new PlantillaDocumentoVersionRepositorioFalso(),
-            new FileStorageServiceFalso(), new AlcanceDatosServiceFalso(), new UnitOfWorkFalso(), NullLogger<AgregarVersionPlantillaCommandHandler>.Instance);
+            new FileStorageServiceFalso(), new MedidorPaginasPdfFalso(), new AlcanceDatosServiceFalso(), new UnitOfWorkFalso(), NullLogger<AgregarVersionPlantillaCommandHandler>.Instance);
 
         var resultado = await handler.Handle(
             new AgregarVersionPlantillaCommand(Guid.NewGuid(), [1], "nueva.pdf"), CancellationToken.None);
@@ -149,7 +150,7 @@ public class AgregarVersionPlantillaCommandHandlerTests
         var (plantillas, versiones, plantilla) = ConstruirPlantillaConVersionConfirmada([1, 2, 3]);
         var unitOfWork = new UnitOfWorkFalso { ExcepcionAlGuardar = new DbUpdateException("índice único violado") };
         var handler = new AgregarVersionPlantillaCommandHandler(
-            plantillas, versiones, new FileStorageServiceFalso(), new AlcanceDatosServiceFalso(), unitOfWork, NullLogger<AgregarVersionPlantillaCommandHandler>.Instance);
+            plantillas, versiones, new FileStorageServiceFalso(), new MedidorPaginasPdfFalso(), new AlcanceDatosServiceFalso(), unitOfWork, NullLogger<AgregarVersionPlantillaCommandHandler>.Instance);
 
         var resultado = await handler.Handle(
             new AgregarVersionPlantillaCommand(plantilla.Id, "%PDF-nueva"u8.ToArray(), "nueva.pdf"), CancellationToken.None);
@@ -166,7 +167,7 @@ public class AgregarVersionPlantillaCommandHandlerTests
         var unitOfWork = new UnitOfWorkFalso { ExcepcionAlGuardar = new DbUpdateException("índice único violado") };
         var almacenamiento = new FileStorageServiceFalso();
         var handler = new AgregarVersionPlantillaCommandHandler(
-            plantillas, versiones, almacenamiento, new AlcanceDatosServiceFalso(), unitOfWork, NullLogger<AgregarVersionPlantillaCommandHandler>.Instance);
+            plantillas, versiones, almacenamiento, new MedidorPaginasPdfFalso(), new AlcanceDatosServiceFalso(), unitOfWork, NullLogger<AgregarVersionPlantillaCommandHandler>.Instance);
 
         await handler.Handle(
             new AgregarVersionPlantillaCommand(plantilla.Id, "%PDF-nueva"u8.ToArray(), "nueva.pdf"), CancellationToken.None);
@@ -186,7 +187,7 @@ public class AgregarVersionPlantillaCommandHandlerTests
         };
         var registro = new RegistroDeAvisos<AgregarVersionPlantillaCommandHandler>();
         var handler = new AgregarVersionPlantillaCommandHandler(
-            plantillas, versiones, almacenamiento, new AlcanceDatosServiceFalso(), unitOfWork, registro);
+            plantillas, versiones, almacenamiento, new MedidorPaginasPdfFalso(), new AlcanceDatosServiceFalso(), unitOfWork, registro);
 
         var resultado = await handler.Handle(
             new AgregarVersionPlantillaCommand(plantilla.Id, "%PDF-nueva"u8.ToArray(), "nueva.pdf"), CancellationToken.None);
@@ -205,9 +206,42 @@ public class AgregarVersionPlantillaCommandHandlerTests
         var (plantillas, versiones, plantilla) = ConstruirPlantillaConVersionConfirmada([1, 2, 3]);
         var unitOfWork = new UnitOfWorkFalso { ExcepcionAlGuardar = new DbUpdateConcurrencyException("token de versión distinto") };
         var handler = new AgregarVersionPlantillaCommandHandler(
-            plantillas, versiones, new FileStorageServiceFalso(), new AlcanceDatosServiceFalso(), unitOfWork, NullLogger<AgregarVersionPlantillaCommandHandler>.Instance);
+            plantillas, versiones, new FileStorageServiceFalso(), new MedidorPaginasPdfFalso(), new AlcanceDatosServiceFalso(), unitOfWork, NullLogger<AgregarVersionPlantillaCommandHandler>.Instance);
 
         await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => handler.Handle(
             new AgregarVersionPlantillaCommand(plantilla.Id, "%PDF-nueva"u8.ToArray(), "nueva.pdf"), CancellationToken.None));
+    }
+
+    /// <summary>Guardada, la plantilla no se podría configurar ni usar: se rechaza antes de tocar el almacenamiento.</summary>
+    [Fact]
+    public async Task Un_pdf_que_no_se_puede_abrir_no_llega_a_guardarse()
+    {
+        var (plantillas, versiones, plantilla) = ConstruirPlantillaConVersionConfirmada([1, 2, 3]);
+        var almacenamiento = new FileStorageServiceFalso();
+        var handler = new AgregarVersionPlantillaCommandHandler(plantillas, versiones, almacenamiento, new MedidorPaginasPdfFalso(ilegible: true),
+            new AlcanceDatosServiceFalso(), new UnitOfWorkFalso(), NullLogger<AgregarVersionPlantillaCommandHandler>.Instance);
+
+        var resultado = await handler.Handle(
+            new AgregarVersionPlantillaCommand(plantilla.Id, "%PDF-nueva"u8.ToArray(), "nueva.pdf"), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be(ErroresPlantillaPdf.ArchivoNoValido);
+        almacenamiento.ArchivosGuardados.Should().Be(0);
+        versiones.Lista.Should().ContainSingle("la versión anterior sigue siendo la única");
+    }
+
+    /// <summary>Abrir el PDF cuesta un proceso: quien no alcanza la plantilla no lo provoca.</summary>
+    [Fact]
+    public async Task Fuera_del_alcance_no_se_abre_el_pdf()
+    {
+        var medidor = new MedidorPaginasPdfFalso();
+        var handler = new AgregarVersionPlantillaCommandHandler(new PlantillaDocumentoRepositorioFalso(), new PlantillaDocumentoVersionRepositorioFalso(),
+            new FileStorageServiceFalso(), medidor, new AlcanceDatosServiceFalso(), new UnitOfWorkFalso(),
+            NullLogger<AgregarVersionPlantillaCommandHandler>.Instance);
+
+        var resultado = await handler.Handle(
+            new AgregarVersionPlantillaCommand(Guid.NewGuid(), "%PDF-nueva"u8.ToArray(), "nueva.pdf"), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be("Plantilla.NoEncontrada");
+        medidor.VecesLlamado.Should().Be(0);
     }
 }

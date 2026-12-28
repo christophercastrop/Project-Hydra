@@ -27,6 +27,8 @@ internal sealed class CombinadorPdfDePrueba : ICombinadorPdfSubida
                 origen = i;
                 var pdf = await obtenerPdf(i, cancellationToken);
                 var estado = PdfSharpUnidorPdf.IncorporarSubida(documento, pdf, exigirPaginas, esLaUnica: cantidad == 1);
+                if (estado == ProtocoloProcesoHerramientasPdf.FaltanPaginas)
+                    throw new PdfConPaginasPerdidasException(i);
                 firmas.Add(ProtocoloProcesoHerramientasPdf.FirmaDeEntradaIncorporada(estado) ?? throw new InvalidDataException());
             }
             origen = null;

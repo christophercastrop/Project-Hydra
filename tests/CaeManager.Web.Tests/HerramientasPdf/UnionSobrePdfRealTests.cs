@@ -151,6 +151,37 @@ public sealed class UnionSobrePdfRealTests
         }
     }
 
+    /// <summary>
+    /// Dice tener tres páginas y solo se encuentran dos. Copiarlas haría un PDF que declara dos: quien lo lea después no podría
+    /// saber que falta la tercera, que puede ser la de unos Trabajadores que saldrían como ausentes.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Un_PDF_al_que_le_faltan_paginas_no_se_reescribe_como_si_estuviera_entero(bool esLaUnica)
+    {
+        var cortado = LecturaPdfEnProcesoAparteTests.ConTresPaginas("3 0 R 4 0 R");
+        var entero = LecturaPdfEnProcesoAparteTests.ConTresPaginas("3 0 R 4 0 R 5 0 R");
+        var divisor = new PdfSharpDivisorPdf(NullLogger<PdfSharpDivisorPdf>.Instance);
+
+        Incorporar(cortado).Should().Be(ProtocoloProcesoHerramientasPdf.FaltanPaginas);
+        _unidor.Inspeccionar(cortado).Error.Codigo.Should().Be(ErroresUnirPdf.FaltanPaginas);
+        _unidor.InspeccionarParaFirmar(cortado).Error.Codigo.Should().Be(ErroresUnirPdf.FaltanPaginas);
+        _unidor.Unir([Pdf("Uno"), cortado]).Error.Codigo.Should().Be(ErroresUnirPdf.FaltanPaginas);
+        divisor.AbrirParaMedir(cortado).Error.Codigo.Should().Be(ErroresDivisorPdf.FaltanPaginas);
+        divisor.ExtraerTramo(cortado, 1, 2, 1024 * 1024).Error.Codigo.Should().Be(ErroresDivisorPdf.FaltanPaginas);
+
+        Incorporar(entero).Should().Be(ProtocoloProcesoHerramientasPdf.Incorporado, "control: con las tres se admite");
+        _unidor.Unir([Pdf("Uno"), entero]).Valor.NumeroPaginas.Should().Be(4);
+        divisor.AbrirParaMedir(entero).Valor.NumeroPaginas.Should().Be(3);
+
+        byte Incorporar(byte[] pdf)
+        {
+            using var destino = new PdfSharp.Pdf.PdfDocument();
+            return PdfSharpUnidorPdf.IncorporarSubida(destino, pdf, exigirPaginas: false, esLaUnica);
+        }
+    }
+
     [Theory]
     [InlineData("<< /FT /Sig /V 5 0 R >>", "<< /Filter /Adobe.PPKLite /ByteRange [0 10 20 30] /Contents <00> >>")]
     [InlineData("<< /T (Hijo) /V 5 0 R >>", "<< /Filter /Adobe.PPKLite /ByteRange [0 10 20 30] /Contents <00> >>")]
@@ -330,6 +361,22 @@ public sealed class UnionSobrePdfRealTests
 
         resultado.EsFallido.Should().BeTrue();
         resultado.Error.Codigo.Should().Be(ErroresUnirPdf.DemasiadasPaginas);
+    }
+
+    /// <summary>
+    /// Con un plazo de reloj, el mismo PDF se mide o se rechaza por complejo según lo cargada que vaya la máquina. Sin retroceso
+    /// el coste es proporcional al texto y no lo necesita.
+    /// </summary>
+    [Fact]
+    public void Medir_la_estructura_no_depende_del_reloj()
+    {
+        var expresiones = typeof(AcotadorEstructuraPdf)
+            .GetFields(System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public)
+            .Select(campo => campo.GetValue(null)).OfType<System.Text.RegularExpressions.Regex>().ToList();
+
+        expresiones.Should().NotBeEmpty().And.OnlyContain(e =>
+            e.MatchTimeout == System.Text.RegularExpressions.Regex.InfiniteMatchTimeout
+            && e.Options.HasFlag(System.Text.RegularExpressions.RegexOptions.NonBacktracking));
     }
 
     [Fact]

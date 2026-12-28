@@ -231,13 +231,17 @@ public sealed class DivisorPdfEnProcesoAparteTests
         var lanzador = new LanzadorQueTarda(confirmaTras: null);
         var abrir = await CancelarYMedirAsync(lanzador, TimeSpan.FromSeconds(4));
 
-        await abrir.Should().ThrowAsync<EntradaPdfRetenidaException>("el hijo no consta muerto: quien reservó memoria para el PDF la retiene");
+        var retenida = (await abrir.Should().ThrowAsync<EntradaPdfRetenidaException>(
+            "el hijo no consta muerto: quien reservó memoria para el PDF la retiene")).Which;
+        var reserva = new Reserva();
+        retenida.RetenerHastaQueTermine(reserva);
         _limitador.Libres.Should().Be(0, "el turno no se suelta sin confirmar la muerte del hijo");
         _limitador.Degradado.Should().BeFalse("hasta que vence el tope de siempre, el lanzador aún puede confirmar");
         var plazo = DateTime.UtcNow.AddSeconds(8);
         while (!_limitador.Degradado && DateTime.UtcNow < plazo)
             await Task.Delay(20);
         _limitador.Degradado.Should().BeTrue();
+        (await reserva.SeDevuelveAsync(TimeSpan.FromMilliseconds(300))).Should().BeFalse("no consta que terminara, y puede seguir con el PDF");
     }
 
     [Fact]
@@ -248,12 +252,25 @@ public sealed class DivisorPdfEnProcesoAparteTests
         var lanzador = new LanzadorQueTarda(confirmaTras: TimeSpan.FromMilliseconds(800));
         var abrir = await CancelarYMedirAsync(lanzador, TimeSpan.FromMinutes(10));
 
-        await abrir.Should().ThrowAsync<EntradaPdfRetenidaException>("al irse, aún no constaba muerto");
+        var retenida = (await abrir.Should().ThrowAsync<EntradaPdfRetenidaException>("al irse, aún no constaba muerto")).Which;
+        var reserva = new Reserva();
+        // Como la relanza la unión, que además dice qué archivos.
+        new EntradaPdfRetenidaException([0], retenida).RetenerHastaQueTermine(reserva);
         var plazo = DateTime.UtcNow.AddSeconds(5);
         while (_limitador.Libres == 0 && DateTime.UtcNow < plazo)
             await Task.Delay(20);
         _limitador.Libres.Should().Be(1);
         _limitador.Degradado.Should().BeFalse();
+        (await reserva.SeDevuelveAsync(TimeSpan.FromSeconds(5))).Should().BeTrue("el proceso terminó: unas pocas así agotarían la memoria de la instancia");
+    }
+
+    private sealed class Reserva : IDisposable
+    {
+        private readonly TaskCompletionSource _devuelta = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public void Dispose() => _devuelta.TrySetResult();
+
+        public async Task<bool> SeDevuelveAsync(TimeSpan plazo) => await Task.WhenAny(_devuelta.Task, Task.Delay(plazo)) == _devuelta.Task;
     }
 
     /// <summary>

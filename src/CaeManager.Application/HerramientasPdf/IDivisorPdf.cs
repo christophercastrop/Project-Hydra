@@ -83,6 +83,9 @@ public static class ErroresDivisorPdf
     public const string DemasiadoGrande = "DivisorPdf.DemasiadoGrande";
     public const string DemasiadasPaginas = "DivisorPdf.DemasiadasPaginas";
 
+    /// <summary>El PDF declara más páginas de las que tiene: dividir las que hay daría por entero un archivo cortado.</summary>
+    public const string FaltanPaginas = "DivisorPdf.FaltanPaginas";
+
     /// <summary>
     /// La estructura que PDFsharp descomprimiría al abrirlo pasa de los topes o no se puede medir, o el proceso aparte que
     /// lo abre se quedó sin memoria, agotó su tiempo o murió.

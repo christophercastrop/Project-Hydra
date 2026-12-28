@@ -18,7 +18,7 @@ namespace CaeManager.Infrastructure.Plantillas;
 /// <c>XGraphics</c> (verificado: <c>DrawString(x, y)</c> con y=10 escribe
 /// cerca de la parte superior de la página, no de la inferior).
 /// </summary>
-public class ExtractorCamposAcroFormService : IExtractorCamposAcroFormService
+public class ExtractorCamposAcroFormService
 {
     /// <summary>
     /// REC-186: pdfOriginal es el PDF de la plantilla, subido en

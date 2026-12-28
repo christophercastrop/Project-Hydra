@@ -42,10 +42,10 @@ public class DocumentAIRouterEscaneadoLargoTests
             textoPorNombreArchivo: texto ?? (nombre => Result.Exito(new TextoExtraccionDto($"[{nombre}]", CosteOcrPorPagina))));
 
     private static (DocumentAIRouterService Router, AuditoriaExtraccionIaRepositorioFalso Auditoria, RasterizadorPaginasFalso Rasterizador) CrearRouter(
-        TipoContenidoDocumento tipo, int paginas, ProveedorIaFalso proveedor)
+        TipoContenidoDocumento tipo, int paginas, ProveedorIaFalso proveedor, RasterizadorPaginasFalso? conversor = null)
     {
         var auditoria = new AuditoriaExtraccionIaRepositorioFalso();
-        var rasterizador = new RasterizadorPaginasFalso();
+        var rasterizador = conversor ?? new RasterizadorPaginasFalso();
         var clasificacion = Result.Exito(new ClasificacionDocumentoDto(tipo, paginas, new bool[paginas]));
         var router = new DocumentAIRouterService(
             new ClasificadorDocumentoServiceFalso(clasificacion),
@@ -114,6 +114,35 @@ public class DocumentAIRouterEscaneadoLargoTests
         registro.CosteEstimadoOcr.Should().Be(30 * CosteOcrPorPagina);
         registro.CosteEstimado.Should().Be(2 * CosteEstructuracionPorLlamada, "se pagan las dos estructuraciones");
         registro.Incidencias.Should().Contain("se leyeron 30 páginas de 30");
+    }
+
+    [Fact]
+    public async Task Sin_turno_para_ampliar_se_conserva_la_lectura_de_las_primeras_paginas()
+    {
+        var proveedor = Proveedor(_ => Incompleta());
+        var (router, auditoria, _) = CrearRouter(TipoContenidoDocumento.Escaneado, 30, proveedor,
+            new RasterizadorPaginasFalso(porVuelta: 4) { SinTurnoDesde = 3 });
+
+        var resultado = await router.ProcesarAsync([1, 2, 3], "escaneado.pdf", "Certificado");
+
+        resultado.EsExitoso.Should().BeTrue();
+        proveedor.VecesLlamadoParaTexto.Should().Be(4);
+        var registro = auditoria.Auditorias.Should().ContainSingle().Subject;
+        registro.CosteEstimadoOcr.Should().Be(4 * CosteOcrPorPagina);
+        registro.Incidencias.Should().Contain("se conserva la lectura de las primeras");
+    }
+
+    [Fact]
+    public async Task Sin_turno_para_ampliar_unas_primeras_paginas_en_blanco_la_lectura_cuenta_como_un_intento()
+    {
+        var proveedor = Proveedor(_ => Completa(), _ => Result.Exito(new TextoExtraccionDto(" ", CosteOcrPorPagina)));
+        var (router, _, _) = CrearRouter(TipoContenidoDocumento.Escaneado, 30, proveedor,
+            new RasterizadorPaginasFalso(porVuelta: 4) { SinTurnoDesde = 3 });
+
+        var procesar = () => router.ProcesarAsync([1, 2, 3], "escaneado.pdf", "Certificado");
+
+        (await procesar.Should().ThrowExactlyAsync<ProcesoPdfInterrumpidoException>()).Which.ConLecturaPagada.Should().BeTrue();
+        proveedor.VecesLlamadoParaTexto.Should().Be(4);
     }
 
     [Fact]

@@ -25,6 +25,9 @@ public class ReservaLecturasIaFalsa(AuditoriaExtraccionIaRepositorioFalso audito
         return Task.FromResult(Result.Exito(reserva.Id));
     }
 
+    public Task<Result> ComprobarCupoAsync(string hashSha256, Guid? documentoId, CancellationToken cancellationToken = default) =>
+        Task.FromResult(Limite is { } limite ? Result.Fallo(limite) : Result.Exito());
+
     public Task CompletarAsync(Guid auditoriaId, DesenlaceLecturaIa desenlace, CancellationToken cancellationToken = default)
     {
         if (FalloAlCompletar is { } fallo)

@@ -14,6 +14,16 @@ public interface ICombinadorPdfSubida
 }
 
 /// <summary>
+/// Un PDF de la subida dice tener más páginas de las que se encuentran. No se adjunta: el combinado solo declararía las que
+/// hay, y quien lo leyera después lo tomaría por el documento entero.
+/// </summary>
+public sealed class PdfConPaginasPerdidasException(int entrada) : Exception("Al PDF le faltan páginas.")
+{
+    /// <summary>Qué archivo de la subida es, en el orden en que se pidieron.</summary>
+    public int Entrada { get; } = entrada;
+}
+
+/// <summary>
 /// Si un archivo de la subida lleva una firma digital. Se mira en su estructura; solo <see cref="ConFirmaQueSeConserva"/>
 /// supone haberla comprobado, y nunca dice que el firmante sea de confianza: eso lo dice <see cref="IVerificadorFirmaPdfService"/>.
 /// </summary>

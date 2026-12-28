@@ -132,6 +132,28 @@ public class ReservaLecturasIaBajoRuntimeTests
         (await LimiteDelDocumentoAsync(arnes, tenant, documentoId)).Should().BeNull();
     }
 
+    /// <summary>Lo que se mira antes de leer el PDF dice lo mismo que dirá la reserva, y no ocupa ninguna lectura.</summary>
+    [Fact]
+    public async Task Comprobar_el_cupo_dice_lo_mismo_que_la_reserva_y_no_gasta()
+    {
+        await using var arnes = await CrearArnesAsync();
+        var tenant = await CrearTenantAsync(arnes);
+        var documentoId = Guid.NewGuid();
+        for (var i = 0; i < LimitesLecturasIaOptions.MaximoPorDocumento; i++)
+        {
+            (await ComprobarCupoAsync(arnes, tenant, documentoId)).EsExitoso.Should().BeTrue();
+            (await ReservarAsync(arnes, tenant, documentoId)).EsExitoso.Should().BeTrue();
+        }
+        (await ContarFilasAsync(arnes, tenant)).Should().Be(LimitesLecturasIaOptions.MaximoPorDocumento);
+
+        (await ComprobarCupoAsync(arnes, tenant, documentoId)).Error.Codigo.Should().Be(LimitesLecturasIa.CodigoDocumento);
+        (await ComprobarCupoAsync(arnes, tenant, Guid.NewGuid())).EsExitoso.Should().BeTrue();
+
+        for (var i = LimitesLecturasIaOptions.MaximoPorDocumento; i < Tope; i++)
+            (await ReservarAsync(arnes, tenant, Guid.NewGuid())).EsExitoso.Should().BeTrue();
+        (await ComprobarCupoAsync(arnes, tenant, Guid.NewGuid())).Error.Codigo.Should().Be(LimitesLecturasIa.CodigoTenant);
+    }
+
     /// <summary>Un adjunto o un archivo antes del alta no tiene Documento: se cuenta por su contenido.</summary>
     [Fact]
     public async Task Sin_Documento_el_limite_es_por_archivo()
@@ -265,6 +287,9 @@ public class ReservaLecturasIaBajoRuntimeTests
 
     private static Task<Result<Guid>> ReservarAsync(ArnesDeArranqueRuntime arnes, Guid tenant, Guid? documentoId) =>
         EnTenantAsync(arnes, tenant, r => r.ReservarAsync(Hash, "Formación", documentoId));
+
+    private static Task<Result> ComprobarCupoAsync(ArnesDeArranqueRuntime arnes, Guid tenant, Guid? documentoId) =>
+        EnTenantAsync(arnes, tenant, r => r.ComprobarCupoAsync(Hash, documentoId));
 
     private static Task<Error?> LimiteDelDocumentoAsync(ArnesDeArranqueRuntime arnes, Guid tenant, Guid documentoId) =>
         EnTenantAsync(arnes, tenant, r => r.LimiteDelDocumentoAsync(documentoId));

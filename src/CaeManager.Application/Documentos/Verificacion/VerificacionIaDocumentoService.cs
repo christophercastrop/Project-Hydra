@@ -144,7 +144,13 @@ public class VerificacionIaDocumentoService(
             // de éxito) en vez de tragárselo como antes.
             throw;
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (DocumentoMayorQueElPresupuestoException)
+        {
+            // Pesa más de lo que se puede leer aquí: esperar no lo cambia, así que acaba en manos de una persona.
+            throw new DocumentoSinTextoException($"El Documento {documentoId} es demasiado grande para verificarlo automáticamente.");
+        }
+        // Sin memoria libre ahora mismo tampoco se envuelve: no es un fallo, y quien procesa la cola lo aplaza.
+        catch (Exception ex) when (ex is not (OperationCanceledException or PresupuestoMemoriaAgotadoException))
         {
             // Cualquier otro fallo al abrir (red, el backend de almacenamiento
             // caído, un timeout) sí puede ser transitorio — se envuelve para
@@ -171,7 +177,9 @@ public class VerificacionIaDocumentoService(
 
             // Sin texto en ninguna página, otro intento pagaría el mismo OCR para nada: tipo propio, sin
             // reintentos (ver SeguimientoReintentosAnalisisIa).
-            if (resultadoExtraccion.Error.Codigo == DocumentAIRouterService.CodigoDocumentoSinTexto)
+            // Lo mismo si leerlo pasó de los límites de la lectura local o le faltan páginas.
+            if (resultadoExtraccion.Error.Codigo is DocumentAIRouterService.CodigoDocumentoSinTexto
+                or ErroresLecturaPdf.LimiteSuperado or ErroresLecturaPdf.PaginasIncompletas)
                 throw new DocumentoSinTextoException($"La verificación IA no encontró texto en el Documento {documentoId}.");
 
             // Mismo criterio que el catch de arriba: un Result fallido del

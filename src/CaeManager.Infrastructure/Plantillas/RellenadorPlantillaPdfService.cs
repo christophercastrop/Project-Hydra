@@ -33,7 +33,7 @@ namespace CaeManager.Infrastructure.Plantillas;
 /// decide. Un valor que no encaja en ningún sitio no marca nada ni calla:
 /// vuelve en <see cref="ResultadoRellenoPlantilla.ValoresNoReconocidos"/>.
 /// </summary>
-public class RellenadorPlantillaPdfService : IRellenadorPlantillaPdfService
+public class RellenadorPlantillaPdfService
 {
     private const string NombreFuente = "DejaVu Sans";
     private const string ClaveNecesitaApariencias = "/NeedAppearances";
@@ -101,7 +101,7 @@ public class RellenadorPlantillaPdfService : IRellenadorPlantillaPdfService
         // esta comprobación previa contra el diccionario crudo del catálogo
         // (ver ExtractorCamposAcroFormService, mismo hallazgo).
         if (!documento.Internals.Catalog.Elements.ContainsKey("/AcroForm"))
-            throw new InvalidOperationException("El PDF no tiene un AcroForm — no se puede rellenar por nombre de campo.");
+            throw new CamposAcroFormFaltantesException(["(el PDF no tiene formulario)"]);
 
         var acroForm = documento.AcroForm;
 
