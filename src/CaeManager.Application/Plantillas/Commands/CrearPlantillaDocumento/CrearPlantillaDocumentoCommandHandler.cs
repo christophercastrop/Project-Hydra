@@ -14,6 +14,7 @@ public class CrearPlantillaDocumentoCommandHandler(
     IPlantillaDocumentoVersionRepository versionRepositorio,
     ITiposDocumentoQueryContext tiposDocumentoContext,
     IFileStorageService almacenamientoArchivos,
+    IMedidorPaginasPdf medidorPaginas,
     IAlcanceDatosService alcanceDatos,
     IUnitOfWork unitOfWork)
     : IRequestHandler<CrearPlantillaDocumentoCommand, Result<CrearPlantillaDocumentoResultadoDto>>
@@ -47,6 +48,11 @@ public class CrearPlantillaDocumentoCommandHandler(
         if (!ValidadorFirmaArchivo.EsDocumentoValido(request.Contenido, request.NombreArchivo)
             || !string.Equals(Path.GetExtension(request.NombreArchivo), ".pdf", StringComparison.OrdinalIgnoreCase))
             return Result.Fallo<CrearPlantillaDocumentoResultadoDto>(Error.Crear("Plantilla.ArchivoNoValido", ValidadorFirmaArchivo.MensajePlantillaNoValida));
+
+        // Antes de guardar: un PDF que no se puede abrir dejaría una plantilla que no se puede configurar ni usar.
+        var paginas = await medidorPaginas.MedirAsync(request.Contenido, cancellationToken);
+        if (paginas.EsFallido)
+            return Result.Fallo<CrearPlantillaDocumentoResultadoDto>(paginas.Error);
 
         var hash = CalcularHash(request.Contenido);
 

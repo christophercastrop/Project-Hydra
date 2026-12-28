@@ -1,3 +1,4 @@
+using CaeManager.Domain.Common;
 using CaeManager.Domain.Plantillas;
 
 namespace CaeManager.Application.Common;
@@ -11,7 +12,13 @@ namespace CaeManager.Application.Common;
 /// </summary>
 public interface IRellenadorPlantillaPdfService
 {
-    ResultadoRellenoPlantilla Rellenar(byte[] pdfOriginal, FormatoOrigenPlantilla formato, IReadOnlyList<ElementoRellenoPlantilla> elementos);
+    /// <summary>
+    /// El original lo sube el usuario: se abre y se rellena en un proceso aparte. Si no se puede,
+    /// <see cref="ErroresPlantillaPdf.ArchivoNoValido"/>; si al PDF le falta algún campo de <paramref name="elementos"/>,
+    /// <see cref="ErroresPlantillaPdf.CamposInexistentes"/>, y no se genera nada.
+    /// </summary>
+    Task<Result<ResultadoRellenoPlantilla>> RellenarAsync(byte[] pdfOriginal, FormatoOrigenPlantilla formato,
+        IReadOnlyList<ElementoRellenoPlantilla> elementos, CancellationToken cancellationToken = default);
 }
 
 /// <summary>
@@ -40,7 +47,7 @@ public record ElementoRellenoPlantilla(
     Guid ElementoId = default);
 
 /// <summary>
-/// Resultado de <see cref="IRellenadorPlantillaPdfService.Rellenar"/> (DEC-32,
+/// Resultado de <see cref="IRellenadorPlantillaPdfService.RellenarAsync"/> (DEC-32,
 /// REC-115): el PDF se genera siempre — <see cref="ValoresNoReconocidos"/> es
 /// la lista de avisos, vacía cuando no hay nada que avisar, nunca una señal de
 /// fallo. El documento se guarda igual aunque la lista no esté vacía.

@@ -37,9 +37,33 @@ internal static class ProtocoloProcesoHerramientasPdf
     /// <summary>Como <see cref="OperacionInspeccionar"/>, con el tope de páginas de la firma en campo.</summary>
     public const byte OperacionInspeccionarParaFirmar = 7;
 
+    // Las lecturas de los análisis: un solo PDF, y su respuesta en ProtocoloLecturaPdf.
+    public const byte OperacionLeerTexto = 8;
+    public const byte OperacionClasificar = 9;
+    public const byte OperacionLocalizarFirmas = 10;
+    public const byte OperacionLeerPalabras = 11;
+
+    // El PDF de una plantilla, los formularios de Centro, la firma en campo y las páginas en imagen; parámetros y respuesta, en ProtocoloPlantillaPdf.
+    public const byte OperacionMedirPaginas = 12;
+    public const byte OperacionLeerCampos = 13;
+    public const byte OperacionRellenar = 14;
+    public const byte OperacionRasterizar = 15;
+    public const byte OperacionComponerFormulario = 16;
+    public const byte OperacionEstamparFirma = 17;
+
     // Los límites de la selección se comprueban antes de convertir. El formulario individual admite
     // hasta veinte originales de 10 MiB y un Word o una imagen pueden crecer al convertirse.
     public const int MaximoBytesPdfSubida = LimitesUnionPdf.MaximoFicheros * LimitesArchivoSubido.TamanoMaximoBytes;
+
+    /// <summary>
+    /// El PDF más grande que se manda a leer: el mayor que puede quedar guardado, el combinado de una subida. Lo que pese al
+    /// abrirlo lo acota la memoria del proceso.
+    /// </summary>
+    public const long MaximoBytesPdfLectura = MaximoBytesPdfSubida;
+
+    /// <summary>Lo que ocupan, como mucho, los parámetros que acompañan a un PDF: valores e imágenes de los elementos de una plantilla.</summary>
+    public const int MaximoBytesParametros = 32 * 1024 * 1024;
+
     public const int BytesLongitudSubida = sizeof(int);
     public const int MaximoPaginasSubida = 2000;
     public const byte Incorporado = 0;
@@ -51,6 +75,9 @@ internal static class ProtocoloProcesoHerramientasPdf
 
     /// <summary>Solo con una única entrada (<see cref="ConservacionPdfFirmado"/>).</summary>
     public const byte IncorporadoConFirmaQueSeConserva = 6;
+
+    /// <summary>El archivo dice tener más páginas de las que se encuentran: copiar las que hay lo daría por entero.</summary>
+    public const byte FaltanPaginas = 7;
 
     /// <summary>La firma de una entrada de subida incorporada, o <c>null</c> si el estado es un rechazo.</summary>
     public static FirmaEnArchivoSubido? FirmaDeEntradaIncorporada(byte estado) => estado switch
@@ -76,6 +103,7 @@ internal static class ProtocoloProcesoHerramientasPdf
         ErroresUnirPdf.DemasiadoGrande,
         ErroresUnirPdf.DemasiadasPaginas,
         ErroresUnirPdf.DemasiadoComplejo,
+        ErroresUnirPdf.FaltanPaginas,
     ];
 
     /// <summary>Los códigos que el proceso aparte puede devolver al dividir: los de una entrada que dependen del PDF.</summary>
@@ -87,6 +115,7 @@ internal static class ProtocoloProcesoHerramientasPdf
         ErroresDivisorPdf.DemasiadasPaginas,
         ErroresDivisorPdf.DemasiadoComplejo,
         ErroresDivisorPdf.RangoInvalido,
+        ErroresDivisorPdf.FaltanPaginas,
     ];
 
     /// <summary>Lo más que ocupa la respuesta a una apertura para dividir.</summary>
@@ -167,7 +196,11 @@ internal static class ProtocoloProcesoHerramientasPdf
 
         var valido = operacion switch
         {
-            OperacionInspeccionar or OperacionInspeccionarParaFirmar or OperacionAbrirParaDividir or OperacionExtraerTramo => numero == 1,
+            OperacionInspeccionar or OperacionInspeccionarParaFirmar or OperacionAbrirParaDividir or OperacionExtraerTramo
+                or OperacionLeerTexto or OperacionClasificar or OperacionLocalizarFirmas or OperacionLeerPalabras
+                or OperacionMedirPaginas or OperacionLeerCampos => numero == 1,
+            // El PDF y sus parámetros.
+            OperacionRellenar or OperacionRasterizar or OperacionComponerFormulario or OperacionEstamparFirma => numero == 2,
             OperacionUnir => numero is >= 1 and <= LimitesUnionPdf.MaximoFicheros,
             _ => false,
         };
@@ -189,9 +222,14 @@ internal static class ProtocoloProcesoHerramientasPdf
                 return null;
         }
 
-        var maximoTotal = operacion is OperacionUnir or OperacionInspeccionar or OperacionInspeccionarParaFirmar
-            ? LimitesUnionPdf.TamanoMaximoTotalBytes
-            : LimitesDivisionPdf.TamanoMaximoOriginalBytes;
+        var maximoTotal = operacion switch
+        {
+            OperacionUnir or OperacionInspeccionar or OperacionInspeccionarParaFirmar => LimitesUnionPdf.TamanoMaximoTotalBytes,
+            OperacionLeerTexto or OperacionClasificar or OperacionLocalizarFirmas or OperacionLeerPalabras
+                or OperacionMedirPaginas or OperacionLeerCampos => MaximoBytesPdfLectura,
+            OperacionRellenar or OperacionRasterizar or OperacionComponerFormulario or OperacionEstamparFirma => MaximoBytesPdfLectura + MaximoBytesParametros,
+            _ => LimitesDivisionPdf.TamanoMaximoOriginalBytes,
+        };
         var pdfs = new List<byte[]>(numero);
         long total = 0;
         Span<byte> longitud = stackalloc byte[4];
@@ -396,6 +434,7 @@ internal static class ProtocoloProcesoHerramientasPdf
         ErroresDivisorPdf.DemasiadasPaginas => "El PDF tiene demasiadas páginas.",
         ErroresDivisorPdf.DemasiadoComplejo => "El PDF es demasiado complejo para procesarlo.",
         ErroresDivisorPdf.RangoInvalido => "Las páginas no están en el PDF.",
+        ErroresUnirPdf.FaltanPaginas or ErroresDivisorPdf.FaltanPaginas => "Al PDF le faltan páginas.",
         _ => "No hemos podido leer este PDF.",
     };
 

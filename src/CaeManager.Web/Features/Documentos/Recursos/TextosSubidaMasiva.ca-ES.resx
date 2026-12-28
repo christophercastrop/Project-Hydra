@@ -387,6 +387,9 @@
   <data name="ErrorContenido" xml:space="preserve">
     <value>El contingut real no coincideix amb l'extensió — s'ha omès.</value>
   </data>
+  <data name="ErrorFaltanPaginas" xml:space="preserve">
+    <value>Al PDF li falten pàgines. Torna a exportar-lo i puja'l de nou.</value>
+  </data>
   <data name="ErrorConversionOcupada" xml:space="preserve">
     <value>La conversió de Word està ocupada amb altres fitxers. Torna-ho a provar d'aquí a un minut o puja el fitxer ja convertit a PDF.</value>
   </data>

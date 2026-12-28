@@ -12,6 +12,7 @@ namespace CaeManager.Application.Common;
 /// </summary>
 public interface IClasificadorDocumentoService
 {
+    /// <exception cref="PresupuestoMemoriaAgotadoException">Sin turno ahora para leerlo: transitorio, no se leyó nada.</exception>
     Task<Result<ClasificacionDocumentoDto>> ClasificarAsync(
         byte[] contenido, string nombreArchivo, CancellationToken cancellationToken = default);
 }

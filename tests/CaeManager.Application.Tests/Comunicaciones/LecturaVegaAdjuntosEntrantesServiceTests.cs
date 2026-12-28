@@ -669,6 +669,21 @@ public class LecturaVegaAdjuntosEntrantesServiceTests
         (await Crear().LeerPendientesAsync(default)).Should().Be(2);
     }
 
+    [Theory]
+    [InlineData(true, 1)]
+    [InlineData(false, 0)]
+    public async Task Una_lectura_que_se_queda_a_medias_cuenta_para_el_tope_solo_si_se_pago_alguna_pagina(bool pagada, int llamadas)
+    {
+        _router.Excepcion = new ProcesoPdfInterrumpidoException(conLecturaPagada: pagada);
+        await AdjuntoAsync();
+
+        (await Crear().LeerPendientesAsync(default)).Should().Be(1);
+
+        _avisos.LlamadasDe(_tenant, DateOnly.FromDateTime(_reloj.Ahora)).Should().Be(llamadas);
+        _comunicaciones.ListaLecturasVegaAdjunto.Should().ContainSingle()
+            .Which.MotivoFallo.Should().Be(LecturaVegaAdjuntosEntrantesService.MotivoExcepcion);
+    }
+
     [Fact]
     public async Task Un_documento_de_Empresa_fija_el_dueno_por_CIF_unico()
     {

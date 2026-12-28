@@ -87,6 +87,101 @@ public class DesenlaceDelAnalisisIaTests
             aSuEmpresa ? $"/empresas/{documento.EmpresaId}/deteccion-trabajadores" : "/trabajadores");
     }
 
+    /// <summary>
+    /// Sin turno para leer el PDF no se ha leído nada: se aplaza sin gastar un intento. Pasado un día cuenta como fallo, para
+    /// no esperar sin fin en una instancia que ya no puede leer.
+    /// </summary>
+    [Theory]
+    [InlineData(1, 0)]
+    [InlineData(25, 1)]
+    public async Task Sin_turno_para_leer_se_aplaza_sin_gastar_un_intento_durante_un_dia(int horas, int intentos)
+    {
+        var (trabajo, campanas, _, _) = await ProcesarAsync(
+            TipoAnalisisDocumento.DeteccionTrabajadores, motivo: null, new PresupuestoMemoriaAgotadoException(), horasDesdeQueSePidio: horas);
+
+        trabajo.Estado.Should().Be(EstadoTrabajoAnalisisDocumento.Pendiente);
+        trabajo.Intentos.Should().Be(intentos);
+        campanas.Should().BeEmpty();
+        if (intentos == 0)
+            trabajo.SiguienteIntentoEnUtc.Should().BeAfter(DateTime.UtcNow);
+    }
+
+    /// <summary>La cola no sabe si se llegaron a cotejar los datos: el aviso no puede afirmarlo.</summary>
+    [Fact]
+    public async Task El_aviso_de_una_comprobacion_oficial_no_afirma_lo_que_no_consta()
+    {
+        var (_, campanas, _, _) = await ProcesarAsync(TipoAnalisisDocumento.VerificacionFirmaDigital, motivo: null);
+
+        campanas.Should().ContainSingle().Which.Mensaje.Should().NotContain("cotejado").And.NotContain("verificado").And.Contain("Mira el resultado");
+    }
+
+    /// <summary>
+    /// Cada aplazamiento mueve la fecha desde la que el trabajo está disponible, así que la antigüedad de la cola no ve que lleva
+    /// horas sin leerse: lo dice quien lo aplaza. Con el turno ocupado, además, no se reclama otro del mismo Tenant en esa vuelta.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Un_trabajo_que_sigue_sin_turno_acaba_alertando_y_no_se_reclama_otro_en_la_misma_vuelta(bool vistoTodoElRato)
+    {
+        var trabajo = new TrabajoAnalisisDocumento(Guid.NewGuid(), Guid.NewGuid(), TipoAnalisisDocumento.DeteccionTrabajadores);
+        var emitidas = new List<string>();
+        var reclamos = 0;
+        var tenants = new TenantsQueryContextFalso();
+        tenants.ListaTenants.Add(new Domain.Tenants.Tenant("Tenant propietario de prueba"));
+        await using var proveedor = new ServiceCollection()
+            .AddSingleton<ITenantsQueryContext>(tenants)
+            .AddSingleton(SondeoConRetrocesoTests.Doble<ITrabajoAnalisisDocumentoRepository>.Crear(m =>
+            {
+                if (m.Name != nameof(ITrabajoAnalisisDocumentoRepository.ReclamarSiguientePendienteAsync)) return null;
+                reclamos++;
+                trabajo.MarcarEnProceso();
+                return Task.FromResult<TrabajoAnalisisDocumento?>(trabajo);
+            }))
+            .AddSingleton(SondeoConRetrocesoTests.Doble<IUnitOfWork>.Crear(_ => null))
+            .AddSingleton<IDeteccionTrabajadoresService>(new DeteccionFija(null, new PresupuestoMemoriaAgotadoException()))
+            .BuildServiceProvider();
+        var reloj = new RelojMovil();
+        using var servicio = new ProcesadorAnalisisDocumentoHostedService(
+            proveedor.GetRequiredService<IServiceScopeFactory>(), new LiderDeUnCiclo(),
+            SondeoConRetrocesoTests.Doble<IAlertaOperativa>.CrearConArgumentos((m, argumentos) =>
+            {
+                if (m.Name == nameof(IAlertaOperativa.Emitir)) emitidas.Add((string)argumentos[0]!);
+                return null;
+            }),
+            reloj, NullLogger<ProcesadorAnalisisDocumentoHostedService>.Instance);
+
+        await servicio.SondearTodosLosTenantsAsync(CancellationToken.None);
+        reclamos.Should().Be(1);
+        emitidas.Should().BeEmpty("acaba de quedarse sin turno");
+
+        if (!vistoTodoElRato)
+        {
+            // Otra réplica llevó la cola mientras tanto, y pudo leerlo: esa hora no cuenta como espera.
+            reloj.Avanzar(TimeSpan.FromHours(1));
+            await servicio.SondearTodosLosTenantsAsync(CancellationToken.None);
+            emitidas.Should().BeEmpty();
+            return;
+        }
+
+        for (var minutos = 0; minutos < 40; minutos += 10)
+        {
+            reloj.Avanzar(TimeSpan.FromMinutes(10));
+            await servicio.SondearTodosLosTenantsAsync(CancellationToken.None);
+        }
+
+        emitidas.Should().ContainSingle("el aviso no se repite en cada vuelta").Which.Should().Contain(trabajo.Id.ToString());
+    }
+
+    private sealed class RelojMovil : TimeProvider
+    {
+        private DateTimeOffset _ahora = DateTimeOffset.UtcNow;
+
+        public void Avanzar(TimeSpan cuanto) => _ahora += cuanto;
+
+        public override DateTimeOffset GetUtcNow() => _ahora;
+    }
+
     /// <summary>Pedido hace tres horas: aplazado hasta hace un momento no lleva tres horas en la cola, tampoco tras un apagado.</summary>
     [Theory]
     [InlineData(false, 1)]
@@ -136,9 +231,10 @@ public class DesenlaceDelAnalisisIaTests
     private static async Task<(TrabajoAnalisisDocumento Trabajo, List<NotificacionUsuario> Campanas, long Contados, int Guardados)>
         ProcesarAsync(
             TipoAnalisisDocumento tipo, string? motivo, Exception? fallo = null, Documento? documento = null,
-            bool documentosIlegibles = false)
+            bool documentosIlegibles = false, int horasDesdeQueSePidio = 0)
     {
         var trabajo = new TrabajoAnalisisDocumento(documento?.Id ?? Guid.NewGuid(), Guid.NewGuid(), tipo);
+        typeof(TrabajoAnalisisDocumento).GetProperty(nameof(TrabajoAnalisisDocumento.CreadoEnUtc))!.SetValue(trabajo, DateTime.UtcNow.AddHours(-horasDesdeQueSePidio));
         trabajo.MarcarEnProceso();
         TrabajoAnalisisDocumento? porReclamar = trabajo;
         var campanas = new List<NotificacionUsuario>();
@@ -165,6 +261,7 @@ public class DesenlaceDelAnalisisIaTests
             }))
             .AddSingleton<IVerificacionIaDocumentoService>(new VerificacionFija(motivo))
             .AddSingleton<IDeteccionTrabajadoresService>(new DeteccionFija(motivo, fallo))
+            .AddSingleton(SondeoConRetrocesoTests.Doble<CaeManager.Application.Documentos.ValidacionOficial.IValidacionDocumentoOficialService>.Crear(_ => null))
             .AddSingleton(SondeoConRetrocesoTests.Doble<IDocumentosQueryContext>.Crear(m =>
                 documentosIlegibles ? throw new InvalidOperationException("Sin conexión.")
                 : m.Name == $"get_{nameof(IDocumentosQueryContext.Documentos)}"

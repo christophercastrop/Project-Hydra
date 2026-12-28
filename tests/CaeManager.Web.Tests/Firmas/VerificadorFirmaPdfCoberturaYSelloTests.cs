@@ -357,7 +357,7 @@ public sealed class VerificadorFirmaPdfCoberturaYSelloTests : IDisposable
     }
 
     private VerificadorFirmaPdfService CrearServicio() => new(
-        new AlmacenConfianzaFirmas(new X509Certificate2Collection(_raiz)), NullLogger<VerificadorFirmaPdfService>.Instance);
+        new AlmacenConfianzaFirmas(new X509Certificate2Collection(_raiz)), new LocalizadorFirmasPdfDePrueba(), NullLogger<VerificadorFirmaPdfService>.Instance);
 
     private async Task<(NivelConfianzaDocumental Nivel, FirmaPdfVerificada Firma)> VerificarAsync(byte[] pdf)
     {

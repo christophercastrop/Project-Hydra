@@ -199,6 +199,7 @@ public class FirmarDocumentoEnCampoCommandHandlerTests
     [InlineData(ErroresUnirPdf.DemasiadoGrande, "50 MB")]
     [InlineData(ErroresUnirPdf.DemasiadoComplejo, "demasiado complejo")]
     [InlineData(ErroresUnirPdf.TiempoAgotado, "Inténtalo de nuevo más tarde")]
+    [InlineData(ErroresUnirPdf.FaltanPaginas, "le faltan páginas")]
     [InlineData(ErroresUnirPdf.Ilegible, "No hemos podido leer")]
     public async Task Si_no_se_puede_comprobar_la_firma_digital_se_dice_por_que(string motivo, string texto)
     {
@@ -243,6 +244,39 @@ public class FirmarDocumentoEnCampoCommandHandlerTests
 
         await firmar.Should().ThrowAsync<PresupuestoMemoriaAgotadoException>();
         contexto.Presupuesto.Reservado.Should().Be(contexto.Inspector.ReservadoAlInspeccionar).And.BePositive();
+        await DebeQuedarIntactoAsync(contexto, documento, urlAnterior);
+    }
+
+    [Fact]
+    public async Task Si_no_se_puede_estampar_se_dice_y_el_Documento_queda_intacto()
+    {
+        var contexto = new Contexto();
+        var documento = await contexto.CrearDocumentoConArchivoAsync(CrearTipoDocumento());
+        var urlAnterior = documento.ArchivoUrl!;
+        contexto.Estampador.Responder = () => Result.Fallo<byte[]>(Error.Crear("X", "interno"));
+
+        var resultado = await contexto.CrearHandler().Handle(
+            new FirmarDocumentoEnCampoCommand(documento.Id, TrazoPngBase64, null), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be("Documento.FirmaEnCampoSinEstampar");
+        resultado.Error.Mensaje.Should().NotContain("interno");
+        contexto.Presupuesto.Reservado.Should().Be(0);
+        await DebeQuedarIntactoAsync(contexto, documento, urlAnterior);
+    }
+
+    [Fact]
+    public async Task Si_no_consta_que_terminara_el_estampado_no_se_firma_y_su_memoria_sigue_reservada()
+    {
+        var contexto = new Contexto();
+        var documento = await contexto.CrearDocumentoConArchivoAsync(CrearTipoDocumento());
+        var urlAnterior = documento.ArchivoUrl!;
+        contexto.Estampador.Responder = () => throw new EntradaPdfRetenidaException();
+
+        var firmar = () => contexto.CrearHandler().Handle(
+            new FirmarDocumentoEnCampoCommand(documento.Id, TrazoPngBase64, null), CancellationToken.None);
+
+        await firmar.Should().ThrowAsync<PresupuestoMemoriaAgotadoException>();
+        contexto.Presupuesto.Reservado.Should().BePositive();
         await DebeQuedarIntactoAsync(contexto, documento, urlAnterior);
     }
 

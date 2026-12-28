@@ -10,7 +10,6 @@ using CaeManager.Infrastructure.HerramientasPdf;
 using Microsoft.Extensions.Logging;
 using PdfSharp.Pdf;
 using PdfSharp.Pdf.Advanced;
-using PdfSharp.Pdf.IO;
 
 namespace CaeManager.Infrastructure.Firmas;
 
@@ -20,7 +19,7 @@ namespace CaeManager.Infrastructure.Firmas;
 /// X509Chain con almacén propio (<see cref="AlmacenConfianzaFirmas"/>) para
 /// la confianza. Cero librerías de terceros (Project-Hydra-Negocio/tecnico/PLAN-FIRMA-DIGITAL-PDF.md § 3).
 ///
-/// PDFsharp se usa solo para localizar el diccionario de firma y leer el
+/// PDFsharp se usa solo, y en el proceso aparte (<see cref="ILocalizadorFirmasPdf"/>), para localizar el diccionario de firma y leer el
 /// /ByteRange (enteros, sin ambigüedad — spike de LecturaFirmaPdfSpikeTests);
 /// el CMS se extrae de los bytes crudos del /Contents de ese diccionario
 /// (<see cref="LocalizadorContentsFirmaPdf"/>), para no depender de cómo
@@ -36,6 +35,7 @@ namespace CaeManager.Infrastructure.Firmas;
 /// </summary>
 public class VerificadorFirmaPdfService(
     AlmacenConfianzaFirmas almacenConfianza,
+    ILocalizadorFirmasPdf localizador,
     ILogger<VerificadorFirmaPdfService> logger) : IVerificadorFirmaPdfService
 {
     private static readonly TimeSpan TimeoutRevocacion = TimeSpan.FromSeconds(5);
@@ -64,56 +64,19 @@ public class VerificadorFirmaPdfService(
     private static readonly Regex PatronCifEntidad = new(
         @"^(VATES-)?([A-HJNP-SUVW]\d{7}[0-9A-J])$", RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
-    /// <summary>
-    /// REC-186: contenidoPdf viene de ValidacionDocumentoOficialService
-    /// sobre Documento.ArchivoUrl — un PDF que un tenant subió o renovó
-    /// (CrearDocumentoCommand, RenovarDocumentoCommand), nunca contenido
-    /// generado internamente por TALVEG. LocalizarFirmas abre con
-    /// PdfReader.Open en modo Import antes de que este método pueda
-    /// rechazar nada por otra vía. Mismo umbral reutilizado que los demás
-    /// sitios de este incremento (ver PdfSharpClasificadorDocumentoService).
-    /// </summary>
-    private const int MaximoPaginasDocumento = 2000;
-
-    public Task<Result<ResultadoVerificacionFirmasPdf>> VerificarAsync(
+    public async Task<Result<ResultadoVerificacionFirmasPdf>> VerificarAsync(
         byte[] contenidoPdf, CancellationToken cancellationToken = default)
     {
-        // ANTES de LocalizarFirmas (que abre con PdfReader.Open) — ver el
-        // doc-comment de MaximoPaginasDocumento. Se comprueba fuera del
-        // try/catch de más abajo a propósito: así el Result.Fallo que
-        // produce lleva un código distinto ("DemasiadasPaginas") del que
-        // produce ese catch genérico ("ArchivoInvalido"), y esa diferencia
-        // de código es la prueba de que el rechazo ocurrió aquí y no tras
-        // un PdfReaderException capturado.
-        if (LectorRecuentoPaginasPdfSinAbrir.IntentarLeerRecuentoDePaginasSinAbrir(contenidoPdf) is { } paginasDeclaradas &&
-            paginasDeclaradas > MaximoPaginasDocumento)
-        {
-            logger.LogWarning(
-                "PDF rechazado antes de abrir para verificar firmas: declara {PaginasDeclaradas} páginas, por encima del máximo de {MaximoPaginas} ({Bytes} bytes).",
-                paginasDeclaradas, MaximoPaginasDocumento, contenidoPdf.Length);
+        // Abrir el PDF, que viene de un Tenant, es lo único que se hace en el proceso aparte; lo demás trabaja sobre sus bytes.
+        var situadas = await localizador.LocalizarAsync(contenidoPdf, cancellationToken);
+        if (situadas.EsFallido)
+            return Result.Fallo<ResultadoVerificacionFirmasPdf>(situadas.Error);
 
-            return Task.FromResult(Result.Fallo<ResultadoVerificacionFirmasPdf>(Error.Crear(
-                "VerificadorFirmaPdf.DemasiadasPaginas",
-                $"Este archivo declara más de {MaximoPaginasDocumento} páginas y no se puede procesar.")));
-        }
-
-        List<FirmaLocalizada> localizadas;
-        try
-        {
-            localizadas = LocalizarFirmas(contenidoPdf);
-        }
-        catch (Exception ex)
-        {
-            logger.LogError("No se pudo leer el PDF para verificar firmas ({Bytes} bytes). {Diagnostico}", contenidoPdf.Length, DiagnosticoExcepcion.Describir(ex));
-            return Task.FromResult(Result.Fallo<ResultadoVerificacionFirmasPdf>(Error.Crear(
-                "VerificadorFirmaPdf.ArchivoInvalido", "No pudimos leer este archivo como PDF.")));
-        }
-
+        var localizadas = situadas.Valor;
         if (localizadas.Count == 0)
         {
-            return Task.FromResult(Result.Exito(
-                new ResultadoVerificacionFirmasPdf(
-                    NivelConfianzaDocumental.SoloLectura, [], AparentaReimpresion(contenidoPdf))));
+            return Result.Exito(new ResultadoVerificacionFirmasPdf(
+                NivelConfianzaDocumental.SoloLectura, [], AparentaReimpresion(contenidoPdf)));
         }
 
         var verificadas = localizadas
@@ -126,8 +89,7 @@ public class VerificadorFirmaPdfService(
                 firma, localizadas[indice].Alcance, hayFirmaConfiableDelDocumentoCompleto))
             .ToList();
 
-        return Task.FromResult(Result.Exito(
-            new ResultadoVerificacionFirmasPdf(CalcularNivel(contenidoPdf, localizadas, firmas), firmas)));
+        return Result.Exito(new ResultadoVerificacionFirmasPdf(CalcularNivel(localizadas, firmas), firmas));
     }
 
     /// <summary>
@@ -157,7 +119,7 @@ public class VerificadorFirmaPdfService(
     /// "íntegra pero no confiable".
     /// </summary>
     private static NivelConfianzaDocumental CalcularNivel(
-        byte[] pdf, List<FirmaLocalizada> localizadas, List<FirmaPdfVerificada> firmas)
+        IReadOnlyList<FirmaSituadaPdf> localizadas, List<FirmaPdfVerificada> firmas)
     {
         if (firmas.Any(f => f.Estado == EstadoFirmaPdf.Invalida))
             return NivelConfianzaDocumental.Manipulado;
@@ -180,7 +142,7 @@ public class VerificadorFirmaPdfService(
     }
 
     private FirmaPdfVerificada VerificarFirma(
-        byte[] pdf, FirmaLocalizada firma, int indice, CancellationToken cancellationToken)
+        byte[] pdf, FirmaSituadaPdf firma, int indice, CancellationToken cancellationToken)
     {
         if (!SubFiltersSoportados.Contains(firma.SubFilter))
         {
@@ -455,6 +417,9 @@ public class VerificadorFirmaPdfService(
         return false;
     }
 
+    /// <summary>El formulario pasa de los topes del recorrido y no consta que se hayan visto todas sus firmas.</summary>
+    internal sealed class CamposDeFirmaSinRecorrerException() : Exception("El formulario del PDF pasa de los topes del recorrido de campos.");
+
     /// <param name="Valor">El diccionario de la firma; varios campos pueden compartirlo.</param>
     /// <param name="ContenidoCms"><c>null</c> si el rango o el /Contents no permiten comprobar la firma.</param>
     internal sealed record FirmaLocalizada(
@@ -485,13 +450,9 @@ public class VerificadorFirmaPdfService(
     /// el documento completo. Un campo de firma sin firmar (sin /V) no es una
     /// firma.
     /// </summary>
-    private static List<FirmaLocalizada> LocalizarFirmas(byte[] pdf)
-    {
-        using var flujo = new MemoryStream(pdf);
-        using var documento = PdfReader.Open(flujo, PdfDocumentOpenMode.Import);
-        return LocalizarFirmas(pdf, documento);
-    }
-
+    /// <exception cref="CamposDeFirmaSinRecorrerException">
+    /// Hay más campos o más niveles de los que se recorren: puede quedar una firma sin ver, y las vistas no valen por todas.
+    /// </exception>
     /// <param name="pdf">Los bytes de los que se abrió <paramref name="documento"/>.</param>
     /// <param name="presupuesto">Si hay un trabajo máximo, de dónde se gasta: un paso por elemento y el archivo entero por firma.</param>
     internal static List<FirmaLocalizada> LocalizarFirmas(byte[] pdf, PdfDocument documento, PresupuestoLecturaPdf? presupuesto = null)
@@ -510,12 +471,13 @@ public class VerificadorFirmaPdfService(
         while (pendientes.Count > 0)
         {
             var (campos, profundidad) = pendientes.Pop();
-            if (profundidad > ProfundidadMaximaCamposAcroForm || !listasVistas.Add(campos)) continue;
+            if (!listasVistas.Add(campos)) continue;
+            if (profundidad > ProfundidadMaximaCamposAcroForm) throw new CamposDeFirmaSinRecorrerException();
 
             foreach (var elemento in campos)
             {
                 presupuesto?.Gastar(1);
-                if (visitados.Count > MaximoCamposAcroFormVisitados) return firmas;
+                if (visitados.Count > MaximoCamposAcroFormVisitados) throw new CamposDeFirmaSinRecorrerException();
 
                 var campo = elemento is PdfReference referencia ? referencia.Value as PdfDictionary : elemento as PdfDictionary;
                 if (campo is null || !visitados.Add(campo)) continue; // null o ya visitado (ciclo /Kids)
@@ -582,7 +544,7 @@ public class VerificadorFirmaPdfService(
     /// archivo. Solo dice si se puede calcular la firma sobre ese rango; si
     /// además cubre el documento lo decide <see cref="CoberturaFirmaPdf"/>.
     /// </summary>
-    private static bool ByteRangeEsValido(int[] byteRange, int longitudPdf)
+    internal static bool ByteRangeEsValido(int[] byteRange, int longitudPdf)
     {
         if (byteRange.Length != 4) return false;
         if (byteRange.Any(v => v < 0)) return false;

@@ -491,8 +491,9 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddScoped<IDocumentoGeneradoRepository, DocumentoGeneradoRepository>();
         services.AddScoped<ILoteGeneracionDocumentoRepository, LoteGeneracionDocumentoRepository>();
         services.AddScoped<IItemGeneracionDocumentoRepository, ItemGeneracionDocumentoRepository>();
-        services.AddSingleton<IRellenadorPlantillaPdfService, RellenadorPlantillaPdfService>();
-        services.AddSingleton<IExtractorCamposAcroFormService, ExtractorCamposAcroFormService>();
+        services.AddSingleton<IRellenadorPlantillaPdfService, RellenadorPlantillaPdfEnProcesoAparte>();
+        services.AddSingleton<IExtractorCamposAcroFormService, ExtractorCamposAcroFormEnProcesoAparte>();
+        services.AddSingleton<IMedidorPaginasPdf, MedidorPaginasPdfEnProcesoAparte>();
         services.AddScoped<IVerificacionDocumentoOficialRepository, VerificacionDocumentoOficialRepository>();
         services.AddScoped<IExtraccionIaCacheRepository, ExtraccionIaCacheRepository>();
         services.AddScoped<IAuditoriaExtraccionIaRepository, AuditoriaExtraccionIaRepository>();
@@ -502,9 +503,11 @@ public static class InfrastructureServiceCollectionExtensions
             .ValidateOnStart();
         services.AddSingleton<CaeManager.Infrastructure.DocumentosIa.AvisosTopeLecturasIa>();
         services.AddScoped<CaeManager.Application.DocumentosIa.IReservaLecturasIa, CaeManager.Infrastructure.DocumentosIa.ReservaLecturasIa>();
-        services.AddSingleton<IClasificadorDocumentoService, PdfSharpClasificadorDocumentoService>();
-        services.AddSingleton<IExtractorTextoDigitalService, PdfSharpExtractorTextoDigitalService>();
-        services.AddSingleton<CaeManager.Application.Trabajadores.Extraccion.IExtractorPalabrasPdf, PdfPigExtractorPalabrasPdf>();
+        services.AddSingleton<CaeManager.Infrastructure.HerramientasPdf.LectorPdfEnProcesoAparte>();
+        services.AddSingleton<IClasificadorDocumentoService, ClasificadorDocumentoEnProcesoAparte>();
+        services.AddSingleton<IExtractorTextoDigitalService, ExtractorTextoDigitalEnProcesoAparte>();
+        services.AddSingleton<ILocalizadorFirmasPdf, LocalizadorFirmasPdfEnProcesoAparte>();
+        services.AddSingleton<CaeManager.Application.Trabajadores.Extraccion.IExtractorPalabrasPdf, ExtractorPalabrasPdfEnProcesoAparte>();
         // Unir y Dividir ocupan el turno entero. Las subidas se reparten ese mismo turno y su límite de montón.
         services.AddSingleton(new CaeManager.Infrastructure.HerramientasPdf.OpcionesProcesoHerramientasPdf
         {
@@ -516,10 +519,10 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddSingleton<CaeManager.Application.HerramientasPdf.IUnidorPdf, CaeManager.Infrastructure.HerramientasPdf.UnidorPdfEnProcesoAparte>();
         services.AddSingleton<CaeManager.Application.HerramientasPdf.IDivisorPdf, CaeManager.Infrastructure.HerramientasPdf.DivisorPdfEnProcesoAparte>();
         services.AddSingleton<CaeManager.Application.HerramientasPdf.IProcesadorFotosPdf, CaeManager.Infrastructure.HerramientasPdf.SkiaPdfSharpProcesadorFotosPdf>();
-        services.AddSingleton<IRasterizadorPaginasPdfService, PdfToPngRasterizadorPaginasPdfService>();
+        services.AddSingleton<IRasterizadorPaginasPdfService, RasterizadorPaginasPdfEnProcesoAparte>();
         services.AddSingleton(AlmacenConfianzaFirmas.AdministracionEspanola());
         services.AddSingleton<IVerificadorFirmaPdfService, VerificadorFirmaPdfService>();
-        services.AddSingleton<IEstampadoFirmaEnCampoPdfService, EstampadoFirmaEnCampoPdfService>();
+        services.AddSingleton<IEstampadoFirmaEnCampoPdfService, EstampadoFirmaEnCampoEnProcesoAparte>();
         services.AddSingleton<IConversorImagenSelloService, SkiaConversorImagenSelloService>();
         services.AddSingleton<IConversorLogoTenantService, CaeManager.Infrastructure.Tenants.SkiaConversorLogoTenantService>();
         services.AddScoped<INotificacionUsuarioRepository, NotificacionUsuarioRepository>();
@@ -896,7 +899,7 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddScoped<CaeManager.Infrastructure.Inbound.FileStorage.AdaptadorAlmacenOriginalesInbound>();
         services.AddScoped<CaeManager.Application.Inbound.FormulariosCentro.ILectorArchivoFormularioCentroTec, LectorArchivoFormularioCentroTecEnBase>();
         services.AddScoped<CaeManager.Application.Inbound.FormulariosCentro.ICompositorFormularioCentroPdf,
-            CaeManager.Infrastructure.Inbound.FormulariosCentro.CompositorFormularioCentroPdf>();
+            CaeManager.Infrastructure.Inbound.FormulariosCentro.CompositorFormularioCentroEnProcesoAparte>();
         services.AddScoped<CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRequerimientosTec.ILectorFormulariosCentroTec, LectorFormulariosCentroTecEnBase>();
         services.AddScoped<CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRequerimientosTec.ReferenciasCorreccionTec>();
         services.AddScoped<CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRequerimientosTec.ILectorRequerimientosTec, LectorRequerimientosTecEnBase>();
@@ -944,8 +947,6 @@ public static class InfrastructureServiceCollectionExtensions
         // descarga y la acusa por las funciones definer app_inbound_tec_*informacion_centro.
         services.AddScoped<CaeManager.Application.Inbound.InformacionCentro.ICuestionariosInduccionCentro, CuestionariosInduccionCentro>();
         services.AddScoped<CaeManager.Domain.Inbound.InformacionCentro.IDocumentoInformacionCentroRepository, DocumentoInformacionCentroRepository>();
-        services.AddScoped<CaeManager.Application.Inbound.FormulariosCentro.IInspectorDevolucionCentro,
-            CaeManager.Infrastructure.Inbound.FormulariosCentro.InspectorDevolucionCentro>();
         services.AddScoped<CaeManager.Application.Inbound.FormulariosCentro.IDevolucionesFormularioCentroTec, DevolucionesFormularioCentroTec>();
         services.AddScoped<CaeManager.Application.Inbound.FormulariosCentro.IGeneracionesFormularioCentroTec, GeneracionesFormularioCentroTec>();
         services.AddScoped<CaeManager.Application.Inbound.AccesoFisico.Presentes.ILectorPlanificacionCentro, PlanificacionCentro>();

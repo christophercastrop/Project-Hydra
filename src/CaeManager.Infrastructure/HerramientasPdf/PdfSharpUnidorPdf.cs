@@ -47,12 +47,12 @@ public sealed class PdfSharpUnidorPdf(ILogger<PdfSharpUnidorPdf> logger)
         if (exigirPaginas && origen.PageCount == 0)
             return ProtocoloProcesoHerramientasPdf.SinPaginas;
 
+        // Antes de recorrerlas: PDFsharp rehace entonces el recuento con las que encuentra.
+        var declaradasAlAbrir = PaginasDeclaradasPdf.Leer(origen);
+
         var firma = EstadoSegunFirma(origen);
         if (!esLaUnica || firma != ProtocoloProcesoHerramientasPdf.IncorporadoConFirma)
-        {
-            Incorporar(destino, origen);
-            return firma;
-        }
+            return Incorporar(destino, origen) < declaradasAlAbrir ? ProtocoloProcesoHerramientasPdf.FaltanPaginas : firma;
 
         // Antes de quitar los valores de firma, que se vacían en este mismo documento.
         enPlazo ??= comprobar => ConservacionPdfFirmado.EnPlazo(comprobar, ConservacionPdfFirmado.Plazo);
@@ -60,22 +60,31 @@ public sealed class PdfSharpUnidorPdf(ILogger<PdfSharpUnidorPdf> logger)
             pdf, origen, () => [.. Diccionarios(origen)], EsDiccionarioDeFirma, presupuesto ?? new PresupuestoLecturaPdf()));
         if (seConserva is not null)
         {
-            Incorporar(destino, origen);
-            return seConserva.Value ? ProtocoloProcesoHerramientasPdf.IncorporadoConFirmaQueSeConserva : firma;
+            var incorporadas = Incorporar(destino, origen);
+            // El archivo que se conserva se guarda tal como llegó: quien lo lea verá que le faltan.
+            return seConserva.Value ? ProtocoloProcesoHerramientasPdf.IncorporadoConFirmaQueSeConserva
+                : incorporadas < declaradasAlAbrir ? ProtocoloProcesoHerramientasPdf.FaltanPaginas
+                : firma;
         }
 
         // La comprobación puede seguir leyendo ese documento: se incorpora otro abierto de los mismos bytes.
         using var otroFlujo = new MemoryStream(pdf);
         using var otro = PdfReader.Open(otroFlujo, PdfDocumentOpenMode.Import);
-        Incorporar(destino, otro);
-        return firma;
+        return Incorporar(destino, otro) < declaradasAlAbrir ? ProtocoloProcesoHerramientasPdf.FaltanPaginas : firma;
     }
 
-    private static void Incorporar(PdfDocument destino, PdfDocument origen)
+    /// <summary>Copia las páginas que encuentra y dice cuántas son.</summary>
+    private static int Incorporar(PdfDocument destino, PdfDocument origen)
     {
         QuitarValoresDeFirma(origen);
+        var paginas = 0;
         foreach (var pagina in origen.Pages)
+        {
             destino.AddPage(pagina);
+            paginas++;
+        }
+
+        return paginas;
     }
 
     /// <summary>
@@ -149,9 +158,7 @@ public sealed class PdfSharpUnidorPdf(ILogger<PdfSharpUnidorPdf> logger)
                 if (paginas > LimitesUnionPdf.MaximoPaginasTotales)
                     return Fallo<PdfUnido>(ErroresUnirPdf.DemasiadasPaginas, "El PDF unido tiene demasiadas páginas.");
 
-                QuitarValoresDeFirma(origen);
-                foreach (var pagina in origen.Pages)
-                    unido.AddPage(pagina);
+                Incorporar(unido, origen);
             }
 
             using var salida = new MemoryStream();
@@ -222,6 +229,21 @@ public sealed class PdfSharpUnidorPdf(ILogger<PdfSharpUnidorPdf> logger)
         {
             documento.Dispose();
             return Fallo<(PdfDocument, long)>(ErroresUnirPdf.DemasiadasPaginas, "El PDF tiene demasiadas páginas.");
+        }
+
+        try
+        {
+            if (PaginasDeclaradasPdf.Faltan(documento))
+            {
+                documento.Dispose();
+                return Fallo<(PdfDocument, long)>(ErroresUnirPdf.FaltanPaginas, "Al PDF le faltan páginas.");
+            }
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            documento.Dispose();
+            logger.LogInformation("PDF sin páginas legibles para unir ({Tipo}).", ex.GetType().Name);
+            return Fallo<(PdfDocument, long)>(ErroresUnirPdf.Ilegible, "No hemos podido leer este PDF.");
         }
 
         return Result.Exito((documento, bytesEstructura));

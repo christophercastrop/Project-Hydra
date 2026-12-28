@@ -266,6 +266,10 @@ public sealed class SubidaDocumentoTenantTecConBackend(
                     ? textos["SbWordTiempoAgotado"] : textos["SbNoConvertido"];
                 return (null, Fallo(indice, motivo), null);
             }
+            catch (PdfConPaginasPerdidasException ex)
+            {
+                return (null, Fallo(ex.Entrada, textos["SbFaltanPaginas"]), null);
+            }
             catch (Exception ex) when (origen is int indice
                 && (ex is InvalidDataException || !ConversorArchivosPdf.EsWord(archivos[indice].NombreArchivo))
                 && ex is not (OperationCanceledException or OutOfMemoryException or PresupuestoMemoriaAgotadoException))

@@ -13,5 +13,6 @@ namespace CaeManager.Application.Common;
 public interface IExtractorTextoDigitalService
 {
     /// <summary>Una entrada por página, en orden — necesario (no un único string concatenado) para que <see cref="ILocalizadorPaginasRelevantesService"/> pueda seleccionar solo las páginas relevantes de un documento grande antes de mandar nada a IA.</summary>
-    Result<IReadOnlyList<string>> ExtraerTextoPorPagina(byte[] contenidoPdf);
+    /// <exception cref="PresupuestoMemoriaAgotadoException">Sin turno ahora para leerlo: transitorio, no se leyó nada.</exception>
+    Task<Result<IReadOnlyList<string>>> ExtraerTextoPorPaginaAsync(byte[] contenidoPdf, CancellationToken cancellationToken = default);
 }

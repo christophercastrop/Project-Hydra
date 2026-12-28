@@ -116,6 +116,17 @@ public class RasterizadorPaginasPdfTopeTests
         resultado.Error.Codigo.Should().Be(CodigoDemasiadoGrande);
     }
 
+    [Fact]
+    public void Una_pagina_de_mas_de_cinco_veces_su_ancho_no_tiene_miniatura_pero_se_puede_leer_entera()
+    {
+        // Un tique: 80 mm de ancho. A 168 px de ancho cabría de sobra en el tope del bitmap.
+        var pdf = CrearPdf((227, 1200), (227, 1130));
+
+        _servicio.RasterizarMiniatura(pdf, 0, 168).Error.Codigo.Should().Be(CodigoDemasiadoGrande);
+        _servicio.RasterizarMiniatura(pdf, 1, 168).EsExitoso.Should().BeTrue();
+        _servicio.RasterizarPagina(pdf, 0).EsExitoso.Should().BeTrue();
+    }
+
     private static bool EsPng(byte[] bytes) =>
         bytes.Length > 8 && bytes[0] == 0x89 && bytes[1] == 0x50 && bytes[2] == 0x4E && bytes[3] == 0x47;
 

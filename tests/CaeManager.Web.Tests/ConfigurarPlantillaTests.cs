@@ -1,19 +1,11 @@
-using CaeManager.Web.Features.Plantillas.Pages;
+using CaeManager.Infrastructure.Plantillas;
 using FluentAssertions;
 using PdfSharp.Pdf;
 using Xunit;
 
 namespace CaeManager.Web.Tests;
 
-/// <summary>
-/// ConfigurarPlantilla.ComprobarRecuentoDePaginas (REC-186) — el único de
-/// los ocho sitios del inventario que vive en Web en vez de Infrastructure.
-/// Pública solo para poder testearla directamente sin bUnit ni JS interop
-/// (mismo patrón que <c>WebhookWhatsAppEndpoints.FirmaValida</c>, ver su
-/// propio doc-comment). Mismo patrón "bombaIlegible" que REC-176
-/// (ConversorArchivosPdfTests) para probar el MOMENTO del rechazo, no solo
-/// que ocurra.
-/// </summary>
+/// <summary>El tope de páginas de una plantilla (REC-186): se mide en el proceso aparte y, si el PDF ya dice pasarse, sin abrirlo.</summary>
 public class ConfigurarPlantillaTests
 {
     [Fact]
@@ -24,9 +16,9 @@ public class ConfigurarPlantillaTests
         using var salida = new MemoryStream();
         documento.Save(salida);
 
-        var comprobar = () => ConfigurarPlantilla.ComprobarRecuentoDePaginas(salida.ToArray());
+        var comprobar = () => PdfSharpMedidorPaginas.Medir(salida.ToArray());
 
-        comprobar.Should().NotThrow();
+        comprobar.Should().NotThrow().Which.Should().ContainSingle();
     }
 
     [Fact]
@@ -38,22 +30,14 @@ public class ConfigurarPlantillaTests
         using var salida = new MemoryStream();
         documento.Save(salida);
 
-        var comprobar = () => ConfigurarPlantilla.ComprobarRecuentoDePaginas(salida.ToArray());
+        var comprobar = () => PdfSharpMedidorPaginas.Medir(salida.ToArray());
 
         comprobar.Should().Throw<InvalidDataException>();
     }
 
     /// <summary>
-    /// El PDF declara trailer→Root→Pages→Count en texto plano (999 999
-    /// páginas), pero el resto del fichero es basura deliberada: no hay
-    /// tabla xref válida. Medido en REC-176 contra PdfSharp 6.2.4:
-    /// <c>PdfReader.Open</c> sobre estos bytes exactos lanza
-    /// <c>PdfReaderException</c> en los cuatro <c>PdfDocumentOpenMode</c>
-    /// públicos. Que <c>ComprobarRecuentoDePaginas</c> rechace con
-    /// <see cref="InvalidDataException"/> SIN que <c>RasterizarPaginasAsync</c>
-    /// llegue nunca a invocar PdfReader.Open es la prueba del momento — esta
-    /// función ni siquiera importa PdfReader, así que si esto lanza,
-    /// PdfSharp no ha llegado a intervenir.
+    /// Declara 999.999 páginas en texto plano y lo demás no es un PDF legible: abrirlo daría <c>PdfReaderException</c>, así que
+    /// el <see cref="InvalidDataException"/> demuestra que se rechaza sin abrirlo.
     /// </summary>
     [Fact]
     public void Rechaza_antes_de_abrir_un_pdf_que_declara_demasiadas_paginas()
@@ -66,8 +50,8 @@ public class ConfigurarPlantillaTests
             "trailer\n<</Root 1 0 R/Size 3>>\n" +
             "startxref\n0\n%%EOF");
 
-        var comprobar = () => ConfigurarPlantilla.ComprobarRecuentoDePaginas(bombaIlegible);
+        var comprobar = () => PdfSharpMedidorPaginas.Medir(bombaIlegible);
 
-        comprobar.Should().Throw<InvalidDataException>().WithMessage("*2000*");
+        comprobar.Should().Throw<InvalidDataException>().WithMessage("*declara demasiadas páginas*");
     }
 }

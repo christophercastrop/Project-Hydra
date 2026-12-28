@@ -22,6 +22,7 @@ public class LecturasDePagoDelRouterTests
     private readonly AuditoriaExtraccionIaRepositorioFalso _auditoria = new();
     private readonly ReservaLecturasIaFalsa _reservas;
     private readonly Guid _documentoId = Guid.NewGuid();
+    private ClasificadorDocumentoServiceFalso? _clasificador;
 
     public LecturasDePagoDelRouterTests() => _reservas = new ReservaLecturasIaFalsa(_auditoria);
 
@@ -122,6 +123,55 @@ public class LecturasDePagoDelRouterTests
         Cuenta(lectura).Should().BeTrue();
     }
 
+    /// <summary>Leer el texto digital va antes de reservar: lo que falla ahí queda auditado, pero no gasta una lectura del cupo.</summary>
+    [Theory]
+    [InlineData(TipoContenidoDocumento.Digital)]
+    [InlineData(TipoContenidoDocumento.Mixto)]
+    public async Task Un_PDF_cuyo_texto_no_se_puede_leer_no_gasta_una_lectura(TipoContenidoDocumento tipo)
+    {
+        var proveedor = Proveedor();
+        var router = Router(tipo, proveedor, texto: Result.Fallo<IReadOnlyList<string>>(ErroresLecturaPdf.DelLimite()));
+
+        (await LeerAsync(router)).Error.Codigo.Should().Be(ErroresLecturaPdf.LimiteSuperado);
+
+        _reservas.Reservas.Should().Be(0);
+        Cuenta(_auditoria.Auditorias.Should().ContainSingle().Subject).Should().BeFalse();
+        proveedor.VecesLlamadoParaTexto.Should().Be(0);
+        proveedor.VecesLlamadoParaEstructurado.Should().Be(0);
+    }
+
+    /// <summary>Con una página menos podría faltar justo la que dice «No apto»: no se paga por esa lectura ni se devuelve nada.</summary>
+    [Theory]
+    [InlineData(TipoContenidoDocumento.Digital)]
+    [InlineData(TipoContenidoDocumento.Mixto)]
+    public async Task Un_texto_con_menos_paginas_que_el_documento_no_se_da_por_leido(TipoContenidoDocumento tipo)
+    {
+        var proveedor = Proveedor();
+        var router = Router(tipo, proveedor, paginas: 3, texto: Result.Exito<IReadOnlyList<string>>(["texto digital", "texto digital"]));
+
+        (await LeerAsync(router)).Error.Codigo.Should().Be(ErroresLecturaPdf.PaginasIncompletas);
+
+        _reservas.Reservas.Should().Be(0);
+        proveedor.VecesLlamadoParaTexto.Should().Be(0);
+        proveedor.VecesLlamadoParaEstructurado.Should().Be(0);
+    }
+
+    /// <summary>El análisis se aplaza y vuelve: abrir el PDF en cada vuelta ocuparía el turno para no usarlo.</summary>
+    [Theory]
+    [InlineData(TipoContenidoDocumento.Digital)]
+    [InlineData(TipoContenidoDocumento.Mixto)]
+    [InlineData(TipoContenidoDocumento.Escaneado)]
+    public async Task Sin_lecturas_disponibles_no_se_abre_el_PDF(TipoContenidoDocumento tipo)
+    {
+        _reservas.Limite = LimitesLecturasIa.DelTenant();
+        var extractor = new ExtractorTextoDigitalServiceFalso(Result.Exito<IReadOnlyList<string>>(["texto digital", "texto digital"]));
+
+        (await LeerAsync(Router(tipo, Proveedor(), extractor: extractor))).Error.Codigo.Should().Be(LimitesLecturasIa.CodigoTenant);
+
+        _clasificador!.Clasificaciones.Should().Be(0);
+        extractor.Lecturas.Should().Be(0);
+    }
+
     private const CapacidadesProveedorIa Capacidades =
         CapacidadesProveedorIa.OcrImagenAEscaneado | CapacidadesProveedorIa.ExtraccionEstructurada;
 
@@ -134,13 +184,14 @@ public class LecturasDePagoDelRouterTests
     private Task<Result<ExtraccionEstructuradaDto>> LeerAsync(DocumentAIRouterService router) =>
         router.ProcesarAsync(Archivo, "documento.pdf", "Formación", _documentoId);
 
-    private DocumentAIRouterService Router(TipoContenidoDocumento tipo, IDocumentAIProvider proveedor, int paginas = 2)
+    private DocumentAIRouterService Router(TipoContenidoDocumento tipo, IDocumentAIProvider proveedor, int paginas = 2, Result<IReadOnlyList<string>>? texto = null,
+        ExtractorTextoDigitalServiceFalso? extractor = null)
     {
         bool[] conTexto = [.. Enumerable.Range(0, paginas).Select(i =>
             tipo == TipoContenidoDocumento.Digital || (tipo == TipoContenidoDocumento.Mixto && i == 0))];
         return new DocumentAIRouterService(
-            new ClasificadorDocumentoServiceFalso(Result.Exito(new ClasificacionDocumentoDto(tipo, paginas, conTexto))),
-            new ExtractorTextoDigitalServiceFalso(Result.Exito<IReadOnlyList<string>>([.. conTexto.Select(c => c ? "texto digital" : "")])),
+            _clasificador = new ClasificadorDocumentoServiceFalso(Result.Exito(new ClasificacionDocumentoDto(tipo, paginas, conTexto))),
+            extractor ?? new ExtractorTextoDigitalServiceFalso(texto ?? Result.Exito<IReadOnlyList<string>>([.. conTexto.Select(c => c ? "texto digital" : "")])),
             new LocalizadorPaginasRelevantesService(), new RasterizadorPaginasFalso(), new DocumentAIProviderFactory([proveedor]),
             new ExtraccionIaCacheRepositorioFalso(), _auditoria, _reservas, new UnitOfWorkFalso(),
             NullLogger<DocumentAIRouterService>.Instance);

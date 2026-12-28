@@ -647,7 +647,7 @@ public class RellenadorPlantillaPdfServiceTests
 
         var accion = () => servicio.Rellenar(original, FormatoOrigenPlantilla.PdfConCampos, elementos);
 
-        accion.Should().Throw<InvalidOperationException>();
+        accion.Should().Throw<CamposAcroFormFaltantesException>();
     }
 
     [Fact]

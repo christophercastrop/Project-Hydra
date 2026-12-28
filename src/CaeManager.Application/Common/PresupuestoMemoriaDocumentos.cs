@@ -197,11 +197,30 @@ public sealed class ReservaMemoriaDocumentos : IDisposable
 /// transitorio: una petición HTTP la recibe como 503 con <c>Retry-After</c> y una pantalla
 /// Blazor como aviso con <see cref="MensajeUsuario"/>, nunca como fallo sin controlar.
 /// </summary>
-public sealed class PresupuestoMemoriaAgotadoException() : Exception(MensajeUsuario)
+public class PresupuestoMemoriaAgotadoException() : Exception(MensajeUsuario)
 {
     /// <summary>Lo que ve el usuario: no lleva datos del documento ni del Tenant.</summary>
     public const string MensajeUsuario =
         "El servidor tiene demasiados documentos en memoria ahora mismo; vuelve a intentarlo en unos segundos.";
+}
+
+/// <summary>
+/// El documento no cabe ni con el presupuesto entero libre: esperar no lo arregla. Quien solo sabe decir «ahora no» la trata
+/// como a la saturación; quien aplaza y reintenta tiene que darlo por terminado, para que lo revise una persona.
+/// </summary>
+public sealed class DocumentoMayorQueElPresupuestoException : PresupuestoMemoriaAgotadoException;
+
+/// <summary>
+/// El proceso que abría un PDF no llegó a trabajar o lo mató el sistema (le faltaba memoria al servidor). Para una pantalla es
+/// el mismo «inténtalo de nuevo». No dice que el PDF sea demasiado complejo, pero tampoco lo descarta: quien repite solo lo
+/// cuenta como un intento, para no repetir sin fin un PDF que siempre acaba así.
+/// </summary>
+/// <param name="conLecturaPagada">
+/// La lectura se quedó sin turno para el resto con páginas ya enviadas al proveedor: repetirla las vuelve a pagar.
+/// </param>
+public sealed class ProcesoPdfInterrumpidoException(bool conLecturaPagada = false) : PresupuestoMemoriaAgotadoException
+{
+    public bool ConLecturaPagada { get; } = conLecturaPagada;
 }
 
 /// <inheritdoc cref="IPresupuestoMemoriaDocumentos"/>

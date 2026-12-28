@@ -13,6 +13,12 @@ public interface IReservaLecturasIa
     /// <summary>El identificador de la auditoría reservada, o el error de <see cref="LimitesLecturasIa"/> si no cabe otra lectura.</summary>
     Task<Result<Guid>> ReservarAsync(string hashSha256, string tipoEsperado, Guid? documentoId, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Si ahora mismo cabría esta lectura, sin reservarla: evita preparar un archivo que no se va a poder enviar. Informa;
+    /// quien decide es la reserva.
+    /// </summary>
+    Task<Result> ComprobarCupoAsync(string hashSha256, Guid? documentoId, CancellationToken cancellationToken = default);
+
     /// <summary>Cierra la reserva con lo que pasó, en una transacción propia: quien llama puede deshacer lo suyo después.</summary>
     Task CompletarAsync(Guid auditoriaId, DesenlaceLecturaIa desenlace, CancellationToken cancellationToken = default);
 

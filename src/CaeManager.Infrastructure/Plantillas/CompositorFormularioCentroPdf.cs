@@ -1,15 +1,13 @@
 using CaeManager.Application.Common;
-using CaeManager.Application.Inbound.FormulariosCentro;
 using CaeManager.Domain.Plantillas;
-using CaeManager.Infrastructure.Plantillas;
 using PdfSharp.Drawing;
 using PdfSharp.Pdf;
 using PdfSharp.Pdf.IO;
 
-namespace CaeManager.Infrastructure.Inbound.FormulariosCentro;
+namespace CaeManager.Infrastructure.Plantillas;
 
-/// <summary>Compone en memoria sobre el PDF revisado. No lee rutas ni conserva copias o valores entre generaciones.</summary>
-internal sealed class CompositorFormularioCentroPdf(IRellenadorPlantillaPdfService motor) : ICompositorFormularioCentroPdf
+/// <summary>Compone en memoria sobre el PDF revisado. Solo corre en el proceso aparte. No lee rutas ni conserva copias o valores entre generaciones.</summary>
+internal sealed class CompositorFormularioCentroPdf(RellenadorPlantillaPdfService motor)
 {
     public ResultadoRellenoPlantilla Componer(byte[] original, FormatoOrigenPlantilla formato,
         IReadOnlyList<ElementoRellenoPlantilla> elementos, IReadOnlySet<Guid> abiertos,

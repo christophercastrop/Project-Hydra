@@ -153,7 +153,7 @@ public class VigenciaDelTipoCambiadaDesdeOtroCircuitoTests : IAsyncLifetime
                 Doble.De<IPlantillaDocumentoVersionRepository>(("ObtenerPorIdAsync", Task.FromResult<PlantillaDocumentoVersion?>(version))),
                 Doble.De<IPlantillaDocumentoRepository>(("ObtenerPorIdAsync", Task.FromResult<PlantillaDocumento?>(plantilla))),
                 new DocumentoRepository(circuito), Doble.De<IDocumentoGeneradoRepository>(), circuito, circuito, circuito, circuito, circuito,
-                Doble.De<IRellenadorPlantillaPdfService>(("Rellenar", new ResultadoRellenoPlantilla(Pdf, []))),
+                Doble.De<IRellenadorPlantillaPdfService>(("RellenarAsync", Task.FromResult(Result.Exito(new ResultadoRellenoPlantilla(Pdf, []))))),
                 Doble.De<IFileStorageService>(
                     ("AbrirAsync", Task.FromResult<Stream>(new MemoryStream(Pdf))), ("GuardarAsync", Task.FromResult("generado.pdf"))),
                 Doble.De<ICurrentUserService>(("ObtenerUsuarioActualIdAsync", Task.FromResult<Guid?>(Guid.NewGuid()))),

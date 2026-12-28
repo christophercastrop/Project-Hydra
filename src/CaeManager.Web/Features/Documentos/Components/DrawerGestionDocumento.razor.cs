@@ -1022,6 +1022,11 @@ public partial class DrawerGestionDocumento : ComponentBase
             var textos = Servicios.GetRequiredService<IStringLocalizer<TextosSubidaMasiva>>();
             Avisar(textos["ErrorConversionOcupada"], TonoToast.Advertencia);
         }
+        catch (PdfConPaginasPerdidasException ex)
+        {
+            var textos = Servicios.GetRequiredService<IStringLocalizer<TextosSubidaMasiva>>();
+            Avisar($"\"{archivos[ex.Entrada].Name}\": {textos["ErrorFaltanPaginas"]}", TonoToast.Error);
+        }
         catch (Exception ex)
         {
             Logger.LogError("Fallo al procesar el archivo subido en Documentos {Diagnostico}", DiagnosticoExcepcion.Describir(ex));

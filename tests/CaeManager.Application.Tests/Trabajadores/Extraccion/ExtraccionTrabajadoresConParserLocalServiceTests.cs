@@ -1,5 +1,6 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.DocumentosIa;
+using CaeManager.Application.HerramientasPdf;
 using CaeManager.Application.Tests.DocumentosIa;
 using CaeManager.Application.Trabajadores.Extraccion;
 using CaeManager.Domain.Common;
@@ -121,11 +122,25 @@ public class ExtraccionTrabajadoresConParserLocalServiceTests
     public void Anadir_un_motivo_obliga_a_decidir_aqui_que_documento_lo_provoca()
     {
         // Cada motivo tiene su caso en ExtractorTrabajadoresLocalServiceTests; al añadir uno, súbelo aquí y allí.
-        Enum.GetValues<MotivoNoCuadra>().Should().HaveCount(13);
+        Enum.GetValues<MotivoNoCuadra>().Should().HaveCount(14);
     }
 
     public static IEnumerable<object[]> TodosLosMotivos() =>
-        Enum.GetValues<MotivoNoCuadra>().Select(m => new object[] { m });
+        Enum.GetValues<MotivoNoCuadra>().Where(m => m != MotivoNoCuadra.PaginasIncompletas).Select(m => new object[] { m });
+
+    /// <summary>La IA leería el mismo archivo incompleto, y con parte del listado se propondrían bajas de quien sí está.</summary>
+    [Fact]
+    public async Task Un_listado_al_que_le_faltan_paginas_no_se_manda_a_la_IA_ni_se_da_por_leido()
+    {
+        var ia = new IaFalsa(Result.Exito<IReadOnlyList<TrabajadorExtraidoDto>>([DeLaIa]));
+        var reservas = new ReservaLecturasIaFalsa();
+
+        var resultado = await Crear(new ParserFalso(ResultadoExtraccionLocal.NoCuadra(MotivoNoCuadra.PaginasIncompletas)), ia, reservas).ExtraerAsync(Pdf);
+
+        resultado.Error.Codigo.Should().Be(ErroresLecturaPdf.PaginasIncompletas);
+        ia.Llamadas.Should().Be(0);
+        reservas.Reservas.Should().Be(0);
+    }
 
     [Fact]
     public async Task Lo_que_resuelve_el_parser_local_no_ocupa_una_lectura_de_pago()
@@ -187,6 +202,23 @@ public class ExtraccionTrabajadoresConParserLocalServiceTests
         AuditoriaExtraccionIa.CuentaComoLectura.Compile()(reservas.Auditorias.Single()).Should().BeTrue();
     }
 
+    /// <summary>Sin turno el listado no se ha leído: pagar por él sería pagar por lo que se leerá gratis un rato después.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Sin_turno_para_leer_no_se_recurre_a_la_IA_y_el_analisis_se_repite(bool sinTurno)
+    {
+        Exception causa = sinTurno ? new PresupuestoMemoriaAgotadoException() : new EntradaPdfRetenidaException();
+        var ia = new IaFalsa(Result.Exito<IReadOnlyList<TrabajadorExtraidoDto>>([]));
+        var reservas = new ReservaLecturasIaFalsa();
+
+        var leer = () => Crear(new ParserQueLanza(causa), ia, reservas).ExtraerAsync(Pdf);
+
+        (await leer.Should().ThrowAsync<Exception>()).Which.Should().BeSameAs(causa);
+        ia.Llamadas.Should().Be(0);
+        reservas.Reservas.Should().Be(0);
+    }
+
     private static ParserFalso NoCuadra() => new(ResultadoExtraccionLocal.NoCuadra(MotivoNoCuadra.PdfNoLegible));
 
     private static ExtraccionTrabajadoresConParserLocalService Crear(IExtractorTrabajadoresLocal parser, ILecturaDeTrabajadoresDePago ia, ReservaLecturasIaFalsa? reservas = null) =>
@@ -194,12 +226,13 @@ public class ExtraccionTrabajadoresConParserLocalServiceTests
 
     private sealed class ParserFalso(ResultadoExtraccionLocal resultado) : IExtractorTrabajadoresLocal
     {
-        public ResultadoExtraccionLocal Extraer(byte[] contenidoPdf) => resultado;
+        public Task<ResultadoExtraccionLocal> ExtraerAsync(byte[] contenidoPdf, CancellationToken cancellationToken = default) => Task.FromResult(resultado);
     }
 
-    private sealed class ParserQueLanza : IExtractorTrabajadoresLocal
+    private sealed class ParserQueLanza(Exception? causa = null) : IExtractorTrabajadoresLocal
     {
-        public ResultadoExtraccionLocal Extraer(byte[] contenidoPdf) => throw new InvalidOperationException("PDF malformado con texto del documento");
+        public Task<ResultadoExtraccionLocal> ExtraerAsync(byte[] contenidoPdf, CancellationToken cancellationToken = default) =>
+            throw causa ?? new InvalidOperationException("PDF malformado con texto del documento");
     }
 
     private sealed class IaFalsa(Result<IReadOnlyList<TrabajadorExtraidoDto>> respuesta, decimal? coste = null) : ILecturaDeTrabajadoresDePago

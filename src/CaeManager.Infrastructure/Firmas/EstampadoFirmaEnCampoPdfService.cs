@@ -12,7 +12,7 @@ namespace CaeManager.Infrastructure.Firmas;
 /// metadatos de quién/cuándo firmó — nunca dibuja sobre el contenido
 /// existente, para no arriesgar solapes impredecibles con el documento
 /// original. Sin certificado propio (Fase B, ver
-/// <see cref="IEstampadoFirmaEnCampoPdfService"/>).
+/// <see cref="IEstampadoFirmaEnCampoPdfService"/>). Solo corre en el proceso aparte.
 ///
 /// "DejaVu Sans" resuelve porque <c>GlobalFontSettings.FontResolver</c> se
 /// fija una vez, al arrancar, en CaeManager.Web/Program.cs
@@ -20,7 +20,7 @@ namespace CaeManager.Infrastructure.Firmas;
 /// Infrastructure y ese registro global de Web; sin él, PDFsharp 6.x (que no
 /// usa fuentes del sistema operativo) no podría resolver este nombre.
 /// </summary>
-public class EstampadoFirmaEnCampoPdfService : IEstampadoFirmaEnCampoPdfService
+public class EstampadoFirmaEnCampoPdfService
 {
     private const string NombreFuente = "DejaVu Sans";
     private const double AnchoCajaImagen = 200;

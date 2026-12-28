@@ -57,11 +57,15 @@ public sealed partial class ExtractorTrabajadoresLocalService(IExtractorPalabras
     /// <summary>Una línea sin DNI/NIE a menos de esta distancia (en alturas) bajo una fila continúa su nombre.</summary>
     private const double DistanciaDeContinuacion = 1.6;
 
-    public ResultadoExtraccionLocal Extraer(byte[] contenidoPdf)
+    public async Task<ResultadoExtraccionLocal> ExtraerAsync(byte[] contenidoPdf, CancellationToken cancellationToken = default)
     {
-        var lectura = palabras.ExtraerPalabras(contenidoPdf);
+        var lectura = await palabras.ExtraerPalabrasAsync(contenidoPdf, LimitesArchivoSubido.TamanoMaximoBytes, cancellationToken);
         if (lectura.EsFallido)
-            return ResultadoExtraccionLocal.NoCuadra(MotivoNoCuadra.PdfNoLegible);
+        {
+            return ResultadoExtraccionLocal.NoCuadra(lectura.Error.Codigo == ErroresLecturaPdf.PaginasIncompletas
+                ? MotivoNoCuadra.PaginasIncompletas
+                : MotivoNoCuadra.PdfNoLegible);
+        }
 
         var paginas = lectura.Valor;
         if (paginas.Count > LimitesLecturaPalabrasPdf.MaximoPaginas

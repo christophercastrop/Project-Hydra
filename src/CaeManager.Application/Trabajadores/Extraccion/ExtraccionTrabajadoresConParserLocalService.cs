@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Security.Cryptography;
 using CaeManager.Application.Common;
 using CaeManager.Application.DocumentosIa;
+using CaeManager.Application.HerramientasPdf;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.DocumentosIa;
 using Microsoft.Extensions.Logging;
@@ -42,9 +43,10 @@ public sealed class ExtraccionTrabajadoresConParserLocalService(
 
         try
         {
-            local = parserLocal.Extraer(contenidoPdf);
+            local = await parserLocal.ExtraerAsync(contenidoPdf, cancellationToken);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        // No haber podido leerlo ahora no es un «no cuadra»: pagar la IA por eso no arregla nada, y el análisis se repite solo.
+        catch (Exception ex) when (ex is not (OperationCanceledException or PresupuestoMemoriaAgotadoException or EntradaPdfRetenidaException))
         {
             // Un fallo del parser no puede dejar al documento sin lectura: es un «no cuadra» más.
             // Sin el mensaje de la excepción en el log: viene de un PDF de un tercero.
@@ -60,6 +62,12 @@ public sealed class ExtraccionTrabajadoresConParserLocalService(
         }
 
         var motivo = local.Motivo!.Value;
+        if (motivo == MotivoNoCuadra.PaginasIncompletas)
+        {
+            Registrar(OrigenParserLocal, motivo, trabajadores: 0);
+            return Result.Fallo<IReadOnlyList<TrabajadorExtraidoDto>>(ErroresLecturaPdf.DePaginasIncompletas());
+        }
+
         var reserva = await reservas.ReservarAsync(
             Convert.ToHexStringLower(SHA256.HashData(contenidoPdf)), AuditoriaExtraccionIa.TipoListadoDePersonal, documentoId, cancellationToken);
         if (reserva.EsFallido)

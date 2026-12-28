@@ -132,6 +132,23 @@ public sealed class ProcesoAisladoRealTests
         turnos.Libres.Should().Be(1);
     }
 
+    /// <summary>El motivo cruza el proceso, y dice cuál de los archivos es.</summary>
+    [Fact]
+    public async Task Un_PDF_al_que_le_faltan_paginas_se_rechaza_diciendo_cual_es()
+    {
+        var turnos = new LimitadorProcesosAislados(1);
+        var entero = LecturaPdfEnProcesoAparteTests.ConTresPaginas("3 0 R 4 0 R 5 0 R");
+        var cortado = LecturaPdfEnProcesoAparteTests.ConTresPaginas("3 0 R 4 0 R");
+
+        var intento = () => Subidas(Opciones(), turnos).CombinarAsync(2, entero.Length + cortado.Length,
+            (i, _) => Task.FromResult(i == 0 ? entero : cortado), false, null, CancellationToken.None);
+        (await intento.Should().ThrowAsync<PdfConPaginasPerdidasException>()).Which.Entrada.Should().Be(1);
+
+        var unidor = new UnidorPdfEnProcesoAparte(Opciones(), turnos,
+            new LanzadorProcesoAislado(NullLogger<LanzadorProcesoAislado>.Instance), NullLogger<UnidorPdfEnProcesoAparte>.Instance);
+        (await unidor.UnirAsync([entero, cortado], CancellationToken.None)).Error.Codigo.Should().Be(ErroresUnirPdf.FaltanPaginas);
+    }
+
     [Fact]
     public async Task La_subida_conserva_el_indice_al_agotar_el_monton_y_el_siguiente_PDF_se_procesa()
     {

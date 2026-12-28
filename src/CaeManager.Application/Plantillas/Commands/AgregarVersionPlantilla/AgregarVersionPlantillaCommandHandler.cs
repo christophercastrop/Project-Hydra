@@ -13,6 +13,7 @@ public class AgregarVersionPlantillaCommandHandler(
     IPlantillaDocumentoRepository plantillaRepositorio,
     IPlantillaDocumentoVersionRepository versionRepositorio,
     IFileStorageService almacenamientoArchivos,
+    IMedidorPaginasPdf medidorPaginas,
     IAlcanceDatosService alcanceDatos,
     IUnitOfWork unitOfWork,
     ILogger<AgregarVersionPlantillaCommandHandler> logger)
@@ -30,6 +31,11 @@ public class AgregarVersionPlantillaCommandHandler(
         if (!ValidadorFirmaArchivo.EsDocumentoValido(request.Contenido, request.NombreArchivo)
             || !string.Equals(Path.GetExtension(request.NombreArchivo), ".pdf", StringComparison.OrdinalIgnoreCase))
             return Result.Fallo<AgregarVersionPlantillaResultadoDto>(Error.Crear("Plantilla.ArchivoNoValido", ValidadorFirmaArchivo.MensajePlantillaNoValida));
+
+        // Antes de guardar: un PDF que no se puede abrir dejaría una plantilla que no se puede configurar ni usar.
+        var paginas = await medidorPaginas.MedirAsync(request.Contenido, cancellationToken);
+        if (paginas.EsFallido)
+            return Result.Fallo<AgregarVersionPlantillaResultadoDto>(paginas.Error);
 
         var todasLasVersiones = await versionRepositorio.ObtenerPorPlantillaAsync(plantilla.Id, cancellationToken);
         var siguienteNumeroVersion = (todasLasVersiones.Count == 0 ? 0 : todasLasVersiones.Max(v => v.NumeroVersion)) + 1;

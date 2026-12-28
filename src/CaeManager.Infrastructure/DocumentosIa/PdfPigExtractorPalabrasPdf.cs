@@ -2,10 +2,12 @@ using System.Diagnostics;
 using CaeManager.Application.Common;
 using CaeManager.Application.Trabajadores.Extraccion;
 using CaeManager.Domain.Common;
+using CaeManager.Infrastructure.HerramientasPdf;
 using Microsoft.Extensions.Logging;
 using UglyToad.PdfPig;
 using UglyToad.PdfPig.Content;
 using UglyToad.PdfPig.DocumentLayoutAnalysis.WordExtractor;
+using UglyToad.PdfPig.Tokens;
 
 namespace CaeManager.Infrastructure.DocumentosIa;
 
@@ -19,14 +21,15 @@ namespace CaeManager.Infrastructure.DocumentosIa;
 /// <see cref="LimitesArchivoSubido.TamanoMaximoBytes"/>; Dividir pide el suyo), páginas declaradas
 /// (<see cref="LectorRecuentoPaginasPdfSinAbrir"/>) y reales (se cuentan al recorrerlas, porque
 /// el recuento declarado puede mentir), palabras en total y un presupuesto de tiempo que se
-/// comprueba entre páginas. Lo que no se puede acotar desde fuera es el coste de decodificar
-/// una sola página: PdfPig corre en el proceso y no admite cancelación a mitad de página; es el
-/// mismo riesgo que ya asumen los lectores de PDFsharp del proyecto. Cualquier fallo —cifrado,
+/// comprueba entre páginas. El coste de decodificar una sola página no se puede acotar desde aquí:
+/// PdfPig no admite cancelación a mitad de página. Por eso este motor solo se construye, fuera de
+/// los tests, en el proceso aparte, con su límite de memoria y de tiempo
+/// (<see cref="ExtractorPalabrasPdfEnProcesoAparte"/>). Cualquier fallo —cifrado,
 /// estructura rota, fuente ilegible, tope superado— es un <c>Result</c> fallido: el compositor lo
 /// trata como «no cuadra» y lee con IA. Los mensajes de excepción no se registran, porque pueden
 /// reproducir contenido del documento.
 /// </summary>
-public sealed class PdfPigExtractorPalabrasPdf(ILogger<PdfPigExtractorPalabrasPdf> logger) : IExtractorPalabrasPdf
+public sealed class PdfPigExtractorPalabrasPdf(ILogger<PdfPigExtractorPalabrasPdf> logger)
 {
     public Result<IReadOnlyList<PaginaPdf>> ExtraerPalabras(byte[] contenidoPdf) =>
         ExtraerPalabras(contenidoPdf, LimitesArchivoSubido.TamanoMaximoBytes);
@@ -55,6 +58,9 @@ public sealed class PdfPigExtractorPalabrasPdf(ILogger<PdfPigExtractorPalabrasPd
             if (documento.NumberOfPages > LimitesLecturaPalabrasPdf.MaximoPaginas)
                 return Fallo("ExtractorPalabrasPdf.DemasiadasPaginas");
 
+            if (PaginasDeclaradas(documento) > documento.NumberOfPages)
+                return PaginasIncompletas();
+
             var paginas = new List<PaginaPdf>(documento.NumberOfPages);
             long palabrasEnTotal = 0;
 
@@ -62,6 +68,10 @@ public sealed class PdfPigExtractorPalabrasPdf(ILogger<PdfPigExtractorPalabrasPd
             {
                 if (paginas.Count >= LimitesLecturaPalabrasPdf.MaximoPaginas || reloj.Elapsed > LimitesLecturaPalabrasPdf.TiempoMaximo)
                     return Fallo("ExtractorPalabrasPdf.LimiteSuperado");
+
+                // Una página cuyo objeto no está en el archivo llega vacía, como si estuviera en blanco.
+                if (pagina.Dictionary.Data.Count == 0)
+                    return PaginasIncompletas();
 
                 var todas = pagina.GetWords(NearestNeighbourWordExtractor.Instance).ToList();
 
@@ -81,11 +91,11 @@ public sealed class PdfPigExtractorPalabrasPdf(ILogger<PdfPigExtractorPalabrasPd
 
             // Un PDF truncado puede entregar menos páginas de las que declara: lo que falta es texto que no se ha visto.
             if (paginas.Count != documento.NumberOfPages)
-                return Fallo("ExtractorPalabrasPdf.PaginasIncompletas");
+                return PaginasIncompletas();
 
             return Result.Exito<IReadOnlyList<PaginaPdf>>(paginas);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is not (OperationCanceledException or OutOfMemoryException))
         {
             logger.LogWarning("PdfPig no pudo leer el PDF ({TipoExcepcion}, {Bytes} bytes).", ex.GetType().Name, contenidoPdf.Length);
             return Fallo("ExtractorPalabrasPdf.ArchivoInvalido");
@@ -104,6 +114,21 @@ public sealed class PdfPigExtractorPalabrasPdf(ILogger<PdfPigExtractorPalabrasPd
 
         return Math.Min(1d, mayor / areaDePagina);
     }
+
+    /// <summary>Como <see cref="PaginasDeclaradasPdf"/>: PdfPig también entrega las páginas que encuentra sin avisar de que faltan.</summary>
+    private static int PaginasDeclaradas(PdfDocument documento) =>
+        documento.Structure.Catalog.CatalogDictionary.TryGet(NameToken.Pages, out var raiz)
+        && Resolver(documento, raiz) is DictionaryToken paginas
+        && paginas.TryGet(NameToken.Count, out var cuenta)
+        && Resolver(documento, cuenta) is NumericToken numero
+            ? (int)Math.Clamp(numero.Data, 0, int.MaxValue)
+            : 0;
+
+    private static IToken? Resolver(PdfDocument documento, IToken valor) =>
+        valor is IndirectReferenceToken referencia ? documento.Structure.GetObject(referencia.Data)?.Data : valor;
+
+    private static Result<IReadOnlyList<PaginaPdf>> PaginasIncompletas() =>
+        Result.Fallo<IReadOnlyList<PaginaPdf>>(ErroresLecturaPdf.DePaginasIncompletas());
 
     private static Result<IReadOnlyList<PaginaPdf>> Fallo(string codigo) =>
         Result.Fallo<IReadOnlyList<PaginaPdf>>(Error.Crear(codigo, "No pudimos leer el texto de este archivo."));

@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using CaeManager.Application.Common;
 using CaeManager.Domain.Common;
+using CaeManager.Infrastructure.HerramientasPdf;
 using Microsoft.Extensions.Logging;
 using PdfSharp.Pdf;
 using PdfSharp.Pdf.Content;
@@ -18,11 +19,13 @@ namespace CaeManager.Infrastructure.DocumentosIa;
 /// que detectar "¿esta página tiene texto real?" es preguntar si aparece
 /// algún operador de mostrar texto (Tj/TJ/'/") en su secuencia de contenido,
 /// sin necesitar una API de extracción de texto dedicada.
+///
+/// Es el motor, no el servicio que usa la aplicación: abre el PDF en el proceso en el que se le llama y su coste no se puede
+/// acotar desde dentro. Fuera de los tests solo lo construye el proceso aparte (<see cref="ClasificadorDocumentoEnProcesoAparte"/>).
 /// </summary>
 public class PdfSharpClasificadorDocumentoService(
-    ILogger<PdfSharpClasificadorDocumentoService> logger) : IClasificadorDocumentoService
+    ILogger<PdfSharpClasificadorDocumentoService> logger)
 {
-    private static readonly string[] ExtensionesImagen = [".jpg", ".jpeg", ".png", ".tif", ".tiff", ".heic", ".bmp", ".gif"];
     private static readonly HashSet<string> OperadoresDeTexto = new(StringComparer.Ordinal) { "Tj", "TJ", "'", "\"" };
 
     /// <summary>
@@ -40,22 +43,14 @@ public class PdfSharpClasificadorDocumentoService(
     /// había mirado todavía. Mismo orden de magnitud que
     /// MaximoPaginasCombinadas de ConversorArchivosPdf (REC-176): generoso
     /// para un documento real, no una cota medida contra un punto de
-    /// ruptura de PdfSharp. Lo que SIGUE sin proteger: documentos cifrados
-    /// o con xref comprimida (PDF 1.5+), donde
-    /// LectorRecuentoPaginasPdfSinAbrir se abstiene y el único freno vuelve
-    /// a ser MaximoPaginasEscaneadasPorDocumento, río abajo.
+    /// ruptura de PdfSharp. En documentos cifrados o con xref comprimida
+    /// (PDF 1.5+) LectorRecuentoPaginasPdfSinAbrir se abstiene, y el recuento
+    /// se comprueba tras abrir, ya dentro de los límites del proceso aparte.
     /// </summary>
-    private const int MaximoPaginasDocumento = 2000;
+    private const int MaximoPaginasDocumento = HerramientasPdf.ProtocoloLecturaPdf.MaximoPaginas;
 
-    public Task<Result<ClasificacionDocumentoDto>> ClasificarAsync(
-        byte[] contenido, string nombreArchivo, CancellationToken cancellationToken = default)
+    public Result<ClasificacionDocumentoDto> ClasificarPdf(byte[] contenido)
     {
-        if (EsImagen(nombreArchivo))
-        {
-            return Task.FromResult(Result.Exito(
-                new ClasificacionDocumentoDto(TipoContenidoDocumento.Imagen, TotalPaginas: 1, PaginasConTextoDigital: [false])));
-        }
-
         // ANTES de abrir con PdfReader (que parsea el árbol de páginas
         // completo — ver el doc-comment de MaximoPaginasDocumento): para la
         // forma "clásica" de PDF esto ya sabe si el documento se pasaría de
@@ -71,9 +66,7 @@ public class PdfSharpClasificadorDocumentoService(
                 "Documento rechazado antes de abrir: declara {PaginasDeclaradas} páginas, por encima del máximo de {MaximoPaginas} (hash {HashContenido}).",
                 paginasDeclaradas, MaximoPaginasDocumento, CalcularHash(contenido));
 
-            return Task.FromResult(Result.Fallo<ClasificacionDocumentoDto>(Error.Crear(
-                "ClasificacionDocumento.DemasiadasPaginas",
-                $"Este archivo declara más de {MaximoPaginasDocumento} páginas y no se puede procesar.")));
+            return DemasiadasPaginas();
         }
 
         try
@@ -81,16 +74,24 @@ public class PdfSharpClasificadorDocumentoService(
             using var flujo = new MemoryStream(contenido);
             using var documento = PdfReader.Open(flujo, PdfDocumentOpenMode.Import);
 
+            // Antes de recorrerlas: PDFsharp rehace entonces el árbol y su recuento con las que encuentra.
+            var declaradas = PaginasDeclaradasPdf.Leer(documento);
+
+            // El recuento de arriba se abstiene ante una xref comprimida o un PDF cifrado.
+            if (documento.PageCount > MaximoPaginasDocumento)
+                return DemasiadasPaginas();
+
             var paginasConTexto = documento.Pages.Cast<PdfPage>().Select(TienePaginaTextoDigital).ToList();
+            if (declaradas > paginasConTexto.Count)
+                return Result.Fallo<ClasificacionDocumentoDto>(ErroresLecturaPdf.DePaginasIncompletas());
             var tipo = paginasConTexto.Count == 0 ? TipoContenidoDocumento.Escaneado
                 : paginasConTexto.All(tieneTexto => tieneTexto) ? TipoContenidoDocumento.Digital
                 : paginasConTexto.All(tieneTexto => !tieneTexto) ? TipoContenidoDocumento.Escaneado
                 : TipoContenidoDocumento.Mixto;
 
-            return Task.FromResult(Result.Exito(
-                new ClasificacionDocumentoDto(tipo, paginasConTexto.Count, paginasConTexto)));
+            return Result.Exito(new ClasificacionDocumentoDto(tipo, paginasConTexto.Count, paginasConTexto));
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             // El registro conserva un diagnóstico depurado del fallo de clasificación.
             // El Result conserva el mensaje previsto para el usuario.
@@ -107,15 +108,16 @@ public class PdfSharpClasificadorDocumentoService(
                 "No se pudo clasificar el archivo (hash {HashContenido}). {Diagnostico}",
                 CalcularHash(contenido), DiagnosticoExcepcion.Describir(ex));
 
-            return Task.FromResult(Result.Fallo<ClasificacionDocumentoDto>(Error.Crear(
-                "ClasificacionDocumento.ArchivoInvalido", "No pudimos leer este archivo para clasificarlo.")));
+            return Result.Fallo<ClasificacionDocumentoDto>(Error.Crear(
+                "ClasificacionDocumento.ArchivoInvalido", "No pudimos leer este archivo para clasificarlo."));
         }
     }
 
-    private static string CalcularHash(byte[] contenido) => Convert.ToHexStringLower(SHA256.HashData(contenido));
+    private static Result<ClasificacionDocumentoDto> DemasiadasPaginas() => Result.Fallo<ClasificacionDocumentoDto>(Error.Crear(
+        "ClasificacionDocumento.DemasiadasPaginas",
+        $"Este archivo declara más de {MaximoPaginasDocumento} páginas y no se puede procesar."));
 
-    private static bool EsImagen(string nombreArchivo) =>
-        ExtensionesImagen.Any(ext => nombreArchivo.EndsWith(ext, StringComparison.OrdinalIgnoreCase));
+    private static string CalcularHash(byte[] contenido) => Convert.ToHexStringLower(SHA256.HashData(contenido));
 
     private static bool TienePaginaTextoDigital(PdfPage pagina)
     {

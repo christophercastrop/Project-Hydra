@@ -15,6 +15,7 @@
 @inject IJSRuntime JSRuntime
 @inject CaeManager.Application.Common.IFileStorageService AlmacenamientoArchivos
 @inject CaeManager.Application.DocumentosIa.Common.IRasterizadorPaginasPdfService Rasterizador
+@inject CaeManager.Application.Common.IMedidorPaginasPdf MedidorPaginas
 @inject CaeManager.Application.Common.IPresupuestoMemoriaDocumentos PresupuestoMemoria
 @inject NavigationManager Navigation
 @inject Microsoft.Extensions.Localization.IStringLocalizer<CaeManager.Web.Features.Documentos.Recursos.TextosDocumentos> TextosDocumentos
@@ -112,6 +113,20 @@
                          Titulo="No pudimos cargar esta plantilla" Descripcion="Intenta nuevamente en unos segundos.">
                 <Accion>
                     <Boton Variante="VarianteBoton.Primario" OnClick="ReintentarAsync">Reintentar</Boton>
+                </Accion>
+            </EstadoVacio>
+        </div>
+    }
+    else if (_archivoIlegible)
+    {
+        <div role="alert">
+            <EstadoVacio NombreIcono="error-circulo" AcentoIcono="var(--color-danger-500)" FondoIcono="var(--color-danger-50)"
+                         Titulo="@TextosDocumentos["PlantillasArchivoIlegibleTitulo"]" Descripcion="@TextosDocumentos["PlantillasArchivoIlegibleDescripcion"]">
+                <Accion>
+                    <div class="campo">
+                        <label for="configurar-plantilla-sustituir">@TextosDocumentos["PlantillasArchivoIlegibleSustituir"]</label>
+                        <InputFile id="configurar-plantilla-sustituir" OnChange="SustituirArchivoAsync" accept=".pdf" disabled="@_sustituyendoArchivo" />
+                    </div>
                 </Accion>
             </EstadoVacio>
         </div>

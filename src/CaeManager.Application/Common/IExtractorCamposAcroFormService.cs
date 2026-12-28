@@ -1,3 +1,5 @@
+using CaeManager.Domain.Common;
+
 namespace CaeManager.Application.Common;
 
 /// <summary>
@@ -9,7 +11,10 @@ namespace CaeManager.Application.Common;
 /// </summary>
 public interface IExtractorCamposAcroFormService
 {
-    IReadOnlyList<CampoAcroFormDetectado> Extraer(byte[] pdfOriginal);
+    /// <summary>
+    /// El PDF lo sube el usuario: se abre en un proceso aparte. Si no se puede, <see cref="ErroresPlantillaPdf.ArchivoNoValido"/>.
+    /// </summary>
+    Task<Result<IReadOnlyList<CampoAcroFormDetectado>>> ExtraerAsync(byte[] pdfOriginal, CancellationToken cancellationToken = default);
 }
 
 /// <summary>

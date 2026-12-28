@@ -81,6 +81,8 @@ public sealed class CombinadorPdfSubida(
         {
             if (respuesta.Length <= i)
                 throw new InvalidDataException("Respuesta incompleta.");
+            if (respuesta[i] == FaltanPaginas)
+                throw new PdfConPaginasPerdidasException(i);
             firmas[i] = FirmaDeEntradaIncorporada(respuesta[i])
                 ?? throw new InvalidDataException(respuesta[i] switch
                 {
