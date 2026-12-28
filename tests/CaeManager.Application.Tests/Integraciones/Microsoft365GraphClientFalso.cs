@@ -127,24 +127,37 @@ public class Microsoft365GraphClientFalso : IMicrosoft365GraphClient
         return Task.FromResult(Result.Exito(identidad));
     }
 
+    /// <summary>Direcciones en las que el mensaje de origen pide la respuesta (Reply-To).</summary>
+    public IReadOnlyList<string> ResponderADelOrigen { get; set; } = [];
+
+    /// <summary>Quién escribió el mensaje de origen según Graph; null, la dirección a la que se responda.</summary>
+    public string? RemitenteDelOrigen { get; set; }
+
+    /// <summary>A quién salió la última respuesta.</summary>
+    public string? UltimoDestinoRespondido { get; private set; }
+
     /// <summary>Id inmutable que devuelve una respuesta con marca (la de /reply no devuelve ninguno, como el cliente real).</summary>
     public const string IdRespuestaConMarca = "respuesta-marcada-123";
 
     /// <summary>
-    /// Como el cliente real: la respuesta con marca evalúa la puerta del llamador antes de enviar y, si no la pasa, no sale
+    /// Como el cliente real: la respuesta evalúa la puerta del llamador antes de enviar y, si no la pasa, no sale
     /// ni cuenta como enviada.
     /// </summary>
     public async Task<Result<string?>> EnviarRespuestaAsync(
-        string accessToken, BuzonGraph buzon, string mensajeExternoIdOrigen, string cuerpoHtml,
+        string accessToken, BuzonGraph buzon, string mensajeExternoIdOrigen, DestinoRespuesta destino, string cuerpoHtml,
         IReadOnlyList<AdjuntoParaEnviarDto>? adjuntos, CancellationToken cancellationToken, bool contenidoIaRevisada = false,
         Func<CancellationToken, Task<bool>>? puertaAntesDeEnviar = null)
     {
         BuzonesUsados.Add(buzon);
         UltimosAdjuntos = adjuntos;
-        if (contenidoIaRevisada && puertaAntesDeEnviar is not null && !await puertaAntesDeEnviar(cancellationToken))
+        // Lo que hace el cliente real con el Reply-To del mensaje: la decisión es la misma función.
+        if (new DireccionesDeRespuesta(RemitenteDelOrigen ?? destino.Direccion, ResponderADelOrigen).Comprobar(destino) is { } rechazo)
+            return Result.Fallo<string?>(rechazo);
+        if (puertaAntesDeEnviar is not null && !await puertaAntesDeEnviar(cancellationToken))
             return Result.Fallo<string?>(ErroresBuzonSinVerificar.Crear());
 
         VecesEnviado++;
+        UltimoDestinoRespondido = destino.Direccion;
         UltimoMensajeExternoIdRespondido = mensajeExternoIdOrigen;
         UltimoCuerpoRespondido = cuerpoHtml;
         UltimaMarcaIaRevisada = contenidoIaRevisada;

@@ -604,9 +604,9 @@ public partial class EnviosConCambiosPendientesTests : HiloReasignadoEnOtroCircu
     }
 
     /// <summary>
-    /// Microsoft 365 o Meta. Como el cliente real de Graph, la respuesta directa sale en una sola llamada, sin puerta ni
-    /// identificador; la que lleva la marca de contenido de Vega y el mensaje nuevo son un borrador, y la puerta del Command
-    /// se vuelve a pasar entre crearlo y enviarlo. <see cref="AlAceptar"/> ocurre con el mensaje ya fuera y sin registrar.
+    /// Microsoft 365 o Meta. Como el cliente real de Graph, la respuesta directa sale en una sola llamada, sin
+    /// identificador; la que lleva la marca de contenido de Vega y el mensaje nuevo son un borrador. En las tres, la puerta del
+    /// Command se pasa justo antes de enviar. <see cref="AlAceptar"/> ocurre con el mensaje ya fuera y sin registrar.
     /// </summary>
     public class Proveedor : DispatchProxy
     {
@@ -644,7 +644,7 @@ public partial class EnviosConCambiosPendientesTests : HiloReasignadoEnOtroCircu
                 nameof(IMicrosoft365GraphClient.ObtenerIdentidadBuzonAsync) => LeerAsync("identidad-cae@ejemplo.es"),
                 nameof(IMicrosoft365GraphClient.EnviarRespuestaAsync) => argumentos!.OfType<bool>().Single()
                     ? EnviarBorradorAsync<string?>("borrador-1", puerta!)
-                    : AceptarAsync<string?>(null),
+                    : EnviarDirectaAsync<string?>(null, puerta!),
                 nameof(IMicrosoft365GraphClient.EnviarNuevoMensajeAsync) =>
                     EnviarBorradorAsync(new MensajeEnviadoGraphDto("borrador-1", "hilo-nuevo"), puerta!),
                 nameof(IWhatsAppCloudApiClient.EnviarTextoAsync) => AceptarAsync("wamid.enviado"),
@@ -670,6 +670,11 @@ public partial class EnviosConCambiosPendientesTests : HiloReasignadoEnOtroCircu
         {
             Borradores++;
             AlCrearElBorrador?.Invoke();
+            return await EnviarDirectaAsync(respuesta, puerta);
+        }
+
+        private async Task<Result<T>> EnviarDirectaAsync<T>(T respuesta, Func<CancellationToken, Task<bool>> puerta)
+        {
             return await puerta(CancellationToken.None)
                 ? await AceptarAsync(respuesta)
                 : Result.Fallo<T>(Error.Crear("Proveedor.NoEnviado", "La puerta no dejó salir el mensaje."));

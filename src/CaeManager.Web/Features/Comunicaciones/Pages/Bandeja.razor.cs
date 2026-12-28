@@ -28,6 +28,7 @@ using CaeManager.Application.Gestiones.Commands.CrearGestionesParaTrabajador;
 using CaeManager.Application.Comunicaciones.Queries.ObtenerActividadBuzones;
 using CaeManager.Application.Comunicaciones.Queries.ObtenerCompanerosGestorCae;
 using CaeManager.Application.Comunicaciones.Queries.ObtenerConversacionPorId;
+using CaeManager.Application.Comunicaciones.Queries.ObtenerDireccionesDeRespuesta;
 using CaeManager.Application.Comunicaciones.Queries.ObtenerConversaciones;
 using CaeManager.Application.Comunicaciones.Queries.ObtenerDocumentosARenovarDesdeAdjunto;
 using CaeManager.Application.Comunicaciones.Queries.ObtenerFormatosRequeridosCentro;
@@ -2923,6 +2924,9 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
 
         // Solo lo leído en esta selección; si el Gestor CAE quitó un adjunto mientras tanto, no vuelve.
         _adjuntosPendientes.AddRange(lote.Skip(previos));
+        // La otra dirección se confirmó sin estos archivos: con ellos hay que volver a decirlo.
+        if (lote.Count > previos && DestinoEnPantalla is { Confirmado: true } eleccion && eleccion.Elegida != eleccion.Remitente)
+            _eleccionDeDestino = eleccion with { Confirmado = false };
         _errorAdjuntos = AdjuntosCorreo.Mensaje(rechazo, ErroresTextos);
     }
 
@@ -2973,7 +2977,54 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
     private EventCallback EnvioDeLoPintado()
     {
         var versionVista = _detalle?.Version ?? Guid.Empty;
-        return EventCallback.Factory.Create(this, () => EnviarAsync(versionVista));
+        var (destinatario, otraVista) = (DestinatarioAnunciado, DestinoEnPantalla is { Confirmado: true });
+        return EventCallback.Factory.Create(this, () => EnviarAsync(versionVista, destinatario, otraVista));
+    }
+
+    /// <summary>
+    /// El correo al que se responde pide la respuesta en otra dirección y hay que decir a cuál va. Es de una apertura y de una versión de
+    /// la conversación: con otro mensaje se vuelve a responder a quien escribió, que es lo que sale si nadie elige.
+    /// </summary>
+    private sealed record EleccionDeDestino(int Apertura, Guid Version, string Remitente, IReadOnlyList<string> Otras)
+    {
+        public string Elegida { get; init; } = Remitente;
+        public bool Confirmado { get; init; }
+    }
+
+    private EleccionDeDestino? _eleccionDeDestino;
+
+    private EleccionDeDestino? DestinoEnPantalla =>
+        _eleccionDeDestino is { } eleccion && eleccion.Apertura == _aperturaVigente && eleccion.Version == _detalle?.Version ? eleccion : null;
+
+    /// <summary>El «Para» del editor, que es a donde sale.</summary>
+    private string? DestinatarioAnunciado => DestinoEnPantalla?.Elegida ?? _detalle?.DestinatarioRespuesta;
+
+    private void ElegirDestino(string direccion)
+    {
+        if (_enviando || DestinoEnPantalla is not { Confirmado: false } eleccion) return;
+        if (direccion == eleccion.Remitente || eleccion.Otras.Contains(direccion)) _eleccionDeDestino = eleccion with { Elegida = direccion };
+    }
+
+    /// <summary>Confirma la dirección que enseñaba el editor al pintar el botón.</summary>
+    private EventCallback ConfirmacionDelDestinoPintado()
+    {
+        var pintado = DestinoEnPantalla;
+        return EventCallback.Factory.Create(this, () =>
+        {
+            if (!_enviando && pintado is not null && ReferenceEquals(DestinoEnPantalla, pintado)) _eleccionDeDestino = pintado with { Confirmado = true };
+        });
+    }
+
+    /// <summary>
+    /// El envío avisó de que el correo pide otra dirección. Si no se puede leer cuál es, se sigue pudiendo responder a quien escribió.
+    /// </summary>
+    private async Task PedirDestinoAsync(Guid conversacionId, Guid versionVista, Vigencia vigencia)
+    {
+        if (!MismaApertura(vigencia) || _detalle is not { DestinatarioRespuesta: { } remitente } detalle || detalle.Version != versionVista) return;
+        _eleccionDeDestino = new EleccionDeDestino(vigencia.Apertura, versionVista, remitente, []);
+        var direcciones = await Mediator.Send(new ObtenerDireccionesDeRespuestaQuery(conversacionId), _ciclo.Token);
+        if (direcciones.EsExitoso && direcciones.Valor.Version == versionVista && MismaApertura(vigencia))
+            _eleccionDeDestino = new EleccionDeDestino(vigencia.Apertura, versionVista, remitente, direcciones.Valor.Otras);
     }
 
     /// <summary>
@@ -2983,7 +3034,9 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
     /// (EnviarFallbackCorreoAsync) porque es un Command distinto.
     /// </summary>
     /// <param name="versionVista">La de la conversación que enseñaba el hilo al pintar el editor (<see cref="EnvioDeLoPintado"/>).</param>
-    private async Task EnviarAsync(Guid versionVista)
+    /// <param name="destinatario">El «Para» que enseñaba el editor al pintarse: el correo sale ahí o no sale.</param>
+    /// <param name="otraDireccionVista">Ya se avisó de que el correo pide otra dirección y se confirmó <paramref name="destinatario"/>.</param>
+    private async Task EnviarAsync(Guid versionVista, string? destinatario, bool otraDireccionVista)
     {
         // A prueba de doble clic: el segundo clic llega mientras el primero
         // espera al servidor y, hasta que ese await devuelva, el botón todavía
@@ -2991,7 +3044,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         // correos idénticos al mismo destinatario, y un correo enviado no se
         // deshace.
         if (_enviando || _aplicandoMacro || VariablesPlantillaRespuesta.Pendientes(_textoRespuesta).Count > 0) return;
-        if (RevisionPendiente) return;
+        if (RevisionPendiente || DestinoEnPantalla is { Confirmado: false }) return;
         if (_conversacionSeleccionadaId is not { } conversacionId || string.IsNullOrWhiteSpace(_textoRespuesta)) return;
         // Mientras carga otra conversación, el detalle aún es el de la anterior: no se envía con un canal que no es el suyo.
         if (_detalle is not { } detalle || detalle.Id != conversacionId) return;
@@ -3015,7 +3068,8 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
             var resultado = esWhatsApp
                 ? await Mediator.Send(new ResponderConversacionWhatsAppCommand(conversacionId, enviado.Texto.Trim(), sugerenciaDeVega), _ciclo.Token)
                 : await Mediator.Send(new ResponderConversacionCommand(
-                    conversacionId, enviado.Texto, versionVista, enviado.Adjuntos.Count > 0 ? enviado.Adjuntos.ToList() : null, sugerenciaDeVega),
+                    conversacionId, enviado.Texto, versionVista, enviado.Adjuntos.Count > 0 ? enviado.Adjuntos.ToList() : null, sugerenciaDeVega,
+                    destinatario, otraDireccionVista),
                     _ciclo.Token);
 
             if (resultado.EsFallido)
@@ -3024,6 +3078,18 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
                 // los adjuntos — el gestor corrige y vuelve a darle a Enviar
                 // sin reescribir la respuesta entera. Tampoco la sugerencia de Vega del redactor, aunque el servidor la
                 // rechace (ver SugerenciaDeVegaEnRedactor). Salvo que ya no alcance la conversación: se cierra y conserva su texto.
+                if (resultado.Error.Codigo == DireccionesDeRespuesta.PideOtraDireccion.Codigo)
+                {
+                    ToastService.MostrarError(resultado.Error);
+                    await PedirDestinoAsync(conversacionId, versionVista, enviado.Vigencia);
+                    return;
+                }
+
+                // Este buzón no puede fijar el destinatario: se vuelve a poder elegir, porque a la dirección que pide el correo sí responde.
+                if (resultado.Error.Codigo == CodigosErrorMicrosoft365.SinPermisoEscritura
+                    && MismaApertura(enviado.Vigencia) && DestinoEnPantalla is { Confirmado: true } sinPermiso)
+                    _eleccionDeDestino = sinPermiso with { Confirmado = false };
+
                 var haCambiado = !esWhatsApp && resultado.Error.Codigo == CodigoConversacionCambiada;
                 if (haCambiado)
                 {

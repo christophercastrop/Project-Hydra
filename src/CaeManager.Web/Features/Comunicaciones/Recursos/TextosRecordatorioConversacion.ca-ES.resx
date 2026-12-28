@@ -139,4 +139,5 @@ Gràcies.</value>
   <data name="ToastErrorDeshacer" xml:space="preserve">
     <value>No s&apos;ha pogut desfer el descart. Torna-ho a provar.</value>
   </data>
+  <data name="AvisoOtraDireccion" xml:space="preserve"><value>Aquest correu demana que se li respongui a una altra adreça. El recordatori no ha sortit: si ho confirmes, anirà a {0}. Per fer servir l'altra, respon des de la conversa.</value></data>
 </root>

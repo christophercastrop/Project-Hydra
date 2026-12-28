@@ -226,7 +226,7 @@ public class TiempoAgotadoDeProveedorHttpTests
 
         Func<Task> enviar = conMarca
             ? () => graph.EnviarRespuestaAsync(
-                Token, Buzon, "origen", "cuerpo", null, quienLlama.Token, contenidoIaRevisada: true, PuertaQueCancela)
+                Token, Buzon, "origen", LecturaDelDestinoGraph.Destino, "cuerpo", null, quienLlama.Token, contenidoIaRevisada: true, PuertaQueCancela)
             : () => graph.EnviarNuevoMensajeAsync(
                 Token, Buzon, ["destino@ejemplo.test"], "asunto", "cuerpo", null, PuertaQueCancela, quienLlama.Token);
 
@@ -670,9 +670,9 @@ public class TiempoAgotadoDeProveedorHttpTests
             Llamada.CanjeDeTokens => await graph.RefrescarTokensAsync("refresco", cancelacion),
             Llamada.Perfil => await graph.ObtenerBuzonEmailAsync(Token, cancelacion),
             Llamada.IdentidadDelBuzon => await graph.ObtenerIdentidadBuzonAsync(Token, buzon, cancelacion),
-            Llamada.Respuesta => await graph.EnviarRespuestaAsync(Token, buzon, "origen", "cuerpo", null, cancelacion),
+            Llamada.Respuesta => await graph.EnviarRespuestaAsync(Token, buzon, "origen", LecturaDelDestinoGraph.Destino, "cuerpo", null, cancelacion),
             Llamada.CrearRespuestaConMarca or Llamada.EnvioDeRespuestaConMarca => await graph.EnviarRespuestaAsync(
-                Token, buzon, "origen", "cuerpo", null, cancelacion, contenidoIaRevisada: true),
+                Token, buzon, "origen", LecturaDelDestinoGraph.Destino, "cuerpo", null, cancelacion, contenidoIaRevisada: true),
             Llamada.BorradorNuevo or Llamada.EnvioDeBorradorNuevo => await graph.EnviarNuevoMensajeAsync(
                 Token, buzon, ["destino@ejemplo.test"], "asunto", "cuerpo", null, _ => Task.FromResult(true), cancelacion),
             Llamada.Mensaje => await graph.ObtenerMensajeAsync(Token, buzon, "mensaje-1", cancelacion),
@@ -727,7 +727,9 @@ public class TiempoAgotadoDeProveedorHttpTests
         var ruta = peticion.Ruta;
         var cuerpo =
             EsLecturaDeLaMarca(peticion)
-                ? $$"""{"internetMessageHeaders":[{"name":"{{OrigenContenidoEnvio.NombreCabecera}}","value":"{{OrigenContenidoEnvio.ValorCabeceraIaRevisada}}"}]}"""
+                ? $$"""{"{{LecturaDelDestinoGraph.Destinatarios}},"internetMessageHeaders":[{"name":"{{OrigenContenidoEnvio.NombreCabecera}}","value":"{{OrigenContenidoEnvio.ValorCabeceraIaRevisada}}"}]}"""
+            : ruta.EndsWith("/messages/origen", StringComparison.Ordinal)
+                ? LecturaDelDestinoGraph.Json()
             : ruta.EndsWith("/mailFolders", StringComparison.Ordinal)
                 ? """{"value":[{"id":"carpeta-1","displayName":"Entrada"}]}"""
             : ruta.EndsWith("/media-1", StringComparison.Ordinal)

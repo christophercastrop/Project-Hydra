@@ -84,7 +84,7 @@ public partial class ComunicacionesGen2Tests
         { "VincularConversacionAsync", [Guid.NewGuid()] },
         { "AplicarMacro", [Guid.NewGuid().ToString()] },
         { "AsignarClienteTriageAsync", [] },
-        { "EnviarAsync", [Guid.NewGuid()] },
+        { "EnviarAsync", [Guid.NewGuid(), "carmen.ruiz@refrielectric.es", false] },
         { "EnviarFallbackCorreoAsync", [] },
     };
 

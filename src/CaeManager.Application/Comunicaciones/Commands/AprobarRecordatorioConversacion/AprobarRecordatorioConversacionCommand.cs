@@ -18,8 +18,12 @@ namespace CaeManager.Application.Comunicaciones.Commands.AprobarRecordatorioConv
 /// otro interlocutor lo cambia sin terminar la espera: si la conversación ya no está en esta versión, no sale nada. No es
 /// autoridad (el acceso se comprueba igual, y antes) y no hay valor que se salte la comparación.
 /// </param>
+/// <param name="OtraDireccionVista">
+/// Se ha avisado de que el correo pide la respuesta en otra dirección. El recordatorio va siempre a quien lo escribió, que es el «Para»
+/// que se enseña; sin el aviso no sale. Para usar la otra se responde desde la conversación.
+/// </param>
 [AreaDelEncargo("Comunicaciones")]
-public record AprobarRecordatorioConversacionCommand(Guid ConversacionId, Guid PropuestaId, string CuerpoHtml, Guid VersionVista) : ICommand;
+public record AprobarRecordatorioConversacionCommand(Guid ConversacionId, Guid PropuestaId, string CuerpoHtml, Guid VersionVista, bool OtraDireccionVista = false) : ICommand;
 
 public class AprobarRecordatorioConversacionCommandValidator : AbstractValidator<AprobarRecordatorioConversacionCommand>
 {
@@ -129,7 +133,11 @@ public class AprobarRecordatorioConversacionCommandHandler(
         try
         {
             envio = await responder.Handle(
-                new ResponderConversacionCommand(conversacion.Id, request.CuerpoHtml, request.VersionVista) { Recordatorio = propuesta },
+                new ResponderConversacionCommand(
+                    conversacion.Id, request.CuerpoHtml, request.VersionVista, OtraDireccionVista: request.OtraDireccionVista)
+                {
+                    Recordatorio = propuesta
+                },
                 cancellationToken);
         }
         catch (Exception ex)

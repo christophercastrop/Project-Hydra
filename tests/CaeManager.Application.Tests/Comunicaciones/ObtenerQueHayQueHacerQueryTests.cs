@@ -687,6 +687,30 @@ public class ObtenerQueHayQueHacerQueryTests
             .Should().Be((TipoTareaPorHacer.PedirDocumento, tipo, (Guid?)null, (string?)null));
     }
 
+    [Fact]
+    public async Task El_detalle_dice_a_quien_sale_la_respuesta_el_ultimo_que_escribio_por_correo()
+    {
+        var empresa = Guid.NewGuid();
+        var (conversacion, _) = SembrarConversacion(empresa);
+        Mensaje Llega(DireccionMensaje direccion, CanalConversacion canal, string remitente, DateTime fecha, string? externo)
+        {
+            var mensaje = new Mensaje(conversacion.Id, direccion, canal, remitente, "<p>Hola</p>", fecha, externo);
+            _comunicaciones.ListaMensajes.Add(mensaje);
+            return mensaje;
+        }
+        Llega(DireccionMensaje.Entrante, CanalConversacion.Correo, "primera@ejemplo.test", Ayer.AddHours(1), "graph-1");
+        Llega(DireccionMensaje.Entrante, CanalConversacion.Correo, "ultima@ejemplo.test", Ayer.AddHours(2), "graph-2");
+        Llega(DireccionMensaje.Saliente, CanalConversacion.Correo, "buzon@ejemplo.test", Ayer.AddHours(3), "graph-3");
+        Llega(DireccionMensaje.Entrante, CanalConversacion.Correo, "sin-buzon@ejemplo.test", Ayer.AddHours(4), null);
+        async Task<string?> Destinatario() =>
+            (await DetalleReal([empresa]).Handle(new ObtenerConversacionPorIdQuery(conversacion.Id), CancellationToken.None))!.DestinatarioRespuesta;
+
+        (await Destinatario()).Should().BeNull("sin buzón conectado la respuesta no sale por correo");
+
+        conversacion.AsociarConexion(Guid.NewGuid(), "hilo-1");
+        (await Destinatario()).Should().Be("ultima@ejemplo.test");
+    }
+
     private (Conversacion, Mensaje) SembrarConversacion(Guid empresaId)
     {
         var conversacion = new Conversacion("Acceso", empresaId: empresaId);

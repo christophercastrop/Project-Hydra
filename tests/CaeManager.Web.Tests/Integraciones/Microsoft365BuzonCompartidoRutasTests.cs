@@ -129,12 +129,13 @@ public class Microsoft365BuzonCompartidoRutasTests
     [Fact]
     public async Task La_respuesta_desde_un_buzon_compartido_va_por_users()
     {
-        var handler = new AnotaPeticionesHandler(HttpStatusCode.Accepted);
+        var handler = new AnotaPeticionesHandler(HttpStatusCode.Accepted, LecturaDelDestinoGraph.Json());
 
-        var resultado = await Cliente(handler).EnviarRespuestaAsync("token", Compartido, "origen-1", "<p>Hola</p>", null, CancellationToken.None);
+        var resultado = await Cliente(handler).EnviarRespuestaAsync("token", Compartido, "origen-1", LecturaDelDestinoGraph.Destino, "<p>Hola</p>", null, CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
-        handler.Peticiones.Should().ContainSingle().Which.Url.Should().Be($"{RaizCompartido}/messages/origen-1/reply");
+        handler.Peticiones.Select(p => p.Url).Should().Equal(
+            $"{RaizCompartido}/messages/origen-1?$select=from,replyTo", $"{RaizCompartido}/messages/origen-1/reply");
     }
 
     [Theory]
