@@ -110,9 +110,9 @@ public class ComprobarCredencialBajoRuntimeTests : IAsyncLifetime
         var consulta = new ComprobarCredencialQuery("token", id);
         var resultado = await comprobar.Handle(consulta, default);
         resultado.EsExitoso.Should().BeTrue(resultado.Error.Codigo);
-        resultado.Valor.Should().BeEquivalentTo(ComprobacionCredencialDto.SoloSalidaDe("Ana Pérez", "12345678Z"));
+        resultado.Valor.Should().BeEquivalentTo(ComprobacionCredencialDto.SoloSalidaDe("Ana Pérez", "12345678Z", resultado.Valor.EntradaAbiertaId!.Value));
         (await entrar.Handle(new("token", id, Guid.NewGuid()), default)).Error.Should().Be(AutorizacionInboundErrores.SinCapacidad);
-        (await salir.Handle(new("token", id, Guid.NewGuid()), default)).EsExitoso.Should().BeTrue();
+        (await salir.Handle(new("token", id, Guid.NewGuid(), resultado.Valor.EntradaAbiertaId!.Value), default)).EsExitoso.Should().BeTrue();
 
         (await lista.Handle(new(), default)).Should().BeEmpty();
         (await comprobar.Handle(consulta, default)).Error.Should().Be(AutorizacionInboundErrores.SinCapacidad);
@@ -338,7 +338,7 @@ public class ComprobarCredencialBajoRuntimeTests : IAsyncLifetime
         (await ComprobarSinAutorizarAsync()).DentroDesdeUtc.Should().Be(entrada.OcurridoEnUtc);
         (await control.RegistrosAcceso.CountAsync()).Should().Be(1, "comprobar no escribe en la bitácora");
 
-        var salida = await salir.Handle(new("token", id, Guid.NewGuid()), default);
+        var salida = await salir.Handle(new("token", id, Guid.NewGuid(), entrada.Id), default);
         salida.EsExitoso.Should().BeTrue(salida.Error.Codigo);
         (await ComprobarSinAutorizarAsync()).DentroDesdeUtc.Should().BeNull("la entrada ya está cerrada");
 

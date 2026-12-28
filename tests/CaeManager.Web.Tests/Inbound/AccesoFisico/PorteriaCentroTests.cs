@@ -166,6 +166,7 @@ public class PorteriaCentroTests : BunitContext
     }
 
     // Las 07:15 UTC de un día de diciembre son las 8:15 en hora peninsular.
+    private static readonly Guid EntradaId = Guid.NewGuid();
     private static readonly DateTime EntroEnUtc = new(2026, 12, 24, 7, 15, 0, DateTimeKind.Utc);
 
     /// <summary>
@@ -177,7 +178,7 @@ public class PorteriaCentroTests : BunitContext
         Guid? trabajadorId = null, Guid? contratoId = null, DateTime? dentroDesde = null) =>
         new(resultado, false, "Lucía Ferrer Gil", "***4567**", Guid.NewGuid(), "Montajes Moncayo S.L.", new DateOnly(2026, 12, 31),
             pendientes ?? [], trabajadorId, contratoId)
-        { DentroDesdeUtc = dentroDesde };
+        { DentroDesdeUtc = dentroDesde, EntradaAbiertaId = dentroDesde is null ? null : EntradaId };
 
     private static RequisitoPendienteDto Pendiente(string nombre, EstadoRequisitoPendiente estado, DateOnly? fecha = null) =>
         new(nombre, SujetoDelRequisitoInbound.Trabajador, estado, fecha, false);
@@ -558,7 +559,7 @@ public class PorteriaCentroTests : BunitContext
     [Fact]
     public async Task Credencial_no_valida_con_entrada_abierta_solo_ofrece_registrar_la_salida()
     {
-        _mediador.Comprobacion = Result.Exito(ComprobacionCredencialDto.SoloSalidaDe("Lucía Ferrer Gil", "12345678Z"));
+        _mediador.Comprobacion = Result.Exito(ComprobacionCredencialDto.SoloSalidaDe("Lucía Ferrer Gil", "12345678Z", EntradaId));
         var cut = await AbrirAsync();
         await LeerAsync(cut);
 
@@ -582,7 +583,7 @@ public class PorteriaCentroTests : BunitContext
         cut.WaitForAssertion(() => cut.Find("[data-pieza=porteria-confirmacion]").TextContent
             .Should().Be("Salida de Lucía Ferrer Gil registrada."), Plazo);
         var comando = Enviadas<RegistrarSalidaCommand>().Should().ContainSingle().Which;
-        (comando.CentroId, comando.Token, comando.Medio).Should().Be((CentroId, CodigoLeido, MedioRegistroAcceso.PorteriaWeb));
+        (comando.CentroId, comando.Token, comando.Medio, comando.EntradaId).Should().Be((CentroId, CodigoLeido, MedioRegistroAcceso.PorteriaWeb, EntradaId));
         Enviadas<RegistrarEntradaCommand>().Should().BeEmpty();
         cut.FindAll("[data-pieza=porteria-resultado]").Should().BeEmpty("tras registrar, la pantalla espera la credencial siguiente");
     }
@@ -598,7 +599,7 @@ public class PorteriaCentroTests : BunitContext
         cut.FindAll("[data-accion=registrar-entrada], [data-accion=registrar-salida]").Should().BeEmpty();
         cut.FindAll("[data-pieza=porteria-no-asignado]").Should().BeEmpty();
 
-        _mediador.Comprobacion = Result.Exito(ComprobacionCredencialDto.SoloSalidaDe("Lucía Ferrer Gil", "12345678Z"));
+        _mediador.Comprobacion = Result.Exito(ComprobacionCredencialDto.SoloSalidaDe("Lucía Ferrer Gil", "12345678Z", EntradaId));
         await LeerAsync(cut);
         cut.FindAll("[data-accion=registrar-entrada]").Should().BeEmpty();
         cut.Find("[data-accion=registrar-salida]").Click();
@@ -653,7 +654,7 @@ public class PorteriaCentroTests : BunitContext
     {
         _mediador.MisCentrosDeLaPrimeraCarga = [new(CentroId, "Planta Zaragoza Norte") { SoloSalida = cerradoAlAbrir }];
         _mediador.MisCentros = [new(CentroId, "Planta Zaragoza Norte") { SoloSalida = cerradoAhora }];
-        _mediador.Comprobacion = Result.Exito(ComprobacionCredencialDto.SoloSalidaDe("Lucía Ferrer Gil", "12345678Z"));
+        _mediador.Comprobacion = Result.Exito(ComprobacionCredencialDto.SoloSalidaDe("Lucía Ferrer Gil", "12345678Z", EntradaId));
         var cut = await AbrirAsync();
         cut.FindAll("[data-pieza=porteria-centro-cerrado]").Should().HaveCount(cerradoAlAbrir ? 1 : 0);
 
@@ -669,7 +670,7 @@ public class PorteriaCentroTests : BunitContext
     public async Task Si_falla_la_relectura_del_Centro_la_salida_se_puede_registrar_igual()
     {
         _mediador.MisCentros = [new(CentroId, "Planta Zaragoza Norte") { SoloSalida = true }];
-        _mediador.Comprobacion = Result.Exito(ComprobacionCredencialDto.SoloSalidaDe("Lucía Ferrer Gil", "12345678Z"));
+        _mediador.Comprobacion = Result.Exito(ComprobacionCredencialDto.SoloSalidaDe("Lucía Ferrer Gil", "12345678Z", EntradaId));
         var cut = await AbrirAsync();
         _mediador.TiempoDeEsperaEn = p => p is ObtenerMisCentrosDeControlAccesoQuery;
 
@@ -709,7 +710,7 @@ public class PorteriaCentroTests : BunitContext
         Enviadas<RegistrarEntradaCommand>().Should().ContainSingle();
         cut.FindAll("[data-accion=registrar-entrada], [data-pieza=porteria-confirmacion]").Should().BeEmpty();
         _mediador.Registro = null;
-        _mediador.Comprobacion = Result.Exito(ComprobacionCredencialDto.SoloSalidaDe("Lucía Ferrer Gil", "12345678Z"));
+        _mediador.Comprobacion = Result.Exito(ComprobacionCredencialDto.SoloSalidaDe("Lucía Ferrer Gil", "12345678Z", EntradaId));
         await LeerAsync(cut, "con-entrada-abierta");
         cut.Find("[data-accion=registrar-salida]").Click();
         await EsperarEnviadasAsync(cut, () => Enviadas<RegistrarSalidaCommand>().Should().ContainSingle().Which.Token
@@ -845,6 +846,7 @@ public class PorteriaCentroTests : BunitContext
         var comando = Enviadas<RegistrarSalidaCommand>().Should().ContainSingle().Which;
         comando.CentroId.Should().Be(CentroId);
         comando.Token.Should().Be(CodigoLeido);
+        comando.EntradaId.Should().Be(EntradaId, "se cierra la entrada que se comprobó");
         comando.Medio.Should().Be(MedioRegistroAcceso.PorteriaWeb);
         Enviadas<RegistrarEntradaCommand>().Should().BeEmpty();
     }
@@ -893,7 +895,7 @@ public class PorteriaCentroTests : BunitContext
     public async Task Un_clic_sobre_una_credencial_que_llega_con_la_siguiente_ya_comprobada_no_registra_a_ninguna(BotonDeRegistro boton)
     {
         var dto = boton == BotonDeRegistro.SoloSalida
-            ? ComprobacionCredencialDto.NoValida with { SoloSalida = true, Nombre = "Lucía Ferrer Gil" }
+            ? ComprobacionCredencialDto.NoValida with { SoloSalida = true, EntradaAbiertaId = EntradaId, Nombre = "Lucía Ferrer Gil" }
             : Dto(ResultadoComprobacionCredencial.Autorizado, dentroDesde: EntroEnUtc);
         var accion = boton == BotonDeRegistro.Entrada ? "registrar-entrada" : "registrar-salida";
         _mediador.Comprobacion = Result.Exito(dto);
@@ -1159,7 +1161,7 @@ public class PorteriaCentroTests : BunitContext
     public async Task Un_rojo_de_solo_salida_no_se_retira_si_la_lectura_siguiente_llega_antes_de_terminar_de_comprobarlo()
     {
         _mediador.Comprobacion = Result.Exito(
-            ComprobacionCredencialDto.NoValida with { SoloSalida = true, Nombre = "Lucía Ferrer Gil" });
+            ComprobacionCredencialDto.NoValida with { SoloSalida = true, EntradaAbiertaId = EntradaId, Nombre = "Lucía Ferrer Gil" });
         var cut = await AbrirAsync();
         var recarga = Retencion();
         _mediador.RetenerPrimeraCarga = recarga;
@@ -1793,6 +1795,79 @@ public class PorteriaCentroTests : BunitContext
             .Should().Contain("No consta una entrada abierta en este Centro"), Plazo);
         cut.FindAll("[data-accion=registrar-salida], [data-dato=dentro-desde]").Should().BeEmpty("el servidor manda sobre lo pintado");
         cut.FindAll("[data-accion=registrar-entrada]").Should().ContainSingle();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Si_la_entrada_abierta_ya_no_es_la_comprobada_lo_dice_y_otro_Intro_ensena_la_actual(bool soloSalida)
+    {
+        _mediador.Comprobacion = Result.Exito(soloSalida
+            ? ComprobacionCredencialDto.SoloSalidaDe("Lucía Ferrer Gil", "12345678Z", EntradaId)
+            : Dto(ResultadoComprobacionCredencial.Autorizado, dentroDesde: EntroEnUtc));
+        _mediador.Registro = Result.Fallo<RegistroAccesoDto>(RegistroAccesoErrores.EntradaDistinta);
+        var cut = await AbrirAsync();
+        await LeerAsync(cut);
+        cut.Find("[data-accion=registrar-salida]").Click();
+
+        cut.WaitForAssertion(() => cut.Find(".alerta-formulario").TextContent
+            .Should().Contain("ya no es la que está abierta: no se ha registrado la salida"), Plazo);
+        cut.FindAll("[data-pieza=porteria-resultado]").Should().BeEmpty("la hora pintada es de la entrada anterior");
+        cut.Find("[data-pieza=porteria-codigo]").GetAttribute("value").Should().Be(CodigoLeido);
+
+        // Otro Intro, sin leer de nuevo: la salida siguiente es la de la entrada actual.
+        var actual = Guid.NewGuid();
+        _mediador.Comprobacion = Result.Exito(Dto(ResultadoComprobacionCredencial.Autorizado, dentroDesde: EntroEnUtc.AddHours(2)) with { EntradaAbiertaId = actual });
+        _mediador.Registro = null;
+        await cut.Find("[data-pieza=porteria-codigo]").KeyDownAsync(new KeyboardEventArgs { Key = "Enter" });
+        cut.WaitForAssertion(() => cut.Find("[data-accion=registrar-salida]"), Plazo);
+        cut.Find("[data-accion=registrar-salida]").Click();
+        cut.WaitForAssertion(() => cut.Find("[data-pieza=porteria-confirmacion]").TextContent
+            .Should().Be("Salida de Lucía Ferrer Gil registrada."), Plazo);
+        Enviadas<RegistrarSalidaCommand>().Select(c => c.EntradaId).Should().Equal(EntradaId, actual);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Si_la_entrada_ya_no_es_la_comprobada_el_aviso_no_manda_repetir_otra_credencial(bool otraLectura)
+    {
+        _mediador.Comprobacion = Result.Exito(Dto(ResultadoComprobacionCredencial.Autorizado, dentroDesde: EntroEnUtc));
+        _mediador.Registro = Result.Fallo<RegistroAccesoDto>(RegistroAccesoErrores.EntradaDistinta);
+        var cut = await AbrirAsync();
+        await LeerAsync(cut);
+        var retenido = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _mediador.RetenerPrimerRegistro = retenido;
+        var registro = cut.Find("[data-accion=registrar-salida]").ClickAsync(new MouseEventArgs());
+        await EsperarEnviadasAsync(cut, () => Enviadas<RegistrarSalidaCommand>().Should().ContainSingle());
+
+        // Mientras se espera la respuesta se lee otra credencial, o la misma otra vez.
+        var leido = otraLectura ? Siguiente : CodigoLeido;
+        cut.Find("[data-pieza=porteria-codigo]").Input(leido);
+        await cut.Find("[data-pieza=porteria-codigo]").KeyDownAsync(new KeyboardEventArgs { Key = "Enter" });
+        retenido.SetResult();
+        await registro;
+
+        cut.WaitForAssertion(() => cut.Find(".alerta-formulario").TextContent.Trim().Should().Be(otraLectura
+            ? "No se ha registrado la salida de Lucía Ferrer Gil: la entrada que comprobaste ya no es la que está abierta. Vuelve a leer su credencial."
+            : "La entrada que comprobaste ya no es la que está abierta: no se ha registrado la salida. Pulsa Intro para comprobar otra vez la credencial."), Plazo);
+        cut.Find("[data-pieza=porteria-codigo]").GetAttribute("value").Should().Be(leido, "la lectura que espera no se pisa");
+        Enviadas<ComprobarCredencialQuery>().Should().ContainSingle("la lectura siguiente espera a otro Intro");
+        Enviadas<RegistrarSalidaCommand>().Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task Con_solo_salida_si_otro_puesto_ya_la_registro_deja_de_ofrecerse()
+    {
+        _mediador.Comprobacion = Result.Exito(ComprobacionCredencialDto.SoloSalidaDe("Lucía Ferrer Gil", "12345678Z", EntradaId));
+        _mediador.Registro = Result.Fallo<RegistroAccesoDto>(RegistroAccesoErrores.SinEntradaAbierta);
+        var cut = await AbrirAsync();
+        await LeerAsync(cut);
+        cut.Find("[data-accion=registrar-salida]").Click();
+
+        cut.WaitForAssertion(() => cut.Find(".alerta-formulario").TextContent
+            .Should().Contain("No consta una entrada abierta en este Centro"), Plazo);
+        cut.FindAll("[data-pieza=porteria-resultado], [data-accion=registrar-salida]").Should().BeEmpty();
     }
 
     [Fact]

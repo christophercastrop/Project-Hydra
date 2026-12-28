@@ -338,10 +338,77 @@ public partial class ComprobarCredencialTests
         Invalidar(caso);
 
         var resultado = await Registrar(new RegistrarSalidaCommand(
-            token, _centro, Guid.NewGuid(), MedioRegistroAcceso.SinConexion, Ahora.UtcDateTime.AddHours(-1)), null, null, null);
+            token, _centro, Guid.NewGuid(), EntradaAbierta(), MedioRegistroAcceso.SinConexion, Ahora.UtcDateTime.AddHours(-1)), null, null, null);
 
         resultado.EsExitoso.Should().BeTrue();
         resultado.Valor.Veredicto.Should().Be(VeredictoRegistroAcceso.NoAutorizado);
+    }
+
+    /// <summary>
+    /// Con varios puestos, la salida cierra la entrada que se comprobó. Si otro puesto registró esa salida y una entrada nueva, la
+    /// nueva sigue abierta hasta comprobarla. Vale también con la credencial que solo permite salir.
+    /// </summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData("revocada")]
+    [InlineData("caducada")]
+    [InlineData("serie antigua")]
+    public async Task La_salida_cierra_la_entrada_comprobada_y_no_una_posterior(string? caso)
+    {
+        EnRegla();
+        var token = Token();
+        var primera = (await Entrar(token)).Valor.RegistroId;
+        var comprobada = (await ComprobarOk(token)).EntradaAbiertaId;
+        comprobada.Should().Be(primera);
+        (await Salir(token)).EsExitoso.Should().BeTrue();
+        var segunda = (await Entrar(token)).Valor.RegistroId;
+        if (caso is not null) Invalidar(caso);
+
+        (await Salir(token, entrada: comprobada)).Error.Should().Be(RegistroAccesoErrores.EntradaDistinta);
+
+        _registros.Filas.Should().HaveCount(3, "no se escribe nada");
+        var actual = await ComprobarOk(token);
+        (actual.SoloSalida, actual.EntradaAbiertaId).Should().Be((caso is not null, segunda));
+        (await Salir(token, entrada: actual.EntradaAbiertaId)).EsExitoso.Should().BeTrue();
+    }
+
+    /// <summary>
+    /// La clave confirma la salida que ya registró, y solo esa: con otra entrada es otro evento. El reintento de la primera
+    /// sigue valiendo aunque el Trabajador haya vuelto a entrar, también con la misma hora del servidor en todos los movimientos.
+    /// </summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData("revocada")]
+    public async Task La_clave_de_una_salida_no_confirma_la_de_otra_entrada(string? caso)
+    {
+        EnRegla();
+        var token = Token();
+        var clave = Guid.NewGuid();
+        var primera = (await Entrar(token)).Valor.RegistroId;
+        var salida = (await Salir(token, clave, entrada: primera)).Valor;
+        var segunda = (await Entrar(token)).Valor.RegistroId;
+        if (caso is not null) Invalidar(caso);
+
+        (await Salir(token, clave, entrada: segunda)).Error.Should().Be(RegistroAccesoErrores.ClaveYaUsada);
+
+        (await Salir(token, clave, entrada: primera)).Valor.Should().Be(salida with { YaRegistrado = true });
+        _registros.Filas.Should().HaveCount(3, "no se escribe nada");
+        (await ComprobarOk(token)).EntradaAbiertaId.Should().Be(segunda, "la entrada nueva sigue abierta");
+    }
+
+    [Theory]
+    [InlineData(false, "RegistroAcceso.SinEntradaAbierta")]
+    [InlineData(true, "RegistroAcceso.CredencialNoValida")]
+    public async Task Sin_entrada_que_cerrar_la_respuesta_no_cambia_aunque_se_diga_una(bool revocada, string error)
+    {
+        EnRegla();
+        var token = Token();
+        var entrada = (await Entrar(token)).Valor.RegistroId;
+        (await Salir(token)).EsExitoso.Should().BeTrue();
+        if (revocada) Invalidar("revocada");
+
+        (await Salir(token, entrada: entrada)).Error.Codigo.Should().Be(error);
+        _registros.Filas.Should().HaveCount(2);
     }
 
     [Fact]
@@ -350,7 +417,7 @@ public partial class ComprobarCredencialTests
         EnRegla();
         var entrada = await Entrar(Token());
         entrada.EsExitoso.Should().BeTrue();
-        var comando = new RegistrarSalidaCommand(Token(), _centro, Guid.NewGuid());
+        var comando = new RegistrarSalidaCommand(Token(), _centro, Guid.NewGuid(), EntradaAbierta());
         // El reloj del servidor retrocede un minuto entre la entrada y la salida.
         var antes = Ahora.AddMinutes(-1);
 
@@ -487,6 +554,7 @@ public partial class ComprobarCredencialTests
             dto.RequiereReemision.Should().Be(situacion == "requiere reemisión");
             dto.SoloSalida.Should().Be(situacion == "revocada" && entrada == "suya");
             dto.DentroDesdeUtc.Should().Be(conHora ? abierta.OcurridoEnUtc : null);
+            dto.EntradaAbiertaId.Should().Be(conHora || dto.SoloSalida ? abierta.Id : null);
         }
         if (situacion == "revocada" && entrada == "ninguna")
             porteria.Should().BeSameAs(ComprobacionCredencialDto.NoValida);

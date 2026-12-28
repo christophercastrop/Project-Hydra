@@ -114,7 +114,7 @@ public class AutorizacionEscrituraBehaviorTests
     [Fact]
     public async Task La_porteria_registra_una_salida()
     {
-        (await PasaConRol(new RegistrarSalidaCommand("token", Guid.NewGuid(), Guid.NewGuid()), "ControlAcceso"))
+        (await PasaConRol(new RegistrarSalidaCommand("token", Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid()), "ControlAcceso"))
             .Should().BeNull("el behavior deja pasar al handler");
     }
 
@@ -127,7 +127,7 @@ public class AutorizacionEscrituraBehaviorTests
     {
         (await PasaConRol(new RegistrarEntradaCommand("token", Guid.NewGuid(), Guid.NewGuid()), rol))
             .Should().Be("Autorizacion.SoloLectura");
-        (await PasaConRol(new RegistrarSalidaCommand("token", Guid.NewGuid(), Guid.NewGuid()), rol))
+        (await PasaConRol(new RegistrarSalidaCommand("token", Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid()), rol))
             .Should().Be("Autorizacion.SoloLectura");
     }
 
