@@ -141,6 +141,15 @@
   <data name="ErrorMicrosoft" xml:space="preserve">
     <value>Microsoft canceló la conexión o devolvió un error. No se ha conectado ningún buzón; puedes intentarlo de nuevo.</value>
   </data>
+  <data name="ConectoresNoCargados" xml:space="preserve">
+    <value>No pudimos cargar los conectores</value>
+  </data>
+  <data name="ConectoresNoCargadosTexto" xml:space="preserve">
+    <value>Vuelve a intentarlo para ver cuáles están activos.</value>
+  </data>
+  <data name="ConectoresNoCargadosTrasCambio" xml:space="preserve">
+    <value>El cambio se ha guardado, pero no pudimos volver a leer la lista. Vuelve a intentarlo para ver cómo ha quedado.</value>
+  </data>
   <data name="HomonimoFueraDeLaLista" xml:space="preserve"><value>{0} (no está en la lista)</value></data>
   <data name="PersonaFueraDeLaLista" xml:space="preserve"><value>Otra persona (no está en la lista)</value></data>
   <data name="PersonaFueraDeLaListaNumerada" xml:space="preserve"><value>Otra persona {0} (no está en la lista)</value></data>

@@ -87,7 +87,19 @@
                 }
                 else if (_errorCarpetas is not null)
                 {
-                    <EstadoVacio Titulo="No pudimos cargar las carpetas" Descripcion="@_errorCarpetas" />
+                    <EstadoVacio Titulo="No pudimos cargar las carpetas" Descripcion="@_errorCarpetas">
+                        <Accion>
+                            @* En una Sesión Privilegiada las carpetas no se leen: reintentar daría siempre lo mismo. *@
+                            @if (!_carpetasSinLectura)
+                            {
+                                <Boton Variante="VarianteBoton.Secundario" OnClick="CargarCarpetasAsync" data-testid="reintentar-carpetas">@Comunes["Reintentar"]</Boton>
+                            }
+                        </Accion>
+                    </EstadoVacio>
+                }
+                else if (_carpetas.Count == 0)
+                {
+                    <EstadoVacio Titulo="@Lista["BuzonSinCarpetas"]" />
                 }
                 else
                 {
@@ -128,6 +140,9 @@
                 }
             </aside>
 
+            @* Sin carpetas a la vista (cargando, con error o sin ninguna) no se pide elegir una. *@
+            @if (!_cargandoCarpetas && _carpetas.Count > 0)
+            {
             <section class="buzon-columna buzon-mensajes">
                 @if (_carpetaSeleccionadaId is null)
                 {
@@ -171,7 +186,7 @@
                                     <td>
                                         @if (mensaje.TieneAdjuntos)
                                         {
-                                            <Icono Nombre="documentos" Tamano="TamanoIcono.Pequeno" />
+                                            <span role="img" aria-label="@Lista["MensajeConAdjuntos"]" data-testid="mensaje-con-adjuntos"><Icono Nombre="documentos" Tamano="TamanoIcono.Pequeno" /></span>
                                         }
                                     </td>
                                 </tr>
@@ -187,6 +202,7 @@
                     </div>
                 }
             </section>
+            }
         </div>
     }
 </div>
