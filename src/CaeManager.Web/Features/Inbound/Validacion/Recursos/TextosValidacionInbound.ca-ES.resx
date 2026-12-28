@@ -61,7 +61,7 @@
     <value>Validar amb la conclusió «{0}»</value>
   </data>
   <data name="RechazoNoDisponibleSoloConclusion" xml:space="preserve">
-    <value>No es pot rebutjar aquest certificat perquè el rebuig exigiria registrar una conclusió d'aptitud.</value>
+    <value>No es pot rebutjar un certificat d'aptitud: es registra amb la conclusió que porta.</value>
   </data>
   <data name="TranscripcionBajoImpersonacion" xml:space="preserve">
     <value>Mentre actues en nom d'un altre usuari no es pot validar.</value>
@@ -343,7 +343,7 @@
     <value>Què ha de corregir (ho veurà l'Empresa contractista)</value>
   </data>
   <data name="IncompletoSoloConclusion" xml:space="preserve">
-    <value>Aquests certificats no es poden marcar com a incomplets perquè el rebuig exigiria registrar una conclusió d'aptitud.</value>
+    <value>Els certificats d'aptitud no es poden marcar com a incomplets.</value>
   </data>
   <data name="EligeFalta" xml:space="preserve">
     <value>Tria què falta a la llista.</value>

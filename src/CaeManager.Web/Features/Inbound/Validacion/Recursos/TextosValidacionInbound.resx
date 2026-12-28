@@ -61,7 +61,7 @@
     <value>Validar con la conclusión «{0}»</value>
   </data>
   <data name="RechazoNoDisponibleSoloConclusion" xml:space="preserve">
-    <value>No se puede rechazar este certificado porque el rechazo exigiría registrar una conclusión de aptitud.</value>
+    <value>No se puede rechazar un certificado de aptitud: se registra con la conclusión que lleva.</value>
   </data>
   <data name="TranscripcionBajoImpersonacion" xml:space="preserve">
     <value>Mientras actúas en nombre de otro usuario no se puede validar.</value>
@@ -343,7 +343,7 @@
     <value>Qué tiene que corregir (lo verá la Empresa contratista)</value>
   </data>
   <data name="IncompletoSoloConclusion" xml:space="preserve">
-    <value>Estos certificados no se pueden marcar como incompletos porque el rechazo exigiría registrar una conclusión de aptitud.</value>
+    <value>Los certificados de aptitud no se pueden marcar como incompletos.</value>
   </data>
   <data name="EligeFalta" xml:space="preserve">
     <value>Elige qué falta en la lista.</value>

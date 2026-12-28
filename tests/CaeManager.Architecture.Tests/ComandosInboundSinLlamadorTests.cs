@@ -15,6 +15,7 @@ public class ComandosInboundSinLlamadorTests
     private static readonly Dictionary<Type, string> SinLlamador = new()
     {
         [typeof(DecidirRevalidacionInboundCommand)] = Carpeta + "DecidirRevalidacionInboundCommand.cs",
+        [typeof(RechazarEvidenciaInboundCommand)] = Carpeta + "CambiosEstadoEvidenciaInbound.cs",
         [typeof(ValidarEvidenciaInboundCommand)] = Carpeta + "CambiosEstadoEvidenciaInbound.cs",
     };
 
