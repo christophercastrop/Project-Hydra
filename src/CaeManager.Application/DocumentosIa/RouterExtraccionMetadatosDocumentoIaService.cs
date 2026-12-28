@@ -49,7 +49,8 @@ public class RouterExtraccionMetadatosDocumentoIaService(IDocumentAIRouterServic
             resultado.Valor.PaginasSinLeer,
             LeerTexto(campos.GetValueOrDefault(ClaveNombreTrabajador)),
             LeerTexto(campos.GetValueOrDefault(ClaveNombreEmpleador)),
-            LeerTexto(campos.GetValueOrDefault(ClaveIdentificadorEmpleador))));
+            LeerTexto(campos.GetValueOrDefault(ClaveIdentificadorEmpleador)),
+            resultado.Valor.AuditoriaId));
     }
 
     private static string? LeerTexto(string? valor) => string.IsNullOrWhiteSpace(valor) ? null : valor.Trim();

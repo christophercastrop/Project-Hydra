@@ -55,6 +55,7 @@ public class DocumentAIRouterEscaneadoLargoTests
             new DocumentAIProviderFactory([proveedor]),
             new ExtraccionIaCacheRepositorioFalso(),
             auditoria,
+            new ReservaLecturasIaFalsa(auditoria),
             new UnitOfWorkFalso(),
             NullLogger<DocumentAIRouterService>.Instance);
         return (router, auditoria, rasterizador);
@@ -322,6 +323,7 @@ public class DocumentAIRouterEscaneadoLargoTests
             new DocumentAIProviderFactory([proveedor]),
             new ExtraccionIaCacheRepositorioFalso(),
             auditoria,
+            new ReservaLecturasIaFalsa(auditoria),
             new UnitOfWorkFalso(),
             NullLogger<DocumentAIRouterService>.Instance);
 

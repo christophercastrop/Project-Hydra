@@ -92,7 +92,7 @@ public class OmisionesDeAnalisisIaTests
         var servicio = new VerificacionIaDocumentoService(
             _mundo.DocumentosContexto, _mundo.TiposDocumentoContexto, _mundo.TrabajadoresContexto, Prohibido<IEmpresasQueryContext>(),
             Prohibido<IFileStorageService>(), Prohibido<IExtraccionMetadatosDocumentoIaService>(),
-            Prohibido<IRevisionIaDocumentoRepository>(), Prohibido<IAuditoriaExtraccionIaRepository>(),
+            Prohibido<IRevisionIaDocumentoRepository>(),
             new Instruccion(_tratamientoHabilitado), new TenantFijo(_tenantId), Prohibido<ITransaccionDocumentoBloqueado>(),
             Prohibido<IUnitOfWork>(), Prohibido<IPresupuestoMemoriaDocumentos>());
 
@@ -193,7 +193,7 @@ public class OmisionesDeAnalisisIaTests
         var servicio = new VerificacionIaDocumentoService(
             _mundo.DocumentosContexto, _mundo.TiposDocumentoContexto, _mundo.TrabajadoresContexto, Prohibido<IEmpresasQueryContext>(),
             almacen, new LecturaFallida(codigo),
-            Prohibido<IRevisionIaDocumentoRepository>(), Prohibido<IAuditoriaExtraccionIaRepository>(),
+            Prohibido<IRevisionIaDocumentoRepository>(),
             new Instruccion(true), new TenantFijo(_tenantId), Prohibido<ITransaccionDocumentoBloqueado>(),
             Prohibido<IUnitOfWork>(),
             new PresupuestoMemoriaDocumentos(Options.Create(new OpcionesPresupuestoMemoriaDocumentos()), TimeProvider.System));
@@ -205,6 +205,36 @@ public class OmisionesDeAnalisisIaTests
         seguimiento.RegistrarFallo(trabajo, fallo);
 
         trabajo.Estado.Should().Be(estado);
+        _llamadasProhibidas.Should().BeEmpty();
+    }
+
+    /// <summary>Un tope no es un fallo del proveedor: el del Tenant aplaza el análisis y el del Documento lo termina.</summary>
+    [Theory]
+    [InlineData(LimitesLecturasIa.CodigoTenant, typeof(TopeDiarioLecturasIaException))]
+    [InlineData(LimitesLecturasIa.CodigoDocumento, typeof(LimiteLecturasDocumentoException))]
+    public async Task Un_tope_de_lecturas_sale_del_analisis_con_su_propio_tipo(string codigo, Type tipoEsperado)
+    {
+        var almacen = new FileStorageServiceFalso();
+        var presupuesto = new PresupuestoMemoriaDocumentos(Options.Create(new OpcionesPresupuestoMemoriaDocumentos()), TimeProvider.System);
+        var verificado = DeTrabajador(Tipo(AmbitoAplicacion.Trabajador).Id, await almacen.GuardarAsync(new MemoryStream([1, 2, 3]), "apto.pdf"));
+        var listado = DeEmpresa(Tipo(AmbitoAplicacion.Empresa).Id, await almacen.GuardarAsync(new MemoryStream([1, 2, 3]), "ita.pdf"));
+        var verificacion = new VerificacionIaDocumentoService(
+            _mundo.DocumentosContexto, _mundo.TiposDocumentoContexto, _mundo.TrabajadoresContexto, Prohibido<IEmpresasQueryContext>(),
+            almacen, new LecturaFallida(codigo),
+            Prohibido<IRevisionIaDocumentoRepository>(),
+            new Instruccion(true), new TenantFijo(_tenantId), Prohibido<ITransaccionDocumentoBloqueado>(),
+            Prohibido<IUnitOfWork>(), presupuesto);
+        var extraccion = new ExtraccionFija { Fallo = Error.Crear(codigo, "sin lecturas") };
+        var deteccion = new DeteccionTrabajadoresService(
+            _mundo.DocumentosContexto, _empresas, _mundo.TiposDocumentoContexto, _mundo.TrabajadoresContexto,
+            almacen, extraccion, Prohibido<IDeteccionTrabajadorRepository>(), Prohibido<INotificacionUsuarioRepository>(),
+            new Instruccion(true), new TenantFijo(_tenantId), Prohibido<IUnitOfWork>(), presupuesto);
+
+        (await Assert.ThrowsAnyAsync<Exception>(() => verificacion.ProcesarDocumentoAsync(
+            new EncargoVerificacionIa(verificado.Id, DateTime.UtcNow, verificado.Version)))).Should().BeOfType(tipoEsperado);
+        (await Assert.ThrowsAnyAsync<Exception>(() => deteccion.ProcesarDocumentoAsync(listado.Id))).Should().BeOfType(tipoEsperado);
+
+        extraccion.DocumentoLeido.Should().Be(listado.Id, "sin el Documento no se podrían contar sus lecturas");
         _llamadasProhibidas.Should().BeEmpty();
     }
 
@@ -227,11 +257,17 @@ public class OmisionesDeAnalisisIaTests
     private sealed class ExtraccionFija(params TrabajadorExtraidoDto[] listado) : IExtraccionTrabajadoresIaService
     {
         public int Llamadas { get; private set; }
+        public Guid? DocumentoLeido { get; private set; }
+        public Error? Fallo { get; init; }
 
-        public Task<Result<IReadOnlyList<TrabajadorExtraidoDto>>> ExtraerAsync(byte[] contenidoPdf, CancellationToken cancellationToken = default)
+        public Task<Result<IReadOnlyList<TrabajadorExtraidoDto>>> ExtraerAsync(
+            byte[] contenidoPdf, CancellationToken cancellationToken = default, Guid? documentoId = null)
         {
             Llamadas++;
-            return Task.FromResult(Result.Exito<IReadOnlyList<TrabajadorExtraidoDto>>(listado));
+            DocumentoLeido = documentoId;
+            return Task.FromResult(Fallo is { } fallo
+                ? Result.Fallo<IReadOnlyList<TrabajadorExtraidoDto>>(fallo)
+                : Result.Exito<IReadOnlyList<TrabajadorExtraidoDto>>(listado));
         }
     }
 

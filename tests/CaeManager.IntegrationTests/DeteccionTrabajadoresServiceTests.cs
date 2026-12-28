@@ -645,7 +645,8 @@ public class DeteccionTrabajadoresServiceTests : IAsyncLifetime
     private sealed class ExtraccionIaFalsa(Result<IReadOnlyList<TrabajadorExtraidoDto>> resultado, Func<Task>? alLeer = null)
         : IExtraccionTrabajadoresIaService
     {
-        public async Task<Result<IReadOnlyList<TrabajadorExtraidoDto>>> ExtraerAsync(byte[] contenidoPdf, CancellationToken cancellationToken = default)
+        public async Task<Result<IReadOnlyList<TrabajadorExtraidoDto>>> ExtraerAsync(
+            byte[] contenidoPdf, CancellationToken cancellationToken = default, Guid? documentoId = null)
         {
             if (alLeer is not null) await alLeer();
             return resultado;
@@ -654,7 +655,8 @@ public class DeteccionTrabajadoresServiceTests : IAsyncLifetime
 
     private sealed class ExtraccionIaFalsaConSenal(Action alLlamar) : IExtraccionTrabajadoresIaService
     {
-        public Task<Result<IReadOnlyList<TrabajadorExtraidoDto>>> ExtraerAsync(byte[] contenidoPdf, CancellationToken cancellationToken = default)
+        public Task<Result<IReadOnlyList<TrabajadorExtraidoDto>>> ExtraerAsync(
+            byte[] contenidoPdf, CancellationToken cancellationToken = default, Guid? documentoId = null)
         {
             alLlamar();
             return Task.FromResult(Result.Fallo<IReadOnlyList<TrabajadorExtraidoDto>>(Error.Crear("Test.NoLlamar", "No debería llamarse.")));

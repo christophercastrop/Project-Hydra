@@ -274,7 +274,7 @@ public class AnalisisIaSinInstruccionBajoRuntimeTests
             var tenant = sp.GetRequiredService<ITenantActual>();
             return new VerificacionIaDocumentoService(
                 contexto, contexto, contexto, contexto, new AlmacenamientoFalso(), extraccion,
-                new RevisionIaDocumentoRepository(contexto), new AuditoriaExtraccionIaRepository(contexto),
+                new RevisionIaDocumentoRepository(contexto),
                 sp.GetRequiredService<IInstruccionTratamientoIaService>(), tenant,
                 new TransaccionDocumentoBloqueado(contexto, tenant), contexto, sp.GetRequiredService<IPresupuestoMemoriaDocumentos>());
         });
@@ -320,7 +320,8 @@ public class AnalisisIaSinInstruccionBajoRuntimeTests
                 NombreTitularDetectado: "GÓMEZ, ANA")));
         }
 
-        public Task<Result<IReadOnlyList<TrabajadorExtraidoDto>>> ExtraerAsync(byte[] contenidoPdf, CancellationToken cancellationToken = default)
+        public Task<Result<IReadOnlyList<TrabajadorExtraidoDto>>> ExtraerAsync(
+            byte[] contenidoPdf, CancellationToken cancellationToken = default, Guid? documentoId = null)
         {
             Detecciones++;
             return Task.FromResult(Result.Exito<IReadOnlyList<TrabajadorExtraidoDto>>([new TrabajadorExtraidoDto("Ana", "Gómez", Dni)]));

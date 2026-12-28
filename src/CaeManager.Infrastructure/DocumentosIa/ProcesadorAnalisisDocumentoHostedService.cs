@@ -67,6 +67,12 @@ public class ProcesadorAnalisisDocumentoHostedService(
     private const int LoteMaximoPorTenant = 20;
 
     /// <summary>
+    /// Cuánto espera un análisis cuando su Tenant agotó las lecturas de pago (<see cref="LimitesLecturasIaOptions"/>). El cupo
+    /// es de una ventana móvil y se libera poco a poco: no hace falta esperar al día siguiente.
+    /// </summary>
+    private static readonly TimeSpan EsperaPorTopeDiario = TimeSpan.FromHours(1);
+
+    /// <summary>
     /// Cuánto puede llevar un trabajo en "Procesando" antes de asumir que el
     /// proceso que lo reclamó se cayó o se redesplegó a mitad de análisis.
     /// Generoso a propósito: los análisis IA tardan segundos, no minutos, así
@@ -242,11 +248,11 @@ public class ProcesadorAnalisisDocumentoHostedService(
                 total += await repositorio.ContarActivosAsync(stoppingToken);
 
                 // Reutiliza la misma consulta que ya usa el sondeo real (ordena
-                // por CreadoEnUtc ascendente) solo para leer su antigüedad — no
+                // por antigüedad ascendente) solo para leer su antigüedad — no
                 // hace falta un método de repositorio nuevo para esto.
                 var pendienteDelTenant = await repositorio.ObtenerSiguientePendienteAsync(stoppingToken);
                 if (pendienteDelTenant is not null &&
-                    (masAntiguoPendiente is null || pendienteDelTenant.CreadoEnUtc < masAntiguoPendiente.CreadoEnUtc))
+                    (masAntiguoPendiente is null || pendienteDelTenant.DisponibleDesdeUtc < masAntiguoPendiente.DisponibleDesdeUtc))
                 {
                     masAntiguoPendiente = pendienteDelTenant;
                 }
@@ -273,7 +279,7 @@ public class ProcesadorAnalisisDocumentoHostedService(
         if (masAntiguoPendiente is null) return;
 
         var ahora = DateTime.UtcNow;
-        var antiguedad = ahora - masAntiguoPendiente.CreadoEnUtc;
+        var antiguedad = ahora - masAntiguoPendiente.DisponibleDesdeUtc;
         if (antiguedad < UmbralColaEstancada) return;
 
         if (_ultimaAlertaColaEstancadaUtc is { } ultima && ahora - ultima < CooldownAlertaColaEstancada) return;
@@ -404,6 +410,14 @@ public class ProcesadorAnalisisDocumentoHostedService(
                 trabajo.DevolverAPendienteTrasCancelacion();
                 await CerrarIntentoAsync(ambito.ServiceProvider, trabajo, tenantId, CancellationToken.None);
                 throw;
+            }
+            catch (TopeDiarioLecturasIaException)
+            {
+                alReclamar?.Restaurar();
+                trabajo.Aplazar(DateTime.UtcNow + EsperaPorTopeDiario);
+                logger.LogInformation(
+                    "Análisis {Tipo} del trabajo {TrabajoId} (tenant {TenantId}) aplazado {Espera}: sin lecturas con IA disponibles.",
+                    trabajo.Tipo, trabajo.Id, tenantId, EsperaPorTopeDiario);
             }
             catch (Exception ex)
             {

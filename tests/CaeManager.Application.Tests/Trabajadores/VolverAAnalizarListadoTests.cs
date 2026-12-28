@@ -1,8 +1,10 @@
 using CaeManager.Application.Cumplimiento;
 using CaeManager.Application.Documentos.Commands.VolverAAnalizarListado;
+using CaeManager.Application.DocumentosIa;
 using CaeManager.Application.Tests.Clientes;
 using CaeManager.Application.Tests.Common;
 using CaeManager.Application.Tests.Documentos;
+using CaeManager.Application.Tests.DocumentosIa;
 using CaeManager.Application.Tests.Plantillas;
 using CaeManager.Application.Trabajadores.Queries.ObtenerAnalisisFallidosPorEmpresa;
 using CaeManager.Domain.Common;
@@ -25,6 +27,7 @@ public class VolverAAnalizarListadoTests
     private readonly EmpresasQueryContextFalso _empresas = new();
     private readonly CaminosDeAltaAcreditacionesTests.ColaAnalisisEnMemoria _cola = new();
     private readonly UnitOfWorkFalso _unidad = new();
+    private readonly ReservaLecturasIaFalsa _lecturasIa = new();
     private readonly DocumentoRepositorioFalso _documentos = new();
     private readonly TipoDocumento _tipo;
     private Documento _listado;
@@ -233,6 +236,17 @@ public class VolverAAnalizarListadoTests
 
     private TrabajoAnalisisDocumento Agotado() => Agotar(Encolar());
 
+    [Fact]
+    public async Task Agotadas_las_lecturas_del_Documento_no_se_vuelve_a_pedir_y_despues_si()
+    {
+        Agotado();
+        _lecturasIa.Limite = LimitesLecturasIa.DelDocumento();
+        await DebeRechazarseAsync(LimitesLecturasIa.CodigoDocumento);
+
+        _lecturasIa.Limite = null;
+        (await PedirAsync()).EsExitoso.Should().BeTrue();
+    }
+
     private static TrabajoAnalisisDocumento Agotar(TrabajoAnalisisDocumento trabajo)
     {
         for (var i = 0; i < TrabajoAnalisisDocumento.MaximoIntentos; i++)
@@ -255,7 +269,7 @@ public class VolverAAnalizarListadoTests
     {
         return new VolverAAnalizarListadoCommandHandler(
                 _documentos, _cola, alcance ?? new AlcanceDatosServiceFalso(), _empresas,
-                _mundo.TiposDocumentoContexto, _mundo.TrabajadoresContexto, new InstruccionFalsa(_iaHabilitada),
+                _mundo.TiposDocumentoContexto, _mundo.TrabajadoresContexto, new InstruccionFalsa(_iaHabilitada), _lecturasIa,
                 new TenantActualFijoFalso(), new CurrentUserServiceFalso(QuienLoPide), _unidad)
             .Handle(new VolverAAnalizarListadoCommand(_listado.Id), CancellationToken.None);
     }

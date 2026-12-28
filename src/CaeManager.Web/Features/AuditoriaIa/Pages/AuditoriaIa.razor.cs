@@ -142,7 +142,7 @@ public partial class AuditoriaIa : CaeManager.Web.Components.PaginaIntegrableCon
     private ResultadoPaginado<RegistroAuditoriaIaDto> Resultado => _resultado!;
 
     private bool FiltroFueraDelDesplegable =>
-        HayFiltrosActivos && ProveedoresDelDesplegable.All(p => p.Codigo != _filtroProveedor);
+        HayFiltrosActivos && _filtroProveedor != AuditoriaExtraccionIa.ProveedorReserva && ProveedoresDelDesplegable.All(p => p.Codigo != _filtroProveedor);
 
     private Task LimpiarFiltrosAsync() => FiltrarPorProveedorAsync(null);
 
@@ -162,7 +162,8 @@ public partial class AuditoriaIa : CaeManager.Web.Components.PaginaIntegrableCon
     private string TipoEsperadoVisible(string tipoEsperado) =>
         TipoEsperadoAuditoriaIa.EsInstruccionInterna(tipoEsperado) ? Textos["TipoEsperadoSinIndicar"].Value : tipoEsperado;
 
-    private static string NombreProveedor(string proveedorCodigo) =>
+    private string NombreProveedor(string proveedorCodigo) =>
+        proveedorCodigo == AuditoriaExtraccionIa.ProveedorReserva ? Textos["LecturaSinTerminar"].Value :
         ProveedoresDelDesplegable.FirstOrDefault(p => p.Codigo == proveedorCodigo).Nombre ?? proveedorCodigo;
 
     /// <summary>
@@ -172,7 +173,7 @@ public partial class AuditoriaIa : CaeManager.Web.Components.PaginaIntegrableCon
     /// perder ese orden — es justo lo que distingue "se llamó a Gemini porque
     /// Anthropic falló" de "se llamó a Anthropic porque Gemini falló".
     /// </summary>
-    private static string FormatearProveedoresInvocados(string? proveedoresInvocados) =>
+    private string FormatearProveedoresInvocados(string? proveedoresInvocados) =>
         string.IsNullOrWhiteSpace(proveedoresInvocados)
             ? "—"
             : string.Join(" → ", proveedoresInvocados.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(NombreProveedor));
@@ -181,6 +182,7 @@ public partial class AuditoriaIa : CaeManager.Web.Components.PaginaIntegrableCon
     {
         "cache" => TonoBadge.Info,
         "ninguno" => TonoBadge.Peligro,
+        "reserva" => TonoBadge.Advertencia,
         _ => TonoBadge.Exito
     };
 
@@ -214,11 +216,16 @@ public partial class AuditoriaIa : CaeManager.Web.Components.PaginaIntegrableCon
     private static string TextoDecision(RegistroAuditoriaIaDto registro) => registro switch
     {
         { DocumentoId: null } => "—",
+        _ when SinDecisionPosible(registro) => "—",
         { DecisionHumana: DecisionHumanaIa.AutomaticaSinRevision } => "Automática",
         { DecisionHumana: DecisionHumanaIa.ConfirmadaManual } => "Confirmada",
         { DecisionHumana: DecisionHumanaIa.DescartadaManual } => "Descartada",
         _ => "Pendiente"
     };
+
+    /// <summary>Un listado de personal se resuelve propuesta a propuesta y una lectura sin terminar no propuso nada: nadie decide sobre ellas.</summary>
+    private static bool SinDecisionPosible(RegistroAuditoriaIaDto registro) =>
+        registro.TipoEsperado == AuditoriaExtraccionIa.TipoListadoDePersonal || registro.ProveedorCodigo == AuditoriaExtraccionIa.ProveedorReserva;
 
     private static TonoBadge BadgeParaDecision(RegistroAuditoriaIaDto registro) => registro.DecisionHumana switch
     {

@@ -87,6 +87,24 @@ public class TrabajoAnalisisDocumentoRepositoryTests : IAsyncLifetime
         siguiente.Should().BeNull();
     }
 
+    /// <summary>De este orden sale la alarma de cola estancada: un aplazado antiguo ni la dispara ni tapa al que de verdad espera.</summary>
+    [Fact]
+    public async Task ObtenerSiguientePendienteAsync_pone_un_aplazado_detras_de_quien_ya_puede_hacerse()
+    {
+        await using var contexto = CrearContexto(_tenantA);
+        var repositorio = new TrabajoAnalisisDocumentoRepository(contexto);
+        var aplazado = new TrabajoAnalisisDocumento(Guid.NewGuid(), null, TipoAnalisisDocumento.VerificacionIa);
+        aplazado.MarcarEnProceso();
+        aplazado.Aplazar(DateTime.UtcNow.AddHours(1));
+        repositorio.Agregar(aplazado);
+        await contexto.SaveChangesAsync();
+        var posterior = new TrabajoAnalisisDocumento(Guid.NewGuid(), null, TipoAnalisisDocumento.VerificacionIa);
+        repositorio.Agregar(posterior);
+        await contexto.SaveChangesAsync();
+
+        (await repositorio.ObtenerSiguientePendienteAsync())!.Id.Should().Be(posterior.Id);
+    }
+
     [Fact]
     public async Task ObtenerSiguientePendienteAsync_no_cruza_tenants()
     {

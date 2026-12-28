@@ -68,7 +68,7 @@ public class ObtenerDashboardEjecutivoQueryHandlerTests
         IReadOnlyList<CentroCumplimientoDto>? centrosConMenorCumplimiento = null,
         int incidenciasAbiertas = 0, IReadOnlyList<GravedadIncidenciaConteoDto>? incidenciasPorGravedad = null,
         double? tiempoMedioResolucionDias = null, int totalIncidenciasResueltas = 0,
-        double? confianzaMediaIa = null, decimal costeIaMes = 0m, double? tiempoMedioMsIa = null, int totalAuditoriasIaMes = 0,
+        double? confianzaMediaIa = null, decimal costeIaMes = 0m, double? tiempoMedioMsIa = null, int lecturasConConfianza = 0, int lecturasTerminadas = 0,
         decimal facturacionEstimada = 0m, KpisBpoDto? bpo = null, decimal? presupuestoMensualIaUsd = null,
         int empresaVencidos = 0, int empresaUrgentes = 0, int empresaProximos = 0, int empresaVigentes = 0,
         decimal? mayorCosteIaMensual = null) =>
@@ -89,7 +89,8 @@ public class ObtenerDashboardEjecutivoQueryHandlerTests
             CosteIaMesActual: costeIaMes,
             MayorCosteIaEnUnMesNatural: mayorCosteIaMensual ?? costeIaMes,
             TiempoMedioProcesamientoIaMs: tiempoMedioMsIa,
-            TotalAuditoriasIaMes: totalAuditoriasIaMes,
+            TotalLecturasIaConConfianza: lecturasConConfianza,
+            TotalLecturasIaTerminadas: lecturasTerminadas,
             FacturacionEstimadaMesActual: facturacionEstimada,
             Bpo: bpo ?? KpisBpoDto.Vacio,
             PresupuestoMensualIaUsd: presupuestoMensualIaUsd);
@@ -252,6 +253,20 @@ public class ObtenerDashboardEjecutivoQueryHandlerTests
 
         resultado.PorcentajeCumplimientoDocumental.Should().NotBeNull();
         resultado.PorcentajeCumplimientoDocumental!.Value.Should().BeApproximately(1.0, 0.1);
+    }
+
+    /// <summary>Un listado de personal da tiempo pero no confianza: cada media pesa por las lecturas que entran en ella.</summary>
+    [Fact]
+    public void La_confianza_y_el_tiempo_de_la_IA_pesan_cada_uno_por_sus_lecturas()
+    {
+        var resultado = ObtenerDashboardEjecutivoQueryHandler.Fusionar(
+        [
+            (Cliente("Ibertec"), Valores(confianzaMediaIa: 90, lecturasConConfianza: 1, tiempoMedioMsIa: 200, lecturasTerminadas: 2)),
+            (Cliente("EcoPlant"), Valores(confianzaMediaIa: 50, lecturasConConfianza: 1, tiempoMedioMsIa: 500, lecturasTerminadas: 1)),
+        ]);
+
+        resultado.ConfianzaMediaIa.Should().Be(70);
+        resultado.TiempoMedioProcesamientoIaMs.Should().Be(300);
     }
 
     [Fact]

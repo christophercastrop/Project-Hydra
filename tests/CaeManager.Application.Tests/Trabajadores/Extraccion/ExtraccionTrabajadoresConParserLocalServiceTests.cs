@@ -1,6 +1,9 @@
 using CaeManager.Application.Common;
+using CaeManager.Application.DocumentosIa;
+using CaeManager.Application.Tests.DocumentosIa;
 using CaeManager.Application.Trabajadores.Extraccion;
 using CaeManager.Domain.Common;
+using CaeManager.Domain.DocumentosIa;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
@@ -124,8 +127,70 @@ public class ExtraccionTrabajadoresConParserLocalServiceTests
     public static IEnumerable<object[]> TodosLosMotivos() =>
         Enum.GetValues<MotivoNoCuadra>().Select(m => new object[] { m });
 
-    private static ExtraccionTrabajadoresConParserLocalService Crear(IExtractorTrabajadoresLocal parser, IExtraccionTrabajadoresIaService ia) =>
-        new(parser, ia, NullLogger<ExtraccionTrabajadoresConParserLocalService>.Instance);
+    [Fact]
+    public async Task Lo_que_resuelve_el_parser_local_no_ocupa_una_lectura_de_pago()
+    {
+        var reservas = new ReservaLecturasIaFalsa { Limite = LimitesLecturasIa.DelTenant() };
+        var cuadra = new ParserFalso(new ResultadoExtraccionLocal([new TrabajadorExtraidoDto("Ana", "Pérez", "12345678Z")], Motivo: null));
+
+        (await Crear(cuadra, new IaFalsa(Result.Exito<IReadOnlyList<TrabajadorExtraidoDto>>([])), reservas).ExtraerAsync(Pdf))
+            .EsExitoso.Should().BeTrue();
+        reservas.Auditorias.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Sin_lecturas_disponibles_no_se_llama_a_la_ia()
+    {
+        var reservas = new ReservaLecturasIaFalsa { Limite = LimitesLecturasIa.DelTenant() };
+        var ia = new IaFalsa(Result.Exito<IReadOnlyList<TrabajadorExtraidoDto>>([]));
+
+        (await Crear(NoCuadra(), ia, reservas).ExtraerAsync(Pdf)).Error.Codigo.Should().Be(LimitesLecturasIa.CodigoTenant);
+
+        ia.Llamadas.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(null, "anthropic", 0.02, true)]
+    [InlineData("ExtraccionTrabajadores.RespuestaInvalida", "ninguno", 0.02, true)]
+    [InlineData("ExtraccionTrabajadores.TiempoAgotado", "ninguno", null, true)]
+    [InlineData("ExtraccionTrabajadores.ErrorApi", "ninguno", null, true)]
+    [InlineData("ExtraccionTrabajadores.RespuestaIncompleta", "ninguno", 0.0, true)]
+    [InlineData("ExtraccionTrabajadores.NoProcesada", "ninguno", null, false)]
+    [InlineData("ExtraccionTrabajadores.NoConfigurado", "ninguno", null, false)]
+    public async Task La_lectura_de_pago_queda_en_la_auditoria_del_documento_con_su_coste(
+        string? codigoFallo, string proveedor, double? coste, bool cuenta)
+    {
+        var documentoId = Guid.NewGuid();
+        var reservas = new ReservaLecturasIaFalsa();
+        var respuesta = codigoFallo is null
+            ? Result.Exito<IReadOnlyList<TrabajadorExtraidoDto>>([])
+            : Result.Fallo<IReadOnlyList<TrabajadorExtraidoDto>>(Error.Crear(codigoFallo, "No se pudo leer."));
+
+        await Crear(NoCuadra(), new IaFalsa(respuesta, (decimal?)coste), reservas).ExtraerAsync(Pdf, documentoId: documentoId);
+
+        var auditoria = reservas.Auditorias.Should().ContainSingle().Subject;
+        auditoria.DocumentoId.Should().Be(documentoId);
+        auditoria.TipoEsperado.Should().Be(AuditoriaExtraccionIa.TipoListadoDePersonal);
+        auditoria.ProveedorCodigo.Should().Be(proveedor);
+        auditoria.ProveedoresInvocados.Should().Be("anthropic");
+        auditoria.CosteEstimado.Should().Be(!cuenta ? 0m : coste is 0.0 ? null : (decimal?)coste);
+        AuditoriaExtraccionIa.CuentaComoLectura.Compile()(auditoria).Should().Be(cuenta);
+    }
+
+    [Fact]
+    public async Task Un_fallo_al_cerrar_la_auditoria_no_pierde_una_lectura_ya_pagada()
+    {
+        var reservas = new ReservaLecturasIaFalsa { FalloAlCompletar = new TimeoutException() };
+
+        (await Crear(NoCuadra(), new IaFalsa(Result.Exito<IReadOnlyList<TrabajadorExtraidoDto>>([])), reservas).ExtraerAsync(Pdf))
+            .EsExitoso.Should().BeTrue();
+        AuditoriaExtraccionIa.CuentaComoLectura.Compile()(reservas.Auditorias.Single()).Should().BeTrue();
+    }
+
+    private static ParserFalso NoCuadra() => new(ResultadoExtraccionLocal.NoCuadra(MotivoNoCuadra.PdfNoLegible));
+
+    private static ExtraccionTrabajadoresConParserLocalService Crear(IExtractorTrabajadoresLocal parser, ILecturaDeTrabajadoresDePago ia, ReservaLecturasIaFalsa? reservas = null) =>
+        new(parser, ia, reservas ?? new ReservaLecturasIaFalsa(), NullLogger<ExtraccionTrabajadoresConParserLocalService>.Instance);
 
     private sealed class ParserFalso(ResultadoExtraccionLocal resultado) : IExtractorTrabajadoresLocal
     {
@@ -137,16 +202,16 @@ public class ExtraccionTrabajadoresConParserLocalServiceTests
         public ResultadoExtraccionLocal Extraer(byte[] contenidoPdf) => throw new InvalidOperationException("PDF malformado con texto del documento");
     }
 
-    private sealed class IaFalsa(Result<IReadOnlyList<TrabajadorExtraidoDto>> respuesta) : IExtraccionTrabajadoresIaService
+    private sealed class IaFalsa(Result<IReadOnlyList<TrabajadorExtraidoDto>> respuesta, decimal? coste = null) : ILecturaDeTrabajadoresDePago
     {
         public int Llamadas { get; private set; }
         public byte[]? UltimoContenido { get; private set; }
 
-        public Task<Result<IReadOnlyList<TrabajadorExtraidoDto>>> ExtraerAsync(byte[] contenidoPdf, CancellationToken cancellationToken = default)
+        public Task<LecturaDeTrabajadoresDePago> LeerAsync(byte[] contenidoPdf, CancellationToken cancellationToken = default)
         {
             Llamadas++;
             UltimoContenido = contenidoPdf;
-            return Task.FromResult(respuesta);
+            return Task.FromResult(new LecturaDeTrabajadoresDePago(respuesta, "anthropic", coste, "modelo", "peticion"));
         }
     }
 }

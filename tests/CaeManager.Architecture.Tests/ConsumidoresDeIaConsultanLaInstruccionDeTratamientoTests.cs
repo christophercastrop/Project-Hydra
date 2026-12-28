@@ -46,6 +46,7 @@ public class ConsumidoresDeIaConsultanLaInstruccionDeTratamientoTests
         "IDocumentAIRouterService",
         "IExtraccionMetadatosDocumentoIaService",
         "IExtraccionTrabajadoresIaService",
+        "ILecturaDeTrabajadoresDePago",
         "IDeteccionVisitaCorreoService",
         "IDeteccionGestionCorreoService",
         "IDeteccionRelevanciaCaeService",
@@ -74,7 +75,7 @@ public class ConsumidoresDeIaConsultanLaInstruccionDeTratamientoTests
 
         ["Trabajadores/Extraccion/ExtraccionTrabajadoresConParserLocalService.cs"] =
             "compositor del puerto IExtraccionTrabajadoresIaService: prueba el parser local (no envía " +
-            "nada fuera) y solo si el documento no cuadra delega en el cliente de IA de siempre. No decide " +
+            "nada fuera) y solo si el documento no cuadra reserva la lectura y delega en el cliente de IA de siempre. No decide " +
             "si se lee el documento: su único consumidor (DeteccionTrabajadoresService) consulta el Nivel 0 " +
             "antes de llamarlo, y esa clase sigue en ConsumidoresConocidos",
 

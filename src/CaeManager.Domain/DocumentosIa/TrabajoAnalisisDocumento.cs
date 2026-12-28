@@ -34,7 +34,8 @@ public class TrabajoAnalisisDocumento : EntidadConTenant
     /// No antes de esta hora vuelve a ser candidato a
     /// <see cref="ITrabajoAnalisisDocumentoRepository.ReclamarSiguientePendienteAsync"/>
     /// tras un fallo transitorio. <c>null</c> mientras nunca falló — un
-    /// trabajo recién creado es candidato inmediato. Sin esto, un proveedor
+    /// trabajo recién creado es candidato inmediato. Reclamarlo no la borra:
+    /// ya pasó, y dice desde cuándo esperaba si hay que devolverlo. Sin esto, un proveedor
     /// caído (IA, Graph, PostgreSQL) hacía que el mismo sondeo cada 5 s
     /// reintentara el mismo trabajo sin esperar nada entre intentos,
     /// agotando <see cref="MaximoIntentos"/> en segundos en vez de dar tiempo
@@ -75,14 +76,17 @@ public class TrabajoAnalisisDocumento : EntidadConTenant
     {
         Estado = EstadoTrabajoAnalisisDocumento.Procesando;
         IniciadoEnUtc = DateTime.UtcNow;
-        SiguienteIntentoEnUtc = null;
+        // Quien lo reclama ya no lo hace esperar: si se devuelve por un apagado, se puede volver a reclamar enseguida.
+        if (SiguienteIntentoEnUtc > IniciadoEnUtc)
+            SiguienteIntentoEnUtc = IniciadoEnUtc;
     }
 
     /// <summary>
     /// Apagado cooperativo de la aplicación a mitad de análisis (no un
     /// fallo): vuelve a <see cref="EstadoTrabajoAnalisisDocumento.Pendiente"/>
     /// de inmediato, sin gastar un intento de <see cref="MaximoIntentos"/> ni
-    /// aplicar el backoff de <see cref="RegistrarFallo"/> — ninguno de los
+    /// aplicar el backoff de <see cref="RegistrarFallo"/> (conserva la hora
+    /// desde la que ya estaba disponible, <see cref="DisponibleDesdeUtc"/>) — ninguno de los
     /// dos tiene sentido aquí porque nada salió mal, el proceso solo se
     /// está deteniendo. Antes de esto, el trabajo se quedaba en "Procesando"
     /// hasta que <see cref="RecuperarSiEstancado"/> lo recuperase pasados
@@ -95,8 +99,24 @@ public class TrabajoAnalisisDocumento : EntidadConTenant
 
         Estado = EstadoTrabajoAnalisisDocumento.Pendiente;
         IniciadoEnUtc = null;
-        SiguienteIntentoEnUtc = null;
     }
+
+    /// <summary>
+    /// El análisis no se ha llegado a hacer porque el Tenant agotó sus lecturas de pago: espera sin gastar un intento, que
+    /// son para los fallos.
+    /// </summary>
+    public void Aplazar(DateTime hastaUtc)
+    {
+        if (Estado != EstadoTrabajoAnalisisDocumento.Procesando)
+            throw new InvalidOperationException("Solo se aplaza un análisis en curso.");
+
+        Estado = EstadoTrabajoAnalisisDocumento.Pendiente;
+        IniciadoEnUtc = null;
+        SiguienteIntentoEnUtc = hastaUtc;
+    }
+
+    /// <summary>Desde cuándo puede hacerse: lo que espera, aplazado o entre reintentos, no es tiempo de cola.</summary>
+    public DateTime DisponibleDesdeUtc => SiguienteIntentoEnUtc ?? CreadoEnUtc;
 
     public void MarcarCompletado()
     {

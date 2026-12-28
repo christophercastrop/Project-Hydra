@@ -496,6 +496,12 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddScoped<IVerificacionDocumentoOficialRepository, VerificacionDocumentoOficialRepository>();
         services.AddScoped<IExtraccionIaCacheRepository, ExtraccionIaCacheRepository>();
         services.AddScoped<IAuditoriaExtraccionIaRepository, AuditoriaExtraccionIaRepository>();
+        services.AddOptions<CaeManager.Application.DocumentosIa.LimitesLecturasIaOptions>()
+            .Bind(configuration.GetSection(CaeManager.Application.DocumentosIa.LimitesLecturasIaOptions.SeccionConfiguracion))
+            .Validate(o => o.EsValida(), "El tope diario de lecturas con IA por Tenant debe ser positivo.")
+            .ValidateOnStart();
+        services.AddSingleton<CaeManager.Infrastructure.DocumentosIa.AvisosTopeLecturasIa>();
+        services.AddScoped<CaeManager.Application.DocumentosIa.IReservaLecturasIa, CaeManager.Infrastructure.DocumentosIa.ReservaLecturasIa>();
         services.AddSingleton<IClasificadorDocumentoService, PdfSharpClasificadorDocumentoService>();
         services.AddSingleton<IExtractorTextoDigitalService, PdfSharpExtractorTextoDigitalService>();
         services.AddSingleton<CaeManager.Application.Trabajadores.Extraccion.IExtractorPalabrasPdf, PdfPigExtractorPalabrasPdf>();
@@ -1250,6 +1256,7 @@ public static class InfrastructureServiceCollectionExtensions
             new CaeManager.Application.Trabajadores.Extraccion.ExtraccionTrabajadoresConParserLocalService(
                 proveedor.GetRequiredService<CaeManager.Application.Trabajadores.Extraccion.IExtractorTrabajadoresLocal>(),
                 proveedor.GetRequiredService<AnthropicExtraccionTrabajadoresIaService>(),
+                proveedor.GetRequiredService<CaeManager.Application.DocumentosIa.IReservaLecturasIa>(),
                 proveedor.GetRequiredService<Microsoft.Extensions.Logging.ILogger<CaeManager.Application.Trabajadores.Extraccion.ExtraccionTrabajadoresConParserLocalService>>()));
         services.AddHttpClient<IDeteccionVisitaCorreoService, AnthropicDeteccionVisitaCorreoService>(
                 cliente => cliente.Timeout = Timeout.InfiniteTimeSpan)

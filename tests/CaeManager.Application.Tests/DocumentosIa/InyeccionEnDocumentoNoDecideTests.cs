@@ -178,6 +178,7 @@ public class InyeccionEnDocumentoNoDecideTests
             new DocumentAIProviderFactory([proveedor]),
             new ExtraccionIaCacheRepositorioFalso(),
             new AuditoriaExtraccionIaRepositorioFalso(),
+            new ReservaLecturasIaFalsa(),
             new UnitOfWorkFalso(),
             NullLogger<DocumentAIRouterService>.Instance);
 

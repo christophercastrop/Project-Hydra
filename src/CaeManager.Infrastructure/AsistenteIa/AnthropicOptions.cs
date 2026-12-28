@@ -85,6 +85,10 @@ public class AnthropicOptions
     public decimal CostoPorMillonTokensEntrada { get; set; } = 3m;
 
     public decimal CostoPorMillonTokensSalida { get; set; } = 15m;
+
+    /// <summary>Coste orientativo de una llamada, para la auditoría y el gasto de IA.</summary>
+    public decimal CosteEstimado(int tokensEntrada, int tokensSalida) =>
+        tokensEntrada / 1_000_000m * CostoPorMillonTokensEntrada + tokensSalida / 1_000_000m * CostoPorMillonTokensSalida;
 }
 
 /// <summary>Ajustes propios de una ruta; lo que quede sin fijar se hereda de <see cref="AnthropicOptions"/>.</summary>
