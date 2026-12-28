@@ -47,6 +47,7 @@ public sealed class LecturaAlmacenadaParaAnalisis : IDisposable
     /// Sin hueco, al abrir o al reservar el análisis, o el flujo entrega más bytes que los reservados: es saturación
     /// transitoria o contenido fuera de lo declarado, y falla cerrado, sin dejar nada reservado.
     /// </exception>
+    /// <exception cref="DocumentoMayorQueElPresupuestoException">Su análisis no cabe aunque no haya ningún otro.</exception>
     public static Task<LecturaAlmacenadaParaAnalisis> LeerAsync(
         IFileStorageService almacenamiento, IPresupuestoMemoriaDocumentos presupuesto, string archivoUrl,
         CancellationToken cancellationToken = default) =>
@@ -96,6 +97,8 @@ public sealed class LecturaAlmacenadaParaAnalisis : IDisposable
         // esperar y sin recortar (TryReservar): si el análisis no cabe junto al flujo, se rechaza con la saturación
         // transitoria en vez de seguir con una reserva menor que su estimación.
         cancellationToken.ThrowIfCancellationRequested();
+        if (flujo.CanSeek && longitud * (factorMemoria + 1) + FlujoConReservaDeGuardado.MargenCifradoBytes > presupuesto.Maximo)
+            throw new DocumentoMayorQueElPresupuestoException();
         if (!presupuesto.TryReservar(longitud * factorMemoria, out var reserva))
             throw new PresupuestoMemoriaAgotadoException();
 

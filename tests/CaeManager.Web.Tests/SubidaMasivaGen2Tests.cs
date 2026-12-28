@@ -1392,6 +1392,20 @@ public sealed class SubidaMasivaGen2Tests : BunitContext
         await DisposeComponentsAsync();
     }
 
+    [Fact]
+    public async Task Un_PDF_al_que_le_faltan_paginas_queda_en_error_diciendo_por_que_y_no_llega_a_la_IA()
+    {
+        PrepararPropuesta(confianza: 100, emision: new DateOnly(2026, 3, 1));
+        var cut = Render<SubidaMasiva>();
+
+        await SubirLoteAsync(cut, new ArchivoContado("cortado.pdf", HerramientasPdf.LecturaPdfEnProcesoAparteTests.ConTresPaginas("3 0 R 4 0 R")));
+
+        cut.WaitForAssertion(() => FilaDe(cut, "cortado.pdf").QuerySelector(".item-subida-masiva-error")!.TextContent.Should()
+            .Contain("le faltan páginas").And.Contain("Vuelve a exportarlo"), TimeSpan.FromSeconds(10));
+        _mediador.Recibidas.Select(r => r.Peticion).OfType<DetectarCamposDocumentoQuery>().Should().BeEmpty();
+        await DisposeComponentsAsync();
+    }
+
     /// <summary>
     /// Seguimiento de S-C-3: si al confirmar el almacenamiento no tiene hueco en el presupuesto de memoria,
     /// el rechazo es pasajero: avisa con el mensaje de la cuota, la fila sigue pendiente con su PDF y se
@@ -1544,6 +1558,30 @@ public sealed class SubidaMasivaGen2Tests : BunitContext
         Directory.GetFiles(almacen.Directorio).Should().BeEmpty();
         await DisposeComponentsAsync();
     }
+
+    /// <summary>El proceso que convertía la miniatura puede seguir con el PDF: lo reservado para leerlo no se devuelve aún.</summary>
+    [Fact]
+    public async Task Si_el_proceso_de_la_miniatura_no_consta_terminado_la_reserva_de_la_lectura_espera_a_que_termine()
+    {
+        PrepararPropuesta(confianza: 100, emision: new DateOnly(2026, 3, 1));
+        var terminacion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _rasterizador.Excepcion = new CaeManager.Application.HerramientasPdf.EntradaPdfRetenidaException(terminacion.Task);
+        var cut = Render<SubidaMasiva>();
+        var presupuesto = (PresupuestoMemoriaDocumentos)Services.GetRequiredService<IPresupuestoMemoriaDocumentos>();
+
+        await SubirLoteAsync(cut, new ArchivoContado("sin-miniatura.pdf", CrearPdf()));
+        cut.WaitForAssertion(() => FilaDe(cut, "sin-miniatura.pdf").TextContent.Should().Contain("Pendiente de confirmar"), TimeSpan.FromSeconds(10));
+
+        // Un segundo archivo no hereda la retención del primero.
+        _rasterizador.Excepcion = null;
+        await SubirLoteAsync(cut, new ArchivoContado("otro.pdf", CrearPdf()));
+        cut.WaitForAssertion(() => FilaDe(cut, "otro.pdf").TextContent.Should().Contain("Pendiente de confirmar"), TimeSpan.FromSeconds(10));
+        SpinWait.SpinUntil(() => presupuesto.Reservado <= 4 * CrearPdf().Length, TimeSpan.FromSeconds(10)).Should().BeTrue();
+        presupuesto.Reservado.Should().BePositive();
+        terminacion.SetResult(true);
+        SpinWait.SpinUntil(() => presupuesto.Reservado == 0, TimeSpan.FromSeconds(10)).Should().BeTrue();
+    }
+
     private sealed class ArchivoContado(string nombre, byte[] contenido, string tipoContenido = "application/pdf") : IBrowserFile
     {
         public int Aperturas { get; private set; }
@@ -1743,22 +1781,25 @@ public sealed class SubidaMasivaGen2Tests : BunitContext
         }
     }
     private sealed class Conversor : IConversorWordPdfService { public Task<byte[]> ConvertirAPdfAsync(byte[] contenidoDocx, CancellationToken cancellationToken = default) => throw new NotSupportedException(); }
-    private sealed class Rasterizador : IRasterizadorPaginasPdfService
+    private sealed class Rasterizador : RasterizadorPorPaginas
     {
         /// <summary>Sin valor, no hay miniatura: es el caso de casi todos los tests.</summary>
         public byte[]? Miniatura { get; set; }
+        public Exception? Excepcion { get; set; }
         public int? AnchoPedido { get; private set; }
         public int PaginasEnteras { get; private set; }
 
-        public Result<byte[]> RasterizarPagina(byte[] contenidoPdf, int indicePagina, CancellationToken cancellationToken = default)
+        protected override Result<byte[]> Pagina(int indicePagina, int? anchoPixeles)
         {
-            PaginasEnteras++;
-            return Result.Fallo<byte[]>(Error.Crear("Pdf.SinMiniatura", "No hay miniatura."));
-        }
+            if (anchoPixeles is null)
+            {
+                PaginasEnteras++;
+                return Result.Fallo<byte[]>(Error.Crear("Pdf.SinMiniatura", "No hay miniatura."));
+            }
 
-        public Result<byte[]> RasterizarMiniatura(byte[] contenidoPdf, int indicePagina, int anchoPixeles, CancellationToken cancellationToken = default)
-        {
             AnchoPedido = anchoPixeles;
+            if (Excepcion is not null)
+                throw Excepcion;
             return Miniatura is { } miniatura
                 ? Result.Exito(miniatura)
                 : Result.Fallo<byte[]>(Error.Crear("Pdf.SinMiniatura", "No hay miniatura."));

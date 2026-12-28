@@ -59,11 +59,19 @@ public class PrepararDivisionPdfQueryHandler(
 
         using var pdf = abierto.Valor;
 
-        // Si PDFsharp lo abre y PdfPig no, se sigue sin sugerencias: dividirlo a mano sigue siendo posible. PdfPig es
-        // síncrono y trabaja con la CPU: en un circuito de Blazor bloquearía la pantalla.
-        var palabras = await Task.Run(
-            () => extractorPalabras.ExtraerPalabras(contenido, LimitesDivisionPdf.TamanoMaximoOriginalBytes), cancellationToken);
+        // El texto se lee en otro proceso aparte. Si no se puede, pasa de sus límites o no hay turno para leerlo, se sigue sin
+        // sugerencias: dividirlo a mano sigue siendo posible.
+        IReadOnlyList<PaginaPdf>? palabras = null;
+        try
+        {
+            var lectura = await extractorPalabras.ExtraerPalabrasAsync(contenido, LimitesDivisionPdf.TamanoMaximoOriginalBytes, cancellationToken);
+            if (lectura.EsExitoso)
+                palabras = lectura.Valor;
+        }
+        catch (PresupuestoMemoriaAgotadoException)
+        {
+        }
 
-        return Result.Exito((pdf.NumeroPaginas, pdf.EstaFirmado, palabras.EsExitoso ? palabras.Valor : (IReadOnlyList<PaginaPdf>?)null));
+        return Result.Exito((pdf.NumeroPaginas, pdf.EstaFirmado, palabras));
     }
 }

@@ -69,15 +69,30 @@ public sealed class ReservaLecturasIa(
             if (limite is null)
                 return Result.Exito(reserva.Id);
 
-            // Agotado el tope del Tenant, lo dice cada análisis que espera: basta un aviso al día.
-            var nivel = limite.Codigo == LimitesLecturasIa.CodigoTenant && !avisos.PrimeraVez(tenantId, DiaDeNegocio.Hoy())
-                ? LogLevel.Debug
-                : LogLevel.Warning;
-            logger.Log(nivel,
-                "Lectura con IA no iniciada en el Tenant propietario {TenantId} (documento {DocumentoId}): {Motivo}.",
-                tenantId, documentoId, limite.Codigo);
+            RegistrarLimite(tenantId, documentoId, limite);
             return Result.Fallo<Guid>(limite);
         });
+    }
+
+    public Task<Result> ComprobarCupoAsync(string hashSha256, Guid? documentoId, CancellationToken cancellationToken = default) =>
+        EnAmbitoPropioAsync(async (contexto, tenantId) =>
+        {
+            if (await LimiteAsync(contexto, documentoId, hashSha256, cancellationToken) is not { } limite)
+                return Result.Exito();
+
+            RegistrarLimite(tenantId, documentoId, limite);
+            return Result.Fallo(limite);
+        });
+
+    private void RegistrarLimite(Guid tenantId, Guid? documentoId, Error limite)
+    {
+        // Agotado el tope del Tenant, lo dice cada análisis que espera: basta un aviso al día.
+        var nivel = limite.Codigo == LimitesLecturasIa.CodigoTenant && !avisos.PrimeraVez(tenantId, DiaDeNegocio.Hoy())
+            ? LogLevel.Debug
+            : LogLevel.Warning;
+        logger.Log(nivel,
+            "Lectura con IA no iniciada en el Tenant propietario {TenantId} (documento {DocumentoId}): {Motivo}.",
+            tenantId, documentoId, limite.Codigo);
     }
 
     public Task CompletarAsync(Guid auditoriaId, DesenlaceLecturaIa desenlace, CancellationToken cancellationToken = default) =>

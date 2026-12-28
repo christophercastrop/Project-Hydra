@@ -87,6 +87,9 @@
   <data name="ErrorContrasena" xml:space="preserve">
     <value>El PDF está protegido o cifrado y no se puede dividir así. Ábrelo y guárdalo de nuevo como PDF sin protección (por ejemplo, imprimiéndolo a PDF) y vuelve a subirlo.</value>
   </data>
+  <data name="ErrorFaltanPaginas" xml:space="preserve">
+    <value>Al PDF le faltan páginas. Vuelve a exportarlo y súbelo de nuevo.</value>
+  </data>
   <data name="ErrorIlegible" xml:space="preserve">
     <value>No hemos podido leer este PDF. Sube otra copia.</value>
   </data>
@@ -572,6 +575,9 @@
   </data>
   <data name="UnirErrorArchivoNoDisponible" xml:space="preserve">
     <value>No se ha podido abrir el archivo de {0}. Inténtalo más tarde.</value>
+  </data>
+  <data name="UnirErrorFaltanPaginas" xml:space="preserve">
+    <value>A {0} le faltan páginas. Vuelve a exportarlo a PDF.</value>
   </data>
   <data name="UnirErrorIlegible" xml:space="preserve">
     <value>No hemos podido leer {0}. Prueba con otra copia.</value>

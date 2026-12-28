@@ -212,26 +212,24 @@ public sealed class DividirPdfPantallaTests : BunitContext
         public Guid? TenantId { get; set; } = tenantId;
     }
 
-    private sealed class SinVistaPrevia : IRasterizadorPaginasPdfService
+    private sealed class SinVistaPrevia : RasterizadorPorPaginas
     {
-        public Result<byte[]> RasterizarPagina(byte[] contenidoPdf, int indicePagina, CancellationToken cancellationToken = default) =>
+        protected override Result<byte[]> Pagina(int indicePagina, int? anchoPixeles) =>
             Result.Fallo<byte[]>(Error.Crear("Prueba.SinVista", "Sin vista previa en esta prueba."));
     }
 
     /// <summary>Sin vista previa, pero la vista a tamaño de lectura del paso Asignar no responde hasta que el test la suelta.</summary>
-    private sealed class VistaGrandeRetenida : IRasterizadorPaginasPdfService
+    private sealed class VistaGrandeRetenida : RasterizadorPorPaginas
     {
-        private readonly SinVistaPrevia _sinVista = new();
         private int _enVuelo;
 
         public ManualResetEventSlim Soltar { get; } = new();
 
         public int EnVuelo => Volatile.Read(ref _enVuelo);
 
-        public Result<byte[]> RasterizarPagina(byte[] contenidoPdf, int indicePagina, CancellationToken cancellationToken = default) =>
-            _sinVista.RasterizarPagina(contenidoPdf, indicePagina, cancellationToken);
+        protected override bool Bloquea(int? anchoPixeles) => anchoPixeles > AnchoMaximoMiniatura;
 
-        public Result<byte[]> RasterizarMiniatura(byte[] contenidoPdf, int indicePagina, int anchoPixeles, CancellationToken cancellationToken = default)
+        protected override Result<byte[]> Pagina(int indicePagina, int? anchoPixeles)
         {
             if (anchoPixeles > AnchoMaximoMiniatura)
             {
@@ -241,7 +239,7 @@ public sealed class DividirPdfPantallaTests : BunitContext
                     throw new TimeoutException("el test no soltó la vista a tamaño de lectura");
             }
 
-            return RasterizarPagina(contenidoPdf, indicePagina, cancellationToken);
+            return Result.Fallo<byte[]>(Error.Crear("Prueba.SinVista", "Sin vista previa en esta prueba."));
         }
 
         /// <summary>Entre el ancho de la miniatura (168) y el de la vista a tamaño de lectura (720).</summary>
@@ -677,6 +675,108 @@ public sealed class DividirPdfPantallaTests : BunitContext
         }
 
         await EsperarSinReservaAsync(() => _presupuesto.Reservado, "cada vista suelta su reserva al terminar");
+    }
+
+    /// <summary>Todas las páginas dan imagen, salvo la que se indique.</summary>
+    private sealed class ConVistas(int? sinVista = null) : RasterizadorPorPaginas
+    {
+        public const int BytesMiniatura = 3000;
+        public const int BytesGrande = 9000;
+        public List<(int Pagina, int? Ancho)> Pedidas { get; } = [];
+
+        protected override Result<byte[]> Pagina(int indicePagina, int? anchoPixeles)
+        {
+            Pedidas.Add((indicePagina + 1, anchoPixeles));
+            return indicePagina + 1 == sinVista
+                ? Result.Fallo<byte[]>(Error.Crear("Rasterizador.PaginaDemasiadoGrande", "Demasiado grande."))
+                : Result.Exito(new byte[anchoPixeles > 400 ? BytesGrande : BytesMiniatura]);
+        }
+
+        public static long Reserva(int bytes) =>
+            ("data:image/png;base64,".Length + Convert.ToBase64String(new byte[bytes]).Length) * 3L;
+    }
+
+    private async Task<IRenderedComponent<DividirPdf>> ConVistasSubidoAsync(ConVistas vistas, IPresupuestoMemoriaDocumentos? presupuesto = null)
+    {
+        Services.AddSingleton<IRasterizadorPaginasPdfService>(vistas);
+        var cut = Renderizar(presupuesto: presupuesto);
+        cut.WaitForAssertion(() => cut.FindAll(".zona-soltar-archivo").Should().ContainSingle());
+        await SubirAsync(cut);
+        return cut;
+    }
+
+    private async Task EsperarReservaAsync(PresupuestoMemoriaDocumentos presupuesto, long bytes, string motivo)
+    {
+        SpinWait.SpinUntil(() => presupuesto.Reservado == bytes, PlazoVistasPrevias);
+        presupuesto.Reservado.Should().Be(bytes, motivo);
+        await Task.CompletedTask;
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Las_vistas_previas_descuentan_del_presupuesto_hasta_cambiar_de_PDF_o_salir(bool cambiarDePdf)
+    {
+        var cut = await ConVistasSubidoAsync(new ConVistas());
+        cut.WaitForAssertion(() => cut.FindAll(".hoja-pdf img").Should().HaveCount(4));
+        await EsperarReservaAsync(_presupuesto, 4 * ConVistas.Reserva(ConVistas.BytesMiniatura), "queda reservado lo de las cuatro imágenes");
+
+        if (cambiarDePdf)
+            Pulsar(cut, "Cambiar el PDF");
+        else
+            await DisposeComponentsAsync();
+
+        _presupuesto.Reservado.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Una_pagina_sin_vista_previa_no_deja_sin_ella_a_las_demas_y_se_puede_guardar_igual()
+    {
+        var cut = await ConVistasSubidoAsync(new ConVistas(sinVista: 1));
+
+        cut.WaitForAssertion(() => cut.FindAll(".hoja-pdf img").Should().HaveCount(3));
+        cut.FindAll(".hoja-pdf")[0].QuerySelector("img").Should().BeNull();
+        cut.FindAll("button.tijera").Should().NotBeEmpty();
+        Pulsar(cut, "Guardar en TALVEG");
+        cut.WaitForAssertion(() => cut.FindAll(".ficha-tramo").Should().NotBeEmpty());
+    }
+
+    [Fact]
+    public async Task Sin_hueco_en_el_presupuesto_las_paginas_quedan_en_blanco_y_se_puede_seguir()
+    {
+        // Cabe el original, de tres bytes, y una sola miniatura.
+        var presupuesto = new PresupuestoMemoriaDocumentos(Options.Create(new OpcionesPresupuestoMemoriaDocumentos
+        {
+            MaximoBytes = ConVistas.Reserva(ConVistas.BytesMiniatura) + 10,
+        }), TimeProvider.System);
+        var vistas = new ConVistas();
+        var cut = await ConVistasSubidoAsync(vistas, presupuesto);
+
+        cut.WaitForAssertion(() => cut.FindAll(".hoja-pdf img").Should().ContainSingle());
+        await EsperarReservaAsync(presupuesto, ConVistas.Reserva(ConVistas.BytesMiniatura), "solo cupo una");
+        Pulsar(cut, "Guardar en TALVEG");
+        cut.WaitForAssertion(() => vistas.Pedidas.Should().Contain(p => p.Ancho > 400));
+        PonerEmision(cut);
+        cut.Render();
+
+        vistas.Pedidas.Count(p => p.Ancho > 400).Should().Be(1, "la que no cupo no se convierte otra vez en cada repintado");
+        presupuesto.Reservado.Should().Be(ConVistas.Reserva(ConVistas.BytesMiniatura));
+    }
+
+    [Fact]
+    public async Task A_tamano_de_lectura_solo_se_conserva_la_pagina_que_se_ve()
+    {
+        var cut = await ConVistasSubidoAsync(new ConVistas());
+        var miniaturas = 4 * ConVistas.Reserva(ConVistas.BytesMiniatura);
+        await EsperarReservaAsync(_presupuesto, miniaturas, "el control");
+
+        cut.FindAll(".hoja-pdf")[0].Click();
+        await EsperarReservaAsync(_presupuesto, miniaturas + ConVistas.Reserva(ConVistas.BytesGrande), "la ampliada");
+        for (var i = 0; i < 3; i++)
+            Pulsar(cut, "Siguiente");
+        cut.WaitForAssertion(() => cut.Find("img.pagina-ampliada").GetAttribute("src")!.Length.Should().BeGreaterThan(ConVistas.BytesGrande));
+
+        await EsperarReservaAsync(_presupuesto, miniaturas + ConVistas.Reserva(ConVistas.BytesGrande), "las que ya no se ven se sueltan");
     }
 
     private sealed class RegistroEspia : ILogger<DividirPdf>

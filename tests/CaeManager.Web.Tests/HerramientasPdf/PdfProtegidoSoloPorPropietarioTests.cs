@@ -44,12 +44,12 @@ public sealed class PdfProtegidoSoloPorPropietarioTests
     }
 
     [Fact]
-    public async Task Los_lectores_de_texto_y_de_imagen_lo_leen_sin_contrasena()
+    public void Los_lectores_de_texto_y_de_imagen_lo_leen_sin_contrasena()
     {
         var pdf = FirmadoYProtegido();
 
-        (await new PdfSharpClasificadorDocumentoService(NullLogger<PdfSharpClasificadorDocumentoService>.Instance)
-            .ClasificarAsync(pdf, "certificado.pdf")).EsExitoso.Should().BeTrue();
+        new PdfSharpClasificadorDocumentoService(NullLogger<PdfSharpClasificadorDocumentoService>.Instance)
+            .ClasificarPdf(pdf).EsExitoso.Should().BeTrue();
         new PdfSharpExtractorTextoDigitalService(NullLogger<PdfSharpExtractorTextoDigitalService>.Instance)
             .ExtraerTextoPorPagina(pdf).Valor.Should().ContainSingle();
         new PdfPigExtractorPalabrasPdf(NullLogger<PdfPigExtractorPalabrasPdf>.Instance)

@@ -191,7 +191,11 @@ public class GenerarDocumentoIndividualCommandHandler(
                 ElementoId: par.Key.Id))
             .ToList();
 
-        var resultadoRelleno = rellenador.Rellenar(contenidoOriginal, plantilla.FormatoOrigen, elementosRelleno);
+        var relleno = await rellenador.RellenarAsync(contenidoOriginal, plantilla.FormatoOrigen, elementosRelleno, cancellationToken);
+        if (relleno.EsFallido)
+            return Result.Fallo<GenerarDocumentoIndividualResultadoDto>(relleno.Error);
+
+        var resultadoRelleno = relleno.Valor;
         var contenidoRelleno = resultadoRelleno.Pdf;
 
         if (!ValidadorFirmaArchivo.EsDocumentoValido(contenidoRelleno, "documento-generado.pdf"))

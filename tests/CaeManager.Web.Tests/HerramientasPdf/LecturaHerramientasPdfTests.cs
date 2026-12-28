@@ -206,7 +206,8 @@ public sealed class LecturaHerramientasPdfTests : BunitContext
 
         // La reserva se devuelve después de decidir si se publica la imagen, incluso sin repintado.
         using var limite = new CancellationTokenSource(Plazo);
-        while (_presupuesto.Reservado > 0)
+        // Queda la de la imagen que se está viendo, a tres bytes por carácter.
+        while (_presupuesto.Reservado > segunda.Length * 3)
             await Task.Delay(20, limite.Token);
         cut.Render();
         cut.Find(".pagina-ampliada").GetAttribute("src").Should().Be(segunda);
@@ -277,24 +278,23 @@ public sealed class LecturaHerramientasPdfTests : BunitContext
         public ValueTask<bool> EstaDisponibleAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult(true);
     }
 
-    private sealed class SinVistaPrevia : IRasterizadorPaginasPdfService
+    private sealed class SinVistaPrevia : RasterizadorPorPaginas
     {
-        public Result<byte[]> RasterizarPagina(byte[] contenidoPdf, int indicePagina, CancellationToken cancellationToken = default) =>
+        protected override Result<byte[]> Pagina(int indicePagina, int? anchoPixeles) =>
             Result.Fallo<byte[]>(Error.Crear("Prueba.SinVista", "Sin vista previa en esta prueba."));
     }
 
-    private sealed class VistaGrandeRetenida : IRasterizadorPaginasPdfService
+    private sealed class VistaGrandeRetenida : RasterizadorPorPaginas
     {
         public Pausa Primera { get; } = new();
         private int _numero;
 
-        public Result<byte[]> RasterizarPagina(byte[] contenidoPdf, int indicePagina, CancellationToken cancellationToken = default) =>
-            Result.Fallo<byte[]>(Error.Crear("Prueba.SinVista", "Sin miniatura en esta prueba."));
+        protected override bool Bloquea(int? anchoPixeles) => anchoPixeles > 400;
 
-        public Result<byte[]> RasterizarMiniatura(byte[] contenidoPdf, int indicePagina, int anchoPixeles, CancellationToken cancellationToken = default)
+        protected override Result<byte[]> Pagina(int indicePagina, int? anchoPixeles)
         {
-            if (anchoPixeles <= 400)
-                return RasterizarPagina(contenidoPdf, indicePagina, cancellationToken);
+            if (anchoPixeles is null or <= 400)
+                return Result.Fallo<byte[]>(Error.Crear("Prueba.SinVista", "Sin miniatura en esta prueba."));
             var numero = Interlocked.Increment(ref _numero);
             // Una rasterización en curso puede terminar aunque se haya cancelado su token.
             if (numero == 1)

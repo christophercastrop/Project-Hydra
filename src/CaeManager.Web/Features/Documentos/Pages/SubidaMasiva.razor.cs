@@ -1,4 +1,5 @@
 ﻿using System.Globalization;
+using CaeManager.Application.HerramientasPdf;
 using CaeManager.Domain.Common;
 using CaeManager.Application.Common;
 using SubidaApuntada = CaeManager.Application.Common.Archivos.SubidaApuntada;
@@ -189,6 +190,12 @@ public partial class SubidaMasiva : CaeManager.Web.Components.PaginaInteractiva,
 
     /// <summary>Lo que <see cref="_vistaPrevia"/> descuenta del presupuesto de memoria del proceso mientras existe.</summary>
     private ReservaMemoriaDocumentos? _reservaVistaPrevia;
+
+    /// <summary>
+    /// El proceso aparte que recibió el PDF del archivo que se está leyendo puede seguir con él. Se lee de uno en uno
+    /// (<see cref="_turnoLectura"/>), así que es siempre el de la reserva en curso.
+    /// </summary>
+    private EntradaPdfRetenidaException? _lecturaRetenida;
 
     /// <summary>
     /// Veces el tamaño del original que una lectura tiene a la vez en memoria: el
@@ -641,7 +648,8 @@ public partial class SubidaMasiva : CaeManager.Web.Components.PaginaInteractiva,
                 return;
             }
 
-            using (reserva)
+            _lecturaRetenida = null;
+            try
             {
                 byte[] contenido;
                 try
@@ -663,6 +671,13 @@ public partial class SubidaMasiva : CaeManager.Web.Components.PaginaInteractiva,
                 }
 
                 await LeerItemAsync(item, contenido, reserva, carga, token);
+            }
+            finally
+            {
+                if (_lecturaRetenida is { } retenida)
+                    retenida.RetenerHastaQueTermine(reserva);
+                else
+                    reserva.Dispose();
             }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
@@ -736,6 +751,13 @@ public partial class SubidaMasiva : CaeManager.Web.Components.PaginaInteractiva,
             StateHasChanged();
             return;
         }
+        catch (PdfConPaginasPerdidasException)
+        {
+            if (!EsVigente(carga)) return;
+            MarcarError(item, Textos["ErrorFaltanPaginas"]);
+            StateHasChanged();
+            return;
+        }
         catch (Exception ex)
         {
             if (!EsVigente(carga)) return;
@@ -771,7 +793,8 @@ public partial class SubidaMasiva : CaeManager.Web.Components.PaginaInteractiva,
             return;
         }
 
-        PonerMiniatura(item, contenidoPdf);
+        await PonerMiniaturaAsync(item, contenidoPdf, token);
+        if (!EsVigente(carga)) return;
 
         // El detector clasifica por extensión. El nombre original se conserva en la fila.
         var deteccion = await DetectarCamposAsync(contenidoPdf, "documento.pdf", token);
@@ -811,9 +834,10 @@ public partial class SubidaMasiva : CaeManager.Web.Components.PaginaInteractiva,
     /// La URI se guarda ya construida (no se rehace en cada render) y sus bytes en memoria
     /// —dos por carácter— descuentan del tope de la pantalla; si no caben, no hay miniatura.
     /// </summary>
-    private void PonerMiniatura(ItemLote item, byte[] contenidoPdf)
+    private async Task PonerMiniaturaAsync(ItemLote item, byte[] contenidoPdf, CancellationToken token)
     {
-        if (GenerarMiniatura(contenidoPdf) is not { } base64 || _almacen is not { } almacen)
+        // Sin PDF es que el archivo se quitó mientras se convertía: nadie soltaría ya su miniatura.
+        if (await GenerarMiniaturaAsync(contenidoPdf, token) is not { } base64 || _almacen is not { } almacen || item.Pdf is null)
             return;
 
         var dataUri = $"data:image/png;base64,{base64}";
@@ -868,9 +892,20 @@ public partial class SubidaMasiva : CaeManager.Web.Components.PaginaInteractiva,
         }
     }
 
-    private string? GenerarMiniatura(byte[] contenidoPdf)
+    private async Task<string?> GenerarMiniaturaAsync(byte[] contenidoPdf, CancellationToken token)
     {
-        var resultado = Rasterizador.RasterizarMiniatura(contenidoPdf, 0, AnchoMiniaturaPixeles);
+        Result<byte[]> resultado;
+        try
+        {
+            resultado = (await Rasterizador.RasterizarAsync(contenidoPdf, [0], AnchoMiniaturaPixeles, token))[0];
+        }
+        catch (Exception ex) when (ex is PresupuestoMemoriaAgotadoException or EntradaPdfRetenidaException)
+        {
+            _lecturaRetenida ??= ex as EntradaPdfRetenidaException;
+            Logger.LogInformation("Subida múltiple sin miniatura {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
+            return null;
+        }
+
         if (resultado.EsFallido)
         {
             Logger.LogInformation(
@@ -892,6 +927,7 @@ public partial class SubidaMasiva : CaeManager.Web.Components.PaginaInteractiva,
         }
         catch (Exception ex)
         {
+            _lecturaRetenida ??= ex as EntradaPdfRetenidaException;
             Logger.LogWarning("No se pudo completar la detección automática en la subida múltiple. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
             return null;
         }

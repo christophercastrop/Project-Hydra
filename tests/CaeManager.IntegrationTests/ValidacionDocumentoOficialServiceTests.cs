@@ -722,7 +722,8 @@ public class ValidacionDocumentoOficialServiceTests : IAsyncLifetime
 
     private sealed class ExtractorTextoFalso(Result<IReadOnlyList<string>> resultado) : IExtractorTextoDigitalService
     {
-        public Result<IReadOnlyList<string>> ExtraerTextoPorPagina(byte[] contenidoPdf) => resultado;
+        public Task<Result<IReadOnlyList<string>>> ExtraerTextoPorPaginaAsync(byte[] contenidoPdf, CancellationToken cancellationToken = default) =>
+            Task.FromResult(resultado);
     }
 
     private sealed class AlmacenamientoFalso(byte[]? original = null) : IFileStorageService

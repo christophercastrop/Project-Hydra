@@ -1,7 +1,7 @@
 namespace CaeManager.Infrastructure.Firmas;
 
 /// <summary>Qué parte del archivo cubre el /ByteRange de una firma.</summary>
-internal enum AlcanceFirmaPdf
+public enum AlcanceFirmaPdf
 {
     /// <summary>El rango no describe «todo el archivo hasta un final, salvo el /Contents de la firma».</summary>
     Incorrecto = 0,

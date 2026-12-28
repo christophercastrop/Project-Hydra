@@ -59,7 +59,7 @@ public class AlcanceDeCarteraEnEscriturasDePlantillaTests
         {
             case Escritura.AgregarVersion:
                 var resultado = await new AgregarVersionPlantillaCommandHandler(
-                        _plantillas, _versiones, new FileStorageServiceFalso(), alcance, _unitOfWork,
+                        _plantillas, _versiones, new FileStorageServiceFalso(), new MedidorPaginasPdfFalso(), alcance, _unitOfWork,
                         NullLogger<AgregarVersionPlantillaCommandHandler>.Instance)
                     .Handle(new AgregarVersionPlantillaCommand(plantilla.Id, "%PDF-1.4"u8.ToArray(), "nueva.pdf"), CancellationToken.None);
                 return resultado.EsExitoso ? Result.Exito() : Result.Fallo(resultado.Error);
@@ -164,6 +164,7 @@ public class AlcanceDeCarteraEnEscriturasDePlantillaTests
 
     private sealed class ExtractorSinCampos : IExtractorCamposAcroFormService
     {
-        public IReadOnlyList<CampoAcroFormDetectado> Extraer(byte[] pdfOriginal) => [];
+        public Task<Result<IReadOnlyList<CampoAcroFormDetectado>>> ExtraerAsync(
+            byte[] pdfOriginal, CancellationToken cancellationToken = default) => Task.FromResult(Result.Exito<IReadOnlyList<CampoAcroFormDetectado>>([]));
     }
 }

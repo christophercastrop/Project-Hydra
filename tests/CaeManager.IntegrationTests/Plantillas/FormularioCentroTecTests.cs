@@ -2,7 +2,7 @@ using System.Security.Cryptography;
 using CaeManager.Application.Inbound.FormulariosCentro;
 using CaeManager.Domain.Plantillas;
 using CaeManager.Infrastructure.Inbound.FormulariosCentro;
-using CaeManager.Infrastructure.Plantillas;
+using CaeManager.IntegrationTests.DocumentosIa;
 using CaeManager.Web.Reportes;
 using FluentAssertions;
 using PdfSharp.Drawing;
@@ -16,7 +16,7 @@ namespace CaeManager.IntegrationTests.Plantillas;
 
 public class FormularioCentroTecTests
 {
-    private readonly PreparadorFormularioCentroTec _motor = new(new CompositorFormularioCentroPdf(new RellenadorPlantillaPdfService()));
+    private readonly PreparadorFormularioCentroTec _motor = new(new CompositorFormularioCentroEnProcesoAparte(LectorPdfDePruebas.Crear()));
     private readonly DatosFormularioTec _datos;
     private readonly Guid[] _seleccion;
     private readonly byte[] _pdf;
@@ -53,14 +53,14 @@ public class FormularioCentroTecTests
             new(2, 2, 25, [_nombre, _puesto]));
     }
 
-    private IEnumerable<CopiaFormularioTec> Generar(FormularioCentroTec? plantilla = null, DatosFormularioTec? datos = null,
+    private IAsyncEnumerable<CopiaFormularioTec> Generar(FormularioCentroTec? plantilla = null, DatosFormularioTec? datos = null,
         byte[]? pdf = null, Dictionary<CasillaFormularioTec, string>? cambios = null) =>
-        _motor.Generar(plantilla ?? _plantilla, pdf ?? _pdf, datos ?? _datos, _seleccion, cambios ?? [], default);
+        _motor.GenerarAsync(plantilla ?? _plantilla, pdf ?? _pdf, datos ?? _datos, _seleccion, cambios ?? [], default);
 
     [Fact]
-    public void La_tabla_repite_solo_su_pagina_respeta_filas_y_desplaza_el_cierre()
+    public async Task La_tabla_repite_solo_su_pagina_respeta_filas_y_desplaza_el_cierre()
     {
-        var copia = Generar(cambios: new() { [new(_puesto.Id, _seleccion[2])] = "Electricista" }).Single();
+        var copia = await Generar(cambios: new() { [new(_puesto.Id, _seleccion[2])] = "Electricista" }).SingleAsync();
         copia.ObligatoriosVacios.Should().HaveCount(4).And.NotContain(new CasillaFormularioTec(_puesto.Id, _seleccion[2]));
         using var pdf = UglyToad.PdfPig.PdfDocument.Open(copia.Relleno.Pdf);
         pdf.NumberOfPages.Should().Be(5);
@@ -73,12 +73,31 @@ public class FormularioCentroTecTests
         pdf.GetPage(5).Text.Should().Contain("T-24").And.Contain("Cierre");
     }
 
+    /// <summary>Más copias de las que se mandan de una vez: llegan todas, en su orden y cada una con su Trabajador.</summary>
     [Fact]
-    public void Las_copias_individuales_aislan_los_datos_y_conservan_el_original_verificado()
+    public async Task Un_lote_que_no_cabe_en_una_peticion_se_compone_entero_y_en_orden()
+    {
+        var personas = Enumerable.Range(0, PreparadorFormularioCentroTec.CopiasPorPeticion + 5)
+            .Select(i => _datos.Asignados[0] with { TrabajadorId = Guid.NewGuid(), Nombre = $"Persona{i:000}" }).ToList();
+        var individual = _plantilla with { Tabla = null, Campos = [_nombre] };
+
+        var copias = await _motor.GenerarAsync(individual, _pdf, _datos with { Asignados = personas },
+            personas.Select(p => p.TrabajadorId).ToArray(), new Dictionary<CasillaFormularioTec, string>(), default).ToListAsync();
+
+        copias.Select(c => c.Trabajadores.Single()).Should().Equal(personas.Select(p => p.TrabajadorId));
+        for (var i = 0; i < copias.Count; i++)
+        {
+            using var pdf = UglyToad.PdfPig.PdfDocument.Open(copias[i].Relleno.Pdf);
+            pdf.GetPage(2).Text.Should().Contain($"Persona{i:000}");
+        }
+    }
+
+    [Fact]
+    public async Task Las_copias_individuales_aislan_los_datos_y_conservan_el_original_verificado()
     {
         var individual = _plantilla with { Tabla = null, Campos = [_nombre, _puesto] };
         var i = 0;
-        foreach (var copia in Generar(individual))
+        await foreach (var copia in Generar(individual))
         {
             Array.Clear(_pdf);
             using var pdf = UglyToad.PdfPig.PdfDocument.Open(copia.Relleno.Pdf);
@@ -95,7 +114,7 @@ public class FormularioCentroTecTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void AcroForm_respeta_el_bloqueo_del_campo_y_rechaza_reutilizar_una_copia_con_datos(bool abierto)
+    public async Task AcroForm_respeta_el_bloqueo_del_campo_y_rechaza_reutilizar_una_copia_con_datos(bool abierto)
     {
         var original = RellenadorPlantillaPdfServiceTests.CrearPdfConCampoAcroForm("Nombre");
         var acro = _plantilla with
@@ -105,17 +124,17 @@ public class FormularioCentroTecTests
             HuellaSha256 = Convert.ToHexString(SHA256.HashData(original)),
             Campos = [_nombre with { Pagina = 1, NombreAcroForm = "Nombre", Abierto = abierto }],
         };
-        var copia = Generar(acro, pdf: original).First().Relleno.Pdf;
+        var copia = (await Generar(acro, pdf: original).FirstAsync()).Relleno.Pdf;
         using var lectura = PdfReader.Open(new MemoryStream(copia), PdfDocumentOpenMode.Modify);
         var campo = lectura.AcroForm.Fields["Nombre"]!;
         campo.Elements.GetString("/V").Should().Be("Ana");
         (campo.Elements.GetInteger("/Ff") & 1).Should().Be(abierto ? 0 : 1);
         var usada = acro with { HuellaSha256 = Convert.ToHexString(SHA256.HashData(copia)) };
-        Assert.Throws<InvalidOperationException>(() => Generar(usada, pdf: copia).First());
+        await Assert.ThrowsAsync<InvalidOperationException>(async () => await Generar(usada, pdf: copia).FirstAsync());
     }
 
     [Fact]
-    public void Antes_de_la_primera_copia_se_rechazan_ambitos_mezclados_y_cambios_no_autorizados()
+    public async Task Antes_de_la_primera_copia_se_rechazan_ambitos_mezclados_y_cambios_no_autorizados()
     {
         var filas = _datos.Asignados.ToArray();
         var ultima = filas[^1];
@@ -123,32 +142,32 @@ public class FormularioCentroTecTests
                      ultima with { TenantTecId = Guid.NewGuid() }, ultima with { TrabajadorId = _seleccion[0] } })
         {
             filas[^1] = otra;
-            Assert.Throws<InvalidOperationException>(() => Generar(datos: _datos with { Asignados = filas }).First());
+            await Assert.ThrowsAsync<InvalidOperationException>(async () => await Generar(datos: _datos with { Asignados = filas }).FirstAsync());
         }
-        Assert.Throws<InvalidOperationException>(() => Generar(_plantilla with { Estado = EstadoConfiguracionPlantilla.Borrador }).First());
-        Assert.Throws<InvalidOperationException>(() => Generar(_plantilla with { ContratoId = Guid.NewGuid() }).First());
-        Assert.Throws<InvalidOperationException>(() => Generar(cambios: new() { [new(_nombre.Id, _seleccion[0])] = "Otro" }).First());
-        Assert.Throws<InvalidOperationException>(() => Generar(cambios: new() { [new(_puesto.Id, Guid.NewGuid())] = "Otro" }).First());
-        Assert.Throws<InvalidOperationException>(() => Generar(pdf: [1, 2, 3]).First());
+        await Assert.ThrowsAsync<InvalidOperationException>(async () => await Generar(_plantilla with { Estado = EstadoConfiguracionPlantilla.Borrador }).FirstAsync());
+        await Assert.ThrowsAsync<InvalidOperationException>(async () => await Generar(_plantilla with { ContratoId = Guid.NewGuid() }).FirstAsync());
+        await Assert.ThrowsAsync<InvalidOperationException>(async () => await Generar(cambios: new() { [new(_nombre.Id, _seleccion[0])] = "Otro" }).FirstAsync());
+        await Assert.ThrowsAsync<InvalidOperationException>(async () => await Generar(cambios: new() { [new(_puesto.Id, Guid.NewGuid())] = "Otro" }).FirstAsync());
+        await Assert.ThrowsAsync<InvalidOperationException>(async () => await Generar(pdf: [1, 2, 3]).FirstAsync());
     }
 
     [Fact]
-    public void La_tabla_no_mezcla_datos_de_empresa_con_filas_ni_deja_que_el_texto_invada_otro_campo()
+    public async Task La_tabla_no_mezcla_datos_de_empresa_con_filas_ni_deja_que_el_texto_invada_otro_campo()
     {
         var solapado = Campo(Fuente.EmpresaCif, 2, 20, 125);
-        Assert.Throws<InvalidOperationException>(() => Generar(_plantilla with { Campos = [solapado] }).Single());
+        await Assert.ThrowsAsync<InvalidOperationException>(async () => await Generar(_plantilla with { Campos = [solapado] }).SingleAsync());
         var corta = _plantilla.Tabla! with { Paso = 2, Columnas = [_nombre with { Alto = 2 }] };
-        Assert.Throws<InvalidOperationException>(() => Generar(_plantilla with { Tabla = corta }).Single());
-        Assert.Throws<InvalidOperationException>(() => Generar(cambios: new() { [new(_puesto.Id, _seleccion[0])] = new string('W', 120) }).Single());
+        await Assert.ThrowsAsync<InvalidOperationException>(async () => await Generar(_plantilla with { Tabla = corta }).SingleAsync());
+        await Assert.ThrowsAsync<InvalidOperationException>(async () => await Generar(cambios: new() { [new(_puesto.Id, _seleccion[0])] = new string('W', 120) }).SingleAsync());
     }
 
     [Fact]
-    public void Una_columna_no_puede_invadir_la_fila_siguiente_ni_salir_del_PDF()
+    public async Task Una_columna_no_puede_invadir_la_fila_siguiente_ni_salir_del_PDF()
     {
         foreach (var campo in new[] { _puesto with { Y = 125 }, _puesto with { X = 10000 }, _puesto with { Y = double.NaN } })
         {
             var tabla = _plantilla.Tabla! with { Columnas = [_nombre, campo] };
-            Assert.Throws<InvalidOperationException>(() => Generar(_plantilla with { Tabla = tabla }).First());
+            await Assert.ThrowsAsync<InvalidOperationException>(async () => await Generar(_plantilla with { Tabla = tabla }).FirstAsync());
         }
     }
 }

@@ -159,6 +159,14 @@ public sealed class LecturaVegaAdjuntosEntrantesService(
                 ContarLlamada();
                 throw;
             }
+            catch (ProcesoPdfInterrumpidoException ex)
+            {
+                // Pendiente volvería cada minuto por delante de los demás, y no hay intentos que contar: lo resuelve una persona.
+                // Cuenta para el tope solo si llegó a leer alguna página.
+                if (ex.ConLecturaPagada)
+                    ContarLlamada();
+                lectura = LecturaVegaAdjunto.Fallida(adjunto.Id, MotivoExcepcion, reloj.GetUtcNow().UtcDateTime);
+            }
             catch (PresupuestoMemoriaAgotadoException)
             {
                 // Sin hueco en el presupuesto de memoria: el adjunto sigue pendiente para la próxima pasada. No llegó a

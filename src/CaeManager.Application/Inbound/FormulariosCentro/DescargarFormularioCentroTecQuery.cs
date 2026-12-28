@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using CaeManager.Application.Common;
 using CaeManager.Application.Empresas;
+using CaeManager.Application.HerramientasPdf;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.AutorizacionesLectura;
 using CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRequerimientosTec;
@@ -138,7 +139,7 @@ public sealed class DescargarFormularioCentroTecQueryHandler(IAutorizacionInboun
             var motor = new PreparadorFormularioCentroTec(compositor);
             long retenido = 0;
             componiendo = true;
-            foreach (var copia in motor.Generar(plantilla, original, inicial.Datos, ids, cambios.ToImmutable(), ct))
+            await foreach (var copia in motor.GenerarAsync(plantilla, original, inicial.Datos, ids, cambios.ToImmutable(), ct))
             {
                 var pdf = copia.Relleno.Pdf;
                 copias.Add(new(pdf, copia.Trabajadores, copia.ObligatoriosVacios.Select(c =>
@@ -167,12 +168,21 @@ public sealed class DescargarFormularioCentroTecQueryHandler(IAutorizacionInboun
             reserva = null;
             return descarga;
         }
+        catch (EntradaPdfRetenidaException retenida)
+        {
+            // No consta que terminara el proceso que recibió el PDF: su reserva no se devuelve.
+            foreach (var copia in copias)
+                CryptographicOperations.ZeroMemory(copia.Pdf);
+            retenida.RetenerHastaQueTermine(reserva);
+            reserva = null;
+            throw new PresupuestoMemoriaAgotadoException();
+        }
         catch (InvalidOperationException) when (componiendo)
         {
             return null;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or CryptographicException or JsonException or InvalidDataException
-            or CamposAcroFormFaltantesException or ArgumentException or ArchivoAlmacenadoDemasiadoGrandeException)
+            or ArgumentException or ArchivoAlmacenadoDemasiadoGrandeException)
         {
             return null;
         }

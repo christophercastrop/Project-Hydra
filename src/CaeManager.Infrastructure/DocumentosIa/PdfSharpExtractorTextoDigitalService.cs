@@ -1,5 +1,6 @@
 using CaeManager.Application.Common;
 using CaeManager.Domain.Common;
+using CaeManager.Infrastructure.HerramientasPdf;
 using Microsoft.Extensions.Logging;
 using PdfSharp.Pdf;
 using PdfSharp.Pdf.Content;
@@ -19,9 +20,12 @@ namespace CaeManager.Infrastructure.DocumentosIa;
 /// estándar); no es una librería de extracción de texto dedicada como
 /// PdfPig/iText, pero basta para alimentar un modelo de IA tolerante a
 /// pequeños artefactos, no para una copia exacta carácter a carácter.
+///
+/// Es el motor, no el servicio que usa la aplicación: abre el PDF en el proceso en el que se le llama y su coste no se puede
+/// acotar desde dentro. Fuera de los tests solo lo construye el proceso aparte (<see cref="ExtractorTextoDigitalEnProcesoAparte"/>).
 /// </summary>
 public class PdfSharpExtractorTextoDigitalService(
-    ILogger<PdfSharpExtractorTextoDigitalService> logger) : IExtractorTextoDigitalService
+    ILogger<PdfSharpExtractorTextoDigitalService> logger)
 {
     private static readonly HashSet<string> OperadoresDeTexto = new(StringComparer.Ordinal) { "Tj", "TJ" };
 
@@ -36,7 +40,7 @@ public class PdfSharpExtractorTextoDigitalService(
     /// magnitud ya documentado de MaximoPaginasCombinadas (REC-176), no una
     /// cota medida contra un punto de ruptura de PdfSharp.
     /// </summary>
-    private const int MaximoPaginasDocumento = 2000;
+    private const int MaximoPaginasDocumento = HerramientasPdf.ProtocoloLecturaPdf.MaximoPaginas;
 
     public Result<IReadOnlyList<string>> ExtraerTextoPorPagina(byte[] contenidoPdf)
     {
@@ -50,9 +54,7 @@ public class PdfSharpExtractorTextoDigitalService(
                 "PDF rechazado antes de abrir: declara {PaginasDeclaradas} páginas, por encima del máximo de {MaximoPaginas} ({Bytes} bytes).",
                 paginasDeclaradas, MaximoPaginasDocumento, contenidoPdf.Length);
 
-            return Result.Fallo<IReadOnlyList<string>>(Error.Crear(
-                "ExtractorTextoDigital.DemasiadasPaginas",
-                $"Este archivo declara más de {MaximoPaginasDocumento} páginas y no se puede procesar."));
+            return DemasiadasPaginas();
         }
 
         try
@@ -60,13 +62,22 @@ public class PdfSharpExtractorTextoDigitalService(
             using var flujo = new MemoryStream(contenidoPdf);
             using var documento = PdfReader.Open(flujo, PdfDocumentOpenMode.Import);
 
+            // Antes de recorrerlas: PDFsharp rehace entonces el árbol y su recuento con las que encuentra.
+            var declaradas = PaginasDeclaradasPdf.Leer(documento);
+
+            // El recuento de arriba se abstiene ante una xref comprimida o un PDF cifrado.
+            if (documento.PageCount > MaximoPaginasDocumento)
+                return DemasiadasPaginas();
+
             IReadOnlyList<string> paginas = documento.Pages.Cast<PdfPage>()
                 .Select(ExtraerTextoDePagina)
                 .ToList();
+            if (declaradas > paginas.Count)
+                return Result.Fallo<IReadOnlyList<string>>(ErroresLecturaPdf.DePaginasIncompletas());
 
             return Result.Exito(paginas);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             // El diagnóstico depurado permite investigar los fallos de extracción
             // con el mismo criterio que PdfSharpClasificadorDocumentoService.
@@ -78,6 +89,10 @@ public class PdfSharpExtractorTextoDigitalService(
                 "ExtractorTextoDigital.ArchivoInvalido", "No pudimos leer el texto de este archivo."));
         }
     }
+
+    private static Result<IReadOnlyList<string>> DemasiadasPaginas() => Result.Fallo<IReadOnlyList<string>>(Error.Crear(
+        "ExtractorTextoDigital.DemasiadasPaginas",
+        $"Este archivo declara más de {MaximoPaginasDocumento} páginas y no se puede procesar."));
 
     private static string ExtraerTextoDePagina(PdfPage pagina)
     {

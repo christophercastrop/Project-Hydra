@@ -74,6 +74,8 @@ GlobalFontSettings.FontResolver = new EmbeddedFontResolver();
 if (args is [CaeManager.Infrastructure.HerramientasPdf.ProcesoHerramientasPdf.Argumento])
 {
     CaeManager.Infrastructure.HerramientasPdf.ProcesoHerramientasPdf.PreferirComoVictimaDeFaltaDeMemoria();
+    if (!CaeManager.Infrastructure.HerramientasPdf.ProcesoHerramientasPdf.AcotarMemoriaTotal())
+        Environment.Exit(CaeManager.Infrastructure.HerramientasPdf.ProcesoHerramientasPdf.CodigoSinTopeDeMemoria);
     using var entradaProcesoPdf = Console.OpenStandardInput();
     using var salidaProcesoPdf = Console.OpenStandardOutput();
     Environment.Exit(CaeManager.Infrastructure.HerramientasPdf.ProcesoHerramientasPdf.Ejecutar(entradaProcesoPdf, salidaProcesoPdf));

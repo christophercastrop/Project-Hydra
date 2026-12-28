@@ -162,6 +162,12 @@ internal sealed class ArnesPilotoOutbound : IAsyncDisposable
         builder.Services.AddInfrastructure(builder.Configuration, builder.Environment);
         builder.Services.ConfigureDbContext<CaeManagerDbContext>(opciones => opciones.AddInterceptors(Contador));
 
+        // La aplicación se vuelve a lanzar a sí misma para abrir un PDF, y aquí el ejecutable en marcha es el de las pruebas.
+        builder.Services.AddSingleton(new CaeManager.Infrastructure.HerramientasPdf.OpcionesProcesoHerramientasPdf
+        {
+            RutaEnsamblado = typeof(CaeManager.Web.Services.TenantActual).Assembly.Location,
+        });
+
         // Lo que aporta la capa Web, con sus clases reales.
         builder.Services.AddHttpContextAccessor();
         builder.Services.AddSingleton<IDataProtectionProvider>(new EphemeralDataProtectionProvider());

@@ -141,16 +141,17 @@ public class LecturaAlmacenadaParaAnalisisTests
     }
 
     [Fact]
-    public async Task Si_el_analisis_no_cabe_junto_al_flujo_abierto_se_rechaza_en_vez_de_recortarse()
+    public async Task Si_el_analisis_no_cabe_ni_con_todo_libre_se_rechaza_diciendo_que_esperar_no_sirve()
     {
         // 4 x 80.000 no cabe en 100.000: recortar la reserva a lo que queda dejaría seguir con una cobertura menor que
-        // la estimación. Se rechaza, sin esperar y sin dejar nada reservado.
+        // la estimación. Se rechaza, sin esperar y sin dejar nada reservado, y con un tipo que quien aplaza distingue de la
+        // saturación (Sin_hueco_no_espera…), que sí se pasa.
         var presupuesto = CrearPresupuesto(TimeSpan.FromMinutes(1));
         var almacen = new AlmacenFalso(new byte[80_000]);
 
         var leer = async () => await LecturaAlmacenadaParaAnalisis.LeerAsync(almacen, presupuesto, "a.pdf");
 
-        await leer.Should().ThrowExactlyAsync<PresupuestoMemoriaAgotadoException>();
+        await leer.Should().ThrowExactlyAsync<DocumentoMayorQueElPresupuestoException>();
         presupuesto.Reservado.Should().Be(0);
         presupuesto.EnEspera.Should().Be(0, "no espera reteniendo la reserva de su flujo");
         almacen.FlujoAbierto.Should().BeFalse();

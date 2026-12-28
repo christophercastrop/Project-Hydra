@@ -1,5 +1,6 @@
 using System.Globalization;
 using CaeManager.Application.Common;
+using CaeManager.Application.HerramientasPdf;
 using CaeManager.Application.Plantillas.Commands.AgregarVersionPlantilla;
 using CaeManager.Application.Plantillas.Queries.ObtenerPlantillasDocumento;
 using CaeManager.Application.Centros.Queries.ObtenerCentrosParaSelector;
@@ -739,6 +740,11 @@ public partial class PlantillasTab : ComponentBase, IDisposable
             _plantillaParaNuevaVersionId = null;
             _archivoNuevaVersion = null;
             Navigation.NavigateTo($"/plantillas/{resultado.Valor.PlantillaDocumentoVersionId}/editar");
+        }
+        catch (Exception ex) when (ex is PresupuestoMemoriaAgotadoException or EntradaPdfRetenidaException)
+        {
+            _subidaNuevaVersionFallida = true;
+            Toasts.Mostrar(PresupuestoMemoriaAgotadoException.MensajeUsuario, TonoToast.Error);
         }
         finally
         {

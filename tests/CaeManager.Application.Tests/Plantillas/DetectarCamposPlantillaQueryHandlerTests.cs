@@ -2,6 +2,7 @@ using CaeManager.Application.Common;
 using CaeManager.Application.Cumplimiento;
 using CaeManager.Application.DocumentosIa;
 using CaeManager.Application.DocumentosIa.Common;
+using CaeManager.Application.HerramientasPdf;
 using CaeManager.Application.Plantillas.Queries.DetectarCamposPlantilla;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Plantillas;
@@ -127,6 +128,23 @@ public class DetectarCamposPlantillaQueryHandlerTests
         cif.Pagina.Should().Be(1);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PdfVisual_sin_turno_para_leer_el_PDF_abre_el_editor_sin_candidatos(bool sinConfirmar)
+    {
+        var router = new RouterFalso(sinConfirmar ? new EntradaPdfRetenidaException() : new PresupuestoMemoriaAgotadoException());
+        var handler = new DetectarCamposPlantillaQueryHandler(
+            new ExtractorAcroFormFalso([]), router, ContextoConConocimientoBasico(),
+            Options.Create(new DeteccionPreviaDocumentoOptions { Activa = true }),
+            new InstruccionTratamientoIaFalsa(habilitada: true), new TenantActualFalso(TenantId));
+
+        var resultado = await handler.Handle(
+            new DetectarCamposPlantillaQuery([1], FormatoOrigenPlantilla.PdfVisual), CancellationToken.None);
+
+        resultado.Valor.Should().BeEmpty();
+    }
+
     [Fact]
     public async Task PdfVisual_propaga_el_fallo_del_router()
     {
@@ -229,14 +247,17 @@ public class DetectarCamposPlantillaQueryHandlerTests
 
     private sealed class ExtractorAcroFormFalso(IReadOnlyList<CampoAcroFormDetectado> campos) : IExtractorCamposAcroFormService
     {
-        public IReadOnlyList<CampoAcroFormDetectado> Extraer(byte[] pdfOriginal) => campos;
+        public Task<Result<IReadOnlyList<CampoAcroFormDetectado>>> ExtraerAsync(
+            byte[] pdfOriginal, CancellationToken cancellationToken = default) => Task.FromResult(Result.Exito(campos));
     }
 
-    private sealed class RouterFalso(Result<ExtraccionEstructuradaDto> resultado) : IDocumentAIRouterService
+    private sealed class RouterFalso(Result<ExtraccionEstructuradaDto>? resultado, Exception? causa = null) : IDocumentAIRouterService
     {
+        public RouterFalso(Exception causa) : this(null, causa) { }
+
         public Task<Result<ExtraccionEstructuradaDto>> ProcesarAsync(
             byte[] contenido, string nombreArchivo, string tipoEsperado, Guid? documentoId = null, CancellationToken cancellationToken = default, bool usarCache = true) =>
-            Task.FromResult(resultado);
+            causa is null ? Task.FromResult(resultado!) : Task.FromException<Result<ExtraccionEstructuradaDto>>(causa);
     }
 
     private sealed class RouterQueLanzaSiSeInvoca : IDocumentAIRouterService

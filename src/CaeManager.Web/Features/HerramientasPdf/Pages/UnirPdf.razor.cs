@@ -293,10 +293,10 @@ public partial class UnirPdf : CaeManager.Web.Components.PaginaInteractiva, IDis
                 info = await Mediator.Send(new PrepararUnionPdfQuery(contenido, archivo.Name), token);
                 token.ThrowIfCancellationRequested();
             }
-            catch (EntradaPdfRetenidaException)
+            catch (EntradaPdfRetenidaException retenida)
             {
                 // El proceso aparte que recibió el PDF no consta terminado y puede seguir referenciándolo: no se devuelve.
-                EntradaPdfRetenidaException.Retener(reserva);
+                retenida.RetenerHastaQueTermine(reserva);
                 reserva = null;
                 throw;
             }
@@ -418,7 +418,7 @@ public partial class UnirPdf : CaeManager.Web.Components.PaginaInteractiva, IDis
                 if (retenidos > 0)
                 {
                     reservaSubidos.ReducirA(retenidos);
-                    EntradaPdfRetenidaException.Retener(reservaSubidos);
+                    retenida.RetenerHastaQueTermine(reservaSubidos);
                     reservaSubidos = null;
                 }
                 throw;
@@ -553,6 +553,7 @@ public partial class UnirPdf : CaeManager.Web.Components.PaginaInteractiva, IDis
             esDocumento ? LimitesUnionPdf.TamanoMaximoTotalMb : LimiteSubidaMb],
         ErroresUnirPdf.DemasiadasPaginas => Textos["UnirErrorDemasiadasPaginas", nombre, LimitesUnionPdf.MaximoPaginasTotales],
         ErroresUnirPdf.DemasiadoComplejo => Textos["UnirErrorDemasiadoComplejo", nombre],
+        ErroresUnirPdf.FaltanPaginas => Textos["UnirErrorFaltanPaginas", nombre],
         ErroresUnirPdf.DocumentoNoDisponible => Textos["UnirErrorDocumentoNoDisponible", nombre],
         ErroresUnirPdf.ArchivoNoDisponible => Textos["UnirErrorArchivoNoDisponible", nombre],
         _ => Textos["UnirErrorIlegible", nombre],

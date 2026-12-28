@@ -102,8 +102,8 @@ public class TrabajoAnalisisDocumento : EntidadConTenant
     }
 
     /// <summary>
-    /// El análisis no se ha llegado a hacer porque el Tenant agotó sus lecturas de pago: espera sin gastar un intento, que
-    /// son para los fallos.
+    /// El análisis no se ha llegado a hacer porque el Tenant agotó sus lecturas de pago o porque no había
+    /// turno para leer el archivo: espera sin gastar un intento, que son para los fallos.
     /// </summary>
     public void Aplazar(DateTime hastaUtc)
     {

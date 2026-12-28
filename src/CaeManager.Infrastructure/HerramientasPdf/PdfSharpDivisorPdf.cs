@@ -116,6 +116,21 @@ public sealed class PdfSharpDivisorPdf(ILogger<PdfSharpDivisorPdf> logger)
             return Fallo(ErroresDivisorPdf.DemasiadasPaginas, "El PDF tiene demasiadas páginas.");
         }
 
+        try
+        {
+            if (PaginasDeclaradasPdf.Faltan(documento))
+            {
+                documento.Dispose();
+                return Fallo(ErroresDivisorPdf.FaltanPaginas, "Al PDF le faltan páginas.");
+            }
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            documento.Dispose();
+            logger.LogInformation("PDF sin páginas legibles para dividir ({Tipo}).", ex.GetType().Name);
+            return Fallo(ErroresDivisorPdf.Ilegible, "No hemos podido leer este PDF.");
+        }
+
         return Result.Exito(new PdfAbierto(documento, contenidoPdf.AsSpan().IndexOf("/ByteRange"u8) >= 0));
     }
 

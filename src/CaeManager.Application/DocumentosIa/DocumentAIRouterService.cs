@@ -184,6 +184,12 @@ public class DocumentAIRouterService(
             }
         }
 
+        // Clasificar y sacar el texto que ya trae el PDF ocupan el turno de lectura. Sin cupo no se llega a hacerlo: el análisis
+        // se aplaza, y repetiría esa lectura en cada vuelta para no usarla.
+        var cupo = await reservas.ComprobarCupoAsync(hash, documentoId, cancellationToken);
+        if (cupo.EsFallido)
+            return Result.Fallo<ExtraccionEstructuradaDto>(cupo.Error);
+
         var clasificacion = await clasificador.ClasificarAsync(contenido, nombreArchivo, cancellationToken);
         if (clasificacion.EsFallido)
         {
@@ -193,9 +199,20 @@ public class DocumentAIRouterService(
             return Result.Fallo<ExtraccionEstructuradaDto>(clasificacion.Error);
         }
 
+        // El texto que ya trae el PDF se lee antes de reservar: es local y gratis, y si ahora no hay turno para leerlo, la
+        // reserva se quedaría abierta contando como una lectura de pago.
+        Result<IReadOnlyList<string>>? textoDigital = null;
+        if (clasificacion.Valor.Tipo is TipoContenidoDocumento.Digital or TipoContenidoDocumento.Mixto)
+        {
+            textoDigital = await extractorTextoDigital.ExtraerTextoPorPaginaAsync(contenido, cancellationToken);
+            // Son dos lecturas del mismo archivo: si no ven las mismas páginas, a una le falta algo.
+            if (textoDigital.EsExitoso && textoDigital.Valor.Count != clasificacion.Valor.TotalPaginas)
+                textoDigital = Result.Fallo<IReadOnlyList<string>>(ErroresLecturaPdf.DePaginasIncompletas());
+        }
+
         // Lo que no es digital pasa por OCR, que ya es de pago. Un digital solo paga al estructurar, y su reserva espera hasta ahí.
         Guid? reserva = null;
-        if (clasificacion.Valor.Tipo != TipoContenidoDocumento.Digital)
+        if (clasificacion.Valor.Tipo != TipoContenidoDocumento.Digital && textoDigital is not { EsFallido: true })
         {
             var reservada = await reservas.ReservarAsync(hash, tipoEsperado, documentoId, cancellationToken);
             if (reservada.EsFallido)
@@ -204,7 +221,9 @@ public class DocumentAIRouterService(
         }
 
         var usoOcr = new UsoOcr();
-        var texto = await ObtenerTextoAsync(clasificacion.Valor, contenido, nombreArchivo, usoOcr, cancellationToken);
+        var texto = textoDigital is { EsFallido: true } ilegible
+            ? Result.Fallo<TextoExtraidoDto>(ilegible.Error)
+            : await ObtenerTextoAsync(clasificacion.Valor, textoDigital?.Valor ?? [], contenido, nombreArchivo, usoOcr, cancellationToken);
         if (texto.EsFallido)
         {
             await RegistrarAuditoriaAsync(
@@ -274,7 +293,17 @@ public class DocumentAIRouterService(
             && EvidenciaMinimaLectura.Faltan(resultado.Valor))
         {
             var textoInicial = textoFinal;
-            var ampliado = await AmpliarLecturaEscaneadaAsync(lectura, cancellationToken);
+            Result<TextoExtraidoDto> ampliado;
+            try
+            {
+                ampliado = await AmpliarLecturaEscaneadaAsync(lectura, cancellationToken);
+            }
+            catch (ProcesoPdfInterrumpidoException)
+            {
+                // La primera lectura vale y está pagada: se conserva, igual que si fallara el OCR del resto.
+                ampliado = Result.Fallo<TextoExtraidoDto>(
+                    Error.Crear("DocumentAIRouter.SinTurno", "No hubo turno para leer el resto de las páginas."));
+            }
 
             if (ampliado.EsExitoso)
             {
@@ -577,19 +606,14 @@ public class DocumentAIRouterService(
         : $"Páginas en las que no se encontró texto, en blanco o ilegibles: {string.Join(", ", paginas)}.";
 
     private async Task<Result<TextoExtraidoDto>> ObtenerTextoAsync(
-        ClasificacionDocumentoDto clasificacion, byte[] contenido, string nombreArchivo, UsoOcr uso, CancellationToken cancellationToken)
+        ClasificacionDocumentoDto clasificacion, IReadOnlyList<string> textoDigital, byte[] contenido, string nombreArchivo, UsoOcr uso,
+        CancellationToken cancellationToken)
     {
         if (clasificacion.Tipo == TipoContenidoDocumento.Digital)
-        {
-            var paginas = extractorTextoDigital.ExtraerTextoPorPagina(contenido);
-            if (paginas.EsFallido)
-                return Result.Fallo<TextoExtraidoDto>(paginas.Error);
-
-            return Result.Exito(ConstruirTextoDigital(paginas.Valor));
-        }
+            return Result.Exito(ConstruirTextoDigital(textoDigital));
 
         if (clasificacion.Tipo == TipoContenidoDocumento.Mixto)
-            return await ObtenerTextoMixtoAsync(clasificacion, contenido, uso, cancellationToken);
+            return await ObtenerTextoMixtoAsync(clasificacion, textoDigital, contenido, uso, cancellationToken);
 
         // Escaneado / Imagen: el archivo completo va al proveedor de OCR, salvo
         // un PDF escaneado largo, que se lee por páginas (ver más abajo).
@@ -670,27 +694,70 @@ public class DocumentAIRouterService(
     }
 
     /// <summary>
-    /// Rasteriza y envía a OCR una página cada vez (misma razón que en el Caso
-    /// Mixto: el pico de memoria no debe crecer con el número de páginas). El
+    /// Rasteriza por vueltas (<see cref="PorCadaPaginaEnImagenAsync"/>) y envía a OCR una página cada vez. El
     /// coste de cada página leída se suma a <see cref="LecturaEscaneadaPorPaginas.CosteOcr"/>
     /// en el momento, de modo que un fallo a medias no lo pierde.
     /// </summary>
     private async Task<Result> LeerPaginasAsync(
         LecturaEscaneadaPorPaginas lectura, IReadOnlyList<int> indices, SortedDictionary<int, string> destino, CancellationToken cancellationToken)
     {
-        foreach (var indicePagina in indices)
+        return await PorCadaPaginaEnImagenAsync(lectura.Contenido, indices, lectura.Uso, async (indicePagina, imagen) =>
         {
-            cancellationToken.ThrowIfCancellationRequested();
-
-            var imagen = rasterizador.RasterizarPagina(lectura.Contenido, indicePagina, cancellationToken);
-            if (imagen.EsFallido)
-                return Result.Fallo(imagen.Error);
-
-            var ocr = await lectura.Uso.LeerAsync(lectura.ProveedorOcr, imagen.Valor, $"pagina-{indicePagina + 1}.png", cancellationToken);
+            var ocr = await lectura.Uso.LeerAsync(lectura.ProveedorOcr, imagen, $"pagina-{indicePagina + 1}.png", cancellationToken);
             if (ocr.EsFallido)
                 return Result.Fallo(ocr.Error);
 
             destino[indicePagina] = ocr.Valor.Texto;
+            return Result.Exito();
+        }, cancellationToken);
+    }
+
+    /// <summary>Veces que se vuelve a pedir turno para convertir páginas cuando ya se pagó el OCR de otras.</summary>
+    private const int ReintentosConPaginasPagadas = 3;
+
+    /// <summary>
+    /// Convierte <paramref name="indices"/> en imágenes y se las pasa de una en una, en orden, a <paramref name="usar"/>, hasta
+    /// el primer fallo. El conversor entrega unas pocas por vuelta y cada una se suelta al usarla: el pico de memoria no crece
+    /// con el número de páginas.
+    /// </summary>
+    /// <exception cref="ProcesoPdfInterrumpidoException">
+    /// Sigue sin haber turno y ya se pagó alguna página, de esta serie o de otra anterior del mismo documento. No es un «ahora
+    /// no» que se pueda aplazar sin límite: cada repetición las pagaría otra vez.
+    /// </exception>
+    private async Task<Result> PorCadaPaginaEnImagenAsync(
+        byte[] contenido, IReadOnlyList<int> indices, UsoOcr uso, Func<int, byte[], Task<Result>> usar, CancellationToken cancellationToken)
+    {
+        var usadas = 0;
+        var reintentos = 0;
+        while (usadas < indices.Count)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            IReadOnlyList<Result<byte[]>> vuelta;
+            try
+            {
+                vuelta = await rasterizador.RasterizarAsync(contenido, indices.Skip(usadas).ToList(), anchoPixeles: null, cancellationToken);
+            }
+            catch (PresupuestoMemoriaAgotadoException) when (uso.PudoCobrarse)
+            {
+                // Dejarlo aquí haría repetir la lectura entera, y con ella el OCR ya pagado. La espera la pone el propio turno.
+                if (reintentos++ < ReintentosConPaginasPagadas)
+                    continue;
+                throw new ProcesoPdfInterrumpidoException(conLecturaPagada: true);
+            }
+
+            foreach (var imagen in vuelta)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (imagen.EsFallido)
+                    return Result.Fallo(imagen.Error);
+
+                var resultado = await usar(indices[usadas], imagen.Valor);
+                if (resultado.EsFallido)
+                    return resultado;
+
+                usadas++;
+            }
         }
 
         return Result.Exito();
@@ -719,12 +786,9 @@ public class DocumentAIRouterService(
     /// OCR por páginas que ya tienen texto embebido.
     /// </summary>
     private async Task<Result<TextoExtraidoDto>> ObtenerTextoMixtoAsync(
-        ClasificacionDocumentoDto clasificacion, byte[] contenido, UsoOcr uso, CancellationToken cancellationToken)
+        ClasificacionDocumentoDto clasificacion, IReadOnlyList<string> textoPorPagina, byte[] contenido, UsoOcr uso,
+        CancellationToken cancellationToken)
     {
-        var textoPorPagina = extractorTextoDigital.ExtraerTextoPorPagina(contenido);
-        if (textoPorPagina.EsFallido)
-            return Result.Fallo<TextoExtraidoDto>(textoPorPagina.Error);
-
         var indicesEscaneadas = clasificacion.PaginasConTextoDigital
             .Select((esDigital, idx) => (esDigital, idx))
             .Where(p => !p.esDigital)
@@ -732,7 +796,7 @@ public class DocumentAIRouterService(
             .ToList();
 
         if (indicesEscaneadas.Count == 0)
-            return Result.Exito(ConstruirTextoDigital(textoPorPagina.Valor));
+            return Result.Exito(ConstruirTextoDigital(textoPorPagina));
 
         var proveedoresOcr = proveedores.ObtenerPorCapacidad(CapacidadesProveedorIa.OcrImagenAEscaneado);
         if (proveedoresOcr.Count == 0)
@@ -763,30 +827,21 @@ public class DocumentAIRouterService(
         var proveedorOcr = proveedoresOcr[0];
         var textosPorIndicePagina = new Dictionary<int, string>(indicesEscaneadas.Count);
 
-        // Se rasteriza y se envía una página cada vez. Antes se rasterizaban
-        // TODAS antes del primer OCR y la lista entera de PNG vivía en memoria
-        // hasta terminar el documento; aquí cada imagen queda sin referencias en
-        // cuanto se ha enviado, así que el pico deja de crecer con el número de
-        // páginas.
-        foreach (var indicePagina in indicesEscaneadas)
+        var lectura = await PorCadaPaginaEnImagenAsync(contenido, indicesEscaneadas, uso, async (indicePagina, imagen) =>
         {
-            cancellationToken.ThrowIfCancellationRequested();
-
-            var imagen = rasterizador.RasterizarPagina(contenido, indicePagina, cancellationToken);
-            if (imagen.EsFallido)
-                return Result.Fallo<TextoExtraidoDto>(imagen.Error);
-
-            var nombrePagina = $"pagina-{indicePagina + 1}.png";
-            var ocr = await uso.LeerAsync(proveedorOcr, imagen.Valor, nombrePagina, cancellationToken);
+            var ocr = await uso.LeerAsync(proveedorOcr, imagen, $"pagina-{indicePagina + 1}.png", cancellationToken);
             if (ocr.EsFallido)
-                return Result.Fallo<TextoExtraidoDto>(ocr.Error);
+                return Result.Fallo(ocr.Error);
 
             textosPorIndicePagina[indicePagina] = ocr.Valor.Texto;
-        }
+            return Result.Exito();
+        }, cancellationToken);
+        if (lectura.EsFallido)
+            return Result.Fallo<TextoExtraidoDto>(lectura.Error);
 
         var partes = Enumerable.Range(0, clasificacion.TotalPaginas)
             .Select(i => clasificacion.PaginasConTextoDigital[i]
-                ? textoPorPagina.Valor[i]
+                ? textoPorPagina[i]
                 : textosPorIndicePagina[i])
             .ToList();
 

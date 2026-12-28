@@ -32,9 +32,11 @@ namespace CaeManager.IntegrationTests.Arranque;
 [Collection(ColeccionPilotoOutbound.Nombre)]
 public class PilotoOutboundRetiradaFicherosTests(ITestOutputHelper salida)
 {
-    // Las cabeceras de un ZIP y de un PDF: el almacén cifra lo que recibe y no mira el contenido.
+    // La cabecera de un ZIP: el almacén cifra lo que recibe y no mira el contenido.
     private static readonly byte[] ContenidoAdjunto = [80, 75, 3, 4, 20, 0, 0, 0];
-    private static readonly byte[] ContenidoPlantilla = [37, 80, 68, 70, 45, 49, 46, 55];
+
+    // Un PDF de verdad: el alta de una plantilla lo abre antes de guardarlo.
+    private static readonly byte[] ContenidoPlantilla = Firmas.VerificadorFirmaPdfServiceTests.CrearPdfSinFirmar();
 
     private static string RutaEnElAlmacen(ArnesPilotoOutbound arnes, string clave) =>
         Path.Combine(arnes.DirectorioAlmacen, clave.Replace('/', Path.DirectorySeparatorChar));

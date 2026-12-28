@@ -35,7 +35,27 @@ public partial class DividirPdf : CaeManager.Web.Components.PaginaInteractiva, I
     /// <summary>Tope de vistas previas en un circuito; más allá, la página sale en blanco pero se puede cortar igual.</summary>
     private const int MaximoMiniaturas = 120;
 
-    private const int MiniaturasPorRepintado = 4;
+    private const int MiniaturasPorVuelta = 12;
+
+    /// <summary>
+    /// Lo que las miniaturas de una pantalla pueden ocupar del presupuesto común: caben las <see cref="MaximoMiniaturas"/> de
+    /// un A4 escaneado a color, y una sola pestaña abierta no deja sin memoria a las demás. Más allá, en blanco.
+    /// </summary>
+    private const long MaximoBytesMiniaturas = 64L * 1024 * 1024;
+
+    private const string PrefijoUrlVista = "data:image/png;base64,";
+
+    /// <summary>
+    /// Por cada carácter de la dirección de una vista previa: dos de la cadena, que se queda mientras se vea, y uno de su copia
+    /// en el lote que viaja al navegador.
+    /// </summary>
+    private const int BytesReservadosPorCaracter = 3;
+
+    /// <summary>
+    /// Una vista previa con la reserva que cubre su dirección. Sin <see cref="Url"/>, la página se convirtió y no cupo: se
+    /// anota para no convertirla otra vez en cada repintado.
+    /// </summary>
+    private sealed record VistaPrevia(string? Url, ReservaMemoriaDocumentos? Reserva);
 
     private const string ClaveDividir = "dividir";
     private const string ClaveAsignar = "asignar";
@@ -57,8 +77,8 @@ public partial class DividirPdf : CaeManager.Web.Components.PaginaInteractiva, I
     [Inject] private IStringLocalizer<TextosHerramientasPdf> Textos { get; set; } = default!;
 
     private readonly CancellationTokenSource _ciclo = new();
-    private readonly Dictionary<int, string> _miniaturas = [];
-    private readonly Dictionary<int, string> _grandes = [];
+    private readonly Dictionary<int, VistaPrevia> _miniaturas = [];
+    private readonly Dictionary<int, VistaPrevia> _grandes = [];
     private readonly HashSet<int> _grandesPedidas = [];
 
     private bool _inicializando = true;
@@ -165,10 +185,27 @@ public partial class DividirPdf : CaeManager.Web.Components.PaginaInteractiva, I
         if (_division is not { } division || _desechado)
             return;
 
-        if (_paso == PasoAsistente.Asignar && division.Rangos.Count > 0)
-            _ = CargarVistaGrandeAsync(division.Rangos[Math.Clamp(_indiceTramo, 0, division.Rangos.Count - 1)].Inicial);
+        var enPantalla = PaginasGrandesEnPantalla();
+        foreach (var pagina in _grandes.Keys.Except(enPantalla).ToList())
+        {
+            if (_grandes.Remove(pagina, out var vista))
+                vista.Reserva?.Dispose();
+            _grandesPedidas.Remove(pagina);
+        }
+
+        foreach (var pagina in enPantalla)
+            _ = CargarVistaGrandeAsync(pagina);
+    }
+
+    /// <summary>Las únicas que se conservan a tamaño de lectura: la del tramo abierto y la ampliada.</summary>
+    private List<int> PaginasGrandesEnPantalla()
+    {
+        var paginas = new List<int>(2);
+        if (_paso == PasoAsistente.Asignar && _division is { Rangos.Count: > 0 } division)
+            paginas.Add(division.Rangos[Math.Clamp(_indiceTramo, 0, division.Rangos.Count - 1)].Inicial);
         if (_paginaAmpliada is { } ampliada)
-            _ = CargarVistaGrandeAsync(ampliada);
+            paginas.Add(ampliada);
+        return paginas;
     }
 
     /// <summary>Vista de una sola pagina a tamano de lectura, bajo demanda: solo la del tramo abierto o ampliada.</summary>
@@ -178,30 +215,80 @@ public partial class DividirPdf : CaeManager.Web.Components.PaginaInteractiva, I
             return;
 
         var token = vistas.Token;
+        ReservaMemoriaDocumentos? reserva = null;
         try
         {
-            using var reserva = await PresupuestoMemoria.ReservarAsync(original.TamanoBytes, token);
+            reserva = await PresupuestoMemoria.ReservarAsync(original.TamanoBytes, token);
             var contenido = await almacen.LeerAsync(original, token);
-            var vista = await Task.Run(() => Rasterizador.RasterizarMiniatura(contenido, pagina - 1, AnchoVistaGrandePixeles, token), token);
+            var vista = (await Rasterizador.RasterizarAsync(contenido, [pagina - 1], AnchoVistaGrandePixeles, token))[0];
             if (token.IsCancellationRequested || vista.EsFallido)
                 return;
 
-            _grandes[pagina] = Convert.ToBase64String(vista.Valor);
+            // Se pasó de página mientras se convertía: al volver se pedirá otra vez.
+            if (!PaginasGrandesEnPantalla().Contains(pagina))
+            {
+                _grandesPedidas.Remove(pagina);
+                return;
+            }
+
+            _grandes[pagina] = CrearVista(vista.Valor, long.MaxValue);
             await InvokeAsync(StateHasChanged);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
         }
-        catch (Exception ex) when (ex is PresupuestoMemoriaAgotadoException or IOException)
+        catch (Exception ex) when (ex is PresupuestoMemoriaAgotadoException or EntradaPdfRetenidaException or IOException)
         {
+            RetenerSiSigueVivo(ex, ref reserva);
             if (token.IsCancellationRequested)
                 return;
             _grandesPedidas.Remove(pagina);
             Logger.LogInformation("Dividir PDF sigue sin vista grande {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
         }
+        finally
+        {
+            reserva?.Dispose();
+        }
     }
 
-    private string? Grande(int pagina) => _grandes.GetValueOrDefault(pagina);
+    /// <summary>Si el proceso que convertía el PDF puede seguir con él, su reserva no se devuelve hasta que conste que terminó.</summary>
+    private static void RetenerSiSigueVivo(Exception ex, ref ReservaMemoriaDocumentos? reserva)
+    {
+        if (ex is not EntradaPdfRetenidaException retenida)
+            return;
+        retenida.RetenerHastaQueTermine(reserva);
+        reserva = null;
+    }
+
+    private string? Grande(int pagina) => _grandes.GetValueOrDefault(pagina)?.Url;
+
+    /// <summary>
+    /// Reserva antes de crear la dirección, y no espera: sin hueco, o si pasa de <paramref name="disponible"/>, la página se
+    /// queda en blanco. Quien la guarda la suelta al dejar de verla (<see cref="SoltarVistas"/>).
+    /// </summary>
+    private VistaPrevia CrearVista(byte[] png, long disponible)
+    {
+        var caracteres = PrefijoUrlVista.Length + (png.Length + 2) / 3 * 4;
+        var bytes = (long)caracteres * BytesReservadosPorCaracter;
+        if (bytes > disponible || !PresupuestoMemoria.TryReservar(bytes, out var reserva))
+            return new VistaPrevia(null, null);
+
+        var url = string.Create(caracteres, png, static (destino, origen) =>
+        {
+            PrefijoUrlVista.CopyTo(destino);
+            Convert.TryToBase64Chars(origen, destino[PrefijoUrlVista.Length..], out _);
+        });
+        return new VistaPrevia(url, reserva);
+    }
+
+    private void SoltarVistas()
+    {
+        foreach (var vista in _miniaturas.Values.Concat(_grandes.Values))
+            vista.Reserva?.Dispose();
+        _miniaturas.Clear();
+        _grandes.Clear();
+        _grandesPedidas.Clear();
+    }
 
     private void ElegirTamano(string valor) =>
         _tamanoPaginas = int.TryParse(valor, CultureInfo.InvariantCulture, out var tamano) ? tamano : _tamanoPaginas;
@@ -236,10 +323,10 @@ public partial class DividirPdf : CaeManager.Web.Components.PaginaInteractiva, I
                 var contenido = await _almacen.LeerAsync(guardado, _ciclo.Token);
                 preparacion = await Mediator.Send(new PrepararDivisionPdfQuery(contenido, empresaId), _ciclo.Token);
             }
-            catch (EntradaPdfRetenidaException)
+            catch (EntradaPdfRetenidaException retenida)
             {
                 // El proceso aparte que recibió el PDF no consta terminado y puede seguir referenciándolo: no se devuelve.
-                EntradaPdfRetenidaException.Retener(reserva);
+                retenida.RetenerHastaQueTermine(reserva);
                 reserva = null;
                 throw;
             }
@@ -297,6 +384,7 @@ public partial class DividirPdf : CaeManager.Web.Components.PaginaInteractiva, I
         ErroresDivisorPdf.ConContrasena => Textos["ErrorContrasena"],
         ErroresDivisorPdf.DemasiadoGrande => Textos["ErrorDemasiadoGrande", LimitesDivisionPdf.TamanoMaximoOriginalMb],
         ErroresDivisorPdf.DemasiadoComplejo => Textos["ErrorDemasiadoComplejo"],
+        ErroresDivisorPdf.FaltanPaginas => Textos["ErrorFaltanPaginas"],
         ErroresDivisorPdf.Ilegible or ErroresDivisorPdf.DemasiadasPaginas => Textos["ErrorIlegible"],
         _ => error.Mensaje,
     };
@@ -314,43 +402,60 @@ public partial class DividirPdf : CaeManager.Web.Components.PaginaInteractiva, I
         _vistas?.Cancel();
         _vistas = CancellationTokenSource.CreateLinkedTokenSource(_ciclo.Token);
         var token = _vistas.Token;
+        ReservaMemoriaDocumentos? reserva = null;
         try
         {
-            using var reserva = await PresupuestoMemoria.ReservarAsync(original.TamanoBytes, token);
+            reserva = await PresupuestoMemoria.ReservarAsync(original.TamanoBytes, token);
             var contenido = await almacen.LeerAsync(original, token);
             var total = Math.Min(division.NumeroPaginas, MaximoMiniaturas);
             var pendientesDeRepintar = 0;
 
-            for (var indice = 0; indice < total; indice++)
+            // Cada vuelta trae varias páginas: así el turno se suelta entre medias y la primera se ve cuanto antes.
+            for (var hechas = 0; hechas < total;)
             {
-                var pagina = indice;
-                var vista = await Task.Run(() => Rasterizador.RasterizarMiniatura(contenido, pagina, AnchoMiniaturaPixeles, token), token);
+                var pedidas = Enumerable.Range(hechas, Math.Min(MiniaturasPorVuelta, total - hechas)).ToList();
+                var vistas = await Rasterizador.RasterizarAsync(contenido, pedidas, AnchoMiniaturaPixeles, token);
                 token.ThrowIfCancellationRequested();
-                if (vista.EsFallido)
-                    continue;
+                foreach (var vista in vistas)
+                {
+                    var pagina = ++hechas;
+                    // El PDF agotó el proceso: las demás páginas lo volverían a agotar.
+                    if (vista.EsFallido && vista.Error.Codigo == ErroresLecturaPdf.LimiteSuperado)
+                        return;
+                    if (vista.EsFallido)
+                        continue;
 
-                _miniaturas[pagina + 1] = Convert.ToBase64String(vista.Valor);
-                if (++pendientesDeRepintar == MiniaturasPorRepintado)
+                    var miniatura = CrearVista(vista.Valor, MaximoBytesMiniaturas - _miniaturas.Values.Sum(m => m.Reserva?.Bytes ?? 0));
+                    if (miniatura.Url is null)
+                        continue;
+                    _miniaturas[pagina] = miniatura;
+                    pendientesDeRepintar++;
+                }
+
+                if (pendientesDeRepintar > 0)
                 {
                     pendientesDeRepintar = 0;
                     await InvokeAsync(StateHasChanged);
                 }
             }
 
-            if (pendientesDeRepintar > 0)
-                await InvokeAsync(StateHasChanged);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
             // Se cambió de PDF o se retiró la página.
         }
-        catch (Exception ex) when (ex is PresupuestoMemoriaAgotadoException or IOException)
+        catch (Exception ex) when (ex is PresupuestoMemoriaAgotadoException or EntradaPdfRetenidaException or IOException)
         {
+            RetenerSiSigueVivo(ex, ref reserva);
             Logger.LogInformation("Dividir PDF sigue sin vistas previas {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
+        }
+        finally
+        {
+            reserva?.Dispose();
         }
     }
 
-    private string? Miniatura(int pagina) => _miniaturas.GetValueOrDefault(pagina);
+    private string? Miniatura(int pagina) => _miniaturas.GetValueOrDefault(pagina)?.Url;
 
     private void MoverPaginaAmpliada(int salto)
     {
@@ -472,10 +577,10 @@ public partial class DividirPdf : CaeManager.Web.Components.PaginaInteractiva, I
                     reserva = null;
                 }
             }
-            catch (EntradaPdfRetenidaException)
+            catch (EntradaPdfRetenidaException retenida)
             {
                 // Sin ningún Documento creado: el proceso aparte no consta terminado y la reserva no se devuelve.
-                EntradaPdfRetenidaException.Retener(reserva);
+                retenida.RetenerHastaQueTermine(reserva);
                 reserva = null;
                 throw;
             }
@@ -707,10 +812,10 @@ public partial class DividirPdf : CaeManager.Web.Components.PaginaInteractiva, I
             {
                 tramo = await ExtraerTramoAsync(almacen, original, nombre, tenantId, empresaId, rango, token);
             }
-            catch (EntradaPdfRetenidaException)
+            catch (EntradaPdfRetenidaException retenida)
             {
                 // El proceso aparte que recibió el original no consta terminado y puede seguir referenciándolo.
-                EntradaPdfRetenidaException.Retener(reserva);
+                retenida.RetenerHastaQueTermine(reserva);
                 reserva = null;
                 throw;
             }
@@ -834,6 +939,7 @@ public partial class DividirPdf : CaeManager.Web.Components.PaginaInteractiva, I
         if (_original is not null)
             _almacen?.Eliminar(_original);
         _original = null;
+        SoltarVistas();
     }
 
     private Task ReiniciarAsync()
@@ -842,9 +948,6 @@ public partial class DividirPdf : CaeManager.Web.Components.PaginaInteractiva, I
             return Task.CompletedTask;
         RetirarOriginal();
         _division = null;
-        _miniaturas.Clear();
-        _grandes.Clear();
-        _grandesPedidas.Clear();
         _resultados = [];
         _error = null;
         _descargados = null;
@@ -884,6 +987,7 @@ public partial class DividirPdf : CaeManager.Web.Components.PaginaInteractiva, I
         _desechado = true;
         _ciclo.Cancel();
         _vistas?.Dispose();
+        SoltarVistas();
         _almacen?.Dispose();
         _ciclo.Dispose();
         if (_modulo is not null)

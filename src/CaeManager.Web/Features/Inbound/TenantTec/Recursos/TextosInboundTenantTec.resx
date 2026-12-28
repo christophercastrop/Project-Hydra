@@ -813,6 +813,9 @@
   <data name="SbNoAnadidos" xml:space="preserve">
     <value>No se ha añadido ningún archivo. Puedes elegir hasta {0} archivos en total.</value>
   </data>
+  <data name="SbFaltanPaginas" xml:space="preserve">
+    <value>Al PDF le faltan páginas. Vuelve a exportarlo y súbelo de nuevo.</value>
+  </data>
   <data name="SbNoConvertido" xml:space="preserve">
     <value>No se ha podido incorporar al PDF. Comprueba que se abre sin contraseña y que contiene páginas legibles.</value>
   </data>

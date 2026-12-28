@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using CaeManager.Application.Common;
 using CaeManager.Application.Plantillas.Commands.IniciarLoteGeneracionDocumentos;
@@ -15,8 +16,12 @@ namespace CaeManager.Application.Inbound.FormulariosCentro;
 /// </summary>
 internal sealed class PreparadorFormularioCentroTec(ICompositorFormularioCentroPdf compositor)
 {
-    internal IEnumerable<CopiaFormularioTec> Generar(FormularioCentroTec plantilla, byte[] pdf, DatosFormularioTec datos,
-        IReadOnlyList<Guid> elegidos, IReadOnlyDictionary<CasillaFormularioTec, string> ediciones, CancellationToken ct)
+    /// <summary>Cuántas copias se mandan a componer de una vez: abrir un proceso por cada una alargaría un lote de Trabajadores.</summary>
+    internal const int CopiasPorPeticion = 25;
+
+    internal async IAsyncEnumerable<CopiaFormularioTec> GenerarAsync(FormularioCentroTec plantilla, byte[] pdf, DatosFormularioTec datos,
+        IReadOnlyList<Guid> elegidos, IReadOnlyDictionary<CasillaFormularioTec, string> ediciones,
+        [EnumeratorCancellation] CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         var dia = DiaDeNegocio.Hoy();
@@ -61,9 +66,27 @@ internal sealed class PreparadorFormularioCentroTec(ICompositorFormularioCentroP
 
         var copias = tabla is null ? Math.Max(1, seleccion.Length) : 1;
         var repeticiones = tabla is null ? 1 : (seleccion.Length + tabla.FilasPorPagina - 1) / tabla.FilasPorPagina;
-        for (var copia = 0; copia < copias; copia++)
+        var pendientes = new Queue<(List<ElementoRellenoPlantilla> Elementos, List<CasillaFormularioTec> Vacios, Guid? Individual)>();
+        var siguiente = 0;
+        while (siguiente < copias || pendientes.Count > 0)
         {
             ct.ThrowIfCancellationRequested();
+            while (siguiente < copias && pendientes.Count < CopiasPorPeticion)
+                pendientes.Enqueue(Preparar(siguiente++));
+
+            var compuestas = await compositor.ComponerAsync(original, plantilla.Formato,
+                pendientes.Select(p => (IReadOnlyList<ElementoRellenoPlantilla>)p.Elementos).ToArray(), abiertos, tabla?.Pagina, repeticiones, ct);
+            if (compuestas.EsFallido || compuestas.Valor.Count < 1 || compuestas.Valor.Count > pendientes.Count)
+                throw new InvalidOperationException("No se pudo componer el formulario.");
+            foreach (var resultado in compuestas.Valor)
+            {
+                var (_, vacios, individual) = pendientes.Dequeue();
+                yield return new(plantilla.VersionId, plantilla.Idioma, individual.HasValue ? [individual.Value] : seleccion, resultado, vacios);
+            }
+        }
+
+        (List<ElementoRellenoPlantilla>, List<CasillaFormularioTec>, Guid?) Preparar(int copia)
+        {
             var elementos = new List<ElementoRellenoPlantilla>();
             var vacios = new List<CasillaFormularioTec>();
             void Agregar(CampoFormularioCentro campo, Guid? id, int pagina, double y)
@@ -89,8 +112,7 @@ internal sealed class PreparadorFormularioCentroTec(ICompositorFormularioCentroP
                     foreach (var campo in columnas)
                         Agregar(campo, seleccion[i], tabla.Pagina + i / tabla.FilasPorPagina, campo.Y + i % tabla.FilasPorPagina * tabla.Paso);
 
-            var resultado = compositor.Componer(original, plantilla.Formato, elementos, abiertos, tabla?.Pagina, repeticiones, ct);
-            yield return new(plantilla.VersionId, plantilla.Idioma, individual.HasValue ? [individual.Value] : seleccion, resultado, vacios);
+            return (elementos, vacios, individual);
         }
     }
 

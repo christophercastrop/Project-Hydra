@@ -361,13 +361,15 @@
         ErroresDivisorPdf.ConContrasena => Textos["ErrorContrasena"].Value,
         ErroresDivisorPdf.DemasiadoGrande => Textos["ErrorDemasiadoGrande", LimitesDivisionPdf.TamanoMaximoOriginalMb].Value,
         ErroresDivisorPdf.DemasiadoComplejo => Textos["ErrorDemasiadoComplejo"].Value,
+        ErroresDivisorPdf.FaltanPaginas => Textos["ErrorFaltanPaginas"].Value,
         ErroresDivisorPdf.Ilegible or ErroresDivisorPdf.DemasiadasPaginas => Textos["ErrorIlegible"].Value,
         _ => error.Mensaje
     };
 
-    // Los fallos que leer otra vez no arregla: el PDF protegido, demasiado grande o complejo, ilegible o con demasiadas páginas.
+    // Los fallos que leer otra vez no arregla: el PDF protegido, demasiado grande o complejo, ilegible, con demasiadas páginas o al que le faltan.
     private static bool EsFalloPermanente(Error error) => error.Codigo is ErroresDivisorPdf.ConContrasena or ErroresDivisorPdf.DemasiadoGrande
-        or ErroresDivisorPdf.DemasiadoComplejo or ErroresDivisorPdf.Ilegible or ErroresDivisorPdf.DemasiadasPaginas;
+        or ErroresDivisorPdf.DemasiadoComplejo or ErroresDivisorPdf.Ilegible or ErroresDivisorPdf.DemasiadasPaginas
+        or ErroresDivisorPdf.FaltanPaginas;
 
     private void LimpiarAviso()
     {

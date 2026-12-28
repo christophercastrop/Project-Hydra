@@ -303,6 +303,9 @@
   <data name="ErrorContrasena" xml:space="preserve">
     <value>El PDF está protegido o cifrado y no se puede dividir. Pide al remitente una copia sin protección.</value>
   </data>
+  <data name="ErrorFaltanPaginas" xml:space="preserve">
+    <value>Al PDF le faltan páginas. Vuelve a exportarlo y súbelo de nuevo.</value>
+  </data>
   <data name="ErrorIlegible" xml:space="preserve">
     <value>No hemos podido leer este PDF.</value>
   </data>

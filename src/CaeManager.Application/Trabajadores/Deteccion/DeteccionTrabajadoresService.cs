@@ -102,7 +102,13 @@ public class DeteccionTrabajadoresService(
             // tenant), y no va a aparecer en un segundo intento.
             throw;
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (DocumentoMayorQueElPresupuestoException)
+        {
+            // Pesa más de lo que se puede leer aquí: esperar no lo cambia, así que acaba en manos de una persona.
+            throw new DocumentoSinTextoException($"El Documento {documentoId} es demasiado grande para analizarlo automáticamente.");
+        }
+        // Sin memoria libre ahora mismo tampoco se envuelve: no es un fallo, y quien procesa la cola lo aplaza.
+        catch (Exception ex) when (ex is not (OperationCanceledException or PresupuestoMemoriaAgotadoException))
         {
             // Cualquier otro fallo al abrir (red, el backend de
             // almacenamiento caído, un timeout) sí puede ser transitorio —
@@ -121,6 +127,11 @@ public class DeteccionTrabajadoresService(
         if (resultadoExtraccion.EsFallido)
         {
             LimitesLecturasIa.LanzarSiEsUnLimite(resultadoExtraccion.Error);
+
+            // Le faltan páginas al archivo, o leerlo pasó de los límites: repetirlo da lo mismo, y con parte del listado no se
+            // propone ninguna baja.
+            if (resultadoExtraccion.Error.Codigo is ErroresLecturaPdf.PaginasIncompletas or ErroresLecturaPdf.LimiteSuperado)
+                throw new DocumentoSinTextoException($"No se pudieron leer todas las páginas del Documento {documentoId}.");
 
             // Mismo criterio que el catch de arriba: un Result fallido del
             // proveedor de IA no es "nada que detectar" — es un fallo real

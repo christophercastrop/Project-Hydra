@@ -247,6 +247,19 @@ public class DrawerGestionDocumentoArchivoNoAdjuntadoTests : BunitContext
     }
 
     [Fact]
+    public async Task Un_PDF_al_que_le_faltan_paginas_no_se_adjunta_y_se_dice_que_hay_que_volver_a_exportarlo()
+    {
+        var cut = await AbrirAltaListaParaGuardarAsync();
+
+        Subir(cut, HerramientasPdf.LecturaPdfEnProcesoAparteTests.ConTresPaginas("3 0 R 4 0 R"));
+
+        _presupuesto.Reservado.Should().Be(0);
+        cut.FindAll(".zona-soltar-archivo-con-archivo").Should().BeEmpty();
+        Toasts.Should().ContainSingle(t => t.Tono == TonoToast.Error)
+            .Which.Mensaje.Should().Contain("le faltan páginas").And.Contain("Vuelve a exportarlo");
+    }
+
+    [Fact]
     public async Task Reserva_liberada_si_falla_el_procesamiento()
     {
         var cut = await AbrirAltaListaParaGuardarAsync();
