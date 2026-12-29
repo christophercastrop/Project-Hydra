@@ -110,6 +110,9 @@ public class ProcesarItemLoteGeneracionCommandHandler(
         }
         else
         {
+            // Los lotes solo admiten plantillas de Trabajador, que no toman el candado de altas. Si algún día admiten las de
+            // Empresa, un Guardado.OtroEnCurso llega aquí con la transacción ya anulada por PostgreSQL: habrá que devolverlo
+            // sin escribir nada.
             item.MarcarFallido(resultado.Error.Mensaje);
             lote.RegistrarItemFallido(ahoraUtc);
         }

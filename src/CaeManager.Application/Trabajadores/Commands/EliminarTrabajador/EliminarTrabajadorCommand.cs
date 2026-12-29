@@ -14,6 +14,7 @@ public record EliminarTrabajadorCommand(Guid Id) : ICommand;
 public class EliminarTrabajadorCommandHandler(
     ITrabajadorRepository repositorio,
     IAsignacionRepository asignaciones,
+    IBajaDeTecnicosDeTrabajador tecnicos,
     IAlcanceDatosService alcanceDatos,
     IUnitOfWork unitOfWork,
     ICurrentUserService currentUserService)
@@ -31,7 +32,7 @@ public class EliminarTrabajadorCommandHandler(
             return Result.Fallo(Error.Crear("Trabajador.SinIdentidad", "No se pudo confirmar tu identidad. Vuelve a iniciar sesión e inténtalo de nuevo."));
 
         trabajador.MarcarComoEliminado(usuarioId.Value);
-        await CierreDeAsignaciones.PorTrabajadorEliminadoAsync(asignaciones, trabajador.Id, cancellationToken);
+        await CierreDeAsignaciones.PorTrabajadorEliminadoAsync(asignaciones, tecnicos, trabajador.Id, cancellationToken);
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
         return Result.Exito();

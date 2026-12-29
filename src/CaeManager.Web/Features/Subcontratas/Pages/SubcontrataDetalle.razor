@@ -528,8 +528,10 @@
             Titulo="@Textos["ConfirmarEliminarTitulo", _detalle.RazonSocial]"
             Mensaje="@Textos["ConfirmarEliminarMensaje"]"
             TextoBotonConfirmar="@Textos["MenuEliminar"]"
-            EnProgreso="_eliminando"
-            OnConfirmar="ConfirmarEliminarAsync" />
+            ConfirmarDeshabilitado="_leyendoEfectoBaja" EnProgreso="_eliminando"
+            OnConfirmar="ConfirmarEliminarAsync">
+            <CaeManager.Web.Features.Empresas.Components.EfectoBajaEmpresas EmpresaIds="[_detalle.Id]" CargandoChanged="v => _leyendoEfectoBaja = v" />
+        </DialogoConfirmacion>
 
         <DialogoConfirmacion
             Visible="_confirmarEliminarVerificacionVisible"

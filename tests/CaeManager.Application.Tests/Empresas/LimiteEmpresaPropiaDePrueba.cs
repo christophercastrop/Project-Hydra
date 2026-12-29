@@ -45,6 +45,20 @@ public static class LimitesDePrueba
             try { return await operacion(cancellationToken); }
             finally { Dentro = false; }
         }
+
+        /// <summary>El primer intento se deshizo: qué se retira antes de repetir la operación.</summary>
+        public Action? AntesDeRepetir { get; init; }
+
+        public async Task<CaeManager.Domain.Common.Result> EjecutarConRecuperacionAsync(
+            Func<CancellationToken, Task<CaeManager.Domain.Common.Result>> operacion, CancellationToken cancellationToken = default)
+        {
+            if (AntesDeRepetir is not null)
+            {
+                await EjecutarAsync(operacion, cancellationToken);
+                AntesDeRepetir();
+            }
+            return await EjecutarAsync(operacion, cancellationToken);
+        }
     }
 
     public sealed class TenantActualFijo(Guid? tenantId) : ITenantActual

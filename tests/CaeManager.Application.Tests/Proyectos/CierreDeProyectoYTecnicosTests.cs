@@ -1,9 +1,14 @@
 using CaeManager.Application.Common;
+using CaeManager.Application.Proyectos;
 using CaeManager.Application.Proyectos.Commands.CerrarProyecto;
 using CaeManager.Application.Proyectos.Commands.ReabrirProyecto;
+using CaeManager.Application.Tests.Asignaciones;
 using CaeManager.Application.Tests.Clientes;
+using CaeManager.Application.Tests.Trabajadores;
+using CaeManager.Application.Trabajadores.Commands.EliminarTrabajador;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Proyectos;
+using CaeManager.Domain.Trabajadores;
 using FluentAssertions;
 using Xunit;
 
@@ -127,6 +132,49 @@ public class CierreDeProyectoYTecnicosTests
     }
 
     [Fact]
+    public async Task Reabrir_conserva_la_baja_de_hoy_si_se_elimino_al_Trabajador_tras_un_cierre_futuro()
+    {
+        var proyecto = Crear();
+        var trabajador = Trabajador.DeEmpresa(Guid.NewGuid(), "Ana", "Prueba", "12345678Z");
+        var trabajadores = new TrabajadorRepositorioFalso();
+        trabajadores.Agregar(trabajador);
+        var tecnico = Asignar(proyecto, Inicio, trabajador.Id);
+        var cierre = Hoy.AddDays(10);
+        (await CerrarAsync(proyecto, cierre)).EsExitoso.Should().BeTrue();
+        proyecto.FechaCierreReal.Should().Be(cierre);
+        tecnico.FechaBaja.Should().Be(cierre);
+        tecnico.MotivoBaja.Should().Be(MotivoBajaProyectoTecnico.CierreDelProyecto);
+
+        var eliminar = new EliminarTrabajadorCommandHandler(
+            trabajadores, new AsignacionRepositorioFalso(), new BajaDeTecnicosDeTrabajador(_tecnicos),
+            new AlcanceDatosServiceFalso(tieneAccesoTotal: true), _guardado, new CurrentUserServiceFalso(Guid.NewGuid()));
+        (await eliminar.Handle(new EliminarTrabajadorCommand(trabajador.Id), CancellationToken.None)).EsExitoso.Should().BeTrue();
+        trabajador.EstaEliminado.Should().BeTrue();
+        _tecnicos.TrabajadoresEliminados.Add(trabajador.Id);
+        tecnico.FechaBaja.Should().Be(Hoy);
+        tecnico.MotivoBaja.Should().Be(MotivoBajaProyectoTecnico.Desasignado);
+
+        (await ReabrirAsync(proyecto)).EsExitoso.Should().BeTrue();
+
+        tecnico.FechaBaja.Should().Be(Hoy);
+        tecnico.MotivoBaja.Should().Be(MotivoBajaProyectoTecnico.Desasignado);
+    }
+
+    [Fact]
+    public async Task Quien_no_vuelve_al_reabrir_queda_de_baja_desde_el_dia_siguiente_al_cierre()
+    {
+        var proyecto = Crear();
+        var tecnico = Asignar(proyecto, Inicio);
+        await CerrarAsync(proyecto, Hoy.AddDays(10));
+        _tecnicos.TrabajadoresEliminados.Add(tecnico.TrabajadorId);
+
+        (await ReabrirAsync(proyecto)).EsExitoso.Should().BeTrue();
+
+        tecnico.FechaBaja.Should().Be(Hoy.AddDays(11));
+        tecnico.MotivoBaja.Should().Be(MotivoBajaProyectoTecnico.Desasignado);
+    }
+
+    [Fact]
     public async Task Quien_no_vuelve_al_reabrir_conserva_su_baja_y_una_reapertura_posterior_no_lo_recupera()
     {
         var proyecto = Crear();
@@ -136,7 +184,8 @@ public class CierreDeProyectoYTecnicosTests
         _tecnicos.TrabajadoresEliminados.Add(trabajador);
         await ReabrirAsync(proyecto);
 
-        primera.FechaBaja.Should().Be(Hoy.AddDays(-10));
+        var bajaDeLaPrimera = primera.FechaBaja;
+        bajaDeLaPrimera.Should().BeOneOf([Hoy.AddDays(-10), Hoy.AddDays(-9)], "la fecha exacta, según el día del cierre, la fija ProyectoTecnicoTests");
         primera.MotivoBaja.Should().Be(MotivoBajaProyectoTecnico.Desasignado);
 
         _tecnicos.TrabajadoresEliminados.Clear();
@@ -145,7 +194,7 @@ public class CierreDeProyectoYTecnicosTests
         (await ReabrirAsync(proyecto)).EsExitoso.Should().BeTrue();
 
         segunda.EstaActivo.Should().BeTrue();
-        primera.FechaBaja.Should().Be(Hoy.AddDays(-10), "su baja es de un cierre anterior, ya deshecho");
+        primera.FechaBaja.Should().Be(bajaDeLaPrimera, "su baja es de un cierre anterior, ya deshecho");
     }
 
     [Fact]

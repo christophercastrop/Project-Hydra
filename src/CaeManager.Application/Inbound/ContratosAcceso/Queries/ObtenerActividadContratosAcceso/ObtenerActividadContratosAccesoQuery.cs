@@ -10,7 +10,8 @@ using Microsoft.EntityFrameworkCore;
 namespace CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerActividadContratosAcceso;
 
 /// <summary>
-/// Asignaciones que ocupan cupo por contrato visible, activo y vigente hoy. La ausencia de un contrato significa «sin dato»:
+/// Asignaciones que ocupan cupo por contrato visible, activo y vigente hoy, también con la Empresa contratista dada de baja, que ya
+/// no dan acceso. La ausencia de un contrato significa «sin dato»:
 /// también un contrato suspendido o sin empezar, aunque el servidor ya le aplique el cupo al confirmar.
 /// </summary>
 [AreaDelEncargo("ContratosAcceso")]
@@ -52,7 +53,7 @@ public class ObtenerActividadContratosAccesoQueryHandler(
                 .GroupBy(c => c.TenantContratistaId!.Value))
             {
                 // La lectura C4 ya aplica el criterio del cupo de confirmación, incluidas las bajas y anonimizaciones.
-                var confirmadas = await contratosContext.ListarAsignacionesConfirmadasAsync(lote.Key, null, null, ct);
+                var confirmadas = await contratosContext.ListarAsignacionesConfirmadasAsync(lote.Key, null, null, ct, conEmpresaDeBaja: true);
                 var porContrato = confirmadas.CountBy(a => (a.ContratoAccesoId, a.CentroId)).ToDictionary();
                 foreach (var contrato in lote)
                     resultado.Add(contrato.Id, porContrato.GetValueOrDefault((contrato.Id, contrato.CentroId)));

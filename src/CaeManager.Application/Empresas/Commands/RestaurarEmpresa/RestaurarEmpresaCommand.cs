@@ -21,9 +21,10 @@ public class RestaurarEmpresaCommandHandler(
 {
     public async Task<Result> Handle(RestaurarEmpresaCommand request, CancellationToken cancellationToken)
     {
-        var empresa = await empresasContext.Empresas
+        var consulta = empresasContext.Empresas
             .IgnoreQueryFilters()
-            .FirstOrDefaultAsync(e => e.Id == request.Id && e.TenantId == tenantActual.TenantId, cancellationToken);
+            .Where(e => e.Id == request.Id && e.TenantId == tenantActual.TenantId);
+        var empresa = await consulta.AsNoTracking().FirstOrDefaultAsync(cancellationToken);
 
         if (empresa is null || !empresa.EstaEliminado)
             return Result.Fallo(Error.Crear("Empresa.NoEncontrada", "No encontramos esta empresa eliminada."));
@@ -38,15 +39,20 @@ public class RestaurarEmpresaCommandHandler(
 
         // D-P11: devolver a activa una Empresa propia es tener una más; la de la Papelera no contaba. Recuento y guardado
         // bajo el candado del Tenant, como el alta.
-        return await limiteEmpresaPropia.SerializarAsync(async ct =>
+        return await limiteEmpresaPropia.EjecutarConcesionAsync(async ct =>
         {
+            // Un intento deshecho descarta lo rastreado. Cada intento lee bajo el candado la fila que va a guardar.
+            var empresaActual = await consulta.FirstOrDefaultAsync(ct);
+            if (empresaActual is null || !empresaActual.EstaEliminado)
+                return Result.Fallo(Error.Crear("Empresa.NoEncontrada", "No encontramos esta empresa eliminada."));
+
             // La Asignación de Cartera se vuelve a decidir después de esperar el candado, sin el alcance memoizado de
             // antes de la espera (issue #2118).
             invalidadorAlcance?.Invalidar();
-            if (!await alcanceDatos.EmpresaParaGestionVisibleAsync(empresa.Id, ct))
+            if (!await alcanceDatos.EmpresaParaGestionVisibleAsync(empresaActual.Id, ct))
                 return Result.Fallo(Error.Crear("Empresa.NoEncontrada", "No encontramos esta empresa eliminada."));
 
-            if (empresa.EsPropia
+            if (empresaActual.EsPropia
                 && await limiteEmpresaPropia.ComprobarAltaAsync(0, esIntento: true, ct) is { } limite)
                 return Result.Fallo(limite);
 
@@ -54,11 +60,11 @@ public class RestaurarEmpresaCommandHandler(
             // a Outbound esas relaciones, y las restauraciones se deniegan al Tenant TEC participante sin línea Outbound. La
             // Empresa sin Clientes empresariales sigue abierta. El Tenant beneficiario es el Tenant activo, dueño de la Empresa;
             // sin él, falla cerrado.
-            if ((await relaciones.ObtenerContrapartesVigentesAsync(empresa.Id, ct)).ClienteIds.Any()
+            if ((await relaciones.ObtenerContrapartesVigentesAsync(empresaActual.Id, ct)).ClienteIds.Any()
                 && (tenantActual.TenantId is not { } tenantId || await outboundCerrado.EstaCerradoAsync(tenantId, ct)))
                 return Result.Fallo(ErroresLimiteTenantTec.OutboundCerrado);
 
-            empresa.Restaurar();
+            empresaActual.Restaurar();
             await unitOfWork.SaveChangesAsync(ct);
             return Result.Exito();
         }, cancellationToken);

@@ -257,6 +257,50 @@ public partial class CentrosListaGen2Tests : BunitContext
         _mediador.Enviadas.OfType<RestaurarCentroCommand>().Select(c => c.Id).Should().Equal([elegido.Id]);
     }
 
+    [Fact]
+    public async Task La_baja_en_lote_que_agota_la_espera_muestra_el_motivo_y_conserva_la_seleccion()
+    {
+        var cut = Renderizar(Centro("Centro Logístico Norte"));
+        var error = ErroresGuardadoSimultaneo.OtroGuardadoEnCurso;
+        _mediador.Retener = peticion => peticion is EliminarCentrosCommand
+            ? Task.FromResult<object>(Result.Fallo<ResultadoEliminacionLoteDto>(error)) : null;
+        await cut.Find("header.cabecera-pagina button[aria-label='Selección múltiple']").ClickAsync(new MouseEventArgs());
+        await cut.Find("input[aria-label='Seleccionar el centro Centro Logístico Norte']").ChangeAsync(new ChangeEventArgs { Value = true });
+        await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Eliminar seleccionados").ClickAsync(new MouseEventArgs());
+
+        await cut.FindAll("[role=dialog] button").Single(b => b.TextContent.Trim() == "Eliminar").ClickAsync(new MouseEventArgs());
+
+        var avisos = Services.GetRequiredService<ToastService>().Mensajes;
+        avisos.Should().ContainSingle(m => m.Mensaje == error.Mensaje && m.Tono == TonoToast.Error);
+        avisos.Should().NotContain(m => m.TextoAccion == "Deshacer");
+        cut.Find("[role=dialog]").TextContent.Should().Contain("¿Eliminar 1 centro(s)?");
+        _mediador.Enviadas.OfType<EliminarCentrosCommand>().Should().ContainSingle();
+    }
+
+    /// <summary>Si no se sabe si la baja se guardó, ni se da por hecha ni se invita a repetirla: se relee la lista sin selección.</summary>
+    [Fact]
+    public async Task La_baja_en_lote_sin_confirmar_lo_dice_y_relee_la_lista()
+    {
+        var cut = Renderizar(Centro("Centro Logístico Norte"));
+        _mediador.Retener = peticion => peticion is EliminarCentrosCommand
+            ? Task.FromException<object>(new ConfirmacionDeComandoInciertaException(new TimeoutException())) : null;
+        await cut.Find("header.cabecera-pagina button[aria-label='Selección múltiple']").ClickAsync(new MouseEventArgs());
+        await cut.Find("input[aria-label='Seleccionar el centro Centro Logístico Norte']").ChangeAsync(new ChangeEventArgs { Value = true });
+        await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Eliminar seleccionados").ClickAsync(new MouseEventArgs());
+        var lecturas = _mediador.Enviadas.OfType<ObtenerCentrosQuery>().Count();
+
+        await cut.FindAll("[role=dialog] button").Single(b => b.TextContent.Trim() == "Eliminar").ClickAsync(new MouseEventArgs());
+
+        var avisos = Services.GetRequiredService<ToastService>().Mensajes;
+        avisos.Should().NotContain(m => m.Mensaje.Contains("Intenta nuevamente"));
+        var aviso = avisos.Single(m => m.Mensaje.StartsWith("No sabemos si se eliminaron"));
+        aviso.Tono.Should().Be(TonoToast.Advertencia);
+        aviso.TextoAccion.Should().BeNull();
+        _mediador.Enviadas.OfType<ObtenerCentrosQuery>().Should().HaveCountGreaterThan(lecturas);
+        cut.FindAll("[role=dialog]").Should().BeEmpty();
+        cut.FindAll("button").Select(b => b.TextContent.Trim()).Should().NotContain("Eliminar seleccionados");
+    }
+
     /// <summary>D-17: sin denominador de cumplimiento un Centro «Vigente» no se mide: «Sin datos», neutro.</summary>
     [Theory]
     [InlineData(EstadoCentro.Vigente, null, true)]

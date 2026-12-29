@@ -51,15 +51,22 @@ public class AsignacionRepository(CaeManagerDbContext dbContext) : IAsignacionRe
 
     public async Task<IReadOnlyList<Asignacion>> ObtenerActivasPorCentroAsync(
         Guid centroId, CancellationToken cancellationToken = default) =>
-        await dbContext.Asignaciones
-            .Where(a => a.CentroId == centroId && a.FechaBaja == null)
-            .ToListAsync(cancellationToken);
+        await dbContext.ListarActualesAsync(
+            dbContext.Asignaciones, a => a.CentroId == centroId && a.FechaBaja == null, cancellationToken);
 
-    public async Task<IReadOnlyList<Asignacion>> ObtenerActivasPorTrabajadorAsync(
-        Guid trabajadorId, CancellationToken cancellationToken = default) =>
-        await dbContext.Asignaciones
-            .Where(a => a.TrabajadorId == trabajadorId && a.FechaBaja == null)
-            .ToListAsync(cancellationToken);
+    // Releídas (ListarActualesAsync), como los técnicos de obra: el contexto puede recordar cerrada una Asignación que otra
+    // sesión reabrió, y el cierre al eliminar la daría por cerrada.
+    public async Task<IReadOnlyList<Asignacion>> ObtenerSinBajaCumplidaPorCentroAsync(
+        Guid centroId, DateOnly fecha, CancellationToken cancellationToken = default) =>
+        await dbContext.ListarActualesAsync(
+            dbContext.Asignaciones,
+            a => a.CentroId == centroId && (a.FechaBaja == null || a.FechaBaja > fecha), cancellationToken);
+
+    public async Task<IReadOnlyList<Asignacion>> ObtenerSinBajaCumplidaPorTrabajadorAsync(
+        Guid trabajadorId, DateOnly fecha, CancellationToken cancellationToken = default) =>
+        await dbContext.ListarActualesAsync(
+            dbContext.Asignaciones,
+            a => a.TrabajadorId == trabajadorId && (a.FechaBaja == null || a.FechaBaja > fecha), cancellationToken);
 
     public void Agregar(Asignacion asignacion) => dbContext.Asignaciones.Add(asignacion);
 }

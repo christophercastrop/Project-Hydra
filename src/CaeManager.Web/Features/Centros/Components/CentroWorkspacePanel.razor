@@ -1675,6 +1675,9 @@ else
         _guardandoInformacion = true;
         _mensajeErrorInformacion = null;
         _erroresInformacion = new Dictionary<string, string>();
+        // Se captura antes del await: si el panel cambia de Centro mientras se guarda, el aviso
+        // de guardado tiene que seguir siendo el del Centro que se envió.
+        var idGuardado = _detalle.Id;
 
         try
         {
@@ -1683,9 +1686,6 @@ else
             var contacto = string.IsNullOrWhiteSpace(_contactoInfo) ? null : _contactoInfo;
             var contratoVigenteHasta = DateOnly.TryParse(_contratoVigenteHastaInfo, out var fecha) ? fecha : (DateOnly?)null;
 
-            // Se captura antes del await: si el panel cambia de Centro mientras se guarda, el aviso
-            // de guardado tiene que seguir siendo el del Centro que se envió.
-            var idGuardado = _detalle.Id;
             var resultado = await Mediator.Send(new EditarCentroCommand(
                 idGuardado, _nombreInfo, codigoCentro, direccion, contacto, contratoVigenteHasta, _detalle.Version));
 
@@ -1706,6 +1706,14 @@ else
             _erroresInformacion = ex.Errors
                 .GroupBy(e => e.PropertyName)
                 .ToDictionary(g => g.Key, g => g.First().ErrorMessage);
+        }
+        catch (ConfirmacionDeComandoInciertaException)
+        {
+            // Pudo guardarse, y otra persona pudo cambiarlo después: se enseña lo que hay antes de volver a decidir.
+            ToastService.Mostrar(Textos["InformacionSinConfirmar"].Value, TonoToast.Advertencia);
+            _editandoInformacion = false;
+            WorkspaceService.NotificarEntidadGuardada(EntidadWorkspace.Centro, idGuardado);
+            await CargarCabeceraAsync();
         }
         catch (Exception)
         {

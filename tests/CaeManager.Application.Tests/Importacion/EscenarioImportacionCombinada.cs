@@ -22,6 +22,7 @@ internal sealed class EscenarioImportacionCombinada
     public CaeManager.Application.Tests.Centros.CentroRepositorioFalso CentroRepositorio { get; } = new();
     public PlantillasFalsas.CentrosQueryContextFalso CentrosContexto { get; } = new();
     public PlantillasFalsas.TrabajadoresQueryContextFalso TrabajadoresContexto { get; } = new();
+    public CaeManager.Application.Tests.Reportes.AsignacionesQueryContextFalso AsignacionesContexto { get; } = new();
 
     /// <summary>Relaciones Empresariales que "ya están en la base" (la consulta de asociaciones actuales las lee).</summary>
     public List<RelacionEmpresarial> RelacionesExistentes { get; } = [];
@@ -36,11 +37,14 @@ internal sealed class EscenarioImportacionCombinada
     public CaeManager.Application.Tests.TiposDocumento.TiposDocumentoQueryContextFalso TiposDocumento { get; } = new();
     public CaeManager.Application.Tests.TiposDocumento.TipoDocumentoCentroRepositorioFalso RequisitosDeCentro { get; } = new();
 
+    /// <summary>Las Empresas activas que ve el último <see cref="Handler"/>: quitar una es darla de baja mientras la carga corre.</summary>
+    public DocumentosFalsos.EmpresasQueryContextFalso? EmpresasEnLaBase { get; private set; }
+
     public EjecutarImportacionCombinadaCommandHandler Handler(
         IAlcanceDatosService? alcance = null, AutoridadCargaMasiva autoridad = AutoridadCargaMasiva.Total)
     {
         // Lo que "ya está en la base" en cada ejecución: se relee del repositorio, como haría una segunda lectura real.
-        var empresas = new DocumentosFalsos.EmpresasQueryContextFalso();
+        var empresas = EmpresasEnLaBase = new DocumentosFalsos.EmpresasQueryContextFalso();
         empresas.ListaEmpresas.AddRange(EmpresaRepositorio.Empresas
             .Where(e => e.TenantId == EmpresaRepositorio.TenantPropietarioId && !e.EstaEliminado));
         empresas.ListaRelacionesEmpresariales.AddRange(RelacionesExistentes);
@@ -52,6 +56,7 @@ internal sealed class EscenarioImportacionCombinada
             CentrosContexto, empresas, TrabajadoresContexto,
             OperacionImportacionRepositorio, new AdministracionPermitida(autoridad), alcance ?? new ClientesFalsos.AlcanceDatosServiceFalso(), Limite ?? CaeManager.Application.Tests.Empresas.LimitesDePrueba.SinEmpresaPropia(),
             new CaeManager.Application.Centros.RequisitosMinimosDeCentro(TiposDocumento, RequisitosDeCentro),
+            new CaeManager.Application.RelacionesEmpresariales.GuardDeCierreDeArista(CentrosContexto, AsignacionesContexto, TrabajadoresContexto),
             // Un alcance memoizado de prueba (AlcanceMemoizadoRevocableFalso) es también su propio invalidador.
             alcance as IInvalidadorAlcance);
     }

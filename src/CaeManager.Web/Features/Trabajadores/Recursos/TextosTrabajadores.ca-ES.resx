@@ -130,7 +130,7 @@
     <value>Assignar a un centre</value>
   </data>
   <data name="DialogoEliminarLoteMensaje" xml:space="preserve">
-    <value>S'ocultaran de les llistes actives i les seves assignacions actives quedaran donades de baixa. Podràs desfer l'eliminació des de l'avís que apareixerà, però les assignacions seguiran de baixa; després, només un Administrador d'aquesta organització pot recuperar-los des d'Auditoria.</value>
+    <value>S'ocultaran de les llistes actives i les seves assignacions actives quedaran donades de baixa, igual que la seva alta com a tècnics als Projectes. Podràs desfer l'eliminació des de l'avís que apareixerà, però les assignacions seguiran de baixa i no tornaran als seus Projectes; després, només un Administrador d'aquesta organització pot recuperar-los des d'Auditoria.</value>
   </data>
   <data name="EtiquetaCentro" xml:space="preserve">
     <value>Centro</value>
@@ -226,10 +226,10 @@
     <value>{0} eliminat(s). {1} no s'han pogut esborrar: {2}</value>
   </data>
   <data name="ToastLoteRestaurados" xml:space="preserve">
-    <value>{0} treballador(s) restaurat(s).</value>
+    <value>{0} treballador(s) restaurat(s). Els que estaven assignats a Centres o Projectes cal tornar-los a assignar.</value>
   </data>
   <data name="ToastLoteRestauradosConErrores" xml:space="preserve">
-    <value>{0} restaurat(s). {1} no s'han pogut restaurar: {2}</value>
+    <value>{0} restaurat(s). {1} no s'han pogut restaurar: {2} Els restaurats que estaven assignats a Centres o Projectes cal tornar-los a assignar.</value>
   </data>
   <data name="ErrorEliminarLote" xml:space="preserve">
     <value>No hem pogut eliminar els treballadors seleccionats. Torna-ho a provar.</value>
@@ -661,7 +661,7 @@
     <value>No apareix a l'últim document de personal de l'Empresa</value>
   </data>
   <data name="BajaDeteccionAyuda" xml:space="preserve">
-    <value>Confirmar la baixa el dona de baixa i tanca les seves assignacions. Si el document que van pujar estava incomplet, ignora-la.</value>
+    <value>Confirmar la baixa el dona de baixa, tanca les seves assignacions i el retira dels seus Projectes. Si el document que van pujar estava incomplet, ignora-la.</value>
   </data>
   <data name="BajaDeteccionConfirmar" xml:space="preserve">
     <value>Confirma la baixa</value>
@@ -676,7 +676,7 @@
     <value>Vols donar de baixa aquest treballador?</value>
   </data>
   <data name="BajaDeteccionDialogoMensaje" xml:space="preserve">
-    <value>{0} deixarà d'estar actiu i es tancaran les seves assignacions a Centres. Des d'aquí no es pot desfer.</value>
+    <value>{0} deixarà d'estar actiu i es tancaran les seves assignacions a Centres i la seva alta com a tècnic als Projectes. Des d'aquí no es pot desfer.</value>
   </data>
   <data name="ToastBajaDeteccionConfirmada" xml:space="preserve">
     <value>Treballador donat de baixa.</value>

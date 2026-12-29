@@ -1,8 +1,12 @@
 using CaeManager.Application.Centros.Commands.EliminarCentro;
+using CaeManager.Application.Proyectos;
 using CaeManager.Application.Trabajadores.Commands.EliminarTrabajador;
+using CaeManager.Application.Common;
 using CaeManager.Domain.Asignaciones;
 using CaeManager.Domain.Centros;
+using CaeManager.Domain.Common;
 using CaeManager.Domain.Empresas;
+using CaeManager.Domain.Proyectos;
 using CaeManager.Domain.Trabajadores;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
@@ -77,7 +81,8 @@ public class CierreDeAsignacionesAlEliminarTests : IAsyncLifetime
         {
             var handler = new EliminarCentroCommandHandler(
                 new CentroRepository(contexto), new AsignacionRepository(contexto),
-                new AlcanceDatosServiceFalso(), contexto, new CurrentUserServiceFalso(Guid.NewGuid()));
+                new AlcanceDatosServiceFalso(), contexto, new CurrentUserServiceFalso(Guid.NewGuid()),
+                new SerializacionAltasSinBloqueo(), new InvalidadorAlcanceInerte());
 
             var resultado = await handler.Handle(
                 new EliminarCentroCommand(_centroId), CancellationToken.None);
@@ -105,7 +110,7 @@ public class CierreDeAsignacionesAlEliminarTests : IAsyncLifetime
         await using (var contexto = CrearContexto())
         {
             var handler = new EliminarTrabajadorCommandHandler(
-                new TrabajadorRepository(contexto), new AsignacionRepository(contexto),
+                new TrabajadorRepository(contexto), new AsignacionRepository(contexto), new BajaDeTecnicosDeTrabajador(new ProyectoTecnicoRepository(contexto)),
                 new AlcanceDatosServiceFalso(), contexto, new CurrentUserServiceFalso(Guid.NewGuid()));
 
             var resultado = await handler.Handle(
@@ -128,13 +133,100 @@ public class CierreDeAsignacionesAlEliminarTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Borrar_el_trabajador_le_da_de_baja_como_tecnico_en_todos_sus_proyectos()
+    {
+        await using (var contexto = CrearContexto())
+        {
+            var clienteId = await contexto.Centros.Where(c => c.Id == _centroId).Select(c => c.ClienteId).SingleAsync();
+            var alta = DiaDeNegocio.Hoy().AddDays(-5);
+            foreach (var nombre in new[] { "Obra de la nave", "Obra del muelle" })
+            {
+                var proyecto = Proyecto.Crear(clienteId, _centroId, nombre, alta, null, null);
+                contexto.Proyectos.Add(proyecto);
+                contexto.ProyectosTecnicos.AddRange(
+                    TecnicoConBaja(proyecto.Id, _trabajadorId, alta, nombre == "Obra del muelle" ? DiaDeNegocio.Hoy().AddDays(60) : null), new ProyectoTecnico(proyecto.Id, _otroTrabajadorId, alta));
+            }
+
+            (await contexto.Asignaciones.FirstAsync(a => a.TrabajadorId == _trabajadorId)).DarDeBaja(DiaDeNegocio.Hoy().AddDays(60));
+            await contexto.SaveChangesAsync();
+        }
+
+        await using (var contexto = CrearContexto())
+        {
+            var resultado = await new EliminarTrabajadorCommandHandler(
+                    new TrabajadorRepository(contexto), new AsignacionRepository(contexto), new BajaDeTecnicosDeTrabajador(new ProyectoTecnicoRepository(contexto)),
+                    new AlcanceDatosServiceFalso(), contexto, new CurrentUserServiceFalso(Guid.NewGuid()))
+                .Handle(new EliminarTrabajadorCommand(_trabajadorId), CancellationToken.None);
+
+            resultado.EsExitoso.Should().BeTrue();
+        }
+
+        await using var verificacion = CrearContexto();
+        var tecnicos = await verificacion.ProyectosTecnicos.AsNoTracking().ToListAsync();
+        tecnicos.Where(t => t.TrabajadorId == _trabajadorId).Should().HaveCount(2)
+            .And.OnlyContain(t => t.FechaBaja == DiaDeNegocio.Hoy() && t.MotivoBaja == MotivoBajaProyectoTecnico.Desasignado);
+        tecnicos.Where(t => t.TrabajadorId == _otroTrabajadorId).Should().HaveCount(2).And.OnlyContain(t => t.FechaBaja == null);
+        (await verificacion.Asignaciones.Where(a => a.TrabajadorId == _trabajadorId).ToListAsync())
+            .Should().OnlyContain(a => a.FechaBaja == DiaDeNegocio.Hoy(), "también la que tenía una baja futura");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Se_cierra_la_asignacion_que_el_contexto_recordaba_cerrada_y_otra_sesion_reabrio(bool eliminarCentro)
+    {
+        await using (var contexto = CrearContexto())
+        {
+            (await contexto.Asignaciones.SingleAsync(a => a.TrabajadorId == _trabajadorId && a.CentroId == _centroId)).DarDeBaja(new DateOnly(2026, 2, 1));
+            (await contexto.Asignaciones.SingleAsync(a => a.TrabajadorId == _otroTrabajadorId)).DarDeBaja(DiaDeNegocio.Hoy().AddDays(60));
+            await contexto.SaveChangesAsync();
+        }
+
+        await using (var pantalla = CrearContexto())
+        {
+            await pantalla.Asignaciones.LoadAsync();
+            await using (var otraSesion = CrearContexto())
+            {
+                (await otraSesion.Asignaciones.SingleAsync(a => a.TrabajadorId == _trabajadorId && a.CentroId == _centroId)).ReactivarAlta();
+                await otraSesion.SaveChangesAsync();
+            }
+
+            var resultado = eliminarCentro
+                ? await new EliminarCentroCommandHandler(
+                        new CentroRepository(pantalla), new AsignacionRepository(pantalla),
+                        new AlcanceDatosServiceFalso(), pantalla, new CurrentUserServiceFalso(Guid.NewGuid()),
+                        new SerializacionAltasSinBloqueo(), new InvalidadorAlcanceInerte())
+                    .Handle(new EliminarCentroCommand(_centroId), CancellationToken.None)
+                : await new EliminarTrabajadorCommandHandler(
+                        new TrabajadorRepository(pantalla), new AsignacionRepository(pantalla), new BajaDeTecnicosDeTrabajador(new ProyectoTecnicoRepository(pantalla)),
+                        new AlcanceDatosServiceFalso(), pantalla, new CurrentUserServiceFalso(Guid.NewGuid()))
+                    .Handle(new EliminarTrabajadorCommand(_trabajadorId), CancellationToken.None);
+            resultado.EsExitoso.Should().BeTrue();
+        }
+
+        await using var verificacion = CrearContexto();
+        var delCentro = await verificacion.Asignaciones.Where(a => a.CentroId == _centroId).ToListAsync();
+        delCentro.Single(a => a.TrabajadorId == _trabajadorId).FechaBaja.Should().Be(DiaDeNegocio.Hoy());
+        delCentro.Single(a => a.TrabajadorId == _otroTrabajadorId).FechaBaja.Should().Be(
+            DiaDeNegocio.Hoy().AddDays(eliminarCentro ? 0 : 60), "la baja futura solo se adelanta al eliminar su Centro");
+    }
+
+    private static ProyectoTecnico TecnicoConBaja(Guid proyectoId, Guid trabajadorId, DateOnly alta, DateOnly? baja)
+    {
+        var tecnico = new ProyectoTecnico(proyectoId, trabajadorId, alta);
+        if (baja is { } fecha) tecnico.DarDeBajaPorCierre(fecha, MotivoBajaProyectoTecnico.CierreDelProyecto);
+        return tecnico;
+    }
+
+    [Fact]
     public async Task La_asignacion_cerrada_conserva_su_historial()
     {
         await using (var contexto = CrearContexto())
         {
             var handler = new EliminarCentroCommandHandler(
                 new CentroRepository(contexto), new AsignacionRepository(contexto),
-                new AlcanceDatosServiceFalso(), contexto, new CurrentUserServiceFalso(Guid.NewGuid()));
+                new AlcanceDatosServiceFalso(), contexto, new CurrentUserServiceFalso(Guid.NewGuid()),
+                new SerializacionAltasSinBloqueo(), new InvalidadorAlcanceInerte());
 
             await handler.Handle(new EliminarCentroCommand(_centroId), CancellationToken.None);
         }

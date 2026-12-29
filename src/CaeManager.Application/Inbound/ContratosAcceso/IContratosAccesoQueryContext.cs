@@ -20,13 +20,16 @@ public interface IContratosAccesoQueryContext
     /// Asignaciones individuales confirmadas y vigentes del Tenant TEC indicado en contratos del Tenant TCE del contexto firmado.
     /// Solo contratos <c>Activo</c> y vigentes hoy, como en la aptitud: uno Finalizado no da acceso ningún día, tampoco el de
     /// su cierre real (migración <c>AlineaCierreRealLecturasInboundConAptitud</c>). Centro y Trabajador acotan la lectura
-    /// cuando se conocen. El cotejo de lectura conserva también la denegación de una credencial Emitida sin ficha vigente.
+    /// cuando se conocen. Desde el día siguiente a la baja de la Empresa contratista, o de una de las que la subcontratan, su
+    /// contrato no aporta ninguna. Siguen confirmadas y ocupando cupo: solo para contarlas se pide <paramref name="conEmpresaDeBaja"/>, que
+    /// nunca sirve para decidir un acceso. El cotejo de lectura conserva también la denegación de una credencial Emitida sin ficha vigente.
     /// Para decidir qué contratos sostienen el carné se usa siempre la lectura sin cotejo. Se indica una evidencia al guardar la credencial o registrar una entrada,
     /// para cotejar esa misma evidencia bajo bloqueo dentro de la transacción de escritura.
     /// </summary>
     Task<IReadOnlyList<AsignacionIndividualConfirmada>> ListarAsignacionesConfirmadasAsync(
         Guid tenantTecId, Guid? centroId, Guid? trabajadorId, CancellationToken cancellationToken,
-        bool cotejarIdentidad = false, Guid? evidenciaParaEmitir = null, Guid[]? contratosVisibles = null);
+        bool cotejarIdentidad = false, Guid? evidenciaParaEmitir = null, Guid[]? contratosVisibles = null,
+        bool conEmpresaDeBaja = false);
 
     /// <summary>
     /// Ejecuta <paramref name="lectura"/> en una instantánea de lectura: una transacción de solo lectura REPEATABLE READ que se

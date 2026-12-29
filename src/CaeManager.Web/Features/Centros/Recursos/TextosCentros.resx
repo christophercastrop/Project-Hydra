@@ -190,6 +190,12 @@
   <data name="ToastCentroEliminadoError" xml:space="preserve">
     <value>No pudimos eliminar el centro. Intenta nuevamente.</value>
   </data>
+  <data name="ToastCentroEliminadoSinConfirmar" xml:space="preserve">
+    <value>No sabemos si se eliminó el centro. Comprueba si sigue activo antes de repetirlo.</value>
+  </data>
+  <data name="ToastCentrosEliminadosSinConfirmar" xml:space="preserve">
+    <value>No sabemos si se eliminaron los centros. Comprueba cuáles siguen en la lista antes de repetirlo.</value>
+  </data>
   <data name="ToastCentroRestaurado" xml:space="preserve">
     <value>Centro restaurado. Sus asignaciones siguen de baja.</value>
   </data>
@@ -1079,4 +1085,5 @@
     <value>{0} documentos de este acceso volverán a «Pendiente de subir».</value>
   </data>
   <data name="AccesoPrincipalSinConfirmar" xml:space="preserve"><value>No sabemos si se cambió el acceso principal. Revisa cuál aparece marcado antes de repetirlo.</value></data>
+  <data name="InformacionSinConfirmar" xml:space="preserve"><value>No sabemos si se guardaron los cambios del centro. Revisa los datos antes de repetirlos.</value></data>
 </root>

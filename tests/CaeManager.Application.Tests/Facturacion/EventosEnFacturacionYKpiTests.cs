@@ -9,7 +9,9 @@ using CaeManager.Application.Proyectos;
 using CaeManager.Application.Tests.Clientes;
 using CaeManager.Application.Tests.Integraciones;
 using CaeManager.Application.Tests.Plantillas;
+using CaeManager.Application.Tests.Reportes;
 using CaeManager.Domain.Trabajadores;
+using CaeManager.Domain.Asignaciones;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
@@ -38,6 +40,7 @@ public class EventosEnFacturacionYKpiTests
     private readonly Empresa _cliente = Empresa.CrearComoCliente("Obras del Sur S.L.", "B12345674", false, null, null);
     private readonly Contextos _contextos = new();
     private readonly TrabajadoresQueryContextFalso _trabajadores = new();
+    private readonly AsignacionesQueryContextFalso _asignaciones = new();
     private readonly Centro _centro;
 
     public EventosEnFacturacionYKpiTests()
@@ -76,7 +79,7 @@ public class EventosEnFacturacionYKpiTests
     private async Task<ResumenFacturacionDto> ResumenAsync(int anyo, int mes, DateTime? existenteHastaUtc = null)
     {
         var handler = new ObtenerResumenFacturacionQueryHandler(
-            null!, _contextos, _contextos, _contextos, _contextos, _contextos, _trabajadores, null!, new AlcanceDatosServiceFalso());
+            _asignaciones, _contextos, _contextos, _contextos, _contextos, _contextos, _trabajadores, null!, new AlcanceDatosServiceFalso());
         return (await handler.Handle(new ObtenerResumenFacturacionQuery(_cliente.Id, anyo, mes, existenteHastaUtc), CancellationToken.None))!;
     }
 
@@ -111,7 +114,7 @@ public class EventosEnFacturacionYKpiTests
     private async Task<decimal> EstimacionDeKpiAsync(DateOnly desde, DateOnly hasta)
     {
         var handler = new ObtenerCatalogoKpisQueryHandler(
-            _contextos, null!, null!, _contextos, null!, new AlcanceDatosServiceFalso(), null!, null!, _contextos, _contextos, null!, null!, null!);
+            _contextos, null!, null!, _contextos, null!, new AlcanceDatosServiceFalso(), null!, _asignaciones, _contextos, _contextos, null!, null!, null!);
         return await handler.CalcularFacturacionEstimadaAsync(PeriodoKpi.DeFechas(desde, hasta), CancellationToken.None);
     }
 
@@ -297,6 +300,234 @@ public class EventosEnFacturacionYKpiTests
         Tecnico(Obra(new DateOnly(2026, 2, 1), null), new DateOnly(2026, 2, 1), trabajadorId: trabajador);
 
         await ExigirTecnicosPorMesAsync(febrero: 1, marzo: 1, abril: 1);
+    }
+
+    /// <summary>
+    /// Decisión de Chris de 2026-12-26: la baja es el primer día que ya no se está, así que con la del día 1 no se factura ese
+    /// mes. Vale desde enero de 2027; los meses anteriores se siguen viendo como se vieron.
+    /// </summary>
+    [Theory]
+    [InlineData(2026, 12, 1, 1)]
+    [InlineData(2027, 1, 1, 0)]
+    [InlineData(2027, 1, 2, 1)]
+    [InlineData(2027, 2, 1, 0)]
+    public async Task Quien_se_da_de_baja_el_dia_1_no_se_factura_ese_mes(int anyo, int mes, int dia, int unidades)
+    {
+        var baja = new DateOnly(anyo, mes, dia);
+        var asignacion = new Asignacion(Guid.NewGuid(), _centro.Id, new DateOnly(2026, 11, 5));
+        asignacion.DarDeBaja(baja);
+        _asignaciones.ListaAsignaciones.Add(asignacion);
+        Tecnico(Obra(new DateOnly(2026, 11, 5), null), new DateOnly(2026, 11, 5), baja);
+        var documento = Documento.DeTrabajador(asignacion.TrabajadorId, Guid.NewGuid(), new DateOnly(2026, 11, 6), VigenciaDocumento.NoCaduca);
+        typeof(Domain.Common.EntidadBase).GetProperty(nameof(Documento.CreadoEnUtc))!.SetValue(documento, new DateTime(anyo, mes, 15, 12, 0, 0, DateTimeKind.Utc));
+        _contextos.Documentos.Add(documento);
+
+        await ExigirTrabajadorDocumentoYTecnicoAsync(anyo, mes, unidades);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Quien_vuelve_en_el_mismo_mes_en_que_se_dio_de_baja_se_factura_una_vez(bool conOtraAlta)
+    {
+        var trabajador = Guid.NewGuid();
+        var obra = Obra(new DateOnly(2026, 11, 5), null);
+        var asignacion = new Asignacion(trabajador, _centro.Id, new DateOnly(2026, 11, 5));
+        asignacion.DarDeBaja(new DateOnly(2027, 1, 1));
+        _asignaciones.ListaAsignaciones.Add(asignacion);
+        Tecnico(obra, new DateOnly(2026, 11, 5), new DateOnly(2027, 1, 1), trabajador);
+        Tecnico(obra, new DateOnly(2027, 1, 20), trabajadorId: trabajador);
+        if (conOtraAlta) _asignaciones.ListaAsignaciones.Add(new Asignacion(trabajador, _centro.Id, new DateOnly(2027, 1, 20)));
+        else asignacion.ReactivarAlta();
+        var documento = Documento.DeTrabajador(trabajador, Guid.NewGuid(), new DateOnly(2026, 11, 6), VigenciaDocumento.NoCaduca);
+        typeof(Domain.Common.EntidadBase).GetProperty(nameof(Documento.CreadoEnUtc))!.SetValue(documento, new DateTime(2027, 1, 15, 12, 0, 0, DateTimeKind.Utc));
+        _contextos.Documentos.Add(documento);
+
+        await ExigirTrabajadorDocumentoYTecnicoAsync(2027, 1, 1);
+    }
+
+    /// <summary>
+    /// La fecha de cierre de una obra es su último día abierto: ese día se cobra, y quien estaba en ella también. Solo la baja
+    /// pedida para el técnico es el primer día que ya no está.
+    /// </summary>
+    [Theory]
+    [InlineData(true, 1)]
+    [InlineData(false, 0)]
+    public async Task El_cierre_de_una_obra_el_dia_1_factura_a_quien_seguia_en_ella(bool seguia, int tecnicos)
+    {
+        var cierre = new DateOnly(2027, 2, 1);
+        var obra = Obra(new DateOnly(2026, 11, 5), cierre);
+        Tecnico(obra, new DateOnly(2026, 11, 5), seguia ? null : cierre);
+        _contextos.Tecnicos[^1].DarDeBajaPorCierre(cierre, MotivoBajaProyectoTecnico.CierreDelProyecto);
+        Tarifa(ConceptoFacturable.TecnicoAsignadoProyecto, 10m);
+
+        Unidades(await ResumenAsync(2027, 2), ConceptoFacturable.TecnicoAsignadoProyecto).Should().Be(tecnicos);
+        (await EstimacionDeKpiAsync(cierre, new DateOnly(2027, 2, 28))).Should().Be(tecnicos * 10m);
+        Unidades(await ResumenAsync(2027, 3), ConceptoFacturable.TecnicoAsignadoProyecto).Should().Be(0);
+    }
+
+    /// <summary>
+    /// Quien se da de baja el mismo día de su alta sigue contando ese mes, como antes de la regla del día 1. Una baja anterior al
+    /// alta se guarda en la propia alta y no se distingue de la anterior.
+    /// </summary>
+    [Theory]
+    [InlineData(2027, 1, 20, 5, MotivoBajaProyectoTecnico.Desasignado, 1)]
+    [InlineData(2027, 1, 20, 20, MotivoBajaProyectoTecnico.Desasignado, 1)]
+    [InlineData(2027, 1, 20, 21, MotivoBajaProyectoTecnico.Desasignado, 1)]
+    [InlineData(2027, 1, 20, 20, MotivoBajaProyectoTecnico.CierreDelProyecto, 1)]
+    [InlineData(2027, 1, 1, 1, MotivoBajaProyectoTecnico.Desasignado, 0)] // la regla del día 1
+    [InlineData(2027, 1, 1, 1, MotivoBajaProyectoTecnico.CierreDelProyecto, 1)]
+    [InlineData(2026, 12, 20, 5, MotivoBajaProyectoTecnico.Desasignado, 1)]
+    [InlineData(2026, 12, 20, 20, MotivoBajaProyectoTecnico.Desasignado, 1)]
+    public async Task Alta_y_baja_el_mismo_dia_cuentan_ese_mes(
+        int anyo, int mes, int diaDeAlta, int diaDeBaja, MotivoBajaProyectoTecnico motivo, int unidades)
+    {
+        var inicio = new DateOnly(anyo, mes, 1);
+        Tecnico(Obra(new DateOnly(2026, 11, 5), null), new DateOnly(anyo, mes, diaDeAlta));
+        _contextos.Tecnicos[^1].DarDeBajaPorCierre(new DateOnly(anyo, mes, diaDeBaja), motivo);
+        Tarifa(ConceptoFacturable.TecnicoAsignadoProyecto, 10m);
+
+        Unidades(await ResumenAsync(anyo, mes), ConceptoFacturable.TecnicoAsignadoProyecto).Should().Be(unidades);
+        (await EstimacionDeKpiAsync(inicio, inicio.AddMonths(1).AddDays(-1))).Should().Be(unidades * 10m);
+    }
+
+    /// <summary>
+    /// Todas las combinaciones de alta, baja, motivo y cierre de la obra alrededor de enero de 2027, contra la regla escrita día a
+    /// día: desde enero se factura a quien estuvo algún día del mes, o entró y salió el mismo día salvo el 1; antes, como siempre.
+    /// La factura y la estimación dan lo mismo.
+    /// </summary>
+    [Theory]
+    [InlineData(2026, 12)]
+    [InlineData(2027, 1)]
+    [InlineData(2027, 2)]
+    public async Task La_factura_y_la_estimacion_cuentan_a_quien_estuvo_algun_dia_del_mes(int anyo, int mes)
+    {
+        DateOnly[] dias = [new(2026, 12, 1), new(2026, 12, 20), new(2026, 12, 31), new(2027, 1, 1), new(2027, 1, 2), new(2027, 1, 20), new(2027, 1, 31), new(2027, 2, 1), new(2027, 2, 10)];
+        DateOnly?[] finales = [null, .. dias];
+        var inicio = new DateOnly(anyo, mes, 1);
+        var fin = inicio.AddMonths(1).AddDays(-1);
+        var asignadosEsperados = new HashSet<Guid>();
+        var tecnicosEsperados = new HashSet<Guid>();
+
+        foreach (var alta in dias)
+        {
+            foreach (var baja in finales.Where(b => b is null || b >= alta))
+            {
+                var asignacion = new Asignacion(Guid.NewGuid(), _centro.Id, alta);
+                if (baja is { } fecha) asignacion.DarDeBaja(fecha);
+                _asignaciones.ListaAsignaciones.Add(asignacion);
+                if (Cuenta(alta, dia => baja is null || dia < baja, baja, null))
+                    asignadosEsperados.Add(asignacion.TrabajadorId);
+
+                foreach (var cierre in finales)
+                    Probar(alta, cierre, baja, MotivoBajaProyectoTecnico.Desasignado);
+            }
+
+            foreach (var cierre in dias)
+                Probar(alta, cierre, cierre < alta ? alta : cierre, MotivoBajaProyectoTecnico.CierreDelProyecto);
+        }
+
+        CorteDeMesDeNegocio.AsignacionesEnMes(_asignaciones.ListaAsignaciones.AsQueryable(), inicio, fin)
+            .Select(a => a.TrabajadorId).Should().BeEquivalentTo(asignadosEsperados);
+        CorteDeMesDeNegocio.TecnicosEnMes(_contextos.Proyectos.AsQueryable(), _contextos.Tecnicos.AsQueryable(), inicio, fin)
+            .Select(t => t.TrabajadorId).Should().BeEquivalentTo(tecnicosEsperados);
+        await ExigirUnidadesAsync(ConceptoFacturable.TrabajadorActivo, asignadosEsperados.Count);
+        await ExigirUnidadesAsync(ConceptoFacturable.TecnicoAsignadoProyecto, tecnicosEsperados.Count);
+
+        void Probar(DateOnly alta, DateOnly? cierre, DateOnly? baja, MotivoBajaProyectoTecnico motivo)
+        {
+            var trabajador = Guid.NewGuid();
+            Tecnico(Obra(new DateOnly(2026, 11, 5), cierre), alta, trabajadorId: trabajador);
+            if (baja is { } fecha) _contextos.Tecnicos[^1].DarDeBaja(fecha, motivo);
+            var hastaLaBaja = motivo == MotivoBajaProyectoTecnico.CierreDelProyecto;
+            if ((cierre is null || cierre >= inicio)
+                && Cuenta(alta, dia => (baja is null || dia < baja || (hastaLaBaja && dia == baja)) && (cierre is null || dia <= cierre), baja, cierre))
+                tecnicosEsperados.Add(trabajador);
+        }
+
+        bool Cuenta(DateOnly alta, Func<DateOnly, bool> seguia, DateOnly? baja, DateOnly? cierre) => anyo < 2027
+            ? alta <= fin && (baja is null || baja >= inicio)
+            : Enumerable.Range(0, fin.Day).Select(inicio.AddDays).Any(dia => dia >= alta && seguia(dia))
+                || (baja == alta && alta > inicio && alta <= fin && (cierre is null || alta <= cierre));
+
+        async Task ExigirUnidadesAsync(ConceptoFacturable concepto, int unidades)
+        {
+            unidades.Should().BePositive();
+            _contextos.Tarifas.Clear();
+            Tarifa(concepto, 10m);
+            Unidades(await ResumenAsync(anyo, mes), concepto).Should().Be(unidades, "resumen, {0}", concepto);
+            (await EstimacionDeKpiAsync(inicio, fin)).Should().Be(unidades * 10m, "estimación, {0}", concepto);
+        }
+    }
+
+    /// <summary>Un alta futura cancelada guarda la misma fecha de alta y de baja, y sigue contando en los tres conceptos.</summary>
+    [Theory]
+    [InlineData(2026, 12)]
+    [InlineData(2027, 1)]
+    public async Task Un_alta_futura_cancelada_cuenta_en_los_tres_conceptos(int anyo, int mes)
+    {
+        var alta = new DateOnly(anyo, mes, 20);
+        var asignacion = new Asignacion(Guid.NewGuid(), _centro.Id, alta);
+        asignacion.CerrarPorAmbitoEliminado(new DateOnly(anyo, mes, 5));
+        _asignaciones.ListaAsignaciones.Add(asignacion);
+        Tecnico(Obra(new DateOnly(2026, 11, 5), null), alta);
+        _contextos.Tecnicos[^1].DarDeBajaPorEliminacion(new DateOnly(anyo, mes, 5));
+        var documento = Documento.DeTrabajador(asignacion.TrabajadorId, Guid.NewGuid(), new DateOnly(2026, 11, 6), VigenciaDocumento.NoCaduca);
+        typeof(Domain.Common.EntidadBase).GetProperty(nameof(Documento.CreadoEnUtc))!.SetValue(documento, new DateTime(anyo, mes, 15, 12, 0, 0, DateTimeKind.Utc));
+        _contextos.Documentos.Add(documento);
+
+        await ExigirTrabajadorDocumentoYTecnicoAsync(anyo, mes, 1);
+    }
+
+    /// <summary>Reabrir la obra no cambia lo que se factura del mes en que se cerró, tampoco por quien ya no puede volver a ella.</summary>
+    [Theory]
+    [InlineData(2026, 12, 1)]
+    [InlineData(2027, 1, 31)]
+    [InlineData(2027, 2, 1)]
+    public async Task Reabrir_una_obra_no_cambia_el_mes_de_su_cierre_para_quien_no_puede_volver(int anyo, int mes, int dia)
+    {
+        var cierre = new DateOnly(anyo, mes, dia);
+        var inicio = new DateOnly(anyo, mes, 1);
+        var obra = Obra(new DateOnly(2026, 11, 5), cierre);
+        Tecnico(obra, new DateOnly(2026, 11, 5));
+        _contextos.Tecnicos[^1].DarDeBajaPorCierre(cierre, MotivoBajaProyectoTecnico.CierreDelProyecto);
+        Tarifa(ConceptoFacturable.TecnicoAsignadoProyecto, 10m);
+        Unidades(await ResumenAsync(anyo, mes), ConceptoFacturable.TecnicoAsignadoProyecto).Should().Be(1, "precondición: estuvo hasta el cierre");
+
+        obra.Reabrir(cierre.AddMonths(1));
+        _contextos.Tecnicos[^1].DeshacerBajaPorCierre(puedeVolver: false, cierre);
+
+        Unidades(await ResumenAsync(anyo, mes), ConceptoFacturable.TecnicoAsignadoProyecto).Should().Be(1);
+        (await EstimacionDeKpiAsync(inicio, inicio.AddMonths(1).AddDays(-1))).Should().Be(10m);
+        var siguiente = inicio.AddMonths(1);
+        Unidades(await ResumenAsync(siguiente.Year, siguiente.Month), ConceptoFacturable.TecnicoAsignadoProyecto).Should().Be(0);
+        (await EstimacionDeKpiAsync(siguiente, siguiente.AddMonths(1).AddDays(-1))).Should().Be(0m);
+    }
+
+    /// <summary>De las bajas anteriores a la columna no consta el motivo: se leen como una desasignación.</summary>
+    [Fact]
+    public async Task Una_baja_sin_motivo_el_dia_1_no_se_factura_ese_mes()
+    {
+        Tecnico(Obra(new DateOnly(2026, 11, 5), null), new DateOnly(2026, 11, 5), new DateOnly(2027, 2, 1));
+        typeof(ProyectoTecnico).GetProperty(nameof(ProyectoTecnico.MotivoBaja))!.SetValue(_contextos.Tecnicos[^1], null);
+        Tarifa(ConceptoFacturable.TecnicoAsignadoProyecto, 10m);
+
+        Unidades(await ResumenAsync(2027, 2), ConceptoFacturable.TecnicoAsignadoProyecto).Should().Be(0);
+        (await EstimacionDeKpiAsync(new DateOnly(2027, 2, 1), new DateOnly(2027, 2, 28))).Should().Be(0m);
+    }
+
+    /// <summary>Los tres conceptos que dependen de una baja, en las dos consultas que los cuentan.</summary>
+    private async Task ExigirTrabajadorDocumentoYTecnicoAsync(int anyo, int mes, int unidades)
+    {
+        ConceptoFacturable[] conceptos = [ConceptoFacturable.TrabajadorActivo, ConceptoFacturable.DocumentoGestionado, ConceptoFacturable.TecnicoAsignadoProyecto];
+        var inicio = new DateOnly(anyo, mes, 1);
+        foreach (var concepto in conceptos)
+        {
+            _contextos.Tarifas.Clear();
+            Tarifa(concepto, 10m);
+            Unidades(await ResumenAsync(anyo, mes), concepto).Should().Be(unidades, "resumen, {0}", concepto);
+            (await EstimacionDeKpiAsync(inicio, inicio.AddMonths(1).AddDays(-1))).Should().Be(unidades * 10m, "estimación, {0}", concepto);
+        }
     }
 
     /// <summary>

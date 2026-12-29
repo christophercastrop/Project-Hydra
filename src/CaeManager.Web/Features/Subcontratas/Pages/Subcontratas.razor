@@ -364,8 +364,10 @@
     VisibleChanged="v => _confirmarEliminarLoteVisible = v"
     Titulo="@Textos["ConfirmarEliminarLoteTitulo", _seleccionados.Count]"
     Mensaje="@Textos["ConfirmarEliminarLoteMensaje"]"
-    EnProgreso="_eliminandoLote"
-    OnConfirmar="ConfirmarEliminarLoteAsync" />
+    ConfirmarDeshabilitado="_leyendoEfectoBaja" EnProgreso="_eliminandoLote"
+    OnConfirmar="ConfirmarEliminarLoteAsync">
+    <CaeManager.Web.Features.Empresas.Components.EfectoBajaEmpresas EmpresaIds="_seleccionados" CargandoChanged="v => _leyendoEfectoBaja = v" />
+</DialogoConfirmacion>
 
 </LimiteDeErrores>
 

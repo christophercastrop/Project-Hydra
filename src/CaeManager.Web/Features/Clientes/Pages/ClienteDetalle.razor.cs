@@ -196,6 +196,7 @@ public partial class ClienteDetalle : CaeManager.Web.Components.PaginaInteractiv
     private bool _notaVisible;
     private bool _bajaVisible;
     private bool _dandoDeBaja;
+    private bool _leyendoEfectoBaja;
     private string? _errorBaja;
     private int _generacion;
     private bool _recuentosAvisados;

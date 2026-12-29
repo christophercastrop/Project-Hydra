@@ -43,10 +43,29 @@ public class CrearCentroCommandValidator : AbstractValidator<CrearCentroCommand>
 
 public class CrearCentroCommandHandler(
     ICentroRepository repositorio, IEmpresasQueryContext empresasContext,
-    IRequisitosMinimosDeCentro requisitosMinimos, IAlcanceDatosService alcanceDatos, IUnitOfWork unitOfWork)
+    IRequisitosMinimosDeCentro requisitosMinimos, IAlcanceDatosService alcanceDatos, IUnitOfWork unitOfWork,
+    ILimiteEmpresaPropia empresaPropia, IInvalidadorAlcance invalidadorAlcance)
     : IRequestHandler<CrearCentroCommand, Result<Guid>>
 {
+    /// <summary>
+    /// Bajo el mismo candado que la baja de sus Empresas (<c>BajaDeEmpresa</c>): la que se lee activa aquí sigue activa al confirmar.
+    /// </summary>
     public async Task<Result<Guid>> Handle(CrearCentroCommand request, CancellationToken cancellationToken)
+    {
+        var centroId = Guid.Empty;
+        var resultado = await empresaPropia.SerializarConRecuperacionAsync(async ct =>
+        {
+            invalidadorAlcance.Invalidar();
+            var alta = await CrearAsync(request, ct);
+            if (alta.EsExitoso)
+                centroId = alta.Valor;
+            return alta;
+        }, cancellationToken);
+
+        return resultado.EsExitoso ? Result.Exito(centroId) : Result.Fallo<Guid>(resultado.Error);
+    }
+
+    private async Task<Result<Guid>> CrearAsync(CrearCentroCommand request, CancellationToken cancellationToken)
     {
         // Verificación de Ids ajenos — ver P0-1 de Project-Hydra-Negocio/MATURITY_REVIEW.md. Centro.ClienteId
         // repunta contra Empresas desde F3b (CentroConfiguration): "Cliente" es una Empresa contraparte
@@ -63,7 +82,7 @@ public class CrearCentroCommandHandler(
             || !await alcanceDatos.EmpresaParaGestionVisibleAsync(request.EmpresaId, cancellationToken))
             return Result.Fallo<Guid>(Error.Crear("Centro.EmpresaNoEncontrada", "No encontramos esta empresa."));
 
-        if (await repositorio.ExisteConNombreEnClienteAsync(request.ClienteId, request.Nombre, cancellationToken: cancellationToken))
+        if (await CentroPropio.NombreOcupadoAsync(repositorio, request.ClienteId, request.Nombre, excluirId: null, cancellationToken))
             return Result.Fallo<Guid>(Error.Crear("Centro.NombreDuplicado", "Este Cliente ya tiene un centro con este nombre."));
 
         var centro = new Centro(

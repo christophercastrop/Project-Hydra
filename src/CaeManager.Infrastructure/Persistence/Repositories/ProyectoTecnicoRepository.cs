@@ -25,6 +25,12 @@ public class ProyectoTecnicoRepository(CaeManagerDbContext dbContext) : IProyect
         await dbContext.ListarActualesAsync(
             dbContext.ProyectosTecnicos, pt => pt.ProyectoId == proyectoId && pt.FechaBaja == null, cancellationToken);
 
+    public async Task<IReadOnlyList<ProyectoTecnico>> ObtenerSinBajaCumplidaDeTrabajadorAsync(
+        Guid trabajadorId, DateOnly fecha, CancellationToken cancellationToken = default) =>
+        await dbContext.ListarActualesAsync(
+            dbContext.ProyectosTecnicos,
+            pt => pt.TrabajadorId == trabajadorId && (pt.FechaBaja == null || pt.FechaBaja > fecha), cancellationToken);
+
     public async Task<IReadOnlyList<BajaPorCierreDeProyecto>> ObtenerDadosDeBajaPorCierreAsync(
         Guid proyectoId, CancellationToken cancellationToken = default)
     {

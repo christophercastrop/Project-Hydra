@@ -32,16 +32,21 @@ public interface IAsignacionRepository
         Guid asignacionId, Guid trabajadorId, Guid centroId, DateOnly fechaAlta, DateOnly? fechaBaja,
         CancellationToken cancellationToken = default);
 
+    /// <summary>Asignaciones activas de un centro.</summary>
+    Task<IReadOnlyList<Asignacion>> ObtenerActivasPorCentroAsync(Guid centroId, CancellationToken cancellationToken = default);
+
     /// <summary>
-    /// Asignaciones activas de un centro, para cerrarlas cuando el centro se
+    /// Asignaciones de un centro sin baja, o con una posterior a <paramref name="fecha"/>, para cerrarlas cuando el centro se
     /// elimina. Devuelve entidades rastreadas a propósito: el cierre pasa por
     /// el dominio y por el interceptor de auditoría, no por un
     /// <c>ExecuteUpdate</c> que los saltaría a los dos.
     /// </summary>
-    Task<IReadOnlyList<Asignacion>> ObtenerActivasPorCentroAsync(Guid centroId, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<Asignacion>> ObtenerSinBajaCumplidaPorCentroAsync(
+        Guid centroId, DateOnly fecha, CancellationToken cancellationToken = default);
 
-    /// <summary>Asignaciones activas de un trabajador. Ver <see cref="ObtenerActivasPorCentroAsync"/>.</summary>
-    Task<IReadOnlyList<Asignacion>> ObtenerActivasPorTrabajadorAsync(Guid trabajadorId, CancellationToken cancellationToken = default);
+    /// <summary>Las de un trabajador. Ver <see cref="ObtenerSinBajaCumplidaPorCentroAsync"/>.</summary>
+    Task<IReadOnlyList<Asignacion>> ObtenerSinBajaCumplidaPorTrabajadorAsync(
+        Guid trabajadorId, DateOnly fecha, CancellationToken cancellationToken = default);
 
     void Agregar(Asignacion asignacion);
 }

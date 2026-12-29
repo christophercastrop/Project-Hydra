@@ -51,6 +51,19 @@ public class AsignacionCierrePorAmbitoEliminadoTests
         cerrar.Should().NotThrow();
     }
 
+    [Theory]
+    [InlineData(2026, 1, 10, 2026, 8, 30)]
+    [InlineData(2026, 9, 5, 2026, 9, 5)] // alta futura: la baja no puede ser anterior
+    public void Adelanta_una_baja_futura(int anioAlta, int mesAlta, int diaAlta, int anio, int mes, int dia)
+    {
+        var asignacion = CrearAsignacion(new DateOnly(anioAlta, mesAlta, diaAlta));
+        asignacion.DarDeBaja(new DateOnly(2026, 12, 15));
+
+        asignacion.CerrarPorAmbitoEliminado(new DateOnly(2026, 8, 30));
+
+        asignacion.FechaBaja.Should().Be(new DateOnly(anio, mes, dia));
+    }
+
     [Fact]
     public void No_reescribe_una_baja_que_ya_existia()
     {

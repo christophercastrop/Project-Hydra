@@ -1,6 +1,7 @@
 using CaeManager.Application.Centros;
 using CaeManager.Application.Common;
 using CaeManager.Application.Empresas;
+using CaeManager.Application.RelacionesEmpresariales;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Application.Trabajadores;
 using CaeManager.Domain.Centros;
@@ -21,7 +22,8 @@ namespace CaeManager.Application.Importacion.Commands.EjecutarImportacionCombina
 /// existía: <c>true</c> sobrescribe sus campos con los del archivo (y, para
 /// Empresa↔Cliente, reemplaza la lista de asociaciones exactamente como
 /// venga en el archivo, salvo que este cite para la Empresa algún Cliente
-/// que no se asocia: entonces no cierra ninguna). Solo se hace si lo que
+/// que no se asocia: entonces no cierra ninguna; y nunca la de un Cliente con el que la Empresa siga teniendo
+/// operación viva, según <see cref="IGuardDeCierreDeArista"/> o los Centros del propio archivo). Solo se hace si lo que
 /// hay al confirmar es lo que anunció el plan: si no, no se escribe nada y se pide otro análisis. <c>false</c> (por defecto, el modo seguro) solo
 /// rellena lo que esté vacío en el registro existente y solo AÑADE
 /// asociaciones nuevas, nunca quita ni sobrescribe un dato ya presente.
@@ -83,6 +85,7 @@ public class EjecutarImportacionCombinadaCommandHandler(
     IAlcanceDatosService alcanceDatos,
     ILimiteEmpresaPropia limiteEmpresaPropia,
     IRequisitosMinimosDeCentro requisitosMinimos,
+    IGuardDeCierreDeArista guardDeCierre,
     IInvalidadorAlcance? invalidadorAlcance = null)
     : IRequestHandler<EjecutarImportacionCombinadaCommand, Result<ResultadoImportacionCombinadaDto>>
 {
@@ -240,6 +243,10 @@ public class EjecutarImportacionCombinadaCommandHandler(
         foreach (var cliente in empresasActivas.Where(e => e.EsCritico != null))
             clientesIdPorRazonSocial.Agregar(cliente.RazonSocial, cliente.Id);
 
+        // Las Empresas (también en posición de Cliente empresarial) que crea esta carga, y las que usan sus Centros nuevos.
+        var empresasDeEstaCarga = new HashSet<Guid>();
+        var empresasDeCentrosNuevos = new HashSet<Guid>();
+
         var clientesCreados = 0;
         var idsDeClientesCreados = new HashSet<Guid>();
         var idsDeClientesRenombrados = new HashSet<Guid>();
@@ -360,6 +367,7 @@ public class EjecutarImportacionCombinadaCommandHandler(
             {
                 var cliente = Empresa.CrearComoCliente(fila.RazonSocial, fila.Cif, fila.EsCritico, notas: null, ejecutivoUsuarioId: null);
                 empresaRepositorio.Agregar(cliente);
+                empresasDeEstaCarga.Add(cliente.Id);
                 razonesSocialesEscritas.Add(cliente.RazonSocial);
                 clientesPorCif[fila.Cif.Trim().ToUpperInvariant()] = cliente;
                 clientesIdPorRazonSocial.Fijar(fila.RazonSocial, cliente.Id);
@@ -439,6 +447,23 @@ public class EjecutarImportacionCombinadaCommandHandler(
             empresasConOtroCif.Add(razonSocial);
         }
 
+        // Al revalidar bajo el candado, la consulta vuelve a leer la vigencia en la base de datos.
+        var relacionesVigentes = empresasContext.RelacionesEmpresariales
+            .Where(r => r.VigenciaHasta == null)
+            .Select(r => new { r.ProveedoraId, IdEmpresaEnPosicionDeClienteEmpresarial = r.ClienteId });
+
+        async Task<bool> SiguenVigentesAsync(HashSet<ParEmpresaCliente> pares, CancellationToken ct)
+        {
+            var idsEmpresasProveedoras = pares.Select(p => p.EmpresaId).Distinct().ToList();
+            var idsClientesEmpresariales = pares.Select(p => p.ClienteId).Distinct().ToList();
+            var vigentes = await relacionesVigentes
+                .Where(r => idsEmpresasProveedoras.Contains(r.ProveedoraId)
+                    && idsClientesEmpresariales.Contains(r.IdEmpresaEnPosicionDeClienteEmpresarial))
+                .Select(r => new ParEmpresaCliente(r.ProveedoraId, r.IdEmpresaEnPosicionDeClienteEmpresarial))
+                .ToListAsync(ct);
+            return pares.IsSubsetOf(vigentes);
+        }
+
         // F4.2c — "actuales" sale de la arista, CLASIFICADA al eje Empresa
         // propia→Cliente. La clasificación protege dos cosas a la vez: una
         // contraparte soft-deleted (invisible por el filtro global de
@@ -448,12 +473,11 @@ public class EjecutarImportacionCombinadaCommandHandler(
         // cerrar las aristas de esa Subcontrata — su proveedora no es
         // EsPropia, así que sus pares no están en esta lista.
         var asociacionesActuales = await (
-            from r in empresasContext.RelacionesEmpresariales
-            where r.VigenciaHasta == null
+            from r in relacionesVigentes
             join p in empresasContext.Empresas on r.ProveedoraId equals p.Id
-            join c in empresasContext.Empresas on r.ClienteId equals c.Id
+            join c in empresasContext.Empresas on r.IdEmpresaEnPosicionDeClienteEmpresarial equals c.Id
             where p.EsPropia && c.EsCritico != null
-            select new ParEmpresaCliente(r.ProveedoraId, r.ClienteId))
+            select new ParEmpresaCliente(r.ProveedoraId, r.IdEmpresaEnPosicionDeClienteEmpresarial))
             .ToListAsync(cancellationToken);
 
         var empresasCreadas = 0;
@@ -473,6 +497,17 @@ public class EjecutarImportacionCombinadaCommandHandler(
             .Select(g => g.Key)
             .ToHashSet();
 
+        // Los Centros del plan (las filas que admitió el análisis) entre una Empresa y un Cliente también son operación viva, aunque aún no estén guardados
+        // o su fila se omita después: la hoja Empresas no puede quitar la Relación que la hoja Centros da por hecha.
+        var paresConCentroEnElArchivo = new HashSet<ParEmpresaCliente>();
+        foreach (var centro in plan.Centros)
+            if (clientesIdPorRazonSocial.Buscar(centro.RazonSocialCliente, out var idDelCliente) == ResultadoBusquedaPorNombre.Unico
+                && empresasPorRazonSocial.Buscar(centro.RazonSocialEmpresa, out var empresaDelCentro) == ResultadoBusquedaPorNombre.Unico)
+                paresConCentroEnElArchivo.Add(new ParEmpresaCliente(empresaDelCentro!.Id, idDelCliente));
+
+        var fusionConCentros = !reemplazar && plan.Centros.Count > 0;
+        var relacionesPedidas = new HashSet<ParEmpresaCliente>();
+        var altasPendientes = new HashSet<ParEmpresaCliente>();
         foreach (var fila in plan.Empresas)
         {
             Empresa empresa;
@@ -592,6 +627,7 @@ public class EjecutarImportacionCombinadaCommandHandler(
                 {
                     empresa = new Empresa(fila.RazonSocial);
                     empresaRepositorio.Agregar(empresa);
+                    empresasDeEstaCarga.Add(empresa.Id);
                     empresasPorRazonSocial.Agregar(fila.RazonSocial, empresa);
                     empresasCreadas++;
                     ambito.RegistrarEmpresaCreada(empresa.Id);
@@ -608,6 +644,10 @@ public class EjecutarImportacionCombinadaCommandHandler(
             {
                 empresa = existente!;
             }
+
+            if (fusionConCentros)
+                relacionesPedidas.UnionWith(clientesDeLaFila
+                    .Select(idClienteEmpresarial => new ParEmpresaCliente(empresa.Id, idClienteEmpresarial)));
 
             var clienteIdsDeseados = clientesDeLaFila;
             var asociacionesDeLaEmpresa = asociacionesActuales.Where(ec => ec.EmpresaId == empresa.Id).ToList();
@@ -632,8 +672,10 @@ public class EjecutarImportacionCombinadaCommandHandler(
                     (descartados.Count == 0 ? "más de una fila. Júntalas," : $"datos que no se han asociado a ningún Cliente ({string.Join("; ", descartados)}). Revísalos,") +
                     " pon en una sola celda todos los Clientes de la Empresa y vuelve a importar para cerrar las que falten."));
 
+            var cerradas = 0;
             if (cierraPorAusencia)
             {
+                var conOperacionViva = new List<string>();
                 // Una Relación con un Cliente empresarial fuera del ámbito ni se cierra ni delata su existencia: se deja intacta.
                 foreach (var ec in asociacionesDeLaEmpresa)
                 {
@@ -641,23 +683,37 @@ public class EjecutarImportacionCombinadaCommandHandler(
                     if (clienteIdsDeseados.Contains(idCliente) || !ambito.Cliente(idCliente)) continue;
                     // Una Relación que no estaba al analizar no es una que el archivo haya quitado.
                     planDesfasado |= fila.ClientesConRelacion?.Contains(idCliente) != true;
+                    // La misma regla que al editar la Empresa (PD-1). Aquí no para la carga: esa Relación se queda y se avisa.
+                    if (paresConCentroEnElArchivo.Contains(ec)
+                        || await guardDeCierre.TieneOperacionVivaAsync(empresa.Id, idCliente, cancellationToken))
+                    {
+                        conOperacionViva.Add(empresasActivas.First(e => e.Id == idCliente).RazonSocial);
+                        continue;
+                    }
+
                     asociacionesActuales.Remove(ec);
                     await relacionEmpresarialRepositorio.CerrarVigenteAsync(empresa.Id, idCliente, ahora, cancellationToken);
+                    cerradas++;
                 }
+
+                if (conOperacionViva.Count > 0)
+                    advertenciasEnEscritura.Add(new ItemImportacionDto("Empresas", fila.Fila, fila.RazonSocial,
+                        MotivosDeOmision.RelacionConOperacionViva(conOperacionViva)));
             }
 
             var nuevasAsociaciones = 0;
             foreach (var clienteId in clienteIdsDeseados.Except(clienteIdsActuales))
             {
-                asociacionesActuales.Add(new ParEmpresaCliente(empresa.Id, clienteId));
-                await relacionEmpresarialRepositorio.AgregarSiNoVigenteAsync(
+                var par = new ParEmpresaCliente(empresa.Id, clienteId);
+                asociacionesActuales.Add(par);
+                var agregada = await relacionEmpresarialRepositorio.AgregarSiNoVigenteAsync(
                     empresa.Id, clienteId, ahora, cancellationToken: cancellationToken);
+                if (fusionConCentros && agregada) altasPendientes.Add(par);
                 nuevasAsociaciones++;
             }
 
-            // El contador solo mira las Relaciones que el acto ve: una oculta (Cliente empresarial fuera del ámbito) lo delataría.
-            var relacionesVisibles = asociacionesDeLaEmpresa.Count(ec => { var (_, idCliente) = ec; return ambito.Cliente(idCliente); });
-            if (!esNueva && (nuevasAsociaciones > 0 || (cierraPorAusencia && relacionesVisibles != clienteIdsDeseados.Count)))
+            // Solo se cierran Relaciones que el acto ve, así que el contador no delata una oculta (Cliente empresarial fuera del ámbito).
+            if (!esNueva && (nuevasAsociaciones > 0 || cerradas > 0))
                 empresasActualizadas++;
         }
 
@@ -669,11 +725,12 @@ public class EjecutarImportacionCombinadaCommandHandler(
             empresasIdPorRazonSocial.Rechazar(nombre);
 
         var centrosExistentes = await centrosContext.Centros.ToListAsync(cancellationToken);
-        // Centros no tiene índice único por nombre (solo CrearCentro lo vigila, con una comprobación previa): dos del
+        // Centros no tiene índice único por nombre (lo vigila quien los crea, con una comprobación previa): dos del
         // mismo Cliente empresarial que solo difieren en mayúsculas dejan el nombre AMBIGUO en vez de lanzar.
-        static string ClaveCentro(Guid idDelCliente, string nombre) => $"{idDelCliente:N}|{nombre}";
+        static string ClaveCentro(Guid idDelCliente, string nombre) => $"{idDelCliente:N}|{Centro.NormalizarNombre(nombre)}";
+        static string ClaveDe(Centro centro) => ClaveCentro(centro.ClienteId, centro.Nombre);
         var centrosPorClienteYNombre = CatalogoPorNombre<Centro>.De(
-            centrosExistentes, c => ClaveCentro(c.ClienteId, c.Nombre), c => c);
+            centrosExistentes, ClaveDe, c => c);
         centrosPorClienteYNombre.EsVisible = c => ambito.Centro(c.Id);
 
         var idsDeCentrosCreados = new HashSet<Guid>();
@@ -784,6 +841,7 @@ public class EjecutarImportacionCombinadaCommandHandler(
                 centroRepositorio.Agregar(centro);
                 centrosPorClienteYNombre.Agregar(clave, centro);
                 idsDeCentrosCreados.Add(centro.Id);
+                empresasDeCentrosNuevos.UnionWith([clienteId, empresaId]);
             }
             catch (ArgumentException ex)
             {
@@ -940,7 +998,8 @@ public class EjecutarImportacionCombinadaCommandHandler(
         // D-P11: con Empresas propias nuevas, el guardado va bajo el candado de Empresa propia del Tenant y repite el
         // recuento que decide contra lo que otra operación haya confirmado desde el de cada fila, que va sin candado.
         // También con filas omitidas por el límite: su aviso sale de ahí, solo si esta confirmación guarda la marca.
-        if (empresasCreadas == 0 && !limiteRechazado)
+        // Y con Centros nuevos, como CrearCentroCommand: es el candado de la baja de sus Empresas.
+        if (empresasCreadas == 0 && !limiteRechazado && idsDeCentrosCreados.Count == 0)
         {
             if (!await operacionImportacionRepositorio.GuardarSiOperacionNuevaAsync(cancellationToken))
             {
@@ -963,6 +1022,28 @@ public class EjecutarImportacionCombinadaCommandHandler(
                     invalidadorAlcance?.Invalidar();
                     if (!await ambito.SigueDentroBajoElCandadoAsync(alcanceDatos, ct))
                         return Result.Fallo(ErroresCargaMasiva.AmbitoCambiadoAlConfirmar);
+                    var yaExistentes = empresasDeCentrosNuevos.Except(empresasDeEstaCarga).ToList();
+                    if (yaExistentes.Count > 0
+                        && await empresasContext.Empresas.CountAsync(e => yaExistentes.Contains(e.Id), ct) != yaExistentes.Count)
+                        return Result.Fallo(ErroresCargaMasiva.EmpresaDadaDeBajaAlConfirmar);
+                    if (idsDeCentrosCreados.Count > 0)
+                    {
+                        // «Fusionar» leyó antes del candado. «Reemplazar» pudo cerrar una Relación Empresarial
+                        // solicitada que se dio por vigente. Las altas pendientes aún no se ven en la base.
+                        relacionesPedidas.ExceptWith(altasPendientes);
+                        if (relacionesPedidas.Count > 0 && !await SiguenVigentesAsync(relacionesPedidas, ct))
+                        {
+                            operacionImportacionRepositorio.DescartarPendientes();
+                            return Result.Fallo(ErroresCargaMasiva.RelacionCerradaAlConfirmar);
+                        }
+
+                        // Que el Centro no existía se decidió antes de esperar, y ningún índice único lo respalda.
+                        var clavesNuevas = centrosPorClienteYNombre.Entradas.Select(e => e.Valor)
+                            .Where(c => idsDeCentrosCreados.Contains(c.Id)).Select(ClaveDe).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                        var centrosDeAhora = await centrosContext.Centros.AsNoTracking().ToListAsync(ct);
+                        if (centrosDeAhora.Any(c => clavesNuevas.Contains(ClaveDe(c))))
+                            return Result.Fallo(ErroresCargaMasiva.CentroCreadoAlConfirmar);
+                    }
                     if (await limiteEmpresaPropia.ComprobarGuardadoAsync(empresasCreadas, ct) is { } limite)
                         return Result.Fallo(limite);
                     if (await operacionImportacionRepositorio.GuardarSiOperacionNuevaAsync(ct))

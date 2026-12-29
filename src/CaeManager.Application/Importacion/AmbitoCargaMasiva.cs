@@ -269,4 +269,23 @@ public static class ErroresCargaMasiva
     public static readonly Error DatosCambiadosDesdeElAnalisis = Error.Crear(
         "Importacion.DatosCambiadosDesdeElAnalisis",
         "Los datos han cambiado desde que se analizó el archivo y «Reemplazar» ya no haría lo que se mostró: no se ha escrito nada. Vuelve a analizar el archivo y revisa el resultado antes de confirmar.");
+
+    /// <summary>
+    /// Una Empresa de un Centro nuevo del archivo, titular o no, se dio de baja mientras la carga esperaba el candado de su
+    /// guardado. No se escribe nada.
+    /// </summary>
+    public static readonly Error EmpresaDadaDeBajaAlConfirmar = Error.Crear(
+        "Importacion.EmpresaDadaDeBajaAlConfirmar",
+        "Una de las empresas de los centros nuevos del archivo se ha dado de baja mientras se confirmaba la carga: no se ha escrito nada. Revisa el archivo y vuelve a cargarlo.");
+
+    public static readonly Error RelacionCerradaAlConfirmar = Error.Crear(
+        "Importacion.RelacionCerradaAlConfirmar",
+        "Se ha cerrado una de las relaciones empresariales solicitadas mientras se confirmaba la carga. No se ha escrito nada. Vuelve a analizar el archivo antes de confirmar.");
+
+    /// <summary>
+    /// Otra operación dio de alta, bajo el mismo Cliente empresarial y con el mismo nombre, un Centro que esta carga iba a crear.
+    /// </summary>
+    public static readonly Error CentroCreadoAlConfirmar = Error.Crear(
+        "Importacion.CentroCreadoAlConfirmar",
+        "Uno de los centros nuevos del archivo se ha creado por otra vía mientras se confirmaba la carga: no se ha escrito nada. Vuelve a cargar el archivo para usar el que ya existe.");
 }

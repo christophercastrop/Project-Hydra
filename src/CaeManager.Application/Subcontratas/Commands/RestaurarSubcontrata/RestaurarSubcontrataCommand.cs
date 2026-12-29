@@ -31,13 +31,13 @@ public class RestaurarSubcontrataCommandHandler(
 {
     public async Task<Result> Handle(RestaurarSubcontrataCommand request, CancellationToken cancellationToken)
     {
-        var subcontrata = await empresasContext.Empresas
+        // La lectura previa y cada intento bajo el candado aplican el mismo discriminador histórico.
+        var consulta = empresasContext.Empresas
             .IgnoreQueryFilters()
-            .FirstOrDefaultAsync(e => e.Id == request.Id && e.TenantId == tenantActual.TenantId, cancellationToken);
+            .Where(e => e.Id == request.Id && e.TenantId == tenantActual.TenantId && e.NivelServicio != null);
+        var subcontrata = await consulta.AsNoTracking().FirstOrDefaultAsync(cancellationToken);
 
-        // NivelServicio es lo que hace de una Empresa una Subcontrata: sin comprobarlo aquí, este
-        // comando restauraría cualquier Empresa eliminada del Tenant con el alcance de Subcontratas.
-        if (subcontrata is null || !subcontrata.EstaEliminado || subcontrata.NivelServicio is null)
+        if (subcontrata is null || !subcontrata.EstaEliminado)
             return Result.Fallo(Error.Crear("Subcontrata.NoEncontrada", "No encontramos esta subcontrata eliminada."));
 
         // Misma autoridad que la baja (alcance de gestión), pero SubcontrataParaGestionVisibleAsync no
@@ -48,15 +48,20 @@ public class RestaurarSubcontrataCommandHandler(
 
         // D-P11: una Subcontrata nace con EsPropia = false, pero el comando no lo exige; si la fila fuera propia,
         // restaurarla pasa por el mismo límite que RestaurarEmpresaCommand, bajo el mismo candado.
-        return await limiteEmpresaPropia.SerializarAsync(async ct =>
+        return await limiteEmpresaPropia.EjecutarConcesionAsync(async ct =>
         {
+            // Un intento deshecho descarta lo rastreado. Cada intento lee bajo el candado la fila que va a guardar.
+            var empresaActual = await consulta.FirstOrDefaultAsync(ct);
+            if (empresaActual is null || !empresaActual.EstaEliminado)
+                return Result.Fallo(Error.Crear("Subcontrata.NoEncontrada", "No encontramos esta subcontrata eliminada."));
+
             // La Asignación de Cartera se vuelve a decidir después de esperar el candado, sin el alcance memoizado de
             // antes de la espera (issue #2118).
             invalidadorAlcance?.Invalidar();
-            if (!await alcanceDatos.SubcontrataEliminadaParaGestionVisibleAsync(subcontrata.Id, ct))
+            if (!await alcanceDatos.SubcontrataEliminadaParaGestionVisibleAsync(empresaActual.Id, ct))
                 return Result.Fallo(Error.Crear("Subcontrata.NoEncontrada", "No encontramos esta subcontrata eliminada."));
 
-            if (subcontrata.EsPropia
+            if (empresaActual.EsPropia
                 && await limiteEmpresaPropia.ComprobarAltaAsync(0, esIntento: true, ct) is { } limite)
                 return Result.Fallo(limite);
 
@@ -65,11 +70,11 @@ public class RestaurarSubcontrataCommandHandler(
             // restauraciones se deniegan al Tenant TEC participante sin línea Outbound; sin esta guarda, este comando sería
             // un rodeo de la de RestaurarEmpresaCommand sobre la misma fila. La Subcontrata sin Clientes empresariales sigue
             // abierta. El Tenant beneficiario es el Tenant activo, dueño de la fila; sin él, falla cerrado.
-            if ((await relaciones.ObtenerContrapartesVigentesAsync(subcontrata.Id, ct)).ClienteIds.Any()
+            if ((await relaciones.ObtenerContrapartesVigentesAsync(empresaActual.Id, ct)).ClienteIds.Any()
                 && (tenantActual.TenantId is not { } tenantId || await outboundCerrado.EstaCerradoAsync(tenantId, ct)))
                 return Result.Fallo(ErroresLimiteTenantTec.OutboundCerrado);
 
-            subcontrata.Restaurar();
+            empresaActual.Restaurar();
             await unitOfWork.SaveChangesAsync(ct);
             return Result.Exito();
         }, cancellationToken);

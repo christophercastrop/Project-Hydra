@@ -26,7 +26,7 @@ public partial class CaeManagerDbContext
 
     async Task<IReadOnlyList<AsignacionIndividualConfirmada>> IContratosAccesoQueryContext.ListarAsignacionesConfirmadasAsync(
         Guid tenantTecId, Guid? centroId, Guid? trabajadorId, CancellationToken cancellationToken,
-        bool cotejarIdentidad, Guid? evidenciaParaEmitir, Guid[]? contratosVisibles)
+        bool cotejarIdentidad, Guid? evidenciaParaEmitir, Guid[]? contratosVisibles, bool conEmpresaDeBaja)
     {
         var centro = new NpgsqlParameter("centro", NpgsqlDbType.Uuid) { Value = (object?)centroId ?? DBNull.Value };
         var trabajador = new NpgsqlParameter("trabajador", NpgsqlDbType.Uuid) { Value = (object?)trabajadorId ?? DBNull.Value };
@@ -52,6 +52,55 @@ public partial class CaeManagerDbContext
         var filas = Database.SqlQuery<AsignacionIndividualConfirmada>(consulta);
         if (contratosVisibles is not null)
             filas = filas.Where(a => contratosVisibles.Contains(a.ContratoAccesoId));
-        return await filas.ToListAsync(cancellationToken);
+        var asignaciones = await filas.ToListAsync(cancellationToken);
+        if (asignaciones.Count == 0 || conEmpresaDeBaja)
+            return asignaciones;
+
+        var conAcceso = await ContratosConLaEmpresaDeAltaAsync(
+            tenantTecId, asignaciones.Select(a => a.ContratoAccesoId).Distinct().ToArray(), cancellationToken);
+        return asignaciones.Where(a => conAcceso.Contains(a.ContratoAccesoId)).ToList();
     }
+
+    /// <summary>
+    /// De esos contratos, los que dan acceso a la gente del Tenant TEC según el estado de su Empresa contratista en este Tenant: dar
+    /// de baja la Empresa retira el acceso desde el día siguiente (el de la baja todavía cuenta, en días de Madrid), sin cerrar el
+    /// contrato ni la participación. Restaurarla lo devuelve. Una Empresa subcontratada depende también de las que la subcontratan,
+    /// hasta la que entró directamente: es la misma dependencia que impide retirar a la de arriba antes que a la de abajo.
+    /// <para>
+    /// La participación vigente se vuelve a exigir aquí porque, con varias en el contrato, tiene que ser la misma la que está
+    /// vigente y la que tiene su Empresa de alta.
+    /// </para>
+    /// <para>
+    /// El día es el de esta consulta, no el del inicio de la transacción: una entrada puede esperar un cerrojo y pasar la medianoche.
+    /// </para>
+    /// </summary>
+    private async Task<HashSet<Guid>> ContratosConLaEmpresaDeAltaAsync(
+        Guid tenantTecId, Guid[] contratoIds, CancellationToken cancellationToken) =>
+        (await Database.SqlQuery<Guid>($"""
+            WITH RECURSIVE cadena AS (
+              SELECT pa."Id" AS origen, pa."ContratoAccesoId", pa."TenantId", pa."EmpresaContratistaId", pa."ParticipacionPadreId"
+                FROM public."ParticipacionesContratoAcceso" pa
+               WHERE pa."ContratoAccesoId" = ANY({contratoIds})
+                 AND pa."TenantContratistaId" = {tenantTecId}
+                 AND NOT pa."EstaEliminado"
+                 AND pa."FechaAlta" <= (statement_timestamp() AT TIME ZONE 'Europe/Madrid')::date
+                 AND (pa."Estado" = 'Activa'
+                      OR (pa."Estado" = 'Retirada' AND (statement_timestamp() AT TIME ZONE 'Europe/Madrid')::date < pa."FechaRetirada"))
+              UNION
+              SELECT h.origen, h."ContratoAccesoId", padre."TenantId", padre."EmpresaContratistaId", padre."ParticipacionPadreId"
+                FROM cadena h
+                JOIN public."ParticipacionesContratoAcceso" padre
+                  ON padre."TenantId" = h."TenantId" AND padre."Id" = h."ParticipacionPadreId"
+            ), participaciones AS (
+              SELECT h."ContratoAccesoId",
+                     bool_and(e."Id" IS NOT NULL
+                              AND (NOT e."EstaEliminado"
+                                   OR COALESCE((e."EliminadoEnUtc" AT TIME ZONE 'Europe/Madrid')::date
+                                               >= (statement_timestamp() AT TIME ZONE 'Europe/Madrid')::date, false))) AS de_alta
+                FROM cadena h
+                LEFT JOIN public."Empresas" e ON e."TenantId" = h."TenantId" AND e."Id" = h."EmpresaContratistaId"
+               GROUP BY h.origen, h."ContratoAccesoId"
+            )
+            SELECT DISTINCT p."ContratoAccesoId" AS "Value" FROM participaciones p WHERE p.de_alta
+            """).ToListAsync(cancellationToken)).ToHashSet();
 }

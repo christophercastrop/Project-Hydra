@@ -126,6 +126,7 @@ public partial class Subcontratas : CaeManager.Web.Components.PaginaInteractiva,
     private List<SubcontrataListaDto> _elementosPagina = [];
     private Guid? _idEnfocado;
     private bool _eliminandoLote;
+    private bool _leyendoEfectoBaja;
     private bool _confirmarEliminarLoteVisible;
 
     /// <summary>Subcontrata cuyo panel está abierto arriba de la pila del Context Workspace, si la hay.</summary>
@@ -911,6 +912,12 @@ public partial class Subcontratas : CaeManager.Web.Components.PaginaInteractiva,
         {
             var idsPedidos = _seleccionados.ToList();
             var resultado = await Mediator.Send(new EliminarSubcontratasCommand(idsPedidos));
+            if (resultado.EsFallido)
+            {
+                ToastService.MostrarError(resultado.Error);
+                return;
+            }
+
             var dto = resultado.Valor;
             IReadOnlyList<Guid> eliminadas = dto.IdsEliminados ?? [];
 

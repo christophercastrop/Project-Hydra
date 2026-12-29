@@ -1,10 +1,13 @@
 using Bunit;
 using CaeManager.Application.Centros.Commands.EditarCentro;
+using CaeManager.Application.Centros.Queries.ObtenerCentroPorId;
 using CaeManager.Domain.Common;
+using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Components.Workspace;
 using CaeManager.Web.Features.Centros.Components;
 using FluentAssertions;
 using Microsoft.AspNetCore.Components.Web;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace CaeManager.Web.Tests;
 
@@ -17,6 +20,7 @@ public partial class CentroWorkspacePanelLapizTests
 {
     /// <summary>Lo que responde <see cref="EditarCentroCommand"/>; sin fijarlo, el mediador no lo conoce.</summary>
     private Result? _edicion;
+    private bool _edicionIncierta;
 
     private static async Task GuardarDesdeElLapizAsync(IRenderedComponent<CentroWorkspacePanel> cut)
     {
@@ -50,5 +54,21 @@ public partial class CentroWorkspacePanelLapizTests
         _mediador.Enviadas.OfType<EditarCentroCommand>().Should().ContainSingle("control positivo: el guardado se envió");
         cut.Markup.Should().Contain("Otra persona ha modificado este centro.", "control positivo: el rechazo llegó al panel");
         avisos.Should().BeEmpty("sin guardado firme no hay fila que volver a pedir");
+    }
+
+    [Fact]
+    public async Task Si_no_se_sabe_si_se_guardo_se_avisa_y_se_vuelve_a_leer_el_Centro()
+    {
+        _edicionIncierta = true;
+        var cut = Renderizar("informacion");
+        var avisos = this.EscucharAvisosDeGuardado();
+        var lecturas = _mediador.Enviadas.OfType<ObtenerCentroPorIdQuery>().Count();
+
+        await GuardarDesdeElLapizAsync(cut);
+
+        Services.GetRequiredService<ToastService>().Mensajes.Should().ContainSingle().Which.Tono.Should().Be(TonoToast.Advertencia);
+        cut.Markup.Should().NotContain("No pudimos guardar los cambios", "pudo guardarse");
+        _mediador.Enviadas.OfType<ObtenerCentroPorIdQuery>().Should().HaveCount(lecturas + 1);
+        avisos.Should().Equal([(EntidadWorkspace.Centro, Id)], "la fila del listado pudo cambiar");
     }
 }

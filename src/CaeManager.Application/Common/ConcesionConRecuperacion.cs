@@ -1,3 +1,4 @@
+using CaeManager.Application.Empresas;
 using CaeManager.Domain.Common;
 
 namespace CaeManager.Application.Common;
@@ -17,13 +18,22 @@ public static class ConcesionConRecuperacion
         "Comando.ConfirmacionIncierta",
         "No pudimos confirmar si el cambio se guardó. Recarga la página y comprueba cómo ha quedado antes de repetirlo.");
 
-    public static async Task<Result> EjecutarConcesionAsync(
+    /// <summary>Restaurar una Empresa puede devolver el acceso. El candado protege cada intento de la restauración.</summary>
+    public static Task<Result> EjecutarConcesionAsync(
+        this ILimiteEmpresaPropia limite, Func<CancellationToken, Task<Result>> operacion,
+        CancellationToken cancellationToken = default) =>
+        ConConfirmacionAsync(() => limite.SerializarConRecuperacionAsync(operacion, cancellationToken));
+
+    public static Task<Result> EjecutarConcesionAsync(
         this ITransaccionDeComando transaccion, Func<CancellationToken, Task<Result>> operacion,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        ConConfirmacionAsync(() => transaccion.EjecutarConRecuperacionAsync(operacion, cancellationToken));
+
+    private static async Task<Result> ConConfirmacionAsync(Func<Task<Result>> ejecutar)
     {
         try
         {
-            return await transaccion.EjecutarConRecuperacionAsync(operacion, cancellationToken);
+            return await ejecutar();
         }
         catch (ConfirmacionDeComandoInciertaException)
         {

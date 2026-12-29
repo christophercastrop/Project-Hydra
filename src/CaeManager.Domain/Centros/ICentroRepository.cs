@@ -16,7 +16,7 @@ public interface ICentroRepository
     /// <summary>Los Centros no eliminados del Tenant en curso, releídos de la base los que el contexto ya rastreaba.</summary>
     Task<IReadOnlyList<Centro>> ListarActualizadosAsync(CancellationToken cancellationToken = default);
 
-    /// <summary>El nombre de un Centro es único dentro de su Cliente, no globalmente.</summary>
+    /// <summary>El nombre de un Centro es único dentro de su Cliente, no globalmente. Compara el texto tal cual: pásalo por <see cref="Centro.NormalizarNombre"/>.</summary>
     Task<bool> ExisteConNombreEnClienteAsync(
         Guid clienteId, string nombre, Guid? excluirId = null, CancellationToken cancellationToken = default);
 

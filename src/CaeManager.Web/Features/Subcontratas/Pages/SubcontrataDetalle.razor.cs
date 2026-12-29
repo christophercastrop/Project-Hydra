@@ -156,6 +156,7 @@ public partial class SubcontrataDetalle : CaeManager.Web.Components.PaginaIntera
     private bool _cambiandoNivel;
     private bool _confirmarEliminarVisible;
     private bool _eliminando;
+    private bool _leyendoEfectoBaja;
     private Guid _verificacionAEliminarId;
     private string _verificacionAEliminarTipo = string.Empty;
     private bool _confirmarEliminarVerificacionVisible;

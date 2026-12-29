@@ -60,10 +60,11 @@ public class ReabrirProyectoCommandHandler(
             return Result.Fallo(Error.Crear("Proyecto.EventoFinPasado",
                 "La fecha de fin de este evento ya pasó y se volvería a cerrar solo. Indica una fecha de fin de hoy o posterior para reabrirlo."));
 
+        var fechaCierre = proyecto.FechaCierreReal!.Value;
         proyecto.Reabrir(hoy, request.NuevaFechaFinPrevista);
 
         foreach (var baja in await tecnicos.ObtenerDadosDeBajaPorCierreAsync(proyecto.Id, cancellationToken))
-            baja.Tecnico.DeshacerBajaPorCierre(baja.PuedeVolver);
+            baja.Tecnico.DeshacerBajaPorCierre(baja.PuedeVolver, fechaCierre);
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
 

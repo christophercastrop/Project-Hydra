@@ -28,7 +28,9 @@ public class CifPropietarioTenantRepository(CaeManagerDbContext dbContext) : ICi
         // El candado de altas y restauraciones evita que aparezca una segunda Empresa propia. FOR SHARE espera
         // al FOR UPDATE de la edición del CIF y protege la fila hasta el COMMIT. El filtro explícito de Tenant
         // también acota la siembra de bootstrap. Contamos antes de comparar, incluso si hay un CIF nulo.
-        await CandadoEmpresaPropia.TomarAsync(dbContext, declaracion.TenantId, cancellationToken);
+        // Sin él no se puede responder ni sí ni no: se lanza, y la estrategia de reintentos no lo repite.
+        if (!await CandadoEmpresaPropia.TomarAsync(dbContext, declaracion.TenantId, cancellationToken))
+            throw new InvalidOperationException("Otra operación del Tenant retiene el candado de Empresa propia. No se declara el CIF.");
         var cifs = await dbContext.Database.SqlQuery<string?>($"""
             SELECT "Cif" AS "Value" FROM "Empresas"
             WHERE "TenantId" = {declaracion.TenantId} AND "EsPropia" AND NOT "EstaEliminado"
