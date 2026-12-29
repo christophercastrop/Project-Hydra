@@ -82,7 +82,7 @@ public sealed class LecturaYActualizacionInboundE2ETests(WebAppFixtureAccesoFisi
             await Ayudas.NavegarYEsperarAsync(tec, $"{fixture.BaseUrl}/inbound/mis-contratos-acceso/{contrato}");
             await tec.GetByRole(AriaRole.Button, new() { Name = "Asignar Trabajadores", Exact = true }).ClickAsync();
             var alta = tec.GetByRole(AriaRole.Dialog);
-            await alta.GetByRole(AriaRole.Checkbox, new() { Name = $"Seleccionar a {Nuria}", Exact = true }).CheckAsync();
+            await alta.GetByRole(AriaRole.Checkbox, new() { Name = $"Seleccionar a {Nuria} · ****{identidadNuria[^4..]}", Exact = true }).CheckAsync();
             await Boton(alta, "Asignar 1 Trabajador").ClickAsync();
             var listaTec = tec.Locator(".ct-lista");
             var filaTec = listaTec.GetByRole(AriaRole.Row, new() { Name = Nuria });

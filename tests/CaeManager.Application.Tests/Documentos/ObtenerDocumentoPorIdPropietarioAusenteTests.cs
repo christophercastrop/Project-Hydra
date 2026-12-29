@@ -73,6 +73,31 @@ public class ObtenerDocumentoPorIdPropietarioAusenteTests
         detalle.FechaVencimientoPropia.Should().Be(propia is null ? null : DateOnly.ParseExact(propia, "yyyy-MM-dd"));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task El_detalle_dice_si_el_tipo_es_el_certificado_de_aptitud(bool marcado)
+    {
+        var tipo = new TipoDocumento(TipoDocumento.NombreCertificadoAptitud, 12, true, 1, AmbitoAplicacion.Trabajador,
+            sensibilidad: SensibilidadDocumental.CategoriaEspecialSalud);
+        tipo.EstablecerSoloConclusionAptitud(marcado);
+        // El propietario no influye en este dato: con una Empresa basta para que el detalle exista.
+        var empresa = new CaeManager.Domain.Empresas.Empresa("Empresa de prueba", "B12345674");
+        var documento = Documento.DeEmpresa(empresa.Id, tipo.Id, new DateOnly(2026, 3, 1), VigenciaDocumento.NoCaduca);
+        var documentos = new DocumentosQueryContextFalso();
+        documentos.ListaDocumentos.Add(documento);
+        var tipos = new TiposDocumentoQueryContextFalso();
+        tipos.ListaTiposDocumento.Add(tipo);
+        var empresas = new EmpresasQueryContextFalso();
+        empresas.ListaEmpresas.Add(empresa);
+        var handler = new ObtenerDocumentoPorIdQueryHandler(
+            documentos, empresas, null!, tipos, null!, null!, new AlcanceDatosServiceFalso(tieneAccesoTotal: true));
+
+        var detalle = await handler.Handle(new ObtenerDocumentoPorIdQuery(documento.Id), default);
+
+        detalle!.TipoDocumentoSoloConclusionAptitud.Should().Be(marcado);
+    }
+
     private sealed class VehiculosVacios : IVehiculosQueryContext
     {
         public IQueryable<Vehiculo> Vehiculos => new TestAsyncQueryable<Vehiculo>(Array.Empty<Vehiculo>().AsQueryable());

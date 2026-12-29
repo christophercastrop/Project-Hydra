@@ -1031,6 +1031,7 @@ public class DecisionesTenantTecHandlersTests
         detalle.Asignaciones.Select(a => (a.AsignacionId, a.Confirmada))
             .Should().Equal((confirmada.Id, true), (pendiente.Id, false));
         detalle.Asignaciones.Should().AllSatisfy(a => a.Documento.Should().Be("****301A"));
+        detalle.Trabajadores.Should().AllSatisfy(t => t.Documento.Should().Be("****301A"));
         detalle.Trabajadores.Select(t => (t.TrabajadorId, t.YaAsignado))
             .Should().BeEquivalentTo([(ana.Id, true), (luis.Id, true), (eva.Id, false)],
                 "ni el eliminado, ni el anonimizado, ni el de otro Tenant se pueden elegir, y Eva solo tiene asignaciones retiradas, rechazadas o ajenas");

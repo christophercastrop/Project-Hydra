@@ -130,27 +130,35 @@ public class DashboardEjecutivoMultiTenantTests : IAsyncLifetime
     [Fact]
     public async Task Las_medias_de_la_IA_pesan_por_las_lecturas_de_cada_Tenant()
     {
+        // Una sola hora para las lecturas y el periodo: la prueba puede correr al cambiar de mes.
+        var ahora = DateTime.UtcNow;
         var hash = new string('a', AuditoriaExtraccionIa.LongitudHash);
         using (AmbitoTenantExplicito.Establecer(_tenantConsultora))
         {
-            _dbContext.AuditoriasExtraccionIa.AddRange(
+            await GuardarAsync(
                 AuditoriaExtraccionIa.Crear(hash, "Contrato", "anthropic", 100, 0.5m, 1m, 1, 90, null),
                 AuditoriaExtraccionIa.Crear(hash, AuditoriaExtraccionIa.TipoListadoDePersonal, "anthropic", 300, null, 2m, 0, 0, null),
                 AuditoriaExtraccionIa.Reservar(hash, "Contrato", null));
-            await _dbContext.SaveChangesAsync();
         }
         using (AmbitoTenantExplicito.Establecer(_tenantCliente))
         {
-            _dbContext.AuditoriasExtraccionIa.Add(AuditoriaExtraccionIa.Crear(hash, "Contrato", "anthropic", 500, null, null, 1, 50, null));
-            await _dbContext.SaveChangesAsync();
+            await GuardarAsync(AuditoriaExtraccionIa.Crear(hash, "Contrato", "anthropic", 500, null, null, 1, 50, null));
         }
 
         var resultado = await _servicios.GetRequiredService<IMediator>()
-            .Send(new ObtenerDashboardEjecutivoQuery(PeriodoKpi.MesActual(DateTime.UtcNow)));
+            .Send(new ObtenerDashboardEjecutivoQuery(PeriodoKpi.MesActual(ahora)));
 
         resultado.ConfianzaMediaIa.Should().Be(70);
         resultado.TiempoMedioProcesamientoIaMs.Should().Be(300);
         resultado.CosteIaMesActual.Should().Be(3.5m);
+
+        async Task GuardarAsync(params AuditoriaExtraccionIa[] lecturas)
+        {
+            _dbContext.AuditoriasExtraccionIa.AddRange(lecturas);
+            foreach (var lectura in lecturas)
+                _dbContext.Entry(lectura).Property(a => a.CreadaEnUtc).CurrentValue = ahora;
+            await _dbContext.SaveChangesAsync();
+        }
     }
 
     [Fact]

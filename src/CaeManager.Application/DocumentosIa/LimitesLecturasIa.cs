@@ -42,6 +42,9 @@ public static class LimitesLecturasIa
     public static Error DelTenant() => Error.Crear(
         CodigoTenant, "Se ha alcanzado el máximo de lecturas automáticas en 24 horas. Vuelve a intentarlo más tarde o revísalo a mano.");
 
+    /// <summary>Los dos tienen un mensaje para la persona: dicen por qué no hay lectura automática y qué puede hacer.</summary>
+    public static bool EsUnLimite(Error error) => error.Codigo is CodigoDocumento or CodigoTenant;
+
     /// <summary>
     /// Para los análisis en segundo plano: un tope no es un fallo del proveedor. El del Tenant aplaza el análisis y el del
     /// Documento lo termina.

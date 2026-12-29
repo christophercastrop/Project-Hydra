@@ -54,7 +54,9 @@ public record DocumentoDetalleDto(
     DateTime? SustituidoEn = null,
     // Solo en tipos con vencimiento automático: la fecha del documento, si no es la calculada. La ficha la
     // precarga para poder corregirla o vaciarla.
-    DateOnly? FechaVencimientoPropia = null);
+    DateOnly? FechaVencimientoPropia = null,
+    // TipoDocumento.SoloConclusionAptitud: al renovar, el formulario muestra el aviso del certificado de aptitud.
+    bool TipoDocumentoSoloConclusionAptitud = false);
 
 public class ObtenerDocumentoPorIdQueryHandler(IDocumentosQueryContext documentosContext, IEmpresasQueryContext empresasContext, IProyectosQueryContext proyectosContext, ITiposDocumentoQueryContext tiposDocumentoContext, ITrabajadoresQueryContext trabajadoresContext, IVehiculosQueryContext vehiculosContext, IAlcanceDatosService alcanceDatos)
     : IRequestHandler<ObtenerDocumentoPorIdQuery, DocumentoDetalleDto?>, IVisibilidadFichaDeAuditoria
@@ -109,7 +111,8 @@ public class ObtenerDocumentoPorIdQueryHandler(IDocumentosQueryContext documento
                 t.SeSolicitaA,
                 t.Observaciones,
                 t.PerfilDocumentoOficial,
-                t.Sensibilidad
+                t.Sensibilidad,
+                t.SoloConclusionAptitud
             })
             .FirstOrDefaultAsync(cancellationToken);
 
@@ -186,6 +189,7 @@ public class ObtenerDocumentoPorIdQueryHandler(IDocumentosQueryContext documento
             tipoDocumento.AplicaVencimientoAutomatico
                 ? CalculadoraEstadoDocumento.FechaVencimientoPropia(
                     documento.FechaEmision, documento.FechaVencimiento, tipoDocumento.VigenciaMeses)
-                : null);
+                : null,
+            tipoDocumento.SoloConclusionAptitud);
     }
 }

@@ -9,6 +9,7 @@ using CaeManager.Application.Documentos.Commands.CrearDocumento;
 using CaeManager.Application.Documentos.Commands.RenovarDocumento;
 using CaeManager.Application.Documentos.Queries.DetectarCamposDocumento;
 using CaeManager.Application.Documentos.Queries.ObtenerDocumentoPorId;
+using CaeManager.Application.DocumentosIa;
 using CaeManager.Application.Empresas.Queries.ObtenerEmpresasParaSelector;
 using CaeManager.Application.Proyectos.Queries.ObtenerProyectosParaSelector;
 using CaeManager.Application.TiposDocumento.Queries.ObtenerTiposDocumento;
@@ -74,6 +75,7 @@ public partial class DrawerGestionDocumento : ComponentBase
     private string _propietarioNombreSoloLectura = string.Empty;
     private string _tipoDocumentoId = string.Empty;
     private string _tipoDocumentoNombreSoloLectura = string.Empty;
+    private bool _tipoDocumentoEsCertificadoAptitudEdit;
     private bool _tipoDocumentoAplicaVencimientoAutomaticoEdit;
     private string _fechaEmision = string.Empty;
     private DateOnly? _fechaEmisionOriginal;
@@ -255,6 +257,12 @@ public partial class DrawerGestionDocumento : ComponentBase
         _editandoId is null
             ? _tiposDisponibles.FirstOrDefault(t => t.Id.ToString() == _tipoDocumentoId) is { AplicaVencimientoAutomatico: false }
             : !_tipoDocumentoAplicaVencimientoAutomaticoEdit;
+
+    /// <summary>¿El tipo elegido (alta) o el del Documento (renovación) es el certificado de aptitud? Decide el aviso del archivo.</summary>
+    private bool EsCertificadoAptitud =>
+        _editandoId is null
+            ? _tiposDisponibles.FirstOrDefault(t => t.Id.ToString() == _tipoDocumentoId) is { SoloConclusionAptitud: true }
+            : _tipoDocumentoEsCertificadoAptitudEdit;
 
     private bool TieneGlosario =>
         !string.IsNullOrWhiteSpace(_glosarioDescripcion)
@@ -561,6 +569,7 @@ public partial class DrawerGestionDocumento : ComponentBase
         _ambitoAplicacion = documento.Ambito.ToString();
         _propietarioNombreSoloLectura = documento.PropietarioNombre;
         _tipoDocumentoNombreSoloLectura = documento.TipoDocumentoNombre;
+        _tipoDocumentoEsCertificadoAptitudEdit = documento.TipoDocumentoSoloConclusionAptitud;
         _tipoDocumentoAplicaVencimientoAutomaticoEdit = documento.TipoDocumentoAplicaVencimientoAutomatico;
         // Corregir el mismo registro conserva las fechas; subir un archivo nuevo las reinicia.
         _fechaEmision = documento.FechaEmision.ToString("yyyy-MM-dd");
@@ -1126,8 +1135,15 @@ public partial class DrawerGestionDocumento : ComponentBase
                 new DetectarCamposDocumentoQuery(contenidoPdf, "documento.pdf", AmbitoAplicacion.Trabajador));
 
             // Lo detectado en un archivo no rellena el formulario de otro Documento.
-            if (resultado.EsFallido || apertura != _apertura)
+            if (apertura != _apertura)
                 return;
+
+            if (resultado.EsFallido)
+            {
+                if (LimitesLecturasIa.EsUnLimite(resultado.Error))
+                    ToastService.Mostrar(resultado.Error.Mensaje, TonoToast.Advertencia);
+                return;
+            }
 
             var deteccion = resultado.Valor;
             var huboSugerencia = false;

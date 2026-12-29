@@ -35,11 +35,12 @@ public class DocumentAIRouterEscaneadoLargoTests
 
     private static ProveedorIaFalso Proveedor(
         Func<string, Result<ExtraccionEstructuradaDto>> estructurado,
-        Func<string, Result<TextoExtraccionDto>>? texto = null) =>
+        Func<string, Result<TextoExtraccionDto>>? texto = null, decimal? costeSiFalla = null) =>
         new("mistral-ocr+anthropic", Todas,
             resultadoTexto: Result.Exito(new TextoExtraccionDto("texto ocr", CosteOcrPorPagina)),
             estructuradoPorTexto: estructurado,
-            textoPorNombreArchivo: texto ?? (nombre => Result.Exito(new TextoExtraccionDto($"[{nombre}]", CosteOcrPorPagina))));
+            textoPorNombreArchivo: texto ?? (nombre => Result.Exito(new TextoExtraccionDto($"[{nombre}]", CosteOcrPorPagina))),
+            costeSiFalla: costeSiFalla);
 
     private static (DocumentAIRouterService Router, AuditoriaExtraccionIaRepositorioFalso Auditoria, RasterizadorPaginasFalso Rasterizador) CrearRouter(
         TipoContenidoDocumento tipo, int paginas, ProveedorIaFalso proveedor, RasterizadorPaginasFalso? conversor = null)
@@ -222,6 +223,29 @@ public class DocumentAIRouterEscaneadoLargoTests
 
         rasterizador.VecesLlamado.Should().Be(0);
         proveedor.NombresArchivoRecibidosParaTexto.Should().Equal("foto.jpg");
+    }
+
+    /// <summary>Lo cobrado por una respuesta que no sirve se suma en su columna: la de la página al OCR y la de la segunda vuelta a la estructuración.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Lo_que_se_cobra_por_un_fallo_de_la_ampliacion_se_suma_a_lo_ya_gastado(bool fallaElOcr)
+    {
+        var fallo = Error.Crear("DocumentAIProvider.RespuestaIncompleta", "error de prueba");
+        var vueltas = 0;
+        var proveedor = Proveedor(
+            _ => ++vueltas == 1 ? Incompleta() : Result.Fallo<ExtraccionEstructuradaDto>(fallo),
+            nombre => fallaElOcr && nombre == "pagina-10.png"
+                ? Result.Fallo<TextoExtraccionDto>(fallo)
+                : Result.Exito(new TextoExtraccionDto($"[{nombre}]", CosteOcrPorPagina)),
+            costeSiFalla: 0.5m);
+        var (router, auditoria, _) = CrearRouter(TipoContenidoDocumento.Escaneado, 30, proveedor);
+
+        await router.ProcesarAsync([1, 2, 3], "escaneado.pdf", "Certificado");
+
+        var registro = auditoria.Auditorias.Should().ContainSingle().Subject;
+        registro.CosteEstimadoOcr.Should().Be(fallaElOcr ? ((4 + 6) * CosteOcrPorPagina) + 0.5m : 30 * CosteOcrPorPagina);
+        registro.CosteEstimado.Should().Be(fallaElOcr ? CosteEstructuracionPorLlamada : CosteEstructuracionPorLlamada + 0.5m);
     }
 
     [Fact]

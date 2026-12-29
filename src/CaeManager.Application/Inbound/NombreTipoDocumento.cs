@@ -19,7 +19,7 @@ internal sealed class NombreTipoDocumento : IEqualityComparer<string>
     /// </summary>
     public static bool AdmiteVariante(string nombre) => !Corresponden(nombre, TipoDocumento.NombreCertificadoAptitud);
 
-    public bool Equals(string? x, string? y) => string.Equals(x?.Trim(), y?.Trim(), StringComparison.OrdinalIgnoreCase);
+    public bool Equals(string? x, string? y) => TipoDocumento.EsMismoNombre(x, y);
 
     public int GetHashCode(string obj) => StringComparer.OrdinalIgnoreCase.GetHashCode(obj.Trim());
 }

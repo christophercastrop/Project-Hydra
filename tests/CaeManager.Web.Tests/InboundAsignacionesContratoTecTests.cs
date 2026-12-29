@@ -19,6 +19,7 @@ using CaeManager.Web.Features.Inbound.TenantTec.Recursos;
 using CaeManager.Web.Features.Inbound.TenantTec.Servicios;
 using FluentAssertions;
 using MediatR;
+using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Localization;
 using Microsoft.Extensions.Logging;
@@ -1626,6 +1627,24 @@ public sealed partial class InboundAsignacionesContratoTecTests : BunitContext
         Primario(cut).HasAttribute("disabled").Should().BeFalse();
     }
 
+    [Fact]
+    public void Drawer_dos_Trabajadores_con_el_mismo_nombre_se_distinguen_por_su_documento()
+    {
+        var doble = new AsignacionesDoble(null);
+        var cut = PintarDrawer(doble, Detalle(trabajadores:
+        [
+            new TrabajadorAsignableTec(MarcosId, "Marcos Vidal Roca", "Electricista", YaAsignado: false, "****678Z"),
+            new TrabajadorAsignableTec(AnaId, "Marcos Vidal Roca", "Electricista", YaAsignado: false, "****001R"),
+        ]));
+
+        cut.FindAll("[data-documento]").Select(d => d.TextContent).Should().Equal("****678Z", "****001R");
+        cut.FindAll("label[data-trabajador] input")
+            .Single(i => i.GetAttribute("aria-label")!.Contains("Marcos Vidal Roca · ****001R", StringComparison.Ordinal)).Change(true);
+        Primario(cut).Click();
+
+        doble.Asignados.Should().ContainSingle().Which.Should().Equal(AnaId);
+    }
+
     /// <summary>
     /// Hallazgo 4 de Codex en la PR #483: el tope del Command (200) también en la selección y en el envío, sin texto nuevo. Al
     /// llegar, los no marcados se deshabilitan, el contador dice cuántos hay y se envían exactamente 200.
@@ -1660,6 +1679,26 @@ public sealed partial class InboundAsignacionesContratoTecTests : BunitContext
 
         (await Adaptador(mediador).AsignarAsync(ContratoId, CentroId, ids)).Should().Be(ResultadoAsignacionTec.Error);
         mediador.Recibidos.Should().BeEmpty("una tanda por encima del tope no llega al Command");
+    }
+
+    [Theory]
+    [InlineData("678Z")]
+    [InlineData("678z")]
+    public async Task Drawer_el_buscador_encuentra_por_el_documento_que_se_ve_y_no_lo_lleva_a_la_direccion(string termino)
+    {
+        var cut = PintarDrawer(new AsignacionesDoble(null), Detalle(trabajadores:
+        [
+            new TrabajadorAsignableTec(MarcosId, "Marcos Vidal Roca", "Electricista", YaAsignado: false, "****678Z"),
+            new TrabajadorAsignableTec(AnaId, "Marcos Vidal Roca", "Electricista", YaAsignado: false, "****001R"),
+        ]));
+        var navegacion = Services.GetRequiredService<NavigationManager>();
+        var direccion = navegacion.Uri;
+
+        await cut.Find("input[type=search]").InputAsync(termino);
+
+        cut.WaitForAssertion(() => cut.FindAll("label[data-trabajador]").Should().ContainSingle()
+            .Which.GetAttribute("data-trabajador").Should().Be(MarcosId.ToString()));
+        navegacion.Uri.Should().Be(direccion);
     }
 
     [Fact]
@@ -1819,7 +1858,7 @@ public sealed partial class InboundAsignacionesContratoTecTests : BunitContext
         var dto = new AsignacionesContratoTecDto(ContratoId, CentroId, null, "Conservas Rías Altas S.A.", "Montajes Norte S.L.", "Activo",
             new DateOnly(2026, 12, 14), null,
             [new AsignacionContratoTecDto(AsignacionPendienteId, AnaId, "Ana", "Ruiz Sanz", null, "****772D", EsNie: true, Confirmada: false)],
-            [new TrabajadorAsignableTecDto(MarcosId, "Marcos", "Vidal Roca", "Electricista", YaAsignado: false)], PuedeAsignar: puedeAsignar);
+            [new TrabajadorAsignableTecDto(MarcosId, "Marcos", "Vidal Roca", "Electricista", YaAsignado: false, "****678Z")], PuedeAsignar: puedeAsignar);
         var mediador = new MediadorFijo(detalle: dto);
 
         var detalle = await Adaptador(mediador).ObtenerAsync(ContratoId);
@@ -1836,7 +1875,7 @@ public sealed partial class InboundAsignacionesContratoTecTests : BunitContext
         detalle.Asignaciones.Should().ContainSingle().Which.Should().Be(
             new AsignacionTec(AsignacionPendienteId, "Ana Ruiz Sanz", null, "****772D", true, false));
         detalle.Trabajadores.Should().ContainSingle().Which.Should().Be(
-            new TrabajadorAsignableTec(MarcosId, "Marcos Vidal Roca", "Electricista", false));
+            new TrabajadorAsignableTec(MarcosId, "Marcos Vidal Roca", "Electricista", false, "****678Z"));
         detalle.PuedeAsignar.Should().Be(puedeAsignar, "la autoridad de asignar viaja tal cual desde la Query");
     }
 

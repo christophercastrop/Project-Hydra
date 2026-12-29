@@ -37,12 +37,12 @@ public class ProveedorFalsoDocumentAI : IDocumentAIProvider
     public bool EstaDisponible => true;
 
     public Task<Result<TextoExtraccionDto>> ExtraerTextoAsync(
-        byte[] contenidoArchivo, string nombreArchivo, CancellationToken cancellationToken = default) =>
+        byte[] contenidoArchivo, string nombreArchivo, CancellationToken cancellationToken = default, Action<decimal>? alCobrarSinResultado = null) =>
         Task.FromResult(Result.Exito(new TextoExtraccionDto(
             "Texto determinista de prueba generado por ProveedorFalsoDocumentAI (E2E).", CosteEstimado: 0m)));
 
     public Task<Result<ExtraccionEstructuradaDto>> ExtraerEstructuradoAsync(
-        string texto, string tipoEsperado, CancellationToken cancellationToken = default) =>
+        string texto, string tipoEsperado, CancellationToken cancellationToken = default, Action<decimal>? alCobrarSinResultado = null) =>
         Task.FromResult(Result.Exito(new ExtraccionEstructuradaDto(
             TipoDetectado: tipoEsperado,
             Campos: new Dictionary<string, string?>(),

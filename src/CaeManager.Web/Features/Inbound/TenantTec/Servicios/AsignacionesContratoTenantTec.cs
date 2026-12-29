@@ -28,8 +28,9 @@ public sealed record AsignacionTec(
     DateOnly? RechazadaEl = null,
     string? FechaAsignacion = null);
 
-/// <summary>Un Trabajador de la Empresa contratista en el drawer «Asignar Trabajadores».</summary>
-public sealed record TrabajadorAsignableTec(Guid TrabajadorId, string Trabajador, string? Puesto, bool YaAsignado);
+/// <summary>Un Trabajador de la Empresa contratista en el drawer «Asignar Trabajadores»; <paramref name="Documento"/> llega enmascarado.</summary>
+public sealed record TrabajadorAsignableTec(
+    Guid TrabajadorId, string Trabajador, string? Puesto, bool YaAsignado, string Documento = "");
 
 /// <summary>
 /// El contrato de acceso visto desde la Empresa contratista, con sus asignaciones (tablero 2.1). <paramref name="PuedeAsignar"/>
@@ -178,7 +179,7 @@ public sealed class AsignacionesContratoTenantTecConBackend(IMediator mediator, 
                     .Select(a => new AsignacionTec(a.AsignacionId, $"{a.Nombre} {a.Apellidos}".Trim(), a.Puesto, a.Documento, a.EsNie, a.Confirmada))
                     .ToList(),
                 dto.Trabajadores
-                    .Select(t => new TrabajadorAsignableTec(t.TrabajadorId, $"{t.Nombre} {t.Apellidos}".Trim(), t.Puesto, t.YaAsignado))
+                    .Select(t => new TrabajadorAsignableTec(t.TrabajadorId, $"{t.Nombre} {t.Apellidos}".Trim(), t.Puesto, t.YaAsignado, t.Documento))
                     .ToList(),
                 dto.PuedeAsignar,
                 dto.PuedeAsignar && mostrarDetalle

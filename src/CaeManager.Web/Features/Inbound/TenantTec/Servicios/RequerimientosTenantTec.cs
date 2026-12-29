@@ -125,7 +125,14 @@ public sealed record RequerimientoTec(
     ProblemaTipoPropioTec? ProblemaTipo = null,
     ImpedimentoSubidaTec? Impedimento = null,
     DateOnly? InicioContrato = null,
-    bool SeResuelveEnQuienLee = false);
+    bool SeResuelveEnQuienLee = false)
+{
+    /// <summary>El documento de identidad del Trabajador, ya enmascarado (cuatro últimos caracteres); vacío en la Empresa.</summary>
+    public string DocumentoEntidad { get; init; } = string.Empty;
+
+    /// <summary>De quién es, con lo que distingue a dos Trabajadores del mismo nombre.</summary>
+    public string EntidadIdentificada => PresentacionTenantTec.ConDocumento(ReferenciaEntidad, DocumentoEntidad);
+}
 
 /// <summary>Por qué un requerimiento no admite subir desde la pantalla, aunque haya un tipo de documento utilizable.</summary>
 public enum ImpedimentoSubidaTec
@@ -217,8 +224,7 @@ public sealed record RespuestaSubidaTec(
 /// filtro de datos de salud e historial.
 /// </summary>
 /// <remarks>
-/// En ejecución lo implementa <see cref="SubidaDocumentoTenantTecConBackend"/> (demo Inbound, P2). Las comprobaciones C0/C1,
-/// el filtro de contenido de datos de salud y el historial siguen pendientes de B-20.
+/// En ejecución lo implementa <see cref="SubidaDocumentoTenantTecConBackend"/> (demo Inbound, P2). El resto es de B-20.
 /// </remarks>
 public interface ISubidaDocumentoTenantTec
 {

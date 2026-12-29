@@ -12,6 +12,10 @@ public interface ITipoDocumentoRepository
     /// </summary>
     Task<TipoDocumento?> ObtenerPorIdActualizadoAsync(Guid id, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Si el catálogo ya tiene ese nombre, también archivado (<see cref="TipoDocumento.EsMismoNombre"/>). El índice único de la base
+    /// solo impide el nombre idéntico.
+    /// </summary>
     Task<bool> ExisteConNombreAsync(string nombre, Guid? excluirId = null, CancellationToken cancellationToken = default);
 
     void Agregar(TipoDocumento tipoDocumento);

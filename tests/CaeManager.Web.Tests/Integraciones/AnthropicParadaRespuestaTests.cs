@@ -83,6 +83,41 @@ public sealed class AnthropicParadaRespuestaTests
         resultado.Error.Codigo.Should().Be("DocumentAIProvider.RespuestaIncompleta");
     }
 
+    /// <summary>
+    /// Lo que se cobró se comunica aunque no haya resultado. Sin tokens declarados no se conoce el coste, y un cero diría que
+    /// la lectura salió gratis: no se comunica nada.
+    /// </summary>
+    [Theory]
+    [InlineData(false, "max_tokens", "a medias", true, 1)]
+    [InlineData(false, "end_turn", " ", true, 1)]
+    [InlineData(false, "end_turn", "Texto completo", false, 0)]
+    [InlineData(true, "max_tokens", "{", true, 1)]
+    [InlineData(true, "end_turn", " ", true, 1)]
+    [InlineData(true, "end_turn", "sin objeto", true, 1)]
+    [InlineData(true, "end_turn", """{"campos": 3}""", true, 1)]
+    [InlineData(true, "end_turn", """{"tipoDetectado":"Certificado","campos":{},"confianzaGeneral":99}""", false, 0)]
+    public async Task El_coste_de_una_respuesta_que_no_sirve_se_comunica_una_vez(
+        bool estructurada, string motivoParada, string texto, bool falla, int avisos)
+    {
+        async Task<(bool Fallido, List<decimal> Cobros)> Leer(string cuerpo)
+        {
+            var cobros = new List<decimal>();
+            var proveedor = new AnthropicDocumentAIProvider(new HttpClient(new ManejadorFijo(cuerpo)), Opciones, NullLogger<AnthropicDocumentAIProvider>.Instance);
+            var fallido = estructurada
+                ? (await proveedor.ExtraerEstructuradoAsync("Texto", "Certificado", default, cobros.Add)).EsFallido
+                : (await proveedor.ExtraerTextoAsync([1, 2, 3], "documento.pdf", default, cobros.Add)).EsFallido;
+            return (fallido, cobros);
+        }
+
+        var conUso = Respuesta(motivoParada, texto);
+        var (fallido, cobros) = await Leer(conUso);
+        fallido.Should().Be(falla);
+        cobros.Should().Equal(Enumerable.Repeat(Opciones.Value.CosteEstimado(10, 5), avisos));
+
+        var (_, sinUso) = await Leer(conUso.Replace("\"usage\"", "\"otro\""));
+        sinUso.Should().BeEmpty();
+    }
+
     [Fact]
     public async Task Ocr_terminado_devuelve_la_transcripcion()
     {

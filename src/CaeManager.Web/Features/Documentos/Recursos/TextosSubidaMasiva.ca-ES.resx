@@ -210,6 +210,12 @@
   <data name="Confianza" xml:space="preserve">
     <value>{0} % de confiança IA</value>
   </data>
+  <data name="LimiteLecturasDocumento" xml:space="preserve">
+    <value>La IA no ha llegit aquest fitxer: ja s'ha llegit el màxim de vegades en 24 hores. Indica les dades tu.</value>
+  </data>
+  <data name="LimiteLecturasTenant" xml:space="preserve">
+    <value>La IA no ha llegit aquest fitxer: s'ha arribat al màxim de lectures en 24 hores. Indica les dades tu.</value>
+  </data>
   <data name="PaginasSinLeer" xml:space="preserve">
     <value>Pàgines que la IA no ha llegit: {0}.</value>
   </data>

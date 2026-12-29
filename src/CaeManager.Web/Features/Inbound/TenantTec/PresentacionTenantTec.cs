@@ -194,6 +194,13 @@ public static class PresentacionTenantTec
         _ => TonoBadge.Neutro,
     };
 
+    /// <summary>
+    /// El nombre con el documento de identidad ya enmascarado, que distingue a dos Trabajadores del mismo nombre. Sin documento,
+    /// solo el nombre.
+    /// </summary>
+    public static string ConDocumento(string nombre, string? documento) =>
+        string.IsNullOrWhiteSpace(documento) ? nombre : $"{nombre} · {documento}";
+
     public static string Entidad(IStringLocalizer<TextosInboundTenantTec> textos, EntidadRequerimientoTec entidad) => entidad switch
     {
         EntidadRequerimientoTec.Trabajador => textos["EntidadTrabajador"],
@@ -217,6 +224,7 @@ public static class PresentacionTenantTec
         {
             ProblemaTipoPropioTec.Falta => "ReqTipoFalta",
             ProblemaTipoPropioTec.DeSalud => "ReqTipoDeSalud",
+            ProblemaTipoPropioTec.NombrePedidoNoValido => "ReqTipoNombrePedido",
             _ => "ReqTipoNoUtilizable",
         }, tipo];
 

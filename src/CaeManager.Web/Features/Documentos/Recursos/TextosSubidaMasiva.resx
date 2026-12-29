@@ -210,6 +210,12 @@
   <data name="Confianza" xml:space="preserve">
     <value>{0} % de confianza IA</value>
   </data>
+  <data name="LimiteLecturasDocumento" xml:space="preserve">
+    <value>La IA no ha leído este archivo: ya se ha leído el máximo de veces en 24 horas. Indica los datos tú.</value>
+  </data>
+  <data name="LimiteLecturasTenant" xml:space="preserve">
+    <value>La IA no ha leído este archivo: se ha alcanzado el máximo de lecturas en 24 horas. Indica los datos tú.</value>
+  </data>
   <data name="PaginasSinLeer" xml:space="preserve">
     <value>Páginas que la IA no ha leído: {0}.</value>
   </data>

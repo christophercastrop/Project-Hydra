@@ -37,9 +37,13 @@
             <label @key="t.TrabajadorId" class="atd-sel-fila @(t.YaAsignado ? "bloqueada" : marcado ? "marcada" : null)"
                    data-trabajador="@t.TrabajadorId">
                 <input type="checkbox" checked="@marcado" disabled="@(t.YaAsignado || (!marcado && TopeAlcanzado))"
-                       aria-label="@Textos["AcSeleccionar", t.Trabajador]" @onchange="() => Alternar(t)" />
+                       aria-label="@Textos["AcSeleccionar", PresentacionTenantTec.ConDocumento(t.Trabajador, t.Documento)]" @onchange="() => Alternar(t)" />
                 <span class="atd-sel-txt">
                     <strong>@t.Trabajador</strong>
+                    @if (!string.IsNullOrWhiteSpace(t.Documento))
+                    {
+                        <span class="atd-meta" data-documento>@t.Documento</span>
+                    }
                     @if (!string.IsNullOrWhiteSpace(t.Puesto))
                     {
                         <span class="atd-meta">@t.Puesto</span>
@@ -85,13 +89,16 @@
 
     private IReadOnlyList<TrabajadorAsignableTec> Libres => Detalle.Trabajadores.Where(t => !t.YaAsignado).ToList();
 
+    /// <summary>Por el nombre o por el documento tal como se ve, enmascarado. El término no sale del panel.</summary>
     private IReadOnlyList<TrabajadorAsignableTec> Visibles
     {
         get
         {
             var termino = _busqueda.Trim();
             return Detalle.Trabajadores
-                .Where(t => termino.Length == 0 || t.Trabajador.Contains(termino, StringComparison.CurrentCultureIgnoreCase))
+                .Where(t => termino.Length == 0
+                    || t.Trabajador.Contains(termino, StringComparison.CurrentCultureIgnoreCase)
+                    || t.Documento.Contains(termino, StringComparison.OrdinalIgnoreCase))
                 .ToList();
         }
     }

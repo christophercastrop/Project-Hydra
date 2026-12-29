@@ -12,6 +12,7 @@ using CaeManager.Web.Features.Clientes.Components;
 using FluentAssertions;
 using MediatR;
 using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace CaeManager.Web.Tests;
@@ -123,6 +124,16 @@ public partial class CajaPlataformaCaeClienteTests : BunitContext
 
     private static void Guardar(IRenderedComponent<CajaPlataformaCaeCliente> cut) =>
         cut.FindAll("button").Last(b => b.TextContent.Contains("Guardar", StringComparison.Ordinal)).Click();
+
+    /// <summary>
+    /// Tras un <c>WaitForAssertionAsync</c> el renderizador puede seguir ocupado: el <c>Click()</c> síncrono solo encola el evento y
+    /// buscar a continuación lo que abre falla. Aquí se espera a que el clic y su repintado terminen.
+    /// </summary>
+    private static Task PulsarAsync(IRenderedComponent<CajaPlataformaCaeCliente> cut, string selector) =>
+        cut.Find(selector).ClickAsync(new MouseEventArgs());
+
+    private static Task GuardarAsync(IRenderedComponent<CajaPlataformaCaeCliente> cut) =>
+        cut.FindAll("button").Last(b => b.TextContent.Contains("Guardar", StringComparison.Ordinal)).ClickAsync(new MouseEventArgs());
 
     [Fact]
     public async Task Mientras_la_pagina_no_habilita_la_carga_no_consulta_nada()
@@ -252,10 +263,10 @@ public partial class CajaPlataformaCaeClienteTests : BunitContext
         }, Plazo);
 
         mediador.ConflictoDeVersion = false;
-        cut.Find("[data-editar-plataforma]").Click();
+        await PulsarAsync(cut, "[data-editar-plataforma]");
         cut.Find("input").GetAttribute("value").Should().Be("Dokify");
-        cut.Find("input").Input("Mi edición sobre Dokify");
-        Guardar(cut);
+        await cut.Find("input").InputAsync("Mi edición sobre Dokify");
+        await GuardarAsync(cut);
         mediador.Enviadas.OfType<GuardarPlataformaCaeClienteCommand>().Last().Version.Should().Be(versionNueva);
     }
 
@@ -361,10 +372,10 @@ public partial class CajaPlataformaCaeClienteTests : BunitContext
         Guardar(cut);
         await cut.WaitForAssertionAsync(() => cut.Find($"[data-acceso-empresa='{EmpresaId}']").TextContent.Should().Contain("usuario-nuevo"), Plazo);
 
-        AbrirAcceso(cut);
-        cut.Find("input").Input("b12345678");
-        cut.Find("input").Blur();
-        Guardar(cut);
+        await PulsarAsync(cut, $"[data-acceso-empresa='{EmpresaId}'] [data-editar-acceso]");
+        await cut.Find("input").InputAsync("b12345678");
+        await cut.Find("input").BlurAsync();
+        await GuardarAsync(cut);
 
         await cut.WaitForAssertionAsync(() => mediador.Enviadas.OfType<GuardarAccesoPlataformaCaeCommand>().Should().HaveCount(2), Plazo);
         mediador.Enviadas.OfType<GuardarAccesoPlataformaCaeCommand>().Last().Usuario.Should().Be("b12345678",

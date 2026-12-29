@@ -194,16 +194,20 @@ public class MemoPorContextoLecturaEnVueloTests
     public async Task Una_tarea_hija_del_calculo_con_la_misma_clave_no_se_espera_a_su_llamante()
     {
         var memo = new MemoDePrueba();
-        async Task<string> Exterior(CancellationToken ct)
+
+        // Sin tope de tiempo: con la máquina o el ejecutor ocupados, vencía sin que nadie esperara a nadie. El cálculo de
+        // la hija ya está resuelto, así que su llamada vuelve terminada; sin terminar, es que se unió al de su llamante.
+        async Task<string> Hija(CancellationToken ct)
         {
-            var hijas = await Task.WhenAll(
-                Task.Run(() => memo.ObtenerOCalcularAsync(Clave, _ => Task.FromResult("hija"), ct), ct),
-                Task.Run(() => memo.ObtenerOCalcularAsync(Clave, _ => Task.FromResult("hija"), ct), ct));
-            return string.Join("+", hijas);
+            var pedida = memo.ObtenerOCalcularAsync(Clave, _ => Task.FromResult("hija"), ct);
+            pedida.IsCompleted.Should().BeTrue("unirse al cálculo de su llamante sería esperar para siempre");
+            return await pedida;
         }
 
-        (await memo.ObtenerOCalcularAsync(Clave, Exterior, CancellationToken.None).WaitAsync(Tope))
-            .Should().Be("hija+hija");
+        async Task<string> Exterior(CancellationToken ct) =>
+            string.Join("+", await Task.WhenAll(Task.Run(() => Hija(ct), ct), Task.Run(() => Hija(ct), ct)));
+
+        (await memo.ObtenerOCalcularAsync(Clave, Exterior, CancellationToken.None)).Should().Be("hija+hija");
     }
 
     private sealed class OtroMemoDePrueba() : MemoPorContexto<string>(new RelojManual());
@@ -230,31 +234,46 @@ public class MemoPorContextoLecturaEnVueloTests
         }
 
         // Las dos lecturas cruzadas solo terminan cuando ambas han empezado: con los dos cálculos exteriores aún en
-        // vuelo, unirse al del otro sería esperar para siempre.
+        // vuelo, unirse al del otro sería esperar para siempre. Se ve sin tope de tiempo: si la llamada vuelve sin haber
+        // empezado su propia lectura, se unió. Se avisa también al otro flujo, que si no se quedaría en la barrera.
         Func<CancellationToken, Task<string>> Cruzada(string valor) => async _ =>
         {
             await Barrera(ambosPidieron, () => Interlocked.Increment(ref pedidos));
             return valor;
         };
 
+        async Task<string> PedirAsync(MemoPorContexto<string> memo, string valor, CancellationToken ct)
+        {
+            var empezada = false;
+            var pedida = puerta.EjecutarAsync(() => memo.ObtenerOCalcularAsync(
+                Clave, c => { empezada = true; return Cruzada(valor)(c); }, ct), ct);
+            if (!empezada)
+            {
+                var error = new InvalidOperationException($"La petición de «{valor}» se unió al cálculo en vuelo del otro memo.");
+                ambosPidieron.TrySetException(error);
+                throw error;
+            }
+
+            return await pedida;
+        }
+
         async Task<string> CalcularA(CancellationToken ct)
         {
             await Barrera(ambosEnVuelo, () => Interlocked.Increment(ref empezados));
-            var b = await puerta.EjecutarAsync(() => memoB.ObtenerOCalcularAsync(Clave, Cruzada("B desde A"), ct), ct);
+            var b = await PedirAsync(memoB, "B desde A", ct);
             return $"A con {b}";
         }
 
         async Task<string> CalcularB(CancellationToken ct)
         {
             await Barrera(ambosEnVuelo, () => Interlocked.Increment(ref empezados));
-            var a = await puerta.EjecutarAsync(() => memoA.ObtenerOCalcularAsync(Clave, Cruzada("A desde B"), ct), ct);
+            var a = await PedirAsync(memoA, "A desde B", ct);
             return $"B con {a}";
         }
 
         var resultados = await puerta.EjecutarAsync(() => Task.WhenAll(
             puerta.EjecutarAsync(() => memoA.ObtenerOCalcularAsync(Clave, CalcularA, CancellationToken.None)),
-            puerta.EjecutarAsync(() => memoB.ObtenerOCalcularAsync(Clave, CalcularB, CancellationToken.None))))
-            .WaitAsync(Tope);
+            puerta.EjecutarAsync(() => memoB.ObtenerOCalcularAsync(Clave, CalcularB, CancellationToken.None))));
 
         resultados.Should().Equal("A con B desde A", "B con A desde B");
         (await memoA.ObtenerOCalcularAsync(Clave, CalcularA, CancellationToken.None)).Should().Be("A con B desde A");
