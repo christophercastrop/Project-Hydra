@@ -141,6 +141,63 @@ public class CarteraRevocadaBajoElCandadoTests
         unitOfWork.VecesGuardado.Should().Be(0);
     }
 
+    /// <summary>
+    /// La renovación se confirma, se pierde la respuesta y la cartera se revoca después: lo guardado no se vuelve a decidir
+    /// y se devuelve el Documento que quedó en uso.
+    /// </summary>
+    [Fact]
+    public async Task Renovar_un_documento_de_empresa_ya_confirmado_no_se_repite_si_se_pierde_la_respuesta()
+    {
+        var mundo = new MundoAcreditaciones();
+        var tipo = mundo.Tipo(RequisitoDocumental.No, AmbitoAplicacion.Empresa, "Certificado");
+        var documento = mundo.DocumentoDeEmpresa(tipo);
+        var documentos = new DocumentoRepositorioFalso();
+        documentos.Documentos.Add(documento);
+        var unitOfWork = new UnitOfWorkFalso();
+        var alcance = new AlcanceMemoizadoRevocableFalso(new AlcanceDatosServiceFalso());
+        var serializacion = new SerializacionAltasAcreditacionEmpresaFalsa { AntesDeReintentarTrasConfirmar = alcance.Revocar };
+        var handler = new RenovarDocumentoCommandHandler(
+            documentos, mundo.TiposDocumentoContexto, alcance,
+            new ProyectosQueryContextFalso(), new CaminosDeAltaAcreditacionesTests.ColaAnalisisSinUso(), new CurrentUserServiceFalso(),
+            mundo.Acreditaciones, mundo.Servicio(), serializacion, new PublisherFalso(), unitOfWork,
+            new VerificadorArchivoAlmacenadoPermisivo(), mundo.GestionAutomatica(), new ActorAuditoriaFijoFalso(), new RelevoDeteccionTrabajadoresFalso(), alcance);
+
+        var resultado = await handler.Handle(
+            new RenovarDocumentoCommand(documento.Id, Hoy, null, "tenant/renovado.pdf", null, NoCaduca: true), CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue();
+        resultado.Valor.Should().Be(documento.SustituidoPorDocumentoId!.Value);
+        documentos.Documentos.Should().HaveCount(2);
+        unitOfWork.VecesGuardado.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Crear_un_documento_de_empresa_ya_confirmado_no_se_repite_si_se_pierde_la_respuesta()
+    {
+        var mundo = new MundoAcreditaciones();
+        var tipo = mundo.Tipo(RequisitoDocumental.Si, AmbitoAplicacion.Empresa, "Seguro RC");
+        var empresa = new CaeManager.Domain.Empresas.Empresa("Contrata Norte S.L.", "B10380186");
+        var empresas = new EmpresasQueryContextFalso();
+        empresas.ListaEmpresas.Add(empresa);
+        var documentos = new DocumentoRepositorioFalso();
+        var unitOfWork = new UnitOfWorkFalso();
+        var alcance = new AlcanceMemoizadoRevocableFalso(new AlcanceDatosServiceFalso());
+        var serializacion = new SerializacionAltasAcreditacionEmpresaFalsa { AntesDeReintentarTrasConfirmar = alcance.Revocar };
+        var handler = new CrearDocumentoCommandHandler(
+            documentos, mundo.TiposDocumentoContexto, mundo.TrabajadoresContexto, new VehiculosVacios(),
+            new ProyectosQueryContextFalso(), empresas, unitOfWork,
+            new CaminosDeAltaAcreditacionesTests.ColaAnalisisSinUso(), new CurrentUserServiceFalso(), mundo.Servicio(), new PublisherFalso(),
+            alcance, new VerificadorArchivoAlmacenadoPermisivo(), serializacion, mundo.GestionAutomatica(), new ActorAuditoriaFijoFalso(), alcance);
+
+        var resultado = await handler.Handle(
+            new CrearDocumentoCommand(null, null, empresa.Id, null, null, tipo.Id, Hoy, null, null, null),
+            CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue();
+        documentos.Documentos.Should().ContainSingle().Which.Id.Should().Be(resultado.Valor);
+        unitOfWork.VecesGuardado.Should().Be(1);
+    }
+
     [Fact]
     public async Task Volver_a_gestion_cae_un_centro_cuya_cartera_se_revoca_mientras_espera_el_candado_no_lo_cambia()
     {

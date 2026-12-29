@@ -26,7 +26,8 @@ public sealed class LectorPdfEnProcesoAparte
 {
     private static readonly CodigosProcesoAparte SinRespuesta = new(ErroresLecturaPdf.LimiteSuperado, ErroresLecturaPdf.LimiteSuperado);
 
-    private static readonly CodigosProcesoAparte PlantillaNoValida = new(ErroresPlantillaPdf.ArchivoNoValido, ErroresPlantillaPdf.ArchivoNoValido);
+    private static readonly CodigosProcesoAparte PlantillaNoValida = new(
+        ErroresPlantillaPdf.ArchivoNoValido, ErroresPlantillaPdf.ArchivoNoValido, ErroresPlantillaPdf.TiempoAgotado);
 
     /// <summary>
     /// Códigos con los que acaba un proceso sin que lo decida el PDF: SIGKILL (137, el sistema sin memoria), SIGTERM (143), el

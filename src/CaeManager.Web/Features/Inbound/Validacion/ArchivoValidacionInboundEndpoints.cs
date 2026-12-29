@@ -42,7 +42,7 @@ public static class ArchivoValidacionInboundEndpoints
 {
     public const string Plantilla = "/inbound/validacion/contratos/{contratoAccesoId:guid}/documentos/{documentoId:guid}/archivo";
 
-    /// <summary>Los roles de la pantalla de validación (<c>ValidacionDocumento</c>); Application vuelve a decidir con el rol efectivo.</summary>
+    /// <summary>Los roles de la pantalla de validación (<c>PaginaValidacionDocumento</c>); Application vuelve a decidir con el rol efectivo.</summary>
     public const string RolesQueValidan = $"{Roles.Administrador},{Roles.DireccionCae},{Roles.CoordinadorCae},{Roles.GestorCae}";
 
     /// <summary>

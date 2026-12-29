@@ -1,3 +1,5 @@
+using CaeManager.Application.HerramientasPdf;
+
 namespace CaeManager.Application.Common.Archivos;
 
 /// <summary>
@@ -23,20 +25,20 @@ public sealed class LecturaAlmacenadaParaAnalisis : IDisposable
     /// </summary>
     public const int FactorMemoriaAnalisis = 4;
 
-
-    private readonly ReservaMemoriaDocumentos _reserva;
+    /// <summary>La detección puede transferir el saldo si el proceso sigue usando el PDF al cerrar el editor.</summary>
+    public ReservaMemoriaDocumentos Reserva { get; }
 
     private LecturaAlmacenadaParaAnalisis(byte[] contenido, ReservaMemoriaDocumentos reserva)
     {
         Contenido = contenido;
-        _reserva = reserva;
+        Reserva = reserva;
     }
 
     /// <summary>El archivo descifrado. Solo es válido, y solo está reservado, hasta que se desecha esta lectura.</summary>
     public byte[] Contenido { get; }
 
     /// <summary>Bytes que esta lectura descuenta ahora del presupuesto.</summary>
-    public long BytesReservados => _reserva.Bytes;
+    public long BytesReservados => Reserva.Bytes;
 
     /// <summary>
     /// Abre el archivo, reserva su análisis y lo copia. Cierra siempre el flujo, y si algo falla después de reservar
@@ -132,5 +134,29 @@ public sealed class LecturaAlmacenadaParaAnalisis : IDisposable
         }
     }
 
-    public void Dispose() => _reserva.Dispose();
+    /// <summary>
+    /// Analiza el archivo y desecha esta lectura al terminar, salvo que el proceso que recibió el PDF pueda seguir con él
+    /// (<see cref="EntradaPdfRetenidaException"/>, que se propaga): entonces la reserva espera a que conste terminado.
+    /// </summary>
+    public async Task<T> AnalizarAsync<T>(Func<byte[], Task<T>> analizar)
+    {
+        var retenida = false;
+        try
+        {
+            return await analizar(Contenido);
+        }
+        catch (EntradaPdfRetenidaException ex)
+        {
+            retenida = true;
+            ex.RetenerHastaQueTermine(this);
+            throw;
+        }
+        finally
+        {
+            if (!retenida)
+                Dispose();
+        }
+    }
+
+    public void Dispose() => Reserva.Dispose();
 }

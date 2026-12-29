@@ -741,6 +741,24 @@ public sealed class DividirPdfPantallaTests : BunitContext
         cut.WaitForAssertion(() => cut.FindAll(".ficha-tramo").Should().NotBeEmpty());
     }
 
+    /// <summary>Convertir ocupa el turno que comparten las lecturas de PDF: no se gasta en imágenes que no se van a enseñar.</summary>
+    [Fact]
+    public async Task Cuando_ya_no_cabe_ninguna_miniatura_no_se_convierten_las_demas()
+    {
+        var presupuesto = new PresupuestoMemoriaDocumentos(Options.Create(new OpcionesPresupuestoMemoriaDocumentos
+        {
+            MaximoBytes = ConVistas.Reserva(ConVistas.BytesMiniatura) + 10,
+        }), TimeProvider.System);
+        _mediador.Preparacion = Result.Exito(Preparacion with { NumeroPaginas = 60 });
+        var vistas = new ConVistas();
+
+        var cut = await ConVistasSubidoAsync(vistas, presupuesto);
+
+        cut.WaitForAssertion(() => cut.FindAll(".hoja-pdf img").Should().ContainSingle());
+        await EsperarReservaAsync(presupuesto, ConVistas.Reserva(ConVistas.BytesMiniatura), "acabó: el original ya no está reservado");
+        vistas.Pedidas.Should().HaveCount(24, "la primera vuelta de doce enseñó una y la segunda, ninguna");
+    }
+
     [Fact]
     public async Task Sin_hueco_en_el_presupuesto_las_paginas_quedan_en_blanco_y_se_puede_seguir()
     {

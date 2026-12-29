@@ -7,6 +7,8 @@
     - Cada pantalla enseña solo lo que maneja de verdad. Omitir quita entradas de CatalogoAtajos.Lista por su
       tecla, tal cual figura allí («x», «e», «f»); «Alt» y «?» van siempre. Una tecla que no esté en esa lista
       es un error de quien la escribe y se dice al pintar, no se ignora.
+    - A quien solo consulta no se le anuncian «e» (editar) ni «x» (marcar para una acción en lote): mismo
+      criterio que SoloConEscritura.
     - Los listados con PieListado la mantienen al terminar la carga, también con cero filas: las teclas
       de filtro y ayuda siguen siendo útiles. HayFilas permite ocultarla en otros consumidores que lo necesiten.
     - En pantallas táctiles o estrechas se oculta (CSS aislado): ahí no hay teclado que la use.
@@ -62,7 +64,18 @@
     /// <summary>Hay filas que recorrer. Con <c>false</c> la leyenda no se pinta.</summary>
     [Parameter] public bool HayFilas { get; set; } = true;
 
-    protected override void OnParametersSet()
+    [CascadingParameter] private Task<AuthenticationState>? EstadoDeAutenticacion { get; set; }
+
+    private static readonly string[] TeclasDeEscritura = ["x", "e"];
+
+    protected override async Task OnParametersSetAsync()
+    {
+        FijarEntradas();
+        if (EstadoDeAutenticacion is not null && !await SoloConEscritura.PuedeEscribirAsync(EstadoDeAutenticacion))
+            _entradas = _entradas.Where(a => !TeclasDeEscritura.Contains(a.Tecla)).ToList();
+    }
+
+    private void FijarEntradas()
     {
         if (Omitir is null || Omitir.Count == 0)
         {

@@ -1092,6 +1092,8 @@ public class Subcontrata360PaginaTests : BunitContext
         await cut.FindAll(".drawer-pie button").Single(b => b.TextContent.Trim() == "Guardar verificación").ClickAsync(new MouseEventArgs());
 
         cut.Find(".drawer-panel").TextContent.Should().Contain("Falta vincular la Subcontrata con el Cliente Empresa A");
+        var presupuesto = (PresupuestoMemoriaDocumentos)Services.GetRequiredService<IPresupuestoMemoriaDocumentos>();
+        presupuesto.Reservado.Should().Be(3, "la evidencia se conserva para el segundo envío");
         var centro = cut.FindComponents<CampoSelect>().Single(c => c.Instance.Etiqueta == "Centro");
         centro.Instance.Valor.Should().BeEmpty();
         centro.FindAll("option").Select(o => o.GetAttribute("value")).Should().Equal(string.Empty, disponible.ToString());
@@ -1099,6 +1101,7 @@ public class Subcontrata360PaginaTests : BunitContext
         await centro.Find("select").ChangeAsync(new ChangeEventArgs { Value = disponible.ToString() });
         await cut.FindAll(".drawer-pie button").Single(b => b.TextContent.Trim() == "Guardar verificación").ClickAsync(new MouseEventArgs());
 
+        presupuesto.Reservado.Should().Be(0, "la verificación ya está guardada");
         var envios = mediador.Enviadas.OfType<RegistrarVerificacionExternaSubcontrataCommand>().ToList();
         envios.Select(c => c.CentroId).Should().Equal(CentroId, disponible);
         envios[1].Should().BeEquivalentTo(envios[0] with { CentroId = disponible });
@@ -1745,5 +1748,26 @@ public class Subcontrata360PaginaTests : BunitContext
         enUrl.Should().Be("Vencido,Pendiente,EnTolerancia,PorVencer,SinConfirmar,Vigente");
         EstadoDocumentoFicha360.ClavesDesdeUrl(enUrl).Should().BeEquivalentTo(todas);
         EstadoDocumentoFicha360.ClavesEnUrl(new HashSet<string>()).Should().BeNull("sin contadores el parámetro desaparece de la URL");
+    }
+
+    [Fact]
+    public async Task La_evidencia_de_una_verificacion_no_pasa_a_la_que_se_abre_despues()
+    {
+        Montar();
+        var cut = Render<DrawerVerificacionExternaSubcontrata>(p => p
+            .Add(x => x.SubcontrataId, SubcontrataId)
+            .Add(x => x.CentrosSeleccionables, [new CentroSeleccionableDto(Guid.NewGuid(), "Nave Lugo", "Tyrell Iberia S.L.")]));
+        await cut.InvokeAsync(() => cut.Instance.AbrirAsync());
+        var retener = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var archivo = new ArchivoNavegadorFalso("primera.pdf", [1, 2, 3]) { Retener = retener };
+        var lectura = cut.InvokeAsync(() => (Task)typeof(DrawerVerificacionExternaSubcontrata).GetMethod("ManejarEvidenciaSeleccionadaAsync", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+            .Invoke(cut.Instance, [new Microsoft.AspNetCore.Components.Forms.InputFileChangeEventArgs([archivo])])!);
+
+        await cut.InvokeAsync(() => { cut.Instance.Descartar(); return cut.Instance.AbrirAsync(); });
+        retener.SetResult();
+        await lectura;
+        cut.Render();
+
+        cut.Markup.Should().NotContain("primera.pdf");
     }
 }

@@ -78,6 +78,8 @@
 @inject IStringLocalizer<TextosComunes> Comunes
 @inject ContextWorkspaceService WorkspaceService
 @inject ToastService ToastService
+@inject CaeManager.Application.Common.IPresupuestoMemoriaDocumentos PresupuestoMemoria
+@using CaeManager.Web.Documentos
 @inject NavigationManager NavigationManager
 
 @if (_cargando)
@@ -560,6 +562,7 @@ else
 
     <DrawerFormulario HayCambios="() => HayCambiosEnElDrawer" Visible="_drawerVerificacionVisible" VisibleChanged="CerrarDrawerVerificacion" Titulo="@Textos["TituloDrawerVerificacion"]"
             Guardando="_guardandoVerificacion" MensajeError="@_mensajeErrorVerificacion"
+            MotivoGuardarDeshabilitado="@(_lecturaEvidencia.EnCurso ? Comunes["ArchivoSubidoLeyendo"].Value : null)"
             TextoCancelar="@Textos["BotonCancelar"]" TextoGuardar="@Textos["BotonRegistrar"]" TextoGuardando="@Textos["BotonRegistrar"]" OnGuardar="GuardarVerificacionAsync">
         <ChildContent>
             <SelectorCentroVerificacion CentrosSeleccionables="@(_supervision?.CentrosSeleccionables ?? [])"
@@ -593,7 +596,7 @@ else
                     Multiple="false"
                     Accept=".pdf,application/pdf,.jpg,.jpeg,.png,image/jpeg,image/png"
                     FormatosTexto="PDF · JPG · PNG"
-                    Cargando="false" />
+                    Cargando="_guardandoVerificacion" />
                 @if (_evidenciaNombre is not null)
                 {
                     <p class="texto-secundario">@Textos["EvidenciaAdjunta", _evidenciaNombre]</p>
@@ -712,6 +715,10 @@ else
     private string _verificacionObservaciones = string.Empty;
     private byte[]? _evidenciaContenido;
     private string? _evidenciaNombre;
+    private readonly LecturaDeArchivoElegido _lecturaEvidencia = new();
+
+    // Una por formulario abierto: el registro que termina con otro delante no lo cierra ni escribe en él.
+    private int _aperturaVerificacion;
     private Guid _verificacionAEliminarId;
     private bool _confirmarEliminarVerificacionVisible;
     private bool _eliminandoVerificacion;
@@ -829,6 +836,7 @@ else
 
     private void DescartarCambios()
     {
+        TerminarAperturaVerificacion();
         _editandoInformacion = false;
         _drawerVerificacionVisible = false;
     }
@@ -1035,7 +1043,7 @@ else
         _guardandoCredenciales = false;
         _cambiandoNivel = false;
         _drawerVerificacionVisible = false;
-        _guardandoVerificacion = false;
+        TerminarAperturaVerificacion();
         _abriendoRegistroVerificacion = false;
         _confirmarEliminarVerificacionVisible = false;
         _eliminandoVerificacion = false;
@@ -1627,6 +1635,7 @@ else
 
             if (generacion != _generacion) return;
 
+            TerminarAperturaVerificacion();
             _verificacionCentroId = SelectorCentroVerificacion.CentroInicial(
                 _supervision?.CentrosSeleccionables ?? [], _supervision?.Centros ?? []);
             _verificacionTipoId = string.Empty;
@@ -1655,30 +1664,53 @@ else
 
     private Task CerrarDrawerVerificacion(bool visible)
     {
+        if (!visible) TerminarAperturaVerificacion();
         _drawerVerificacionVisible = visible;
         return Task.CompletedTask;
     }
 
+    private void TerminarAperturaVerificacion()
+    {
+        _aperturaVerificacion++;
+        _lecturaEvidencia.Olvidar();
+        _evidenciaContenido = null;
+        _evidenciaNombre = null;
+        _guardandoVerificacion = false;
+    }
+
     private async Task ManejarEvidenciaSeleccionadaAsync(InputFileChangeEventArgs args)
     {
+        // Lo que se guarda ya se envió: un archivo elegido ahora no entraría en ello.
+        if (_guardandoVerificacion) return;
+
         var archivo = args.File;
 
+        // La evidencia elegida antes no se guarda en lugar de esta si esta no se puede leer.
+        _evidenciaContenido = null;
+        _evidenciaNombre = null;
         if (archivo.Size > LimitesArchivoSubido.TamanoMaximoBytes)
         {
+            _lecturaEvidencia.Olvidar();
             _mensajeErrorVerificacion = Textos["ErrorEvidenciaDemasiadoGrande"];
             return;
         }
 
-        using var memoria = new MemoryStream();
-        await archivo.OpenReadStream(LimitesArchivoSubido.TamanoMaximoBytes).CopyToAsync(memoria);
-        _evidenciaContenido = memoria.ToArray();
+        var leido = await _lecturaEvidencia.LeerAsync(archivo, PresupuestoMemoria, Comunes);
+        if (!leido.Vigente) return;
+        if (leido.Error is not null)
+        {
+            _mensajeErrorVerificacion = leido.Error;
+            return;
+        }
+
+        _evidenciaContenido = leido.Contenido;
         _evidenciaNombre = archivo.Name;
         _mensajeErrorVerificacion = null;
     }
 
     private async Task GuardarVerificacionAsync()
     {
-        if (_detalle is null || _guardandoVerificacion) return;
+        if (_detalle is null || _guardandoVerificacion || _lecturaEvidencia.EnCurso) return;
 
         if (!Guid.TryParse(_verificacionCentroId, out var centroId))
         {
@@ -1710,6 +1742,8 @@ else
 
         var generacion = _generacion;
         var detalle = _detalle;
+        var apertura = _aperturaVerificacion;
+        _lecturaEvidencia.SoltarReserva();
         _guardandoVerificacion = true;
         _mensajeErrorVerificacion = null;
 
@@ -1722,11 +1756,12 @@ else
 
             if (resultado.EsFallido)
             {
-                if (generacion != _generacion) return;
-                _mensajeErrorVerificacion = resultado.Error.Mensaje;
-                if (resultado.Error.Codigo == "VerificacionExterna.CentroNoEncontrado")
+                var fuera = AvisarFuera(resultado.Error.Mensaje);
+                if (!fuera)
+                    _mensajeErrorVerificacion = resultado.Error.Mensaje;
+                if (generacion == _generacion && resultado.Error.Codigo == "VerificacionExterna.CentroNoEncontrado")
                 {
-                    if (_verificacionCentroId == centroId.ToString()) _verificacionCentroId = string.Empty;
+                    if (!fuera && _verificacionCentroId == centroId.ToString()) _verificacionCentroId = string.Empty;
                     await CargarSupervisionAsync();
                 }
                 return;
@@ -1734,23 +1769,41 @@ else
 
             ToastService.Mostrar(Textos["ToastVerificacionRegistrada"], TonoToast.Exito);
             if (generacion != _generacion) return;
-            _drawerVerificacionVisible = false;
+            if (apertura == _aperturaVerificacion)
+                await CerrarDrawerVerificacion(false);
             await CargarSupervisionAsync();
         }
         catch (ValidationException ex)
         {
-            if (generacion == _generacion)
-                _mensajeErrorVerificacion = ex.Errors.FirstOrDefault()?.ErrorMessage ?? Textos["ErrorRevisaFormulario"];
+            var mensaje = ex.Errors.FirstOrDefault()?.ErrorMessage ?? Textos["ErrorRevisaFormulario"];
+            if (!AvisarFuera(mensaje))
+                _mensajeErrorVerificacion = mensaje;
         }
         catch (Exception)
         {
-            if (generacion == _generacion)
+            if (!AvisarFuera(Textos["ErrorRegistrarVerificacion"]))
                 _mensajeErrorVerificacion = Textos["ErrorRegistrarVerificacion"];
         }
         finally
         {
-            if (generacion == _generacion)
+            if (apertura == _aperturaVerificacion)
+            {
+                if (!_lecturaEvidencia.Conservar(_evidenciaContenido, PresupuestoMemoria))
+                {
+                    _evidenciaContenido = null;
+                    _evidenciaNombre = null;
+                    _mensajeErrorVerificacion = CaeManager.Application.Common.PresupuestoMemoriaAgotadoException.MensajeUsuario;
+                }
                 _guardandoVerificacion = false;
+            }
+        }
+
+        // Con el formulario cerrado u otro delante, el fallo se dice en un aviso: dentro parecería el del que se está rellenando.
+        bool AvisarFuera(string mensaje)
+        {
+            if (apertura == _aperturaVerificacion) return false;
+            if (!_ciclo.IsCancellationRequested) ToastService.Mostrar(mensaje, TonoToast.Error);
+            return true;
         }
     }
 
@@ -1874,6 +1927,7 @@ else
     public void Dispose()
     {
         WorkspaceService.OnEdicionSolicitada -= AlSolicitarEdicion;
+        TerminarAperturaVerificacion();
         InvalidarCargas();
         _ciclo.Cancel();
         _ciclo.Dispose();

@@ -44,7 +44,7 @@ public class DetectarCamposPlantillaQueryHandler(
             FormatoOrigenPlantilla.PdfConCampos =>
                 await DetectarPorAcroFormAsync(request.Contenido, conocimiento, cancellationToken),
             FormatoOrigenPlantilla.PdfVisual =>
-                await DetectarPorTextoAsync(request.Contenido, conocimiento, cancellationToken),
+                await DetectarPorTextoAsync(request, conocimiento, cancellationToken),
             _ => Result.Fallo<IReadOnlyList<PlantillaElementoCandidatoDto>>(Error.Crear(
                 "Plantilla.FormatoNoSoportadoParaDeteccion",
                 $"La detección inicial no soporta el formato {request.Formato} (HtmlCss es exclusivo de plantillas TalvegPropio, sin detección — ADR-010 § 2.2).")),
@@ -95,7 +95,7 @@ public class DetectarCamposPlantillaQueryHandler(
     /// candidatos superpuestos en (0,0).
     /// </summary>
     private async Task<Result<IReadOnlyList<PlantillaElementoCandidatoDto>>> DetectarPorTextoAsync(
-        byte[] contenido, IReadOnlyDictionary<string, FuenteDatoPlantilla> conocimiento, CancellationToken cancellationToken)
+        DetectarCamposPlantillaQuery request, IReadOnlyDictionary<string, FuenteDatoPlantilla> conocimiento, CancellationToken cancellationToken)
     {
         // Nivel 0 (DEC-33, REC-035), por delante del kill-switch de abajo — mismo
         // orden que DetectarCamposDocumentoQuery. Solo esta rama lo necesita: la de
@@ -124,10 +124,13 @@ public class DetectarCamposPlantillaQueryHandler(
         Result<ExtraccionEstructuradaDto> resultado;
         try
         {
-            resultado = await router.ProcesarAsync(contenido, "plantilla.pdf", TipoEsperadoPlantilla, cancellationToken: cancellationToken);
+            resultado = await router.ProcesarAsync(request.Contenido, "plantilla.pdf", TipoEsperadoPlantilla, cancellationToken: cancellationToken);
         }
         catch (Exception ex) when (ex is PresupuestoMemoriaAgotadoException or EntradaPdfRetenidaException)
         {
+            if (ex is EntradaPdfRetenidaException retenida)
+                retenida.RetenerHastaQueTermine(request.ReservaEntrada?.Transferir());
+
             // La lectura de PDF está ocupada: el editor se abre igual, sin candidatos propuestos.
             return Result.Exito<IReadOnlyList<PlantillaElementoCandidatoDto>>([]);
         }

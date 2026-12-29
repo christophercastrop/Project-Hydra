@@ -201,7 +201,9 @@ public class FirmarDocumentoEnCampoCommandHandler(
             if (estampado.EsFallido)
                 return Result.Fallo(Error.Crear(
                     "Documento.FirmaEnCampoSinEstampar",
-                    "No hemos podido añadir la firma: el archivo o la imagen de la firma o del sello no se pueden abrir. Prueba con otros."));
+                    estampado.Error.Codigo == ErroresPlantillaPdf.TiempoAgotado
+                        ? "Añadir la firma ha tardado demasiado y no se ha firmado. Inténtalo de nuevo más tarde."
+                        : "No hemos podido añadir la firma: el archivo o la imagen de la firma o del sello no se pueden abrir o son demasiado complejos. Prueba con otros."));
             contenidoFirmado = estampado.Valor;
         }
         catch (EntradaPdfRetenidaException retenida)

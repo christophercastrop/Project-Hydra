@@ -343,6 +343,9 @@ public class ReglasDeNegocioSinCopiasTests
         // Gestión ya está sustituido para no darla por abierta (GestionAutomatica.ResolverEstado). No filtra Documentos ni
         // pregunta si están en uso: la Gestión se lista igual, y la mitad «no eliminado» no aplica a esta pregunta.
         ["src/CaeManager.Application/Gestiones/Queries/GestionesAutomaticas/GestionesAutomaticasQueries.cs"] = 1,
+        // app_inbound_tec_documentos_para_otro: SQL de una función SECURITY DEFINER, sin EF, con la misma regla
+        // (NOT "EstaEliminado" AND "SustituidoEnUtc" IS NULL). La prueba LecturaInboundBajoRuntimeTests contra una renovación.
+        ["src/CaeManager.Migrations.PostgreSQL/Migrations/GeneradosConDatosDeClienteInbound.cs"] = 1,
     };
 
     [Fact]

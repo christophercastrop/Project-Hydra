@@ -267,6 +267,61 @@ public class CrearRenovarDocumentoValidanArchivoAlmacenadoTests
         }
     }
 
+    private static readonly Error YaVencio = Error.Crear("Prueba.YaVencio", "El documento ya habría vencido.");
+
+    // El tipo de estas pruebas tiene un plazo de 12 meses: -13 lo pasa la emisión sola y -2 una fecha escrita de ayer.
+    [Theory]
+    [InlineData(-13, null, true, false)]
+    [InlineData(-2, -1, true, false)]
+    [InlineData(-2, 0, true, true)]
+    [InlineData(-12, null, true, true)]
+    [InlineData(-13, null, false, true)]
+    [InlineData(-2, -1, false, true)]
+    public async Task Crear_solo_rechaza_un_documento_ya_vencido_si_se_le_pide(
+        int mesesEmision, int? diasVencimiento, bool seLePide, bool nace)
+    {
+        var (handler, documentos, _, trabajador, tipo) = PrepararCrear();
+
+        var resultado = await handler.Handle(NuevoCrear(trabajador.Id, tipo.Id, null) with
+        {
+            FechaEmision = Hoy.AddMonths(mesesEmision),
+            FechaVencimientoManual = diasVencimiento is { } dias ? Hoy.AddDays(dias) : null,
+            ErrorSiYaVencio = seLePide ? YaVencio : null
+        }, default);
+
+        resultado.EsExitoso.Should().Be(nace);
+        documentos.Documentos.Should().HaveCount(nace ? 1 : 0);
+        if (!nace)
+            resultado.Error.Should().Be(YaVencio);
+    }
+
+    [Theory]
+    [InlineData(-13, null, true, false)]
+    [InlineData(-2, -1, true, false)]
+    [InlineData(-2, 0, true, true)]
+    [InlineData(-13, null, false, true)]
+    [InlineData(-2, -1, false, true)]
+    public async Task Renovar_solo_rechaza_un_documento_ya_vencido_si_se_le_pide_y_entonces_no_sustituye_al_vigente(
+        int mesesEmision, int? diasVencimiento, bool seLePide, bool sustituye)
+    {
+        var (handler, documentos, almacen, documento) = PrepararRenovar();
+        var clave = await almacen.GuardarAsync(new MemoryStream(PdfValido), "documento.pdf");
+
+        var resultado = await handler.Handle(NuevoRenovar(documento.Id, clave) with
+        {
+            FechaEmision = Hoy.AddMonths(mesesEmision),
+            FechaVencimientoManual = diasVencimiento is { } dias ? Hoy.AddDays(dias) : null,
+            NoCaduca = false,
+            ErrorSiYaVencio = seLePide ? YaVencio : null
+        }, default);
+
+        resultado.EsExitoso.Should().Be(sustituye);
+        documentos.Documentos.Should().HaveCount(sustituye ? 2 : 1);
+        documento.SustituidoEnUtc.HasValue.Should().Be(sustituye);
+        if (!sustituye)
+            resultado.Error.Should().Be(YaVencio);
+    }
+
     [Fact]
     public async Task Crear_con_vencimiento_el_mismo_dia_de_la_emision_se_acepta()
     {

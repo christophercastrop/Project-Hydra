@@ -198,6 +198,20 @@ public sealed class EntradaPdfRetenidaException : Exception
             _ = DevolverAlTerminarAsync(reserva, _terminacion);
     }
 
+    /// <summary>
+    /// Varias ejecuciones que recibieron el mismo PDF: lo reservado se devuelve cuando consta que terminaron todas. Si alguna
+    /// se dio por perdida, no se devuelve.
+    /// </summary>
+    public static EntradaPdfRetenidaException DeTodas(IReadOnlyCollection<EntradaPdfRetenidaException> retenidas)
+    {
+        ArgumentNullException.ThrowIfNull(retenidas);
+        var terminaciones = retenidas.Select(r => r._terminacion).OfType<Task<bool>>().ToArray();
+        return terminaciones.Length == retenidas.Count ? new(TodasAsync(terminaciones)) : new();
+
+        static async Task<bool> TodasAsync(Task<bool>[] terminaciones) =>
+            (await Task.WhenAll(terminaciones).ConfigureAwait(false)).All(termino => termino);
+    }
+
     private static async Task DevolverAlTerminarAsync(IDisposable reserva, Task<bool> terminacion)
     {
         if (await terminacion.ConfigureAwait(false) && Retenidas.TryRemove(reserva, out _))

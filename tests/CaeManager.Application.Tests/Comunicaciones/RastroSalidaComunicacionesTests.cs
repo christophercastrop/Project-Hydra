@@ -43,7 +43,7 @@ public class RastroSalidaComunicacionesTests
         var (conexiones, acceso) = Dependencias();
         return new EnviarMensajeNuevoCommandHandler(
             conexiones, _conversaciones, new ComunicacionesQueryContextFalso(), new AlcanceDatosServiceFalso(), new CaeManager.Application.Common.InvalidadorAlcanceInerte(), MemoriasDePrueba.Crear(), _graph, acceso,
-            new FileStorageServiceFalso(), new ResolucionParticipanteConversacionServiceFalso(), new UnitOfWorkFalso(), registro,
+            new FileStorageServiceFalso(), new FileStorageServiceFalso().ConApunte(), new ResolucionParticipanteConversacionServiceFalso(), new UnitOfWorkFalso(), registro,
             new ActorAuditoriaFijoFalso(), new TenantActualFijoFalso(), new DescarteCambiosPendientesFalso(_conversaciones), new TransaccionDeComandoFalsa());
     }
 
@@ -52,7 +52,7 @@ public class RastroSalidaComunicacionesTests
     {
         var (conexiones, acceso) = Dependencias();
         return new ResponderConversacionCommandHandler(
-            _conversaciones, new ComunicacionesQueryContextFalso(), conexiones, new AlcanceDatosServiceFalso(), _graph, acceso, new FileStorageServiceFalso(),
+            _conversaciones, new ComunicacionesQueryContextFalso(), conexiones, new AlcanceDatosServiceFalso(), _graph, acceso, new FileStorageServiceFalso(), new FileStorageServiceFalso().ConApunte(),
             Options.Create(new ComunicacionesRemitenteOptions { PermitirRemitenteSimulado = remitenteSimulado }),
             unitOfWork ?? new UnitOfWorkFalso(), NullLogger<ResponderConversacionCommandHandler>.Instance, registro, _descarte, MemoriasDePrueba.Crear(), new ActorAuditoriaFijoFalso(), new TenantActualFijoFalso(), new CaeManager.Application.Tests.Clientes.TransaccionDeComandoFalsa());
     }

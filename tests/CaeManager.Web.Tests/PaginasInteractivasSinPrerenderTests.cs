@@ -59,6 +59,9 @@ public class PaginasInteractivasSinPrerenderTests
         foreach (var pagina in PaginasInteractiveServer()
                      .Where(t => !ConPrerender.ContainsKey(t.FullName!)))
             datos.Add(pagina.FullName!);
+        // La pantalla que monta una página estática con clave fija: el título lo pone ella. Que se monte sin prerender lo exige
+        // PaginasInteractivasConLimiteDeErroresTests.
+        datos.Add(typeof(CaeManager.Web.Features.Inbound.Validacion.Pages.ValidacionDocumento).FullName!);
         return datos;
     }
 

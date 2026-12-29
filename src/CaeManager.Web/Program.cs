@@ -296,6 +296,7 @@ builder.Services.AddOptions<CaeManager.Web.Documentos.OpcionesSubidaMasiva>()
     .Validate(o => o.SonValidas())
     .ValidateOnStart();
 builder.Services.AddSingleton<CaeManager.Web.Documentos.CuotaSubidaMasiva>();
+builder.Services.AddSingleton<CaeManager.Web.Documentos.VistasPreviasSubidaMasiva>();
 
 // Textos de interfaz en recursos .resx (IStringLocalizer<T>): sin esto no hay
 // IStringLocalizerFactory que resolver, aunque las culturas estén configuradas.
@@ -1724,6 +1725,7 @@ nucleoYFacturacion.MapCentrosEndpoints();
 app.MapIncidenciasEndpoints();
 nucleoYFacturacion.MapFacturacionEndpoints();
 nucleoYFacturacion.MapDocumentosEndpoints();
+nucleoYFacturacion.MapVistaPreviaSubidaMasivaEndpoints();
 app.MapImportacionEndpoints();
 nucleoYFacturacion.MapTrabajadoresEndpoints();
 nucleoYFacturacion.MapFirmasGuardadasEndpoints();

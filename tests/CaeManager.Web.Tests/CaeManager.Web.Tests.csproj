@@ -70,6 +70,8 @@
     <Compile Include="..\CaeManager.Application.Tests\Integraciones\ProveedorPlataformaCaeRepositorioFalso.cs" Link="PuertaConector\ProveedorPlataformaCaeRepositorioFalso.cs" />
     <Compile Include="..\CaeManager.Application.Tests\Clientes\UnitOfWorkFalso.cs" Link="PuertaConector\UnitOfWorkFalso.cs" />
     <Compile Include="..\CaeManager.Application.Tests\Common\FileStorageServiceFalso.cs" Link="PuertaConector\FileStorageServiceFalso.cs" />
+    <Compile Include="..\CaeManager.Application.Tests\TenantActualFijoFalso.cs" Link="Plantillas\TenantActualFijoFalso.cs" />
+    <Compile Include="..\CaeManager.Application.Tests\Common\ApunteDePrueba.cs" Link="Plantillas\ApunteDePrueba.cs" />
     <Compile Include="..\CaeManager.Application.Tests\CurrentUserServiceFalso.cs" Link="PuertaConector\CurrentUserServiceFalso.cs" />
     <Compile Include="..\CaeManager.Application.Tests\Comercial\TenantsQueryContextFalso.cs" Link="Integraciones\TenantsQueryContextFalso.cs" />
     <Compile Include="..\CaeManager.Application.Tests\Integraciones\IntegracionesQueryContextFalso.cs" Link="Integraciones\IntegracionesQueryContextFalso.cs" />
@@ -77,6 +79,8 @@
     <Compile Include="..\CaeManager.Application.Tests\Plantillas\TrabajadoresQueryContextFalso.cs" Link="Integraciones\TrabajadoresQueryContextFalso.cs" />
     <Compile Include="..\CaeManager.Application.Tests\Documentos\EmpresasQueryContextFalso.cs" Link="Integraciones\EmpresasQueryContextFalso.cs" />
     <Compile Include="..\CaeManager.Application.Tests\Plantillas\CentrosQueryContextFalso.cs" Link="Integraciones\CentrosQueryContextFalso.cs" />
+    <Compile Include="..\CaeManager.Application.Tests\Plantillas\PlantillasQueryContextFalso.cs" Link="Plantillas\PlantillasQueryContextFalso.cs" />
+    <Compile Include="..\CaeManager.Application.Tests\Plantillas\PlantillaDocumentoRepositorioFalso.cs" Link="Plantillas\PlantillaDocumentoRepositorioFalso.cs" />
     <Compile Include="..\CaeManager.Application.Tests\TiposDocumento\TiposDocumentoQueryContextFalso.cs" Link="Integraciones\TiposDocumentoQueryContextFalso.cs" />
     <Compile Include="..\CaeManager.Application.Tests\Clientes\AlcanceDatosServiceFalso.cs" Link="Inbound\AlcanceDatosServiceFalso.cs" />
     <Compile Include="..\CaeManager.Application.Tests\Inbound\ReglasAviso\DatosReglasAviso.cs" Link="Inbound\DatosReglasAviso.cs" />

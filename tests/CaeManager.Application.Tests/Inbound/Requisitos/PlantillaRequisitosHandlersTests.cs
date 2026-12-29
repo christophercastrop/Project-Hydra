@@ -416,6 +416,68 @@ public class PlantillaRequisitosHandlersTests
         _unitOfWork.VecesGuardado.Should().Be(0);
     }
 
+    /// <summary>Un tipo del catálogo se pide general, también si el requisito se retiró y se vuelve a añadir.</summary>
+    [Theory]
+    [InlineData(AmbitoDocumentoRequisito.EspecificoTce, false)]
+    [InlineData(AmbitoDocumentoRequisito.EspecificoCentro, false)]
+    [InlineData(AmbitoDocumentoRequisito.EspecificoCentro, true)]
+    public async Task Un_tipo_del_catalogo_solo_se_anade_general(AmbitoDocumentoRequisito ambito, bool retiradoAntes)
+    {
+        var plantilla = PlantillaDe(PlantillaRequisitos.ParaCentro(_centro.Id));
+        var tipo = TipoGuardado();
+        if (retiradoAntes)
+            plantilla.RetirarRequisito(plantilla.AnadirRequisito(tipo, null, Basicos).Id);
+        var antes = plantilla.Requisitos.Count;
+
+        var especifico = await Anadir(Acotado()).Handle(
+            new AnadirRequisitoAPlantillaCommand(plantilla.Id, tipo.Id, null, Basicos with { AmbitoDocumento = ambito }, plantilla.Version), CancellationToken.None);
+
+        especifico.Error.Codigo.Should().Be("PlantillaRequisitos.SoloDocumentoGeneral");
+        plantilla.Requisitos.Should().HaveCount(antes);
+        _unitOfWork.VecesGuardado.Should().Be(0);
+
+        (await Anadir(Acotado()).Handle(
+            new AnadirRequisitoAPlantillaCommand(plantilla.Id, tipo.Id, null, Basicos, plantilla.Version), CancellationToken.None)).EsExitoso.Should().BeTrue();
+    }
+
+    /// <summary>Lo guardado se conserva o pasa a general; nunca al revés ni de una forma específica a otra.</summary>
+    [Theory]
+    [InlineData(AmbitoDocumentoRequisito.GeneralTec, AmbitoDocumentoRequisito.GeneralTec, true)]
+    [InlineData(AmbitoDocumentoRequisito.GeneralTec, AmbitoDocumentoRequisito.EspecificoTce, false)]
+    [InlineData(AmbitoDocumentoRequisito.GeneralTec, AmbitoDocumentoRequisito.EspecificoCentro, false)]
+    [InlineData(AmbitoDocumentoRequisito.EspecificoTce, AmbitoDocumentoRequisito.EspecificoTce, true)]
+    [InlineData(AmbitoDocumentoRequisito.EspecificoTce, AmbitoDocumentoRequisito.GeneralTec, true)]
+    [InlineData(AmbitoDocumentoRequisito.EspecificoTce, AmbitoDocumentoRequisito.EspecificoCentro, false)]
+    public async Task Al_editar_el_documento_se_conserva_o_pasa_a_general(AmbitoDocumentoRequisito guardado, AmbitoDocumentoRequisito pedido, bool admite)
+    {
+        var plantilla = PlantillaDe(PlantillaRequisitos.ParaCentro(_centro.Id));
+        var requisito = plantilla.AnadirRequisito(TipoGuardado(), null, Basicos with { AmbitoDocumento = guardado });
+
+        var resultado = await new EditarRequisitoPlantillaCommandHandler(_plantillas, _tipos, _catalogo, Acotado(), _unitOfWork, new AutorizacionInboundQuePermite(), new(true)).Handle(
+            new EditarRequisitoPlantillaCommand(plantilla.Id, requisito.Id, Basicos with { AmbitoDocumento = pedido, Criterio = "Criterio nuevo" }, plantilla.Version),
+            CancellationToken.None);
+
+        resultado.EsExitoso.Should().Be(admite);
+        if (!admite)
+            resultado.Error.Codigo.Should().Be("PlantillaRequisitos.SoloDocumentoGeneral");
+        requisito.AmbitoDocumento.Should().Be(admite ? pedido : guardado);
+        requisito.Criterio.Should().Be(admite ? "Criterio nuevo" : null);
+        _unitOfWork.VecesGuardado.Should().Be(admite ? 1 : 0);
+    }
+
+    [Fact]
+    public async Task Crear_uno_escrito_a_mano_admite_el_documento_especifico()
+    {
+        var plantilla = PlantillaDe(PlantillaRequisitos.ParaCentro(_centro.Id));
+
+        var resultado = await new CrearRequisitoPropioCommandHandler(_plantillas, _tipos, Acotado(), _unitOfWork, new AutorizacionInboundQuePermite()).Handle(
+            new CrearRequisitoPropioCommand(plantilla.Id, "Permiso de trabajo propio", AmbitoAplicacion.Trabajador, null, null,
+                Basicos with { AmbitoDocumento = AmbitoDocumentoRequisito.EspecificoCentro }, plantilla.Version), CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue();
+        plantilla.Requisitos.Should().ContainSingle().Which.AmbitoDocumento.Should().Be(AmbitoDocumentoRequisito.EspecificoCentro);
+    }
+
     [Fact]
     public async Task Editar_un_requisito_que_adopto_una_base_retirada_despues_conserva_la_base_y_guarda()
     {

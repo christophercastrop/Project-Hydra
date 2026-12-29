@@ -43,6 +43,20 @@
     justify-content: center;
 }
 
+/* En la validación de un documento comparte esquina con los botones de la decisión, que van fijos abajo
+   (ValidacionDocumento.razor.css les deja este hueco): solo el círculo. El nombre sigue en aria-label. */
+html:has(.vd-botones) .boton-asistente-ia {
+    right: var(--space-4);
+    bottom: var(--space-2);
+    height: 40px;
+    padding: 1px;
+}
+
+html:has(.vd-botones) .boton-asistente-ia-nombre,
+html:has(.vd-botones) .boton-asistente-ia kbd {
+    display: none;
+}
+
 /* Pista de primera vez, encima del botón (.vg-pista). */
 .vega-pista {
     position: fixed;

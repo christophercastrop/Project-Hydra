@@ -7,18 +7,30 @@
    contratista es de B-31: hasta entonces la validación de un documento no lo menciona en el detalle. *@
 <div class="avd" role="status" aria-live="polite">
     <div class="avd-textos">
+        @if (!string.IsNullOrEmpty(Titulo))
+        {
+            <span class="avd-titulo" id="@_idTitulo">@Titulo</span>
+        }
         <strong class="avd-mensaje">@Mensaje</strong>
         @if (!string.IsNullOrEmpty(Detalle))
         {
             <span class="avd-detalle">@Detalle</span>
         }
     </div>
-    <Boton Variante="VarianteBoton.Fantasma" Deshabilitado="@(Vencido || _hecho)" OnClick="DeshacerAsync">@TextosValidacion["DeshacerSegundos", _restan]</Boton>
+    <Boton Variante="VarianteBoton.Fantasma" Deshabilitado="@(Vencido || _hecho)" OnClick="DeshacerAsync"
+           aria-describedby="@(string.IsNullOrEmpty(Titulo) ? null : _idTitulo)">@TextosValidacion["DeshacerSegundos", _restan]</Boton>
 </div>
 
 @code {
     [Parameter, EditorRequired] public string Mensaje { get; set; } = string.Empty;
     [Parameter] public string? Detalle { get; set; }
+
+    /// <summary>De qué es la decisión. Hace falta cuando puede haber varios avisos a la vez; describe también su botón.</summary>
+    [Parameter] public string? Titulo { get; set; }
+
+    /// <summary>Con varios avisos apilados, false mientras uno acaba de moverse: ese clic no se atiende y el botón sigue disponible.</summary>
+    [Parameter] public Func<bool>? AdmiteClic { get; set; }
+
     [Parameter] public int Segundos { get; set; } = 10;
 
     /// <summary>Intervalo entre segundos; solo cambia en los tests.</summary>
@@ -28,6 +40,7 @@
     [Parameter] public EventCallback OnVencido { get; set; }
 
     private readonly CancellationTokenSource _cancelacion = new();
+    private readonly string _idTitulo = $"avd-{Guid.NewGuid():N}";
     private int _restan;
     private bool _hecho;
 
@@ -65,7 +78,7 @@
 
     private async Task DeshacerAsync()
     {
-        if (_hecho || Vencido) return;
+        if (_hecho || Vencido || AdmiteClic?.Invoke() == false) return;
         _hecho = true;
         await OnDeshacer.InvokeAsync();
     }

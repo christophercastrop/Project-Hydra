@@ -207,8 +207,9 @@
     }
 </div>
 
-<DrawerFormulario Visible="_redactarVisible" VisibleChanged="v => _redactarVisible = v" Titulo="Redactar mensaje"
+<DrawerFormulario @key="_redactarMontaje" Visible="_redactarVisible" VisibleChanged="CambiarVisibilidadRedactar" Titulo="Redactar mensaje"
                  HayCambios="() => HayCambiosSinGuardar" Guardando="_enviandoRedaccion" MensajeError="@_redactarError"
+                 MotivoGuardarDeshabilitado="@MotivoNoEnviar"
                  OnGuardar="EnviarMensajeNuevoAsync" TextoGuardar="Enviar" TextoCancelar="Cancelar">
     <CampoTexto Etiqueta="Para (separados por coma)" Valor="@_redactarDestinatarios" ValorChanged="v => _redactarDestinatarios = v" Placeholder="contacto@empresa.example" />
     <CampoTexto Etiqueta="Asunto" Valor="@_redactarAsunto" ValorChanged="v => _redactarAsunto = v" />
@@ -230,7 +231,7 @@
 
     <label class="bandeja-boton-adjuntar">
         <Icono Nombre="adjunto" Tamano="TamanoIcono.Pequeno" /> Adjuntar
-        <InputFile OnChange="ManejarArchivosRedactarAsync" multiple />
+        <InputFile OnChange="ManejarArchivosRedactarAsync" multiple disabled="@_enviandoRedaccion" />
     </label>
 </DrawerFormulario>
 

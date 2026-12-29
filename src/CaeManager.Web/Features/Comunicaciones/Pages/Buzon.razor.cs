@@ -76,10 +76,25 @@ public partial class Buzon : CaeManager.Web.Components.PaginaInteractiva, IDispo
     private string _redactarDestinatarios = string.Empty;
     private string _redactarAsunto = string.Empty;
     private string _redactarCuerpo = string.Empty;
-    private readonly List<AdjuntoParaEnviarDto> _redactarAdjuntos = [];
-    private readonly AdjuntosCorreo _cargaAdjuntos = new();
+
+    // Los dos son de un solo mensaje: al abrir otro se sustituyen, y un archivo que termina de leerse tarde se queda en la
+    // lista del mensaje en el que se eligió. La apertura distingue además el envío que termina con otro mensaje delante.
+    private List<AdjuntoParaEnviarDto> _redactarAdjuntos = [];
+    private AdjuntosCorreo _cargaAdjuntos = new();
+    private int _redactarApertura;
+
+    // Cambia solo al abrir: el formulario empieza de cero y no hereda la espera ni el «Hecho» de un envío anterior.
+    private int _redactarMontaje;
     private string? _redactarError;
     private bool _enviandoRedaccion;
+
+    // Sigue en true con el mensaje cerrado y otro abierto: los dos envíos no pueden ir a la vez, y el botón tiene que decirlo.
+    private bool _envioSinTerminar;
+
+    private string? MotivoNoEnviar =>
+        _cargaAdjuntos.EnCurso ? ErroresTextos["ErrorAdjuntosCargaEnCurso"].Value
+        : _envioSinTerminar && !_enviandoRedaccion ? ErroresTextos["ErrorEnvioAnteriorEnCurso"].Value
+        : null;
 
     private bool? _puedeConfirmarAviso;
     private ConexionIntegracionListaDto? _avisoHuecoAConfirmar;
@@ -368,15 +383,36 @@ public partial class Buzon : CaeManager.Web.Components.PaginaInteractiva, IDispo
         _redactarDestinatarios = string.Empty;
         _redactarAsunto = string.Empty;
         _redactarCuerpo = string.Empty;
-        _redactarAdjuntos.Clear();
+        TerminarRedaccion();
+        _redactarMontaje++;
         _redactarError = null;
         _instantanea.Fijar(ValoresFormulario());
         _redactarVisible = true;
     }
 
+    private void CambiarVisibilidadRedactar(bool visible)
+    {
+        if (!visible) TerminarRedaccion();
+        _redactarVisible = visible;
+    }
+
+    private void TerminarRedaccion()
+    {
+        _redactarApertura++;
+        _redactarAdjuntos = [];
+        _cargaAdjuntos = new AdjuntosCorreo();
+        _enviandoRedaccion = false;
+    }
+
     private async Task ManejarArchivosRedactarAsync(InputFileChangeEventArgs e)
     {
-        _redactarError = AdjuntosCorreo.Mensaje(await _cargaAdjuntos.AgregarAsync(e, _redactarAdjuntos), ErroresTextos);
+        // Lo que se envía ya salió de aquí: un archivo elegido ahora no iría en ello.
+        if (_enviandoRedaccion) return;
+
+        var apertura = _redactarApertura;
+        var rechazo = await _cargaAdjuntos.AgregarAsync(e, _redactarAdjuntos);
+        if (apertura == _redactarApertura)
+            _redactarError = AdjuntosCorreo.Mensaje(rechazo, ErroresTextos);
     }
 
     private void QuitarAdjuntoRedactar(AdjuntoParaEnviarDto adjunto)
@@ -387,7 +423,7 @@ public partial class Buzon : CaeManager.Web.Components.PaginaInteractiva, IDispo
 
     private async Task EnviarMensajeNuevoAsync()
     {
-        if (_conexionSeleccionadaId is null || _enviandoRedaccion) return;
+        if (_conexionSeleccionadaId is null || _envioSinTerminar || _cargaAdjuntos.EnCurso) return;
 
         var destinatarios = _redactarDestinatarios
             .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
@@ -399,7 +435,8 @@ public partial class Buzon : CaeManager.Web.Components.PaginaInteractiva, IDispo
             return;
         }
 
-        _enviandoRedaccion = true;
+        var apertura = _redactarApertura;
+        _enviandoRedaccion = _envioSinTerminar = true;
         _redactarError = null;
         try
         {
@@ -409,12 +446,13 @@ public partial class Buzon : CaeManager.Web.Components.PaginaInteractiva, IDispo
 
             if (resultado.EsFallido)
             {
-                _redactarError = resultado.Error.Mensaje;
+                AvisarDelFallo(resultado.Error.Mensaje);
                 return;
             }
 
             ToastService.Mostrar("Mensaje enviado.", TonoToast.Exito);
-            _redactarVisible = false;
+            if (apertura == _redactarApertura)
+                CambiarVisibilidadRedactar(false);
         }
         catch (ValidationException ex) when (ex.Errors.Any())
         {
@@ -426,11 +464,20 @@ public partial class Buzon : CaeManager.Web.Components.PaginaInteractiva, IDispo
             Logger.LogError(
                 "Error al enviar un mensaje nuevo desde la conexión {ConexionId}. {Diagnostico}",
                 _conexionSeleccionadaId, DiagnosticoExcepcion.Describir(ex));
-            _redactarError = "No pudimos enviar el mensaje. Intenta nuevamente.";
+            AvisarDelFallo("No pudimos enviar el mensaje. Intenta nuevamente.");
         }
         finally
         {
-            _enviandoRedaccion = false;
+            _envioSinTerminar = false;
+            if (apertura == _redactarApertura)
+                _enviandoRedaccion = false;
+        }
+
+        // Con el mensaje cerrado u otro delante, el fallo se dice en un aviso: dentro parecería el del que se está escribiendo.
+        void AvisarDelFallo(string mensaje)
+        {
+            if (apertura == _redactarApertura) _redactarError = mensaje;
+            else ToastService.Mostrar(mensaje, TonoToast.Error);
         }
     }
 

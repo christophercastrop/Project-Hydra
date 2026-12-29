@@ -104,6 +104,8 @@
 }
 
 .dashboard-resumen-anillo-enlace {
+    display: block;
+    width: fit-content;
     font: var(--font-label-md);
     font-size: 0.8125rem;
 }

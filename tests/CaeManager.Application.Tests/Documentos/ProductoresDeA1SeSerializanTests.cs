@@ -8,6 +8,7 @@ using CaeManager.Application.Centros.Commands.RestaurarCentro;
 using CaeManager.Application.Common;
 using CaeManager.Application.Documentos.Acreditacion;
 using CaeManager.Application.Documentos.Commands.RestaurarDocumento;
+using CaeManager.Application.Documentos.Eventos;
 using CaeManager.Application.Importacion;
 using CaeManager.Application.TiposDocumento.Commands.EditarTipoDocumento;
 using CaeManager.Application.Tests.Asignaciones;
@@ -558,6 +559,34 @@ public class ProductoresDeA1SeSerializanTests
     }
 
     [Fact]
+    public async Task Restaurar_un_documento_de_empresa_publica_una_vez_si_se_pierde_el_acuse_de_la_confirmacion()
+    {
+        var mundo = new MundoAcreditaciones();
+        var tipo = mundo.Tipo(RequisitoDocumental.Si, AmbitoAplicacion.Empresa, "Seguro RC");
+        var canal = mundo.AccesoPlataforma(mundo.Centro("Planta", mundo.EmpresaId));
+        var documento = mundo.DocumentoDeEmpresa(tipo);
+        documento.MarcarComoEliminado(Guid.NewGuid());
+        var confirmado = false;
+        var serializacion = new SerializacionAltasAcreditacionEmpresaFalsa
+        {
+            AntesDeReintentarTrasConfirmar = () =>
+            {
+                documento.EstaEliminado.Should().BeFalse();
+                confirmado = true;
+            }
+        };
+        var publisher = new PublisherFalso { AlPublicar = () => confirmado.Should().BeTrue() };
+        var handler = RestaurarDocumento(mundo, documento, serializacion, publisher: publisher);
+
+        var resultado = await handler.Handle(new RestaurarDocumentoCommand(documento.Id), CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue();
+        confirmado.Should().BeTrue();
+        mundo.Agregadas.Should().BeEquivalentTo([(documento.Id, canal.Id)]);
+        publisher.Publicados.Should().ContainSingle().Which.Should().Be(new DocumentacionCambiadaEvent(documento.Id));
+    }
+
+    [Fact]
     public async Task Restaurar_un_documento_de_trabajador_no_toma_el_candado_ni_acredita()
     {
         var mundo = new MundoAcreditaciones();
@@ -581,7 +610,7 @@ public class ProductoresDeA1SeSerializanTests
 
     private static RestaurarDocumentoCommandHandler RestaurarDocumento(
         MundoAcreditaciones mundo, Documento documento, SerializacionAltasAcreditacionEmpresaFalsa serializacion,
-        DocumentoRepositorioFalso? documentos = null)
+        DocumentoRepositorioFalso? documentos = null, PublisherFalso? publisher = null)
     {
         if (documentos is null)
         {
@@ -590,7 +619,7 @@ public class ProductoresDeA1SeSerializanTests
         }
 
         return new(documentos, new TenantActualFijo(documento.TenantId), new AlcanceDatosServiceFalso(),
-            new ProyectosQueryContextFalso(), new UnitOfWorkFalso(), mundo.Servicio(), serializacion, new InvalidadorAlcanceInerte());
+            new ProyectosQueryContextFalso(), new UnitOfWorkFalso(), mundo.Servicio(), serializacion, new InvalidadorAlcanceInerte(), publisher ?? new PublisherFalso());
     }
 
     private static RestaurarCentroCommandHandler RestaurarCentro(

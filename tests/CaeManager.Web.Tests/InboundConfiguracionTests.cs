@@ -161,6 +161,10 @@ public class InboundConfiguracionTests : BunitContext
     {
         _reglas.Datos = ReglasEjemplo();
         var cut = Render<ReglasAvisoInbound>();
+        cut.Find("details.ra-notas summary").TextContent.Should().Be("Cómo funcionan las reglas");
+        cut.Find("details.ra-notas").HasAttribute("open").Should().BeFalse("la tabla va primero; la explicación, a quien la pida");
+        cut.FindAll(".ra-tabla thead th").Should().HaveCount(6);
+        cut.Find("tbody tr").QuerySelectorAll("td").Should().HaveCount(6);
         cut.Find(".ra-notas").TextContent.Should().Contain("Empresa contratista").And.Contain("Trabajadores")
             .And.Contain("datos de salud").And.Contain("más de una Participación");
         await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Añadir regla").ClickAsync();
@@ -239,7 +243,7 @@ public class InboundConfiguracionTests : BunitContext
 
         var cut = Render<ReglasAvisoInbound>();
 
-        foreach (var rotulo in new[] { "Regla", "Destinatarios", "Cuándo", "Canal", "Ámbito", "Estado", "Añadir", "Todas", "Activas", "Pausadas", "De serie" })
+        foreach (var rotulo in new[] { "Regla", "Destinatarios", "Cuándo", "Ámbito y canal", "Estado", "Añadir", "Todas", "Activas", "Pausadas", "De serie" })
             cut.Markup.Should().Contain(rotulo);
         cut.Markup.Should().Contain("todavía no se envían avisos").And.Contain("Gestores CAE internos de esta organización");
         cut.Markup.Should().Contain("desde el día en que se añade");

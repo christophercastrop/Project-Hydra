@@ -1,10 +1,13 @@
 using System.Security.Claims;
 using Bunit;
+using CaeManager.Application.Common;
 using CaeManager.Infrastructure.Identity;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Authorization.Infrastructure;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Options;
 
 namespace CaeManager.Web.Tests;
 
@@ -23,6 +26,9 @@ internal static class AutenticacionDePrueba
         ctx.Services.AddAuthorizationCore();
         ctx.Services.AddScoped<IAuthorizationService, AutorizacionPorRoles>();
         ctx.Services.AddCascadingAuthenticationState();
+        // Quien puede escribir puede elegir archivos, y leerlos reserva memoria. La prueba que lo mire registra el suyo.
+        ctx.Services.TryAddSingleton<IPresupuestoMemoriaDocumentos>(_ => new PresupuestoMemoriaDocumentos(
+            Options.Create(new OpcionesPresupuestoMemoriaDocumentos()), TimeProvider.System));
     }
 
     private sealed class Autenticacion(string rol, Guid? usuarioId) : AuthenticationStateProvider

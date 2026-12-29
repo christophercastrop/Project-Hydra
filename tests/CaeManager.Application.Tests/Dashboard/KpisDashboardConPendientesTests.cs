@@ -268,6 +268,18 @@ public class KpisDashboardConPendientesTests
         kpis.DocumentosVencidos.Should().Be(vencidos);
         kpis.DocumentosVigentes.Should().Be(2 - vencidos, "se mueve de estado, no se cuenta dos veces");
         kpis.TasaCumplimientoDocumental.Should().Be(tasa);
+        kpis.DocumentosVencidosPorFechaPropia.Should().Be(0, "solo lo da por vencido el Centro: /documentos no lo filtraría");
+    }
+
+    [Fact]
+    public async Task Un_documento_vencido_por_su_propia_fecha_cuenta_para_el_filtro_de_documentos()
+    {
+        var (mundo, tipo, _, _) = ConCentroQueAdelanta();
+        VenceEnElCentro(mundo, tipo, dias: 400, VigenciaDocumento.VenceEl(DiaDeNegocio.Hoy().AddDays(-1)));
+
+        var kpis = await Handler(mundo, new AlcanceDatosServiceFalso()).Handle(new ObtenerKpisDashboardQuery(), CancellationToken.None);
+
+        kpis.DocumentosVencidosPorFechaPropia.Should().Be(1);
     }
 
     [Theory]

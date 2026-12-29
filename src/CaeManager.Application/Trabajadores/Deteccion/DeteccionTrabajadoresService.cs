@@ -118,11 +118,8 @@ public class DeteccionTrabajadoresService(
                 $"No se pudo abrir el archivo del Documento {documentoId} para lectura IA.", ex);
         }
 
-        Result<IReadOnlyList<TrabajadorExtraidoDto>> resultadoExtraccion;
-        using (lectura)
-        {
-            resultadoExtraccion = await extraccion.ExtraerAsync(lectura.Contenido, cancellationToken, documentoId);
-        }
+        var resultadoExtraccion = await lectura.AnalizarAsync(contenido =>
+            extraccion.ExtraerAsync(contenido, cancellationToken, documentoId));
 
         if (resultadoExtraccion.EsFallido)
         {

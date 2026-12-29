@@ -47,7 +47,7 @@ public class RecordatorioConversacionCommandHandlerTests
         var graphClient = new Microsoft365GraphClientFalso();
         var responder = new ResponderConversacionCommandHandler(
             _conversaciones, new ComunicacionesQueryContextFalso(), new ConexionIntegracionRepositorioFalso(), alcance ?? new AlcanceDatosServiceFalso(), graphClient,
-            new AccesoGraphService(new CredencialIntegracionRepositorioFalso(), graphClient), new FileStorageServiceFalso(),
+            new AccesoGraphService(new CredencialIntegracionRepositorioFalso(), graphClient), new FileStorageServiceFalso(), new FileStorageServiceFalso().ConApunte(),
             Options.Create(new ComunicacionesRemitenteOptions { PermitirRemitenteSimulado = permitirRemitenteSimulado }),
             _unitOfWork, NullLogger<ResponderConversacionCommandHandler>.Instance, new RegistroExportacionFalso(), new CaeManager.Application.Tests.Clientes.DescarteCambiosPendientesFalso(), MemoriasDePrueba.Crear(), new ActorAuditoriaFijoFalso(), new TenantActualFijoFalso(), new CaeManager.Application.Tests.Clientes.TransaccionDeComandoFalsa());
         return new AprobarRecordatorioConversacionCommandHandler(

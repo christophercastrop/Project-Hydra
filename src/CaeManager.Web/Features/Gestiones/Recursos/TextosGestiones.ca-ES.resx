@@ -129,6 +129,9 @@
   <data name="VacioDescripcion" xml:space="preserve">
     <value>Les gestions es generen des de La meva feina quan es detecta l'actualització d'un document d'un treballador, o des del propi Treballador/Centre.</value>
   </data>
+  <data name="VacioDescripcionSinMiTrabajo" xml:space="preserve">
+    <value>Les gestions es creen des de la fitxa d'un Treballador, una Visita o una conversa.</value>
+  </data>
   <data name="BotonIrAMiTrabajo" xml:space="preserve">
     <value>Ves a La meva feina →</value>
   </data>

@@ -408,7 +408,7 @@ else
                 _modalesAcreditacion?.AbrirRechazo(acreditacion.Id, acreditacion.Version, acreditacion.PlataformaNombre, _detalle.TipoDocumentoNombre, _detalle.PropietarioNombre);
                 break;
             case AccionAcreditacion.AnotarVigencia:
-                _anotarVigencia?.Abrir([acreditacion.Id], acreditacion.PlataformaNombre);
+                _anotarVigencia?.Abrir([(acreditacion.Id, acreditacion.Version)], acreditacion.PlataformaNombre);
                 break;
             case AccionAcreditacion.Gestionar:
                 _acreditacionAGestionar = acreditacion;

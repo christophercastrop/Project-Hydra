@@ -137,11 +137,11 @@ public static class ConversorArchivosPdf
             return new PdfCombinado(
                 firmas is [FirmaEnArchivoSubido.ConFirmaQueSeConserva] ? archivos[0].Contenido : combinado.Contenido, firmas);
         }
-        catch (EntradaPdfRetenidaException)
+        catch (EntradaPdfRetenidaException retenida)
         {
             // La escritura pendiente puede conservar la lista completa de originales.
-            reservaLectura?.RetenerHastaReinicio();
-            decodificacion?.RetenerHastaReinicio();
+            retenida.RetenerHastaQueTermine(reservaLectura?.Transferir());
+            retenida.RetenerHastaQueTermine(decodificacion?.Transferir());
             throw new PresupuestoMemoriaAgotadoException();
         }
         finally

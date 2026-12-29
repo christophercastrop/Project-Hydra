@@ -5,6 +5,7 @@ using HuellaArchivoAlmacenado = CaeManager.Application.Common.Archivos.HuellaArc
 using LecturaAlmacenadaParaAnalisis = CaeManager.Application.Common.Archivos.LecturaAlmacenadaParaAnalisis;
 using SubidaApuntada = CaeManager.Application.Common.Archivos.SubidaApuntada;
 using SubidaNoApuntadaException = CaeManager.Application.Common.Archivos.SubidaNoApuntadaException;
+using CaeManager.Application.HerramientasPdf;
 using CaeManager.Application.Documentos.Commands.CrearDocumento;
 using CaeManager.Application.Documentos.Commands.RenovarDocumento;
 using CaeManager.Application.Documentos.Queries.DetectarCamposDocumento;
@@ -1010,7 +1011,12 @@ public partial class DrawerGestionDocumento : ComponentBase
                 if (apertura != _apertura || !_drawerVisible)
                     return;
 
-                await DetectarCamposAsync(pdfUnificado);
+                if (await DetectarCamposAsync(pdfUnificado) is { } retenida)
+                {
+                    // El proceso que leía el PDF puede seguir con él: lo reservado no se devuelve hasta que conste que terminó.
+                    retenida.RetenerHastaQueTermine(reserva);
+                    reserva = null;
+                }
             }
         }
         catch (PresupuestoMemoriaAgotadoException)
@@ -1085,10 +1091,21 @@ public partial class DrawerGestionDocumento : ComponentBase
             if (!DetectaCamposAlAdjuntar || apertura != _apertura || !_drawerVisible) return;
 
             using var esperaCorta = new CancellationTokenSource(EsperaMaximaReservaDeteccion);
-            using var lectura = await LecturaAlmacenadaParaAnalisis.LeerAsync(AlmacenamientoArchivos,
+            var lectura = await LecturaAlmacenadaParaAnalisis.LeerAsync(AlmacenamientoArchivos,
                 Servicios.GetRequiredService<IPresupuestoMemoriaDocumentos>(), union.ArchivoUrl, esperaCorta.Token);
-            if (apertura == _apertura && _drawerVisible)
-                await DetectarCamposAsync(lectura.Contenido);
+            EntradaPdfRetenidaException? retenida = null;
+            try
+            {
+                if (apertura == _apertura && _drawerVisible)
+                    retenida = await DetectarCamposAsync(lectura.Contenido);
+            }
+            finally
+            {
+                if (retenida is null)
+                    lectura.Dispose();
+                else
+                    retenida.RetenerHastaQueTermine(lectura);
+            }
         }
         catch (Exception ex)
         {
@@ -1123,7 +1140,8 @@ public partial class DrawerGestionDocumento : ComponentBase
     /// hay una coincidencia clara. El usuario conserva ambos campos
     /// editables y puede corregir la sugerencia antes de guardar.
     /// </summary>
-    private async Task DetectarCamposAsync(byte[] contenidoPdf)
+    /// <returns>Con valor, el proceso que recibió el PDF puede seguir con él: quien reservó su memoria no la devuelve aún.</returns>
+    private async Task<EntradaPdfRetenidaException?> DetectarCamposAsync(byte[] contenidoPdf)
     {
         _detectandoCampos = true;
         var apertura = _apertura;
@@ -1136,13 +1154,13 @@ public partial class DrawerGestionDocumento : ComponentBase
 
             // Lo detectado en un archivo no rellena el formulario de otro Documento.
             if (apertura != _apertura)
-                return;
+                return null;
 
             if (resultado.EsFallido)
             {
                 if (LimitesLecturasIa.EsUnLimite(resultado.Error))
                     ToastService.Mostrar(resultado.Error.Mensaje, TonoToast.Advertencia);
-                return;
+                return null;
             }
 
             var deteccion = resultado.Valor;
@@ -1182,10 +1200,12 @@ public partial class DrawerGestionDocumento : ComponentBase
 
             if (huboSugerencia)
                 ToastService.Mostrar("Detectamos automáticamente el trabajador y/o el tipo de documento — revisa antes de guardar.", TonoToast.Info);
+            return null;
         }
         catch (Exception ex)
         {
             Logger.LogWarning("No se pudo completar la detección automática de campos al subir un Documento. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
+            return ex as EntradaPdfRetenidaException;
         }
         finally
         {
@@ -1542,6 +1562,11 @@ public partial class DrawerGestionDocumento : ComponentBase
             // El Documento está guardado y ya se dijo: lo que falló es recargar la pantalla.
             RegistrarFalloAlRecargar(ex);
         }
+        catch (ConfirmacionDeComandoInciertaException ex)
+        {
+            Logger.LogError("No se sabe si un Documento se guardó {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
+            await CerrarGuardadoSinConfirmarAsync(apertura);
+        }
         catch (ValidationException ex)
         {
             var mensaje = ex.Errors.FirstOrDefault()?.ErrorMessage ?? ex.Message;
@@ -1567,6 +1592,41 @@ public partial class DrawerGestionDocumento : ComponentBase
         finally
         {
             if (_aperturaGuardando == apertura) _aperturaGuardando = null;
+        }
+    }
+
+    /// <summary>
+    /// Pudo guardarse: repetirlo desde el mismo formulario crearía otro Documento con el mismo archivo. Se dice que no se
+    /// sabe, se cierra y se enseña lo que hay. El archivo no se descarta, porque el Documento puede tenerlo ya.
+    /// </summary>
+    private async Task CerrarGuardadoSinConfirmarAsync(int apertura)
+    {
+        var mensaje = TextosDrawerGestionDocumento.Texto("GuardadoSinRespuesta");
+        if (SigueEnPantalla(apertura)) ToastService.Mostrar(mensaje, TonoToast.Error);
+        else AvisarDelGuardadoAnterior("AvisoDelFormularioAnterior", mensaje);
+
+        if (apertura == _apertura)
+        {
+            _archivoUrlSubidoSinAdoptar = null;
+            _pasosPendientes = [];
+            _drawerVisible = false;
+            _avisarGuardadoAlCerrar = false;
+        }
+        else if (_drawerVisible)
+        {
+            // Recargar la pantalla con otro formulario a medias podría llevárselo por delante.
+            _avisarGuardadoAlCerrar = true;
+            return;
+        }
+
+        try
+        {
+            if (OnGuardado.HasDelegate)
+                await OnGuardado.InvokeAsync();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError("La pantalla no se pudo recargar tras un guardado sin confirmar. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
         }
     }
 

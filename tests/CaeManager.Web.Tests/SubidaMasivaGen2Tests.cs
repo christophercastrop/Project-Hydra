@@ -53,6 +53,7 @@ public sealed class SubidaMasivaGen2Tests : BunitContext
             DirectorioTemporal = Path.Combine(Path.GetTempPath(), "talveg-subida-masiva-tests")
         })));
         // Igual que la cuota: se resuelve en el primer Render, y un test puede achicarlo antes.
+        Services.AddSingleton<VistasPreviasSubidaMasiva>();
         Services.AddSingleton<ICombinadorPdfSubida>(new CombinadorPdfDePrueba());
         Services.AddSingleton<IPresupuestoMemoriaDocumentos>(_ => _presupuestoMemoria ??= new PresupuestoMemoriaDocumentos(
             Options.Create(new OpcionesPresupuestoMemoriaDocumentos()), TimeProvider.System));
@@ -1454,8 +1455,8 @@ public sealed class SubidaMasivaGen2Tests : BunitContext
     /// <summary>
     /// Seguimiento de S-C-3: si al confirmar el almacenamiento no tiene hueco en el presupuesto de memoria,
     /// el rechazo es pasajero: avisa con el mensaje de la cuota, la fila sigue pendiente con su PDF y se
-    /// puede volver a confirmar sin repetir la subida ni la lectura de la IA. La vista previa abierta se
-    /// suelta antes de guardar, para que el guardado no espere a una reserva de su misma pantalla.
+    /// puede volver a confirmar sin repetir la subida ni la lectura de la IA. La vista previa sigue
+    /// abierta para el reintento y no ocupa ese presupuesto.
     /// </summary>
     [Fact]
     public async Task Confirmar_sin_hueco_en_el_presupuesto_de_memoria_deja_la_fila_pendiente_con_su_pdf()
@@ -1466,7 +1467,8 @@ public sealed class SubidaMasivaGen2Tests : BunitContext
         var presupuesto = (PresupuestoMemoriaDocumentos)Services.GetRequiredService<IPresupuestoMemoriaDocumentos>();
         await ProcesarAsync(cut, "reintento.pdf");
         await FilaDe(cut, "reintento.pdf").QuerySelector(".item-subida-masiva-acciones button")!.ClickAsync(new MouseEventArgs());
-        presupuesto.Reservado.Should().BePositive("control: la vista previa está abierta");
+        var vale = ValeAbierto(cut);
+        presupuesto.Reservado.Should().Be(0, "la vista previa abierta no ocupa el presupuesto que necesita el guardado");
 
         _almacenamiento.SinMemoria = true;
         await cut.FindAll("button").First(b => b.TextContent.Trim() == "Confirmar y crear").ClickAsync(new MouseEventArgs());
@@ -1475,7 +1477,7 @@ public sealed class SubidaMasivaGen2Tests : BunitContext
             t.Mensaje == "No cabe en esta subida: confirma o descarta los archivos pendientes y vuelve a soltarlo.");
         FilaDe(cut, "reintento.pdf").TextContent.Should().Contain("Pendiente de confirmar", "el formulario sigue abierto para reintentar");
         Directory.GetFiles(almacen.Directorio).Should().ContainSingle("el PDF sigue en su temporal para reintentar");
-        presupuesto.Reservado.Should().Be(0, "la vista previa soltó su reserva antes de guardar");
+        ValeAbierto(cut).Should().Be(vale, "el PDF sigue a la vista para reintentar");
 
         _almacenamiento.SinMemoria = false;
         await cut.FindAll("button").First(b => b.TextContent.Trim() == "Confirmar y crear").ClickAsync(new MouseEventArgs());
@@ -1485,30 +1487,69 @@ public sealed class SubidaMasivaGen2Tests : BunitContext
     }
 
     /// <summary>
-    /// Seguimiento de S-C-3: la vista previa abierta descuenta del presupuesto de memoria del proceso el
-    /// PDF y su base64, y cerrarla, confirmar o cerrar la pantalla lo devuelve.
+    /// El visor pide el PDF al propio origen con un vale: existe mientras la fila está abierta, sirve el PDF de esa fila solo a
+    /// quien lo subió y deja de valer al cerrar la fila, al abrir otra y al cerrar la pantalla.
     /// </summary>
     [Fact]
-    public async Task La_vista_previa_descuenta_del_presupuesto_de_memoria_mientras_esta_abierta()
+    public async Task La_vista_previa_se_sirve_con_un_vale_que_solo_vive_mientras_la_fila_esta_abierta()
     {
         PrepararPropuesta(confianza: 100, emision: new DateOnly(2026, 3, 1));
         var cut = Render<SubidaMasiva>();
+        var almacen = Campo<AlmacenTemporalSubidaMasiva>(cut.Instance, "_almacen");
+        var vistas = Services.GetRequiredService<VistasPreviasSubidaMasiva>();
         var presupuesto = (PresupuestoMemoriaDocumentos)Services.GetRequiredService<IPresupuestoMemoriaDocumentos>();
-        await ProcesarAsync(cut, "abierto.pdf");
-        presupuesto.Reservado.Should().Be(0, "control: con la fila cerrada no hay nada en memoria");
+        await ProcesarAsync(cut, "uno.pdf");
+        var pdfDeUno = await File.ReadAllBytesAsync(Directory.GetFiles(almacen.Directorio).Should().ContainSingle().Subject);
+        await ProcesarAsync(cut, "dos.pdf");
 
-        await FilaDe(cut, "abierto.pdf").QuerySelector(".item-subida-masiva-acciones button")!.ClickAsync(new MouseEventArgs());
-        var dataUri = cut.Find("iframe").GetAttribute("src")!;
-        presupuesto.Reservado.Should().BeGreaterThanOrEqualTo(dataUri.Length * (long)sizeof(char), "el base64 abierto descuenta");
+        await PulsarGestionarAsync(cut, "uno.pdf");
+        var primero = ValeAbierto(cut);
+        Leer(vistas, primero, UsuarioActualFalso.UsuarioId).Should().Equal(pdfDeUno);
+        vistas.Abrir(primero, Guid.NewGuid()).Should().BeNull("el vale de otra persona no sirve");
+        presupuesto.Reservado.Should().Be(0, "el visor lee el temporal: el PDF no se carga en memoria");
 
-        await FilaDe(cut, "abierto.pdf").QuerySelector(".item-subida-masiva-acciones button")!.ClickAsync(new MouseEventArgs());
+        await PulsarGestionarAsync(cut, "dos.pdf");
+        var segundo = ValeAbierto(cut);
+        segundo.Should().NotBe(primero);
+        vistas.Abrir(primero, UsuarioActualFalso.UsuarioId).Should().BeNull("abrir otra fila retira el vale de la anterior");
+
+        await PulsarGestionarAsync(cut, "dos.pdf");
         cut.FindAll("iframe").Should().BeEmpty("control: la fila se cerró");
-        presupuesto.Reservado.Should().Be(0);
+        vistas.Abrir(segundo, UsuarioActualFalso.UsuarioId).Should().BeNull("cerrar la fila lo retira");
 
-        await FilaDe(cut, "abierto.pdf").QuerySelector(".item-subida-masiva-acciones button")!.ClickAsync(new MouseEventArgs());
-        presupuesto.Reservado.Should().BePositive("control: vuelve a abrirse");
+        await PulsarGestionarAsync(cut, "dos.pdf");
+        var tercero = ValeAbierto(cut);
+        Leer(vistas, tercero, UsuarioActualFalso.UsuarioId).Should().NotBeEmpty("control: vuelve a abrirse");
+        Vigentes(vistas).Should().Be(1, "control: solo el de la fila abierta");
         await CierreDePagina.CerrarPaginaAsync(cut, this);
-        presupuesto.Reservado.Should().Be(0, "cerrar la pantalla la devuelve");
+        vistas.Abrir(tercero, UsuarioActualFalso.UsuarioId).Should().BeNull("cerrar la pantalla lo retira");
+        Vigentes(vistas).Should().Be(0, "no basta con que su archivo ya no esté: el vale se retira");
+    }
+
+    private static Task PulsarGestionarAsync(IRenderedComponent<SubidaMasiva> cut, string nombre) =>
+        FilaDe(cut, nombre).QuerySelector(".item-subida-masiva-acciones button")!.ClickAsync(new MouseEventArgs());
+
+    /// <summary>El vale de la dirección del visor, que es siempre del propio origen.</summary>
+    private static string ValeAbierto(IRenderedComponent<SubidaMasiva> cut)
+    {
+        const string ruta = "/documentos/subida-masiva/vista-previa/";
+        var direccion = cut.Find("iframe").GetAttribute("src")!;
+        direccion.Should().StartWith(ruta);
+        return direccion[ruta.Length..];
+    }
+
+    /// <summary>
+    /// Los vales sin retirar. Abrir no basta para afirmarlo: con el archivo ya borrado tampoco da nada, aunque el vale siguiera ahí.
+    /// </summary>
+    private static int Vigentes(VistasPreviasSubidaMasiva vistas) =>
+        Campo<System.Collections.ICollection>(vistas, "_vistas").Count;
+
+    private static byte[] Leer(VistasPreviasSubidaMasiva vistas, string vale, Guid usuarioId)
+    {
+        using var flujo = vistas.Abrir(vale, usuarioId)!;
+        using var copia = new MemoryStream();
+        flujo.CopyTo(copia);
+        return copia.ToArray();
     }
 
     /// <summary>S-C-3: confirmar, descartar o cerrar la pantalla borra el temporal del PDF y devuelve su reserva.</summary>
@@ -1521,13 +1562,19 @@ public sealed class SubidaMasivaGen2Tests : BunitContext
         await ProcesarAsync(cut, "confirmar.pdf");
         await ProcesarAsync(cut, "descartar.pdf");
         Directory.GetFiles(almacen.Directorio).Should().HaveCount(2, "control: cada pendiente espera en su temporal");
-        cut.FindAll("iframe").Should().BeEmpty("sin fila abierta no hay base64 del PDF");
+        cut.FindAll("iframe").Should().BeEmpty("sin fila abierta no hay visor");
 
         await FilaDe(cut, "confirmar.pdf").QuerySelector(".item-subida-masiva-acciones button")!.ClickAsync(new MouseEventArgs());
-        cut.Find("iframe").GetAttribute("src").Should().StartWith("data:application/pdf;base64,");
+        var vale = ValeAbierto(cut);
         await cut.FindAll("button").First(b => b.TextContent.Trim() == "Confirmar y crear").ClickAsync(new MouseEventArgs());
         Directory.GetFiles(almacen.Directorio).Should().ContainSingle("el PDF confirmado ya está en el almacenamiento");
         cut.FindAll("iframe").Should().BeEmpty();
+        var vistas = Services.GetRequiredService<VistasPreviasSubidaMasiva>();
+        vistas.Abrir(vale, UsuarioActualFalso.UsuarioId).Should().BeNull("confirmado, su vale ya no vale");
+        Vigentes(vistas).Should().Be(0, "confirmar lo retira");
+
+        await PulsarGestionarAsync(cut, "descartar.pdf");
+        Vigentes(vistas).Should().Be(1, "control: la otra fila está abierta");
 
         var item = ((System.Collections.IList)Campo<object>(cut.Instance, "_items")).Cast<object>()
             .Single(i => (string)i.GetType().GetProperty("NombreArchivo")!.GetValue(i)! == "descartar.pdf");
@@ -1537,6 +1584,7 @@ public sealed class SubidaMasivaGen2Tests : BunitContext
 
         Directory.GetFiles(almacen.Directorio).Should().BeEmpty();
         almacen.Reservado.Should().Be(0);
+        Vigentes(vistas).Should().Be(0, "descartar lo retira");
         await DisposeComponentsAsync();
     }
 
@@ -1624,6 +1672,27 @@ public sealed class SubidaMasivaGen2Tests : BunitContext
         SpinWait.SpinUntil(() => presupuesto.Reservado <= 4 * CrearPdf().Length, TimeSpan.FromSeconds(10)).Should().BeTrue();
         presupuesto.Reservado.Should().BePositive();
         terminacion.SetResult(true);
+        SpinWait.SpinUntil(() => presupuesto.Reservado == 0, TimeSpan.FromSeconds(10)).Should().BeTrue();
+    }
+
+    /// <summary>La miniatura y la detección son dos procesos con el mismo PDF: que acabe uno no dice nada del otro.</summary>
+    [Fact]
+    public async Task Si_no_consta_terminado_ninguno_de_los_dos_procesos_la_reserva_espera_a_los_dos()
+    {
+        PrepararPropuesta(confianza: 100, emision: new DateOnly(2026, 3, 1));
+        var miniatura = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var deteccion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _rasterizador.Excepcion = new CaeManager.Application.HerramientasPdf.EntradaPdfRetenidaException(miniatura.Task);
+        _mediador.ExcepcionAlDetectar = new CaeManager.Application.HerramientasPdf.EntradaPdfRetenidaException(deteccion.Task);
+        var cut = Render<SubidaMasiva>();
+        var presupuesto = (PresupuestoMemoriaDocumentos)Services.GetRequiredService<IPresupuestoMemoriaDocumentos>();
+
+        await SubirLoteAsync(cut, new ArchivoContado("dos-procesos.pdf", CrearPdf()));
+        cut.WaitForAssertion(() => _mediador.Recibidas.Should().Contain(r => r.Peticion is DetectarCamposDocumentoQuery), TimeSpan.FromSeconds(10));
+
+        miniatura.SetResult(true);
+        SpinWait.SpinUntil(() => presupuesto.Reservado == 0, TimeSpan.FromMilliseconds(500)).Should().BeFalse("el de la detección sigue con el PDF");
+        deteccion.SetResult(true);
         SpinWait.SpinUntil(() => presupuesto.Reservado == 0, TimeSpan.FromSeconds(10)).Should().BeTrue();
     }
 
@@ -1753,6 +1822,7 @@ public sealed class SubidaMasivaGen2Tests : BunitContext
         public IReadOnlyList<TipoDocumentoListaDto> Tipos { get; set; } = [];
         public DeteccionCamposDocumentoDto? Deteccion { get; set; }
         public Error? FalloDeteccion { get; set; }
+        public Exception? ExcepcionAlDetectar { get; set; }
         public TaskCompletionSource<Result<Guid>>? CrearPendiente { get; set; }
         public TaskCompletionSource? ComandoCrearRecibido { get; set; }
         public bool FallarCarga { get; set; }
@@ -1767,6 +1837,7 @@ public sealed class SubidaMasivaGen2Tests : BunitContext
                 ObtenerTrabajadoresParaSelectorQuery => FallarCarga ? throw new InvalidOperationException(ComprobacionDeRegistroM9.CorreoDePrueba) : Trabajadores,
                 ObtenerTiposDocumentoQuery => Tipos,
                 DetectarCamposDocumentoQuery when FalloDeteccion is { } fallo => Result.Fallo<DeteccionCamposDocumentoDto>(fallo),
+                DetectarCamposDocumentoQuery when ExcepcionAlDetectar is not null => throw ExcepcionAlDetectar,
                 DetectarCamposDocumentoQuery => Result.Exito(Deteccion ?? new DeteccionCamposDocumentoDto(null, null, 0)),
                 ApuntarArchivoSubidoCommand apuntar => Apuntar(apuntar),
                 ConfirmarDocumentoPropuestoPorIaCommand when CrearPendiente is not null => EsperarCreacion<TResponse>(),
@@ -1855,7 +1926,8 @@ public sealed class SubidaMasivaGen2Tests : BunitContext
 
     private sealed class UsuarioActualFalso(string rol) : ICurrentUserService
     {
-        public Task<Guid?> ObtenerUsuarioActualIdAsync() => Task.FromResult<Guid?>(Guid.NewGuid());
+        public static readonly Guid UsuarioId = Guid.NewGuid();
+        public Task<Guid?> ObtenerUsuarioActualIdAsync() => Task.FromResult<Guid?>(UsuarioId);
         public Task<string?> ObtenerRolOrigenAsync() => ObtenerRolEfectivoAsync();
         public Task<string?> ObtenerRolEfectivoAsync() => Task.FromResult<string?>(rol);
         public Task<Guid?> ObtenerTenantOrigenIdAsync() => Task.FromResult<Guid?>(Guid.NewGuid());

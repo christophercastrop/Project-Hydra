@@ -21,7 +21,8 @@ namespace CaeManager.Architecture.Tests;
 /// Todas las raíces de una pantalla comparten circuito: una excepción no contenida en un
 /// islote de cabecera tumba la página entera. Las páginas las vigila
 /// <see cref="PaginasInteractivasConLimiteDeErroresTests"/>; entre los dos trinquetes cubren
-/// toda raíz interactiva. Las dos mitades exigidas son las mismas que en las páginas:
+/// toda raíz interactiva, también las pantallas que monta una página estática con
+/// <c>@rendermode</c> y clave fija: heredan de <see cref="PaginaInteractiva"/> y cuentan como página. Las dos mitades exigidas son las mismas que en las páginas:
 /// heredar de <see cref="IsloteInteractivo"/> y envolver todo el marcado en
 /// <c>&lt;LimiteDeErrores Islote="this"&gt;</c>.
 /// </summary>
@@ -190,7 +191,9 @@ public class IslotesInteractivosConLimiteDeErroresTests
         var porUso = UsosConRenderMode()
             .Select(uso => ResolverComponente(uso.Nombre))
             .OfType<Type>()
-            .Where(t => t.GetCustomAttributes(typeof(RouteAttribute), inherit: false).Length == 0);
+            .Where(t => t.GetCustomAttributes(typeof(RouteAttribute), inherit: false).Length == 0)
+            // La pantalla de una página estática: la vigila PaginasInteractivasConLimiteDeErroresTests.
+            .Where(t => !typeof(PaginaInteractiva).IsAssignableFrom(t));
 
         return porDirectiva.Concat(porUso)
             .Distinct()

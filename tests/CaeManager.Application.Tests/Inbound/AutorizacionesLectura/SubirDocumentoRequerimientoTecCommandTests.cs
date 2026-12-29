@@ -176,7 +176,7 @@ public class SubirDocumentoRequerimientoTecCommandTests
         IAutorizacionInbound? puerta = null, string? rol = Administrador, ICurrentUserService? usuarioActual = null,
         ILogger<SubirDocumentoRequerimientoTecCommandHandler>? registro = null, ReferenciasCorreccionTec? referencias = null)
     {
-        var lector = new LectorRequerimientosTecFalso(_requisitos, _tenantTce);
+        var lector = new LectorRequerimientosTecFalso(_requisitos, _tenantTce) { ParaOtro = _paraOtro };
         var usuario = usuarioActual ?? new CurrentUserServiceFalso(Guid.NewGuid(), rol);
         var consulta = new ObtenerRequerimientosTecQueryHandler(
             lector, _asignaciones, _trabajadores, _empresas, _tipos, _documentos,
@@ -367,8 +367,10 @@ public class SubirDocumentoRequerimientoTecCommandTests
         if (admitida)
         {
             resultado.EsExitoso.Should().BeTrue();
-            mediador.Enviados.Should().ContainSingle().Which.Should().BeOfType<RenovarDocumentoCommand>()
-                .Which.Id.Should().Be(esperando.Id);
+            var renovacion = mediador.Enviados.Should().ContainSingle().Which.Should().BeOfType<RenovarDocumentoCommand>().Subject;
+            renovacion.Id.Should().Be(esperando.Id);
+            renovacion.ErrorSiYaVencio.Should().Be(SubirDocumentoRequerimientoTecErrores.EmisionDaDocumentoVencido,
+                "la renovación lo repite con el plazo que tenga el tipo al guardar");
         }
         else
         {
@@ -398,13 +400,34 @@ public class SubirDocumentoRequerimientoTecCommandTests
         if (admitida)
         {
             resultado.EsExitoso.Should().BeTrue();
-            mediador.Enviados.Should().ContainSingle().Which.Should().BeOfType<CrearDocumentoCommand>();
+            mediador.Enviados.Should().ContainSingle().Which.Should().BeOfType<CrearDocumentoCommand>()
+                .Which.ErrorSiYaVencio.Should().Be(SubirDocumentoRequerimientoTecErrores.EmisionDaDocumentoVencido,
+                    "el alta lo repite con el plazo que tenga el tipo al guardar");
         }
         else
         {
             resultado.Error.Should().Be(SubirDocumentoRequerimientoTecErrores.EmisionDaDocumentoVencido);
             mediador.Enviados.Should().BeEmpty();
         }
+    }
+
+    [Theory]
+    [InlineData(-1, false)]
+    [InlineData(0, true)]
+    public async Task Una_fecha_de_vencimiento_ya_pasada_se_rechaza_con_su_propio_motivo(int dias, bool admitida)
+    {
+        var requisito = Requisito(_formacion.Nombre);
+        Asignar(_asignado);
+        var (handler, mediador, _) = Montar();
+        var subida = await ComoLaPantallaAsync(mediador,
+            Subida(requisito, _asignado.Id) with { FechaEmision = _hoy.AddMonths(-1), FechaVencimiento = _hoy.AddDays(dias) });
+
+        var resultado = await handler.Handle(subida, CancellationToken.None);
+
+        resultado.EsExitoso.Should().Be(admitida);
+        mediador.Enviados.Should().HaveCount(admitida ? 1 : 0);
+        if (!admitida)
+            resultado.Error.Should().Be(SubirDocumentoRequerimientoTecErrores.VencimientoYaPasado);
     }
 
     [Fact]
@@ -656,6 +679,44 @@ public class SubirDocumentoRequerimientoTecCommandTests
         var (handler, mediador, _) = Montar();
 
         var resultado = await handler.Handle(Subida(requisito, _asignado.Id) with { EsperabaAlta = true }, CancellationToken.None);
+
+        resultado.Error.Should().Be(SubirDocumentoRequerimientoTecErrores.OriginalCambiado);
+        mediador.Enviados.Should().BeEmpty();
+    }
+
+    private readonly HashSet<DocumentoParaOtroTec> _paraOtro = [];
+
+    [Fact]
+    public async Task Lo_que_se_hizo_para_otro_se_conserva_y_la_subida_da_de_alta_el_de_este_contrato()
+    {
+        var requisito = Requisito(_formacion.Nombre);
+        Asignar(_asignado);
+        var deOtro = Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy, VigenciaDocumento.NoCaduca, "clave-original");
+        _documentos.ListaDocumentos.Add(deOtro);
+        _paraOtro.Add(new(_contrato, deOtro.Id));
+        var (handler, mediador, _) = Montar();
+
+        var resultado = await handler.Handle(
+            await ComoLaPantallaAsync(mediador, Subida(requisito, _asignado.Id)), CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue();
+        mediador.Enviados.Should().ContainSingle().Which.Should().BeOfType<CrearDocumentoCommand>();
+    }
+
+    [Fact]
+    public async Task Un_documento_que_la_lectura_no_vio_detiene_la_subida_aunque_haya_otro_hecho_para_otro()
+    {
+        var requisito = Requisito(_formacion.Nombre);
+        Asignar(_asignado);
+        var deOtro = Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy, VigenciaDocumento.NoCaduca, "clave-original");
+        _documentos.ListaDocumentos.Add(deOtro);
+        _paraOtro.Add(new(_contrato, deOtro.Id));
+        var (handler, mediador, _) = Montar();
+        var subida = await ComoLaPantallaAsync(mediador, Subida(requisito, _asignado.Id));
+        _bloqueo.MientrasEsperaElOriginal = () => _documentos.ListaDocumentos.Add(
+            Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy, VigenciaDocumento.NoCaduca, "clave-nueva"));
+
+        var resultado = await handler.Handle(subida, CancellationToken.None);
 
         resultado.Error.Should().Be(SubirDocumentoRequerimientoTecErrores.OriginalCambiado);
         mediador.Enviados.Should().BeEmpty();

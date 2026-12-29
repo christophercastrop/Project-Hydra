@@ -40,9 +40,6 @@ public class LecturaDeArchivoSubidoConReservaTests
         new Dictionary<string, (int, string)>(StringComparer.Ordinal)
         {
             ["src/CaeManager.Web/Features/Blindaje42/Components/DrawerBlindaje42.razor"] = (1, PendienteDeMigrar),
-            ["src/CaeManager.Web/Features/Documentos/Components/PlantillasTab.razor.cs"] = (1, PendienteDeMigrar),
-            ["src/CaeManager.Web/Features/Subcontratas/Components/DrawerVerificacionExternaSubcontrata.razor"] = (1, PendienteDeMigrar),
-            ["src/CaeManager.Web/Features/Subcontratas/Components/SubcontrataWorkspacePanel.razor"] = (1, PendienteDeMigrar),
             ["src/CaeManager.Web/Features/Configuracion/Pages/OrganizacionLogo.razor.cs"] = (1,
                 "Imagen con tope propio, leída a memoria sin reservar del presupuesto. Pendiente de migrar a ArchivoSubidoReservado."),
             ["src/CaeManager.Web/Features/Empresas/Components/PestanaSelloEmpresa.razor"] = (1,

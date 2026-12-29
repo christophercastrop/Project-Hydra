@@ -106,21 +106,39 @@
 
     [CascadingParameter(Name = ComponentesDeInicio.CascadaPanelListo)] private bool PanelListo { get; set; }
 
+    [CascadingParameter] private PendientesDeInicio? Pendientes { get; set; }
+
     protected override async Task OnInitializedAsync()
     {
         var token = _token = _salida.Token;
-        _visible = Opciones.Value.Habilitado && await Linea.EstaVigenteAsync(token)
-            && await Puerta.EjecutarAsync(async () =>
-                await Autorizacion.TieneAsync(CapacidadInbound.GestionarInbound, token)
-                && await Autorizacion.TieneAsync(CapacidadInbound.ValidarInbound, token), token);
-        if (!_visible)
+        if (!Opciones.Value.Habilitado)
             return;
 
-        // Las tareas y sus enlaces no esperan a las cifras.
-        StateHasChanged();
+        // Se avisa antes de la primera espera, para que el Inicio no diga «Sin cartera asignada» y lo retire después.
+        Pendientes?.BuscarTrabajoAlAlcance();
+        var hayContratos = false;
+        try
+        {
+            _visible = await Linea.EstaVigenteAsync(token)
+                && await Puerta.EjecutarAsync(async () =>
+                    await Autorizacion.TieneAsync(CapacidadInbound.GestionarInbound, token)
+                    && await Autorizacion.TieneAsync(CapacidadInbound.ValidarInbound, token), token);
+            if (!_visible)
+                return;
 
-        _reclamaciones = (await LeerAsync(ParteInicioInbound.Reclamaciones))?.Reclamaciones;
-        _puedeContar = true;
+            // Las tareas y sus enlaces no esperan a las cifras.
+            StateHasChanged();
+
+            var inicio = await LeerAsync(ParteInicioInbound.Reclamaciones);
+            _reclamaciones = inicio?.Reclamaciones;
+            hayContratos = inicio?.HayContratosAlAlcance == true;
+            _puedeContar = true;
+        }
+        finally
+        {
+            // Sin saberlo (fallo, sin capacidad, sin línea) queda el aviso de siempre.
+            Pendientes?.ResolverTrabajoAlAlcance(hayContratos);
+        }
     }
 
     // Blazor vuelve a llamar aquí al terminar OnInitializedAsync y cada vez que cambia PanelListo. El recuento se pide una sola vez

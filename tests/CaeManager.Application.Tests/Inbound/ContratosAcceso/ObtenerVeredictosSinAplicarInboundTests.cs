@@ -1,5 +1,6 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
+using CaeManager.Application.Tests.Common;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
@@ -11,11 +12,11 @@ namespace CaeManager.Application.Tests.Inbound.ContratosAcceso;
 public partial class EvidenciasInboundTests
 {
     private Task<VeredictosSinAplicarInboundDto> SinAplicarAsync(Guid? clienteVisible = null, ActorAuditoria? actor = null, bool nombresVisibles = true,
-        string rol = "GestorCae") =>
-        new ObtenerVeredictosSinAplicarInboundQueryHandler(new AutorizacionInboundQuePermite(), _contratos, Alcance(clienteVisible ?? _cliente),
+        string rol = "GestorCae", int tramos = 1, IAlcanceDatosService? alcance = null) =>
+        new ObtenerVeredictosSinAplicarInboundQueryHandler(new AutorizacionInboundQuePermite(), _contratos, alcance ?? Alcance(clienteVisible ?? _cliente),
                 new UsuarioFijo(_gestor, rol), new ActorFijo(actor ?? SinImpersonacion), new VeredictosQueryContextFalso(_veredictos.Lista), _tipos, _centros,
                 new DirectorioUsuariosServiceFalso(nombresVisibles), new RelojFijo(Ahora))
-            .Handle(new(), CancellationToken.None);
+            .Handle(new(tramos), CancellationToken.None);
 
     [Fact]
     public async Task Las_decisiones_que_se_pueden_intentar_cerrar_salen_de_la_mas_antigua_a_la_mas_nueva()
@@ -60,6 +61,18 @@ public partial class EvidenciasInboundTests
     }
 
     [Fact]
+    public async Task Cada_lectura_de_las_decisiones_sin_aplicar_usa_la_cartera_de_ese_momento()
+    {
+        VeredictoVencidoHace(CerrarVeredictoInboundCommand.Espera);
+        var alcance = new AlcanceMemoizadoRevocableFalso(Alcance(_cliente));
+        (await SinAplicarAsync(alcance: alcance)).Total.Should().Be(1);
+
+        alcance.Revocar();
+
+        (await SinAplicarAsync(tramos: 2, alcance: alcance)).Should().BeEquivalentTo(new VeredictosSinAplicarInboundDto([], 0));
+    }
+
+    [Fact]
     public async Task El_total_de_decisiones_sin_aplicar_cuenta_las_de_la_cartera_que_no_caben()
     {
         var otroCliente = Guid.NewGuid();
@@ -68,7 +81,7 @@ public partial class EvidenciasInboundTests
         _centros.ListaCentros.Add(otroCentro);
         var ajeno = ContratoAcceso.Crear(otroCliente, otroCentro.Id, _empresas.ListaEmpresas[0].Id, new DateOnly(2026, 3, 1), null, null);
         _contratos.ListaContratos.Add(ajeno);
-        for (var i = 0; i <= ObtenerVeredictosSinAplicarInboundQuery.Maximo; i++)
+        for (var i = 0; i <= ObtenerVeredictosSinAplicarInboundQuery.Tramo; i++)
             VeredictoVencidoHace(CerrarVeredictoInboundCommand.Espera + TimeSpan.FromMinutes(i));
         _veredictos.Lista.Add(VeredictoInbound.Validar(
             new(ajeno.Id, _tenantContratista, Guid.NewGuid(), HuellaDelContenido, _tipoFormacion.Id, FechasDelOriginal.Emision, FechasDelOriginal.Vencimiento),
@@ -76,8 +89,24 @@ public partial class EvidenciasInboundTests
 
         var leidas = await SinAplicarAsync();
 
-        leidas.Veredictos.Should().HaveCount(ObtenerVeredictosSinAplicarInboundQuery.Maximo).And.NotContain(v => v.Centro == otroCentro.Nombre);
-        leidas.Total.Should().Be(ObtenerVeredictosSinAplicarInboundQuery.Maximo + 1);
+        leidas.Veredictos.Should().HaveCount(ObtenerVeredictosSinAplicarInboundQuery.Tramo).And.NotContain(v => v.Centro == otroCentro.Nombre);
+        leidas.Total.Should().Be(ObtenerVeredictosSinAplicarInboundQuery.Tramo + 1);
+    }
+
+    [Theory]
+    [InlineData(int.MinValue, ObtenerVeredictosSinAplicarInboundQuery.Tramo)]
+    [InlineData(2, 2 * ObtenerVeredictosSinAplicarInboundQuery.Tramo)]
+    [InlineData(int.MaxValue, ObtenerVeredictosSinAplicarInboundQuery.MaximoTramos * ObtenerVeredictosSinAplicarInboundQuery.Tramo)]
+    public async Task Las_decisiones_sin_aplicar_se_amplian_por_tramos_con_un_tope(int tramos, int esperadas)
+    {
+        var total = ObtenerVeredictosSinAplicarInboundQuery.MaximoTramos * ObtenerVeredictosSinAplicarInboundQuery.Tramo + 1;
+        for (var i = 0; i < total; i++)
+            VeredictoVencidoHace(CerrarVeredictoInboundCommand.Espera + TimeSpan.FromMinutes(i));
+
+        var leidas = await SinAplicarAsync(tramos: tramos);
+
+        leidas.Veredictos.Should().HaveCount(esperadas).And.BeInAscendingOrder(v => v.RegistradoEnUtc);
+        leidas.Total.Should().Be(total);
     }
 
     [Fact]

@@ -272,6 +272,7 @@ public partial class ContratosAccesoPantallasTests : BunitContext
     {
         Services.AddScoped<IMediator>(_ => mediador);
         Services.AddScoped<ToastService>();
+        Services.AddSingleton(TimeProvider.System);
         Services.AddScoped<ContextWorkspaceService>();
         foreach (var panel in InboundServicios.Registrar(new ServiceCollection()).Where(d => d.ServiceType == typeof(PanelDeWorkspace)))
             Services.Add(panel);

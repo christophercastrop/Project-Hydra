@@ -98,7 +98,17 @@ public class SubidaMasivaTests(WebAppFixture fixture)
             await Expect(item).ToContainTextAsync("Pendiente de confirmar", new LocatorAssertionsToContainTextOptions { Timeout = 15_000 });
             await Expect(page.Locator(".progreso-subida-masiva")).ToContainTextAsync("1 por confirmar");
 
-            await item.GetByRole(AriaRole.Button, new() { Name = "Gestionar", Exact = true }).ClickAsync();
+            // El visor pide el PDF de verdad: por la tubería entera y con la política de seguridad del navegador puesta.
+            var vistaPrevia = await page.RunAndWaitForResponseAsync(
+                () => item.GetByRole(AriaRole.Button, new() { Name = "Gestionar", Exact = true }).ClickAsync(),
+                r => r.Url.Contains("/documentos/subida-masiva/vista-previa/", StringComparison.Ordinal));
+            Assert.Equal(200, vistaPrevia.Status);
+            Assert.Equal("application/pdf", vistaPrevia.Headers["content-type"]);
+            await using (var otraSesion = await fixture.Browser.NewContextAsync())
+            {
+                await Ayudas.IniciarSesionAsync(await otraSesion.NewPageAsync(), fixture.BaseUrl, Ayudas.EmailPrueba("gestorcae", 1), Ayudas.ContrasenaUsuariosPrueba);
+                await AfirmarQueNoSeSirveAsync(otraSesion, vistaPrevia.Url);
+            }
 
             var confirmacion = item.Locator(".item-subida-masiva-confirmacion");
             await confirmacion.WaitForAsync(new LocatorWaitForOptions { Timeout = 10_000 });
@@ -123,6 +133,7 @@ public class SubidaMasivaTests(WebAppFixture fixture)
             await confirmacion.GetByRole(AriaRole.Button, new() { Name = "Confirmar y crear", Exact = true }).ClickAsync();
 
             await Expect(item).ToContainTextAsync("Creado", new LocatorAssertionsToContainTextOptions { Timeout = 15_000 });
+            await AfirmarQueNoSeSirveAsync(contexto, vistaPrevia.Url);
         }
         finally
         {
@@ -220,6 +231,14 @@ public class SubidaMasivaTests(WebAppFixture fixture)
         await Ayudas.NavegarYEsperarAsync(page, $"{fixture.BaseUrl}/documentos/subida-masiva");
 
         Assert.Contains("/acceso-denegado", page.Url);
+    }
+
+    /// <summary>Un 404 sin cuerpo: ni el PDF ni la página de «no encontrado» de la aplicación dentro del visor.</summary>
+    private static async Task AfirmarQueNoSeSirveAsync(IBrowserContext sesion, string direccion)
+    {
+        var respuesta = await sesion.APIRequest.GetAsync(direccion, new APIRequestContextOptions { MaxRedirects = 0 });
+        Assert.Equal(404, respuesta.Status);
+        Assert.Empty(await respuesta.BodyAsync());
     }
 
     private static ILocatorAssertions Expect(ILocator locator) => Assertions.Expect(locator);

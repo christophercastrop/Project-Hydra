@@ -36,6 +36,9 @@
     border: 0;
     border-radius: var(--radius-sm);
     padding: 0 2px;
+    /* 24 px de alto para acertar con el puntero, sin separar la línea en la que está. */
+    min-height: 24px;
+    margin-block: -2px;
     cursor: copy;
 }
 

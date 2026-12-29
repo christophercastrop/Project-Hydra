@@ -117,7 +117,7 @@ public class BotonAsistenteIaTests : BunitContext
     }
 
     [Fact]
-    public void La_pista_de_primera_vez_desaparece_al_pulsar_Entendido_y_se_recuerda()
+    public void La_pista_de_primera_vez_se_recuerda_al_salir_y_desaparece_al_pulsar_Entendido()
     {
         ConClave(true);
         _modulo.Setup<bool>("pistaVista", _ => true).SetResult(false);
@@ -129,6 +129,8 @@ public class BotonAsistenteIaTests : BunitContext
         pista.TextContent.Should().Contain($"Soy Vega, el asistente de {Marca.Nombre}.")
             .And.Contain("siempre te enseño el plan antes de hacer nada");
 
+        cut.WaitForAssertion(() => _modulo.VerifyInvoke("marcarPistaVista"));
+
         cut.Find(".vega-pista-entendido").Click();
 
         cut.FindAll(".vega-pista").Should().BeEmpty();
@@ -136,7 +138,45 @@ public class BotonAsistenteIaTests : BunitContext
     }
 
     [Fact]
-    public void La_pista_no_sale_si_el_usuario_ya_la_cerro()
+    public void La_pista_se_retira_al_ir_a_otra_pantalla_y_no_al_filtrar_en_la_misma()
+    {
+        ConClave(true);
+        _modulo.Setup<bool>("pistaVista", _ => true).SetResult(false);
+        var navegacion = Services.GetRequiredService<NavigationManager>();
+        navegacion.NavigateTo("/trabajadores");
+        var cut = Render<BotonAsistenteIa>();
+        cut.WaitForElement(".vega-pista");
+        cut.WaitForAssertion(() => _modulo.VerifyInvoke("marcarPistaVista"));
+
+        cut.InvokeAsync(() => navegacion.NavigateTo("/trabajadores?texto=ana"));
+        cut.Render();
+        cut.FindAll(".vega-pista").Should().ContainSingle("filtrar no es cambiar de pantalla");
+
+        cut.InvokeAsync(() => navegacion.NavigateTo("/centros"));
+        cut.WaitForAssertion(() => cut.FindAll(".vega-pista").Should().BeEmpty());
+        cut.FindAll("button.boton-asistente-ia").Should().ContainSingle();
+    }
+
+    [Fact]
+    public void Entrar_por_la_pantalla_completa_no_gasta_la_pista()
+    {
+        ConClave(true);
+        _modulo.Setup<bool>("pistaVista", _ => true).SetResult(false);
+        var navegacion = Services.GetRequiredService<NavigationManager>();
+        navegacion.NavigateTo("/asistente");
+        var cut = Render<BotonAsistenteIa>();
+        cut.WaitForAssertion(() => _modulo.VerifyInvoke("pistaVista"));
+        cut.Render();
+        _modulo.VerifyNotInvoke("marcarPistaVista");
+
+        cut.InvokeAsync(() => navegacion.NavigateTo("/trabajadores"));
+
+        cut.WaitForAssertion(() => cut.FindAll(".vega-pista").Should().ContainSingle());
+        cut.WaitForAssertion(() => _modulo.VerifyInvoke("marcarPistaVista"));
+    }
+
+    [Fact]
+    public void La_pista_no_sale_si_el_usuario_ya_la_vio()
     {
         ConClave(true);
         _modulo.Setup<bool>("pistaVista", _ => true).SetResult(true);
@@ -152,7 +192,7 @@ public class BotonAsistenteIaTests : BunitContext
     }
 
     [Fact]
-    public void Abrir_Vega_tambien_retira_la_pista_para_siempre()
+    public void Abrir_Vega_tambien_retira_la_pista()
     {
         ConClave(true);
         _modulo.Setup<bool>("pistaVista", _ => true).SetResult(false);

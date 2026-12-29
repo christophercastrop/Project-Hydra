@@ -276,6 +276,9 @@
   <data name="ErrorRespaldoNoEncontrado" xml:space="preserve">
     <value>El documento de respaldo ya no se puede usar. Elige otro.</value>
   </data>
+  <data name="ErrorDiaCambiado" xml:space="preserve">
+    <value>Ha cambiado el día y no se ha guardado. La excepción valdría desde hoy: revisa las fechas y vuelve a registrarla.</value>
+  </data>
   <data name="ErrorDuplicado" xml:space="preserve">
     <value>Otra persona ya ha registrado esta excepción.</value>
   </data>

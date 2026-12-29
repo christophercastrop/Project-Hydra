@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { registrarAtajosValidacion } from '../../../src/CaeManager.Web/wwwroot/js/atajos-validacion-inbound.js';
+import { enfocarAlFinal, llevarAlFormulario, registrarAtajosValidacion } from '../../../src/CaeManager.Web/wwwroot/js/atajos-validacion-inbound.js';
 
 test('La tecla E queda libre, sin cambios de foco ni llamadas a Blazor', async (t) => {
     const acciones = [];
@@ -123,6 +123,84 @@ test('Los números llegan a la pantalla, no desde un campo de texto, y al soltar
     globalThis.document.activeElement = { tagName: 'TEXTAREA' };
     await emitir('keydown', { key: '4', target: campo() });
     assert.deepEqual(acciones, ['3']);
+
+    suscripcion.dispose();
+    assert.equal(oyentes.length, 0);
+});
+
+test('En el texto del motivo, la uve y el espacio se escriben; fuera de él son atajos', async (t) => {
+    const { acciones, emitir } = escenaTeclado(t);
+
+    globalThis.document.activeElement = { tagName: 'TEXTAREA' };
+    for (const key of ['v', 'V', ' '])
+        assert.equal((await emitir('keydown', { key, target: campo() })).defaultPrevented, false, key);
+    assert.deepEqual(acciones, []);
+
+    globalThis.document.activeElement = { matches: () => false };
+    for (const key of ['v', ' ']) await emitir('keydown', { key, target: campo() });
+    assert.deepEqual(acciones, ['v', 'Espacio']);
+});
+
+test('Al abrir un formulario, el foco va a él antes de llevarlo arriba, y si ya no está no pasa nada', (t) => {
+    const pasos = [];
+    const documentoAnterior = globalThis.document;
+    t.after(() => { globalThis.document = documentoAnterior; });
+    const formulario = {
+        style: { scrollMarginTop: '' },
+        focus: (o) => pasos.push(['foco', o.preventScroll]),
+        scrollIntoView: (o) => pasos.push(['arriba', o.block, formulario.style.scrollMarginTop])
+    };
+    let avisos = null;
+    globalThis.document = {
+        getElementById: (id) => (id === 'vd-formulario-rechazo' ? formulario : null),
+        querySelector: (selector) => (selector === '.vd-avisos' ? avisos : null)
+    };
+
+    llevarAlFormulario('vd-formulario-rechazo');
+    llevarAlFormulario('otro');
+    assert.deepEqual(pasos, [['foco', true], ['arriba', 'start', '8px']]);
+
+    avisos = { offsetHeight: 64 };
+    llevarAlFormulario('vd-formulario-rechazo');
+    llevarAlFormulario('vd-formulario-rechazo');
+    assert.equal(pasos[3][2], '72px', 'los avisos pegados arriba no lo tapan');
+    assert.equal(pasos[5][2], '72px', 'el hueco no se acumula');
+});
+
+test('El texto que recibe el foco queda entre los avisos y los botones, que van fijos', async (t) => {
+    const { emitir } = escenaTeclado(t);
+    const vistas = [];
+    const area = {
+        style: {}, value: 'Falta', tagName: 'TEXTAREA',
+        matches: (s) => s === '.vd-formulario textarea',
+        focus: () => { }, setSelectionRange: () => { },
+        scrollIntoView: (o) => vistas.push([o.block, area.style.scrollMarginTop, area.style.scrollMarginBottom])
+    };
+    globalThis.document.getElementById = () => area;
+    globalThis.document.querySelector = (s) => ({ '.vd-avisos': { offsetHeight: 120 }, '.vd-botones': { offsetHeight: 90 } })[s] ?? null;
+
+    enfocarAlFinal('vd-explicacion-rechazo');
+    await emitir('focusin', { target: area });
+    await emitir('focusin', { target: { matches: () => false, scrollIntoView: () => vistas.push('otro campo') } });
+
+    assert.deepEqual(vistas, [['nearest', '128px', '98px'], ['nearest', '128px', '98px']]);
+});
+
+test('El segundo clic de un doble clic no pulsa otro botón de la decisión', async (t) => {
+    const { emitir, oyentes, suscripcion } = escenaTeclado(t);
+    const decision = { closest: (s) => (s === '.vd-botones' ? {} : null) };
+    const motivo = { closest: () => null };
+    const pasa = async (target, timeStamp, detail = 1) => !(await emitir('click', { target, timeStamp, detail })).defaultPrevented;
+
+    assert.equal(await pasa(decision, 1000), true);
+    assert.equal(await pasa(decision, 1200, 2), false);
+    assert.equal(await pasa(decision, 1599, 3), false, 'lo cortado no alarga la espera');
+    assert.equal(await pasa(decision, 1600), true);
+    assert.equal(await pasa(decision, 1700, 0), true, 'Intro o Espacio sobre el botón');
+    assert.equal(await pasa(motivo, 1800), true);
+    assert.equal(await pasa(decision, 1900), true, 'tras elegir un motivo ya no es un doble clic');
+    await emitir('input', {});
+    assert.equal(await pasa(decision, 2000), true, 'ni tras escribir');
 
     suscripcion.dispose();
     assert.equal(oyentes.length, 0);

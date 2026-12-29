@@ -11,13 +11,13 @@
    el botón ni se muestra — el chat queda completamente
    inerte en vez de mostrar algo roto (mismo principio que Sentry/Backups). *@
 <LimiteDeErrores Islote="this">
-@if (Disponibilidad.Alguna && _papelAdmiteElAsistente && !_enPantallaCompleta)
+@if (BotonALaVista)
 {
     @if (_mostrarPista)
     {
         <div class="vega-pista" role="note">
             <span><b>@Textos["PistaTitulo", Marca.Nombre]</b> @Textos["PistaTexto"]</span>
-            <button type="button" class="vega-pista-entendido" @onclick="EntendidoAsync">@Textos["PistaEntendido"]</button>
+            <button type="button" class="vega-pista-entendido" @onclick="Entendido">@Textos["PistaEntendido"]</button>
         </div>
     }
     <button type="button" class="boton-asistente-ia" @onclick="Abrir"

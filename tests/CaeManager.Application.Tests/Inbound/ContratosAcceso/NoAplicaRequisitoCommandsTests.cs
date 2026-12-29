@@ -117,6 +117,74 @@ public class NoAplicaRequisitoCommandsTests
         _transaccion.Confirmadas.Should().Be(1);
     }
 
+    private sealed class AutorizacionAlDiaSiguiente(RelojAjustable reloj) : IAutorizacionInbound
+    {
+        public async Task<bool> TieneAsync(CapacidadInbound capacidad, CancellationToken cancellationToken)
+        {
+            await Task.Yield();
+            reloj.Ahora = reloj.Ahora.AddSeconds(2);
+            return true;
+        }
+    }
+
+    [Fact]
+    public async Task Si_cambia_el_dia_durante_la_autorizacion_se_revisa_el_inicio_antes_de_marcar()
+    {
+        var reloj = new RelojAjustable { Ahora = new DateTimeOffset(2026, 11, 17, 22, 59, 59, TimeSpan.Zero) };
+        var peticion = Peticion(_convenio, _contratos.AsignarTrabajador(_contrato.Id)) with { DesdeMostrado = Hoy };
+
+        var resultado = await Marcar(reloj: reloj, autorizacion: new AutorizacionAlDiaSiguiente(reloj))
+            .Handle(peticion, CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be("NoAplicaRequisito.DiaCambiado");
+        _plantillasConsulta.Excepciones.Should().BeEmpty();
+        _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Un_reintento_de_marcar_despues_de_la_medianoche_guarda_el_dia_de_la_peticion()
+    {
+        // 23:59:59 del 17/11 en Madrid; el segundo intento es a las 00:00:01 del 18.
+        var reloj = new RelojAjustable { Ahora = new DateTimeOffset(2026, 11, 17, 22, 59, 59, TimeSpan.Zero) };
+        var transaccion = new TransaccionQueRepite(() =>
+        {
+            _plantillasConsulta.Excepciones.Clear();
+            reloj.Ahora = reloj.Ahora.AddSeconds(2);
+        });
+        var peticion = Peticion(_convenio, _contratos.AsignarTrabajador(_contrato.Id));
+
+        var resultado = await Marcar(reloj: reloj, transaccion: transaccion).Handle(peticion, CancellationToken.None);
+
+        DiaDeNegocio.Hoy(reloj).Should().Be(Hoy.AddDays(1), "el segundo intento ya es del día siguiente");
+        resultado.EsExitoso.Should().BeTrue(resultado.Error.Mensaje);
+        var excepcion = _plantillasConsulta.Excepciones.Should().ContainSingle().Subject;
+        excepcion.Id.Should().Be(resultado.Valor);
+        excepcion.VigenteDesde.Should().Be(Hoy, "vale desde el día en que se pidió");
+        _unitOfWork.VecesGuardado.Should().Be(2);
+    }
+
+    /// <summary>
+    /// El primer intento sí llegó a guardarse, aunque no se supo, y otra persona lo retiró con fin ese mismo día. El reintento
+    /// del día siguiente responde duplicado: no abre otro que deje sin efecto la retirada.
+    /// </summary>
+    [Fact]
+    public async Task Un_reintento_de_marcar_despues_de_la_medianoche_no_reabre_el_que_otra_persona_retiro()
+    {
+        var reloj = new RelojAjustable { Ahora = new DateTimeOffset(2026, 11, 17, 22, 59, 59, TimeSpan.Zero) };
+        var transaccion = new TransaccionQueRepite(() =>
+        {
+            var guardado = _plantillasConsulta.Excepciones.Single();
+            guardado.Editar(guardado.Motivo, guardado.AutorizadoPorNombre, guardado.AutorizadoPorCargo, guardado.DocumentoRespaldoId,
+                guardado.VigenteDesde, Hoy, Hoy);
+            reloj.Ahora = reloj.Ahora.AddSeconds(2);
+        });
+
+        var resultado = await Marcar(reloj: reloj, transaccion: transaccion).Handle(Peticion(_convenio, null), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be(NoAplicaRequisitoErrores.Duplicado.Codigo);
+        _plantillasConsulta.Excepciones.Should().ContainSingle().Which.VigenteHasta.Should().Be(Hoy);
+    }
+
     /// <summary>
     /// E05a: el cierre confirma mientras Marcar o Editar esperan el bloqueo del contrato; lo leen cerrado, responden
     /// ContratoCerrado y no guardan. Sin el bloqueo lo habrían leído abierto, antes del cierre.
@@ -570,9 +638,9 @@ public class NoAplicaRequisitoCommandsTests
 
     private MarcarNoAplicaRequisitoCommandHandler Marcar(
         AlcanceDatosServiceFalso? alcance = null, IAutorizacionInbound? autorizacion = null, TimeProvider? reloj = null,
-        ICurrentUserService? usuarioActual = null) =>
+        ICurrentUserService? usuarioActual = null, ITransaccionDeComando? transaccion = null) =>
         new(_contratos, _excepciones, _plantillasConsulta, _contratosConsulta, _documentos, alcance ?? new AlcanceDatosServiceFalso(),
-            _transaccion, _unitOfWork, usuarioActual ?? new CurrentUserServiceFalso(_usuario), reloj ?? new RelojFijo(Ahora),
+            transaccion ?? _transaccion, _unitOfWork, usuarioActual ?? new CurrentUserServiceFalso(_usuario), reloj ?? new RelojFijo(Ahora),
             autorizacion ?? new AutorizacionInboundQuePermite());
 
     private ObtenerRequisitosNoAplicaContratoQueryHandler Consulta(
@@ -667,6 +735,25 @@ public class NoAplicaRequisitoCommandsTests
     private sealed class ExcepcionPostgres(string sqlState) : DbException
     {
         public override string? SqlState { get; } = sqlState;
+    }
+
+    private sealed class RelojAjustable : TimeProvider
+    {
+        public DateTimeOffset Ahora { get; set; }
+
+        public override DateTimeOffset GetUtcNow() => Ahora;
+    }
+
+    /// <summary>Repite la operación entera, como la estrategia de reintentos cuando se pierde la respuesta al confirmar.</summary>
+    private sealed class TransaccionQueRepite(Action entreIntentos) : ITransaccionDeComando
+    {
+        public async Task<Result> EjecutarAsync(
+            Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken = default)
+        {
+            await operacion(cancellationToken);
+            entreIntentos();
+            return await operacion(cancellationToken);
+        }
     }
 
     private sealed class RelojFijo(DateTimeOffset ahora) : TimeProvider

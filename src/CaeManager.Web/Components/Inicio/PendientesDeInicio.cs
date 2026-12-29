@@ -27,6 +27,34 @@ public sealed class PendientesDeInicio(Action alCambiar)
     /// </summary>
     public bool SinComprobar { get; private set; }
 
+    /// <summary>Un componente todavía no sabe si quien mira tiene trabajo suyo a su alcance.</summary>
+    public bool BuscandoTrabajoAlAlcance { get; private set; }
+
+    /// <summary>
+    /// Un componente tiene trabajo de quien mira: el Inicio no le dice que no tiene cartera, aunque su panel no tenga nada que
+    /// resumir (una organización solo Inbound).
+    /// </summary>
+    public bool HayTrabajoAlAlcance { get; private set; }
+
+    public void BuscarTrabajoAlAlcance()
+    {
+        if (BuscandoTrabajoAlAlcance)
+            return;
+
+        BuscandoTrabajoAlAlcance = true;
+        alCambiar();
+    }
+
+    public void ResolverTrabajoAlAlcance(bool hay)
+    {
+        if (!BuscandoTrabajoAlAlcance && HayTrabajoAlAlcance == hay)
+            return;
+
+        BuscandoTrabajoAlAlcance = false;
+        HayTrabajoAlAlcance = hay;
+        alCambiar();
+    }
+
     public void MarcarSinComprobar(bool sinComprobar)
     {
         if (SinComprobar == sinComprobar)

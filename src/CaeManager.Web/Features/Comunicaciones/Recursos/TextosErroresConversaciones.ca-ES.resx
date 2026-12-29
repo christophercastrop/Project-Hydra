@@ -99,6 +99,9 @@
   <data name="ErrorAdjuntosCargaEnCurso" xml:space="preserve">
     <value>Espera que acabi la càrrega dels adjunts.</value>
   </data>
+  <data name="ErrorEnvioAnteriorEnCurso" xml:space="preserve">
+    <value>El missatge anterior encara s'està enviant.</value>
+  </data>
   <data name="ErrorAdjuntosMaximoArchivos" xml:space="preserve">
     <value>Pots adjuntar un màxim de {0} fitxers.</value>
   </data>

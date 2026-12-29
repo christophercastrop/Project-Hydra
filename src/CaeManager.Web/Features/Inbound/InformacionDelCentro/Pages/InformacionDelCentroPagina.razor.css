@@ -14,8 +14,9 @@
 }
 .icn-panel h2 { margin: 0; font: 600 16px/22px var(--font-family); }
 .icn-panel h3 { margin: 0; font: 600 12px/16px var(--font-family); letter-spacing: .02em; text-transform: uppercase; color: var(--color-text-muted); }
-.icn-panel-cab { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; }
-.icn-panel-titulo { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+/* Si el título y «Editar documento» no caben en una línea, el botón baja entero en vez de cortarse. */
+.icn-panel-cab { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; align-items: flex-start; }
+.icn-panel-titulo { flex: 1 1 200px; overflow-wrap: anywhere; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .icn-meta { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 13px; color: var(--color-text-muted); }
 .icn-lista { display: flex; flex-direction: column; border: 1px solid var(--color-border); border-radius: var(--radius-md); }
 .icn-it { padding: 10px 12px; display: flex; flex-direction: column; gap: 2px; border-top: 1px solid var(--color-border); }

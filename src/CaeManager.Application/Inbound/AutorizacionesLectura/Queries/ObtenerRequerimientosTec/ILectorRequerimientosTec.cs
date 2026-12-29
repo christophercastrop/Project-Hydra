@@ -59,7 +59,16 @@ public interface ILectorRequerimientosTec
         IConsentimientoLecturaQueryContext contexto,
         LecturaRequerimientosTec<T> lectura,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Los documentos en uso del Tenant TEC que el Tenant TCE de un contrato no recibe porque se hicieron para otro: los PDF generados
+    /// que pueden llevar los datos de otro Cliente empresarial. La base lo decide con el mismo filtro con el que entrega los originales. Solo devuelve identificadores propios, nunca con qué se han comparado.
+    /// </summary>
+    Task<IReadOnlySet<DocumentoParaOtroTec>> DocumentosParaOtroAsync(CancellationToken cancellationToken = default);
 }
+
+/// <summary>Un documento propio que ese contrato de acceso no recibe.</summary>
+public readonly record struct DocumentoParaOtroTec(Guid ContratoAccesoId, Guid DocumentoId);
 
 /// <summary>
 /// Una fila de <c>app_inbound_tec_requerimientos()</c>. Ningún campo identifica a un Gestor CAE ni a una persona del Tenant

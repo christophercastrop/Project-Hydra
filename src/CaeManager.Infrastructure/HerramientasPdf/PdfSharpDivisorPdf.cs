@@ -110,14 +110,15 @@ public sealed class PdfSharpDivisorPdf(ILogger<PdfSharpDivisorPdf> logger)
                 : Fallo(ErroresDivisorPdf.Ilegible, "No hemos podido leer este PDF.");
         }
 
-        if (documento.PageCount > LimitesLecturaPalabrasPdf.MaximoPaginas)
-        {
-            documento.Dispose();
-            return Fallo(ErroresDivisorPdf.DemasiadasPaginas, "El PDF tiene demasiadas páginas.");
-        }
-
         try
         {
+            // Dentro: un recuento que no es un entero también lanza.
+            if (documento.PageCount > LimitesLecturaPalabrasPdf.MaximoPaginas)
+            {
+                documento.Dispose();
+                return Fallo(ErroresDivisorPdf.DemasiadasPaginas, "El PDF tiene demasiadas páginas.");
+            }
+
             if (PaginasDeclaradasPdf.Faltan(documento))
             {
                 documento.Dispose();

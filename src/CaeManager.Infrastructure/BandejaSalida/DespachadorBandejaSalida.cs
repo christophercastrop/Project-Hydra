@@ -30,24 +30,31 @@ namespace CaeManager.Infrastructure.BandejaSalida;
 /// <item>Por cada evento y cada suscriptor que atiende su tipo, una transacción propia: si ya hay marca, nada; si no,
 /// efecto del suscriptor y marca en el mismo <c>SaveChanges</c>. Si la marca choca con el índice único, otro despachador
 /// ganó: su transacción (efecto incluido) se deshace y se trata como ya procesado.</item>
-/// <item>Cierre: todos bien (o ninguno que lo atienda) → Despachado; si alguno falló → fallo con espera, y en el reintento
-/// los que ya marcaron no se repiten. <see cref="EventoBandejaSalida.UltimoError"/> lleva solo la clasificación (suscriptor
+/// <item>Cierre: todos bien → Despachado; ninguno que lo atienda → aplazado sin gastar intento, y Fallido pasado
+/// <see cref="EventoBandejaSalida.PlazoMaximoSinSuscriptor"/>, nunca Despachado; si alguno falló → fallo con espera, y en
+/// el reintento los que ya marcaron no se repiten. <see cref="EventoBandejaSalida.UltimoError"/> lleva solo la clasificación (suscriptor
 /// y tipo de la excepción); el registro añade el diagnóstico sin el mensaje de la excepción.</item>
 /// </list>
 /// </para>
 ///
 /// <para>
-/// <b>Sin orden garantizado.</b> El reclamo va por (siguiente intento, ocurrido, id), pero un fallo reprograma un evento
-/// detrás de otros posteriores y dos transacciones pueden confirmar en otro orden que el de su <c>OcurridoEnUtc</c>: las
-/// reacciones no pueden depender del orden.
+/// <b>Sin suscriptor.</b> Durante un relevo, la versión anterior puede reclamar un hecho que solo atiende la nueva: lo suelta
+/// y lo aplaza para que lo tome esta. En cada lote, los aplazados van detrás de los demás: por muchos que haya, no ocupan
+/// el sitio de un evento que sí se puede entregar.
+/// </para>
+///
+/// <para>
+/// <b>Sin orden garantizado.</b> El reclamo va por (siguiente intento, ocurrido, id), con los aplazados al final, pero un
+/// fallo reprograma un evento detrás de otros posteriores y dos transacciones pueden confirmar en otro orden que el de su
+/// <c>OcurridoEnUtc</c>: las reacciones no pueden depender del orden.
 /// </para>
 ///
 /// <para>
 /// <b>Huecos declarados</b> (no resueltos en IN-41b):
 /// <list type="bullet">
-/// <item>Un evento sin suscriptores que lo atiendan queda Despachado y no se reentrega a un suscriptor que se registre
-/// después. Antes de que una reacción dependa de un hecho ya registrado (IN-09 y siguientes), hace falta un relleno de los
-/// eventos anteriores o que el suscriptor exista antes de que el hecho se registre.</item>
+/// <item>Un evento que atiende al menos un suscriptor queda Despachado cuando ese termina, y no se reentrega a otro que se
+/// registre después. Antes de que una segunda reacción dependa de un tipo que ya se registra (IN-09 y siguientes), hace falta
+/// un relleno de los eventos anteriores, contar con el relevo entre versiones o darle un tipo propio.</item>
 /// <item>Un evento Fallido se queda en la tabla sin comando de reproceso ni alerta operativa: solo el log de error (diseño
 /// REC-022, § 5.5; qué fallos despiertan a alguien es la decisión D-1).</item>
 /// <item>Todo fallo gasta intento: no se distingue un fallo transitorio de uno definitivo, que no debería gastar los
@@ -121,7 +128,8 @@ public sealed class DespachadorBandejaSalida(
             await using var transaccion = await dbContext.Database.BeginTransactionAsync(cancellationToken);
 
             // "Estado" = 0 es Pendiente (valores congelados de EstadoEventoBandejaSalida). Un reclamo vencido vuelve a ser
-            // reclamable. Sin orden garantizado entre eventos: ver el comentario de la clase.
+            // reclamable. Los aplazados por falta de suscriptor, al final: solo ocupan los huecos del lote. Sin orden
+            // garantizado entre eventos: ver el comentario de la clase.
             var eventos = await dbContext.EventosBandejaSalida
                 .FromSqlInterpolated($"""
                     SELECT * FROM "EventosBandejaSalida"
@@ -129,7 +137,8 @@ public sealed class DespachadorBandejaSalida(
                       AND "Estado" = 0
                       AND "SiguienteIntentoEnUtc" <= {ahoraUtc}
                       AND ("ReclamadoHastaUtc" IS NULL OR "ReclamadoHastaUtc" <= {ahoraUtc})
-                    ORDER BY "SiguienteIntentoEnUtc", "OcurridoEnUtc", "Id"
+                    ORDER BY ("UltimoError" IS NOT DISTINCT FROM {EventoBandejaSalida.SinSuscriptor}),
+                             "SiguienteIntentoEnUtc", "OcurridoEnUtc", "Id"
                     LIMIT {maximo}
                     FOR UPDATE SKIP LOCKED
                     """)
@@ -142,7 +151,8 @@ public sealed class DespachadorBandejaSalida(
             await transaccion.CommitAsync(cancellationToken);
 
             return (IReadOnlyList<Guid>)eventos
-                .OrderBy(e => e.SiguienteIntentoEnUtc).ThenBy(e => e.OcurridoEnUtc).ThenBy(e => e.Id)
+                .OrderBy(e => e.AplazadoSinSuscriptor)
+                .ThenBy(e => e.SiguienteIntentoEnUtc).ThenBy(e => e.OcurridoEnUtc).ThenBy(e => e.Id)
                 .Select(e => e.Id).ToList();
         });
     }
@@ -204,6 +214,12 @@ public sealed class DespachadorBandejaSalida(
             if (evento is null || evento.Estado != EstadoEventoBandejaSalida.Pendiente)
                 return;
 
+            if (suscriptores.Count == 0)
+            {
+                await AplazarSinSuscriptorAsync(dbContext, evento, cancellationToken);
+                return;
+            }
+
             // Se guarda el suscriptor y el tipo de excepción. El registro añade un diagnóstico sin datos del evento.
             if (primerFallo is { } fallo)
                 evento.RegistrarFallo($"Suscriptor {fallo.Suscriptor}: {fallo.Excepcion.GetType().Name}", Ahora());
@@ -216,6 +232,27 @@ public sealed class DespachadorBandejaSalida(
                 logger.LogError("El evento {EventoId} ({Tipo}) del Tenant propietario {TenantId} agotó sus {Maximo} intentos: Fallido.",
                     evento.Id, evento.Tipo, tenantId, EventoBandejaSalida.MaximoIntentos);
         }
+    }
+
+    /// <summary>
+    /// Avisa una vez por evento, al aplazarlo por primera vez, y otra si agota el plazo: las esperas intermedias no llenan
+    /// el registro.
+    /// </summary>
+    private async Task AplazarSinSuscriptorAsync(
+        CaeManagerDbContext dbContext, EventoBandejaSalida evento, CancellationToken cancellationToken)
+    {
+        var yaAplazado = evento.AplazadoSinSuscriptor;
+        evento.AplazarPorFaltaDeSuscriptor(Ahora());
+        await dbContext.SaveChangesAsync(cancellationToken);
+
+        if (evento.Estado == EstadoEventoBandejaSalida.Fallido)
+            logger.LogError(
+                "El evento {EventoId} ({Tipo}) del Tenant propietario {TenantId} lleva más de {Dias} días sin suscriptor que lo atienda: Fallido.",
+                evento.Id, evento.Tipo, evento.TenantId, EventoBandejaSalida.PlazoMaximoSinSuscriptor.TotalDays);
+        else if (!yaAplazado)
+            logger.LogWarning(
+                "Ningún suscriptor atiende el evento {EventoId} ({Tipo}) del Tenant propietario {TenantId}: se aplaza sin gastar intento.",
+                evento.Id, evento.Tipo, evento.TenantId);
     }
 
     /// <summary>

@@ -49,6 +49,9 @@ public class AnadirRequisitoAPlantillaCommandHandler(
         if (ConcurrenciaOptimista.Verificar(plantilla, request.Version, "esta plantilla de requisitos") is { } conflicto)
             return Result.Fallo<Guid>(conflicto);
 
+        if (request.Atributos.AmbitoDocumento != AmbitoDocumentoRequisito.GeneralTec)
+            return Result.Fallo<Guid>(PlantillaRequisitosErrores.SoloDocumentoGeneral);
+
         var (tipo, requisitoBase, error) = await CargaRequisito.CargarAsync(
             tipos, catalogo, request.TipoDocumentoId, request.RequisitoBaseId, cancellationToken);
         if (error is not null)

@@ -67,6 +67,7 @@ public sealed partial class PanelParticipacionesContratoTests : BunitContext
         Services.AddLocalization();
         Services.AddSingleton<IMediator>(_mediador);
         Services.AddScoped<ToastService>();
+        Services.AddSingleton(TimeProvider.System);
         Services.AddScoped<ITenantActual>(_ => new SeleccionEmpresaGestionadaDePrueba());
         Services.AddSingleton<ICurrentUserService>(_mediador);
         Services.AddScoped<ResolutorContratosAcceso>();

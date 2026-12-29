@@ -18,7 +18,11 @@ namespace CaeManager.Application.Plantillas.Commands.AgregarVersionPlantilla;
 /// </summary>
 [AreaDelEncargo("Plantillas")]
 public record AgregarVersionPlantillaCommand(Guid PlantillaDocumentoId, byte[] Contenido, string NombreArchivo)
-    : ICommand<AgregarVersionPlantillaResultadoDto>;
+    : ICommand<AgregarVersionPlantillaResultadoDto>
+{
+    /// <summary>El editor conserva la reserva hasta que se mida el PDF. El guardado necesita reservar por su cuenta.</summary>
+    public ReservaMemoriaDocumentos? ReservaEntrada { get; init; }
+}
 
 /// <summary>
 /// <paramref name="ArchivoIdenticoAVersionAnterior"/> es la detección de

@@ -139,7 +139,7 @@ public partial class EnviosConCambiosPendientesTests
             existente: true, reasignadaEntreMedias ? [UnaVez(() => ReasignarElHiloAsync(otroTitular))] : []);
         if (!reasignadaEntreMedias)
             await ReasignarElHiloAsync(otroTitular);
-        var almacen = new AlmacenQueFalla("ninguno");
+        var almacen = new AlmacenQueFalla(_tenant, "ninguno");
 
         var resultado = await EnviarNuevoAsync(circuito, [Pdf("uno.pdf")], servicios => servicios.AddSingleton<IFileStorageService>(almacen));
 
@@ -159,7 +159,7 @@ public partial class EnviosConCambiosPendientesTests
 
         var resultado = await EnviarNuevoAsync(circuito, [Pdf("uno.pdf"), Pdf("nombre-que-falla.pdf"), Pdf("tres.pdf")], servicios =>
         {
-            servicios.AddSingleton<IFileStorageService>(new AlmacenQueFalla("nombre-que-falla.pdf"));
+            servicios.AddSingleton<IFileStorageService>(new AlmacenQueFalla(_tenant, "nombre-que-falla.pdf"));
             servicios.AddSingleton<IResolucionParticipanteConversacionService, ResolucionQueFalla>();
         });
 

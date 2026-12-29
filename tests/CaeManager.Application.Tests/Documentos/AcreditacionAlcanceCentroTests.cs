@@ -91,7 +91,7 @@ public class AcreditacionAlcanceCentroTests
                         new TransaccionDeComandoFalsa())
                     .Handle(new(acreditacion.Id, acreditacion.Version), CancellationToken.None),
                 "vigencia" => await new ConfirmarVigenciaAcreditacionCommandHandler(acreditaciones, documentos, alcance, proyectos, centros, unit)
-                    .Handle(new(acreditacion.Id, VigenciaEnPlataforma.NoVenceAqui), CancellationToken.None),
+                    .Handle(new(acreditacion.Id, VigenciaEnPlataforma.NoVenceAqui, version), CancellationToken.None),
                 _ => await new RestaurarAnotacionAcreditacionCommandHandler(acreditaciones, documentos, alcance, proyectos, centros, unit)
                     .Handle(new(acreditacion.Id, EstadoAcreditacion.PendienteDeSubir, VigenciaEnPlataforma.SinConfirmar, version), CancellationToken.None)
             };

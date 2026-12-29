@@ -81,9 +81,11 @@ public class PdfSharpClasificadorDocumentoService(
             if (documento.PageCount > MaximoPaginasDocumento)
                 return DemasiadasPaginas();
 
-            var paginasConTexto = documento.Pages.Cast<PdfPage>().Select(TienePaginaTextoDigital).ToList();
-            if (declaradas > paginasConTexto.Count)
+            var paginas = documento.Pages.Cast<PdfPage>().ToList();
+            if (declaradas > paginas.Count || !paginas.TrueForAll(FlateCompleto.TieneContenidoEntero))
                 return Result.Fallo<ClasificacionDocumentoDto>(ErroresLecturaPdf.DePaginasIncompletas());
+
+            var paginasConTexto = paginas.ConvertAll(TienePaginaTextoDigital);
             var tipo = paginasConTexto.Count == 0 ? TipoContenidoDocumento.Escaneado
                 : paginasConTexto.All(tieneTexto => tieneTexto) ? TipoContenidoDocumento.Digital
                 : paginasConTexto.All(tieneTexto => !tieneTexto) ? TipoContenidoDocumento.Escaneado

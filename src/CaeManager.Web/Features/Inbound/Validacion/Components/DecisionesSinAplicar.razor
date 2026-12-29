@@ -8,18 +8,18 @@
 @implements IDisposable
 @* Decisiones de la cartera que no han podido aplicarse, con su cierre a mano. Sin ninguna no pinta nada. Quién puede cerrar cada una
    lo decide el servidor al pedirlo: saberlo antes obligaría a leer del otro Tenant, y cada lectura deja allí su traza. *@
-@if (_error)
+@if (_error && _leidas is null)
 {
     <section class="dsa" role="status">
         <span>@TextosValidacion["SinAplicarErrorCarga"]</span>
-        <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" OnClick="LeerAsync">@TextosValidacion["Reintentar"]</Boton>
+        <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" OnClick="() => LeerAsync()">@TextosValidacion["Reintentar"]</Boton>
     </section>
 }
 else if (_leidas is { Veredictos.Count: > 0 } leidas)
 {
     <section class="dsa" aria-labelledby="dsa-titulo">
         <h2 id="dsa-titulo" class="dsa-titulo">@(leidas.Total == 1 ? TextosValidacion["SinAplicarTituloUna"] : TextosValidacion["SinAplicarTitulo", leidas.Total])</h2>
-        <p class="dsa-detalle">
+        <p class="dsa-detalle" role="status">
             @TextosValidacion["SinAplicarDetalle"]
             @if (leidas.Total > leidas.Veredictos.Count)
             {
@@ -39,6 +39,17 @@ else if (_leidas is { Veredictos.Count: > 0 } leidas)
                 </li>
             }
         </ul>
+        @if (_error)
+        {
+            <div class="dsa-textos" role="status">
+                <span>@TextosValidacion["SinAplicarErrorCarga"]</span>
+                <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Deshabilitado="_leyendo" OnClick="() => LeerAsync(conservar: true)">@TextosValidacion["Reintentar"]</Boton>
+            </div>
+        }
+        else if (HayMas(leidas))
+        {
+            <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" Deshabilitado="_leyendo" OnClick="VerMasAsync">@TextosValidacion["SinAplicarVerMas"]</Boton>
+        }
     </section>
 }
 
@@ -59,6 +70,8 @@ else if (_leidas is { Veredictos.Count: > 0 } leidas)
     private VeredictoSinAplicarInboundDto? _elegida;
     private int? _lecturaVista;
     private int _peticion;
+    private int _tramos = 1;
+    private bool _leyendo;
     private bool _error;
     private bool _cerrando;
 
@@ -69,14 +82,16 @@ else if (_leidas is { Veredictos.Count: > 0 } leidas)
         return LeerAsync();
     }
 
-    private async Task LeerAsync()
+    /// <param name="conservar">Al pedir más, un fallo deja a la vista las que ya estaban.</param>
+    private async Task LeerAsync(bool conservar = false)
     {
         var peticion = ++_peticion;
+        _leyendo = true;
         VeredictosSinAplicarInboundDto? leidas = null;
         var error = false;
         try
         {
-            leidas = (await Servicio.ObtenerSinAplicarAsync(_retirado.Token)).Valor;
+            leidas = (await Servicio.ObtenerSinAplicarAsync(_tramos, _retirado.Token)).Valor;
         }
         catch (Exception)
         {
@@ -85,8 +100,19 @@ else if (_leidas is { Veredictos.Count: > 0 } leidas)
         }
 
         if (peticion != _peticion || _retirado.IsCancellationRequested) return;
-        (_leidas, _error) = (leidas, error);
+        (_error, _leyendo) = (error, false);
+        if (error && conservar) return;
+        _leidas = leidas;
         if (!_cerrando && _leidas?.Veredictos.Any(v => v.Id == _elegida?.Id) is not true) _elegida = null;
+    }
+
+    private bool HayMas(VeredictosSinAplicarInboundDto leidas) =>
+        leidas.Total > leidas.Veredictos.Count && _tramos < ObtenerVeredictosSinAplicarInboundQuery.MaximoTramos;
+
+    private Task VerMasAsync()
+    {
+        _tramos++;
+        return LeerAsync(conservar: true);
     }
 
     private async Task CerrarAsync()
@@ -125,13 +151,16 @@ else if (_leidas is { Veredictos.Count: > 0 } leidas)
 
     private string TextoCentro(VeredictoSinAplicarInboundDto decision) => decision.Centro ?? TextosValidacion["SinAplicarCentroEliminado"];
 
+    /// <summary>Con la referencia: la misma persona puede decidir sobre dos documentos iguales de un Centro en el mismo segundo.</summary>
     private string TextoDecidida(VeredictoSinAplicarInboundDto decision)
     {
         var que = TextosValidacion[decision.Tipo == TipoVeredictoInbound.Validado ? "SinAplicarValidado" : "SinAplicarRechazado"];
         var cuando = LogicaValidacionInbound.TextoDecidida(decision.RegistradoEnUtc);
-        return decision.RegistradoPor is { } quien
+        var decidida = decision.RegistradoPor is { } quien
             ? TextosValidacion["SinAplicarDecidida", que, quien, cuando]
             : TextosValidacion["SinAplicarDecididaSinNombre", que, cuando];
+        // El final del Id, que es al azar; el principio es la hora.
+        return TextosValidacion["SinAplicarReferencia", decidida, decision.Id.ToString("N")[^6..].ToUpperInvariant()];
     }
 
     public void Dispose() => _retirado.Cancel();

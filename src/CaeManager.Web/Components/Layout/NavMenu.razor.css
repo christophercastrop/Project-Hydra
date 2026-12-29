@@ -450,11 +450,11 @@ html[data-menu-compacto] .barra-lateral .nav-linea-fin {
 }
 
 /* ---- Cabecera de grupo: marca de «aquí está la página actual» con el grupo cerrado ---- */
+/* Un rótulo largo pasa a dos líneas: cortado con puntos suspensivos no se sabe qué grupo es. */
 .nav-grupo-rotulo {
     min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
+    text-align: left;
 }
 
 .nav-grupo-extremo {

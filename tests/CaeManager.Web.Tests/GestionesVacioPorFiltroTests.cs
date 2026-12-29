@@ -116,6 +116,19 @@ public class GestionesVacioPorFiltroTests : BunitContext
     }
 
     [Fact]
+    public void Con_Mi_trabajo_oculto_el_vacio_ni_lo_nombra_ni_enlaza_a_el()
+    {
+        this.ConRolDeEscritura(Roles.GestorCae);
+        Services.AddSingleton<Microsoft.Extensions.Options.IOptions<CaeManager.Web.Components.Layout.MiTrabajoOptions>>(
+            Microsoft.Extensions.Options.Options.Create(new CaeManager.Web.Components.Layout.MiTrabajoOptions { Oculto = true }));
+
+        var vacio = Renderizar().Find(".tarjeta-listado-contenido .estado-vacio");
+
+        vacio.TextContent.Should().Contain("Sin gestiones").And.Contain("desde la ficha de un Trabajador").And.NotContain("Mi trabajo");
+        vacio.QuerySelectorAll("a, button").Should().BeEmpty();
+    }
+
+    [Fact]
     public void Quitar_los_filtros_devuelve_la_lista_completa()
     {
         var cut = Renderizar(estado: nameof(EstadoGestion.Completada));

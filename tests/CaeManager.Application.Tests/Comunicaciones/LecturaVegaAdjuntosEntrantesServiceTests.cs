@@ -557,6 +557,22 @@ public class LecturaVegaAdjuntosEntrantesServiceTests
     }
 
     [Fact]
+    public async Task Si_no_consta_que_terminara_la_lectura_su_reserva_espera_a_que_conste()
+    {
+        var presupuesto = new PresupuestoMemoriaDocumentos(Options.Create(new OpcionesPresupuestoMemoriaDocumentos()), TimeProvider.System);
+        var terminacion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _router.Excepcion = new CaeManager.Application.HerramientasPdf.EntradaPdfRetenidaException(terminacion.Task);
+        await AdjuntoAsync();
+
+        await Crear(presupuesto).LeerPendientesAsync(default);
+
+        _router.Llamadas.Should().Be(1);
+        presupuesto.Reservado.Should().BePositive();
+        terminacion.SetResult(true);
+        SpinWait.SpinUntil(() => presupuesto.Reservado == 0, TimeSpan.FromSeconds(10)).Should().BeTrue();
+    }
+
+    [Fact]
     public async Task Una_excepcion_del_router_devuelve_la_reserva_y_se_guarda_como_lectura_fallida()
     {
         var presupuesto = new PresupuestoMemoriaDocumentos(Options.Create(new OpcionesPresupuestoMemoriaDocumentos()), TimeProvider.System);

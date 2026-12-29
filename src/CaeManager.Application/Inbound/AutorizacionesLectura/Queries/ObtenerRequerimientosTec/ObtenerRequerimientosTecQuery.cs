@@ -144,6 +144,11 @@ public sealed record RequerimientoTecDto(
     public OriginalParaCorreccionTec? RegistroSinArchivo { get; init; }
     /// <summary>Todos los registros vigentes sin archivo que vio esta lectura. Quien sube coteja con ellos los que haya al guardar.</summary>
     internal IReadOnlyCollection<Guid> RegistrosSinArchivo { get; init; } = [];
+    /// <summary>
+    /// Los documentos en uso que este contrato no recibe porque se hicieron para otro: ni cubren el requerimiento ni los sustituye
+    /// la subida. Quien sube coteja con ellos, como con <see cref="RegistrosSinArchivo"/>.
+    /// </summary>
+    internal IReadOnlyCollection<Guid> DocumentosParaOtro { get; init; } = [];
     // El rechazo de la sustituta no cambia el veredicto ni el vencimiento que aún aporta la anterior.
     public VeredictoRequerimientoTecDto? RechazoSustituta { get; init; }
     /// <summary>El rechazo del único original vigente cuando no sustituye a la aceptada: tampoco cambia su veredicto.</summary>
@@ -327,7 +332,8 @@ public sealed record VeredictoRequerimientoTecDto(
 /// <c>SePideA</c> ya lo aplicó la base con el país del contrato.
 /// <b>Con qué documento.</b> El documento vigente propio de un tipo del catálogo del Tenant TEC cuyo nombre corresponde
 /// (<see cref="NombreTipoDocumento"/>; puede haber varios), no eliminado, no anonimizado, no sustituido, no vencido y que la lectura del Tenant TCE podría ver (fuera de la
-/// categoría especial de salud salvo el tipo de solo conclusión de aptitud). Si el requisito pide un documento específico
+/// categoría especial de salud salvo el tipo de solo conclusión de aptitud, y sin los PDF generados con datos de otro Cliente
+/// empresarial: <see cref="ILectorRequerimientosTec.DocumentosParaOtroAsync"/>). Si el requisito pide un documento específico
 /// del Tenant TCE o del Centro, un documento propio general no lo cubre: todavía no hay cómo marcar uno específico. Un
 /// documento de un tipo equivalente no cuenta: los equivalentes solo se nombran («Solo texto "también vale"», decisión del
 /// 2026-12-03, mientras la lectura X-1 del Tenant TCE no cuente equivalencias).
@@ -484,6 +490,10 @@ public class ObtenerRequerimientosTecQueryHandler(
                 })
                 .ToListAsync(cancellationToken);
 
+        var paraOtro = documentos.Any(d => d.Operativo)
+            ? await lector.DocumentosParaOtroAsync(cancellationToken)
+            : new HashSet<DocumentoParaOtroTec>();
+
         var parametros = await configuracionContext.ParametrosSistema.SingleAsync(cancellationToken);
 
         // La última aceptación puede ser de un documento de baja que el filtro operativo ya no devuelve.
@@ -548,9 +558,9 @@ public class ObtenerRequerimientosTecQueryHandler(
             return false;
         }
 
-        Documental? Evaluar(IReadOnlyList<RequisitoTecDto> niveles, Guid? trabajadorId, Guid? empresaId, out IReadOnlyCollection<Guid> registros)
+        Documental? Evaluar(IReadOnlyList<RequisitoTecDto> niveles, Guid? trabajadorId, Guid? empresaId, out Descartados descartados)
         {
-            registros = [];
+            descartados = Descartados.Ninguno;
             // Un documento general no cubre un nivel que pide uno específico, así que tampoco el requerimiento que lo fusiona.
             if (!CriterioSubidaRequerimientoTec.AdmiteDocumentoGeneral(niveles.Select(n => n.AmbitoDocumento)))
                 return null;
@@ -570,8 +580,11 @@ public class ObtenerRequerimientosTecQueryHandler(
                 d => d.EsRenuncia, hoy);
             var contrato = niveles[0].ContratoAccesoId;
             var tipoTce = niveles[0].TipoDocumentoId;
-            var evaluables = ordenados.Select(d =>
+            // Lo que se hizo para otro no llega a este Tenant TCE: aquí es como uno que ya no está en uso. No está entregado y la
+            // subida no lo retira, pero una aceptación anterior sigue contando.
+            var evaluables = ordenados.Select(original =>
             {
+                var d = original with { Operativo = original.Operativo && !paraOtro.Contains(new(contrato, original.Id)) };
                 var fila = veredictos.GetValueOrDefault((contrato, tipoTce, d.Id));
                 return (Documento: d, Veredicto: fila?.Veredicto, Fila: fila);
             }).ToList();
@@ -580,7 +593,9 @@ public class ObtenerRequerimientosTecQueryHandler(
                 DocumentoEfectivo.ValidoHoy(d.Documento.EstadoVigencia, d.Documento.FechaVencimiento, hoy, d.Documento.EsRenuncia)).ToList();
             // Sin archivo no hay nada entregado: es un dato propio del Tenant TEC. Lo que el Tenant TCE ya decidió sigue contando.
             var vigentes = validos.Where(d => d.Documento.TieneArchivo || d.Veredicto is not null).ToList();
-            registros = validos.Where(d => !d.Documento.TieneArchivo).Select(d => d.Documento.Id).ToList();
+            descartados = new(
+                validos.Where(d => !d.Documento.TieneArchivo).Select(d => d.Documento.Id).ToList(),
+                evaluables.Select(d => d.Documento.Id).Where(id => paraOtro.Contains(new(contrato, id))).ToList());
             var registro = vigentes.Count == 0 ? validos.FirstOrDefault().Documento : null;
             var aceptados = evaluables.Where(d => cadena.Cuenta(d.Documento.Id)).ToList();
             if (aceptados.Count > 0)
@@ -710,7 +725,7 @@ public class ObtenerRequerimientosTecQueryHandler(
                             && vigentes.Count == 1 && vigentes[0].Documento.Id == impedimento.Original.Documento.Id
                             ? ReferenciaDe(vigentes[0].Documento.Id) with { RevisionPendiente = revision }
                             : null),
-                        Vencimiento = bloqueantes.Count == 0 ? null : valoracion.Vencimiento,
+                        Vencimiento = valoracion.Vencimiento,
                         Veredicto = renovar || revision.Estado == EstadoRevisionNivelTec.Pendiente ? null
                             : new VeredictoRequerimientoTecDto(EstadoVeredictoTec.Rechazada, null, revision.FechaUtc,
                                 impedimento.Original.Documento.Id, revision.Estado == EstadoRevisionNivelTec.Incompleta)
@@ -727,7 +742,7 @@ public class ObtenerRequerimientosTecQueryHandler(
                     : null;
                 var rechazoIndependiente = sustitutas.Length == 0 && vigentes is [{ Veredicto: { Estado: EstadoVeredictoTec.Rechazada } ajeno }]
                     ? VeredictoDe(ajeno) : null;
-                var documental = DocumentalDe(vigencia, vigentes.Count, evidencia.Veredicto) with
+                return DocumentalDe(vigencia, vigentes.Count, evidencia.Veredicto) with
                 {
                     Revisiones = revisiones,
                     Renovacion = rechazado is null ? paraRenovar : rechazado with { EsRenovacion = true },
@@ -738,7 +753,6 @@ public class ObtenerRequerimientosTecQueryHandler(
                     RechazoIndependiente = rechazoIndependiente,
                     Pendiente = pendienteNuevo
                 };
-                return bloqueantes.Count > 0 ? documental : documental with { Vencimiento = null };
             }
 
             if (registro is not null)
@@ -809,9 +823,10 @@ public class ObtenerRequerimientosTecQueryHandler(
             if (deEmpresa.Count > 0 && empresaPropia is not null)
             {
                 resultado.Add(Fila(deEmpresa, SujetoRequerimientoTec.Empresa, empresaPropia.Id, empresaPropia.RazonSocial,
-                    empresaPropia.RazonSocial, Evaluar(deEmpresa, null, empresaPropia.Id, out var registros), tiposDelNombre, request.ConVeredictos, VeredictoSobre, EsDeTipoArchivado) with
+                    empresaPropia.RazonSocial, Evaluar(deEmpresa, null, empresaPropia.Id, out var descartados), tiposDelNombre, request.ConVeredictos, VeredictoSobre, EsDeTipoArchivado) with
                 {
-                    RegistrosSinArchivo = registros
+                    RegistrosSinArchivo = descartados.SinArchivo,
+                    DocumentosParaOtro = descartados.ParaOtro,
                 });
             }
 
@@ -835,10 +850,11 @@ public class ObtenerRequerimientosTecQueryHandler(
 
                 var empresa = trabajador.EmpresaId is { } id ? nombresEmpresa.GetValueOrDefault(id) ?? string.Empty : string.Empty;
                 resultado.Add(Fila(niveles, SujetoRequerimientoTec.Trabajador, trabajadorId,
-                    $"{trabajador.Nombre} {trabajador.Apellidos}".Trim(), empresa, Evaluar(niveles, trabajadorId, null, out var registros), tiposDelNombre,
+                    $"{trabajador.Nombre} {trabajador.Apellidos}".Trim(), empresa, Evaluar(niveles, trabajadorId, null, out var descartados), tiposDelNombre,
                     request.ConVeredictos, VeredictoSobre, EsDeTipoArchivado) with
                 {
-                    RegistrosSinArchivo = registros,
+                    RegistrosSinArchivo = descartados.SinArchivo,
+                    DocumentosParaOtro = descartados.ParaOtro,
                     SujetoDocumento = DniParcialAptosHoy.Enmascarar(trabajador.Dni),
                     AsignacionSinConfirmar = !conConfirmacion.Contains((contrato, trabajadorId)),
                     AsignacionConfirmada = request.ContratoDelPlanId.HasValue && confirmados.ContainsKey((contrato, trabajadorId)),
@@ -945,6 +961,12 @@ public class ObtenerRequerimientosTecQueryHandler(
     /// </summary>
     private static int OrdenDeCapa(string capa) =>
         Enum.TryParse<TipoPlantillaRequisitos>(capa, ignoreCase: false, out var tipo) && Enum.IsDefined(tipo) ? (int)tipo : int.MaxValue;
+
+    /// <summary>Documentos del sujeto y del tipo que no cuentan como entregados.</summary>
+    private sealed record Descartados(IReadOnlyCollection<Guid> SinArchivo, IReadOnlyCollection<Guid> ParaOtro)
+    {
+        public static readonly Descartados Ninguno = new([], []);
+    }
 
     private sealed record Documental(EstadoDocumento Estado, DateOnly? Vencimiento, int Cuantos, VeredictoRequerimientoTecDto? Veredicto)
     {

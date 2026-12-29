@@ -21,6 +21,20 @@ public class EntregasAvisoInboundTests
     }
 
     [Fact]
+    public void Solo_los_Centros_que_motivaron_el_aviso_pueden_seguir_acreditandolo()
+    {
+        var regla = ReglaAvisoTenantInbound.Propia("Resumen", PautaAvisoInbound.ResumenSemanal(Dia.DayOfWeek), Dia, true);
+        var (origen, ajeno) = (Guid.NewGuid(), Guid.NewGuid());
+        var aviso = AvisoProgramadoInbound.Programar(Guid.NewGuid(), regla, null, Dia, centrosOrigen: [origen]);
+        aviso.PuedeAcreditarlo(origen).Should().BeTrue();
+        aviso.PuedeAcreditarlo(ajeno).Should().BeFalse();
+        AvisoProgramadoInbound.Programar(Guid.NewGuid(), regla, null, Dia, centrosOrigen: [])
+            .PuedeAcreditarlo(origen).Should().BeFalse();
+        AvisoProgramadoInbound.Programar(Guid.NewGuid(), regla, null, Dia)
+            .PuedeAcreditarlo(ajeno).Should().BeTrue("los avisos antiguos no guardan su procedencia");
+    }
+
+    [Fact]
     public void La_pasada_completada_admite_repeticion_pero_no_retroceso()
     {
         var grupo = new GrupoDestinoAvisoInbound();

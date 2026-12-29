@@ -1,3 +1,4 @@
+using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.CambiarSuspensionContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.CerrarContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.EliminarContratoAcceso;
@@ -450,7 +451,8 @@ public partial class ContratoAccesoDetalle
                     {
                         null => null,
                         _ when _envioSinEstado => Textos["InvNoDisponible"].Value,
-                        "Email.EnvioCerrado" or "Email.NoConfigurado" or "Email.ErrorApi" or "InvitacionAltaTec.YaSolicitada" => null,
+                        "InvitacionAltaTec.YaSolicitada" => null,
+                        _ when FalloCorreoSinEnvio.Acreditado(codigoFalloEnvio) => null,
                         _ => Textos["InvErrorEnvio"].Value,
                     };
                 }

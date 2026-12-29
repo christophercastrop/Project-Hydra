@@ -1,5 +1,6 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Documentos.Acreditacion;
+using CaeManager.Application.Documentos.Eventos;
 using CaeManager.Application.Proyectos;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Domain.Common;
@@ -17,10 +18,20 @@ public class RestaurarDocumentoCommandHandler(
     IDocumentoRepository documentoRepositorio, ITenantActual tenantActual, IAlcanceDatosService alcanceDatos,
     IProyectosQueryContext proyectosContext, IUnitOfWork unitOfWork,
     IAltaAcreditacionesPlataformaService altaAcreditaciones, ISerializacionAltasAcreditacionEmpresa serializacionAltas,
-    IInvalidadorAlcance invalidadorAlcance)
+    IInvalidadorAlcance invalidadorAlcance, IPublisher publisher)
     : IRequestHandler<RestaurarDocumentoCommand, Result>
 {
     public async Task<Result> Handle(RestaurarDocumentoCommand request, CancellationToken cancellationToken)
+    {
+        var resultado = await RestaurarAsync(request, cancellationToken);
+        // Después del guardado, igual que en CrearDocumento: puede ser el último documento que le faltaba al expediente de
+        // una Visita, que se sella con la hora de la restauración.
+        if (resultado.EsExitoso)
+            await publisher.Publish(new DocumentacionCambiadaEvent(request.Id), cancellationToken);
+        return resultado;
+    }
+
+    private async Task<Result> RestaurarAsync(RestaurarDocumentoCommand request, CancellationToken cancellationToken)
     {
         // Lo leído aquí solo sirve para rechazar pronto y para saber el propietario, que no cambia.
         var documento = await CargarAsync(request.Id, cancellationToken);
@@ -38,7 +49,7 @@ public class RestaurarDocumentoCommandHandler(
         // su Empresa tiene actividad (regla A-1), también los dados de alta mientras estaba eliminado. Se serializa con
         // las altas que cambian a qué Centros llega (ver ISerializacionAltasAcreditacionEmpresa), y bajo el candado se
         // vuelve a decidir si sigue eliminado. Los Documentos de Trabajador no cambian.
-        return await serializacionAltas.EjecutarAsync(async ct =>
+        return await serializacionAltas.EjecutarConRecuperacionAsync(async ct =>
         {
             // La Asignación de Cartera también se vuelve a decidir: pudo revocarse mientras se esperaba el candado, y el
             // alcance memoizado (en Blazor Server, el del circuito) es de antes; se descarta, igual que en

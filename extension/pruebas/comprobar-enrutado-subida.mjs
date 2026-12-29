@@ -59,7 +59,7 @@ globalThis.chrome = {
     // La URL de cada pestaña; por defecto, el portal de la Plataforma CAE de la lista.
     get: async (id) => ({ id, url: urlsDePestanas[id] ?? "https://app.nalandaglobal.com/documentos" }),
     sendMessage: async (idPestana, mensaje) => {
-      entregas.push({ idPestana, accion: mensaje.accion, hostEsperado: mensaje.hostEsperado });
+      entregas.push({ idPestana, accion: mensaje.accion, hostEsperado: mensaje.hostEsperado, enviosBorrados: mensaje.enviosBorrados });
       return { ok: true };
     },
     onRemoved: { addListener: (fn) => (alCerrarPestana = fn) },
@@ -68,6 +68,9 @@ globalThis.chrome = {
 
 // Respuestas HTTP simuladas: descarga del PDF y marcado posterior.
 let subible = true;
+let destinoDeLaLista = {};
+let versionDeLaLista;
+let cambioDelServidor;
 let proveedorActivo = true;
 let documentoDeLaLista = "11111111-1111-1111-1111-111111111111";
 let listaFalla = false;
@@ -104,7 +107,7 @@ globalThis.fetch = async (url, opciones = {}) => {
           if (leido) throw new Error("El cuerpo ya se consumió");
           leido = true;
           if (estadoDeLaSubida >= 300 && problemaDeLaSubida === null) throw new SyntaxError("cuerpo no JSON");
-          return estadoDeLaSubida < 300 ? { cambioId: CAMBIO, version: VERSION } : problemaDeLaSubida;
+          return estadoDeLaSubida < 300 ? { cambioId: cambioDelServidor ?? CAMBIO, version: VERSION } : problemaDeLaSubida;
         };
       })(),
     };
@@ -116,6 +119,8 @@ globalThis.fetch = async (url, opciones = {}) => {
   json: async () => subible ? [{ proveedorPlataformaCaeId: "t-1", proveedorNombre: "Twind", proveedorActivo, dominios: dominiosDelProveedor, proveedoresSolapados: solapadosDelProveedor, clientes: [{ documentos: [{
     acreditacionId: "22222222-2222-2222-2222-222222222222",
     documentoId: documentoDeLaLista,
+    ...destinoDeLaLista,
+    version: versionDeLaLista,
   }] }] }] : [],
   text: async () => "",
   };
@@ -206,6 +211,7 @@ console.log(`\nbackground.js — ${process.argv[2]}\n`);
   comprobar("con la conexión caducada, la subida falla", resultado?.ok === false);
   comprobar("se borra el token guardado", !almacen.token, JSON.stringify(Object.keys(almacen)));
   comprobar("y se avisa a las pestañas abiertas", avisos.length > 0, `hubo ${avisos.length}`);
+  comprobar("sin decirles que quiten la barra: los envíos se conservan", avisos.every((e) => e.enviosBorrados === false), JSON.stringify(avisos));
   comprobar(
     "ninguna inyección llegó a salir",
     entregas.filter((e) => e.accion === "inyectarArchivo").length === 0
@@ -303,12 +309,36 @@ console.log(`\nbackground.js — ${process.argv[2]}\n`);
 
 // --- «Lo he enviado» (E1, D-4): poner el archivo NO anota nada en TALVEG ----
 
+// La clave de una entrega es su intento; aquí se busca la de una acreditación en una pestaña.
+function entregaDe(clave, tab, acreditacionId) {
+  return Object.entries(almacen[clave]?.[String(tab)] ?? {}).find(([, v]) => v.acreditacionId === acreditacionId) ?? [];
+}
+
+// La página devuelve el intento con el que se le preguntó; si el caso no lo fija, responde por el último.
+function intentoVigente(accion, remitente, extra) {
+  const clave = { confirmarEnvio: "enviosPendientes", descartarEnvio: "enviosPendientes", deshacerEnvio: "enviosConfirmados" }[accion];
+  if (!clave || "intento" in extra) return {};
+  return { intento: entregaDe(clave, remitente?.tab?.id, extra.acreditacionId)[0] };
+}
 function mensaje(accion, remitente, extra = {}) {
-  return new Promise((resolver) => manejadorDeMensajes({ accion, ...extra }, remitente, resolver));
+  return new Promise((resolver) => manejadorDeMensajes({ accion, ...intentoVigente(accion, remitente, extra), ...extra }, remitente, resolver));
 }
 const ACREDITACION = "22222222-2222-2222-2222-222222222222";
 const postsDeSubida = () => llamadas.filter((l) => l.metodo === "POST" && l.url.endsWith("/subida"));
 const postsDeDeshacer = () => llamadas.filter((l) => l.metodo === "POST" && l.url.endsWith("/subida/deshacer"));
+
+// El mismo documento puede ir a dos Centros: la pregunta «Lo he enviado» dice a cuál fue este.
+{
+  conectar(dentroDeOchoHoras);
+  // El destino que mande la página no cuenta: sale de la lista que se relee.
+  destinoDeLaLista = { centroNombre: "Planta Norte" };
+  await pedirSubida({ tab: { id: 70 } }, { destino: "General" });
+  destinoDeLaLista = {};
+  const pendientes = await mensaje("obtenerEnviosPendientes", { tab: { id: 70 } });
+  comprobar("la pregunta de confirmación lleva el destino del documento",
+    pendientes?.pendientes?.[0]?.documento === "Reconocimiento medico (Planta Norte)", JSON.stringify(pendientes));
+  await mensaje("descartarEnvio", { tab: { id: 70 } }, { acreditacionId: ACREDITACION });
+}
 
 {
   conectar(dentroDeOchoHoras);
@@ -367,6 +397,8 @@ const postsDeDeshacer = () => llamadas.filter((l) => l.metodo === "POST" && l.ur
   const rechazado = await mensaje("confirmarEnvio", { tab: { id: 7 } }, { acreditacionId: ACREDITACION });
   estadoDeLaSubida = 200;
   comprobar("un 409 muestra el detalle del servidor", rechazado?.ok === false && rechazado.error.includes("desactivado"));
+  comprobar("y dice que no hay otro intento y dónde anotarlo",
+    rechazado?.definitivo === true && rechazado.error.endsWith("Si lo enviaste, anótalo en Centro 360."), rechazado?.error);
   const pendientes = await mensaje("obtenerEnviosPendientes", { tab: { id: 7 } });
   comprobar("y deja de estar pendiente", pendientes?.pendientes?.length === 0);
 }
@@ -375,17 +407,18 @@ const postsDeDeshacer = () => llamadas.filter((l) => l.metodo === "POST" && l.ur
 for (const plataforma of [undefined, "Twind"]) {
   conectar(dentroDeOchoHoras);
   await pedirSubida({ tab: { id: 7 } });
-  const pendienteOriginal = structuredClone(almacen.enviosPendientes["7"][ACREDITACION]);
+  const pendienteOriginal = structuredClone(entregaDe("enviosPendientes", 7, ACREDITACION)[1]);
   estadoDeLaSubida = 409;
   problemaDeLaSubida = {
     title: "Acreditacion.PortalAjeno",
     detail: plataforma ? `Este documento debe subirse en la Plataforma CAE ${plataforma}.` : "Este documento es de otra plataforma CAE.",
   };
   const rechazado = await mensaje("confirmarEnvio", { tab: { id: 7 } }, { acreditacionId: ACREDITACION });
+  comprobar("PortalAjeno no es definitivo: la página deja reintentar", rechazado?.ok === false && rechazado.definitivo === false);
   comprobar("PortalAjeno muestra el detalle completo de la Plataforma CAE",
     rechazado?.ok === false && rechazado.error === problemaDeLaSubida.detail);
   comprobar("PortalAjeno mantiene el pendiente sin renovar los 30 min",
-    JSON.stringify(almacen.enviosPendientes?.["7"]?.[ACREDITACION]) === JSON.stringify(pendienteOriginal));
+    JSON.stringify(entregaDe("enviosPendientes", 7, ACREDITACION)[1]) === JSON.stringify(pendienteOriginal));
   estadoDeLaSubida = 200;
   const reintentado = await mensaje("confirmarEnvio", { tab: { id: 7 } }, { acreditacionId: ACREDITACION });
   comprobar("PortalAjeno permite confirmar al reintentar", reintentado?.ok === true);
@@ -407,6 +440,19 @@ for (const problema of [{ title: "Conflict", detail: "Este conector está desact
   problemaDeLaSubida = { detail: "Este conector está desactivado temporalmente." };
 }
 
+// Ni lo ya validado (no falta nada) ni lo rechazado sin versión nueva (falta la versión) piden anotarlo en Centro 360.
+for (const [title, detail] of [["Acreditacion.YaValidada", "Este documento ya consta como validado en TALVEG."],
+                               ["Acreditacion.RechazadaSinVersionNueva", "Sube antes una versión nueva del documento."]]) {
+  conectar(dentroDeOchoHoras);
+  await pedirSubida({ tab: { id: 7 } });
+  estadoDeLaSubida = 409;
+  problemaDeLaSubida = { title, detail };
+  const rechazo = await mensaje("confirmarEnvio", { tab: { id: 7 } }, { acreditacionId: ACREDITACION });
+  comprobar(`${title} dice solo su motivo`, rechazo?.definitivo === true && rechazo.error === detail, rechazo?.error);
+  estadoDeLaSubida = 200;
+  problemaDeLaSubida = { detail: "Este conector está desactivado temporalmente." };
+}
+
 // Un 404 elimina el pendiente incluso si el cuerpo lleva el título PortalAjeno.
 {
   conectar(dentroDeOchoHoras);
@@ -423,7 +469,11 @@ for (const problema of [{ title: "Conflict", detail: "Este conector está desact
 {
   conectar(dentroDeOchoHoras);
   await pedirSubida({ tab: { id: 7 } });
+  entregas.length = 0;
   await mensaje("desconectar", {});
+  const avisos = entregas.filter((e) => e.accion === "conexionCambiada");
+  comprobar("y avisa a las pestañas de que quiten su barra",
+    avisos.length > 0 && avisos.every((e) => e.enviosBorrados === true), JSON.stringify(avisos));
   const pendientes = await mensaje("obtenerEnviosPendientes", { tab: { id: 7 } });
   comprobar("el «Desconectar» del popup borra lo pendiente", pendientes?.pendientes?.length === 0, JSON.stringify(pendientes));
 }
@@ -632,6 +682,244 @@ const MINUTO = 60 * 1000;
   comprobar("si no hay host legible en la pestaña, no se pone el archivo", sinHost?.ok === false && sinEntregas());
   delete urlsDePestanas[7];
 }
+// El mismo documento puesto dos veces: la pregunta del primer intento no responde por el segundo.
+{
+  conectar(dentroDeOchoHoras);
+  await pedirSubida({ tab: { id: 7 } });
+  const primero = (await mensaje("obtenerEnviosPendientes", { tab: { id: 7 } })).pendientes[0].intento;
+  await pedirSubida({ tab: { id: 7 } });
+  const segundo = (await mensaje("obtenerEnviosPendientes", { tab: { id: 7 } })).pendientes[0].intento;
+  comprobar("cada vez que se pone el documento es un intento distinto", Boolean(primero) && primero !== segundo);
+  const antes = postsDeSubida().length;
+  const viejo = await mensaje("confirmarEnvio", { tab: { id: 7 } }, { acreditacionId: ACREDITACION, intento: primero });
+  comprobar("«Lo he enviado» de un intento anterior no anota nada",
+    viejo?.ok === false && viejo.definitivo === true && postsDeSubida().length === antes, JSON.stringify(viejo));
+  await mensaje("descartarEnvio", { tab: { id: 7 } }, { acreditacionId: ACREDITACION, intento: primero });
+  const quedan = (await mensaje("obtenerEnviosPendientes", { tab: { id: 7 } })).pendientes;
+  comprobar("ni «No lo he enviado» de ese intento borra el último", quedan.length === 1 && quedan[0].intento === segundo);
+}
+
+// Una respuesta que llega tarde, con el documento ya puesto otra vez, no se lleva la entrega nueva.
+for (const estado of [409, 200]) {
+  conectar(dentroDeOchoHoras);
+  await pedirSubida({ tab: { id: 7 } });
+  estadoDeLaSubida = estado;
+  const fetchDeSiempre = globalThis.fetch;
+  let soltar;
+  globalThis.fetch = async (url, opciones) => {
+    const respuesta = await fetchDeSiempre(url, opciones);
+    if (String(url).endsWith("/subida")) await new Promise((resolver) => (soltar = resolver));
+    return respuesta;
+  };
+  const lenta = mensaje("confirmarEnvio", { tab: { id: 7 } }, { acreditacionId: ACREDITACION });
+  while (!soltar) await new Promise((resolver) => setTimeout(resolver, 1));
+  await pedirSubida({ tab: { id: 7 } });
+  soltar();
+  await lenta;
+  globalThis.fetch = fetchDeSiempre;
+  const quedan = (await mensaje("obtenerEnviosPendientes", { tab: { id: 7 } })).pendientes;
+  comprobar(`un ${estado} que llega tarde no borra la entrega posterior`, quedan.length === 1, JSON.stringify(quedan));
+  estadoDeLaSubida = 200;
+}
+
+// --- Tabla de casos: todo va atado a la entrega, no al documento ni a la pestaña -----------
+{
+  const pestana = (id) => ({ tab: { id } });
+  const entregar = async (id, version) => {
+    versionDeLaLista = version;
+    await pedirSubida(pestana(id));
+    return (await mensaje("obtenerEnviosPendientes", pestana(id))).pendientes[0]?.intento;
+  };
+  const confirmar = async (id, intento, cambio) => {
+    cambioDelServidor = cambio;
+    return mensaje("confirmarEnvio", pestana(id), { acreditacionId: ACREDITACION, intento });
+  };
+  const deshacer = (id, intento) => mensaje("deshacerEnvio", pestana(id), { acreditacionId: ACREDITACION, intento });
+  const cuerpo = (llamada) => JSON.parse(llamada?.cuerpo ?? "{}");
+
+  // Dos versiones en la misma pestaña, cada una con su recibo.
+  conectar(dentroDeOchoHoras);
+  const v1 = await entregar(80, "version-1");
+  await confirmar(80, v1, "cambio-1");
+  comprobar("la versión 1 se anota con su versión", cuerpo(postsDeSubida().at(-1)).version === "version-1");
+  const v2 = await entregar(80, "version-2");
+  await confirmar(80, v2, "cambio-2");
+  comprobar("la versión 2 se anota con la suya", cuerpo(postsDeSubida().at(-1)).version === "version-2");
+  await deshacer(80, v1);
+  comprobar("«Deshacer» de la versión 1 usa su recibo", cuerpo(postsDeDeshacer().at(-1)).cambioId === "cambio-1");
+  await deshacer(80, v2);
+  comprobar("«Deshacer» de la versión 2 usa el suyo", cuerpo(postsDeDeshacer().at(-1)).cambioId === "cambio-2");
+  const usados = postsDeDeshacer().length;
+  await deshacer(80, v2);
+  comprobar("un recibo no sirve dos veces", postsDeDeshacer().length === usados);
+
+  // La versión 2 se anota y la 1 queda sin contestar: el «Deshacer» de la 2 no toca nada de la 1.
+  conectar(dentroDeOchoHoras);
+  const ordenDe = async (id) => (await mensaje("obtenerEnviosPendientes", pestana(id))).pendientes[0]?.orden;
+  const sinContestar = await entregar(81, "version-1");
+  const ordenAnterior = await ordenDe(81);
+  const posterior = await entregar(81, "version-2");
+  const ordenPosterior = await ordenDe(81);
+  comprobar("cada entrega lleva un orden mayor que la anterior", ordenPosterior > ordenAnterior, `${ordenAnterior} ${ordenPosterior}`);
+  await confirmar(81, posterior, "cambio-2");
+  comprobar("la entrega posterior se anota con su versión, no con la de la sustituida",
+    cuerpo(postsDeSubida().at(-1)).version === "version-2");
+  const antesDeLaVieja = postsDeSubida().length;
+  await confirmar(81, sinContestar, "cambio-1");
+  comprobar("la pregunta sustituida ya no anota nada", postsDeSubida().length === antesDeLaVieja);
+
+  // Dos pestañas: cada una responde solo por lo suyo.
+  conectar(dentroDeOchoHoras);
+  const enA = await entregar(82, "version-a");
+  const enB = await entregar(83, "version-b");
+  const antes = postsDeSubida().length;
+  await confirmar(83, enA, "cambio-a");
+  comprobar("la pregunta de una pestaña no se contesta desde otra", postsDeSubida().length === antes);
+  await confirmar(82, enA, "cambio-a");
+  await confirmar(83, enB, "cambio-b");
+  comprobar("cada pestaña anota su versión",
+    postsDeSubida().slice(antes).map((l) => cuerpo(l).version).join() === "version-a,version-b");
+
+  // Recargar la página vuelve a pedir la lista: es la misma entrega.
+  conectar(dentroDeOchoHoras);
+  const unica = await entregar(84, "version-1");
+  const trasRecargar = (await mensaje("obtenerEnviosPendientes", pestana(84))).pendientes;
+  comprobar("al recargar se pregunta por la misma entrega", trasRecargar.length === 1 && trasRecargar[0].intento === unica);
+
+  // Cambio de Plataforma CAE entre ponerlo y contestar: decide el servidor, y es definitivo.
+  estadoDeLaSubida = 409;
+  problemaDeLaSubida = { title: "Concurrencia.Conflicto", detail: "Ha cambiado desde que se puso." };
+  const rechazado = await confirmar(84, unica, "cambio-x");
+  comprobar("un 409 cierra la entrega", rechazado?.definitivo === true
+    && (await mensaje("obtenerEnviosPendientes", pestana(84))).pendientes.length === 0, JSON.stringify(rechazado));
+  estadoDeLaSubida = 200;
+
+  // Caducada: no se anota y se dice dónde hacerlo.
+  const caduca = await entregar(85, "version-1");
+  almacen.enviosPendientes["85"][caduca].caducaEn = Date.now() - 1;
+  const antesDeCaducar = postsDeSubida().length;
+  const tarde = await confirmar(85, caduca, "cambio-x");
+  comprobar("una entrega caducada no anota y remite a Centro 360",
+    tarde?.definitivo === true && tarde.error.includes("Centro 360") && postsDeSubida().length === antesDeCaducar, JSON.stringify(tarde));
+  versionDeLaLista = undefined;
+  cambioDelServidor = undefined;
+}
+
+// --- La página se recarga con «Lo he enviado» en camino ------------------------------------
+{
+  const pestana = { tab: { id: 90 } };
+  const yaValidado = { title: "Acreditacion.YaValidada", detail: "Ya consta como validado." };
+  const retenerSubida = () => {
+    const deSiempre = globalThis.fetch;
+    const retenida = {};
+    globalThis.fetch = async (url, opciones) => {
+      const respuesta = await deSiempre(url, opciones);
+      if (String(url).endsWith("/subida")) await new Promise((resolver) => (retenida.soltar = resolver));
+      return respuesta;
+    };
+    retenida.llegar = async () => {
+      while (!retenida.soltar) await new Promise((resolver) => setTimeout(resolver, 1));
+    };
+    retenida.restaurar = () => (globalThis.fetch = deSiempre);
+    return retenida;
+  };
+  for (const [nombre, estado] of [["anotado", 200], ["ya validado", 409]]) {
+    for (const [boton, accion] of [["Lo he enviado", "confirmarEnvio"], ["No lo he enviado", "descartarEnvio"]]) {
+      conectar(dentroDeOchoHoras);
+      estadoDeLaSubida = estado;
+      problemaDeLaSubida = yaValidado;
+      await pedirSubida(pestana);
+      const intento = (await mensaje("obtenerEnviosPendientes", pestana)).pendientes[0].intento;
+      const antes = postsDeSubida().length;
+      const retenida = retenerSubida();
+      const primera = mensaje("confirmarEnvio", pestana, { intento });
+      await retenida.llegar();
+      const otra = mensaje(accion, pestana, { intento });
+      await new Promise((resolver) => setTimeout(resolver, 5));
+      retenida.soltar();
+      const [real, repetida] = await Promise.all([primera, otra]);
+      retenida.restaurar();
+      const dicho = accion === "descartarEnvio" ? repetida.yaResuelto : repetida;
+      comprobar(`recargada, «${boton}» dice lo que pasó (${nombre}) con un solo POST`,
+        JSON.stringify(dicho) === JSON.stringify(real) && postsDeSubida().length === antes + 1, JSON.stringify(repetida));
+      const luego = await mensaje(accion, pestana, { intento });
+      comprobar(`y pulsado después de la respuesta, también (${boton}, ${nombre})`,
+        JSON.stringify(accion === "descartarEnvio" ? luego.yaResuelto : luego) === JSON.stringify(real)
+        && postsDeSubida().length === antes + 1, JSON.stringify(luego));
+    }
+  }
+  estadoDeLaSubida = 200;
+
+  // Deshecho: lo que se pulse después en otra copia de la pregunta no dice «anotado».
+  for (const accion of ["confirmarEnvio", "descartarEnvio"]) {
+    conectar(dentroDeOchoHoras);
+    await pedirSubida(pestana);
+    const intento = (await mensaje("obtenerEnviosPendientes", pestana)).pendientes[0].intento;
+    await mensaje("confirmarEnvio", pestana, { intento });
+    const deshecho = await mensaje("deshacerEnvio", pestana, { intento });
+    const antes = postsDeSubida().length;
+    const luego = await mensaje(accion, pestana, { intento });
+    const dicho = accion === "descartarEnvio" ? luego.yaResuelto : luego;
+    comprobar(`tras deshacer, ${accion} no dice que está anotado`,
+      deshecho?.ok === true && dicho?.ok === false && dicho.definitivo === true && dicho.error.includes("Lo deshiciste")
+      && postsDeSubida().length === antes, JSON.stringify(luego));
+  }
+  // Sin recibo (ya caducado) no se ofrece «Deshacer».
+  {
+    conectar(dentroDeOchoHoras);
+    await pedirSubida(pestana);
+    const intento = (await mensaje("obtenerEnviosPendientes", pestana)).pendientes[0].intento;
+    await mensaje("confirmarEnvio", pestana, { intento });
+    almacen.enviosConfirmados["90"][intento].caducaEn = Date.now() - 1;
+    const luego = await mensaje("confirmarEnvio", pestana, { intento });
+    comprobar("con el recibo caducado se dice anotado sin ofrecer «Deshacer»",
+      luego?.ok === true && luego.puedeDeshacer === false, JSON.stringify(luego));
+  }
+
+  // Desconectar mientras la página aún acusa la entrega tampoco repone la selección.
+  conectar(dentroDeOchoHoras);
+  const enviar = chrome.tabs.sendMessage;
+  const recibida = Promise.withResolvers();
+  const acuse = Promise.withResolvers();
+  chrome.tabs.sendMessage = async (id, mensaje) => {
+    if (mensaje.accion !== "inyectarArchivo") return enviar(id, mensaje);
+    recibida.resolve();
+    return acuse.promise;
+  };
+  const entrega = pedirSubida(pestana);
+  await recibida.promise;
+  await mensaje("desconectar", {});
+  acuse.resolve({ ok: true });
+  const despues = await entrega;
+  chrome.tabs.sendMessage = enviar;
+  comprobar("el acuse tardío no repone el pendiente al desconectar",
+    despues?.ok === false && !(await mensaje("obtenerEnviosPendientes", pestana)).pendientes.length);
+
+  // Desconectar con la respuesta en camino no deja nada de la conexión anterior.
+  conectar(dentroDeOchoHoras);
+  await pedirSubida(pestana);
+  const intento = (await mensaje("obtenerEnviosPendientes", pestana)).pendientes[0].intento;
+  const retenida = retenerSubida();
+  const enCamino = mensaje("confirmarEnvio", pestana, { intento });
+  await retenida.llegar();
+  await mensaje("desconectar", {});
+  retenida.soltar();
+  await enCamino;
+  retenida.restaurar();
+  comprobar("desconectar con la respuesta en camino no deja recibo ni resultado",
+    !almacen.enviosConfirmados?.["90"] && !almacen.enviosResueltos?.["90"] && !almacen.enviosPendientes?.["90"], JSON.stringify(almacen));
+
+  // La lista lleva un orden creciente: es lo que dice a la página cuál es la entrega posterior.
+  conectar(dentroDeOchoHoras);
+  const orden = async () => {
+    await pedirSubida(pestana);
+    return (await mensaje("obtenerEnviosPendientes", pestana)).pendientes[0].orden;
+  };
+  const uno = await orden();
+  const dos = await orden();
+  comprobar("cada entrega lleva un orden mayor que la anterior", Number.isInteger(uno) && dos > uno, `${uno} ${dos}`);
+}
+
 console.log(`\n${fallos === 0 ? "todo en verde" : `${fallos} fallos`}.\n`);
 console.log(`${total} comprobaciones ejecutadas.`);
 process.exit(fallos > 0 ? 1 : 0);

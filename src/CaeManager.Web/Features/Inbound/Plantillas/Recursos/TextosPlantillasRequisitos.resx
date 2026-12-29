@@ -603,4 +603,40 @@
   <data name="RequisitosSinCoincidencias" xml:space="preserve">
     <value>Ningún documento coincide con la búsqueda.</value>
   </data>
+  <data name="CampoAmbitoDocumento" xml:space="preserve">
+    <value>Para quién vale el documento</value>
+  </data>
+  <data name="AmbitoDocumentoGeneral" xml:space="preserve">
+    <value>General</value>
+  </data>
+  <data name="AmbitoDocumentoTce" xml:space="preserve">
+    <value>Solo para tu organización</value>
+  </data>
+  <data name="AmbitoDocumentoCentro" xml:space="preserve">
+    <value>Solo para este Centro</value>
+  </data>
+  <data name="AmbitoDocumentoSinElegir" xml:space="preserve">
+    <value>Elígelo tú: un documento general sirve también para otros Clientes, y uno propio se hace solo para ti.</value>
+  </data>
+  <data name="AmbitoDocumentoGeneralAyuda" xml:space="preserve">
+    <value>Sirve también para sus otros Clientes: no es un documento hecho solo para ti.</value>
+  </data>
+  <data name="AmbitoDocumentoSinSubida" xml:space="preserve">
+    <value>Hoy la Empresa contratista no puede subir este documento a TALVEG: verá un aviso para que te pregunte cómo entregarlo.</value>
+  </data>
+  <data name="AmbitoDocumentoImpideEntrar" xml:space="preserve">
+    <value>Además es obligatorio: sin él no se podrá entrar por los contratos que lo pidan.</value>
+  </data>
+  <data name="MotivoFaltaAmbitoDocumento" xml:space="preserve">
+    <value>Elige para quién vale el documento.</value>
+  </data>
+  <data name="BadgeAmbitoDocumento" xml:space="preserve">
+    <value>Documento: {0}</value>
+  </data>
+  <data name="AmbitoDocumentoSinVuelta" xml:space="preserve">
+    <value>Este cambio vale para los contratos de acceso nuevos: los que ya están en curso lo siguen pidiendo hecho solo para ti. Y después no podrás volver atrás.</value>
+  </data>
+  <data name="AmbitoDocumentoFaltaTipo" xml:space="preserve">
+    <value>Para subirlo, la Empresa contratista necesita un tipo de documento con este mismo nombre en su catálogo. Si no lo tiene, no podrá subirlo.</value>
+  </data>
 </root>

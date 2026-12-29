@@ -36,11 +36,11 @@
     }
     @* Artboard Listado-dialogos: la ayuda va bajo los campos y dice a cuántas acreditaciones llega. Una sola (el menú «Acreditación ▾»
        de una fila, o un grupo con una) nombra la Plataforma CAE y va en singular, sin «1 de 1»; varias, el plural de siempre. *@
-    @if (_ids.Count > 1)
+    @if (_versiones.Count > 1)
     {
-        <p class="anotar-vigencia-ayuda">@Textos["PlatBloqueAviso", _ids.Count]</p>
+        <p class="anotar-vigencia-ayuda">@Textos["PlatBloqueAviso", _versiones.Count]</p>
     }
-    else if (_ids.Count == 1 && !string.IsNullOrWhiteSpace(_plataformaNombre))
+    else if (_versiones.Count == 1 && !string.IsNullOrWhiteSpace(_plataformaNombre))
     {
         <p class="anotar-vigencia-ayuda">@Textos["AnotarVigenciaAyudaUna", _plataformaNombre]</p>
     }
@@ -53,8 +53,9 @@
     private bool _visible;
     private bool _guardando;
     private bool _deshaciendo;
-    private List<Guid> _ids = [];
+    private Dictionary<Guid, Guid> _versiones = [];
     private string? _plataformaNombre;
+    private bool _soloSinConfirmar;
     private string _estado = nameof(EstadoVigenciaEnPlataforma.VenceEnFecha);
     private string _fecha = string.Empty;
     private bool _fechaNoValida;
@@ -66,12 +67,16 @@
     /// <summary>
     /// Abre el modal para estas acreditaciones (las «Sin vigencia» seleccionadas del grupo, o la de la fila del menú «Acreditación ▾»).
     /// <paramref name="plataformaNombre"/> es la Plataforma CAE de todas ellas: con una sola acreditación da nombre a la ayuda.
+    /// Cada una va con la versión que se vio: si cambia con el diálogo abierto, no se anota.
+    /// Con <paramref name="soloSinConfirmar"/> (la anotación del grupo) no se cambia la vigencia que otra persona confirme
+    /// mientras el diálogo está abierto.
     /// </summary>
-    public void Abrir(IReadOnlyCollection<Guid> acreditacionIds, string? plataformaNombre = null)
+    public void Abrir(IReadOnlyCollection<(Guid Id, Guid Version)> acreditaciones, string? plataformaNombre = null, bool soloSinConfirmar = false)
     {
-        if (acreditacionIds.Count == 0) return;
+        if (acreditaciones.Count == 0) return;
         _plataformaNombre = plataformaNombre;
-        _ids = acreditacionIds.Distinct().ToList();
+        _soloSinConfirmar = soloSinConfirmar;
+        _versiones = acreditaciones.DistinctBy(a => a.Id).ToDictionary(a => a.Id, a => a.Version);
         _estado = nameof(EstadoVigenciaEnPlataforma.VenceEnFecha);
         _fecha = string.Empty;
         _fechaNoValida = false;
@@ -109,9 +114,9 @@
             var anotadas = 0;
             var recibos = new List<ResultadoAnotacionAcreditacionDto>();
             Error? primerFallo = null;
-            foreach (var id in _ids)
+            foreach (var (id, version) in _versiones)
             {
-                var uno = await Mediator.Send(new ConfirmarVigenciaAcreditacionCommand(id, vigencia.Value));
+                var uno = await Mediator.Send(new ConfirmarVigenciaAcreditacionCommand(id, vigencia.Value, version, _soloSinConfirmar));
                 if (uno.EsFallido)
                     primerFallo ??= uno.Error;
                 else
@@ -124,14 +129,17 @@
             if (anotadas == 0)
             {
                 _errorServidor = primerFallo?.Mensaje;
+                // Lo que hay detrás ya no es lo que se vio. El diálogo conserva sus versiones: hay que cerrarlo y volver a mirar.
+                if (primerFallo?.Codigo == ConcurrenciaOptimista.CodigoConflicto)
+                    await OnAnotado.InvokeAsync();
                 return;
             }
 
             if (primerFallo is not null)
                 ToastService.MostrarError(primerFallo);
 
-            var total = _ids.Count;
-            _ids = [];
+            var total = _versiones.Count;
+            _versiones = [];
             _visible = false;
             ToastService.Mostrar(Textos["PlatBloqueResultado", anotadas, total].Value, anotadas == total ? TonoToast.Exito : TonoToast.Advertencia,
                 Textos["ToastAccionDeshacer"].Value, () => DeshacerAsync(recibos));

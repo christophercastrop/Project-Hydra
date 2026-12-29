@@ -6,6 +6,7 @@ using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerColaValidaci
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Domain.Common;
 using MediatR;
+using Microsoft.EntityFrameworkCore;
 
 namespace CaeManager.Application.Inbound.ContratosAcceso.Informes;
 
@@ -24,9 +25,11 @@ public enum ParteInicioInbound
 
 /// <summary>
 /// Los valores nulos significan que el contador no está disponible o que no es el de la parte pedida. Cada contador de más se paga
-/// en cada visita.
+/// en cada visita. <paramref name="HayContratosAlAlcance"/> viene con la parte de reclamaciones: si hay algún contrato de acceso
+/// entre los que el listado enseñaría a quien mira.
 /// </summary>
-public sealed record InicioInboundDto(DateOnly Dia, int? DocumentosPorValidar, ReclamacionesInicioInboundDto? Reclamaciones);
+public sealed record InicioInboundDto(DateOnly Dia, int? DocumentosPorValidar, ReclamacionesInicioInboundDto? Reclamaciones,
+    bool? HayContratosAlAlcance = null);
 
 public sealed record ReclamacionesInicioInboundDto(int EmpresasConPendientes, int EmpresasConAvisos,
     int EmpresasDistintas, int ParticipacionesSinValorar);
@@ -60,6 +63,7 @@ public sealed class ObtenerInicioInboundQueryHandler(
         var validar = await autorizacion.TieneAsync(CapacidadInbound.ValidarInbound, ct);
         int? documentos = null;
         ReclamacionesInicioInboundDto? reclamaciones = null;
+        bool? hayContratos = null;
         if (validar && request.Parte == ParteInicioInbound.DocumentosPorValidar && disponibilidad.Habilitada)
         {
             // Que la cola cambie mientras se cuenta no es un fallo: el Inicio dice que no tiene la cifra, sin alerta de error.
@@ -76,6 +80,13 @@ public sealed class ObtenerInicioInboundQueryHandler(
                 Modo: ModoAvisosVencimientoInbound.Proximos30Dias), ct);
             if (listado is null)
                 return null;
+            var alAlcance = contratos.ContratosAcceso.AsNoTracking();
+            if (clientesEmpresariales is not null)
+            {
+                var ids = clientesEmpresariales.ToList();
+                alAlcance = alAlcance.Where(c => ids.Contains(c.ClienteEmpresarialId));
+            }
+            hayContratos = await alAlcance.AnyAsync(ct);
             var pendientes = listado.EmpresasContratistas.Where(e => e.Pendientes.Count > 0)
                 .Select(e => e.EmpresaContratistaId)
                 .Concat(listado.ComprobacionesPorReclamar.Select(c => c.EmpresaContratistaId)).ToHashSet();
@@ -96,7 +107,7 @@ public sealed class ObtenerInicioInboundQueryHandler(
             || !await mediador.Send(new LineaInboundVigenteQuery(), ct) || DiaDeNegocio.Hoy() != dia)
             return null;
 
-        return new(dia, disponibilidad.Habilitada ? documentos : null, reclamaciones);
+        return new(dia, disponibilidad.Habilitada ? documentos : null, reclamaciones, hayContratos);
     }
 
     internal static bool MismaCartera(HashSet<Guid>? inicial, IReadOnlyList<Guid>? actual) =>

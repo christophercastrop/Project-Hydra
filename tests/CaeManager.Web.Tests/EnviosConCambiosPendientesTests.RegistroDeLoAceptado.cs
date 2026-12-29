@@ -76,7 +76,7 @@ public partial class EnviosConCambiosPendientesTests
     public async Task Un_adjunto_que_no_se_puede_guardar_no_pierde_el_mensaje_ni_los_demas_adjuntos(bool conChoque)
     {
         await using var circuito = await AbrirAsync(Correo);
-        var almacen = new AlmacenQueFalla("nombre-que-falla.pdf");
+        var almacen = new AlmacenQueFalla(_tenant, "nombre-que-falla.pdf");
         if (conChoque)
             ProveedorDe(Correo).AlAceptar = () => AsignarDesdeOtroCircuitoAsync(Guid.NewGuid());
 
@@ -89,7 +89,7 @@ public partial class EnviosConCambiosPendientesTests
         await using var lectura = CrearContexto(_tenant);
         (await SalientesAsync(lectura)).Should().Be(1);
         (await lectura.AdjuntosMensaje.OrderBy(a => a.NombreArchivo).Select(a => a.ArchivoUrl).ToListAsync())
-            .Should().Equal("archivo:tres.pdf", "archivo:uno.pdf");
+            .Should().Equal($"{_tenant:N}/tres.pdf", $"{_tenant:N}/uno.pdf");
         almacen.Guardados.Should().Equal("uno.pdf", "tres.pdf");
         almacen.Eliminados.Should().Be(0);
         _trazas.Errores.Should().ContainSingle().Which.Should().Contain("adjunto número 2").And.NotContain("nombre-que-falla");
@@ -258,7 +258,7 @@ public partial class EnviosConCambiosPendientesTests
         }
     }
 
-    private sealed class AlmacenQueFalla(string nombre) : IFileStorageService
+    private sealed class AlmacenQueFalla(Guid tenant, string nombre) : IFileStorageService
     {
         public List<string> Guardados { get; } = [];
 
@@ -272,14 +272,22 @@ public partial class EnviosConCambiosPendientesTests
         /// <summary>Lo que pasa mientras se borra un archivo.</summary>
         public Func<Task>? AlEliminar { get; init; }
 
-        public async Task<string> GuardarAsync(Stream contenido, string nombreArchivoOriginal, CancellationToken cancellationToken = default)
+        public Task<string> GuardarAsync(Stream contenido, string nombreArchivoOriginal, CancellationToken cancellationToken = default) =>
+            GuardarApuntandoAsync(contenido, nombreArchivoOriginal, (_, _) => Task.CompletedTask, cancellationToken);
+
+        /// <summary>Como el real, entrega la clave antes de que el archivo exista.</summary>
+        public async Task<string> GuardarApuntandoAsync(
+            Stream contenido, string nombreArchivoOriginal, Func<string, CancellationToken, Task> antesDeEscribir,
+            CancellationToken cancellationToken = default)
         {
+            var clave = $"{tenant:N}/{nombreArchivoOriginal}";
+            await antesDeEscribir(clave, cancellationToken);
             if (nombreArchivoOriginal == nombre)
                 throw new IOException($"No se pudo guardar {nombre}.");
             if (AlGuardar is not null)
                 await AlGuardar();
             Guardados.Add(nombreArchivoOriginal);
-            return "archivo:" + nombreArchivoOriginal;
+            return clave;
         }
 
         public Task<Stream> AbrirAsync(string identificador, CancellationToken cancellationToken = default) => throw new NotSupportedException();

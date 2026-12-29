@@ -17,13 +17,17 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 /// ni el sujeto ni el archivo, que son del otro Tenant, ni el motivo de un rechazo. No dice quién puede cerrar cada uno, porque
 /// eso depende de una lectura que deja traza en el Tenant TEC: lo decide el Command.
 /// </summary>
+/// <param name="Tramos">De cuántos tramos de <see cref="Tramo"/> se traen las más antiguas.</param>
 [AreaDelEncargo("ContratosAcceso")]
-public record ObtenerVeredictosSinAplicarInboundQuery : IRequest<VeredictosSinAplicarInboundDto>
+public record ObtenerVeredictosSinAplicarInboundQuery(int Tramos = 1) : IRequest<VeredictosSinAplicarInboundDto>
 {
-    public const int Maximo = 20;
+    public const int Tramo = 20;
+
+    /// <summary>Más no caben en una lectura; al cerrar las primeras salen las siguientes.</summary>
+    public const int MaximoTramos = 25;
 }
 
-/// <param name="Veredictos">Los más antiguos, hasta <see cref="ObtenerVeredictosSinAplicarInboundQuery.Maximo"/>.</param>
+/// <param name="Veredictos">Los más antiguos, los tramos pedidos.</param>
 /// <param name="Total">Todos, también los que no caben.</param>
 public record VeredictosSinAplicarInboundDto(IReadOnlyList<VeredictoSinAplicarInboundDto> Veredictos, int Total);
 
@@ -52,6 +56,9 @@ public class ObtenerVeredictosSinAplicarInboundQueryHandler(
             || await GuardaD12.HayImpersonacionAsync(actorAuditoria))
             return new([], 0);
 
+        // Como la cola de validación: cada petición, con la cartera de ahora y no con la que recuerde el circuito.
+        (alcanceDatos as IInvalidadorAlcance)?.Invalidar();
+        var cuantas = Math.Clamp(request.Tramos, 1, ObtenerVeredictosSinAplicarInboundQuery.MaximoTramos) * ObtenerVeredictosSinAplicarInboundQuery.Tramo;
         var limite = reloj.GetUtcNow().UtcDateTime - CerrarVeredictoInboundCommand.Espera;
         var legibles = await LecturaInboundAutoridad.LegiblesAsync(contratosContext.ContratosAcceso, alcanceDatos, currentUser, cancellationToken);
         var sinAplicar =
@@ -75,12 +82,12 @@ public class ObtenerVeredictosSinAplicarInboundQueryHandler(
                 s.Veredicto.RegistradoPorUsuarioId,
                 s.Veredicto.RegistradoEnUtc
             })
-            .Take(ObtenerVeredictosSinAplicarInboundQuery.Maximo)
+            .Take(cuantas)
             .ToListAsync(cancellationToken);
         if (filas.Count == 0)
             return new([], 0);
 
-        var total = filas.Count < ObtenerVeredictosSinAplicarInboundQuery.Maximo ? filas.Count : await sinAplicar.CountAsync(cancellationToken);
+        var total = filas.Count < cuantas ? filas.Count : await sinAplicar.CountAsync(cancellationToken);
         var nombres = await directorio.ObtenerNombresVisiblesAsync([.. filas.Select(f => f.RegistradoPorUsuarioId).Distinct()], cancellationToken);
         return new(
             [.. filas.Select(f => new VeredictoSinAplicarInboundDto(

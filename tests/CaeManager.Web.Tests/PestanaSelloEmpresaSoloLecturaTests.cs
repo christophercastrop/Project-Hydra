@@ -1,4 +1,5 @@
 using Bunit;
+using CaeManager.Application.Documentos.Commands.GuardarSelloEmpresa;
 using CaeManager.Application.Documentos.Queries.ObtenerSelloEmpresa;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Web.Components.DesignSystem;
@@ -77,5 +78,129 @@ public class PestanaSelloEmpresaSoloLecturaTests : BunitContext
 
         cut.Markup.Should().Contain("Sin sello guardado");
         cut.FindAll("input[type=file]").Should().HaveCount(sePinta ? 1 : 0);
+    }
+
+    [Fact]
+    public async Task El_sello_se_guarda_en_la_Empresa_en_la_que_se_eligio_el_archivo()
+    {
+        JSInterop.Mode = JSRuntimeMode.Loose;
+        Services.AddLocalization();
+        this.ConRolDeEscritura(Roles.GestorCae);
+        var mediador = new MediadorPorFuncion(p => p switch
+        {
+            ObtenerSelloEmpresaQuery => null,
+            CaeManager.Application.Documentos.Commands.GuardarSelloEmpresa.GuardarSelloEmpresaCommand => CaeManager.Domain.Common.Result.Exito(),
+            _ => throw new NotSupportedException(p.GetType().Name),
+        });
+        Services.AddScoped<IMediator>(_ => mediador);
+        Services.AddScoped<ToastService>();
+        var primera = Guid.NewGuid();
+        var cut = Render<PestanaSelloEmpresa>(p => p.Add(x => x.EntidadId, primera));
+        var retener = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var archivo = new ArchivoNavegadorFalso("sello.png", [1, 2, 3]) { Retener = retener };
+        var subida = cut.InvokeAsync(() => (Task)typeof(PestanaSelloEmpresa).GetMethod("SubirArchivoAsync", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+            .Invoke(cut.Instance, [new Microsoft.AspNetCore.Components.Forms.InputFileChangeEventArgs([archivo])])!);
+
+        cut.Render(p => p.Add(x => x.EntidadId, Guid.NewGuid()));
+        retener.SetResult();
+        await subida;
+
+        mediador.Enviadas.OfType<CaeManager.Application.Documentos.Commands.GuardarSelloEmpresa.GuardarSelloEmpresaCommand>()
+            .Should().ContainSingle().Which.EmpresaId.Should().Be(primera);
+        mediador.Enviadas.OfType<ObtenerSelloEmpresaQuery>().Should().HaveCount(2, "una por Empresa: terminar la subida de la primera no recarga la segunda");
+    }
+
+    [Fact]
+    public async Task Al_volver_a_la_Empresa_mientras_se_guarda_su_sello_se_recarga_al_terminar()
+    {
+        JSInterop.Mode = JSRuntimeMode.Loose;
+        Services.AddLocalization();
+        this.ConRolDeEscritura(Roles.GestorCae);
+        var primera = Guid.NewGuid();
+        var guardado = false;
+        Services.AddScoped<IMediator>(_ => new MediadorPorFuncion(p =>
+        {
+            if (p is ObtenerSelloEmpresaQuery consulta)
+                return guardado && consulta.EmpresaId == primera ? new SelloEmpresaDto("clave", DateTime.UtcNow) : null;
+            guardado = true;
+            return CaeManager.Domain.Common.Result.Exito();
+        }));
+        Services.AddScoped<ToastService>();
+        var cut = Render<PestanaSelloEmpresa>(p => p.Add(x => x.EntidadId, primera));
+        var retener = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var subida = cut.InvokeAsync(() => (Task)typeof(PestanaSelloEmpresa).GetMethod("SubirArchivoAsync", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+            .Invoke(cut.Instance, [new Microsoft.AspNetCore.Components.Forms.InputFileChangeEventArgs([new ArchivoNavegadorFalso("sello.png", [1]) { Retener = retener }])])!);
+
+        cut.Render(p => p.Add(x => x.EntidadId, Guid.NewGuid()));
+        cut.FindComponent<ZonaSoltarArchivo>().Instance.Cargando.Should().BeFalse("la que guarda es la otra Empresa");
+        cut.Render(p => p.Add(x => x.EntidadId, primera));
+        cut.Markup.Should().Contain("Sin sello guardado");
+        retener.SetResult();
+        await subida;
+        cut.Render();
+
+        cut.Markup.Should().Contain("Sello guardado actualmente");
+    }
+
+    /// <summary>El primero se queda leyéndose, o guardándose, mientras se va a otra Empresa, se vuelve y se elige otro archivo.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Al_volver_a_la_Empresa_y_elegir_otro_sello_el_ultimo_que_se_guarda_es_el_elegido_despues(bool elPrimeroYaSeGuardaba)
+    {
+        JSInterop.Mode = JSRuntimeMode.Loose;
+        Services.AddLocalization();
+        this.ConRolDeEscritura(Roles.GestorCae);
+        var primera = Guid.NewGuid();
+        var lectura = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var guardado = new TaskCompletionSource<CaeManager.Domain.Common.Result>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var empezados = new List<byte>();
+        var terminados = new List<byte>();
+        async Task<CaeManager.Domain.Common.Result> GuardarAsync(byte primerByte)
+        {
+            empezados.Add(primerByte);
+            if (primerByte == 1) await guardado.Task;
+            terminados.Add(primerByte);
+            return CaeManager.Domain.Common.Result.Exito();
+        }
+
+        Services.AddScoped<IMediator>(_ => new MediadorPorFuncion(p => p is GuardarSelloEmpresaCommand c ? GuardarAsync(c.ImagenOriginal[0]) : null));
+        Services.AddScoped<ToastService>();
+        var cut = Render<PestanaSelloEmpresa>(p => p.Add(x => x.EntidadId, primera));
+        Task Elegir(byte contenido, TaskCompletionSource? retener) => cut.InvokeAsync(() => cut.FindComponent<ZonaSoltarArchivo>().Instance.OnChange.InvokeAsync(
+            new Microsoft.AspNetCore.Components.Forms.InputFileChangeEventArgs([new ArchivoNavegadorFalso("sello.png", [contenido]) { Retener = retener }])));
+        var subidaPrimera = Elegir(1, elPrimeroYaSeGuardaba ? null : lectura);
+
+        cut.Render(p => p.Add(x => x.EntidadId, Guid.NewGuid()));
+        cut.Render(p => p.Add(x => x.EntidadId, primera));
+        var subidaSegunda = Elegir(2, null);
+        guardado.SetResult(CaeManager.Domain.Common.Result.Exito());
+        await subidaSegunda;
+        lectura.SetResult();
+        await subidaPrimera;
+
+        empezados.Should().Equal(elPrimeroYaSeGuardaba ? [1, 2] : [2]);
+        terminados.Should().Equal(empezados, "de uno en uno");
+        cut.FindComponent<ZonaSoltarArchivo>().Instance.Cargando.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task El_sello_de_la_Empresa_anterior_que_llega_tarde_no_se_pinta_en_la_siguiente()
+    {
+        JSInterop.Mode = JSRuntimeMode.Loose;
+        Services.AddLocalization();
+        this.ConRolDeEscritura(Roles.GestorCae);
+        var primera = Guid.NewGuid();
+        var retenida = new TaskCompletionSource<SelloEmpresaDto?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Services.AddScoped<IMediator>(_ => new MediadorPorFuncion(p => p is ObtenerSelloEmpresaQuery consulta
+            ? consulta.EmpresaId == primera ? retenida.Task : null : throw new NotSupportedException(p.GetType().Name)));
+        Services.AddScoped<ToastService>();
+        var cut = Render<PestanaSelloEmpresa>(p => p.Add(x => x.EntidadId, primera));
+
+        cut.Render(p => p.Add(x => x.EntidadId, Guid.NewGuid()));
+        retenida.SetResult(new SelloEmpresaDto("clave", DateTime.UtcNow));
+        await cut.InvokeAsync(() => Task.Delay(20));
+
+        cut.Markup.Should().Contain("Sin sello guardado");
     }
 }

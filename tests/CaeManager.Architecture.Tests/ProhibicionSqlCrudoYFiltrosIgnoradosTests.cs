@@ -347,6 +347,11 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         [("src/CaeManager.Infrastructure/Inbound/Autorizacion/LectorRequerimientosTecEnBase.cs",
             """.SqlQuery<FilaRequisito>($"SELECT * FROM app_inbound_tec_requerimientos()")""")] = 1,
 
+        // Qué documentos propios no recibe cada contrato de X-2 porque se hicieron para otro. El Tenant TEC sale del
+        // contexto firmado y solo vuelven identificadores que ya ve: ni la identificación fiscal comparada ni el motivo.
+        [("src/CaeManager.Infrastructure/Inbound/Autorizacion/LectorRequerimientosTecEnBase.cs",
+            """.SqlQuery<FilaParaOtro>($"SELECT * FROM app_inbound_tec_documentos_para_otro()")""")] = 1,
+
         // Señal sin datos X-3 (B-12): app_inbound_senalar(p_tipo, p_id) de la migración AnadeSenalesInbound. La señal es del
         // Tenant TCE y el runtime no tiene INSERT sobre SenalesInbound; la función SECURITY DEFINER toma el Tenant TEC del
         // contexto firmado y calcula los Tenants TCE con la condición de X-1. El tipo (una constante: DocumentoSubido o, desde

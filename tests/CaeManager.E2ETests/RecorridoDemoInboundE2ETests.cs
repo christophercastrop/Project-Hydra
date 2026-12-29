@@ -40,6 +40,23 @@ public partial class AccesoFisicoRecorridoE2ETests
         await SubirDocumentoAsync(pendiente, moncayo, PdfDemo("altura-sin-firma.pdf", "Altura sin firma"), hoy.AddDays(-5), hoy.AddMonths(2));
         await AbrirDocumentoAsync(gestora, CentroTeruel, Altura, TrabajadoraTeruel);
         var urlAltura = gestora.Url;
+        // Con el paso al siguiente, el aviso sigue ahí con el nombre del documento decidido y «Deshacer» vuelve a él.
+        await gestora.GetByLabel("Al terminar, pasar al siguiente").CheckAsync();
+        await MarcarIncompletoAsync(gestora);
+        await Expect(gestora).Not.ToHaveURLAsync(urlAltura, new() { Timeout = EsperaMs });
+        await Expect(BotonMarcarIncompleto(gestora)).ToBeVisibleAsync(new() { Timeout = EsperaMs });
+        var referencia = Guid.Parse(contrato).ToString("N")[^8..];
+        var nombreDecision = $"{TrabajadoraTeruel} · {Altura} · {CentroTeruel} · Contrato {referencia}";
+        await Expect(AvisoVeredicto(gestora)).ToContainTextAsync(nombreDecision);
+        await AvisoVeredicto(gestora).GetByRole(AriaRole.Button, new() { Name = "Deshacer" }).ClickAsync();
+        await Expect(gestora).ToHaveURLAsync(urlAltura, new() { Timeout = EsperaMs });
+        // La dirección cambia antes que la ficha: se espera a la suya para no actuar sobre la anterior.
+        await Expect(gestora.GetByRole(AriaRole.Region, new() { Name = "Datos a verificar", Exact = true }))
+            .ToContainTextAsync(TrabajadoraTeruel, new() { Timeout = EsperaMs });
+        await Expect(gestora.GetByRole(AriaRole.Region, new() { Name = "Documento", Exact = true })).ToContainTextAsync(Altura, new() { Timeout = EsperaMs });
+        await Expect(BotonMarcarIncompleto(gestora)).ToBeEnabledAsync(new() { Timeout = EsperaMs });
+        await gestora.GetByLabel("Al terminar, pasar al siguiente").UncheckAsync();
+
         await MarcarIncompletoAsync(gestora);
         await AvisoVeredicto(gestora).GetByRole(AriaRole.Button, new() { Name = "Deshacer" }).ClickAsync();
         await Expect(AvisoVeredicto(gestora)).ToBeHiddenAsync(new() { Timeout = EsperaMs });
@@ -59,7 +76,12 @@ public partial class AccesoFisicoRecorridoE2ETests
         await Expect(ficha).Not.ToContainTextAsync("Motivo:");
         await Expect(ficha).Not.ToContainTextAsync(FaltaFirma);
 
+        // La decisión se aplica a su hora aunque ya se vea otro documento.
+        await gestora.GetByLabel("Al terminar, pasar al siguiente").CheckAsync();
         await MarcarIncompletoAsync(gestora);
+        await Expect(gestora).Not.ToHaveURLAsync(urlAltura, new() { Timeout = EsperaMs });
+        await Expect(gestora.Locator(".anfitrion-toasts"))
+            .ToContainTextAsync($"{nombreDecision}. La decisión ya está aplicada.", new() { Timeout = EsperaMs });
         await EsperarVeredictoFirmeAsync(gestora);
         var incompleto = await ConsultarAlturaAsync(moncayo, "Incompleto");
         var vencimiento = hoy.AddMonths(4);

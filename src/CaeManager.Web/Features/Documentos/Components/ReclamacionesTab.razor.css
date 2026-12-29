@@ -1,0 +1,61 @@
+/*
+  El historial toma el aspecto de «.tabla-documentos-requeridos» (list-page.css), pero tiene cinco columnas y no cuatro: declara
+  las suyas. No cuelga de ninguna fila expandida, así que tampoco lleva la guía ni la sangría de ese tercer nivel.
+*/
+.reclamaciones-enviadas {
+    grid-template-columns: minmax(0, 1fr) max-content max-content max-content max-content;
+    margin-left: 0;
+    padding-left: 0;
+    border-left: 0;
+}
+
+/* La razón social y, debajo, su correo: en una sola línea el correo se cortaba. */
+.reclamaciones-enviadas .celda-documento-nombre {
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+.reclamaciones-enviadas .fila-trabajador-fraccion {
+    text-align: left;
+}
+
+.reclamaciones-enviadas .columna-accion {
+    text-align: right;
+}
+
+/* En el móvil no caben cinco columnas: cada reclamación se lee de arriba abajo y la cabecera queda solo para el lector. */
+@media (max-width: 767px) {
+    .reclamaciones-enviadas {
+        display: block;
+    }
+
+    .reclamaciones-enviadas .documentos-requeridos-cabecera {
+        display: block;
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+    }
+
+    .reclamaciones-enviadas .fila-documento-requerido {
+        display: block;
+        padding: var(--space-2) 0;
+        border-bottom: var(--border-default);
+    }
+
+    /* Un número suelto no dice qué cuenta. */
+    .reclamaciones-enviadas .reclamaciones-enviadas-documentos::before {
+        content: "Documentos:";
+        margin-right: var(--space-1);
+        color: var(--color-text-muted);
+    }
+
+    .reclamaciones-enviadas .fila-documento-requerido > .columna-accion {
+        justify-content: flex-start;
+    }
+}

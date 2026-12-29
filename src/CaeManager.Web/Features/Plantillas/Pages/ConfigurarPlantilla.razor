@@ -121,8 +121,13 @@
     {
         <div role="alert">
             <EstadoVacio NombreIcono="error-circulo" AcentoIcono="var(--color-danger-500)" FondoIcono="var(--color-danger-50)"
-                         Titulo="@TextosDocumentos["PlantillasArchivoIlegibleTitulo"]" Descripcion="@TextosDocumentos["PlantillasArchivoIlegibleDescripcion"]">
+                         Titulo="@TextosDocumentos["PlantillasArchivoIlegibleTitulo"]"
+                         Descripcion="@TextosDocumentos[_archivoReintentable ? "PlantillasArchivoLimiteDescripcion" : "PlantillasArchivoIlegibleDescripcion"]">
                 <Accion>
+                    @if (_archivoReintentable)
+                    {
+                        <Boton Variante="VarianteBoton.Secundario" OnClick="ReintentarAsync" Deshabilitado="@_sustituyendoArchivo">Reintentar</Boton>
+                    }
                     <div class="campo">
                         <label for="configurar-plantilla-sustituir">@TextosDocumentos["PlantillasArchivoIlegibleSustituir"]</label>
                         <InputFile id="configurar-plantilla-sustituir" OnChange="SustituirArchivoAsync" accept=".pdf" disabled="@_sustituyendoArchivo" />

@@ -1,0 +1,14 @@
+@page "/inbound/validacion/{Id:guid}"
+@attribute [Authorize(Roles = $"{CaeManager.Infrastructure.Identity.Roles.Administrador},{CaeManager.Infrastructure.Identity.Roles.DireccionCae},{CaeManager.Infrastructure.Identity.Roles.CoordinadorCae},{CaeManager.Infrastructure.Identity.Roles.GestorCae}")]
+@* Página estática que solo monta la pantalla con una clave fija. Sin clave, cada cambio de Id en la ruta desecha la raíz interactiva
+   y crea otra: al pasar al siguiente documento se perderían el «Deshacer» y el plazo de las decisiones recién tomadas. Con ella, la
+   misma pantalla recibe el Id nuevo.
+   Sin prerender (como Mi trabajo, M-23): la pantalla carga en el ciclo de vida y no persiste su estado. *@
+
+<ValidacionDocumento @key="@Clave" @rendermode="@(new InteractiveServerRenderMode(prerender: false))" Id="Id" />
+
+@code {
+    private const string Clave = "validacion-documento";
+
+    [Parameter] public Guid Id { get; set; }
+}

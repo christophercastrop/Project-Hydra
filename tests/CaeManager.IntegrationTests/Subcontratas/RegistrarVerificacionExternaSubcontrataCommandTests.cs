@@ -1,3 +1,4 @@
+using CaeManager.Application.Common.Archivos;
 using CaeManager.Application.Subcontratas.Commands.RegistrarVerificacionExterna;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Documentos;
@@ -109,7 +110,8 @@ public class RegistrarVerificacionExternaSubcontrataCommandTests : IAsyncLifetim
             contexto, contexto, contexto,
             new AlcanceDatosServiceFalso(),
             new CurrentUserServiceFalso(Guid.NewGuid()),
-            new AlmacenamientoFalso(),
+            new GuardadoConApunte(
+                new AlmacenamientoFalso(), new TenantActualAmbiental { TenantId = _tenant }, new RegistroArchivosPendientes(contexto)),
             contexto);
 
         return await handler.Handle(

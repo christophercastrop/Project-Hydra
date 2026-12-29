@@ -122,7 +122,7 @@ public class ResponderConversacionUltimoEntranteTests
         credencialRepositorio.Agregar(new CredencialIntegracion(conexion.Id, "refresh-token"));
         var handler = new ResponderConversacionCommandHandler(
             repositorio, new ComunicacionesQueryContextFalso(), conexionRepositorio, new AlcanceDatosServiceFalso(), graphClient,
-            new AccesoGraphService(credencialRepositorio, graphClient), new FileStorageServiceFalso(),
+            new AccesoGraphService(credencialRepositorio, graphClient), new FileStorageServiceFalso(), new FileStorageServiceFalso().ConApunte(),
             Options.Create(new ComunicacionesRemitenteOptions()), new UnitOfWorkFalso(),
             NullLogger<ResponderConversacionCommandHandler>.Instance, new RegistroExportacionFalso(), new DescarteCambiosPendientesFalso(), MemoriasDePrueba.Crear(), new ActorAuditoriaFijoFalso(), new TenantActualFijoFalso(), new CaeManager.Application.Tests.Clientes.TransaccionDeComandoFalsa());
 

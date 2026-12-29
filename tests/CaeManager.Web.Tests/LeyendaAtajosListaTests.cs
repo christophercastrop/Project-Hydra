@@ -1,8 +1,11 @@
 using System.Globalization;
+using System.Security.Claims;
 using Bunit;
+using CaeManager.Infrastructure.Identity;
 using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Features.AtajosGlobales;
 using FluentAssertions;
+using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace CaeManager.Web.Tests;
@@ -40,6 +43,25 @@ public class LeyendaAtajosListaTests : BunitContext
             ("f", "filtrar"),
             ("Alt", "KeyTips"),
             ("?", "todos"));
+    }
+
+    [Fact]
+    public void A_quien_solo_consulta_no_le_anuncia_editar_ni_marcar()
+    {
+        TeclasPintadas(ConRol(Roles.Consulta)).Should().Equal("j", "k", "Enter", "f", "Alt", "?");
+    }
+
+    [Fact]
+    public void A_quien_escribe_le_anuncia_todas_las_teclas()
+    {
+        TeclasPintadas(ConRol(Roles.ConEscrituraCsv.Split(',')[0])).Should().Contain(["e", "x"]);
+    }
+
+    private IRenderedComponent<LeyendaAtajosLista> ConRol(string rol)
+    {
+        var identidad = new ClaimsIdentity([new Claim(ClaimTypes.Role, rol)], "prueba");
+        var estado = Task.FromResult(new AuthenticationState(new ClaimsPrincipal(identidad)));
+        return Render<LeyendaAtajosLista>(p => p.AddCascadingValue(estado));
     }
 
     /// <summary>

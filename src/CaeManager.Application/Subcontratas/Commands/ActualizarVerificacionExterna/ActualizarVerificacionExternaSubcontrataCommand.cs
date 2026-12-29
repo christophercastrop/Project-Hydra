@@ -1,4 +1,5 @@
 using CaeManager.Application.Common;
+using CaeManager.Application.Common.Archivos;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Subcontratas;
@@ -54,7 +55,7 @@ public class ActualizarVerificacionExternaSubcontrataCommandValidator
 public class ActualizarVerificacionExternaSubcontrataCommandHandler(
     IVerificacionExternaSubcontrataRepository repositorio,
     IAlcanceDatosService alcanceDatos,
-    IFileStorageService fileStorage,
+    GuardadoConApunte guardado,
     IUnitOfWork unitOfWork)
     : IRequestHandler<ActualizarVerificacionExternaSubcontrataCommand, Result<Guid>>
 {
@@ -84,7 +85,7 @@ public class ActualizarVerificacionExternaSubcontrataCommandHandler(
         if (request.EvidenciaContenido is not null)
         {
             using var contenido = new MemoryStream(request.EvidenciaContenido);
-            var ruta = await fileStorage.GuardarAsync(contenido, request.EvidenciaNombreArchivo!, cancellationToken);
+            var ruta = await guardado.GuardarAsync(contenido, request.EvidenciaNombreArchivo!, cancellationToken);
             verificacion.AdjuntarEvidencia(ruta, request.EvidenciaNombreArchivo!);
         }
 

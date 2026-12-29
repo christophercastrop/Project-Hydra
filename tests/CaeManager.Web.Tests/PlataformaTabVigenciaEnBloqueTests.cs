@@ -1,4 +1,5 @@
 using Bunit;
+using CaeManager.Application.Common;
 using CaeManager.Application.Documentos.Commands;
 using CaeManager.Application.Documentos.Commands.ConfirmarVigenciaAcreditacion;
 using CaeManager.Application.Documentos.Commands.RestaurarAnotacionAcreditacion;
@@ -60,6 +61,8 @@ public sealed class PlataformaTabVigenciaEnBloqueTests : BunitContext
         comandos.Should().HaveCount(2);
         comandos.Select(c => c.AcreditacionId).Should().BeEquivalentTo(_mediador.SinVigenciaIds);
         comandos.Should().OnlyContain(c => c.Vigencia.FechaVencimiento == new DateOnly(2027, 3, 1));
+        comandos.Should().OnlyContain(c => c.SoloSinConfirmar);
+        comandos.Should().OnlyContain(c => c.VersionEsperada == _mediador.VersionVista(c.AcreditacionId), "va con la versión que se vio al abrir");
     }
 
     [Fact]
@@ -102,6 +105,26 @@ public sealed class PlataformaTabVigenciaEnBloqueTests : BunitContext
     }
 
     [Fact]
+    public async Task Si_otra_persona_confirmo_una_se_anota_el_resto_y_Deshacer_no_toca_la_suya()
+    {
+        var cut = await AbrirVigenciaEnBloqueConFechaAsync();
+        _mediador.FallaConfirmarVigenciaCon = "Alguien confirmó antes la vigencia.";
+        _mediador.SoloFallaVigenciaDe = _mediador.SinVigenciaIds[0];
+
+        await cut.FindAll(".modal-pie button").Single(b => b.TextContent.Trim() == "Guardar vigencia").ClickAsync(new MouseEventArgs());
+
+        _mediador.Recibidas.OfType<ConfirmarVigenciaAcreditacionCommand>().Should().HaveCount(2)
+            .And.OnlyContain(c => c.SoloSinConfirmar && c.VersionEsperada == _mediador.VersionVista(c.AcreditacionId),
+                "es lo que deja al servidor conservar la que confirmó otra persona");
+        _toasts.Mensajes.Should().Contain(t => t.Mensaje.Contains("Alguien confirmó antes la vigencia."));
+        var aviso = _toasts.Mensajes.Single(t => t.TextoAccion == "Deshacer");
+        aviso.Mensaje.Should().Contain("1 de 2");
+        await cut.InvokeAsync(aviso.OnAccion!);
+        _mediador.Recibidas.OfType<RestaurarAnotacionAcreditacionCommand>().Should().ContainSingle()
+            .Which.AcreditacionId.Should().Be(_mediador.SinVigenciaIds[1]);
+    }
+
+    [Fact]
     public async Task Si_el_servidor_rechaza_todas_el_motivo_sale_en_el_aviso_fijo_y_el_modal_sigue_abierto_con_la_fecha()
     {
         _mediador.FallaConfirmarVigenciaCon = "La acreditación no admite vigencia.";
@@ -114,6 +137,26 @@ public sealed class PlataformaTabVigenciaEnBloqueTests : BunitContext
         cut.FindAll("[role=dialog] .modal-cuerpo [role=alert]").Should().BeEmpty("el aviso va fuera del cuerpo desplazable (D-20)");
         cut.FindComponents<CampoTexto>().Single(c => c.Instance.Etiqueta == "Fecha de vencimiento").Instance.Valor
             .Should().Be("2027-03-01", "se puede reintentar sin reescribir");
+    }
+
+    [Fact]
+    public async Task Si_todas_cambiaron_se_recarga_la_lista_y_el_modal_abierto_sigue_con_las_versiones_que_se_vieron()
+    {
+        var cut = await AbrirVigenciaEnBloqueConFechaAsync();
+        var vistas = _mediador.SinVigenciaIds.ToDictionary(id => id, _mediador.VersionVista);
+        _mediador.FallaConfirmarVigenciaCon = "Ha cambiado.";
+        _mediador.CodigoDelFallo = ConcurrenciaOptimista.CodigoConflicto;
+        _mediador.CambiarVersiones();
+        var lecturas = _mediador.Recibidas.OfType<ObtenerAcreditacionesPorProveedorQuery>().Count();
+
+        await cut.FindAll(".modal-pie button").Single(b => b.TextContent.Trim() == "Guardar vigencia").ClickAsync(new MouseEventArgs());
+
+        _mediador.Recibidas.OfType<ObtenerAcreditacionesPorProveedorQuery>().Should().HaveCount(lecturas + 1, "se enseña lo que hay ahora");
+        cut.Find("[role=dialog] [role=alert]").TextContent.Trim().Should().Be("Ha cambiado.");
+
+        await cut.FindAll(".modal-pie button").Single(b => b.TextContent.Trim() == "Guardar vigencia").ClickAsync(new MouseEventArgs());
+        _mediador.Recibidas.OfType<ConfirmarVigenciaAcreditacionCommand>().Should().HaveCount(4)
+            .And.OnlyContain(c => c.VersionEsperada == vistas[c.AcreditacionId], "reintentar sin volver a mirar no vale para lo nuevo");
     }
 
     [Fact]
@@ -183,10 +226,12 @@ public sealed class PlataformaTabVigenciaEnBloqueTests : BunitContext
         public List<object> Recibidas { get; } = [];
         public List<Guid> SinVigenciaIds { get; } = [];
         public string? FallaConfirmarVigenciaCon { get; set; }
+        public Guid? SoloFallaVigenciaDe { get; set; }
+        public string CodigoDelFallo { get; set; } = "vigencia.rechazada";
         public string? FallaRestaurarCon { get; set; }
         private readonly Dictionary<Guid, Guid> _versiones = [];
         public Guid VersionDe(Guid acreditacionId) => _versiones[acreditacionId];
-        private readonly IReadOnlyList<ProveedorAcreditacionesDto> _datos;
+        private IReadOnlyList<ProveedorAcreditacionesDto> _datos;
 
         public Mediador()
         {
@@ -204,7 +249,16 @@ public sealed class PlataformaTabVigenciaEnBloqueTests : BunitContext
         }
 
         private static AcreditacionDrillDownDto Fila(string tipo, EstadoAcreditacion estado) =>
-            new(Guid.NewGuid(), Guid.NewGuid(), "Iker Etxeberria", tipo, estado, null);
+            new(Guid.NewGuid(), Guid.NewGuid(), "Iker Etxeberria", tipo, estado, null) { Version = Guid.NewGuid() };
+
+        /// <summary>Otra persona cambia todas las acreditaciones después de que la pantalla las leyera.</summary>
+        public void CambiarVersiones() => _datos = [.. _datos.Select(p => p with
+        {
+            Clientes = [.. p.Clientes.Select(c => c with { Documentos = [.. c.Documentos.Select(d => d with { Version = Guid.NewGuid() })] })]
+        })];
+
+        public Guid VersionVista(Guid acreditacionId) => _datos.SelectMany(p => p.Clientes).SelectMany(c => c.Documentos)
+            .Single(d => d.AcreditacionId == acreditacionId).Version;
 
         // El recibo lo fabrica el «servidor»: el valor previo es Subida/SinConfirmar aunque la fila de la
         // pantalla diga otra cosa, que es justo lo que el test de Deshacer necesita distinguir.
@@ -221,8 +275,8 @@ public sealed class PlataformaTabVigenciaEnBloqueTests : BunitContext
             object valor = request switch
             {
                 ObtenerAcreditacionesPorProveedorQuery => _datos,
-                ConfirmarVigenciaAcreditacionCommand c => FallaConfirmarVigenciaCon is { } motivo
-                    ? Result.Fallo<ResultadoAnotacionAcreditacionDto>(Error.Crear("vigencia.rechazada", motivo))
+                ConfirmarVigenciaAcreditacionCommand c => FallaConfirmarVigenciaCon is { } motivo && (SoloFallaVigenciaDe ?? c.AcreditacionId) == c.AcreditacionId
+                    ? Result.Fallo<ResultadoAnotacionAcreditacionDto>(Error.Crear(CodigoDelFallo, motivo))
                     : Result.Exito(Recibo(c.AcreditacionId)),
                 RestaurarAnotacionAcreditacionCommand => FallaRestaurarCon is { } fallo ? Result.Fallo(Error.Crear("Concurrencia.Conflicto", fallo)) : Result.Exito(),
                 _ => throw new NotSupportedException(request.GetType().Name)

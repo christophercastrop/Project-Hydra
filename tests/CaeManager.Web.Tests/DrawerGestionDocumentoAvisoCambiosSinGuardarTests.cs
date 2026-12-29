@@ -414,6 +414,50 @@ public class DrawerGestionDocumentoAvisoCambiosSinGuardarTests : BunitContext
     }
 
     [Fact]
+    public async Task Un_alta_que_no_se_sabe_si_se_guardo_cierra_recarga_y_no_borra_el_archivo()
+    {
+        var cut = Renderizar();
+        await cut.InvokeAsync(() => cut.Instance.AbrirCrearAsync());
+        var guardado = await EmpezarGuardadoConArchivoAsync(cut);
+
+        _creacion.SetException(new ConfirmacionDeComandoInciertaException(new TimeoutException("se perdió la respuesta")));
+        await guardado.WaitAsync(TimeSpan.FromSeconds(10));
+        cut.Render();
+
+        var aviso = Services.GetRequiredService<ToastService>().Mensajes.Should().ContainSingle().Subject;
+        aviso.Mensaje.Should().Be("No sabemos si el documento se guardó. Compruébalo antes de volver a intentarlo.");
+        aviso.Tono.Should().Be(TonoToast.Error, "se dice igual que cualquier otro guardado sin respuesta");
+        cut.FindAll(".drawer-panel").Should().BeEmpty("repetirlo desde aquí podría crear otro Documento con el mismo archivo");
+        _recargas.Should().Be(1);
+        await cut.InvokeAsync(() => CerrarAsync(cut));
+        _almacen.Borrados.Should().BeEmpty("el Documento puede tener ya ese archivo");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Un_alta_sin_confirmar_con_su_formulario_cerrado_no_dice_que_no_se_guardo(bool otroAbierto)
+    {
+        var cut = Renderizar();
+        await cut.InvokeAsync(() => cut.Instance.AbrirCrearAsync());
+        var guardado = await EmpezarGuardadoConArchivoAsync(cut);
+        await cut.InvokeAsync(() => otroAbierto ? cut.Instance.AbrirCrearAsync() : CerrarAsync(cut));
+
+        _creacion.SetException(new ConfirmacionDeComandoInciertaException(new TimeoutException("se perdió la respuesta")));
+        await guardado.WaitAsync(TimeSpan.FromSeconds(10));
+        cut.Render();
+
+        Services.GetRequiredService<ToastService>().Mensajes.Should().ContainSingle()
+            .Which.Mensaje.Should().Be(
+                "Sobre el documento del formulario anterior: No sabemos si el documento se guardó. Compruébalo antes de volver a intentarlo.");
+        cut.FindAll(".drawer-panel").Should().HaveCount(otroAbierto ? 1 : 0, "el formulario abierto es de otro Documento");
+        _recargas.Should().Be(otroAbierto ? 0 : 1, "recargar la pantalla se llevaría el formulario abierto");
+        await cut.InvokeAsync(() => CerrarAsync(cut));
+        _recargas.Should().Be(1);
+        _almacen.Borrados.Should().BeEmpty("el Documento puede tener ya ese archivo");
+    }
+
+    [Fact]
     public async Task Un_guardado_rechazado_no_borra_el_archivo_al_cerrar()
     {
         var cut = Renderizar();

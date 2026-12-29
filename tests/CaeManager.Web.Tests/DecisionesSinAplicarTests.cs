@@ -63,6 +63,71 @@ public partial class ValidacionInboundConBackendTests
         _mediador.LecturasSinAplicar.Should().Be(1);
     }
 
+    [Fact]
+    public void Las_decisiones_que_no_caben_se_ven_pidiendo_mas_y_siguen_ahi_tras_cerrar_una()
+    {
+        _mediador.SinAplicar.AddRange(Enumerable.Range(0, 2 * ObtenerVeredictosSinAplicarInboundQuery.Tramo).Select(_ => SinAplicar()));
+        var ultima = _mediador.SinAplicar[^1];
+        var cut = Render<DocumentosPorValidar>();
+        cut.FindAll("[data-decision]").Should().HaveCount(ObtenerVeredictosSinAplicarInboundQuery.Tramo);
+
+        VerMas(cut).Single().Click();
+
+        cut.WaitForAssertion(() => cut.FindAll($"[data-decision='{ultima.Id}']").Should().ContainSingle());
+        VerMas(cut).Should().BeEmpty("ya están todas");
+        cut.Find(".dsa").TextContent.Should().NotContain("más antiguas");
+
+        Confirmar(cut, ultima.Id);
+
+        cut.WaitForAssertion(() => _mediador.LecturasSinAplicar.Should().Be(3));
+        cut.WaitForAssertion(() => cut.FindAll("[data-decision]").Should().HaveCount(2 * ObtenerVeredictosSinAplicarInboundQuery.Tramo - 1));
+    }
+
+    [Fact]
+    public void Si_falla_al_pedir_mas_decisiones_siguen_las_que_estaban_y_reintentar_trae_las_nuevas()
+    {
+        _mediador.SinAplicar.AddRange(Enumerable.Range(0, ObtenerVeredictosSinAplicarInboundQuery.Tramo + 1).Select(_ => SinAplicar()));
+        var cut = Render<DocumentosPorValidar>();
+        _mediador.FalloSinAplicar = new IOException("La base no responde.");
+        VerMas(cut).Single().Click();
+        cut.WaitForAssertion(() => cut.Find(".dsa").TextContent.Should().Contain("No se han podido leer"));
+        cut.FindAll("[data-decision]").Should().HaveCount(ObtenerVeredictosSinAplicarInboundQuery.Tramo);
+
+        Reintentar(cut).Click();
+        cut.WaitForAssertion(() => _mediador.LecturasSinAplicar.Should().Be(3));
+        cut.WaitForAssertion(() => cut.FindAll("[data-decision]").Should().HaveCount(ObtenerVeredictosSinAplicarInboundQuery.Tramo, "otro fallo tampoco las quita"));
+        _mediador.FalloSinAplicar = null;
+
+        cut.WaitForAssertion(() => Reintentar(cut).HasAttribute("disabled").Should().BeFalse());
+        Reintentar(cut).Click();
+
+        cut.WaitForAssertion(() => cut.FindAll("[data-decision]").Should().HaveCount(ObtenerVeredictosSinAplicarInboundQuery.Tramo + 1));
+        cut.Find(".dsa").TextContent.Should().NotContain("No se han podido leer");
+    }
+
+    [Fact]
+    public void Al_llegar_al_tope_no_se_piden_mas_decisiones_y_se_dice_cuantas_se_ven()
+    {
+        _mediador.SinAplicar.Add(SinAplicar());
+        _mediador.TotalSinAplicar = 501;
+        var cut = Render<DocumentosPorValidar>();
+
+        for (var tramo = 1; tramo < ObtenerVeredictosSinAplicarInboundQuery.MaximoTramos; tramo++)
+        {
+            VerMas(cut).Single().Click();
+            cut.WaitForAssertion(() => _mediador.LecturasSinAplicar.Should().Be(tramo + 1));
+        }
+
+        cut.WaitForAssertion(() => VerMas(cut).Should().BeEmpty());
+        cut.Find(".dsa [role=status]").TextContent.Should().Contain("Se muestran las 1 más antiguas.");
+    }
+
+    private static AngleSharp.Dom.IElement Reintentar(IRenderedComponent<DocumentosPorValidar> cut) =>
+        cut.FindAll(".dsa button").Single(b => b.TextContent.Trim() == "Reintentar");
+
+    private static IEnumerable<AngleSharp.Dom.IElement> VerMas(IRenderedComponent<DocumentosPorValidar> cut) =>
+        cut.FindAll(".dsa button").Where(b => b.TextContent.Trim() == "Ver más decisiones");
+
     [Theory]
     [InlineData(CierreVeredictoInbound.Aplicado, "La decisión ya se podía aplicar y se ha aplicado.")]
     [InlineData(CierreVeredictoInbound.Cerrado, "Decisión cerrada sin aplicar.")]
@@ -90,7 +155,7 @@ public partial class ValidacionInboundConBackendTests
     public void Dos_decisiones_seguidas_sobre_lo_mismo_se_distinguen_en_la_lista_y_al_confirmar()
     {
         var primera = SinAplicar();
-        var segunda = primera with { Id = Guid.NewGuid(), RegistradoEnUtc = primera.RegistradoEnUtc.AddSeconds(1) };
+        var segunda = primera with { Id = Guid.NewGuid(), RegistradoEnUtc = primera.RegistradoEnUtc.AddMilliseconds(700) };
         _mediador.SinAplicar.AddRange([primera, segunda]);
         var cut = Render<DecisionesSinAplicar>(p => p.Add(c => c.Lectura, 1));
 

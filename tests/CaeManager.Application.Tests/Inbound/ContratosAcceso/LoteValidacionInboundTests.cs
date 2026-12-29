@@ -270,6 +270,37 @@ public partial class EvidenciasInboundTests
         _veredictos.Lista.Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public async Task El_lote_no_vuelve_a_decidir_un_contrato_que_otra_peticion_decidio_y_deshizo_mientras_tanto(bool enApertura, bool enElBloqueo)
+    {
+        var segundo = OtroCentro().Id;
+        var comando = await ProponerAsync(segundo);
+        // En el bloqueo, o mientras se prepara el primer contrato y todavía no se ha llegado al segundo.
+        if (enElBloqueo)
+            _serializacionFechas.AntesDeBloquear = OtraDecideYDeshace;
+        else
+            _lector.DespuesDeListar = () =>
+            {
+                _lector.DespuesDeListar = null;
+                OtraDecideYDeshace();
+            };
+
+        (await RegistroLote().Handle(comando, CancellationToken.None)).Error.Should().Be(VeredictoInboundErrores.OtraDecisionMientras);
+        _veredictos.Lista.Should().ContainSingle().Which.Estado.Should().Be(EstadoVeredictoInbound.Deshecho);
+
+        void OtraDecideYDeshace()
+        {
+            var objeto = new VeredictoInbound.Objeto(enApertura ? _contrato.Id : segundo, _tenantContratista, _documento,
+                HuellaDelContenido, _tipoFormacion.Id, FechasDelOriginal.Emision, FechasDelOriginal.Vencimiento);
+            var otra = VeredictoInbound.Validar(objeto, ViaVeredictoInbound.Manual, _gestor, Ahora.AddSeconds(-2).UtcDateTime);
+            otra.Deshacer(_gestor, Ahora.AddSeconds(-1).UtcDateTime);
+            _veredictos.Lista.Add(otra);
+        }
+    }
+
     [Fact]
     public async Task La_huella_se_repite_bajo_bloqueo_aunque_la_referencia_y_las_fechas_no_cambien()
     {

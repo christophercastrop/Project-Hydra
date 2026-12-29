@@ -78,15 +78,11 @@ public sealed class LectorVegaAdjunto(
             return Result.Fallo<LecturaVegaDto?>(RepartoAdjuntos.ArchivoNoValido());
         }
 
-        Result<CaeManager.Application.DocumentosIa.Common.ExtraccionEstructuradaDto> resultado;
-        using (lectura)
-        {
-            if (lectura.Contenido.Length == 0 || !ValidadorFirmaArchivo.TieneFirmaValidaSiConocida(lectura.Contenido, nombreArchivo))
-                return Result.Fallo<LecturaVegaDto?>(RepartoAdjuntos.ArchivoNoValido());
-
-            resultado = await router.ProcesarAsync(
-                lectura.Contenido, nombreArchivo, tipoEsperado, cancellationToken: cancellationToken, usarCache: usarCache);
-        }
+        var resultado = await lectura.AnalizarAsync(async contenido =>
+            contenido.Length == 0 || !ValidadorFirmaArchivo.TieneFirmaValidaSiConocida(contenido, nombreArchivo)
+                ? Result.Fallo<CaeManager.Application.DocumentosIa.Common.ExtraccionEstructuradaDto>(RepartoAdjuntos.ArchivoNoValido())
+                : await router.ProcesarAsync(
+                    contenido, nombreArchivo, tipoEsperado, cancellationToken: cancellationToken, usarCache: usarCache));
 
         if (resultado.EsFallido)
             return Result.Fallo<LecturaVegaDto?>(resultado.Error);

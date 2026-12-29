@@ -265,6 +265,22 @@ public class FirmarDocumentoEnCampoCommandHandlerTests
     }
 
     [Fact]
+    public async Task Si_estampar_pasa_de_tiempo_se_pide_reintentar_y_no_se_culpa_al_archivo()
+    {
+        var contexto = new Contexto();
+        var documento = await contexto.CrearDocumentoConArchivoAsync(CrearTipoDocumento());
+        var urlAnterior = documento.ArchivoUrl!;
+        contexto.Estampador.Responder = () => Result.Fallo<byte[]>(Error.Crear(ErroresPlantillaPdf.TiempoAgotado, "interno"));
+
+        var resultado = await contexto.CrearHandler().Handle(
+            new FirmarDocumentoEnCampoCommand(documento.Id, TrazoPngBase64, null), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be("Documento.FirmaEnCampoSinEstampar");
+        resultado.Error.Mensaje.Should().Contain("Inténtalo de nuevo").And.NotContain("no se pueden abrir");
+        await DebeQuedarIntactoAsync(contexto, documento, urlAnterior);
+    }
+
+    [Fact]
     public async Task Si_no_consta_que_terminara_el_estampado_no_se_firma_y_su_memoria_sigue_reservada()
     {
         var contexto = new Contexto();

@@ -1,9 +1,12 @@
 using CaeManager.Application.Documentos;
+using CaeManager.Application.Documentos.Acreditacion;
+using CaeManager.Application.Documentos.Commands.CrearDocumento;
 using CaeManager.Application.Documentos.Commands.RenovarDocumento;
 using CaeManager.Application.Documentos.Queries.ObtenerDocumentoPorId;
 using CaeManager.Domain.DocumentosIa;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
+using CaeManager.Infrastructure.Auditing;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
 using CaeManager.Infrastructure.Persistence.Interceptors;
@@ -134,12 +137,13 @@ public class RenovarDocumentoConcurrenciaTests : IAsyncLifetime
     // La concurrencia que mide este fichero es la optimista (la Version que cada persona vio en pantalla), con
     // renovaciones secuenciales: ninguna espera a otra, así que el candado de A-1 no decide nada aquí. Lo mide
     // SerializacionAltasAcreditacionEmpresaTests.
-    private static RenovarDocumentoCommandHandler ConstruirHandlerRenovar(CaeManagerDbContext contexto) =>
+    private static RenovarDocumentoCommandHandler ConstruirHandlerRenovar(
+        CaeManagerDbContext contexto, ISerializacionAltasAcreditacionEmpresa? serializacion = null) =>
         new(
             new DocumentoRepository(contexto), contexto, new AlcanceDatosServiceFalso(), contexto,
             new ColaAnalisisDocumentoFalsa(), new CurrentUserServiceFalso(),
             new AcreditacionDocumentoPlataformaRepository(contexto), AltaAcreditacionesDePrueba.Con(contexto),
-            new SerializacionAltasSinBloqueo(), new PublisherFalso(), contexto, new VerificadorArchivoAlmacenadoPermisivo(),
+            serializacion ?? new SerializacionAltasSinBloqueo(), new PublisherFalso(), contexto, new VerificadorArchivoAlmacenadoPermisivo(),
             AltaAcreditacionesDePrueba.GestionAutomatica(contexto), new ActorAuditoriaFijoFalso(), new RelevoDeteccionTrabajadoresFalso());
 
     /// <summary>Documento de la Empresa de la siembra con un archivo ya guardado (la clave vive en su fila).</summary>
@@ -334,19 +338,76 @@ public class RenovarDocumentoConcurrenciaTests : IAsyncLifetime
         anterior.ArchivoUrl.Should().Be("archivos/original.pdf");
     }
 
-    private CaeManagerDbContext CrearContexto()
+    /// <summary>
+    /// PostgreSQL confirma y la respuesta no llega. Quien renueva o crea recibe el Id de lo que quedó guardado, y no se
+    /// repite. Si el COMMIT no llegó a enviarse, el reintento lo guarda una sola vez.
+    /// </summary>
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    public async Task Si_se_pierde_la_respuesta_del_COMMIT_se_devuelve_el_Documento_que_quedo_guardado(bool renovar, bool elPrimeroNoSeEnvia)
+    {
+        var (anteriorId, _) = await SembrarDocumentoConArchivoAsync();
+        Guid version, empresaId, tipoId;
+        int antes;
+        await using (var previa = CrearContexto())
+        {
+            var anterior = await previa.Documentos.AsNoTracking().SingleAsync(d => d.Id == anteriorId);
+            (version, empresaId, tipoId) = (anterior.Version, anterior.EmpresaId!.Value, anterior.TipoDocumentoId);
+            antes = await previa.Documentos.CountAsync();
+        }
+        var perdida = new PerdidaDeRespuestaDelCommit(fallarPrimerIntento: elPrimeroNoSeEnvia);
+        await using var contexto = CrearContexto(perdida);
+        var serializacion = new SerializacionAltasAcreditacionEmpresa(contexto, new TransaccionDeComando(contexto), _tenantActual);
+
+        var resultado = renovar
+            ? await ConstruirHandlerRenovar(contexto, serializacion).Handle(
+                new RenovarDocumentoCommand(anteriorId, new DateOnly(2026, 2, 1), null, "archivos/nuevo.pdf", null, version), CancellationToken.None)
+            : await ConstruirHandlerCrear(contexto, serializacion).Handle(
+                new CrearDocumentoCommand(null, null, empresaId, null, null, tipoId, new DateOnly(2026, 2, 1), null, "archivos/nuevo.pdf", null),
+                CancellationToken.None);
+
+        perdida.Provocada.Should().BeTrue("control: la confirmación llegó a la base");
+        perdida.IntentosDeConfirmacion.Should().Be(elPrimeroNoSeEnvia ? 2 : 1, "lo confirmado no se repite");
+        resultado.EsExitoso.Should().BeTrue();
+        await using var lectura = CrearContexto();
+        (await lectura.Documentos.CountAsync()).Should().Be(antes + 1);
+        (await lectura.Documentos.SingleAsync(d => d.ArchivoUrl == "archivos/nuevo.pdf")).Id.Should().Be(resultado.Valor);
+        (await lectura.Documentos.SingleAsync(d => d.Id == anteriorId)).SustituidoPorDocumentoId
+            .Should().Be(renovar ? resultado.Valor : null);
+    }
+
+    private static CrearDocumentoCommandHandler ConstruirHandlerCrear(
+        CaeManagerDbContext contexto, ISerializacionAltasAcreditacionEmpresa serializacion) =>
+        new(
+            new DocumentoRepository(contexto), contexto, contexto, contexto, contexto, contexto, contexto,
+            new ColaAnalisisDocumentoFalsa(), new CurrentUserServiceFalso(), AltaAcreditacionesDePrueba.Con(contexto),
+            new PublisherFalso(), new AlcanceDatosServiceFalso(), new VerificadorArchivoAlmacenadoPermisivo(), serializacion,
+            AltaAcreditacionesDePrueba.GestionAutomatica(contexto), new ActorAuditoriaFijoFalso());
+
+    private CaeManagerDbContext CrearContexto(PerdidaDeRespuestaDelCommit? perdida = null)
     {
         // ConcurrenciaOptimistaInterceptor incluido (a diferencia de
         // AcreditacionDocumentoPlataformaSincronizacionTests, que no lo
         // necesita): sin él, Version nunca se renueva al guardar y la
         // primera renovación de A no dejaría nada que detectar cuando B
         // llega con la versión vieja.
-        var options = new DbContextOptionsBuilder<CaeManagerDbContext>()
-            .UseNpgsql(_cadenaConexion, npgsql => npgsql.MigrationsAssembly("CaeManager.Migrations.PostgreSQL"))
-            .AddInterceptors(new TenantSelladoInterceptor(_tenantActual), new ConcurrenciaOptimistaInterceptor())
-            .Options;
+        var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>()
+            .UseNpgsql(_cadenaConexion, npgsql =>
+            {
+                npgsql.MigrationsAssembly("CaeManager.Migrations.PostgreSQL");
+                if (perdida is not null) npgsql.EnableRetryOnFailure();
+            });
+        // Como en la aplicación: la auditoría, que atestigua la confirmación, va delante del sellado, que pone su Tenant.
+        if (perdida is not null)
+            opciones.AddInterceptors(new AuditoriaInterceptor(new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(Guid.NewGuid()))));
+        opciones.AddInterceptors(new TenantSelladoInterceptor(_tenantActual), new ConcurrenciaOptimistaInterceptor());
+        if (perdida is not null)
+            opciones.AddInterceptors(perdida);
 
-        return new CaeManagerDbContext(options, new EphemeralDataProtectionProvider(), _tenantActual);
+        return new CaeManagerDbContext(opciones.Options, new EphemeralDataProtectionProvider(), _tenantActual);
     }
 
     private sealed class ColaAnalisisDocumentoFalsa : ITrabajoAnalisisDocumentoRepository

@@ -345,6 +345,11 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
     private bool _enviando;
     private readonly List<AdjuntoParaEnviarDto> _adjuntosPendientes = [];
     private readonly AdjuntosCorreo _cargaAdjuntos = new();
+
+    // La apertura en la que se eligieron los archivos que se están leyendo: su respuesta no sale hasta que estén, o iría sin ellos.
+    // Al pasar a otra conversación deja de contar, porque esos archivos ya no son de la que se ve.
+    private int? _aperturaConAdjuntosPorLeer;
+    private bool LeyendoAdjuntos => _aperturaConAdjuntosPorLeer == _aperturaVigente;
     private string? _errorAdjuntos;
     private string _emailFallback = string.Empty;
     private string _ejecutivoSeleccionado = string.Empty;
@@ -2914,7 +2919,24 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         var vigencia = CapturarVigencia();
         var lote = _adjuntosPendientes.ToList();
         var previos = lote.Count;
-        var rechazo = await _cargaAdjuntos.AgregarAsync(e, lote);
+        RechazoAdjunto rechazo;
+        // Con otra lectura en marcha, esta elección se rechaza sin leer nada: la marca es de la primera.
+        var esLaUnica = _aperturaConAdjuntosPorLeer is null;
+        if (esLaUnica)
+        {
+            _aperturaConAdjuntosPorLeer = _aperturaVigente;
+            _errorAdjuntos = null;
+        }
+
+        try
+        {
+            rechazo = await _cargaAdjuntos.AgregarAsync(e, lote);
+        }
+        finally
+        {
+            if (esLaUnica) _aperturaConAdjuntosPorLeer = null;
+        }
+
         if (!MismaApertura(vigencia))
         {
             if (_conversacionSeleccionadaId == vigencia.ConversacionId)
@@ -2927,7 +2949,8 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         // La otra dirección se confirmó sin estos archivos: con ellos hay que volver a decirlo.
         if (lote.Count > previos && DestinoEnPantalla is { Confirmado: true } eleccion && eleccion.Elegida != eleccion.Remitente)
             _eleccionDeDestino = eleccion with { Confirmado = false };
-        _errorAdjuntos = AdjuntosCorreo.Mensaje(rechazo, ErroresTextos);
+        // Si mientras se leía se rechazó otra elección, su aviso se queda: ese archivo no va y hay que volver a elegirlo.
+        _errorAdjuntos = AdjuntosCorreo.Mensaje(rechazo, ErroresTextos) ?? _errorAdjuntos;
     }
 
     private void QuitarAdjuntoPendiente(AdjuntoParaEnviarDto adjunto)
@@ -3044,7 +3067,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         // correos idénticos al mismo destinatario, y un correo enviado no se
         // deshace.
         if (_enviando || _aplicandoMacro || VariablesPlantillaRespuesta.Pendientes(_textoRespuesta).Count > 0) return;
-        if (RevisionPendiente || DestinoEnPantalla is { Confirmado: false }) return;
+        if (RevisionPendiente || LeyendoAdjuntos || DestinoEnPantalla is { Confirmado: false }) return;
         if (_conversacionSeleccionadaId is not { } conversacionId || string.IsNullOrWhiteSpace(_textoRespuesta)) return;
         // Mientras carga otra conversación, el detalle aún es el de la anterior: no se envía con un canal que no es el suyo.
         if (_detalle is not { } detalle || detalle.Id != conversacionId) return;

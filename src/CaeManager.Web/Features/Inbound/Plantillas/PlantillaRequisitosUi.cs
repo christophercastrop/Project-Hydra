@@ -67,6 +67,13 @@ public static class PlantillaRequisitosUi
         _ => "DestinatarioTodos",
     };
 
+    public static string ClaveAmbitoDocumento(AmbitoDocumentoRequisito ambito) => ambito switch
+    {
+        AmbitoDocumentoRequisito.EspecificoTce => "AmbitoDocumentoTce",
+        AmbitoDocumentoRequisito.EspecificoCentro => "AmbitoDocumentoCentro",
+        _ => "AmbitoDocumentoGeneral",
+    };
+
     public static string ClaveModoVigencia(ModoVigenciaRequisito modo) => modo switch
     {
         ModoVigenciaRequisito.Fija => "VigenciaFija",

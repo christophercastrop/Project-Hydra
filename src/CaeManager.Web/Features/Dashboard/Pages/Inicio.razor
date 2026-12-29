@@ -67,7 +67,7 @@
         @if (MiTrabajoOculto)
         {
             <EstadoVacio Titulo="@Textos["SinCarteraEnEsteContextoTitulo"]"
-                         Descripcion="@Textos["SinCarteraEnEsteContextoDescripcion"]" />
+                         Descripcion="@Textos["SinCarteraEnEsteContextoDescripcionSinMiTrabajo"]" />
         }
         else
         {
@@ -78,6 +78,15 @@
                 </Accion>
             </EstadoVacio>
         }
+    }
+    else if (_kpis.SinCarteraAsignada && (ModulosSinResponder || PendientesDeModulos.BuscandoTrabajoAlAlcance))
+    {
+        <Esqueleto Forma="FormaEsqueleto.Metricas" Cantidad="4" />
+    }
+    else if (_kpis.SinCarteraAsignada && PendientesDeModulos.HayTrabajoAlAlcance)
+    {
+        @* Un módulo ya enseña arriba su trabajo (en una organización solo Inbound, este panel no tiene alcance): decirle que no
+           tiene cartera sería falso. *@
     }
     else if (_kpis.SinCarteraAsignada)
     {
@@ -296,6 +305,11 @@
                     @if (_kpis.CentrosBloqueados > 0)
                     {
                         <p class="dashboard-resumen-anillo-bloqueo">@TextoCentrosBloqueadosKpi</p>
+                    }
+                    @* Quien no tiene cola «Requiere atención» (Usuario de Cliente) no veía cuáles son los vencidos. *@
+                    @if (!_mostrarRequiereAtencion && _kpis.DocumentosVencidosPorFechaPropia > 0)
+                    {
+                        <a class="dashboard-resumen-anillo-enlace" href="/documentos?estado=Vencido">@Textos["EnlaceDocumentosVencidos"] →</a>
                     }
                     @* "Desglosar por cliente" del mockup no tiene destino real todavía
                        (no hay vista de cumplimiento agrupada por cliente para este rol —

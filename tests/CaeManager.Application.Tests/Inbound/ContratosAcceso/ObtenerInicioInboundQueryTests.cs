@@ -56,6 +56,21 @@ public class ObtenerInicioInboundQueryTests
         _consultas.Enviadas.OfType<ObtenerColaValidacionInboundQuery>().Single().SinAntecedentesNiLotes.Should().BeTrue();
     }
 
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public async Task Dice_si_hay_contratos_dentro_de_la_cartera_de_quien_mira(bool clienteEnCartera, bool esperado)
+    {
+        var cliente = Guid.NewGuid();
+        _contexto.ListaContratos.Add(ContratoAcceso.Crear(cliente, _centro, Guid.NewGuid(), DiaDeNegocio.Hoy().AddDays(-10), null, null));
+        var cartera = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, centroIdsVisibles: [_centro],
+            clienteIdsVisibles: [clienteEnCartera ? cliente : Guid.NewGuid()]);
+
+        var resumen = await Leer(ParteInicioInbound.Reclamaciones, cartera: cartera);
+
+        resumen!.HayContratosAlAlcance.Should().Be(esperado);
+    }
+
     [Fact]
     public async Task Si_la_cola_cambia_mientras_se_cuenta_responde_sin_la_cifra()
     {

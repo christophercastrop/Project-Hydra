@@ -491,6 +491,26 @@ public partial class ObtenerRequerimientosTecQueryTests
     }
 
     [Theory]
+    [InlineData(null)]
+    [InlineData(EstadoRevisionNivelTec.Pendiente)]
+    public async Task Un_requerimiento_que_no_bloquea_el_acceso_tambien_dice_cuando_vence(EstadoRevisionNivelTec? revision)
+    {
+        var pago = Requisito("Formación en altura") with { CapaPlantilla = "DeContrato", BloqueaAcceso = false };
+        _requisitos.Add(pago);
+        Asignar(trabajadores: [_asignado]);
+        var vence = _hoy.AddDays(10);
+        Aceptar(pago, DocumentoDe(_asignado, _formacion, VigenciaDocumento.VenceEl(vence)));
+        if (revision is { } estado)
+            _veredictos.Filas[0] = _veredictos.Filas[0] with { Revisiones = [new RevisionNivelTecDto(pago.RequisitoId, estado, Validada, false)] };
+
+        var fila = (await Leer()).Should().ContainSingle().Subject;
+
+        fila.BloqueaAcceso.Should().BeFalse();
+        fila.EstadoDocumento.Should().BeOneOf(EstadoDocumento.Proximo, EstadoDocumento.Urgente);
+        fila.DocumentoVencimiento.Should().Be(vence, "la fecha es la que decide que está por vencer");
+    }
+
+    [Theory]
     [InlineData(1, EstadoDocumento.Vencido)]
     [InlineData(4, EstadoDocumento.Vigente)]
     public async Task La_vigencia_del_Validado_aplica_el_plazo_mas_exigente_de_todos_los_niveles(

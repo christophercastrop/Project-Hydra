@@ -1,4 +1,5 @@
 using CaeManager.Application.Common;
+using CaeManager.Application.Common.Archivos;
 using CaeManager.Application.Comunicaciones;
 using CaeManager.Application.Integraciones;
 using CaeManager.Application.Tenants.Encargo;
@@ -100,6 +101,7 @@ public class EnviarMensajeNuevoCommandHandler(
     IMicrosoft365GraphClient graphClient,
     AccesoGraphService accesoGraph,
     IFileStorageService almacenamiento,
+    GuardadoConApunte guardado,
     IResolucionParticipanteConversacionService resolucionParticipante,
     IUnitOfWork unitOfWork,
     IRegistroExportacionService registroSalida,
@@ -249,7 +251,7 @@ public class EnviarMensajeNuevoCommandHandler(
 
         var registro = new RegistroEnvioAceptado(
             conversacionRepositorio, comunicaciones, unitOfWork, descarteCambios, actorAuditoria, tenantActual, traza);
-        var adjuntos = new AdjuntosDeEnvioAceptado(registro, aceptado, conversacionId: null, almacenamiento, traza);
+        var adjuntos = new AdjuntosDeEnvioAceptado(registro, aceptado, conversacionId: null, almacenamiento, guardado, traza);
         await adjuntos.AlmacenarAsync(request.Adjuntos);
 
         var identificados = await IdentificarDestinatariosAsync(request, clienteId, registro, aceptado, traza);
