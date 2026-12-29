@@ -711,10 +711,6 @@ public partial class ProhibicionSqlCrudoYFiltrosIgnoradosTests
             // La propuesta acota la anonimización. Se repone el Tenant propietario también en la papelera.
             [(ejecucionPurgaService + " EjecucionPurgaService.DocumentosConPapelera(Guid)",
               ejecucionPurgaService + " EjecucionPurgaService.AnonimizarDocumentosAsync(Guid,Guid,DateOnly,DateTime,CancellationToken)")] = 1,
-            // Antes de borrar busca otros Documentos del Tenant propietario, incluso de baja.
-            // Esto no cubre las demás columnas de archivo ni hace atómica la comprobación y el borrado.
-            [(ejecucionPurgaService + " EjecucionPurgaService.DocumentosConPapelera(Guid)",
-              ejecucionPurgaService + " EjecucionPurgaService.BorrarArchivoAsync(Guid,string,Guid,CancellationToken)")] = 1,
 
             // Las dos direcciones de la cadena incluyen bajas para que eliminar el generado
             // no haga general su renovación. Solo Id, Tenant propietario explícito y RLS.

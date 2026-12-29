@@ -39,16 +39,21 @@ public interface IServicioValidacionInbound
     /// </summary>
     Task<string?> ObtenerHuellaEntregadaAsync(Guid id);
 
+    /// <summary>La persona confirmó haber visto ese original en esta apertura del visor.</summary>
+    Task<bool> LecturaConfirmadaAsync(Guid id, string huella);
+
     /// <summary>
-    /// Avisa cuando pueden haber cambiado <see cref="ObtenerHuellaDescargadaAsync"/>, <see cref="ObtenerHuellaPedidaAsync"/> u
-    /// <see cref="ObtenerHuellaEntregadaAsync"/>, hasta desechar lo que devuelve. El aviso
-    /// llega desde el hilo de la descarga, fuera del circuito.
+    /// Avisa de cambios en las entregas y en la confirmación de lectura, hasta desechar lo que devuelve.
+    /// El aviso puede llegar desde el hilo de la descarga, fuera del circuito.
     /// </summary>
     IDisposable AlCambiarDescarga(Action aviso);
 
     Task<RespuestaValidacion<VeredictoRegistrado>> ValidarAsync(SolicitudValidar solicitud, CancellationToken cancellationToken = default);
 
     Task<RespuestaValidacion<VeredictoRegistrado>> RechazarAsync(SolicitudRechazar solicitud, CancellationToken cancellationToken = default);
+
+    /// <summary>Solo para un certificado de aptitud. Es firme, como su validación: no tiene plazo de Deshacer.</summary>
+    Task<RespuestaValidacion<VeredictoRegistrado>> DevolverCertificadoAsync(SolicitudDevolverCertificado solicitud, CancellationToken cancellationToken = default);
 
     Task<RespuestaValidacion<VeredictoRegistrado>> MarcarIncompletoAsync(SolicitudMarcarIncompleto solicitud, CancellationToken cancellationToken = default);
 
@@ -115,8 +120,8 @@ public sealed class ColaEnCursoValidacion
 /// marca la versión que subió quien lee (usuario efectivo o Actor real del autor, D-12.2; un autor nulo se puede validar,
 /// D-12.1), y <c>RegistrarVeredictoInboundCommand</c>, <c>RegistrarEvidenciaInboundCommand</c> y
 /// <c>ValidarEvidenciaInboundCommand</c> rechazan Validar con esa marca o bajo impersonación (<c>GuardaD12</c>, provisional
-/// hasta que el contexto firmado lleve el Actor real). Los certificados de solo conclusión solo admiten Validar,
-/// con copia del certificado y sin plazo de Deshacer. Para los demás documentos, Validar, Rechazar y Marcar incompleto
+/// hasta que el contexto firmado lleve el Actor real). La decisión sobre el certificado es firme. Validar conserva la
+/// conclusión y la copia. Devolver por fechas solo guarda el motivo fijo. Para los demás documentos, Validar, Rechazar y Marcar incompleto
 /// dan un veredicto previo que se deshace en 10 s sin efectos; pasada la ventana, al materializarse, se registra la
 /// evidencia y se copia el binario al Tenant TCE en el mismo guardado (DN-12 (a)), y esa copia no se borra. Producción usa
 /// la misma imagen y queda protegida solo porque allí nunca se pone la clave: es una consecuencia

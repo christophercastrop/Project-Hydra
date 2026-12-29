@@ -240,7 +240,7 @@ public class ImportacionVistasYPlantillaTests : BunitContext
     private static readonly Dictionary<string, string[]> ColumnasQueExigeElLector = new()
     {
         ["Empresas"] = ["Razón social", "CIF"],
-        ["Clientes empresariales"] = ["Razón social", "CIF", "Crítico (C/N)", "CIF de la Empresa gestionada"],
+        ["Clientes empresariales"] = ["Razón social", "CIF", "Crítico (C/N)", "CIF de la Empresa gestionada", "CNAE", "Organización SPA"],
         ["Centros"] = ["Nombre del Centro", "CIF del Cliente empresarial", "CIF de la Empresa gestionada", "Dirección", "Modalidad de gestión CAE"],
         ["Trabajadores"] =
         [

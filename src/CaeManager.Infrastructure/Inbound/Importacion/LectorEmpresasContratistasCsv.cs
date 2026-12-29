@@ -5,20 +5,20 @@ using Microsoft.VisualBasic.FileIO;
 
 namespace CaeManager.Infrastructure.Inbound.Importacion;
 
-/// <summary>IN-34. CSV UTF-8 de dos columnas. Solo prepara filas para el mismo comando que el Excel.</summary>
+/// <summary>CSV UTF-8 con identificación, actividad y prevención. Solo prepara filas para el mismo comando que el Excel.</summary>
 public static class LectorEmpresasContratistasCsv
 {
     public const int MaximoBytes = LectorCsvInbound.MaximoBytes;
 
     public static IReadOnlyList<FilaEmpresaContratistaAImportar> Leer(ReadOnlySpan<byte> archivo, char separador) =>
-        LectorCsvInbound.Leer<FilaEmpresaContratistaAImportar>(archivo, separador, 2, ImportarEmpresasContratistasCommand.MaximoFilas,
+        LectorCsvInbound.Leer<FilaEmpresaContratistaAImportar>(archivo, separador, null, ImportarEmpresasContratistasCommand.MaximoFilas,
             cabecera =>
             {
-                var primera = ClosedXmlLectorEmpresasContratistas.EsColumnaFiscal(cabecera[0]);
-                var segunda = ClosedXmlLectorEmpresasContratistas.EsColumnaFiscal(cabecera[1]);
-                if (primera is null || segunda is null || primera == segunda)
-                    throw new ArchivoRechazadoException("La primera fila debe incluir «CIF» y «Razón social» una sola vez.");
-                return (numero, campos) => new(numero, campos[primera.Value ? 0 : 1], campos[primera.Value ? 1 : 0]);
+                var columnas = new ClosedXmlLectorEmpresasContratistas.ColumnasAltaEmpresa();
+                for (var indice = 0; indice < cabecera.Length; indice++)
+                    columnas.Registrar(cabecera[indice], indice, exigirConocida: true);
+                columnas.Comprobar();
+                return (numero, campos) => columnas.Leer(numero, indice => campos[indice]);
             });
 }
 
@@ -26,7 +26,7 @@ internal static class LectorCsvInbound
 {
     public const int MaximoBytes = 2 * 1024 * 1024;
 
-    public static IReadOnlyList<T> Leer<T>(ReadOnlySpan<byte> archivo, char separador, int columnas, int maximoFilas,
+    public static IReadOnlyList<T> Leer<T>(ReadOnlySpan<byte> archivo, char separador, int? columnas, int maximoFilas,
         Func<string[], Func<int, string?[], T>> interpretarCabecera)
     {
         if (separador is not (';' or ',') || archivo.Length > MaximoBytes)
@@ -40,7 +40,8 @@ internal static class LectorCsvInbound
             if (texto.Any(c => char.IsControl(c) && c is not ('\n' or '\r' or '\t')))
                 throw new ArchivoRechazadoException("El CSV contiene caracteres de control.");
             using var fuente = new StringReader(texto);
-            var leerFila = interpretarCabecera(Campos(fuente.ReadLine() ?? "", separador, 1, columnas));
+            var cabecera = Campos(fuente.ReadLine() ?? "", separador, 1, columnas);
+            var leerFila = interpretarCabecera(cabecera);
             var filas = new List<T>();
             var numero = 1;
             while (fuente.ReadLine() is { } linea)
@@ -48,7 +49,7 @@ internal static class LectorCsvInbound
                 numero++;
                 if (numero > 5000)
                     throw new ArchivoRechazadoException("El CSV supera las 5000 líneas, incluidas las vacías.");
-                var campos = Campos(linea, separador, numero, columnas);
+                var campos = Campos(linea, separador, numero, cabecera.Length);
                 if (campos.All(string.IsNullOrWhiteSpace))
                     continue;
                 if (filas.Count == maximoFilas)
@@ -63,7 +64,7 @@ internal static class LectorCsvInbound
         }
     }
 
-    private static string[] Campos(string linea, char separador, int numero, int columnas)
+    private static string[] Campos(string linea, char separador, int numero, int? columnas)
     {
         // Un registro por línea física. Una comilla sin cerrar nunca absorbe la fila siguiente.
         if (linea.Length > 1024)
@@ -75,13 +76,14 @@ internal static class LectorCsvInbound
             using var parser = new TextFieldParser(new StringReader(linea));
             parser.SetDelimiters(separador.ToString());
             var campos = parser.ReadFields();
-            if (campos?.Length == columnas && campos.All(c => c.Length <= ClosedXmlLectorEmpresasContratistas.TopeCaracteresPorCelda))
+            if (campos is not null && (columnas.HasValue ? campos.Length == columnas : campos.Length is >= 2 and <= 4)
+                && campos.All(c => c.Length <= ClosedXmlLectorEmpresasContratistas.TopeCaracteresPorCelda))
                 return campos;
         }
         catch (MalformedLineException)
         {
             throw new ArchivoRechazadoException($"Revisa las comillas de la fila {numero}.");
         }
-        throw new ArchivoRechazadoException($"La fila {numero} debe tener {columnas} campos de hasta 256 caracteres.");
+        throw new ArchivoRechazadoException($"La fila {numero} debe tener {columnas?.ToString() ?? "entre 2 y 4"} campos de hasta 256 caracteres.");
     }
 }

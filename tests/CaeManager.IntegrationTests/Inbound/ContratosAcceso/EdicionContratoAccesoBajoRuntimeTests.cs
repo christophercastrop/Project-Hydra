@@ -34,6 +34,9 @@ public partial class ContratosAccesoBajoRuntimeTests
         var inicial = await segundo.ContratosAcceso.SingleAsync(c => c.Id == _contratoVigente);
         var version = inicial.Version;
         (await Cambiar(primero, AccionSuspensionContrato.Suspender, version)).EsExitoso.Should().BeTrue();
+        var corte = await primero.VigenciasCumplimientoInbound.Where(v => v.ContratoAccesoId == _contratoVigente)
+            .OrderByDescending(v => v.Revision).FirstAsync();
+        corte.Cubre(hoy).Should().BeFalse();
         (await Vigente()).Should().BeFalse();
         (await Cambiar(segundo, AccionSuspensionContrato.Reanudar, version)).Error.Codigo.Should().Be(ConcurrenciaOptimista.CodigoConflicto);
         (await Vigente()).Should().BeFalse();
@@ -189,7 +192,7 @@ public partial class ContratosAccesoBajoRuntimeTests
         var tenant = new TenantActualAmbiental { TenantId = _propietario.Id };
         var alcance = new AlcanceDatosService(db, usuario, tenant, new SesionPrivilegiadaAusente());
         return new CambiarSuspensionContratoAccesoCommandHandler(new ContratoAccesoRepository(db), db, alcance, db,
-            usuario, new AutorizacionInbound(usuario), alcance, new TransaccionDeComando(db))
+            usuario, new AutorizacionInbound(usuario), alcance, new TransaccionDeComando(db), db, db, TimeProvider.System)
             .Handle(new(_contratoVigente, accion, vista), ct);
     }
 

@@ -1,7 +1,7 @@
-@* Alta mínima de una Empresa contratista (B-06): CIF o NIF y razón social, con un único DarDeAltaEmpresaContratistaCommand. Componente
+@* El alta mínima de una Empresa contratista reúne identificación fiscal, razón social, actividad y prevención en un único DarDeAltaEmpresaContratistaCommand. Componente
    propio para que lo incruste cualquier pantalla de Inbound (hoy, el paso 1 del alta de un contrato de acceso): devuelve la Empresa
    que queda elegida, la nueva o la que ya tenía ese CIF, por OnDadaDeAlta.
-   Cotejo de CIF (B-07c, Q-2 y decisión de Chris del 2026-12-02): cuando lo escrito es una identificación fiscal completa y válida
+   Para cotejar el CIF, cuando lo escrito es una identificación fiscal completa y válida
    se envía CotejarCifEmpresaContratistaQuery, una vez por CIF distinto mientras vive este formulario (cada cotejo cuenta para sus
    límites; volver al paso o reabrir el cajón lo monta de nuevo y vuelve a preguntar). Si esa Empresa ya usa TALVEG se dice y se
    rellena su razón social si el campo está vacío, y sigue siendo editable; no se vincula nada: el alta es el mismo Command.
@@ -48,6 +48,10 @@
             <span data-pieza="alta-empresa-rellenado"><Badge Tono="TonoBadge.Info" Tamano="TamanoBadge.Pequeno">@Textos["AltaEmpresaRellenadoAutomaticamente"]</Badge></span>
         }
     </div>
+    <CampoActividadAlta Valor="@_cnaeAlta" ValorChanged="v => { _cnaeAlta = v; _errores.Remove(nameof(DarDeAltaEmpresaContratistaCommand.Cnae)); _mensajeError = null; }"
+        MensajeError="@ErrorDe(nameof(DarDeAltaEmpresaContratistaCommand.Cnae))" />
+    <CampoPrevencionAlta Valor="@_prevencionAlta" ValorChanged="v => { _prevencionAlta = v; _errores.Remove(nameof(DarDeAltaEmpresaContratistaCommand.OrganizacionSpa)); _mensajeError = null; }"
+        MensajeError="@ErrorDe(nameof(DarDeAltaEmpresaContratistaCommand.OrganizacionSpa))" />
     @if (_mensajeError is not null)
     {
         <p class="campo-mensaje-error" aria-live="polite" data-pieza="alta-empresa-error">@_mensajeError</p>
@@ -80,22 +84,26 @@
     [Parameter] public EventCallback OnDescartado { get; set; }
 
     private readonly Dictionary<string, string> _errores = [];
+    private string _cnaeAlta = string.Empty;
+    private string _prevencionAlta = string.Empty;
     private string _cif = string.Empty;
     private string _razonSocial = string.Empty;
     private string? _mensajeError;
     private bool _guardando;
 
     /// <summary>Si hay algo escrito sin dar de alta: quien lo incrusta lo cuenta como cambio sin guardar y no deja salir del paso.</summary>
-    public bool HayDatosEscritos => !string.IsNullOrWhiteSpace(_cif) || !string.IsNullOrWhiteSpace(_razonSocial);
+    public bool HayDatosEscritos => !string.IsNullOrWhiteSpace(_cif) || !string.IsNullOrWhiteSpace(_razonSocial)
+        || _cnaeAlta.Length > 0 || _prevencionAlta.Length > 0;
 
-    private bool PuedeDarDeAlta => !_guardando && !string.IsNullOrWhiteSpace(_cif) && !string.IsNullOrWhiteSpace(_razonSocial);
+    private bool PuedeDarDeAlta => !_guardando && !string.IsNullOrWhiteSpace(_cif) && !string.IsNullOrWhiteSpace(_razonSocial)
+        && _cnaeAlta.Length > 0 && _prevencionAlta.Length > 0;
 
     private string? ErrorDe(string campo) => _errores.GetValueOrDefault(campo);
 
     /// <summary>Vacía el formulario (cada apertura del alta que lo incrusta parte de cero, y tras dar de alta).</summary>
     public void Limpiar()
     {
-        _cif = _razonSocial = string.Empty;
+        _cif = _razonSocial = _cnaeAlta = _prevencionAlta = string.Empty;
         _errores.Clear();
         _mensajeError = null;
         _razonSocialRellenada = null;
@@ -103,7 +111,7 @@
         _cotejados.Clear();
     }
 
-    // --- Cotejo de CIF (B-07c) ---
+    // --- Cotejo de CIF ---
 
     // Lo que el cotejo respondió a cada CIF ya preguntado en este formulario (null: sin coincidencia). Volver a escribir el
     // mismo CIF no gasta otro cotejo de los límites por Usuario y por organización. Un cotejo fallido no se guarda.
@@ -236,7 +244,7 @@
         {
             // Normalizado: se admite escrito con guiones o puntos, como en el cotejo. Si no queda nada, lo rechaza la validación.
             var cif = ValidadorIdentificacion.Normalizar(_cif) ?? _cif.Trim();
-            return await Mediator.Send(new DarDeAltaEmpresaContratistaCommand(cif, _razonSocial.Trim()));
+            return await Mediator.Send(new DarDeAltaEmpresaContratistaCommand(cif, _razonSocial.Trim(), _cnaeAlta, _prevencionAlta));
         }
         catch (ValidationException ex)
         {

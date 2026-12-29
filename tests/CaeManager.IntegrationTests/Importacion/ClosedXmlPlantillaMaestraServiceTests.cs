@@ -294,7 +294,7 @@ public class ClosedXmlPlantillaMaestraServiceTests
         var clientes = libro.Worksheets.Worksheet("Clientes empresariales");
         clientes.Cell(1, 5).Value = "Nota interna";
         clientes.Cell(3, 5).Value = "Nota A";
-        Fila(clientes, 4, "Distribuciones Ficticias, S.A.", CifCliente, "N", CifGestionada, "Nota B");
+        Fila(clientes, 4, "Distribuciones Ficticias, S.A.", CifCliente, "N", CifGestionada, "Nota B", "43.21", "No tiene SPA");
         var empresas = libro.Worksheets.Worksheet("Empresas");
         Fila(empresas, 4, "Otra Gestionada, S.L.", "A28017895", "", "");
         clientes.Cell(4, 4).Value = "A28017895";
@@ -302,6 +302,20 @@ public class ClosedXmlPlantillaMaestraServiceTests
         var plan = await AnalizarAsync(libro);
 
         plan.Advertencias.Should().Contain(a => a.Hoja == "Clientes empresariales" && a.Fila == 4 && a.Motivo.Contains("nota interna"));
+    }
+
+    [Theory]
+    [InlineData(6, "99.999", "CNAE")]
+    [InlineData(7, " ", "Organización SPA")]
+    public async Task El_alta_incompleta_se_omite_con_su_numero_de_fila(int columna, string valor, string motivo)
+    {
+        using var libro = LibroValido();
+        libro.Worksheet("Clientes empresariales").Cell(3, columna).Value = valor;
+
+        var plan = await AnalizarAsync(libro);
+
+        plan.Clientes.Should().BeEmpty();
+        plan.Omitidos.Should().Contain(o => o.Hoja == "Clientes empresariales" && o.Fila == 3 && o.Motivo.Contains(motivo));
     }
 
     private static XLWorkbook LibroValido()
@@ -313,8 +327,8 @@ public class ClosedXmlPlantillaMaestraServiceTests
         Fila(empresas, 3, "Industrias Ficticias, S.L.", CifGestionada, "4321", "Convenio de ejemplo");
 
         var clientes = libro.Worksheets.Add("Clientes empresariales");
-        Cabecera(clientes, "Razón social *", "CIF *", "Crítico (C/N) *", "CIF de la Empresa gestionada *");
-        Fila(clientes, 3, "Distribuciones Ficticias, S.A.", CifCliente, "N", CifGestionada);
+        Cabecera(clientes, "Razón social *", "CIF *", "Crítico (C/N) *", "CIF de la Empresa gestionada *", "Nota interna", "CNAE *", "Organización SPA *");
+        Fila(clientes, 3, "Distribuciones Ficticias, S.A.", CifCliente, "N", CifGestionada, "", "43.21", "No tiene SPA");
 
         var centros = libro.Worksheets.Add("Centros");
         Cabecera(centros, "Nombre del Centro *", "CIF del Cliente empresarial *", "CIF de la Empresa gestionada *", "Dirección *",

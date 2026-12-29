@@ -384,6 +384,10 @@ public static class CatalogoOrdenesAsistente
                     "Razón social de la empresa."),
                 new CampoDeOrden("cif", FormaDeExtraccion.TextoLiteral, Obligatorio: true,
                     "CIF de la empresa."),
+                new CampoDeOrden("cnae", FormaDeExtraccion.TextoLiteral, Obligatorio: true,
+                    "Código de la actividad CNAE. No lo deduzcas de la razón social."),
+                new CampoDeOrden("organizacion_spa", FormaDeExtraccion.TextoLiteral, Obligatorio: true,
+                    "Nombre de la Organización SPA o «No tiene SPA» solo si lo indica expresamente."),
                 new CampoDeOrden("es_critico", FormaDeExtraccion.SeleccionDeCatalogo, Obligatorio: true,
                     "Si el cliente es crítico. Obligatorio aunque una orden escrita nunca lo diga: " +
                     "CrearClienteCommand lo exige y no tiene valor por defecto. Asumir que no lo es " +

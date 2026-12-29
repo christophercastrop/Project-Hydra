@@ -87,8 +87,19 @@ public partial class EvidenciasInboundBajoRuntimeTests
             [_contrato.Id, segundo.Id]);
         return new(_contrato.Id, _formacion, _tipoFormacionX, Vistas(_formacion), HuellaVista: null)
         {
+            Visualizacion = new(_usuarioLector, _formacion, HuellaOriginal),
             Lote = new(grupo, apertura!.AperturaLote!, true)
         };
+    }
+
+    [Fact]
+    public async Task El_comprobante_de_descarga_sin_visor_no_permite_el_lote()
+    {
+        var comando = await PrepararLoteAsync();
+        await using var contexto = AbrirContexto();
+        var resultado = await RegistroPrevio(contexto).Handle(comando with { Visualizacion = null }, default);
+        resultado.Error.Should().Be(VeredictoInboundErrores.LoteNoAdmitido);
+        (await contexto.VeredictosInbound.AnyAsync()).Should().BeFalse();
     }
 
     [Theory]
@@ -143,7 +154,7 @@ public partial class EvidenciasInboundBajoRuntimeTests
     [Fact]
     public async Task Una_peticion_que_ya_habia_empezado_no_vuelve_a_validar_lo_que_otra_valido_y_deshizo()
     {
-        var comando = new RegistrarVeredictoInboundCommand(_contrato.Id, _formacion, _tipoFormacionX, Vistas(_formacion), HuellaOriginal);
+        var comando = new RegistrarVeredictoInboundCommand(_contrato.Id, _formacion, _tipoFormacionX, Vistas(_formacion), HuellaOriginal) { Visualizacion = new(_usuarioLector, _formacion, HuellaOriginal) };
         await using var primero = Contexto(_lector.Id, _usuarioLector, conAuditoria: true);
         await using var segundo = Contexto(_lector.Id, _usuarioLector, conAuditoria: true);
         // La segunda ya pasó sus comprobaciones previas y todavía no ha pedido el bloqueo del Documento original.

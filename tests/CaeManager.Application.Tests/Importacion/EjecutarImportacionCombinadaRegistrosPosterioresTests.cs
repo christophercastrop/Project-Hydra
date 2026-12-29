@@ -317,7 +317,7 @@ public class EjecutarImportacionCombinadaRegistrosPosterioresTests
     public async Task Un_Cliente_que_crea_la_misma_carga_no_la_para()
     {
         var resultado = await ConfirmarAsync(EscenarioImportacionCombinada.Plan(
-            clientes: [new ClienteImportadoDto(NombreCliente, CifCliente, EsCritico: false, YaExiste: false, Fila: 2)],
+            clientes: [new ClienteImportadoDto(NombreCliente, CifCliente, EsCritico: false, YaExiste: false, Fila: 2, Cnae: "43.21", OrganizacionSpa: "No tiene SPA")],
             empresas: [new EmpresaCombinadaImportadaDto(NombreCliente, [], YaExiste: false, Fila: 2)]));
 
         resultado.EsExitoso.Should().BeTrue();
@@ -394,7 +394,7 @@ public class EjecutarImportacionCombinadaRegistrosPosterioresTests
     private static PlanImportacionCombinadaDto PlanDe(string hoja, bool yaExiste) => hoja switch
     {
         "Clientes" => EscenarioImportacionCombinada.Plan(
-            clientes: [new ClienteImportadoDto(NombreCliente, CifCliente, EsCritico: true, yaExiste, Fila: 2)]),
+            clientes: [new ClienteImportadoDto(NombreCliente, CifCliente, EsCritico: true, yaExiste, Fila: 2, Cnae: "43.21", OrganizacionSpa: "No tiene SPA")]),
         "Empresas" => EscenarioImportacionCombinada.Plan(empresas: [new EmpresaCombinadaImportadaDto(Proveedora, [], yaExiste, Fila: 2)]),
         "Centros" => EscenarioImportacionCombinada.Plan(
             centros: [new CentroImportadoDto("Centro A", NombreCliente, Proveedora, "C-2", null, null, null, yaExiste, Fila: 2)]),

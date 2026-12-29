@@ -94,6 +94,7 @@ public partial class AltaContratoAccesoDrawer
     private string? _errorOpciones;
     private bool _cargandoRequisitos;
     private bool _guardando;
+    private Guid _operacionAltaId;
     private bool _confirmacionIncierta;
     private bool _eraVisible;
     private bool _altaEmpresaEnCurso;
@@ -246,6 +247,7 @@ public partial class AltaContratoAccesoDrawer
         _elegidos.Clear();
         _propios.Clear();
         _requisitos.Clear();
+        _operacionAltaId = IdentificadorEntidad.Nuevo();
         _confirmacionIncierta = _comoGeneral = _limitesAbiertos = _altaEmpresaAbierta = false;
         _mensajeError = null;
         _empresaId = Origen?.Contrato.EmpresaContratistaId.ToString() ?? string.Empty;
@@ -590,6 +592,7 @@ public partial class AltaContratoAccesoDrawer
                 HayPropio && !string.IsNullOrWhiteSpace(_notas) ? _notas.Trim() : null, condiciones,
                 ContactoNombre: _contactoNombre.Trim(), ContactoCorreo: _contactoCorreo.Trim())
             {
+                OperacionAltaId = _operacionAltaId,
                 Nombre = HayPropio && !string.IsNullOrWhiteSpace(_nombre) ? _nombre.Trim() : null,
                 ComoContratoGeneral = HayPropio && PuedeSerGeneral && _comoGeneral,
             };

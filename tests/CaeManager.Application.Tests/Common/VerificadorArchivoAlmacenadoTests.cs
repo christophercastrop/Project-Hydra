@@ -175,6 +175,17 @@ public class VerificadorArchivoAlmacenadoTests
     }
 
 
+    [Fact]
+    public async Task Antivirus_rechaza_la_deteccion_y_deja_reintentar_la_indisponibilidad()
+    {
+        static VerificadorArchivoAlmacenado Con(ResultadoAntivirus resultado) =>
+            new(new AlmacenQueFalla(new AnalisisAntivirusException(resultado)));
+
+        (await Con(ResultadoAntivirus.Deteccion).EsDocumentoValidoAsync("a.pdf")).Should().BeFalse();
+        await Assert.ThrowsAsync<AnalisisAntivirusException>(() =>
+            Con(ResultadoAntivirus.Indisponible).EsDocumentoValidoAsync("a.pdf"));
+    }
+
     private static byte[] Contenido(string nombre) => nombre switch
     {
         nameof(Pdf) => Pdf,

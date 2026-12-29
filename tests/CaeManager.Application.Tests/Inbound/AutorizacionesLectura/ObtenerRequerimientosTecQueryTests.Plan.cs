@@ -93,6 +93,25 @@ public partial class ObtenerRequerimientosTecQueryTests
         tarea.Formularios.Should().HaveCount(seOfrece ? 1 : 0, "la tarea sigue a la vista en los dos casos");
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task El_plan_distingue_un_contrato_sin_documentos_de_Trabajador_de_uno_sin_asignaciones(bool pide)
+    {
+        var contrato = new ContratoVinculadoTecDto(_contrato, _tenantTce, "Delta Sur", _centro, "Nave", "Activo",
+            _hoy.AddDays(-1), null, null);
+        _requisitos.Add(Requisito(_formacion.Nombre, contrato: Guid.NewGuid()));
+        if (pide)
+            _requisitos.Add(Requisito(_formacion.Nombre));
+
+        var filas = await Handler().Handle(new() { ContratoDelPlanId = _contrato }, default);
+        filas.Should().BeEmpty();
+        var plan = ObtenerPlanDocumentalTecQueryHandler.ConAsignaciones(contrato, true, [], filas, Panorama(), []);
+        plan!.SinDocumentosDeTrabajador.Should().Be(!pide);
+        ObtenerPlanDocumentalTecQueryHandler.ConAsignaciones(contrato, true, [], [], Panorama(), [])!
+            .SinDocumentosDeTrabajador.Should().BeFalse("una lectura sin información del contrato no acredita la ausencia");
+    }
+
     [Fact]
     public async Task El_plan_identifica_al_asignado_sin_requisitos_y_descarta_asignaciones_ambiguas_o_sustituidas()
     {

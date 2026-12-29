@@ -57,7 +57,14 @@ public sealed record AsignacionesContratoTecDto(
     DateOnly? FechaFin,
     IReadOnlyList<AsignacionContratoTecDto> Asignaciones,
     IReadOnlyList<TrabajadorAsignableTecDto> Trabajadores,
-    bool PuedeAsignar);
+    bool PuedeAsignar)
+{
+    // Exclusivo de la ficha solicitada. Las dos listas conservan la máscara.
+    public CotejoAsignacionTecDto? Cotejo { get; init; }
+}
+
+public sealed record CotejoAsignacionTecDto(
+    Guid AsignacionId, string Trabajador, string Empresa, TipoDocumentoTrabajador? TipoDocumento, string Documento);
 
 /// <summary>
 /// Detalle de un contrato de acceso del Tenant TEC para asignarle Trabajadores (maqueta «Acceso a Centros · confirmar, asignar y
@@ -65,7 +72,10 @@ public sealed record AsignacionesContratoTecDto(
 /// respuesta para «no existe» y «no es tuyo».
 /// </summary>
 [AreaDelEncargo("AutorizacionesLectura")]
-public record ObtenerAsignacionesContratoTecQuery(Guid ContratoAccesoId) : IRequest<AsignacionesContratoTecDto?>;
+public record ObtenerAsignacionesContratoTecQuery(Guid ContratoAccesoId) : IRequest<AsignacionesContratoTecDto?>
+{
+    public Guid? AsignacionParaCotejoId { get; init; }
+}
 
 public sealed record AsignacionSinContratoVisibleTecDto(
     Guid TenantTceId, Guid AsignacionId, string Trabajador, bool Confirmada, DateTime AsignadaEnUtc);
@@ -225,9 +235,27 @@ public class ObtenerAsignacionesContratoTecQueryHandler(
                 .OrderBy(t => t.YaAsignado ? 1 : 0).ThenBy(t => t.Nombre).ThenBy(t => t.Apellidos)
                 .ToList();
 
+        CotejoAsignacionTecDto? cotejo = null;
+        if (puedeAsignar && request.AsignacionParaCotejoId is { } idCotejo
+            && vigentes.SingleOrDefault(a => a.Id == idCotejo) is { } seleccion
+            && porId.TryGetValue(seleccion.TrabajadorId, out var persona)
+            && !string.IsNullOrWhiteSpace(persona.Dni)
+            && await consentimientoContext.AsignacionesTrabajadorContratoAcceso.AnyAsync(a =>
+                a.Id == idCotejo && a.TenantId == tenantPropio && a.TenantTceId == contrato.TenantTceId
+                && a.ContratoAccesoId == contrato.ContratoAccesoId && a.CentroId == contrato.CentroId
+                && a.TrabajadorId == persona.Id && a.RetiradaEnUtc == null
+                && a.Estado != EstadoAsignacionTrabajadorContrato.Rechazada, cancellationToken))
+        {
+            cotejo = new(idCotejo, $"{persona.Nombre} {persona.Apellidos}".Trim(), Empleadora(persona.EmpleadoraId),
+                CriterioDocumentoIdentidadTrabajador.TipoGuardado(persona.Dni), persona.Dni);
+        }
+
         return new AsignacionesContratoTecDto(
             contrato.ContratoAccesoId, contrato.CentroId, contrato.CentroNombre, contrato.NombreTce, empresaPropia,
-            ObtenerQuienLeeQueryHandler.EstadoMostrado(contrato), contrato.FechaInicio, contrato.FechaFin, asignaciones, asignables, puedeAsignar);
+            ObtenerQuienLeeQueryHandler.EstadoMostrado(contrato), contrato.FechaInicio, contrato.FechaFin, asignaciones, asignables, puedeAsignar)
+        {
+            Cotejo = cotejo,
+        };
     }
 
 }

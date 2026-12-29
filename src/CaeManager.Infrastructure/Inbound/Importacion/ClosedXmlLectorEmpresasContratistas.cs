@@ -9,10 +9,9 @@ using Microsoft.Extensions.Options;
 namespace CaeManager.Infrastructure.Inbound.Importacion;
 
 /// <summary>
-/// Lector del .xlsx de la importación de Empresas contratistas de Inbound (IN-34, parte 2). La primera hoja visible del libro,
-/// con una fila de cabecera en la fila 1 que nombra las dos columnas, una sola vez cada una, en cualquier orden y con o sin
-/// tildes: «CIF» (o «NIF», «CIF / NIF», «Identificación fiscal») y «Razón social». Cada fila siguiente con algún dato en esas dos columnas es una fila del
-/// informe, con su número de fila en la hoja.
+/// Lector del .xlsx de la importación de Empresas contratistas de Inbound. La primera hoja visible del libro,
+/// con cabeceras únicas en cualquier orden. Si faltan CNAE u Organización SPA, la validación informa por fila.
+/// El número de fila coincide con el de la hoja.
 /// <para>
 /// Antes de que ClosedXML abra nada pasa por <see cref="InspectorXlsxSeguro"/>, como el resto de lecturas de .xlsx subidos (bomba
 /// de descompresión, topes de filas y celdas). Una celda se corta en <see cref="TopeCaracteresPorCelda"/> caracteres: lo bastante
@@ -20,7 +19,7 @@ namespace CaeManager.Infrastructure.Inbound.Importacion;
 /// que devuelve lo leído, no repita kilobytes por fila.
 /// </para>
 /// <para>
-/// Invariante «nada se descarta en silencio» (DCR-12): solo se saltan las filas sin ningún dato en las dos columnas; cualquier
+/// Solo se saltan las filas sin ningún dato en las columnas reconocidas. Cualquier
 /// otra fila llega a la importación, que la crea, la reutiliza o la rechaza con su motivo. Más filas que
 /// <see cref="ImportarEmpresasContratistasCommand.MaximoFilas"/> rechazan el fichero entero, sin leer el resto.
 /// </para>
@@ -44,40 +43,24 @@ public sealed class ClosedXmlLectorEmpresasContratistas(IOptions<OpcionesLimites
         var hoja = libro.Worksheets.FirstOrDefault(h => h.Visibility == XLWorksheetVisibility.Visible)
             ?? throw new ArchivoRechazadoException("El archivo no tiene ninguna hoja visible.");
 
-        int? columnaCif = null, columnaRazonSocial = null;
+        var columnas = new ColumnasAltaEmpresa();
         foreach (var celda in hoja.Row(FilaCabecera).CellsUsed())
-        {
-            var identificador = EsColumnaFiscal(Texto(celda));
-            if (identificador is not bool esCif)
-                continue;
-
-            // Dos columnas con la misma cabecera: elegir una sería descartar la otra en silencio.
-            if (esCif ? columnaCif is not null : columnaRazonSocial is not null)
-                throw new ArchivoRechazadoException(
-                    "La primera fila nombra más de una vez la columna «CIF» o la columna «Razón social».");
-
-            if (esCif) columnaCif = celda.Address.ColumnNumber;
-            else columnaRazonSocial = celda.Address.ColumnNumber;
-        }
-
-        if (columnaCif is not { } cif || columnaRazonSocial is not { } razonSocial)
-            throw new ArchivoRechazadoException(
-                "La primera fila de la primera hoja visible tiene que nombrar las columnas «CIF» y «Razón social».");
+            columnas.Registrar(Texto(celda), celda.Address.ColumnNumber);
+        columnas.Comprobar();
 
         var filas = new List<FilaEmpresaContratistaAImportar>();
         var ultima = hoja.LastRowUsed()?.RowNumber() ?? FilaCabecera;
         for (var numero = FilaCabecera + 1; numero <= ultima; numero++)
         {
-            var valorCif = Texto(hoja.Cell(numero, cif));
-            var valorRazonSocial = Texto(hoja.Cell(numero, razonSocial));
-            if (valorCif is null && valorRazonSocial is null)
+            var fila = columnas.Leer(numero, indice => Texto(hoja.Cell(numero, indice)));
+            if (fila is { Cif: null, RazonSocial: null, Cnae: null, OrganizacionSpa: null })
                 continue;
 
             if (filas.Count == ImportarEmpresasContratistasCommand.MaximoFilas)
                 throw new ArchivoRechazadoException(
                     $"El archivo supera el máximo de {ImportarEmpresasContratistasCommand.MaximoFilas} filas por importación.");
 
-            filas.Add(new FilaEmpresaContratistaAImportar(numero, valorCif, valorRazonSocial));
+            filas.Add(fila);
         }
 
         return filas;
@@ -91,11 +74,42 @@ public sealed class ClosedXmlLectorEmpresasContratistas(IOptions<OpcionesLimites
         return texto.Length > TopeCaracteresPorCelda ? texto[..TopeCaracteresPorCelda] : texto;
     }
 
-    /// <summary>Identificación fiscal, razón social o columna desconocida.</summary>
-    internal static bool? EsColumnaFiscal(string? texto)
+    internal sealed class ColumnasAltaEmpresa
     {
-        var nombre = Normalizar(texto);
-        return CabecerasCif.Contains(nombre) ? true : nombre == CabeceraRazonSocial ? false : null;
+        private readonly Dictionary<string, int> _indices = [];
+
+        public void Registrar(string? rotulo, int indice, bool exigirConocida = false)
+        {
+            var nombre = Normalizar(rotulo);
+            var clave = nombre switch
+            {
+                _ when CabecerasCif.Contains(nombre) => "cif",
+                CabeceraRazonSocial => CabeceraRazonSocial,
+                "cnae" => "cnae",
+                "organizacion spa" or "spa" or "servicio de prevencion ajeno" => "organizacion spa",
+                _ => null
+            };
+            if (clave is null)
+            {
+                if (exigirConocida)
+                    throw new ArchivoRechazadoException("Revisa las columnas del CSV. Usa CIF, Razón social, CNAE y Organización SPA.");
+                return;
+            }
+            if (!_indices.TryAdd(clave, indice))
+                throw new ArchivoRechazadoException("La primera fila nombra más de una vez una columna del alta.");
+        }
+
+        public void Comprobar()
+        {
+            if (!_indices.ContainsKey("cif") || !_indices.ContainsKey(CabeceraRazonSocial))
+                throw new ArchivoRechazadoException("La primera fila debe incluir «CIF» y «Razón social».");
+        }
+
+        public FilaEmpresaContratistaAImportar Leer(int fila, Func<int, string?> texto)
+        {
+            string? Campo(string nombre) => _indices.TryGetValue(nombre, out var indice) ? texto(indice) : null;
+            return new(fila, Campo("cif"), Campo(CabeceraRazonSocial), Campo("cnae"), Campo("organizacion spa"));
+        }
     }
 
     internal static string Normalizar(string? texto)

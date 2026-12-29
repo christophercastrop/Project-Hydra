@@ -10,6 +10,18 @@ namespace CaeManager.Application.Tests.Inbound.AutorizacionesLectura;
 // Un documento hecho para otro Tenant TCE no llega al de este contrato: no cubre su requerimiento ni lo sustituye la subida.
 public partial class ObtenerRequerimientosTecQueryTests
 {
+    [Fact]
+    public void Solo_se_admite_un_general_si_hay_niveles_y_todos_lo_permiten()
+    {
+        CriterioSubidaRequerimientoTec.AdmiteDocumentoGeneral([]).Should().BeFalse();
+        CriterioSubidaRequerimientoTec.AdmiteDocumentoGeneral(["GeneralTec", "GeneralTec"]).Should().BeTrue();
+        foreach (var ambito in new[] { "EspecificoTce", "EspecificoCentro", "", "GeneralTec ", "Desconocido" })
+        {
+            CriterioSubidaRequerimientoTec.AdmiteDocumentoGeneral([ambito, "GeneralTec"]).Should().BeFalse();
+            CriterioSubidaRequerimientoTec.AdmiteDocumentoGeneral(["GeneralTec", ambito]).Should().BeFalse();
+        }
+    }
+
     private ObtenerRequerimientosTecQueryHandler HandlerParaOtro(params (Guid Contrato, Documento Documento)[] paraOtro) =>
         Handler(new(_requisitos, _tenantTce) { ParaOtro = [.. paraOtro.Select(p => new DocumentoParaOtroTec(p.Contrato, p.Documento.Id))] });
 

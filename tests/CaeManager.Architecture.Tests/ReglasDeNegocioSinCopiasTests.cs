@@ -382,13 +382,15 @@ public class ReglasDeNegocioSinCopiasTests
     /// <c>dbContext</c>) que NO filtra los operativos en la misma línea: ni <c>.Operativos()</c>, ni
     /// <c>.OperativosConEspecificos(…)</c> (con su propia lista abajo), ni
     /// <c>.Where(DocumentoOperativo.Expresion)</c>, ni <c>.Reclamables(hoy)</c> ni <c>.SinConfirmarSinFecha()</c> (que lo
-    /// aplican por dentro: las dos formas de <c>VentanaReclamacion</c>). Un documento
+    /// aplican por dentro: las dos formas de <c>VentanaReclamacion</c>), ni la comprobación booleana
+    /// <c>ConflictosDeDestino(...).AnyAsync(...)</c> sobre operativos del mismo tipo y sujeto. Un documento
     /// sustituido es historial (D5): no cuenta para estado, alertas, bloqueo, faltantes, paquete ni cifras. Cada lector
     /// que lo ignora a propósito está en <see cref="LectoresDeDocumentosSinFiltroOperativo"/> con su motivo; uno nuevo
     /// es rojo hasta que filtre o se declare a conciencia.
     /// </summary>
     private static readonly Regex PatronLectorDeDocumentosSinFiltroOperativo = new(
-        @"\b\w*(?:[Cc]ontext|[Cc]ontexto|[Dd]b)\s*\.\s*Documentos\b(?!\s*\.\s*(?:Operativos\s*\(|OperativosConEspecificos\s*\(|Reclamables\s*\(|SinConfirmarSinFecha\s*\(|Where\s*\(\s*DocumentoOperativo\s*\.\s*Expresion))",
+        @"\b\w*(?:[Cc]ontext|[Cc]ontexto|[Dd]b)\s*\.\s*Documentos\b(?!\s*\.\s*(?:Operativos\s*\(|OperativosConEspecificos\s*\(|Reclamables\s*\(|SinConfirmarSinFecha\s*\(|Where\s*\(\s*DocumentoOperativo\s*\.\s*Expresion\b"
+        + @"|ConflictosDeDestino\s*\(\s*\w+\s*,\s*\w+\s*,\s*\w+\s*\)\s*\.\s*AnyAsync\s*\())",
         RegexOptions.Compiled);
 
     /// <summary>
@@ -620,6 +622,21 @@ public class ReglasDeNegocioSinCopiasTests
     }
 
     // ---------- Instrumento ----------
+
+    [Fact]
+    public void El_detector_distingue_la_consulta_booleana_de_conflictos_de_una_lectura_sin_filtro()
+    {
+        static bool Detecta(string codigo) => EsCodigoQueCasa(codigo, PatronLectorDeDocumentosSinFiltroOperativo);
+
+        Detecta("if (await documentosContext.Documentos.ConflictosDeDestino(tipoDocumentoId, trabajadorId, empresaId).AnyAsync(cancellationToken))")
+            .Should().BeFalse();
+        Detecta("var v = db.Documentos.AnyAsync(ct);").Should().BeTrue();
+        Detecta("var w = db.Documentos.ConflictosDeDestino(tipo, trabajador, empresa).ToListAsync(ct);").Should().BeTrue();
+        Detecta("var x = db.Documentos.ConflictosDeDestinoSinFiltro(tipo, trabajador, empresa).AnyAsync(ct);").Should().BeTrue();
+        Detecta("var y = db.Documentos.Where(DocumentoOperativo.ExpresionAjena);").Should().BeTrue();
+        Detecta("var z = db.Documentos.ConflictosDeDestino(tipo, trabajador, empresa).Select(x => x).AnyAsync(ct);").Should().BeTrue();
+        Detecta("var u = db.Documentos.ConflictosDeDestino(tipo, trabajador).AnyAsync(ct);").Should().BeTrue();
+    }
 
     [Fact]
     public void El_patron_de_lector_sin_filtro_operativo_reconoce_los_sin_filtro_e_ignora_los_filtrados()

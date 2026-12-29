@@ -76,6 +76,26 @@ public class ImportacionEmpresasContratistasTests
     }
 
     [Fact]
+    public void Tambien_llega_al_informe_una_fila_con_solo_actividad_o_prevencion()
+    {
+        using var archivo = Libro(hoja =>
+        {
+            hoja.Cell(1, 1).Value = "CIF";
+            hoja.Cell(1, 2).Value = "Razón social";
+            hoja.Cell(1, 3).Value = "CNAE";
+            hoja.Cell(1, 4).Value = "Organizacion SPA";
+            hoja.Cell(3, 3).Value = "43.21";
+            hoja.Cell(6, 4).Value = "Prevención Norte";
+        });
+
+        var filas = new ClosedXmlLectorEmpresasContratistas().Leer(archivo);
+
+        filas.Should().Equal(
+            new FilaEmpresaContratistaAImportar(3, null, null, "43.21", null),
+            new FilaEmpresaContratistaAImportar(6, null, null, null, "Prevención Norte"));
+    }
+
+    [Fact]
     public void Un_fichero_sin_las_dos_columnas_se_rechaza_entero()
     {
         using var archivo = Libro(hoja =>
@@ -228,6 +248,10 @@ public class ImportacionEmpresasContratistasTests
         hoja.Cell(1, 2).Value = "Razón social";
         hoja.Cell(2, 1).Value = CifLibre;
         hoja.Cell(2, 2).Value = "Montajes Moncayo S.L.";
+        hoja.Cell(1, 3).Value = "Organización SPA";
+        hoja.Cell(1, 4).Value = "CNAE";
+        hoja.Cell(2, 3).Value = "Prevención Norte";
+        hoja.Cell(2, 4).Value = "43.21";
     });
 
     private static Task<IResult> ImportarAsync(
@@ -241,6 +265,29 @@ public class ImportacionEmpresasContratistasTests
             archivo, lector ?? new ClosedXmlLectorEmpresasContratistas(), mediador, tenant ?? new TenantFijo(Guid.NewGuid()),
             usuarioActual, autorizacionInbound ?? new AutorizacionInbound(usuarioActual), new AutoridadDeCargaMasiva(autoridad),
             limitador ?? Limitador(), new TextosQueDevuelvenLaClave(), CancellationToken.None);
+    }
+
+    [Theory]
+    [InlineData(',')]
+    [InlineData(';')]
+    public async Task Csv_con_cabeceras_reordenadas_conserva_las_omisiones_para_el_informe_de_fila(char separador)
+    {
+        var csv = $"CNAE;NIF;Organización SPA;Razón social\n;{CifLibre};;Montajes\n43.21;{CifLibre};No tiene SPA;Montajes";
+        using var contenido = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(csv.Replace(';', separador)));
+        var archivo = new FormFile(contenido, 0, contenido.Length, "archivo", "empresas.csv");
+        ImportarEmpresasContratistasCommand? enviado = null;
+        var mediador = new MediadorFalso(peticion =>
+        {
+            enviado = (ImportarEmpresasContratistasCommand)peticion;
+            return Result.Exito(new InformeImportacionEmpresasContratistas([]));
+        });
+
+        var respuesta = await ImportarAsync(archivo, mediador);
+
+        respuesta.Should().BeOfType<Ok<InformeImportacionEmpresasContratistas>>();
+        enviado!.Filas.Should().Equal(
+            new FilaEmpresaContratistaAImportar(2, CifLibre, "Montajes", null, null),
+            new FilaEmpresaContratistaAImportar(3, CifLibre, "Montajes", "43.21", "No tiene SPA"));
     }
 
     [Fact]
@@ -265,7 +312,7 @@ public class ImportacionEmpresasContratistasTests
         autorizacion.CapacidadesConsultadas.Should().Equal(CapacidadInbound.GestionarInbound);
         lector.Llamadas.Should().Be(1);
         respuesta.Should().BeOfType<Ok<InformeImportacionEmpresasContratistas>>().Which.Value.Should().BeSameAs(informe);
-        enviado!.Filas.Should().Equal(new FilaEmpresaContratistaAImportar(2, CifLibre, "Montajes Moncayo S.L."));
+        enviado!.Filas.Should().Equal(new FilaEmpresaContratistaAImportar(2, CifLibre, "Montajes Moncayo S.L.", "43.21", "Prevención Norte"));
     }
 
     [Theory]

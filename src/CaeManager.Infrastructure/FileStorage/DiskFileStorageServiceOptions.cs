@@ -20,4 +20,13 @@ public class DiskFileStorageServiceOptions
     /// paso final es retirar la rama legada en claro del código.
     /// </summary>
     public bool RechazarLegadoEnClaro { get; set; }
+
+    /// <summary>Para volúmenes montados. Si se exige, omitir la identidad también cierra el almacén.</summary>
+    public bool ExigirIdentidadVolumen { get; set; }
+
+    /// <summary>Identidad que despliegue ha de provisionar en la raíz del volumen, fuera de la aplicación.</summary>
+    public Guid? IdVolumen { get; set; }
+
+    /// <summary>Cuando se exige el análisis, la ausencia del motor también impide publicar y abrir.</summary>
+    public bool ExigirAntivirus { get; set; }
 }

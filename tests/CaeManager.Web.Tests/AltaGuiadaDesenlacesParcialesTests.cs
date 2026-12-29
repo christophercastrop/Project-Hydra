@@ -204,6 +204,7 @@ public class AltaGuiadaDesenlacesParcialesTests : BunitContext
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("2. Cliente</h2>"));
         await RellenarCampoTextoAsync(cut, 0, "Empresa contraparte");
         await RellenarCampoTextoAsync(cut, 1, "B10380186");
+        await cut.CompletarActividadYPrevencionAsync();
         await Boton(cut, "Guardar y continuar a Centro").ClickAsync(new MouseEventArgs());
         m.Enviadas.OfType<CrearClienteCommand>().Should().BeEmpty(
             "no se crea un Cliente cuya vinculación posterior es imposible");
@@ -261,6 +262,7 @@ public class AltaGuiadaDesenlacesParcialesTests : BunitContext
         // vuelve a buscar el input tras cada blur por si el render lo sustituye.
         await RellenarCampoTextoAsync(cut, 0, "Refrielectric SL");
         await RellenarCampoTextoAsync(cut, 1, "B00000000");
+        await cut.CompletarActividadYPrevencionAsync();
 
         await Boton(cut, "Guardar y continuar a Centro").ClickAsync(new MouseEventArgs());
 
@@ -306,6 +308,7 @@ public class AltaGuiadaDesenlacesParcialesTests : BunitContext
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("2. Cliente</h2>"));
         await RellenarCampoTextoAsync(cut, 0, "Organización de prueba");
         await RellenarCampoTextoAsync(cut, 1, "B00000000");
+        await cut.CompletarActividadYPrevencionAsync();
 
         await Boton(cut, "Guardar y continuar a Centro").ClickAsync(new MouseEventArgs());
         cut.Markup.Should().Contain("Vinculación con la Empresa pendiente").And.NotContain("Vinculado a la Empresa");
@@ -339,6 +342,7 @@ public class AltaGuiadaDesenlacesParcialesTests : BunitContext
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("2. Cliente</h2>"));
         await RellenarCampoTextoAsync(cut, 0, "Organización de prueba");
         await RellenarCampoTextoAsync(cut, 1, "B00000000");
+        await cut.CompletarActividadYPrevencionAsync();
         await Boton(cut, "Guardar y continuar a Centro").ClickAsync(new MouseEventArgs());
 
         var retenida = new TaskCompletionSource<object?>();
@@ -365,6 +369,7 @@ public class AltaGuiadaDesenlacesParcialesTests : BunitContext
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("2. Cliente</h2>"));
         await RellenarCampoTextoAsync(cut, 0, "Organización de prueba");
         await RellenarCampoTextoAsync(cut, 1, "B00000000");
+        await cut.CompletarActividadYPrevencionAsync();
         const int limite = CaeManager.Domain.Empresas.Empresa.LongitudMaximaNotas;
         await cut.Find("textarea").InputAsync(new ChangeEventArgs { Value = new string('a', limite + 1) });
         await Boton(cut, "Guardar y continuar a Centro").ClickAsync(new MouseEventArgs());
@@ -618,6 +623,7 @@ public class AltaGuiadaDesenlacesParcialesTests : BunitContext
         await cut.Find("input[type=checkbox]").ChangeAsync(new ChangeEventArgs { Value = false });
 
         await RellenarCampoTextoAsync(cut, 0, "Refrielectric SL");
+        await cut.CompletarActividadYPrevencionAsync();
         await RellenarCampoTextoAsync(cut, 1, "B00000000");
         await Boton(cut, "Guardar y continuar a Centro").ClickAsync(new MouseEventArgs());
 

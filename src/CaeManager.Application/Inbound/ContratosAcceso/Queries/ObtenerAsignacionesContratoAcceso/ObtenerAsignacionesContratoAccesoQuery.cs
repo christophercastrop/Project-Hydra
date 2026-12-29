@@ -78,6 +78,7 @@ public class ObtenerAsignacionesContratoAccesoQueryHandler(
 
         var filas = await lector.AsignacionesDelContratoAsync(contrato.Id, cancellationToken);
         return filas
+            .Where(f => f.CentroId == contrato.CentroId)
             .Select(f =>
             {
                 var estado = Enum.TryParse<EstadoAsignacionTrabajadorContrato>(f.Estado, ignoreCase: false, out var leido)

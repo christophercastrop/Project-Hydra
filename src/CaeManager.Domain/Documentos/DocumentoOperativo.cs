@@ -37,9 +37,23 @@ public static class DocumentoOperativo
     private static readonly Expression<Func<Documento, bool>> DeCualquierDestinatario = CrearExpresion(incluirEspecificos: true);
 
     private static Expression<Func<Documento, bool>> CrearExpresion(bool incluirEspecificos) =>
-        d => !d.EstaEliminado && d.SustituidoEnUtc == null && (incluirEspecificos || d.DestinatarioTenantTceId == null);
+        d => !d.EstaEliminado && d.SustituidoEnUtc == null && (incluirEspecificos ||
+            (d.DestinatarioTenantTceId == null && d.DestinatarioCentroTceId == null));
 
     private static readonly Func<Documento, bool> Compilada = DeCualquierDestinatario.Compile();
+
+    /// <summary>
+    /// Un adjunto sin destinatario explícito no puede convertirse en general si hay un específico en uso
+    /// del mismo tipo y sujeto. La consulta solo permite comprobar la existencia, sin exponer el original.
+    /// </summary>
+    public static IQueryable<bool> ConflictosDeDestino(this IQueryable<Documento> documentos,
+        Guid tipoDocumentoId, Guid? trabajadorId, Guid? empresaId) =>
+        documentos.Where(DeCualquierDestinatario)
+            .Where(d => d.TipoDocumentoId == tipoDocumentoId
+                && (d.DestinatarioTenantTceId != null || d.DestinatarioCentroTceId != null)
+                && ((trabajadorId != null && d.TrabajadorId == trabajadorId)
+                    || (empresaId != null && d.EmpresaId == empresaId)))
+            .Select(d => true);
 
     /// <summary>Si un documento ya cargado está en uso, sea general o específico.</summary>
     public static bool Es(Documento documento)

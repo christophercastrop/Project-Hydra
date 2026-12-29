@@ -87,8 +87,16 @@ public sealed class EjecucionPurgaRegistroM9Tests
         public void AgregarDocumentosPropuestos(IEnumerable<DocumentoPropuestoPurga> nuevos) => throw new NotSupportedException();
     }
 
-    private sealed class RegistroArchivosPendientesFalso : IRegistroArchivosPendientes
+    private sealed class RegistroArchivosPendientesFalso : IRegistroArchivosPendientes, IBorradoArchivoPurga
     {
+        public async Task<bool> BorrarSiLibreAsync(Guid tenantId, Guid solicitudId, string clave,
+            Func<CancellationToken, Task> borrar, CancellationToken cancellationToken)
+        {
+            Claves.Should().Contain((tenantId, clave));
+            await borrar(cancellationToken);
+            return true;
+        }
+
         public List<(Guid TenantId, string Clave)> Claves { get; } = [];
 
         public Task<bool> ReservarParaPurgaAsync(Guid tenantId, string clave, CancellationToken cancellationToken) =>

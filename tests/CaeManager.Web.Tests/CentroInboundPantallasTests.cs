@@ -53,6 +53,7 @@ public partial class CentroInboundPantallasTests : BunitContext
         public Dictionary<Guid, string> Participantes { get; } = [];
         public List<ObtenerContratosAccesoQuery> PeticionesContratos { get; } = [];
         public List<ObtenerQueSeLePediraInboundQuery> PeticionesRequisitos { get; } = [];
+        public Func<Guid, Task<ConciliacionAccesoDto?>> Conciliar { get; set; } = _ => throw new InvalidOperationException();
         public List<ObtenerListaEvacuacionDelCentroQuery> PeticionesEvacuacion { get; } = [];
 
         /// <summary>Lo que responde la lista de evacuación; por defecto, el servidor no la entrega.</summary>
@@ -88,6 +89,8 @@ public partial class CentroInboundPantallasTests : BunitContext
         public async Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
             await Task.Yield();
+            if (request is ObtenerConciliacionAccesoQuery consulta)
+                return (TResponse)(object)(await Conciliar(consulta.CentroId))!;
             if (request is ObtenerListaEvacuacionDelCentroQuery evacuacion)
             {
                 PeticionesEvacuacion.Add(evacuacion);

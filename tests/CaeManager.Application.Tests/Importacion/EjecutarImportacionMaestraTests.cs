@@ -108,10 +108,23 @@ public class EjecutarImportacionMaestraTests
             new DateOnly(1985, 6, 15), correo, null, null, TipoContratacion.CuentaAjena, YaExiste: false);
 
     private static ClienteEmpresarialMaestraDto FilaCliente() =>
-        new(3, "Distribuciones Ficticias, S.A.", CifCliente, EsCritico: false, CifGestionada, null, YaExiste: false);
+        new(3, "Distribuciones Ficticias, S.A.", CifCliente, EsCritico: false, CifGestionada, null, YaExiste: false, Cnae: "43.21", OrganizacionSpa: "No tiene SPA");
 
     private static Empresa GestionadaExistente(string? convenio = "Convenio previo") =>
         new("Industrias Ficticias, S.L.", CifGestionada, cnae: null, convenioAplicable: convenio);
+
+    [Fact]
+    public async Task Al_confirmar_se_revalida_el_alta_aunque_el_plan_haya_pasado_la_vista_previa()
+    {
+        var e = new Escenario();
+        var plan = Plan([FilaEmpresa()], [FilaCliente() with { Cnae = "99.999" }]);
+        var informe = (await e.EjecutarAsync(plan)).Valor;
+
+        informe.ClientesCreados.Should().Be(0);
+        informe.RelacionesCreadas.Should().Be(0);
+        informe.Omitidos.Should().ContainSingle().Which.Motivo.Should().Contain("CNAE");
+        e.EmpresaRepositorio.Empresas.Should().NotContain(x => x.Cif == CifCliente);
+    }
 
     [Fact]
     public async Task Un_plan_nuevo_crea_Empresa_Cliente_empresarial_relacion_Centro_y_Trabajador()
@@ -123,6 +136,9 @@ public class EjecutarImportacionMaestraTests
 
         r.EmpresasCreadas.Should().Be(1);
         r.ClientesCreados.Should().Be(1);
+        var contraparte = e.EmpresaRepositorio.Empresas.Single(x => x.Cif == CifCliente);
+        contraparte.Cnae.Should().Be("43.21");
+        contraparte.OrganizacionSpa.Should().Be("No tiene SPA");
         r.RelacionesCreadas.Should().Be(1);
         r.CentrosCreados.Should().Be(1);
         r.TrabajadoresCreados.Should().Be(1);
@@ -1153,7 +1169,7 @@ public class EjecutarImportacionMaestraTests
     {
         var e = new Escenario();
         var plan = Plan([FilaEmpresa()], [.. Enumerable.Range(1, clientes).Select(i =>
-            new ClienteEmpresarialMaestraDto(3 + i, $"Cliente Ficticio {i}, S.A.", CifValido(i), EsCritico: false, CifGestionada, null, YaExiste: false))]);
+            new ClienteEmpresarialMaestraDto(3 + i, $"Cliente Ficticio {i}, S.A.", CifValido(i), EsCritico: false, CifGestionada, null, YaExiste: false, Cnae: "43.21", OrganizacionSpa: "No tiene SPA"))]);
 
         var r = await e.EjecutarAsync(plan);
 

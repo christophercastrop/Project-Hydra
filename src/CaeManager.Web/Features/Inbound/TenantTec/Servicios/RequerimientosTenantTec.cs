@@ -92,6 +92,9 @@ public sealed record SustitutaTec(EstadoRequerimientoTec Estado, DateTimeOffset?
 /// catálogo propio no tiene un tipo utilizable con el nombre que pide el Tenant TCE, e <paramref name="Impedimento"/>, por las
 /// demás causas que dependen de lo pedido y de los documentos propios, nunca del veredicto. <paramref name="InicioContrato"/> es la
 /// fecha de inicio del contrato de acceso que pide el requerimiento; nula si la lectura de la entrega no la trae.
+/// <paramref name="DocumentoQueCubre"/> es el tipo equivalente cuyo documento describe la fila, y su acción actualiza ese documento;
+/// nulo si es el tipo pedido. Entonces <paramref name="SubidaTipoPedido"/> es la misma fila vista solo con el tipo pedido, para
+/// subirlo aparte. <paramref name="TambienVale"/> nombra los tipos equivalentes que cubrirían el requerimiento entero.
 /// </summary>
 public sealed record RequerimientoTec(
     Guid Id,
@@ -125,8 +128,13 @@ public sealed record RequerimientoTec(
     ProblemaTipoPropioTec? ProblemaTipo = null,
     ImpedimentoSubidaTec? Impedimento = null,
     DateOnly? InicioContrato = null,
-    bool SeResuelveEnQuienLee = false)
+    bool SeResuelveEnQuienLee = false,
+    string? DocumentoQueCubre = null,
+    string? TambienVale = null,
+    RequerimientoTec? SubidaTipoPedido = null)
 {
+    public string TipoQueSeSube => DocumentoQueCubre ?? Nombre;
+
     /// <summary>El documento de identidad del Trabajador, ya enmascarado (cuatro últimos caracteres); vacío en la Empresa.</summary>
     public string DocumentoEntidad { get; init; } = string.Empty;
 
@@ -198,6 +206,7 @@ public sealed record ArchivoSubidaTec(string NombreArchivo, long Tamano, Func<Ca
 /// <paramref name="Emision"/> es obligatoria: sin ella la subida se rechaza y no se guarda nada.
 /// <paramref name="ConfirmacionUnion"/> es la de la respuesta que avisó de que lo que se guarda de estos archivos pierde su firma
 /// electrónica: solo la lleva el formulario que enseñó ese aviso.
+/// <paramref name="DocumentoQueCubre"/> es <see cref="RequerimientoTec.DocumentoQueCubre"/>: nulo si se sube el tipo pedido.
 /// </summary>
 public sealed record SolicitudSubidaTec(
     Guid RequerimientoId,
@@ -207,7 +216,8 @@ public sealed record SolicitudSubidaTec(
     string? Comentarios,
     OriginalParaCorreccionTec? Original = null,
     bool EsperabaAlta = false,
-    string? ConfirmacionUnion = null);
+    string? ConfirmacionUnion = null,
+    string? DocumentoQueCubre = null);
 
 /// <summary>
 /// Respuesta de una subida. <paramref name="Mensaje"/> solo acompaña a <see cref="ResultadoSubidaTec.Error"/>: es el motivo

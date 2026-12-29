@@ -145,7 +145,7 @@ public class ResponderConversacionCommandHandler(
         var sugerencia = origen.Valor;
 
         // Antes de enviar o de guardar: un adjunto que no se pudiera registrar dejaría el hilo sin lo que salió.
-        var preparados = AdjuntosParaEnviar.Preparar(request.Adjuntos);
+        var preparados = await AdjuntosParaEnviar.PrepararAsync(request.Adjuntos, almacenamiento, cancellationToken);
         if (preparados.EsFallido)
             return Result.Fallo(preparados.Error);
         request = request with { Adjuntos = preparados.Valor };

@@ -7,6 +7,12 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 /// <summary>Devuelve solo los identificadores confirmados del lote para el día de la pasada.</summary>
 public delegate Task<Guid[]> ConfirmarLoteCaducidades(Guid[] evidencias, CancellationToken cancellationToken);
 
+/// <summary>Estado de la escritura en la base actual. No concede autoridad para decidir sobre ningún documento.</summary>
+public interface IDisponibilidadDevolucionCertificado
+{
+    Task<bool> EstaAbiertaAsync(CancellationToken cancellationToken);
+}
+
 public interface IEvidenciasInboundQueryContext
 {
     IQueryable<EvidenciaInbound> EvidenciasInbound { get; }

@@ -279,7 +279,7 @@ public class AltaYBajaDeCentroBajoElCandadoTests
         var escenario = new EscenarioImportacionCombinada();
         escenario.EmpresaRepositorio.Empresas.Add(_contratista);
         var plan = EscenarioImportacionCombinada.Plan(
-            clientes: [new ClienteImportadoDto("Conservas Nuevas S.A.", "B12345674", EsCritico: false, YaExiste: false)],
+            clientes: [new ClienteImportadoDto("Conservas Nuevas S.A.", "B12345674", EsCritico: false, YaExiste: false, Cnae: "43.21", OrganizacionSpa: "No tiene SPA")],
             centros: [new CentroImportadoDto("Planta de Calatayud", "Conservas Nuevas S.A.", _contratista.RazonSocial, null, null, null, null, YaExiste: false)]);
 
         var resultado = await escenario.Handler().Handle(new EjecutarImportacionCombinadaCommand(plan, false), default);

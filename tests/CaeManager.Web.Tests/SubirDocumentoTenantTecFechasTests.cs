@@ -29,6 +29,24 @@ public sealed class SubirDocumentoTenantTecFechasTests : BunitContext
         "Ana Pérez", null, "Centro Uno", EstadoRequerimientoTec.PendienteDeSubir, VigenciaRequerimientoTec.SinVigencia, null, 0,
         null, null, null, AccionRequerimientoTec.Subir, AdmiteSubida: true, HayDocumento: false, EsAptitudMedica: false, [], [], []);
 
+    [Theory]
+    [InlineData(true, AccionRequerimientoTec.Subir)]
+    [InlineData(false, AccionRequerimientoTec.Subir)]
+    [InlineData(true, AccionRequerimientoTec.SubirOtro)]
+    [InlineData(false, AccionRequerimientoTec.SubirOtro)]
+    public void Antes_de_elegir_archivo_se_identifica_el_pedido_y_se_avisa_de_que_el_original_es_general(
+        bool enPagina, AccionRequerimientoTec accion)
+    {
+        var pedido = Requerimiento(Guid.NewGuid()) with { Accion = accion };
+        var cut = Render<SubirDocumento>(p => p.Add(x => x.Requerimiento, pedido)
+            .Add(x => x.EnPagina, enPagina).Add(x => x.Visible, true));
+
+        var aviso = cut.Find("[data-destino-general]").TextContent;
+        aviso.Should().Contain(pedido.ClienteEmpresarial).And.Contain(pedido.Centro)
+            .And.Contain("documento general").And.Contain("otros Clientes");
+        cut.FindAll(".sub-archivo [data-destino-general] ~ div input[type=file]").Should().NotBeEmpty();
+    }
+
     private IRenderedComponent<SubirDocumento> Abrir()
     {
         var cut = Render<SubirDocumento>(p => p.Add(x => x.Requerimiento, Requerimiento(Guid.NewGuid())).Add(x => x.Visible, true));

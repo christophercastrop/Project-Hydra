@@ -12,6 +12,8 @@ public partial class FormularioRapidoCliente : ComponentBase
     private string _cif = string.Empty;
     private bool _guardando;
     private string? _mensajeError;
+    private string _cnaeAlta = string.Empty;
+    private string _prevencionAlta = string.Empty;
     private Dictionary<string, string> _erroresCampo = new();
 
     [Parameter] public bool Visible { get; set; }
@@ -41,7 +43,7 @@ public partial class FormularioRapidoCliente : ComponentBase
         if (Visible && !_visibleAnterior)
         {
             _razonSocial = string.IsNullOrWhiteSpace(NombreInicial) ? string.Empty : NombreInicial;
-            _cif = string.Empty;
+            _cif = _cnaeAlta = _prevencionAlta = string.Empty;
             _mensajeError = null;
             _erroresCampo = new Dictionary<string, string>();
             _instantanea.Fijar(ValoresFormulario());
@@ -50,7 +52,7 @@ public partial class FormularioRapidoCliente : ComponentBase
         _visibleAnterior = Visible;
     }
 
-    private object?[] ValoresFormulario() => [_razonSocial, _cif];
+    private object?[] ValoresFormulario() => [_razonSocial, _cif, _cnaeAlta, _prevencionAlta];
 
     /// <summary>
     /// P1-E2b: se invoca con cada tecla. Teclear aquí solo repinta este modal, y la pantalla
@@ -79,7 +81,7 @@ public partial class FormularioRapidoCliente : ComponentBase
         if (!visible)
         {
             _razonSocial = string.Empty;
-            _cif = string.Empty;
+            _cif = _cnaeAlta = _prevencionAlta = string.Empty;
             _mensajeError = null;
             _erroresCampo = new Dictionary<string, string>();
         }
@@ -95,7 +97,7 @@ public partial class FormularioRapidoCliente : ComponentBase
 
         try
         {
-            var comando = new CrearClienteCommand(_razonSocial, _cif, EsCritico: false, Notas: null);
+            var comando = new CrearClienteCommand(_razonSocial, _cif, EsCritico: false, Notas: null, _cnaeAlta, _prevencionAlta);
             new CrearClienteCommandValidator().ValidateAndThrow(comando);
             var resultado = await Mediator.Send(comando);
             if (resultado.EsFallido)

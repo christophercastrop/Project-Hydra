@@ -19,6 +19,8 @@ public sealed class LectorEmpresasContratistasCsvTests
     }
 
     [Theory]
+    [InlineData("CIF;Razón social;CNAE;CNAE\n1;2;3;4")]
+    [InlineData("CIF;Razón social;SPA;Organización SPA\n1;2;3;4")]
     [InlineData("CIF;NIF\n1;2")]
     [InlineData("CIF;Nombre\n1;2")]
     [InlineData("CIF;Razón social\n1;2;3")]

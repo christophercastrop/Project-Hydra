@@ -80,6 +80,8 @@ public static class TiposDatoPlan
     public const string CampoDireccion = "direccion";
     public const string CampoRazonSocial = "razon_social";
     public const string CampoCif = "cif";
+    public const string CampoCnae = "cnae";
+    public const string CampoOrganizacionSpa = "organizacion_spa";
     public const string CampoEsCritico = "es_critico";
 
     /// <summary>Longitud máxima de un texto libre del plan (motivo, dirección…).</summary>

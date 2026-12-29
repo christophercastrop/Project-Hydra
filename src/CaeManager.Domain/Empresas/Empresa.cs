@@ -3,9 +3,8 @@ using CaeManager.Domain.Common;
 namespace CaeManager.Domain.Empresas;
 
 /// <summary>
-/// Empresa contratista cuyo personal se coordina (la organización que opera
-/// CAE Manager). Puede haber más de una razón social — p. ej. una entidad
-/// para personal nacional y otra para personal extranjero.
+/// Empresa propia o contraparte del Tenant propietario. La posición que ocupa en cada
+/// Relación Empresarial no constituye un tipo permanente de Empresa.
 /// </summary>
 public class Empresa : EntidadBase
 {
@@ -172,6 +171,22 @@ public class Empresa : EntidadBase
             throw new ArgumentException("La identificación fiscal es obligatoria.", nameof(cif));
 
         return new Empresa(razonSocial, cif, cnae) { EsPropia = false };
+    }
+
+    /// <summary>Completa los datos que faltan al dar de alta la contraparte o al incorporarla como Cliente empresarial.</summary>
+    public void CompletarAltaContraparte(string? cnae, string? organizacionSpa)
+    {
+        if (EsPropia)
+            throw new InvalidOperationException("La Empresa propia no puede darse de alta como contraparte.");
+        if (DatosAltaContraparte.ErrorDeAlta(cnae, organizacionSpa) is { } motivo)
+            throw new ArgumentException(motivo);
+
+        if (Cnae is null) EstablecerCnae(cnae);
+        if (OrganizacionSpa is not null) return;
+
+        var nombre = organizacionSpa!.Trim();
+        OrganizacionSpa = nombre.Equals(DatosAltaContraparte.SinSpa, StringComparison.OrdinalIgnoreCase)
+            ? DatosAltaContraparte.SinSpa : nombre;
     }
 
     public void Actualizar(string razonSocial, string? cif, string? cnae = null, string? convenioAplicable = null, bool esActividadAnexoI = false)

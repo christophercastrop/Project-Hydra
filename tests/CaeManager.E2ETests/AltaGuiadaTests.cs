@@ -60,6 +60,7 @@ public class AltaGuiadaTests(WebAppFixture fixture)
 
         await page.GetByLabel("Razón social").FillAsync(razonSocialCliente);
         await page.GetByLabel("Identificación fiscal *", new PageGetByLabelOptions { Exact = true }).FillAsync(Ayudas.GenerarCifValido(9_997_701));
+        await Ayudas.CompletarActividadYPrevencionAsync(page);
         await page.GetByRole(AriaRole.Button, new() { Name = "Guardar y continuar a Centro", Exact = true }).ClickAsync();
 
         // --- Paso 3: Centro ---

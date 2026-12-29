@@ -18,6 +18,19 @@ namespace CaeManager.Application.Inbound.Requisitos;
 /// </summary>
 internal static class PlantillasQueAlcanzanContrato
 {
+    /// <summary>Solo para el Trabajador de la lectura autorizada. Los riesgos del Perfil no requieren
+    /// validación previa y nunca sustituyen a los riesgos validados del contrato.</summary>
+    internal static IQueryable<PlantillaRequisitos> Individuales(
+        IQueryable<PlantillaRequisitos> plantillas, PerfilLeidoParaSimulacion perfil)
+    {
+        var actividades = perfil.ActividadIds.ToArray();
+        var riesgos = perfil.RiesgoIds.ToArray();
+        return plantillas.Where(p => p.TenantId == perfil.TenantTceId && p.Activa && !p.EstaEliminado
+            && (p.Tipo == TipoPlantillaRequisitos.PorPuesto && p.PuestoId == perfil.PuestoId
+                || p.Tipo == TipoPlantillaRequisitos.PorActividad && p.ActividadId.HasValue && actividades.Contains(p.ActividadId.Value)
+                || p.Tipo == TipoPlantillaRequisitos.PorRiesgo && p.RiesgoId.HasValue && riesgos.Contains(p.RiesgoId.Value)));
+    }
+
     /// <summary>
     /// Filtra <paramref name="plantillas"/> a las que alcanzan a <paramref name="contrato"/>. No aplica la visibilidad: quien
     /// llama pasa ya las plantillas que quien escribe ve (<see cref="PlantillaRequisitosAutorizacion.AplicarA"/>).

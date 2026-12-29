@@ -300,6 +300,26 @@ public partial class ContratosAccesoBajoRuntimeTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task G2_La_ficha_del_contrato_solo_se_lee_en_el_Tenant_propietario()
+    {
+        await using var contexto = Contexto(_propietario.Id, _administrador);
+        var usuario = new CurrentUserServiceFalso(_administrador, Roles.Administrador, tenantOrigenId: _propietario.Id);
+        var tenant = new TenantActualAmbiental { TenantId = _propietario.Id };
+        var sesion = new SesionPrivilegiadaAusente();
+        // La capacidad se concede en ambos casos para comprobar el aislamiento con el mismo permiso.
+        var handler = new ObtenerContratoAccesoPorIdQueryHandler(contexto,
+            new AlcanceDatosService(contexto, usuario, tenant, sesion),
+            new PoliticaNotaInterna(usuario, sesion, tenant), new AutorizacionInboundQuePermite());
+
+        var propia = await handler.Handle(new ObtenerContratoAccesoPorIdQuery(_contratoVigente), default);
+        propia!.Participaciones.Select(p => p.EmpresaContratistaId).Should().Equal([_contratista]);
+        (await handler.Handle(new ObtenerContratoAccesoPorIdQuery(_contratoAjeno), default)).Should().BeNull();
+
+        await using var otro = Contexto(_ajeno.Id, _administradorAjeno);
+        (await otro.ContratosAcceso.SingleAsync(c => c.Id == _contratoAjeno)).TenantId.Should().Be(_ajeno.Id);
+    }
+
+    [Fact]
     public async Task El_listado_traduce_a_SQL_el_filtro_de_vigencia_y_respeta_el_Tenant()
     {
         await using var contexto = Contexto(_propietario.Id, _administrador);

@@ -29,6 +29,7 @@ public class ClientesListaLeeEmpresasE2ETests(WebAppFixtureListados fixture)
         await page.Locator("[data-keytip-contenedor=\"N\"]").GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "+ Nuevo Cliente", Exact = true }).ClickAsync();
         await page.GetByLabel("Razón social").FillAsync(razonSocial);
         await page.GetByLabel("Identificación fiscal *", new PageGetByLabelOptions { Exact = true }).FillAsync(Ayudas.GenerarCifValido(9_997_801));
+        await Ayudas.CompletarActividadYPrevencionAsync(page);
         await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Guardar", Exact = true }).ClickAsync();
 
         // El drawer se cierra tras guardar — señal de que el comando ya

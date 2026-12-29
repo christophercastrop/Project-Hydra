@@ -7,6 +7,8 @@
 .vdv-cargando { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; background: var(--color-bg); color: var(--color-text-muted); font-size: 13px; }
 .vdv-aviso { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-2); flex: 1; padding: var(--space-3); text-align: center; font-size: 13px; color: var(--color-text-muted); }
 .vdv-aviso p { margin: 0; }
+.vdv-lectura { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); font-size: 13px; }
+.vdv-lectura span { flex: 1 1 100%; }
 .vdv-volver { align-self: flex-start; padding: 0; border: 0; background: none; color: var(--color-primary-500); font: inherit; font-size: 13px; cursor: pointer; text-decoration: underline; }
 
 @media (min-width: 1000px) {

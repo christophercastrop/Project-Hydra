@@ -152,7 +152,10 @@ public sealed class RequerimientosTenantTecConBackend(IMediator mediator, IStrin
             Impedimento: f.CentroEliminado ? ImpedimentoSubidaTec.CentroEliminado
                 : estado == EstadoRequerimientoTec.Validado && !puedeSubir && !f.EsAptitudMedica ? null : ImpedimentoDe(f),
             InicioContrato: _inicios.TryGetValue(f.ContratoAccesoId, out var inicioContrato) ? inicioContrato : null,
-            SeResuelveEnQuienLee: _seResuelvenEnQuienLee.Contains(f.ContratoAccesoId))
+            SeResuelveEnQuienLee: _seResuelvenEnQuienLee.Contains(f.ContratoAccesoId),
+            DocumentoQueCubre: f.TipoQueCubreNombre,
+            TambienVale: f.TiposEquivalentesNombres is { Count: > 0 } tipos ? string.Join(", ", tipos) : null,
+            SubidaTipoPedido: f.SubidaDelTipoPedido is { } pedido ? Mapear(pedido, entrega) : null)
         {
             DocumentoEntidad = f.SujetoDocumento,
         };

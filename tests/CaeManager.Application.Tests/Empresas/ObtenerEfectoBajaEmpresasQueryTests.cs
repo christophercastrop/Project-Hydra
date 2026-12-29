@@ -87,7 +87,7 @@ public class ObtenerEfectoBajaEmpresasQueryTests
         typeof(ContratoAcceso).GetProperty(nameof(ContratoAcceso.FechaCierreReal))!.SetValue(contrato, dia.AddDays(1));
         Depende(_empresa).Should().BeTrue("un Activo con el cierre por llegar da acceso hasta ese día");
         typeof(ContratoAcceso).GetProperty(nameof(ContratoAcceso.FechaCierreReal))!.SetValue(contrato, dia);
-        Depende(_empresa).Should().BeFalse("hoy es su último día y la baja corta desde mañana");
+        Depende(_empresa).Should().BeFalse("la consulta excluye los contratos con cierre real hoy");
         typeof(ContratoAcceso).GetProperty(nameof(ContratoAcceso.FechaCierreReal))!.SetValue(contrato, null);
 
         contrato.RetirarParticipacion(_empresa, dia, Guid.NewGuid(), hoy);

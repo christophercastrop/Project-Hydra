@@ -95,6 +95,12 @@ public partial class LecturaInboundBajoRuntimeTests
     private async Task AdmitirEspecificosAsync()
     {
         await using var contexto = Contexto(_contratista.Id);
+        await AdmitirEspecificosEnPruebaAsync(contexto);
+    }
+
+    /// <summary>Solo para la base desechable que simula la apertura de la subida de específicos.</summary>
+    internal static async Task AdmitirEspecificosEnPruebaAsync(CaeManagerDbContext contexto)
+    {
         await contexto.Database.ExecuteSqlRawAsync(
             """ALTER TABLE public."Documentos" DROP CONSTRAINT "CK_Documentos_TodosGenerales";""");
     }

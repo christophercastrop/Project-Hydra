@@ -540,20 +540,20 @@ public class CredencialesTecBajoRuntimeTests : IAsyncLifetime
     }
 
     /// <summary>
-    /// Dar de baja la Empresa contratista en el Tenant TCE corta el acceso de su gente desde el día siguiente, sin tocar el contrato.
-    /// El día de la baja todavía cuenta, y es el de Madrid: a las 00:30 de hoy en UTC aún es ayer. Restaurarla lo devuelve.
+    /// Dar de baja la Empresa contratista en el Tenant TCE corta el acceso de inmediato, sin tocar el contrato.
+    /// Restaurarla lo devuelve.
     /// </summary>
     [Theory]
-    [InlineData(0, "00:30", true)]
-    [InlineData(-1, "23:30", false)]
-    public async Task La_baja_de_la_Empresa_contratista_corta_el_acceso_desde_el_dia_siguiente(int dia, string hora, bool daAcceso)
+    [InlineData(0, "00:30")]
+    [InlineData(-1, "23:30")]
+    public async Task La_baja_de_la_Empresa_contratista_corta_el_acceso_de_inmediato(int dia, string hora)
     {
         (await LeerAsignaciones(_tce.Id)).Should().HaveCount(2, "control de partida");
         var contratista = await ContratistaAsync();
         await DarDeBajaEmpresaAsync(contratista, dia, hora);
 
-        (await LeerAsignaciones(_tce.Id)).Should().HaveCount(daAcceso ? 2 : 0);
-        (await LeerAsignaciones(_tce.Id, cotejar: true)).Should().HaveCount(daAcceso ? 2 : 0);
+        (await LeerAsignaciones(_tce.Id)).Should().BeEmpty();
+        (await LeerAsignaciones(_tce.Id, cotejar: true)).Should().BeEmpty();
         (await LeerAsignaciones(_tce.Id, conEmpresaDeBaja: true)).Should().HaveCount(2, "siguen ocupando cupo");
 
         await using (var tce = Contexto(_tce.Id))
@@ -615,11 +615,11 @@ public class CredencialesTecBajoRuntimeTests : IAsyncLifetime
     }
 
     /// <summary>
-    /// El carné se emitió antes de la baja. El día de la baja todavía da acceso; desde el siguiente ya no autoriza una entrada, y
+    /// El carné se emitió antes de la baja. Desde la baja ya no autoriza una entrada, y
     /// quien seguía dentro puede salir. Si la Empresa se restaura, el mismo carné vuelve a dar acceso.
     /// </summary>
     [Theory]
-    [InlineData(0, false, true)]
+    [InlineData(0, false, false)]
     [InlineData(-1, false, false)]
     [InlineData(-1, true, true)]
     public async Task Con_la_Empresa_dada_de_baja_se_registra_la_salida_de_quien_seguia_dentro(int dia, bool restaurada, bool daAcceso) =>
@@ -758,7 +758,7 @@ public class CredencialesTecBajoRuntimeTests : IAsyncLifetime
         resultado.EsExitoso.Should().BeTrue(resultado.Error.Codigo);
         resultado.Valor.SoloSalida.Should().Be(centroDeBaja);
         if (daAcceso)
-            resultado.Valor.Resultado.Should().NotBe(ResultadoComprobacionCredencial.NoAutorizado, "el día de la baja todavía cuenta");
+            resultado.Valor.Resultado.Should().NotBe(ResultadoComprobacionCredencial.NoAutorizado, "la Empresa contratista se ha restaurado");
         else
             resultado.Valor.Resultado.Should().Be(centroDeBaja
                 ? ResultadoComprobacionCredencial.CredencialNoValida : ResultadoComprobacionCredencial.NoAutorizado);

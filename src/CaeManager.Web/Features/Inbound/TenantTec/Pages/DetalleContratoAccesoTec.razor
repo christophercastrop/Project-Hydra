@@ -3,6 +3,7 @@
 @inherits CaeManager.Web.Components.PaginaInteractiva
 @implements IDisposable
 @attribute [Authorize(Roles = CaeManager.Infrastructure.Identity.Roles.Administrador)]
+@using CaeManager.Application.Inbound.ConsentimientoLectura.Queries.ObtenerAsignacionesContratoTec
 @using CaeManager.Domain.Common
 @using CaeManager.Web.Features.Inbound.TenantTec.Components
 @using CaeManager.Web.Features.Inbound.TenantTec.Recursos
@@ -79,6 +80,11 @@
             </Acciones>
         </CabeceraPagina>
 
+        @if (!_cargando && d.Estado == EstadoContratoTec.Activo && ReferenceEquals(_sinDocumentosDeTrabajador, d))
+        {
+            <p class="inbound-aviso" role="status" data-pieza="sin-documentos-trabajador">@Textos["AcSinDocumentosTrabajador"]</p>
+        }
+
         <div class="ct-pie">
             @if (_cargadoA is { } hora)
             {
@@ -138,7 +144,14 @@
                                                 <span class="ct-secundaria">@a.Puesto</span>
                                             }
                                         </td>
-                                        <td class="ct-cifras" data-etiqueta="@Textos["AcColDocumento"]">@Documento(a)</td>
+                                        <td class="ct-cifras" data-etiqueta="@Textos["AcColDocumento"]">@Documento(a)
+                                            @if (!a.Rechazada && AsignarDisponible(d) && !string.IsNullOrWhiteSpace(a.Documento))
+                                            {
+                                                <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" class="ct-cotejo"
+                                                       Deshabilitado="@(RecargaBloqueada || _leyendoCotejo)"
+                                                       OnClick="() => CotejarAsync(a.AsignacionId)">@Textos["DetVer"]</Boton>
+                                            }
+                                        </td>
                                         <td data-empresa data-etiqueta="@Textos["AcColEmpresa"]">@a.Empresa</td>
                                         <td data-etiqueta="@Textos["AcColAsignacion"]">
                                             @if (a.Rechazada)
@@ -188,6 +201,7 @@
                 {
                     var claves = new ClavesDeHermanos();
                     <PlanDocumentalContratoTec @key="claves.De((_generacion, d))" ContratoAccesoId="d.ContratoAccesoId" CentroId="d.CentroId"
+                                               AlLeerDocumentosDeTrabajador="sinDocumentos => RegistrarAviso(d, sinDocumentos)"
                                                Documentos="d.Asignaciones.ToDictionary(a => a.AsignacionId, Documento)" />
                 }
             </div>
@@ -196,6 +210,19 @@
         @if (d.PuedeAsignar)
         {
             <AsignarTrabajadoresDrawer @bind-Visible="_drawerAbierto" Detalle="d" AlAsignar="CargarAsync" />
+        }
+
+        @if (_cotejo is { } ficha)
+        {
+            <Modal Visible="true" VisibleChanged="CerrarCotejo" Titulo="@ficha.Trabajador">
+                <ChildContent>
+                    <p>@ficha.Empresa</p>
+                    <p>@PresentacionTenantTec.DocumentoConTipo(Textos, ficha.TipoDocumento, ficha.Documento)</p>
+                </ChildContent>
+                <Pie>
+                    <Boton Variante="VarianteBoton.Secundario" OnClick="() => CerrarCotejo(false)">@Textos["Cerrar"]</Boton>
+                </Pie>
+            </Modal>
         }
 
         <RetirarAsignacionDialogo Visible="@(_aRetirar is not null)" VisibleChanged="CerrarRetirar" Asignacion="_aRetirar" Detalle="d"
@@ -217,7 +244,50 @@
         new("requisitos", Textos["AcPestanaRequisitos"]),
     ];
 
+    private DetalleContratoTec? _sinDocumentosDeTrabajador;
+
+    private void RegistrarAviso(DetalleContratoTec detalle, bool sinDocumentos)
+    {
+        if (ReferenceEquals(detalle, _detalle))
+            _sinDocumentosDeTrabajador = sinDocumentos ? detalle : null;
+    }
+
     private DetalleContratoTec? _detalle;
+    private CotejoAsignacionTecDto? _cotejo;
+    private bool _leyendoCotejo;
+
+    private void CerrarCotejo(bool visible)
+    {
+        if (!visible) _cotejo = null;
+    }
+
+    private async Task CotejarAsync(Guid asignacionId)
+    {
+        if (_leyendoCotejo || RecargaBloqueada || _detalle is null || !AsignarDisponible(_detalle)) return;
+        var generacion = _generacion;
+        _leyendoCotejo = true;
+        try
+        {
+            var ficha = await Asignaciones.CotejarAsync(ContratoAccesoId, asignacionId);
+            if (Obsoleta(generacion) || RecargaBloqueada || _seccion != Trabajadores) return;
+            if (ficha?.AsignacionId == asignacionId)
+                _cotejo = ficha;
+            else
+            {
+                Toasts.Mostrar(Textos["QlDocumentoNoDisponible"], TonoToast.Info);
+                await CargarAsync();
+            }
+        }
+        catch (Exception)
+        {
+            if (!Obsoleta(generacion)) Toasts.Mostrar(Textos["ErrorCarga"], TonoToast.Error);
+        }
+        finally
+        {
+            if (!Obsoleta(generacion)) _leyendoCotejo = false;
+        }
+    }
+
     private bool _cargando = true;
     private bool _errorCarga;
     private bool _drawerAbierto;
@@ -278,7 +348,10 @@
     /// </summary>
     private async Task CargarAsync()
     {
+        _sinDocumentosDeTrabajador = null;
         var generacion = ++_generacion;
+        _cotejo = null;
+        _leyendoCotejo = false;
         _aRetirar = null;
         _avisoCambio = null;
         if (_detalle is not null && _detalle.ContratoAccesoId != ContratoAccesoId)

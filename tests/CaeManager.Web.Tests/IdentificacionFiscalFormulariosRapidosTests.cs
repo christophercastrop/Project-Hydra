@@ -24,6 +24,7 @@ public class IdentificacionFiscalFormulariosRapidosTests : BunitContext
         IRenderedComponent<IComponent> cut = clienteEmpresarial
             ? Render<FormularioRapidoCliente>(p => p.Add(x => x.Visible, true).Add(x => x.NombreInicial, "Empresa de prueba"))
             : Render<FormularioRapidoEmpresa>(p => p.Add(x => x.Visible, true).Add(x => x.NombreInicial, "Empresa de prueba"));
+        if (clienteEmpresarial) await cut.CompletarActividadYPrevencionAsync();
         var fiscal = cut.FindComponents<CampoTexto>().Single(c => c.Instance.Placeholder == "CIF, DNI o NIE");
         await Renderer.Dispatcher.InvokeAsync(() => fiscal.Instance.ValorChanged.InvokeAsync("invalido"));
         await cut.FindAll("button").Single(b => b.TextContent.Trim().StartsWith("Crear", StringComparison.Ordinal)).ClickAsync(new MouseEventArgs());
@@ -63,7 +64,7 @@ public class IdentificacionFiscalFormulariosRapidosTests : BunitContext
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task Guardar_se_habilita_solo_con_razon_social_e_identificacion_fiscal(bool clienteEmpresarial)
+    public async Task Guardar_se_habilita_solo_con_todos_los_datos_obligatorios(bool clienteEmpresarial)
     {
         JSInterop.Mode = JSRuntimeMode.Loose;
         Services.AddSingleton<IMediator>(new MediadorVigilado());
@@ -79,6 +80,11 @@ public class IdentificacionFiscalFormulariosRapidosTests : BunitContext
         guardar.GetAttribute("title").Should().Be("Completa los campos obligatorios.");
 
         await Renderer.Dispatcher.InvokeAsync(() => campos[0].Instance.ValorChanged.InvokeAsync("Empresa de prueba"));
+        if (clienteEmpresarial)
+        {
+            cut.Find(".modal-pie .boton-primario").HasAttribute("disabled").Should().BeTrue();
+            await cut.CompletarActividadYPrevencionAsync();
+        }
         cut.Find(".modal-pie .boton-primario").HasAttribute("disabled").Should().BeFalse();
     }
 
@@ -93,6 +99,7 @@ public class IdentificacionFiscalFormulariosRapidosTests : BunitContext
         IRenderedComponent<IComponent> cut = clienteEmpresarial
             ? Render<FormularioRapidoCliente>(p => p.Add(x => x.Visible, true).Add(x => x.NombreInicial, "Empresa de prueba"))
             : Render<FormularioRapidoEmpresa>(p => p.Add(x => x.Visible, true).Add(x => x.NombreInicial, "Empresa de prueba"));
+        if (clienteEmpresarial) await cut.CompletarActividadYPrevencionAsync();
         var fiscal = cut.FindComponents<CampoTexto>().Single(c => c.Instance.Placeholder == "CIF, DNI o NIE");
         await Renderer.Dispatcher.InvokeAsync(() => fiscal.Instance.ValorChanged.InvokeAsync("invalido"));
         await cut.Find(".modal-pie .boton-primario").ClickAsync(new MouseEventArgs());
@@ -117,6 +124,7 @@ public class IdentificacionFiscalFormulariosRapidosTests : BunitContext
             : Render<FormularioRapidoEmpresa>(p => p.Add(x => x.Visible, true).Add(x => x.NombreInicial, "Empresa de prueba"));
         cut.FindComponents<AvisoFormulario>().Should().BeEmpty("todavía no ha fallado ningún guardado");
 
+        if (clienteEmpresarial) await cut.CompletarActividadYPrevencionAsync();
         var fiscal = cut.FindComponents<CampoTexto>().Single(c => c.Instance.Placeholder == "CIF, DNI o NIE");
         await Renderer.Dispatcher.InvokeAsync(() => fiscal.Instance.ValorChanged.InvokeAsync("B12345674"));
         await cut.Find(".modal-pie .boton-primario").ClickAsync(new MouseEventArgs());

@@ -23,6 +23,7 @@ public partial class ValidacionInboundTests
 
         _servicio.Llamadas.Should().ContainSingle(l => l.StartsWith("validar"));
         cut.FindAll("#vd-conclusion").Should().BeEmpty();
+        cut.Find("#vd-ayuda-fechas").TextContent.Should().Be("Son las fechas que constan en TALVEG.");
         var acciones = cut.Find(".vd-acciones");
         acciones.QuerySelector("p.vd-ayuda")!.TextContent.Trim().Should().Be("Conclusión registrada.");
         // El certificado se descargó sin abrirlo en el visor: tampoco ahí se vuelve a pedir nada.

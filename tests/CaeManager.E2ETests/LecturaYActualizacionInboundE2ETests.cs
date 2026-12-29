@@ -97,6 +97,17 @@ public sealed class LecturaYActualizacionInboundE2ETests(WebAppFixtureAccesoFisi
             var filaTec = listaTec.GetByRole(AriaRole.Row, new() { Name = Nuria });
             await Expect(filaTec).ToContainTextAsync(Pendiente, new() { Timeout = EsperaMs });
 
+            _paso = "Cotejar en la ficha de la Empresa contratista sin ampliar la lista";
+            await Expect(filaTec).ToContainTextAsync($"DNI ****{identidadNuria[^4..]}");
+            await Expect(filaTec).Not.ToContainTextAsync(identidadNuria);
+            await Boton(filaTec, "Ver").ClickAsync();
+            var cotejo = tec.GetByRole(AriaRole.Dialog);
+            await Expect(cotejo).ToContainTextAsync($"DNI {identidadNuria}");
+            await Expect(cotejo).ToContainTextAsync("Montajes Moncayo S.L.");
+            await Boton(cotejo.Locator(".modal-pie"), "Cerrar").ClickAsync();
+            await Expect(cotejo).ToHaveCountAsync(0);
+            await Expect(listaTec).Not.ToContainTextAsync(identidadNuria);
+
             _paso = "Actualizar la lista y comprobar la asignación pendiente";
             await ActualizarListaAsync(asignaciones);
             await Expect(nueva).ToContainTextAsync(Pendiente, new() { Timeout = EsperaMs });
@@ -110,6 +121,11 @@ public sealed class LecturaYActualizacionInboundE2ETests(WebAppFixtureAccesoFisi
             await Expect(dialogo).ToBeHiddenAsync(new() { Timeout = EsperaMs });
             await Expect(listaTec).ToContainTextAsync(Laura, new() { Timeout = EsperaMs });
             await Expect(filaTec).ToHaveCountAsync(0, new() { Timeout = EsperaMs });
+
+            _paso = "La retirada corta el cotejo en el contrato del Cliente empresarial";
+            await ActualizarListaAsync(asignaciones);
+            await Expect(nueva).ToHaveCountAsync(0, new() { Timeout = EsperaMs });
+            await Expect(asignaciones).Not.ToContainTextAsync(identidadNuria);
         });
 
     [Fact]

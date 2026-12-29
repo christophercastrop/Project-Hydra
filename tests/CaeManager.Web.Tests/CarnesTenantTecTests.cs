@@ -112,6 +112,19 @@ public sealed class CarnesTenantTecTests : BunitContext
     }
 
     [Fact]
+    public void Con_contrato_suspendido_y_sin_filas_no_afirma_que_nunca_se_emitio_el_carne()
+    {
+        Services.AddScoped<ICarnesTenantTec>(_ => new CarnesDoble([]));
+        Services.AddSingleton<IContratosAccesoTenantTec>(new RefrescoListadosTenantTecTests.ContratosParaCarnes());
+
+        var cut = Render<Credenciales>();
+
+        cut.Find("[data-pieza=carnes-suspension]").TextContent.Should().Contain("Contrato suspendido en Nave Oeste");
+        cut.Markup.Should().NotContain("Todavía no hay carnés");
+        cut.FindAll("table").Should().BeEmpty();
+    }
+
+    [Fact]
     public void Sin_carnes_lo_dice_sin_tabla()
     {
         Services.AddScoped<ICarnesTenantTec>(_ => new CarnesDoble([]));

@@ -13,6 +13,31 @@ public sealed class VigenciaCumplimientoInboundTests
         Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Inicio, Inicio.AddDays(4), null);
 
     [Fact]
+    public void Renovar_tras_un_hueco_y_reanudar_no_rellena_los_dias_sin_cobertura()
+    {
+        var primera = VigenciaCumplimientoInbound.Observar(_contrato, Inicio, null, null)!;
+        var hueco = Inicio.AddDays(5);
+        _contrato.VigenteEn(hueco).Should().BeFalse();
+        _contrato.Renovar(Inicio.AddDays(12), Guid.NewGuid(), DiaDeNegocio.InicioEnUtc(Inicio.AddDays(6)));
+        var segunda = VigenciaCumplimientoInbound.Observar(_contrato, Inicio.AddDays(6), primera, null)!;
+        var pausa = Inicio.AddDays(7);
+        _contrato.Suspender();
+        _contrato.VigenteEn(pausa).Should().BeFalse();
+        ContratoAcceso.EstaVigenteEn(pausa).Compile()(_contrato).Should().BeFalse();
+        var corte = VigenciaCumplimientoInbound.Observar(_contrato, pausa, segunda, null);
+        corte.Should().NotBeNull();
+        VigenciaCumplimientoInbound.Observar(_contrato, pausa.AddDays(1), corte, null).Should().BeNull();
+        _contrato.Reanudar();
+        var vuelta = pausa.AddDays(2);
+        var tercera = VigenciaCumplimientoInbound.Observar(_contrato, vuelta, corte, null)!;
+        tercera.InicioCobertura.Should().Be(vuelta);
+        _contrato.VigenteEn(vuelta).Should().BeTrue();
+        var historial = new[] { primera, segunda, corte!, tercera };
+        bool Cubre(int dia) => historial.Last(v => v.FechaEfecto <= Inicio.AddDays(dia)).Cubre(Inicio.AddDays(dia));
+        Enumerable.Range(4, 6).Select(Cubre).Should().Equal(true, false, true, false, false, true);
+    }
+
+    [Fact]
     public void Dos_renovaciones_anticipadas_y_el_paso_a_indefinido_conservan_el_inicio()
     {
         var primera = VigenciaCumplimientoInbound.Observar(_contrato, Inicio, null, null)!;

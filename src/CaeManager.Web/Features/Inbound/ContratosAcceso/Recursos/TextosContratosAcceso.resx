@@ -396,6 +396,7 @@
   <data name="KpiEntraAviso" xml:space="preserve">
     <value>Se calculará con la resolución por capas</value>
   </data>
+  <data name="CierreCambioDia" xml:space="preserve"><value>Ha cambiado el día. Revisa la nueva fecha de cierre y vuelve a confirmar.</value></data>
   <data name="FinalizarTitulo" xml:space="preserve">
     <value>Finalizar contrato</value>
   </data>
@@ -464,7 +465,7 @@
     <value>No hay Empresas contratistas para elegir</value>
   </data>
   <data name="AltaSinEmpresasDescripcion" xml:space="preserve">
-    <value>Da de alta la primera aquí debajo con su CIF o NIF y su razón social.</value>
+    <value>Da de alta la primera aquí debajo con su CIF o NIF, razón social, actividad (CNAE) y servicio de prevención. Si no tiene servicio de prevención ajeno, elige «No tiene SPA».</value>
   </data>
   <data name="AltaCentro" xml:space="preserve">
     <value>Centro</value>
@@ -578,7 +579,7 @@
     <value>¿No está en la lista?</value>
   </data>
   <data name="AltaEmpresaNuevaAyuda" xml:space="preserve">
-    <value>Dala de alta con su CIF o NIF y su razón social. Si ese CIF ya es de una Empresa contratista que puedes elegir, queda elegida y no se crea otra.</value>
+    <value>Dala de alta con su CIF o NIF, razón social, actividad (CNAE) y servicio de prevención. Si no tiene servicio de prevención ajeno, elige «No tiene SPA». Si ese CIF ya es de una Empresa contratista que puedes elegir, queda elegida y no se crea otra.</value>
   </data>
   <data name="AltaEmpresaCif" xml:space="preserve">
     <value>CIF o NIF</value>
@@ -1680,6 +1681,8 @@
   <data name="RequisitosAutoriza" xml:space="preserve"><value>Quién lo autoriza</value></data>
   <data name="RequisitosHasta" xml:space="preserve"><value>Hasta (opcional)</value></data>
   <data name="RequisitosSinTerminar" xml:space="preserve"><value>Termina de dejar de exigir este requisito o cancela para seguir.</value></data>
+  <data name="SinDocumentosTrabajador" xml:space="preserve"><value>Este contrato no pide documentos de Trabajador. Sin un documento personal aceptado, los Trabajadores no aparecerán en «Aptos hoy» por este contrato.</value></data>
+  <data name="RequisitosAnadirEn" xml:space="preserve"><value>Añadir requisito en {0}</value></data>
   <data name="RequisitosAnadir" xml:space="preserve"><value>Añadir requisito</value></data>
   <data name="RequisitosElegir" xml:space="preserve"><value>Elige un documento</value></data>
   <data name="RequisitosAnadirAyuda" xml:space="preserve"><value>Solo se pide en este contrato. Tu configuración sigue igual.</value></data>

@@ -103,6 +103,8 @@ public partial class AltaGuiada : CaeManager.Web.Components.PaginaInteractiva
     // Empresa del paso 1.
     private bool _clienteExistente;
     private string _razonSocialCliente = string.Empty;
+    private string _cnaeAlta = string.Empty;
+    private string _prevencionAlta = string.Empty;
     private string _cifCliente = string.Empty;
     private bool _esCriticoCliente;
     private string _notasCliente = string.Empty;
@@ -381,7 +383,8 @@ public partial class AltaGuiada : CaeManager.Web.Components.PaginaInteractiva
         catch (ValidationException ex)
         {
             (_erroresCliente, _mensajeErrorCliente) = ErroresDelPaso(ex, _clienteExistente ? [] :
-                [nameof(CrearClienteCommand.RazonSocial), nameof(CrearClienteCommand.Cif), nameof(CrearClienteCommand.Notas)]);
+                [nameof(CrearClienteCommand.RazonSocial), nameof(CrearClienteCommand.Cif), nameof(CrearClienteCommand.Notas),
+                 nameof(CrearClienteCommand.Cnae), nameof(CrearClienteCommand.OrganizacionSpa)]);
         }
         catch (Exception)
         {
@@ -415,7 +418,7 @@ public partial class AltaGuiada : CaeManager.Web.Components.PaginaInteractiva
     {
         var comando = new CrearClienteCommand(
             _razonSocialCliente, _cifCliente, _esCriticoCliente,
-            string.IsNullOrWhiteSpace(_notasCliente) ? null : _notasCliente);
+            string.IsNullOrWhiteSpace(_notasCliente) ? null : _notasCliente, _cnaeAlta, _prevencionAlta);
         new CrearClienteCommandValidator().ValidateAndThrow(comando);
 
         // Antes de crear nada: si la vinculación posterior va a ser imposible (Empresa legacy
@@ -814,7 +817,7 @@ public partial class AltaGuiada : CaeManager.Web.Components.PaginaInteractiva
     private object?[] ValoresPasoEmpresa() => [_empresaExistente, _empresaExistenteId, _razonSocialEmpresa, _cifEmpresa];
 
     private object?[] ValoresPasoCliente() =>
-        [_clienteExistente, _clienteExistenteId, _razonSocialCliente, _cifCliente, _esCriticoCliente, _notasCliente];
+        [_clienteExistente, _clienteExistenteId, _razonSocialCliente, _cifCliente, _esCriticoCliente, _notasCliente, _cnaeAlta, _prevencionAlta];
 
     private object?[] ValoresPasoCentro() => [_nombreCentro, _codigoCentro, _direccionCentro, _contactoCentro, _contratoVigenteHasta];
 
@@ -869,7 +872,7 @@ public partial class AltaGuiada : CaeManager.Web.Components.PaginaInteractiva
     {
         var notas = string.IsNullOrWhiteSpace(_notasCliente) ? null : _notasCliente;
         var resultado = await ValidadorClienteCrear.ValidateAsync(
-            new CrearClienteCommand(_razonSocialCliente, _cifCliente, _esCriticoCliente, notas),
+            new CrearClienteCommand(_razonSocialCliente, _cifCliente, _esCriticoCliente, notas, _cnaeAlta, _prevencionAlta),
             opciones => opciones.IncludeProperties(campo));
 
         if (resultado.IsValid) _erroresCliente.Remove(campo);

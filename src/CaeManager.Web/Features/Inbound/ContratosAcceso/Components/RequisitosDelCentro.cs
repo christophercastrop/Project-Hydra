@@ -1,6 +1,7 @@
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.CrearContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerTiposDocumentoParaIncluir;
 using CaeManager.Application.Inbound.ContratosAcceso.QueSeLePedira;
+using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Inbound.CatalogoBase;
 using CaeManager.Domain.Inbound.Requisitos;
 
@@ -29,6 +30,14 @@ public sealed class RequisitosDelCentro(Guid centroId, string nombre)
     private IEnumerable<RequisitoQueSePideDto> Todos => Pedidos is { } p ? p.EmpresaContratista.Concat(p.Trabajadores) : [];
 
     public int Exigidos => Todos.Count(r => !_noExigidos.ContainsKey(r.TipoDocumentoId)) + _anadidos.Count;
+
+    // Los requisitos por puesto no acreditan la entrada. Un requisito no bloqueante sí permite aportar el documento.
+    public bool SinDocumentosDeTrabajador => Pedidos is { } pedidos
+        && !pedidos.Trabajadores.Any(r => !_noExigidos.ContainsKey(r.TipoDocumentoId)
+            && (r.Niveles.Count == 0 || r.Niveles.Any(n => n.Capa != TipoPlantillaRequisitos.PorPuesto)))
+        && !_anadidos.Any(a => _tipos.Any(t => t.Id == a.Id && t.AmbitoAplicacion == AmbitoAplicacion.Trabajador));
+
+    public bool PuedeAnadirDocumentoDeTrabajador => TiposDisponibles.Any(t => t.AmbitoAplicacion == AmbitoAplicacion.Trabajador);
 
     /// <summary>Los documentos que se pueden añadir: los que este contrato todavía no pide.</summary>
     public IReadOnlyList<TipoDocumentoParaIncluirDto> TiposDisponibles =>

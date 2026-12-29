@@ -1,3 +1,5 @@
+using CaeManager.Application.Common;
+using CaeManager.Application.Common.Archivos;
 using CaeManager.Application.Integraciones;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Comunicaciones;
@@ -11,6 +13,29 @@ namespace CaeManager.Application.Comunicaciones;
 /// </summary>
 internal static class AdjuntosParaEnviar
 {
+    public static async Task<Result<IReadOnlyList<AdjuntoParaEnviarDto>?>> PrepararAsync(
+        IReadOnlyList<AdjuntoParaEnviarDto>? adjuntos, IFileStorageService almacen, CancellationToken cancellationToken)
+    {
+        var preparados = Preparar(adjuntos);
+        if (preparados.EsFallido || preparados.Valor is null) return preparados;
+
+        try
+        {
+            foreach (var adjunto in preparados.Valor)
+            {
+                using var flujo = new MemoryStream(adjunto.Contenido, writable: false);
+                await almacen.ExigirAnalisisAsync(flujo, cancellationToken);
+            }
+            return preparados;
+        }
+        catch (AnalisisAntivirusException ex)
+        {
+            var codigo = ex.Resultado == ResultadoAntivirus.Deteccion
+                ? "Conversacion.AdjuntoRechazado" : "Conversacion.AntivirusIndisponible";
+            return Result.Fallo<IReadOnlyList<AdjuntoParaEnviarDto>?>(Error.Crear(codigo, ex.Message));
+        }
+    }
+
     /// <summary>El adjunto se señala por su posición: su nombre puede llevar datos personales.</summary>
     private static Error NoRegistrable(int posicion) => Error.Crear(
         "Conversacion.AdjuntoNoRegistrable",

@@ -396,6 +396,7 @@
   <data name="KpiEntraAviso" xml:space="preserve">
     <value>Es calcularà amb la resolució per capes</value>
   </data>
+  <data name="CierreCambioDia" xml:space="preserve"><value>Ha canviat el dia. Revisa la nova data de tancament i torna a confirmar.</value></data>
   <data name="FinalizarTitulo" xml:space="preserve">
     <value>Finalitzar contracte</value>
   </data>
@@ -464,7 +465,7 @@
     <value>No hi ha Empreses contractistes per triar</value>
   </data>
   <data name="AltaSinEmpresasDescripcion" xml:space="preserve">
-    <value>Dona d&apos;alta la primera aquí sota amb el seu CIF o NIF i la seva raó social.</value>
+    <value>Dona d&apos;alta la primera aquí sota amb el seu CIF o NIF, raó social, activitat (CNAE) i servei de prevenció. Si no té servei de prevenció aliè, tria «No té SPA».</value>
   </data>
   <data name="AltaCentro" xml:space="preserve">
     <value>Centre</value>
@@ -578,7 +579,7 @@
     <value>No és a la llista?</value>
   </data>
   <data name="AltaEmpresaNuevaAyuda" xml:space="preserve">
-    <value>Dona-la d&apos;alta amb el seu CIF o NIF i la seva raó social. Si aquest CIF ja és d&apos;una Empresa contractista que pots triar, queda triada i no se&apos;n crea cap altra.</value>
+    <value>Dona-la d&apos;alta amb el seu CIF o NIF, raó social, activitat (CNAE) i servei de prevenció. Si no té servei de prevenció aliè, tria «No té SPA». Si aquest CIF ja és d&apos;una Empresa contractista que pots triar, queda triada i no se&apos;n crea cap altra.</value>
   </data>
   <data name="AltaEmpresaCif" xml:space="preserve">
     <value>CIF o NIF</value>
@@ -1680,6 +1681,8 @@
   <data name="RequisitosAutoriza" xml:space="preserve"><value>Qui ho autoritza</value></data>
   <data name="RequisitosHasta" xml:space="preserve"><value>Fins a (opcional)</value></data>
   <data name="RequisitosSinTerminar" xml:space="preserve"><value>Acaba de deixar d'exigir aquest requisit o cancel·la per continuar.</value></data>
+  <data name="SinDocumentosTrabajador" xml:space="preserve"><value>Aquest contracte no demana documents de Treballador. Sense un document personal acceptat, els Treballadors no apareixeran a «Aptes avui» per aquest contracte.</value></data>
+  <data name="RequisitosAnadirEn" xml:space="preserve"><value>Afegir un requisit a {0}</value></data>
   <data name="RequisitosAnadir" xml:space="preserve"><value>Afegir requisit</value></data>
   <data name="RequisitosElegir" xml:space="preserve"><value>Tria un document</value></data>
   <data name="RequisitosAnadirAyuda" xml:space="preserve"><value>Només es demana en aquest contracte. La teva configuració continua igual.</value></data>

@@ -123,6 +123,9 @@
   <data name="PendienteConsulteACoordinacionTolerancia" xml:space="preserve">
     <value>Requisito pendiente, consulte a coordinación</value>
   </data>
+  <data name="PendienteReconocimientoMedico" xml:space="preserve">
+    <value>Reconocimiento médico</value>
+  </data>
   <data name="EstadoSinDocumentoValidado" xml:space="preserve">
     <value>Sin documento validado</value>
   </data>
@@ -343,5 +346,53 @@
   </data>
   <data name="CopiaVaciaTrasSalida" xml:space="preserve">
     <value>Tras descontar la salida, la lista quedó vacía. Puede haber personas en el Centro y el sistema no lo sabe.</value>
+  </data>
+  <data name="ConciliarAccesos" xml:space="preserve">
+    <value>Conciliar accesos de hoy</value>
+  </data>
+  <data name="ConciliacionNoDisponible" xml:space="preserve">
+    <value>No se ha podido consultar la conciliación.</value>
+  </data>
+  <data name="ConciliacionResumen" xml:space="preserve">
+    <value>Conciliación del {0} · Personas con entrada abierta al consultar: {1}</value>
+  </data>
+  <data name="ConciliacionSinDiscrepancias" xml:space="preserve">
+    <value>No hay discrepancias registradas.</value>
+  </data>
+  <data name="ConciliacionEntradas" xml:space="preserve">
+    <value>Entradas sin autorización registradas ese día, incluso con salida</value>
+  </data>
+  <data name="ConciliacionEstancias" xml:space="preserve">
+    <value>Estancias abiertas con incidencias</value>
+  </data>
+  <data name="ConciliacionDenegada" xml:space="preserve">
+    <value>Entrada sin autorización</value>
+  </data>
+  <data name="ConciliacionCarne" xml:space="preserve">
+    <value>Carné de entrada ya no emitido</value>
+  </data>
+  <data name="ConciliacionSuspendido" xml:space="preserve">
+    <value>Contrato suspendido</value>
+  </data>
+  <data name="ConciliacionFinalizado" xml:space="preserve">
+    <value>Contrato finalizado</value>
+  </data>
+  <data name="ConciliacionFueraVigencia" xml:space="preserve">
+    <value>Contrato fuera de vigencia</value>
+  </data>
+  <data name="ConciliacionParticipacion" xml:space="preserve">
+    <value>Participación sin acreditar</value>
+  </data>
+  <data name="ConciliacionAptitud" xml:space="preserve">
+    <value>Aptitud sin acreditar en el centro</value>
+  </data>
+  <data name="PorteriaContratoSuspendido" xml:space="preserve">
+    <value>Hay un contrato suspendido en este centro. Mientras esté suspendido, ese contrato no permite la entrada.</value>
+  </data>
+  <data name="CarnesContratoSuspendido" xml:space="preserve">
+    <value>Contrato suspendido en {0} ({1}). Mientras dure la suspensión, este contrato no da acceso ni se incluye en el carné.</value>
+  </data>
+  <data name="CarnesVerContratos" xml:space="preserve">
+    <value>Ver contratos de acceso</value>
   </data>
 </root>

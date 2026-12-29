@@ -933,6 +933,9 @@
   <data name="SbNoQuedan" xml:space="preserve">
     <value>No te quedan más requerimientos pendientes de subir.</value>
   </data>
+  <data name="SbDestinoGeneral" xml:space="preserve">
+    <value>Subes un documento general para la solicitud de {0} en {1}. También podrán leerlo otros Clientes autorizados que lo pidan.</value>
+  </data>
   <data name="SbPara" xml:space="preserve">
     <value>Para</value>
   </data>
@@ -1666,6 +1669,7 @@
   <data name="CrPdfRecortar" xml:space="preserve"><value>Imprime al 100 %, recorta las dos caras y pégalas por detrás.</value></data>
   <data name="PlanTitulo" xml:space="preserve"><value>Tareas documentales del contrato</value></data>
   <data name="PlanNoDisponible" xml:space="preserve"><value>No se han podido consultar las tareas. Recarga el contrato para volver a intentarlo.</value></data>
+  <data name="AcSinDocumentosTrabajador" xml:space="preserve"><value>Este contrato no pide documentos de Trabajador. Sin un documento personal aceptado, tus Trabajadores no aparecerán en «Aptos hoy» por este contrato. Pide a quien gestiona el Centro que revise los requisitos.</value></data>
   <data name="PlanSinTareas" xml:space="preserve"><value>No hay requerimientos visibles.</value></data>
   <data name="PlanAsignacionPendiente" xml:space="preserve"><value>La asignación al contrato está pendiente de confirmación.</value></data>
   <data name="PlanRenovar" xml:space="preserve"><value>Pendiente de renovar</value></data>
@@ -1698,4 +1702,28 @@
   <data name="GestionSiguiente" xml:space="preserve"><value>Requerimiento siguiente</value></data>
   <data name="GestionPosicion" xml:space="preserve"><value>{0} de {1}</value></data>
   <data name="GestionCriterio" xml:space="preserve"><value>Qué se pide</value></data>
+  <data name="ReqCertificadoDevuelto" xml:space="preserve">
+    <value>El Centro ha devuelto el certificado porque sus fechas no coinciden con las que pusiste al subirlo. Vuelve a subirlo con las fechas correctas.</value>
+  </data>
+  <data name="ReqLoCubre" xml:space="preserve">
+    <value>Lo cubre: {0}</value>
+  </data>
+  <data name="DetLoCubre" xml:space="preserve">
+    <value>Documento que lo cubre</value>
+  </data>
+  <data name="DetTambienVale" xml:space="preserve">
+    <value>También vale</value>
+  </data>
+  <data name="DetSubirPedidoAparte" xml:space="preserve">
+    <value>También puedes subir «{0}». «{1}» se conserva.</value>
+  </data>
+  <data name="Actualizar" xml:space="preserve">
+    <value>Actualizar documento</value>
+  </data>
+  <data name="SubirPedido" xml:space="preserve">
+    <value>Subir documento pedido</value>
+  </data>
+  <data name="SbActualizaEquivalente" xml:space="preserve">
+    <value>Sube otro documento de tipo «{0}». Es el que cubre «{1}».</value>
+  </data>
 </root>

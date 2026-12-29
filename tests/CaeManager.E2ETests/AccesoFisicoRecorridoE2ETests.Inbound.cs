@@ -369,6 +369,7 @@ public partial class AccesoFisicoRecorridoE2ETests
         foreach (var tipo in tipos)
         {
             await AbrirDocumentoAsync(gestora, CentroHuesca, tipo, tipo == Altura ? Marina : EmpresaContratista);
+            await Ayudas.ConfirmarLecturaDelOriginalAsync(gestora);
             await gestora.GetByRole(AriaRole.Button, new() { Name = "Validar documento", Exact = true }).ClickAsync();
             await BotonDelDialogo(gestora, "Validar documento").ClickAsync();
             await Expect(aviso).ToContainTextAsync("Decisión registrada.", new() { Timeout = EsperaMs });

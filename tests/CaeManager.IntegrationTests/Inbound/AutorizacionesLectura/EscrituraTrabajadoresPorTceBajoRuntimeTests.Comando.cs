@@ -292,6 +292,18 @@ public partial class EscrituraTrabajadoresPorTceBajoRuntimeTests
             new EscritorTrabajadoresContratistasEnBase(tce), new TransaccionDeComando(tce, alcance), alcance, Encendida());
     }
 
+    [Fact]
+    public async Task La_correccion_de_identidad_no_revela_la_marca_comercial_al_Tenant_beneficiario()
+    {
+        await EjecutarAsync("""UPDATE public."Trabajadores" SET "MarcaExtranjeroCobrable" = true WHERE "Id" = @ana""", ("ana", _ana));
+
+        (await CorregirAsync(_a, _ana, await VersionAsync(_ana), Ana() with { Dni = Nie }, []))
+            .Respuesta.Should().Be(RespuestaEscrituraTrabajador.Corregido);
+
+        var registro = (await RegistrosAsync(_tce.Id, RegistroAuditoria.AccionCorreccionPorCliente)).Single();
+        (registro.Antes + registro.Despues).Should().NotContain("MarcaExtranjeroCobrable").And.NotContain(DniAna).And.NotContain(Nie);
+    }
+
     private CorregirTrabajadorContratistaCommandHandler Corregir(CaeManagerDbContext tce)
     {
         var (usuario, alcance, sesion) = DelCliente(tce);

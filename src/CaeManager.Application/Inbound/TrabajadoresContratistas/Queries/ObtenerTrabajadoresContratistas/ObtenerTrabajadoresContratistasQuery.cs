@@ -41,7 +41,7 @@ public sealed record ObtenerTrabajadoresContratistasQuery : IRequest<IReadOnlyLi
 /// Reúne los Trabajadores de cada contrato vinculado del ámbito efectivo. Con la escritura apagada
 /// (<see cref="DisponibilidadEscrituraTrabajadoresContratistas"/>, o sin registrar) pide cada contrato a
 /// <see cref="ObtenerAsignacionesContratoAccesoQuery"/>, que comprueba otra vez la capacidad, el lado de gestión, el contrato y
-/// el Centro, y solo da el DNI de una asignación Confirmada. Encendida, comprueba el Centro y lee por
+/// el Centro. Este listado solo copia el DNI de una asignación Confirmada. Encendida, comprueba el Centro y lee por
 /// <see cref="ILectorTrabajadoresContratistas"/>. Las dos dejan su traza. Sin <see cref="CapacidadInbound.GestionarInbound"/> o
 /// fuera del lado de gestión responde <c>null</c>. Un contrato que deja de verse a mitad de la lectura no aporta filas. No
 /// puede ir dentro de una transacción.
@@ -87,7 +87,8 @@ public sealed class ObtenerTrabajadoresContratistasQueryHandler(
             {
                 var asignaciones = await mediador.Send(new ObtenerAsignacionesContratoAccesoQuery(contrato.Id), cancellationToken);
                 filas.AddRange((asignaciones ?? []).Select(a => new Fila(contrato.EmpresaContratistaId, a.TrabajadorId, a.Nombre,
-                    a.Apellidos, a.Dni, new AsignacionDeTrabajadorContratistaDto(a.AsignacionId, contrato.Id, a.CentroId, a.Estado))));
+                    a.Apellidos, a.Estado == EstadoAsignacionTrabajadorContrato.Confirmada ? a.Dni : null,
+                    new AsignacionDeTrabajadorContratistaDto(a.AsignacionId, contrato.Id, a.CentroId, a.Estado))));
             }
         }
 

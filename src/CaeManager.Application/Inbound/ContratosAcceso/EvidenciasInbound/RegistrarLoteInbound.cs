@@ -16,10 +16,11 @@ public partial class RegistrarVeredictoInboundCommandHandler
         RegistrarVeredictoInboundCommand request, LoteValidacionInbound lote, CancellationToken ct)
     {
         var denegado = Result.Fallo<Guid>(VeredictoInboundErrores.LoteNoAdmitido);
-        if (acreditacion is null || proteccion is null || request.Rechazo is not null || !lote.OriginalRevisado
+        if (request.Revision != default || acreditacion is null || proteccion is null || request.Rechazo is not null || !lote.OriginalRevisado
             || lote.Grupo?.Contratos is not { Count: > 0 and <= AcreditacionLoteInbound.Maximo } seleccion
             || proteccion.LeerApertura(lote.Apertura) is not { } apertura
             || apertura.ContratoId != request.ContratoAccesoId || apertura.DocumentoId != request.DocumentoOrigenId
+            || request.Visualizacion?.Corresponde(apertura.UsuarioId, apertura.DocumentoId, apertura.Huella) != true
             || apertura.UsuarioId != await currentUser.ObtenerUsuarioActualIdAsync())
             return denegado;
 

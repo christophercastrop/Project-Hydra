@@ -16,16 +16,16 @@
     <value>Document rebut.</value>
   </data>
   <data name="AyudaEsperaArchivo" xml:space="preserve">
-    <value>Per decidir cal el document sencer. Espera que es carregui o descarrega'l; si no arriba, recarrega la pàgina; si continua igual, avisa el suport.</value>
+    <value>Per decidir cal el document sencer. Espera que es mostri al visor; si no arriba, recarrega la pàgina; si continua igual, avisa el suport.</value>
   </data>
   <data name="ArchivoNuevo" xml:space="preserve">
     <value>Ha arribat un fitxer nou del document. Revisa'l abans de decidir.</value>
   </data>
   <data name="DescargaSinTerminar" xml:space="preserve">
-    <value>No consta que aquesta pantalla hagi rebut el document sencer. Espera que acabi o torna a descarregar-lo, revisa'l i decideix.</value>
+    <value>No consta que aquesta pantalla hagi rebut el document sencer. Torna a obrir-lo al visor, revisa'l i decideix.</value>
   </data>
   <data name="CertificadoNoExaminado" xml:space="preserve">
-    <value>El certificat no és el que havies revisat en triar la conclusió, o encara no s'ha obert o descarregat sencer. Obre'l o descarrega'l, revisa'l i torna a triar la conclusió.</value>
+    <value>El certificat no és el que havies revisat en triar la conclusió, o encara no s'ha obert o descarregat sencer. Obre'l al visor, revisa'l i torna a triar la conclusió.</value>
   </data>
   <data name="CertificadoSinTipoDeOrigen" xml:space="preserve">
     <value>L'Empresa contractista no l'ha pujat com a certificat d'aptitud. Demana-li que el pugi amb el tipus «{0}»; si ja el fa servir, escriu a Suport TALVEG.</value>
@@ -49,7 +49,7 @@
     <value>En validar, la conclusió i una còpia del certificat es desen a l'instant. La validació no es pot desfer.</value>
   </data>
   <data name="AyudaValidarCertificado" xml:space="preserve">
-    <value>Per validar, obre el certificat en pantalla o descarrega'l, revisa'l i tria'n després la conclusió.</value>
+    <value>Per validar, obre el certificat al visor, revisa'l i tria'n després la conclusió.</value>
   </data>
   <data name="AyudaElegirConclusion" xml:space="preserve">
     <value>Per validar, tria la conclusió d'aptitud.</value>
@@ -321,8 +321,14 @@
   <data name="FechasInvertidas" xml:space="preserve">
     <value>No es pot registrar cap decisió fins que es corregeixin les dates al document original.</value>
   </data>
+  <data name="FechasCertificadoResuelto" xml:space="preserve">
+    <value>Són les dates que consten a TALVEG.</value>
+  </data>
+  <data name="FechasSinDevolucion" xml:space="preserve">
+    <value>Són les dates que consten a TALVEG. Comprova-les al PDF. Si no coincideixen, no el validis. La devolució de certificats no està disponible en aquest moment.</value>
+  </data>
   <data name="FechasCertificado" xml:space="preserve">
-    <value>Són les dates que consten a TALVEG. Comprova-les al PDF; si no coincideixen, no el validis.</value>
+    <value>Són les dates que consten a TALVEG. Comprova-les al PDF; si no coincideixen, no el validis. Pots retornar-lo per les dates tret que indiqui «No apte».</value>
   </data>
   <data name="SinFechaIndicada" xml:space="preserve">
     <value>Sense data indicada</value>
@@ -789,6 +795,15 @@
   <data name="RegistradaSinAplicar" xml:space="preserve">
     <value>Encara sense aplicar: pots desfer-ho fins que s'acabi el compte enrere.</value>
   </data>
+  <data name="VisorComprobar" xml:space="preserve">
+    <value>El fitxer s’ha acabat de carregar. No podem comprovar si es veu bé. Si hi falta contingut, torna-ho a provar abans de confirmar.</value>
+  </data>
+  <data name="VisorConfirmar" xml:space="preserve">
+    <value>Confirmo que he vist el document sencer</value>
+  </data>
+  <data name="VisorConfirmado" xml:space="preserve">
+    <value>Has confirmat que has vist el document sencer.</value>
+  </data>
   <data name="VisorCargando" xml:space="preserve">
     <value>Carregant el document…</value>
   </data>
@@ -943,4 +958,73 @@
     <value>No s'han pogut llegir les decisions sense aplicar.</value>
   </data>
   <data name="ReferenciaContrato" xml:space="preserve"><value>Contracte {0}</value></data>
+  <data name="AbrirEnVisor" xml:space="preserve">
+    <value>Obre el document al visor i confirma que l’has vist sencer. La descàrrega no és suficient.</value>
+  </data>
+  <data name="DevolverMotivo" xml:space="preserve">
+    <value>Quina data està malament</value>
+  </data>
+  <data name="DevolverEmision" xml:space="preserve">
+    <value>La d'emissió</value>
+  </data>
+  <data name="DevolverVencimiento" xml:space="preserve">
+    <value>La de venciment</value>
+  </data>
+  <data name="DevolverAmbas" xml:space="preserve">
+    <value>Totes dues</value>
+  </data>
+  <data name="DevolucionCerrada" xml:space="preserve">
+    <value>La devolució de certificats està tancada temporalment. Torna a obrir el document més tard.</value>
+  </data>
+  <data name="DevolverCertificado" xml:space="preserve">
+    <value>Retornar per les dates</value>
+  </data>
+  <data name="CertificadoDevuelto" xml:space="preserve">
+    <value>Certificat retornat a l'Empresa contractista per les dates.</value>
+  </data>
+  <data name="DevolucionNoDisponible" xml:space="preserve">
+    <value>Aquest certificat ja té una lectura registrada i no es pot retornar.</value>
+  </data>
+  <data name="DeclararSinNoApto" xml:space="preserve">
+    <value>He revisat el certificat i no diu «No apte».</value>
+  </data>
+  <data name="QuitarConclusion" xml:space="preserve">
+    <value>Treu la conclusió triada</value>
+  </data>
+  <data name="SoloFallos" xml:space="preserve">
+    <value>Marca només els criteris que no es compleixen</value>
+  </data>
+  <data name="FallaIdentidad" xml:space="preserve">
+    <value>Identitat</value>
+  </data>
+  <data name="FallaTipo" xml:space="preserve">
+    <value>Tipus de document</value>
+  </data>
+  <data name="FallaEmision" xml:space="preserve">
+    <value>Data d’emissió</value>
+  </data>
+  <data name="FallaVencimiento" xml:space="preserve">
+    <value>Data de venciment</value>
+  </data>
+  <data name="FallaFirma" xml:space="preserve">
+    <value>Signatura o segell</value>
+  </data>
+  <data name="FallaIntegridad" xml:space="preserve">
+    <value>Totes les pàgines i annexos</value>
+  </data>
+  <data name="FallaLegibilidad" xml:space="preserve">
+    <value>Llegibilitat</value>
+  </data>
+  <data name="FallaRequisito" xml:space="preserve">
+    <value>Criteri d’acceptació del requisit</value>
+  </data>
+  <data name="AvisoIdentidad" xml:space="preserve">
+    <value>La identitat del document no coincideix amb la fitxa.</value>
+  </data>
+  <data name="RevisionInvalida" xml:space="preserve">
+    <value>Revisa els criteris i confirma la diferència d’identitat per validar.</value>
+  </data>
+  <data name="ConfirmarIdentidad" xml:space="preserve">
+    <value>Valida tot i la diferència d’identitat</value>
+  </data>
 </root>

@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerLecturaInbound;
+using CaeManager.Domain.Common;
 using CaeManager.Web.Features.Inbound.Validacion;
 using CaeManager.Web.Services;
 using FluentAssertions;
@@ -81,8 +82,22 @@ public class ArchivoValidacionInboundEndpointsTests
         contexto.Response.Headers["X-Content-Type-Options"].ToString().Should().Be("nosniff");
         contexto.Response.Headers.CacheControl.ToString().Should().Be("no-store, no-cache, must-revalidate, private");
         contexto.Response.Headers.ContentDisposition.ToString().Should().StartWith("inline");
-        avisos.Should().Equal(EntregaAlVisor.Empezada);
+        var inicio = tipoMime == "application/pdf" ? EntregaAlVisor.Empezada : EntregaAlVisor.ImagenEmpezada;
+        avisos.Should().Equal(inicio);
         huellaDelVisor.Should().NotBeNull().And.Be(_aperturas.HuellaPedida(Usuario, apertura, Documento), "la pantalla sabe así qué archivo enseña el visor");
+        _aperturas.Visualizacion(Usuario, apertura, Documento, huellaDelVisor!).Should().BeNull();
+        _aperturas.ConfirmarLectura(visor, huellaDelVisor!).Should().BeFalse();
+        _aperturas.ConfirmarCargaDelMarco(visor, huellaDelVisor!);
+        avisos.Should().Equal(inicio, EntregaAlVisor.Cargada);
+        _aperturas.Visualizacion(Usuario, apertura, Documento, huellaDelVisor!).Should().BeNull();
+        _aperturas.ConfirmarLectura(visor, new string('0', 64)).Should().BeFalse();
+        _aperturas.ConfirmarLectura(Guid.NewGuid(), huellaDelVisor!).Should().BeFalse();
+        _aperturas.ConfirmarLectura(visor, huellaDelVisor!).Should().BeTrue();
+        _aperturas.Visualizacion(Usuario, Guid.NewGuid(), Documento, huellaDelVisor!).Should().BeNull();
+        _aperturas.Visualizacion(Usuario, apertura, Documento, huellaDelVisor!).Should().NotBeNull();
+        _aperturas.Visualizacion(Guid.NewGuid(), apertura, Documento, huellaDelVisor!).Should().BeNull();
+        _aperturas.Visualizacion(Usuario, apertura, Guid.NewGuid(), huellaDelVisor!).Should().BeNull();
+        _aperturas.Visualizacion(Usuario, apertura, Documento, new string('0', 64)).Should().BeNull();
         _aperturas.Huella(Usuario, apertura, Contrato, Documento)
             .Should().Be(Convert.ToHexString(SHA256.HashData([1, 2, 3])).ToLowerInvariant(), "la conclusión del certificado cuenta con lo que enseña el visor");
     }
@@ -123,7 +138,7 @@ public class ArchivoValidacionInboundEndpointsTests
         app.MapGet("/not-found", () => "PAGINA-NOT-FOUND");
         app.MapGet("/archivo", (Delegate)((HttpContext contexto) => ArchivoValidacionInboundEndpoints.ServirAsync(
             Contrato, Documento, contexto, new MediadorFalso(new ContenidoArchivoInboundDto([1, 2, 3], "text/html")),
-            Options.Create(new OpcionesValidacionInbound { Habilitado = true }), NullLoggerFactory.Instance, _aperturas, new UsuarioFijo(),
+            Options.Create(new OpcionesValidacionInbound { Habilitado = true }), NullLoggerFactory.Instance, _aperturas, new UsuarioFijo(), new MedidorDelVisor(),
             CancellationToken.None, Guid.NewGuid(), Guid.NewGuid())));
         await app.StartAsync();
         try
@@ -190,6 +205,11 @@ public class ArchivoValidacionInboundEndpointsTests
         avisos.Should().Equal(EntregaAlVisor.Empezada, EntregaAlVisor.Cortada);
         avisosDeOtro.Should().BeEmpty();
         _aperturas.Huella(Usuario, apertura, Contrato, Documento).Should().BeNull();
+        var huella = _aperturas.HuellaPedida(Usuario, apertura, Documento)!;
+        huella.Should().NotBeNull();
+        _aperturas.ConfirmarCargaDelMarco(visor, huella);
+        _aperturas.ConfirmarLectura(visor, huella).Should().BeFalse();
+        _aperturas.Visualizacion(Usuario, apertura, Documento, huella).Should().BeNull();
     }
 
     private List<EntregaAlVisor> AvisosDe(Guid visor)
@@ -351,6 +371,12 @@ public class ArchivoValidacionInboundEndpointsTests
     private static readonly Guid Usuario = Guid.Parse("00000000-0000-0000-0000-0000000000a1");
     private readonly AperturasValidacionInbound _aperturas = new();
 
+    private sealed class MedidorDelVisor : IMedidorPaginasPdf
+    {
+        public Task<Result<IReadOnlyList<TamanoPaginaPdf>>> MedirAsync(byte[] contenidoPdf, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result.Exito<IReadOnlyList<TamanoPaginaPdf>>([new(100, 100)]));
+    }
+
     private sealed class UsuarioFijo : ICurrentUserService
     {
         public Task<Guid?> ObtenerUsuarioActualIdAsync() => Task.FromResult<Guid?>(Usuario);
@@ -370,7 +396,7 @@ public class ArchivoValidacionInboundEndpointsTests
         {
             var resultado = await ArchivoValidacionInboundEndpoints.ServirAsync(
                 Contrato, Documento, contexto, mediador, Options.Create(new OpcionesValidacionInbound { Habilitado = habilitado }),
-                NullLoggerFactory.Instance, _aperturas, new UsuarioFijo(), CancellationToken.None, apertura, visor);
+                NullLoggerFactory.Instance, _aperturas, new UsuarioFijo(), new MedidorDelVisor(), CancellationToken.None, apertura, visor);
             await resultado.ExecuteAsync(contexto);
         });
         var pipeline = app.Build();

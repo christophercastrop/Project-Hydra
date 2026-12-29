@@ -706,12 +706,47 @@ public class ClosedXmlPlantillaCombinadaServiceTests
         plan.ClientesOmitidos.Should().Equal(new ClienteOmitidoDto("Empresa A", "B12345674"));
     }
 
+    [Theory]
+    [InlineData(4, "99.999", "CNAE")]
+    [InlineData(5, " ", "Organización SPA")]
+    public async Task Una_fila_incompleta_no_es_un_alta_ni_deja_libre_el_nombre_para_otra_Empresa(int columna, string valor, string motivo)
+    {
+        using var libro = NuevoLibroBase();
+        EscribirClienteValido(libro, 3, "Cliente Norte S.A.");
+        libro.Worksheet("Clientes").Cell(3, columna).Value = valor;
+
+        var plan = await AnalizarAsync(libro);
+
+        plan.Clientes.Should().BeEmpty();
+        plan.ClientesOmitidos.Should().Equal(new ClienteOmitidoDto("Cliente Norte S.A.", "B12345674"));
+        plan.Omitidos.Should().Contain(o => o.Hoja == "Clientes" && o.Fila == 3 && o.Motivo.Contains(motivo));
+    }
+
+    [Fact]
+    public async Task El_CIF_de_la_fila_incompleta_se_puede_corregir_en_la_siguiente()
+    {
+        using var libro = NuevoLibroBase();
+        EscribirClienteValido(libro, 2, "Cliente Norte S.A.");
+        libro.Worksheet("Clientes").Cell(2, 5).Clear(XLClearOptions.Contents);
+        EscribirClienteValido(libro, 3, "Cliente Norte S.A.");
+
+        var plan = await AnalizarAsync(libro);
+
+        plan.Omitidos.Should().ContainSingle().Which.Fila.Should().Be(2);
+        var alta = plan.Clientes.Should().ContainSingle().Which;
+        alta.Fila.Should().Be(3);
+        alta.Cnae.Should().Be("43.21");
+        alta.OrganizacionSpa.Should().Be("No tiene SPA");
+    }
+
     private static void EscribirClienteValido(XLWorkbook libro, int fila, string razonSocial)
     {
         var hoja = libro.Worksheets.Worksheet("Clientes");
         hoja.Cell(fila, 1).Value = razonSocial;
         hoja.Cell(fila, 2).Value = "B12345674";
         hoja.Cell(fila, 3).Value = "N";
+        hoja.Cell(fila, 4).Value = "43.21";
+        hoja.Cell(fila, 5).Value = "No tiene SPA";
     }
 
     private static void EscribirEmpresaValida(XLWorkbook libro, int fila, string razonSocial)

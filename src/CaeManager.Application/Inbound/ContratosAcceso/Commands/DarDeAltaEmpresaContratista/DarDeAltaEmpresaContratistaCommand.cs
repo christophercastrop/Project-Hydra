@@ -14,16 +14,16 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.Commands.DarDeAltaEmpre
 public sealed record EmpresaContratistaDadaDeAlta(Guid Id, string RazonSocial, string? Cif, bool Reutilizada);
 
 /// <summary>
-/// Alta mínima de una Empresa contratista de Inbound (B-06): CIF (o DNI o NIE de un autónomo) y razón social. Independiente
+/// Alta de Empresa contratista con identificación fiscal, razón social, actividad y servicio de prevención. Independiente
 /// del alta del contrato de acceso: la usa el paso 1 de ese alta y la podrá usar cualquier otra pantalla de Inbound.
 /// </summary>
 [AreaDelEncargo("ContratosAcceso")]
 public record DarDeAltaEmpresaContratistaCommand(
-    string Cif, string RazonSocial, string? Cnae = null, string? OrganizacionSpa = null)
+    string Cif, string RazonSocial, string? Cnae, string? OrganizacionSpa)
     : ICommand<EmpresaContratistaDadaDeAlta>, IComandoInbound
 {
     /// <summary>Lo que se guarda cuando la Empresa contratista no tiene Servicio de prevención ajeno.</summary>
-    public const string SinSpa = "No tiene SPA";
+    public const string SinSpa = DatosAltaContraparte.SinSpa;
 }
 
 public class DarDeAltaEmpresaContratistaCommandValidator : AbstractValidator<DarDeAltaEmpresaContratistaCommand>
@@ -41,13 +41,8 @@ public class DarDeAltaEmpresaContratistaCommandValidator : AbstractValidator<Dar
             .MaximumLength(Empresa.LongitudMaximaRazonSocial)
             .WithMessage($"La razón social no puede superar {Empresa.LongitudMaximaRazonSocial} caracteres.");
 
-        // Opcionales para el Command: la importación y el alta dentro de un contrato no los traen.
-        RuleFor(c => c.Cnae)
-            .Must(c => CatalogoCnae.Clases.ContainsKey(c!))
-            .WithMessage("Elige una actividad de la CNAE.")
-            .When(c => !string.IsNullOrWhiteSpace(c.Cnae));
-        RuleFor(c => c.OrganizacionSpa).MaximumLength(Empresa.LongitudMaximaCampoFicha)
-            .WithMessage($"El nombre del SPA no puede superar {Empresa.LongitudMaximaCampoFicha} caracteres.");
+        RuleFor(c => c.Cnae).Must(DatosAltaContraparte.ActividadValida).WithMessage(DatosAltaContraparte.ErrorCnae);
+        RuleFor(c => c.OrganizacionSpa).Must(DatosAltaContraparte.PrevencionValida).WithMessage(DatosAltaContraparte.ErrorPrevencion);
     }
 }
 
@@ -94,6 +89,9 @@ public class DarDeAltaEmpresaContratistaCommandHandler(
         if (!await autorizacionInbound.TieneAsync(CapacidadInbound.GestionarInbound, cancellationToken))
             return Result.Fallo<EmpresaContratistaDadaDeAlta>(AutorizacionInboundErrores.SinCapacidad);
 
+        if (DatosAltaContraparte.ErrorDeAlta(request.Cnae, request.OrganizacionSpa) is { } motivo)
+            return Result.Fallo<EmpresaContratistaDadaDeAlta>(Error.Crear("Empresa.DatosAlta", motivo));
+
         var idsElegibles = await AlcanceEmpresasContratistas.IdsElegiblesAsync(
             alcanceDatos, currentUserService, contratosContext.ContratosAcceso, cancellationToken);
 
@@ -107,9 +105,8 @@ public class DarDeAltaEmpresaContratistaCommandHandler(
         if (await ErrorDeRazonSocialAsync(razonSocial, idsElegibles, cancellationToken) is { } razonSocialDuplicada)
             return Result.Fallo<EmpresaContratistaDadaDeAlta>(razonSocialDuplicada);
 
-        var empresa = Empresa.CrearComoContraparte(razonSocial, request.Cif, request.Cnae);
-        if (!string.IsNullOrWhiteSpace(request.OrganizacionSpa))
-            empresa.ActualizarFicha(null, null, null, null, request.OrganizacionSpa, null, null, null, null, null, null, null, null, null, null);
+        var empresa = Empresa.CrearComoContraparte(razonSocial, request.Cif);
+        empresa.CompletarAltaContraparte(request.Cnae, request.OrganizacionSpa);
         repositorio.Agregar(empresa);
         try
         {

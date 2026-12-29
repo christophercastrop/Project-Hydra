@@ -51,6 +51,7 @@ public class ObtenerDocumentosARenovarDesdeAdjuntoQueryHandler(
 
         var candidatos = await DocumentoARenovar.CandidatosAsync(
             documentosContext, request.TipoDocumentoId, request.TrabajadorId, request.EmpresaId, cancellationToken);
+        if (candidatos is null) return [];
 
         return [.. DocumentoARenovar.Vigentes(candidatos, DiaDeNegocio.Hoy())
             .Select(c => new DocumentoARenovarDto(c.Id, c.FechaEmision, c.EstadoVigencia, c.FechaVencimiento, c.CreadoEnUtc, c.Version))];

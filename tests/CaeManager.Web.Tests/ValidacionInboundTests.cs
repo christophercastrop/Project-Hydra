@@ -1566,6 +1566,8 @@ public partial class ValidacionInboundTests : BunitContext
 
         public Task<string?> ObtenerHuellaEntregadaAsync(Guid id) => Task.FromResult<string?>("huella");
 
+        public Task<bool> LecturaConfirmadaAsync(Guid id, string huella) => Task.FromResult(huella == "huella");
+
         public IDisposable AlCambiarDescarga(Action aviso) => new CancellationTokenSource();
 
         public Task<RespuestaValidacion<VeredictosSinAplicarInboundDto>> ObtenerSinAplicarAsync(int tramos = 1, CancellationToken cancellationToken = default) =>
@@ -1577,6 +1579,7 @@ public partial class ValidacionInboundTests : BunitContext
         public Task<RespuestaValidacion<VeredictoRegistrado>> ValidarAsync(SolicitudValidar solicitud, CancellationToken cancellationToken = default)
         {
             Llamadas.Add("validar " + solicitud.ConfirmadoConErrores);
+            Validaciones.Add(solicitud);
             return Pendiente is { } pendiente ? pendiente.Task : Task.FromResult(Veredicto);
         }
 
@@ -1585,6 +1588,17 @@ public partial class ValidacionInboundTests : BunitContext
             Llamadas.Add("rechazar " + solicitud.Motivo);
             Rechazos.Add(solicitud);
             return Pendiente is { } pendiente ? pendiente.Task : Task.FromResult(Veredicto);
+        }
+
+        public List<SolicitudDevolverCertificado> Devoluciones { get; } = [];
+
+        public List<SolicitudValidar> Validaciones { get; } = [];
+
+        public Task<RespuestaValidacion<VeredictoRegistrado>> DevolverCertificadoAsync(SolicitudDevolverCertificado solicitud, CancellationToken cancellationToken = default)
+        {
+            Llamadas.Add("devolver " + solicitud.Motivo);
+            Devoluciones.Add(solicitud);
+            return Task.FromResult(Veredicto);
         }
 
         public Task<RespuestaValidacion<VeredictoRegistrado>> MarcarIncompletoAsync(SolicitudMarcarIncompleto solicitud, CancellationToken cancellationToken = default)

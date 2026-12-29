@@ -306,6 +306,14 @@ public class EjecutarImportacionCombinadaCommandHandler(
                     continue;
                 }
 
+                var altaComoCliente = existente.EsCritico is null;
+                if (altaComoCliente && DatosAltaContraparte.ErrorDeAlta(fila.Cnae, fila.OrganizacionSpa) is { } motivoAlta)
+                {
+                    clientesIdPorRazonSocial.Rechazar(fila.RazonSocial);
+                    omitidosEnEscritura.Add(new ItemImportacionDto("Clientes", fila.Fila, fila.RazonSocial, motivoAlta));
+                    continue;
+                }
+
                 if (reemplazar && (existente.RazonSocial != fila.RazonSocial || existente.EsCritico != fila.EsCritico))
                 {
                     if (RazonSocialOcupada(fila.RazonSocial, existente.Id) is { } razonSocialOcupada)
@@ -331,7 +339,7 @@ public class EjecutarImportacionCombinadaCommandHandler(
                     nombresAntesDeRenombrar.Add(nombreAnterior);
                     clientesActualizados++;
                 }
-                else if (!reemplazar && existente.EsCritico is null)
+                else if (!reemplazar && altaComoCliente)
                 {
                     // El CIF es la clave natural de esta hoja, así que emparejar
                     // por él puede dar con una Empresa que todavía no es Cliente
@@ -358,6 +366,8 @@ public class EjecutarImportacionCombinadaCommandHandler(
                     clientesActualizados++;
                 }
 
+                if (altaComoCliente)
+                    existente.CompletarAltaContraparte(fila.Cnae, fila.OrganizacionSpa);
                 clientesIdPorRazonSocial.Fijar(fila.RazonSocial, existente.Id);
                 continue;
             }
@@ -372,6 +382,7 @@ public class EjecutarImportacionCombinadaCommandHandler(
             try
             {
                 var cliente = Empresa.CrearComoCliente(fila.RazonSocial, fila.Cif, fila.EsCritico, notas: null, ejecutivoUsuarioId: null);
+                cliente.CompletarAltaContraparte(fila.Cnae, fila.OrganizacionSpa);
                 empresaRepositorio.Agregar(cliente);
                 empresasDeEstaCarga.Add(cliente.Id);
                 razonesSocialesEscritas.Add(cliente.RazonSocial);

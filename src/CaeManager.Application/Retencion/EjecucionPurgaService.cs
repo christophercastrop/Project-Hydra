@@ -122,6 +122,9 @@ public class EjecucionPurgaService(
                 .AnyAsync(p => p.SolicitudPurgaId == solicitud.Id && p.TenantId == tenantId, cancellationToken))
             throw new InvalidOperationException(SinListaDePropuestos);
 
+        if (solicitud.TipoDato == TipoDatoPurgable.Documentos)
+            await almacenamiento.VerificarVolumenAsync(cancellationToken);
+
         // Si hoy cumplen la regla más Trabajadores de los que registró la propuesta, no se ejecuta. Se comprueba antes de
         // tocar nada y sobre la misma lista que se anonimiza después.
         IReadOnlyList<Trabajador> trabajadores = solicitud.TipoDato == TipoDatoPurgable.TrabajadoresDadosDeBaja
@@ -237,7 +240,7 @@ public class EjecucionPurgaService(
         var incidencias = new List<IncidenciaPurga>();
         foreach (var porClave in resultado.Archivos.GroupBy(a => a.Clave))
         {
-            var (tipo, detalle) = await BorrarArchivoAsync(tenantId, porClave.Key, porClave.First().DocumentoId, cancellationToken);
+            var (tipo, detalle) = await BorrarArchivoAsync(tenantId, solicitudId, porClave.Key, porClave.First().DocumentoId, cancellationToken);
             if (detalle is not null)
                 incidencias.AddRange(porClave.Select(a => IncidenciaPurga.Crear(solicitudId, a.DocumentoId, tipo, detalle)));
         }
@@ -267,34 +270,17 @@ public class EjecucionPurgaService(
             .Where(d => d.TenantId == tenantId);
 
     private async Task<(TipoIncidenciaPurga Tipo, string? Detalle)> BorrarArchivoAsync(
-        Guid tenantId, string clave, Guid documentoId, CancellationToken cancellationToken)
+        Guid tenantId, Guid solicitudId, string clave, Guid documentoId, CancellationToken cancellationToken)
     {
         try
         {
-            // El apunte sigue en la base tras el borrado. Un guardado que espere al candado tendrá que
-            // comprobar que el archivo existe. Si ya tomó el apunte, la purga conserva el archivo.
-            var conservado = true;
-            await transaccion.EjecutarConRecuperacionAsync(async ct =>
-            {
-                conservado = true;
-                if (!await registroArchivos.ReservarParaPurgaAsync(tenantId, clave, ct))
-                    return Result.Exito();
+            if (registroArchivos is not IBorradoArchivoPurga purga)
+                throw new InvalidOperationException("No se puede comprobar el uso del archivo bajo bloqueo.");
 
-                // Incluye la papelera y las claves con tramos intermedios que el almacén descarta.
-                var separador = clave.IndexOf('/');
-                var carpeta = separador < 0 ? clave : clave[..(separador + 1)];
-                var nombre = separador < 0 ? clave : clave[separador..];
-                if (await DocumentosConPapelera(tenantId).AnyAsync(d => d.ArchivoUrl == clave
-                        || (d.ArchivoUrl != null && d.ArchivoUrl.StartsWith(carpeta) && d.ArchivoUrl.EndsWith(nombre)), ct))
-                    return Result.Exito();
-
-                await almacenamiento.EliminarAsync(clave, ct);
-                conservado = false;
-                return Result.Exito();
-            }, cancellationToken);
-            return conservado
-                ? (TipoIncidenciaPurga.ArchivoEnUso, "El archivo se conserva porque sigue en uso.")
-                : default;
+            if (!await purga.BorrarSiLibreAsync(tenantId, solicitudId, clave,
+                    ct => almacenamiento.EliminarTrasPurgaAsync(clave, ct), cancellationToken))
+                return (TipoIncidenciaPurga.ArchivoEnUso, "Se conserva el archivo porque se ha tomado su apunte o se sigue usando.");
+            return default;
         }
         catch (Exception ex)
         {

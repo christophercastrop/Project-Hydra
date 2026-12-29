@@ -412,6 +412,7 @@ public class CentrosAvisoCambiosSinGuardarTests : BunitContext
         var cut = await AbrirAltaAsync(Renderizar());
         await CrearClienteDesdeElSelectorAsync(cut, "Hierros Aragón");
         await EscribirAsync(cut, "Identificación fiscal *", "B10380186");
+        await cut.CompletarActividadYPrevencionAsync();
         await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Crear").ClickAsync(new MouseEventArgs());
 
         _mediador.Enviadas.OfType<CrearClienteCommand>().Should().ContainSingle("barrera: el Cliente se creó");

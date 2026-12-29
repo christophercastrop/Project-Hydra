@@ -116,7 +116,7 @@ public class EjecutarImportacionCombinadaAmbitoCargaMasivaTests
             ? new CarteraUniversalConListaExplicita([dentro.Id], [proveedora.Id], [])
             : Cartera(clientes: [dentro.Id], empresas: [proveedora.Id]);
         var plan = EscenarioImportacionCombinada.Plan(
-            clientes: [new ClienteImportadoDto(nombre, cif, false, YaExiste: false, Fila: 2)],
+            clientes: [new ClienteImportadoDto(nombre, cif, false, YaExiste: false, Fila: 2, Cnae: "43.21", OrganizacionSpa: "No tiene SPA")],
             empresas: [new EmpresaCombinadaImportadaDto(proveedora.RazonSocial, [nombre], YaExiste: true, Fila: 3)],
             centros: [new CentroImportadoDto("Planta Norte", nombre, proveedora.RazonSocial, null, null, null, null, YaExiste: false, Fila: 4)]);
 
@@ -282,7 +282,7 @@ public class EjecutarImportacionCombinadaAmbitoCargaMasivaTests
     {
         var (escenario, _, _, proveedora) = Escenario();
         var plan = EscenarioImportacionCombinada.Plan(
-            clientes: [new ClienteImportadoDto("Cliente Nuevo S.A.", "P1234567D", EsCritico: false, YaExiste: false, Fila: 2)],
+            clientes: [new ClienteImportadoDto("Cliente Nuevo S.A.", "P1234567D", EsCritico: false, YaExiste: false, Fila: 2, Cnae: "43.21", OrganizacionSpa: "No tiene SPA")],
             centros: [new CentroImportadoDto("Planta Nueva", "Cliente Nuevo S.A.", Proveedora, null, null, null, null, YaExiste: false, Fila: 2)]);
 
         var resultado = await escenario.EjecutarAsync(plan,
@@ -535,8 +535,8 @@ public class EjecutarImportacionCombinadaAmbitoCargaMasivaTests
         var antes = escenario.EmpresaRepositorio.Empresas.Count;
         var plan = EscenarioImportacionCombinada.Plan(clientes:
         [
-            new ClienteImportadoDto("Nombre Nuevo S.A.", cif, EsCritico: false, YaExiste: false, Fila: 2),
-            new ClienteImportadoDto("Otro Nombre S.A.", cif, EsCritico: false, YaExiste: false, Fila: 3),
+            new ClienteImportadoDto("Nombre Nuevo S.A.", cif, EsCritico: false, YaExiste: false, Fila: 2, Cnae: "43.21", OrganizacionSpa: "No tiene SPA"),
+            new ClienteImportadoDto("Otro Nombre S.A.", cif, EsCritico: false, YaExiste: false, Fila: 3, Cnae: "43.21", OrganizacionSpa: "No tiene SPA"),
         ]);
 
         var resultado = await escenario.Handler(Cartera(clientes: [dentro.Id]), AutoridadCargaMasiva.Acotada)
@@ -553,7 +553,7 @@ public class EjecutarImportacionCombinadaAmbitoCargaMasivaTests
     {
         var (escenario, dentro, _) = EscenarioConBaja();
         var plan = EscenarioImportacionCombinada.Plan(
-            clientes: [new ClienteImportadoDto("Cliente Dado De Baja S.A.", CifDeBaja, EsCritico: false, YaExiste: false, Fila: 2)],
+            clientes: [new ClienteImportadoDto("Cliente Dado De Baja S.A.", CifDeBaja, EsCritico: false, YaExiste: false, Fila: 2, Cnae: "43.21", OrganizacionSpa: "No tiene SPA")],
             empresas: [new EmpresaCombinadaImportadaDto("Proveedora Nueva S.L.", ["Cliente Dado De Baja S.A."], YaExiste: false, Fila: 2)],
             centros: [new CentroImportadoDto("Planta Nueva", "Cliente Dado De Baja S.A.", Proveedora, null, null, null, null, YaExiste: false, Fila: 2)]);
 
@@ -571,7 +571,7 @@ public class EjecutarImportacionCombinadaAmbitoCargaMasivaTests
     {
         var (escenario, _, _) = EscenarioConBaja();
         var plan = EscenarioImportacionCombinada.Plan(clientes:
-            [new ClienteImportadoDto("Nombre Nuevo S.A.", CifDeBaja, EsCritico: false, YaExiste: false, Fila: 2)]);
+            [new ClienteImportadoDto("Nombre Nuevo S.A.", CifDeBaja, EsCritico: false, YaExiste: false, Fila: 2, Cnae: "43.21", OrganizacionSpa: "No tiene SPA")]);
 
         var resultado = await escenario.Handler(new ClientesFalsos.AlcanceDatosServiceFalso(tieneAccesoTotal: true), AutoridadCargaMasiva.Acotada)
             .Handle(new Application.Importacion.Commands.EjecutarImportacionCombinada.EjecutarImportacionCombinadaCommand(plan, false), default);
@@ -598,7 +598,7 @@ public class EjecutarImportacionCombinadaAmbitoCargaMasivaTests
         var (escenario, dentro, _) = EscenarioConBaja();
         var antes = escenario.EmpresaRepositorio.Empresas.Count;
         var plan = EscenarioImportacionCombinada.Plan(clientes:
-            [new ClienteImportadoDto("Nombre Nuevo S.A.", CifDeBaja, EsCritico: false, YaExiste: false, Fila: 2)]);
+            [new ClienteImportadoDto("Nombre Nuevo S.A.", CifDeBaja, EsCritico: false, YaExiste: false, Fila: 2, Cnae: "43.21", OrganizacionSpa: "No tiene SPA")]);
 
         var resultado = await escenario.Handler(new CarteraUniversalConListaExplicita([dentro.Id]), AutoridadCargaMasiva.Acotada)
             .Handle(new Application.Importacion.Commands.EjecutarImportacionCombinada.EjecutarImportacionCombinadaCommand(plan, false), default);
@@ -615,7 +615,7 @@ public class EjecutarImportacionCombinadaAmbitoCargaMasivaTests
         // del ámbito de quien carga, así que nombrarlo no revela nada de fuera (Codex sobre 8ebc4a79d, MEDIO rechazado).
         var (escenario, _, baja) = EscenarioConBaja();
         var plan = EscenarioImportacionCombinada.Plan(clientes:
-            [new ClienteImportadoDto("Nombre Nuevo S.A.", CifDeBaja, EsCritico: false, YaExiste: false, Fila: 2)]);
+            [new ClienteImportadoDto("Nombre Nuevo S.A.", CifDeBaja, EsCritico: false, YaExiste: false, Fila: 2, Cnae: "43.21", OrganizacionSpa: "No tiene SPA")]);
 
         var resultado = await escenario.Handler(Cartera(clientes: [baja.Id]), AutoridadCargaMasiva.Acotada)
             .Handle(new Application.Importacion.Commands.EjecutarImportacionCombinada.EjecutarImportacionCombinadaCommand(plan, false), default);
@@ -629,7 +629,7 @@ public class EjecutarImportacionCombinadaAmbitoCargaMasivaTests
     {
         var (escenario, _, _) = EscenarioConBaja();
         var plan = EscenarioImportacionCombinada.Plan(clientes:
-            [new ClienteImportadoDto("Nombre Nuevo S.A.", CifDeBaja, EsCritico: false, YaExiste: false, Fila: 2)]);
+            [new ClienteImportadoDto("Nombre Nuevo S.A.", CifDeBaja, EsCritico: false, YaExiste: false, Fila: 2, Cnae: "43.21", OrganizacionSpa: "No tiene SPA")]);
 
         var resultado = await escenario.Handler(null, AutoridadCargaMasiva.Total)
             .Handle(new Application.Importacion.Commands.EjecutarImportacionCombinada.EjecutarImportacionCombinadaCommand(plan, false), default);

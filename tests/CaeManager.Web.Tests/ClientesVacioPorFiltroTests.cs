@@ -444,6 +444,7 @@ public class ClientesVacioPorFiltroTests : BunitContext
 
         await cut.InvokeAsync(() => cut.FindComponents<CampoTexto>().Single(c => c.Instance.Etiqueta == "Raz\u00f3n social").Instance.ValorChanged.InvokeAsync("Empresa de prueba"));
         await cut.InvokeAsync(() => cut.FindComponents<CampoTexto>().Single(c => c.Instance.Etiqueta == "Identificaci\u00f3n fiscal *").Instance.ValorChanged.InvokeAsync("B10380186"));
+        await cut.CompletarActividadYPrevencionAsync();
         await cut.FindAll(".drawer-panel button").Single(b => b.TextContent.Trim() == "Continuar con la empresa").ClickAsync(new MouseEventArgs());
 
         navegacion.Uri.Should().EndWith($"/empresas?accion=crear&clienteId={ClienteCreadoId}");

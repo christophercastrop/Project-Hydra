@@ -102,6 +102,11 @@ public record SubirDocumentoRequerimientoTecCommand(
     /// Sustituye a la observación del circuito, que puede ser anterior a la fila desde la que se abrió el formulario.
     /// </summary>
     public bool EsperabaAlta { get; init; }
+    /// <summary>
+    /// El nombre del tipo equivalente cuyo documento se actualiza. Nulo si se sube el tipo pedido, que nunca sustituye a un
+    /// equivalente. Solo restringe: si ese tipo ya no es el que cubre el requerimiento, la subida se rechaza.
+    /// </summary>
+    public string? TipoEquivalenteNombre { get; init; }
 }
 
 public class SubirDocumentoRequerimientoTecCommandValidator : AbstractValidator<SubirDocumentoRequerimientoTecCommand>
@@ -122,6 +127,7 @@ public class SubirDocumentoRequerimientoTecCommandValidator : AbstractValidator<
             .LessThanOrEqualTo(_ => DiaDeNegocio.Hoy())
             .WithMessage("La fecha de emisión no puede ser futura.");
         RuleFor(c => c.Comentarios).MaximumLength(Documento.LongitudMaximaComentarios);
+        RuleFor(c => c.TipoEquivalenteNombre).NotEmpty().When(c => c.TipoEquivalenteNombre is not null);
     }
 }
 
@@ -208,7 +214,8 @@ public class SubirDocumentoRequerimientoTecCommandHandler(
         if (await ErrorDePermisoAsync(cancellationToken) is { } denegada)
             return Result.Fallo<Guid>(denegada);
 
-        var clave = IdRequerimientoTec.De(request.ContratoAccesoId, request.TipoDocumentoId, request.Sujeto, request.SujetoId);
+        var clave = ReferenciasCorreccionTec.ClaveDe(
+            IdRequerimientoTec.De(request.ContratoAccesoId, request.TipoDocumentoId, request.Sujeto, request.SujetoId), request.TipoEquivalenteNombre);
         var alEmpezar = referencias?.Buscar(clave);
         var observada = request is { Corregir: null, EsperabaAlta: false } ? alEmpezar : null;
         if (observada is { } vista)
@@ -351,13 +358,17 @@ public class SubirDocumentoRequerimientoTecCommandHandler(
         // máscara de contratación y el «No aplica» de cada nivel ya aplicados). Al sustituir un original observado
         // se coteja también el estado que motivó la corrección o la renovación.
         var (filas, excluida) = await LeerRequerimientosAsync(cancellationToken);
-        var requerimiento = filas.FirstOrDefault(f => f.ContratoAccesoId == request.ContratoAccesoId
+        var fila = filas.FirstOrDefault(f => f.ContratoAccesoId == request.ContratoAccesoId
                                                       && f.TipoDocumentoId == request.TipoDocumentoId
                                                       && f.Sujeto == request.Sujeto && f.SujetoId == request.SujetoId);
-        if (requerimiento is null)
+        if (fila is null)
             return Result.Fallo<Guid>(excluida ?? await ErrorDePermisoAsync(cancellationToken) ?? SubirDocumentoRequerimientoTecErrores.SujetoNoAsignado);
-        if (requerimiento.CentroEliminado)
+        if (fila.CentroEliminado)
             return Result.Fallo<Guid>(await ErrorDePermisoAsync(cancellationToken) ?? SubirDocumentoRequerimientoTecErrores.RequisitoNoEncontrado);
+
+        // El equivalente que se iba a actualizar ya no cubre la fila: el PDF no se guarda con un tipo que nadie eligió.
+        if (fila.ParaSubir(request.TipoEquivalenteNombre) is not { } requerimiento)
+            return Result.Fallo<Guid>(SubirDocumentoRequerimientoTecErrores.OriginalCambiado);
 
         // Un documento general no cubre un nivel específico del Tenant TCE o del Centro (la Query deja el requerimiento
         // pendiente): subirlo no movería el requerimiento, así que falla cerrado.
@@ -365,7 +376,7 @@ public class SubirDocumentoRequerimientoTecCommandHandler(
             return Result.Fallo<Guid>(SubirDocumentoRequerimientoTecErrores.RequisitoEspecifico);
 
         // D7: se revalida el catálogo propio con el mismo criterio que proyecta la lectura.
-        var nombreTipo = requerimiento.TipoDocumentoNombre;
+        var nombreTipo = request.TipoEquivalenteNombre ?? requerimiento.TipoDocumentoNombre;
         var candidatos = (await tiposDocumentoContext.TiposDocumento
             .Select(TipoPropioParaRequerimientoTec.Proyeccion)
             .ToListAsync(cancellationToken))
@@ -429,7 +440,7 @@ public class SubirDocumentoRequerimientoTecCommandHandler(
         async Task<Error?> ComprobarSustitucionAsync(CancellationToken ct)
         {
             var (actuales, sinEncargo) = await LeerRequerimientosAsync(ct);
-            var actual = actuales.SingleOrDefault(f => f.Id == requerimiento.Id);
+            var actual = actuales.SingleOrDefault(f => f.Id == requerimiento.Id)?.ParaSubir(request.TipoEquivalenteNombre);
             if (actual is { CentroEliminado: true })
                 return await ErrorDePermisoAsync(ct) ?? SubirDocumentoRequerimientoTecErrores.RequisitoNoEncontrado;
             if (actual is null && (sinEncargo ?? await ErrorDePermisoAsync(ct)) is { } denegada)

@@ -17,6 +17,7 @@ using CaeManager.Application.Inbound.ContratosAcceso.Commands.InvitarAlAltaTec;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.RenovarContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.RetirarParticipacionContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.VincularTenantContratista;
+using CaeManager.Application.Inbound.ContratosAcceso.Cumplimiento;
 using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 using CaeManager.Application.Tests.BandejaSalida;
 using CaeManager.Application.Tests.Clientes;
@@ -44,6 +45,7 @@ namespace CaeManager.Application.Tests.Inbound.ContratosAcceso;
 /// </summary>
 public class VersionVistaComandosContratoTests
 {
+    private readonly VigenciasSuspensionFalsas _vigencias = new();
     private static readonly DateOnly Inicio = new(2026, 3, 1);
 
     [Fact]
@@ -84,7 +86,7 @@ public class VersionVistaComandosContratoTests
         Task<Result> Ejecutar(CambiarSuspensionContratoAccesoCommand orden, AlcanceDatosServiceFalso? cartera = null) =>
             new CambiarSuspensionContratoAccesoCommandHandler(repositorio, consultas, cartera ?? new(), unidad,
                 new CurrentUserServiceFalso(Guid.NewGuid()), new AutorizacionInboundQuePermite(), new InvalidadorAlcanceInerte(),
-                new TransaccionDeComandoFalsa())
+                new TransaccionDeComandoFalsa(), _vigencias, _vigencias, TimeProvider.System)
                 .Handle(orden, default);
     }
 
@@ -261,6 +263,9 @@ public class VersionVistaComandosContratoTests
         servicios.AddSingleton<IPoliticaNotaInterna>(new PoliticaNotaInternaFalsa(true));
         servicios.AddSingleton<ITransaccionDeComando>(new TransaccionDeComandoFalsa());
         servicios.AddSingleton<ICurrentUserService>(new CurrentUserServiceFalso(Guid.NewGuid()));
+        var vigencias = new VigenciasSuspensionFalsas();
+        servicios.AddSingleton<IEstadoCumplimientoInboundContext>(vigencias);
+        servicios.AddSingleton<IEstadoCumplimientoInboundQueryContext>(vigencias);
         servicios.AddSingleton(TimeProvider.System);
         servicios.AddSingleton<IAutorizacionInbound>(new AutorizacionInboundQuePermite());
         var consultas = new ContratosAccesoQueryContextFalso();

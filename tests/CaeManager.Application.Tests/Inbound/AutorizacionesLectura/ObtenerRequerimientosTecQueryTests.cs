@@ -96,7 +96,7 @@ public partial class ObtenerRequerimientosTecQueryTests
         ReferenciasCorreccionTec? referencias = null) =>
         new(lector ?? new LectorRequerimientosTecFalso(_requisitos, _tenantTce), _asignaciones, _trabajadores, _empresas,
             _tipos, _documentos, _configuracion, new CurrentUserServiceFalso(Guid.NewGuid(), rol),
-            puerta ?? new AutorizacionInboundQuePermite(), _veredictos, referencias);
+            puerta ?? new AutorizacionInboundQuePermite(), _veredictos, referencias, _equivalencias);
 
     private Task<IReadOnlyList<RequerimientoTecDto>> Leer(ObtenerRequerimientosTecQueryHandler? handler = null, bool conVeredictos = true) =>
         (handler ?? Handler()).Handle(new ObtenerRequerimientosTecQuery(conVeredictos), CancellationToken.None);
@@ -991,6 +991,7 @@ public partial class ObtenerRequerimientosTecQueryTests
     {
         // Clave por tipo (2026-12-03) y R-2: un nivel de Centro que no bloquea y uno de Actividad que sí, del mismo tipo del
         // Tenant TCE, son un requerimiento que bloquea, con los dos criterios y solo el equivalente común a los dos.
+        ActivarEquivalencias();
         var centro = Requisito("Formación en altura", capa: "DeCentro") with
         {
             BloqueaAcceso = false,
@@ -1238,9 +1239,9 @@ public partial class ObtenerRequerimientosTecQueryTests
     }
 
     [Fact]
-    public async Task Los_tipos_equivalentes_se_nombran_y_no_cuentan_para_el_estado()
+    public async Task Al_retirar_la_equivalencia_reaparece_la_falta_sin_duplicar_la_peticion()
     {
-        // «Solo texto "también vale"» (2026-12-03): un documento vigente de un tipo equivalente no mueve el requerimiento.
+        ActivarEquivalencias();
         _requisitos.Add(Requisito("Curso de trabajos en altura") with { TiposEquivalentesNombres = ["Formación en altura"] });
         Asignar(trabajadores: [_asignado]);
         DocumentoDe(_asignado, _formacion, VigenciaDocumento.NoCaduca);
@@ -1248,6 +1249,12 @@ public partial class ObtenerRequerimientosTecQueryTests
         var fila = (await Leer()).Should().ContainSingle().Subject;
 
         fila.TiposEquivalentesNombres.Should().Equal("Formación en altura");
+        fila.Estado.Should().Be(EstadoRequerimientoTecSinVeredicto.PendienteDeValidar);
+        fila.DocumentosVigentes.Should().Be(1);
+
+        _requisitos[0] = _requisitos[0] with { TiposEquivalentesNombres = [] };
+        fila = (await Leer()).Should().ContainSingle().Subject;
+        fila.TipoQueCubreNombre.Should().BeNull();
         fila.Estado.Should().Be(EstadoRequerimientoTecSinVeredicto.PendienteDeSubir);
         fila.EstadoDocumento.Should().BeNull();
         fila.DocumentosVigentes.Should().Be(0);

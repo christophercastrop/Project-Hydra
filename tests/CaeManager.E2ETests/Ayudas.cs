@@ -1270,6 +1270,23 @@ public static class Ayudas
         return ruta;
     }
 
+    public static async Task ConfirmarLecturaDelOriginalAsync(IPage pagina)
+    {
+        var visor = pagina.Locator(".vdv");
+        var confirmar = visor.GetByRole(AriaRole.Button, new() { Name = "Confirmo que he visto el documento completo", Exact = true });
+        await Assertions.Expect(confirmar).ToBeVisibleAsync(new() { Timeout = 30_000 });
+        await Assertions.Expect(visor.Locator("iframe")).ToBeVisibleAsync();
+        await Assertions.Expect(visor.GetByRole(AriaRole.Alert)).ToHaveCountAsync(0);
+        await confirmar.ClickAsync();
+        await Assertions.Expect(visor.GetByRole(AriaRole.Status)).ToHaveTextAsync("Has confirmado que has visto el documento completo.");
+    }
+
+    public static async Task CompletarActividadYPrevencionAsync(IPage page)
+    {
+        await ElegirOpcionEnSelectorAvanzadoAsync(page, page.Locator("[data-pieza=alta-empresa-actividad] [role=combobox]"), "43.21");
+        await ElegirOpcionEnSelectorAvanzadoAsync(page, page.Locator("[data-pieza=alta-empresa-spa] [role=combobox]"), "No tiene SPA");
+    }
+
     /// <summary>Mismo algoritmo que DatosPruebaSeeder.GenerarCifValido (ver ese archivo) — CIF sintético válido, letra 'B'.</summary>
     public static string GenerarCifValido(int numero)
     {

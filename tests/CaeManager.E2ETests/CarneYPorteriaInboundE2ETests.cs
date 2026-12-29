@@ -285,6 +285,8 @@ public sealed class CarneYPorteriaInboundE2ETests(WebAppFixtureAccesoFisico fixt
         await Expect(gestora.Locator(".vd-pendientes-boton .vd-requerimiento")).ToHaveTextAsync(Formacion, new() { Timeout = EsperaMs });
         await Expect(gestora.Locator(".vd-archivo")).ToHaveTextAsync("Documento", new() { Timeout = EsperaMs });
         var documento = await ComprobarDocumentoEntregadoAlVisorAsync(gestora);
+        await Expect(gestora.GetByRole(AriaRole.Button, new() { Name = "Validar documento", Exact = true })).ToBeDisabledAsync();
+        await Ayudas.ConfirmarLecturaDelOriginalAsync(gestora);
         await gestora.GetByLabel("Al terminar, pasar al siguiente").UncheckAsync();
         await gestora.GetByRole(AriaRole.Button, new() { Name = "Validar documento", Exact = true }).ClickAsync();
         await Expect(Boton(gestora.GetByRole(AriaRole.Dialog), "Validar documento")).ToBeVisibleAsync(new() { Timeout = EsperaMs });

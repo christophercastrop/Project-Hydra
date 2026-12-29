@@ -8,7 +8,8 @@ namespace CaeManager.Application.Empresas.Queries.ObtenerEfectoBajaEmpresas;
 
 /// <summary>
 /// Lo que se ve afectado al dar de baja esas Empresas, para enseñarlo antes de confirmar: los contratos de acceso en los que
-/// participan (desde el día siguiente su gente deja de poder entrar) y los Centros en los que figuran como Empresa contratista.
+/// participan y los Centros en los que figuran como Empresa contratista. La baja de la Empresa contratista corta de inmediato
+/// el acceso que depende de su participación. Si solo afecta por ser la Empresa empleadora, el acceso puede durar hasta el fin del día.
 /// </summary>
 [AreaDelEncargo("Empresas")]
 public record ObtenerEfectoBajaEmpresasQuery(IReadOnlyCollection<Guid> EmpresaIds) : IRequest<EfectoBajaEmpresasDto>;

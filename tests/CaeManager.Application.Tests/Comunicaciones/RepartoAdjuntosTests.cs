@@ -770,6 +770,58 @@ public class RepartoAdjuntosTests
         opciones.Should().HaveCount(esperadas);
     }
 
+    [Theory]
+    [InlineData(false, false, false)]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(true, true, false)]
+    [InlineData(false, true, true)]
+    [InlineData(true, true, true)]
+    public async Task El_adjunto_sin_destino_no_crea_ni_renueva_si_hay_un_especifico(
+        bool porCentro, bool hayGeneral, bool pideEspecifico)
+    {
+        var adjunto = await SembrarConArchivo();
+        var (empresaId, tipoId) = (Guid.NewGuid(), Guid.NewGuid());
+        if (hayGeneral)
+            Vigente(empresaId, tipoId, deTrabajador: false, emitidoHaceDias: 100);
+        var especifico = Documento.DeEmpresa(empresaId, tipoId, DiaDeNegocio.Hoy(), VigenciaDocumento.NoCaduca,
+            destinatario: new DestinatarioDocumento(Guid.NewGuid(), porCentro ? Guid.NewGuid() : null));
+        _documentos.ListaDocumentos.Add(especifico);
+        var opciones = await Opciones(Total()).Handle(
+            new ObtenerDocumentosARenovarDesdeAdjuntoQuery(adjunto.Id, tipoId, null, empresaId), CancellationToken.None);
+        opciones.Should().BeEmpty();
+
+        var alta = new AltaDeDocumentoFalsa();
+        var resultado = await Handler(alta).Handle(Comando(adjunto, null, empresaId, tipoId) with
+        {
+            DocumentoARenovarId = pideEspecifico ? especifico.Id : null
+        }, CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be(ActualizarDocumentoDesdeAdjuntoCommandHandler.CodigoConflicto);
+        alta.Recibido.Should().BeNull();
+        adjunto.EstaPendiente.Should().BeTrue();
+        _almacen.ArchivosGuardados.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task El_especifico_de_otro_Trabajador_o_tipo_no_impide_renovar_el_general()
+    {
+        var adjunto = await SembrarConArchivo();
+        var (trabajador, tipo) = (Guid.NewGuid(), Guid.NewGuid());
+        var general = Vigente(trabajador, tipo, deTrabajador: true, emitidoHaceDias: 100);
+        var destino = new DestinatarioDocumento(Guid.NewGuid());
+        _documentos.ListaDocumentos.AddRange([
+            Documento.DeTrabajador(Guid.NewGuid(), tipo, DiaDeNegocio.Hoy(), VigenciaDocumento.NoCaduca, destinatario: destino),
+            Documento.DeTrabajador(trabajador, Guid.NewGuid(), DiaDeNegocio.Hoy(), VigenciaDocumento.NoCaduca, destinatario: destino)
+        ]);
+        var alta = new AltaDeDocumentoFalsa();
+
+        var resultado = await Handler(alta).Handle(Comando(adjunto, trabajador, null, tipo), CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue();
+        alta.Recibido.Should().BeOfType<RenovarDocumentoCommand>().Which.Id.Should().Be(general.Id);
+    }
+
     [Fact]
     public async Task Con_dos_Documentos_vigentes_renueva_el_que_elige_la_persona()
     {

@@ -283,7 +283,7 @@ else
 @if (!_cargando && _datos is { } lectura && PuedeAjustar)
 {
     <SoloConEscritura>
-        <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" data-accion="incluir-requisito"
+        <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" data-accion="incluir-requisito" id="@($"incluir-{ContratoId}")"
                OnClick="() => AbrirAjuste(Operacion.Incluir)">@Ajustes["Incluir"]</Boton>
         @if (_edicion is { } edicion && (edicion.Fila is null
             || lectura.Requisitos.Any(r => r.RequisitoId == edicion.Fila.RequisitoId && !r.ActividadSinIdentificar)))
@@ -301,6 +301,8 @@ else
 }
 
 @code {
+    [Parameter] public bool IncluirAlAbrir { get; set; }
+    [Parameter] public EventCallback<(Guid Id, RequisitosNoAplicaContratoDto? Datos, bool Gestiona)> AlLeer { get; set; }
     [Parameter, EditorRequired] public Guid ContratoId { get; set; }
     [Parameter] public DateOnly? FechaFin { get; set; }
 
@@ -520,6 +522,10 @@ else
         {
             if (generacion == _generacion) _cargando = false;
         }
+        if (generacion != _generacion) return;
+        if (IncluirAlAbrir && _datos is not null && PuedeAjustar)
+            AbrirAjuste(Operacion.Incluir);
+        await AlLeer.InvokeAsync((contratoId, _datos, _puedeGestionar && !Cerrado));
     }
 
     private static NoAplicaVigenteDto? TodoElContrato(RequisitoNoAplicaContratoDto r) => r.NoAplica.FirstOrDefault(e => e.SujetoId is null);

@@ -6,6 +6,7 @@ using CaeManager.Application.Inbound.ContratosAcceso.Commands.ImportarEmpresasCo
 using CaeManager.Domain.Common;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Infrastructure.Importacion;
+using CaeManager.Infrastructure.Inbound.Importacion;
 using CaeManager.Web.Features.Inbound.ContratosAcceso.Recursos;
 using CaeManager.Web.Services;
 using FluentValidation;
@@ -18,7 +19,7 @@ using Microsoft.Extensions.Localization;
 namespace CaeManager.Web.Features.Inbound.ContratosAcceso;
 
 /// <summary>
-/// Importación masiva de Empresas contratistas de Inbound desde un .xlsx (IN-34, parte 2). Antes de reservar un hueco de
+/// Importación masiva de Empresas contratistas de Inbound desde XLSX o CSV UTF-8. Antes de reservar un hueco de
 /// análisis y leer el fichero con <see cref="ILectorEmpresasContratistasXlsx"/>, aplica la guarda de papel y operación del
 /// comando, y exige <c>GestionarInbound</c> y la autoridad de carga masiva. El pipeline de <see cref="ImportarEmpresasContratistasCommand"/>
 /// vuelve a aplicar la guarda. El comando vuelve a exigir la capacidad y la autoridad y decide cada fila con el alta
@@ -71,6 +72,13 @@ public static class ImportacionEmpresasContratistasEndpoints
         });
     }
 
+    private static IReadOnlyList<FilaEmpresaContratistaAImportar> LeerCsv(ReadOnlySpan<byte> datos)
+    {
+        var salto = datos.IndexOfAny((byte)'\r', (byte)'\n');
+        var cabecera = salto < 0 ? datos : datos[..salto];
+        return LectorEmpresasContratistasCsv.Leer(datos, cabecera.Contains((byte)';') ? ';' : ',');
+    }
+
     public static async Task<IResult> ImportarAsync(
         IFormFile archivo, ILectorEmpresasContratistasXlsx lector, IMediator mediator, ITenantActual tenantActual,
         ICurrentUserService usuarioActual, IAutorizacionInbound autorizacionInbound,
@@ -78,9 +86,11 @@ public static class ImportacionEmpresasContratistasEndpoints
         LimitadorAnalisisImportacion limitador, IStringLocalizer<TextosImportacionEmpresasContratistas> textos,
         CancellationToken cancellationToken)
     {
-        if (archivo.Length == 0 || archivo.Length > TamanoMaximoArchivo)
+        var esCsv = archivo.FileName.EndsWith(".csv", StringComparison.OrdinalIgnoreCase);
+        var limite = esCsv ? LectorEmpresasContratistasCsv.MaximoBytes : TamanoMaximoArchivo;
+        if (archivo.Length == 0 || archivo.Length > limite)
             return Results.Problem(
-                textos["ErrorTamano", TamanoMaximoArchivo / (1024 * 1024)].Value, statusCode: StatusCodes.Status400BadRequest);
+                textos["ErrorTamano", limite / (1024 * 1024)].Value, statusCode: StatusCodes.Status400BadRequest);
 
         // Sin Tenant propietario resuelto no hay a quién importar: no es «ocupado».
         if (tenantActual.TenantId is not { } tenantId || tenantId == Guid.Empty)
@@ -108,7 +118,7 @@ public static class ImportacionEmpresasContratistasEndpoints
 
             try
             {
-                filas = lector.Leer(memoria);
+                filas = esCsv ? LeerCsv(memoria.GetBuffer().AsSpan(0, (int)memoria.Length)) : lector.Leer(memoria);
             }
             catch (Exception lectura) when (lectura is not OperationCanceledException)
             {

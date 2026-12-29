@@ -73,12 +73,24 @@ public sealed class CampoReferenciaArchivo
 {
     private CampoReferenciaArchivo(Type entidad, string campo,
         Func<ReparacionAdjuntosTemporales, List<PropertyEntry>, CancellationToken, Task> recoger,
-        Func<CaeManagerDbContext, Guid, IReadOnlyCollection<string>, IQueryable<string>> consultaEnUso)
+        Func<CaeManagerDbContext, Guid, IReadOnlyCollection<string>, IQueryable<string>> consultaEnUso,
+        Func<CaeManagerDbContext, Guid, IQueryable<string>> referencias)
     {
         Entidad = entidad;
         Campo = campo;
         Recoger = recoger;
         ConsultaEnUso = consultaEnUso;
+        Referencias = referencias;
+    }
+
+    private Func<CaeManagerDbContext, Guid, IQueryable<string>> Referencias { get; }
+
+    /// <summary>Comprueba también los alias que el almacén resuelve al mismo nombre de archivo.</summary>
+    internal Task<bool> UsaArchivoAsync(CaeManagerDbContext db, Guid tenantId, string clave, CancellationToken ct)
+    {
+        var sufijo = "/" + Path.GetFileName(clave.Replace('\\', '/')).ToLowerInvariant();
+        return Referencias(db, tenantId).AnyAsync(r => r == clave ||
+            r.Replace("\\", "/").ToLower().EndsWith(sufijo), ct);
     }
 
     public Type Entidad { get; }
@@ -114,5 +126,6 @@ public sealed class CampoReferenciaArchivo
             (db, tenantId, claves) => filas(db, tenantId)
                 .Where(e => claves.Contains(EF.Property<string>(e, campo)))
                 .Select(e => EF.Property<string>(e, campo))
-                .Distinct());
+                .Distinct(),
+            (db, tenantId) => filas(db, tenantId).Select(e => EF.Property<string>(e, campo)));
 }

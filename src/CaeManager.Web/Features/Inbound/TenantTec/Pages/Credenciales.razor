@@ -12,6 +12,7 @@
 @using Microsoft.Extensions.Localization
 @using Microsoft.Extensions.Logging
 @inject ICarnesTenantTec Carnes
+@inject IStringLocalizer<CaeManager.Web.Features.Inbound.AccesoFisico.Recursos.TextosPorteria> TextosAcceso
 @inject IStringLocalizer<TextosInboundTenantTec> Textos
 @inject IStringLocalizer<TextosContratosAcceso> TextosContratos
 @inject IJSRuntime JS
@@ -29,6 +30,17 @@
     <CabeceraListado Titulo="@Textos["CrTitulo"]" Contador="@(_refresco.SinAcceso ? null : _carnes?.Count)" />
     <p class="det-sub cr-aviso">@Textos["CrAvisoPresencia"]</p>
 
+    @if (!_refresco.SinAcceso && _carnes is not null && _suspensiones.Count > 0)
+    {
+        <aside data-pieza="carnes-suspension" role="status">
+            @foreach (var aviso in _suspensiones)
+            {
+                <p>@TextosAcceso["CarnesContratoSuspendido", aviso.Centro, aviso.ClienteEmpresarial]</p>
+            }
+            <a href="/inbound/mis-contratos-acceso">@TextosAcceso["CarnesVerContratos"]</a>
+        </aside>
+    }
+
     <span role="status" class="visually-hidden">@(_refresco.AnunciarRetirada ? Textos["ListadoRetirado"].Value : null)</span>
     @if (_refresco.SinAcceso)
     {
@@ -44,7 +56,10 @@
     }
     else if (_carnes.Count == 0)
     {
-        <EstadoVacio NombreIcono="documentos" Titulo="@Textos["CrVacioTitulo"]" Descripcion="@Textos["CrVacioDescripcion"]" />
+        @if (_suspensiones.Count == 0)
+        {
+            <EstadoVacio NombreIcono="documentos" Titulo="@Textos["CrVacioTitulo"]" Descripcion="@Textos["CrVacioDescripcion"]" />
+        }
     }
     else
     {
@@ -133,7 +148,7 @@
 </LimiteDeErrores>
 
 @code {
-    private RefrescoListado<CarneTecDto> _refresco = default!;
+    private RefrescoListado<LecturaCarnes> _refresco = default!;
     private IReadOnlyList<CarneTecDto>? _carnes;
     private bool _cargando = true;
     private bool _desechado;
@@ -185,12 +200,13 @@
 
     protected override async Task OnInitializedAsync()
     {
-        _refresco = new(Servicios, Registro, ct => Carnes.ListarAsync(firmarQr: false, ct), Ocupado, AplicarRefresco, RetirarDatos);
+        _refresco = new(Servicios, Registro, ct => LeerCarnesAsync(false, ct), Ocupado, AplicarRefresco, RetirarDatos);
         _refresco.Iniciar(InvokeAsync);
         try
         {
             var filas = await _refresco.LeerAsync();
-            if (!_refresco.SinAcceso) _carnes = filas;
+            if (!_refresco.SinAcceso)
+                (_carnes, _suspensiones) = filas.Single();
         }
         catch (OperationCanceledException) when (_desechado || _refresco.CambioDeTenant)
         {
@@ -212,14 +228,18 @@
     private void RetirarDatos()
     {
         _carnes = null;
+        _suspensiones = [];
         _errorDescarga = null;
         StateHasChanged();
     }
 
-    private void AplicarRefresco(IReadOnlyList<CarneTecDto> filas)
+    private void AplicarRefresco(IReadOnlyList<LecturaCarnes> lecturas)
     {
+        var (filas, avisos) = lecturas.Single();
         if (filas.All(c => c.TenantTceId.ToString() != _cliente)) _cliente = string.Empty;
-        if (_carnes is not null && RefrescoListado<CarneTecDto>.Iguales(_carnes, filas, MismoCarne)) return;
+        if (_carnes is not null && _suspensiones.SequenceEqual(avisos)
+            && RefrescoListado<CarneTecDto>.Iguales(_carnes, filas, MismoCarne)) return;
+        _suspensiones = avisos;
         // El aviso identifica al Trabajador de la lectura anterior.
         _errorDescarga = null;
         _carnes = filas;
@@ -256,10 +276,10 @@
         _errorDescarga = null;
         try
         {
-            var filas = await _refresco.LeerAsync(ct => Carnes.ListarAsync(firmarQr: true, ct));
+            var lecturas = await _refresco.LeerAsync(ct => LeerCarnesAsync(true, ct));
             if (_refresco.SinAcceso) return;
-            _carnes = filas;
-            if (filas.All(c => c.TenantTceId.ToString() != _cliente)) _cliente = string.Empty;
+            (_carnes, _suspensiones) = lecturas.Single();
+            if (_carnes.All(c => c.TenantTceId.ToString() != _cliente)) _cliente = string.Empty;
             var carne = _carnes.SingleOrDefault(c => c.CredencialId == credencialId);
             if (carne is not { Disponible: true, ValidoHasta: not null })
             {

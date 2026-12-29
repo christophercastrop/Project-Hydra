@@ -22,14 +22,20 @@ internal sealed record CandidatoARenovar(
 /// </summary>
 internal static class DocumentoARenovar
 {
-    public static Task<List<CandidatoARenovar>> CandidatosAsync(
-        IDocumentosQueryContext documentosContext, Guid tipoDocumentoId, Guid? trabajadorId, Guid? empresaId, CancellationToken cancellationToken) =>
-        documentosContext.Documentos.Operativos()
+    /// <summary>Null indica destino ambiguo. Una lista vacía permite crear un general.</summary>
+    public static async Task<List<CandidatoARenovar>?> CandidatosAsync(
+        IDocumentosQueryContext documentosContext, Guid tipoDocumentoId, Guid? trabajadorId, Guid? empresaId, CancellationToken cancellationToken)
+    {
+        if (await documentosContext.Documentos.ConflictosDeDestino(tipoDocumentoId, trabajadorId, empresaId).AnyAsync(cancellationToken))
+            return null;
+
+        return await documentosContext.Documentos.Operativos()
             .Where(d => d.TipoDocumentoId == tipoDocumentoId)
             .Where(d => (trabajadorId != null && d.TrabajadorId == trabajadorId)
                 || (empresaId != null && d.EmpresaId == empresaId))
             .Select(d => new CandidatoARenovar(d.Id, d.EstadoVigencia, d.FechaVencimiento, d.FechaEmision, d.CreadoEnUtc, d.EsRenuncia, d.Version))
             .ToListAsync(cancellationToken);
+    }
 
     /// <summary>Los que obligan a elegir cuando hay más de uno, con el más reciente primero.</summary>
     public static IReadOnlyList<CandidatoARenovar> Vigentes(IEnumerable<CandidatoARenovar> candidatos, DateOnly hoy) =>

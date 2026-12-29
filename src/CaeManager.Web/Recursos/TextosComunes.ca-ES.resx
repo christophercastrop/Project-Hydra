@@ -1061,4 +1061,12 @@
   <data name="SeccionUsuariosDescripcion" xml:space="preserve">
     <value>Persones i què veu cadascuna</value>
   </data>
+  <data name="AltaActividad" xml:space="preserve"><value>Activitat (CNAE) *</value></data>
+  <data name="AltaActividadMarcador" xml:space="preserve"><value>Cerca per codi o activitat</value></data>
+  <data name="AltaSpa" xml:space="preserve"><value>Servei de prevenció aliè (SPA) *</value></data>
+  <data name="AltaSpaMarcador" xml:space="preserve"><value>Cerca el SPA</value></data>
+  <data name="AltaSinSpa" xml:space="preserve"><value>No té SPA</value></data>
+  <data name="AltaSinSpaDescripcion" xml:space="preserve"><value>Porta la prevenció amb mitjans propis</value></data>
+  <data name="AltaSpaCrear" xml:space="preserve"><value>Afegir «{0}», que no és a la llista</value></data>
+  <data name="AltaSinResultados" xml:space="preserve"><value>Sense resultats</value></data>
 </root>

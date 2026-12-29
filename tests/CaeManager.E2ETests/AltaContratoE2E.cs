@@ -42,6 +42,7 @@ internal static class AltaContratoE2E
         if (await abrir.IsVisibleAsync()) await abrir.ClickAsync();
         await nueva.GetByLabel("CIF o NIF").FillAsync(cif);
         await nueva.GetByLabel("Razón social").FillAsync(razonSocial);
+        await Ayudas.CompletarActividadYPrevencionAsync(nueva.Page);
         await PulsarAsync(alta, "Dar de alta Empresa contratista");
     }
 

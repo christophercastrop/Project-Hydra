@@ -3,8 +3,9 @@ using System.Runtime.CompilerServices;
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.ConsentimientoLectura;
-using CaeManager.Application.Inbound.ReglasAviso;
+using CaeManager.Application.Inbound.PerfilesTrabajador;
 using CaeManager.Application.Inbound.PerfilesTrabajador.Commands.DeclararPerfilTrabajador;
+using CaeManager.Application.Inbound.ReglasAviso;
 using CaeManager.Domain.Common;
 using FluentAssertions;
 using MediatR;
@@ -235,8 +236,8 @@ public class HandlersInboundDeniegaSinCapacidadTests
     }
 
     /// <summary>
-    /// Clases de Inbound que reciben la puerta sin ser handlers de MediatR: solo las construyen handlers de la tabla, que les pasan
-    /// la suya, así que la denegación se prueba en esos handlers. Una nueva entra aquí a sabiendas, no por descuido.
+    /// Auxiliares cuya denegación se comprueba en sus handlers o en pruebas propias.
+    /// Las consultas directas que reciben la puerta se ejercitan en la prueba de inventario.
     /// </summary>
     private static readonly string[] AuxiliaresConPuerta =
     [
@@ -291,11 +292,20 @@ public class HandlersInboundDeniegaSinCapacidadTests
     }
 
     [Fact]
-    public void Lo_que_recibe_la_puerta_sin_ser_handler_esta_inventariado()
+    public async Task Lo_que_recibe_la_puerta_sin_ser_handler_esta_inventariado()
     {
-        ClasesConPuerta().Where(t => !EsHandler(t)).Select(t => t.FullName![Espacio.Length..]).Should().BeEquivalentTo(
-            AuxiliaresConPuerta,
-            "una clase que recibe la puerta sin ser handler no se prueba aquí; solo vale si la construye un handler de la tabla");
+        var pendientes = ClasesConPuerta().Where(t => !EsHandler(t)).ToList();
+
+        // La consulta del Perfil del Trabajador debe denegar antes de leer el contrato incluso con identificadores válidos.
+        var puerta = new PuertaQueNiega();
+        var consulta = new ConsultarPerfilParaRequisitos(puerta, null!, null!, null!, null!, null!, null!, null!);
+        var perfil = await consulta.ConsultarAsync(Guid.NewGuid(), Guid.NewGuid(), CancellationToken.None);
+
+        puerta.Pedidas.Should().Equal(CapacidadInbound.LeerInbound);
+        perfil.Should().BeNull();
+        pendientes.Remove(consulta.GetType()).Should().BeTrue("la consulta debe seguir recibiendo la puerta");
+        pendientes.Select(t => t.FullName![Espacio.Length..]).Should().BeEquivalentTo(
+            AuxiliaresConPuerta, "cada clase nueva que recibe la puerta debe demostrar la denegación");
     }
 
     [Theory]

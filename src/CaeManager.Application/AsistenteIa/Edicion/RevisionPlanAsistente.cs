@@ -10,6 +10,7 @@ using CaeManager.Application.Trabajadores.Commands.CrearTrabajador;
 using CaeManager.Application.Visitas.Commands.CrearVisita;
 using CaeManager.Domain.AsistenteIa;
 using CaeManager.Domain.Common;
+using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Trabajadores;
 using MediatR;
 
@@ -187,6 +188,8 @@ public sealed class RevisionPlanAsistente(
     {
         TiposDatoPlan.CampoNombre => Domain.Centros.Centro.LongitudMaximaNombre,
         TiposDatoPlan.CampoDireccion => Domain.Centros.Centro.LongitudMaximaDireccion,
+        TiposDatoPlan.CampoCnae => Domain.Empresas.Empresa.LongitudMaximaCnae,
+        TiposDatoPlan.CampoOrganizacionSpa => Domain.Empresas.Empresa.LongitudMaximaCampoFicha,
         TiposDatoPlan.CampoRazonSocial => Domain.Empresas.Empresa.LongitudMaximaRazonSocial,
         TiposDatoPlan.CampoMotivo => Domain.Visitas.Visita.LongitudMaximaNotas,
         _ => TiposDatoPlan.LongitudMaximaTexto,
@@ -241,6 +244,10 @@ public sealed class RevisionPlanAsistente(
         if (inicio is { } desde && desde < DiaDeNegocio.Hoy())
             avisos.Add(new(GravedadAvisoPasoTareaAsistente.Advertencia,
                 "La fecha de inicio ya ha pasado.", TiposDatoPlan.CampoFechaInicio));
+
+        if (porCampo.GetValueOrDefault(TiposDatoPlan.CampoCnae)?.Valor?.Texto is { } cnae
+            && !DatosAltaContraparte.ActividadValida(cnae))
+            avisos.Add(new(GravedadAvisoPasoTareaAsistente.Bloqueante, DatosAltaContraparte.ErrorCnae, TiposDatoPlan.CampoCnae));
 
         if (porCampo.GetValueOrDefault(TiposDatoPlan.CampoCif)?.Valor?.Texto is { } cif
             && !ValidadorIdentificacion.EsIdentificacionFiscalValida(cif))

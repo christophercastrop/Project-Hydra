@@ -1,8 +1,10 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Autorizacion;
+using CaeManager.Application.Inbound.ContratosAcceso.Cumplimiento;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.ContratosAcceso;
+using CaeManager.Domain.Inbound.Cumplimiento;
 using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -32,7 +34,8 @@ public class CambiarSuspensionContratoAccesoCommandValidator : AbstractValidator
 public class CambiarSuspensionContratoAccesoCommandHandler(
     IContratoAccesoRepository repositorio, IContratosAccesoQueryContext consultas, IAlcanceDatosService alcance,
     IUnitOfWork unidad, ICurrentUserService usuario, IAutorizacionInbound autorizacion, IInvalidadorAlcance invalidador,
-    ITransaccionDeComando transaccion)
+    ITransaccionDeComando transaccion, IEstadoCumplimientoInboundQueryContext lectura,
+    IEstadoCumplimientoInboundContext escritura, TimeProvider reloj)
     : IRequestHandler<CambiarSuspensionContratoAccesoCommand, Result>
 {
     public async Task<Result> Handle(CambiarSuspensionContratoAccesoCommand request, CancellationToken ct)
@@ -75,6 +78,18 @@ public class CambiarSuspensionContratoAccesoCommandHandler(
         {
             return Result.Fallo(ContratoAccesoErrores.TransicionNoPermitida(ex.Message));
         }
+
+        // El suscriptor puede leer el contrato ya reanudado. Guardamos el corte en la
+        // misma transacción, bajo el mismo bloqueo de revisiones que el suscriptor.
+        await escritura.SerializarRecalculoAsync(contrato.Id);
+        var vigencias = lectura.VigenciasCumplimientoInbound.AsNoTracking()
+            .Where(v => v.ContratoAccesoId == contrato.Id).OrderByDescending(v => v.Revision);
+        var ultima = await vigencias.FirstOrDefaultAsync(ct);
+        var hoy = DiaDeNegocio.Hoy(reloj);
+        var anterior = ultima?.FechaEfecto == hoy
+            ? await vigencias.FirstOrDefaultAsync(v => v.FechaEfecto < hoy, ct) : null;
+        if (VigenciaCumplimientoInbound.Observar(contrato, hoy, ultima, anterior) is { } nueva)
+            escritura.Agregar(nueva);
 
         await unidad.SaveChangesAsync(ct);
         return Result.Exito();

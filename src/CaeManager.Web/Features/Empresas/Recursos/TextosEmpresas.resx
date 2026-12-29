@@ -879,16 +879,16 @@
     <value>Comprobando a qué Centros afecta…</value>
   </data>
   <data name="EfectoBajaSinComprobar" xml:space="preserve">
-    <value>No hemos podido comprobar a qué Centros afecta. Si la empresa tiene contratos de acceso, su gente dejará de poder entrar desde mañana.</value>
+    <value>No hemos podido comprobar a qué Centros afecta. La baja puede cortar el acceso de inmediato.</value>
   </data>
   <data name="EfectoBajaContratos" xml:space="preserve">
-    <value>Desde mañana, sus Trabajadores y los de las empresas que subcontrata dejarán de poder entrar por estos contratos de acceso:</value>
+    <value>La baja de la empresa contratista corta de inmediato el acceso que depende de ella, también para los Trabajadores de las empresas que subcontrata. Contratos afectados:</value>
   </data>
   <data name="EfectoBajaContratoDesde" xml:space="preserve">
     <value>contrato desde el {0}</value>
   </data>
   <data name="EfectoBajaSubcontratada" xml:space="preserve">
-    <value>Participa como empresa subcontratada en estos contratos de acceso:</value>
+    <value>Participa como empresa subcontratada en estos contratos. Si es la empresa empleadora, sus Trabajadores pueden conservar el acceso hasta el final del día:</value>
   </data>
   <data name="EfectoBajaCentros" xml:space="preserve">
     <value>También figura como Empresa contratista en estos Centros:</value>
@@ -897,7 +897,7 @@
     <value>Hay más Centros afectados que tú no ves.</value>
   </data>
   <data name="EfectoBajaHayMasContratos" xml:space="preserve">
-    <value>Hay contratos de acceso que tú no ves. Desde mañana, su gente puede dejar de poder entrar por ellos.</value>
+    <value>Hay contratos de acceso que tú no ves. La baja puede cortar el acceso de inmediato por esos contratos.</value>
   </data>
   <data name="EfectoBajaResto" xml:space="preserve">
     <value>y {0} más</value>

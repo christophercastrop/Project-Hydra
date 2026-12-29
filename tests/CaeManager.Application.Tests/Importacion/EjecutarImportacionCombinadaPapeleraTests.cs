@@ -59,7 +59,7 @@ public class EjecutarImportacionCombinadaPapeleraTests
             clientes:
             [
                 new ClienteImportadoDto("Bodegas Ebro Renombrada", "B10380202", true, YaExiste: true, Fila: 2),
-                new ClienteImportadoDto("Cliente Uno S.A.", "B12345674", false, YaExiste: false, Fila: 3),
+                new ClienteImportadoDto("Cliente Uno S.A.", "B12345674", false, YaExiste: false, Fila: 3, Cnae: "43.21", OrganizacionSpa: "No tiene SPA"),
             ]);
 
         var resultado = await escenario.EjecutarAsync(plan, reemplazar);
@@ -119,7 +119,7 @@ public class EjecutarImportacionCombinadaPapeleraTests
         escenario.EmpresaRepositorio.Empresas.Add(new Empresa(RazonSocialRepetida.ToUpperInvariant()));
         escenario.EmpresaRepositorio.Empresas.Add(new Empresa(EmpresaUnica));
         var plan = EscenarioImportacionCombinada.Plan(
-            clientes: [new ClienteImportadoDto("Cliente Uno S.A.", "B12345674", false, YaExiste: false, Fila: 2)],
+            clientes: [new ClienteImportadoDto("Cliente Uno S.A.", "B12345674", false, YaExiste: false, Fila: 2, Cnae: "43.21", OrganizacionSpa: "No tiene SPA")],
             empresas: [new EmpresaCombinadaImportadaDto(RazonSocialRepetida, [], YaExiste: true, Fila: 3)],
             centros:
             [

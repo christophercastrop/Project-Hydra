@@ -78,7 +78,7 @@ public class ImportacionEmpresasRolBajoRuntimeTests(DosTenantsTceFixture datos) 
         var segundo = confirmar ? "B10380236" : "B10380244";
         using var plazo = new CancellationTokenSource(TimeSpan.FromMinutes(1));
         var lote = sender.Send(new ImportarEmpresasContratistasCommand(
-            [new(2, primero, $"Montajes {primero}"), new(3, segundo, $"Obras {segundo}")]), plazo.Token);
+            [new(2, primero, $"Montajes {primero}", "43.21", "No tiene SPA"), new(3, segundo, $"Obras {segundo}", "43.21", "No tiene SPA")]), plazo.Token);
         try
         {
             await EsperaDeBloqueoEnPostgres.BloqueadaPorAsync(cadena, pid, lote, "la primera alta espera al cambio de rol");
@@ -140,6 +140,8 @@ public class ImportacionEmpresasHandlersBajoRuntimeTests(DosTenantsTceFixture da
         var empresa = await contexto.Empresas.IgnoreQueryFilters().SingleAsync();
         empresa.TenantId.Should().Be(tenant.Id);
         empresa.Cif.Should().Be(Cif);
+        empresa.Cnae.Should().Be("43.21");
+        empresa.OrganizacionSpa.Should().Be("No tiene SPA");
         empresa.RazonSocial.Should().Be(nombre);
         empresa.EsPropia.Should().BeFalse();
         return empresa.Id;
@@ -153,6 +155,10 @@ public class ImportacionEmpresasHandlersBajoRuntimeTests(DosTenantsTceFixture da
         hoja.Cell(1, 2).Value = "Razón social";
         hoja.Cell(2, 1).Value = Cif;
         hoja.Cell(2, 2).Value = nombre;
+        hoja.Cell(1, 3).Value = "CNAE";
+        hoja.Cell(1, 4).Value = "Organización SPA";
+        hoja.Cell(2, 3).Value = "43.21";
+        hoja.Cell(2, 4).Value = "No tiene SPA";
         using var contenido = new MemoryStream();
         libro.SaveAs(contenido);
         contenido.Position = 0;
@@ -168,7 +174,7 @@ public class ImportacionEmpresasHandlersBajoRuntimeTests(DosTenantsTceFixture da
         var proveedor = ambito.ServiceProvider;
         if (desdeCsv)
         {
-            var filas = LectorEmpresasContratistasCsv.Leer(System.Text.Encoding.UTF8.GetBytes($"CIF;Razón social\n{Cif};{nombre}"), ';');
+            var filas = LectorEmpresasContratistasCsv.Leer(System.Text.Encoding.UTF8.GetBytes($"CIF;Razón social;CNAE;Organización SPA\n{Cif};{nombre};43.21;No tiene SPA"), ';');
             var resultado = await proveedor.GetRequiredService<IMediator>().Send(new ImportarEmpresasContratistasCommand(filas));
             resultado.EsExitoso.Should().BeTrue();
             return resultado.Valor!;

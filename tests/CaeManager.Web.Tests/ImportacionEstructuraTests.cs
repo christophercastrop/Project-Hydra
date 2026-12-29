@@ -198,7 +198,7 @@ public partial class ImportacionEstructuraTests : BunitContext
         Guid.NewGuid(),
         [new EmpresaMaestraDto(2, "Industrias Ficticias, S.L.", "B12345674", "4321", null, false, false),
          new EmpresaMaestraDto(3, "Montajes Ficticios, S.A.", "A58818501", null, null, null, true)],
-        [new ClienteEmpresarialMaestraDto(2, "Distribuciones Ficticias, S.A.", "A58818501", false, "B12345674", null, false)],
+        [new ClienteEmpresarialMaestraDto(2, "Distribuciones Ficticias, S.A.", "A58818501", false, "B12345674", null, false, "43.21", "No tiene SPA")],
         [new CentroMaestraDto(2, "Planta Norte", "A58818501", "B12345674", "PN-01", "Calle Ficticia 1, 28000 Ciudad", null, null, false, false)],
         [new TrabajadorMaestraDto(2, "Nombre", "Apellido Ficticio", "12345678Z", "B12345674", "Apellido Ficticio Nombre", "Oficial 1ª",
             new DateOnly(1985, 6, 15), null, null, null, CaeManager.Domain.Trabajadores.TipoContratacion.CuentaAjena, false)],

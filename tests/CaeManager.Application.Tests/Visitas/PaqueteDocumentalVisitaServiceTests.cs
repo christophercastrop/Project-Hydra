@@ -1170,6 +1170,9 @@ public class PaqueteDocumentalVisitaServiceTests
     public async Task Lo_hecho_para_un_Tenant_TCE_no_viaja_aunque_sea_lo_mas_reciente()
     {
         var general = DocumentoDeTrabajador(_ana, _epi, Hoy.AddDays(-30), VigenciaDocumento.NoCaduca, "epi-general");
+        _documentos.ListaDocumentos.Add(Documento.DeTrabajador(
+            _ana.Id, _epi.Id, Hoy, VigenciaDocumento.NoCaduca, general.ArchivoUrl,
+            destinatario: new DestinatarioDocumento(Guid.NewGuid(), Guid.NewGuid())));
         var deUnTce = DocumentoDeTrabajador(_ana, _epi, Hoy, VigenciaDocumento.NoCaduca, "epi-de-un-tce");
         _documentos.ListaDocumentos[_documentos.ListaDocumentos.IndexOf(deUnTce)] = Documento.DeTrabajador(
             _ana.Id, _epi.Id, Hoy, VigenciaDocumento.NoCaduca, deUnTce.ArchivoUrl, destinatario: new DestinatarioDocumento(Guid.NewGuid()));

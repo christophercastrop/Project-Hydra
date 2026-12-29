@@ -32,6 +32,9 @@ public record CrearContratoAccesoCommand(
     CondicionesContratoAccesoDatos? Condiciones = null, string? ContactoNombre = null, string? ContactoCorreo = null)
     : ICommand<Guid>, IComandoInbound
 {
+    /// <summary>Una clave por intención de alta, compartida por todos sus Centros y conservada al reintentar.</summary>
+    public Guid OperacionAltaId { get; init; } = IdentificadorEntidad.Nuevo();
+
     public IReadOnlyList<Guid> ActividadIds { get; init; } = [];
     public SeleccionRiesgosContrato? RiesgosDeOrigen { get; init; }
 
@@ -101,6 +104,7 @@ public class CrearContratoAccesoCommandValidator : AbstractValidator<CrearContra
 {
     public CrearContratoAccesoCommandValidator()
     {
+        RuleFor(c => c.OperacionAltaId).NotEmpty();
         RuleFor(c => c.ActividadIds).Must(CrearContratoAccesoCommand.SeleccionValida)
             .WithMessage("Revisa la selección de Actividades del contrato de acceso.");
         RuleFor(c => c.Nombre).Must(n => n is null || n.Trim().Length <= ContratoAcceso.LongitudMaximaNombre)
@@ -173,6 +177,9 @@ public class CrearContratoAccesoCommandHandler(
     {
         if (!await autorizacionInbound.TieneAsync(CapacidadInbound.GestionarInbound, cancellationToken))
             return Result.Fallo<Guid>(AutorizacionInboundErrores.SinCapacidad);
+
+        if (request.OperacionAltaId == Guid.Empty)
+            return Result.Fallo<Guid>(Error.Crear("ContratoAcceso.OperacionRequerida", "Falta la clave de la operación de alta."));
 
         // El alta agrupada ya confirma todos los Centros en una sola transacción.
         if (indiceEnGrupo is not null)

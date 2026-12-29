@@ -32,10 +32,10 @@ public class PrepararEntregaArchivoExtensionQueryHandlerTests
     private static Escenario Crear(
         Action<AcreditacionDocumentoPlataforma>? preparar = null, bool proveedorActivo = true, Func<Guid, AlcanceDatosServiceFalso>? alcance = null,
         bool canalPorCorreo = false, ModalidadGestionCae? gestion = null, bool documentoOperativo = true,
-        GeneradoPara generadoPara = GeneradoPara.Nadie, bool especifico = false)
+        GeneradoPara generadoPara = GeneradoPara.Nadie, DestinatarioDocumento? destinatario = null)
     {
         var documento = Documento.DeTrabajador(TrabajadorId, Guid.NewGuid(), new DateOnly(2026, 1, 1), VigenciaDocumento.NoCaduca,
-            destinatario: especifico ? new DestinatarioDocumento(Guid.NewGuid()) : null);
+            destinatario: destinatario);
         var centro = new Centro(Guid.NewGuid(), Guid.NewGuid(), "Almacén Norte");
         if (gestion is { } modalidad)
             centro.EstablecerGestionCae(modalidad);
@@ -98,10 +98,13 @@ public class PrepararEntregaArchivoExtensionQueryHandlerTests
             resultado.Error.Codigo.Should().Be(PrepararEntregaArchivoExtensionQueryHandler.CodigoHechoParaOtroCliente);
     }
 
-    [Fact]
-    public async Task Un_documento_hecho_para_un_Tenant_TCE_no_se_entrega_a_ningun_portal()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Un_documento_hecho_para_un_Tenant_TCE_no_se_entrega_a_ningun_portal(bool deCentro)
     {
-        var resultado = await Crear(especifico: true).PedirAsync();
+        var destino = new DestinatarioDocumento(Guid.NewGuid(), deCentro ? Guid.NewGuid() : null);
+        var resultado = await Crear(destinatario: destino).PedirAsync();
 
         resultado.EsFallido.Should().BeTrue("una acreditación suya, de donde venga, no lo saca hacia una plataforma de terceros");
         resultado.Error.Codigo.Should().Be("Acreditacion.NoEncontrada");

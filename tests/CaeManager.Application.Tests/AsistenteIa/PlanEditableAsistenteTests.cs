@@ -1,3 +1,4 @@
+using CaeManager.Application.Clientes.Commands.CrearCliente;
 using CaeManager.Application.AsistenteIa.Candidatos;
 using CaeManager.Application.AsistenteIa.Edicion;
 using CaeManager.Application.AsistenteIa.Ordenes;
@@ -67,6 +68,31 @@ public class PlanEditableAsistenteTests
         });
 
     // ── Completar ─────────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task El_alta_de_Cliente_empresarial_pide_actividad_y_prevencion_y_envia_la_respuesta_confirmada()
+    {
+        var tarea = await TareaDeOrdenAsync(CatalogoOrdenesAsistente.AltaClienteEmpresarial);
+        List<ValorDatoPlanDto> valores =
+        [
+            new(TiposDatoPlan.CampoRazonSocial, Texto: "Montajes Norte"),
+            new(TiposDatoPlan.CampoCif, Texto: "B12345674"),
+            new(TiposDatoPlan.CampoEsCritico, SiNo: false),
+        ];
+        (await CompletarAsync(tarea, valores)).Valor.Plan.Confirmable.Should().BeFalse();
+        valores.Add(new(TiposDatoPlan.CampoOrganizacionSpa, Texto: "No tiene SPA"));
+        valores.Add(new(TiposDatoPlan.CampoCnae, Texto: "99.999"));
+        (await CompletarAsync(tarea, valores)).Valor.Plan.Confirmable.Should().BeFalse();
+
+        valores[^1] = new(TiposDatoPlan.CampoCnae, Texto: "43.21");
+        (await CompletarAsync(tarea, valores)).Valor.Plan.Confirmable.Should().BeTrue();
+        tarea.ConfirmarPlan(_persona, null, DateTime.UtcNow);
+        (await EjecutarAsync(tarea)).EsExitoso.Should().BeTrue();
+
+        var alta = _mediador.Enviados.OfType<CrearClienteCommand>().Should().ContainSingle().Which;
+        alta.Cnae.Should().Be("43.21");
+        alta.OrganizacionSpa.Should().Be("No tiene SPA");
+    }
 
     [Fact]
     public async Task Con_todos_los_datos_de_la_cartera_el_plan_queda_listo_con_un_paso_por_operacion()
@@ -461,7 +487,10 @@ public class PlanEditableAsistenteTests
         new(TiposDatoPlan.CampoMotivo, Texto: "Mantenimiento de la caldera"),
     ];
 
-    private async Task<TareaAsistente> TareaConPlanAsync(params AvisoPasoTareaAsistente[] avisos)
+    private Task<TareaAsistente> TareaConPlanAsync(params AvisoPasoTareaAsistente[] avisos) =>
+        TareaDeOrdenAsync(CatalogoOrdenesAsistente.AltaTrabajadorYAsignacion, avisos);
+
+    private async Task<TareaAsistente> TareaDeOrdenAsync(string orden, params AvisoPasoTareaAsistente[] avisos)
     {
         var actor = ActorAuditoria.Normal(_persona);
         var creada = await new CrearTareaAsistenteCommandHandler(
@@ -470,8 +499,8 @@ public class PlanEditableAsistenteTests
         creada.EsExitoso.Should().BeTrue();
 
         var plan = new PlanPropuestoDto(
-            SituacionPlan.Propuesto, CatalogoOrdenesAsistente.AltaTrabajadorYAsignacion, 90,
-            CatalogoOrdenesAsistente.PorId(CatalogoOrdenesAsistente.AltaTrabajadorYAsignacion)!.Campos
+            SituacionPlan.Propuesto, orden, 90,
+            CatalogoOrdenesAsistente.PorId(orden)!.Campos
                 .Select(c => new DatoPropuestoDto(c.Nombre, c.Descripcion, c.Obligatorio, null, null, null, 0, null))
                 .ToList(),
             new TenantDestinoDto(SituacionTenantDestino.Elegir, null, [], "Elige"),
@@ -564,6 +593,7 @@ public class PlanEditableAsistenteTests
             {
                 ObtenerTareaAsistenteQuery q => Tarea(q.TareaId),
                 ObtenerOpcionesPlanAsistenteQuery => Opciones,
+                CrearClienteCommand cliente => Registrar(cliente, Result.Exito(Guid.NewGuid())),
                 CrearTrabajadorCommand alta => Registrar(alta, Result.Exito(TrabajadorCreado)),
                 CrearAsignacionCommand asignacion => Registrar(asignacion, AsignacionFalla
                     ? Result.Fallo<Guid>(Error.Crear("Asignacion.CentroFueraDeCartera", "El centro no es de tu cartera."))

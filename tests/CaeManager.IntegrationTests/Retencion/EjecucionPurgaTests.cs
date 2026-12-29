@@ -13,6 +13,7 @@ using CaeManager.Domain.Trabajadores;
 using CaeManager.Domain.Visitas;
 using System.Data.Common;
 using CaeManager.Infrastructure.Auditing;
+using CaeManager.Infrastructure.EstadoMaterializado;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
 using CaeManager.Infrastructure.Persistence.Interceptors;
@@ -21,6 +22,7 @@ using FluentAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
@@ -149,7 +151,7 @@ public class EjecucionPurgaTests : IAsyncLifetime
                 new SolicitudPurgaRepository(contextoEjecucion),
                 new ExtraccionIaCacheRepository(contextoEjecucion),
                 new AlmacenamientoArchivosFalso(),
-                new RegistroArchivosPendientes(contextoEjecucion),
+                new RegistroArchivosPendientes(contextoEjecucion, ReferenciasDePurga.Servicios),
                 new TenantActualAmbiental { TenantId = _tenant },
                 contextoEjecucion,
                 new TransaccionDeComando(contextoEjecucion),
@@ -292,7 +294,7 @@ public class EjecucionPurgaTests : IAsyncLifetime
                 new SolicitudPurgaRepository(contextoEjecucion),
                 new ExtraccionIaCacheRepository(contextoEjecucion),
                 new AlmacenamientoArchivosFalso(),
-                new RegistroArchivosPendientes(contextoEjecucion),
+                new RegistroArchivosPendientes(contextoEjecucion, ReferenciasDePurga.Servicios),
                 new TenantActualAmbiental { TenantId = _tenant },
                 contextoEjecucion,
                 new TransaccionDeComando(contextoEjecucion),
@@ -399,7 +401,7 @@ public class EjecucionPurgaTests : IAsyncLifetime
                 new SolicitudPurgaRepository(contextoEjecucion),
                 new ExtraccionIaCacheRepository(contextoEjecucion),
                 new AlmacenamientoArchivosFalso(),
-                new RegistroArchivosPendientes(contextoEjecucion),
+                new RegistroArchivosPendientes(contextoEjecucion, ReferenciasDePurga.Servicios),
                 new TenantActualAmbiental { TenantId = _tenant },
                 contextoEjecucion,
                 new TransaccionDeComando(contextoEjecucion),
@@ -466,7 +468,7 @@ public class EjecucionPurgaTests : IAsyncLifetime
                 new SolicitudPurgaRepository(contextoEjecucion),
                 new ExtraccionIaCacheRepository(contextoEjecucion),
                 new AlmacenamientoArchivosFalso(fallaAlEliminar: true),
-                new RegistroArchivosPendientes(contextoEjecucion),
+                new RegistroArchivosPendientes(contextoEjecucion, ReferenciasDePurga.Servicios),
                 new TenantActualAmbiental { TenantId = _tenant },
                 contextoEjecucion,
                 new TransaccionDeComando(contextoEjecucion),
@@ -562,7 +564,7 @@ public class EjecucionPurgaTests : IAsyncLifetime
                 new SolicitudPurgaRepository(contextoEjecucion),
                 new ExtraccionIaCacheRepository(contextoEjecucion),
                 new AlmacenamientoArchivosFalso(),
-                new RegistroArchivosPendientes(contextoEjecucion),
+                new RegistroArchivosPendientes(contextoEjecucion, ReferenciasDePurga.Servicios),
                 new TenantActualAmbiental { TenantId = _tenant },
                 contextoEjecucion,
                 new TransaccionDeComando(contextoEjecucion),
@@ -732,6 +734,76 @@ public class EjecucionPurgaTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task El_borrado_conserva_el_candado_del_guardado_hasta_terminar()
+    {
+        const string clave = "tenant/medico.pdf";
+        var (_, solicitudId) = await SembrarDocumentoPurgableAsync(clave);
+        await using var contexto = CrearContexto(comoRuntime: true);
+        System.Data.IsolationLevel? aislamiento = null;
+        var comprobado = false;
+        var almacen = new AlmacenamientoArchivosFalso
+        {
+            AntesDeBorrar = async () =>
+            {
+                aislamiento = contexto.Database.CurrentTransaction?.GetDbTransaction().IsolationLevel;
+                await using var otra = CrearContexto(comoRuntime: true);
+                await using var tx = await otra.Database.BeginTransactionAsync();
+                await CerrojosEstadoMaterializado.FijarTopeDeEsperaAsync(otra, "500ms");
+                var error = await Record.ExceptionAsync(() => CandadoTransaccionalDeTenant.TomarAsync(
+                    otra, RegistroArchivosPendientes.CandadoDeArchivo(_tenant, clave), CancellationToken.None));
+                comprobado = error?.GetBaseException() is PostgresException { SqlState: PostgresErrorCodes.LockNotAvailable };
+            }
+        };
+        (await CrearEjecucion(contexto, almacen).EjecutarAsync(solicitudId, _hoy)).Should().Be(1);
+        aislamiento.Should().Be(System.Data.IsolationLevel.ReadCommitted);
+        comprobado.Should().BeTrue();
+        almacen.Borrados.Should().Equal(clave);
+    }
+
+    [Fact]
+    public async Task La_purga_respeta_una_referencia_con_tramos_intermedios_bajo_runtime()
+    {
+        var (_, solicitudId) = await SembrarDocumentoPurgableAsync("tenant/medico.pdf");
+        await SembrarDocumentoAsync(_hoy.AddYears(-7), _hoy.AddYears(1), "tenant/antes/medico.pdf");
+        var almacen = new AlmacenamientoArchivosFalso();
+        await using var contexto = CrearContexto(comoRuntime: true);
+        (await CrearEjecucion(contexto, almacen).EjecutarAsync(solicitudId, _hoy)).Should().Be(0);
+        almacen.Borrados.Should().BeEmpty();
+        (await contexto.IncidenciasPurga.SingleAsync(i => i.SolicitudPurgaId == solicitudId))
+            .Tipo.Should().Be(TipoIncidenciaPurga.ArchivoEnUso);
+    }
+
+    [Fact]
+    public async Task Una_transaccion_exterior_no_autoriza_el_borrado_y_su_reversion_conserva_el_archivo()
+    {
+        var (id, solicitudId) = await SembrarDocumentoPurgableAsync("tenant/medico.pdf");
+        var almacen = new AlmacenamientoArchivosFalso();
+        await using (var contexto = CrearContexto())
+        await using (var exterior = await contexto.Database.BeginTransactionAsync())
+        {
+            (await CrearEjecucion(contexto, almacen).EjecutarAsync(solicitudId, _hoy)).Should().Be(0);
+            await exterior.RollbackAsync();
+        }
+        almacen.Borrados.Should().BeEmpty();
+        await using var final = CrearContexto();
+        (await final.Documentos.SingleAsync(d => d.Id == id)).ArchivoUrl.Should().Be("tenant/medico.pdf");
+        (await final.ArchivosPendientesDeReferencia.AnyAsync()).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Sin_volumen_no_se_anonimiza_ni_se_consume_la_solicitud()
+    {
+        var (id, solicitudId) = await SembrarDocumentoPurgableAsync("tenant/medico.pdf");
+        var almacen = new AlmacenamientoArchivosFalso { SinVolumen = true };
+        await using (var contexto = CrearContexto())
+            await Assert.ThrowsAsync<IOException>(() => CrearEjecucion(contexto, almacen).EjecutarAsync(solicitudId, _hoy));
+        almacen.Borrados.Should().BeEmpty();
+        await using var final = CrearContexto();
+        (await final.Documentos.SingleAsync(d => d.Id == id)).ArchivoUrl.Should().Be("tenant/medico.pdf");
+        (await final.SolicitudesPurga.SingleAsync(s => s.Id == solicitudId)).Estado.Should().Be(EstadoSolicitudPurga.Programada);
+    }
+
+    [Fact]
     public async Task El_archivo_que_comparten_dos_Documentos_purgados_a_la_vez_se_borra_una_vez()
     {
         var uno = await SembrarDocumentoAsync(_hoy.AddYears(-7), _hoy.AddYears(-6), "tenant/medico.pdf");
@@ -777,7 +849,7 @@ public class EjecucionPurgaTests : IAsyncLifetime
                 new SolicitudPurgaRepository(contextoEjecucion),
                 new ExtraccionIaCacheRepository(contextoEjecucion),
                 new AlmacenamientoArchivosFalso(),
-                new RegistroArchivosPendientes(contextoEjecucion),
+                new RegistroArchivosPendientes(contextoEjecucion, ReferenciasDePurga.Servicios),
                 new TenantActualAmbiental { TenantId = _tenant },
                 contextoEjecucion,
                 new TransaccionDeComando(contextoEjecucion),
@@ -1197,7 +1269,7 @@ public class EjecucionPurgaTests : IAsyncLifetime
         new SolicitudPurgaRepository(contexto),
         new ExtraccionIaCacheRepository(contexto),
         almacen ?? new AlmacenamientoArchivosFalso(),
-        new RegistroArchivosPendientes(contexto),
+        new RegistroArchivosPendientes(contexto, ReferenciasDePurga.Servicios),
         new TenantActualAmbiental { TenantId = _tenant },
         contexto,
         new TransaccionDeComando(contexto),
@@ -1262,6 +1334,10 @@ public class EjecucionPurgaTests : IAsyncLifetime
 
         public Task<DisponibilidadArchivo> ConsultarDisponibilidadAsync(string identificador, CancellationToken cancellationToken = default) =>
             Task.FromResult(Borrados.Contains(identificador) ? DisponibilidadArchivo.Ausente : DisponibilidadArchivo.Disponible);
+        public bool SinVolumen { get; init; }
+
+        public Task VerificarVolumenAsync(CancellationToken cancellationToken) =>
+            SinVolumen ? Task.FromException(new IOException("Volumen sin comprobar.")) : Task.CompletedTask;
 
         public Task<string> GuardarAsync(Stream contenido, string nombreArchivoOriginal, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();

@@ -20,6 +20,25 @@
         {
             <Pestanas Definiciones="Definiciones" PestanaActiva="@centro.CentroId.ToString()" PestanaActivaChanged="CambiarCentro" EtiquetaGrupo="@Textos["AltaCentros"]" Envolver="true" />
         }
+        @foreach (var afectado in Centros.Where(c => c.SinDocumentosDeTrabajador))
+        {
+            <p class="inbound-aviso" role="status" data-pieza="sin-documentos-trabajador" @key="afectado.CentroId">
+                <strong>@afectado.Nombre</strong>
+                @Textos["SinDocumentosTrabajador"]
+                @if (afectado.PuedeAnadirDocumentoDeTrabajador)
+                {
+                    @if (afectado == centro)
+                    {
+                        <a href="@($"#anadir-{centro.CentroId}")">@Textos["RequisitosAnadir"]</a>
+                    }
+                    else
+                    {
+                        <Boton Variante="VarianteBoton.Fantasma" data-accion="anadir-requisito-en-centro"
+                               OnClick="() => CambiarCentro(afectado.CentroId.ToString())">@Textos["RequisitosAnadirEn", afectado.Nombre]</Boton>
+                    }
+                }
+            </p>
+        }
         @if (centro.Pedidos is null)
         {
             <EstadoVacio NombreIcono="documentos" Titulo="@Textos["RequisitosErrorTitulo"]" Descripcion="@Textos["RequisitosErrorTexto"]" />
@@ -129,7 +148,7 @@
             </div>
             @if (centro.TiposDisponibles is { Count: > 0 } disponibles)
             {
-                <div class="rda-anadir" data-pieza="anadir-requisito">
+                <div class="rda-anadir" data-pieza="anadir-requisito" id="@($"anadir-{centro.CentroId}")" tabindex="-1">
                     <CampoSelectAvanzado @key="claves.De((centro.CentroId, centro.Anadidos.Count))" Etiqueta="@Textos["RequisitosAnadir"]" Marcador="@Textos["RequisitosElegir"]" Buscable="true"
                                          Opciones="@([.. disponibles.Select(t => new OpcionSelect(t.Id.ToString(), t.Nombre))])" ValorChanged="v => Anadir(centro, v)" />
                     <p class="inbound-secundario">@Textos["RequisitosAnadirAyuda"]</p>

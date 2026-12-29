@@ -552,6 +552,8 @@ public partial class SubidaMasiva : CaeManager.Web.Components.PaginaInteractiva,
 
             zip.Estado = EstadoItem.Procesando;
             using var flujoZip = almacen.AbrirLectura(contenido);
+            await AlmacenamientoArchivos.ExigirAnalisisAsync(flujoZip, token);
+            flujoZip.Position = 0;
             entradasZip = ExtractorZip.Extraer(
                 flujoZip,
                 // Lo que quepa aún en el lote: un .zip no puede traer más
@@ -665,6 +667,8 @@ public partial class SubidaMasiva : CaeManager.Web.Components.PaginaInteractiva,
                 try
                 {
                     contenido = await _almacen!.LeerAsync(original, token);
+                    using var flujo = new MemoryStream(contenido, writable: false);
+                    await AlmacenamientoArchivos.ExigirAnalisisAsync(flujo, token);
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {

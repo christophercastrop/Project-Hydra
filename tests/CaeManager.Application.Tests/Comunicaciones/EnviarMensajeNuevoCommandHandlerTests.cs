@@ -1,4 +1,5 @@
 using CaeManager.Application.Common;
+using CaeManager.Application.Common.Archivos;
 using CaeManager.Application.Comunicaciones.Commands.EnviarMensajeNuevo;
 using CaeManager.Application.Integraciones;
 using CaeManager.Application.Tests.Clientes;
@@ -21,7 +22,7 @@ public class EnviarMensajeNuevoCommandHandlerTests
     private (EnviarMensajeNuevoCommandHandler Handler, ConversacionRepositorioFalso Conversaciones, Microsoft365GraphClientFalso GraphClient) CrearHandler(
         ConexionIntegracion conexion, bool noOperativaEnBase = false, Action<ConexionIntegracionRepositorioFalso>? configurarRepositorio = null,
         IAlcanceDatosService? alcance = null, MemoriasDeAutorizacion? memorias = null, RegistroExportacionFalso? registroSalida = null,
-        CredencialIntegracionRepositorioFalso? credenciales = null, RegistroArchivosPendientesFalso? apuntes = null)
+        CredencialIntegracionRepositorioFalso? credenciales = null, RegistroArchivosPendientesFalso? apuntes = null, IFileStorageService? almacen = null)
     {
         var conexionRepositorio = new ConexionIntegracionRepositorioFalso();
         conexionRepositorio.Agregar(conexion);
@@ -38,11 +39,35 @@ public class EnviarMensajeNuevoCommandHandlerTests
         var handler = new EnviarMensajeNuevoCommandHandler(
             conexionRepositorio, conversaciones, new ComunicacionesQueryContextFalso(), alcance ?? new AlcanceDatosServiceFalso(),
             new CaeManager.Application.Common.InvalidadorAlcanceInerte(), memorias ?? MemoriasDePrueba.Crear(), graphClient, accesoGraph,
-            new FileStorageServiceFalso(), new FileStorageServiceFalso().ConApunte(apuntes), new ResolucionParticipanteConversacionServiceFalso(), unitOfWork, registroSalida ?? new RegistroExportacionFalso(),
+            almacen ?? new FileStorageServiceFalso(), new FileStorageServiceFalso().ConApunte(apuntes), new ResolucionParticipanteConversacionServiceFalso(), unitOfWork, registroSalida ?? new RegistroExportacionFalso(),
             new ActorAuditoriaFijoFalso(), new TenantActualFijoFalso(), new DescarteCambiosPendientesFalso(conversaciones), new TransaccionDeComandoFalsa(),
             _trazas);
 
         return (handler, conversaciones, graphClient);
+    }
+
+    private sealed class RechazoAntivirus(ResultadoAntivirus motivo) : FileStorageServiceFalso, IFileStorageService
+    {
+        public Task ExigirAnalisisAsync(Stream contenido, CancellationToken cancellationToken) =>
+            throw new AnalisisAntivirusException(motivo);
+    }
+
+    [Theory]
+    [InlineData(ResultadoAntivirus.Deteccion, "Conversacion.AdjuntoRechazado")]
+    [InlineData(ResultadoAntivirus.Indisponible, "Conversacion.AntivirusIndisponible")]
+    public async Task Antivirus_de_adjuntos_se_comprueba_antes_del_borrador_y_del_envio(ResultadoAntivirus motivo, string codigo)
+    {
+        var conexion = new ConexionIntegracion("cae@cliente.com", "Buzón CAE").Verificada();
+        var (handler, conversaciones, graph) = CrearHandler(conexion, almacen: new RechazoAntivirus(motivo));
+        var resultado = await handler.Handle(new EnviarMensajeNuevoCommand(
+            conexion.Id, ["contacto@cliente.com"], "Bienvenida", "<p>Hola</p>",
+            Adjuntos: [new AdjuntoParaEnviarDto("prueba.pdf", "application/pdf", [1])]), CancellationToken.None);
+
+        resultado.EsFallido.Should().BeTrue();
+        resultado.Error.Codigo.Should().Be(codigo);
+        graph.BorradoresCreados.Should().Be(0);
+        graph.VecesEnviado.Should().Be(0);
+        conversaciones.Conversaciones.Should().BeEmpty();
     }
 
     /// <summary>El correo ya salió: un error invitaría a repetirlo. Queda la traza con la que encontrarlo y nada que enlazar.</summary>

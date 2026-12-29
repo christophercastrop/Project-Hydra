@@ -52,16 +52,8 @@
   <data name="AltaNoEnLista" xml:space="preserve"><value>No és a la teva llista. Pots donar-la d'alta.</value></data>
   <data name="AltaYaUsaTalveg" xml:space="preserve"><value>{0} ja fa servir TALVEG. Hem emplenat les seves dades.</value></data>
   <data name="AltaRazonSocial" xml:space="preserve"><value>Raó social</value></data>
-  <data name="AltaActividad" xml:space="preserve"><value>Activitat de l'Empresa contractista (CNAE)</value></data>
-  <data name="AltaActividadMarcador" xml:space="preserve"><value>Cerca per codi o activitat</value></data>
   <data name="AltaActividadObligatoria" xml:space="preserve"><value>Tria l'activitat per continuar.</value></data>
-  <data name="AltaSpa" xml:space="preserve"><value>Servei de prevenció aliè (SPA)</value></data>
-  <data name="AltaSpaMarcador" xml:space="preserve"><value>Cerca el SPA</value></data>
-  <data name="AltaSinSpa" xml:space="preserve"><value>No té SPA</value></data>
-  <data name="AltaSinSpaDescripcion" xml:space="preserve"><value>Porta la prevenció amb mitjans propis</value></data>
-  <data name="AltaSpaCrear" xml:space="preserve"><value>Afegir «{0}», que no és a la llista</value></data>
   <data name="AltaSpaObligatorio" xml:space="preserve"><value>Tria el SPA per continuar.</value></data>
-  <data name="AltaSinResultados" xml:space="preserve"><value>Sense resultats</value></data>
   <data name="AltaObligatorioCif" xml:space="preserve"><value>Escriu el CIF o NIF.</value></data>
   <data name="AltaObligatorioRazonSocial" xml:space="preserve"><value>Escriu la raó social.</value></data>
   <data name="AltaError" xml:space="preserve"><value>No s'ha pogut donar d'alta. Torna-ho a provar.</value></data>

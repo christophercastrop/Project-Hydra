@@ -42,7 +42,8 @@ public partial class AccesoFisicoRecorridoE2ETests
         await using var contextoConcedente = await fixture.Browser.NewContextAsync();
         await contextoConcedente.GrantPermissionsAsync(["clipboard-write", "clipboard-read"]);
         await using var contextoBeneficiario = await fixture.Browser.NewContextAsync();
-        await using var contextoCliente = await fixture.Browser.NewContextAsync();
+        await using var navegadorConLector = await fixture.LanzarChromiumConLectorDePdfAsync();
+        await using var contextoCliente = await navegadorConLector.NewContextAsync();
         await using var contextoContratista = await fixture.Browser.NewContextAsync();
         await using var contextoPorteria = await fixture.Browser.NewContextAsync();
         var paso = "Pasos 1 a 5: crear y activar las dos organizaciones";
@@ -391,6 +392,9 @@ public partial class AccesoFisicoRecorridoE2ETests
         await ComprobarPdfAsync(cliente, cliente.GetByRole(AriaRole.Link, new() { Name = "Descargar" }), certificado.Buffer);
         await Expect(conclusion).ToBeEnabledAsync(new() { Timeout = EsperaMs });
         await conclusion.CheckAsync();
+        await Expect(BotonExacto(cliente, "Validar documento")).ToBeDisabledAsync();
+        await BotonExacto(cliente, "Ver certificado").ClickAsync();
+        await Ayudas.ConfirmarLecturaDelOriginalAsync(cliente);
         await BotonExacto(cliente, "Validar documento").ClickAsync();
         await BotonDelDialogo(cliente, "Validar documento").ClickAsync();
         await EsperarAvisoAsync(cliente, "Conclusión registrada.");
@@ -428,6 +432,7 @@ public partial class AccesoFisicoRecorridoE2ETests
 
         await AbrirDocumentoAsync(cliente, Demo.Centro, EntregaEpi, Demo.Trabajador);
         await ComprobarPdfAsync(cliente, cliente.GetByRole(AriaRole.Link, new() { Name = "Descargar" }), justificante.Buffer);
+        await Ayudas.ConfirmarLecturaDelOriginalAsync(cliente);
         await BotonExacto(cliente, "Validar documento").ClickAsync();
         await BotonDelDialogo(cliente, "Validar documento").ClickAsync();
         await Expect(AvisoVeredicto(cliente)).ToContainTextAsync("Decisión registrada.", new() { Timeout = EsperaMs });

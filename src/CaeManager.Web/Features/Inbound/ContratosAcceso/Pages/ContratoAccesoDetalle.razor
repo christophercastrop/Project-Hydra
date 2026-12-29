@@ -241,12 +241,33 @@
             <p class="inbound-notas" data-pieza="notas-contrato">@contrato.Notas</p>
         }
 
+        @if (_sinDocumentosDeTrabajador && contrato.EstaAbierto)
+        {
+            <p class="inbound-aviso" role="status" data-pieza="sin-documentos-trabajador">
+                @Textos["SinDocumentosTrabajador"]
+                @if (_puedeEscribir && _puedeIncluir)
+                {
+                    <SoloConEscritura>
+                        @if (_pestanaActiva == PestanaRequerimientos)
+                        {
+                            <a href="@($"#incluir-{contrato.Id}")">@Textos["RequisitosAnadir"]</a>
+                        }
+                        else
+                        {
+                            <Boton Variante="VarianteBoton.Fantasma" Deshabilitado="@(!PuedeAbrirDialogo)" OnClick="IrAIncluir">@Textos["RequisitosAnadir"]</Boton>
+                        }
+                    </SoloConEscritura>
+                }
+            </p>
+        }
+
         <Pestanas Definiciones="_pestanas" PestanaActiva="@_pestanaActiva" PestanaActivaChanged="CambiarPestana" EtiquetaGrupo="@Textos["EtiquetaPestanas"]">
             @{ var claves = new ClavesDeHermanos(); }
             @if (_pestanaActiva == PestanaRequerimientos)
             {
                 @* Requisitos del contrato con «No aplica» en la fila (tarjetas 3 y 11; B-11 y B-16). *@
                 <PanelRequerimientosContrato @key="claves.De(contrato.Id)" ContratoId="@contrato.Id" FechaFin="@contrato.FechaFin"
+                                             AlLeer="ActualizarAviso" IncluirAlAbrir="_incluirAlAbrir"
                                              SoloLectura="@(contrato.Estado is EstadoContratoAcceso.Cancelado or EstadoContratoAcceso.Finalizado or EstadoContratoAcceso.Rechazado)" Empresa="@EmpresaDelContrato" />
             }
             else if (_pestanaActiva == PestanaTrabajadores)

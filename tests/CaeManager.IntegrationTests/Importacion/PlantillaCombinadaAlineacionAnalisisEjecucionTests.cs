@@ -198,6 +198,8 @@ public class PlantillaCombinadaAlineacionAnalisisEjecucionTests : IAsyncLifetime
         hojaClientes.Cell(2, 1).Value = razonSocial;
         hojaClientes.Cell(2, 2).Value = cif;
         hojaClientes.Cell(2, 3).Value = "N";
+        hojaClientes.Cell(2, 4).Value = "43.21";
+        hojaClientes.Cell(2, 5).Value = "No tiene SPA";
         EscribirCentro(libro, razonSocial, EmpresaProveedora);
 
         var plan = await AnalizarAsync(libro);
@@ -214,6 +216,8 @@ public class PlantillaCombinadaAlineacionAnalisisEjecucionTests : IAsyncLifetime
         await using var verificacion = CrearContexto();
         var empresa = await verificacion.Empresas.SingleAsync(e => e.RazonSocial == razonSocial);
         empresa.EsCritico.Should().NotBeNull("la fila de la hoja \"Clientes\" declara que esta Empresa es Cliente");
+        empresa.Cnae.Should().Be("43.21");
+        empresa.OrganizacionSpa.Should().Be("No tiene SPA");
         empresa.NivelServicio.Should().Be("Estándar", "fusionar rellena lo vacío, no borra lo que ya había");
         (await verificacion.Centros.CountAsync(c => c.ClienteId == empresa.Id)).Should().Be(1);
     }
@@ -239,6 +243,8 @@ public class PlantillaCombinadaAlineacionAnalisisEjecucionTests : IAsyncLifetime
         hojaClientes.Cell(2, 1).Value = razonSocial;
         hojaClientes.Cell(2, 2).Value = cif;
         hojaClientes.Cell(2, 3).Value = "N";
+        hojaClientes.Cell(2, 4).Value = "43.21";
+        hojaClientes.Cell(2, 5).Value = "No tiene SPA";
 
         var plan = await AnalizarAsync(libro);
         var resultado = await EjecutarAsync(plan, reemplazar: true);
@@ -248,6 +254,8 @@ public class PlantillaCombinadaAlineacionAnalisisEjecucionTests : IAsyncLifetime
         await using var verificacion = CrearContexto();
         var empresa = await verificacion.Empresas.SingleAsync(e => e.RazonSocial == razonSocial);
         empresa.EsCritico.Should().NotBeNull();
+        empresa.Cnae.Should().Be("43.21");
+        empresa.OrganizacionSpa.Should().Be("No tiene SPA");
         empresa.NivelServicio.Should().Be("Estándar", "reemplazar sobrescribe los campos de la hoja, no los de otra hoja");
     }
 

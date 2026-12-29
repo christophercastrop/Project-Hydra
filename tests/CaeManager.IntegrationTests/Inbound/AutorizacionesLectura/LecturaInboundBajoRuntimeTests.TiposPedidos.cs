@@ -257,6 +257,52 @@ public partial class LecturaInboundBajoRuntimeTests
     }
 
     [Fact]
+    public async Task Con_dos_Clientes_empresariales_autorizados_cada_Centro_solo_recibe_sus_originales()
+    {
+        await AdmitirEspecificosAsync();
+        await using (var tec = Contexto(_contratista.Id, _usuarioContratista))
+        {
+            tec.ConfirmacionesTenantTce.Add(ConfirmacionTenantTce.Confirmar(_otroLector.Id, _usuarioContratista, DateTime.UtcNow));
+            tec.AsignacionesTrabajadorContratoAcceso.Add(AsignacionTrabajadorContratoAcceso.Asignar(
+                _otroLector.Id, _deOtroLector.Id, _deOtroLector.CentroId, _ana, _usuarioContratista, DateTime.UtcNow));
+            await tec.SaveChangesAsync();
+        }
+        await ConfirmacionAsignacionesDePrueba.ConfirmarPendientesAsync(_cadena, _contratista.Id);
+
+        var primero = await SubirEspecificoAsync(new(_lector.Id, _vigente.CentroId));
+        var segundo = await SubirEspecificoAsync(new(_otroLector.Id, _deOtroLector.CentroId));
+        var cruzado = await SubirEspecificoAsync(new(_lector.Id, _deOtroLector.CentroId));
+        var delSegundoTenant = await SubirEspecificoAsync(new(_otroLector.Id));
+
+        async Task ComprobarAsync(Guid tenant, Guid usuario, Guid contrato, params Guid[] permitidos)
+        {
+            await using var contexto = Contexto(tenant, usuario);
+            var lector = new LectorDocumentosInboundEnBase(contexto);
+            var ids = (await lector.DocumentosAutorizadosAsync(contrato)).Select(d => d.DocumentoId).ToHashSet();
+            foreach (var id in new[] { _deTrabajador, primero, segundo, cruzado, delSegundoTenant })
+            {
+                ids.Contains(id).Should().Be(permitidos.Contains(id));
+                (await lector.ArchivoAutorizadoAsync(contrato, id) is not null).Should().Be(permitidos.Contains(id));
+            }
+        }
+
+        await ComprobarAsync(_lector.Id, _usuarioLector, _vigente.Id, _deTrabajador, primero);
+        await ComprobarAsync(_otroLector.Id, _usuarioOtroLector, _deOtroLector.Id, _deTrabajador, segundo, delSegundoTenant);
+
+        await DejarDePedirAsync(PedidosDelCentroDePrueba.Formacion);
+        await ComprobarAsync(_lector.Id, _usuarioLector, _vigente.Id);
+        await ComprobarAsync(_otroLector.Id, _usuarioOtroLector, _deOtroLector.Id, _deTrabajador, segundo, delSegundoTenant);
+
+        await using (var tec = Contexto(_contratista.Id, _usuarioContratista))
+        {
+            var consentimiento = await tec.ConsentimientosLecturaDocumental.SingleAsync(c => c.Id == _consentimiento);
+            consentimiento.Revocar(_usuarioContratista, DateTime.UtcNow);
+            await tec.SaveChangesAsync();
+        }
+        await ComprobarAsync(_otroLector.Id, _usuarioOtroLector, _deOtroLector.Id);
+    }
+
+    [Fact]
     public async Task Documentos_del_contrato_en_el_esquema_final()
     {
         // InitializeAsync aplica todas las migraciones. La identidad propietaria de la base de pruebas

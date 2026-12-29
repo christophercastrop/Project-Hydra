@@ -79,7 +79,7 @@ public class ObtenerTrabajadoresContratistasQueryTests
         _mediador.Respuestas[uno.Id] =
         [
             Asignacion(uno, ana, EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar),
-            Asignacion(uno, luis, EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar, apellidos: "Abad"),
+            Asignacion(uno, luis, EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar, "00000001R", apellidos: "Abad"),
         ];
         _mediador.Respuestas[otro.Id] = [Asignacion(otro, ana, EstadoAsignacionTrabajadorContrato.Confirmada, "12345678Z")];
 

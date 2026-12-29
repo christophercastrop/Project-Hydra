@@ -122,6 +122,7 @@ public class AtajosFicha360Tests(WebAppFixture fixture)
         await page.GetByLabel("Razón social").FillAsync(clienteEmpresarial);
         await page.GetByLabel("Identificación fiscal *", new() { Exact = true })
             .FillAsync(Ayudas.GenerarCifValido(semillaCif + 1));
+        await Ayudas.CompletarActividadYPrevencionAsync(page);
         await page.GetByRole(AriaRole.Button, new() { Name = "Guardar y continuar a Centro", Exact = true }).ClickAsync();
         await page.GetByRole(AriaRole.Heading, new() { Name = "3. Centro" }).WaitForAsync();
         await page.GetByLabel("Nombre", new() { Exact = true }).FillAsync(centro);

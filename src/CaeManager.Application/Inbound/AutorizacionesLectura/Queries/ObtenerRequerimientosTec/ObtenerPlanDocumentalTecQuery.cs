@@ -28,6 +28,9 @@ public sealed record PlanDocumentalTecDto(Guid ContratoAccesoId, string Centro, 
     IReadOnlyList<PlanSujetoTecDto> Sujetos)
 {
     public DatosContratoPlanTec? Contrato { get; init; }
+    /// <summary>Solo se afirma con la definición leída del contrato vigente, antes de filtrar por persona.</summary>
+    public bool SinDocumentosDeTrabajador { get; init; }
+
     // Sin tareas visibles no se puede deducir la aptitud de acceso ni que el Centro haya terminado la configuración.
     public bool SinRequerimientosVisibles => Sujetos.All(s => s.Requerimientos.Count == 0);
 }
@@ -55,6 +58,8 @@ public sealed record TareaRequerimientoTecDto(Guid RequerimientoId, Guid TipoDoc
     public IReadOnlyList<OpcionFormularioCentroTec> Formularios { get; init; } = [];
     public MotivoBloqueoSubidaTec? MotivoBloqueoSubida { get; init; }
     public string? MotivoRechazo { get; init; }
+    /// <summary>El tipo equivalente cuyo documento cubre la tarea; la subida que se ofrece lo actualiza a él, no al tipo pedido.</summary>
+    public string? TipoQueCubre { get; init; }
 }
 
 public sealed class ObtenerPlanDocumentalTecQueryHandler(IAutorizacionInbound autorizacion, ICurrentUserService usuario,
@@ -137,6 +142,8 @@ public sealed class ObtenerPlanDocumentalTecQueryHandler(IAutorizacionInbound au
                 $"{a.Nombre} {a.Apellidos}".Trim(), !a.Confirmada, []));
         return plan with
         {
+            SinDocumentosDeTrabajador = enVigor && filas is RequerimientosDelPlanTec
+            { SinDocumentosDeTrabajador: true } lectura && lectura.ContratoId == id,
             Contrato = new(contrato.CentroId, contrato.NombreTce, ObtenerQuienLeeQueryHandler.EstadoMostrado(contrato),
                 contrato.FechaInicio, contrato.FechaFin, enVigor),
             Sujetos = plan.Sujetos.Concat(sinTareas).OrderBy(s => s.Sujeto)
@@ -237,6 +244,7 @@ public sealed class ObtenerPlanDocumentalTecQueryHandler(IAutorizacionInbound au
             fila.AdmiteSubida && (alta || original is not null), original)
         {
             MotivoRechazo = fila.RechazoSustituta?.MotivoRechazo,
+            TipoQueCubre = fila.TipoQueCubreNombre,
             MotivoBloqueoSubida = fila.BloqueadoPorVariosOriginales
                 ? MotivoBloqueoSubidaTec.VariosOriginalesVigentes
                 : fila.BloqueadoPorSustitutaRechazada

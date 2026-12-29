@@ -37,6 +37,25 @@ public class DarDeAltaEmpresaContratistaCommandTests
 
     public DarDeAltaEmpresaContratistaCommandTests() => _repositorio.TenantPropietarioId = _tenant;
 
+    [Theory]
+    [InlineData(null, "No tiene SPA", "Cnae")]
+    [InlineData("  ", "Prevención Norte", "Cnae")]
+    [InlineData("99.999", "No tiene SPA", "Cnae")]
+    [InlineData("43.21", null, "OrganizacionSpa")]
+    [InlineData("43.21", "  ", "OrganizacionSpa")]
+    public async Task Rechaza_datos_de_alta_incompletos_antes_de_agregar(string? cnae, string? prevencion, string campo)
+    {
+        var comando = new DarDeAltaEmpresaContratistaCommand(CifLibre, "Montajes S.L.", cnae, prevencion);
+        new DarDeAltaEmpresaContratistaCommandValidator().Validate(comando).Errors.Should().Contain(e => e.PropertyName == campo);
+
+        var resultado = await Handler().Handle(comando, CancellationToken.None);
+
+        resultado.EsFallido.Should().BeTrue();
+        resultado.Error.Codigo.Should().Be("Empresa.DatosAlta");
+        _repositorio.Empresas.Should().BeEmpty();
+        _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
     [Fact]
     public async Task El_alta_guarda_la_actividad_y_el_SPA_de_la_Empresa_nueva()
     {
@@ -66,7 +85,7 @@ public class DarDeAltaEmpresaContratistaCommandTests
     [Fact]
     public void El_validador_rechaza_una_actividad_fuera_de_la_CNAE() =>
         new DarDeAltaEmpresaContratistaCommandValidator()
-            .Validate(new DarDeAltaEmpresaContratistaCommand(CifLibre, "Montajes Moncayo S.L.", "99.999"))
+            .Validate(new DarDeAltaEmpresaContratistaCommand(CifLibre, "Montajes Moncayo S.L.", "99.999", "No tiene SPA"))
             .IsValid.Should().BeFalse();
 
     /// <summary>Quien mira, con el papel con el que opera el Tenant activo (B-02b); por defecto, su propio Tenant de origen.</summary>
@@ -105,7 +124,7 @@ public class DarDeAltaEmpresaContratistaCommandTests
     [Fact]
     public async Task Con_un_CIF_nuevo_crea_una_Empresa_contraparte_sin_rol_y_la_devuelve()
     {
-        var resultado = await Handler().Handle(new DarDeAltaEmpresaContratistaCommand(CifLibre, "Montajes Moncayo S.L."), CancellationToken.None);
+        var resultado = await Handler().Handle(new DarDeAltaEmpresaContratistaCommand(CifLibre, "Montajes Moncayo S.L.", "43.21", "No tiene SPA"), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
         var creada = _repositorio.Empresas.Should().ContainSingle().Subject;
@@ -122,7 +141,7 @@ public class DarDeAltaEmpresaContratistaCommandTests
         var existente = Sembrar(Empresa.CrearComoSubcontrata("Excavaciones Ebro S.L.", CifContraparte, "Gestionada"));
 
         var resultado = await Handler().Handle(
-            new DarDeAltaEmpresaContratistaCommand(" b10380194 ", "Otro nombre escrito a mano"), CancellationToken.None);
+            new DarDeAltaEmpresaContratistaCommand(" b10380194 ", "Otro nombre escrito a mano", "43.21", "No tiene SPA"), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
         resultado.Valor.Should().Be(new EmpresaContratistaDadaDeAlta(existente.Id, "Excavaciones Ebro S.L.", CifContraparte, Reutilizada: true));
@@ -138,7 +157,7 @@ public class DarDeAltaEmpresaContratistaCommandTests
 
         // Otra razón social a propósito: aquí se fija el CIF; la misma razón social en otro Tenant la cubre la importación.
         var resultado = await Handler().Handle(
-            new DarDeAltaEmpresaContratistaCommand(CifContraparte, "Excavaciones Ebro Aragón S.L."), CancellationToken.None);
+            new DarDeAltaEmpresaContratistaCommand(CifContraparte, "Excavaciones Ebro Aragón S.L.", "43.21", "No tiene SPA"), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
         resultado.Valor.Reutilizada.Should().BeFalse();
@@ -166,7 +185,7 @@ public class DarDeAltaEmpresaContratistaCommandTests
         Sembrar(empresa, tenantId: Guid.NewGuid());
         var sinNingunaEmpresa = new DarDeAltaEmpresaContratistaCommandTests();
         // La misma razón social que la ajena a propósito: tampoco puede chocar con la de otro Tenant.
-        var comando = new DarDeAltaEmpresaContratistaCommand(CifContraparte, "Excavaciones Ebro S.L.");
+        var comando = new DarDeAltaEmpresaContratistaCommand(CifContraparte, "Excavaciones Ebro S.L.", "43.21", "No tiene SPA");
 
         var resultado = await Handler().Handle(comando, CancellationToken.None);
         var control = await sinNingunaEmpresa.Handler().Handle(comando, CancellationToken.None);
@@ -185,7 +204,7 @@ public class DarDeAltaEmpresaContratistaCommandTests
         var baja = Sembrar(Empresa.CrearComoContraparte("Excavaciones Ebro S.L.", CifContraparte));
         baja.MarcarComoEliminado(Guid.NewGuid());
 
-        var resultado = await Handler().Handle(new DarDeAltaEmpresaContratistaCommand(CifContraparte, "Excavaciones Ebro S.L."), CancellationToken.None);
+        var resultado = await Handler().Handle(new DarDeAltaEmpresaContratistaCommand(CifContraparte, "Excavaciones Ebro S.L.", "43.21", "No tiene SPA"), CancellationToken.None);
 
         resultado.EsFallido.Should().BeTrue();
         resultado.Error.Codigo.Should().Be("Empresa.CifDeBaja");
@@ -197,7 +216,7 @@ public class DarDeAltaEmpresaContratistaCommandTests
     {
         Sembrar(new Empresa("Valida Propia S.L.", CifPropia));
 
-        var resultado = await Handler().Handle(new DarDeAltaEmpresaContratistaCommand(CifPropia, "Valida Propia S.L."), CancellationToken.None);
+        var resultado = await Handler().Handle(new DarDeAltaEmpresaContratistaCommand(CifPropia, "Valida Propia S.L.", "43.21", "No tiene SPA"), CancellationToken.None);
 
         resultado.EsFallido.Should().BeTrue();
         resultado.Error.Codigo.Should().Be("EmpresaContratista.EsEmpresaPropia");
@@ -209,7 +228,7 @@ public class DarDeAltaEmpresaContratistaCommandTests
     {
         Sembrar(Empresa.CrearComoContraparte("Excavaciones Ebro S.L.", CifContraparte));
 
-        var resultado = await Handler().Handle(new DarDeAltaEmpresaContratistaCommand(CifLibre, "excavaciones ebro s.l."), CancellationToken.None);
+        var resultado = await Handler().Handle(new DarDeAltaEmpresaContratistaCommand(CifLibre, "excavaciones ebro s.l.", "43.21", "No tiene SPA"), CancellationToken.None);
 
         resultado.EsFallido.Should().BeTrue();
         resultado.Error.Codigo.Should().Be("Empresa.RazonSocialDuplicada");
@@ -223,7 +242,7 @@ public class DarDeAltaEmpresaContratistaCommandTests
         var autorizacion = new AutorizacionQueNiega();
 
         var resultado = await Handler(autorizacion).Handle(
-            new DarDeAltaEmpresaContratistaCommand(CifContraparte, "Excavaciones Ebro S.L."), CancellationToken.None);
+            new DarDeAltaEmpresaContratistaCommand(CifContraparte, "Excavaciones Ebro S.L.", "43.21", "No tiene SPA"), CancellationToken.None);
 
         resultado.EsFallido.Should().BeTrue();
         resultado.Error.Codigo.Should().Be(AutorizacionInboundErrores.SinCapacidad.Codigo, "ni siquiera la reutilización revela si el CIF existe");
@@ -238,7 +257,7 @@ public class DarDeAltaEmpresaContratistaCommandTests
     [InlineData(CifLibre, "  ", nameof(DarDeAltaEmpresaContratistaCommand.RazonSocial))]
     public void El_validador_exige_un_CIF_o_NIF_valido_y_la_razon_social(string cif, string razonSocial, string campo)
     {
-        var resultado = new DarDeAltaEmpresaContratistaCommandValidator().Validate(new DarDeAltaEmpresaContratistaCommand(cif, razonSocial));
+        var resultado = new DarDeAltaEmpresaContratistaCommandValidator().Validate(new DarDeAltaEmpresaContratistaCommand(cif, razonSocial, "43.21", "No tiene SPA"));
 
         resultado.IsValid.Should().BeFalse();
         resultado.Errors.Select(e => e.PropertyName).Should().Contain(campo);
@@ -248,7 +267,7 @@ public class DarDeAltaEmpresaContratistaCommandTests
     [InlineData(CifLibre)]
     [InlineData("12345678Z")]
     public void El_validador_admite_el_CIF_de_una_empresa_y_el_DNI_de_un_autonomo(string cif) =>
-        new DarDeAltaEmpresaContratistaCommandValidator().Validate(new DarDeAltaEmpresaContratistaCommand(cif, "Montajes Moncayo S.L."))
+        new DarDeAltaEmpresaContratistaCommandValidator().Validate(new DarDeAltaEmpresaContratistaCommand(cif, "Montajes Moncayo S.L.", "43.21", "No tiene SPA"))
             .IsValid.Should().BeTrue();
 
     // ── Selector del paso 1 ──────────────────────────────────────────────────────────────────────────────────────────────
@@ -378,7 +397,7 @@ public class DarDeAltaEmpresaContratistaCommandTests
         e.SubcontrataB.MarcarComoEliminado(Guid.NewGuid());
 
         var resultado = await Handler(alcance: e.AlcanceUniversal()).Handle(
-            new DarDeAltaEmpresaContratistaCommand(CifSubcontrataB, "Delta Subcontrata de B S.L."), CancellationToken.None);
+            new DarDeAltaEmpresaContratistaCommand(CifSubcontrataB, "Delta Subcontrata de B S.L.", "43.21", "No tiene SPA"), CancellationToken.None);
 
         resultado.Error.Codigo.Should().Be("Empresa.CifDeBaja", "una baja del Tenant entero está en su alcance aunque no esté en las listas");
     }
@@ -425,7 +444,7 @@ public class DarDeAltaEmpresaContratistaCommandTests
         SembrarCartera(_contexto);
 
         var resultado = await Handler(papel: PapelActivo.Inbound).Handle(
-            new DarDeAltaEmpresaContratistaCommand(cif, "Nombre escrito a mano S.L."), CancellationToken.None);
+            new DarDeAltaEmpresaContratistaCommand(cif, "Nombre escrito a mano S.L.", "43.21", "No tiene SPA"), CancellationToken.None);
 
         resultado.Error.Codigo.Should().Be("Empresa.CifDuplicado");
         _unitOfWork.VecesGuardado.Should().Be(0);
@@ -441,7 +460,7 @@ public class DarDeAltaEmpresaContratistaCommandTests
         var esperada = e.Todas.Single(x => x.Cif == cif);
 
         var resultado = await Handler(papel: PapelActivo.Inbound).Handle(
-            new DarDeAltaEmpresaContratistaCommand(cif, "Nombre escrito a mano S.L."), CancellationToken.None);
+            new DarDeAltaEmpresaContratistaCommand(cif, "Nombre escrito a mano S.L.", "43.21", "No tiene SPA"), CancellationToken.None);
 
         resultado.Valor.Should().Be(new EmpresaContratistaDadaDeAlta(esperada.Id, esperada.RazonSocial, cif, Reutilizada: true));
     }
@@ -480,7 +499,7 @@ public class DarDeAltaEmpresaContratistaCommandTests
         var alcance = papel == PapelActivo.Inbound ? new AlcanceDatosServiceFalso() : e.AlcanceSoloA();
 
         var resultado = await Handler(alcance: alcance, papel: papel).Handle(
-            new DarDeAltaEmpresaContratistaCommand(CifClienteNuevo, "Nombre escrito a mano S.L."), CancellationToken.None);
+            new DarDeAltaEmpresaContratistaCommand(CifClienteNuevo, "Nombre escrito a mano S.L.", "43.21", "No tiene SPA"), CancellationToken.None);
 
         // El mismo error, con el mismo texto, esté activa o de baja: solo que existe una Empresa con ese CIF (riesgo residual).
         resultado.Error.Should().Be(DuplicadosEmpresa.ErrorDuplicado(dadaDeBaja: false),
@@ -506,7 +525,7 @@ public class DarDeAltaEmpresaContratistaCommandTests
         var alcance = papel == PapelActivo.Inbound ? new AlcanceDatosServiceFalso() : e.AlcanceSoloA();
 
         var resultado = await Handler(alcance: alcance, papel: papel).Handle(
-            new DarDeAltaEmpresaContratistaCommand("B10380293", razonSocialEscrita), CancellationToken.None);
+            new DarDeAltaEmpresaContratistaCommand("B10380293", razonSocialEscrita, "43.21", "No tiene SPA"), CancellationToken.None);
 
         resultado.Error.Should().Be(DuplicadosEmpresa.ErrorRazonSocialDuplicada(dadaDeBaja: false));
         resultado.Error.Mensaje.Should().Be(DuplicadosEmpresa.ErrorRazonSocialDuplicada(dadaDeBaja: false).Mensaje);
@@ -535,7 +554,7 @@ public class DarDeAltaEmpresaContratistaCommandTests
         var alcance = papel == PapelActivo.Inbound ? new AlcanceDatosServiceFalso() : e.AlcanceSoloA();
 
         var resultado = await Handler(alcance: alcance, papel: papel).Handle(
-            new DarDeAltaEmpresaContratistaCommand("B10380293", e.SinRol.RazonSocial), CancellationToken.None);
+            new DarDeAltaEmpresaContratistaCommand("B10380293", e.SinRol.RazonSocial, "43.21", "No tiene SPA"), CancellationToken.None);
 
         resultado.Error.Should().Be(DuplicadosEmpresa.ErrorRazonSocialDuplicada(dadaDeBaja: false),
             "con una coincidencia fuera de su alcance no se ofrece restaurar, esté esa otra activa o de baja");
@@ -550,7 +569,7 @@ public class DarDeAltaEmpresaContratistaCommandTests
         SembrarClienteNuevoSinRelaciones(dadoDeBaja: true);
 
         var resultado = await Handler(alcance: new AlcanceDatosServiceFalso()).Handle(
-            new DarDeAltaEmpresaContratistaCommand("B10380293", "KAPPA cliente nuevo s.a."), CancellationToken.None);
+            new DarDeAltaEmpresaContratistaCommand("B10380293", "KAPPA cliente nuevo s.a.", "43.21", "No tiene SPA"), CancellationToken.None);
 
         resultado.Error.Codigo.Should().Be("Empresa.RazonSocialDeBaja", "la baja se encuentra sin distinguir mayúsculas");
     }
@@ -562,7 +581,7 @@ public class DarDeAltaEmpresaContratistaCommandTests
         var cliente = SembrarClienteNuevoSinRelaciones();
 
         var resultado = await Handler(alcance: new AlcanceDatosServiceFalso()).Handle(
-            new DarDeAltaEmpresaContratistaCommand(CifClienteNuevo, "Nombre escrito a mano S.L."), CancellationToken.None);
+            new DarDeAltaEmpresaContratistaCommand(CifClienteNuevo, "Nombre escrito a mano S.L.", "43.21", "No tiene SPA"), CancellationToken.None);
 
         resultado.Valor.Should().Be(new EmpresaContratistaDadaDeAlta(cliente.Id, "Kappa Cliente Nuevo S.A.", CifClienteNuevo, Reutilizada: true));
     }
@@ -574,7 +593,7 @@ public class DarDeAltaEmpresaContratistaCommandTests
         SembrarClienteNuevoSinRelaciones(dadoDeBaja: true);
 
         var resultado = await Handler(alcance: new AlcanceDatosServiceFalso()).Handle(
-            new DarDeAltaEmpresaContratistaCommand("B10380293", "Kappa Cliente Nuevo S.A."), CancellationToken.None);
+            new DarDeAltaEmpresaContratistaCommand("B10380293", "Kappa Cliente Nuevo S.A.", "43.21", "No tiene SPA"), CancellationToken.None);
 
         resultado.Error.Codigo.Should().Be("Empresa.RazonSocialDeBaja");
     }
@@ -624,7 +643,7 @@ public class DarDeAltaEmpresaContratistaCommandTests
         var e = SembrarCartera(_contexto);
 
         var resultado = await Handler(alcance: e.AlcanceSoloA()).Handle(
-            new DarDeAltaEmpresaContratistaCommand(cif, "Nombre escrito a mano S.L."), CancellationToken.None);
+            new DarDeAltaEmpresaContratistaCommand(cif, "Nombre escrito a mano S.L.", "43.21", "No tiene SPA"), CancellationToken.None);
 
         resultado.EsFallido.Should().BeTrue();
         resultado.Error.Codigo.Should().Be("Empresa.CifDuplicado", "lo mismo que responde el alta de Empresa de Outbound ante un CIF repetido");
@@ -640,7 +659,7 @@ public class DarDeAltaEmpresaContratistaCommandTests
         e.ClienteB.MarcarComoEliminado(Guid.NewGuid());
 
         var resultado = await Handler(alcance: e.AlcanceSoloA()).Handle(
-            new DarDeAltaEmpresaContratistaCommand(CifClienteB, "Beta Cliente S.A."), CancellationToken.None);
+            new DarDeAltaEmpresaContratistaCommand(CifClienteB, "Beta Cliente S.A.", "43.21", "No tiene SPA"), CancellationToken.None);
 
         resultado.Error.Codigo.Should().Be("Empresa.CifDuplicado");
     }
@@ -656,7 +675,7 @@ public class DarDeAltaEmpresaContratistaCommandTests
         var esperada = e.Todas.Single(x => x.Cif == cif);
 
         var resultado = await Handler(alcance: e.AlcanceSoloA()).Handle(
-            new DarDeAltaEmpresaContratistaCommand(cif, "Nombre escrito a mano S.L."), CancellationToken.None);
+            new DarDeAltaEmpresaContratistaCommand(cif, "Nombre escrito a mano S.L.", "43.21", "No tiene SPA"), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
         resultado.Valor.Should().Be(new EmpresaContratistaDadaDeAlta(esperada.Id, esperada.RazonSocial, cif, Reutilizada: true));
@@ -668,7 +687,7 @@ public class DarDeAltaEmpresaContratistaCommandTests
     {
         var e = SembrarCartera(_contexto);
 
-        var resultado = await Handler().Handle(new DarDeAltaEmpresaContratistaCommand(CifSubcontrataB, "Otro"), CancellationToken.None);
+        var resultado = await Handler().Handle(new DarDeAltaEmpresaContratistaCommand(CifSubcontrataB, "Otro", "43.21", "No tiene SPA"), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
         resultado.Valor.Id.Should().Be(e.SubcontrataB.Id);
@@ -702,7 +721,7 @@ public class DarDeAltaEmpresaContratistaCommandTests
             ganadora = Sembrar(Empresa.CrearComoContraparte("Montajes Moncayo Ganadora S.L.", CifLibre)), chocaPorRazonSocial);
 
         var resultado = await Handler(unitOfWork: guardado).Handle(
-            new DarDeAltaEmpresaContratistaCommand(CifLibre, "Montajes Moncayo S.L."), CancellationToken.None);
+            new DarDeAltaEmpresaContratistaCommand(CifLibre, "Montajes Moncayo S.L.", "43.21", "No tiene SPA"), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue("la segunda alta no es un error: el CIF ya está y se elige esa Empresa");
         resultado.Valor.Should().Be(new EmpresaContratistaDadaDeAlta(ganadora!.Id, "Montajes Moncayo Ganadora S.L.", CifLibre, Reutilizada: true));
@@ -715,7 +734,7 @@ public class DarDeAltaEmpresaContratistaCommandTests
         var guardado = new GuardadoQuePierdeLaCarrera(() => { });
 
         var alta = () => Handler(unitOfWork: guardado).Handle(
-            new DarDeAltaEmpresaContratistaCommand(CifLibre, "Montajes Moncayo S.L."), CancellationToken.None);
+            new DarDeAltaEmpresaContratistaCommand(CifLibre, "Montajes Moncayo S.L.", "43.21", "No tiene SPA"), CancellationToken.None);
 
         await alta.Should().ThrowAsync<CifEmpresaDuplicadoException>("DuplicadosEmpresaBehavior lo traduce al error de CIF repetido");
     }
@@ -727,7 +746,7 @@ public class DarDeAltaEmpresaContratistaCommandTests
             () => Sembrar(Empresa.CrearComoContraparte("Montajes Moncayo S.L.", "B10380285")), porRazonSocial: true);
 
         var resultado = await Handler(unitOfWork: guardado).Handle(
-            new DarDeAltaEmpresaContratistaCommand(CifLibre, "Montajes Moncayo S.L."), CancellationToken.None);
+            new DarDeAltaEmpresaContratistaCommand(CifLibre, "Montajes Moncayo S.L.", "43.21", "No tiene SPA"), CancellationToken.None);
 
         resultado.Error.Codigo.Should().Be("Empresa.RazonSocialDuplicada", "el formulario lo enseña junto a la razón social");
     }
@@ -741,7 +760,7 @@ public class DarDeAltaEmpresaContratistaCommandTests
         e.SubcontrataB.MarcarComoEliminado(Guid.NewGuid());
 
         var resultado = await Handler(alcance: e.AlcanceSoloA()).Handle(
-            new DarDeAltaEmpresaContratistaCommand(CifLibre, e.SubcontrataB.RazonSocial), CancellationToken.None);
+            new DarDeAltaEmpresaContratistaCommand(CifLibre, e.SubcontrataB.RazonSocial, "43.21", "No tiene SPA"), CancellationToken.None);
 
         resultado.Error.Codigo.Should().Be("Empresa.RazonSocialDuplicada");
     }
@@ -753,7 +772,7 @@ public class DarDeAltaEmpresaContratistaCommandTests
         e.SinRol.MarcarComoEliminado(Guid.NewGuid());
 
         var resultado = await Handler(alcance: e.AlcanceSoloA()).Handle(
-            new DarDeAltaEmpresaContratistaCommand(CifLibre, e.SinRol.RazonSocial), CancellationToken.None);
+            new DarDeAltaEmpresaContratistaCommand(CifLibre, e.SinRol.RazonSocial, "43.21", "No tiene SPA"), CancellationToken.None);
 
         resultado.Error.Codigo.Should().Be("Empresa.RazonSocialDeBaja");
     }
@@ -761,7 +780,7 @@ public class DarDeAltaEmpresaContratistaCommandTests
     [Fact]
     public async Task La_razon_social_se_guarda_recortada()
     {
-        var resultado = await Handler().Handle(new DarDeAltaEmpresaContratistaCommand(CifLibre, "  Montajes Moncayo S.L.  "), CancellationToken.None);
+        var resultado = await Handler().Handle(new DarDeAltaEmpresaContratistaCommand(CifLibre, "  Montajes Moncayo S.L.  ", "43.21", "No tiene SPA"), CancellationToken.None);
 
         resultado.Valor.RazonSocial.Should().Be("Montajes Moncayo S.L.");
         _repositorio.Empresas.Single().RazonSocial.Should().Be("Montajes Moncayo S.L.");

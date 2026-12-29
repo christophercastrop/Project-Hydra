@@ -203,6 +203,8 @@ public partial class Clientes : CaeManager.Web.Components.PaginaInteractiva, IDi
     private bool _esCritico;
     private string _notas = string.Empty;
     private bool _guardando;
+    private string _cnaeAlta = string.Empty;
+    private string _prevencionAlta = string.Empty;
     private string? _mensajeErrorFormulario;
     private Dictionary<string, string> _erroresCampo = new();
 
@@ -1076,7 +1078,7 @@ public partial class Clientes : CaeManager.Web.Components.PaginaInteractiva, IDi
     private void AbrirCrear()
     {
         _razonSocial = string.Empty;
-        _cif = string.Empty;
+        _cif = _cnaeAlta = _prevencionAlta = string.Empty;
         _esCritico = false;
         _notas = string.Empty;
         _erroresCampo = new Dictionary<string, string>();
@@ -1098,7 +1100,7 @@ public partial class Clientes : CaeManager.Web.Components.PaginaInteractiva, IDi
     /// <summary>El nombre ya escrito en el modal de guardar filtro: lo leen el Modal y el aviso de la página.</summary>
     private bool HayCambiosFiltro => _mostrarGuardarFiltro && !string.IsNullOrWhiteSpace(_nombreFiltroNuevo);
 
-    private object?[] ValoresFormulario() => [_razonSocial, _cif, _esCritico, _notas];
+    private object?[] ValoresFormulario() => [_razonSocial, _cif, _esCritico, _notas, _cnaeAlta, _prevencionAlta];
 
     private void FijarInstantaneaFormulario() => _instantanea.Fijar(ValoresFormulario());
 
@@ -1151,7 +1153,7 @@ public partial class Clientes : CaeManager.Web.Components.PaginaInteractiva, IDi
         try
         {
             var notas = string.IsNullOrWhiteSpace(_notas) ? null : _notas;
-            var comando = new CrearClienteCommand(_razonSocial, _cif, _esCritico, notas);
+            var comando = new CrearClienteCommand(_razonSocial, _cif, _esCritico, notas, _cnaeAlta, _prevencionAlta);
             new CrearClienteCommandValidator().ValidateAndThrow(comando);
             var resultado = await Mediator.Send(comando);
             if (resultado.EsFallido)
@@ -1205,7 +1207,7 @@ public partial class Clientes : CaeManager.Web.Components.PaginaInteractiva, IDi
     {
         var notas = string.IsNullOrWhiteSpace(_notas) ? null : _notas;
         var resultado = await ValidadorCrear.ValidateAsync(
-            new CrearClienteCommand(_razonSocial, _cif, _esCritico, notas),
+            new CrearClienteCommand(_razonSocial, _cif, _esCritico, notas, _cnaeAlta, _prevencionAlta),
             opciones => opciones.IncludeProperties(campo));
 
         if (resultado.IsValid)

@@ -12,7 +12,19 @@ namespace CaeManager.Application.Tests.Importacion;
 /// </summary>
 public class EjecutarImportacionCombinadaIdempotenciaTests
 {
-    private static ClienteImportadoDto Cliente(int fila = 5) => new("Cliente Uno S.A.", "B12345674", false, YaExiste: false, fila);
+    private static ClienteImportadoDto Cliente(int fila = 5) => new("Cliente Uno S.A.", "B12345674", false, YaExiste: false, fila, Cnae: "43.21", OrganizacionSpa: "No tiene SPA");
+
+    [Fact]
+    public async Task Al_confirmar_se_revalida_el_alta_aunque_el_plan_haya_pasado_la_vista_previa()
+    {
+        var e = new EscenarioImportacionCombinada();
+        var plan = EscenarioImportacionCombinada.Plan(clientes: [Cliente() with { OrganizacionSpa = null }]);
+        var informe = await e.EjecutarAsync(plan);
+
+        informe.ClientesCreados.Should().Be(0);
+        informe.Omitidos.Should().ContainSingle().Which.Motivo.Should().Contain("Organización SPA");
+        e.EmpresaRepositorio.Empresas.Should().BeEmpty();
+    }
 
     [Fact]
     public async Task Confirmar_la_misma_operacion_dos_veces_no_duplica_el_Cliente_empresarial()

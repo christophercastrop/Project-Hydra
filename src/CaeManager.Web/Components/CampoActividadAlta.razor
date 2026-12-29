@@ -1,0 +1,20 @@
+@using CaeManager.Domain.Empresas
+@using CaeManager.Web.Recursos
+@inject Microsoft.Extensions.Localization.IStringLocalizer<TextosComunes> Textos
+
+<div data-pieza="alta-empresa-actividad">
+    <CampoSelectAvanzado Etiqueta="@(Id is null ? Textos["AltaActividad"].Value : null)" Opciones="Actividades" Valor="@Valor" Buscable="true"
+                         Marcador="@Textos["AltaActividadMarcador"]" TextoSinResultados="@Textos["AltaSinResultados"]"
+                         Id="@Id" Deshabilitado="Deshabilitado" ValorChanged="ValorChanged" MensajeError="@MensajeError" />
+</div>
+
+@code {
+    [Parameter] public string? Id { get; set; }
+    [Parameter] public string Valor { get; set; } = string.Empty;
+    [Parameter] public EventCallback<string> ValorChanged { get; set; }
+    [Parameter] public string? MensajeError { get; set; }
+    [Parameter] public bool Deshabilitado { get; set; }
+
+    private static readonly IReadOnlyList<OpcionSelect> Actividades =
+        CatalogoCnae.Clases.Select(c => new OpcionSelect(c.Key, $"{c.Key} · {c.Value}")).ToList();
+}

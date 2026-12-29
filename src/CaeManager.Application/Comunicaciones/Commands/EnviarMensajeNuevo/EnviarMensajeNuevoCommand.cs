@@ -168,7 +168,7 @@ public class EnviarMensajeNuevoCommandHandler(
             return Result.Fallo<Guid>(fueraDeCartera);
 
         // Antes de enviar: un adjunto que no se pudiera registrar dejaría el hilo sin lo que salió.
-        var preparados = AdjuntosParaEnviar.Preparar(request.Adjuntos);
+        var preparados = await AdjuntosParaEnviar.PrepararAsync(request.Adjuntos, almacenamiento, cancellationToken);
         if (preparados.EsFallido)
             return Result.Fallo<Guid>(preparados.Error);
         request = request with { Adjuntos = preparados.Valor };

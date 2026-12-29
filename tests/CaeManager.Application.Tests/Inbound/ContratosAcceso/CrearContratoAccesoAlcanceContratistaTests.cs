@@ -109,6 +109,18 @@ public class CrearContratoAccesoAlcanceContratistaTests
         _unitOfWork.VecesGuardado.Should().Be(1);
     }
 
+    [Fact]
+    public void La_clave_pertenece_al_alta_y_se_conserva_al_copiar_el_comando()
+    {
+        CrearContratoAccesoCommand Nueva() => new(_clienteA.Id, _centroDeA.Id, Guid.NewGuid(), Inicio, null, null);
+        var alta = Nueva();
+        alta.OperacionAltaId.Should().NotBeEmpty();
+        (alta with { }).OperacionAltaId.Should().Be(alta.OperacionAltaId);
+        Nueva().OperacionAltaId.Should().NotBe(alta.OperacionAltaId);
+        new CrearContratoAccesoCommandValidator().Validate(alta with { OperacionAltaId = Guid.Empty })
+            .Errors.Should().Contain(e => e.PropertyName == nameof(CrearContratoAccesoCommand.OperacionAltaId));
+    }
+
     // ── Nombre del contrato y contrato general del Centro ────────────────────────────────────────────────────────────────
 
     [Fact]

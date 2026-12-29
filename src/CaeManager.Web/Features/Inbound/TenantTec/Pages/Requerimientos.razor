@@ -200,6 +200,10 @@
                             <tr @key="r.Id" data-requerimiento="@r.Id" class="fila-pulsable">
                                 <td data-celda="documento">
                                     <button type="button" class="req-nombre nombre-abre-vista-rapida" @onclick="() => AbrirDetalle(r)">@r.Nombre</button>
+                                    @if (r.DocumentoQueCubre is not null)
+                                    {
+                                        <div class="req-sub" data-lo-cubre>@Textos["ReqLoCubre", r.DocumentoQueCubre]</div>
+                                    }
                                     @if (r.Niveles.Count > 1)
                                     {
                                         <div class="req-sub">@TextoCubre(r)</div>
@@ -267,7 +271,7 @@
     }
 
     <DetalleRequerimiento Requerimiento="_detalle" Visible="@(_detalle is not null && !SubiendoAhora && !EnGestion)"
-                          VisibleChanged="CerrarDetalle" OnSubir="IrASubir" />
+                          VisibleChanged="CerrarDetalle" OnSubir="IrASubir" OnSubirPedido="IrASubirPedido" />
 
     <SubirDocumento @ref="_panelSubida" RequerimientoId="RequerimientoId" LecturaFallida="_error" Requerimiento="@(EnGestion ? Gestionado : RequerimientoASubir)" EnPagina="EnGestion"
                     Visible="@(EnGestion ? Gestionado is { AdmiteSubida: true, Accion: AccionRequerimientoTec.Subir or AccionRequerimientoTec.SubirOtro } : SubiendoAhora)"
@@ -351,7 +355,13 @@
     private bool SubiendoAhora =>
         !_refresco.SinAcceso && RequerimientoId != Guid.Empty && RequerimientoId != _subidaNoAbierta && !_cargando && RequerimientoASubir is not { AdmiteSubida: false };
 
-    private RequerimientoTec? RequerimientoASubir => RequerimientoId == Guid.Empty ? null : _todos.FirstOrDefault(r => r.Id == RequerimientoId);
+    // Subir el tipo pedido cuando ya lo cubre un equivalente. Si deja de cubrirlo, la fila vuelve a ser la del tipo pedido.
+    private const string TipoPedido = "pedido";
+    [SupplyParameterFromQuery(Name = "tipo")] private string? TipoSolicitado { get; set; }
+
+    private RequerimientoTec? RequerimientoASubir =>
+        RequerimientoId == Guid.Empty || _todos.FirstOrDefault(r => r.Id == RequerimientoId) is not { } fila ? null
+        : TipoSolicitado == TipoPedido ? fila.SubidaTipoPedido ?? fila : fila;
 
     [CascadingParameter] private Task<AuthenticationState>? EstadoDeAutenticacion { get; set; }
 
@@ -477,8 +487,10 @@
     }
 
     private static bool MismoRequerimiento(RequerimientoTec a, RequerimientoTec b) =>
-        a with { Lectura = b.Lectura, Niveles = b.Niveles, Historial = b.Historial } == b
-        && a.Lectura.SequenceEqual(b.Lectura) && a.Niveles.SequenceEqual(b.Niveles) && a.Historial.SequenceEqual(b.Historial);
+        a with { Lectura = b.Lectura, Niveles = b.Niveles, Historial = b.Historial, SubidaTipoPedido = b.SubidaTipoPedido } == b
+        && a.Lectura.SequenceEqual(b.Lectura) && a.Niveles.SequenceEqual(b.Niveles) && a.Historial.SequenceEqual(b.Historial)
+        && (a.SubidaTipoPedido is { } deA && b.SubidaTipoPedido is { } deB
+            ? MismoRequerimiento(deA, deB) : a.SubidaTipoPedido == b.SubidaTipoPedido);
 
     // Un filtro puesto no se quita solo: su opción se conserva aunque la lectura ya no traiga filas suyas.
     private void ActualizarOpciones()
@@ -544,6 +556,7 @@
         && (_filtroVigencia.Length == 0 || PresentacionTenantTec.VigenciaDeFiltro(r.Vigencia).ToString() == _filtroVigencia)
         && (_busqueda.Length == 0
             || r.Nombre.Contains(_busqueda, StringComparison.CurrentCultureIgnoreCase)
+            || r.DocumentoQueCubre?.Contains(_busqueda, StringComparison.CurrentCultureIgnoreCase) == true
             || r.EntidadIdentificada.Contains(_busqueda, StringComparison.CurrentCultureIgnoreCase)
             || r.Empresa.Contains(_busqueda, StringComparison.CurrentCultureIgnoreCase));
 
@@ -598,6 +611,12 @@
         _detalle = null;
         _subidaNoAbierta = Guid.Empty;
         Navegacion.NavigateTo($"/inbound/requerimientos/{id}/subir");
+    }
+
+    private void IrASubirPedido(Guid id)
+    {
+        _detalle = null;
+        Navegacion.NavigateTo($"/inbound/requerimientos/{id}/subir?tipo={TipoPedido}");
     }
 
     private async Task ContinuarSubidaAsync(Guid id)

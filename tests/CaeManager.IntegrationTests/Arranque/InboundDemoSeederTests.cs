@@ -224,9 +224,11 @@ public class InboundDemoSeguroTests(InboundDemoSeederFixture fixture) : IClassFi
             var db = ambito.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
             var originales = await new LectorDocumentosInboundEnBase(db).DocumentosAutorizadosAsync(contratoId);
             documentoId = originales.Single(d => d.TipoDocumentoNombre == nombre && d.DocumentoId != anterior).DocumentoId;
+            var vista = await HuellaAsync(db, contratoId, documentoId);
             var validacion = await emisor.Send(new RegistrarEvidenciaInboundCommand(
                 contratoId, documentoId, tipoId, null, new FechasDocumentoVistas(hoy, vence),
-                HuellaVista: await HuellaAsync(db, contratoId, documentoId)));
+                HuellaVista: vista)
+            { Visualizacion = new(gestora.Id, documentoId, vista) });
             validacion.EsExitoso.Should().BeTrue(validacion.Error.Mensaje);
             var contrato = await db.ContratosAcceso.SingleAsync(c => c.Id == contratoId);
             var exigencias = await ValoradorRequisitoInbound.ExigidosAsync(

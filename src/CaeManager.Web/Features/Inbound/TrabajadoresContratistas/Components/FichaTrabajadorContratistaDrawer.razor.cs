@@ -86,8 +86,7 @@ public partial class FichaTrabajadorContratistaDrawer
 
     private bool SeGuardaComoPasaporte => CriterioDocumentoIdentidadTrabajador.Clasificar(_dni) is { EsValido: true, SeGuardaComoPasaporte: true };
 
-    private static string Normalizado(string documento) =>
-        CriterioDocumentoIdentidadTrabajador.Clasificar(documento).Normalizado ?? documento.Trim().ToUpperInvariant();
+    private static string? Normalizado(string documento) => ValidadorIdentificacion.Normalizar(documento);
 
     private object?[] Valores() =>
         [_empresaId, _contratoDelAlta, _nombre, _apellidos, _dni, _puesto, _tipoContratacion, string.Join(',', _destinos.Order())];
