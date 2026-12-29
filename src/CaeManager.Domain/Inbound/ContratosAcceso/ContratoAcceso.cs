@@ -871,6 +871,13 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia, IPropiedadesS
         && (FechaCierreReal == null || fecha <= FechaCierreReal);
 
     /// <summary>
+    /// La Empresa contratista del alta (<see cref="EmpresaContratistaId"/>, la del contacto) conserva una participación
+    /// Activa, empezada o futura. Necesita <see cref="Participaciones"/> cargadas: sin ellas responde que no.
+    /// </summary>
+    public bool SigueLaEmpresaDelContacto() => _participaciones.Any(p =>
+        !p.EstaEliminado && p.EmpresaContratistaId == EmpresaContratistaId && p.Estado == EstadoParticipacionContrato.Activa);
+
+    /// <summary>
     /// El criterio de <see cref="VigenteEn"/> como expresión traducible a SQL, para las consultas que filtran contratos
     /// vigentes en un día sin cargarlos.
     /// </summary>

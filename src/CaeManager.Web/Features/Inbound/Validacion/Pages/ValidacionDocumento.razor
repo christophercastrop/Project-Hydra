@@ -328,7 +328,13 @@
                         <div><dt>@TextosValidacion["Emision"]</dt><dd>@LogicaValidacionInbound.TextoFecha(doc.Emision)</dd></div>
                         <div>
                             <dt>@TextosValidacion["Vencimiento"]</dt>
-                            <dd>@(doc.Vencimiento is null ? TextosValidacion["SinFechaIndicada"].Value : LogicaValidacionInbound.TextoFecha(doc.Vencimiento))</dd>
+                            <dd>
+                                @(doc.Vencimiento is null ? TextosValidacion["SinFechaIndicada"].Value : LogicaValidacionInbound.TextoFecha(doc.Vencimiento))
+                                @if (DocumentoVencido)
+                                {
+                                    <span class="vd-error vd-vencido">@TextosValidacion["Vencido"]</span>
+                                }
+                            </dd>
                         </div>
                     </dl>
                     @if (doc.VigenciaMeses is { } meses)
@@ -412,7 +418,7 @@
                             }
                         </div>
                         <label class="vd-etiqueta" for="vd-explicacion-rechazo">@TextosValidacion["QueCorregir"]</label>
-                        <textarea id="vd-explicacion-rechazo" class="vd-campo vd-area" rows="3" maxlength="@ServicioValidacionInboundConBackend.LongitudMaximaExplicacion" value="@_explicacion" @oninput="e => _explicacion = e.Value?.ToString() ?? string.Empty" @onkeydown="TeclaEnExplicacionAsync"></textarea>
+                        <textarea id="vd-explicacion-rechazo" class="vd-campo vd-area" rows="3" maxlength="@ServicioValidacionInboundConBackend.LongitudMaximaExplicacion" value="@_explicacion" readonly="@_enviando" @oninput="e => _explicacion = e.Value?.ToString() ?? string.Empty" @onkeydown="TeclaEnExplicacionAsync"></textarea>
                     </section>
                 }
                 else if (_modo == ModoVeredicto.Incompleto)
@@ -422,7 +428,7 @@
                     var usados = _explicacion.Trim().Length;
                     <section id="vd-formulario-incompleto" class="vd-bloque vd-formulario" tabindex="-1" aria-label="@TextosValidacion["QueFalta"]">
                         <h3 class="vd-h3">@TextosValidacion["QueFalta"]</h3>
-                        <select class="vd-campo" aria-label="@TextosValidacion["QueFalta"]" value="@_falta" @onchange="e => _falta = e.Value?.ToString() ?? string.Empty">
+                        <select class="vd-campo" aria-label="@TextosValidacion["QueFalta"]" value="@_falta" disabled="@_enviando" @onchange="e => _falta = e.Value?.ToString() ?? string.Empty">
                             <option value="" selected="@(_falta.Length == 0)">@TextosValidacion["EligeFalta"]</option>
                             @foreach (var (falta, etiqueta) in Faltas)
                             {
@@ -431,7 +437,7 @@
                         </select>
                         <label class="vd-etiqueta" for="vd-explicacion-incompleto">@TextosValidacion["QueCompletar"]</label>
                         <textarea id="vd-explicacion-incompleto" class="vd-campo vd-area" rows="3" aria-describedby="vd-limite-incompleto"
-                                  aria-invalid="@(usados > limite ? "true" : "false")" value="@_explicacion" @oninput="e => _explicacion = e.Value?.ToString() ?? string.Empty"></textarea>
+                                  aria-invalid="@(usados > limite ? "true" : "false")" value="@_explicacion" readonly="@_enviando" @oninput="e => _explicacion = e.Value?.ToString() ?? string.Empty"></textarea>
                         <p id="vd-limite-incompleto" class="@(usados > limite ? "vd-error" : "vd-mut")" aria-live="polite">
                             @TextosValidacion["ContadorExplicacion", usados, limite]
                             @if (usados > limite)
@@ -549,17 +555,18 @@
 @* El aviso común de salida, para la explicación de Rechazar y de Marcar incompleto. *@
 <AvisoCambiosSinGuardar @ref="_avisoSalida" HayCambios="() => HayBorradorQuePerder" AlDescartar="DescartarAlSalir" />
 
-<DialogoConfirmacion @bind-Visible="_confirmandoValidar" Titulo="@TituloConfirmacion"
-                     Mensaje="@(_doc is { SoloConclusionAptitud: true } ? TextosValidacion["AyudaTranscripcion"] : TextosValidacion["RevisarLectura"])"
+@{ var clavesConfirmacion = new ClavesDeHermanos(); }
+<DialogoConfirmacion @key="clavesConfirmacion.De(_versionConfirmacion)" @bind-Visible="_confirmandoValidar" Titulo="@TituloConfirmacion"
+                     Mensaje="@MensajeConfirmacion"
                      TextoBotonConfirmar="@TextosValidacion["ValidarDocumento"]" VarianteConfirmar="VarianteBoton.Primario" EnProgreso="_enviando" OnConfirmar="ConfirmarValidarAsync"
-                     FocoInicial="@(_doc is { SoloConclusionAptitud: true } ? FocoInicialDialogo.Descartar : FocoInicialDialogo.Confirmar)">
+                     FocoInicial="@(ConfirmacionSoloConBoton ? FocoInicialDialogo.Descartar : FocoInicialDialogo.Confirmar)">
     <ul class="vd-confirma-lista">
         @foreach (var (etiqueta, nota, resultado) in Problemas)
         {
             <li class="@($"vd-chequeo vd-chequeo-{LogicaValidacionInbound.ClaseResultado(resultado)}")"><strong>@etiqueta</strong> · @nota</li>
         }
     </ul>
-    <p class="vd-mut">@TextosValidacion[_doc is { SoloConclusionAptitud: true } ? "AyudaConfirmarCertificado" : "AyudaConfirmarValidar"]</p>
+    <p class="vd-mut">@TextosValidacion[ConfirmacionSoloConBoton ? "AyudaConfirmarCertificado" : "AyudaConfirmarValidar"]</p>
 </DialogoConfirmacion>
 
 <Modal @bind-Visible="_ayudaAtajos" Titulo="@TextosValidacion["AtajosTeclado"]">

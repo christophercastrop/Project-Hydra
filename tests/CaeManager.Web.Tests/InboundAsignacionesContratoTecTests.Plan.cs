@@ -5,6 +5,7 @@ using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRequerimientosTec;
 using CaeManager.Application.Inbound.FormulariosCentro;
 using CaeManager.Web.Features.Inbound.TenantTec.Servicios;
+using CaeManager.Domain.Trabajadores;
 using FluentAssertions;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.Options;
@@ -37,8 +38,8 @@ public sealed partial class InboundAsignacionesContratoTecTests
         Marcar(cut, MarcosId);
         doble.Servidor = Detalle(asignaciones:
         [
-            new(AsignacionPendienteId, "Persona incorporada", null, string.Empty, false, false),
-            new(AsignacionConfirmadaId, "Otra persona", null, string.Empty, false, true)
+            new(AsignacionPendienteId, "Persona incorporada", null, string.Empty, null, false),
+            new(AsignacionConfirmadaId, "Otra persona", null, string.Empty, null, true)
         ]);
         mediador.Plan = PlanDelContrato(
             new(SujetoRequerimientoTec.Trabajador, MarcosId, "Persona incorporada", true,
@@ -46,6 +47,8 @@ public sealed partial class InboundAsignacionesContratoTecTests
             new(SujetoRequerimientoTec.Trabajador, LuciaId, "Otra persona", false, []));
         Primario(cut).Click();
 
+        cut.Find($"tr[data-asignacion='{AsignacionPendienteId}']").TextContent.Should().Contain("Persona incorporada").And.Contain("Pendiente de confirmar");
+        cut.Find($"tr[data-asignacion='{AsignacionConfirmadaId}']").TextContent.Should().Contain("Otra persona").And.Contain("Asignado");
         mediador.Recibidos.OfType<ObtenerPlanDocumentalTecQuery>().Select(p => p.ContratoAccesoId)
             .Should().Equal(ContratoId, ContratoId);
         var filas = cut.FindAll(".plan article");
@@ -172,8 +175,8 @@ public sealed partial class InboundAsignacionesContratoTecTests
             new(SujetoRequerimientoTec.Trabajador, id, "Ana Gil", false, [tarea with { RequerimientoId = Guid.NewGuid() }]) { AsignacionId = asignacion };
         var detalle = Detalle(asignaciones:
         [
-            new(AsignacionConfirmadaId, "Ana Gil", null, "****678Z", EsNie: false, Confirmada: true),
-            new(AsignacionPendienteId, "Ana Gil", null, "****772D", EsNie: true, Confirmada: true)
+            new(AsignacionConfirmadaId, "Ana Gil", null, "****678Z", TipoDocumento: TipoDocumentoTrabajador.Dni, Confirmada: true),
+            new(AsignacionPendienteId, "Ana Gil", null, "****772D", TipoDocumento: TipoDocumentoTrabajador.Nie, Confirmada: true)
         ]);
         var mediador = new MediadorFijo { Plan = PlanDelContrato(Persona(LuciaId, AsignacionConfirmadaId), Persona(MarcosId, AsignacionPendienteId)) };
         var cut = Pintar(new AsignacionesDoble(detalle), mediador);

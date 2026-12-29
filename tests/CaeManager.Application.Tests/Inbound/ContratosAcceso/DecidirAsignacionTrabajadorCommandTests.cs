@@ -7,6 +7,7 @@ using CaeManager.Application.Tests.Clientes;
 using CaeManager.Application.Tests.Common;
 using CaeManager.Domain.Auditoria;
 using CaeManager.Domain.Common;
+using CaeManager.Domain.Inbound.ConsentimientoLectura;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using FluentAssertions;
 using Xunit;
@@ -47,10 +48,11 @@ public class DecidirAsignacionTrabajadorCommandTests
             _auditoria, transaccion ?? _transaccion, alcance as IInvalidadorAlcance ?? new InvalidadorAlcanceInerte());
 
     private DecidirAsignacionTrabajadorCommand Confirmar() =>
-        new(_contrato.Id, _asignacion, DecisionAsignacionTrabajador.Confirmar);
+        new(_contrato.Id, _asignacion, DecisionAsignacionTrabajador.Confirmar, EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar);
 
-    private DecidirAsignacionTrabajadorCommand Rechazar() =>
-        new(_contrato.Id, _asignacion, DecisionAsignacionTrabajador.Rechazar);
+    private DecidirAsignacionTrabajadorCommand Rechazar(
+        EstadoAsignacionTrabajadorContrato visto = EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar) =>
+        new(_contrato.Id, _asignacion, DecisionAsignacionTrabajador.Rechazar, visto);
 
     private void AssertNadaLlamadoNiAuditado()
     {
@@ -96,7 +98,8 @@ public class DecidirAsignacionTrabajadorCommandTests
         var fueraDeCartera = await Handler(new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: []))
             .Handle(Confirmar(), CancellationToken.None);
         var contratoInexistente = await Handler()
-            .Handle(new DecidirAsignacionTrabajadorCommand(Guid.NewGuid(), _asignacion, DecisionAsignacionTrabajador.Confirmar), CancellationToken.None);
+            .Handle(new DecidirAsignacionTrabajadorCommand(Guid.NewGuid(), _asignacion, DecisionAsignacionTrabajador.Confirmar,
+                EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar), CancellationToken.None);
 
         fueraDeCartera.Error.Should().Be(DecisionAsignacionTrabajadorErrores.NoEncontrada);
         contratoInexistente.Error.Should().Be(fueraDeCartera.Error);
@@ -124,12 +127,14 @@ public class DecidirAsignacionTrabajadorCommandTests
     public async Task Sin_decision_no_llama_a_la_funcion()
     {
         var resultado = await Handler()
-            .Handle(new DecidirAsignacionTrabajadorCommand(_contrato.Id, _asignacion, DecisionAsignacionTrabajador.SinDecidir), CancellationToken.None);
+            .Handle(new DecidirAsignacionTrabajadorCommand(_contrato.Id, _asignacion, DecisionAsignacionTrabajador.SinDecidir,
+                EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar), CancellationToken.None);
 
         resultado.Error.Should().Be(DecisionAsignacionTrabajadorErrores.DecisionSinIndicar);
         AssertNadaLlamadoNiAuditado();
         new DecidirAsignacionTrabajadorCommandValidator()
-            .Validate(new DecidirAsignacionTrabajadorCommand(_contrato.Id, _asignacion, DecisionAsignacionTrabajador.SinDecidir))
+            .Validate(new DecidirAsignacionTrabajadorCommand(_contrato.Id, _asignacion, DecisionAsignacionTrabajador.SinDecidir,
+                EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar))
             .IsValid.Should().BeFalse();
     }
 
@@ -159,7 +164,8 @@ public class DecidirAsignacionTrabajadorCommandTests
     {
         _decisor.Respuesta = respuesta;
 
-        var resultado = await Handler().Handle(confirmar ? Confirmar() : Rechazar(), CancellationToken.None);
+        var visto = Enum.Parse<EstadoAsignacionTrabajadorContrato>(antes);
+        var resultado = await Handler().Handle(confirmar ? Confirmar() : Rechazar(visto), CancellationToken.None);
 
         resultado.Valor.Should().Be(confirmar ? ResultadoDecisionAsignacionTrabajador.Confirmada : ResultadoDecisionAsignacionTrabajador.Rechazada);
         _transaccion.Ejecutadas.Should().Be(1);
@@ -188,12 +194,31 @@ public class DecidirAsignacionTrabajadorCommandTests
         _decisor.Respuesta = respuesta;
         _auditoria.Falla = true;
 
-        await FluentActions.Awaiting(() => Handler().Handle(confirmar ? Confirmar() : Rechazar(), CancellationToken.None))
+        var orden = confirmar ? Confirmar() : Rechazar(EstadoAsignacionTrabajadorContrato.Confirmada);
+        await FluentActions.Awaiting(() => Handler().Handle(orden, CancellationToken.None))
             .Should().ThrowAsync<InvalidOperationException>();
 
         _decisor.Llamadas.Should().ContainSingle("la función ya decidió dentro de la transacción");
         _transaccion.Ejecutadas.Should().Be(1);
         _transaccion.Deshechas.Should().Be(1, "sin fila de auditoría no hay decisión");
+        _transaccion.Confirmadas.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(RespuestaDecisionAsignacion.RechazadaTrasConfirmar, EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar)]
+    [InlineData(RespuestaDecisionAsignacion.Rechazada, EstadoAsignacionTrabajadorContrato.Confirmada)]
+    public async Task Si_la_asignacion_ya_no_estaba_como_se_vio_deshace_sin_auditar_y_lo_dice(
+        RespuestaDecisionAsignacion respuesta, EstadoAsignacionTrabajadorContrato visto)
+    {
+        _decisor.Respuesta = respuesta;
+
+        var resultado = await Handler().Handle(Rechazar(visto), CancellationToken.None);
+
+        resultado.Error.Should().Be(DecisionAsignacionTrabajadorErrores.EstadoCambiado);
+        resultado.Error.Should().NotBe(DecisionAsignacionTrabajadorErrores.CambioDeEquipo);
+        _decisor.Llamadas.Should().ContainSingle();
+        _auditoria.Registros.Should().BeEmpty();
+        _transaccion.Deshechas.Should().Be(1, "lo que escribió la función se deshace con la transacción");
         _transaccion.Confirmadas.Should().Be(0);
     }
 
@@ -356,6 +381,37 @@ public class DecidirAsignacionTrabajadorCommandTests
         _decisor.Bloqueos.Should().Equal(_usuario, _usuario);
         _decisor.Llamadas.Should().ContainSingle("el segundo intento ya no puede decidir");
         _auditoria.Registros.Should().BeEmpty("el primer intento se deshizo y el segundo no llega a auditar");
+    }
+
+    [Fact]
+    public async Task Con_la_respuesta_de_la_confirmacion_perdida_devuelve_lo_decidido_sin_repetir()
+    {
+        _decisor.Respuesta = RespuestaDecisionAsignacion.Confirmada;
+        var transaccion = new TransaccionSinRespuestaAlConfirmar(
+            alRepetir: () => _decisor.Respuesta = RespuestaDecisionAsignacion.SinCambios);
+
+        var resultado = await Handler(transaccion: transaccion).Handle(Confirmar(), CancellationToken.None);
+
+        resultado.Valor.Should().Be(ResultadoDecisionAsignacionTrabajador.Confirmada);
+        _decisor.Llamadas.Should().ContainSingle();
+        _auditoria.Registros.Should().ContainSingle();
+    }
+
+    /// <summary>
+    /// El COMMIT se confirma y su respuesta se pierde: con recuperación se devuelve el resultado de ese intento; sin ella, la
+    /// estrategia de ejecución repite la operación.
+    /// </summary>
+    private sealed class TransaccionSinRespuestaAlConfirmar(Action alRepetir) : ITransaccionDeComando
+    {
+        public async Task<Result> EjecutarAsync(Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken = default)
+        {
+            await operacion(cancellationToken);
+            alRepetir();
+            return await operacion(cancellationToken);
+        }
+
+        public Task<Result> EjecutarConRecuperacionAsync(
+            Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken = default) => operacion(cancellationToken);
     }
 
     /// <summary>

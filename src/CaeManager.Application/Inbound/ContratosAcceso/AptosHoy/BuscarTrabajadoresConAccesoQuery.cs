@@ -169,7 +169,7 @@ public sealed class BuscarTrabajadoresConAccesoQueryHandler(
         // La evidencia guarda el documento como se escribió: puede llevar separadores y un DNI de siete cifras sin el cero inicial.
         string[] formas = documento is null ? [] : documento[0] == '0' ? [documento, documento[1..]] : [documento];
         var evidencias = evidenciasContext.EvidenciasInbound.AsNoTracking()
-            .Where(e => e.Estado == EstadoEvidenciaInbound.Aceptada && e.TrabajadorOrigenId != null);
+            .Where(EvidenciasInboundProyeccion.MuestraALaPersonaEnConsulta).Where(e => e.TrabajadorOrigenId != null);
         evidencias = documento is null
             ? evidencias.Where(e => e.SujetoNombre.ToUpper().Contains(terminoMayus))
             : evidencias.Where(e => e.SujetoDocumentoIdentidad != null

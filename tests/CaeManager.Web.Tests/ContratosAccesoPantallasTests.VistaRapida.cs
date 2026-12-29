@@ -3,6 +3,7 @@ using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.InvitarAlAltaTec;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.VincularTenantContratista;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries;
+using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerAsignacionesContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratoAccesoPorId;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerEstadoInvitacionAltaTec;
 using CaeManager.Domain.Common;
@@ -137,6 +138,34 @@ public partial class ContratosAccesoPantallasTests
         var cut = VistaRapida(new MediadorDePrueba { Contratos = [Contrato(fin: FinFuturo)] }, pestana);
 
         cut.Find("[role=tabpanel] a.boton").GetAttribute("href").Should().Be($"{Ficha}?pestana={destino}");
+    }
+
+    [Fact]
+    public void Si_falla_la_lista_de_Trabajadores_del_historial_se_dice_y_se_reintenta_al_volver_a_la_pestana()
+    {
+        var falla = true;
+        var mediador = new MediadorDePrueba
+        {
+            Contratos = [ConParticipacion(Contrato(fin: FinFuturo))],
+            PuedeVerHistorial = true,
+            LeerAsignacionesAsync = () => falla
+                ? throw new InvalidOperationException("sin asignaciones")
+                : Task.FromResult<IReadOnlyList<AsignacionContratoAccesoDto>?>([]),
+        };
+        int Lecturas() => mediador.Enviadas.OfType<ObtenerAsignacionesContratoAccesoQuery>().Count();
+        var cut = VistaRapida(mediador, "historial");
+        cut.WaitForAssertion(() => cut.Find("[role=tabpanel]").TextContent.Should().Contain("No pudimos cargar la lista de Trabajadores."));
+
+        // Repintar la misma pestaña no repite la lectura, que deja traza en la Empresa contratista.
+        cut.Render(p => p.Add(c => c.PestanaActiva, "historial"));
+        Lecturas().Should().Be(1);
+
+        falla = false;
+        cut.Render(p => p.Add(c => c.PestanaActiva, "informacion"));
+        cut.Render(p => p.Add(c => c.PestanaActiva, "historial"));
+
+        cut.WaitForAssertion(() => Lecturas().Should().Be(2));
+        cut.WaitForAssertion(() => cut.Find("[role=tabpanel]").TextContent.Should().NotContain("No pudimos cargar la lista de Trabajadores."));
     }
 
     [Fact]

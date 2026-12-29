@@ -5,6 +5,7 @@ using CaeManager.Application.Plataforma;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Domain.Auditoria;
 using CaeManager.Domain.Common;
+using CaeManager.Domain.Inbound.ConsentimientoLectura;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using FluentValidation;
 using MediatR;
@@ -42,12 +43,17 @@ public enum ResultadoDecisionAsignacionTrabajador
 /// Confirmar la que supera el límite de Trabajadores de la Empresa contratista, o el de su subcontratista, responde
 /// <see cref="DecisionAsignacionTrabajadorErrores.SuperaCupo"/> sin escribir: el límite impide asignar y no se supera (Chris,
 /// 2026-12-23; sustituye al aviso superable de D4). El rechazo no lleva motivo en la v1 (D2). Pedir el estado que ya tiene responde <see cref="ResultadoDecisionAsignacionTrabajador.SinCambios"/>.
+/// La decisión solo se guarda si la asignación seguía como la vio quien decide: si no, responde
+/// <see cref="DecisionAsignacionTrabajadorErrores.EstadoCambiado"/> y la transacción se deshace.
 /// </summary>
 /// <param name="ContratoAccesoId">El contrato de acceso del Tenant TCE cuya visibilidad se comprueba. La asignación debe ser suya.</param>
 /// <param name="AsignacionId">La asignación, del Tenant TEC.</param>
+/// <param name="Decision">Confirmar o rechazar.</param>
+/// <param name="EstadoVisto">El estado que la persona tenía en pantalla al decidir.</param>
 [AreaDelEncargo("ContratosAcceso")]
 public record DecidirAsignacionTrabajadorCommand(
-    Guid ContratoAccesoId, Guid AsignacionId, DecisionAsignacionTrabajador Decision)
+    Guid ContratoAccesoId, Guid AsignacionId, DecisionAsignacionTrabajador Decision,
+    EstadoAsignacionTrabajadorContrato EstadoVisto)
     : ICommand<ResultadoDecisionAsignacionTrabajador>, IComandoInbound;
 
 public class DecidirAsignacionTrabajadorCommandValidator : AbstractValidator<DecidirAsignacionTrabajadorCommand>
@@ -69,6 +75,11 @@ public static class DecisionAsignacionTrabajadorErrores
 
     public static readonly Error CambioDeEquipo = Error.Crear(
         ConcurrenciaOptimista.CodigoConflicto, "El equipo ha cambiado. Vuelve a intentar la decisión.");
+
+    /// <summary>Con código propio: <see cref="Error"/> se compara solo por el código, y la pantalla explica cada causa.</summary>
+    public static readonly Error EstadoCambiado = Error.Crear(
+        "AsignacionTrabajador.EstadoCambiado",
+        "El estado de esta asignación ha cambiado. No se ha guardado tu decisión: revisa cómo está ahora.");
 
     public static readonly Error SuperaCupo = Error.Crear(
         "AsignacionTrabajador.SuperaCupo",
@@ -161,7 +172,9 @@ public class DecidirAsignacionTrabajadorCommandHandler(
 
         var confirmar = request.Decision == DecisionAsignacionTrabajador.Confirmar;
         var decidido = ResultadoDecisionAsignacionTrabajador.SinCambios;
-        var resultado = await transaccion.EjecutarAsync(async ct =>
+        // Con la respuesta del COMMIT perdida, la fila de auditoría del intento dice si se confirmó: repetirlo a ciegas
+        // respondería SinCambios a quien acaba de decidir. Sin escritura no hay fila, y el resultado queda incierto.
+        var resultado = await transaccion.EjecutarConRecuperacionAsync(async ct =>
         {
             var bloqueados = actor.ActorRealUsuarioId is { } usuarioId
                 ? await decisor.BloquearCarteraAsync(usuarioId, ct)
@@ -202,6 +215,18 @@ public class DecidirAsignacionTrabajadorCommandHandler(
             // La función también puede esperar. Volver a comprobar, por ejemplo, una vigencia que haya vencido.
             if (await ComprobarCarteraAsync() is { } errorFinal)
                 return Result.Fallo(errorFinal);
+
+            // La función dice desde qué estado ha escrito, con la asignación bloqueada. Si no es el que la persona vio,
+            // el fallo deshace la transacción y con ella la escritura.
+            EstadoAsignacionTrabajadorContrato? estadoAnterior = respuesta switch
+            {
+                RespuestaDecisionAsignacion.Confirmada or RespuestaDecisionAsignacion.Rechazada =>
+                    EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar,
+                RespuestaDecisionAsignacion.RechazadaTrasConfirmar => EstadoAsignacionTrabajadorContrato.Confirmada,
+                _ => null,
+            };
+            if (estadoAnterior is { } anterior && anterior != request.EstadoVisto)
+                return Result.Fallo(DecisionAsignacionTrabajadorErrores.EstadoCambiado);
 
             switch (respuesta)
             {

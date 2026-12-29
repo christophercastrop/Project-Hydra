@@ -172,11 +172,10 @@ internal static class ValoracionCumplimientoInbound
         var contratoIds = contratos.Select(c => c.Id).ToList();
         // Con filtro, solo las evidencias de esos Trabajadores y las de la Empresa contratista, como el filtro por Trabajador del
         // evaluador de aptitud: las de otros Trabajadores no entran en su evaluación, así que el resultado es el de la lista completa.
-        var delLote = await evidenciasContext.EvidenciasInbound.AsNoTracking()
+        var delLote = await EvidenciaValorable.LeerAsync(evidenciasContext.EvidenciasInbound.AsNoTracking()
             .Where(e => contratoIds.Contains(e.ContratoAccesoId))
-            .Where(e => soloTrabajadores == null || e.TrabajadorOrigenId == null || soloTrabajadores.Contains(e.TrabajadorOrigenId.Value))
-            .Select(EvidenciaValorable.DeEvidencia)
-            .ToListAsync(cancellationToken);
+            .Where(e => soloTrabajadores == null || e.TrabajadorOrigenId == null || soloTrabajadores.Contains(e.TrabajadorOrigenId.Value)),
+            cancellationToken);
         if (registroVinculos is not null)
         {
             // Una procedencia desconocida es distinta de la de una Participación histórica, que simplemente ya no cuenta.

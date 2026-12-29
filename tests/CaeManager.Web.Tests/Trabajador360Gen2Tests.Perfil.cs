@@ -192,6 +192,33 @@ public partial class Trabajador360Gen2Tests
         string.Join(" ", registro.Errores).Should().NotContain(id.ToString()).And.NotContain("montador").And.NotContain("01234567890123");
     }
 
+    [Fact]
+    public async Task Reintentar_la_carga_dos_veces_hace_una_sola_consulta_y_no_tapa_el_editor()
+    {
+        var (mediador, panel) = await AbrirPerfil(Guid.NewGuid(), new(null, null, true));
+        await PulsarPerfil(panel, "Declarar el perfil del trabajador");
+        await panel.Find("[data-campo=puesto]").InputAsync(new ChangeEventArgs { Value = "montador" });
+        await panel.Find("[data-campo=convenio]").InputAsync(new ChangeEventArgs { Value = "01234567890123" });
+        mediador.Declarar = _ => Result.Fallo<Guid>(DeclararPerfilTrabajadorErrores.Conflicto);
+        mediador.Retener = p => p is ObtenerPerfilTrabajadorQuery ? Task.FromException(new TimeoutException()) : null;
+        await PulsarPerfil(panel, "Guardar el perfil del trabajador");
+        var antes = mediador.Enviadas.OfType<ObtenerPerfilTrabajadorQuery>().Count();
+
+        // La primera consulta acaba bien; la segunda, si llega a salir, falla después.
+        var primera = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var segunda = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var esperas = new Queue<Task>([primera.Task, segunda.Task]);
+        mediador.Retener = p => p is ObtenerPerfilTrabajadorQuery ? esperas.Dequeue() : null;
+        var boton = panel.FindAll("button").Single(b => b.TextContent.Trim() == "Reintentar");
+        var clics = new[] { boton.ClickAsync(new MouseEventArgs()), boton.ClickAsync(new MouseEventArgs()) };
+        primera.SetResult();
+        segunda.SetException(new TimeoutException());
+        await Task.WhenAll(clics);
+
+        ValorCampoPerfil(panel, "Código del puesto").Should().Be("montador", "el editor vuelve con lo escrito");
+        mediador.Enviadas.OfType<ObtenerPerfilTrabajadorQuery>().Should().HaveCount(antes + 1);
+    }
+
     private sealed class RegistroDelPanel : ILogger<PanelPerfilTrabajador>
     {
         public List<string> Errores { get; } = [];

@@ -91,7 +91,7 @@
                                                     <CampoTexto Etiqueta="@Textos["RequisitosMotivo"]" Valor="@_motivo" ValorChanged="v => { _motivo = v; _errorMotivo = null; }" MensajeError="@_errorMotivo" />
                                                     <CampoTexto Etiqueta="@Textos["RequisitosAutoriza"]" Valor="@_autoriza" ValorChanged="v => { _autoriza = v; _errorAutoriza = null; }" MensajeError="@_errorAutoriza" />
                                                     <CampoFecha Etiqueta="@Textos["RequisitosHasta"]" Valor="_hasta" ValorChanged="v => { _hasta = v; _errorHasta = null; }"
-                                                                NoValido="_hastaNoValido" NoValidoChanged="v => _hastaNoValido = v" Minimo="DiaDeNegocio.Hoy()" MensajeError="@_errorHasta" />
+                                                                NoValido="_hastaNoValido" NoValidoChanged="v => _hastaNoValido = v" Minimo="MinimoHasta(centro)" MensajeError="@_errorHasta" />
                                                     @if (_avisoSinTerminar)
                                                     {
                                                         <p class="inbound-aviso" role="status">@Textos["RequisitosSinTerminar"]</p>
@@ -152,6 +152,8 @@
     [Parameter, EditorRequired] public IReadOnlyList<RequisitosDelCentro> Centros { get; set; } = [];
     [Parameter] public bool Cargando { get; set; }
     [Parameter] public EventCallback OnReintentar { get; set; }
+    /// <summary>El primer día del contrato que se crea en cada Centro; nulo si todavía no se sabe.</summary>
+    [Parameter] public Func<Guid, DateOnly?>? InicioDe { get; set; }
 
     private readonly HashSet<string> _abiertos = [];
     private Guid _centroId;
@@ -254,13 +256,17 @@
         _errorMotivo = Error(_motivo, "RequisitosErrorMotivo", ExcepcionRequisito.LongitudMaximaMotivo);
         _errorAutoriza = Error(_autoriza, "RequisitosErrorAutoriza", ExcepcionRequisito.LongitudMaximaAutorizador);
         _errorHasta = _hastaNoValido ? Textos["AltaErrorFecha"].Value
-            : _hasta < DiaDeNegocio.Hoy() ? Textos["RequisitosErrorHasta"].Value : null;
+            : _hasta < DiaDeNegocio.Hoy() ? Textos["RequisitosErrorHasta"].Value
+            : _hasta < MinimoHasta(centro) ? Textos["RequisitosErrorHastaInicio"].Value : null;
         if (_errorMotivo is not null || _errorAutoriza is not null || _errorHasta is not null)
             return;
 
         centro.DejarDeExigir(new RequisitoNoExigidoEnElAlta(tipoId, _motivo.Trim(), _autoriza.Trim(), _hasta));
         CerrarEdicion();
     }
+
+    private DateOnly MinimoHasta(RequisitosDelCentro centro) =>
+        InicioDe?.Invoke(centro.CentroId) is { } inicio && inicio > DiaDeNegocio.Hoy() ? inicio : DiaDeNegocio.Hoy();
 
     private string? Error(string texto, string claveVacio, int maximo) => string.IsNullOrWhiteSpace(texto) ? Textos[claveVacio].Value
         : texto.Trim().Length > maximo ? Textos["RequisitosErrorLargo", maximo].Value : null;

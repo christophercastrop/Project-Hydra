@@ -210,7 +210,7 @@
     <DetalleRequerimiento Requerimiento="_detalle" Visible="@(_detalle is not null && !SubiendoAhora)"
                           VisibleChanged="CerrarDetalle" OnSubir="IrASubir" />
 
-    <SubirDocumento @ref="_panelSubida" Requerimiento="RequerimientoASubir" Visible="@SubiendoAhora"
+    <SubirDocumento @ref="_panelSubida" RequerimientoId="RequerimientoId" Requerimiento="RequerimientoASubir" Visible="@SubiendoAhora" LecturaFallida="_error"
                     OnCerrado="CerrarSubirAsync" OnSubidaTrasCierre="CargarAsync" OnSiguiente="ContinuarSubidaAsync" />
 </div>
 
@@ -230,6 +230,7 @@
     private IReadOnlyList<OpcionEstado> _opcionesCentro = [];
     private IReadOnlyList<OpcionEstado> _opcionesVigencia = [];
     private bool _cargando = true;
+    private int _carga;
     private bool _desechado;
     private bool _error;
     private bool _disponible;
@@ -281,9 +282,13 @@
     [Parameter] public Guid RequerimientoId { get; set; }
     [SupplyParameterFromQuery(Name = "detalle")] private string? DetalleSolicitado { get; set; }
     private string? _ultimoDetalleSolicitado;
+    private Guid _ultimoRequerimiento;
+
+    /// <summary>La ruta pide subir a este, pero no lo admitía: un refresco posterior no abre el formulario por su cuenta.</summary>
+    private Guid _subidaNoAbierta;
 
     private bool SubiendoAhora =>
-        !_refresco.SinAcceso && RequerimientoId != Guid.Empty && !_cargando && RequerimientoASubir is not { AdmiteSubida: false };
+        !_refresco.SinAcceso && RequerimientoId != Guid.Empty && RequerimientoId != _subidaNoAbierta && !_cargando && RequerimientoASubir is not { AdmiteSubida: false };
 
     private RequerimientoTec? RequerimientoASubir => RequerimientoId == Guid.Empty ? null : _todos.FirstOrDefault(r => r.Id == RequerimientoId);
 
@@ -318,12 +323,20 @@
         if (_desechado || _refresco.SinAcceso)
             return;
 
+        // Solo la última lectura pedida decide lo que se enseña: una anterior puede terminar bien después de una denegación.
+        var carga = ++_carga;
         _cargando = true;
         _error = false;
+        if (_panelSubida?.SinPermiso == true)
+            _detalle = null;
         try
         {
             _disponible = Servicio.Disponible;
-            _todos = _disponible ? Ordenar(await _refresco.LeerAsync(ct => Servicio.ListarAsync(ct: ct))) : [];
+            IReadOnlyList<RequerimientoTec> filas = _disponible ? await _refresco.LeerAsync(ct => Servicio.ListarAsync(ct: ct)) : [];
+            if (carga != _carga)
+                return;
+
+            _todos = Ordenar(filas);
             ActualizarOpciones();
         }
         catch (OperationCanceledException) when (_desechado || _refresco.CambioDeTenant)
@@ -334,21 +347,37 @@
         {
             // El detalle va al log; el aviso de la pantalla nunca enseña el mensaje de la excepción.
             _refresco.RegistrarFallo(excepcion, automatico: false);
+            if (carga != _carga)
+                return;
+
             _error = true;
+            // Denegado el permiso, lo leído antes solo sigue en pantalla si una lectura posterior lo confirma.
+            if (_panelSubida?.SinPermiso == true)
+            {
+                _todos = [];
+                ActualizarOpciones();
+            }
         }
         finally
         {
-            _cargando = false;
+            if (carga == _carga)
+                _cargando = false;
         }
 
         Recalcular();
-        if (ListaRecargadaConAcceso)
-            _panelSubida?.ListaRecargada();
+        if (!ListaRecargadaConAcceso)
+            return;
+
+        _panelSubida?.ListaRecargada();
+        // Una subida que acaba con otra ficha abierta relee la lista: la ficha no puede seguir ofreciendo lo que ya se hizo.
+        if (_detalle is { } abierto)
+            _detalle = _todos.FirstOrDefault(r => r.Id == abierto.Id);
+        AbrirDetalleSolicitado();
     }
 
-    private bool ListaRecargadaConAcceso => !_desechado && _disponible && !_error && !_refresco.SinAcceso && !_refresco.CambioDeTenant;
+    private bool ListaRecargadaConAcceso => !_desechado && !_cargando && _disponible && !_error && !_refresco.SinAcceso && !_refresco.CambioDeTenant;
 
-    private bool Ocupado() => _cargando || !_disponible || _detalle is not null || RequerimientoId != Guid.Empty;
+    private bool Ocupado() => _cargando || !_disponible || _detalle is not null || SubiendoAhora;
 
     private async Task<IReadOnlyList<RequerimientoTec>> LeerRefrescoAsync(CancellationToken ct)
     {
@@ -374,12 +403,15 @@
     private void AplicarRefresco(IReadOnlyList<RequerimientoTec> filas)
     {
         if (!_error && RefrescoListado<RequerimientoTec>.Iguales(_todos, filas, MismoRequerimiento)) return;
+        if (RequerimientoId != Guid.Empty && !SubiendoAhora)
+            _subidaNoAbierta = RequerimientoId;
         _todos = filas;
         _error = false;
         ActualizarOpciones();
         Recalcular();
         // Si falló la recarga al cerrar la subida, esta lectura ya actualiza la lista.
         _panelSubida?.ListaRecargada();
+        AbrirDetalleSolicitado();
         StateHasChanged();
     }
 
@@ -502,6 +534,7 @@
     private void IrASubir(Guid id)
     {
         _detalle = null;
+        _subidaNoAbierta = Guid.Empty;
         Navegacion.NavigateTo($"/inbound/requerimientos/{id}/subir");
     }
 
@@ -533,11 +566,26 @@
     // «Atrás» entrega la ruta de la lista sin pasar por el cierre manual.
     protected override async Task OnParametersSetAsync()
     {
+        var abreOtro = RequerimientoId != _ultimoRequerimiento;
+        _ultimoRequerimiento = RequerimientoId;
+        if (abreOtro)
+            _subidaNoAbierta = Guid.Empty;
         if (RequerimientoId != Guid.Empty)
+        {
+            // Sin permiso, abrir otro requerimiento por su dirección no puede enseñar lo leído antes.
+            if (abreOtro && !_cargando && _panelSubida?.SinPermiso == true)
+                await CargarAsync();
             return;
+        }
 
         await RecargarSiHaceFaltaAsync();
-        if (_ultimoDetalleSolicitado == DetalleSolicitado)
+        AbrirDetalleSolicitado();
+    }
+
+    // Sin una lectura correcta la petición queda pendiente: la resuelve la primera que llegue.
+    private void AbrirDetalleSolicitado()
+    {
+        if (RequerimientoId != Guid.Empty || _ultimoDetalleSolicitado == DetalleSolicitado || !ListaRecargadaConAcceso)
             return;
 
         _ultimoDetalleSolicitado = DetalleSolicitado;

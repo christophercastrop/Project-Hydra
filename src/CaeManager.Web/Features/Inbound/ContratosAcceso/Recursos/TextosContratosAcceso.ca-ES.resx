@@ -919,6 +919,9 @@
   <data name="AsigExceso" xml:space="preserve">
     <value>L'empresa del Treballador ha arribat al seu límit de Treballadors en aquest contracte. Podràs confirmar l'assignació quan quedi una plaça o ampliïs el límit.</value>
   </data>
+  <data name="AsigEstadoCambiado" xml:space="preserve">
+    <value>L’estat d’aquesta assignació ha canviat mentre la tenies en pantalla. No s’ha desat la teva decisió. Revisa com està ara abans de decidir.</value>
+  </data>
   <data name="AsigSoloLectura" xml:space="preserve">
     <value>Només pot prendre aquesta decisió una persona amb el seu compte i permís de gestió, no en nom d’una altra ni des d’un accés de suport.</value>
   </data>
@@ -1537,6 +1540,9 @@
   <data name="VistaAbrirTrabajadores" xml:space="preserve">
     <value>Veure Treballadors assignats</value>
   </data>
+  <data name="VistaHistorialSinTrabajadores" xml:space="preserve">
+    <value>No hem pogut carregar la llista de Treballadors. Escriu l'identificador, o canvia de pestanya i torna-hi per reintentar-ho.</value>
+  </data>
   <data name="VistaDocumentacionTexto" xml:space="preserve">
     <value>Els documents que demana aquest contracte són a la fitxa del contracte.</value>
   </data>
@@ -1676,5 +1682,6 @@
   <data name="RequisitosErrorMotivo" xml:space="preserve"><value>Escriu el motiu.</value></data>
   <data name="RequisitosErrorAutoriza" xml:space="preserve"><value>Escriu qui ho autoritza.</value></data>
   <data name="RequisitosErrorHasta" xml:space="preserve"><value>La data no pot ser anterior a avui.</value></data>
+  <data name="RequisitosErrorHastaInicio" xml:space="preserve"><value>La data no pot ser anterior a l'inici del contracte.</value></data>
   <data name="RequisitosErrorLargo" xml:space="preserve"><value>No pot superar {0} caràcters.</value></data>
 </root>

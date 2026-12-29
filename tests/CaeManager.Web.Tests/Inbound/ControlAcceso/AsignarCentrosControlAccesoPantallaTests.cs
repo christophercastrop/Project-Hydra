@@ -70,6 +70,20 @@ public class AsignarCentrosControlAccesoPantallaTests : BunitContext
         Services.AddLocalization();
         Services.AddSingleton<IMediator>(_mediador);
         Services.AddSingleton(_toasts);
+        Services.AddLogging();
+        Services.AddSingleton<CaeManager.Application.Common.IAlertaOperativa>(_alertas);
+    }
+
+    private readonly AlertasAnotadas _alertas = new();
+
+    private sealed class AlertasAnotadas : CaeManager.Application.Common.IAlertaOperativa
+    {
+        public List<Exception> Capturadas { get; } = [];
+        public void Emitir(string mensaje, CaeManager.Application.Common.NivelAlertaOperativa nivel) { }
+        public void CapturarExcepcion(Exception excepcion) => Capturadas.Add(excepcion);
+        public void DejarMigaDePan(string mensaje) { }
+        public IDisposable IniciarAmbitoDeCaptura() => new Nada();
+        private sealed class Nada : IDisposable { public void Dispose() { } }
     }
 
     private sealed class MediadorDePrueba : IMediator
@@ -88,6 +102,9 @@ public class AsignarCentrosControlAccesoPantallaTests : BunitContext
 
         /// <summary>Si se fija, esa petición lanza una excepción inesperada (la pantalla no puede dejar caer el circuito).</summary>
         public Type? FallaEn { get; set; }
+
+        /// <summary>Lo que lanza <see cref="FallaEn"/>.</summary>
+        public Exception Fallo { get; set; } = new InvalidOperationException("fallo de prueba");
 
         /// <summary>Si se fija, la lectura de Centros no responde hasta que se complete: para ver la pantalla cargando.</summary>
         public TaskCompletionSource? RetenerCentros { get; set; }
@@ -132,7 +149,7 @@ public class AsignarCentrosControlAccesoPantallaTests : BunitContext
             Tokens.Add((request, cancellationToken));
             Entrada(request.GetType()).TrySetResult();
             if (request.GetType() == FallaEn)
-                throw new InvalidOperationException("fallo de prueba");
+                throw Fallo;
             if (request is ObtenerCentrosParaGestionInboundQuery && RetenerCentros is { } carga)
                 await carga.Task.WaitAsync(cancellationToken);
             if (request is AsignarCentrosControlAccesoCommand && RetenerGuardado is { } guardado)
@@ -483,6 +500,50 @@ public class AsignarCentrosControlAccesoPantallaTests : BunitContext
         EstaMarcada(cut, Zaragoza).Should().BeTrue("lo marcado se conserva para corregirlo");
         Casillas(cut).Should().OnlyContain(c => !c.HasAttribute("disabled"));
         Guardar(cut).HasAttribute("disabled").Should().BeFalse("se puede reintentar");
+    }
+
+    [Fact]
+    public async Task Un_fallo_inesperado_al_guardar_conserva_la_seleccion_y_dice_que_no_se_pudo_confirmar()
+    {
+        var cut = await AbrirAsync();
+        await AlternarAsync(cut, Zaragoza, true);
+        _mediador.FallaEn = typeof(AsignarCentrosControlAccesoCommand);
+
+        await PulsarAsync(Guardar(cut));
+
+        AlertaDelFormulario(cut).Should().StartWith("No pudimos confirmar si la asignación se ha guardado.");
+        _toasts.Mensajes.Should().BeEmpty("no se da por guardado lo que no se ha confirmado");
+        EstaMarcada(cut, Zaragoza).Should().BeTrue("la selección pendiente no se pierde");
+        Guardar(cut).HasAttribute("disabled").Should().BeFalse("se puede reintentar");
+        _alertas.Capturadas.Should().ContainSingle("el fallo queda registrado para diagnosticarlo");
+    }
+
+    /// <summary>Un tiempo de espera agotado también llega como cancelación, pero la pantalla sigue abierta.</summary>
+    [Fact]
+    public async Task Un_guardado_que_agota_el_tiempo_dice_que_no_se_pudo_confirmar()
+    {
+        var cut = await AbrirAsync();
+        await AlternarAsync(cut, Zaragoza, true);
+        _mediador.Fallo = new TaskCanceledException();
+        _mediador.FallaEn = typeof(AsignarCentrosControlAccesoCommand);
+
+        await PulsarAsync(Guardar(cut));
+
+        AlertaDelFormulario(cut).Should().StartWith("No pudimos confirmar si la asignación se ha guardado.");
+        EstaMarcada(cut, Zaragoza).Should().BeTrue();
+        Guardar(cut).HasAttribute("disabled").Should().BeFalse("se puede reintentar");
+    }
+
+    [Fact]
+    public async Task Una_lectura_que_agota_el_tiempo_dice_que_no_pudo_cargar()
+    {
+        _mediador.Fallo = new TaskCanceledException();
+        _mediador.FallaEn = typeof(ObtenerCentrosParaGestionInboundQuery);
+
+        var cut = await AbrirAsync();
+
+        AlertaDelFormulario(cut).Should().Be(MensajeErrorCarga);
+        Guardar(cut).HasAttribute("disabled").Should().BeTrue();
     }
 
     [Fact]

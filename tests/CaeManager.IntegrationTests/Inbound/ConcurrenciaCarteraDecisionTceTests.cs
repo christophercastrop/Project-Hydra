@@ -115,7 +115,8 @@ public class ConcurrenciaCarteraDecisionTceTests : IAsyncLifetime
         {
             await using var db = escenario.Runtime(tenant, usuario, interceptor);
             return await CrearDecisor(db, usuario, tenant, actorId).Handle(new DecidirAsignacionTrabajadorCommand(
-                contrato.Id, asignacion.Id, DecisionAsignacionTrabajador.Rechazar), ct);
+                contrato.Id, asignacion.Id, DecisionAsignacionTrabajador.Rechazar,
+                EstadoAsignacionTrabajadorContrato.Confirmada), ct);
         }
 
         if (incorporacionTardia)
@@ -315,7 +316,8 @@ public class ConcurrenciaCarteraDecisionTceTests : IAsyncLifetime
 
         // Rechazar una asignación confirmada produce una transición y una auditoría observables.
         var decision = handler.Handle(new DecidirAsignacionTrabajadorCommand(
-            contrato.Id, asignacion.Id, DecisionAsignacionTrabajador.Rechazar), ct);
+            contrato.Id, asignacion.Id, DecisionAsignacionTrabajador.Rechazar,
+                EstadoAsignacionTrabajadorContrato.Confirmada), ct);
         if (ganaRetirada)
         {
             try

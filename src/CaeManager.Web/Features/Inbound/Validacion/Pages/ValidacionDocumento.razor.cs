@@ -113,6 +113,10 @@ public partial class ValidacionDocumento : IDisposable
     private bool _llevarAlFormulario;
 
     private bool _confirmandoValidar;
+    // Si la confirmación abierta ya avisaba de que el documento está vencido: puede vencer con ella a la vista.
+    private bool _vencimientoAvisado;
+    // Al cambiar, la confirmación se monta de nuevo: el foco vuelve a empezar donde diga ConfirmacionSoloConBoton.
+    private int _versionConfirmacion;
     private bool _ayudaAtajos;
     private bool _pasarAlSiguiente = true;
     // Las decisiones que todavía se pueden deshacer, de la más antigua a la más reciente. Cada una lleva su documento: al pasar
@@ -205,9 +209,11 @@ public partial class ValidacionDocumento : IDisposable
 
     private string TituloConfirmacion => _conclusion is { } conclusion
         ? TextosValidacion["ValidarConConclusion", TextosValidacion[conclusion.ToString()].Value]
-        : Lectura == ResultadoLectura.ConError
-            ? TextosValidacion["ErroresDocumento"]
-            : TextosValidacion["DatosSinDetectar"];
+        : DocumentoVencido
+            ? TextosValidacion["DocumentoVencidoTitulo"]
+            : Lectura == ResultadoLectura.ConError
+                ? TextosValidacion["ErroresDocumento"]
+                : TextosValidacion["DatosSinDetectar"];
 
     private int Recuento(ResultadoLectura resultado) =>
         _doc is null ? 0 : _doc.DatosAVerificar.Count(d => d.Resultado == resultado) + _doc.Chequeos.Count(c => c.Resultado == resultado);
@@ -231,6 +237,23 @@ public partial class ValidacionDocumento : IDisposable
 
     private bool FechaMala => TextoFechaMala is not null;
 
+    // Un documento vencido se puede validar, con aviso y confirmación expresa. El día del vencimiento aún está en vigor.
+    private bool DocumentoVencido => _doc?.Vencimiento is { } vencimiento && vencimiento < DiaDeNegocio.Hoy();
+
+    // Lo que no se deshace o ya está vencido se confirma con el botón: el foco no empieza en él.
+    private bool ConfirmacionSoloConBoton => _doc is { SoloConclusionAptitud: true } || DocumentoVencido;
+
+    private string MensajeConfirmacion
+    {
+        get
+        {
+            var mensaje = TextosValidacion[_doc is { SoloConclusionAptitud: true } ? "AyudaTranscripcion" : "RevisarLectura"].Value;
+            return DocumentoVencido
+                ? $"{TextosValidacion["VencidoEl", LogicaValidacionInbound.TextoFecha(_doc!.Vencimiento)].Value} {mensaje}"
+                : mensaje;
+        }
+    }
+
     private string? TextoFechaMala
     {
         get
@@ -247,7 +270,7 @@ public partial class ValidacionDocumento : IDisposable
 
     private string ClaseAyuda => ConclusionGuardada ? "ok" : _doc is { Propio: true } ? "" : Lectura switch
     {
-        ResultadoLectura.Correcto => "ok",
+        ResultadoLectura.Correcto when !DocumentoVencido => "ok",
         ResultadoLectura.ConError => "error",
         _ => "aviso"
     };
@@ -266,7 +289,7 @@ public partial class ValidacionDocumento : IDisposable
                 return TextosValidacion[FaltaConclusion && _huellaDescargada is not null ? "AyudaElegirConclusion" : "AyudaValidarCertificado"];
             return Lectura switch
             {
-                ResultadoLectura.Correcto => TextosValidacion["AyudaCorrecto"],
+                ResultadoLectura.Correcto => TextosValidacion[DocumentoVencido ? "AyudaVencido" : "AyudaCorrecto"],
                 ResultadoLectura.ConError => TextosValidacion["AyudaErrores"],
                 _ => TextosValidacion["AyudaSinDetectar"]
             };
@@ -401,13 +424,17 @@ public partial class ValidacionDocumento : IDisposable
         _paginaSolicitada = numero;
         var comprobados = _comprobados;
         var porSoltar = _porSoltar.ToList();
+        var filtros = (_busquedaPendientes, _filtroEntidad);
         try
         {
             var respuesta = await Servicio.ObtenerColaAsync(ConsultaSelector(numero), lectura.Token);
             if (lectura.IsCancellationRequested) return;
             _errorSelector = respuesta.Valor is null;
-            if (_errorSelector) return;
-            _cola = respuesta.Valor;
+            if (respuesta.Valor is not { } leida) return;
+            // Con el selector en error, cambiar el filtro no filtra en local ni cancela el reintento: se aplica al llegar.
+            _cola = filtros == (_busquedaPendientes, _filtroEntidad)
+                ? leida
+                : LogicaValidacionInbound.Paginar(leida, ConsultaSelector(1), leida.Ahora);
             _comprobadosEnCola = comprobados;
             SoltarResueltos(porSoltar);
             ActualizarRecorrido(conservarAbierto);
@@ -762,8 +789,9 @@ public partial class ValidacionDocumento : IDisposable
             }
         }
 
-        if (_doc is { SoloConclusionAptitud: true } || Lectura != ResultadoLectura.Correcto)
+        if (ConfirmacionSoloConBoton || Lectura != ResultadoLectura.Correcto)
         {
+            _vencimientoAvisado = DocumentoVencido;
             _confirmandoValidar = true;
             return;
         }
@@ -771,7 +799,19 @@ public partial class ValidacionDocumento : IDisposable
         await EnviarValidarAsync(confirmado: false);
     }
 
-    private Task ConfirmarValidarAsync() => PuedeValidar && _confirmandoValidar ? EnviarValidarAsync(confirmado: true) : Task.CompletedTask;
+    private Task ConfirmarValidarAsync()
+    {
+        if (!PuedeValidar || !_confirmandoValidar) return Task.CompletedTask;
+        // Ha vencido desde que se abrió el diálogo: se abre otra vez, ya con el aviso y sin el foco en «Validar documento».
+        if (DocumentoVencido && !_vencimientoAvisado)
+        {
+            _vencimientoAvisado = true;
+            _versionConfirmacion++;
+            return Task.CompletedTask;
+        }
+
+        return EnviarValidarAsync(confirmado: true);
+    }
 
     private async Task EnviarValidarAsync(bool confirmado)
     {

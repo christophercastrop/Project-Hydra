@@ -24,6 +24,7 @@ public class EvidenciaValorableTests
             new EvidenciaInbound.ArchivoCopiado("copias/original.pdf", new string('a', 64)), Guid.NewGuid(),
             new DateTime(2026, 6, 3, 8, 0, 0, DateTimeKind.Utc), new DateTime(2026, 6, 2, 8, 0, 0, DateTimeKind.Utc),
             evidenciaAnteriorId: Guid.NewGuid());
+        evidencia.QueCorrigeA(Guid.NewGuid());
         Fijar(nameof(EntidadBase.TenantId));
         Fijar(nameof(EntidadBase.Version));
         evidencia.Rechazar(CausaRechazoEvidenciaInbound.Ilegible, "No se lee", Guid.NewGuid(),
@@ -32,10 +33,10 @@ public class EvidenciaValorableTests
         var copia = EvidenciaValorable.DeEvidencia.Compile()(evidencia);
 
         var datos = typeof(IEvidenciaValorable).GetProperties();
-        datos.Should().HaveCount(18);
+        datos.Should().HaveCount(20);
         foreach (var dato in datos)
             dato.GetValue(copia).Should().Be(dato.GetValue(evidencia), dato.Name);
-        datos.Select(d => d.GetValue(evidencia)).OfType<Guid>().Should().HaveCount(deAptitud ? 8 : 9)
+        datos.Select(d => d.GetValue(evidencia)).OfType<Guid>().Should().HaveCount(deAptitud ? 9 : 10)
             .And.OnlyHaveUniqueItems("con dos identificadores iguales la prueba no vería que se cruzan")
             .And.NotContain(Guid.Empty);
         copia.ToString().Should().Be(typeof(EvidenciaValorable).FullName, "su texto no enumera los datos");

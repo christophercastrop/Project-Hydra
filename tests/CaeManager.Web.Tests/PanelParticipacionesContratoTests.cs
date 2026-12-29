@@ -212,6 +212,32 @@ public sealed partial class PanelParticipacionesContratoTests : BunitContext
         cut.FindAll(".modal-pie").Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task Mientras_se_envia_el_alta_la_Empresa_contratista_y_la_fecha_no_se_pueden_cambiar()
+    {
+        var cut = await AbrirAsync([_primera]);
+        await PulsarAsync(cut, "Añadir Participación");
+        await cut.Find("select").ChangeAsync(new ChangeEventArgs { Value = _segunda.EmpresaContratistaId.ToString() });
+        await FechaAsync(cut, _segunda.FechaAlta);
+        var envio = new TaskCompletionSource();
+        _mediador.Espera = (typeof(AnadirParticipacionContratoAccesoCommand), envio);
+
+        var pulsado = PulsarAsync(cut, "Añadir Participación", ".modal-pie");
+        try
+        {
+            cut.WaitForAssertion(() =>
+            {
+                cut.Find("select").HasAttribute("disabled").Should().BeTrue();
+                cut.Find("input[data-campo-fecha]").HasAttribute("disabled").Should().BeTrue();
+            });
+        }
+        finally
+        {
+            envio.SetResult();
+            await pulsado;
+        }
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

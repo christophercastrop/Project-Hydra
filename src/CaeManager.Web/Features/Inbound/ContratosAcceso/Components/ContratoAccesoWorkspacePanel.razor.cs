@@ -61,6 +61,7 @@ public partial class ContratoAccesoWorkspacePanel
     private ActividadDeContrato? _actividad;
     private IReadOnlyList<AsignacionContratoAccesoDto>? _asignaciones;
     private bool _asignacionesPedidas;
+    private bool _asignacionesFallidas;
     private IReadOnlyList<PestanaDefinicion> _pestanas = [];
     private bool _puedeEscribir;
     private bool _noEncontrado;
@@ -147,6 +148,7 @@ public partial class ContratoAccesoWorkspacePanel
         _actividad = null;
         _asignaciones = null;
         _asignacionesPedidas = false;
+        _asignacionesFallidas = false;
         _invitacion = null;
         _errorInvitacion = false;
         _pestanas = [];
@@ -385,6 +387,8 @@ public partial class ContratoAccesoWorkspacePanel
     // Cada lectura de las asignaciones deja traza en la Empresa contratista: solo se piden para elegir Trabajador en el historial.
     private async Task AsegurarAsignacionesAsync()
     {
+        // Tras un fallo se reintenta al volver a entrar en la pestaña, no en cada repintado.
+        if (_asignacionesFallidas && PestanaVisible != PestanaHistorial) _asignacionesPedidas = _asignacionesFallidas = false;
         if (_asignacionesPedidas || PestanaVisible != PestanaHistorial || !_puedeEscribir || _fila is not { Contrato.Vinculado: true } fila) return;
         var lectura = _lecturaMostrada;
         if (lectura != _lectura) return;
@@ -399,6 +403,8 @@ public partial class ContratoAccesoWorkspacePanel
         catch (Exception)
         {
             // La lista solo ayuda a elegir: sin ella el historial sigue admitiendo el identificador.
+            // Si la pestaña ya no está a la vista, la próxima entrada la vuelve a pedir.
+            if (lectura == _lectura) _asignacionesPedidas = _asignacionesFallidas = PestanaVisible == PestanaHistorial;
         }
     }
 

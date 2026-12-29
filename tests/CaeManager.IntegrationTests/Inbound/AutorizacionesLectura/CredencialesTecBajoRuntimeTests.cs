@@ -896,6 +896,7 @@ public class CredencialesTecBajoRuntimeTests : IAsyncLifetime
     [Theory]
     [InlineData("SELECT * FROM " + Funcion, false)]
     [InlineData("SELECT * FROM public.app_inbound_tce_asignaciones_confirmadas(@tec, NULL, NULL)", true)]
+    [InlineData("SELECT * FROM public.app_inbound_tce_asignaciones_confirmadas_para_cupo(@tec, NULL, NULL)", true)]
     [InlineData("SELECT * FROM public.app_inbound_tce_coteja_identidad(@tec, NULL, NULL, NULL)", true)]
     public async Task Sin_contexto_firmado_o_sin_usuario_lanza_42501(string consulta, bool esLecturaTce)
     {

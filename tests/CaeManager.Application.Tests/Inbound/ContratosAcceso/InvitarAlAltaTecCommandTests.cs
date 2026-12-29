@@ -81,7 +81,8 @@ public class InvitarAlAltaTecCommandTests
             new AutorizacionInboundQuePermite(),
             _puedeConsultarInvitaciones,
             _invitaciones,
-            _correo);
+            _correo,
+            _consultas);
         return consulta.Handle(new(_contrato.Id), CancellationToken.None);
     }
 
@@ -191,12 +192,28 @@ public class InvitarAlAltaTecCommandTests
     }
 
     [Theory]
+    [InlineData("")]
+    [InlineData("B10380195")]
+    public async Task Sin_identificacion_fiscal_valida_la_consulta_no_ofrece_el_envio(string cif)
+    {
+        _consultas.Cif = cif;
+
+        var estado = await ConsultarAsync();
+
+        estado!.PuedeEnviar.Should().BeFalse();
+        estado.SinContacto.Should().BeFalse();
+        estado.Habilitada.Should().BeTrue();
+        _consultas.Cotejos.Should().BeEmpty();
+    }
+
+    [Theory]
     [InlineData("deshabilitada")]
     [InlineData("transacción exterior o cambios pendientes")]
     [InlineData("CIF inválido")]
     [InlineData("cerrado")]
     [InlineData("vinculado")]
     [InlineData("sin contacto")]
+    [InlineData("Empresa contratista retirada")]
     public async Task Si_falta_una_condicion_no_coteja_ni_escribe_ni_envia(string caso)
     {
         switch (caso)
@@ -217,6 +234,10 @@ public class InvitarAlAltaTecCommandTests
             case "vinculado":
                 _contrato.VincularTenantContratista(Guid.NewGuid());
                 break;
+            case "Empresa contratista retirada":
+                RetirarLaPrimera();
+                (await ConsultarAsync())!.PuedeEnviar.Should().BeFalse();
+                break;
             case "sin contacto":
                 typeof(ContratoAcceso).GetProperty(nameof(ContratoAcceso.ContactoCorreo))!.SetValue(_contrato, null);
                 break;
@@ -225,6 +246,14 @@ public class InvitarAlAltaTecCommandTests
         (await InvitarAsync()).EsFallido.Should().BeTrue();
         _consultas.Cotejos.Should().BeEmpty();
         SinSolicitud();
+    }
+
+    // El contacto del contrato es de la primera Empresa contratista; el contrato sigue abierto con otra.
+    private void RetirarLaPrimera()
+    {
+        var hoy = DiaDeNegocio.Hoy(_reloj);
+        _contrato.AnadirParticipacion(Guid.NewGuid(), _contrato.FechaInicio);
+        _contrato.RetirarParticipacion(_contrato.EmpresaContratistaId, hoy, Guid.NewGuid(), _reloj.GetUtcNow().UtcDateTime);
     }
 
     private void SinSolicitud()
@@ -501,7 +530,8 @@ public class InvitarAlAltaTecCommandTests
         {
             if (request is ObtenerDatosDeFilasContratoAccesoQuery filas)
             {
-                DatosFilaContratoAccesoDto[] datos = [new(filas.ContratoIds.Single(), null, Cif, null, null)];
+                // «Sin CIF» llega de la lectura como null, no como cadena vacía.
+                DatosFilaContratoAccesoDto[] datos = [new(filas.ContratoIds.Single(), null, Cif.Length == 0 ? null : Cif, null, null)];
                 return Task.FromResult((TResponse)(object)datos);
             }
             if (request is CotejarCifEmpresaContratistaQuery cotejo)

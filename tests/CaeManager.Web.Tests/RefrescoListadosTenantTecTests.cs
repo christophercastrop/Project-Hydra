@@ -229,6 +229,88 @@ public sealed class RefrescoListadosTenantTecTests : BunitContext
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
+    public async Task Una_ruta_de_subida_que_no_abre_el_formulario_no_detiene_el_refresco(bool admiteSubida)
+    {
+        _datos.AdmiteSubida = admiteSubida;
+        var vista = Render<Requerimientos>(p => p.Add(x => x.RequerimientoId, _datos.Id));
+        vista.FindAll("[role=dialog]").Count.Should().Be(admiteSubida ? 1 : 0);
+        _datos.Nombre = "Nuevo";
+        await Minuto(vista);
+
+        _datos.Lecturas.Should().Be(admiteSubida ? 1 : 2, "solo el formulario abierto espera");
+        if (admiteSubida)
+            return;
+        VerTodos(vista);
+        vista.Find(".req-nombre").TextContent.Should().Be("Nuevo");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Un_refresco_no_abre_solo_el_formulario_que_la_ruta_no_pudo_abrir(bool desaparece)
+    {
+        _datos.AdmiteSubida = false;
+        var vista = Render<Requerimientos>(p => p.Add(x => x.RequerimientoId, _datos.Id));
+        _datos.AdmiteSubida = true;
+        _datos.SinRequerimientos = desaparece;
+        await Minuto(vista);
+
+        _datos.Lecturas.Should().Be(2);
+        vista.FindAll("[role=dialog]").Should().BeEmpty("nadie ha pedido subir nada");
+        if (desaparece)
+            return;
+        VerTodos(vista);
+        await vista.Find(".req-accion button").ClickAsync(new MouseEventArgs());
+        vista.FindAll("[role=dialog]").Should().ContainSingle("pedido a mano sí se abre");
+    }
+
+    [Fact]
+    public async Task Volver_por_direccion_al_que_no_se_pudo_abrir_lo_abre_si_ya_admite_subida()
+    {
+        _datos.AdmiteSubida = false;
+        var vista = Render<Requerimientos>(p => p.Add(x => x.RequerimientoId, _datos.Id));
+        _datos.AdmiteSubida = true;
+        await Minuto(vista);
+        vista.FindAll("[role=dialog]").Should().BeEmpty();
+
+        vista.Render(p => p.Add(x => x.RequerimientoId, Guid.NewGuid()));
+        vista.Render(p => p.Add(x => x.RequerimientoId, _datos.Id));
+        vista.FindAll("[role=dialog]").Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task El_detalle_pedido_mientras_se_lee_la_lista_se_abre_al_terminar()
+    {
+        var lectura = _datos.DetenerSiguiente();
+        var vista = Render<Requerimientos>();
+        await vista.InvokeAsync(() => Services.GetRequiredService<NavigationManager>().NavigateTo($"/inbound/requerimientos?detalle={_datos.Id}"));
+        vista.FindAll("[role=dialog]").Should().BeEmpty();
+        await vista.InvokeAsync(lectura.SetResult);
+        vista.Find("[role=dialog]").TextContent.Should().Contain("Inicial");
+    }
+
+    [Fact]
+    public async Task El_detalle_pedido_en_el_enlace_se_abre_cuando_la_lista_se_recupera_de_un_fallo()
+    {
+        _datos.Fallar = true;
+        Services.GetRequiredService<NavigationManager>().NavigateTo($"/inbound/requerimientos?detalle={_datos.Id}");
+        var vista = Render<Requerimientos>();
+        vista.FindAll("[role=dialog]").Should().BeEmpty();
+
+        _datos.Fallar = false;
+        await Minuto(vista);
+        vista.Find("[role=dialog]").TextContent.Should().Contain("Inicial");
+
+        await vista.Find(".drawer-cerrar").ClickAsync(new MouseEventArgs());
+        _datos.Nombre = "Nuevo";
+        await Minuto(vista);
+        _datos.Lecturas.Should().Be(3);
+        vista.FindAll("[role=dialog]").Should().BeEmpty("el enlace se atiende una sola vez");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
     public async Task Los_fallos_consecutivos_se_registran_una_vez_y_se_espacian_hasta_recuperarse(bool credenciales)
     {
         var vista = Montar(credenciales);
@@ -642,6 +724,7 @@ public sealed class RefrescoListadosTenantTecTests : BunitContext
         public Guid? TenantId { get; set; } = Guid.NewGuid();
         public bool Disponible => true;
         public bool DosEmpresas, Tercera, Empate, InvertirOrden, Fallar, SinRequerimientos;
+        public bool AdmiteSubida = true;
         public Exception? Fallo;
         public EstadoEntregaTec Entrega = EstadoEntregaTec.LecturaVigente;
         public IReadOnlyList<VersionDocumentoTec> Historial = [];
@@ -681,7 +764,8 @@ public sealed class RefrescoListadosTenantTecTests : BunitContext
             if (SinRequerimientos) return LeerAsync<RequerimientoTec>([], ct);
             var fila = new RequerimientoTec(Id, "Primera", Nombre, Empresa, null, EntidadRequerimientoTec.Empresa,
                 "Empresa", null, Centro, Estado, VigenciaRequerimientoTec.Vigente, null, 0, null, null, null,
-                AccionRequerimientoTec.Subir, true, Historial.Count > 0, false, [], [new("Legal")], Historial, Entrega);
+                AccionRequerimientoTec.Subir, true, Historial.Count > 0, false, [], [new("Legal")], Historial, Entrega)
+            { AdmiteSubida = AdmiteSubida };
             RequerimientoTec[] filas = DosEmpresas
                 ? [fila, fila with { Id = _segunda, ClienteEmpresarial = "Segunda" },
                     fila with { Id = _otra, ClienteEmpresarial = "Segunda", Nombre = "Otro" }]

@@ -126,6 +126,9 @@ Inbound.ContratosAcceso.Queries.CotejarCifEmpresaContratista :: CotejarCifEmpres
 # Plataforma; ninguno tiene cartera. Solo el lado de gestion (OperaDesdeElLadoDeGestionAsync) recibe sugerencias.
 Inbound.Requisitos.Queries :: BuscarRequisitosParecidosQueryHandler[Inbound.Requisitos.Queries.BuscarRequisitosParecidosQuery] = 1
 Comercial.Queries.ObtenerEstadoComercialTenants :: ObtenerEstadoComercialTenantsQueryHandler[Comercial.Queries.ObtenerEstadoComercialTenants.ObtenerEstadoComercialTenantsQuery] = 1
+# Plano de Plataforma: el Id del Producto Contratado del Tenant de la Sesion Privilegiada de Aprovisionamiento, que no tiene cartera. Decide
+# AutoridadSobreLaLineaInbound, tras revalidar la sesion, como en la baja y la correccion.
+Inbound.Comercial.Queries.LineaInboundVigente :: LineaInboundVigenteIdQueryHandler[Inbound.Comercial.Queries.LineaInboundVigente.LineaInboundVigenteIdQuery] = 1
 # Linea Inbound vigente del Tenant activo (plano comercial): lee solo el Producto Contratado del Tenant beneficiario, que no
 # tiene cartera, y devuelve un booleano para la interfaz (menu y paleta), nunca una fila.
 Inbound.Comercial.Queries.LineaInboundVigente :: LineaInboundVigenteQueryHandler[Inbound.Comercial.Queries.LineaInboundVigente.LineaInboundVigenteQuery] = 1

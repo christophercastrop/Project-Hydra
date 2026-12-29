@@ -2,6 +2,7 @@ using CaeManager.Application.Inbound.AutorizacionesLectura;
 using CaeManager.Application.Inbound.CredencialesAcceso.Queries.ObtenerCarnesTec;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.AccesoFisico;
+using CaeManager.Domain.Trabajadores;
 using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Features.Inbound.TenantTec.Recursos;
 using CaeManager.Web.Features.Inbound.TenantTec.Servicios;
@@ -200,6 +201,25 @@ public static class PresentacionTenantTec
     /// </summary>
     public static string ConDocumento(string nombre, string? documento) =>
         string.IsNullOrWhiteSpace(documento) ? nombre : $"{nombre} · {documento}";
+
+    /// <summary>
+    /// «DNI ****678Z», «NIE ****772D» o «Pasaporte ****4567»: el documento ya enmascarado, precedido de su tipo. Sin documento,
+    /// vacío.
+    /// </summary>
+    public static string DocumentoConTipo(
+        IStringLocalizer<TextosInboundTenantTec> textos, TipoDocumentoTrabajador? tipo, string documento)
+    {
+        if (string.IsNullOrEmpty(documento))
+            return string.Empty;
+
+        return tipo switch
+        {
+            TipoDocumentoTrabajador.Dni => $"{textos["AcDni"]} {documento}",
+            TipoDocumentoTrabajador.Nie => $"{textos["AcNie"]} {documento}",
+            TipoDocumentoTrabajador.Pasaporte => $"{textos["AcPasaporte"]} {documento}",
+            _ => documento,
+        };
+    }
 
     public static string Entidad(IStringLocalizer<TextosInboundTenantTec> textos, EntidadRequerimientoTec entidad) => entidad switch
     {

@@ -162,8 +162,10 @@
         _guardando = true;
         try
         {
+            // Normalizado: se admite escrito con guiones o puntos, como en el cotejo. Si no queda nada, lo rechaza la validación.
+            var cif = ValidadorIdentificacion.Normalizar(_cif) ?? _cif.Trim();
             var resultado = await Mediator.Send(
-                new DarDeAltaEmpresaContratistaCommand(_cif.Trim(), _razonSocial.Trim(), _cnae, _spa));
+                new DarDeAltaEmpresaContratistaCommand(cif, _razonSocial.Trim(), _cnae, _spa));
             if (resultado.EsFallido)
             {
                 // Los errores de identidad (CIF o razón social repetidos, de baja o de la Empresa propia) van a su campo.

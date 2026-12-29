@@ -14,6 +14,7 @@ public interface IEvidenciaValorable
     Guid TenantOrigenId { get; }
     Guid DocumentoOrigenId { get; }
     Guid? EvidenciaAnteriorId { get; }
+    Guid? CorrigeEvidenciaId { get; }
     Guid TipoDocumentoId { get; }
     Guid? TrabajadorOrigenId { get; }
     string SujetoNombre { get; }
@@ -25,4 +26,7 @@ public interface IEvidenciaValorable
     DateTime ValidadaEnUtc { get; }
     DateTime? SubidoEnUtc { get; }
     EstadoEvidenciaInbound Estado { get; }
+
+    /// <summary>Un «No apto» Rechazado que sigue bloqueando porque su corrección no está Aceptada. La entidad sola no lo sabe.</summary>
+    bool EnCorreccion => false;
 }

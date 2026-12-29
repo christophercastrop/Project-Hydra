@@ -839,6 +839,58 @@ public class DecisionesTenantTecCommandsBajoRuntimeTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task El_detalle_del_contrato_solo_da_Trabajadores_y_Empresas_empleadoras_del_Tenant_TEC()
+    {
+        var (_, luis, _, _) = await CrearTrabajadoresConSubcontratistasAsync();
+        (await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Par().Handle(new DecidirTenantTceCommand(_tce.Id, true), default)))
+            .EsExitoso.Should().BeTrue();
+        var rechazada = await AsignarAsync(_ana);
+        (await AsignarAsync(luis)).EsExitoso.Should().BeTrue();
+        Guid empresaAjena;
+        await using (var otro = Contexto(_otroTec.Id))
+            empresaAjena = (await otro.Trabajadores.SingleAsync(t => t.Id == _pau)).EmpresaId!.Value;
+        await using (var conexion = new NpgsqlConnection(_cadena))
+        {
+            await conexion.OpenAsync();
+            await using var preparar = new NpgsqlCommand("""
+                UPDATE public."AsignacionesTrabajadorContratoAcceso" SET "Estado" = 'Rechazada', "DecididaEnUtc" = '2026-12-05 23:30+00' WHERE "Id" = @id;
+                SET session_replication_role = replica;
+                UPDATE public."Trabajadores" SET "EmpresaId" = @ajena WHERE "Nombre" = 'Pol';
+                """, conexion);
+            preparar.Parameters.AddWithValue("id", rechazada.Valor);
+            preparar.Parameters.AddWithValue("ajena", empresaAjena);
+            await preparar.ExecuteNonQueryAsync();
+        }
+
+        var propio = (await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Detalle().Handle(new(_pendiente), default)))!;
+        propio.Asignaciones.Select(a => (a.Nombre, a.Empresa, a.Documento, a.Rechazada, a.RechazadaEl)).Should().Equal(
+            ("Luis", "Subcontratista uno", "****002W", false, null),
+            ("Ana", "Empresa contratista", "****678Z", true, new DateOnly(2026, 12, 6)));
+        propio.Trabajadores.Select(t => (t.Nombre, t.Empresa)).Should().BeEquivalentTo(new[]
+        {
+            ("Ana", "Empresa contratista"), ("Bea", "Empresa contratista"), ("Luis", "Subcontratista uno"),
+            ("Eva", "Subcontratista uno"), ("Pol", string.Empty),
+        }, "una Empresa de otro Tenant no da su razón social ni aunque el dato la señale");
+
+        (await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Detalle().Handle(new(_conOtroTec), default))).Should().BeNull();
+        (await EjecutarAsync(_otroTec.Id, _usuarioOtroTec, p => p.Detalle().Handle(new(_pendiente), default))).Should().BeNull();
+        (await EjecutarAsync(_tce.Id, _adminTce, p => p.Detalle().Handle(new(_pendiente), default))).Should().BeNull();
+        (await EjecutarAsync(_tec.Id, _gestorTec, p => p.Detalle().Handle(new(_pendiente), default), Roles.GestorCae)).Should().BeNull();
+        var otroDetalle = (await EjecutarAsync(_otroTec.Id, _usuarioOtroTec, p => p.Detalle().Handle(new(_conOtroTec), default)))!;
+        otroDetalle.Asignaciones.Should().BeEmpty();
+        otroDetalle.Trabajadores.Select(t => (t.TrabajadorId, t.Empresa)).Should().Equal((_pau, "Otra Empresa contratista"));
+
+        // Sin los filtros de EF: solo la RLS.
+        var soloRls = await EjecutarAsync(_otroTec.Id, _usuarioOtroTec, async p => (
+            await p.C.AsignacionesTrabajadorContratoAcceso.IgnoreQueryFilters().CountAsync(),
+            await p.C.Trabajadores.IgnoreQueryFilters().Select(t => t.Id).ToListAsync(),
+            await p.C.Empresas.IgnoreQueryFilters().Select(e => e.RazonSocial).ToListAsync()));
+        soloRls.Item1.Should().Be(0);
+        soloRls.Item2.Should().Equal(_pau);
+        soloRls.Item3.Should().Equal("Otra Empresa contratista");
+    }
+
+    [Fact]
     public async Task Una_asignacion_Rechazada_por_el_Tenant_TCE_no_impide_volver_a_asignar_por_el_Command()
     {
         (await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Par().Handle(new DecidirTenantTceCommand(_tce.Id, true), default)))
@@ -1452,6 +1504,10 @@ public class DecisionesTenantTecCommandsBajoRuntimeTests : IAsyncLifetime
 
         public MediatR.IRequestHandler<ObtenerAsignacionesSinContratoVisibleTecQuery, IReadOnlyList<AsignacionSinContratoVisibleTecDto>> SinContratoVisible() =>
             new ObtenerAsignacionesContratoTecQueryHandler(new PuertaQuePermite(), new SinSesionPrivilegiada(), Actor, U, TenantActual(),
+                Cuentas(), new LectorContratosVinculadosTecEnBase(C), C, C, C);
+
+        public ObtenerAsignacionesContratoTecQueryHandler Detalle() =>
+            new(new PuertaQuePermite(), new SinSesionPrivilegiada(), Actor, U, TenantActual(),
                 Cuentas(), new LectorContratosVinculadosTecEnBase(C), C, C, C);
 
         public RetirarTrabajadorContratoAccesoCommandHandler Retirar() =>

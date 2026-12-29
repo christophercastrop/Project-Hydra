@@ -44,11 +44,11 @@ public sealed class SuscriptorCumplimientoInbound(
         // Se leen todas las entradas antes del instante que compartimos con la marca de despacho.
         Func<DateOnly, ExigenciasDelCentro>? exigenciasEn = null;
         ILookup<Guid, IEvidenciaValorable>? conclusionesDelCentro = null;
-        List<EvidenciaInbound> delContrato = [];
+        List<EvidenciaValorable> delContrato = [];
         if (!soloVigencia && contrato is { Estado: EstadoContratoAcceso.Activo })
         {
-            delContrato = await evidencias.EvidenciasInbound.AsNoTracking()
-                .Where(e => e.ContratoAccesoId == contrato.Id).ToListAsync(cancellationToken);
+            delContrato = await EvidenciaValorable.LeerAsync(evidencias.EvidenciasInbound.AsNoTracking()
+                .Where(e => e.ContratoAccesoId == contrato.Id), cancellationToken);
             exigenciasEn = await ValoradorRequisitoInbound.PrepararExigenciasAsync(
                 contratos, plantillas, tipos, contrato.CentroId, [contrato], null, false, cancellationToken);
             conclusionesDelCentro = await ValoradorRequisitoInbound.ConclusionesDelCentroAsync(

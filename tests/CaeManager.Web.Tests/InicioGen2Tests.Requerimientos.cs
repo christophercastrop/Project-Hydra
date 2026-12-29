@@ -12,6 +12,7 @@ using CaeManager.Web.Components.Layout;
 using CaeManager.Web.Features.Dashboard.Pages;
 using CaeManager.Web.Features.Inbound;
 using CaeManager.Web.Features.Inbound.TenantTec.Components;
+using CaeManager.Web.Features.Inbound.TenantTec.Servicios;
 using CaeManager.Web.Services;
 using FluentAssertions;
 using MediatR;
@@ -267,11 +268,11 @@ public partial class InicioGen2Tests
         var pendientes = new PendientesDeInicio(() => cambios++);
         var seleccion = new SeleccionDeRequerimientos();
         var cut = RenderizarAviso(seleccion, pendientes: pendientes).Aviso;
-        pendientes.Actual!.Texto.Should().Be("Tienes 1 documento de tus contratos de acceso por gestionar.");
+        pendientes.Declarados.Should().ContainSingle().Which.Texto.Should().Be("Tienes 1 documento de tus contratos de acceso por gestionar.");
 
         await cut.InvokeAsync(seleccion.Retirar);
 
-        pendientes.Actual.Should().BeNull();
+        pendientes.Declarados.Should().BeEmpty();
         pendientes.SinComprobar.Should().BeTrue("tras la retirada no se puede afirmar que no hay nada pendiente");
         cambios.Should().Be(6, "la espera, comprobando, el recuento, la respuesta y las dos de la retirada");
     }
@@ -413,6 +414,177 @@ public partial class InicioGen2Tests
     {
         var cut = ConRequerimientos([PendienteDeSubir()], rol);
         cut.FindComponent<AvisoRequerimientosAlInicio>().Markup.Should().BeEmpty();
+    }
+
+    /// <summary>Confirmar desde el diálogo activa los requisitos del contrato, aunque la respuesta diga que no se pudo registrar.</summary>
+    private sealed class AvisoQueSeConfirma(ResultadoAccionTec resultado) : IAvisoContratoTenantTec
+    {
+        public bool Disponible => true;
+
+        public Task<IReadOnlyList<AvisoContratoTec>> PendientesAsync(CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<AvisoContratoTec>>([AvisoPendiente()]);
+
+        public Task<ResultadoAccionTec> ConfirmarAsync(Guid clienteEmpresarialId, CancellationToken ct = default) =>
+            Task.FromResult(resultado);
+    }
+
+    private IRenderedComponent<Inicio> ConAvisoYRequerimientos(ResultadoAccionTec resultado, Queue<object> lecturas)
+    {
+        foreach (var registro in InboundServicios.Registrar(new ServiceCollection()).Select(d => d.ImplementationInstance)
+            .OfType<ComponenteDeInicio>()
+            .Where(c => c.Componente == typeof(AvisoRequerimientosAlInicio) || c.Componente == typeof(AvisoContratoNuevoAlInicio)))
+            Services.AddSingleton(registro);
+        Services.AddLogging();
+        Services.AddSingleton<IAvisoContratoTenantTec>(new AvisoQueSeConfirma(resultado));
+        Services.AddSingleton<IEsTenantTecInbound>(new FiltroTec(true));
+        Services.AddSingleton<ISender>(new MediadorPorFuncion(_ => lecturas.Dequeue() is var r && r is Exception fallo ? throw fallo : r));
+        return Renderizar(new MediadorDeInicio { Kpis = KpisACero() with { TrabajadoresActivos = 1 } }, rol: Roles.Administrador);
+    }
+
+    private static Task ConfirmarAviso(IRenderedComponent<Inicio> cut) =>
+        cut.FindAll("[role=dialog] button").Single(b => b.TextContent.Trim() == "Confirmar").ClickAsync(new());
+
+    private static readonly IReadOnlyList<RequerimientoTecDto> NingunRequerimiento = [];
+
+    private const string PorConfirmar = "Tienes contratos de acceso por confirmar.";
+
+    private static IReadOnlyList<string> TextosDelCierre(IRenderedComponent<Inicio> cut) =>
+        [.. PendientesDelCierre(cut).Select(p => p.Texto)];
+
+    private sealed class LecturaDeAvisos(Task<IReadOnlyList<AvisoContratoTec>> lectura) : IAvisoContratoTenantTec
+    {
+        public bool Disponible => true;
+        public Task<IReadOnlyList<AvisoContratoTec>> PendientesAsync(CancellationToken ct = default) => lectura;
+        public Task<ResultadoAccionTec> ConfirmarAsync(Guid clienteEmpresarialId, CancellationToken ct = default) =>
+            Task.FromResult(ResultadoAccionTec.Hecho);
+    }
+
+    private IRenderedComponent<Inicio> ConLecturaDeAvisos(Task<IReadOnlyList<AvisoContratoTec>> lectura, string cultura = "es-ES")
+    {
+        Services.AddSingleton<IAvisoContratoTenantTec>(new LecturaDeAvisos(lectura));
+        Services.AddLogging();
+        Services.AddSingleton(new ComponenteDeInicio(typeof(AvisoContratoNuevoAlInicio), 100));
+        return Renderizar(new MediadorDeInicio { Kpis = KpisACero() with { TrabajadoresActivos = 1 } }, rol: Roles.Administrador, cultura: cultura);
+    }
+
+    [Theory]
+    [InlineData("es-ES", "Más tarde", PorConfirmar, "Ver contratos de acceso →")]
+    [InlineData("ca-ES", "Més tard", "Tens contractes d’accés per confirmar.", "Veure contractes d’accés →")]
+    public async Task Tras_Mas_tarde_el_cierre_sigue_diciendo_que_hay_contratos_por_confirmar(string cultura, string masTarde, string texto, string enlace)
+    {
+        var cut = ConLecturaDeAvisos(Task.FromResult<IReadOnlyList<AvisoContratoTec>>([AvisoPendiente()]), cultura);
+
+        await cut.FindAll("[role=dialog] button").Single(b => b.TextContent.Trim() == masTarde).ClickAsync(new());
+
+        cut.FindAll("[role=dialog]").Should().BeEmpty();
+        PendientesDelCierre(cut).Should().Equal((texto, "/inbound/mis-contratos-acceso"));
+        cut.Find(CierrePendiente + " a").TextContent.Trim().Should().Be(enlace);
+    }
+
+    [Fact]
+    public async Task El_cierre_deja_de_pedir_confirmaciones_al_confirmar_el_ultimo_Cliente()
+    {
+        var cut = ConLecturaDeAvisos(Task.FromResult<IReadOnlyList<AvisoContratoTec>>([AvisoPendiente(), AvisoPendiente()]));
+
+        await ConfirmarAviso(cut);
+        cut.WaitForAssertion(() => Cierre(cut).Should().Be(PorConfirmar, "queda otro Cliente empresarial"));
+        await ConfirmarAviso(cut);
+
+        cut.WaitForAssertion(() => Cierre(cut).Should().Be(NadaPendiente));
+    }
+
+    [Fact]
+    public async Task Mientras_se_leen_los_contratos_por_confirmar_el_Inicio_no_afirma_que_no_hay_nada()
+    {
+        var lectura = new TaskCompletionSource<IReadOnlyList<AvisoContratoTec>>();
+        var cut = ConLecturaDeAvisos(lectura.Task);
+        cut.FindAll(".dashboard-resumen").Should().NotBeEmpty("control positivo: el Inicio se pintó");
+        cut.Markup.Should().NotContain(NadaPendiente);
+
+        await cut.InvokeAsync(() => lectura.SetResult([AvisoPendiente() with { TienePendientes = false }]));
+
+        cut.WaitForAssertion(() => Cierre(cut).Should().Be(NadaPendiente, "con los contratos ya activos, confirmar al Cliente es opcional"));
+    }
+
+    [Fact]
+    public void Una_consulta_cancelada_con_el_inicio_abierto_deja_la_comprobacion_incompleta()
+    {
+        var cut = ConLecturaDeAvisos(Task.FromCanceled<IReadOnlyList<AvisoContratoTec>>(new CancellationToken(true)));
+        cut.WaitForAssertion(() => Cierre(cut).Should().Be("No se han podido comprobar todos tus pendientes."));
+    }
+
+    [Theory]
+    [InlineData(false, "No se han podido comprobar todos tus pendientes.")]
+    [InlineData(true, NadaPendiente)]
+    public void Si_falla_leer_los_contratos_por_confirmar_el_cierre_no_dice_que_no_hay_nada_pendiente(bool denegada, string cierre)
+    {
+        var cut = ConLecturaDeAvisos(Task.FromException<IReadOnlyList<AvisoContratoTec>>(
+            denegada ? new UnauthorizedAccessException() : new InvalidOperationException("Fallo")));
+
+        cut.WaitForAssertion(() => Cierre(cut).Should().Be(cierre));
+        cut.FindAll(CierrePendiente).Should().BeEmpty();
+        cut.Markup.Should().NotContain("contratos de acceso", "no se sabe si la organización los tiene");
+    }
+
+    [Theory]
+    [InlineData(ResultadoAccionTec.Hecho)]
+    [InlineData(ResultadoAccionTec.Error)]
+    public async Task Al_confirmar_un_contrato_desde_Inicio_aparece_lo_que_pide_sin_recargar(ResultadoAccionTec resultado)
+    {
+        var segunda = new TaskCompletionSource<IReadOnlyList<RequerimientoTecDto>>();
+        var cut = ConAvisoYRequerimientos(resultado, new([NingunRequerimiento, segunda.Task]));
+        Cierre(cut).Should().Be(PorConfirmar);
+        // Sin saber si la confirmación llegó a guardarse, el contrato sigue contando como pendiente.
+        string[] porConfirmar = resultado == ResultadoAccionTec.Hecho ? [] : [PorConfirmar];
+
+        await ConfirmarAviso(cut);
+
+        cut.WaitForAssertion(() => TextosDelCierre(cut).Should().BeEquivalentTo(
+            [.. porConfirmar, "Comprobando los documentos de tus contratos de acceso…"]));
+
+        await cut.InvokeAsync(() => segunda.SetResult([PendienteDeSubir()]));
+
+        cut.WaitForAssertion(() => TextosDelCierre(cut).Should().BeEquivalentTo(
+            [.. porConfirmar, "Tienes 1 documento de tus contratos de acceso por gestionar."]));
+        cut.FindAll(EnlacesRequerimientos).Should().ContainSingle();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Una_lectura_anterior_a_la_confirmacion_que_llega_tarde_no_sustituye_a_la_nueva(bool falla)
+    {
+        var primera = new TaskCompletionSource<IReadOnlyList<RequerimientoTecDto>>();
+        var cut = ConAvisoYRequerimientos(ResultadoAccionTec.Hecho,
+            new([primera.Task, new[] { PendienteDeSubir() }]));
+
+        await ConfirmarAviso(cut);
+        cut.WaitForAssertion(() => cut.FindAll(EnlacesRequerimientos).Should().ContainSingle());
+        await cut.InvokeAsync(() =>
+        {
+            if (falla)
+                primera.SetException(new InvalidOperationException("Fallo"));
+            else
+                primera.SetResult(NingunRequerimiento);
+        });
+        for (var i = 0; i < 20; i++)
+            await cut.InvokeAsync(async () => await Task.Yield());
+
+        cut.FindAll(EnlacesRequerimientos).Should().ContainSingle();
+        Cierre(cut).Should().Be("Tienes 1 documento de tus contratos de acceso por gestionar.");
+    }
+
+    [Fact]
+    public async Task Si_falla_la_lectura_tras_confirmar_el_cierre_lo_dice_y_no_quedan_avisos_antiguos()
+    {
+        var cut = ConAvisoYRequerimientos(ResultadoAccionTec.Hecho,
+            new([new[] { PendienteDeSubir() }, new InvalidOperationException("Fallo")]));
+        cut.FindAll(EnlacesRequerimientos).Should().ContainSingle();
+
+        await ConfirmarAviso(cut);
+
+        cut.WaitForAssertion(() => Cierre(cut).Should().Be("No se han podido comprobar los documentos de tus contratos de acceso."));
+        cut.FindAll(EnlacesRequerimientos).Should().BeEmpty();
     }
 
     private sealed class SeleccionDeRequerimientos : ITenantActual, IAvisoSeleccionRetirada

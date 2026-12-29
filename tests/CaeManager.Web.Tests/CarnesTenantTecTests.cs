@@ -734,16 +734,19 @@ public sealed class CarnesTenantTecTests : BunitContext
     }
 
     [Theory]
-    [InlineData("es-ES", "No se ha generado el carné porque el nombre de la persona no cabe en la tarjeta.")]
-    [InlineData("ca-ES", "No s'ha generat el carnet perquè el nom de la persona no cap a la targeta.")]
-    public void Si_un_nombre_mas_largo_de_lo_que_admite_el_dominio_no_cabe_la_pantalla_lo_dice_y_no_descarga_nada(string cultura, string aviso)
+    [InlineData("es-ES", "No se ha generado el carné porque el nombre de la persona no cabe en la tarjeta.", false)]
+    [InlineData("ca-ES", "No s'ha generat el carnet perquè el nom de la persona no cap a la targeta.", false)]
+    [InlineData("es-ES", "No se ha generado el carné porque el nombre de la persona no cabe en la tarjeta.", true)]
+    public void Si_un_nombre_mas_largo_de_lo_que_admite_el_dominio_no_cabe_la_pantalla_lo_dice_y_no_descarga_nada(string cultura, string aviso, bool palabraLarga)
     {
         var anterior = (System.Globalization.CultureInfo.CurrentCulture, System.Globalization.CultureInfo.CurrentUICulture);
         try
         {
             System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.CurrentUICulture =
                 System.Globalization.CultureInfo.GetCultureInfo(cultura);
-            var carne = CarneFirmado(1) with { TrabajadorNombre = NombreQueNoCabe };
+            // Una palabra que requiere cortes y un exceso de líneas. Evita medir 3.000 prefijos en cada tamaño de letra.
+            var nombre = palabraLarga ? new string('W', 400) + " " + NombreQueNoCabe : NombreQueNoCabe;
+            var carne = CarneFirmado(1) with { TrabajadorNombre = nombre };
             Services.AddScoped<ICarnesTenantTec>(_ => new CarnesDoble([carne]));
             var modulo = JSInterop.SetupModule("./js/descarga-pdf-unido.js");
 
@@ -757,6 +760,29 @@ public sealed class CarnesTenantTecTests : BunitContext
         {
             (System.Globalization.CultureInfo.CurrentCulture, System.Globalization.CultureInfo.CurrentUICulture) = anterior;
         }
+    }
+
+    [Fact]
+    public async Task El_error_de_un_carne_dice_de_quien_es_aunque_se_mire_a_otra_persona()
+    {
+        var conError = CarneFirmado(1) with { CredencialId = Guid.NewGuid(), TrabajadorNombre = "Ana Torres" };
+        var otra = CarneFirmado(1) with { CredencialId = Guid.NewGuid(), TrabajadorNombre = "Berta Ruiz" };
+        Services.AddScoped<ICarnesTenantTec>(_ => new CarnesDoble([conError, otra]));
+        JSInterop.SetupModule("./js/descarga-pdf-unido.js").SetupVoid("descargarPdf", _ => true)
+            .SetException(new InvalidOperationException());
+        var cut = Render<Credenciales>();
+        cut.WaitForElement($"tr[data-credencial='{conError.CredencialId}'] button").Click();
+        cut.WaitForElement("[role=alert]");
+
+        async Task BuscarAsync(string texto, int filas)
+        {
+            await cut.Find("input[type=search]").InputAsync(new Microsoft.AspNetCore.Components.ChangeEventArgs { Value = texto });
+            cut.WaitForAssertion(() => cut.FindAll("tbody tr").Should().HaveCount(filas));
+        }
+
+        cut.Find("[role=alert]").TextContent.Should().Contain("Ana Torres");
+        await BuscarAsync("Berta", 1);
+        cut.Find("[role=alert]").TextContent.Should().Contain("Ana Torres").And.NotContain("Berta");
     }
 
     [Theory]

@@ -31,7 +31,7 @@
     <value>Centros</value>
   </data>
   <data name="Estado" xml:space="preserve">
-    <value>Estado</value>
+    <value>Estado global</value>
   </data>
   <data name="ErrorCarga" xml:space="preserve">
     <value>No se pudieron cargar los Trabajadores</value>
@@ -64,7 +64,7 @@
     <value>Todos</value>
   </data>
   <data name="FiltroEstadoAria" xml:space="preserve">
-    <value>Filtrar por estado</value>
+    <value>Filtrar por estado global</value>
   </data>
   <data name="ChipBusqueda" xml:space="preserve">
     <value>Texto: {0}</value>
@@ -83,6 +83,9 @@
   </data>
   <data name="SinResultadosDescripcion" xml:space="preserve">
     <value>Cambia los filtros o restablece la vista.</value>
+  </data>
+  <data name="SinResultadosPorEstado" xml:space="preserve">
+    <value>El estado es global: resume todas las asignaciones de cada Trabajador. Cambia los filtros o restablece la vista.</value>
   </data>
   <data name="RestablecerVista" xml:space="preserve">
     <value>Restablecer vista</value>

@@ -92,6 +92,7 @@
                     <tr>
                         <th scope="col">@Textos["AcColTrabajador"]</th>
                         <th scope="col">@Textos["AcColDocumento"]</th>
+                        <th scope="col">@Textos["AcColEmpresa"]</th>
                         <th scope="col">@Textos["AcColAsignacion"]</th>
                         <th scope="col">@Textos["McColAcciones"]</th>
                     </tr>
@@ -107,6 +108,7 @@
                                 }
                             </td>
                             <td class="ct-cifras">@Documento(a)</td>
+                            <td data-empresa>@a.Empresa</td>
                             <td>
                                 @if (a.Rechazada)
                                 {
@@ -128,8 +130,12 @@
                             <td class="ct-acciones">
                                 @if (a.Rechazada)
                                 {
-                                    @* Una Rechazada no se retira (el Command lo admitiría, la maqueta no lo ofrece): se vuelve a asignar. *@
-                                    <span class="ct-secundaria" data-rechazada-sin-accion>@Textos["RaRechazadaAccion"]</span>
+                                    @* Una Rechazada no se retira (el Command lo admitiría, la maqueta no lo ofrece): se vuelve a asignar.
+                                       Sin «Asignar Trabajadores» disponible, tampoco mientras se recarga, no se recomienda. *@
+                                    if (!_cargando && AsignarDisponible(d))
+                                    {
+                                        <span class="ct-secundaria" data-rechazada-sin-accion>@Textos["RaRechazadaAccion"]</span>
+                                    }
                                 }
                                 else
                                 {
@@ -326,9 +332,12 @@
         _cargadoA = reloj.GetUtcNow().UtcDateTime.EnHoraPeninsular();
     }
 
+    /// <summary>Si la página ofrece «Asignar Trabajadores» habilitado: la autoridad y un contrato Activo.</summary>
+    private static bool AsignarDisponible(DetalleContratoTec d) => d is { PuedeAsignar: true, Estado: EstadoContratoTec.Activo };
+
     private void AbrirAsignar()
     {
-        if (!_cargando && _detalle is { PuedeAsignar: true, Estado: EstadoContratoTec.Activo })
+        if (!_cargando && _detalle is { } detalle && AsignarDisponible(detalle))
         {
             _drawerAbierto = true;
         }
@@ -433,9 +442,16 @@
 
             if (actualFila.Rechazada)
             {
-                // El Command admitiría retirar una Rechazada; la pantalla no lo ofrece.
-                Toasts.Mostrar(Textos["RaRechazadaMientras", actual.Cliente], TonoToast.Info);
+                // El Command admitiría retirar una Rechazada; la pantalla no lo ofrece. Se avisa después de releer: volver a
+                // asignarla solo se recomienda si lo que queda a la vista sigue enseñando ese rechazo y ofrece asignar.
                 await CargarAsync();
+                var fueraDePagina = _descartada || ContratoAccesoId != detalle.ContratoAccesoId;
+                var seOfrece = !fueraDePagina && !_cargando && !_errorCarga && _detalle is { } visible && AsignarDisponible(visible)
+                    && visible.Asignaciones.Any(a => a.AsignacionId == actualFila.AsignacionId && a.Rechazada);
+                string aviso = seOfrece
+                    ? Textos["RaRechazadaMientras", actual.Cliente]
+                    : Textos["RaRechazadaMientrasSinAsignar", actual.Cliente];
+                Toasts.Mostrar(fueraDePagina ? $"{actualFila.Trabajador} · {actual.Centro} — {aviso}" : aviso, TonoToast.Info);
                 return;
             }
 
@@ -529,10 +545,8 @@
         ? Textos["RaPideselo", empresa.TrimEnd('.')] // el texto ya acaba en punto: «S.L.» no lo duplica
         : Textos["RaPideseloSinNombre"];
 
-    /// <summary>«DNI ****678Z» o «NIE ****772D». Sin documento, la celda queda vacía.</summary>
-    private string Documento(AsignacionTec a) => string.IsNullOrEmpty(a.Documento)
-        ? string.Empty
-        : $"{(a.EsNie ? Textos["AcNie"] : Textos["AcDni"])} {a.Documento}";
+    /// <summary>El documento enmascarado con su tipo. Sin documento, la celda queda vacía.</summary>
+    private string Documento(AsignacionTec a) => PresentacionTenantTec.DocumentoConTipo(Textos, a.TipoDocumento, a.Documento);
 
     private string Vigencia(DetalleContratoTec d) => d.FechaFin is { } fin
         ? Textos["McVigencia", PresentacionTenantTec.Fecha(d.FechaInicio), PresentacionTenantTec.Fecha(fin)]

@@ -8,26 +8,34 @@ using CaeManager.Application.Plataforma;
 using CaeManager.Application.Tenants;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Application.Trabajadores;
+using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.ConsentimientoLectura;
+using CaeManager.Domain.Trabajadores;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 
 namespace CaeManager.Application.Inbound.ConsentimientoLectura.Queries.ObtenerAsignacionesContratoTec;
 
 /// <summary>
-/// Una asignación sin retirar, Pendiente de confirmar o Confirmada, de un Trabajador propio al contrato. <paramref name="Documento"/> es el
-/// documento de identidad enmascarado con <see cref="DniParcialAptosHoy"/>; vacío si el Trabajador no lo tiene. <paramref name="EsNie"/>:
-/// el documento empieza por X, Y o Z (la letra que el enmascarado ya no deja ver).
+/// Una asignación sin retirar de un Trabajador propio al contrato: Pendiente de confirmar, Confirmada o, si es la última de ese
+/// Trabajador, <paramref name="Rechazada"/> por el Tenant TCE, con <paramref name="RechazadaEl"/> (día peninsular) y sin motivo
+/// (D2, DECISION_LOG 2026-12-05). <paramref name="Documento"/> es el documento de identidad enmascarado con
+/// <see cref="DniParcialAptosHoy"/>; vacío si el Trabajador no lo tiene. <paramref name="TipoDocumento"/> se deduce aquí, con el
+/// documento entero, por <see cref="CriterioDocumentoIdentidadTrabajador.TipoGuardado"/>: el enmascarado ya no deja distinguirlo.
+/// <paramref name="Empresa"/> es la razón social de la Empresa empleadora (la del Trabajador o su subcontrata); vacía si no consta.
 /// </summary>
 public sealed record AsignacionContratoTecDto(
-    Guid AsignacionId, Guid TrabajadorId, string Nombre, string Apellidos, string? Puesto, string Documento, bool EsNie, bool Confirmada);
+    Guid AsignacionId, Guid TrabajadorId, string Nombre, string Apellidos, string? Puesto, string Documento,
+    TipoDocumentoTrabajador? TipoDocumento, bool Confirmada, bool Rechazada = false, DateOnly? RechazadaEl = null, string Empresa = "");
 
 /// <summary>
 /// Un Trabajador propio del Tenant TEC que se puede elegir en «Asignar Trabajadores»; <paramref name="YaAsignado"/> si ya tiene una
-/// asignación vigente al contrato. <paramref name="Documento"/>, enmascarado como en <see cref="AsignacionContratoTecDto"/>.
+/// asignación vigente al contrato (una Rechazada no cuenta). <paramref name="Documento"/>, <paramref name="TipoDocumento"/> y
+/// <paramref name="Empresa"/>, como en <see cref="AsignacionContratoTecDto"/>.
 /// </summary>
 public sealed record TrabajadorAsignableTecDto(
-    Guid TrabajadorId, string Nombre, string Apellidos, string? Puesto, bool YaAsignado, string Documento = "");
+    Guid TrabajadorId, string Nombre, string Apellidos, string? Puesto, bool YaAsignado, string Documento = "",
+    TipoDocumentoTrabajador? TipoDocumento = null, string Empresa = "");
 
 /// <summary>
 /// El contrato de acceso visto por el Tenant TEC, con sus asignaciones y los Trabajadores que puede asignar.
@@ -35,7 +43,8 @@ public sealed record TrabajadorAsignableTecDto(
 /// llega como Finalizado). <paramref name="PuedeAsignar"/> es la autoridad de los Commands de asignar
 /// (<see cref="AutoridadDecisionTenantTec"/>: cuenta Administrador del propio Tenant TEC, sin Sesión Privilegiada ni
 /// impersonación). Quien lee con rol Administrador pero sin esa cuenta (el Administrador de un Operador CAE externo) ve el
-/// detalle y no puede asignar: la pantalla no le ofrece la acción.
+/// detalle y no puede asignar: la pantalla no le ofrece la acción. Sin <paramref name="PuedeAsignar"/>,
+/// <paramref name="Trabajadores"/> va vacía: no se entregan datos de candidatos que no se pueden elegir.
 /// </summary>
 public sealed record AsignacionesContratoTecDto(
     Guid ContratoAccesoId,
@@ -72,9 +81,10 @@ public record ObtenerAsignacionesSinContratoVisibleTecQuery : IRequest<IReadOnly
 /// IAlcanceDatosService. El contrato sale de <see cref="ILectorContratosVinculadosTec"/> (vinculado con el Tenant TEC del
 /// contexto) y nunca puede ser del propio Tenant. Las asignaciones y los Trabajadores son filas del Tenant activo (filtro de
 /// Tenant y RLS), con el Tenant comprobado además aquí, como en <c>AsignarTrabajadorContratoAccesoCommandHandler</c>.
-/// Una asignación Rechazada no ocupa el hueco (el mismo criterio que el índice de una vigente por contrato y Trabajador) y aquí
-/// no se lista. La consulta de asignaciones sin contrato visible exige además la autoridad de retirada
-/// antes de consultar los contratos o los Trabajadores.
+/// Una asignación Rechazada no ocupa el hueco (el mismo criterio que el índice de una vigente por contrato y Trabajador): el
+/// detalle la lista para comunicar el rechazo mientras sea la última de ese Trabajador y no esté retirada; la consulta de
+/// asignaciones sin contrato visible no la lista, y exige además la autoridad de retirada antes de consultar los contratos o los
+/// Trabajadores.
 /// </summary>
 public class ObtenerAsignacionesContratoTecQueryHandler(
     IAutorizacionInbound autorizacionInbound,
@@ -141,36 +151,53 @@ public class ObtenerAsignacionesContratoTecQueryHandler(
         if (contrato is null || contrato.TenantTceId == tenantPropio)
             return null;
 
-        var vigentes = await consentimientoContext.AsignacionesTrabajadorContratoAcceso
-            .Where(a => a.ContratoAccesoId == request.ContratoAccesoId && a.TenantId == tenantPropio && a.RetiradaEnUtc == null
-                        && (a.Estado == EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar
-                            || a.Estado == EstadoAsignacionTrabajadorContrato.Confirmada))
-            .Select(a => new { a.Id, a.TrabajadorId, a.Estado })
+        // También las retiradas: dicen si un rechazo anterior sigue siendo lo último que le pasó a ese Trabajador.
+        var delContrato = await consentimientoContext.AsignacionesTrabajadorContratoAcceso
+            .Where(a => a.ContratoAccesoId == request.ContratoAccesoId && a.TenantId == tenantPropio)
+            .Select(a => new { a.Id, a.TrabajadorId, a.Estado, a.AsignadaEnUtc, a.DecididaEnUtc, a.RetiradaEnUtc })
             .ToListAsync(cancellationToken);
+        var vigentes = delContrato
+            .Where(a => a.RetiradaEnUtc == null && a.Estado != EstadoAsignacionTrabajadorContrato.Rechazada)
+            .ToList();
+        var asignadosIds = vigentes.Select(a => a.TrabajadorId).ToHashSet();
+        // A igualdad de fecha de asignación manda la que tiene el hecho registrado más reciente (decisión o retirada). Si tampoco
+        // eso las distingue, se enseña el rechazo antes que ocultar uno que puede ser lo último.
+        var rechazadas = delContrato
+            .Where(a => !asignadosIds.Contains(a.TrabajadorId))
+            .GroupBy(a => a.TrabajadorId)
+            .Select(g => g.OrderByDescending(a => a.AsignadaEnUtc)
+                .ThenByDescending(a => new[] { a.DecididaEnUtc, a.RetiradaEnUtc }.Max())
+                .ThenByDescending(a => a.RetiradaEnUtc == null && a.Estado == EstadoAsignacionTrabajadorContrato.Rechazada)
+                .ThenBy(a => a.Id).First())
+            .Where(a => a.RetiradaEnUtc == null && a.Estado == EstadoAsignacionTrabajadorContrato.Rechazada);
 
         var trabajadores = await trabajadoresContext.Trabajadores
             .Where(t => t.TenantId == tenantPropio && !t.EstaEliminado && t.AnonimizadoEnUtc == null)
-            .Select(t => new { t.Id, t.Nombre, t.Apellidos, t.Puesto, t.Dni })
+            .Select(t => new { t.Id, t.Nombre, t.Apellidos, t.Puesto, t.Dni, EmpleadoraId = t.EmpresaId ?? t.SubcontrataId })
             .ToListAsync(cancellationToken);
         var porId = trabajadores.ToDictionary(t => t.Id);
-        var asignadosIds = vigentes.Select(a => a.TrabajadorId).ToHashSet();
 
-        var asignaciones = vigentes
+        var empleadoraIds = trabajadores.Where(t => t.EmpleadoraId is not null).Select(t => t.EmpleadoraId!.Value).Distinct().ToList();
+        var razonesSociales = await empresasContext.Empresas
+            .Where(e => empleadoraIds.Contains(e.Id))
+            .Select(e => new { e.Id, e.RazonSocial })
+            .ToDictionaryAsync(e => e.Id, e => e.RazonSocial, cancellationToken);
+        string Empleadora(Guid? id) => id is { } empresaId ? razonesSociales.GetValueOrDefault(empresaId) ?? string.Empty : string.Empty;
+
+        var asignaciones = vigentes.Concat(rechazadas)
             .Where(a => porId.ContainsKey(a.TrabajadorId))
             .Select(a =>
             {
                 var t = porId[a.TrabajadorId];
+                var rechazada = a.Estado == EstadoAsignacionTrabajadorContrato.Rechazada;
                 return new AsignacionContratoTecDto(
-                    a.Id, t.Id, t.Nombre, t.Apellidos, t.Puesto, DniParcialAptosHoy.Enmascarar(t.Dni), EsNie(t.Dni),
-                    a.Estado == EstadoAsignacionTrabajadorContrato.Confirmada);
+                    a.Id, t.Id, t.Nombre, t.Apellidos, t.Puesto, DniParcialAptosHoy.Enmascarar(t.Dni),
+                    CriterioDocumentoIdentidadTrabajador.TipoGuardado(t.Dni),
+                    a.Estado == EstadoAsignacionTrabajadorContrato.Confirmada, rechazada,
+                    rechazada && a.DecididaEnUtc is { } decidida ? DateOnly.FromDateTime(decidida.EnHoraPeninsular()) : null,
+                    Empleadora(t.EmpleadoraId));
             })
-            .OrderBy(a => a.Confirmada ? 0 : 1).ThenBy(a => a.Nombre).ThenBy(a => a.Apellidos)
-            .ToList();
-
-        var asignables = trabajadores
-            .Select(t => new TrabajadorAsignableTecDto(t.Id, t.Nombre, t.Apellidos, t.Puesto, asignadosIds.Contains(t.Id),
-                DniParcialAptosHoy.Enmascarar(t.Dni)))
-            .OrderBy(t => t.YaAsignado ? 1 : 0).ThenBy(t => t.Nombre).ThenBy(t => t.Apellidos)
+            .OrderBy(a => a.Confirmada ? 0 : a.Rechazada ? 2 : 1).ThenBy(a => a.Nombre).ThenBy(a => a.Apellidos)
             .ToList();
 
         // EP-6, como ObtenerRequerimientosTecQuery: la Empresa propia solo cuenta si es la única no eliminada del Tenant TEC.
@@ -190,11 +217,17 @@ public class ObtenerAsignacionesContratoTecQueryHandler(
                                administradorDelTenant, cancellationToken)).EsExitoso
                            && await contratosVinculados.ContratoAdmiteAsignacionesAsync(contrato.ContratoAccesoId, cancellationToken);
 
+        List<TrabajadorAsignableTecDto> asignables = !puedeAsignar
+            ? []
+            : trabajadores
+                .Select(t => new TrabajadorAsignableTecDto(t.Id, t.Nombre, t.Apellidos, t.Puesto, asignadosIds.Contains(t.Id),
+                    DniParcialAptosHoy.Enmascarar(t.Dni), CriterioDocumentoIdentidadTrabajador.TipoGuardado(t.Dni), Empleadora(t.EmpleadoraId)))
+                .OrderBy(t => t.YaAsignado ? 1 : 0).ThenBy(t => t.Nombre).ThenBy(t => t.Apellidos)
+                .ToList();
+
         return new AsignacionesContratoTecDto(
             contrato.ContratoAccesoId, contrato.CentroId, contrato.CentroNombre, contrato.NombreTce, empresaPropia,
             ObtenerQuienLeeQueryHandler.EstadoMostrado(contrato), contrato.FechaInicio, contrato.FechaFin, asignaciones, asignables, puedeAsignar);
     }
 
-    private static bool EsNie(string? documento) =>
-        documento?.TrimStart() is { Length: > 0 } d && char.ToUpperInvariant(d[0]) is 'X' or 'Y' or 'Z';
 }

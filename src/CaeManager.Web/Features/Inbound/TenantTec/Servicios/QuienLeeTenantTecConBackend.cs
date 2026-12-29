@@ -97,7 +97,7 @@ public sealed class QuienLeeTenantTecConBackend(IMediator mediator, IStringLocal
             {
                 RotuloSinContratoVisible = sinNombre.GetValueOrDefault(t.TenantTceId, string.Empty),
                 AsignacionesSinContratoVisible = porTenantTce[t.TenantTceId]
-                    .Select(a => new AsignacionTec(a.AsignacionId, a.Trabajador, null, string.Empty, false, a.Confirmada,
+                    .Select(a => new AsignacionTec(a.AsignacionId, a.Trabajador, null, string.Empty, null, a.Confirmada,
                         FechaAsignacion: fechasAsignacion[a.AsignadaEnUtc]))
                     .ToList(),
             })

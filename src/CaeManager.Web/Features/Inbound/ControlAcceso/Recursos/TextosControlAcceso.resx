@@ -69,6 +69,9 @@
   <data name="AsignarErrorCarga" xml:space="preserve">
     <value>No pudimos cargar los Centros. Cierra y vuelve a abrir.</value>
   </data>
+  <data name="AsignarErrorGuardar" xml:space="preserve">
+    <value>No pudimos confirmar si la asignación se ha guardado. Tu selección sigue en pantalla: vuelve a guardar, o cierra y abre de nuevo para comprobarla.</value>
+  </data>
   <data name="AsignarCuentaNoValida" xml:space="preserve">
     <value>Esta cuenta no tiene el rol Control de acceso.</value>
   </data>

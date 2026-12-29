@@ -1,8 +1,11 @@
 using System.Security.Cryptography;
 using CaeManager.Application.Common;
 using CaeManager.Application.HerramientasPdf;
+using CaeManager.Application.Inbound.Autorizacion;
+using CaeManager.Application.Inbound.AutorizacionesLectura;
 using CaeManager.Application.Inbound.AutorizacionesLectura.Commands.SubirDocumentoRequerimientoTec;
 using CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRequerimientosTec;
+using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Domain.Common;
 using CaeManager.Web.Documentos;
 using CaeManager.Web.Documentos.Recursos;
@@ -47,8 +50,24 @@ public sealed class SubidaDocumentoTenantTecConBackend(
         if (solicitud.Emision is not { } emision)
             return new RespuestaSubidaTec(ResultadoSubidaTec.Error, Mensaje: textos["SbCheckEmisionFalta"]);
 
-        var requerimiento = (await mediator.Send(new ObtenerRequerimientosTecQuery(ConVeredictos: false), ct))
-            .FirstOrDefault(f => f.Id == solicitud.RequerimientoId);
+        // Antes de guardar nada: no tener permiso o no poder leer no es que el requerimiento no exista.
+        IReadOnlyList<RequerimientoTecDto> filas;
+        try
+        {
+            filas = await mediator.Send(new ObtenerRequerimientosTecQuery(ConVeredictos: false, AvisarSinPermiso: true), ct);
+        }
+        catch (Exception ex) when (ex is AccesoListadoDenegadoException or ActoExcluidoDelEncargoException)
+        {
+            return SinPermiso();
+        }
+        catch (Exception ex) when (ex is not (OperationCanceledException or OutOfMemoryException))
+        {
+            registro.LogError("No se ha podido comprobar el requerimiento {RequerimientoId} antes de subir. {Diagnostico}",
+                solicitud.RequerimientoId, DiagnosticoExcepcion.Describir(ex));
+            return new RespuestaSubidaTec(ResultadoSubidaTec.Error, Mensaje: textos["SbLecturaFallida"]);
+        }
+
+        var requerimiento = filas.FirstOrDefault(f => f.Id == solicitud.RequerimientoId);
         if (requerimiento is null)
             return new RespuestaSubidaTec(ResultadoSubidaTec.Error, Mensaje: SubirDocumentoRequerimientoTecErrores.RequisitoNoEncontrado.Mensaje,
                 ListaObsoleta: true);
@@ -122,6 +141,8 @@ public sealed class SubidaDocumentoTenantTecConBackend(
                 return new RespuestaSubidaTec(ResultadoSubidaTec.Error, Mensaje: textos["SbEmisionDaVencido"], EnFechaEmision: true);
             if (resultado.Error.Equals(SubirDocumentoRequerimientoTecErrores.VencimientoYaPasado))
                 return new RespuestaSubidaTec(ResultadoSubidaTec.Error, Mensaje: textos["SbCheckFechaMal"]);
+            if (EsDenegacion(resultado.Error))
+                return SinPermiso();
 
             // El motivo del servidor llega a la pantalla (D1 pide un error claro); ninguno identifica a un Gestor CAE (P-4).
             return new RespuestaSubidaTec(ResultadoSubidaTec.Error, Mensaje: resultado.Error.Mensaje,
@@ -131,22 +152,39 @@ public sealed class SubidaDocumentoTenantTecConBackend(
         }
 
         // El documento ya está guardado: si la segunda lectura falla, la respuesta sigue siendo «Subido», sin siguiente.
-        var siguiente = await SiguientePendienteAsync(solicitud.RequerimientoId, requerimiento.ContratoAccesoId, ct);
+        var (siguiente, sinPermiso) = await SiguientePendienteAsync(solicitud.RequerimientoId, requerimiento.ContratoAccesoId, ct);
         return new RespuestaSubidaTec(
-            ResultadoSubidaTec.Subido, siguiente?.Id, siguiente is null ? null : $"{siguiente.TipoDocumentoNombre} · {PresentacionTenantTec.ConDocumento(siguiente.SujetoNombre, siguiente.SujetoDocumento)} · {siguiente.CentroNombre}");
+            ResultadoSubidaTec.Subido, siguiente?.Id, siguiente is null ? null : $"{siguiente.TipoDocumentoNombre} · {PresentacionTenantTec.ConDocumento(siguiente.SujetoNombre, siguiente.SujetoDocumento)} · {siguiente.CentroNombre}",
+            SinPermiso: sinPermiso);
     }
+
+    // «Autorizacion.…» son las denegaciones que da el pipeline antes de ejecutar el comando, o uno de los que este envía.
+    private static bool EsDenegacion(Error error) =>
+        error.Equals(AutorizacionInboundErrores.SinCapacidad)
+        || error.Equals(AutorizacionLecturaAutoridad.SoloAdministrador)
+        || error.Equals(ErroresEncargoAdministracion.ActoExcluido)
+        || error.Codigo.StartsWith("Autorizacion.", StringComparison.Ordinal);
+
+    private RespuestaSubidaTec SinPermiso() =>
+        new(ResultadoSubidaTec.Error, Mensaje: textos["SbSinPermiso"], ListaObsoleta: true, SinPermiso: true);
 
     /// <summary>
     /// La lista vuelve a leerse para ofrecer el siguiente pendiente, ya sin el que se acaba de subir. Es solo una ayuda para
     /// encadenar: un fallo aquí (también una cancelación) no deshace ni oculta que el documento se guardó. Primero los del
     /// mismo contrato de acceso, para no saltar de Centro mientras quede algo en el que se está. Lee también los veredictos: lo
-    /// ya validado sin su original no está pendiente, y solo se ofrece lo que la lista deja subir.
+    /// ya validado sin su original no está pendiente, y solo se ofrece lo que la lista deja subir. Dice también si ya no hay
+    /// permiso para leer o si, al fallar la lectura, no se ha podido comprobar.
     /// </summary>
-    private async Task<RequerimientoTecDto?> SiguientePendienteAsync(Guid subidoId, Guid contratoId, CancellationToken ct)
+    private async Task<(RequerimientoTecDto? Siguiente, bool SinPermiso)> SiguientePendienteAsync(Guid subidoId, Guid contratoId, CancellationToken ct)
     {
         try
         {
-            return (await mediator.Send(new ObtenerRequerimientosTecQuery(), ct))
+            var filas = await mediator.Send(new ObtenerRequerimientosTecQuery(), ct);
+            // Vacía justo después de subir: se pregunta si es por permiso. Sin veredictos, para no anotar como vistas las filas
+            // que nadie ha visto (ReferenciasCorreccionTec).
+            if (filas.Count == 0)
+                await mediator.Send(new ObtenerRequerimientosTecQuery(ConVeredictos: false, AvisarSinPermiso: true), ct);
+            return (filas
                 // Lo que ya espera validación está entregado, aunque la aceptación anterior siga pidiendo renovarlo.
                 .Where(f => f.Id != subidoId && f.AdmiteSubida && f.PendienteDeValidacion is null
                     && f.Estado is EstadoRequerimientoTecSinVeredicto.PendienteDeSubir
@@ -155,14 +193,14 @@ public sealed class SubidaDocumentoTenantTecConBackend(
                     && LaListaDejaSubir(f with { RegistroSinArchivo = null }))
                 // Orden estable: dentro y fuera del contrato se respeta el de la lectura.
                 .OrderByDescending(f => f.ContratoAccesoId == contratoId)
-                .FirstOrDefault();
+                .FirstOrDefault(), false);
         }
         catch (Exception excepcion)
         {
             registro.LogWarning(
                 "El documento del requerimiento {RequerimientoId} se ha guardado, pero no se ha podido leer el siguiente pendiente. {Diagnostico}",
                 subidoId, DiagnosticoExcepcion.Describir(excepcion));
-            return null;
+            return (null, true);
         }
     }
 

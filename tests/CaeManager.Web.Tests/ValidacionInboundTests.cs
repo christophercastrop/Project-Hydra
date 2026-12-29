@@ -1,6 +1,7 @@
 using System.Globalization;
 using Bunit;
 using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
+using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
 using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Components.Workspace;
@@ -56,7 +57,7 @@ public partial class ValidacionInboundTests : BunitContext
             [new DatoAVerificar("titular", "Titular", "Ana Pérez", lectura == ResultadoLectura.Correcto ? "Ana Pérez" : "Ana Perea", lectura, lectura == ResultadoLectura.Correcto ? null : "No coincide con la ficha", 1)],
             lectura == ResultadoLectura.Correcto ? [] : [new ChequeoLectura("firma", "Firma y sello", lectura, "No se ve el sello", 1)],
             new CriterioAceptacion("Aptitud emitida por un servicio de prevención.", ["Titular", "Emisión"]),
-            new DateOnly(2026, 1, 10), new DateOnly(2027, 1, 10), vigenciaMeses, EstadoVigenciaValidacion.Vigente,
+            new DateOnly(2026, 1, 10), DiaDeNegocio.Hoy().AddYears(1), vigenciaMeses, EstadoVigenciaValidacion.Vigente,
             [], [new DestinoValidacion(Guid.NewGuid(), "Planta Sur", "Falta")], null, "Sin propuesta de la IA: el documento contiene datos de salud.",
             "Datos erróneos", "Falta una página", "Revisa el documento.", propio);
 
@@ -637,6 +638,75 @@ public partial class ValidacionInboundTests : BunitContext
     }
 
     [Fact]
+    public async Task Validar_un_documento_vencido_avisa_y_no_se_registra_hasta_confirmar()
+    {
+        var vencimiento = DiaDeNegocio.Hoy().AddDays(-1);
+        _servicio.Documento = RespuestaValidacion<DocumentoAValidar>.Correcta(Documento(IdA) with { Vencimiento = vencimiento });
+        _servicio.Veredicto = RespuestaValidacion<VeredictoRegistrado>.Correcta(new(Guid.NewGuid(), VeredictoValidacion.Validado));
+        var cut = RenderDetalle(IdA);
+
+        cut.Find("#vd-fechas-original").TextContent.Should().Contain("Vencido");
+        cut.Find(".vd-acciones .vd-ayuda").TextContent.Should().Be("El documento está vencido: al validarlo se pide confirmación.");
+        cut.Find(".vd-acciones .vd-ayuda").ClassList.Should().Contain("vd-ayuda-aviso").And.NotContain("vd-ayuda-ok");
+        await Pulsar(cut, "Validar documento");
+
+        _servicio.Llamadas.Should().NotContain(llamada => llamada.StartsWith("validar"));
+        var dialogo = cut.Find("[role=dialog]");
+        dialogo.TextContent.Should().Contain("El documento está vencido")
+            .And.Contain($"Este documento venció el {LogicaValidacionInbound.TextoFecha(vencimiento)}.")
+            .And.Contain("Pulsa «Validar documento» para confirmar o Esc para cancelar.");
+        dialogo.QuerySelectorAll("[data-foco-inicial]").Should().ContainSingle("Intro no confirma por sí solo")
+            .Which.TextContent.Trim().Should().Be("Cancelar");
+
+        await cut.FindAll("button").Last(b => b.TextContent.Contains("Validar")).ClickAsync(new());
+
+        _servicio.Llamadas.Should().ContainSingle(llamada => llamada == "validar True");
+    }
+
+    [Fact]
+    public async Task Si_el_documento_vence_con_la_confirmacion_abierta_avisa_y_vuelve_a_pedirla()
+    {
+        using var antes = RelojDePrueba.FijarEn(DateTimeOffset.UtcNow);
+        var vencimiento = DiaDeNegocio.Hoy();
+        _servicio.Documento = RespuestaValidacion<DocumentoAValidar>.Correcta(
+            Documento(IdA, ResultadoLectura.SinDetectar) with { Vencimiento = vencimiento });
+        _servicio.Veredicto = RespuestaValidacion<VeredictoRegistrado>.Correcta(new(Guid.NewGuid(), VeredictoValidacion.Validado));
+        var cut = RenderDetalle(IdA);
+        await Pulsar(cut, "Validar documento");
+        cut.Find("[role=dialog]").TextContent.Should().NotContain("vencido", "control: todavía está en vigor");
+        DialogoConfirmacion Confirmacion() => cut.FindComponents<DialogoConfirmacion>().Select(d => d.Instance).Single(d => d.Visible);
+        var enVigor = Confirmacion();
+        enVigor.FocoInicial.Should().Be(FocoInicialDialogo.Confirmar, "control: Intro confirma mientras está en vigor");
+
+        using var despues = RelojDePrueba.FijarEn(new DateTimeOffset(DiaDeNegocio.InicioEnUtc(vencimiento.AddDays(1)), TimeSpan.Zero));
+        await cut.FindAll("button").Last(b => b.TextContent.Contains("Validar")).ClickAsync(new());
+
+        _servicio.Llamadas.Should().NotContain(llamada => llamada.StartsWith("validar"));
+        cut.Find("[role=dialog]").TextContent.Should().Contain("El documento está vencido")
+            .And.Contain($"Este documento venció el {LogicaValidacionInbound.TextoFecha(vencimiento)}.");
+        Confirmacion().Should().NotBeSameAs(enVigor, "solo un diálogo recién abierto vuelve a colocar el foco");
+        cut.Find("[role=dialog]").QuerySelectorAll("[data-foco-inicial]").Should().ContainSingle()
+            .Which.TextContent.Trim().Should().Be("Cancelar");
+
+        await cut.FindAll("button").Last(b => b.TextContent.Contains("Validar")).ClickAsync(new());
+
+        _servicio.Llamadas.Should().ContainSingle(llamada => llamada == "validar True");
+    }
+
+    [Fact]
+    public async Task El_dia_del_vencimiento_el_documento_se_valida_sin_aviso()
+    {
+        _servicio.Documento = RespuestaValidacion<DocumentoAValidar>.Correcta(Documento(IdA) with { Vencimiento = DiaDeNegocio.Hoy() });
+        _servicio.Veredicto = RespuestaValidacion<VeredictoRegistrado>.Correcta(new(Guid.NewGuid(), VeredictoValidacion.Validado));
+        var cut = RenderDetalle(IdA);
+
+        cut.Find("#vd-fechas-original").TextContent.Should().NotContain("Vencido");
+        await Pulsar(cut, "Validar documento");
+
+        _servicio.Llamadas.Should().ContainSingle(llamada => llamada == "validar False");
+    }
+
+    [Fact]
     public async Task Rechazar_pide_doble_pulsacion_con_motivo_y_explicacion()
     {
         _servicio.Documento = RespuestaValidacion<DocumentoAValidar>.Correcta(Documento(IdA));
@@ -1054,6 +1124,67 @@ public partial class ValidacionInboundTests : BunitContext
         navegacion.Uri.Should().Contain(IdB.ToString(), "con «pasar al siguiente» se avanza una vez registrado");
     }
 
+    [Theory]
+    [InlineData("Rechazar documento", "#vd-explicacion-rechazo")]
+    [InlineData("Marcar incompleto", "#vd-explicacion-incompleto")]
+    public async Task Mientras_se_envia_la_devolucion_lo_escrito_no_se_puede_cambiar(string boton, string explicacion)
+    {
+        _servicio.Documento = RespuestaValidacion<DocumentoAValidar>.Correcta(Documento(IdA));
+        var cut = RenderDetalle(IdA);
+        await Pulsar(cut, boton);
+        var incompleto = boton == "Marcar incompleto";
+        if (incompleto) cut.Find(".vd-formulario select").Change("Falta un anexo");
+        cut.Find(explicacion).Input("Adjunta el anexo");
+        _servicio.Pendiente = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var envio = Pulsar(cut, boton);
+        try
+        {
+            await cut.WaitForAssertionAsync(() => cut.Find(explicacion).HasAttribute("readonly").Should().BeTrue());
+            if (incompleto) cut.Find(".vd-formulario select").HasAttribute("disabled").Should().BeTrue();
+        }
+        finally
+        {
+            _servicio.Pendiente.SetResult(RespuestaValidacion<VeredictoRegistrado>.NoDisponible);
+            await envio;
+        }
+
+        // Sin respuesta, lo escrito se conserva y vuelve a poder cambiarse.
+        cut.Find(explicacion).GetAttribute("value").Should().Be("Adjunta el anexo");
+        cut.Find(explicacion).HasAttribute("readonly").Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Cambiar_la_busqueda_mientras_se_reintentan_los_Pendientes_no_muestra_los_del_filtro_anterior()
+    {
+        _servicio.Cola = RespuestaValidacion<ColaValidacion>.Correcta(Cola(
+            Fila(IdA, "Formación", "Ana", "Montajes", ResultadoLectura.Correcto),
+            Fila(IdB, "Formación", "Luis", "Montajes", ResultadoLectura.Correcto)));
+        _servicio.Documento = RespuestaValidacion<DocumentoAValidar>.Correcta(Documento(IdA));
+        var cut = RenderDetalle(IdA);
+        await Pulsar(cut, "Pendientes");
+        _servicio.ColaPendiente = Task.FromException<RespuestaValidacion<ColaValidacion>>(new InvalidOperationException());
+        var paginador = cut.FindComponent<PaginadorSimple>().Instance;
+        await cut.InvokeAsync(() => paginador.PaginaActualChanged.InvokeAsync(1));
+        var lectura = new TaskCompletionSource<RespuestaValidacion<ColaValidacion>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _servicio.ColaPendiente = lectura.Task;
+
+        var reintento = Pulsar(cut, "Reintentar");
+        try
+        {
+            await cut.Find(".vd-pendientes-panel input[type=search]").InputAsync(new() { Value = "Luis" });
+        }
+        finally
+        {
+            _servicio.ColaPendiente = null;
+            lectura.SetResult(RespuestaValidacion<ColaValidacion>.Correcta(
+                LogicaValidacionInbound.Paginar(_servicio.Cola.Valor!, new(DocumentoAbierto: IdA), DateTimeOffset.UtcNow)));
+            await reintento;
+        }
+
+        cut.FindAll(".vd-tabla-pendientes tbody tr").Should().ContainSingle().Which.TextContent.Should().Contain("Luis");
+    }
+
     private IRenderedComponent<ValidacionDocumento> PrepararRecarga(Task<RespuestaValidacion<ColaValidacion>> recarga)
     {
         _servicio.Cola = RespuestaValidacion<ColaValidacion>.Correcta(Cola(
@@ -1281,13 +1412,13 @@ public partial class ValidacionInboundTests : BunitContext
         {
             Llamadas.Add("rechazar " + solicitud.Motivo);
             Rechazos.Add(solicitud);
-            return Task.FromResult(Veredicto);
+            return Pendiente is { } pendiente ? pendiente.Task : Task.FromResult(Veredicto);
         }
 
         public Task<RespuestaValidacion<VeredictoRegistrado>> MarcarIncompletoAsync(SolicitudMarcarIncompleto solicitud, CancellationToken cancellationToken = default)
         {
             Llamadas.Add("incompleto " + solicitud.Falta);
-            return Task.FromResult(Veredicto);
+            return Pendiente is { } pendiente ? pendiente.Task : Task.FromResult(Veredicto);
         }
 
         public Task<RespuestaValidacion<VeredictoRegistrado>> DeshacerAsync(Guid veredictoId, CancellationToken cancellationToken = default)

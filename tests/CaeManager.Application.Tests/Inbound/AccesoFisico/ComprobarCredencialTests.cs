@@ -663,6 +663,26 @@ public partial class ComprobarCredencialTests
         (await ComprobarOk(Token())).Resultado.Should().Be(ResultadoComprobacionCredencial.NoAutorizado);
     }
 
+    [Fact]
+    public async Task Un_No_apto_en_correccion_no_autoriza_hasta_que_se_acepta_la_correccion()
+    {
+        Dar(_formacion, new DateOnly(2026, 6, 1));
+        Dar(_aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto);
+        Dar(_aptitud, new DateOnly(2026, 10, 1), ConclusionAptitud.NoApto);
+        var noApto = _evidencias.Last();
+        noApto.Rechazar(CausaRechazoEvidenciaInbound.DatosErroneos, "No corresponde", _portero, Ahora.UtcDateTime);
+
+        var dto = await ComprobarOk(Token());
+
+        dto.Resultado.Should().Be(ResultadoComprobacionCredencial.NoAutorizado);
+        dto.RequisitosPendientes.Should().Equal(new RequisitoPendienteDto(null, null, null, null, ConsulteACoordinacion: true));
+
+        Dar(_aptitud, new DateOnly(2026, 10, 1), ConclusionAptitud.Apto);
+        (await ComprobarOk(Token())).Resultado.Should().Be(ResultadoComprobacionCredencial.NoAutorizado, "del mismo día y sin enlazar no lo levanta");
+        _evidencias.Last().QueCorrigeA(noApto.Id);
+        (await ComprobarOk(Token())).Resultado.Should().Be(ResultadoComprobacionCredencial.Autorizado);
+    }
+
     // ---------------------------------------------------------------- Proyección completa (Gestor CAE)
 
     [Fact]

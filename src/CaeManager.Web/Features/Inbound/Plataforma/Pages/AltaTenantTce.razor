@@ -180,8 +180,8 @@
 
     @if (Acceso == AccesoPantalla.Permitida && !_cargando && !_errorCarga)
     {
-        @* Baja y corrección (#2256), sin maqueta propia. La pantalla no lee todavía la línea vigente (lectura en curso en
-           #2277): ofrece las dos acciones y el comando responde si no hay línea vigente. *@
+        @* Baja y corrección (#2256), sin maqueta propia. La pantalla no enseña todavía la línea vigente (lectura en curso en
+           #2277): ofrece las dos acciones y solo lee su identificador al abrir una. *@
         <section class="alta-tce-tarjeta alta-tce-linea" aria-labelledby="alta-tce-linea-titulo">
             <div class="alta-tce-linea-cab">
                 <h2 id="alta-tce-linea-titulo">@Textos["LineaTitulo"]</h2>

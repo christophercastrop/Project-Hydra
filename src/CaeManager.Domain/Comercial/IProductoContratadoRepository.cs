@@ -46,12 +46,15 @@ public interface IProductoContratadoRepository
     /// <c>CK_ProductosContratados_EstadoYVigencia</c>, y el resultado
     /// <see cref="ResultadoFinalizacionInbound.VigenciaAunNoIniciada"/> la traduce.
     /// </summary>
-    Task<FinalizacionInbound> FinalizarInboundVigenteAsync(CancellationToken cancellationToken = default);
+    Task<FinalizacionInbound> FinalizarInboundVigenteAsync(Guid esperado, CancellationToken cancellationToken = default);
 }
 
 /// <summary>Qué hizo <see cref="IProductoContratadoRepository.FinalizarInboundVigenteAsync"/>.</summary>
 public enum ResultadoFinalizacionInbound
 {
+    /// <summary>Hay una línea Inbound vigente, pero no es la que se esperaba: no se ha tocado ninguna.</summary>
+    OtraVigente,
+
     /// <summary>La fila vigente pasó a Finalizado; <see cref="FinalizacionInbound.ProductoContratadoId"/> la identifica.</summary>
     Finalizada,
 

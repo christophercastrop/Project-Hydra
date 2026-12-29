@@ -277,6 +277,26 @@ public partial class ContratosAccesoPantallasTests
     }
 
     [Fact]
+    public async Task Dejar_de_exigir_no_admite_un_fin_anterior_al_inicio_del_contrato()
+    {
+        var cut = await AbrirAltaAsync(ConRequisitos());
+        await RellenarAltaAsync(cut, "Ana Pérez", "ana@example.com");
+        await cut.FindAll("input[data-campo-fecha]")[0].InputAsync(new ChangeEventArgs { Value = "01/03/2099" });
+        await IrARequisitosAsync(cut);
+        await AbrirGrupoAsync(cut, "empresa");
+        var fila = $"[data-requisito='{TipoPropio}']";
+        await PulsarAsync(cut, fila, "Dejar de exigir requisito");
+        await EscribirAsync(cut, Dejar, 0, "Lo cubre la póliza del grupo");
+        await EscribirAsync(cut, Dejar, 1, "Marta Gil");
+        await EscribirAsync(cut, Dejar, 2, "01/02/2099");
+
+        await PulsarAsync(cut, Dejar, "Dejar de exigir requisito");
+
+        cut.Find(Dejar).TextContent.Should().Contain("La fecha no puede ser anterior al inicio del contrato.");
+        cut.Find(fila).TextContent.Should().NotContain("No se exige en este contrato");
+    }
+
+    [Fact]
     public async Task Dejar_de_exigir_pide_motivo_y_quien_lo_autoriza_y_se_puede_deshacer()
     {
         var mediador = ConRequisitos();

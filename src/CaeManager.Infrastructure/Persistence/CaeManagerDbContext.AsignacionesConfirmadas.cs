@@ -41,6 +41,14 @@ public partial class CaeManagerDbContext
                 SELECT * FROM public.app_inbound_tce_coteja_identidad({tenantTecId}, {centro}, {trabajador}, {evidencia})
                 """;
         }
+        else if (conEmpresaDeBaja)
+        {
+            // Solo para contar plazas. La portería y el cotejo mantienen los filtros de acceso.
+            consulta = $"""
+                SELECT a.*, false AS "RequiereReemision", false AS "FaltaValidarDocumento"
+                  FROM public.app_inbound_tce_asignaciones_confirmadas_para_cupo({tenantTecId}, {centro}, {trabajador}) a
+                """;
+        }
         else
         {
             consulta = $"""

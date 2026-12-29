@@ -207,7 +207,7 @@ public class MemoPorContextoLecturaEnVueloTests
         async Task<string> Exterior(CancellationToken ct) =>
             string.Join("+", await Task.WhenAll(Task.Run(() => Hija(ct), ct), Task.Run(() => Hija(ct), ct)));
 
-        (await memo.ObtenerOCalcularAsync(Clave, Exterior, CancellationToken.None)).Should().Be("hija+hija");
+        (await memo.ObtenerOCalcularAsync(Clave, Exterior, CancellationToken.None).WaitAsync(Tope)).Should().Be("hija+hija");
     }
 
     private sealed class OtroMemoDePrueba() : MemoPorContexto<string>(new RelojManual());
@@ -273,11 +273,11 @@ public class MemoPorContextoLecturaEnVueloTests
 
         var resultados = await puerta.EjecutarAsync(() => Task.WhenAll(
             puerta.EjecutarAsync(() => memoA.ObtenerOCalcularAsync(Clave, CalcularA, CancellationToken.None)),
-            puerta.EjecutarAsync(() => memoB.ObtenerOCalcularAsync(Clave, CalcularB, CancellationToken.None))));
+            puerta.EjecutarAsync(() => memoB.ObtenerOCalcularAsync(Clave, CalcularB, CancellationToken.None)))).WaitAsync(Tope);
 
         resultados.Should().Equal("A con B desde A", "B con A desde B");
-        (await memoA.ObtenerOCalcularAsync(Clave, CalcularA, CancellationToken.None)).Should().Be("A con B desde A");
-        (await memoB.ObtenerOCalcularAsync(Clave, CalcularB, CancellationToken.None)).Should().Be("B con A desde B");
+        (await memoA.ObtenerOCalcularAsync(Clave, CalcularA, CancellationToken.None).WaitAsync(Tope)).Should().Be("A con B desde A");
+        (await memoB.ObtenerOCalcularAsync(Clave, CalcularB, CancellationToken.None).WaitAsync(Tope)).Should().Be("B con A desde B");
     }
 
     [Fact]

@@ -2089,7 +2089,7 @@ public partial class ValidacionInboundConBackendTests : BunitContext
     }
 
     [Theory]
-    [InlineData(false, "No se puede validar con las fechas del original.")]
+    [InlineData(false, "No se puede validar con estas fechas.")]
     [InlineData(true, "Lo subiste tú: lo valida otra persona.")]
     public void Un_certificado_con_vencimiento_anterior_a_la_emision_impide_elegir_la_conclusion_y_validar(bool propio, string ayuda)
     {
@@ -2122,7 +2122,7 @@ public partial class ValidacionInboundConBackendTests : BunitContext
         cut.Find(".vd-acciones a[href='/inbound/validacion']").TextContent.Should().Contain("Volver a Documentos por validar");
         foreach (var accion in new[] { "Validar documento", "Rechazar documento", "Marcar incompleto" })
             cut.FindAll("button").Single(b => b.TextContent.Trim() == accion).HasAttribute("disabled").Should().BeTrue();
-        cut.FindAll(".vd-botones p").Select(p => p.TextContent).Should().Equal("No se puede validar con las fechas del original.",
+        cut.FindAll(".vd-botones p").Select(p => p.TextContent).Should().Equal("No se puede validar con estas fechas.",
             "No se puede registrar ninguna decisión hasta que se corrijan las fechas en el documento original.");
         var atajos = cut.FindComponent<AtajosValidacion>().Instance;
         foreach (var tecla in new[] { "v", "r", "i" })
@@ -2162,7 +2162,7 @@ public partial class ValidacionInboundConBackendTests : BunitContext
         var cut = Detalle(DocA);
 
         cut.FindAll("button").Single(b => b.TextContent.Trim() == "Validar documento").HasAttribute("disabled").Should().BeTrue();
-        cut.Find("#vd-ayuda-fechas").TextContent.Should().Contain(accion.Replace(" documento", string.Empty));
+        cut.Find("#vd-fecha-mala").TextContent.Should().Be("La fecha de emisión no puede ser futura.");
         cut.FindAll("button").Single(b => b.TextContent.Trim() == accion).HasAttribute("disabled").Should().BeFalse();
         Pulsar(cut, accion);
         await Elegir(cut, opcion);
@@ -2376,7 +2376,7 @@ public partial class ValidacionInboundConBackendTests : BunitContext
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void Las_fechas_del_original_son_de_solo_lectura_y_la_ayuda_solo_ofrece_acciones_admitidas(bool soloConclusion)
+    public void Las_fechas_son_de_solo_lectura_y_la_ayuda_no_las_atribuye_al_original(bool soloConclusion)
     {
         _mediador.Cola[0] = _mediador.Cola[0] with { SoloConclusionAptitud = soloConclusion };
         var cut = Detalle(DocA);
@@ -2387,12 +2387,22 @@ public partial class ValidacionInboundConBackendTests : BunitContext
         fechas.QuerySelectorAll("input, select, button, textarea, [contenteditable]").Should().BeEmpty();
         cut.FindAll("#vd-fechas-original dt").Select(d => d.TextContent).Should().Equal("Emisión", "Vencimiento");
         cut.FindAll("#vd-fechas-original dd").Select(d => d.TextContent).Should().Equal("01/03/2026", "01/03/2027");
-        var ayuda = cut.Find("#vd-ayuda-fechas").TextContent;
-        if (soloConclusion)
-            ayuda.Should().Contain("no lo valides").And.NotContain("Rechazar").And.NotContain("Marcar incompleto");
-        else
-            ayuda.Should().Contain("Rechazar").And.Contain("Marcar incompleto").And.Contain("explica el motivo");
+        cut.Find("#vd-ayuda-fechas").TextContent.Should().Be(soloConclusion
+            ? "Son las fechas que constan en TALVEG. Compruébalas en el PDF; si no coinciden, no lo valides."
+            : "Son las fechas que constan en TALVEG. Compruébalas en el PDF.");
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void La_ayuda_de_las_fechas_en_catalan_no_las_atribuye_al_original(bool soloConclusion) => EnIdioma("ca-ES", () =>
+    {
+        _mediador.Cola[0] = _mediador.Cola[0] with { SoloConclusionAptitud = soloConclusion };
+
+        Detalle(DocA).Find("#vd-ayuda-fechas").TextContent.Should().Be(soloConclusion
+            ? "Són les dates que consten a TALVEG. Comprova-les al PDF; si no coincideixen, no el validis."
+            : "Són les dates que consten a TALVEG. Comprova-les al PDF.");
+    });
 
     [Theory]
     [InlineData("Validar documento")]

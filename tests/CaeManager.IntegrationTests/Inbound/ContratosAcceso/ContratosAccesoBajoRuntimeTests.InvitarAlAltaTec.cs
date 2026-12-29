@@ -69,6 +69,10 @@ public partial class ContratosAccesoBajoRuntimeTests
         var idsTenants = control.Tenants.IgnoreQueryFilters().Select(t => t.Id);
         var idsAntes = await idsTenants.ToListAsync();
 
+        // Antes de enviar se ofrece: la consulta lee las Participaciones y sin ellas nadie podría invitar.
+        (await primero.ServiceProvider.GetRequiredService<ISender>().Send(new ObtenerEstadoInvitacionAltaTecQuery(_contratoVigente)))!
+            .PuedeEnviar.Should().BeTrue();
+
         var resultados = await Task.WhenAll(
             primero.ServiceProvider.GetRequiredService<ISender>().Send(comando),
             segundo.ServiceProvider.GetRequiredService<ISender>().Send(comando));

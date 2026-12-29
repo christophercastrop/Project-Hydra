@@ -100,7 +100,8 @@ public class ValidarEvidenciaInboundCommandHandler(
                 evidencia.ContratoAccesoId, contratosContext, alcanceDatos, currentUser, cancellationToken)
             || await currentUser.ObtenerUsuarioActualIdAsync() is not { } usuarioId)
             return Result.Fallo(EvidenciaInboundErrores.NoEncontrada);
-        if (evidencia.Estado != EstadoEvidenciaInbound.Rechazada)
+        // Un certificado de aptitud no se vuelve a validar, tenga conclusión o no: Rechazado, puede estar retirado a la espera de otro.
+        if (evidencia.Estado != EstadoEvidenciaInbound.Rechazada || evidencia.SoloConclusionAptitud)
             return Result.Fallo(EvidenciaInboundErrores.EstadoNoAdmite);
         if (!EvidenciaVisible.CoincideVersion(evidencia, request.VersionVista))
             return Result.Fallo(ConcurrenciaOptimista.Conflicto("el veredicto"));

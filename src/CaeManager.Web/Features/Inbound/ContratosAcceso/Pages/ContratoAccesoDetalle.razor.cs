@@ -388,6 +388,15 @@ public partial class ContratoAccesoDetalle
         return ReleerFichaAsync(contratoId);
     }
 
+    // El panel de Trabajadores se desmonta al cambiar de pestaña: qué contratos tienen una decisión sin respuesta lo guarda la ficha.
+    private readonly HashSet<Guid> _decisionesEnCurso = [];
+
+    private void AnotarDecisionEnCurso((Guid ContratoId, bool Pendiente) envio)
+    {
+        if (envio.Pendiente) _decisionesEnCurso.Add(envio.ContratoId);
+        else _decisionesEnCurso.Remove(envio.ContratoId);
+    }
+
     // La ficha conserva el resultado aunque falle la relectura y se desmonte el panel.
     private Task TrasDecidirAsync(ResultadoAsignaciones resultado)
     {
@@ -426,10 +435,7 @@ public partial class ContratoAccesoDetalle
             if (contrato is null)
             {
                 // Fuera de alcance o inexistente: la Query devuelve null y la página no distingue una cosa de la otra.
-                _noEncontrado = true;
-                _editandoFinYNotas = false;
-                _fila = null;
-                _nombresPorParticipacion = null;
+                MostrarNoEncontrado();
                 return;
             }
 
@@ -524,7 +530,26 @@ public partial class ContratoAccesoDetalle
     /// Vuelve a leer el contrato sin remontar la ficha ni sus formularios. El cajón de condiciones necesita recibir esa lectura
     /// para actualizar los campos y su versión juntos antes de habilitar otro guardado tras un conflicto.
     /// </summary>
-    private async Task RefrescarTrasFalloAsync() => await ReleerContratoAsync();
+    private async Task RefrescarTrasFalloAsync()
+    {
+        if (await ReleerContratoAsync() == false) MostrarNoEncontrado();
+    }
+
+    /// <summary>
+    /// El contrato ya no se ve: no queda nada de la ficha anterior ni acción que repetir sobre él. Tampoco el resultado de la última
+    /// decisión, que nombra a Trabajadores. Un fallo de lectura no pasa por aquí: ese resultado se conserva.
+    /// </summary>
+    private void MostrarNoEncontrado()
+    {
+        _noEncontrado = true;
+        _fila = null;
+        _nombresPorParticipacion = null;
+        _asignaciones = null;
+        _resultadoAsignaciones = null;
+        ReiniciarInvitacion();
+        _accion = AccionContrato.Ninguna;
+        _renovando = _vinculando = _editandoCondiciones = _editandoFinYNotas = _dandoDeAlta = false;
+    }
 
     /// <summary>
     /// Tras un vínculo que no salió: si el contrato ya no lo admite, cierra el diálogo. La invitación solo se vuelve a ofrecer con
@@ -542,7 +567,8 @@ public partial class ContratoAccesoDetalle
         {
             _vinculando = false;
             ToastService.Mostrar(Textos["VincYaNoProcede"], TonoToast.Advertencia);
-            await CargarAsync();
+            if (leido == false) MostrarNoEncontrado();
+            else await CargarAsync();
             return;
         }
 

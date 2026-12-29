@@ -203,11 +203,8 @@ public class SubirDocumentoRequerimientoTecCommandHandler(
 {
     public async Task<Result<Guid>> Handle(SubirDocumentoRequerimientoTecCommand request, CancellationToken cancellationToken)
     {
-        if (!await autorizacionInbound.TieneAsync(CapacidadInbound.ParticipanteTec, cancellationToken))
-            return Result.Fallo<Guid>(AutorizacionInboundErrores.SinCapacidad);
-
-        if (!await AutorizacionLecturaAutoridad.EsAdministradorAsync(currentUserService))
-            return Result.Fallo<Guid>(AutorizacionLecturaAutoridad.SoloAdministrador);
+        if (await ErrorDePermisoAsync(cancellationToken) is { } denegada)
+            return Result.Fallo<Guid>(denegada);
 
         var clave = IdRequerimientoTec.De(request.ContratoAccesoId, request.TipoDocumentoId, request.Sujeto, request.SujetoId);
         var alEmpezar = referencias?.Buscar(clave);
@@ -302,6 +299,35 @@ public class SubirDocumentoRequerimientoTecCommandHandler(
     }
 
     /// <summary>
+    /// Por qué no puede subir quien actúa, o nulo si puede. Se vuelve a preguntar cuando una lectura interna no trae el
+    /// requerimiento: sin permiso llega vacía, y eso no es que el requisito haya cambiado.
+    /// </summary>
+    private async Task<Error?> ErrorDePermisoAsync(CancellationToken cancellationToken)
+    {
+        if (!await autorizacionInbound.TieneAsync(CapacidadInbound.ParticipanteTec, cancellationToken))
+            return AutorizacionInboundErrores.SinCapacidad;
+
+        return await AutorizacionLecturaAutoridad.EsAdministradorAsync(currentUserService)
+            ? null : AutorizacionLecturaAutoridad.SoloAdministrador;
+    }
+
+    /// <summary>
+    /// Los requerimientos tal como los ve quien sube. Con un encargo de administración que ha dejado de ser pleno, la consulta
+    /// se interrumpe: es una denegación, no un fallo que deje en duda si el documento se ha guardado.
+    /// </summary>
+    private async Task<(IReadOnlyList<RequerimientoTecDto> Filas, Error? Excluida)> LeerRequerimientosAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            return (await mediator.Send(new ObtenerRequerimientosTecQuery(), cancellationToken), null);
+        }
+        catch (ActoExcluidoDelEncargoException)
+        {
+            return ([], ErroresEncargoAdministracion.ActoExcluido);
+        }
+    }
+
+    /// <summary>
     /// Todo lo que decide la subida, y la escritura. Corre dentro de <see cref="IBloqueoAsignacionTrabajadorContrato"/>.
     /// Con un Trabajador, cada lectura es posterior a la espera del bloqueo, ve la retirada o el
     /// rechazo confirmados mientras tanto, y puede repetirse si la estrategia de ejecución reintenta. Los requerimientos salen de
@@ -314,17 +340,17 @@ public class SubirDocumentoRequerimientoTecCommandHandler(
         // solo pide otro contrato no sale aquí.
         if (!(await lector.RequisitosAsync(cancellationToken))
                 .Any(r => r.ContratoAccesoId == request.ContratoAccesoId && r.TipoDocumentoId == request.TipoDocumentoId))
-            return Result.Fallo<Guid>(SubirDocumentoRequerimientoTecErrores.RequisitoNoEncontrado);
+            return Result.Fallo<Guid>(await ErrorDePermisoAsync(cancellationToken) ?? SubirDocumentoRequerimientoTecErrores.RequisitoNoEncontrado);
 
         // D8: la clave tiene que ser una de las filas que la Query calcula, la única definición de sujeto asignado (con la
         // máscara de contratación y el «No aplica» de cada nivel ya aplicados). Al sustituir un original observado
         // se coteja también el estado que motivó la corrección o la renovación.
-        var filas = await mediator.Send(new ObtenerRequerimientosTecQuery(), cancellationToken);
+        var (filas, excluida) = await LeerRequerimientosAsync(cancellationToken);
         var requerimiento = filas.FirstOrDefault(f => f.ContratoAccesoId == request.ContratoAccesoId
                                                       && f.TipoDocumentoId == request.TipoDocumentoId
                                                       && f.Sujeto == request.Sujeto && f.SujetoId == request.SujetoId);
         if (requerimiento is null)
-            return Result.Fallo<Guid>(SubirDocumentoRequerimientoTecErrores.SujetoNoAsignado);
+            return Result.Fallo<Guid>(excluida ?? await ErrorDePermisoAsync(cancellationToken) ?? SubirDocumentoRequerimientoTecErrores.SujetoNoAsignado);
 
         // Un documento general no cubre un nivel específico del Tenant TCE o del Centro (la Query deja el requerimiento
         // pendiente): subirlo no movería el requerimiento, así que falla cerrado.
@@ -395,8 +421,10 @@ public class SubirDocumentoRequerimientoTecCommandHandler(
 
         async Task<Error?> ComprobarSustitucionAsync(CancellationToken ct)
         {
-            var actual = (await mediator.Send(new ObtenerRequerimientosTecQuery(), ct))
-                .SingleOrDefault(f => f.Id == requerimiento.Id);
+            var (actuales, sinEncargo) = await LeerRequerimientosAsync(ct);
+            var actual = actuales.SingleOrDefault(f => f.Id == requerimiento.Id);
+            if (actual is null && (sinEncargo ?? await ErrorDePermisoAsync(ct)) is { } denegada)
+                return denegada;
             return referencia is not null && actual?.OriginalParaCotejo == referencia
                 ? null : SubirDocumentoRequerimientoTecErrores.OriginalCambiado;
         }

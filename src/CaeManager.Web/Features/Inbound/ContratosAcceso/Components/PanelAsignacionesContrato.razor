@@ -1,18 +1,18 @@
 @using CaeManager.Domain.Inbound.ConsentimientoLectura
 
-<section class="asignaciones" aria-label="@Textos["AsigTitulo"]" data-pieza="asignaciones" aria-busy="@(_ocupado ? "true" : "false")">
+<section class="asignaciones" aria-label="@Textos["AsigTitulo"]" data-pieza="asignaciones" aria-busy="@(Ocupado ? "true" : "false")">
     <div class="asig-barra">
         <h2>@Textos["AsigTitulo"]</h2>
         @if (PuedeDecidir)
         {
-            <Boton Variante="VarianteBoton.Fantasma" Deshabilitado="_ocupado" OnClick="RecargarAsync">@Textos["AsigActualizar"]</Boton>
+            <Boton Variante="VarianteBoton.Fantasma" Deshabilitado="Ocupado" OnClick="RecargarAsync">@Textos["AsigActualizar"]</Boton>
         }
     </div>
     <AvisosAsignaciones Resultado="Resultado" HayFilas="@(Filas is { Count: > 0 })" />
     @if (ErrorCarga)
     {
         <EstadoVacio Titulo="@Textos["AsigErrorCarga"]" Descripcion="@Textos["ErrorCargaDetalle"]">
-            <Accion><Boton Variante="VarianteBoton.Secundario" Deshabilitado="_ocupado" OnClick="RecargarAsync">@Textos["BotonReintentar"]</Boton></Accion>
+            <Accion><Boton Variante="VarianteBoton.Secundario" Deshabilitado="Ocupado" OnClick="RecargarAsync">@Textos["BotonReintentar"]</Boton></Accion>
         </EstadoVacio>
     }
     else if (!Contrato.Vinculado)
@@ -47,7 +47,7 @@
             <div class="asig-barra" role="group" aria-label="@Textos["AsigFiltrar"]">
                 @foreach (var filtro in Filtros)
                 {
-                    <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Deshabilitado="_ocupado"
+                    <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Deshabilitado="Ocupado"
                            aria-pressed="@(_filtro == filtro.Estado ? "true" : "false")" OnClick="() => Filtrar(filtro.Estado)">
                         @($"{Textos[filtro.Clave]} {Contar(filtro.Estado)}")
                     </Boton>
@@ -61,8 +61,8 @@
                         <strong>@Textos[_seleccion.Count == 1 ? "AsigSeleccionUna" : "AsigSeleccion", _seleccion.Count]</strong>
                         <span class="inbound-secundario">@Textos["AsigSoloPendientes"]</span>
                     </div>
-                    <Boton Variante="VarianteBoton.Primario" Deshabilitado="_ocupado" OnClick="ConfirmarSeleccionAsync">@Confirmar(_seleccion.Count)</Boton>
-                    <Boton Variante="VarianteBoton.Fantasma" Deshabilitado="_ocupado" OnClick="_seleccion.Clear">@Textos["AsigQuitar"]</Boton>
+                    <Boton Variante="VarianteBoton.Primario" Deshabilitado="Ocupado" OnClick="ConfirmarSeleccionAsync">@Confirmar(_seleccion.Count)</Boton>
+                    <Boton Variante="VarianteBoton.Fantasma" Deshabilitado="Ocupado" OnClick="_seleccion.Clear">@Textos["AsigQuitar"]</Boton>
                 </div>
             }
             <div class="lista-contenedor asig-tabla" tabindex="0" role="region" aria-label="@Textos["AsigTitulo"]">
@@ -72,7 +72,7 @@
                             <th>
                                 @if (PuedeDecidir && pendientes > 0)
                                 {
-                                    <input type="checkbox" @ref="_cabecera" checked="@todas" disabled="@_ocupado"
+                                    <input type="checkbox" @ref="_cabecera" checked="@todas" disabled="@Ocupado"
                                            aria-checked="@(todas ? "true" : _seleccion.Count > 0 ? "mixed" : "false")"
                                            aria-label="@Textos["AsigSeleccionarTodas", _seleccion.Count, pendientes]" @onchange="SeleccionarTodas" />
                                 }
@@ -93,7 +93,7 @@
                                 <td>
                                     @if (pendiente && PuedeDecidir)
                                     {
-                                        <input type="checkbox" checked="@_seleccion.Contains(fila.AsignacionId)" disabled="@_ocupado"
+                                        <input type="checkbox" checked="@_seleccion.Contains(fila.AsignacionId)" disabled="@Ocupado"
                                                aria-label="@Textos["AsigSeleccionar", Nombre(fila)]" @onchange="e => Seleccionar(fila.AsignacionId, e)" />
                                     }
                                     @Nombre(fila)
@@ -121,16 +121,16 @@
                                 <td>
                                     @if (pendiente)
                                     {
-                                        <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Deshabilitado="@(_ocupado || !PuedeDecidir)"
+                                        <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Deshabilitado="@(Ocupado || !PuedeDecidir)"
                                                aria-label="@Textos["AsigConfirmarNombre", Nombre(fila)]" OnClick="() => ConfirmarAsync(fila)">@Textos["AsigConfirmar"]</Boton>
                                     }
                                     @if (pendiente || (confirmada && !PuedeDecidir))
                                     {
                                         <Boton Variante="VarianteBoton.Fantasma" class="boton-fantasma-destructivo" Tamano="TamanoBoton.Pequeno"
-                                               Deshabilitado="@(_ocupado || !PuedeDecidir)" aria-label="@Textos["AsigRechazarNombre", Nombre(fila)]"
+                                               Deshabilitado="@(Ocupado || !PuedeDecidir)" aria-label="@Textos["AsigRechazarNombre", Nombre(fila)]"
                                                OnClick="() => Abrir(Dialogo.Rechazo, [fila])">@Textos["AsigRechazar"]</Boton>
                                     }
-                                    else if (confirmada && !_ocupado)
+                                    else if (confirmada && !Ocupado)
                                     {
                                         <MenuAcciones Compacto="true" EtiquetaAccesible="@Textos["AsigAcciones", Nombre(fila)]" TituloPanel="@Textos["AsigMenu"]">
                                             <ItemMenuAccion Destructivo="true" OnClick="() => Abrir(Dialogo.Rechazo, [fila])">@Textos["AsigRechazar"]</ItemMenuAccion>
@@ -162,7 +162,7 @@
     var fila = _propuesta[0];
     var rechazo = _dialogo == Dialogo.Rechazo;
     var confirmada = fila.Estado == EstadoAsignacionTrabajadorContrato.Confirmada;
-    <Modal Visible="true" VisibleChanged="CerrarDialogo" Titulo="@Titulo" Bloqueante="_ocupado"
+    <Modal Visible="true" VisibleChanged="CerrarDialogo" Titulo="@Titulo" Bloqueante="Ocupado"
            Sobretitulo="@Textos[rechazo ? (confirmada ? "AsigMenu" : "AsigIrreversible") : "AsigVarias"]">
         <ChildContent>
             @if (rechazo)
@@ -191,8 +191,8 @@
             }
         </ChildContent>
         <Pie>
-            <Boton Variante="VarianteBoton.Secundario" Deshabilitado="_ocupado" OnClick="Cerrar">@Textos["BotonCancelar"]</Boton>
-            <Boton Variante="@(rechazo ? VarianteBoton.Destructivo : VarianteBoton.Primario)" Cargando="_ocupado" OnClick="AceptarAsync">
+            <Boton Variante="VarianteBoton.Secundario" Deshabilitado="Ocupado" OnClick="Cerrar">@Textos["BotonCancelar"]</Boton>
+            <Boton Variante="@(rechazo ? VarianteBoton.Destructivo : VarianteBoton.Primario)" Cargando="Ocupado" OnClick="AceptarAsync">
                 @(rechazo ? Textos["AsigRechazar"].Value : Confirmar(_propuesta.Length))
             </Boton>
         </Pie>

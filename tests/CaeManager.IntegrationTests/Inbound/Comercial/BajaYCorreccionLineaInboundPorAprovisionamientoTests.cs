@@ -1,7 +1,9 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.DependencyInjection;
 using CaeManager.Application.Inbound.Comercial.Commands.ContratarLineaInbound;
+using CaeManager.Application.Inbound.Comercial;
 using CaeManager.Application.Inbound.Comercial.Commands.CorregirLineaInbound;
+using CaeManager.Application.Inbound.Comercial.Queries.LineaInboundVigente;
 using CaeManager.Application.Inbound.Comercial.Commands.DarDeBajaLineaInbound;
 using CaeManager.Application.Plataforma;
 using CaeManager.Application.Tenants;
@@ -98,11 +100,11 @@ public class BajaYCorreccionLineaInboundPorAprovisionamientoTests : IAsyncLifeti
             corregida = (await FilasComoPropietarioAsync()).Single(p => p.Estado == EstadoProductoContratado.Vigente).Id;
             vigente = intercalarCorreccion
                 ? (await EnviarAsync(_sesionDeAprovisionamiento, null, new CorregirLineaInboundCommand(
-                    "cus_PagadorPosterior", TramoTrabajadoresActivos.De41A80, ModalidadSuscripcionAlta.Mensual, true))).Valor
+                    await VigenteAsync(), "cus_PagadorPosterior", TramoTrabajadoresActivos.De41A80, ModalidadSuscripcionAlta.Mensual, true))).Valor
                 : corregida;
         });
 
-        var resultado = await EnviarAsync(_sesionDeAprovisionamiento, null, Comando("correccion"), perdida);
+        var resultado = await EnviarAsync(_sesionDeAprovisionamiento, null, Comando("correccion", await VigenteAsync()), perdida);
 
         perdida.Provocada.Should().BeTrue();
         resultado.Valor.Should().Be(corregida);
@@ -126,7 +128,7 @@ public class BajaYCorreccionLineaInboundPorAprovisionamientoTests : IAsyncLifeti
             nueva = await ContratarAsync("cus_PagadorPosterior");
         });
 
-        var resultado = await EnviarAsync(_sesionDeAprovisionamiento, null, Comando("baja"), perdida);
+        var resultado = await EnviarAsync(_sesionDeAprovisionamiento, null, Comando("baja", await VigenteAsync()), perdida);
 
         perdida.Provocada.Should().BeTrue();
         resultado.Valor.Should().Be(original);
@@ -151,7 +153,7 @@ public class BajaYCorreccionLineaInboundPorAprovisionamientoTests : IAsyncLifeti
         {
             confirmada = (await FilasComoPropietarioAsync()).Single().Id;
             if (intercalarBaja)
-                (await EnviarAsync(_sesionDeAprovisionamiento, null, Comando("baja"))).Valor.Should().Be(confirmada);
+                (await EnviarAsync(_sesionDeAprovisionamiento, null, Comando("baja", await VigenteAsync()))).Valor.Should().Be(confirmada);
         });
 
         var resultado = await EnviarAsync(_sesionDeAprovisionamiento, null, new ContratarLineaInboundCommand(
@@ -174,7 +176,7 @@ public class BajaYCorreccionLineaInboundPorAprovisionamientoTests : IAsyncLifeti
         var alta = await ContratarAsync("cus_PagadorTce");
 
         var antes = DateTime.UtcNow;
-        var baja = await EnviarAsync(_sesionDeAprovisionamiento, rol: null, new DarDeBajaLineaInboundCommand());
+        var baja = await EnviarAsync(_sesionDeAprovisionamiento, rol: null, new DarDeBajaLineaInboundCommand(await VigenteAsync()));
         baja.EsExitoso.Should().BeTrue(baja.EsFallido ? $"código: {baja.Error.Codigo}" : string.Empty);
         baja.Valor.Should().Be(alta);
 
@@ -209,7 +211,7 @@ public class BajaYCorreccionLineaInboundPorAprovisionamientoTests : IAsyncLifeti
             datosDespues.RootElement.EnumerateObject().Should().HaveCount(2);
         }
 
-        var segunda = await EnviarAsync(_sesionDeAprovisionamiento, rol: null, new DarDeBajaLineaInboundCommand());
+        var segunda = await EnviarAsync(_sesionDeAprovisionamiento, rol: null, new DarDeBajaLineaInboundCommand(await VigenteAsync()));
         segunda.Error.Should().Be(ErroresDarDeBajaLineaInbound.SinLineaVigente, "Finalizado es final");
         (await AuditoriaComoPropietarioAsync(alta)).Should().HaveCount(2, "la baja rechazada no deja registro");
     }
@@ -235,8 +237,9 @@ public class BajaYCorreccionLineaInboundPorAprovisionamientoTests : IAsyncLifeti
         await using (var cerrar = new NpgsqlCommand("""LOCK TABLE "RegistrosAuditoria" IN SHARE MODE;""", retenedor, bloqueo))
             await cerrar.ExecuteNonQueryAsync();
 
+        var lineaAbierta = await VigenteAsync();
         var correccion = Task.Run(() => EnviarAsync(_sesionDeAprovisionamiento, rol: null,
-            new CorregirLineaInboundCommand("cus_PagadorCorregido", TramoTrabajadoresActivos.De81A150, ModalidadSuscripcionAlta.Mensual, DeclaraSoloInbound: false)));
+            new CorregirLineaInboundCommand(lineaAbierta, "cus_PagadorCorregido", TramoTrabajadoresActivos.De81A150, ModalidadSuscripcionAlta.Mensual, DeclaraSoloInbound: false)));
 
         await using (var observador = new NpgsqlConnection(_cadenaConexion))
         {
@@ -329,8 +332,9 @@ public class BajaYCorreccionLineaInboundPorAprovisionamientoTests : IAsyncLifeti
             """);
 
         // LoggingBehavior relanza lo inesperado: la excepción del disparador llega al llamador, envuelta o no.
+        var lineaAbierta = await VigenteAsync();
         var intento = () => EnviarAsync(_sesionDeAprovisionamiento, rol: null,
-            new CorregirLineaInboundCommand("cus_PagadorCorregido", TramoTrabajadoresActivos.De1A10, ModalidadSuscripcionAlta.Anual, DeclaraSoloInbound: false));
+            new CorregirLineaInboundCommand(lineaAbierta, "cus_PagadorCorregido", TramoTrabajadoresActivos.De1A10, ModalidadSuscripcionAlta.Anual, DeclaraSoloInbound: false));
         var excepcion = (await intento.Should().ThrowAsync<Exception>()).Which;
         var postgres = excepcion as PostgresException ?? excepcion.InnerException as PostgresException;
         postgres.Should().NotBeNull($"el rechazo tiene que venir del disparador; llegó {excepcion.GetType().Name}: {excepcion.Message}");
@@ -348,7 +352,7 @@ public class BajaYCorreccionLineaInboundPorAprovisionamientoTests : IAsyncLifeti
     {
         await EjecutarComoPropietarioAsync(InsertInbound(_tce.Id, vigenteDesde: "now() + interval '1 day'"));
 
-        var baja = await EnviarAsync(_sesionDeAprovisionamiento, rol: null, new DarDeBajaLineaInboundCommand());
+        var baja = await EnviarAsync(_sesionDeAprovisionamiento, rol: null, new DarDeBajaLineaInboundCommand(await VigenteAsync()));
 
         baja.Error.Should().Be(ErroresDarDeBajaLineaInbound.VigenciaAunNoIniciada,
             "CK_ProductosContratados_EstadoYVigencia rechaza un fin anterior al inicio");
@@ -369,7 +373,8 @@ public class BajaYCorreccionLineaInboundPorAprovisionamientoTests : IAsyncLifeti
         contexto.RegistrosAuditoria.Add(ajeno);
         var repositorio = new ProductoContratadoRepository(contexto, actorAuditoria: null!);
 
-        var finalizar = () => repositorio.FinalizarInboundVigenteAsync();
+        var lineaAbierta = await VigenteAsync();
+        var finalizar = () => repositorio.FinalizarInboundVigenteAsync(lineaAbierta);
 
         await finalizar.Should().ThrowAsync<InvalidOperationException>("la baja se escribe sola");
         contexto.Entry(ajeno).State.Should().Be(EntityState.Added, "lo pendiente de otro acto se queda sin escribir");
@@ -404,13 +409,13 @@ public class BajaYCorreccionLineaInboundPorAprovisionamientoTests : IAsyncLifeti
         await using (var cerrar = new NpgsqlCommand("""LOCK TABLE "RegistrosAuditoria" IN SHARE MODE;""", retenedor, bloqueo))
             await cerrar.ExecuteNonQueryAsync();
 
-        var primera = Task.Run(() => EnviarAsync(_sesionDeAprovisionamiento, rol: null, Comando(primero)));
+        var primera = Task.Run(() => EnviarAsync(_sesionDeAprovisionamiento, rol: null, Comando(primero, anterior)));
         Task<Result<Guid>> segunda;
         await using (var observador = new NpgsqlConnection(_cadenaConexion))
         {
             await observador.OpenAsync();
             await EsperarBloqueadaAsync(observador, primera, "%RegistrosAuditoria%");
-            segunda = Task.Run(() => EnviarAsync(_sesionDeAprovisionamiento, rol: null, Comando(segundo)));
+            segunda = Task.Run(() => EnviarAsync(_sesionDeAprovisionamiento, rol: null, Comando(segundo, anterior)));
             await EsperarBloqueadaAsync(observador, segunda, "%UPDATE%ProductosContratados%");
         }
 
@@ -419,10 +424,11 @@ public class BajaYCorreccionLineaInboundPorAprovisionamientoTests : IAsyncLifeti
         var resultadoSegunda = await segunda;
 
         resultadoPrimera.EsExitoso.Should().BeTrue(resultadoPrimera.EsFallido ? $"código: {resultadoPrimera.Error.Codigo}" : string.Empty);
-        resultadoSegunda.Error.Should().Be(segundo == "baja"
-                ? ErroresDarDeBajaLineaInbound.SinLineaVigente
-                : ErroresCorregirLineaInbound.SinLineaVigente,
-            "el UPDATE de la segunda reevalúa el estado de partida tras el COMMIT de la primera y no encuentra fila");
+        resultadoSegunda.Error.Should().Be(primero == "correccion"
+                ? ErroresDarDeBajaLineaInbound.LineaCambiada
+                : ErroresDarDeBajaLineaInbound.SinLineaVigente,
+            "el UPDATE de la segunda reevalúa el estado de partida tras el COMMIT de la primera y no encuentra fila: "
+            + "si la primera dejó una sustituta, la línea ha cambiado");
 
         var filas = await FilasComoPropietarioAsync();
         filas.Should().HaveCount(primero == "correccion" ? 2 : 1, "la segunda no contrata nada");
@@ -434,13 +440,38 @@ public class BajaYCorreccionLineaInboundPorAprovisionamientoTests : IAsyncLifeti
 
     public static TheoryData<string> Comandos() => new() { "baja", "correccion" };
 
+    // Sin esta lectura bajo la sesión, la pantalla no podría pedir ninguna baja ni corrección.
+    [Fact]
+    public async Task La_sesion_de_aprovisionamiento_lee_el_Id_de_la_linea_vigente_para_pedir_la_baja()
+    {
+        var contratada = await ContratarAsync("cus_PagadorTce");
+
+        await using var proveedor = ConstruirProveedor(_sesionDeAprovisionamiento, rol: null);
+        (await proveedor.GetRequiredService<IMediator>().Send(new LineaInboundVigenteIdQuery())).Valor.Should().Be(contratada);
+    }
+
+    [Theory]
+    [MemberData(nameof(Comandos))]
+    public async Task Sobre_una_linea_ya_sustituida_no_se_finaliza_la_sustituta(string comando)
+    {
+        var anterior = await ContratarAsync("cus_PagadorTce");
+        var sustituta = (await EnviarAsync(_sesionDeAprovisionamiento, rol: null, Comando("correccion", anterior))).Valor;
+
+        var resultado = await EnviarAsync(_sesionDeAprovisionamiento, rol: null, Comando(comando, anterior));
+
+        resultado.Error.Should().Be(ErroresDarDeBajaLineaInbound.LineaCambiada);
+        var filas = await FilasComoPropietarioAsync();
+        filas.Should().HaveCount(2);
+        filas.Single(f => f.Id == sustituta).Estado.Should().Be(EstadoProductoContratado.Vigente);
+    }
+
     [Theory]
     [MemberData(nameof(Comandos))]
     public async Task Una_sesion_de_soporte_de_solo_lectura_no_da_de_baja_ni_corrige(string comando)
     {
         await ContratarAsync("cus_PagadorTce");
 
-        var resultado = await EnviarAsync(_sesionDeLectura, rol: null, Comando(comando));
+        var resultado = await EnviarAsync(_sesionDeLectura, rol: null, Comando(comando, await VigenteAsync()));
 
         resultado.Error.Codigo.Should().Be("Autorizacion.SesionPrivilegiadaSoloLectura");
         (await FilasComoPropietarioAsync()).Should().ContainSingle().Which.Estado.Should().Be(EstadoProductoContratado.Vigente);
@@ -452,7 +483,7 @@ public class BajaYCorreccionLineaInboundPorAprovisionamientoTests : IAsyncLifeti
     {
         await ContratarAsync("cus_PagadorTce");
 
-        var resultado = await EnviarAsync(sesion: null, rol: "Administrador", Comando(comando));
+        var resultado = await EnviarAsync(sesion: null, rol: "Administrador", Comando(comando, await VigenteAsync()));
 
         resultado.Error.Should().Be(comando == "baja"
             ? ErroresDarDeBajaLineaInbound.NoAutorizado
@@ -572,9 +603,101 @@ public class BajaYCorreccionLineaInboundPorAprovisionamientoTests : IAsyncLifeti
             {(eliminado ? "true" : "false")});
         """;
 
-    private static IRequest<Result<Guid>> Comando(string comando) => comando == "baja"
-        ? new DarDeBajaLineaInboundCommand()
-        : new CorregirLineaInboundCommand("cus_PagadorCorregido", TramoTrabajadoresActivos.De1A10, ModalidadSuscripcionAlta.Anual, DeclaraSoloInbound: false);
+    private static IRequest<Result<Guid>> Comando(string comando, Guid linea) => comando == "baja"
+        ? new DarDeBajaLineaInboundCommand(linea)
+        : new CorregirLineaInboundCommand(linea, "cus_PagadorCorregido", TramoTrabajadoresActivos.De1A10, ModalidadSuscripcionAlta.Anual, DeclaraSoloInbound: false);
+
+    /// <summary>La línea que tendría delante quien pide la baja o la corrección; sin ninguna, un Id que no existe.</summary>
+    private async Task<Guid> VigenteAsync() =>
+        (await FilasComoPropietarioAsync()).SingleOrDefault(f => f.Estado == EstadoProductoContratado.Vigente)?.Id ?? Guid.NewGuid();
+
+    [Theory]
+    [InlineData("baja")]
+    [InlineData("correccion")]
+    public async Task Sustituida_entre_la_lectura_y_el_UPDATE_no_se_toca_la_sustituta(string comando)
+    {
+        var anterior = await ContratarAsync("cus_PagadorTce");
+        // El intruso corre justo antes del UPDATE, ya leido el Id: baja y alta nueva confirmadas.
+        var intruso = new AntesDelUpdate(async () =>
+        {
+            (await EnviarAsync(_sesionDeAprovisionamiento, null, Comando("baja", anterior))).EsExitoso.Should().BeTrue();
+            await ContratarAsync("cus_Sustituta");
+        });
+        _extra = intruso;
+        await using var proveedor = ConstruirProveedor(_sesionDeAprovisionamiento, null);
+        _extra = null;
+        var r = await proveedor.GetRequiredService<IMediator>().Send(Comando(comando, anterior));
+        intruso.Hecho.Should().BeTrue();
+        intruso.Rol.Should().Be("cae_app_aprovisionamiento");
+        r.EsFallido.Should().BeTrue();
+        var filas = await FilasComoPropietarioAsync();
+        filas.Should().HaveCount(2);
+        var viva = filas.Single(f => f.Estado == EstadoProductoContratado.Vigente);
+        viva.PagadorStripeCustomerId.Should().Be("cus_Sustituta");
+        (await AuditoriaComoPropietarioAsync(viva.Id)).Should().ContainSingle();
+        r.Error.Codigo.Should().Be("LineaInbound.LineaCambiada");
+    }
+
+    [Fact]
+    public async Task La_lectura_del_Id_va_sin_elevar_y_no_responde_sin_autoridad()
+    {
+        var id = await ContratarAsync("cus_PagadorTce");
+        var espia = new AntesDelUpdate(() => Task.CompletedTask, "SELECT");
+        _extra = espia;
+        await using (var p = ConstruirProveedor(_sesionDeAprovisionamiento, null))
+        {
+            _extra = null;
+            (await p.GetRequiredService<IMediator>().Send(new LineaInboundVigenteIdQuery())).Valor.Should().Be(id);
+        }
+        espia.Rol.Should().StartWith("cae_app_").And.NotBe("cae_app_aprovisionamiento");
+        await using (var p = ConstruirProveedor(_sesionDeLectura, null))
+            (await p.GetRequiredService<IMediator>().Send(new LineaInboundVigenteIdQuery())).Error.Should().Be(ErroresDarDeBajaLineaInbound.NoAutorizado);
+        await using (var p = ConstruirProveedor(null, "Administrador"))
+            (await p.GetRequiredService<IMediator>().Send(new LineaInboundVigenteIdQuery())).Error.Should().Be(ErroresDarDeBajaLineaInbound.NoAutorizado);
+        (await EnviarAsync(_sesionDeAprovisionamiento, null, Comando("baja", Guid.Empty))).Error.Codigo.Should().Be("LineaInbound.LineaCambiada");
+        (await EnviarAsync(_sesionDeAprovisionamiento, null, Comando("baja", id))).EsExitoso.Should().BeTrue();
+        await using (var p = ConstruirProveedor(_sesionDeAprovisionamiento, null))
+            (await p.GetRequiredService<IMediator>().Send(new LineaInboundVigenteIdQuery())).Error.Should().Be(ErroresDarDeBajaLineaInbound.SinLineaVigente);
+    }
+
+    [Fact]
+    public async Task Cerrar_la_sesion_en_otra_pestana_corta_la_lectura_del_Id_en_el_mismo_circuito()
+    {
+        var id = await ContratarAsync("cus_PagadorTce");
+        await using var proveedor = ConstruirProveedor(_sesionDeAprovisionamiento, null);
+        var mediador = proveedor.GetRequiredService<IMediator>();
+        (await mediador.Send(new LineaInboundVigenteIdQuery())).Valor.Should().Be(id);
+
+        await using (var contexto = CrearContexto(_tce.Id, new Seleccion(_tce.Id, null)))
+        {
+            var sesion = await contexto.SesionesPrivilegiadas.SingleAsync(s => s.Id == _sesionDeAprovisionamiento);
+            sesion.Cerrar(DateTime.UtcNow);
+            await contexto.SaveChangesAsync();
+        }
+
+        (await mediador.Send(new LineaInboundVigenteIdQuery())).Error.Should().Be(ErroresDarDeBajaLineaInbound.NoAutorizado);
+    }
+
+    private Microsoft.EntityFrameworkCore.Diagnostics.IInterceptor? _extra;
+
+    private sealed class AntesDelUpdate(Func<Task> accion, string verbo = "UPDATE") : Microsoft.EntityFrameworkCore.Diagnostics.DbCommandInterceptor
+    {
+        public bool Hecho; public string? Rol;
+        private async Task Mirar(System.Data.Common.DbCommand c)
+        {
+            if (Hecho || !c.CommandText.TrimStart().StartsWith(verbo) || !c.CommandText.Contains("\"ProductosContratados\"")) return;
+            Hecho = true;
+            await using (var q = c.Connection!.CreateCommand())
+            {
+                q.Transaction = c.Transaction; q.CommandText = "select current_user::text";
+                Rol = (string?)await q.ExecuteScalarAsync();
+            }
+            Task t; using (ExecutionContext.SuppressFlow()) t = Task.Run(accion);
+            await t;
+        }
+        public override async ValueTask<Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<int>> NonQueryExecutingAsync(System.Data.Common.DbCommand c, Microsoft.EntityFrameworkCore.Diagnostics.CommandEventData e, Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<int> r, CancellationToken t = default) { await Mirar(c); return r; }
+        public override async ValueTask<Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<System.Data.Common.DbDataReader>> ReaderExecutingAsync(System.Data.Common.DbCommand c, Microsoft.EntityFrameworkCore.Diagnostics.CommandEventData e, Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<System.Data.Common.DbDataReader> r, CancellationToken t = default) { await Mirar(c); return r; }
+    }
 
     private async Task<Guid> ContratarAsync(string pagador)
     {
@@ -769,6 +892,7 @@ public class BajaYCorreccionLineaInboundPorAprovisionamientoTests : IAsyncLifeti
         servicios.AddSingleton<ITenantsQueryContext>(sp => sp.GetRequiredService<CaeManagerDbContext>());
         servicios.AddSingleton<IEncargosAdministracionQueryContext>(sp => sp.GetRequiredService<CaeManagerDbContext>());
         servicios.AddSingleton<IProductoContratadoRepository, ProductoContratadoRepository>();
+        servicios.AddSingleton<ILineaInboundQueryContext>(sp => sp.GetRequiredService<CaeManagerDbContext>());
         servicios.AddSingleton<IActorAuditoria>(actorAuditoria);
         // La transacción de producción: la corrección finaliza y contrata dentro de ella.
         servicios.AddSingleton<ITransaccionDeComando>(sp => new TransaccionDeComando(sp.GetRequiredService<CaeManagerDbContext>()));
@@ -792,6 +916,7 @@ public class BajaYCorreccionLineaInboundPorAprovisionamientoTests : IAsyncLifeti
                 if (perdida is not null) npgsql.EnableRetryOnFailure();
             });
         if (perdida is not null) constructor.AddInterceptors(perdida);
+        if (_extra is not null) constructor.AddInterceptors(_extra);
         if (actorAuditoria is null)
             constructor.AddInterceptors(new TenantSelladoInterceptor(tenantActual), rls);
         else

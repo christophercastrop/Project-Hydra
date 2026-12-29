@@ -590,7 +590,7 @@ public partial class Inicio : CaeManager.Web.Components.PaginaInteractiva, IDisp
     /// </summary>
     private bool SinNingunDatoEnEsteContexto =>
         _kpis is { } k
-        && PendientesDeModulos.Actual is null
+        && PendientesDeModulos.Declarados.Count == 0
         && k.TrabajadoresActivos == 0 && k.Centros == 0
         && k.DocumentosVigentes == 0 && k.DocumentosVencidos == 0
         && k.DocumentosUrgentes == 0 && k.DocumentosProximos == 0

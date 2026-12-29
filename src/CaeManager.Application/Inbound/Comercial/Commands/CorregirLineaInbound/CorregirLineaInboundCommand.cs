@@ -44,12 +44,15 @@ namespace CaeManager.Application.Inbound.Comercial.Commands.CorregirLineaInbound
 /// conserva Outbound, como en el alta.
 /// </para>
 /// </summary>
+/// <param name="ProductoContratadoId">
+/// La línea que se tenía delante al abrir la corrección. Si ya no es la vigente, no se toca ninguna.
+/// </param>
 /// <param name="DeclaraSoloInbound">
 /// La declaración «solo Inbound» de la fila corregida. Opcional: <c>false</c> deja al Tenant con Outbound.
 /// </param>
 [AreaDelEncargo("Comercial")]
 public record CorregirLineaInboundCommand(
-    string PagadorStripeCustomerId, TramoTrabajadoresActivos Tramo, ModalidadSuscripcionAlta Modalidad,
+    Guid ProductoContratadoId, string PagadorStripeCustomerId, TramoTrabajadoresActivos Tramo, ModalidadSuscripcionAlta Modalidad,
     bool DeclaraSoloInbound)
     : ICommand<Guid>, IComandoDeAprovisionamiento;
 
@@ -79,6 +82,8 @@ public static class ErroresCorregirLineaInbound
     public static Error SinLineaVigente => ErroresDarDeBajaLineaInbound.SinLineaVigente;
 
     public static Error VigenciaAunNoIniciada => ErroresDarDeBajaLineaInbound.VigenciaAunNoIniciada;
+
+    public static Error LineaCambiada => ErroresDarDeBajaLineaInbound.LineaCambiada;
 
     /// <summary>
     /// Otra contratación de la línea Inbound se confirmó a la vez sobre el mismo Tenant: no puede pasar si la corrección
@@ -110,9 +115,11 @@ public class CorregirLineaInboundCommandHandler(
         var resultado = await transaccion.EjecutarConRecuperacionAsync(async ct =>
         {
             // Primero la finalización: el índice único parcial solo admite la nueva cuando la sustituida ya no es vigente.
-            var finalizacion = await productosContratados.FinalizarInboundVigenteAsync(ct);
+            var finalizacion = await productosContratados.FinalizarInboundVigenteAsync(request.ProductoContratadoId, ct);
             if (finalizacion.Resultado == ResultadoFinalizacionInbound.SinInboundVigente)
                 return Result.Fallo<Guid>(ErroresCorregirLineaInbound.SinLineaVigente);
+            if (finalizacion.Resultado == ResultadoFinalizacionInbound.OtraVigente)
+                return Result.Fallo<Guid>(ErroresCorregirLineaInbound.LineaCambiada);
             if (finalizacion.Resultado == ResultadoFinalizacionInbound.VigenciaAunNoIniciada)
                 return Result.Fallo<Guid>(ErroresCorregirLineaInbound.VigenciaAunNoIniciada);
 

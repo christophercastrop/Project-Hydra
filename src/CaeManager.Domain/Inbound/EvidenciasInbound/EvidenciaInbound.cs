@@ -84,6 +84,12 @@ public class EvidenciaInbound : EntidadBase, IPropiedadesSensiblesAuditoria, IEv
     /// <summary>Segundo registro del mismo original tras un corte. Conserva intacta la evidencia sin fecha de subida.</summary>
     public bool EsRevalidacionPorCorte { get; private set; }
 
+    /// <summary>
+    /// La evidencia Rechazada cuya conclusión de aptitud corrige esta. Se fija al registrar y no cambia: un «No apto» rechazado
+    /// sigue bloqueando mientras la última de su cadena de correcciones no esté Aceptada.
+    /// </summary>
+    public Guid? CorrigeEvidenciaId { get; private set; }
+
     public EstadoEvidenciaInbound Estado { get; private set; }
     public CausaRechazoEvidenciaInbound? CausaRechazo { get; private set; }
     public string? MotivoRechazo { get; private set; }

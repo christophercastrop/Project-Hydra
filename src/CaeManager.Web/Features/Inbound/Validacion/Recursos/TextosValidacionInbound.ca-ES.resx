@@ -310,13 +310,13 @@
     <value>Dates</value>
   </data>
   <data name="FechasOriginal" xml:space="preserve">
-    <value>Les dates són les de l'original. Si són incorrectes, tria «Rebutjar» o «Marcar com a incomplet» i explica el motiu.</value>
+    <value>Són les dates que consten a TALVEG. Comprova-les al PDF.</value>
   </data>
   <data name="FechasInvertidas" xml:space="preserve">
     <value>No es pot registrar cap decisió fins que es corregeixin les dates al document original.</value>
   </data>
   <data name="FechasCertificado" xml:space="preserve">
-    <value>Les dates són les del certificat original. Si són incorrectes, no el validis.</value>
+    <value>Són les dates que consten a TALVEG. Comprova-les al PDF; si no coincideixen, no el validis.</value>
   </data>
   <data name="SinFechaIndicada" xml:space="preserve">
     <value>Sense data indicada</value>
@@ -498,6 +498,15 @@
   <data name="VencimientoAnterior" xml:space="preserve">
     <value>El venciment no pot ser anterior a l'emissió.</value>
   </data>
+  <data name="Vencido" xml:space="preserve">
+    <value>Vençut</value>
+  </data>
+  <data name="VencidoEl" xml:space="preserve">
+    <value>Aquest document va vèncer el {0}.</value>
+  </data>
+  <data name="DocumentoVencidoTitulo" xml:space="preserve">
+    <value>El document està vençut</value>
+  </data>
   <data name="AyudaRechazar" xml:space="preserve">
     <value>Tria un motiu pel seu número, revisa el text i prem Ctrl+Retorn per rebutjar.</value>
   </data>
@@ -505,10 +514,13 @@
     <value>Tria què falta i torna a prémer Marcar com a incomplet (I) per confirmar.</value>
   </data>
   <data name="AyudaFecha" xml:space="preserve">
-    <value>No es pot validar amb les dates de l'original.</value>
+    <value>No es pot validar amb aquestes dates.</value>
   </data>
   <data name="AyudaCorrecto" xml:space="preserve">
     <value>Tot correcte: prem Espai per validar.</value>
+  </data>
+  <data name="AyudaVencido" xml:space="preserve">
+    <value>El document està vençut: en validar-lo es demana confirmació.</value>
   </data>
   <data name="AyudaErrores" xml:space="preserve">
     <value>Hi ha dades amb errors: no es pot validar sense confirmar-ho. Rebutja el document o marca'l com a incomplet.</value>

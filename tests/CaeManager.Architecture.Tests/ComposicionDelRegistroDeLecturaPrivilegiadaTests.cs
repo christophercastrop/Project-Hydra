@@ -1,4 +1,6 @@
+using CaeManager.Application.BandejaSalida;
 using CaeManager.Application.DependencyInjection;
+using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 using CaeManager.Application.Plataforma;
 using CaeManager.Infrastructure.DependencyInjection;
 using FluentAssertions;
@@ -60,6 +62,15 @@ public class ComposicionDelRegistroDeLecturaPrivilegiadaTests
             .Select(d => d.ImplementationType?.Assembly.GetName().Name)
             .Should().AllBe("CaeManager.Application", "los registros anteriores son los valores por defecto de Application");
     }
+
+    /// <summary>
+    /// Un evento sin suscriptor que lo atienda se da por despachado y no vuelve: la versión que lo atiende se despliega antes que
+    /// la que lo emite.
+    /// </summary>
+    [Fact]
+    public void En_la_composicion_real_alguien_atiende_la_correccion_de_una_conclusion_de_aptitud() =>
+        ComponerComoProgram().Where(d => d.ServiceType == typeof(ISuscriptorEventoBandejaSalida))
+            .Select(d => d.ImplementationType).Should().Contain(typeof(SuscriptorConclusionAptitudCorregida));
 
     /// <summary>
     /// Las mismas dos llamadas y en el mismo orden que <c>Program.cs</c>, sin <c>WebApplication.CreateBuilder()</c>:

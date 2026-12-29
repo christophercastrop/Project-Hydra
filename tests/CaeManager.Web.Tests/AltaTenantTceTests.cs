@@ -3,6 +3,7 @@ using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Comercial.Commands.ContratarLineaInbound;
 using CaeManager.Application.Inbound.Comercial.Commands.CorregirLineaInbound;
 using CaeManager.Application.Inbound.Comercial.Commands.DarDeBajaLineaInbound;
+using CaeManager.Application.Inbound.Comercial.Queries.LineaInboundVigente;
 using CaeManager.Application.Plataforma.Queries.ObtenerIdentidadPlataforma;
 using CaeManager.Application.Tenants.Queries.ObtenerClientesAutorizados;
 using CaeManager.Application.Tenants.Queries.ObtenerTenantObjetivoSesion;
@@ -153,6 +154,7 @@ public class AltaTenantTceTests : BunitContext
                 ErroresContratarLineaInbound.TenantNoValido, ErroresContratarLineaInbound.PagadorNoValido,
                 ErroresContratarLineaInbound.ContratoNoValido, ErroresContratarLineaInbound.YaContratada,
                 ErroresDarDeBajaLineaInbound.SinLineaVigente, ErroresDarDeBajaLineaInbound.VigenciaAunNoIniciada,
+                ErroresDarDeBajaLineaInbound.LineaCambiada,
             ];
             foreach (var error in errores)
             {
@@ -365,6 +367,28 @@ public class AltaTenantTceTests : BunitContext
         cut.Find(".alta-tce-ok").TextContent.Should().Contain("Logística Delta Sur S.A. dado de alta");
     }
 
+    [Fact]
+    public void Dar_de_alta_despues_de_una_baja_no_conserva_la_confirmacion_de_la_baja()
+    {
+        _mediator.RespuestaBaja = Result.Exito(ProductoId);
+        _mediator.RespuestaContratar = Result.Exito(ProductoId);
+        var cut = RenderConSesion();
+        PulsarEnLinea(cut, "Dar de baja");
+        cut.FindAll("button").Last(b => b.TextContent.Trim() == "Dar de baja").Click();
+        cut.FindAll(".alta-tce-exito").Should().ContainSingle();
+
+        IrAlPasoProducto(cut);
+        cut.Find("#alta-pagador").Input("cus_Delta123");
+        cut.Find("#alta-tramo").Change(nameof(TramoTrabajadoresActivos.De41A80));
+        cut.Find("#alta-modalidad").Change(nameof(ModalidadSuscripcionAlta.Anual));
+        Pulsar(cut, "Continuar");
+        Pulsar(cut, "Continuar");
+        Pulsar(cut, "Dar de alta");
+
+        cut.FindAll(".alta-tce-ok").Should().ContainSingle();
+        cut.FindAll(".alta-tce-exito").Should().BeEmpty("la baja anterior ya no describe el Producto Contratado vigente");
+    }
+
     /// <summary>
     /// Opción A' (DECISION_LOG e496f33): la declaración «solo Inbound» es opcional y nunca viene marcada. Sin marcarla, el
     /// alta se manda igual con la declaración en false, y el Tenant conserva Outbound.
@@ -444,7 +468,7 @@ public class AltaTenantTceTests : BunitContext
         cut.FindAll(".alta-tce-linea button").First(b => b.TextContent.Trim() == "Guardar").Click();
 
         _mediator.Enviados.OfType<CorregirLineaInboundCommand>().Should().ContainSingle()
-            .Which.Should().Be(new CorregirLineaInboundCommand("cus_Nuevo9", TramoTrabajadoresActivos.De41A80, ModalidadSuscripcionAlta.Anual, DeclaraSoloInbound: false));
+            .Which.Should().Be(new CorregirLineaInboundCommand(_mediator.LineaVigente!.Value, "cus_Nuevo9", TramoTrabajadoresActivos.De41A80, ModalidadSuscripcionAlta.Anual, DeclaraSoloInbound: false));
         cut.Find(".alta-tce-linea [role='status']").TextContent.Should().Contain("Línea de Valida corregida");
     }
 
@@ -669,6 +693,152 @@ public class AltaTenantTceTests : BunitContext
         cut.Find(".alta-tce-linea [role='alert']").TextContent.Should().Contain("Esta organización no tiene la línea de Valida contratada y vigente.").And.NotContain("Inbound");
     }
 
+    [Theory]
+    [InlineData("Dar de baja", true)]
+    [InlineData("Editar", true)]
+    [InlineData("Dar de baja", false)]
+    [InlineData("Editar", false)]
+    public void Una_linea_sustituida_o_retirada_antes_de_abrir_invalida_el_resumen(string accion, bool sustituida)
+    {
+        _mediator.RespuestaContratar = Result.Exito(ProductoId);
+        var cut = RenderConSesion();
+        LlenarYIrAlResumen(cut);
+        Pulsar(cut, "Dar de alta");
+        cut.FindAll(".alta-tce-ok").Should().ContainSingle();
+        _mediator.LineaVigente = sustituida ? Guid.NewGuid() : null;
+
+        cut.FindAll(".alta-tce-linea button").First(b => b.TextContent.Trim() == accion).Click();
+
+        cut.FindAll(".alta-tce-ok").Should().BeEmpty();
+        cut.FindAll("#corr-pagador").Should().BeEmpty();
+        cut.FindAll("button").Count(b => b.TextContent.Trim() == "Dar de baja").Should().Be(1);
+        _mediator.Enviados.OfType<DarDeBajaLineaInboundCommand>().Should().BeEmpty();
+        _mediator.Enviados.OfType<CorregirLineaInboundCommand>().Should().BeEmpty();
+    }
+
+    // La confirmación vale para la línea que había al abrirla, no para la que la sustituya mientras tanto.
+    [Fact]
+    public void La_confirmacion_muestra_el_pagador_enviado_aunque_se_edite_durante_la_correccion()
+    {
+        _mediator.RespuestaContratar = Result.Exito(_mediator.LineaVigente!.Value);
+        _mediator.RespuestaCorregir = Result.Exito(Guid.NewGuid());
+        var cut = RenderConSesion();
+        LlenarYIrAlResumen(cut);
+        Pulsar(cut, "Dar de alta");
+        PulsarEnLinea(cut, "Editar");
+        RellenarLineaCorreccion(cut);
+        ElegirDeclaracionCorreccion(cut, "conserva");
+        var respuesta = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _mediator.PrimeraCarga = (typeof(CorregirLineaInboundCommand), respuesta.Task);
+
+        GuardarCorreccion(cut);
+        _mediator.Enviados.OfType<CorregirLineaInboundCommand>().Should().ContainSingle()
+            .Which.Should().Be(new CorregirLineaInboundCommand(_mediator.LineaVigente!.Value, "cus_Nuevo9",
+                TramoTrabajadoresActivos.De41A80, ModalidadSuscripcionAlta.Anual, DeclaraSoloInbound: false));
+        cut.Find("#corr-pagador").Input("cus_Otro9");
+        respuesta.SetResult();
+
+        cut.WaitForAssertion(() => cut.Find(".alta-tce-ok").TextContent.Should()
+            .Contain("cus_Nuevo9").And.NotContain("cus_Otro9"));
+    }
+
+    [Fact]
+    public void La_baja_y_la_correccion_mandan_la_linea_que_habia_al_abrirlas()
+    {
+        var alAbrir = _mediator.LineaVigente!.Value;
+        var cut = RenderConSesion();
+
+        cut.FindAll(".alta-tce-linea button").First(b => b.TextContent.Trim() == "Dar de baja").Click();
+        _mediator.LineaVigente = Guid.NewGuid();
+        cut.FindAll("button").Last(b => b.TextContent.Trim() == "Dar de baja").Click();
+
+        _mediator.Enviados.OfType<DarDeBajaLineaInboundCommand>().Should().ContainSingle()
+            .Which.ProductoContratadoId.Should().Be(alAbrir);
+
+        var alEditar = _mediator.LineaVigente.Value;
+        cut.FindAll(".alta-tce-linea button").First(b => b.TextContent.Trim() == "Editar").Click();
+        _mediator.LineaVigente = Guid.NewGuid();
+        cut.Find("#corr-pagador").Input("cus_Nuevo9");
+        cut.Find("#corr-tramo").Change(nameof(TramoTrabajadoresActivos.De41A80));
+        cut.Find("#corr-modalidad").Change(nameof(ModalidadSuscripcionAlta.Anual));
+        cut.Find("#alta-tce-corr-declaracion-conserva").Change("conserva");
+        cut.FindAll(".alta-tce-linea button").First(b => b.TextContent.Trim() == "Guardar").Click();
+
+        _mediator.Enviados.OfType<CorregirLineaInboundCommand>().Should().ContainSingle()
+            .Which.ProductoContratadoId.Should().Be(alEditar);
+    }
+
+    [Theory]
+    [InlineData("Dar de baja")]
+    [InlineData("Editar")]
+    public void Sin_linea_vigente_no_se_abre_la_accion(string accion)
+    {
+        _mediator.LineaVigente = null;
+        var cut = RenderConSesion();
+
+        cut.FindAll(".alta-tce-linea button").First(b => b.TextContent.Trim() == accion).Click();
+
+        cut.Find(".alta-tce-linea [role='alert']").TextContent.Should().Contain("no tiene la línea de Valida contratada");
+        cut.FindAll(".alta-tce-linea button").Should().HaveCount(2, "no se abre el formulario de corrección");
+        cut.Markup.Should().NotContain("deja de estar vigente desde ahora");
+    }
+
+    [Fact]
+    public void Si_la_linea_ha_cambiado_la_correccion_se_cierra_y_al_reabrir_va_sobre_la_vigente()
+    {
+        _mediator.RespuestaCorregir = Result.Fallo<Guid>(ErroresCorregirLineaInbound.LineaCambiada);
+        var cut = RenderConSesion();
+        cut.FindAll(".alta-tce-linea button").First(b => b.TextContent.Trim() == "Editar").Click();
+        cut.Find("#corr-pagador").Input("cus_Nuevo9");
+        cut.Find("#corr-tramo").Change(nameof(TramoTrabajadoresActivos.De41A80));
+        cut.Find("#corr-modalidad").Change(nameof(ModalidadSuscripcionAlta.Anual));
+        cut.Find("#alta-tce-corr-declaracion-conserva").Change("conserva");
+
+        cut.FindAll(".alta-tce-linea button").First(b => b.TextContent.Trim() == "Guardar").Click();
+
+        cut.FindAll("#corr-pagador").Should().BeEmpty("ese formulario ya no puede guardar");
+        cut.Find(".alta-tce-linea [role='alert']").TextContent.Should().Contain("ha cambiado desde que abriste la acción");
+
+        var vigente = _mediator.LineaVigente = Guid.NewGuid();
+        _mediator.RespuestaCorregir = Result.Exito(Guid.Empty);
+        cut.FindAll(".alta-tce-linea button").First(b => b.TextContent.Trim() == "Editar").Click();
+        cut.Find("#corr-pagador").Input("cus_Nuevo9");
+        cut.Find("#corr-tramo").Change(nameof(TramoTrabajadoresActivos.De41A80));
+        cut.Find("#corr-modalidad").Change(nameof(ModalidadSuscripcionAlta.Anual));
+        cut.Find("#alta-tce-corr-declaracion-conserva").Change("conserva");
+        cut.FindAll(".alta-tce-linea button").First(b => b.TextContent.Trim() == "Guardar").Click();
+
+        _mediator.Enviados.OfType<CorregirLineaInboundCommand>().Last().ProductoContratadoId.Should().Be(vigente!.Value);
+    }
+
+    [Theory]
+    [InlineData("Dar de baja")]
+    [InlineData("Editar")]
+    public void Si_no_se_puede_leer_la_linea_se_dice_que_no_se_ha_cambiado_nada(string accion)
+    {
+        _mediator.FalloAlLeerLaLinea = true;
+        var cut = RenderConSesion();
+
+        cut.FindAll(".alta-tce-linea button").First(b => b.TextContent.Trim() == accion).Click();
+
+        cut.Find(".alta-tce-linea [role='alert']").TextContent.Should().Contain("no se ha cambiado nada");
+    }
+
+    [Theory]
+    [InlineData("Dar de baja")]
+    [InlineData("Editar")]
+    public void Sin_autoridad_al_abrir_no_se_dice_que_no_hay_linea(string accion)
+    {
+        _mediator.ErrorAlLeerLaLinea = ErroresDarDeBajaLineaInbound.NoAutorizado;
+        var cut = RenderConSesion();
+
+        cut.FindAll(".alta-tce-linea button").First(b => b.TextContent.Trim() == accion).Click();
+
+        cut.Find(".alta-tce-linea [role='alert']").TextContent.Should().NotContain("no tiene la línea");
+        cut.FindAll(".alta-tce-linea button").Should().HaveCount(2);
+        cut.Markup.Should().NotContain("deja de estar vigente desde ahora");
+    }
+
     [Fact]
     public void Con_el_alta_en_vuelo_la_linea_no_se_edita_ni_se_da_de_baja()
     {
@@ -694,6 +864,7 @@ public class AltaTenantTceTests : BunitContext
     [Fact]
     public void Tras_dar_de_baja_la_confirmacion_del_alta_deja_de_pintarse()
     {
+        _mediator.RespuestaContratar = Result.Exito(_mediator.LineaVigente!.Value);
         var cut = RenderConSesion();
         IrAlPasoProducto(cut);
         cut.Find("#alta-pagador").Input("cus_Delta123");
@@ -720,6 +891,7 @@ public class AltaTenantTceTests : BunitContext
     [InlineData("dar de baja")]
     public void La_declaracion_solo_Inbound_no_sobrevive_al_alta_en_la_que_se_hizo(string camino)
     {
+        _mediator.RespuestaContratar = Result.Exito(_mediator.LineaVigente!.Value);
         var cut = RenderConSesion();
         LlenarYIrAlResumen(cut);
         DeclararSoloInbound(cut);
@@ -763,6 +935,9 @@ public class AltaTenantTceTests : BunitContext
         public Task<Result<Guid>>? RespuestaContratarTarea { get; set; }
         public Result<Guid> RespuestaCorregir { get; set; } = Result.Exito(Guid.Empty);
         public Result<Guid> RespuestaBaja { get; set; } = Result.Exito(Guid.Empty);
+        public Guid? LineaVigente { get; set; } = Guid.NewGuid();
+        public Error? ErrorAlLeerLaLinea { get; set; }
+        public bool FalloAlLeerLaLinea { get; set; }
 
         public async Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
@@ -776,6 +951,10 @@ public class AltaTenantTceTests : BunitContext
             {
                 ObtenerIdentidadPlataformaQuery => Identidad,
                 ObtenerTenantObjetivoSesionQuery => Tenant,
+                LineaInboundVigenteIdQuery when FalloAlLeerLaLinea => throw new InvalidOperationException("lectura"),
+                LineaInboundVigenteIdQuery => ErrorAlLeerLaLinea is { } error ? Result.Fallo<Guid>(error)
+                    : LineaVigente is { } vigente ? Result.Exito(vigente)
+                    : Result.Fallo<Guid>(ErroresDarDeBajaLineaInbound.SinLineaVigente),
                 ContratarLineaInboundCommand when RespuestaContratarTarea is { } tarea => tarea,
                 ContratarLineaInboundCommand => RespuestaContratar,
                 CorregirLineaInboundCommand => RespuestaCorregir,

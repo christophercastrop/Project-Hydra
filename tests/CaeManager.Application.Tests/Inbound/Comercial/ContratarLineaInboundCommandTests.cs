@@ -398,7 +398,7 @@ public class ContratarLineaInboundCommandTests
             return Task.FromResult(!RechazarPorInboundVigenteDuplicado);
         }
 
-        public Task<FinalizacionInbound> FinalizarInboundVigenteAsync(CancellationToken cancellationToken = default) =>
+        public Task<FinalizacionInbound> FinalizarInboundVigenteAsync(Guid esperado, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException("el alta de la línea Inbound no finaliza nada");
     }
 }

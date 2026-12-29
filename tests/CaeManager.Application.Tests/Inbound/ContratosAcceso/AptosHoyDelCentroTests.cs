@@ -652,7 +652,7 @@ public class AptosHoyDelCentroTests
     }
 
     [Fact]
-    public async Task Un_No_apto_Rechazado_no_bloquea_y_un_No_apto_caducado_sin_otra_evidencia_sigue_sin_acreditar()
+    public async Task Un_No_apto_Rechazado_con_un_Apto_posterior_no_bloquea_y_un_No_apto_caducado_sin_otra_evidencia_sigue_sin_acreditar()
     {
         var rechazado = Guid.NewGuid();
         Dar(rechazado, "Pilar Sanjuán Aznar", _formacion, new DateOnly(2026, 6, 1));

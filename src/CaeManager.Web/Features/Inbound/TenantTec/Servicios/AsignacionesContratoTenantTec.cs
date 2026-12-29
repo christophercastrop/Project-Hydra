@@ -6,6 +6,7 @@ using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.RetirarTraba
 using CaeManager.Application.Inbound.ConsentimientoLectura.Queries.ObtenerAsignacionesContratoTec;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Queries.ObtenerQuienLee;
 using CaeManager.Domain.Common;
+using CaeManager.Domain.Trabajadores;
 using CaeManager.Web.Features.Inbound.TenantTec.Recursos;
 using MediatR;
 using Microsoft.Extensions.Localization;
@@ -13,24 +14,30 @@ using Microsoft.Extensions.Localization;
 namespace CaeManager.Web.Features.Inbound.TenantTec.Servicios;
 
 /// <summary>
-/// Un Trabajador asignado al contrato. <paramref name="Documento"/> llega ya enmascarado (cuatro últimos caracteres).
-/// <paramref name="Rechazada"/>: el Cliente empresarial la rechazó; sin acción de retirar, se vuelve a asignar (tablero 4). Hoy
-/// <c>ObtenerAsignacionesContratoTecQuery</c> no lista las Rechazadas, así que el adaptador nunca la informa.
+/// Un Trabajador asignado al contrato. <paramref name="Documento"/> llega ya enmascarado (cuatro últimos caracteres), y
+/// <paramref name="TipoDocumento"/> dice si es DNI, NIE o pasaporte. <paramref name="Rechazada"/>: el Cliente empresarial la
+/// rechazó; se enseña con su fecha y sin motivo, sin acción de retirar, y se vuelve a asignar (tablero 4).
+/// <paramref name="Empresa"/>: la Empresa empleadora.
 /// </summary>
 public sealed record AsignacionTec(
     Guid AsignacionId,
     string Trabajador,
     string? Puesto,
     string Documento,
-    bool EsNie,
+    TipoDocumentoTrabajador? TipoDocumento,
     bool Confirmada,
     bool Rechazada = false,
     DateOnly? RechazadaEl = null,
-    string? FechaAsignacion = null);
+    string? FechaAsignacion = null,
+    string Empresa = "");
 
-/// <summary>Un Trabajador de la Empresa contratista en el drawer «Asignar Trabajadores»; <paramref name="Documento"/> llega enmascarado.</summary>
+/// <summary>
+/// Un Trabajador de la Empresa contratista en el drawer «Asignar Trabajadores»; <paramref name="Documento"/> llega enmascarado.
+/// <paramref name="Empresa"/>: su Empresa empleadora.
+/// </summary>
 public sealed record TrabajadorAsignableTec(
-    Guid TrabajadorId, string Trabajador, string? Puesto, bool YaAsignado, string Documento = "");
+    Guid TrabajadorId, string Trabajador, string? Puesto, bool YaAsignado, string Documento = "",
+    TipoDocumentoTrabajador? TipoDocumento = null, string Empresa = "");
 
 /// <summary>
 /// El contrato de acceso visto desde la Empresa contratista, con sus asignaciones (tablero 2.1). <paramref name="PuedeAsignar"/>
@@ -176,10 +183,12 @@ public sealed class AsignacionesContratoTenantTecConBackend(IMediator mediator, 
                 dto.FechaInicio,
                 dto.FechaFin,
                 dto.Asignaciones
-                    .Select(a => new AsignacionTec(a.AsignacionId, $"{a.Nombre} {a.Apellidos}".Trim(), a.Puesto, a.Documento, a.EsNie, a.Confirmada))
+                    .Select(a => new AsignacionTec(a.AsignacionId, $"{a.Nombre} {a.Apellidos}".Trim(), a.Puesto, a.Documento, a.TipoDocumento,
+                        a.Confirmada, a.Rechazada, a.RechazadaEl, Empresa: a.Empresa))
                     .ToList(),
                 dto.Trabajadores
-                    .Select(t => new TrabajadorAsignableTec(t.TrabajadorId, $"{t.Nombre} {t.Apellidos}".Trim(), t.Puesto, t.YaAsignado, t.Documento))
+                    .Select(t => new TrabajadorAsignableTec(t.TrabajadorId, $"{t.Nombre} {t.Apellidos}".Trim(), t.Puesto, t.YaAsignado, t.Documento,
+                        t.TipoDocumento, t.Empresa))
                     .ToList(),
                 dto.PuedeAsignar,
                 dto.PuedeAsignar && mostrarDetalle

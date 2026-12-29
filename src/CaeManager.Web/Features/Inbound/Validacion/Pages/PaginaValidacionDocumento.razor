@@ -5,7 +5,8 @@
    misma pantalla recibe el Id nuevo.
    Sin prerender (como Mi trabajo, M-23): la pantalla carga en el ciclo de vida y no persiste su estado. *@
 
-<ValidacionDocumento @key="@Clave" @rendermode="@(new InteractiveServerRenderMode(prerender: false))" Id="Id" />
+@{ var clavesPantalla = new ClavesDeHermanos(); }
+<ValidacionDocumento @key="clavesPantalla.De(Clave).ToString()" @rendermode="@(new InteractiveServerRenderMode(prerender: false))" Id="Id" />
 
 @code {
     private const string Clave = "validacion-documento";

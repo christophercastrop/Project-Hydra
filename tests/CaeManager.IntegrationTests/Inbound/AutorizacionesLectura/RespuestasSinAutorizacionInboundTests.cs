@@ -437,8 +437,8 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
         [typeof(CrearOActualizarPlantillaCredencialCommand)] = "Plantilla única por Tenant. El Guid es de concurrencia.",
         [typeof(RotarClaveFirmaCredencialesCommand)] = "Rota la clave vigente sin seleccionar una clave por identificador.",
         [typeof(ContratarLineaInboundCommand)] = "Aprovisionamiento por Pagador TALVEG en Stripe, sin identificador de fila Inbound.",
-        [typeof(CorregirLineaInboundCommand)] = "Corrige la línea del Tenant de aprovisionamiento por Pagador TALVEG en Stripe.",
-        [typeof(DarDeBajaLineaInboundCommand)] = "Da de baja la línea del Tenant de aprovisionamiento sin parámetros.",
+        [typeof(CorregirLineaInboundCommand)] = "Corrige la línea del Tenant de aprovisionamiento; el identificador solo se compara con la vigente, no elige fila.",
+        [typeof(DarDeBajaLineaInboundCommand)] = "Da de baja la línea del Tenant de aprovisionamiento; el identificador solo se compara con la vigente, no elige fila.",
         [typeof(MaterializarVeredictosInboundCommand)] = "El identificador solo da prioridad entre los candidatos legibles: uno ajeno no se toma, igual que uno inexistente (VeredictosInboundTests).",
         [typeof(DarConsentimientoLecturaCommand)] = "Recibe la versión del texto del consentimiento.",
         [typeof(ContinuarSinAutorizarLecturaCommand)] = "Recibe la versión del texto y la Empresa propia que se mostraron.",
@@ -631,7 +631,8 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
         yield return new(_actividad.Id, ActividadContratoErrores.NoEncontrada,
             id => new QuitarActividadContratoCommand(id, _hoy, "Fin de trabajos", _actividad.Version));
         yield return new(c.Id, DecisionAsignacionTrabajadorErrores.NoEncontrada,
-            id => new DecidirAsignacionTrabajadorCommand(id, _asignacion.Id, DecisionAsignacionTrabajador.Rechazar));
+            id => new DecidirAsignacionTrabajadorCommand(id, _asignacion.Id, DecisionAsignacionTrabajador.Rechazar,
+                EstadoAsignacionTrabajadorContrato.Confirmada));
         yield return new(c.Id, EscrituraTrabajadorContratistaErrores.NoEncontrada,
             id => new DarDeAltaTrabajadorContratistaCommand(id, "Ana", "Ruiz", "12345678Z", null, TipoContratacion.CuentaAjena, [id]));
         yield return new(c.Id, EscrituraTrabajadorContratistaErrores.NoEncontrada,

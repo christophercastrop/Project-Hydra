@@ -398,7 +398,7 @@ public class CambiarAjusteRequisitoContratoCommandHandler(
                 return Result.Fallo(AjusteRequisitoContratoErrores.Invalido(
                     "Un ajuste en vigor no se edita: se acaba hoy y el cambio vale desde mañana."));
             // Uno que acaba hoy (o ya acabó) no tiene días a partir de mañana: cambiarlo lo reabriría.
-            if (hasta < manana)
+            if (hasta < manana || ajuste.VigenteHasta < manana)
                 return Result.Fallo(AjusteRequisitoContratoErrores.Invalido(
                     "Este ajuste no tiene días a partir de mañana: lo ya vivido no cambia; para pedir algo nuevo, crea otro ajuste."));
             if (AjustesContrato.ExigirAjustable(contrato, manana, hasta) is { } noAjustableDesdeManana)
