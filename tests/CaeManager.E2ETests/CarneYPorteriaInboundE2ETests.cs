@@ -280,7 +280,7 @@ public sealed class CarneYPorteriaInboundE2ETests(WebAppFixtureAccesoFisico fixt
         await Ayudas.ElegirAgrupacionAsync(gestora, "Sin agrupar", new System.Text.RegularExpressions.Regex("^Agrupar: no$"));
         var fila = gestora.GetByRole(AriaRole.Row, new() { Name = Formacion })
             .Filter(new() { Has = gestora.GetByRole(AriaRole.Link, new() { Name = NombreCorregido, Exact = true }) })
-            .Filter(new() { Has = gestora.GetByRole(AriaRole.Cell, new() { Name = Zaragoza, Exact = true }) });
+            .Filter(new() { Has = Ayudas.CeldaConTexto(gestora, Zaragoza) });
         await fila.Locator("a.dpv-titular").ClickAsync();
         await Expect(gestora.Locator(".vd-pendientes-boton .vd-requerimiento")).ToHaveTextAsync(Formacion, new() { Timeout = EsperaMs });
         await Expect(gestora.Locator(".vd-archivo")).ToHaveTextAsync("Documento", new() { Timeout = EsperaMs });

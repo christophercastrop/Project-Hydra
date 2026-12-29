@@ -494,7 +494,7 @@ public partial class AccesoFisicoRecorridoE2ETests
 
     private static ILocator EnlacesDeLaCola(IPage gestora, string centro, string tipo, string sujeto) =>
         gestora.GetByRole(AriaRole.Row, new() { Name = tipo })
-            .Filter(new() { Has = gestora.GetByRole(AriaRole.Cell, new() { Name = centro, Exact = true }) })
+            .Filter(new() { Has = Ayudas.CeldaConTexto(gestora, centro) })
             .GetByRole(AriaRole.Link, new() { Name = sujeto, Exact = true });
 
     private async Task AbrirDocumentoAsync(IPage gestora, string centro, string tipo, string sujeto)

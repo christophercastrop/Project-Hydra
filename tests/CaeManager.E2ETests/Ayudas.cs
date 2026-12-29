@@ -1184,6 +1184,13 @@ public static class Ayudas
     /// </summary>
     public static ILocator DesplegableAgrupar(IPage page) => page.Locator(".barra-filtros-pastillas [data-keytip-nombre='Agrupar']");
 
+    /// <summary>
+    /// La celda cuyo texto es exactamente <paramref name="texto"/>. En las filas que pasan a tarjeta el nombre
+    /// accesible lleva delante la etiqueta de la columna, así que buscar por nombre exacto depende del ancho.
+    /// </summary>
+    public static ILocator CeldaConTexto(IPage page, string texto) =>
+        page.GetByRole(AriaRole.Cell).Filter(new() { HasTextRegex = new Regex($@"^\s*{Regex.Escape(texto)}\s*$") });
+
     /// <summary>Requerimientos abre en «Por gestionar»; lo que espera al Cliente o está al día se ve en «Todos».</summary>
     public static Task VerTodosLosRequerimientosAsync(IPage page) =>
         page.GetByRole(AriaRole.Tab, new() { NameRegex = new Regex("^Todos") }).ClickAsync();
