@@ -323,6 +323,18 @@ public partial class TrabajadoresContratistasPantallaTests
     }
 
     [Fact]
+    public async Task Un_pasaporte_antiguo_con_espacios_no_cambia_al_normalizarlo()
+    {
+        _mediador.Trabajadores = [Corregible(Trabajador("Ana", "Abad", "ab 123.45", (Norte, EstadoAsignacionTrabajadorContrato.Confirmada)), Norte)];
+        var cut = await ConEscrituraAsync();
+        await AbrirAsync(cut, "Ana Abad");
+        await EscribirAsync(cut, "DNI, NIE o pasaporte", "AB12345");
+        cut.FindAll(AvisoDocumento).Should().BeEmpty();
+        await EscribirAsync(cut, "DNI, NIE o pasaporte", "AB12346");
+        cut.FindAll(AvisoDocumento).Should().ContainSingle();
+    }
+
+    [Fact]
     public async Task El_aviso_de_credenciales_sale_al_cambiar_el_documento_y_no_por_su_formato()
     {
         _mediador.Trabajadores = [Corregible(Trabajador("Ana", "Abad", "12345678Z", (Norte, EstadoAsignacionTrabajadorContrato.Confirmada)), Norte)];

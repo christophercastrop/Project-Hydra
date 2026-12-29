@@ -776,7 +776,7 @@ public partial class ImportarClientesGen2Tests : BunitContext
     {
         var escenario = new Escenario();
         escenario.Plan<AnalizarPlantillaClientesQuery>("A", [Fila("Alfa S.L.")]);
-        escenario.PlanCombinado("A", [new ClienteImportadoDto("Empresa A", "B12345674", false, YaExiste: false)]);
+        escenario.PlanCombinado("A", [new ClienteImportadoDto("Empresa A", "B12345674", false, YaExiste: false, Cnae: "43.21", OrganizacionSpa: "No tiene SPA")]);
         var (cut, mediador) = Renderizar(escenario, combinada ? "importacion?plantilla=combinada" : "importacion?plantilla=clientes");
         await Pulsar(cut, combinada ? "Continuar con Combinada" : "Continuar con Plantilla de Clientes");
         await Subir(cut, "a.xlsx", "A");
@@ -1388,7 +1388,7 @@ public partial class ImportarClientesGen2Tests : BunitContext
         var plan = escenario.PlanCombinado("combinada",
         [
             new ClienteImportadoDto("Refrielectric S.L.", "B12345674", false, YaExiste: true),
-            new ClienteImportadoDto("Frío Turia S.A.", "A46000001", false, YaExiste: false)
+            new ClienteImportadoDto("Frío Turia S.A.", "A46000001", false, YaExiste: false, Cnae: "43.21", OrganizacionSpa: "No tiene SPA")
         ]);
         var (cut, mediador) = Renderizar(escenario, url: "importacion?plantilla=combinada");
         await Pulsar(cut, "Continuar con Combinada");
@@ -1432,7 +1432,7 @@ public partial class ImportarClientesGen2Tests : BunitContext
     {
         var escenario = new Escenario();
         escenario.Plan<AnalizarPlantillaClientesQuery>("A", [Fila("Empresa A")]);
-        escenario.PlanCombinado("A", [new ClienteImportadoDto("Empresa A", "B12345674", false, YaExiste: false)]);
+        escenario.PlanCombinado("A", [new ClienteImportadoDto("Empresa A", "B12345674", false, YaExiste: false, Cnae: "43.21", OrganizacionSpa: "No tiene SPA")]);
         escenario.Interceptar = p => p is RegistrarHistorialImportacionCommand { Exitosa: true }
             ? excepcion
                 ? Task.FromException<object?>(new InvalidOperationException())
@@ -1458,7 +1458,7 @@ public partial class ImportarClientesGen2Tests : BunitContext
     {
         var escenario = new Escenario();
         escenario.Plan<AnalizarPlantillaClientesQuery>("A", [Fila("Empresa A")]);
-        escenario.PlanCombinado("B", [new ClienteImportadoDto("Empresa B", "B12345674", false, YaExiste: false)]);
+        escenario.PlanCombinado("B", [new ClienteImportadoDto("Empresa B", "B12345674", false, YaExiste: false, Cnae: "43.21", OrganizacionSpa: "No tiene SPA")]);
         var (cut, _) = Renderizar(escenario);
         await LlevarAConfirmarAsync(cut, "a.xlsx", "A");
         await ConfirmarEnElDialogoAsync(cut);

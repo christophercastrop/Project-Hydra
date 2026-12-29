@@ -11,6 +11,15 @@ namespace CaeManager.Application.Common;
 public interface IFileStorageService
 {
     /// <summary>
+    /// Control previo al procesamiento o envío del original. El almacén con antivirus rechaza todo salvo limpio.
+    /// El llamador conserva el flujo y debe volver a situarlo al inicio antes de reutilizarlo.
+    /// </summary>
+    Task ExigirAnalisisAsync(Stream contenido, CancellationToken cancellationToken) => Task.CompletedTask;
+
+    /// <summary>Antes de la purga documental. Los almacenes sobre volumen exigen su identidad si se configuró el montaje.</summary>
+    Task VerificarVolumenAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+    /// <summary>
     /// Guarda el contenido y devuelve una clave opaca única por llamada para recuperarlo después.
     /// La clave nunca se reutiliza, aunque se vuelva a guardar el mismo nombre o contenido.
     /// Un <see cref="FlujoConReservaDeGuardado"/> (el PDF de un formulario de Información del Centro que se publica) trae ya
@@ -130,6 +139,10 @@ public interface IFileStorageService
     /// llamador a distinguir un caso que le da igual.
     /// </summary>
     Task EliminarAsync(string identificador, CancellationToken cancellationToken = default);
+
+    /// <summary>Tras confirmar una purga, los almacenes persistentes comprueban si un intento previo ya borró.</summary>
+    Task EliminarTrasPurgaAsync(string identificador, CancellationToken cancellationToken) =>
+        EliminarAsync(identificador, cancellationToken);
 
     /// <summary>Permite deshacer solo esta escritura hasta confirmar la transacción, aunque cambie el Tenant activo.</summary>
     async Task<(string Clave, Func<Task> Deshacer)> GuardarReversibleAsync(

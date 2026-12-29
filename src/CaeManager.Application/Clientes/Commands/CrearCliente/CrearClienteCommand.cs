@@ -9,7 +9,8 @@ using MediatR;
 namespace CaeManager.Application.Clientes.Commands.CrearCliente;
 
 [AreaDelEncargo("Clientes")]
-public record CrearClienteCommand(string RazonSocial, string Cif, bool EsCritico, string? Notas) : ICommand<Guid>;
+public record CrearClienteCommand(string RazonSocial, string Cif, bool EsCritico, string? Notas,
+    string? Cnae, string? OrganizacionSpa) : ICommand<Guid>;
 
 public class CrearClienteCommandValidator : AbstractValidator<CrearClienteCommand>
 {
@@ -24,6 +25,9 @@ public class CrearClienteCommandValidator : AbstractValidator<CrearClienteComman
             .NotEmpty().WithMessage("La identificación fiscal es obligatoria.")
             .Must(ValidadorIdentificacion.EsIdentificacionFiscalValida)
             .WithMessage(Empresa.MensajeIdentificacionFiscalInvalida);
+
+        RuleFor(c => c.Cnae).Must(DatosAltaContraparte.ActividadValida).WithMessage(DatosAltaContraparte.ErrorCnae);
+        RuleFor(c => c.OrganizacionSpa).Must(DatosAltaContraparte.PrevencionValida).WithMessage(DatosAltaContraparte.ErrorPrevencion);
 
         RuleFor(c => c.Notas)
             .MaximumLength(Empresa.LongitudMaximaNotas).WithMessage($"Las notas no pueden superar {Empresa.LongitudMaximaNotas} caracteres.");
@@ -47,6 +51,9 @@ public class CrearClienteCommandHandler(
 
     public async Task<Result<Guid>> Handle(CrearClienteCommand request, CancellationToken cancellationToken)
     {
+        if (DatosAltaContraparte.ErrorDeAlta(request.Cnae, request.OrganizacionSpa) is { } motivo)
+            return Result.Fallo<Guid>(Error.Crear("Empresa.DatosAlta", motivo));
+
         if (await DuplicadosEmpresa.ComprobarAltaAsync(repositorio, request.RazonSocial, request.Cif, "Cliente", cancellationToken) is { } conflicto)
             return conflicto;
 
@@ -75,6 +82,7 @@ public class CrearClienteCommandHandler(
             }
 
             var empresa = Empresa.CrearComoCliente(request.RazonSocial, request.Cif, request.EsCritico, request.Notas, ejecutivoUsuarioId);
+            empresa.CompletarAltaContraparte(request.Cnae, request.OrganizacionSpa);
             repositorio.Agregar(empresa);
             empresaId = empresa.Id;
 

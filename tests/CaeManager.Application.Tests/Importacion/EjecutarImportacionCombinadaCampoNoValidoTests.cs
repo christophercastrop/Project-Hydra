@@ -24,7 +24,7 @@ public class EjecutarImportacionCombinadaCampoNoValidoTests
         var plan = EscenarioImportacionCombinada.Plan(clientes:
         [
             new ClienteImportadoDto(larga, "B12345674", EsCritico: true, YaExiste: true, Fila: 2),
-            new ClienteImportadoDto("Cliente Nuevo S.A.", "A58818501", EsCritico: false, YaExiste: false, Fila: 3),
+            new ClienteImportadoDto("Cliente Nuevo S.A.", "A58818501", EsCritico: false, YaExiste: false, Fila: 3, Cnae: "43.21", OrganizacionSpa: "No tiene SPA"),
         ]);
 
         var resultado = await escenario.EjecutarAsync(plan, reemplazar: true);

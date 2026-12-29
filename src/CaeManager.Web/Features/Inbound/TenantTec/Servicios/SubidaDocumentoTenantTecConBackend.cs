@@ -104,6 +104,7 @@ public sealed class SubidaDocumentoTenantTecConBackend(
             {
                 Corregir = solicitud.Original,
                 EsperabaAlta = solicitud.EsperabaAlta,
+                TipoEquivalenteNombre = solicitud.DocumentoQueCubre,
             }, ct);
         }
         catch (ConfirmacionSubidaTecInciertaException excepcion)
@@ -186,7 +187,7 @@ public sealed class SubidaDocumentoTenantTecConBackend(
                 await mediator.Send(new ObtenerRequerimientosTecQuery(ConVeredictos: false, AvisarSinPermiso: true), ct);
             return (filas
                 // Lo que ya espera validación está entregado, aunque la aceptación anterior siga pidiendo renovarlo.
-                .Where(f => f.Id != subidoId && f.AdmiteSubida && f.PendienteDeValidacion is null
+                .Where(f => f.Id != subidoId && f.AdmiteSubida && f.PendienteDeValidacion is null && f.TipoQueCubreNombre is null
                     && f.Estado is EstadoRequerimientoTecSinVeredicto.PendienteDeSubir
                         or EstadoRequerimientoTecSinVeredicto.RechazadoPorReingreso
                     // Completar un registro con la aceptada en vigor se puede hacer desde la lista, pero no está pendiente.
@@ -291,7 +292,9 @@ public sealed class SubidaDocumentoTenantTecConBackend(
                 // Aquí no se guarda nada entre envíos: la confirmación viaja en la solicitud y solo vale para lo que se avisó.
                 if (TextosUnionArchivosSubidos.AvisoDeFirmas([.. contenidos.Select(c => c.NombreArchivo)], unificado.Firmas) is { } aviso)
                 {
-                    var huella = HuellaDeLaUnion(requerimientoId, contenidos);
+                    var destino = solicitud.DocumentoQueCubre is { } equivalente
+                        ? IdRequerimientoTec.V5(requerimientoId, equivalente) : requerimientoId;
+                    var huella = HuellaDeLaUnion(destino, contenidos);
                     if (solicitud.ConfirmacionUnion != huella)
                         return (null, $"{aviso} {TextosUnionArchivosSubidos.Texto(contenidos.Count > 1 ? "SubirOtraVezParaUnir" : "SubirOtraVezParaAdjuntar")}", huella);
                 }

@@ -31,7 +31,7 @@ namespace CaeManager.Application.Tests.Inbound.AccesoFisico;
 
 /// <summary>
 /// Comprobar la credencial QR en el Centro (AF-05b): las dos proyecciones (portería y Gestor CAE), la regla D-1 con el art. 9 RGPD
-/// (un requisito de salud nunca da nombre, fecha ni estado a la portería), la credencial no válida indistinguible, la denegación sin
+/// (un requisito de salud nunca da nombre, fecha ni estado a la portería, salvo el rótulo fijo del reconocimiento médico), la credencial no válida indistinguible, la denegación sin
 /// capacidad o con un Centro no asignado, y que comprobar no escribe. La firma real (ECDSA) la cubre FirmanteCredencialAccesoTests;
 /// aquí el firmante es un doble que solo reconoce los tokens que él mismo firmó. Datos ficticios: Logística Delta Sur S.A. (Tenant
 /// TCE) y Montajes Moncayo S.L. (Tenant TEC).
@@ -819,6 +819,7 @@ public partial class ComprobarCredencialTests
                 "ICurrentUserService", "IAutorizacionInbound", "IActorAuditoria", nameof(IRegistroAccesoDatoSensibleRepository),
                 nameof(ILectorUltimoRegistroAcceso),
                 nameof(IPendientesValidacionInboundQueryContext), nameof(IVeredictosInboundQueryContext), nameof(TimeProvider),
+                nameof(DisponibilidadReconocimientoMedicoEnPorteria),
             ],
             "la única escritura es la fila de auditoría de cada comprobación (O0-1), por el repositorio de las lecturas auditadas, "
             + "que guarda solo esa fila y falla cerrado con cambios ajenos pendientes; de la bitácora solo lee la última fila, para "
@@ -1031,7 +1032,7 @@ public partial class ComprobarCredencialTests
             _plantillasConsulta, _tipos, _empresas, alcance,
             new UsuarioActual(quien), puerta,
             new ActorAuditoriaFijoFalso(actor ?? (quien is { } id ? ActorAuditoria.Normal(id) : null)), _trazas, _registros,
-            _indice, _indice, relojEscaneo ?? new RelojFijo(Ahora));
+            _indice, _indice, relojEscaneo ?? new RelojFijo(Ahora), _reconocimientoMedico);
         return await handler.Handle(new ComprobarCredencialQuery(token, centro ?? _centro), CancellationToken.None);
     }
 

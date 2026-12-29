@@ -44,7 +44,7 @@ namespace CaeManager.IntegrationTests.Inbound.InformacionCentro;
 /// real: handler, lector, función definer, adaptador (opción (a) de Chris, «Puerta revisada (a)») y almacén de disco.
 /// </para>
 /// </summary>
-public class InformacionCentroBajoRuntimeTests : IAsyncLifetime
+public partial class InformacionCentroBajoRuntimeTests : IAsyncLifetime
 {
     private readonly string _cadena = BaseDatosPostgresDePruebas.CadenaConexionUnica();
     private readonly Tenant _tce = new("Logística Delta Sur S.A.");

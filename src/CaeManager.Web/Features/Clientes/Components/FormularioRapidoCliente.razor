@@ -10,10 +10,14 @@
 
 <ModalFormulario HayCambios="() => HayCambiosSinGuardar" Visible="Visible" VisibleChanged="CerrarAsync" Titulo="Nuevo Cliente" Ancho="AnchoModal.Pequeno"
                  Guardando="_guardando" MensajeError="@_mensajeError" HayErroresDeCampo="@(_erroresCampo.Count > 0)"
-                 MotivoGuardarDeshabilitado="@(string.IsNullOrWhiteSpace(_razonSocial) || string.IsNullOrWhiteSpace(_cif) ? Comunes["CompletaCamposObligatorios"].Value : null)"
+                 MotivoGuardarDeshabilitado="@(string.IsNullOrWhiteSpace(_razonSocial) || string.IsNullOrWhiteSpace(_cif) || _cnaeAlta.Length == 0 || _prevencionAlta.Length == 0 ? Comunes["CompletaCamposObligatorios"].Value : null)"
                  OnGuardar="GuardarAsync" TextoGuardar="@Comunes["FormularioRapidoCrear"]" TextoCancelar="@Comunes["FormularioRapidoCancelar"]">
         <CampoTexto Etiqueta="Razón social" Valor="@_razonSocial" ValorChanged="CambiarRazonSocialAsync"
                     MensajeError="@ObtenerError(nameof(CrearClienteCommand.RazonSocial))" />
         <CampoTexto aria-required="true" Etiqueta="Identificación fiscal *" Placeholder="CIF, DNI o NIE" Valor="@_cif" ValorChanged="CambiarCifAsync"
                     MensajeError="@ObtenerError(nameof(CrearClienteCommand.Cif))" />
+        <CampoActividadAlta Valor="@_cnaeAlta" ValorChanged="async v => { _cnaeAlta = v; _erroresCampo.Remove(nameof(CrearClienteCommand.Cnae)); await OnCambio.InvokeAsync(); }"
+            MensajeError="@ObtenerError(nameof(CrearClienteCommand.Cnae))" />
+        <CampoPrevencionAlta Valor="@_prevencionAlta" ValorChanged="async v => { _prevencionAlta = v; _erroresCampo.Remove(nameof(CrearClienteCommand.OrganizacionSpa)); await OnCambio.InvokeAsync(); }"
+            MensajeError="@ObtenerError(nameof(CrearClienteCommand.OrganizacionSpa))" />
 </ModalFormulario>

@@ -101,6 +101,10 @@ public sealed partial class InboundAsignacionesContratoTecTests : BunitContext
         /// <summary>Lo que lee el servidor ahora: una prueba lo cambia con el diálogo abierto para simular otra persona.</summary>
         public DetalleContratoTec? Servidor { get; set; } = detalle;
 
+        public Task<CotejoAsignacionTecDto?> CotejarAsync(Guid contratoId, Guid asignacionId, CancellationToken ct = default) =>
+            Task.FromResult<CotejoAsignacionTecDto?>(contratoId == ContratoId && asignacionId == AsignacionConfirmadaId
+                ? new(asignacionId, "Lucía Pérez Gil", "Talleres", TipoDocumentoTrabajador.Dni, "12345678Z") : null);
+
         /// <summary>Respuestas de las cargas, en orden de llegada de la petición; cuando se agotan, rige <see cref="CargaRetenida"/> o <see cref="Servidor"/>.</summary>
         public Queue<Task<DetalleContratoTec?>> Cargas { get; } = new();
 
@@ -185,6 +189,24 @@ public sealed partial class InboundAsignacionesContratoTecTests : BunitContext
 
     private static IRenderedComponent<Boton> Recargar(IRenderedComponent<DetalleContratoAccesoTec> cut) =>
         cut.FindComponents<Boton>().Single(b => b.Markup.Contains("aria-label=\"Volver a cargar\"", StringComparison.Ordinal));
+
+    [Fact]
+    public void La_Empresa_contratista_ve_a_quien_avisar_sin_enlace_de_edicion_y_la_recarga_retira_el_aviso()
+    {
+        var plan = new PlanDocumentalTecDto(ContratoId, "Centro", SituacionLecturaTec.Vigente, [])
+        {
+            SinDocumentosDeTrabajador = true,
+        };
+        var mediador = new MediadorFijo { Plan = plan };
+        var cut = Pintar(new AsignacionesDoble(Detalle()), mediador);
+        const string aviso = "[data-pieza=sin-documentos-trabajador]";
+        cut.WaitForAssertion(() => cut.Find(aviso).TextContent.Should().Contain("Aptos hoy").And.Contain("Centro"));
+        cut.Find(aviso).QuerySelectorAll("button, a").Should().BeEmpty();
+
+        mediador.Plan = plan with { SinDocumentosDeTrabajador = false };
+        Recargar(cut).Find("button").Click();
+        cut.WaitForAssertion(() => cut.FindAll(aviso).Should().BeEmpty());
+    }
 
     [Fact]
     public void Recargar_tras_una_confirmacion_externa_actualiza_la_fila_el_contador_y_las_acciones()
@@ -463,6 +485,18 @@ public sealed partial class InboundAsignacionesContratoTecTests : BunitContext
     }
 
     [Fact]
+    public void Solo_la_ficha_de_cotejo_abierta_contiene_el_documento_completo()
+    {
+        var cut = Pintar(new AsignacionesDoble(Detalle()));
+        cut.Markup.Should().NotContain("12345678Z");
+        cut.Find($"tr[data-asignacion='{AsignacionConfirmadaId}'] .ct-cotejo").Click();
+        cut.Find("[role=dialog]").TextContent.Should().Contain("DNI 12345678Z").And.Contain("Talleres");
+        cut.Find("tbody").TextContent.Should().NotContain("12345678Z");
+        cut.FindAll("[role=dialog] button").Last(b => b.TextContent.Trim() == "Cerrar").Click();
+        cut.Markup.Should().NotContain("12345678Z");
+    }
+
+    [Fact]
     public void El_documento_va_enmascarado_con_DNI_o_NIE()
     {
         var cut = Pintar(new AsignacionesDoble(Detalle()));
@@ -535,7 +569,7 @@ public sealed partial class InboundAsignacionesContratoTecTests : BunitContext
         + "Solo podrás volver a asignar a esta persona mientras el contrato admita asignaciones.";
 
     private static IElement BotonRetirar(IRenderedComponent<DetalleContratoAccesoTec> cut, Guid asignacionId) =>
-        cut.Find($"tr[data-asignacion='{asignacionId}'] button");
+        cut.Find($"tr[data-asignacion='{asignacionId}'] .ct-acciones button");
 
     /// <summary>El destructivo del pie del diálogo (el último): «Retirar asignación», o «Retirando…» mientras trabaja.</summary>
     private static IElement Confirmar(IRenderedComponent<DetalleContratoAccesoTec> cut) =>

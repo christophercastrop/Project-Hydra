@@ -37,6 +37,7 @@ public class ClientesFilaSinMenuE2ETests(WebAppFixtureListados fixture)
         await drawer.GetByLabel("Razón social").FillAsync(razonSocial);
         await drawer.GetByLabel("Identificación fiscal *", new LocatorGetByLabelOptions { Exact = true })
             .FillAsync(Ayudas.GenerarCifValido(semillaCif));
+        await Ayudas.CompletarActividadYPrevencionAsync(page);
         await drawer.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Guardar", Exact = true }).ClickAsync();
         await drawer.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Hidden, Timeout = 15_000 });
 

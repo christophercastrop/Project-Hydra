@@ -45,7 +45,8 @@ public partial class EvidenciasInboundBajoRuntimeTests
         var reloj = await RelojDeVeredictos.FijarAsync(_cadena);
         await using var contexto = AbrirContexto();
         var alta = await RegistroPrevio(contexto, Alcance(), reloj: reloj).Handle(new RegistrarVeredictoInboundCommand(
-            _contrato.Id, _formacion, _tipoFormacionX, Vistas(_formacion), HuellaOriginal), CancellationToken.None);
+            _contrato.Id, _formacion, _tipoFormacionX, Vistas(_formacion), HuellaOriginal)
+        { Visualizacion = new(_usuarioLector, _formacion, HuellaOriginal) }, CancellationToken.None);
         alta.EsExitoso.Should().BeTrue();
 
         await using (var cambio = Contexto(_lector.Id, _usuarioLector))
@@ -85,7 +86,8 @@ public partial class EvidenciasInboundBajoRuntimeTests
         await DarCarteraAsync();
         await using var contexto = AbrirContexto();
         var alta = await RegistroPrevio(contexto, Alcance()).Handle(new RegistrarVeredictoInboundCommand(
-            _contrato.Id, _formacion, _tipoFormacionX, Vistas(_formacion), HuellaOriginal), CancellationToken.None);
+            _contrato.Id, _formacion, _tipoFormacionX, Vistas(_formacion), HuellaOriginal)
+        { Visualizacion = new(_usuarioLector, _formacion, HuellaOriginal) }, CancellationToken.None);
         alta.EsExitoso.Should().BeTrue();
         await using var aplicacion = AplicacionSinSesion(TimeProvider.System);
         using var servicio = Servicio(aplicacion);
@@ -135,7 +137,8 @@ public partial class EvidenciasInboundBajoRuntimeTests
         await using var contexto = AbrirContexto();
         var alta = await RegistroPrevio(contexto, Alcance(), reloj: reloj).Handle(new RegistrarVeredictoInboundCommand(
             _contrato.Id, _formacion, _tipoFormacionX, Vistas(_formacion), HuellaOriginal,
-            caso == "rechazo" ? new RechazoInicialEvidenciaInbound(CausaRechazoEvidenciaInbound.Ilegible, "No se lee.") : null), CancellationToken.None);
+            caso == "rechazo" ? new RechazoInicialEvidenciaInbound(CausaRechazoEvidenciaInbound.Ilegible, "No se lee.") : null)
+        { Visualizacion = caso == "rechazo" ? null : new(_usuarioLector, _formacion, HuellaOriginal) }, CancellationToken.None);
         alta.EsExitoso.Should().BeTrue();
         await reloj.AvanzarAsync(espera);
         await using (var cambio = Contexto(_lector.Id))
@@ -182,7 +185,8 @@ public partial class EvidenciasInboundBajoRuntimeTests
         await reloj.AvanzarAsync(-PlazoDelServidor);
         await using var contexto = AbrirContexto();
         var alta = await RegistroPrevio(contexto, Alcance(), reloj: reloj).Handle(new RegistrarVeredictoInboundCommand(
-            _contrato.Id, _formacion, _tipoFormacionX, Vistas(_formacion), HuellaOriginal), CancellationToken.None);
+            _contrato.Id, _formacion, _tipoFormacionX, Vistas(_formacion), HuellaOriginal)
+        { Visualizacion = new(_usuarioLector, _formacion, HuellaOriginal) }, CancellationToken.None);
         alta.EsExitoso.Should().BeTrue();
         await reloj.AvanzarAsync(PlazoDelServidor);
         await using var aplicacion = AplicacionSinSesion(reloj);
@@ -232,7 +236,8 @@ public partial class EvidenciasInboundBajoRuntimeTests
         await reloj.AvanzarAsync(-(espera + RegistrarEvidenciaInboundCommandHandler.PlazoSinOriginal));
         await using var contexto = AbrirContexto();
         var alta = await RegistroPrevio(contexto, Alcance(), reloj: reloj).Handle(new RegistrarVeredictoInboundCommand(
-            _contrato.Id, _formacion, _tipoFormacionX, Vistas(_formacion), HuellaOriginal), CancellationToken.None);
+            _contrato.Id, _formacion, _tipoFormacionX, Vistas(_formacion), HuellaOriginal)
+        { Visualizacion = new(_usuarioLector, _formacion, HuellaOriginal) }, CancellationToken.None);
         alta.EsExitoso.Should().BeTrue();
         await reloj.AvanzarAsync(espera);
         await using (var tec = Contexto(_contratista.Id, _usuarioContratista))
@@ -516,7 +521,8 @@ public partial class EvidenciasInboundBajoRuntimeTests
         await reloj.AvanzarAsync(-PlazoDelServidor);
         await using var contexto = AbrirContexto();
         var alta = await RegistroPrevio(contexto, Alcance(), reloj: reloj).Handle(new RegistrarVeredictoInboundCommand(
-            _contrato.Id, _formacion, _tipoFormacionX, Vistas(_formacion), HuellaOriginal), CancellationToken.None);
+            _contrato.Id, _formacion, _tipoFormacionX, Vistas(_formacion), HuellaOriginal)
+        { Visualizacion = new(_usuarioLector, _formacion, HuellaOriginal) }, CancellationToken.None);
         alta.EsExitoso.Should().BeTrue();
         await reloj.AvanzarAsync(PlazoDelServidor);
         return (alta.Valor, reloj);
@@ -568,7 +574,8 @@ public partial class EvidenciasInboundBajoRuntimeTests
         await reloj.AvanzarAsync(-espera);
         await using var contexto = AbrirContexto();
         var alta = await RegistroPrevio(contexto, Alcance(), reloj: reloj).Handle(new RegistrarVeredictoInboundCommand(
-            _contrato.Id, _formacion, _tipoFormacionX, Vistas(_formacion), HuellaOriginal), CancellationToken.None);
+            _contrato.Id, _formacion, _tipoFormacionX, Vistas(_formacion), HuellaOriginal)
+        { Visualizacion = new(_usuarioLector, _formacion, HuellaOriginal) }, CancellationToken.None);
         alta.EsExitoso.Should().BeTrue();
         await reloj.AvanzarAsync(espera);
         await using (var tec = Contexto(_contratista.Id, _usuarioContratista))

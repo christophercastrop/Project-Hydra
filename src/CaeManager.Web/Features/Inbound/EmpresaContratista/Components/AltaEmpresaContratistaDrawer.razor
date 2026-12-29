@@ -21,17 +21,9 @@
     <CampoTexto Etiqueta="@Textos["AltaRazonSocial"]" Valor="@_razonSocial"
                 ValorChanged="v => Cambiar(CampoRazonSocial, () => _razonSocial = v)" MensajeError="@ErrorDe(CampoRazonSocial)"
                 maxlength="@Empresa.LongitudMaximaRazonSocial" />
-    <div data-pieza="alta-empresa-actividad">
-        <CampoSelectAvanzado Etiqueta="@Textos["AltaActividad"]" Opciones="Actividades" Valor="@_cnae" Buscable="true"
-                             Marcador="@Textos["AltaActividadMarcador"]" TextoSinResultados="@Textos["AltaSinResultados"]"
-                             ValorChanged="v => Cambiar(CampoCnae, () => _cnae = v)" MensajeError="@ErrorDe(CampoCnae)" />
-    </div>
-    <div data-pieza="alta-empresa-spa">
-        <CampoSelectAvanzado Etiqueta="@Textos["AltaSpa"]" Opciones="OpcionesSpa" Valor="@_spa" Buscable="true"
-                             Marcador="@Textos["AltaSpaMarcador"]" TextoSinResultados="@Textos["AltaSinResultados"]"
-                             PermitirCrear="true" OnCrear="AnadirSpaAsync" TextoCrear="@(t => Textos["AltaSpaCrear", t].Value)"
-                             ValorChanged="v => Cambiar(CampoSpa, () => _spa = v)" MensajeError="@ErrorDe(CampoSpa)" />
-    </div>
+    <CampoActividadAlta Valor="@_cnae" ValorChanged="v => Cambiar(CampoCnae, () => _cnae = v)" MensajeError="@ErrorDe(CampoCnae)" />
+    <CampoPrevencionAlta Valor="@_spa" ValorChanged="v => Cambiar(CampoSpa, () => _spa = v)" MensajeError="@ErrorDe(CampoSpa)"
+                         Conocidas="OrganizacionesSpaConocidas" />
 </DrawerFormulario>
 
 @code {
@@ -40,18 +32,16 @@
     private const string CampoCnae = nameof(DarDeAltaEmpresaContratistaCommand.Cnae);
     private const string CampoSpa = nameof(DarDeAltaEmpresaContratistaCommand.OrganizacionSpa);
 
-    private static readonly IReadOnlyList<OpcionSelect> Actividades =
-        CatalogoCnae.Clases.Select(c => new OpcionSelect(c.Key, $"{c.Key} · {c.Value}")).ToList();
-
     [Parameter] public EventCallback<bool> VisibleChanged { get; set; }
 
-    /// <summary>Las Empresas contratistas que ya ve quien da el alta: de ellas salen los SPA ofrecidos y el aviso de «ya está».</summary>
+    /// <summary>Las Empresas contratistas que ya ve quien da el alta: de ellas salen las Organizaciones SPA ofrecidas y el aviso de «ya está».</summary>
     [Parameter, EditorRequired] public IReadOnlyList<EmpresaContratistaListadoDto> Conocidas { get; set; } = [];
+
+    private IEnumerable<string> OrganizacionesSpaConocidas => Conocidas.Select(e => e.OrganizacionSpa).OfType<string>();
 
     [Parameter] public EventCallback<EmpresaContratistaDadaDeAlta> OnDadaDeAlta { get; set; }
 
     private readonly Dictionary<string, string> _errores = [];
-    private readonly List<string> _spaAnadidos = [];
     private readonly Dictionary<string, CoincidenciaCifDto?> _cotejados = [];
     private string _cif = string.Empty;
     private string _razonSocial = string.Empty;
@@ -75,19 +65,6 @@
         : ValidadorIdentificacion.Normalizar(_cif) is { } cif && ValidadorIdentificacion.EsIdentificacionFiscalValida(cif)
             ? Textos["AltaNoEnLista"].Value : Textos["AltaCifAyuda"].Value;
 
-    private IReadOnlyList<OpcionSelect> OpcionesSpa =>
-        new[]
-        {
-            new OpcionSelect(DarDeAltaEmpresaContratistaCommand.SinSpa, Textos["AltaSinSpa"],
-                Descripcion: Textos["AltaSinSpaDescripcion"])
-        }
-        .Concat(Conocidas.Select(e => e.OrganizacionSpa).OfType<string>().Concat(_spaAnadidos)
-            .Where(s => s != DarDeAltaEmpresaContratistaCommand.SinSpa)
-            .Distinct(StringComparer.CurrentCultureIgnoreCase)
-            .Order(StringComparer.CurrentCultureIgnoreCase)
-            .Select(s => new OpcionSelect(s, s)))
-        .ToList();
-
     private string? ErrorDe(string campo) => _errores.GetValueOrDefault(campo);
 
     private void Cambiar(string campo, Action asignar)
@@ -95,16 +72,6 @@
         asignar();
         _errores.Remove(campo);
         _mensajeError = null;
-    }
-
-    private Task<OpcionSelect?> AnadirSpaAsync(string texto)
-    {
-        var nombre = texto.Trim();
-        if (nombre.Length == 0 || nombre.Length > Empresa.LongitudMaximaCampoFicha)
-            return Task.FromResult<OpcionSelect?>(null);
-
-        _spaAnadidos.Add(nombre);
-        return Task.FromResult<OpcionSelect?>(new OpcionSelect(nombre, nombre));
     }
 
     private async Task CifCambiadoAsync(string valor)

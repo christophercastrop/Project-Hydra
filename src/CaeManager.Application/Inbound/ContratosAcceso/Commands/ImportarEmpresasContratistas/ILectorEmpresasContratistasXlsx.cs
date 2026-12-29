@@ -5,7 +5,7 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.Commands.ImportarEmpres
 /// <summary>
 /// Lee de un .xlsx las filas de una importación de Empresas contratistas (IN-34, parte 2). Solo lee: no decide qué se crea ni
 /// qué se rechaza, que es cosa de <see cref="ImportarEmpresasContratistasCommand"/>. Toda fila con algún dato sale, con su número
-/// de fila en la hoja, para que el informe la nombre; solo se saltan las filas sin ningún dato en las dos columnas.
+/// de fila en la hoja, para que el informe la nombre; solo se saltan las filas sin ningún dato en las columnas de identificación, actividad y prevención.
 /// </summary>
 public interface ILectorEmpresasContratistasXlsx
 {

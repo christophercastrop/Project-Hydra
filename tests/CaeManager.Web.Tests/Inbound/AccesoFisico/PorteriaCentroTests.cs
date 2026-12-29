@@ -173,6 +173,19 @@ public class PorteriaCentroTests : BunitContext
     /// La proyección de portería tal como la arma <c>ComprobarCredencialQueryHandler</c> para el rol «Control de acceso». Sin
     /// <paramref name="dentroDesde"/>, sin entrada abierta que la credencial pueda cerrar.
     /// </summary>
+    [Fact]
+    public async Task Porteria_explica_la_suspension_sin_presentarla_como_un_documento_pendiente()
+    {
+        _mediador.Comprobacion = Result.Exito(Dto(ResultadoComprobacionCredencial.NoAutorizado)
+            with
+        { HayContratoSuspendido = true });
+        var cut = await AbrirAsync();
+        await LeerAsync(cut);
+        cut.Find("[data-pieza=porteria-suspension]").TextContent.Should().Contain("contrato suspendido");
+        cut.FindAll("[data-pieza=porteria-pendientes]").Should().BeEmpty();
+        cut.Find("[data-dato=documento]").TextContent.Should().Be("****678Z");
+    }
+
     private static ComprobacionCredencialDto Dto(
         ResultadoComprobacionCredencial resultado, IReadOnlyList<RequisitoPendienteDto>? pendientes = null,
         Guid? trabajadorId = null, Guid? contratoId = null, DateTime? dentroDesde = null)
@@ -1748,6 +1761,36 @@ public class PorteriaCentroTests : BunitContext
             linea.TextContent.Trim().Should().Be(rotulo);
             linea.Children.Should().BeEmpty();
             cut.Markup.Should().NotContain(Salud);
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = anterior;
+        }
+    }
+
+    [Theory]
+    [InlineData("es-ES", "Reconocimiento médico", "Acceso denegado, consulte a coordinación")]
+    [InlineData("ca-ES", "Reconeixement mèdic", "Accés denegat, consulteu coordinació")]
+    public async Task El_reconocimiento_medico_que_falta_sale_con_su_rotulo_y_nada_mas(string cultura, string rotulo, string generico)
+    {
+        var anterior = System.Globalization.CultureInfo.CurrentUICulture;
+        try
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = System.Globalization.CultureInfo.GetCultureInfo(cultura);
+            // Con sujeto, estado y fecha que el servidor no manda: la página tampoco los pintaría.
+            _mediador.Comprobacion = Result.Exito(Dto(ResultadoComprobacionCredencial.NoAutorizado,
+                [PendienteDeSaludConDatos, PendienteDeSaludConDatos with { ConsulteACoordinacion = false, EsReconocimientoMedico = true }]));
+            var cut = await AbrirAsync();
+            await LeerAsync(cut);
+
+            cut.FindAll("[data-pieza=porteria-pendientes] > li").Select(l => l.TextContent.Trim()).Should().Equal(generico, rotulo);
+            var linea = cut.FindAll("[data-pieza=porteria-pendientes] > li")[^1];
+            linea.Attributes.Select(a => $"{a.Name}={a.Value}").Where(a => !a.StartsWith("b-", StringComparison.Ordinal))
+                .Should().Equal(["data-pendiente=requisito"], "ningún atributo dice que es distinto de los demás");
+            linea.Children.Should().ContainSingle().Which.ClassName.Should().Be("porteria-pendiente-nombre");
+            cut.Markup.Should().NotContain(Salud).And.NotContain("No acreditado")
+                .And.NotContain(VencimientoSalud.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture))
+                .And.NotContain(VencimientoSalud.ToString("d", System.Globalization.CultureInfo.CurrentCulture));
         }
         finally
         {

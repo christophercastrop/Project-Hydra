@@ -564,7 +564,7 @@ public class FuenteUnicaRelacionEmpresarialTests : IAsyncLifetime
     public async Task EjecutarImportacionCombinadaCommand_es_idempotente_ejecutado_dos_veces()
     {
         var plan = new PlanImportacionCombinadaDto(Guid.NewGuid(),
-            Clientes: [new ClienteImportadoDto("Cliente Import Fuente Unica S.A.", "B10380327", false, YaExiste: false)],
+            Clientes: [new ClienteImportadoDto("Cliente Import Fuente Unica S.A.", "B10380327", false, YaExiste: false, Cnae: "43.21", OrganizacionSpa: "No tiene SPA")],
             Empresas: [new EmpresaCombinadaImportadaDto("Empresa Import Fuente Unica S.L.", ["Cliente Import Fuente Unica S.A."], YaExiste: false)],
             Centros: [], Trabajadores: [], Advertencias: [], Omitidos: []);
 
@@ -579,6 +579,9 @@ public class FuenteUnicaRelacionEmpresarialTests : IAsyncLifetime
         segundaEjecucion.EmpresasCreadas.Should().Be(0);
 
         await using var verificacion = CrearContexto();
+        var contraparte = await verificacion.Empresas.SingleAsync(e => e.Cif == "B10380327");
+        contraparte.Cnae.Should().Be("43.21");
+        contraparte.OrganizacionSpa.Should().Be("No tiene SPA");
         (await verificacion.RelacionesEmpresariales.CountAsync()).Should().Be(1,
             "ejecutar la misma importación dos veces no debe duplicar la relación");
     }
@@ -591,7 +594,7 @@ public class FuenteUnicaRelacionEmpresarialTests : IAsyncLifetime
     public async Task EjecutarImportacionCombinadaCommand_con_la_misma_operacion_dos_veces_escribe_una_sola_vez()
     {
         var plan = new PlanImportacionCombinadaDto(Guid.NewGuid(),
-            Clientes: [new ClienteImportadoDto("Cliente Operacion Fuente Unica S.A.", "B10380368", false, YaExiste: false, Fila: 5)],
+            Clientes: [new ClienteImportadoDto("Cliente Operacion Fuente Unica S.A.", "B10380368", false, YaExiste: false, Fila: 5, Cnae: "43.21", OrganizacionSpa: "No tiene SPA")],
             Empresas: [], Centros: [], Trabajadores: [], Advertencias: [], Omitidos: []);
 
         var primera = await EjecutarImportacionAsync(plan);
@@ -617,7 +620,7 @@ public class FuenteUnicaRelacionEmpresarialTests : IAsyncLifetime
     public async Task EjecutarImportacionCombinadaCommand_dos_filas_del_mismo_par_en_un_plan_crean_una_sola_arista()
     {
         var plan = new PlanImportacionCombinadaDto(Guid.NewGuid(),
-            Clientes: [new ClienteImportadoDto("Cliente Repetido Fuente Unica S.A.", "B10380335", false, YaExiste: false)],
+            Clientes: [new ClienteImportadoDto("Cliente Repetido Fuente Unica S.A.", "B10380335", false, YaExiste: false, Cnae: "43.21", OrganizacionSpa: "No tiene SPA")],
             Empresas:
             [
                 new EmpresaCombinadaImportadaDto("Empresa Repetida Fuente Unica S.L.", ["Cliente Repetido Fuente Unica S.A."], YaExiste: false),

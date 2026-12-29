@@ -13,7 +13,7 @@
     <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
   </resheader>
   <data name="ErrorTamano" xml:space="preserve">
-    <value>El fitxer ha de ser un .xlsx de fins a {0} MB.</value>
+    <value>El fitxer ha de tenir contingut i no superar els {0} MB.</value>
   </data>
   <data name="ErrorOcupado" xml:space="preserve">
     <value>Hi ha una altra importació o anàlisi en curs. Torna-ho a provar d'aquí a uns segons.</value>
@@ -22,6 +22,6 @@
     <value>No hi ha cap organització activa on importar.</value>
   </data>
   <data name="ErrorArchivo" xml:space="preserve">
-    <value>No s'ha pogut llegir el fitxer. Ha de ser un .xlsx amb una primera fulla visible que anomeni a la primera fila, una sola vegada, les columnes «CIF» i «Razón social», amb entre 1 i {0} files de dades.</value>
+    <value>Revisa el fitxer XLSX o CSV UTF-8 (coma o punt i coma). Fes servir una capçalera amb CIF, Razón social, CNAE i Organización SPA i entre 1 i {0} files. Indica el nom o «No tiene SPA».</value>
   </data>
 </root>

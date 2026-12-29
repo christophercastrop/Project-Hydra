@@ -1,7 +1,9 @@
 using System.Security.Cryptography;
 using CaeManager.Application.Common;
+using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerColaValidacionInbound;
+using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
@@ -18,8 +20,8 @@ namespace CaeManager.Web.Features.Inbound.Validacion;
 /// <summary>
 /// El puerto de validación sobre el backend de la demo mínima (DECISION_LOG 2026-11-17, opción b): la cola sale de
 /// <see cref="ObtenerColaValidacionInboundQuery"/>, y Validar, Rechazar y Marcar incompleto, uno a uno, de
-/// <see cref="RegistrarVeredictoInboundCommand"/>. Los certificados de solo conclusión solo admiten Validar
-/// con <see cref="RegistrarEvidenciaInboundCommand"/>, que guarda la copia del certificado y no tiene plazo de Deshacer. La autoridad la
+/// <see cref="RegistrarVeredictoInboundCommand"/>. En los certificados, <see cref="RegistrarEvidenciaInboundCommand"/>
+/// registra la conclusión con copia o la devolución por fechas sin conclusión ni copia. Ambas decisiones son firmes. La autoridad la
 /// decide Application en cada llamada. La cola, el documento y los veredictos
 /// solo funcionan con <see cref="OpcionesValidacionInbound.Habilitado"/>, que enciende solo la clave
 /// <c>Inbound:Validacion:Habilitado=true</c> en cualquier entorno (DECISION_LOG 2026-11-17, 2757bac y cc7e68e); apagada, todo
@@ -39,7 +41,8 @@ namespace CaeManager.Web.Features.Inbound.Validacion;
 public sealed class ServicioValidacionInboundConBackend(
     ISender mediator, IOptions<OpcionesValidacionInbound> opciones, IStringLocalizer<TextosValidacionInbound> textos,
     ILogger<ServicioValidacionInboundConBackend> logger, IStringLocalizerFactory localizadores,
-    AperturasValidacionInbound aperturas, ICurrentUserService usuarioActual)
+    AperturasValidacionInbound aperturas, ICurrentUserService usuarioActual,
+    IDisponibilidadDevolucionCertificado devoluciones)
     : IServicioValidacionInbound
 {
     private const string RolEmpresaContratista = LogicaValidacionInbound.RolHabitualEmpresa;
@@ -165,7 +168,23 @@ public sealed class ServicioValidacionInboundConBackend(
         if (!_filas.TryGetValue(id, out var fila))
             return RespuestaValidacion<DocumentoAValidar>.Rechazada(textos["NoEncontrado"]);
         var criterio = await EnContextoAsync(() => LeerCriterioAsync(fila, cancellationToken), cancellationToken);
-        return RespuestaValidacion<DocumentoAValidar>.Correcta(ADocumento(id, fila, criterio));
+        var documento = ADocumento(id, fila, criterio);
+        if (fila.SoloConclusionAptitud)
+        {
+            try
+            {
+                var abierta = await EnContextoAsync(() => devoluciones.EstaAbiertaAsync(cancellationToken), cancellationToken);
+                documento = documento with { DevolucionAbierta = abierta };
+            }
+            catch (Exception error) when (error is not (OperationCanceledException or UnauthorizedAccessException
+                or AccesoListadoDenegadoException or ActoExcluidoDelEncargoException))
+            {
+                // Sin confirmación no se ofrece devolver. Transcribir la conclusión sigue disponible.
+                logger.LogError("No se pudo comprobar la disponibilidad de la devolución de certificados. {Diagnostico}",
+                    DiagnosticoExcepcion.Describir(error));
+            }
+        }
+        return RespuestaValidacion<DocumentoAValidar>.Correcta(documento);
     }
 
     // El criterio orienta la revisión. Si no se puede leer, el documento se abre igual y la pantalla lo dice.
@@ -208,6 +227,10 @@ public sealed class ServicioValidacionInboundConBackend(
 
     public IDisposable AlCambiarDescarga(Action aviso) => aperturas.AlCambiar(_apertura, aviso);
 
+    public async Task<bool> LecturaConfirmadaAsync(Guid id, string huella) =>
+        _filas.TryGetValue(id, out var fila) && await usuarioActual.ObtenerUsuarioActualIdAsync() is { } usuario
+        && aperturas.Visualizacion(usuario, _apertura, fila.DocumentoOrigenId, huella) is not null;
+
     private async Task<string?> HuellaDescargadaAsync(DocumentoPendienteInboundDto fila) =>
         await usuarioActual.ObtenerUsuarioActualIdAsync() is { } usuarioId
             ? aperturas.Huella(usuarioId, _apertura, fila.ContratoAccesoId, fila.DocumentoOrigenId)
@@ -226,20 +249,34 @@ public sealed class ServicioValidacionInboundConBackend(
             return RespuestaValidacion<VeredictoRegistrado>.Rechazada(textos["DestinosNoDisponibles"]);
 
         return await RegistrarAsync(fila, solicitud.Id, new FechasDocumentoVistas(emision, solicitud.Vencimiento),
-            solicitud.Conclusion, solicitud.HuellaConclusion, solicitud.HuellaVista, rechazo: null, VeredictoValidacion.Validado, cancellationToken);
+            solicitud.Conclusion, solicitud.HuellaConclusion, solicitud.HuellaVista, rechazo: null, VeredictoValidacion.Validado, cancellationToken, revision: solicitud.Revision);
     }
 
     public Task<RespuestaValidacion<VeredictoRegistrado>> RechazarAsync(SolicitudRechazar solicitud, CancellationToken cancellationToken = default) =>
         RegistrarRechazoAsync(solicitud.Id, solicitud.Motivo, solicitud.Explicacion, solicitud.Emision, solicitud.Vencimiento,
-            solicitud.HuellaVista, incompleto: false, cancellationToken);
+            solicitud.HuellaVista, solicitud.Revision, incompleto: false, cancellationToken);
+
+    public async Task<RespuestaValidacion<VeredictoRegistrado>> DevolverCertificadoAsync(
+        SolicitudDevolverCertificado solicitud, CancellationToken cancellationToken = default)
+    {
+        if (!opciones.Value.Habilitado)
+            return RespuestaValidacion<VeredictoRegistrado>.NoDisponible;
+        if (!_filas.TryGetValue(solicitud.Id, out var fila) || !fila.SoloConclusionAptitud)
+            return NoEncontrado();
+        if (solicitud.Emision is not { } emision || emision != fila.FechaEmision || solicitud.Vencimiento != fila.FechaVencimiento)
+            return ConflictoOriginal();
+        return await RegistrarAsync(fila, solicitud.Id, new FechasDocumentoVistas(emision, solicitud.Vencimiento), conclusion: null,
+            solicitud.HuellaVista, huellaVista: null, rechazo: null, VeredictoValidacion.Rechazado, cancellationToken,
+            new DevolucionCertificadoInbound(solicitud.Motivo, solicitud.DeclaraQueNoDiceNoApto), solicitud.Revision);
+    }
 
     public Task<RespuestaValidacion<VeredictoRegistrado>> MarcarIncompletoAsync(SolicitudMarcarIncompleto solicitud, CancellationToken cancellationToken = default) =>
         RegistrarRechazoAsync(solicitud.Id, solicitud.Falta, solicitud.Explicacion, solicitud.Emision, solicitud.Vencimiento,
-            solicitud.HuellaVista, incompleto: true, cancellationToken);
+            solicitud.HuellaVista, solicitud.Revision, incompleto: true, cancellationToken);
 
     private async Task<RespuestaValidacion<VeredictoRegistrado>> RegistrarRechazoAsync(
         Guid id, string opcion, string explicacion, DateOnly? emision, DateOnly? vencimiento,
-        string? huellaVista, bool incompleto, CancellationToken cancellationToken)
+        string? huellaVista, RevisionValidacionInbound revision, bool incompleto, CancellationToken cancellationToken)
     {
         if (!opciones.Value.Habilitado)
             return RespuestaValidacion<VeredictoRegistrado>.NoDisponible;
@@ -274,7 +311,7 @@ public sealed class ServicioValidacionInboundConBackend(
         return await RegistrarAsync(
             fila, id, new FechasDocumentoVistas(emision.Value, vencimiento), conclusion: null, huellaConclusion: null, huellaVista,
             new RechazoInicialEvidenciaInbound(causa, motivo), incompleto ? VeredictoValidacion.Incompleto : VeredictoValidacion.Rechazado,
-            cancellationToken);
+            cancellationToken, revision: revision);
     }
 
     public async Task<RespuestaValidacion<VeredictoRegistrado>> DeshacerAsync(Guid veredictoId, CancellationToken cancellationToken = default)
@@ -405,12 +442,13 @@ public sealed class ServicioValidacionInboundConBackend(
     private async Task<RespuestaValidacion<VeredictoRegistrado>> RegistrarAsync(
         DocumentoPendienteInboundDto fila, Guid id, FechasDocumentoVistas fechasVistas,
         ConclusionAptitud? conclusion, string? huellaConclusion, string? huellaVista, RechazoInicialEvidenciaInbound? rechazo, VeredictoValidacion veredicto,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, DevolucionCertificadoInbound? devolucion = null,
+        RevisionValidacionInbound revision = default)
     {
         if (fila.TipoDocumentoId is not { } tipoId)
             return RespuestaValidacion<VeredictoRegistrado>.Rechazada(
                 textos["TipoFueraDeCatalogo", fila.TipoDocumentoNombre]);
-        if (fila.SoloConclusionAptitud && (conclusion is null || !Enum.IsDefined(conclusion.Value)))
+        if (fila.SoloConclusionAptitud && devolucion is null && (conclusion is null || !Enum.IsDefined(conclusion.Value)))
             return RespuestaValidacion<VeredictoRegistrado>.Rechazada(textos["AptitudConConclusion"]);
         if (!fila.SoloConclusionAptitud && conclusion is not null)
             return RespuestaValidacion<VeredictoRegistrado>.Rechazada(textos["NoEncontrado"]);
@@ -428,6 +466,19 @@ public sealed class ServicioValidacionInboundConBackend(
                 return RespuestaValidacion<VeredictoRegistrado>.Rechazada(textos["ArchivoNuevo"]);
         }
 
+        if (!revision.Admite(veredicto == VeredictoValidacion.Validado))
+            return RespuestaValidacion<VeredictoRegistrado>.Rechazada(textos["RevisionInvalida"]);
+        VisualizacionInbound? visualizacion = null;
+        if (rechazo is null)
+        {
+            var autor = await usuarioActual.ObtenerUsuarioActualIdAsync();
+            var huella = fila.SoloConclusionAptitud ? huellaConclusion : huellaVista;
+            if (autor is { } usuario && huella is not null)
+                visualizacion = aperturas.Visualizacion(usuario, _apertura, fila.DocumentoOrigenId, huella);
+            if (visualizacion is null)
+                return RespuestaValidacion<VeredictoRegistrado>.Rechazada(textos["AbrirEnVisor"]);
+        }
+
         // Antes de enviar: solo elige un texto, y con la decisión ya guardada un fallo aquí la daría por perdida.
         var seAplicaSolo = await SeAplicaSoloAsync(fila, rechazo);
         Result<Guid> resultado;
@@ -435,8 +486,9 @@ public sealed class ServicioValidacionInboundConBackend(
         {
             IRequest<Result<Guid>> comando = fila.SoloConclusionAptitud
                 ? new RegistrarEvidenciaInboundCommand(fila.ContratoAccesoId, fila.DocumentoOrigenId, tipoId, conclusion, fechasVistas,
-                    HuellaVista: huellaConclusion)
-                : new RegistrarVeredictoInboundCommand(fila.ContratoAccesoId, fila.DocumentoOrigenId, tipoId, fechasVistas, huellaVista, rechazo);
+                    HuellaVista: huellaConclusion, Devolucion: devolucion)
+                { Visualizacion = visualizacion, Revision = revision }
+                : new RegistrarVeredictoInboundCommand(fila.ContratoAccesoId, fila.DocumentoOrigenId, tipoId, fechasVistas, huellaVista, rechazo) { Visualizacion = visualizacion, Revision = revision };
             resultado = await EnContextoAsync(() => mediator.Send(comando, cancellationToken), cancellationToken);
         }
         catch (ValidationException ex)
@@ -458,6 +510,9 @@ public sealed class ServicioValidacionInboundConBackend(
                 _filas.Remove(id);
                 return RespuestaValidacion<VeredictoRegistrado>.Rechazada(textos["ArchivoNoExaminado"]) with { EsConflicto = true };
             }
+            // Una lectura anterior impide devolverlo, también si es de otro contrato: el texto del Command habla solo de este.
+            if (devolucion is not null && resultado.Error.Equals(EvidenciaInboundErrores.YaRegistrada))
+                return RespuestaValidacion<VeredictoRegistrado>.Rechazada(textos["DevolucionNoDisponible"]);
             // El original cambió en el Tenant de la Empresa contratista después de la descarga.
             if (resultado.Error == EvidenciaInboundErrores.OriginalNoExaminado)
                 return RepetirConclusion();
@@ -488,6 +543,7 @@ public sealed class ServicioValidacionInboundConBackend(
     {
         // Con la pantalla ya abierta: lo cerró otra persona, se perdió el acceso o el Centro se dio de baja. No se dice cuál.
         if (error == EvidenciaInboundErrores.NoEncontrada) return textos["DecisionNoEncontrada"];
+        if (error == EvidenciaInboundErrores.DevolucionCerrada) return textos["DevolucionCerrada"];
         if (error == EvidenciaInboundErrores.EmisionFutura) return textos["EmisionFutura"];
         if (error == EvidenciaInboundErrores.ValidaLoQueSubio) return textos["SubidoPorTi"];
         if (error == EvidenciaInboundErrores.CertificadoSinTipoPropio) return textos["CertificadoSinTipoPropio"];

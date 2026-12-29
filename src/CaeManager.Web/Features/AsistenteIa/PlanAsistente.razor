@@ -90,6 +90,14 @@
                         <span class="plan-dato-valor plan-dato-editable" @key="clavesControl.De(Vista.Rechazos(dato.Campo))">
                             @switch (tipo)
                             {
+                                case TipoDatoPlan.Texto when dato.Campo == TiposDatoPlan.CampoCnae:
+                                    <CampoActividadAlta Id="@IdControl(dato.Campo)" Deshabilitado="Ocupado" Valor="@(dato.Valor?.Texto ?? string.Empty)"
+                                        ValorChanged="valor => CambiarAsync(new ValorDatoPlanDto(dato.Campo, Texto: valor))" />
+                                    break;
+                                case TipoDatoPlan.Texto when dato.Campo == TiposDatoPlan.CampoOrganizacionSpa:
+                                    <CampoPrevencionAlta Id="@IdControl(dato.Campo)" Deshabilitado="Ocupado" Valor="@(dato.Valor?.Texto ?? string.Empty)"
+                                        ValorChanged="valor => CambiarAsync(new ValorDatoPlanDto(dato.Campo, Texto: valor))" />
+                                    break;
                                 case TipoDatoPlan.Seleccion:
                                     <select id="@IdControl(dato.Campo)" class="plan-control" disabled="@Ocupado" aria-required="@(dato.Obligatorio ? "true" : "false")"
                                             @onchange="e => CambiarSeleccionAsync(dato.Campo, e)" @onkeydown="TeclaEnBotonAsync" @onkeydown:stopPropagation="true">

@@ -34,6 +34,26 @@ public class EjecutarImportacionCombinadaNombresAmbiguosTests
         return escenario;
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Un_CIF_ya_conocido_no_permite_incorporar_un_Cliente_empresarial_sin_prevencion(bool reemplazar)
+    {
+        var escenario = new EscenarioImportacionCombinada();
+        var existente = Empresa.CrearComoContraparte("Empresa Norte", CifUno);
+        escenario.EmpresaRepositorio.Empresas.Add(existente);
+        var plan = EscenarioImportacionCombinada.Plan(clientes:
+            [new ClienteImportadoDto("Otro nombre", CifUno, false, YaExiste: true, Fila: 4, Cnae: "43.21")]);
+
+        var resultado = await escenario.EjecutarAsync(plan, reemplazar);
+
+        resultado.ClientesActualizados.Should().Be(0);
+        resultado.Omitidos.Should().Contain(o => o.Fila == 4 && o.Motivo.Contains("Organización SPA"));
+        existente.EsCritico.Should().BeNull();
+        existente.RazonSocial.Should().Be("Empresa Norte");
+        existente.Cnae.Should().BeNull();
+    }
+
     [Fact]
     public async Task Con_Reemplazar_un_Cliente_ambiguo_no_cierra_las_Relaciones_Empresariales_vigentes_ni_cuenta_la_fila()
     {
@@ -78,7 +98,7 @@ public class EjecutarImportacionCombinadaNombresAmbiguosTests
         escenario.RelacionesExistentes.Add(RelacionEmpresarial.Crear(propia.Id, porCif.Id, DateTime.UtcNow));
         escenario.Relaciones.Permitir = true;
         var plan = EscenarioImportacionCombinada.Plan(
-            clientes: omitidaAlAnalizar ? [] : [new ClienteImportadoDto(porNombre.RazonSocial, cif, false, YaExiste: cif == CifUno, Fila: 2)],
+            clientes: omitidaAlAnalizar ? [] : [new ClienteImportadoDto(porNombre.RazonSocial, cif, false, YaExiste: cif == CifUno, Fila: 2, Cnae: "43.21", OrganizacionSpa: "No tiene SPA")],
             empresas: [new EmpresaCombinadaImportadaDto(EmpresaProveedora, [porNombre.RazonSocial], YaExiste: true, Fila: 3)],
             centros: [new CentroImportadoDto("Centro A", porNombre.RazonSocial, EmpresaProveedora, null, null, null, null, YaExiste: false, Fila: 4)],
             clientesOmitidos: omitidaAlAnalizar ? [new ClienteOmitidoDto(porNombre.RazonSocial, cif)] : null);
@@ -181,7 +201,7 @@ public class EjecutarImportacionCombinadaNombresAmbiguosTests
         deBaja.MarcarComoEliminado(Guid.NewGuid());
         escenario.EmpresaRepositorio.Empresas.AddRange([activa, deBaja]);
         var plan = EscenarioImportacionCombinada.Plan(
-            clientes: omitidaAlAnalizar ? [] : [new ClienteImportadoDto(nombre, cif, false, YaExiste: false, Fila: 2)],
+            clientes: omitidaAlAnalizar ? [] : [new ClienteImportadoDto(nombre, cif, false, YaExiste: false, Fila: 2, Cnae: "43.21", OrganizacionSpa: "No tiene SPA")],
             empresas: [new EmpresaCombinadaImportadaDto(nombre.ToUpperInvariant(), [], YaExiste: false, Fila: 3)],
             trabajadores: [new TrabajadorImportadoDto(nombre, "Ana", "Prueba", "12345678Z", null, null, YaExiste: false, Fila: 4)],
             clientesOmitidos: omitidaAlAnalizar ? [new ClienteOmitidoDto(nombre, cif)] : null);
@@ -203,7 +223,7 @@ public class EjecutarImportacionCombinadaNombresAmbiguosTests
         const string nombre = "Empresa Nueva S.L.";
         var escenario = new EscenarioImportacionCombinada();
         var plan = EscenarioImportacionCombinada.Plan(
-            clientes: [new ClienteImportadoDto(nombre, CifLibre, false, YaExiste: false, Fila: 2)],
+            clientes: [new ClienteImportadoDto(nombre, CifLibre, false, YaExiste: false, Fila: 2, Cnae: "43.21", OrganizacionSpa: "No tiene SPA")],
             empresas: [new EmpresaCombinadaImportadaDto(nombre, [], YaExiste: false, Fila: 3)],
             trabajadores: [new TrabajadorImportadoDto(nombre, "Ana", "Prueba", "12345678Z", null, null, YaExiste: false, Fila: 4)]);
 
@@ -397,7 +417,7 @@ public class EjecutarImportacionCombinadaNombresAmbiguosTests
         var plan = EscenarioImportacionCombinada.Plan(clientes:
         [
             new ClienteImportadoDto("Empresa A", CifUno, true, YaExiste: true, Fila: 2),
-            new ClienteImportadoDto("Empresa B", CifDos, false, YaExiste: false, Fila: 3),
+            new ClienteImportadoDto("Empresa B", CifDos, false, YaExiste: false, Fila: 3, Cnae: "43.21", OrganizacionSpa: "No tiene SPA"),
         ]);
 
         var resultado = await escenario.EjecutarAsync(plan, reemplazar: true);

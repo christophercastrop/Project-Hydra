@@ -36,6 +36,24 @@ public class ImportarEmpresasContratistasCommandTests
 
     public ImportarEmpresasContratistasCommandTests() => _repositorio.TenantPropietarioId = _tenant;
 
+    [Fact]
+    public async Task La_fila_incompleta_no_consume_el_CIF_y_se_guarda_la_primera_respuesta_valida()
+    {
+        var resultado = await ImportarAsync(filas: [
+            new(2, CifLibre, "Montajes S.L.", null, "No tiene SPA"),
+            new(4, CifLibre, "Montajes S.L.", "43.21", " "),
+            new(6, CifLibre, "Montajes S.L.", "43.21", "Prevención Norte")]);
+
+        resultado.Valor.Filas.Select(f => f.Fila).Should().Equal(2, 4, 6);
+        resultado.Valor.Filas[0].Motivo.Should().Contain("CNAE");
+        resultado.Valor.Filas[1].Motivo.Should().Contain("Organización SPA");
+        resultado.Valor.Creadas.Should().Be(1);
+        var empresa = _repositorio.Empresas.Should().ContainSingle().Which;
+        empresa.Cnae.Should().Be("43.21");
+        empresa.OrganizacionSpa.Should().Be("Prevención Norte");
+        _unitOfWork.VecesGuardado.Should().Be(1);
+    }
+
     private Empresa Sembrar(Empresa empresa, Guid? tenantId = null)
     {
         typeof(EntidadConTenant).GetProperty(nameof(Empresa.TenantId))!.SetValue(empresa, tenantId ?? _tenant);
@@ -71,7 +89,7 @@ public class ImportarEmpresasContratistasCommandTests
     {
         var efectiva = new AutoridadDeCargaMasiva(AutoridadCargaMasiva.Acotada);
         var resultado = await ImportarAsync(default, _ => { efectiva.Revocada = true; return null; }, null, null,
-            [new(2, CifLibre, "Montajes Moncayo S.L."), new(3, CifContraparte, "Excavaciones Ebro S.L.")],
+            [new(2, CifLibre, "Montajes Moncayo S.L.", "43.21", "No tiene SPA"), new(3, CifContraparte, "Excavaciones Ebro S.L.", "43.21", "No tiene SPA")],
             efectiva: efectiva);
         resultado.Error.Should().Be(ImportarEmpresasContratistasCommandHandler.SinAutoridadCargaMasiva);
         _sender!.Enviadas.Should().Be(1);
@@ -83,8 +101,8 @@ public class ImportarEmpresasContratistasCommandTests
     {
         var resultado = await ImportarAsync(filas:
         [
-            new FilaEmpresaContratistaAImportar(2, CifLibre, "Montajes Moncayo S.L."),
-            new FilaEmpresaContratistaAImportar(3, CifContraparte, "Excavaciones Ebro S.L."),
+            new FilaEmpresaContratistaAImportar(2, CifLibre, "Montajes Moncayo S.L.", "43.21", "No tiene SPA"),
+            new FilaEmpresaContratistaAImportar(3, CifContraparte, "Excavaciones Ebro S.L.", "43.21", "No tiene SPA"),
         ]);
 
         resultado.EsExitoso.Should().BeTrue();
@@ -96,7 +114,7 @@ public class ImportarEmpresasContratistasCommandTests
     {
         // El Gestor CAE tiene la capacidad de gestionar Inbound y da de alta de una en una, pero no importa en bloque.
         var resultado = await ImportarAsync(CancellationToken.None, alEnviar: null, alcance: null, autorizacion: null,
-            filas: [new FilaEmpresaContratistaAImportar(2, CifLibre, "Montajes Moncayo S.L.")], autoridad: AutoridadCargaMasiva.Ninguna);
+            filas: [new FilaEmpresaContratistaAImportar(2, CifLibre, "Montajes Moncayo S.L.", "43.21", "No tiene SPA")], autoridad: AutoridadCargaMasiva.Ninguna);
 
         resultado.EsFallido.Should().BeTrue();
         resultado.Error.Should().Be(ImportarEmpresasContratistasCommandHandler.SinAutoridadCargaMasiva);
@@ -116,9 +134,9 @@ public class ImportarEmpresasContratistasCommandTests
         var resultado = await ImportarAsync(CancellationToken.None, alEnviar: _ => ++enviadas == 2 ? obsoleta : null,
             alcance: null, autorizacion: null, filas:
             [
-                new FilaEmpresaContratistaAImportar(2, CifLibre, "Montajes Moncayo S.L."),
-                new FilaEmpresaContratistaAImportar(3, CifContraparte, "Excavaciones Ebro S.L."),
-                new FilaEmpresaContratistaAImportar(4, "B10380251", "Delta Montajes S.L."),
+                new FilaEmpresaContratistaAImportar(2, CifLibre, "Montajes Moncayo S.L.", "43.21", "No tiene SPA"),
+                new FilaEmpresaContratistaAImportar(3, CifContraparte, "Excavaciones Ebro S.L.", "43.21", "No tiene SPA"),
+                new FilaEmpresaContratistaAImportar(4, "B10380251", "Delta Montajes S.L.", "43.21", "No tiene SPA"),
             ]);
 
         resultado.EsFallido.Should().BeTrue();
@@ -149,8 +167,8 @@ public class ImportarEmpresasContratistasCommandTests
         var resultado = await ImportarAsync(CancellationToken.None,
             alEnviar: _ => ++enviadas == 1 ? Error.Crear(codigo, "Motivo del alta.") : null, alcance: null, autorizacion: null, filas:
             [
-                new FilaEmpresaContratistaAImportar(2, CifLibre, "Montajes Moncayo S.L."),
-                new FilaEmpresaContratistaAImportar(3, CifContraparte, "Excavaciones Ebro S.L."),
+                new FilaEmpresaContratistaAImportar(2, CifLibre, "Montajes Moncayo S.L.", "43.21", "No tiene SPA"),
+                new FilaEmpresaContratistaAImportar(3, CifContraparte, "Excavaciones Ebro S.L.", "43.21", "No tiene SPA"),
             ]);
 
         resultado.EsExitoso.Should().BeTrue();
@@ -165,8 +183,8 @@ public class ImportarEmpresasContratistasCommandTests
     {
         FilaEmpresaContratistaAImportar[] filas =
         [
-            new(2, CifLibre, "Montajes Moncayo S.L."),
-            new(3, CifContraparte, "Excavaciones Ebro S.L."),
+            new(2, CifLibre, "Montajes Moncayo S.L.", "43.21", "No tiene SPA"),
+            new(3, CifContraparte, "Excavaciones Ebro S.L.", "43.21", "No tiene SPA"),
         ];
         using var cancelacion = new CancellationTokenSource();
 
@@ -177,7 +195,7 @@ public class ImportarEmpresasContratistasCommandTests
         var puerta = new PuertaAccesoDatos();
         var cerrar = default(Task);
         var conCierre = () => ImportarAsync(CancellationToken.None, alEnviar: _ => { cerrar = puerta.CerrarAsync(TimeSpan.FromSeconds(1)); return null; }, null, null,
-            [new(2, "B10380251", "Delta Montajes S.L."), new(3, "B10380269", "Gamma Montajes S.L.")], puerta);
+            [new(2, "B10380251", "Delta Montajes S.L.", "43.21", "No tiene SPA"), new(3, "B10380269", "Gamma Montajes S.L.", "43.21", "No tiene SPA")], puerta);
         await conCierre.Should().ThrowAsync<OperationCanceledException>();
         await cerrar!;
         _sender!.Enviadas.Should().Be(1, "el circuito se cerró durante la primera fila");
@@ -192,7 +210,7 @@ public class ImportarEmpresasContratistasCommandTests
         Sembrar(Empresa.CrearComoContraparte("Excavaciones Ebro S.L.", CifContraparte));
         var autorizacion = new AutorizacionQueNiega();
 
-        var resultado = await ImportarAsync(autorizacion: autorizacion, filas: new FilaEmpresaContratistaAImportar(2, CifContraparte, "X"));
+        var resultado = await ImportarAsync(autorizacion: autorizacion, filas: new FilaEmpresaContratistaAImportar(2, CifContraparte, "X", "43.21", "No tiene SPA"));
 
         resultado.EsFallido.Should().BeTrue();
         resultado.Error.Codigo.Should().Be(AutorizacionInboundErrores.SinCapacidad.Codigo);
@@ -208,12 +226,12 @@ public class ImportarEmpresasContratistasCommandTests
 
         var resultado = await ImportarAsync(filas:
         [
-            new(2, "", "Sin identificación S.L."),
-            new(3, $" {CifLibre} ", "Montajes Moncayo S.L."),
-            new(4, "B10380187", "CIF con dígito de control erróneo S.L."),
-            new(5, CifContraparte, "Otro nombre escrito a mano"),
-            new(6, CifLibre.ToLowerInvariant(), "Montajes Moncayo repetida S.L."),
-            new(7, CifLibre, null),
+            new(2, "", "Sin identificación S.L.", "43.21", "No tiene SPA"),
+            new(3, $" {CifLibre} ", "Montajes Moncayo S.L.", "43.21", "No tiene SPA"),
+            new(4, "B10380187", "CIF con dígito de control erróneo S.L.", "43.21", "No tiene SPA"),
+            new(5, CifContraparte, "Otro nombre escrito a mano", "43.21", "No tiene SPA"),
+            new(6, CifLibre.ToLowerInvariant(), "Montajes Moncayo repetida S.L.", "43.21", "No tiene SPA"),
+            new(7, CifLibre, null, "43.21", "No tiene SPA"),
         ]);
 
         resultado.EsExitoso.Should().BeTrue();
@@ -244,7 +262,7 @@ public class ImportarEmpresasContratistasCommandTests
     [InlineData("1234567-l", "01234567L")]
     public async Task Una_identificacion_escrita_con_separadores_o_sin_el_cero_inicial_se_da_de_alta_una_sola_vez(string escrito, string guardado)
     {
-        var resultado = await ImportarAsync(filas: [new(2, escrito, "Montajes Moncayo S.L."), new(3, guardado, "Repetida S.L.")]);
+        var resultado = await ImportarAsync(filas: [new(2, escrito, "Montajes Moncayo S.L.", "43.21", "No tiene SPA"), new(3, guardado, "Repetida S.L.", "43.21", "No tiene SPA")]);
 
         var filas = resultado.Valor.Filas;
         filas[0].Resultado.Should().Be(ResultadoFilaEmpresaContratista.Creada);
@@ -258,8 +276,8 @@ public class ImportarEmpresasContratistasCommandTests
     {
         var resultado = await ImportarAsync(filas:
         [
-            new(2, CifLibre, " "),
-            new(3, CifLibre, "Montajes Moncayo S.L."),
+            new(2, CifLibre, " ", "43.21", "No tiene SPA"),
+            new(3, CifLibre, "Montajes Moncayo S.L.", "43.21", "No tiene SPA"),
         ]);
 
         resultado.Valor.Filas.Select(f => f.Resultado).Should().Equal(
@@ -283,7 +301,7 @@ public class ImportarEmpresasContratistasCommandTests
         Sembrar(clienteEmpresarialB);
         var carteraVacia = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [], empresaIdsVisibles: [], subcontrataIdsVisibles: []);
 
-        var resultado = await ImportarAsync(carteraVacia, filas: new FilaEmpresaContratistaAImportar(2, CifClienteEmpresarialFueraDeCartera, "Nombre escrito a mano S.L."));
+        var resultado = await ImportarAsync(carteraVacia, filas: new FilaEmpresaContratistaAImportar(2, CifClienteEmpresarialFueraDeCartera, "Nombre escrito a mano S.L.", "43.21", "No tiene SPA"));
 
         var fila = resultado.Valor.Filas.Should().ContainSingle().Subject;
         fila.Resultado.Should().Be(ResultadoFilaEmpresaContratista.Rechazada);
@@ -314,7 +332,7 @@ public class ImportarEmpresasContratistasCommandTests
         Sembrar(fuera);
         var carteraVacia = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [], empresaIdsVisibles: [], subcontrataIdsVisibles: []);
 
-        var resultado = await ImportarAsync(carteraVacia, filas: new FilaEmpresaContratistaAImportar(2, "B10380293", "Epsilon Contratista S.L."));
+        var resultado = await ImportarAsync(carteraVacia, filas: new FilaEmpresaContratistaAImportar(2, "B10380293", "Epsilon Contratista S.L.", "43.21", "No tiene SPA"));
 
         var fila = resultado.Valor.Filas.Should().ContainSingle().Subject;
         fila.Resultado.Should().Be(ResultadoFilaEmpresaContratista.Rechazada);
@@ -329,7 +347,7 @@ public class ImportarEmpresasContratistasCommandTests
     {
         var clienteEmpresarialB = Sembrar(Empresa.CrearComoCliente("Beta Cliente empresarial S.A.", CifClienteEmpresarialFueraDeCartera, esCritico: false, notas: null, ejecutivoUsuarioId: null));
 
-        var resultado = await ImportarAsync(new AlcanceDatosServiceFalso(), filas: new FilaEmpresaContratistaAImportar(2, CifClienteEmpresarialFueraDeCartera, "Nombre escrito a mano S.L."));
+        var resultado = await ImportarAsync(new AlcanceDatosServiceFalso(), filas: new FilaEmpresaContratistaAImportar(2, CifClienteEmpresarialFueraDeCartera, "Nombre escrito a mano S.L.", "43.21", "No tiene SPA"));
 
         var fila = resultado.Valor.Filas.Should().ContainSingle().Subject;
         fila.Resultado.Should().Be(ResultadoFilaEmpresaContratista.Reutilizada);
@@ -341,7 +359,7 @@ public class ImportarEmpresasContratistasCommandTests
     {
         var ajena = Sembrar(Empresa.CrearComoContraparte("Excavaciones Ebro S.L.", CifContraparte), tenantId: Guid.NewGuid());
 
-        var resultado = await ImportarAsync(filas: new FilaEmpresaContratistaAImportar(2, CifContraparte, "Excavaciones Ebro S.L."));
+        var resultado = await ImportarAsync(filas: new FilaEmpresaContratistaAImportar(2, CifContraparte, "Excavaciones Ebro S.L.", "43.21", "No tiene SPA"));
 
         var fila = resultado.Valor.Filas.Should().ContainSingle().Subject;
         fila.Resultado.Should().Be(ResultadoFilaEmpresaContratista.Creada);
@@ -367,7 +385,7 @@ public class ImportarEmpresasContratistasCommandTests
             empresa.MarcarComoEliminado(Guid.NewGuid());
         Sembrar(empresa, tenantId: Guid.NewGuid());
         var sinNingunaEmpresa = new ImportarEmpresasContratistasCommandTests();
-        var fila = new FilaEmpresaContratistaAImportar(2, CifContraparte, "Excavaciones Ebro S.L.");
+        var fila = new FilaEmpresaContratistaAImportar(2, CifContraparte, "Excavaciones Ebro S.L.", "43.21", "No tiene SPA");
 
         var resultado = await ImportarAsync(filas: fila);
         var control = await sinNingunaEmpresa.ImportarAsync(filas: fila);
@@ -386,7 +404,7 @@ public class ImportarEmpresasContratistasCommandTests
     {
         var validador = new ImportarEmpresasContratistasCommandValidator();
         static FilaEmpresaContratistaAImportar[] Filas(int n) =>
-            [.. Enumerable.Range(2, n).Select(i => new FilaEmpresaContratistaAImportar(i, CifLibre, "Montajes Moncayo S.L."))];
+            [.. Enumerable.Range(2, n).Select(i => new FilaEmpresaContratistaAImportar(i, CifLibre, "Montajes Moncayo S.L.", "43.21", "No tiene SPA"))];
 
         validador.Validate(new ImportarEmpresasContratistasCommand([])).Errors.Select(e => e.ErrorMessage)
             .Should().Equal("El fichero no tiene ninguna Empresa contratista que importar.");
@@ -394,7 +412,7 @@ public class ImportarEmpresasContratistasCommandTests
             .Errors.Select(e => e.ErrorMessage).Should().Equal("El fichero supera el máximo de 1000 filas por importación.");
         validador.Validate(new ImportarEmpresasContratistasCommand(Filas(ImportarEmpresasContratistasCommand.MaximoFilas)))
             .IsValid.Should().BeTrue();
-        validador.Validate(new ImportarEmpresasContratistasCommand([new(2, CifLibre, "Montajes Moncayo S.L."), null!]))
+        validador.Validate(new ImportarEmpresasContratistasCommand([new(2, CifLibre, "Montajes Moncayo S.L.", "43.21", "No tiene SPA"), null!]))
             .Errors.Select(e => e.ErrorMessage).Should().Equal("El fichero trae una fila vacía.");
     }
 

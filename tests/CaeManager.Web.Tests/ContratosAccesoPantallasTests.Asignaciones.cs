@@ -400,10 +400,15 @@ public partial class ContratosAccesoPantallasTests
         var envio = cut.Find($"{FilaAsignacion(ana)} button").ClickAsync(new MouseEventArgs());
         await enviado.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
+        // El mediador señala el envío antes de que Blazor haya terminado de pintar el bloqueo.
+        // La lectura de Requerimientos también actualiza el aviso de la ficha.
+        cut.WaitForAssertion(() => cut.Find(Panel).GetAttribute("aria-busy").Should().Be("true"));
         await cut.FindAll("[role=tab]").Single(t => t.TextContent.Contains("Requerimientos")).ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => cut.Find("[data-pieza=tabla-requerimientos]").TextContent.Should().Contain("Seguro"));
         cut.FindAll(Panel).Should().BeEmpty();
         await cut.FindAll("[role=tab]").Single(t => t.TextContent.Contains("Trabajadores")).ClickAsync(new MouseEventArgs());
 
+        cut.WaitForAssertion(() => cut.Find(FilaAsignacion(ana)));
         cut.Find($"{FilaAsignacion(ana)} button").HasAttribute("disabled").Should().BeTrue("la decisión sigue sin respuesta");
         cut.Find(Panel).GetAttribute("aria-busy").Should().Be("true");
 

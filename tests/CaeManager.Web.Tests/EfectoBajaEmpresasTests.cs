@@ -1,9 +1,12 @@
+using System.Globalization;
 using Bunit;
 using CaeManager.Application.Empresas.Queries.ObtenerEfectoBajaEmpresas;
 using CaeManager.Web.Features.Empresas.Components;
+using CaeManager.Web.Features.Empresas.Recursos;
 using FluentAssertions;
 using MediatR;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Localization;
 
 namespace CaeManager.Web.Tests;
 
@@ -30,8 +33,26 @@ public class EfectoBajaEmpresasTests : BunitContext
         cut.FindAll("li").Select(l => l.TextContent).Should().Equal(
             "Nave norte · Mantenimiento", "Nave sur · contrato desde el 03/11/2026", "Muelle · Limpieza", "Oficina");
         cut.FindAll("p").Select(p => p.TextContent).Should().HaveCount(5)
-            .And.Contain(t => t.StartsWith("Desde mañana,")).And.Contain("Hay más Centros afectados que tú no ves.")
+            .And.Contain(t => t.Contains("corta de inmediato el acceso")).And.Contain("Hay más Centros afectados que tú no ves.")
             .And.Contain(t => t.StartsWith("Hay contratos de acceso que tú no ves."));
+    }
+
+    [Theory]
+    [InlineData("es-ES", "de inmediato", "hasta el final del día", "mañana")]
+    [InlineData("ca-ES", "de seguida", "fins al final del dia", "demà")]
+    public void Distingue_el_corte_por_contrato_del_caso_de_la_empleadora(
+        string idioma, string inmediato, string finDelDia, string aplazado)
+    {
+        var anterior = CultureInfo.CurrentUICulture;
+        try
+        {
+            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(idioma);
+            var textos = Services.GetRequiredService<IStringLocalizer<TextosEmpresas>>();
+            foreach (var clave in new[] { "EfectoBajaContratos", "EfectoBajaHayMasContratos", "EfectoBajaSinComprobar" })
+                textos[clave].Value.Should().Contain(inmediato).And.NotContain(aplazado);
+            textos["EfectoBajaSubcontratada"].Value.Should().Contain(finDelDia).And.NotContain(inmediato);
+        }
+        finally { CultureInfo.CurrentUICulture = anterior; }
     }
 
     [Fact]
@@ -104,7 +125,7 @@ public class EfectoBajaEmpresasTests : BunitContext
 
         var cut = Render<EfectoBajaEmpresas>(p => p.Add(c => c.EmpresaIds, [Guid.NewGuid()]));
 
-        cut.Find("[role=alert]").TextContent.Should().Contain("dejará de poder entrar desde mañana");
+        cut.Find("[role=alert]").TextContent.Should().Contain("puede cortar el acceso de inmediato");
     }
 
     [Fact]

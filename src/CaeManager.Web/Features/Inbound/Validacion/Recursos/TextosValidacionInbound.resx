@@ -16,16 +16,16 @@
     <value>Documento recibido.</value>
   </data>
   <data name="AyudaEsperaArchivo" xml:space="preserve">
-    <value>Para decidir hace falta el documento entero. Espera a que se cargue o descárgalo; si no llega, recarga la página; si sigue igual, avisa a soporte.</value>
+    <value>Para decidir hace falta el documento entero. Espera a que se muestre en el visor; si no llega, recarga la página; si sigue igual, avisa a soporte.</value>
   </data>
   <data name="ArchivoNuevo" xml:space="preserve">
     <value>Ha llegado un archivo nuevo del documento. Revísalo antes de decidir.</value>
   </data>
   <data name="DescargaSinTerminar" xml:space="preserve">
-    <value>No consta que esta pantalla haya recibido el documento entero. Espera a que termine o vuelve a descargarlo, revísalo y decide.</value>
+    <value>No consta que esta pantalla haya recibido el documento entero. Vuelve a abrirlo en el visor, revísalo y decide.</value>
   </data>
   <data name="CertificadoNoExaminado" xml:space="preserve">
-    <value>El certificado no es el que habías revisado al elegir la conclusión, o todavía no se ha abierto o descargado entero. Ábrelo o descárgalo, revísalo y vuelve a elegir la conclusión.</value>
+    <value>El certificado no es el que habías revisado al elegir la conclusión, o todavía no se ha abierto o descargado entero. Ábrelo en el visor, revísalo y vuelve a elegir la conclusión.</value>
   </data>
   <data name="CertificadoSinTipoDeOrigen" xml:space="preserve">
     <value>La Empresa contratista no lo ha subido como certificado de aptitud. Pídele que lo suba con el tipo «{0}»; si ya lo usa, escribe a Soporte TALVEG.</value>
@@ -49,7 +49,7 @@
     <value>Al validar, la conclusión y una copia del certificado se guardan al instante. La validación no se puede deshacer.</value>
   </data>
   <data name="AyudaValidarCertificado" xml:space="preserve">
-    <value>Para validar, abre el certificado en pantalla o descárgalo, revísalo y elige después su conclusión.</value>
+    <value>Para validar, abre el certificado en el visor, revísalo y elige después su conclusión.</value>
   </data>
   <data name="AyudaElegirConclusion" xml:space="preserve">
     <value>Para validar, elige la conclusión de aptitud.</value>
@@ -321,8 +321,14 @@
   <data name="FechasInvertidas" xml:space="preserve">
     <value>No se puede registrar ninguna decisión hasta que se corrijan las fechas en el documento original.</value>
   </data>
+  <data name="FechasCertificadoResuelto" xml:space="preserve">
+    <value>Son las fechas que constan en TALVEG.</value>
+  </data>
+  <data name="FechasSinDevolucion" xml:space="preserve">
+    <value>Son las fechas que constan en TALVEG. Compruébalas en el PDF. Si no coinciden, no lo valides. La devolución de certificados no está disponible en este momento.</value>
+  </data>
   <data name="FechasCertificado" xml:space="preserve">
-    <value>Son las fechas que constan en TALVEG. Compruébalas en el PDF; si no coinciden, no lo valides.</value>
+    <value>Son las fechas que constan en TALVEG. Compruébalas en el PDF; si no coinciden, no lo valides. Puedes devolverlo por las fechas salvo que indique «No apto».</value>
   </data>
   <data name="SinFechaIndicada" xml:space="preserve">
     <value>Sin fecha indicada</value>
@@ -789,6 +795,15 @@
   <data name="RegistradaSinAplicar" xml:space="preserve">
     <value>Todavía sin aplicar: puedes deshacerlo hasta que acabe la cuenta atrás.</value>
   </data>
+  <data name="VisorComprobar" xml:space="preserve">
+    <value>El archivo ha terminado de cargar. No podemos comprobar si se ve bien. Si falta contenido, vuelve a intentarlo antes de confirmar.</value>
+  </data>
+  <data name="VisorConfirmar" xml:space="preserve">
+    <value>Confirmo que he visto el documento completo</value>
+  </data>
+  <data name="VisorConfirmado" xml:space="preserve">
+    <value>Has confirmado que has visto el documento completo.</value>
+  </data>
   <data name="VisorCargando" xml:space="preserve">
     <value>Cargando documento…</value>
   </data>
@@ -943,4 +958,73 @@
     <value>No se han podido leer las decisiones sin aplicar.</value>
   </data>
   <data name="ReferenciaContrato" xml:space="preserve"><value>Contrato {0}</value></data>
+  <data name="AbrirEnVisor" xml:space="preserve">
+    <value>Abre el documento en el visor y confirma que lo has visto completo. La descarga no basta.</value>
+  </data>
+  <data name="DevolverMotivo" xml:space="preserve">
+    <value>Qué fecha está mal</value>
+  </data>
+  <data name="DevolverEmision" xml:space="preserve">
+    <value>La de emisión</value>
+  </data>
+  <data name="DevolverVencimiento" xml:space="preserve">
+    <value>La de vencimiento</value>
+  </data>
+  <data name="DevolverAmbas" xml:space="preserve">
+    <value>Las dos</value>
+  </data>
+  <data name="DevolucionCerrada" xml:space="preserve">
+    <value>La devolución de certificados está cerrada temporalmente. Vuelve a abrir el documento más tarde.</value>
+  </data>
+  <data name="DevolverCertificado" xml:space="preserve">
+    <value>Devolver por las fechas</value>
+  </data>
+  <data name="CertificadoDevuelto" xml:space="preserve">
+    <value>Certificado devuelto a la Empresa contratista por sus fechas.</value>
+  </data>
+  <data name="DevolucionNoDisponible" xml:space="preserve">
+    <value>Este certificado ya tiene una lectura registrada y no se puede devolver.</value>
+  </data>
+  <data name="DeclararSinNoApto" xml:space="preserve">
+    <value>He revisado el certificado y no dice «No apto».</value>
+  </data>
+  <data name="QuitarConclusion" xml:space="preserve">
+    <value>Quitar la conclusión elegida</value>
+  </data>
+  <data name="SoloFallos" xml:space="preserve">
+    <value>Marca solo los criterios que no se cumplen</value>
+  </data>
+  <data name="FallaIdentidad" xml:space="preserve">
+    <value>Identidad</value>
+  </data>
+  <data name="FallaTipo" xml:space="preserve">
+    <value>Tipo de documento</value>
+  </data>
+  <data name="FallaEmision" xml:space="preserve">
+    <value>Fecha de emisión</value>
+  </data>
+  <data name="FallaVencimiento" xml:space="preserve">
+    <value>Fecha de vencimiento</value>
+  </data>
+  <data name="FallaFirma" xml:space="preserve">
+    <value>Firma o sello</value>
+  </data>
+  <data name="FallaIntegridad" xml:space="preserve">
+    <value>Todas las páginas y anexos</value>
+  </data>
+  <data name="FallaLegibilidad" xml:space="preserve">
+    <value>Legibilidad</value>
+  </data>
+  <data name="FallaRequisito" xml:space="preserve">
+    <value>Criterio de aceptación del requisito</value>
+  </data>
+  <data name="AvisoIdentidad" xml:space="preserve">
+    <value>La identidad del documento no coincide con la ficha.</value>
+  </data>
+  <data name="RevisionInvalida" xml:space="preserve">
+    <value>Revisa los criterios y confirma la diferencia de identidad para validar.</value>
+  </data>
+  <data name="ConfirmarIdentidad" xml:space="preserve">
+    <value>Validar pese a la diferencia de identidad</value>
+  </data>
 </root>

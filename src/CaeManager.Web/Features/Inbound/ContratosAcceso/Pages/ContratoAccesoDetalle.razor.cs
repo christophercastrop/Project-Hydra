@@ -7,9 +7,13 @@ using CaeManager.Application.Inbound.ContratosAcceso.Queries;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerAsignacionesContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratoAccesoPorId;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerEstadoInvitacionAltaTec;
+using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerRequisitosNoAplicaContrato;
+using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerTiposDocumentoParaIncluir;
 using CaeManager.Domain.Common;
+using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Inbound.ConsentimientoLectura;
 using CaeManager.Domain.Inbound.ContratosAcceso;
+using CaeManager.Domain.Inbound.Requisitos;
 using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Features.Inbound.ContratosAcceso.Components;
 using CaeManager.Web.Features.Inbound.ContratosAcceso.Recursos;
@@ -80,6 +84,9 @@ public partial class ContratoAccesoDetalle
     private bool _errorCarga;
     private bool _renovando;
     private bool _vinculando;
+    private bool _sinDocumentosDeTrabajador;
+    private bool _incluirAlAbrir;
+    private bool _puedeIncluir;
     private bool _puedeEscribir;
     private EstadoInvitacionAltaTecDto? _invitacion;
     private string? _avisoInvitacion;
@@ -88,6 +95,7 @@ public partial class ContratoAccesoDetalle
     private bool _editandoFinYNotas;
     private bool _dandoDeAlta;
     private bool _editarYaAbierto;
+    private DateOnly _fechaCierreMostrada;
     private AccionContrato _accion = AccionContrato.Ninguna;
     private PanelParticipacionesContrato? _participaciones;
     private Guid? _participacionHistorial;
@@ -245,7 +253,7 @@ public partial class ContratoAccesoDetalle
                 AccionContrato.Invitar => Textos["InvConfirmacion", empresa],
                 // Un Suspendido ya no da acceso y finalizarlo no se lo devuelve (ContratoAcceso.Finalizar): no «deja» de darlo.
                 AccionContrato.Finalizar => Textos[Estado == EstadoContratoAcceso.Suspendido ? "FinalizarMensajeSuspendido" : "FinalizarMensaje",
-                    empresa, ContratoAccesoUi.Fecha(DiaDeNegocio.Hoy())],
+                    empresa, ContratoAccesoUi.Fecha(_fechaCierreMostrada)],
                 // Si el contrato ya no da acceso, no se anuncia una pérdida que no hay.
                 AccionContrato.Suspender => Textos[_fila?.Contrato is { } c && ContratoAccesoUi.DariaAcceso(c, DiaDeNegocio.Hoy())
                     ? "SuspenderMensaje" : "SuspenderMensajeSinAcceso", empresa],
@@ -358,6 +366,7 @@ public partial class ContratoAccesoDetalle
             _pestanaActiva = _pestanas.FirstOrDefault(p => string.Equals(p.Id, Pestana, StringComparison.OrdinalIgnoreCase))?.Id
                 ?? PestanaTrabajadores;
         }
+        _incluirAlAbrir = _sinDocumentosDeTrabajador = _puedeIncluir = false;
         _idCargado = Id;
         _visita++;
         _fila = null;
@@ -492,6 +501,12 @@ public partial class ContratoAccesoDetalle
             }
 
             if (lectura != _lecturaFicha) return;
+            if (_pestanaActiva != PestanaRequerimientos)
+            {
+                var aviso = await LeerAvisoAsync(contrato, puedeEscribir);
+                if (lectura != _lecturaFicha) return;
+                (_sinDocumentosDeTrabajador, _puedeIncluir) = aviso;
+            }
             _fila = fila;
             _nombresPorParticipacion = nombresPorParticipacion;
             _actividad = actividades.TryGetValue(contrato.Id, out var actividad) ? actividad : null;
@@ -623,9 +638,51 @@ public partial class ContratoAccesoDetalle
         }
     }
 
+    // NivelHoy ya resuelve las capas, los «No aplica» generales y las inclusiones vigentes.
+    private static bool SinDocumentosDeTrabajador(RequisitosNoAplicaContratoDto? datos) =>
+        datos is { ContratoCerrado: false }
+        && !datos.Requisitos.Any(r => r.Entidad == EntidadRequisito.Trabajador && r.NivelHoy is not null)
+        && !datos.Inclusiones.Any(i => i.Entidad == EntidadRequisito.Trabajador && i.NivelHoy is not null);
+
+    private async Task<(bool Avisar, bool PuedeIncluir)> LeerAvisoAsync(ContratoAccesoDto contrato, bool puedeEscribir)
+    {
+        if (!contrato.EstaAbierto) return default;
+        var avisar = false;
+        try
+        {
+            var datos = await Mediator.Send(new ObtenerRequisitosNoAplicaContratoQuery(contrato.Id));
+            avisar = datos?.ContratoAccesoId == contrato.Id && SinDocumentosDeTrabajador(datos);
+            if (!avisar || !puedeEscribir) return (avisar, false);
+            var tipos = await Mediator.Send(new ObtenerTiposDocumentoParaIncluirQuery(contrato.Id));
+            return (true, tipos?.Any(t => t.AmbitoAplicacion == AmbitoAplicacion.Trabajador) == true);
+        }
+        catch (Exception)
+        {
+            // Si falla la lectura auxiliar, la ficha sigue disponible y nunca ofrece la acción.
+            return (avisar, false);
+        }
+    }
+
+    private void ActualizarAviso((Guid Id, RequisitosNoAplicaContratoDto? Datos, bool Gestiona) lectura)
+    {
+        if (lectura.Id != Id || _pestanaActiva != PestanaRequerimientos) return;
+        _incluirAlAbrir = false;
+        _sinDocumentosDeTrabajador = lectura.Datos?.ContratoAccesoId == Id && SinDocumentosDeTrabajador(lectura.Datos);
+        _puedeIncluir = lectura.Gestiona;
+    }
+
     private void CambiarPestana(string id)
     {
-        if (_actividades?.DialogoAbierto != true) _pestanaActiva = id;
+        if (_actividades?.DialogoAbierto == true) return;
+        _incluirAlAbrir = false;
+        _pestanaActiva = id;
+    }
+
+    private void IrAIncluir()
+    {
+        if (!_puedeEscribir || !_puedeIncluir || !PuedeAbrirDialogo) return;
+        CambiarPestana(PestanaRequerimientos);
+        _incluirAlAbrir = _pestanaActiva == PestanaRequerimientos;
     }
 
     private void IrABreadcrumb(int indice)
@@ -705,6 +762,8 @@ public partial class ContratoAccesoDetalle
     {
         if (!PuedeAbrirDialogo || (accion == AccionContrato.Invitar && !PuedeInvitar)) return;
         _errorAccion = null;
+        if (accion == AccionContrato.Finalizar)
+            _fechaCierreMostrada = DiaDeNegocio.Hoy();
         _accion = accion;
     }
 
@@ -767,6 +826,17 @@ public partial class ContratoAccesoDetalle
         if (_enProgreso || _accion == AccionContrato.Ninguna || !AccionDisponible || _fila is not { } fila || fila.Contrato.Id != Id)
             return;
 
+        if (_accion == AccionContrato.Finalizar)
+        {
+            var hoy = DiaDeNegocio.Hoy();
+            if (_fechaCierreMostrada != hoy)
+            {
+                _fechaCierreMostrada = hoy;
+                _errorAccion = Textos["CierreCambioDia"];
+                return;
+            }
+        }
+
         var contrato = fila.Contrato;
         if (_accion == AccionContrato.Invitar)
         {
@@ -781,7 +851,7 @@ public partial class ContratoAccesoDetalle
         {
             Result resultado = _accion switch
             {
-                AccionContrato.Finalizar => await Mediator.Send(new CerrarContratoAccesoCommand(contrato.Id, DiaDeNegocio.Hoy(), contrato.Version)),
+                AccionContrato.Finalizar => await Mediator.Send(new CerrarContratoAccesoCommand(contrato.Id, _fechaCierreMostrada, contrato.Version)),
                 AccionContrato.Suspender => await Mediator.Send(
                     new CambiarSuspensionContratoAccesoCommand(contrato.Id, AccionSuspensionContrato.Suspender, contrato.Version)),
                 AccionContrato.Reanudar => await Mediator.Send(

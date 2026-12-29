@@ -159,6 +159,10 @@
                                 OnBlur="ValidarRazonSocialClienteAsync" MensajeError="@ObtenerError(_erroresCliente, nameof(CrearClienteCommand.RazonSocial))" />
                     <CampoTexto aria-required="true" Etiqueta="Identificación fiscal *" Placeholder="CIF, DNI o NIE" Valor="@_cifCliente" ValorChanged="v => _cifCliente = v"
                                 OnBlur="ValidarCifClienteAsync" MensajeError="@ObtenerError(_erroresCliente, nameof(CrearClienteCommand.Cif))" />
+                    <CampoActividadAlta Valor="@_cnaeAlta" ValorChanged="v => { _cnaeAlta = v; _erroresCliente.Remove(nameof(CrearClienteCommand.Cnae)); }"
+                        MensajeError="@ObtenerError(_erroresCliente, nameof(CrearClienteCommand.Cnae))" />
+                    <CampoPrevencionAlta Valor="@_prevencionAlta" ValorChanged="v => { _prevencionAlta = v; _erroresCliente.Remove(nameof(CrearClienteCommand.OrganizacionSpa)); }"
+                        MensajeError="@ObtenerError(_erroresCliente, nameof(CrearClienteCommand.OrganizacionSpa))" />
 
                     <label class="campo-checkbox">
                         <input type="checkbox" @bind="_esCriticoCliente" /> @Textos["AltaGuiadaClienteCritico"]

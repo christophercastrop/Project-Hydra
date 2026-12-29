@@ -4,6 +4,7 @@ using CaeManager.Application.Importacion;
 using CaeManager.Application.Importacion.Maestra;
 using CaeManager.Application.Trabajadores;
 using CaeManager.Domain.Common;
+using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Trabajadores;
 using ClosedXML.Excel;
 using Microsoft.EntityFrameworkCore;
@@ -197,12 +198,6 @@ public class ClosedXmlPlantillaMaestraService(
                     $"No se encontró la Empresa gestionada con CIF \"{cifEmpresa}\" (ni en el sistema ni en la hoja Empresas de este archivo)."));
                 continue;
             }
-            if (!parVisto.Add(cif + "\u001F" + cifEmpresa))
-            {
-                omitidos.Add(new(HojaClientes, fila, descripcion, "Esta pareja Cliente empresarial y Empresa gestionada está repetida dentro del propio archivo."));
-                continue;
-            }
-
             var yaExiste = clientesPorCif.ContainsKey(cif);
             // El CIF ya es de una Empresa que no es Cliente empresarial: no se crea un segundo registro con ese CIF
             // (el índice único del Tenant propietario lo rechazaría al guardar).
@@ -219,12 +214,27 @@ public class ClosedXmlPlantillaMaestraService(
                 continue;
             }
 
-            var dto = new ClienteEmpresarialMaestraDto(fila, razonSocial, cif, critico == "C", cifEmpresa, hoja.Texto(fila, "Nota interna"), yaExiste);
+            var cnae = hoja.Texto(fila, ColumnasAltaContraparte.Cnae);
+            var organizacionSpa = hoja.Texto(fila, ColumnasAltaContraparte.OrganizacionSpa);
+            if (!yaExiste && DatosAltaContraparte.ErrorDeAlta(cnae, organizacionSpa) is { } motivo)
+            {
+                omitidos.Add(new(HojaClientes, fila, descripcion, motivo));
+                continue;
+            }
+
+            if (!parVisto.Add(cif + "\u001F" + cifEmpresa))
+            {
+                omitidos.Add(new(HojaClientes, fila, descripcion, "Esta pareja de Cliente y Empresa gestionada está repetida dentro del propio archivo."));
+                continue;
+            }
+
+            var dto = new ClienteEmpresarialMaestraDto(fila, razonSocial, cif, critico == "C", cifEmpresa, hoja.Texto(fila, "Nota interna"), yaExiste, cnae, organizacionSpa);
             if (primeraFilaPorCif.TryGetValue(cif, out var primera))
             {
-                if (primera.RazonSocial != razonSocial || primera.EsCritico != dto.EsCritico || primera.Nota != dto.Nota)
+                if (primera.RazonSocial != razonSocial || primera.EsCritico != dto.EsCritico || primera.Nota != dto.Nota
+                    || (!yaExiste && (primera.Cnae != cnae || primera.OrganizacionSpa != organizacionSpa)))
                     advertencias.Add(new(HojaClientes, fila, descripcion,
-                        $"El mismo CIF aparece en la fila {primera.Fila} con otra razón social, criticidad o nota interna; se usan los de esa fila."));
+                        $"El mismo CIF aparece en la fila {primera.Fila} con diferencias de razón social, criticidad, nota interna, actividad o prevención. Se usan los datos de esa fila."));
             }
             else
             {
@@ -234,7 +244,7 @@ public class ClosedXmlPlantillaMaestraService(
         }
 
         hoja.AdvertirColumnasSinImportar(advertencias, HojaClientes,
-            ["Razón social", "CIF", "Crítico (C/N)", "CIF de la Empresa gestionada", "Nota interna"]);
+            ["Razón social", "CIF", "Crítico (C/N)", "CIF de la Empresa gestionada", "Nota interna", ColumnasAltaContraparte.Cnae, ColumnasAltaContraparte.OrganizacionSpa]);
         return resultado;
     }
 

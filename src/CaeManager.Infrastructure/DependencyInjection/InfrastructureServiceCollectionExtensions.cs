@@ -3,6 +3,7 @@ using CaeManager.Application.Comercial.Common;
 using CaeManager.Application.Common;
 using CaeManager.Application.Comunicaciones.Deteccion;
 using CaeManager.Application.DocumentosIa.Common;
+using CaeManager.Application.Inbound.AutorizacionesLectura;
 using CaeManager.Domain.Asignaciones;
 using CaeManager.Domain.Auditoria;
 using CaeManager.Domain.Centros;
@@ -117,6 +118,7 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddScoped<MedicionCosteComandosInterceptor>();
         services.AddSingleton(new CaeManager.Application.Inbound.Requisitos.EscrituraHistorialRequisitos(
             configuration.GetValue<bool>(CaeManager.Application.Inbound.Requisitos.EscrituraHistorialRequisitos.Clave)));
+        services.AddSingleton(new EquivalenciasRequerimientosTec(configuration.GetValue<bool>(EquivalenciasRequerimientosTec.Clave)));
         services.AddScoped<MedicionCosteConexionesInterceptor>();
         services.AddScoped<CaeManager.Infrastructure.EstadoMaterializado.DetectorCambiosEstadoInterceptor>();
         services.AddScoped<CaeManager.Infrastructure.EstadoMaterializado.RecalculoEstadoEnLinea>();
@@ -918,6 +920,7 @@ public static class InfrastructureServiceCollectionExtensions
         // Solo la lectura, para la comprobación de la portería (O6: comprobar no escribe nada).
         services.AddScoped<CaeManager.Domain.Inbound.AccesoFisico.ILectorUltimoRegistroAcceso>(
             sp => sp.GetRequiredService<CaeManager.Domain.Inbound.AccesoFisico.IRegistroAccesoRepository>());
+        services.AddScoped<CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound.IDisponibilidadDevolucionCertificado>(sp => sp.GetRequiredService<CaeManagerDbContext>());
         services.AddScoped<CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound.IEvidenciasInboundQueryContext>(sp => sp.GetRequiredService<CaeManagerDbContext>());
         services.AddScoped<CaeManager.Application.Inbound.ContratosAcceso.PendientesValidacion.IPendientesValidacionInboundQueryContext>(sp => sp.GetRequiredService<CaeManagerDbContext>());
         // ADR-013, mecanismo 10: Inbound nombra en la consulta de accesos del Núcleo las copias que registra con el Id de su evidencia.

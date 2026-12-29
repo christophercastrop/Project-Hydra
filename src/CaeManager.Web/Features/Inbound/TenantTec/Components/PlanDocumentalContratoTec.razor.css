@@ -40,6 +40,11 @@
     white-space: normal;
 }
 
+.plan-equivalente {
+    font: var(--font-body-sm);
+    color: var(--color-text-muted);
+}
+
 .plan-tabla td ::deep button {
     max-width: 100%;
     white-space: normal;

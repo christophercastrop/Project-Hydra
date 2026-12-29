@@ -21,23 +21,45 @@
     {
         <div class="vdv-aviso">
             <p role="alert">@TextosValidacion["SinPaginasConDescarga"]</p>
+            @if (OnReintentar.HasDelegate)
+            {
+                <Boton Variante="VarianteBoton.Secundario" OnClick="OnReintentar">@TextosValidacion["Reintentar"]</Boton>
+            }
         </div>
     }
     else
     {
         <div class="vdv-hueco">
             <div class="vdv-marco">
-                @if (_estado is Estado.Cargando or Estado.Visible)
+                @if (_estado is Estado.Cargando or Estado.Entregando)
                 {
                     <iframe @ref="_iframe" class="vdv-iframe" src="@_direccion" title="@TipoDocumento" @onload="AlTerminarCargaAsync"></iframe>
                 }
             </div>
-            @if (_estado != Estado.Visible)
+            @if (_estado != Estado.Entregando)
             {
                 <p class="vdv-cargando" role="status">@TextosValidacion["VisorCargando"]</p>
             }
         </div>
         <button type="button" class="vdv-volver" @onclick="OnVolverADecision">@TextosValidacion["VisorVolver"]</button>
+        @if (_cargado && !YaValidado && _huellaEntrega is { } original)
+        {
+            <div class="vdv-lectura">
+                @if (_confirmado)
+                {
+                    <span role="status">@TextosValidacion["VisorConfirmado"]</span>
+                }
+                else
+                {
+                    <span>@TextosValidacion["VisorComprobar"]</span>
+                    <Boton Variante="VarianteBoton.Secundario" FijarAlPintar="true" OnClick="() => ConfirmarLectura(original)">@TextosValidacion["VisorConfirmar"]</Boton>
+                }
+                @if (OnReintentar.HasDelegate)
+                {
+                    <Boton Variante="VarianteBoton.Secundario" OnClick="OnReintentar">@TextosValidacion["Reintentar"]</Boton>
+                }
+            </div>
+        }
     }
 </div>
 
@@ -60,14 +82,16 @@
     /// </summary>
     [Parameter] public bool AlPasar { get; set; }
 
+    [Parameter] public EventCallback OnReintentar { get; set; }
+
     [Parameter] public EventCallback OnVolverADecision { get; set; }
 
     /// <summary>La huella del archivo que el servidor ha empezado a entregar a este visor: lo que enseña.</summary>
     [Parameter] public EventCallback<string> OnEntregado { get; set; }
 
-    private enum Estado { SinAbrir, Preparando, Cargando, Visible, Fallo }
+    private enum Estado { SinAbrir, Preparando, Cargando, Entregando, Fallo }
 
-    /// <summary>Lo que se espera a que el servidor empiece a entregar antes de decir que no se ha podido.</summary>
+    /// <summary>Plazo para recibir la respuesta completa y la carga del marco.</summary>
     public static readonly TimeSpan PlazoDeCarga = TimeSpan.FromSeconds(30);
 
     /// <summary>Lo que se espera, al pasar de un documento a otro, antes de pedir el archivo.</summary>
@@ -88,6 +112,10 @@
     private IJSObjectReference? _modulo;
     private ElementReference _raiz;
     private ElementReference _iframe;
+    private bool _cargado;
+    private bool _esImagen;
+    private bool _confirmado;
+    private string? _huellaEntrega;
     private bool _desechado;
 
     protected override void OnInitialized()
@@ -152,10 +180,20 @@
 
     private async Task RecibirAsync(EntregaAlVisor entrega, string? huella)
     {
-        if (_desechado || _estado is not (Estado.Cargando or Estado.Visible)) return;
-        _estado = entrega == EntregaAlVisor.Empezada ? Estado.Visible : Estado.Fallo;
+        if (_desechado || _estado is not (Estado.Cargando or Estado.Entregando)) return;
+        if (entrega == EntregaAlVisor.Cargada)
+        {
+            if (_estado != Estado.Entregando || huella is null || huella != _huellaEntrega) return;
+            _cargado = true;
+            StateHasChanged();
+            return;
+        }
+        _cargado = _confirmado = false;
+        _esImagen = entrega == EntregaAlVisor.ImagenEmpezada;
+        _huellaEntrega = huella;
+        _estado = _esImagen || entrega == EntregaAlVisor.Empezada ? Estado.Entregando : Estado.Fallo;
         StateHasChanged();
-        if (_estado == Estado.Visible && huella is not null) await OnEntregado.InvokeAsync(huella);
+        if (_estado == Estado.Entregando && huella is not null) await OnEntregado.InvokeAsync(huella);
     }
 
     /// <summary>
@@ -165,20 +203,35 @@
     private async Task AlTerminarCargaAsync()
     {
         if (_estado == Estado.Cargando) _estado = Estado.Fallo;
-        if (_estado != Estado.Visible || _modulo is null) return;
+        if (_estado != Estado.Entregando || _huellaEntrega is not { } huella) return;
+        if (_modulo is null)
+        {
+            _estado = Estado.Fallo;
+            return;
+        }
         try
         {
-            await _modulo.InvokeVoidAsync("ajustarImagen", _iframe);
+            var cargado = await _modulo.InvokeAsync<bool>("contenidoVisible", _iframe, _esImagen);
+            if (_desechado || _estado != Estado.Entregando || _huellaEntrega != huella) return;
+            if (cargado) Aperturas.ConfirmarCargaDelMarco(_visor, huella);
+            else _estado = Estado.Fallo;
         }
         catch (Exception error) when (error is JSException or JSDisconnectedException or TaskCanceledException)
         {
-            // La imagen se ve igual, a su tamaño y con desplazamiento.
+            _estado = Estado.Fallo;
         }
+    }
+
+    private void ConfirmarLectura(string huella)
+    {
+        if (_desechado || _estado != Estado.Entregando || !_cargado || _confirmado || _huellaEntrega != huella) return;
+        _confirmado = Aperturas.ConfirmarLectura(_visor, huella);
+        if (!_confirmado) _estado = Estado.Fallo;
     }
 
     private void AlVencerPlazo()
     {
-        if (_desechado || _estado != Estado.Cargando) return;
+        if (_desechado || _cargado || (_estado != Estado.Cargando && _huellaEntrega is null)) return;
         _estado = Estado.Fallo;
         StateHasChanged();
     }

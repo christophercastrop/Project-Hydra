@@ -7,6 +7,7 @@ using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.AccesoFisico;
 using CaeManager.Domain.Inbound.ContratosAcceso;
+using CaeManager.Domain.Inbound.EvidenciasInbound;
 using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -180,8 +181,8 @@ public class RegenerarCredencialCommandHandler(
         // BloqueoContratosAcceso.TomarDelCarneAsync). Comprobar evidencia y visibilidad en una sola consulta.
         if (otrosContratosAsignados.Count > 0)
         {
-            var conAceptada = evidenciasContext.EvidenciasInbound.Where(EvidenciasInboundProyeccion.AceptadaEnConsulta)
-                .Where(e => e.TenantOrigenId == sujeto.TenantOrigenId && e.TrabajadorOrigenId == sujeto.TrabajadorOrigenId)
+            var conAceptada = SujetoAcreditable.EvidenciasAceptadasDelTrabajador(
+                evidenciasContext, sujeto.TenantOrigenId, sujeto.TrabajadorOrigenId)
                 .Select(e => e.ContratoAccesoId);
             var otros = contratosContext.ContratosAcceso.Where(c => otrosContratosAsignados.Contains(c.Id)
                 && c.Estado == EstadoContratoAcceso.Activo && c.FechaCierreReal == null && conAceptada.Contains(c.Id));
@@ -318,6 +319,13 @@ internal static class SujetoAcreditable
 {
     private const string ViolacionDeUnicidad = "23505";
 
+    // El vínculo del carné con un contrato requiere una evidencia aceptada del Trabajador.
+    // La aptitud para entrar se evalúa aparte con las cadenas de correcciones completas.
+    internal static IQueryable<EvidenciaInbound> EvidenciasAceptadasDelTrabajador(
+        IEvidenciasInboundQueryContext contexto, Guid tenantOrigenId, Guid trabajadorOrigenId) =>
+        contexto.EvidenciasInbound.Where(EvidenciasInboundProyeccion.AceptadaEnConsulta)
+            .Where(e => e.TenantOrigenId == tenantOrigenId && e.TrabajadorOrigenId == trabajadorOrigenId);
+
     /// <summary>
     /// La instantánea de una evidencia Aceptada de un contrato de acceso activo y visible con asignación individual
     /// confirmada y vigente para el Trabajador y el Tenant TEC indicados. Todo en una misma instantánea de lectura (ver la
@@ -387,10 +395,8 @@ internal static class SujetoAcreditable
             return [];
 
         var contratoIds = acciones.SostenedoresEnLaCartera;
-        return await evidenciasContext.EvidenciasInbound
-            .Where(EvidenciasInboundProyeccion.AceptadaEnConsulta)
-            .Where(e => e.TenantOrigenId == tenantOrigenId && e.TrabajadorOrigenId == trabajadorOrigenId
-                        && contratoIds.Contains(e.ContratoAccesoId))
+        return await EvidenciasAceptadasDelTrabajador(evidenciasContext, tenantOrigenId, trabajadorOrigenId)
+            .Where(e => contratoIds.Contains(e.ContratoAccesoId))
             .OrderByDescending(e => e.ValidadaEnUtc).ThenBy(e => e.Id)
             .Select(e => new Acreditacion(e.ContratoAccesoId, e.Id,
                 new CredencialAcceso.Sujeto(tenantOrigenId, trabajadorOrigenId, e.SujetoNombre, e.SujetoDocumentoIdentidad)))

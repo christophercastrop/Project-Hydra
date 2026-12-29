@@ -253,7 +253,7 @@ public class ExtraccionIaCacheDocumentoPurgaTests : IAsyncLifetime
             new SolicitudPurgaRepository(contexto),
             new ExtraccionIaCacheRepository(contexto),
             new AlmacenamientoArchivosFalso(),
-            new RegistroArchivosPendientes(contexto),
+            new RegistroArchivosPendientes(contexto, ReferenciasDePurga.Servicios),
             new TenantActualAmbiental { TenantId = _tenant },
             contexto,
             new TransaccionDeComando(contexto),

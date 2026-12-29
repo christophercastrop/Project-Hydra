@@ -767,6 +767,69 @@ public sealed class RefrescoListadosTenantTecTests : BunitContext
             vista.FindAll("tbody tr").Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task Una_suspension_cambia_el_aviso_aunque_no_cambie_la_lista_de_carnes()
+    {
+        var contratos = new ContratosParaCarnes();
+        Services.AddSingleton<IContratosAccesoTenantTec>(contratos);
+        var vista = Render<Credenciales>();
+        const string selector = "[data-pieza=carnes-suspension]";
+        vista.Find(selector).TextContent.Should().Contain("Contrato suspendido en Nave Oeste");
+        contratos.Estado = EstadoContratoTec.Activo;
+        await Minuto(vista);
+        vista.FindAll(selector).Should().BeEmpty();
+        contratos.Estado = EstadoContratoTec.Suspendido;
+        await Minuto(vista);
+        vista.Find(selector);
+        contratos.Visible = false;
+        await Minuto(vista);
+        vista.FindAll(selector).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Si_falla_el_aviso_de_suspension_se_conservan_los_carnes_pero_una_denegacion_retira_el_listado()
+    {
+        var contratos = new ContratosParaCarnes { Fallo = new InvalidOperationException() };
+        Services.AddSingleton<IContratosAccesoTenantTec>(contratos);
+        var vista = Render<Credenciales>();
+        const string selector = "[data-pieza=carnes-suspension]";
+        vista.Find("tbody").TextContent.Should().Contain("Inicial");
+        vista.FindAll(selector).Should().BeEmpty();
+
+        contratos.Fallo = null;
+        await Minuto(vista);
+        vista.Find(selector);
+        contratos.Fallo = new TimeoutException();
+        _datos.Nombre = "Actualizado";
+        await Minuto(vista);
+        vista.Find("tbody").TextContent.Should().Contain("Actualizado");
+        vista.FindAll(selector).Should().BeEmpty();
+
+        contratos.Fallo = new AccesoListadoDenegadoException();
+        await Minuto(vista);
+        vista.FindAll("tbody").Should().BeEmpty();
+        vista.Find("[data-listado-refrescable=retirado]");
+    }
+
+    internal sealed class ContratosParaCarnes : IContratosAccesoTenantTec
+    {
+        public EstadoContratoTec Estado = EstadoContratoTec.Suspendido;
+        public bool Visible = true;
+        public Exception? Fallo;
+
+        public Task<PanoramaContratosTec?> ObtenerAsync(CancellationToken ct = default) =>
+            Fallo is not null ? throw Fallo : Task.FromResult<PanoramaContratosTec?>(Visible
+                ? new([new(Guid.NewGuid(), "Primera", ConfirmacionClienteTec.Confirmado,
+                    [new(Guid.NewGuid(), "Nave Oeste", Estado, new DateOnly(2026, 1, 1), null)])], true)
+                : null);
+
+        public Task<RespuestaDecisionTec> ConfirmarClienteAsync(Guid tenantTceId, CancellationToken ct = default) =>
+            throw new NotSupportedException();
+
+        public Task<RespuestaDecisionTec> AceptarContratoAsync(Guid contratoAccesoId, CancellationToken ct = default) =>
+            throw new NotSupportedException();
+    }
+
     private sealed class Datos : IRequerimientosTenantTec, ICarnesTenantTec, ITenantActual
     {
         public Guid Id { get; } = Guid.Parse("aaaaaaaa-0000-0000-0000-000000000002");

@@ -644,6 +644,8 @@ public class DocumentosPorValidarVistaRapidaTests : BunitContext
         public Task<string?> ObtenerHuellaDescargadaAsync(Guid id) => Ajena("huella", Task.FromResult<string?>(null));
         public Task<string?> ObtenerHuellaPedidaAsync(Guid id) => Ajena("huella", Task.FromResult<string?>(null));
         public Task<string?> ObtenerHuellaEntregadaAsync(Guid id) => Ajena("huella", Task.FromResult<string?>(null));
+
+        public Task<bool> LecturaConfirmadaAsync(Guid id, string huella) => Ajena("lectura", Task.FromResult(false));
         public IDisposable AlCambiarDescarga(Action aviso) => new CancellationTokenSource();
 
         public Task<RespuestaValidacion<VeredictosSinAplicarInboundDto>> ObtenerSinAplicarAsync(int tramos = 1, CancellationToken cancellationToken = default) =>
@@ -655,6 +657,8 @@ public class DocumentosPorValidarVistaRapidaTests : BunitContext
             Ajena("validar", Task.FromResult(RespuestaValidacion<VeredictoRegistrado>.NoDisponible));
         public Task<RespuestaValidacion<VeredictoRegistrado>> RechazarAsync(SolicitudRechazar solicitud, CancellationToken cancellationToken = default) =>
             Ajena("rechazar", Task.FromResult(RespuestaValidacion<VeredictoRegistrado>.NoDisponible));
+        public Task<RespuestaValidacion<VeredictoRegistrado>> DevolverCertificadoAsync(SolicitudDevolverCertificado solicitud, CancellationToken cancellationToken = default) =>
+            Ajena("devolver", Task.FromResult(RespuestaValidacion<VeredictoRegistrado>.NoDisponible));
         public Task<RespuestaValidacion<VeredictoRegistrado>> MarcarIncompletoAsync(SolicitudMarcarIncompleto solicitud, CancellationToken cancellationToken = default) =>
             Ajena("incompleto", Task.FromResult(RespuestaValidacion<VeredictoRegistrado>.NoDisponible));
         public Task<RespuestaValidacion<VeredictoRegistrado>> DeshacerAsync(Guid veredictoId, CancellationToken cancellationToken = default) =>

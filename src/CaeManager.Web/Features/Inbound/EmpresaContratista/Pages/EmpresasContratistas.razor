@@ -278,7 +278,7 @@
     private string Nombre(EmpresaContratistaListadoDto empresa) => empresa.RazonSocial ?? Textos["EmpresaNoDisponible"].Value;
 
     private string Spa(string? spa) =>
-        spa == DarDeAltaEmpresaContratistaCommand.SinSpa ? Textos["AltaSinSpa"].Value : spa ?? Textos["SinDato"].Value;
+        spa == DarDeAltaEmpresaContratistaCommand.SinSpa ? Comunes["AltaSinSpa"].Value : spa ?? Textos["SinDato"].Value;
 
     private string CuantosContratos(int cuantos) => cuantos switch
     {

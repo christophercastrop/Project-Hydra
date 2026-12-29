@@ -117,6 +117,61 @@ public class SolicitudDerechoInteresadoAutorizacionTests
     }
 
     [Fact]
+    public async Task G2_El_Administrador_de_otro_Tenant_no_lee_la_lista_ni_la_ficha_del_interesado()
+    {
+        var mundo = new Mundo();
+        SolicitudesDerechoInteresadoQueryHandler Consultas(Guid origen) => new(
+            mundo.Autoridad(Administrador, "Administrador", origen, administradorEnBase: true), mundo.Solicitudes);
+
+        var propias = Consultas(TenantPropietario);
+        var ajenas = Consultas(TenantOperadorExterno);
+        var lista = new ListarSolicitudesDerechoInteresadoQuery();
+        var ficha = new ObtenerSolicitudDerechoInteresadoQuery(mundo.Solicitud.Id);
+
+        (await propias.Handle(lista, default)).Should().ContainSingle().Which.Id.Should().Be(mundo.Solicitud.Id);
+        (await propias.Handle(ficha, default)).Should().NotBeNull();
+        (await ajenas.Handle(lista, default)).Should().BeEmpty();
+        (await ajenas.Handle(ficha, default)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task G2_Solo_el_Administrador_del_Tenant_propietario_puede_avanzar_cada_paso_con_este_rol()
+    {
+        var mundo = new Mundo();
+        // El repositorio devuelve la misma solicitud en ambos casos. Solo varía el Tenant de origen.
+        TramitarSolicitudDerechoInteresadoCommandHandler Tramites(Guid origen) => new(
+            mundo.Autoridad(Administrador, "Administrador", origen, administradorEnBase: true),
+            new ActorFijo(Normal(Administrador)), mundo.Solicitudes, mundo.UnitOfWork, mundo.Reloj);
+        var propio = Tramites(TenantPropietario);
+        var ajeno = Tramites(TenantOperadorExterno);
+        var id = mundo.Solicitud.Id;
+
+        async Task ComprobarPaso(Func<TramitarSolicitudDerechoInteresadoCommandHandler, Task<Result>> ejecutar)
+        {
+            var guardados = mundo.UnitOfWork.VecesGuardado;
+            var estado = mundo.Solicitud.Estado;
+            var plazo = mundo.Solicitud.PlazoVencimiento;
+            (await ejecutar(ajeno)).Error.Should().Be(ErroresDerechosInteresado.SinCapacidad);
+            mundo.UnitOfWork.VecesGuardado.Should().Be(guardados);
+            mundo.Solicitud.Estado.Should().Be(estado);
+            mundo.Solicitud.PlazoVencimiento.Should().Be(plazo);
+
+            (await ejecutar(propio)).EsExitoso.Should().BeTrue();
+            mundo.UnitOfWork.VecesGuardado.Should().Be(guardados + 1);
+        }
+
+        await ComprobarPaso(h => h.Handle(new VerificarIdentidadSolicitudDerechoCommand(id), default));
+        mundo.Solicitud.Estado.Should().Be(EstadoSolicitudDerecho.IdentidadVerificada);
+        var nuevoPlazo = mundo.Solicitud.PlazoOrdinario.AddDays(10);
+        await ComprobarPaso(h => h.Handle(new ProrrogarSolicitudDerechoCommand(id, nuevoPlazo, "Complejidad."), default));
+        mundo.Solicitud.PlazoVencimiento.Should().Be(nuevoPlazo);
+        await ComprobarPaso(h => h.Handle(new IniciarTramitacionSolicitudDerechoCommand(id), default));
+        mundo.Solicitud.Estado.Should().Be(EstadoSolicitudDerecho.EnCurso);
+        await ComprobarPaso(h => h.Handle(new ResolverSolicitudDerechoCommand(id, "Hecho."), default));
+        mundo.Solicitud.Estado.Should().Be(EstadoSolicitudDerecho.Resuelta);
+    }
+
+    [Fact]
     public async Task Un_Administrador_en_contexto_cruzado_no_resuelve()
     {
         var mundo = new Mundo();

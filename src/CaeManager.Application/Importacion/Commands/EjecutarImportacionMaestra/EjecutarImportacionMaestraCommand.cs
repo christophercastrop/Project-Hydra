@@ -583,6 +583,7 @@ public class EjecutarImportacionMaestraCommandHandler(
                 try
                 {
                     cliente = Empresa.CrearComoCliente(fila.RazonSocial, fila.Cif, fila.EsCritico, fila.Nota, ejecutivoUsuarioId: null);
+                    cliente.CompletarAltaContraparte(fila.Cnae, fila.OrganizacionSpa);
                 }
                 catch (ArgumentException ex)
                 {

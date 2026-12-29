@@ -1,0 +1,97 @@
+@using CaeManager.Application.Common
+@using CaeManager.Application.Inbound.AccesoFisico.Presentes
+@using CaeManager.Domain.Common
+@using CaeManager.Domain.Inbound.AccesoFisico
+@using CaeManager.Web.Features.Inbound.AccesoFisico.Recursos
+@inject Microsoft.Extensions.Localization.IStringLocalizer<TextosPorteria> Textos
+@inject MediatR.IMediator Mediador
+@inject ILogger<ConciliacionDelCentro> Registro
+
+<section data-pieza="conciliacion" aria-label="@Textos["ConciliarAccesos"]">
+    <Boton Variante="VarianteBoton.Secundario" OnClick="ConsultarAsync" Cargando="_cargando"
+           data-accion="conciliar-accesos">@Textos["ConciliarAccesos"]</Boton>
+    @if (_fallo)
+    {
+        <p role="alert">@Textos["ConciliacionNoDisponible"]</p>
+    }
+    else if (_resultado is { } lista)
+    {
+        <p role="status">@Textos["ConciliacionResumen", Fecha(lista.Dia), lista.Presentes]</p>
+        @if (lista.EntradasNoAutorizadasDelDia.Count == 0 && lista.Incidencias.Count == 0)
+        {
+            <p data-pieza="sin-discrepancias">@Textos["ConciliacionSinDiscrepancias"]</p>
+        }
+        @if (lista.EntradasNoAutorizadasDelDia.Count > 0)
+        {
+            <h3>@Textos["ConciliacionEntradas"]</h3>
+            <ul>
+                @foreach (var fila in lista.EntradasNoAutorizadasDelDia)
+                {
+                    <li>@fila.Trabajador · @Instante(fila.EntradaUtc)</li>
+                }
+            </ul>
+        }
+        @if (lista.Incidencias.Count > 0)
+        {
+            <h3>@Textos["ConciliacionEstancias"]</h3>
+            <ul>
+                @foreach (var fila in lista.Incidencias)
+                {
+                    <li>@fila.Trabajador · @Instante(fila.EntradaUtc) · @(string.Join(" · ", Motivos(fila)))</li>
+                }
+            </ul>
+        }
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public Guid CentroId { get; set; }
+    private ConciliacionAccesoDto? _resultado;
+    private bool _fallo;
+    private bool _cargando;
+
+    // La ficha crea otra instancia al cambiar de Centro. Cada petición vuelve a comprobar permisos y cartera.
+    private async Task ConsultarAsync()
+    {
+        if (_cargando)
+            return;
+        _cargando = true;
+        _fallo = false;
+        _resultado = null;
+        try
+        {
+            _resultado = await Mediador.Send(new ObtenerConciliacionAccesoQuery(CentroId));
+        }
+        catch (Exception ex)
+        {
+            Registro.LogWarning("No se pudo conciliar el acceso al Centro {CentroId}. {Diagnostico}",
+                CentroId, DiagnosticoExcepcion.Describir(ex));
+        }
+        finally
+        {
+            _fallo = _resultado is null;
+            _cargando = false;
+        }
+    }
+
+    private IEnumerable<string> Motivos(EstanciaConciliadaDto fila)
+    {
+        if (fila.AlEntrar == VeredictoRegistroAcceso.NoAutorizado)
+            yield return Textos["ConciliacionDenegada"].Value;
+        if (!fila.CredencialDeEntradaEmitida)
+            yield return Textos["ConciliacionCarne"].Value;
+        if (fila.VinculoActual != EstadoVinculoEntrada.Vigente)
+            yield return fila.VinculoActual switch
+            {
+                EstadoVinculoEntrada.ContratoSuspendido => Textos["ConciliacionSuspendido"].Value,
+                EstadoVinculoEntrada.ContratoFinalizado => Textos["ConciliacionFinalizado"].Value,
+                EstadoVinculoEntrada.ContratoFueraDeVigencia => Textos["ConciliacionFueraVigencia"].Value,
+                _ => Textos["ConciliacionParticipacion"].Value,
+            };
+        else if (!fila.AptitudAcreditadaEnElCentro)
+            yield return Textos["ConciliacionAptitud"].Value;
+    }
+
+    private static string Fecha(DateOnly dia) => dia.ToString("dd/MM/yyyy", System.Globalization.CultureInfo.InvariantCulture);
+    private static string Instante(DateTime utc) => utc.EnHoraPeninsular().ToString("dd/MM/yyyy HH:mm", System.Globalization.CultureInfo.InvariantCulture);
+}

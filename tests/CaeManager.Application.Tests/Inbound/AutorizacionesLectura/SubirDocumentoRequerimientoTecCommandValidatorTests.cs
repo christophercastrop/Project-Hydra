@@ -21,4 +21,13 @@ public class SubirDocumentoRequerimientoTecCommandValidatorTests
         resultado.Errors.Select(e => e.ErrorMessage).Should()
             .Equal(valida ? [] : new[] { "La fecha de emisión no puede ser futura." });
     }
+
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData("Formación en altura", true)]
+    [InlineData(" ", false)]
+    public void El_tipo_equivalente_va_con_nombre_o_no_va(string? nombre, bool valida) =>
+        new SubirDocumentoRequerimientoTecCommandValidator().Validate(new SubirDocumentoRequerimientoTecCommand(Guid.NewGuid(), Guid.NewGuid(),
+            SujetoRequerimientoTec.Trabajador, Guid.NewGuid(), DiaDeNegocio.Hoy(), null, "clave.pdf", null)
+        { TipoEquivalenteNombre = nombre }).IsValid.Should().Be(valida);
 }

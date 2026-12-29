@@ -4,7 +4,7 @@ namespace CaeManager.Application.Inbound.AutorizacionesLectura;
 
 /// <summary>
 /// Lectura inversa X-2 de la demo Inbound (P0b): el veredicto que los Tenants TCE dieron sobre los Documentos del Tenant TEC
-/// del contexto firmado, por las versiones v2 y v3 de la lectura de veredictos.
+/// del contexto firmado, con una lectura básica y otra con enlaces y cobertura por nivel.
 /// Solo evidencias cuyo origen es el Tenant TEC, solo por contratos de acceso que
 /// pasan el gate D10 (Activo, con una participación vigente de ese Tenant TEC, dentro de sus fechas y con la línea Inbound
 /// vigente del Tenant TCE) y, si la evidencia es de un Trabajador, solo con una asignación vigente y Confirmada de ese
@@ -13,6 +13,12 @@ namespace CaeManager.Application.Inbound.AutorizacionesLectura;
 /// </summary>
 public interface ILectorVeredictosTec
 {
+    /// <summary>
+    /// El lector distingue los niveles cubiertos por equivalencia y las aceptaciones reservadas.
+    /// Es una garantía del lector incluso sin filas. Las funciones v2 y v3 no la ofrecen.
+    /// </summary>
+    bool DevuelveCoberturaPorEquivalencia => false;
+
     Task<IReadOnlyList<VeredictoTecDto>> VeredictosAsync(CancellationToken cancellationToken = default);
     Task<IReadOnlyList<VeredictoConEnlaceTec>> VeredictosConEnlacesAsync(CancellationToken cancellationToken = default);
 }
@@ -21,6 +27,16 @@ public interface ILectorVeredictosTec
 public sealed record VeredictoConEnlaceTec(VeredictoTecDto Veredicto, Guid? DocumentoAnteriorId)
 {
     public OriginalDeBajaTec? Baja { get; init; }
+
+    /// <summary>Niveles visibles del contrato que admiten el tipo adjudicado a este original.</summary>
+    public IReadOnlyList<Guid> RequisitosPorEquivalencia { get; init; } = [];
+
+    /// <summary>Una aceptación de salud no revela qué niveles cubre.</summary>
+    public bool EquivalenciaReservada { get; init; }
+
+    public bool CubrePorEquivalencia(Guid contratoAccesoId, Guid documentoOrigenId, Guid requisitoId) =>
+        !EquivalenciaReservada && Veredicto.ContratoAccesoId == contratoAccesoId
+        && Veredicto.DocumentoOrigenId == documentoOrigenId && RequisitosPorEquivalencia.Contains(requisitoId);
 }
 
 /// <summary>Datos mínimos para aplicar el mismo sujeto, tipo propio y corte de reingreso a una aceptación de baja.</summary>

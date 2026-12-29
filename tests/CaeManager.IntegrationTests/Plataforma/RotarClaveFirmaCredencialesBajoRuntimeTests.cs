@@ -132,7 +132,9 @@ public class RotarClaveFirmaCredencialesBajoRuntimeTests : IAsyncLifetime
     public async Task La_rotacion_de_emergencia_deja_su_fila_y_lo_emitido_deja_de_verificar_al_momento()
     {
         var firmante = CrearFirmante();
-        var token = firmante.Firmar(new CredencialParaFirmar(Guid.NewGuid(), 1, [new CentroConFechaMaxima(CentroId, new DateOnly(2099, 12, 31))])).Single();
+        var credencial = new CredencialParaFirmar(Guid.NewGuid(), 1, [new CentroConFechaMaxima(CentroId, new DateOnly(2099, 12, 31))]);
+        var token = firmante.Firmar(credencial).Single();
+        firmante.Verificar(token).Should().NotBeNull();
 
         await using (var runtime = CrearRuntime(_actorGlobal))
         {
@@ -147,7 +149,21 @@ public class RotarClaveFirmaCredencialesBajoRuntimeTests : IAsyncLifetime
         var fila = await FilaUnicaAsync();
         fila.Accion.Should().Be(AccionAuditoriaPlataforma.RotacionEmergenciaClaveFirmaCredenciales);
         fila.ActorUsuarioId.Should().Be(_actorGlobal);
+        fila.Motivo.Should().Be("Clave comprometida");
+        fila.SegundoFactorVerificado.Should().BeTrue();
+        fila.TenantObjetivoId.Should().BeNull();
         fila.Detalle.Should().Contain($"kid nuevo {activa}");
+
+        // Tras volver a abrir el llavero aislado, la misma credencial permite descargar otro carné.
+        var recargado = CrearFirmante();
+        recargado.Verificar(token).Should().BeNull();
+        var nuevo = recargado.Firmar(credencial).Single();
+        var verificado = recargado.Verificar(nuevo);
+        verificado.Should().NotBeNull();
+        verificado!.Kid.Should().Be(activa);
+        verificado.CredencialId.Should().Be(credencial.CredencialId);
+        firmante.Verificar(nuevo).Should().NotBeNull();
+        recargado.Verificar(token).Should().BeNull();
     }
 
     [Fact]

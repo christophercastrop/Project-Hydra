@@ -84,7 +84,7 @@ public class ObtenerAsignacionesContratoAccesoQueryTests
         var porConfirmar = Fila("PendienteDeConfirmar", "23456789D") with { Nombre = "Eva", Apellidos = "Ruiz" };
         var confirmada = Fila("Confirmada");
         var rechazada = Fila("Rechazada", "34567890V") with { Nombre = "Luis", Apellidos = "García" };
-        _lector.Filas.AddRange([porConfirmar, confirmada, rechazada]);
+        _lector.Filas.AddRange([porConfirmar, confirmada, rechazada, confirmada with { CentroId = Guid.NewGuid() }]);
 
         var dto = await Consultar();
 

@@ -14,3 +14,11 @@ public interface IRegistroArchivosPendientes
     /// <summary>Excluye nuevos guardados hasta terminar la transacción. Devuelve si sigue pendiente.</summary>
     Task<bool> ReservarParaPurgaAsync(Guid tenantId, string clave, CancellationToken cancellationToken);
 }
+
+/// <summary>El borrado físico solo puede ocurrir dentro del bloqueo, después de confirmar la purga.</summary>
+public interface IBorradoArchivoPurga
+{
+    /// <returns>Falso si se ha tomado el apunte o hay una referencia, incluso en la papelera.</returns>
+    Task<bool> BorrarSiLibreAsync(Guid tenantId, Guid solicitudId, string clave,
+        Func<CancellationToken, Task> borrar, CancellationToken cancellationToken);
+}

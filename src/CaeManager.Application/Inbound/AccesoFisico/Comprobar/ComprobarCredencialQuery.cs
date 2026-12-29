@@ -1,6 +1,7 @@
 using System.Text.Json;
 using CaeManager.Application.Common;
 using CaeManager.Application.Empresas;
+using CaeManager.Application.Inbound.AccesoFisico.Credenciales;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.ContratosAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
@@ -13,6 +14,7 @@ using CaeManager.Application.TiposDocumento;
 using CaeManager.Domain.Auditoria;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.AccesoFisico;
+using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Inbound.ControlAcceso;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -67,14 +69,23 @@ public enum EstadoRequisitoPendiente
 
 /// <summary>
 /// Un requisito que bloquea y no está en Apto. La revisión pendiente deriva a coordinación sin permitir la entrada.
-/// En portería todos los requisitos que revelan salud se agrupan sin nombre, sujeto, estado ni fecha.
+/// En portería todos los requisitos que revelan salud se agrupan sin nombre, sujeto, estado ni fecha, salvo
+/// <see cref="EsReconocimientoMedico"/>.
 /// </summary>
 public record RequisitoPendienteDto(
     string? Requisito,
     SujetoDelRequisitoInbound? SujetoDelRequisito,
     EstadoRequisitoPendiente? Estado,
     DateOnly? FechaVencimiento,
-    bool ConsulteACoordinacion);
+    bool ConsulteACoordinacion)
+{
+    /// <summary>
+    /// Solo en portería, con <see cref="ResultadoComprobacionCredencial.NoAutorizado"/> y donde está encendido
+    /// (<see cref="DisponibilidadReconocimientoMedicoEnPorteria"/>): falta el reconocimiento médico. La pantalla lo rotula con un texto
+    /// fijo; lo demás va vacío, igual para cualquier causa.
+    /// </summary>
+    public bool EsReconocimientoMedico { get; init; }
+}
 
 /// <summary>
 /// La respuesta de <see cref="ComprobarCredencialQuery"/>. Con <see cref="ResultadoComprobacionCredencial.CredencialNoValida"/>, siempre
@@ -121,6 +132,10 @@ public record ComprobacionCredencialDto(
     /// que revela salud. Es informativo, no cambia el resultado.
     /// </summary>
     public bool OtroContratoSinCompletar { get; init; }
+
+    /// <summary>Hay vínculo con un contrato suspendido del Centro. No acredita asignación ni explica por sí solo la denegación.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool HayContratoSuspendido { get; init; }
 
     /// <summary>
     /// Hora de la entrada abierta que esta credencial puede cerrar en este Centro. Null: la portería no ofrece la salida, salvo con
@@ -204,7 +219,8 @@ public record ComprobarCredencialQuery(string? Token, Guid CentroId) : IRequest<
 /// <b>Proyecciones (D-1).</b> La portería ve nombre, DNI parcial, Empresa contratista (la de la participación vigente que da el estado y los
 /// pendientes), fecha máxima, resultado y los requisitos pendientes con su estado y fecha; los que revelan salud (art. 9 RGPD) salen
 /// en una sola entrada genérica al final, sin nombre, sujeto, estado ni fecha. A quien puede entrar le añade si tiene otro contrato
-/// sin completar, sin decir cuál ni qué falta. La proyección completa
+/// sin completar, sin decir cuál ni qué falta. Si no está autorizado y falta el reconocimiento médico, donde está encendido sale
+/// además que falta, sin la causa (decisión del 2026-12-24). La proyección completa
 /// lleva además el documento entero, el Trabajador, el contrato y el nombre de los requisitos de salud, con
 /// <see cref="EstadoRequisitoPendiente.NoAcreditado"/> y sin fecha.
 /// </para>
@@ -233,7 +249,8 @@ public class ComprobarCredencialQueryHandler(
     ILectorUltimoRegistroAcceso registros,
     IPendientesValidacionInboundQueryContext indice,
     IVeredictosInboundQueryContext veredictos,
-    TimeProvider? reloj = null)
+    TimeProvider? reloj = null,
+    DisponibilidadReconocimientoMedicoEnPorteria? reconocimientoMedico = null)
     : IRequestHandler<ComprobarCredencialQuery, Result<ComprobacionCredencialDto>>
 {
     public async Task<Result<ComprobacionCredencialDto>> Handle(ComprobarCredencialQuery request, CancellationToken cancellationToken)
@@ -342,6 +359,8 @@ public class ComprobarCredencialQueryHandler(
                 completa ? credencial.TrabajadorOrigenId : null, RequiereReemision: comprobada.RequiereReemision)
             {
                 CaducidadQr = fechaMaxima,
+                HayContratoSuspendido = !comprobada.RequiereReemision
+                    && await HaySuspensionAsync(credencial, request.CentroId, DiaDeNegocio.De(corte), completa, cancellationToken),
                 DentroDesdeUtc = abiertaSinAptitud?.OcurridoEnUtc,
                 EntradaAbiertaId = abiertaSinAptitud?.Id
             });
@@ -358,7 +377,10 @@ public class ComprobarCredencialQueryHandler(
         var abierta = await EntradaQuePuedeCerrarAsync(comprobada, request.CentroId, cancellationToken);
         return Result.Exito(new ComprobacionCredencialDto(
             comprobada.Resultado, completa, credencial.SujetoNombre, documento, empresaId, empresa, comprobada.LimiteContractualDelPase,
-            completa ? Completos(pendientes) : DePorteria(pendientes),
+            completa
+                ? Completos(pendientes)
+                : DePorteria(pendientes, comprobada.Resultado == ResultadoComprobacionCredencial.NoAutorizado
+                    && reconocimientoMedico?.Disponible == true),
             completa ? credencial.TrabajadorOrigenId : null,
             completa ? aptitud.Dto.ContratoAccesoId : null)
         {
@@ -382,6 +404,24 @@ public class ComprobarCredencialQueryHandler(
         return await comprobada.PuedeCerrarEntradaAsync(registros, ultimo, bloquear: false, cancellationToken)
             ? ultimo
             : null;
+    }
+
+    // Solo se llama tras comprobar la credencial vigente y la autoridad para este Centro.
+    // Una ausencia en la lectura de asignaciones activas no demuestra una suspensión.
+    private async Task<bool> HaySuspensionAsync(CredencialAcceso credencial, Guid centro, DateOnly dia, bool completa, CancellationToken ct)
+    {
+        var candidatos = contratosContext.ContratosAcceso.AsNoTracking().Where(c => c.CentroId == centro && !c.EstaEliminado
+            && c.Estado == EstadoContratoAcceso.Suspendido && c.FechaCierreReal == null
+            && c.FechaInicio <= dia && (c.FechaFin == null || c.FechaFin >= dia));
+        if (completa)
+            candidatos = await ContratoAccesoAutorizacion.VisiblesAsync(candidatos, alcanceDatos, ct);
+
+        var vinculados = SujetoAcreditable.EvidenciasAceptadasDelTrabajador(
+            evidenciasContext, credencial.TenantOrigenId, credencial.TrabajadorOrigenId)
+            .Where(e => e.SujetoDocumentoIdentidad == credencial.SujetoDocumentoIdentidad)
+            .Select(e => e.ContratoAccesoId);
+        var contratos = await candidatos.Where(c => vinculados.Contains(c.Id)).Include(c => c.Participaciones).ToListAsync(ct);
+        return contratos.Any(c => c.ParticipacionVigenteDe(credencial.TenantOrigenId, dia) is not null);
     }
 
     private async Task<IReadOnlyList<RequisitoPendienteEvaluado>> DistinguirSubidasAsync(
@@ -426,16 +466,24 @@ public class ComprobarCredencialQueryHandler(
 
     /// <summary>
     /// D-1: los requisitos con su estado; los que revelan salud, en una sola entrada genérica (ni cuántos son, ni cuál, ni su estado),
-    /// siempre al final: en el lugar del primero, su posición en el orden por nombre delataría cuál es.
+    /// siempre al final: en el lugar del primero, su posición en el orden por nombre delataría cuál es. Con
+    /// <paramref name="nombrarReconocimiento"/>, el reconocimiento médico sale en su propia entrada, la última, sin nada más que
+    /// eso (decisión del 2026-12-24); lo que revele salud sin ser con certeza ese requisito sigue en la genérica.
     /// </summary>
-    private static List<RequisitoPendienteDto> DePorteria(IReadOnlyList<RequisitoPendienteEvaluado> pendientes)
+    private static List<RequisitoPendienteDto> DePorteria(
+        IReadOnlyList<RequisitoPendienteEvaluado> pendientes, bool nombrarReconocimiento)
     {
+        bool SeNombra(RequisitoPendienteEvaluado p) =>
+            nombrarReconocimiento && p.EsReconocimientoMedico && p.Estado == EstadoAptitudInbound.NoApto;
+
         var lista = pendientes
             .Where(p => !p.RevelaSalud)
             .Select(p => new RequisitoPendienteDto(p.Nombre, p.Sujeto, Estado(p), p.Vencimiento, p.PendienteDeValidar))
             .ToList();
-        if (pendientes.Any(p => p.RevelaSalud))
+        if (pendientes.Any(p => p.RevelaSalud && !SeNombra(p)))
             lista.Add(new RequisitoPendienteDto(null, null, null, null, ConsulteACoordinacion: true));
+        if (pendientes.Any(p => p.RevelaSalud && SeNombra(p)))
+            lista.Add(new RequisitoPendienteDto(null, null, null, null, ConsulteACoordinacion: false) { EsReconocimientoMedico = true });
         return lista;
     }
 

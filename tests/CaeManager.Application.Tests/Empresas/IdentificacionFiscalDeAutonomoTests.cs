@@ -47,7 +47,7 @@ public class IdentificacionFiscalDeAutonomoTests
         ValidationResult[] resultados = [
             new CrearEmpresaCommandValidator().Validate(new CrearEmpresaCommand("Empresa de prueba", cif, [])),
             new EditarEmpresaCommandValidator().Validate(new EditarEmpresaCommand(Id, "Empresa de prueba", cif, [])),
-            new CrearClienteCommandValidator().Validate(new CrearClienteCommand("Empresa de prueba", cif!, false, null)),
+            new CrearClienteCommandValidator().Validate(new CrearClienteCommand("Empresa de prueba", cif!, false, null, "43.21", "No tiene SPA")),
             new EditarClienteCommandValidator().Validate(new EditarClienteCommand(Id, "Empresa de prueba", cif!, false, null)),
             new CrearSubcontrataCommandValidator().Validate(new CrearSubcontrataCommand("Empresa de prueba", cif, [], [])),
             new EditarSubcontrataCommandValidator().Validate(new EditarSubcontrataCommand(Id, "Empresa de prueba", cif, [], []))];
@@ -114,7 +114,7 @@ public class IdentificacionFiscalDeAutonomoTests
     public void CrearCliente_admite_cif_dni_y_nie(string identificacion)
     {
         var resultado = new CrearClienteCommandValidator()
-            .Validate(new CrearClienteCommand("Marta Ruiz Salas", identificacion, false, null));
+            .Validate(new CrearClienteCommand("Marta Ruiz Salas", identificacion, false, null, "43.21", "No tiene SPA"));
 
         resultado.IsValid.Should().BeTrue();
     }
@@ -124,7 +124,7 @@ public class IdentificacionFiscalDeAutonomoTests
     public void CrearCliente_rechaza_lo_que_no_es_una_identificacion_fiscal(string identificacion)
     {
         var resultado = new CrearClienteCommandValidator()
-            .Validate(new CrearClienteCommand("Marta Ruiz Salas", identificacion, false, null));
+            .Validate(new CrearClienteCommand("Marta Ruiz Salas", identificacion, false, null, "43.21", "No tiene SPA"));
 
         DebeFallarPorIdentificacionFiscal(resultado);
     }

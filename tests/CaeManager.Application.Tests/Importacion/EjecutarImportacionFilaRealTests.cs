@@ -63,7 +63,7 @@ public class EjecutarImportacionFilaRealTests
         var escenario = new EscenarioImportacionCombinada();
         escenario.EmpresaRepositorio.Agregar(new Empresa("Razón social ya ocupada S.L."));
         var plan = EscenarioImportacionCombinada.Plan(
-            clientes: [new ClienteImportadoDto("Razón social ya ocupada S.L.", "B12345674", false, YaExiste: false, Fila: 7)],
+            clientes: [new ClienteImportadoDto("Razón social ya ocupada S.L.", "B12345674", false, YaExiste: false, Fila: 7, Cnae: "43.21", OrganizacionSpa: "No tiene SPA")],
             centros: [new CentroImportadoDto(
                 "Centro huérfano", "Cliente que no existe", "Empresa que no existe", null, null, null, null, YaExiste: false, Fila: 12)],
             trabajadores: [new TrabajadorImportadoDto(

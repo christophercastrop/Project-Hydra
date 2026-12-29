@@ -4,8 +4,8 @@ namespace CaeManager.Application.Importacion;
 /// Resultado de analizar (sin escribir nada todavía) la plantilla combinada
 /// de Cliente + Empresas + Centros + Trabajadores (ver Project-Hydra-Negocio/tecnico/ROADMAP.md) — a
 /// diferencia de IPlantillaClientesService (Fase 7), esta sí puede crear
-/// Clientes y Centros nuevos porque recoge CIF y Empresa, los datos que
-/// Fase 10 dejó sin cubrir en las plantillas simplificadas. Cada lista ya
+/// Clientes empresariales y Centros nuevos. El alta del Cliente empresarial también exige actividad y prevención.
+/// Cada lista ya
 /// está deduplicada contra la base de datos y contra el propio archivo;
 /// Omitidos/Advertencias documentan qué se dejó fuera y por qué.
 /// </summary>
@@ -52,7 +52,15 @@ public record PlanImportacionCombinadaDto(
 
 public record ClienteOmitidoDto(string RazonSocial, string Cif);
 
-public record ClienteImportadoDto(string RazonSocial, string Cif, bool EsCritico, bool YaExiste, int Fila = 0);
+/// <summary>Rótulos fijos del archivo, comunes a la descarga, las instrucciones y los lectores.</summary>
+public static class ColumnasAltaContraparte
+{
+    public const string Cnae = "CNAE";
+    public const string OrganizacionSpa = "Organización SPA";
+}
+
+public record ClienteImportadoDto(string RazonSocial, string Cif, bool EsCritico, bool YaExiste, int Fila = 0,
+    string? Cnae = null, string? OrganizacionSpa = null);
 
 /// <param name="ClientesDescartados">
 /// Clientes empresariales que el archivo cita para esta Empresa y que el análisis dejó fuera de

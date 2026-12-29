@@ -632,6 +632,7 @@ public partial class AccesoFisicoRecorridoE2ETests
                 await ComprobarPdfAsync(gestora, gestora.GetByRole(AriaRole.Link, new() { Name = "Descargar" }),
                     (seguro ? SeguroNuevo() : CertificadoNuevo()).Buffer);
             }
+            await Ayudas.ConfirmarLecturaDelOriginalAsync(gestora);
             await gestora.GetByRole(AriaRole.Button, new() { Name = "Validar documento", Exact = true }).ClickAsync();
             await BotonDelDialogo(gestora, "Validar documento").ClickAsync();
             await Expect(AvisoVeredicto(gestora)).ToContainTextAsync("Decisión registrada.", new() { Timeout = EsperaMs });

@@ -48,6 +48,13 @@ public class ImportarCombinadoTests(WebAppFixture fixture)
         hojaClientes.Cell(1, 1).Value = "Razón social";
         hojaClientes.Cell(1, 2).Value = "CIF";
         hojaClientes.Cell(1, 3).Value = "Crítico (C/N)";
+        hojaClientes.Cell(1, 4).Value = "CNAE";
+        hojaClientes.Cell(1, 5).Value = "Organización SPA";
+        foreach (var fila in new[] { 2, 3 })
+        {
+            hojaClientes.Cell(fila, 4).Value = "43.21";
+            hojaClientes.Cell(fila, 5).Value = "No tiene SPA";
+        }
         hojaClientes.Cell(2, 1).Value = razonSocialCliente;
         hojaClientes.Cell(2, 2).Value = cifCliente;
         hojaClientes.Cell(2, 3).Value = "N";

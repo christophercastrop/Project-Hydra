@@ -59,6 +59,39 @@ public partial class EvaluadorAptitudInboundTests
         _plantillas.Plantillas.Add(plantilla);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Alta_sin_documentos_de_Trabajador_no_da_fila_en_Aptos_hoy_aunque_se_cumpla_lo_pedido(bool pideEmpresa)
+    {
+        var persona = Guid.NewGuid();
+        _contratos.SembrarAsignacion(_contrato, _tenantContratista, persona);
+        _plantillas.Plantillas.Clear();
+        var plantilla = PlantillaRequisitos.ParaCentro(_centro);
+        _plantillas.Plantillas.Add(plantilla);
+        var emision = new DateOnly(2026, 6, 1);
+        if (pideEmpresa)
+        {
+            var tipo = Tipo("Certificado A1", AmbitoAplicacion.Empresa, GrupoTipoDocumento.HabilitacionesYOficios, SensibilidadDocumental.DatosPersonales);
+            Requisito(plantilla, tipo, ModoVigenciaRequisito.Fija, 12);
+            Dar(null, "Empresa A", tipo, emision);
+        }
+
+        var hoy = new DateOnly(2026, 11, 17);
+        async Task<bool> PideFormacion() => (await TiposPedidosInbound.NivelesQueLoPidenAsync(
+            _contratos, _plantillasConsulta, _tipos, _contrato, persona, _formacion.Id, hoy, CancellationToken.None)).Count > 0;
+
+        (await PideFormacion()).Should().BeFalse();
+        (await Evaluar(null)).Trabajadores.Should().BeEmpty();
+        (await Evaluar(persona)).Trabajadores.Should().BeEmpty();
+
+        Requisito(plantilla, _formacion, ModoVigenciaRequisito.Fija, 12);
+        (await PideFormacion()).Should().BeTrue();
+        (await Evaluar(null)).Trabajadores.Should().BeEmpty("pedir el documento todavía no acredita la identidad");
+        Dar(persona, "Pilar Sanjuán", _formacion, emision, asignar: false);
+        (await Evaluar(null)).Trabajadores.Should().ContainSingle().Which.Dto.Estado.Should().Be(EstadoAptitudInbound.Apto);
+    }
+
     [Fact]
     public async Task Con_documentacion_al_dia_solo_la_asignacion_individual_confirmada_y_vigente_da_aptitud()
     {
@@ -151,6 +184,60 @@ public partial class EvaluadorAptitudInboundTests
         fila.Requisito.Should().Be(_aptitud.Nombre);
         fila.Causa.Should().Be(CausaNoAptitudInbound.NoAcreditado);
         fila.FechaVencimiento.Should().BeNull("la fecha delataría la conclusión médica (art. 9 RGPD)");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Un_certificado_devuelto_no_acredita_ni_retira_el_que_ya_valia(bool conValidoAnterior)
+    {
+        var pilar = Guid.NewGuid();
+        Dar(pilar, "Pilar Sanjuán Aznar", _formacion, new DateOnly(2026, 6, 1));
+        if (conValidoAnterior)
+            Dar(pilar, "Pilar Sanjuán Aznar", _aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto);
+        _evidencias.Add(EvidenciaInbound.DevolverCertificado(
+            new(_contrato.Id, _tenantContratista, Guid.NewGuid(), Guid.NewGuid()), _aptitud.Id, new(pilar, "Pilar Sanjuán Aznar", "12345678Z"),
+            new DateOnly(2026, 10, 1), null, MotivoDevolucionCertificado.FechaEmision, _usuario, Ahora.UtcDateTime));
+
+        var fila = (await Evaluar(pilar)).Trabajadores.Should().ContainSingle().Subject.Dto;
+
+        fila.Estado.Should().Be(conValidoAnterior ? EstadoAptitudInbound.Apto : EstadoAptitudInbound.NoApto);
+    }
+
+    [Fact]
+    public async Task Un_certificado_devuelto_o_sin_conclusion_no_levanta_un_No_apto_anterior()
+    {
+        // El contrato no pide el certificado: levantar el «No apto» es lo único que decide.
+        var plantilla = PlantillaRequisitos.ParaCentro(_centro);
+        Requisito(plantilla, _formacion, ModoVigenciaRequisito.Fija, 12);
+        _plantillas.Plantillas.Clear();
+        _plantillas.Plantillas.Add(plantilla);
+        var pilar = Guid.NewGuid();
+        Dar(pilar, "Pilar Sanjuán Aznar", _formacion, new DateOnly(2026, 6, 1));
+        Dar(pilar, "Pilar Sanjuán Aznar", _aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.NoApto);
+        _evidencias.Add(EvidenciaInbound.DevolverCertificado(
+            new(_contrato.Id, _tenantContratista, Guid.NewGuid(), Guid.NewGuid()), _aptitud.Id, new(pilar, "Pilar Sanjuán Aznar", "12345678Z"),
+            new DateOnly(2026, 10, 1), new DateOnly(2027, 10, 1), MotivoDevolucionCertificado.FechaEmision, _usuario, Ahora.UtcDateTime));
+        (await Evaluar(pilar)).Trabajadores.Should().ContainSingle().Which.Dto.Estado.Should().Be(EstadoAptitudInbound.NoApto);
+
+        Dar(pilar, "Pilar Sanjuán Aznar", _aptitud, new DateOnly(2026, 10, 2), ConclusionAptitud.Apto, venc: new DateOnly(2027, 10, 2));
+        (await Evaluar(pilar)).Trabajadores.Should().ContainSingle().Which.Dto.Estado.Should().Be(EstadoAptitudInbound.Apto, "control: un «Apto» sí lo levanta");
+        typeof(EvidenciaInbound).GetProperty(nameof(EvidenciaInbound.ConclusionAptitud))!.SetValue(_evidencias[^1], null);
+        (await Evaluar(pilar)).Trabajadores.Should().ContainSingle().Which.Dto.Estado.Should().Be(EstadoAptitudInbound.NoApto);
+    }
+
+    /// <summary>La base y el dominio lo impiden: la lectura no depende solo de ellos.</summary>
+    [Fact]
+    public async Task Un_certificado_sin_conclusion_no_se_da_por_apto_aunque_constara_aceptado()
+    {
+        var pilar = Guid.NewGuid();
+        Dar(pilar, "Pilar Sanjuán Aznar", _formacion, new DateOnly(2026, 6, 1));
+        Dar(pilar, "Pilar Sanjuán Aznar", _aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto);
+        typeof(EvidenciaInbound).GetProperty(nameof(EvidenciaInbound.ConclusionAptitud))!.SetValue(_evidencias[^1], null);
+
+        var fila = (await Evaluar(pilar)).Trabajadores.Should().ContainSingle().Subject.Dto;
+
+        fila.Estado.Should().Be(EstadoAptitudInbound.NoApto);
     }
 
     [Fact]

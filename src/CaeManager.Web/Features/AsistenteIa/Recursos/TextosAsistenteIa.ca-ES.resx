@@ -207,6 +207,12 @@
   <data name="Campo_direccion" xml:space="preserve">
     <value>Adreça</value>
   </data>
+  <data name="Campo_cnae" xml:space="preserve">
+    <value>Activitat (CNAE)</value>
+  </data>
+  <data name="Campo_organizacion_spa" xml:space="preserve">
+    <value>Organització SPA</value>
+  </data>
   <data name="Campo_es_critico" xml:space="preserve">
     <value>Crític</value>
   </data>

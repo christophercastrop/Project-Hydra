@@ -30,9 +30,10 @@ public delegate Task<T> LecturaRequerimientosTec<T>(
 /// <b>Dónde no hay paridad.</b> (1) El modelo de contratación del Trabajador: la aptitud del Tenant TCE no lo conoce y exige
 /// todo a todos, mientras que <see cref="ObtenerRequerimientosTecQueryHandler"/> no enseña al Trabajador un requisito cuya
 /// máscara no incluye su <c>TipoContratacion</c> (decisión pendiente de Chris del 2026-12-03 sobre cómo lo conoce el Tenant
-/// TCE). (2) Las equivalencias: la aptitud acredita un nivel también con un documento de un tipo equivalente, y aquí solo se
-/// nombran (<see cref="RequisitoTecDto.TiposEquivalentesNombres"/>, «Solo texto "también vale"», decisión del 2026-12-03) sin
-/// contar para el estado. La función devuelve una fila por nivel a propósito, para compararla nivel a nivel con la resolución
+/// TCE). (2) La tolerancia de un equivalente: la aptitud la aplica, y <see cref="ObtenerRequerimientosTecQueryHandler"/> no, para
+/// no enseñar cómo configura el Tenant TCE ese tipo. La consulta solo cuenta equivalentes si se habilitan y el lector de
+/// veredictos aporta la cobertura por nivel. Mientras tanto solo anuncia sus nombres.
+/// La función devuelve una fila por nivel a propósito, para compararla nivel a nivel con la resolución
 /// por capas; la fusión «Cubre N niveles» (clave por tipo de documento decidida el 2026-12-03) la hace
 /// <see cref="ObtenerRequerimientosTecQueryHandler"/> en C#, después de aplicar a cada nivel la máscara y el «No aplica».
 /// </para>
@@ -107,8 +108,7 @@ public readonly record struct DocumentoParaOtroTec(Guid ContratoAccesoId, Guid D
 /// </param>
 /// <param name="TiposEquivalentesNombres">
 /// Los nombres, en el catálogo del Tenant TCE, de los tipos de las equivalencias activas del requisito además del suyo,
-/// ordenados. Solo texto («también vale», decisión del 2026-12-03): no cuentan para el estado del requerimiento. Vacío en un
-/// nivel incluido.
+/// ordenados. Los nombres por sí solos no activan el cómputo de equivalencias. Vacío en un nivel incluido.
 /// </param>
 /// <param name="TratamientoReingreso">Tratamiento efectivo, incluido el corte heredado al conservar. Nulo equivale a conservar.</param>
 /// <param name="ReingresoEnUtc">Instante del corte efectivo o, si no hay corte, de la elección de conservar.</param>
@@ -143,6 +143,10 @@ public sealed record RequisitoTecDto(
     /// «Exigencia del contrato» (decisión del 2026-12-03).
     /// </summary>
     public const string CapaExigenciaContrato = "ExigenciaContrato";
+
+    /// <summary>Solo en niveles individuales derivados del Perfil. El contrato y el Centro se comprueban
+    /// contra la asignación confirmada en la misma instantánea. Una reasignación no hereda estos niveles.</summary>
+    public Guid? AsignacionPerfilId { get; init; }
 
     /// <summary>
     /// El Tenant TCE ha dado de baja el Centro del contrato (<c>app_inbound_tec_estado_centros()</c>). El requisito se sigue

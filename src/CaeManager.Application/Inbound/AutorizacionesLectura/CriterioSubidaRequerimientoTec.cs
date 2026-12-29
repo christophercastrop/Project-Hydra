@@ -57,8 +57,19 @@ public enum ProblemaTipoPropioTec
 
 internal static class CriterioSubidaRequerimientoTec
 {
-    public static bool AdmiteDocumentoGeneral(IEnumerable<string> ambitosDocumento) =>
-        ambitosDocumento.All(ambito => string.Equals(ambito, nameof(AmbitoDocumentoRequisito.GeneralTec), StringComparison.Ordinal));
+    // Lectura y subida comparten el mismo cierre. Sin niveles tampoco hay un destino acreditado.
+    public static bool AdmiteDocumentoGeneral(IEnumerable<string> ambitosDocumento)
+    {
+        var hayNivel = false;
+        foreach (var ambito in ambitosDocumento)
+        {
+            if (!string.Equals(ambito, nameof(AmbitoDocumentoRequisito.GeneralTec), StringComparison.Ordinal))
+                return false;
+            hayNivel = true;
+        }
+
+        return hayNivel;
+    }
 
     /// <summary>La causa de que <see cref="ResolverTipoPropio"/> falle con esos candidatos, o nulo si hay un tipo utilizable.</summary>
     public static ProblemaTipoPropioTec? ProblemaDelTipo(

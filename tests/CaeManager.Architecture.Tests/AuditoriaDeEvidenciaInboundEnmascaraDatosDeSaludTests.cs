@@ -160,6 +160,8 @@ public class AuditoriaDeEvidenciaInboundEnmascaraDatosDeSaludTests
         using var datos = JsonDocument.Parse(json);
         foreach (var propiedad in Sensibles)
             datos.RootElement.GetProperty(propiedad).GetString().Should().Be("***", propiedad);
+        datos.RootElement.GetProperty(nameof(EvidenciaInbound.FechaEmision)).GetString().Should().Be("***");
+        datos.RootElement.GetProperty(nameof(EvidenciaInbound.FechaVencimiento)).GetString().Should().Be("***");
         datos.RootElement.GetProperty(nameof(EvidenciaInbound.TipoDocumentoId)).GetGuid()
             .Should().Be(evidencia.TipoDocumentoId, "control positivo: lo no sensible sigue en claro");
         datos.RootElement.GetProperty(nameof(EvidenciaInbound.SoloConclusionAptitud)).GetBoolean().Should().BeTrue();

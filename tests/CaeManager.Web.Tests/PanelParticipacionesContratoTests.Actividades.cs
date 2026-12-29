@@ -68,7 +68,7 @@ public sealed partial class PanelParticipacionesContratoTests
         _mediador.Enviadas.OfType<ObtenerContratoAccesoPorIdQuery>().Should().HaveCount(2).And.OnlyContain(q => q.IncluirActividades);
         _mediador.Enviadas.OfType<ObtenerActividadContratosAccesoQuery>().Should().HaveCount(2)
             .And.OnlyContain(q => q.ContratoIds.Count == 1 && q.ContratoIds.Contains(_mediador.Contrato.Id));
-        _mediador.Enviadas.OfType<ObtenerRequisitosNoAplicaContratoQuery>().Should().HaveCount(2)
+        LecturasDesdeParticipaciones().Should().HaveCount(2)
             .And.OnlyContain(q => q.ContratoAccesoId == _mediador.Contrato.Id);
         _mediador.Enviadas.OfType<ObtenerRespaldosNoAplicaContratoQuery>().Should().HaveCount(2);
         cut.Find("[data-pieza=tabla-requerimientos]").TextContent.Should().Contain("Formación en montaje");
@@ -118,7 +118,7 @@ public sealed partial class PanelParticipacionesContratoTests
         _mediador.Enviadas.OfType<QuitarActividadContratoCommand>().Should().ContainSingle()
             .Which.Should().Be(new QuitarActividadContratoCommand(fila.Id, fin, "Trabajo cancelado", fila.Version));
         _mediador.Enviadas.OfType<ObtenerContratoAccesoPorIdQuery>().Should().HaveCount(2);
-        _mediador.Enviadas.OfType<ObtenerRequisitosNoAplicaContratoQuery>().Should().ContainSingle();
+        LecturasDesdeParticipaciones().Should().ContainSingle();
     }
 
     [Fact]
@@ -139,7 +139,7 @@ public sealed partial class PanelParticipacionesContratoTests
         cut.Find(".modal-pie button:last-child").HasAttribute("disabled").Should().BeTrue();
         await cut.InvokeAsync(() => cut.FindComponent<DialogoConfirmacion>().Instance.OnConfirmar.InvokeAsync());
         _mediador.Enviadas.OfType<QuitarActividadContratoCommand>().Should().ContainSingle();
-        _mediador.Enviadas.OfType<ObtenerRequisitosNoAplicaContratoQuery>().Should().BeEmpty();
+        LecturasDesdeParticipaciones().Should().BeEmpty();
     }
 
     [Theory]
@@ -464,7 +464,7 @@ public sealed partial class PanelParticipacionesContratoTests
         await PulsarAsync(cut, "Reintentar", ".contenedor-pagina");
         _mediador.Enviadas.OfType<AnadirActividadContratoCommand>().Should().ContainSingle();
         _mediador.Enviadas.OfType<ObtenerContratoAccesoPorIdQuery>().Should().HaveCount(3);
-        _mediador.Enviadas.OfType<ObtenerRequisitosNoAplicaContratoQuery>().Should().ContainSingle();
+        LecturasDesdeParticipaciones().Should().ContainSingle();
     }
 
     [Theory]

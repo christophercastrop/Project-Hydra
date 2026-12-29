@@ -46,6 +46,52 @@ public class VisorDocumentoValidacionTests : BunitContext
         return cut.InvokeAsync(() => _aperturas.AvisarAlVisor(visor, entrega));
     }
 
+    [Theory]
+    [InlineData(false, true, true)]
+    [InlineData(false, true, false)]
+    [InlineData(false, false, true)]
+    [InlineData(true, true, true)]
+    [InlineData(true, true, false)]
+    [InlineData(true, false, true)]
+    public async Task Solo_la_persona_confirma_tras_la_entrega_completa_y_la_carga(bool imagen, bool cargado, bool entregaPrimero)
+    {
+        var modulo = JSInterop.SetupModule("./js/visor-validacion-inbound.js");
+        modulo.Setup<bool>("contenidoVisible", llamada => Equals(llamada.Arguments[1], imagen)).SetResult(cargado);
+        var cut = Visor();
+        var visor = IdDelVisor(cut);
+        var autor = Guid.NewGuid();
+        var apertura = Guid.NewGuid();
+        var documento = Guid.NewGuid();
+        var huella = new string('b', 64);
+        var terminar = _aperturas.PrepararVisor(visor, autor, apertura, documento, huella);
+        var inicio = imagen ? EntregaAlVisor.ImagenEmpezada : EntregaAlVisor.Empezada;
+        await cut.InvokeAsync(() => _aperturas.AvisarAlVisor(visor, inicio, huella));
+        if (entregaPrimero) terminar();
+        cut.FindAll(".vdv-lectura").Should().BeEmpty();
+        _aperturas.Visualizacion(autor, apertura, documento, huella).Should().BeNull();
+        await cut.Find("iframe").TriggerEventAsync("onload", EventArgs.Empty);
+        if (!entregaPrimero)
+        {
+            cut.FindAll(".vdv-lectura").Should().BeEmpty();
+            await cut.InvokeAsync(terminar);
+        }
+        _aperturas.Visualizacion(autor, apertura, documento, huella).Should().BeNull();
+        cut.FindAll("[role=alert]").Count.Should().Be(cargado ? 0 : 1);
+        if (!cargado)
+        {
+            cut.FindAll(".vdv-lectura").Should().BeEmpty();
+            _aperturas.ConfirmarLectura(visor, huella).Should().BeFalse();
+            return;
+        }
+
+        await cut.InvokeAsync(() => _reloj.Avanzar(VisorDocumentoValidacion.PlazoDeCarga));
+        cut.Find(".vdv-lectura").TextContent.Should().Contain("No podemos comprobar si se ve bien");
+        cut.Find(".vdv-lectura button").Click();
+        _aperturas.Visualizacion(autor, apertura, documento, huella).Should().NotBeNull();
+        cut.Find(".vdv-lectura [role=status]").TextContent.Should().Contain("Has confirmado");
+        IdDelVisor(cut).Should().Be(visor);
+    }
+
     [Fact]
     public async Task Pide_la_direccion_de_la_descarga_una_vez_y_no_la_cambia_aunque_se_vuelva_a_pintar()
     {

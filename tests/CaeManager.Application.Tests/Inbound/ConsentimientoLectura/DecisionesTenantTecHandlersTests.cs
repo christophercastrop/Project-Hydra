@@ -1147,6 +1147,26 @@ public class DecisionesTenantTecHandlersTests
     }
 
     [Fact]
+    public async Task Solo_el_cotejo_explicito_de_una_asignacion_propia_vigente_entrega_la_identidad()
+    {
+        var fila = Asignada(NuevoTrabajador(_tenantPropio).Id, _tenantPropio);
+        var consulta = new ObtenerAsignacionesContratoTecQuery(_activo.ContratoAccesoId);
+        (await Detalle().Handle(consulta, default))!.Cotejo.Should().BeNull();
+        var cotejo = consulta with { AsignacionParaCotejoId = fila.Id };
+        var detalle = (await Detalle().Handle(cotejo, default))!;
+        detalle.Cotejo!.Documento.Should().Be("60005301A");
+        detalle.Asignaciones.Single().Documento.Should().Be("****301A");
+        detalle.Trabajadores.Single().Documento.Should().Be("****301A");
+
+        var id = Guid.NewGuid();
+        _cuentas.Con(id, Guid.NewGuid());
+        var externo = new UsuarioConPapel(id, Administrador, PapelActivo.TenantDeOrigen, _tenantPropio);
+        (await Detalle(externo).Handle(cotejo, default))!.Cotejo.Should().BeNull();
+        fila.Retirar(Guid.NewGuid(), DateTime.UtcNow);
+        (await Detalle().Handle(cotejo, default))!.Cotejo.Should().BeNull();
+    }
+
+    [Fact]
     public async Task El_detalle_lista_solo_las_asignaciones_vigentes_propias_y_marca_los_Trabajadores_ya_asignados()
     {
         var ana = NuevoTrabajador(_tenantPropio);

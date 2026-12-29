@@ -1,0 +1,39 @@
+@using CaeManager.Domain.Empresas
+@using CaeManager.Web.Recursos
+@inject Microsoft.Extensions.Localization.IStringLocalizer<TextosComunes> Textos
+
+<div data-pieza="alta-empresa-spa">
+    <CampoSelectAvanzado Etiqueta="@(Id is null ? Textos["AltaSpa"].Value : null)" Opciones="OpcionesSpa" Valor="@Valor" Buscable="true"
+                         Marcador="@Textos["AltaSpaMarcador"]" TextoSinResultados="@Textos["AltaSinResultados"]"
+                         PermitirCrear="true" OnCrear="AnadirSpaAsync" TextoCrear="@(t => Textos["AltaSpaCrear", t].Value)"
+                         Id="@Id" Deshabilitado="Deshabilitado" ValorChanged="ValorChanged" MensajeError="@MensajeError" />
+</div>
+
+@code {
+    [Parameter] public string? Id { get; set; }
+    [Parameter] public string Valor { get; set; } = string.Empty;
+    [Parameter] public EventCallback<string> ValorChanged { get; set; }
+    [Parameter] public string? MensajeError { get; set; }
+    [Parameter] public bool Deshabilitado { get; set; }
+
+    [Parameter] public IEnumerable<string> Conocidas { get; set; } = [];
+
+    private IReadOnlyList<OpcionSelect> OpcionesSpa =>
+        new[]
+        {
+            new OpcionSelect(DatosAltaContraparte.SinSpa, Textos["AltaSinSpa"], Descripcion: Textos["AltaSinSpaDescripcion"])
+        }
+        .Concat(Conocidas.Append(Valor)
+            .Where(s => !string.IsNullOrWhiteSpace(s) && s != DatosAltaContraparte.SinSpa)
+            .Distinct(StringComparer.CurrentCultureIgnoreCase)
+            .Order(StringComparer.CurrentCultureIgnoreCase)
+            .Select(s => new OpcionSelect(s, s)))
+        .ToList();
+
+    private static Task<OpcionSelect?> AnadirSpaAsync(string texto)
+    {
+        var nombre = texto.Trim();
+        return Task.FromResult<OpcionSelect?>(DatosAltaContraparte.PrevencionValida(nombre)
+            ? new OpcionSelect(nombre, nombre) : null);
+    }
+}

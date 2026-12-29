@@ -111,6 +111,8 @@ public sealed record RespuestaRetiradaTec(ResultadoRetiradaTec Resultado, string
 /// </summary>
 public interface IAsignacionesContratoTenantTec
 {
+    Task<CotejoAsignacionTecDto?> CotejarAsync(Guid contratoId, Guid asignacionId, CancellationToken ct = default);
+
     /// <summary>
     /// El contrato con sus asignaciones. Si se puede asignar, consulta la entrega para el aviso del formulario.
     /// Antes de retirar, solo hace falta ese aviso si cambia la confirmación y la página conserva el detalle releído.
@@ -146,6 +148,15 @@ public interface IAsignacionesContratoTenantTec
 public sealed class AsignacionesContratoTenantTecConBackend(IMediator mediator, IStringLocalizer<TextosInboundTenantTec> textos)
     : IAsignacionesContratoTenantTec
 {
+    public async Task<CotejoAsignacionTecDto?> CotejarAsync(Guid contratoId, Guid asignacionId, CancellationToken ct = default)
+    {
+        var detalle = await mediator.Send(new ObtenerAsignacionesContratoTecQuery(contratoId)
+        {
+            AsignacionParaCotejoId = asignacionId,
+        }, ct);
+        return detalle?.Cotejo;
+    }
+
     /// <summary>
     /// Fallos que dicen que la cuenta de quien mira no puede asignar: el drawer pasa al estado «Sin permiso» de 2.4. Una Sesión
     /// Privilegiada o una impersonación no está aquí, como en <see cref="ContratosAccesoTenantTecConBackend"/>: depende de la

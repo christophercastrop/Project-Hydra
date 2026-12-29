@@ -271,6 +271,7 @@ public class ClientesAvisoCambiosSinGuardarTests : BunitContext
         var cut = Renderizar("crear");
         await cut.InvokeAsync(() => cut.FindComponents<CampoTexto>().First(c => c.Instance.Etiqueta == "Raz\u00f3n social").Instance.ValorChanged.InvokeAsync("Empresa de prueba"));
         await EscribirCifAsync(cut, "B10380186");
+        await cut.CompletarActividadYPrevencionAsync();
         var navegacion = Services.GetRequiredService<NavigationManager>();
 
         await cut.FindAll(".drawer-pie button").Single(b => b.TextContent.Trim() == "Continuar con la empresa").ClickAsync(new MouseEventArgs());

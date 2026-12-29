@@ -197,6 +197,8 @@ public sealed record DocumentoAValidar(
     bool Propio,
     bool SoloConclusionAptitud = false)
 {
+    public bool DevolucionAbierta { get; init; }
+
     /// <inheritdoc cref="DocumentoPorValidar.EsNuevaVersion"/>
     public bool EsNuevaVersion { get; init; }
     public Guid? ContratoAccesoId { get; init; }
@@ -206,16 +208,32 @@ public sealed record DocumentoAValidar(
 /// <param name="HuellaVista">La del archivo entregado que conocía la pantalla al decidir. Sin ella no se registra. No se usa en un certificado.</param>
 public sealed record SolicitudValidar(Guid Id, DateOnly? Emision, DateOnly? Vencimiento, bool ConfirmadoConErrores,
     IReadOnlyList<Guid> DestinosAdicionales, ConclusionAptitud? Conclusion = null, string? HuellaConclusion = null,
-    string? HuellaVista = null);
+    string? HuellaVista = null)
+{
+    public RevisionValidacionInbound Revision { get; init; }
+}
+
+/// <summary>Devuelve a la Empresa contratista un certificado de aptitud con las fechas mal puestas, con un motivo fijo.</summary>
+/// <param name="HuellaVista">La huella del archivo descargado cuando se eligió <paramref name="Motivo"/>.</param>
+/// <param name="DeclaraQueNoDiceNoApto">Quien devuelve ha leído el certificado y no dice «No apto». El que lo dice se registra.</param>
+public sealed record SolicitudDevolverCertificado(Guid Id, MotivoDevolucionCertificado Motivo, DateOnly? Emision, DateOnly? Vencimiento,
+    string? HuellaVista, bool DeclaraQueNoDiceNoApto)
+{
+    public RevisionValidacionInbound Revision { get; init; }
+}
 
 /// <inheritdoc cref="SolicitudValidar"/>
 public sealed record SolicitudRechazar(Guid Id, string Motivo, string Explicacion, DateOnly? Emision, DateOnly? Vencimiento,
-    string? HuellaVista = null);
+    string? HuellaVista = null)
+{
+    public RevisionValidacionInbound Revision { get; init; }
+}
 
 /// <inheritdoc cref="SolicitudValidar"/>
 public sealed record SolicitudMarcarIncompleto(Guid Id, string Falta, string Explicacion, DateOnly? Emision, DateOnly? Vencimiento,
     string? HuellaVista = null)
 {
+    public RevisionValidacionInbound Revision { get; init; }
     internal static readonly (string Valor, string Etiqueta)[] Faltas =
     [
         ("Falta una página", "FaltaPagina"),

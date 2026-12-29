@@ -41,10 +41,11 @@ internal static class PlantillaMaestraEnBlanco
                 ["CIF de la Empresa contratante *"] = "B12345674", ["Nivel de servicio *"] = "Gestionada", ["Vigente desde"] = "2024-03-01"
             }),
         new("Clientes empresariales",
-            ["Razón social *", "CIF *", "Crítico (C/N) *", "CIF de la Empresa gestionada *", "Nota interna", "Control (no rellenar)"],
+            ["Razón social *", "CIF *", "Crítico (C/N) *", "CIF de la Empresa gestionada *", "Nota interna", "CNAE *", "Organización SPA *", "Control (no rellenar)"],
             new()
             {
                 ["Razón social *"] = Marcador + "Distribuciones Ejemplo, S.A.", ["CIF *"] = "A58818501", ["Crítico (C/N) *"] = "N",
+                ["CNAE *"] = "43.21", ["Organización SPA *"] = "No tiene SPA",
                 ["CIF de la Empresa gestionada *"] = "B12345674"
             }),
         new("Centros",
@@ -128,6 +129,7 @@ internal static class PlantillaMaestraEnBlanco
             "La cabecera de cada hoja está en la fila 1 y no se renombra: las columnas se localizan por su nombre. Las marcadas con * son obligatorias.",
             "La fila 2 de cada hoja es un ejemplo que empieza por «EJEMPLO»: se salta al importar; bórrala o déjala.",
             "Los datos empiezan en la fila 2 (o en la 3 si conservas el ejemplo). «Control (no rellenar)» se ignora.",
+            "En las altas de Clientes empresariales, indica la CNAE (por ejemplo, 43.21) y la Organización SPA o «No tiene SPA». Si ya existen, se conservan ambos datos.",
             "Un archivo corresponde a una sola organización. Repetir el archivo no duplica nada: se deduplica por CIF, identidad y Cliente empresarial + Centro.",
             $"«{RotulosTipoContratacion.Campo}» (hoja Trabajadores) admite: {RotulosTipoContratacion.Admitidos}.",
             "Sin credenciales: la plantilla no lleva usuarios ni contraseñas de plataformas.",
@@ -143,6 +145,8 @@ internal static class PlantillaMaestraEnBlanco
             for (var c = 0; c < definicion.Columnas.Length; c++)
             {
                 hoja.Cell(1, c + 1).Value = definicion.Columnas[c];
+                if (definicion.Columnas[c] == "CNAE *")
+                    hoja.Column(c + 1).Style.NumberFormat.Format = "@";
                 if (definicion.Ejemplo.TryGetValue(definicion.Columnas[c], out var ejemplo))
                     hoja.Cell(2, c + 1).Value = ejemplo;
             }

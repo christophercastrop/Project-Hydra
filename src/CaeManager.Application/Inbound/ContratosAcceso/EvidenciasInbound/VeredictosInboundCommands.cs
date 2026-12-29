@@ -63,9 +63,12 @@ public static class VeredictoInboundErrores
     public static readonly Error SubidoPorQuienCierra = Error.Crear(
         "VeredictoInbound.SubidoPorQuienCierra", "Este documento lo subiste tú: esta decisión la cierra otra persona.");
 
+    public static readonly Error RevisionInvalida = Error.Crear(
+        "VeredictoInbound.RevisionInvalida", "Revisa los criterios marcados y confirma expresamente cualquier diferencia de identidad antes de validar.");
+
     public static readonly Error ArchivoNoExaminado = Error.Crear(
         "VeredictoInbound.ArchivoNoExaminado",
-        "El archivo del documento no es el que habías recibido. Ábrelo o descárgalo, revísalo y vuelve a decidir.");
+        "El archivo del documento no es el que habías recibido. Revísalo en el visor y vuelve a decidir.");
 
     public static readonly Error SoloConclusionNoAdmitida = Error.Crear(
         "VeredictoInbound.SoloConclusionNoAdmitida",
@@ -128,6 +131,11 @@ public record RegistrarVeredictoInboundCommand(
     Guid ContratoAccesoId, Guid DocumentoOrigenId, Guid TipoDocumentoId, FechasDocumentoVistas FechasVistas,
     string? HuellaVista, RechazoInicialEvidenciaInbound? Rechazo = null) : ICommand<Guid>, IComandoInbound
 {
+    public RevisionValidacionInbound Revision { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public VisualizacionInbound? Visualizacion { get; init; }
+
     public LoteValidacionInbound? Lote { get; init; }
 }
 
@@ -193,6 +201,9 @@ public partial class RegistrarVeredictoInboundCommandHandler(
     {
         if (!await autorizacionInbound.TieneAsync(CapacidadInbound.ValidarInbound, cancellationToken))
             return Result.Fallo<OriginalPreparado>(AutorizacionInboundErrores.SinCapacidad);
+
+        if (!request.Revision.Admite(request.Rechazo is null))
+            return Result.Fallo<OriginalPreparado>(VeredictoInboundErrores.RevisionInvalida);
 
         if (request.FechasVistas is null || request.Rechazo?.Causa == CausaRechazoEvidenciaInbound.Incompleto)
             new RegistrarVeredictoInboundCommandValidator().ValidateAndThrow(request);
@@ -313,7 +324,8 @@ public partial class RegistrarVeredictoInboundCommandHandler(
                     || !bloqueado.ArchivoCoincide)
                     return Result.Fallo<Guid>(ConcurrenciaOptimista.Conflicto("el Documento original"));
                 // Con la fila bloqueada y la misma referencia de archivo, la huella leída es la del original vigente.
-                if (request.HuellaVista != huella)
+                if (request.HuellaVista != huella || (request.Rechazo is null
+                    && request.Visualizacion?.Corresponde(usuarioId, request.DocumentoOrigenId, huella) != true))
                     return Result.Fallo<Guid>(VeredictoInboundErrores.ArchivoNoExaminado);
 
                 var objeto = new VeredictoInbound.Objeto(request.ContratoAccesoId, tenantOrigen, request.DocumentoOrigenId, huella,
@@ -552,8 +564,14 @@ public class MaterializarVeredictosInboundCommandHandler(
             .Where(v => v.Estado == EstadoVeredictoInbound.EnVentana && v.EfectivoDesdeUtc < limite
                 && legibles.Any(c => c.Id == v.ContratoAccesoId));
         if (request.SoloElPedido)
+        {
+            // El servicio abre la identidad con el sello vigente de la cuenta. Aquí se exige además
+            // que esa identidad corresponda a la sesión que dejó este veredicto concreto.
+            var sello = await currentUser.ObtenerHuellaSelloDeLaSesionAsync();
+            if (!EvidenciaInbound.EsHuellaSha256(sello)) return Result.Exito(0);
             aplicables = aplicables.Where(v => v.Id == request.VeredictoId && v.Tipo == TipoVeredictoInbound.Validado
-                && v.RegistradoPorUsuarioId == usuarioId);
+                && v.RegistradoPorUsuarioId == usuarioId && v.SelloAutorSha256 == sello);
+        }
         var candidatos = aplicables
             .OrderBy(v => v.RegistradoEnUtc).ThenBy(v => v.Id);
 

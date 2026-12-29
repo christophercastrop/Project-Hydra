@@ -933,6 +933,9 @@
   <data name="SbNoQuedan" xml:space="preserve">
     <value>No et queden més requeriments pendents de pujar.</value>
   </data>
+  <data name="SbDestinoGeneral" xml:space="preserve">
+    <value>Puges un document general per a la sol·licitud de {0} a {1}. També el podran llegir altres clients autoritzats que el demanin.</value>
+  </data>
   <data name="SbPara" xml:space="preserve">
     <value>Per a</value>
   </data>
@@ -1666,6 +1669,7 @@
   <data name="CrPdfRecortar" xml:space="preserve"><value>Imprimeix al 100 %, retalla les dues cares i enganxa-les pel darrere.</value></data>
   <data name="PlanTitulo" xml:space="preserve"><value>Tasques documentals del contracte</value></data>
   <data name="PlanNoDisponible" xml:space="preserve"><value>No s’han pogut consultar les tasques. Torna a carregar el contracte per intentar-ho de nou.</value></data>
+  <data name="AcSinDocumentosTrabajador" xml:space="preserve"><value>Aquest contracte no demana documents de Treballador. Sense un document personal acceptat, els teus Treballadors no apareixeran a «Aptes avui» per aquest contracte. Demana a qui gestiona el Centre que revisi els requisits.</value></data>
   <data name="PlanSinTareas" xml:space="preserve"><value>No hi ha requeriments visibles.</value></data>
   <data name="PlanAsignacionPendiente" xml:space="preserve"><value>L’assignació al contracte està pendent de confirmació.</value></data>
   <data name="PlanRenovar" xml:space="preserve"><value>Pendent de renovar</value></data>
@@ -1698,4 +1702,28 @@
   <data name="GestionSiguiente" xml:space="preserve"><value>Requeriment següent</value></data>
   <data name="GestionPosicion" xml:space="preserve"><value>{0} de {1}</value></data>
   <data name="GestionCriterio" xml:space="preserve"><value>Què es demana</value></data>
+  <data name="ReqCertificadoDevuelto" xml:space="preserve">
+    <value>El Centre ha retornat el certificat perquè les dates no coincideixen amb les que vas posar en pujar-lo. Torna'l a pujar amb les dates correctes.</value>
+  </data>
+  <data name="ReqLoCubre" xml:space="preserve">
+    <value>El cobreix: {0}</value>
+  </data>
+  <data name="DetLoCubre" xml:space="preserve">
+    <value>Document que el cobreix</value>
+  </data>
+  <data name="DetTambienVale" xml:space="preserve">
+    <value>També val</value>
+  </data>
+  <data name="DetSubirPedidoAparte" xml:space="preserve">
+    <value>També pots pujar «{0}». «{1}» es conserva.</value>
+  </data>
+  <data name="Actualizar" xml:space="preserve">
+    <value>Actualitza el document</value>
+  </data>
+  <data name="SubirPedido" xml:space="preserve">
+    <value>Puja el document demanat</value>
+  </data>
+  <data name="SbActualizaEquivalente" xml:space="preserve">
+    <value>Puja un altre document de tipus «{0}». És el que cobreix «{1}».</value>
+  </data>
 </root>

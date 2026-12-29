@@ -9,6 +9,9 @@ namespace CaeManager.Application.Tests.Inbound.AutorizacionesLectura;
 /// </summary>
 internal sealed class LectorVeredictosTecFalso : ILectorVeredictosTec
 {
+    public bool DevuelveCoberturaPorEquivalencia { get; set; }
+    public Dictionary<(Guid Contrato, Guid Documento), IReadOnlyList<Guid>> Coberturas { get; } = [];
+    public HashSet<(Guid Contrato, Guid Documento)> Reservadas { get; } = [];
     public List<VeredictoTecDto> Filas { get; } = [];
     public Dictionary<Guid, Guid?> Anteriores { get; } = [];
 
@@ -16,6 +19,8 @@ internal sealed class LectorVeredictosTecFalso : ILectorVeredictosTec
         (await VeredictosAsync(cancellationToken))
             .Select(v => new VeredictoConEnlaceTec(v, Anteriores.GetValueOrDefault(v.DocumentoOrigenId))
             {
+                RequisitosPorEquivalencia = Coberturas.GetValueOrDefault((v.ContratoAccesoId, v.DocumentoOrigenId)) ?? [],
+                EquivalenciaReservada = Reservadas.Contains((v.ContratoAccesoId, v.DocumentoOrigenId)),
                 Baja = Bajas.GetValueOrDefault(v.DocumentoOrigenId)
             }).ToList();
 

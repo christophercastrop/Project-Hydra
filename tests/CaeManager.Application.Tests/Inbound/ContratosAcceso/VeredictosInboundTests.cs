@@ -27,6 +27,18 @@ namespace CaeManager.Application.Tests.Inbound.ContratosAcceso;
 /// </summary>
 public partial class EvidenciasInboundTests
 {
+    [Fact]
+    public async Task La_confirmacion_generica_no_sustituye_la_confirmacion_de_identidad()
+    {
+        var revision = new RevisionValidacionInbound(FallosValidacionInbound.Identidad, false);
+        (await RegistrarVeredicto().Handle(ComandoVeredicto() with { Revision = revision }, default))
+            .Error.Should().Be(VeredictoInboundErrores.RevisionInvalida);
+        (await Registrar().Handle(Comando() with { Revision = revision }, default))
+            .Error.Should().Be(VeredictoInboundErrores.RevisionInvalida);
+        _veredictos.Lista.Should().BeEmpty();
+        _repositorio.Agregadas.Should().BeEmpty();
+    }
+
     private static readonly DateTimeOffset Ahora = new(2026, 10, 23, 9, 0, 0, TimeSpan.Zero);
     private static readonly string HuellaDelContenido = Convert.ToHexString(SHA256.HashData(Contenido)).ToLowerInvariant();
 
@@ -57,7 +69,25 @@ public partial class EvidenciasInboundTests
             _descarte, new RelojFijo(ahora), NullLogger<MaterializarVeredictosInboundCommandHandler>.Instance);
 
     private RegistrarVeredictoInboundCommand ComandoVeredicto(RechazoInicialEvidenciaInbound? rechazo = null) =>
-        new(_contrato.Id, _documento, _tipoFormacion.Id, FechasDelOriginal, HuellaDelContenido, rechazo);
+        new(_contrato.Id, _documento, _tipoFormacion.Id, FechasDelOriginal, HuellaDelContenido, rechazo)
+        { Visualizacion = new(_gestor, _documento, HuellaDelContenido) };
+
+    [Fact]
+    public async Task La_huella_sin_visualizacion_del_mismo_autor_documento_y_version_no_acredita_la_lectura()
+    {
+        foreach (var vista in new VisualizacionInbound?[]
+        {
+            null, new(Guid.NewGuid(), _documento, HuellaDelContenido),
+            new(_gestor, Guid.NewGuid(), HuellaDelContenido), new(_gestor, _documento, new string('0', 64))
+        })
+        {
+            (await RegistrarVeredicto().Handle(ComandoVeredicto() with { Visualizacion = vista }, default))
+                .Error.Should().Be(VeredictoInboundErrores.ArchivoNoExaminado);
+            (await Registrar().Handle(Comando() with { Visualizacion = vista }, default))
+                .Error.Should().Be(VeredictoInboundErrores.ArchivoNoExaminado);
+        }
+        _veredictos.Lista.Should().BeEmpty();
+    }
 
     private VeredictoInbound VeredictoEnVentana(DateTimeOffset registradoEn, Guid? usuario = null, string? huella = null,
         RechazoInicialEvidenciaInbound? rechazo = null)
@@ -65,8 +95,8 @@ public partial class EvidenciasInboundTests
         var objeto = new VeredictoInbound.Objeto(_contrato.Id, _tenantContratista, _documento, huella ?? HuellaDelContenido,
             _tipoFormacion.Id, FechasDelOriginal.Emision, FechasDelOriginal.Vencimiento);
         var veredicto = rechazo is null
-            ? VeredictoInbound.Validar(objeto, ViaVeredictoInbound.Manual, usuario ?? _gestor, registradoEn.UtcDateTime)
-            : VeredictoInbound.Rechazar(objeto, ViaVeredictoInbound.Manual, rechazo.Causa, rechazo.Motivo, usuario ?? _gestor, registradoEn.UtcDateTime);
+            ? VeredictoInbound.Validar(objeto, ViaVeredictoInbound.Manual, usuario ?? _gestor, registradoEn.UtcDateTime, selloAutorSha256: _huellaSello)
+            : VeredictoInbound.Rechazar(objeto, ViaVeredictoInbound.Manual, rechazo.Causa, rechazo.Motivo, usuario ?? _gestor, registradoEn.UtcDateTime, selloAutorSha256: _huellaSello);
         _veredictos.Lista.Add(veredicto);
         return veredicto;
     }
@@ -206,7 +236,7 @@ public partial class EvidenciasInboundTests
         _veredictos.Lista.Should().BeEmpty();
 
         var huella = Convert.ToHexString(SHA256.HashData(siguiente)).ToLowerInvariant();
-        (await RegistrarVeredicto().Handle(comando with { HuellaVista = huella }, CancellationToken.None)).EsExitoso.Should().BeTrue();
+        (await RegistrarVeredicto().Handle(comando with { HuellaVista = huella, Visualizacion = new(_gestor, _documento, huella) }, CancellationToken.None)).EsExitoso.Should().BeTrue();
         _veredictos.Lista.Should().ContainSingle().Which.HuellaOriginalSha256.Should().Be(huella);
     }
 
@@ -760,9 +790,44 @@ public partial class EvidenciasInboundTests
         (await Estado(pedido.Id)).Should().Be(EstadoVeredictoInbound.Materializado);
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task El_servidor_no_aplica_sin_sello_coincidente_y_permite_la_resolucion_manual(bool alDecidir, bool alAplicar)
+    {
+        _huellaSello = alDecidir ? HuellaSelloSeguridad.De("sesion-anterior") : null;
+        var pedido = VeredictoEnVentana(Ahora.AddSeconds(-11));
+        _huellaSello = alAplicar ? HuellaSelloSeguridad.De("sesion-nueva") : null;
+        var comando = new MaterializarVeredictosInboundCommand(pedido.Id) { SoloElPedido = true };
+        (await Materializar(Ahora).Handle(comando, default)).Valor.Should().Be(0);
+        pedido.Estado.Should().Be(EstadoVeredictoInbound.EnVentana);
+        _repositorio.Agregadas.Should().BeEmpty();
+        _originales.Aperturas.Should().BeEmpty();
+        (await Materializar(Ahora, usuario: Guid.NewGuid()).Handle(new(pedido.Id), default)).Valor.Should().Be(1);
+        _repositorio.Agregadas.Should().ContainSingle().Which.ValidadaPorUsuarioId.Should().Be(_gestor);
+    }
+
+    [Fact]
+    public async Task El_servidor_con_sello_vigente_solo_aplica_una_vez_tras_el_plazo_y_con_cartera()
+    {
+        _huellaSello = HuellaSelloSeguridad.De("sesion-vigente");
+        var pedido = VeredictoEnVentana(Ahora);
+        var comando = new MaterializarVeredictosInboundCommand(pedido.Id) { SoloElPedido = true };
+        (await Materializar(Ahora.AddSeconds(10)).Handle(comando, default)).Valor.Should().Be(0);
+        var despues = Ahora.AddSeconds(11);
+        (await Materializar(despues, clienteVisible: Guid.NewGuid()).Handle(comando, default)).Valor.Should().Be(0);
+        pedido.Estado.Should().Be(EstadoVeredictoInbound.EnVentana);
+        (await Materializar(despues).Handle(comando, default)).Valor.Should().Be(1);
+        (await Materializar(despues).Handle(comando, default)).Valor.Should().Be(0);
+        _repositorio.Agregadas.Should().ContainSingle().Which.ValidadaPorUsuarioId.Should().Be(_gestor);
+    }
+
     [Fact]
     public async Task Solo_el_pedido_no_toca_los_demas_vencidos_de_quien_llama()
     {
+        _huellaSello = HuellaSelloSeguridad.De("sesion-vigente");
         VeredictoEnVentana(Ahora.AddSeconds(-60));
         var pedido = VeredictoEnVentana(Ahora.AddSeconds(-11));
         var espia = new RegistroEspia();
@@ -780,6 +845,7 @@ public partial class EvidenciasInboundTests
     [InlineData(false, true)]
     public async Task Solo_el_pedido_exige_que_sea_un_validar_de_quien_llama(bool esRechazo, bool esDeOtro)
     {
+        _huellaSello = HuellaSelloSeguridad.De("sesion-vigente");
         var pedido = VeredictoEnVentana(Ahora.AddSeconds(-11), usuario: esDeOtro ? Guid.NewGuid() : null,
             rechazo: esRechazo ? new RechazoInicialEvidenciaInbound(CausaRechazoEvidenciaInbound.Ilegible, "No se lee.") : null);
         var espia = new RegistroEspia();
@@ -1248,7 +1314,7 @@ public partial class EvidenciasInboundTests
             new TestAsyncQueryProvider<object>(interno).ExecuteAsync<TResult>(expression, cancellationToken);
     }
 
-    private sealed class UsuarioFijo(Guid id, string rol = "GestorCae", string? huellaSello = null) : ICurrentUserService
+    private sealed class UsuarioFijo(Guid id, string? rol = "GestorCae", string? huellaSello = null) : ICurrentUserService
     {
         public Task<string?> ObtenerHuellaSelloDeLaSesionAsync() => Task.FromResult(huellaSello);
         public Task<Guid?> ObtenerUsuarioActualIdAsync() => Task.FromResult<Guid?>(id);

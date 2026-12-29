@@ -44,6 +44,7 @@ internal sealed class SinRiesgosDeOrigen : Application.Inbound.ContratosAcceso.R
 /// </summary>
 public class ContratoAccesoAutorizacionTests
 {
+    private readonly VigenciasSuspensionFalsas _vigencias = new();
     private static readonly DateOnly Inicio = new(2026, 3, 1);
     private const string ContactoNombre = "Javier Lacasa Pérez";
     private const string ContactoCorreo = "administracion@contratista.example";
@@ -937,7 +938,7 @@ public class ContratoAccesoAutorizacionTests
         var usuario = new CurrentUserServiceFalso(identificadorVacio ? Guid.Empty : null);
         var handler = new CambiarSuspensionContratoAccesoCommandHandler(_repositorio, ConsultasDeEdicion(),
             new AlcanceDatosServiceFalso(), _unitOfWork, usuario, new AutorizacionInboundQuePermite(),
-            new InvalidadorAlcanceInerte(), new TransaccionDeComandoFalsa());
+            new InvalidadorAlcanceInerte(), new TransaccionDeComandoFalsa(), _vigencias, _vigencias, TimeProvider.System);
 
         var resultado = await handler.Handle(new(contrato.Id, AccionSuspensionContrato.Suspender, contrato.Version), default);
 
@@ -954,7 +955,7 @@ public class ContratoAccesoAutorizacionTests
         var cartera = new AlcanceDatosServiceFalso(false, [_cliente.Id], centroIdsVisibles: centros);
         var handler = new CambiarSuspensionContratoAccesoCommandHandler(_repositorio, ConsultasDeEdicion(),
             cartera, _unitOfWork, new CurrentUserServiceFalso(_usuario), new AutorizacionInboundQuePermite(),
-            new RetiraCentroAlReleer(centros), new TransaccionDeComandoFalsa());
+            new RetiraCentroAlReleer(centros), new TransaccionDeComandoFalsa(), _vigencias, _vigencias, TimeProvider.System);
 
         var resultado = await handler.Handle(new(contrato.Id, AccionSuspensionContrato.Suspender, contrato.Version), default);
 
@@ -984,7 +985,7 @@ public class ContratoAccesoAutorizacionTests
                 contrato.Suspender();
             var estado = contrato.Estado;
             var cambio = new CambiarSuspensionContratoAccesoCommandHandler(_repositorio, consultas, cartera,
-                _unitOfWork, new CurrentUserServiceFalso(_usuario), new PierdeGestionAlEsperar(), invalidador, tx);
+                _unitOfWork, new CurrentUserServiceFalso(_usuario), new PierdeGestionAlEsperar(), invalidador, tx, _vigencias, _vigencias, TimeProvider.System);
             (await cambio.Handle(new(contrato.Id, accion, contrato.Version), default))
                 .Error.Should().Be(AutorizacionInboundErrores.SinCapacidad);
             contrato.Estado.Should().Be(estado);
@@ -1100,7 +1101,7 @@ public class ContratoAccesoAutorizacionTests
             .Error.Should().Be(ContratoAccesoErrores.NoEncontrado);
         foreach (var accion in new[] { AccionSuspensionContrato.Suspender, AccionSuspensionContrato.Reanudar })
             (await new CambiarSuspensionContratoAccesoCommandHandler(_repositorio, ConsultasDeEdicion(), Cartera(), _unitOfWork,
-                    new CurrentUserServiceFalso(_usuario), new AutorizacionInboundQuePermite(), new InvalidadorAlcanceInerte(), new TransaccionDeComandoFalsa())
+                    new CurrentUserServiceFalso(_usuario), new AutorizacionInboundQuePermite(), new InvalidadorAlcanceInerte(), new TransaccionDeComandoFalsa(), _vigencias, _vigencias, TimeProvider.System)
                 .Handle(new(contrato.Id, accion, version), default)).Error.Should().Be(ContratoAccesoErrores.NoEncontrado);
 
         contrato.Version.Should().Be(version);

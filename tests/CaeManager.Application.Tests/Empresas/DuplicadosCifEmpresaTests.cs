@@ -137,7 +137,7 @@ public class DuplicadosCifEmpresaTests
             "CrearCliente" => await TraducirAltaAsync(new CrearClienteCommandHandler(repo, uow, new CurrentUserServiceFalso(),
                 new TransaccionDeComandoFalsa(), new BloqueoCarteraUsuarioFalso(),
                 new DirectorioDestinosCarteraFalso(new DestinoCartera(true, "GestorCae", null, false))),
-                new CrearClienteCommand("Nueva identidad", cif, false, null), alcance),
+                new CrearClienteCommand("Nueva identidad", cif, false, null, "43.21", "No tiene SPA"), alcance),
             "EditarCliente" => await new EditarClienteCommandHandler(repo, alcance, uow, new UsoCifEmpresaContratistaEnMemoria())
                 .Handle(new EditarClienteCommand(empresa.Id, "Nueva identidad", cif, false, null, empresa.Version), default),
             "CrearEmpresa" => await TraducirAltaAsync(
@@ -223,7 +223,9 @@ public class DuplicadosCifEmpresaTests
             new CaeManager.Application.Centros.RequisitosMinimosDeCentro(new CaeManager.Application.Tests.TiposDocumento.TiposDocumentoQueryContextFalso(), new CaeManager.Application.Tests.TiposDocumento.TipoDocumentoCentroRepositorioFalso()),
             new CaeManager.Application.RelacionesEmpresariales.GuardDeCierreDeArista(new CaeManager.Application.Tests.Plantillas.CentrosQueryContextFalso(), new CaeManager.Application.Tests.Reportes.AsignacionesQueryContextFalso(), new CaeManager.Application.Tests.Plantillas.TrabajadoresQueryContextFalso()));
         return handler.Handle(new EjecutarImportacionCombinadaCommand(
-            new PlanImportacionCombinadaDto(Guid.NewGuid(), [new("Importada", " b12345674 ", false, false)], [], [], [], [], []), reemplazar), default);
+            new PlanImportacionCombinadaDto(Guid.NewGuid(),
+                [new("Importada", " b12345674 ", false, false, Cnae: "43.21", OrganizacionSpa: DatosAltaContraparte.SinSpa)],
+                [], [], [], [], []), reemplazar), default);
     }
 
     [Theory]
@@ -275,7 +277,7 @@ public class DuplicadosCifEmpresaTests
         var carrera = new CifEmpresaDuplicadoException("B12345674", new InvalidOperationException());
 
         var cliente = await new DuplicadosEmpresaBehavior<CrearClienteCommand, Result<Guid>>(proveedor)
-            .Handle(new CrearClienteCommand("Nueva", "B12345674", false, null), _ => throw carrera, default);
+            .Handle(new CrearClienteCommand("Nueva", "B12345674", false, null, "43.21", "No tiene SPA"), _ => throw carrera, default);
         var subcontrata = await new DuplicadosEmpresaBehavior<CrearSubcontrataCommand, Result<Guid>>(proveedor)
             .Handle(new CrearSubcontrataCommand("Nueva", "B12345674", [], []), _ => throw carrera, default);
 

@@ -9,8 +9,9 @@ using MediatR;
 
 namespace CaeManager.Application.Inbound.ContratosAcceso.Commands.ImportarEmpresasContratistas;
 
-/// <summary>Una fila leída del fichero: su número en el fichero, la identificación fiscal y la razón social tal como vienen.</summary>
-public sealed record FilaEmpresaContratistaAImportar(int Fila, string? Cif, string? RazonSocial);
+/// <summary>Una fila leída del fichero: su número en el fichero, los datos de identificación, actividad y prevención tal como vienen.</summary>
+public sealed record FilaEmpresaContratistaAImportar(int Fila, string? Cif, string? RazonSocial,
+    string? Cnae = null, string? OrganizacionSpa = null);
 
 /// <summary>Qué pasó con una fila: se creó la Empresa contratista, se reutilizó la que ya había o se rechazó la fila.</summary>
 public enum ResultadoFilaEmpresaContratista
@@ -176,7 +177,7 @@ public class ImportarEmpresasContratistasCommandHandler(
     private async Task<(FilaImportadaEmpresaContratista? Fila, Error? Corte)> AltaAsync(
         FilaEmpresaContratistaAImportar fila, string cif, string normalizado, CancellationToken cancellationToken)
     {
-        var comando = new DarDeAltaEmpresaContratistaCommand(normalizado, fila.RazonSocial ?? string.Empty);
+        var comando = new DarDeAltaEmpresaContratistaCommand(normalizado, fila.RazonSocial ?? string.Empty, fila.Cnae, fila.OrganizacionSpa);
         var validacion = await ValidadorAlta.ValidateAsync(comando, cancellationToken);
         if (!validacion.IsValid)
             return (Rechazada(fila, cif, string.Join(" ", validacion.Errors.Select(e => e.ErrorMessage).Distinct())), null);

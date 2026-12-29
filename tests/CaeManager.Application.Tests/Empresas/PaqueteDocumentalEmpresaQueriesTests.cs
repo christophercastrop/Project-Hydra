@@ -145,14 +145,19 @@ public class PaqueteDocumentalEmpresaQueriesTests
     public async Task Lo_hecho_para_un_Tenant_TCE_ni_viaja_ni_se_nombra()
     {
         var antes = (await ResumirAsync(_cliente.Id)).Valor;
+        var todo = (await ResumirAsync(null)).Valor;
         var tce = new DestinatarioDocumento(Guid.NewGuid());
+        var centro = new DestinatarioDocumento(tce.TenantTceId, Guid.NewGuid());
         _documentos.ListaDocumentos.AddRange(
         [
             Documento.DeTrabajador(_epiAna.TrabajadorId!.Value, _epiAna.TipoDocumentoId, Hoy, VigenciaDocumento.NoCaduca, Guardar("epi-de-un-tce"), destinatario: tce),
             Documento.DeEmpresa(_empresa.Id, _seguroEmpresa.TipoDocumentoId, Hoy, VigenciaDocumento.NoCaduca, Guardar("seguro-de-un-tce"), destinatario: tce),
+            Documento.DeEmpresa(_empresa.Id, _seguroEmpresa.TipoDocumentoId, Hoy, VigenciaDocumento.NoCaduca, Guardar("solo-centro"), destinatario: centro),
         ]);
 
         (await ResumirAsync(_cliente.Id)).Valor.Should().BeEquivalentTo(antes);
+        (await ResumirAsync(null)).Valor.Should().BeEquivalentTo(todo);
+        LeerZip((await DescargarAsync(null)).Valor.Contenido).Values.Should().BeEquivalentTo("epi-ana", "epi-luis", "seguro", "iso");
         LeerZip((await DescargarAsync(_cliente.Id)).Valor.Contenido).Values.Should().BeEquivalentTo("seguro", "epi-ana");
     }
 

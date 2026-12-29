@@ -90,7 +90,7 @@ public static class ArchivoValidacionInboundEndpoints
         Guid contratoAccesoId, Guid documentoId, HttpContext contexto, ISender mediator,
         IOptions<OpcionesValidacionInbound> opciones, ILoggerFactory fabricaRegistro,
         [FromServices] AperturasValidacionInbound aperturas, [FromServices] ICurrentUserService usuarioActual,
-        CancellationToken cancellationToken, Guid? apertura = null, Guid? visor = null)
+        [FromServices] IMedidorPaginasPdf medidor, CancellationToken cancellationToken, Guid? apertura = null, Guid? visor = null)
     {
         // Apagada, ni se lee: la apertura deja traza en el Tenant TEC, como el listado de la cola.
         if (!opciones.Value.Habilitado)
@@ -123,6 +123,18 @@ public static class ArchivoValidacionInboundEndpoints
             return Results.StatusCode(StatusCodes.Status415UnsupportedMediaType);
         }
 
+        // El lector nativo también emite load con ciertos PDF dañados o protegidos.
+        // Comprobar la apertura en el proceso aislado. Un fallo deja pendiente la decisión.
+        if (visor is { } lector && apertura.HasValue && archivo.TipoMime == "application/pdf")
+        {
+            var paginas = await medidor.MedirAsync(archivo.Contenido, cancellationToken);
+            if (paginas.EsFallido || paginas.Valor.Count == 0)
+            {
+                aperturas.AvisarAlVisor(lector, EntregaAlVisor.Cortada);
+                return Results.StatusCode(StatusCodes.Status422UnprocessableEntity);
+            }
+        }
+
         CabecerasArchivoSensible.ProhibirCache(contexto);
 
         // En línea y con nombre propio, como Outbound: el enlace de descarga lleva el atributo download y el navegador lo
@@ -139,13 +151,20 @@ public static class ArchivoValidacionInboundEndpoints
         {
             var huella = aperturas.Empezar(usuarioId, pantalla, contratoAccesoId, documentoId, archivo.Contenido);
             huellaEntregada = huella;
-            alTerminar = () => aperturas.Terminar(usuarioId, pantalla, contratoAccesoId, documentoId, huella);
+            var completar = visor is { } id
+                ? aperturas.PrepararVisor(id, usuarioId, pantalla, documentoId, huella) : null;
+            alTerminar = () =>
+            {
+                aperturas.Terminar(usuarioId, pantalla, contratoAccesoId, documentoId, huella);
+                completar?.Invoke();
+            };
         }
 
         if (visor is { } incrustado)
         {
             contexto.PermitirIncrustacionEnMismoOrigen();
-            aperturas.AvisarAlVisor(incrustado, EntregaAlVisor.Empezada, huellaEntregada);
+            var inicio = archivo.TipoMime == "application/pdf" ? EntregaAlVisor.Empezada : EntregaAlVisor.ImagenEmpezada;
+            aperturas.AvisarAlVisor(incrustado, inicio, huellaEntregada);
             alCortarse = () => aperturas.AvisarAlVisor(incrustado, EntregaAlVisor.Cortada);
         }
 

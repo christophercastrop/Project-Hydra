@@ -348,6 +348,54 @@ public partial class ContratosAccesoPantallasTests
     }
 
     [Fact]
+    public void El_aviso_del_alta_sigue_los_cambios_del_pedido_y_no_depende_de_que_bloquee()
+    {
+        var centro = new RequisitosDelCentro(CentroId, "Norte");
+        centro.SinDocumentosDeTrabajador.Should().BeFalse("aún no se ha leído el pedido");
+        var curso = Pedido(TipoPropio, "Curso", NivelExigencia.N3, EfectoRequisito.SoloAviso);
+        var puesto = curso with
+        {
+            TipoDocumentoId = TipoLey,
+            Niveles = [curso.Niveles.Single() with { Capa = TipoPlantillaRequisitos.PorPuesto }],
+        };
+        centro.Cargar(new QueSeLePediraInboundDto(CentroId, ClienteId, null, null, [], [curso, puesto]),
+            [new(TipoNuevo, "Seguro", AmbitoAplicacion.Empresa, false)]);
+        centro.SinDocumentosDeTrabajador.Should().BeFalse();
+        centro.DejarDeExigir(new(TipoPropio, "Otro documento", "Ana"));
+        centro.Anadir(TipoNuevo);
+        centro.SinDocumentosDeTrabajador.Should().BeTrue("ni el puesto ni el seguro de Empresa acreditan la entrada");
+        centro.PuedeAnadirDocumentoDeTrabajador.Should().BeFalse();
+        centro.VolverAExigir(TipoPropio);
+        centro.SinDocumentosDeTrabajador.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task El_alta_avisa_por_Centro_y_solo_un_documento_de_Trabajador_quita_el_aviso()
+    {
+        var mediador = new MediadorDePrueba
+        {
+            CentrosAlta = DosCentros(),
+            TiposParaIncluir = [new(TipoNuevo, "Curso", AmbitoAplicacion.Trabajador, false)],
+            RespuestaRequisitos = q => Result.Exito(new QueSeLePediraInboundDto(q.CentroId!.Value, ClienteId, null, null,
+                [Pedido(TipoLey, "Seguro", NivelExigencia.N1)], [])),
+        };
+        var cut = await EnRequisitosAsync(mediador);
+        const string aviso = "[data-pieza=sin-documentos-trabajador]";
+        cut.Find(aviso).TextContent.Should().Contain("Aptos hoy");
+        cut.Find($"{aviso} a").GetAttribute("href").Should().Be($"#anadir-{CentroId}");
+        cut.Find($"#anadir-{CentroId}").Should().NotBeNull();
+        await cut.Find("[data-pieza=anadir-requisito] label.campo-checkbox input").ChangeAsync(new ChangeEventArgs { Value = false });
+        var selector = cut.FindComponents<CampoSelectAvanzado>().Single(c => c.Instance.Etiqueta == "Añadir requisito").Instance;
+        await cut.InvokeAsync(() => selector.ValorChanged.InvokeAsync(TipoNuevo.ToString()));
+        cut.FindAll($"{aviso} a").Should().BeEmpty();
+        cut.Find(aviso).TextContent.Should().Contain(mediador.CentrosAlta.Single(c => c.Id == CentroSurId).Nombre);
+        await cut.Find($"{aviso} button").ClickAsync(new MouseEventArgs());
+        cut.Find($"{aviso} a").GetAttribute("href").Should().Be($"#anadir-{CentroSurId}");
+        await BotonPie(cut, "Dar de alta 2 contratos").ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => mediador.Enviadas.OfType<CrearContratosAccesoCommand>().Should().ContainSingle());
+    }
+
+    [Fact]
     public async Task El_paso_3_se_acepta_sin_tocar_nada_y_no_manda_cambios()
     {
         var mediador = ConRequisitos();

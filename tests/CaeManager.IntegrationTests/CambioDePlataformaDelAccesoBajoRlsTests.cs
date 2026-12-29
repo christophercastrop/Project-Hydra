@@ -89,6 +89,36 @@ public class CambioDePlataformaDelAccesoBajoRlsTests : IAsyncLifetime
         fila.DatosAntes.Should().Contain($"\"{nameof(AcreditacionDocumentoPlataforma.Estado)}\":{(int)EstadoAcreditacion.Subida}");
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task El_conector_no_recibe_un_especifico_aunque_exista_su_acreditacion(bool porCentro)
+    {
+        Guid acreditacionId;
+        using (AmbitoTenantExplicito.Establecer(_tenant))
+        {
+            await using var contexto = ContextoPropietario();
+            await Inbound.AutorizacionesLectura.LecturaInboundBajoRuntimeTests.AdmitirEspecificosEnPruebaAsync(contexto);
+            var general = await contexto.Documentos.SingleAsync(d => d.Id == contexto.AcreditacionesDocumentoPlataforma
+                .Where(a => a.Id == _propio.Subida).Select(a => a.DocumentoId).Single());
+            var especifico = Documento.DeTrabajador(general.TrabajadorId!.Value, general.TipoDocumentoId,
+                general.FechaEmision, VigenciaDocumento.NoCaduca, "original.pdf",
+                destinatario: new DestinatarioDocumento(_tenantAjeno, porCentro ? Guid.NewGuid() : null));
+            var acreditacion = new AcreditacionDocumentoPlataforma(especifico.Id, _propio.Acceso);
+            acreditacion.MarcarSubida();
+            contexto.Documentos.Add(especifico);
+            contexto.AcreditacionesDocumentoPlataforma.Add(acreditacion);
+            await contexto.SaveChangesAsync();
+            acreditacionId = acreditacion.Id;
+        }
+
+        await using var runtime = ContextoRuntime();
+        var repositorio = new ConexionPlataformaCaeRepository(runtime);
+        (await repositorio.ObtenerAcreditacionAsync(_propio.Subida)).Should().NotBeNull();
+        (await runtime.AcreditacionesDocumentoPlataforma.AnyAsync(a => a.Id == acreditacionId)).Should().BeTrue();
+        (await repositorio.ObtenerAcreditacionAsync(acreditacionId)).Should().BeNull();
+    }
+
     private CaeManagerDbContext ContextoPropietario()
     {
         var porAmbito = new TenantActualPorAmbito();

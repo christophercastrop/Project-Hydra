@@ -58,6 +58,12 @@ internal sealed record RequisitoExigido(
 {
     public bool NoAplica => Niveles.Count == 0;
 
+    /// <summary>
+    /// Si lo que se pide es el certificado de aptitud: lo dice la marca <see cref="TipoDocumento.SoloConclusionAptitud"/> del tipo
+    /// propio del requisito, no un nombre libre, un equivalente ni una evidencia. Por eso no depende de la causa.
+    /// </summary>
+    internal bool EsReconocimientoMedico { get; init; }
+
     // En una serie de días, hasta la desaparición de un bloqueo podría revelar una fecha de salud.
     public bool ReservadoEnPrevision(IReadOnlyList<IEvidenciaValorable> delSujeto) =>
         SoloBloqueoRevelaSalud || Niveles.Any(n => n.RevelaSalud || delSujeto.Any(e => e.SoloConclusionAptitud
@@ -84,6 +90,9 @@ internal sealed record RequisitoValorado(
     internal IReadOnlyList<IReadOnlySet<Guid>> TiposPorNivelBloqueado { get; init; } = [];
     internal bool HayRevalidacionPendiente { get; init; }
     internal bool PorNoAptoVigente { get; init; }
+
+    /// <inheritdoc cref="RequisitoExigido.EsReconocimientoMedico"/>
+    internal bool EsReconocimientoMedico { get; init; }
 
     public CausaNoAptitudInbound? CausaParaMostrar =>
         !RevelaSalud && !HayRevalidacionPendiente && Resultado.Causa == CausaNoAptitudInbound.SinDocumentoValidado
@@ -189,7 +198,10 @@ internal sealed class ExigenciasDelCentro(
                     })
                     .ToList();
                 return new RequisitoExigido(nombre, r.TipoDocumentoId, niveles,
-                    niveles.Any(n => n.TiposSoloBloqueo?.Any(RevelaSalud) == true));
+                    niveles.Any(n => n.TiposSoloBloqueo?.Any(RevelaSalud) == true))
+                {
+                    EsReconocimientoMedico = tipo is { RevelaSalud: true, SoloConclusionAptitud: true }
+                };
             })
             .OrderBy(x => x.Nombre, StringComparer.CurrentCultureIgnoreCase).ThenBy(x => x.TipoDocumentoId)
             .ToList();
@@ -1040,6 +1052,7 @@ internal static class ValoradorRequisitoInbound
                 return new RequisitoValorado(efectivo.Nombre, sujeto, peor, revelaSalud, !revelaSalud && porNivel.Any(n => n.HayRechazada),
                     Tratamiento: participacion?.TratamientoCorte)
                 {
+                    EsReconocimientoMedico = efectivo.EsReconocimientoMedico,
                     HayRevalidacionPendiente = !revelaSalud && porNivel.Any(n => n.EnRevision),
                     PorNoAptoVigente = porNivel.Any(n => n.Resultado.PorNoAptoVigente),
                     TiposPorNivelBloqueado = revelaSalud || peor.Estado != EstadoAptitudInbound.NoApto ? []
@@ -1130,7 +1143,7 @@ internal static class ValoradorRequisitoInbound
     {
         // Una conclusión «No apto» transcrita no acredita nada, aunque la evidencia esté Aceptada y en plazo: solo se sabe
         // que no acredita, no por qué.
-        if (EsNoApto(evidencia))
+        if (EsNoApto(evidencia) || evidencia is { SoloConclusionAptitud: true, ConclusionAptitud: null })
             return new ResultadoRequisito(EstadoAptitudInbound.NoApto, CausaNoAptitudInbound.NoAcreditado, null);
 
         // Con varias vigencias (un N1 con un «Modificar» que solo puede endurecerlo, B-15b), la que peor deja la evidencia; a
@@ -1205,7 +1218,7 @@ internal static class ValoradorRequisitoInbound
             && e.TrabajadorOrigenId == noApto.TrabajadorOrigenId && e.TenantOrigenId == noApto.TenantOrigenId).ToLookup(EsNoApto);
         var ultimo = suyas[true].Append(noApto).Max(e => e.FechaEmision);
         IReadOnlyList<VigenciaNivel> conQueSeMide = vigencias.Count > 0 ? vigencias : [new(ModoVigenciaRequisito.LaPoneElDocumento, null)];
-        return suyas[false].Any(e => e.FechaEmision > ultimo
+        return suyas[false].Any(e => e.ConclusionAptitud is not null && e.FechaEmision > ultimo
             && ValorarVigencias(conQueSeMide, 0, e.FechaEmision, e.FechaVencimiento, hoy).Estado == EstadoAptitudInbound.Apto);
     }
 

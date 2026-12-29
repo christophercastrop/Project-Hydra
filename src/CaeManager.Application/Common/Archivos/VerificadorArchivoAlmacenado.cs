@@ -25,8 +25,8 @@ public interface IVerificadorArchivoAlmacenado
 }
 
 /// <summary>
-/// OWASP ASVS 4.0.3 V12.1/V12.2: el tipo de un archivo subido se decide por su contenido, no por el nombre. Hasta que
-/// haya antivirus, todo archivo que entre como Documento se valida por firma; la clave del almacenamiento conserva la
+/// OWASP ASVS 4.0.3 V12.1/V12.2: el tipo de un archivo subido se decide por su contenido, no por el nombre. Con o sin
+/// análisis antivirus en el almacén, todo archivo que entre como Documento se valida por firma; la clave del almacenamiento conserva la
 /// extensión con la que se guardó, así que sirve de nombre para comparar.
 ///
 /// <para>
@@ -47,6 +47,11 @@ public sealed class VerificadorArchivoAlmacenado(IFileStorageService almacenamie
         try
         {
             flujo = await almacenamiento.AbrirAsync(archivoUrl, cancellationToken);
+        }
+        catch (AnalisisAntivirusException ex) when (ex.Resultado == ResultadoAntivirus.Deteccion)
+        {
+            // Si el motor no responde se propaga la indisponibilidad para que se pueda reintentar.
+            return false;
         }
         catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException or KeyNotFoundException
             or InvalidDataException or CryptographicException)

@@ -18,7 +18,8 @@ namespace CaeManager.Infrastructure.Persistence.Interceptors;
 /// La fila que estrena una clave del almacén de archivos quita, en su misma transacción, el apunte de esa clave
 /// (<see cref="Domain.Archivos.ArchivoPendienteDeReferencia"/>). Así un barrido de archivos sin dueño y el guardado que está
 /// usando uno se excluyen: los dos necesitan la misma fila de la tabla de apuntes, y el que llega después espera y ve lo que
-/// hizo el otro (issue #2123).
+/// hizo el otro (issue #2123). Con la purga se comparte además un candado por Tenant propietario y archivo. Se toma
+/// incluso si todavía no hay apunte, para cubrir el guardado iniciado antes de que la purga confirmase su apunte.
 ///
 /// <para>
 /// Va en todo <see cref="CaeManagerDbContext"/> y no en cada comando: lo cumple cualquier guardado por el

@@ -5,6 +5,7 @@ using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerColaValidacionInbound;
+using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
@@ -44,6 +45,17 @@ public partial class ValidacionInboundConBackendTests : BunitContext
     private readonly MediadorFalso _mediador;
     private readonly AperturasValidacionInbound _aperturas = new();
 
+    private sealed class DisponibilidadFalsa : IDisponibilidadDevolucionCertificado
+    {
+        public bool Abierta { get; set; } = true;
+        public Exception? Fallo { get; set; }
+
+        public Task<bool> EstaAbiertaAsync(CancellationToken cancellationToken) =>
+            Fallo is { } fallo ? Task.FromException<bool>(fallo) : Task.FromResult(Abierta);
+    }
+
+    private readonly DisponibilidadFalsa _devoluciones = new();
+
     private sealed class UsuarioFijo : CaeManager.Application.Common.ICurrentUserService
     {
         public Task<Guid?> ObtenerUsuarioActualIdAsync() => Task.FromResult<Guid?>(Usuario);
@@ -71,6 +83,7 @@ public partial class ValidacionInboundConBackendTests : BunitContext
         Services.AddSingleton<IMediator>(_mediador);
         Services.AddSingleton<ISender>(_mediador);
         Services.AddSingleton(Options.Create(_opciones));
+        Services.AddSingleton<IDisponibilidadDevolucionCertificado>(_devoluciones);
         Services.AddScoped<IServicioValidacionInbound, ServicioValidacionInboundConBackend>();
         Services.AddSingleton(_aperturas);
         Services.AddSingleton<CaeManager.Application.Common.ICurrentUserService>(_usuarioFijo);
@@ -233,19 +246,19 @@ public partial class ValidacionInboundConBackendTests : BunitContext
     private IRenderedComponent<ValidacionDocumento> Detalle(Guid documento, bool entregado = true)
     {
         var cut = Render<ValidacionDocumento>(p => p.Add(x => x.Id, Fila(documento)));
-        if (entregado && _mediador.Cola.Any(d => d.DocumentoOrigenId == documento && !d.SoloConclusionAptitud)) Descargar(cut, [1], documento);
+        if (entregado && _mediador.Cola.Any(d => d.DocumentoOrigenId == documento && !d.SoloConclusionAptitud)) SimularVisualizacion(cut, [1], documento);
         // «Al terminar, pasar al siguiente» viene marcada: se desmarca para ver el estado del documento tras el veredicto.
         cut.FindAll("input[type=checkbox]").Last().Change(false);
         return cut;
     }
 
-    // La ficha con su archivo ya entregado, como cuando el visor termina de cargarlo.
+    // La ficha con su archivo ya entregado y la lectura confirmada por la persona.
     private IRenderedComponent<ValidacionDocumento> Abrir(Guid fila, IRenderedComponent<ValidacionDocumento>? cut = null)
     {
         if (cut is null) cut = Render<ValidacionDocumento>(p => p.Add(x => x.Id, fila));
         else cut.Render(p => p.Add(x => x.Id, fila));
         if (_mediador.Cola.FirstOrDefault(d => Fila(d.DocumentoOrigenId) == fila) is { SoloConclusionAptitud: false } abierto)
-            Descargar(cut, [1], abierto.DocumentoOrigenId);
+            SimularVisualizacion(cut, [1], abierto.DocumentoOrigenId);
         return cut;
     }
 
@@ -254,7 +267,7 @@ public partial class ValidacionInboundConBackendTests : BunitContext
     {
         var enlace = (await servicio.ObtenerDocumentoAsync(Fila(documento))).Valor!.UrlDescarga;
         var apertura = Guid.Parse(enlace[(enlace.IndexOf('=') + 1)..]);
-        _aperturas.Terminar(Usuario, apertura, Contrato, documento, _aperturas.Empezar(Usuario, apertura, Contrato, documento, [1]));
+        VerEnPantalla(apertura, documento, [1]);
         return HuellaDe([1]);
     }
 
@@ -923,7 +936,7 @@ public partial class ValidacionInboundConBackendTests : BunitContext
             await deshacer;
         }
         _mediador.Consultas.Should().Be(4, "la cola se vuelve a leer tras comprobar en qué quedó la decisión");
-        Descargar(cut, [1], _mediador.Cola.Single(d => Fila(d.DocumentoOrigenId) == ids[1]).DocumentoOrigenId);
+        SimularVisualizacion(cut, [1], _mediador.Cola.Single(d => Fila(d.DocumentoOrigenId) == ids[1]).DocumentoOrigenId);
         await cut.WaitForAssertionAsync(() =>
             cut.FindAll("button").Single(b => b.TextContent.Trim() == "Validar documento").HasAttribute("disabled").Should().BeFalse());
         Services.GetRequiredService<ToastService>().Mensajes.Select(m => m.Mensaje).Should().HaveCount(2)
@@ -935,14 +948,14 @@ public partial class ValidacionInboundConBackendTests : BunitContext
     {
         var ids = PrepararEmpate(2);
         var cut = Abrir(ids[0]);
-        cut.Find(".vd-destino input").Change(false);
+        cut.Find(".vd-pie-decision .vd-destino input").Change(false);
         Pulsar(cut, "Validar documento");
         var espera = _mediador.RetenerLectura();
         var envio = cut.FindAll("button").Last(b => b.TextContent.Contains("Validar")).ClickAsync(new());
         await _mediador.InicioLectura;
         try
         {
-            EnPantalla(cut, () => cut.Find(".vd-destino input").Change(true));
+            EnPantalla(cut, () => cut.Find(".vd-pie-decision .vd-destino input").Change(true));
         }
         finally
         {
@@ -1009,7 +1022,7 @@ public partial class ValidacionInboundConBackendTests : BunitContext
         cut.Find(".vd-siguiente").GetAttribute("title").Should().Be("siguiente documento");
         var servicio = Services.GetRequiredService<IServicioValidacionInbound>();
         var fila = _mediador.Cola.Single(d => Fila(d.DocumentoOrigenId) == ids[1]);
-        Descargar(cut, [1], fila.DocumentoOrigenId);
+        SimularVisualizacion(cut, [1], fila.DocumentoOrigenId);
         (await servicio.ValidarAsync(new(ids[1], fila.FechaEmision, fila.FechaVencimiento, true, [], HuellaVista: HuellaDe([1])))).Aceptada.Should().BeFalse();
         _mediador.Comandos.Should().BeEmpty();
 
@@ -1368,7 +1381,7 @@ public partial class ValidacionInboundConBackendTests : BunitContext
 
         cut.Find("a.vd-descargar").GetAttribute("href")
             .Should().Be(ArchivoValidacionInboundEndpoints.Ruta(Contrato, DocA, Apertura(cut)));
-        Descargar(cut, "%PDF certificado"u8.ToArray());
+        SimularVisualizacion(cut, "%PDF certificado"u8.ToArray());
         foreach (var accion in new[] { "Validar documento", "Rechazar documento", "Marcar documento incompleto" })
             cut.FindAll("button").Single(b => b.TextContent.Trim() == accion).HasAttribute("disabled").Should().BeTrue();
         ElegirConclusion(cut, conclusion.ToString());
@@ -1380,7 +1393,8 @@ public partial class ValidacionInboundConBackendTests : BunitContext
         Confirmar(cut);
 
         var comando = _mediador.Transcripciones.Should().ContainSingle().Subject;
-        comando.Should().Be(new RegistrarEvidenciaInboundCommand(Contrato, DocA, TipoTce, conclusion,
+        comando.Visualizacion.Should().NotBeNull();
+        (comando with { Visualizacion = null }).Should().Be(new RegistrarEvidenciaInboundCommand(Contrato, DocA, TipoTce, conclusion,
             new FechasDocumentoVistas(new DateOnly(2026, 3, 1), new DateOnly(2027, 3, 1)),
             HuellaVista: Convert.ToHexString(System.Security.Cryptography.SHA256.HashData("%PDF certificado"u8)).ToLowerInvariant()));
         _mediador.Comandos.Should().BeEmpty();
@@ -1480,7 +1494,7 @@ public partial class ValidacionInboundConBackendTests : BunitContext
 
         _aperturas.Empezar(Usuario, Apertura(cut), Contrato, DocA, [1]);
         cut.Find("#vd-conclusion").HasAttribute("disabled").Should().BeTrue("una descarga a medias no cuenta");
-        Descargar(cut, [1]);
+        SimularVisualizacion(cut, [1]);
         cut.Find("#vd-conclusion").HasAttribute("disabled").Should().BeFalse();
         PideRepetirLaConclusion(cut);
     }
@@ -1497,7 +1511,7 @@ public partial class ValidacionInboundConBackendTests : BunitContext
         _mediador.Cola[0] = _mediador.Cola[0] with { SoloConclusionAptitud = true };
         var cut = Detalle(DocA);
         var apertura = Apertura(cut);
-        Descargar(cut, [1]);
+        SimularVisualizacion(cut, [1]);
         var selectorDeA = cut.Find("#vd-conclusion input[value=Apto]");
 
         await cut.InvokeAsync(() =>
@@ -1524,9 +1538,9 @@ public partial class ValidacionInboundConBackendTests : BunitContext
     {
         _mediador.Cola[0] = _mediador.Cola[0] with { SoloConclusionAptitud = true };
         var cut = Detalle(DocA);
-        Descargar(cut, [1]);
+        SimularVisualizacion(cut, [1]);
         var huellaDeA = await Services.GetRequiredService<IServicioValidacionInbound>().ObtenerHuellaDescargadaAsync(Fila(DocA));
-        Descargar(cut, [2]);
+        SimularVisualizacion(cut, [2]);
         cut.Find("#vd-conclusion").HasAttribute("disabled").Should().BeFalse("control: B ya está descargado");
 
         await cut.InvokeAsync(() => cut.Instance.ElegirConclusionAsync(nameof(ConclusionAptitud.Apto), Fila(DocA), huellaDeA));
@@ -1539,13 +1553,13 @@ public partial class ValidacionInboundConBackendTests : BunitContext
     {
         _mediador.Cola[0] = _mediador.Cola[0] with { SoloConclusionAptitud = true };
         var cut = Detalle(DocA);
-        Descargar(cut, [1]);
+        SimularVisualizacion(cut, [1]);
         ElegirConclusion(cut, nameof(ConclusionAptitud.Apto));
 
         Pulsar(cut, "Ver certificado");
         var visor = Direccion(cut);
         EntregarAlVisor(cut, [1]);
-        Descargar(cut, [1]);
+        SimularVisualizacion(cut, [1]);
         var otra = Guid.NewGuid();
         _aperturas.Terminar(Usuario, otra, Contrato, DocA, _aperturas.Empezar(Usuario, otra, Contrato, DocA, [2]));
         Direccion(cut).Should().Be(visor, "sigue siendo el mismo archivo: no se pide otra vez");
@@ -1581,7 +1595,7 @@ public partial class ValidacionInboundConBackendTests : BunitContext
             Pulsar(cut, "Validar documento");
 
         if (segundaEntera)
-            Descargar(cut, b);
+            SimularVisualizacion(cut, b);
         else
             _aperturas.Empezar(Usuario, Apertura(cut), Contrato, DocA, b);
         (await servicio.ValidarAsync(new SolicitudValidar(Fila(DocA), fila.FechaEmision, fila.FechaVencimiento, true, [],
@@ -1607,7 +1621,7 @@ public partial class ValidacionInboundConBackendTests : BunitContext
     {
         _mediador.Cola[0] = _mediador.Cola[0] with { SoloConclusionAptitud = true };
         var cut = Detalle(DocA);
-        Descargar(cut, [1]);
+        SimularVisualizacion(cut, [1]);
         ElegirConclusion(cut, nameof(ConclusionAptitud.Apto));
         Pulsar(cut, "Ver certificado");
         var visor = Direccion(cut);
@@ -1633,7 +1647,7 @@ public partial class ValidacionInboundConBackendTests : BunitContext
         var huella = _aperturas.Empezar(Usuario, Apertura(cut), Contrato, DocA, [1]);
         if (!avisoDelVisorTardio) _aperturas.AvisarAlVisor(visor, EntregaAlVisor.Empezada, huella);
 
-        Descargar(cut, [2]);
+        SimularVisualizacion(cut, [2]);
         if (avisoDelVisorTardio) _aperturas.AvisarAlVisor(visor, EntregaAlVisor.Empezada, huella);
 
         cut.FindAll("iframe").Should().BeEmpty();
@@ -1663,7 +1677,7 @@ public partial class ValidacionInboundConBackendTests : BunitContext
     {
         _mediador.Cola[0] = _mediador.Cola[0] with { SoloConclusionAptitud = true };
         var cut = Detalle(DocA);
-        Descargar(cut, [1]);
+        SimularVisualizacion(cut, [1]);
         ElegirConclusion(cut, nameof(ConclusionAptitud.Apto));
         Pulsar(cut, "Validar documento");
         _mediador.Cola.RemoveAt(0); // Con el veredicto registrado, la cola real ya no lo trae.
@@ -1674,7 +1688,7 @@ public partial class ValidacionInboundConBackendTests : BunitContext
 
         EntregarAlVisor(cut, [1]);
         Direccion(cut).Should().Be(visor);
-        Descargar(cut, [1]);
+        SimularVisualizacion(cut, [1]);
 
         Direccion(cut).Should().Be(visor);
     }
@@ -1686,7 +1700,7 @@ public partial class ValidacionInboundConBackendTests : BunitContext
         _mediador.Respuesta = Result.Fallo<Guid>(EvidenciaInboundErrores.OriginalNoExaminado);
         var cut = Detalle(DocA);
         Pulsar(cut, "Ver certificado");
-        Descargar(cut, [1]);
+        SimularVisualizacion(cut, [1]);
         ElegirConclusion(cut, nameof(ConclusionAptitud.Apto));
         Pulsar(cut, "Validar documento");
         Confirmar(cut);
@@ -1718,7 +1732,7 @@ public partial class ValidacionInboundConBackendTests : BunitContext
 
     private const string PideRevisarElArchivo = "El archivo del documento ya no es el que habías recibido. Revisa el actual y vuelve a decidir.";
     private const string AvisaDeOtroArchivo = "Ha llegado un archivo nuevo del documento. Revísalo antes de decidir.";
-    private const string PideTerminarLaDescarga = "No consta que esta pantalla haya recibido el documento entero. Espera a que termine o vuelve a descargarlo, revísalo y decide.";
+    private const string PideTerminarLaDescarga = "No consta que esta pantalla haya recibido el documento entero. Vuelve a abrirlo en el visor, revísalo y decide.";
 
     [Theory]
     [InlineData("Validar documento")]
@@ -1727,7 +1741,7 @@ public partial class ValidacionInboundConBackendTests : BunitContext
     public async Task Cada_decision_lleva_la_huella_del_archivo_entregado(string accion)
     {
         var cut = Detalle(DocA);
-        Descargar(cut, [1]);
+        SimularVisualizacion(cut, [1]);
         await Preparar(cut, accion);
         await Enviar(cut, accion);
 
@@ -1748,8 +1762,8 @@ public partial class ValidacionInboundConBackendTests : BunitContext
 
             botones().Should().HaveCount(3).And.OnlyContain(b => b.HasAttribute("disabled") && b.GetAttribute("aria-describedby") == "vd-sin-validar");
             cut.FindAll(".vd-botones p").Should().ContainSingle().Which.TextContent.Should().Be(idioma == "ca-ES"
-                ? "Per decidir cal el document sencer. Espera que es carregui o descarrega'l; si no arriba, recarrega la pàgina; si continua igual, avisa el suport."
-                : "Para decidir hace falta el documento entero. Espera a que se cargue o descárgalo; si no llega, recarga la página; si sigue igual, avisa a soporte.");
+                ? "Per decidir cal el document sencer. Espera que es mostri al visor; si no arriba, recarrega la pàgina; si continua igual, avisa el suport."
+                : "Para decidir hace falta el documento entero. Espera a que se muestre en el visor; si no llega, recarga la página; si sigue igual, avisa a soporte.");
 
             cut.Find(".vd-solo-lectores[role=status]").TextContent.Should().BeEmpty();
 
@@ -1805,7 +1819,7 @@ public partial class ValidacionInboundConBackendTests : BunitContext
         EntregarAlVisor(cut, [1]);
         var direccion = Direccion(cut);
 
-        Descargar(cut, otroArchivo ? [2] : [1]);
+        SimularVisualizacion(cut, otroArchivo ? [2] : [1]);
         (Direccion(cut) == direccion).Should().Be(!otroArchivo);
 
         direccion = Direccion(cut);
@@ -1821,7 +1835,7 @@ public partial class ValidacionInboundConBackendTests : BunitContext
     public async Task Si_el_original_es_otro_archivo_se_vuelve_a_decidir_con_el_nuevo(string accion)
     {
         var cut = Detalle(DocA);
-        Descargar(cut, [1]);
+        SimularVisualizacion(cut, [1]);
         await Preparar(cut, accion);
         _mediador.Respuesta = Result.Fallo<Guid>(VeredictoInboundErrores.ArchivoNoExaminado);
         var lecturas = _mediador.Consultas;
@@ -1836,7 +1850,7 @@ public partial class ValidacionInboundConBackendTests : BunitContext
         await Enviar(cut, accion);
         _mediador.Comandos.Select(c => c.HuellaVista).Should().Equal(HuellaDe([1]), HuellaDe([1]));
 
-        Descargar(cut, [2]);
+        SimularVisualizacion(cut, [2]);
         Avisos.Last().Should().Be(accion == "Validar documento" ? PideRevisarElArchivo : AvisaDeOtroArchivo);
         _mediador.Respuesta = Result.Exito(Guid.NewGuid());
         if (accion == "Validar documento") Pulsar(cut, accion);
@@ -1852,10 +1866,10 @@ public partial class ValidacionInboundConBackendTests : BunitContext
     public async Task Al_llegar_otro_archivo_con_la_decision_a_medias_se_avisa_y_se_confirma_otra_vez(string accion)
     {
         var cut = Detalle(DocA);
-        Descargar(cut, [1]);
+        SimularVisualizacion(cut, [1]);
         await Preparar(cut, accion);
 
-        Descargar(cut, [2]);
+        SimularVisualizacion(cut, [2]);
 
         Avisos.Should().Equal(AvisaDeOtroArchivo);
         cut.FindAll("[role=dialog]").Should().BeEmpty();
@@ -1876,7 +1890,7 @@ public partial class ValidacionInboundConBackendTests : BunitContext
         var servicio = Services.GetRequiredService<IServicioValidacionInbound>();
         Task<RespuestaValidacion<VeredictoRegistrado>> Validar(string? huella) => servicio.ValidarAsync(
             new SolicitudValidar(Fila(DocA), fila.FechaEmision, fila.FechaVencimiento, true, [], HuellaVista: huella));
-        Descargar(cut, [1]);
+        SimularVisualizacion(cut, [1]);
 
         (await Validar(null)).Mensaje.Should().Be(AvisaDeOtroArchivo);
         (await Validar(HuellaDe([2]))).Mensaje.Should().Be(AvisaDeOtroArchivo);
@@ -1910,9 +1924,9 @@ public partial class ValidacionInboundConBackendTests : BunitContext
     public async Task Un_archivo_que_llega_durante_el_envio_no_cambia_lo_enviado_y_cuenta_para_la_decision_siguiente(string accion)
     {
         var cut = Detalle(DocA);
-        Descargar(cut, [1]);
+        SimularVisualizacion(cut, [1]);
         await Preparar(cut, accion);
-        _mediador.AlRegistrar = () => Descargar(cut, [2]);
+        _mediador.AlRegistrar = () => SimularVisualizacion(cut, [2]);
         _mediador.Respuesta = Result.Fallo<Guid>(VeredictoInboundErrores.ArchivoNoExaminado);
         await Enviar(cut, accion);
         Avisos.Should().Equal(PideRevisarElArchivo);
@@ -1956,7 +1970,7 @@ public partial class ValidacionInboundConBackendTests : BunitContext
         var otroContrato = Guid.NewGuid();
         _mediador.Cola.Add(_mediador.Cola[0] with { ContratoAccesoId = otroContrato });
         var filaDelOtro = ServicioValidacionInboundConBackend.IdDeFila(otroContrato, DocA);
-        Descargar(Detalle(DocA), [1]);
+        SimularVisualizacion(Detalle(DocA), [1]);
 
         using var ambito = Services.CreateScope();
         var servicio = (otraPantalla ? ambito.ServiceProvider : Services).GetRequiredService<IServicioValidacionInbound>();
@@ -1970,9 +1984,9 @@ public partial class ValidacionInboundConBackendTests : BunitContext
     public void Una_entrega_completada_viendo_otro_documento_cuenta_al_volver()
     {
         var cut = Detalle(DocA);
-        Descargar(cut, [1]);
+        SimularVisualizacion(cut, [1]);
         cut.Render(p => p.Add(x => x.Id, Fila(DocB)));
-        Descargar(cut, [2]);
+        SimularVisualizacion(cut, [2]);
         _aperturas.Empezar(Usuario, Apertura(cut), Contrato, DocA, [3]);
         cut.Render(p => p.Add(x => x.Id, Fila(DocA)));
         Pulsar(cut, "Validar documento");
@@ -2008,9 +2022,9 @@ public partial class ValidacionInboundConBackendTests : BunitContext
     public void Volver_al_documento_conserva_la_huella_y_no_la_mezcla_con_la_de_otro()
     {
         var cut = Detalle(DocA);
-        Descargar(cut, [1]);
+        SimularVisualizacion(cut, [1]);
         cut.Render(p => p.Add(x => x.Id, Fila(DocB)));
-        Descargar(cut, [2], DocB);
+        SimularVisualizacion(cut, [2], DocB);
         Pulsar(cut, "Validar documento");
         Confirmar(cut);
         cut.Render(p => p.Add(x => x.Id, Fila(DocA)));
@@ -2032,21 +2046,190 @@ public partial class ValidacionInboundConBackendTests : BunitContext
         return Guid.Parse(direccion[(direccion.IndexOf("&visor=", StringComparison.Ordinal) + "&visor=".Length)..direccion.IndexOf('#')]);
     }
 
-    // En el orden del endpoint: empieza la entrega, avisa al visor y termina.
+    // El servidor entrega el original, el marco carga y la persona confirma su lectura.
     private void EntregarAlVisor(IRenderedComponent<ValidacionDocumento> cut, byte[] contenido)
     {
         var (visor, apertura) = (VisorDe(cut), Apertura(cut));
         EnPantalla(cut, () =>
         {
             var huella = _aperturas.Empezar(Usuario, apertura, Contrato, DocA, contenido);
+            var completar = _aperturas.PrepararVisor(visor, Usuario, apertura, DocA, huella);
             _aperturas.AvisarAlVisor(visor, EntregaAlVisor.Empezada, huella);
             _aperturas.Terminar(Usuario, apertura, Contrato, DocA, huella);
+            completar();
+            _aperturas.ConfirmarCargaDelMarco(visor, huella);
+            _aperturas.ConfirmarLectura(visor, huella).Should().BeTrue();
         });
     }
 
-    private void Descargar(IRenderedComponent<ValidacionDocumento> cut, byte[] contenido, Guid? documento = null) =>
-        EnPantalla(cut, () => _aperturas.Terminar(Usuario, Apertura(cut), Contrato, documento ?? DocA,
-            _aperturas.Empezar(Usuario, Apertura(cut), Contrato, documento ?? DocA, contenido)));
+    private void SimularVisualizacion(IRenderedComponent<ValidacionDocumento> cut, byte[] contenido, Guid? documento = null) =>
+        EnPantalla(cut, () => VerEnPantalla(Apertura(cut), documento ?? DocA, contenido));
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Validar_y_devolver_esperan_la_confirmacion_del_original_en_el_visor(bool certificado)
+    {
+        JSInterop.SetupModule("./js/visor-validacion-inbound.js").Setup<bool>("contenidoVisible", _ => true).SetResult(true);
+        _mediador.Cola[0] = _mediador.Cola[0] with { SoloConclusionAptitud = certificado };
+        var cut = Detalle(DocA, entregado: false);
+        if (certificado) Pulsar(cut, "Ver certificado");
+        var visor = VisorDe(cut);
+        var apertura = Apertura(cut);
+        var huella = _aperturas.Empezar(Usuario, apertura, Contrato, DocA, [1]);
+        var terminar = _aperturas.PrepararVisor(visor, Usuario, apertura, DocA, huella);
+        await cut.InvokeAsync(() => _aperturas.AvisarAlVisor(visor, EntregaAlVisor.Empezada, huella));
+        await cut.InvokeAsync(() => _aperturas.Terminar(Usuario, apertura, Contrato, DocA, huella));
+        terminar();
+        await cut.Find(".vdv iframe").TriggerEventAsync("onload", EventArgs.Empty);
+        const string confirmar = "Confirmo que he visto el documento completo";
+        var selector = certificado ? "[data-devolucion]" : ".vd-botones .boton-primario";
+        cut.Find(selector).HasAttribute("disabled").Should().BeTrue();
+        if (certificado)
+        {
+            var servicio = Services.GetRequiredService<IServicioValidacionInbound>();
+            var fila = _mediador.Cola[0];
+            var solicitud = new SolicitudDevolverCertificado(Fila(DocA), MotivoDevolucionCertificado.FechaEmision,
+                fila.FechaEmision, fila.FechaVencimiento, huella, true);
+            (await servicio.DevolverCertificadoAsync(solicitud)).Aceptada.Should().BeFalse();
+            _mediador.Transcripciones.Should().BeEmpty();
+        }
+        Pulsar(cut, confirmar);
+        await cut.WaitForAssertionAsync(() => cut.Find(selector).HasAttribute("disabled").Should().BeFalse());
+        if (certificado)
+        {
+            cut.Find("[data-devolucion] input[value=FechaEmision]").Change("FechaEmision");
+            cut.Find("[data-devolucion] button").HasAttribute("disabled").Should().BeTrue();
+            cut.Find("[data-devolucion] input[type=checkbox]").Change(true);
+            cut.Find("[data-devolucion] button").Click();
+            await cut.WaitForAssertionAsync(() => _mediador.Transcripciones.Should().ContainSingle());
+            _mediador.Transcripciones.Single().Visualizacion.Should().NotBeNull();
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Sin_confirmar_la_apertura_se_oculta_solo_la_devolucion_y_se_relee_al_abrir(bool falla)
+    {
+        _mediador.Cola[0] = _mediador.Cola[0] with { SoloConclusionAptitud = true };
+        _devoluciones.Abierta = false;
+        _devoluciones.Fallo = falla ? new InvalidOperationException() : null;
+        var cut = Detalle(DocA);
+
+        cut.FindAll("[data-devolucion]").Should().BeEmpty();
+        cut.Find("#vd-ayuda-fechas").TextContent.Should().Contain("no lo valides").And.NotContain("Puedes devolverlo");
+        cut.FindAll("#vd-conclusion input").Should().NotBeEmpty();
+
+        _devoluciones.Fallo = null;
+        _devoluciones.Abierta = true;
+        var servicio = Services.GetRequiredService<IServicioValidacionInbound>();
+        (await servicio.ObtenerDocumentoAsync(Fila(DocA))).Valor!.DevolucionAbierta.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Al_comprobar_la_devolucion_se_propagan_las_cancelaciones_y_las_denegaciones()
+    {
+        _mediador.Cola[0] = _mediador.Cola[0] with { SoloConclusionAptitud = true };
+        var servicio = Services.GetRequiredService<IServicioValidacionInbound>();
+        Exception[] fallos = [new OperationCanceledException(), new UnauthorizedAccessException(),
+            new AccesoListadoDenegadoException(), new ActoExcluidoDelEncargoException(nameof(ObtenerColaValidacionInboundQuery))];
+
+        foreach (var fallo in fallos)
+        {
+            _devoluciones.Fallo = fallo;
+            var recibido = await Record.ExceptionAsync(() => servicio.ObtenerDocumentoAsync(Fila(DocA)));
+            recibido.Should().BeSameAs(fallo);
+        }
+    }
+
+    [Fact]
+    public void La_devolucion_por_fechas_no_admite_texto_libre_ni_envia_conclusion()
+    {
+        _mediador.Cola[0] = _mediador.Cola[0] with { SoloConclusionAptitud = true };
+        var cut = Detalle(DocA);
+        SimularVisualizacion(cut, [1]);
+        cut.FindAll("[data-devolucion] textarea, [data-devolucion] input[type=text]").Should().BeEmpty();
+        cut.Find("[data-devolucion] input[value=FechaEmision]").Change("FechaEmision");
+        cut.Find("[data-devolucion] button").HasAttribute("disabled").Should().BeTrue();
+        cut.Find("[data-devolucion] input[type=checkbox]").Change(true);
+        cut.Find("[data-devolucion] button").Click();
+        cut.WaitForAssertion(() => _mediador.Transcripciones.Should().ContainSingle());
+        var comando = _mediador.Transcripciones.Single();
+        comando.Conclusion.Should().BeNull();
+        comando.Rechazo.Should().BeNull();
+        comando.Devolucion.Should().Be(new DevolucionCertificadoInbound(MotivoDevolucionCertificado.FechaEmision, true));
+    }
+
+    [Fact]
+    public void El_primario_con_identidad_discrepante_abre_el_rechazo_sin_emitir_veredicto()
+    {
+        var cut = Detalle(DocA);
+        cut.Find("[data-incumplimientos] input[value=Identidad]").Change(true);
+        cut.FindAll(".vd-botones .boton-primario").Single().Click();
+
+        cut.Find("#vd-formulario-rechazo").GetAttribute("tabindex").Should().Be("-1");
+        cut.FindAll(".vd-botones .boton-primario").Should().BeEmpty();
+        cut.Find(".vd-botones .boton-destructivo").TextContent.Trim().Should().Be("Rechazar documento");
+        cut.FindAll("[role=dialog]").Should().BeEmpty();
+        _mediador.Comandos.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void La_discrepancia_prioriza_rechazar_y_solo_la_confirmacion_expresa_permite_validar()
+    {
+        var cut = Detalle(DocA);
+        cut.FindAll("[data-incumplimientos] input:checked").Should().BeEmpty();
+        cut.Find("[data-incumplimientos] input[value=Identidad]").Change(true);
+        cut.Find(".vd-botones .boton-primario").TextContent.Trim().Should().Be("Rechazar documento");
+        Pulsar(cut, "Validar documento");
+        _mediador.Comandos.Should().BeEmpty();
+        var confirmar = cut.Find("[role=dialog] .boton-primario");
+        confirmar.TextContent.Trim().Should().Be("Validar pese a la diferencia de identidad");
+        confirmar.Click();
+        cut.WaitForAssertion(() => _mediador.Comandos.Should().ContainSingle());
+        _mediador.Comandos.Single().Revision.Should().Be(new RevisionValidacionInbound(FallosValidacionInbound.Identidad, true));
+    }
+
+    private void VerEnPantalla(Guid apertura, Guid documento, byte[] contenido)
+    {
+        var visor = Guid.NewGuid();
+        var huella = _aperturas.Empezar(Usuario, apertura, Contrato, documento, contenido);
+        var completar = _aperturas.PrepararVisor(visor, Usuario, apertura, documento, huella);
+        _aperturas.Terminar(Usuario, apertura, Contrato, documento, huella);
+        completar();
+        _aperturas.ConfirmarCargaDelMarco(visor, huella);
+        _aperturas.ConfirmarLectura(visor, huella).Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Descargar_sin_ver_o_interrumpir_la_carga_deja_pendiente_el_documento(bool certificado)
+    {
+        var fila = _mediador.Cola[0] = _mediador.Cola[0] with { SoloConclusionAptitud = certificado };
+        var servicio = Services.GetRequiredService<IServicioValidacionInbound>();
+        await servicio.ObtenerColaAsync();
+        var url = (await servicio.ObtenerDocumentoAsync(Fila(DocA))).Valor!.UrlDescarga;
+        var apertura = Guid.Parse(url[(url.IndexOf('=') + 1)..]);
+        var huella = _aperturas.Empezar(Usuario, apertura, Contrato, DocA, [1]);
+        _aperturas.Terminar(Usuario, apertura, Contrato, DocA, huella);
+        var solicitud = new SolicitudValidar(Fila(DocA), fila.FechaEmision, fila.FechaVencimiento, true, [],
+            certificado ? ConclusionAptitud.Apto : null, certificado ? huella : null, huella);
+        (await servicio.ValidarAsync(solicitud)).Aceptada.Should().BeFalse();
+        var visor = Guid.NewGuid();
+        var completar = _aperturas.PrepararVisor(visor, Usuario, apertura, DocA, huella);
+        _aperturas.ConfirmarCargaDelMarco(visor, huella);
+        _aperturas.ConfirmarLectura(visor, huella).Should().BeFalse();
+        (await servicio.ValidarAsync(solicitud)).Aceptada.Should().BeFalse();
+        _mediador.Comandos.Should().BeEmpty();
+        completar();
+        (await servicio.ValidarAsync(solicitud)).Aceptada.Should().BeFalse();
+        _mediador.Comandos.Should().BeEmpty();
+        _mediador.Transcripciones.Should().BeEmpty();
+        _aperturas.ConfirmarLectura(visor, huella).Should().BeTrue();
+        (await servicio.ValidarAsync(solicitud)).Aceptada.Should().BeTrue();
+    }
 
     private void PideRepetirLaConclusion(IRenderedComponent<ValidacionDocumento> cut)
     {
@@ -2067,7 +2250,7 @@ public partial class ValidacionInboundConBackendTests : BunitContext
         var atajos = cut.FindComponent<AtajosValidacion>().Instance;
         await cut.InvokeAsync(() => atajos.RecibirAtajo("i"));
         cut.FindAll("#vd-explicacion-incompleto").Should().BeEmpty();
-        Descargar(cut, [1]);
+        SimularVisualizacion(cut, [1]);
         ElegirConclusion(cut, nameof(ConclusionAptitud.Apto));
         await cut.InvokeAsync(() => atajos.RecibirAtajo("i"));
         cut.FindAll("#vd-explicacion-incompleto").Should().BeEmpty();
@@ -2123,7 +2306,7 @@ public partial class ValidacionInboundConBackendTests : BunitContext
             Motivos()[0].Should().StartWith(sinVer);
             validar().GetAttribute("aria-describedby").Should().Be("vd-sin-validar");
 
-            Descargar(cut, [1]);
+            SimularVisualizacion(cut, [1]);
             Motivos().Should().Equal(sinConclusion, soloValidar);
             cut.Find("#vd-sin-validar").TextContent.Should().Be(sinConclusion);
 
@@ -2139,13 +2322,13 @@ public partial class ValidacionInboundConBackendTests : BunitContext
 
     [Theory]
     [InlineData(true, "Lo subiste tú: lo valida otra persona.")]
-    [InlineData(false, "Para validar, abre el certificado en pantalla o descárgalo, revísalo y elige después su conclusión.")]
+    [InlineData(false, "Para validar, abre el certificado en el visor, revísalo y elige después su conclusión.")]
     public void La_conclusion_no_pasa_al_siguiente_certificado_y_quien_lo_subio_no_lo_valida(bool propio, string ayuda)
     {
         _mediador.Cola[0] = _mediador.Cola[0] with { SoloConclusionAptitud = true };
         _mediador.Cola[1] = _mediador.Cola[1] with { SoloConclusionAptitud = true, SubidoPorQuienValida = propio };
         var cut = Detalle(DocA);
-        Descargar(cut, [1]);
+        SimularVisualizacion(cut, [1]);
         ElegirConclusion(cut, nameof(ConclusionAptitud.NoApto));
 
         cut.Render(p => p.Add(x => x.Id, Fila(DocB)));
@@ -2153,7 +2336,7 @@ public partial class ValidacionInboundConBackendTests : BunitContext
         cut.FindAll("#vd-conclusion input[checked]").Should().BeEmpty();
         cut.Find("#vd-conclusion").HasAttribute("disabled").Should().BeTrue("este todavía no se ha descargado");
         cut.Find(".vd-decision-scroll .vd-motivos-decision #vd-sin-validar").TextContent.Should().Be(ayuda);
-        Descargar(cut, [1], DocB);
+        SimularVisualizacion(cut, [1], DocB);
         cut.Find("#vd-conclusion").HasAttribute("disabled").Should().Be(propio);
         cut.FindAll("button").Single(b => b.TextContent.Trim() == "Validar documento").HasAttribute("disabled").Should().BeTrue();
         cut.FindAll("button").Single(b => b.TextContent.Trim() == "Rechazar documento").HasAttribute("disabled").Should().BeTrue();
@@ -2257,7 +2440,7 @@ public partial class ValidacionInboundConBackendTests : BunitContext
         cut.FindAll("[role=dialog]").Should().BeEmpty();
         await cut.InvokeAsync(() => atajos.RecibirAtajo("r"));
         cut.FindAll("#vd-explicacion-rechazo").Should().BeEmpty();
-        Descargar(cut, [1]);
+        SimularVisualizacion(cut, [1]);
         ElegirConclusion(cut, nameof(ConclusionAptitud.Apto));
         await cut.InvokeAsync(() => atajos.RecibirAtajo("r"));
         cut.FindAll("#vd-explicacion-rechazo").Should().BeEmpty();
@@ -2306,7 +2489,7 @@ public partial class ValidacionInboundConBackendTests : BunitContext
         else
             _mediador.Respuesta = Result.Fallo<Guid>(EvidenciaInboundErrores.NoEncontrada);
         var cut = Detalle(DocA);
-        Descargar(cut, [1]);
+        SimularVisualizacion(cut, [1]);
         ElegirConclusion(cut, nameof(ConclusionAptitud.NoApto));
         Pulsar(cut, "Validar documento");
         Confirmar(cut);
@@ -2460,7 +2643,7 @@ public partial class ValidacionInboundConBackendTests : BunitContext
         cut.FindAll("#vd-fechas-original dt").Select(d => d.TextContent).Should().Equal("Emisión", "Vencimiento");
         cut.FindAll("#vd-fechas-original dd").Select(d => d.TextContent).Should().Equal("01/03/2026", "01/03/2027");
         cut.Find("#vd-ayuda-fechas").TextContent.Should().Be(soloConclusion
-            ? "Son las fechas que constan en TALVEG. Compruébalas en el PDF; si no coinciden, no lo valides."
+            ? "Son las fechas que constan en TALVEG. Compruébalas en el PDF; si no coinciden, no lo valides. Puedes devolverlo por las fechas salvo que indique «No apto»."
             : "Son las fechas que constan en TALVEG. Compruébalas en el PDF. Si son incorrectas, elige «Rechazar» o «Marcar documento incompleto» y explica el motivo.");
         var ayuda = cut.Find("#vd-ayuda-fechas").TextContent;
         if (soloConclusion)
@@ -2477,7 +2660,7 @@ public partial class ValidacionInboundConBackendTests : BunitContext
         _mediador.Cola[0] = _mediador.Cola[0] with { SoloConclusionAptitud = soloConclusion };
 
         Detalle(DocA).Find("#vd-ayuda-fechas").TextContent.Should().Be(soloConclusion
-            ? "Són les dates que consten a TALVEG. Comprova-les al PDF; si no coincideixen, no el validis."
+            ? "Són les dates que consten a TALVEG. Comprova-les al PDF; si no coincideixen, no el validis. Pots retornar-lo per les dates tret que indiqui «No apte»."
             : "Són les dates que consten a TALVEG. Comprova-les al PDF. Si són incorrectes, tria «Rebutjar» o «Marcar el document com a incomplet» i explica el motiu.");
     });
 
@@ -2635,7 +2818,7 @@ public partial class ValidacionInboundConBackendTests : BunitContext
         _mediador.Cola[0] = _mediador.Cola[0] with { SoloConclusionAptitud = true };
         _mediador.Respuesta = Result.Fallo<Guid>(EvidenciaInboundErrores.ValidarBajoImpersonacionNoDisponible);
         var cut = Detalle(DocA);
-        Descargar(cut, [1]);
+        SimularVisualizacion(cut, [1]);
         ElegirConclusion(cut, nameof(ConclusionAptitud.Apto));
 
         Pulsar(cut, "Validar documento");
@@ -3463,7 +3646,7 @@ public partial class ValidacionInboundConBackendTests : BunitContext
     {
         _mediador.Cola[0] = _mediador.Cola[0] with { SoloConclusionAptitud = true };
         var cut = Detalle(DocA);
-        Descargar(cut, "%PDF certificado"u8.ToArray());
+        SimularVisualizacion(cut, "%PDF certificado"u8.ToArray());
         ElegirConclusion(cut, nameof(ConclusionAptitud.Apto));
         Pulsar(cut, "Validar documento");
         Confirmar(cut);
@@ -3656,7 +3839,7 @@ public partial class ValidacionInboundConBackendTests : BunitContext
         await cut.WaitForAssertionAsync(() => Avisos.Should().ContainSingle(m => m.EndsWith("La decisión ya está aplicada.")));
         await cut.WaitForAssertionAsync(() => _mediador.Consultas.Should().Be(lecturas + 1));
         lectura.IsCancellationRequested.Should().BeFalse();
-        Descargar(cut, [1], DocB);
+        SimularVisualizacion(cut, [1], DocB);
         cut.FindAll("button").Single(b => b.TextContent.Trim() == "Validar documento").HasAttribute("disabled").Should().BeFalse();
     }
 

@@ -3,6 +3,7 @@ using System.Reflection;
 using AngleSharp.Dom;
 using Bunit;
 using CaeManager.Application.Common;
+using CaeManager.Application.Common.Archivos;
 using CaeManager.Application.Documentos.Commands.ConfirmarDocumentoPropuestoPorIa;
 using CaeManager.Application.Documentos.Commands.ApuntarArchivoSubido;
 using CaeManager.Application.Documentos.Commands.CrearDocumento;
@@ -1862,8 +1863,35 @@ public sealed class SubidaMasivaGen2Tests : BunitContext
         public Task Publish<TNotification>(TNotification notification, CancellationToken cancellationToken = default) where TNotification : INotification => Task.CompletedTask;
     }
 
+    [Theory]
+    [InlineData(ResultadoAntivirus.Deteccion)]
+    [InlineData(ResultadoAntivirus.Indisponible)]
+    public async Task Antivirus_impide_la_conversion_y_la_lectura_de_una_foto_del_lote(ResultadoAntivirus motivo)
+    {
+        _almacenamiento.Rechazo = motivo;
+        var cut = Render<SubidaMasiva>();
+        var bytes = DimensionesImagenTests.CrearPngUniforme(200, 150);
+        await SubirLoteAsync(cut, new ArchivoContado("foto.png", bytes, "image/png"));
+
+        _almacenamiento.Analizado.Should().Equal(bytes);
+        _mediador.Recibidas.Select(r => r.Peticion).OfType<DetectarCamposDocumentoQuery>().Should().BeEmpty();
+        _almacenamiento.Guardados.Should().Be(0);
+    }
+
     private sealed class Almacenamiento : IFileStorageService
     {
+        public ResultadoAntivirus? Rechazo { get; set; }
+        public byte[] Analizado { get; private set; } = [];
+
+        public async Task ExigirAnalisisAsync(Stream contenido, CancellationToken cancellationToken)
+        {
+            if (Rechazo is not { } motivo) return;
+            using var copia = new MemoryStream();
+            await contenido.CopyToAsync(copia, cancellationToken);
+            Analizado = copia.ToArray();
+            throw new AnalisisAntivirusException(motivo);
+        }
+
         public int Guardados { get; private set; }
         public List<long> BytesLeidos { get; } = [];
         public int Eliminados { get; private set; }

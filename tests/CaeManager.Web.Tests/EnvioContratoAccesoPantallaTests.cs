@@ -108,10 +108,12 @@ public sealed class EnvioContratoAccesoPantallaTests : BunitContext
         var condiciones = new CondicionesContratoAccesoDatos(TipoContratoAcceso.Recurrente, PropiaActividadContrato.Si,
             NivelMaxSubcontrata: 2, CupoTrabajadores: 12, CupoSubcontratas: 4, MotivoCupo: "Aforo")
         { CupoTrabajadoresSubcontratista = 3 };
-        mediador.Enviadas.OfType<CrearContratoAccesoCommand>().Should().ContainSingle().Which.Should().BeEquivalentTo(
+        var enviada = mediador.Enviadas.OfType<CrearContratoAccesoCommand>().Should().ContainSingle().Which;
+        enviada.OperacionAltaId.Should().NotBeEmpty();
+        enviada.Should().BeEquivalentTo(
             new CrearContratoAccesoCommand(clienteEmpresarial, centro, empresaContratista, inicio, fin, "Turno de tarde", condiciones,
                 ContactoNombre: "Javier Lacasa Pérez", ContactoCorreo: "administracion@montajessur.example")
-            { Nombre = "Mantenimiento anual", Requisitos = new RequisitosDelAlta() });
+            { OperacionAltaId = enviada.OperacionAltaId, Nombre = "Mantenimiento anual", Requisitos = new RequisitosDelAlta() });
     }
 
     [Theory]

@@ -123,6 +123,9 @@
   <data name="PendienteConsulteACoordinacionTolerancia" xml:space="preserve">
     <value>Requisit pendent, consulteu coordinació</value>
   </data>
+  <data name="PendienteReconocimientoMedico" xml:space="preserve">
+    <value>Reconeixement mèdic</value>
+  </data>
   <data name="EstadoSinDocumentoValidado" xml:space="preserve">
     <value>Sense document validat</value>
   </data>
@@ -343,5 +346,53 @@
   </data>
   <data name="CopiaVaciaTrasSalida" xml:space="preserve">
     <value>Després de descomptar la sortida, la llista va quedar buida. Hi pot haver persones al Centre i el sistema no ho sap.</value>
+  </data>
+  <data name="ConciliarAccesos" xml:space="preserve">
+    <value>Concilia els accessos d’avui</value>
+  </data>
+  <data name="ConciliacionNoDisponible" xml:space="preserve">
+    <value>No s’ha pogut consultar la conciliació.</value>
+  </data>
+  <data name="ConciliacionResumen" xml:space="preserve">
+    <value>Conciliació del {0} · Persones amb entrada oberta en consultar: {1}</value>
+  </data>
+  <data name="ConciliacionSinDiscrepancias" xml:space="preserve">
+    <value>No hi ha discrepàncies registrades.</value>
+  </data>
+  <data name="ConciliacionEntradas" xml:space="preserve">
+    <value>Entrades sense autorització registrades aquell dia, fins i tot amb sortida</value>
+  </data>
+  <data name="ConciliacionEstancias" xml:space="preserve">
+    <value>Estades obertes amb incidències</value>
+  </data>
+  <data name="ConciliacionDenegada" xml:space="preserve">
+    <value>Entrada sense autorització</value>
+  </data>
+  <data name="ConciliacionCarne" xml:space="preserve">
+    <value>Carnet d’entrada ja no emès</value>
+  </data>
+  <data name="ConciliacionSuspendido" xml:space="preserve">
+    <value>Contracte suspès</value>
+  </data>
+  <data name="ConciliacionFinalizado" xml:space="preserve">
+    <value>Contracte finalitzat</value>
+  </data>
+  <data name="ConciliacionFueraVigencia" xml:space="preserve">
+    <value>Contracte fora de vigència</value>
+  </data>
+  <data name="ConciliacionParticipacion" xml:space="preserve">
+    <value>Participació sense acreditar</value>
+  </data>
+  <data name="ConciliacionAptitud" xml:space="preserve">
+    <value>Aptitud sense acreditar al centre</value>
+  </data>
+  <data name="PorteriaContratoSuspendido" xml:space="preserve">
+    <value>Hi ha un contracte suspès en aquest centre. Mentre estigui suspès, aquest contracte no permet l’entrada.</value>
+  </data>
+  <data name="CarnesContratoSuspendido" xml:space="preserve">
+    <value>Contracte suspès a {0} ({1}). Mentre duri la suspensió, aquest contracte no dona accés ni s’inclou al carnet.</value>
+  </data>
+  <data name="CarnesVerContratos" xml:space="preserve">
+    <value>Veure els contractes d’accés</value>
   </data>
 </root>

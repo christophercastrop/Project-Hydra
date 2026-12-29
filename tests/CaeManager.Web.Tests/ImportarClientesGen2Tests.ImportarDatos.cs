@@ -51,7 +51,7 @@ public partial class ImportarClientesGen2Tests
         new(
             Guid.NewGuid(),
             [
-                new ClienteImportadoDto("Instalaciones Vidal S.L.", "B98765432", false, YaExiste: false),
+                new ClienteImportadoDto("Instalaciones Vidal S.L.", "B98765432", false, YaExiste: false, Cnae: "43.21", OrganizacionSpa: "No tiene SPA"),
                 new ClienteImportadoDto("Refrielectric S.L.", "B12345674", true, YaExiste: true)
             ],
             [

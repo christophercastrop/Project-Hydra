@@ -109,7 +109,7 @@ public partial class Importacion : CaeManager.Web.Components.PaginaIntegrableCon
     /// </summary>
     private static readonly IReadOnlyList<HojaCombinada> HojasCombinada =
     [
-        new(1, NombreHojaClientes, ["Razón social", "CIF", "Crítico (C/N)"], "ReglaHojaClientes"),
+        new(1, NombreHojaClientes, ["Razón social", "CIF", "Crítico (C/N)", ColumnasAltaContraparte.Cnae, ColumnasAltaContraparte.OrganizacionSpa], "ReglaHojaClientes"),
         new(2, "Empresas", ["Razón social", "Clientes asociados (separados por ;)"], "ReglaHojaEmpresas"),
         new(3, "Centros", ["Nombre", "Cliente", "Empresa", "Código", "Dirección", "Contacto", "Contrato vigente hasta"], "ReglaHojaCentros"),
         new(4, "Trabajadores", ["Nombre", "Apellidos", "DNI", "Empresa", "Fecha de nacimiento", "Email"], "ReglaHojaTrabajadores")

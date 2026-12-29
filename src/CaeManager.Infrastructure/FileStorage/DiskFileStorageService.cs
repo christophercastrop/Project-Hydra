@@ -85,6 +85,9 @@ public class DiskFileStorageService : IFileStorageService
     private static readonly byte[] MarcaFormatoV2 = "CAEBLOBv2:"u8.ToArray();
 
     private readonly string _rutaBase;
+    private readonly Guid? _volumen;
+    private readonly IAnalizadorAntivirusLocal? _antivirus;
+    private readonly bool _exigirAntivirus;
     private readonly ITenantActual _tenantActual;
     private readonly IDataProtectionProvider _dataProtectionProvider;
     private readonly IDataProtector _protectorLegado;
@@ -100,8 +103,11 @@ public class DiskFileStorageService : IFileStorageService
         IDataProtectionProvider dataProtectionProvider,
         IAlertaOperativa alertaOperativa,
         ILogger<DiskFileStorageService> logger,
-        IPresupuestoMemoriaDocumentos presupuestoMemoria)
+        IPresupuestoMemoriaDocumentos presupuestoMemoria,
+        IAnalizadorAntivirusLocal? antivirus = null)
     {
+        _antivirus = antivirus;
+        _exigirAntivirus = opciones.Value.ExigirAntivirus || antivirus is not null;
         _presupuestoMemoria = presupuestoMemoria;
         _dataProtectionProvider = dataProtectionProvider;
         _alertaOperativa = alertaOperativa;
@@ -117,7 +123,72 @@ public class DiskFileStorageService : IFileStorageService
         // no lleva marca; nada nuevo se escribe ya con él.
         _protectorLegado = dataProtectionProvider.CreateProtector("CaeManager.Archivos.v1");
 
-        Directory.CreateDirectory(_rutaBase);
+        _volumen = opciones.Value.IdVolumen ?? (opciones.Value.ExigirIdentidadVolumen ? Guid.Empty : null);
+        if (_volumen is null)
+            Directory.CreateDirectory(_rutaBase);
+    }
+
+    public async Task ExigirAnalisisAsync(Stream contenido, CancellationToken cancellationToken)
+    {
+        if (!_exigirAntivirus) return;
+        cancellationToken.ThrowIfCancellationRequested();
+        if (_antivirus is null)
+            throw new AnalisisAntivirusException(ResultadoAntivirus.Indisponible);
+
+        ResultadoAntivirus resultado;
+        try
+        {
+            resultado = await _antivirus.AnalizarAsync(contenido, cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (resultado == ResultadoAntivirus.Limpio && contenido.CanSeek && contenido.Position != contenido.Length)
+                resultado = ResultadoAntivirus.Indisponible;
+        }
+        catch (Exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            // No propagar texto del motor que pueda contener fragmentos del original.
+            throw new AnalisisAntivirusException(ResultadoAntivirus.Indisponible);
+        }
+
+        if (resultado != ResultadoAntivirus.Limpio)
+            throw new AnalisisAntivirusException(resultado == ResultadoAntivirus.Deteccion
+                ? resultado : ResultadoAntivirus.Indisponible);
+    }
+
+    private async Task ComprobarContenidoAsync(byte[] contenido, CancellationToken cancellationToken)
+    {
+        if (!_exigirAntivirus) return;
+        using var flujo = new MemoryStream(contenido, writable: false);
+        await ExigirAnalisisAsync(flujo, cancellationToken);
+    }
+
+    public async Task VerificarVolumenAsync(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (_volumen is not null)
+            await Task.Run(ExigirVolumen, cancellationToken).WaitAsync(PlazoConsulta, cancellationToken);
+    }
+
+    // Sin caché ni creación automática. Una ruta recreada por el sistema no acredita el montaje.
+    private void ExigirVolumen()
+    {
+        if (_volumen is not { } esperado) return;
+        try
+        {
+            var ruta = Path.Combine(_rutaBase, ".talveg-volumen");
+            if (esperado != Guid.Empty && !File.GetAttributes(ruta).HasFlag(FileAttributes.ReparsePoint))
+            {
+                using var marca = File.OpenRead(ruta);
+                Span<byte> bytes = stackalloc byte[32];
+                marca.ReadExactly(bytes);
+                if (marca.ReadByte() == -1 && bytes.SequenceEqual(System.Text.Encoding.ASCII.GetBytes(esperado.ToString("N"))))
+                    return;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Una marca ausente no debe convertirse en FileNotFoundException del documento.
+        }
+        throw new IOException("No se pudo verificar la identidad del volumen documental.");
     }
 
     public Task<string> GuardarAsync(Stream contenido, string nombreArchivoOriginal, CancellationToken cancellationToken = default) =>
@@ -153,6 +224,7 @@ public class DiskFileStorageService : IFileStorageService
         try
         {
             claro = await LeerEnteroReservandoAsync(contenido, reservas, cancellationToken);
+            await ComprobarContenidoAsync(claro, cancellationToken);
             cifrado = ProtectorDeTenant(tenantId).Protect(claro);
         }
         catch
@@ -218,14 +290,18 @@ public class DiskFileStorageService : IFileStorageService
 
         Task DeshacerAsync()
         {
+            ExigirVolumen();
             File.Delete(ruta);
             return Task.CompletedTask;
         }
     }
 
-    private Task<string> CifrarYEscribirAsync(
-        Guid tenantId, string nombre, byte[] contenido, Func<string, CancellationToken, Task>? antesDeEscribir, CancellationToken cancellationToken) =>
-        EscribirCifradoAsync(tenantId, nombre, ProtectorDeTenant(tenantId).Protect(contenido), antesDeEscribir, cancellationToken);
+    private async Task<string> CifrarYEscribirAsync(
+        Guid tenantId, string nombre, byte[] contenido, Func<string, CancellationToken, Task>? antesDeEscribir, CancellationToken cancellationToken)
+    {
+        await ComprobarContenidoAsync(contenido, cancellationToken);
+        return await EscribirCifradoAsync(tenantId, nombre, ProtectorDeTenant(tenantId).Protect(contenido), antesDeEscribir, cancellationToken);
+    }
 
     private Guid TenantParaGuardar() => _tenantActual.TenantId
         ?? throw new InvalidOperationException("No se puede guardar un archivo sin un tenant resuelto.");
@@ -236,6 +312,7 @@ public class DiskFileStorageService : IFileStorageService
         CancellationToken cancellationToken)
     {
         var carpetaTenant = CarpetaDeTenant(tenantId);
+        ExigirVolumen();
         Directory.CreateDirectory(Path.Combine(_rutaBase, carpetaTenant));
 
         // Un nombre recibido puede conservar sufijos de una escritura temporal.
@@ -284,6 +361,7 @@ public class DiskFileStorageService : IFileStorageService
             // Sin búfer (bufferSize 0): la marca y el cifrado ya están enteros en memoria y se escriben directamente. Un búfer
             // de escritura sería memoria fuera de la reserva del guardado (80 KiB con el tamaño habitual), que con un PDF
             // pequeño pasaría de todo lo reservado (revisión Codex de la #446).
+            ExigirVolumen();
             await using (var salida = new FileStream(rutaTemporal, FileMode.CreateNew, FileAccess.Write,
                 FileShare.None, bufferSize: 0, FileOptions.Asynchronous))
             {
@@ -293,6 +371,7 @@ public class DiskFileStorageService : IFileStorageService
                 // cualquier otro fallo de escritura y el nombre definitivo no llega a existir.
                 salida.Flush(flushToDisk: true);
             }
+            ExigirVolumen();
             File.Move(rutaTemporal, rutaCompleta);
             publicado = true;
             VolcarNombres(Path.Combine(_rutaBase, carpetaTenant));
@@ -301,13 +380,13 @@ public class DiskFileStorageService : IFileStorageService
         {
             // Publicado y sin volcar: quien llama recibe el fallo y no conoce la clave, así que el archivo no puede quedarse.
             if (publicado)
-                try { File.Delete(rutaCompleta); }
+                try { ExigirVolumen(); File.Delete(rutaCompleta); }
                 catch { /* best-effort, como el temporal: queda sin dueño, no se enmascara el error original */ }
             // El borrado del temporal es limpieza best-effort: si él mismo
             // falla (bloqueo transitorio, antivirus) no puede sustituir a la
             // excepción original — eso ocultaría la causa real del fallo de
             // guardado detrás de un fallo de borrado que no es la noticia.
-            try { if (File.Exists(rutaTemporal)) File.Delete(rutaTemporal); }
+            try { ExigirVolumen(); if (File.Exists(rutaTemporal)) File.Delete(rutaTemporal); }
             catch { /* best-effort: el temporal queda huérfano, no se enmascara el error original */ }
             throw;
         }
@@ -441,7 +520,7 @@ public class DiskFileStorageService : IFileStorageService
         // El tenant se vuelve a leer aquí en vez de dentro del descifrado: sin
         // él no hay ruta que resolver, así que este es el único punto donde la
         // ausencia significa "no existe" y no un descifrado a ciegas.
-        if (rutaCompleta is null || _tenantActual.TenantId is not { } tenantId || !File.Exists(rutaCompleta))
+        if (rutaCompleta is null || _tenantActual.TenantId is not { } tenantId || !ExisteEnVolumen(rutaCompleta))
             throw new FileNotFoundException("No encontramos el archivo solicitado.");
 
         return await AbrirReservandoAsync(rutaCompleta, identificador, tenantId, maximoBytes: null, cancellationToken);
@@ -453,7 +532,13 @@ public class DiskFileStorageService : IFileStorageService
     /// </summary>
     public Task<bool> ExisteAsync(string identificador, CancellationToken cancellationToken = default) =>
         Task.FromResult(ResolverRutaSegura(identificador) is { } rutaCompleta
-            && _tenantActual.TenantId is not null && File.Exists(rutaCompleta));
+            && _tenantActual.TenantId is not null && ExisteEnVolumen(rutaCompleta));
+
+    private bool ExisteEnVolumen(string ruta)
+    {
+        ExigirVolumen();
+        return File.Exists(ruta);
+    }
 
     /// <summary>Lo que se espera al disco en <see cref="ConsultarDisponibilidadAsync"/>: quien pregunta tiene una transacción abierta.</summary>
     private static readonly TimeSpan PlazoConsulta = TimeSpan.FromSeconds(5);
@@ -480,8 +565,9 @@ public class DiskFileStorageService : IFileStorageService
         }
     }
 
-    private static DisponibilidadArchivo ConsultarEnDisco(string ruta)
+    private DisponibilidadArchivo ConsultarEnDisco(string ruta)
     {
+        ExigirVolumen();
         try
         {
             return File.GetAttributes(ruta).HasFlag(FileAttributes.Directory)
@@ -489,6 +575,7 @@ public class DiskFileStorageService : IFileStorageService
         }
         catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
         {
+            ExigirVolumen();
             return Directory.Exists(Path.GetDirectoryName(ruta)) ? DisponibilidadArchivo.Ausente : DisponibilidadArchivo.SinComprobar;
         }
     }
@@ -502,7 +589,7 @@ public class DiskFileStorageService : IFileStorageService
     {
         ArgumentOutOfRangeException.ThrowIfNegative(maximoBytes);
         var rutaCompleta = ResolverRutaSegura(identificador);
-        if (rutaCompleta is null || _tenantActual.TenantId is not { } tenantId || !File.Exists(rutaCompleta))
+        if (rutaCompleta is null || _tenantActual.TenantId is not { } tenantId || !ExisteEnVolumen(rutaCompleta))
             throw new FileNotFoundException("No encontramos el archivo solicitado.");
 
         return await AbrirReservandoAsync(rutaCompleta, identificador, tenantId, maximoBytes, cancellationToken);
@@ -537,6 +624,7 @@ public class DiskFileStorageService : IFileStorageService
         // distingue, y solo que falte el archivo es «no existe».
         try
         {
+            ExigirVolumen();
             return await AbrirReservandoAsync(rutaCompleta, identificador, tenantPropietarioId, maximoBytes, cancellationToken);
         }
         catch (FileNotFoundException)
@@ -588,6 +676,8 @@ public class DiskFileStorageService : IFileStorageService
             var claro = Descifrar(bytes, identificador, tenantId);
             if (claro.LongLength > maximoBytes)
                 throw new ArchivoAlmacenadoDemasiadoGrandeException();
+            // También documentos anteriores a la activación y originales leídos por el puerto Inbound.
+            await ComprobarContenidoAsync(claro, cancellationToken);
             reserva.ReducirA(claro.LongLength + MargenCifradoBytes);
             return new FlujoConReserva(claro, reserva);
         }
@@ -622,6 +712,20 @@ public class DiskFileStorageService : IFileStorageService
         }
     }
 
+    public async Task EliminarTrasPurgaAsync(string identificador, CancellationToken cancellationToken)
+    {
+        switch (await ConsultarDisponibilidadAsync(identificador, cancellationToken))
+        {
+            case DisponibilidadArchivo.Ausente:
+                return;
+            case DisponibilidadArchivo.Disponible:
+                await EliminarAsync(identificador, cancellationToken);
+                return;
+            default:
+                throw new IOException("No se pudo comprobar el archivo antes de la purga.");
+        }
+    }
+
     public async Task EliminarAsync(string identificador, CancellationToken cancellationToken = default)
     {
         var rutaCompleta = ResolverRutaSegura(identificador);
@@ -634,6 +738,7 @@ public class DiskFileStorageService : IFileStorageService
         // File.Exists también devuelve falso ante errores de acceso. Solo la ausencia
         // comprobada permite contabilizar el archivo como suprimido.
         cancellationToken.ThrowIfCancellationRequested();
+        ExigirVolumen();
         File.Delete(rutaCompleta);
         if (await ConsultarDisponibilidadAsync(identificador, cancellationToken) != DisponibilidadArchivo.Ausente)
             throw new IOException("No se pudo confirmar la eliminación del archivo.");

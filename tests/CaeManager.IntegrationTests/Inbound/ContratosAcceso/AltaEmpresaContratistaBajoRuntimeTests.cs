@@ -155,7 +155,7 @@ public class AltaEmpresaContratistaBajoRuntimeTests : IAsyncLifetime
         var handler = new DarDeAltaEmpresaContratistaCommandHandler(
             new EmpresaRepository(contexto), contexto, new AutorizacionQuePermite(), contexto, contexto, alcance,
             new CurrentUserServiceFalso(usuario, Roles.GestorCae, tenantOrigenId: tenantId, papel: papel));
-        return await handler.Handle(new DarDeAltaEmpresaContratistaCommand(cif, razonSocial), CancellationToken.None);
+        return await handler.Handle(new DarDeAltaEmpresaContratistaCommand(cif, razonSocial, "43.21", "No tiene SPA"), CancellationToken.None);
     }
 
     private async Task<IReadOnlyList<EmpresaContratistaOpcionDto>> SelectorAsync(

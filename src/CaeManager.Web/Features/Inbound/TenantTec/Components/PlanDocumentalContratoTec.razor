@@ -92,7 +92,13 @@
                             @foreach (var tarea in sujeto.Requerimientos)
                             {
                                 <tr @key="tarea.RequerimientoId">
-                                    <td><a href="@($"/inbound/requerimientos?detalle={tarea.RequerimientoId}")">@tarea.TipoDocumento</a></td>
+                                    <td>
+                                        <a href="@($"/inbound/requerimientos?detalle={tarea.RequerimientoId}")">@tarea.TipoDocumento</a>
+                                        @if (tarea.TipoQueCubre is { } equivalente)
+                                        {
+                                            <div class="plan-equivalente" data-lo-cubre>@Textos["ReqLoCubre", equivalente]</div>
+                                        }
+                                    </td>
                                     <td><Badge Tono="PresentacionTenantTec.TonoEstado(EstadoDe(tarea.Tarea))">@TextoTarea(tarea.Tarea)</Badge></td>
                                     @if (hayAcciones)
                                     {
@@ -123,6 +129,7 @@
 </section>
 
 @code {
+    [Parameter] public EventCallback<bool> AlLeerDocumentosDeTrabajador { get; set; }
     [Parameter, EditorRequired] public Guid ContratoAccesoId { get; set; }
     [Parameter, EditorRequired] public Guid CentroId { get; set; }
     /// <summary>
@@ -165,6 +172,7 @@
                             s.AsignacionId is { } asignacion ? Documentos.GetValueOrDefault(asignacion) : null, null)))
                     .ToDictionary(e => e.Id, e => e.Texto);
                 _plan = plan;
+                await AlLeerDocumentosDeTrabajador.InvokeAsync(plan.SinDocumentosDeTrabajador);
             }
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)

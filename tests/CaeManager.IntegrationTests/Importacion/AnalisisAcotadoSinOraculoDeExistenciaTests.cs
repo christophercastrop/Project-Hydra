@@ -286,6 +286,8 @@ public class AnalisisAcotadoSinOraculoDeExistenciaTests
         clientes.Cell(2, 1).Value = "Cliente Con El Mismo CIF S.A.";
         clientes.Cell(2, 2).Value = "B12345674"; // el CIF del Cliente existente
         clientes.Cell(2, 3).Value = "N";
+        clientes.Cell(2, 4).Value = "43.21";
+        clientes.Cell(2, 5).Value = "No tiene SPA";
         var servicio = new ClosedXmlPlantillaCombinadaService(m.Centros, m.Empresas, m.Trabajadores, new LimiteEmpresaPropiaSinAplicar());
 
         using var flujoFuera = Flujo(libro);

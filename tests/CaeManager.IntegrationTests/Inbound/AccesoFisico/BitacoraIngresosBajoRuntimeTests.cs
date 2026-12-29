@@ -43,7 +43,7 @@ namespace CaeManager.IntegrationTests.Inbound.AccesoFisico;
 /// Centro de Y es otro, y la condición de mismo Centro ya descarta su salida (los Id de Centro son únicos); el aislamiento
 /// del emparejado lo dan el filtro de Tenant y la RLS del DbSet.
 /// </summary>
-public class BitacoraIngresosBajoRuntimeTests : IAsyncLifetime
+public partial class BitacoraIngresosBajoRuntimeTests : IAsyncLifetime
 {
     private static readonly DateOnly Dia = new(2026, 11, 10);
 

@@ -58,13 +58,13 @@ public class ClosedXmlPlantillaCombinadaService(ICentrosQueryContext centrosCont
     private const char SeparadorLista = ';';
 
     // Las columnas de cada hoja, tal como las escribe GenerarPlantilla.
-    private static readonly string[] RotulosClientes = ["Razón social", "CIF", "Crítico (C/N)"];
+    private static readonly string[] RotulosClientes = ["Razón social", "CIF", "Crítico (C/N)", ColumnasAltaContraparte.Cnae, ColumnasAltaContraparte.OrganizacionSpa];
     private static readonly string[] RotulosEmpresas = ["Razón social", "Clientes asociados (separados por ;)"];
     private static readonly string[] RotulosCentros =
         ["Nombre", "Cliente", "Empresa", "Código", "Dirección", "Contacto", "Contrato vigente hasta"];
     private static readonly string[] RotulosTrabajadores =
         ["Nombre", "Apellidos", "DNI", "Empresa", "Fecha de nacimiento", "Email"];
-    private static readonly int[] ColumnasClientes = [1, 2, 3];
+    private static readonly int[] ColumnasClientes = [1, 2, 3, 4, 5];
     private static readonly int[] ColumnasEmpresas = [1, 2];
     private static readonly int[] ColumnasCentros = [1, 2, 3, 4, 5, 6, 7];
     private static readonly int[] ColumnasTrabajadores = [1, 2, 3, 4, 5, 6];
@@ -90,6 +90,9 @@ public class ClosedXmlPlantillaCombinadaService(ICentrosQueryContext centrosCont
         hojaClientes.Cell(PrimeraFilaDatos, 1).Value = "EJEMPLO — Borra esta fila antes de importar";
         hojaClientes.Cell(PrimeraFilaDatos, 2).Value = "B12345674";
         hojaClientes.Cell(PrimeraFilaDatos, 3).Value = "N";
+        hojaClientes.Column(4).Style.NumberFormat.Format = "@";
+        hojaClientes.Cell(PrimeraFilaDatos, 4).Value = "43.21";
+        hojaClientes.Cell(PrimeraFilaDatos, 5).Value = DatosAltaContraparte.SinSpa;
         hojaClientes.Columns().AdjustToContents();
 
         var hojaEmpresas = libro.Worksheets.Add(HojaEmpresas);
@@ -230,7 +233,13 @@ public class ClosedXmlPlantillaCombinadaService(ICentrosQueryContext centrosCont
         var operacionId = Guid.NewGuid();
 
         var clientesOmitidos = new List<ClienteOmitidoDto>();
-        if (AnalizarClientes(libro, cifsExistentes, omitidos, clientesOmitidos) is not { } clientes)
+        // Una Empresa ya conocida por CIF puede incorporarse por primera vez como Cliente empresarial.
+        // Aplicamos el mismo recorte de visibilidad que al calcular YaExiste.
+        var cifsConCliente = clientesExistentes
+            .Where(c => c.Cif is not null && cifsExistentes.Contains(c.Cif) && clientesEmpresariales.ContainsKey(c.Id)
+                && (ambito is null || ambito.IdsDeClientes.Contains(c.Id)))
+            .Select(c => c.Cif!).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (AnalizarClientes(libro, cifsExistentes, cifsConCliente, omitidos, clientesOmitidos) is not { } clientes)
         {
             // Sin los CIF de esa hoja, las demás se resolverían solo por nombre: un Cliente que solo está en ella se daría de alta
             // como Empresa propia.
@@ -287,7 +296,8 @@ public class ClosedXmlPlantillaCombinadaService(ICentrosQueryContext centrosCont
 
     /// <returns><c>null</c> si la hoja está pero sus columnas no están en su sitio.</returns>
     private static List<ClienteImportadoDto>? AnalizarClientes(
-        XLWorkbook libro, HashSet<string> cifsExistentes, List<ItemImportacionDto> omitidos, List<ClienteOmitidoDto> clientesOmitidos)
+        XLWorkbook libro, HashSet<string> cifsExistentes, HashSet<string> cifsConCliente,
+        List<ItemImportacionDto> omitidos, List<ClienteOmitidoDto> clientesOmitidos)
     {
         var resultado = new List<ClienteImportadoDto>();
 
@@ -344,6 +354,16 @@ public class ClosedXmlPlantillaCombinadaService(ICentrosQueryContext centrosCont
                 continue;
             }
 
+            var yaExiste = cifsExistentes.Contains(cif);
+            var cnae = TextoCelda(hoja.Cell(fila, 4));
+            var organizacionSpa = TextoCelda(hoja.Cell(fila, 5));
+            if (!cifsConCliente.Contains(cif) && DatosAltaContraparte.ErrorDeAlta(cnae, organizacionSpa) is { } motivo)
+            {
+                omitidos.Add(new ItemImportacionDto(HojaClientes, fila, razonSocial, motivo));
+                clientesOmitidos.Add(new ClienteOmitidoDto(razonSocial, cif));
+                continue;
+            }
+
             if (!cifsVistos.Add(cif))
             {
                 omitidos.Add(new ItemImportacionDto(HojaClientes, fila, razonSocial, "Identificación fiscal duplicada dentro del propio archivo."));
@@ -351,7 +371,7 @@ public class ClosedXmlPlantillaCombinadaService(ICentrosQueryContext centrosCont
                 continue;
             }
 
-            resultado.Add(new ClienteImportadoDto(razonSocial, cif, critico == "C", cifsExistentes.Contains(cif), fila));
+            resultado.Add(new ClienteImportadoDto(razonSocial, cif, critico == "C", yaExiste, fila, cnae, organizacionSpa));
         }
 
         return resultado;

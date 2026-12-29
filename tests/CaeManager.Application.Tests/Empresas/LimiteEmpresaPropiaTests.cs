@@ -152,7 +152,7 @@ public class LimiteEmpresaPropiaTests
         var cliente = await new CrearClienteCommandHandler(repo, uow, new CurrentUserServiceFalso(),
                 new TransaccionDeComandoFalsa(), new BloqueoCarteraUsuarioFalso(),
                 new DirectorioDestinosCarteraFalso(new DestinoCartera(true, "GestorCae", null, false)))
-            .Handle(new CrearClienteCommand("Cliente empresarial, S.A.", "B12345674", false, null), default);
+            .Handle(new CrearClienteCommand("Cliente empresarial, S.A.", "B12345674", false, null, "43.21", "No tiene SPA"), default);
         var subcontrata = await new CrearSubcontrataCommandHandler(repo, new EscenarioImportacionCombinada.RelacionesRegistradas { Permitir = true },
                 empresas, new AlcanceDatosServiceFalso(), uow)
             .Handle(new CrearSubcontrataCommand("Subcontrata, S.L.", "P1234567D", [], []), default);

@@ -33,7 +33,8 @@ public record EmpresaMaestraDto(
 
 /// <summary>Cliente empresarial de una Empresa gestionada: una fila por pareja (clave: CIF del Cliente + CIF de la Empresa).</summary>
 public record ClienteEmpresarialMaestraDto(
-    int Fila, string RazonSocial, string Cif, bool EsCritico, string CifEmpresaGestionada, string? Nota, bool YaExiste);
+    int Fila, string RazonSocial, string Cif, bool EsCritico, string CifEmpresaGestionada, string? Nota, bool YaExiste,
+    string? Cnae = null, string? OrganizacionSpa = null);
 
 /// <summary>Centro de un Cliente empresarial (clave: CIF del Cliente + nombre).</summary>
 public record CentroMaestraDto(

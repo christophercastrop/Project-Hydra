@@ -86,6 +86,12 @@
     {
         var doc = _doc;
         var fechaMala = TextoFechaMala;
+        var ayudaFechas = doc.SoloConclusionAptitud
+            ? (_resuelto ? "FechasCertificadoResuelto" : doc.DevolucionAbierta ? "FechasCertificado" : "FechasSinDevolucion")
+            : FechasInvertidas ? "FechasInvertidas" : "FechasOriginal";
+        var clavesDecision = new ClavesDeHermanos();
+        var priorizarRechazo = DifiereIdentidad && !doc.SoloConclusionAptitud;
+        var ayudaValidar = MotivoSinValidar is null ? null : "vd-sin-validar";
         var ayudaRechazo = FechasInvertidas ? "vd-ayuda-fechas"
             : !FaltaArchivo || (MotivoSinValidar is null && MotivoSoloValidar is null) ? null
             : MotivoSoloValidar is null ? "vd-sin-validar" : "vd-solo-validar";
@@ -204,7 +210,7 @@
                     var clavesVisor = new ClavesDeHermanos();
                     var visorPintado = _conflictos;
                     <VisorDocumentoValidacion @key="clavesVisor.De((doc.UrlDescarga, _conflictos))" Url="@doc.UrlDescarga" TipoDocumento="@doc.Requerimiento"
-                                              EsCertificado="@doc.SoloConclusionAptitud" YaValidado="@ConclusionGuardada" AlPasar="_alPasar" OnVolverADecision="EnfocarDecisionAsync"
+                                              EsCertificado="@doc.SoloConclusionAptitud" YaValidado="@ConclusionGuardada" AlPasar="_alPasar" OnVolverADecision="EnfocarDecisionAsync" OnReintentar="RenovarVisor"
                                               OnEntregado="huella => AnotarLoQueEnsenaElVisorAsync(doc.Id, visorPintado, huella)" />
                 }
                 else if (PaginasVisibles.Count == 0)
@@ -256,6 +262,22 @@
                     @if (!sinCriterio)
                     {
                         <button type="button" class="vd-enlace" aria-expanded="@(_criterioExpandido ? "true" : "false")" @onclick="() => _criterioExpandido = !_criterioExpandido">@TextoBotonCriterio</button>
+                    }
+                    <fieldset data-incumplimientos disabled="@(!PuedeActuar || _confirmandoValidar)">
+                        <legend>@TextosValidacion["SoloFallos"]</legend>
+                        @foreach (var criterio in Criterios)
+                        {
+                            <label class="vd-destino">
+                                <input type="checkbox" value="@criterio.Codigo" checked="@((Fallos & criterio.Codigo) != 0)"
+                                       disabled="@(criterio.Codigo == FallosValidacionInbound.Identidad && IdentidadDistintaLeida)"
+                                       @onchange="e => MarcarFallo(doc.Id, criterio.Codigo, e.Value is true)" />
+                                @TextosValidacion[criterio.Texto]
+                            </label>
+                        }
+                    </fieldset>
+                    @if (DifiereIdentidad)
+                    {
+                        <p role="alert" class="vd-error">@TextosValidacion["AvisoIdentidad"]</p>
                     }
                 </vd-criterio>
 
@@ -390,7 +412,7 @@
                         {
                             <p class="vd-ayuda">@TextosValidacion["Vigencia", TextoVigencia(meses)]</p>
                         }
-                        <p class="vd-ayuda" id="vd-ayuda-fechas">@TextosValidacion[doc.SoloConclusionAptitud ? "FechasCertificado" : FechasInvertidas ? "FechasInvertidas" : "FechasOriginal"]</p>
+                        <p class="vd-ayuda" id="vd-ayuda-fechas">@TextosValidacion[ayudaFechas]</p>
                         @if (fechaMala is not null)
                         {
                             <p class="vd-error" id="vd-fecha-mala" role="alert">@fechaMala</p>
@@ -442,6 +464,31 @@
                                     </label>
                                 }
                             </fieldset>
+                            @if (_conclusion is not null && !_confirmandoValidar && PuedeActuar)
+                            {
+                                <button type="button" class="vd-enlace" @onclick="BorrarConclusion">@TextosValidacion["QuitarConclusion"]</button>
+                            }
+                            @if (doc.DevolucionAbierta)
+                            {
+                                <fieldset @key="claves.De((doc.Id, descargada, nameof(_devolucion)))" class="vd-conclusiones" data-devolucion disabled="@(!PuedeDevolver)">
+                                    <legend>@TextosValidacion["DevolverMotivo"]</legend>
+                                    @foreach (var motivo in MotivosDevolucion)
+                                    {
+                                        <label class="vd-destino">
+                                            <input type="radio" name="vd-fecha-incorrecta" value="@motivo" checked="@(_devolucion == motivo)"
+                                                   @onchange="() => { if (PuedeDevolver && doc.Id == Id && descargada == _huellaDescargada) _devolucion = motivo; }" />
+                                            @TextosValidacion[TextoMotivoDevolucion(motivo)]
+                                        </label>
+                                    }
+                                    <label class="vd-destino">
+                                        <input type="checkbox" checked="@_noDiceNoApto" autocomplete="off"
+                                               @onchange="e => { if (PuedeDevolver && doc.Id == Id && descargada == _huellaDescargada) _noDiceNoApto = e.Value is true; }" />
+                                        @TextosValidacion["DeclararSinNoApto"]
+                                    </label>
+                                    <Boton Variante="VarianteBoton.Secundario" Deshabilitado="@(!PuedeDevolver || _devolucion is null || !_noDiceNoApto)"
+                                           OnClick="DevolverAsync">@TextosValidacion["DevolverCertificado"]</Boton>
+                                </fieldset>
+                            }
                             <p class="vd-mut">@TextosValidacion["AyudaTranscripcion"]</p>
                         </section>
                     }
@@ -545,13 +592,25 @@
                         @* Con un formulario abierto, la acción principal es enviarlo: «Validar documento» vuelve al cancelar. *@
                         @if (_modo == ModoVeredicto.Ninguno)
                         {
-                            <Boton Variante="VarianteBoton.Primario" Deshabilitado="@(!PuedeValidar)"
-                                   aria-describedby="@(MotivoSinValidar is null ? null : "vd-sin-validar")" OnClick="ValidarPulsado">@TextosValidacion["ValidarDocumento"]</Boton>
+                            <Boton Variante="VarianteBoton.Primario" @key="clavesDecision.De((doc.Id, priorizarRechazo))"
+                                   Deshabilitado="@(priorizarRechazo ? !PuedeRechazarOMarcarIncompleto : !PuedeValidar)"
+                                   aria-describedby="@(priorizarRechazo ? ayudaRechazo : ayudaValidar)"
+                                   OnClick="() => priorizarRechazo ? RechazarPulsado() : ValidarPulsado()">@TextosValidacion[priorizarRechazo ? "RechazarDocumento" : "ValidarDocumento"]</Boton>
+                            @if (priorizarRechazo)
+                            {
+                                <Boton Variante="VarianteBoton.Secundario" Deshabilitado="@(!PuedeValidar)"
+                                       aria-describedby="@ayudaValidar" OnClick="ValidarPulsado">@TextosValidacion["ValidarDocumento"]</Boton>
+                            }
+                            else
+                            {
+                                <Boton Variante="@(Lectura == ResultadoLectura.ConError ? VarianteBoton.Destructivo : VarianteBoton.Secundario)" Deshabilitado="@(!PuedeRechazarOMarcarIncompleto)"
+                                       aria-describedby="@(doc.SoloConclusionAptitud ? "vd-rechazo-no-disponible" : ayudaRechazo)" OnClick="RechazarPulsado">@TextosValidacion["RechazarDocumento"]</Boton>
+                            }
                         }
-                        @if (_modo != ModoVeredicto.Incompleto)
+                        else if (_modo == ModoVeredicto.Rechazando)
                         {
-                            <Boton Variante="@(_modo == ModoVeredicto.Rechazando || (_modo == ModoVeredicto.Ninguno && Lectura == ResultadoLectura.ConError) ? VarianteBoton.Destructivo : VarianteBoton.Secundario)" Deshabilitado="@(!PuedeRechazarOMarcarIncompleto || (_modo == ModoVeredicto.Rechazando && _motivo.Length == 0))"
-                                   aria-describedby="@(doc.SoloConclusionAptitud ? "vd-rechazo-no-disponible" : ayudaRechazo)" OnClick="RechazarPulsado">@TextosValidacion["RechazarDocumento"]</Boton>
+                            <Boton Variante="VarianteBoton.Destructivo" Deshabilitado="@(!PuedeRechazarOMarcarIncompleto || _motivo.Length == 0)"
+                                   aria-describedby="@ayudaRechazo" OnClick="RechazarPulsado">@TextosValidacion["RechazarDocumento"]</Boton>
                         }
                         @if (_modo != ModoVeredicto.Rechazando)
                         {
@@ -594,7 +653,7 @@
 @{ var clavesConfirmacion = new ClavesDeHermanos(); }
 <DialogoConfirmacion @key="clavesConfirmacion.De(_versionConfirmacion)" @bind-Visible="_confirmandoValidar" Titulo="@TituloConfirmacion"
                      Mensaje="@MensajeConfirmacion"
-                     TextoBotonConfirmar="@TextosValidacion["ValidarDocumento"]" VarianteConfirmar="VarianteBoton.Primario" EnProgreso="_enviando" OnConfirmar="ConfirmarValidarAsync"
+                     TextoBotonConfirmar="@TextosValidacion[DifiereIdentidad ? "ConfirmarIdentidad" : "ValidarDocumento"]" VarianteConfirmar="VarianteBoton.Primario" EnProgreso="_enviando" OnConfirmar="ConfirmarValidarAsync"
                      FocoInicial="@(ConfirmacionSoloConBoton ? FocoInicialDialogo.Descartar : FocoInicialDialogo.Confirmar)">
     <ul class="vd-confirma-lista">
         @foreach (var (etiqueta, nota, resultado) in Problemas)

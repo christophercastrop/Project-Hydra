@@ -71,7 +71,7 @@ public partial class CaeManagerDbContext
 
     /// <summary>
     /// De esos contratos, los que dan acceso a la gente del Tenant TEC según el estado de su Empresa contratista en este Tenant: dar
-    /// de baja la Empresa retira el acceso desde el día siguiente (el de la baja todavía cuenta, en días de Madrid), sin cerrar el
+    /// de baja la Empresa retira el acceso de inmediato, sin cerrar el
     /// contrato ni la participación. Restaurarla lo devuelve. Una Empresa subcontratada depende también de las que la subcontratan,
     /// hasta la que entró directamente: es la misma dependencia que impide retirar a la de arriba antes que a la de abajo.
     /// <para>
@@ -101,10 +101,7 @@ public partial class CaeManagerDbContext
                   ON padre."TenantId" = h."TenantId" AND padre."Id" = h."ParticipacionPadreId"
             ), participaciones AS (
               SELECT h."ContratoAccesoId",
-                     bool_and(e."Id" IS NOT NULL
-                              AND (NOT e."EstaEliminado"
-                                   OR COALESCE((e."EliminadoEnUtc" AT TIME ZONE 'Europe/Madrid')::date
-                                               >= (statement_timestamp() AT TIME ZONE 'Europe/Madrid')::date, false))) AS de_alta
+                     bool_and(e."Id" IS NOT NULL AND NOT e."EstaEliminado") AS de_alta
                 FROM cadena h
                 LEFT JOIN public."Empresas" e ON e."TenantId" = h."TenantId" AND e."Id" = h."EmpresaContratistaId"
                GROUP BY h.origen, h."ContratoAccesoId"

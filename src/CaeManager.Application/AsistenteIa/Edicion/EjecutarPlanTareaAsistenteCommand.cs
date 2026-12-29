@@ -334,9 +334,11 @@ public class EjecutarPlanTareaAsistenteCommandHandler(
                 {
                     if (Texto(TiposDatoPlan.CampoRazonSocial) is not { } razonSocial
                         || Texto(TiposDatoPlan.CampoCif) is not { } cif
+                        || Texto(TiposDatoPlan.CampoCnae) is not { } cnae
+                        || Texto(TiposDatoPlan.CampoOrganizacionSpa) is not { } organizacionSpa
                         || Valor(TiposDatoPlan.CampoEsCritico)?.SiNo is not { } esCritico)
                         return Falta();
-                    return await mediator.Send(new CrearClienteCommand(razonSocial, cif, esCritico, Notas: null), cancellationToken);
+                    return await mediator.Send(new CrearClienteCommand(razonSocial, cif, esCritico, Notas: null, cnae, organizacionSpa), cancellationToken);
                 }
 
             default:

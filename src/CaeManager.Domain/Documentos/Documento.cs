@@ -303,7 +303,12 @@ public class Documento : EntidadBase
 
     /// <summary>Vista de las dos columnas anteriores.</summary>
     public DestinatarioDocumento? Destinatario =>
-        DestinatarioTenantTceId is { } tenant ? new DestinatarioDocumento(tenant, DestinatarioCentroTceId) : null;
+        (DestinatarioTenantTceId, DestinatarioCentroTceId) switch
+        {
+            (null, null) => null,
+            (Guid tenant, var centro) => new DestinatarioDocumento(tenant, centro),
+            _ => throw new InvalidOperationException("El Centro de destino exige un Tenant TCE.")
+        };
 
     /// <summary>
     /// Historial: otro documento lo sustituyó y ya no cuenta. Es irreversible. Para filtrar en una consulta

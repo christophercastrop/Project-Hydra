@@ -384,7 +384,10 @@ public class DuplicadosRazonSocialEmpresaTests
         var antes = repo.Empresas.Count;
         var uow = new UnitOfWorkFalso();
         var resultado = await Importar(repo, uow, new PlanImportacionCombinadaDto(Guid.NewGuid(),
-            [new("Repetida", "B12345674", false, false), new("Repetida", "P1234567D", false, YaExiste: reemplazar)], [], [], [], [], []), reemplazar);
+            [
+                new("Repetida", "B12345674", false, false, Cnae: "43.21", OrganizacionSpa: DatosAltaContraparte.SinSpa),
+                new("Repetida", "P1234567D", false, YaExiste: reemplazar, Cnae: "43.21", OrganizacionSpa: DatosAltaContraparte.SinSpa)
+            ], [], [], [], [], []), reemplazar);
 
         resultado.EsExitoso.Should().BeTrue();
         uow.VecesGuardado.Should().Be(1);
@@ -398,7 +401,7 @@ public class DuplicadosRazonSocialEmpresaTests
     private static Task<Result<ResultadoImportacionCombinadaDto>> Importar(EmpresaRepositorioFalso repo,
         UnitOfWorkFalso uow, bool hojaEmpresas, bool reemplazar, string razonSocial) =>
         Importar(repo, uow, new PlanImportacionCombinadaDto(Guid.NewGuid(),
-            hojaEmpresas ? [] : [new(razonSocial, "B12345674", false, YaExiste: reemplazar)],
+            hojaEmpresas ? [] : [new(razonSocial, "B12345674", false, YaExiste: reemplazar, Cnae: "43.21", OrganizacionSpa: DatosAltaContraparte.SinSpa)],
             hojaEmpresas ? [new(razonSocial, [], false)] : [], [], [], [], []), reemplazar);
 
     private static Task<Result<ResultadoImportacionCombinadaDto>> Importar(EmpresaRepositorioFalso repo,
@@ -453,7 +456,7 @@ public class DuplicadosRazonSocialEmpresaTests
         var carrera = new DatoEmpresaDuplicadoException(["Ganadora"], true, new InvalidOperationException());
 
         var cliente = await new DuplicadosEmpresaBehavior<CrearClienteCommand, Result<Guid>>(proveedor).Handle(
-            new CrearClienteCommand("Ganadora", "B12345674", false, null), _ => throw carrera, default);
+            new CrearClienteCommand("Ganadora", "B12345674", false, null, "43.21", "No tiene SPA"), _ => throw carrera, default);
         var subcontrata = await new DuplicadosEmpresaBehavior<CrearSubcontrataCommand, Result<Guid>>(proveedor).Handle(
             new CrearSubcontrataCommand("Ganadora", "B12345674", [], []), _ => throw carrera, default);
         if (baja && visible)
@@ -514,7 +517,7 @@ public class DuplicadosRazonSocialEmpresaTests
             "CrearCliente" => await DuplicadosCifEmpresaTests.TraducirAltaAsync(new CrearClienteCommandHandler(repo, uow, new CurrentUserServiceFalso(),
                 new TransaccionDeComandoFalsa(), new BloqueoCarteraUsuarioFalso(),
                 new DirectorioDestinosCarteraFalso(new DestinoCartera(true, "GestorCae", null, false))),
-                new CrearClienteCommand(razonSocial, "B12345674", false, null), alcance),
+                new CrearClienteCommand(razonSocial, "B12345674", false, null, "43.21", "No tiene SPA"), alcance),
             "EditarCliente" => await new EditarClienteCommandHandler(repo, alcance, uow, new UsoCifEmpresaContratistaEnMemoria())
                 .Handle(new EditarClienteCommand(empresa.Id, razonSocial, cif, false, null, empresa.Version), default),
             "CrearEmpresa" => await DuplicadosCifEmpresaTests.TraducirAltaAsync(

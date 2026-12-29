@@ -1629,7 +1629,7 @@ public sealed class InboundTenantTecTests : BunitContext
         Services.AddScoped<ISubidaDocumentoTenantTec>(_ => subida);
         var cut = Render<Requerimientos>(p => p.Add(x => x.RequerimientoId, fila.Id));
         var aviso = $"Los documentos que subes para este contrato se guardan en tu organización. {mensaje}";
-        cut.Find("[role=dialog] p[role=note]").TextContent.Should().Be(aviso);
+        cut.FindAll("[role=dialog] p[role=note]").Should().ContainSingle(nota => nota.TextContent == aviso);
 
         cut.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText("%PDF", "aptitud.pdf"));
         EscribirEmision(cut);

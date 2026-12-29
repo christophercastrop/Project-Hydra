@@ -21,7 +21,8 @@ public partial class EvidenciasInboundBajoRuntimeTests
         await reloj.AvanzarAsync(-plazo);
         await using var contexto = AbrirContexto();
         var alta = await RegistroPrevio(contexto, Alcance(), reloj: reloj).Handle(new RegistrarVeredictoInboundCommand(
-            _contrato.Id, _formacion, _tipoFormacionX, Vistas(_formacion), HuellaOriginal), CancellationToken.None);
+            _contrato.Id, _formacion, _tipoFormacionX, Vistas(_formacion), HuellaOriginal)
+        { Visualizacion = new(_usuarioLector, _formacion, HuellaOriginal) }, CancellationToken.None);
         alta.EsExitoso.Should().BeTrue();
         await reloj.AvanzarAsync(plazo);
 

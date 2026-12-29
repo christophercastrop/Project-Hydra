@@ -104,7 +104,7 @@ public partial class EvidenciasInboundTests
             SubidoUtc: new DateTime(2026, 3, 2, 9, 30, 0, DateTimeKind.Utc));
 
     private RegistrarEvidenciaInboundCommandHandler Registrar(string? rol = "GestorCae", Guid? clienteVisible = null, ActorAuditoria? actor = null, ICurrentUserService? usuario = null, TimeProvider? reloj = null) =>
-        new(_contratos, PlantillasLeidas(), _tipos, _empresas, Alcance(clienteVisible ?? _cliente), usuario ?? new UsuarioConRol(rol), _lector, _originales,
+        new(_contratos, PlantillasLeidas(), _tipos, _empresas, Alcance(clienteVisible ?? _cliente), usuario ?? new UsuarioFijo(_gestor, rol), _lector, _originales,
             _almacen, _repositorio, _unidad, reloj ?? new RelojFijo(new DateTimeOffset(2026, 10, 23, 9, 0, 0, TimeSpan.Zero)),
             new EvidenciasQueryContextFalso(_repositorio.Agregadas), _registro, new AutorizacionInboundQuePermite(),
             new ActorFijo(actor ?? SinImpersonacion), _serializacionFechas, new VeredictosQueryContextFalso(_veredictos.Lista), _veredictos, _descarte);
@@ -128,7 +128,8 @@ public partial class EvidenciasInboundTests
 
     private RegistrarEvidenciaInboundCommand Comando(TipoDocumento? tipo = null, ConclusionAptitud? conclusion = null, Guid? documento = null) =>
         new(_contrato.Id, documento ?? _documento, (tipo ?? _tipoFormacion).Id, conclusion, FechasDelOriginal,
-            HuellaVista: HuellaDelContenido);
+            HuellaVista: HuellaDelContenido)
+        { Visualizacion = new(_gestor, documento ?? _documento, HuellaDelContenido) };
 
     [Fact]
     public async Task Una_evidencia_no_medica_copia_el_original_al_almacenamiento_del_Tenant_del_Cliente_empresarial_con_su_huella()
@@ -1241,6 +1242,192 @@ public partial class EvidenciasInboundTests
         (evidencia.Estado, evidencia.ConclusionAptitud, evidencia.Version).Should().Be((EstadoEvidenciaInbound.Aceptada, conclusion, version));
         _repositorio.EventosDeVeredicto.Should().BeEmpty();
         _orden.Should().NotContain("SaveChanges");
+    }
+
+    // --- Devolver un certificado de aptitud por sus fechas (Chris, 2026-12-26) ---
+
+    private RegistrarEvidenciaInboundCommand ComandoDevolucion(
+        MotivoDevolucionCertificado motivo = MotivoDevolucionCertificado.FechaVencimiento)
+    {
+        _lector.Documentos[0] = _lector.Documentos[0] with { SoloConclusionAptitud = true };
+        return Comando(_tipoAptitud) with { HuellaVista = HuellaDelContenido, Devolucion = new(motivo, true) };
+    }
+
+    [Fact]
+    public async Task Devolver_un_certificado_lo_registra_rechazado_sin_conclusion_ni_copia_y_lo_saca_de_la_cola()
+    {
+        var comando = ComandoDevolucion();
+        (await EnCola()).Should().BeTrue("control: antes de decidir está en la cola");
+
+        (await Registrar().Handle(comando, CancellationToken.None)).EsExitoso.Should().BeTrue();
+
+        _repositorio.EstadosAlAgregar.Should().Equal(EstadoEvidenciaInbound.Rechazada);
+        var evidencia = _repositorio.Agregadas.Should().ContainSingle().Subject;
+        (evidencia.EsCertificadoDevuelto, evidencia.CausaRechazo, evidencia.MotivoRechazo, evidencia.ArchivoUrl, evidencia.HuellaSha256)
+            .Should().Be((true, CausaRechazoEvidenciaInbound.DatosErroneos,
+                "La fecha de vencimiento no coincide con la del certificado.", (string?)null, (string?)null));
+        _almacen.Guardados.Should().BeEmpty("lo devuelto no se copia");
+        (await EnCola()).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Devolver_un_certificado_exige_haber_visto_el_archivo_actual()
+    {
+        var comando = ComandoDevolucion();
+
+        (await Registrar().Handle(comando with { HuellaVista = null }, CancellationToken.None))
+            .Error.Should().Be(EvidenciaInboundErrores.OriginalNoExaminado);
+        _originales.Archivos[(_tenantContratista, _referenciaOriginal)] = "%PDF firmado"u8.ToArray();
+        (await Registrar().Handle(comando, CancellationToken.None)).Error.Should().Be(EvidenciaInboundErrores.OriginalNoExaminado);
+        _repositorio.Agregadas.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Devolver_un_certificado_con_las_fechas_ya_corregidas_no_registra_nada()
+    {
+        var comando = ComandoDevolucion();
+        _serializacionFechas.AntesDeBloquear = () =>
+            _lector.Documentos[0] = _lector.Documentos[0] with { FechaVencimiento = FechasDelOriginal.Vencimiento!.Value.AddDays(1) };
+
+        (await Registrar().Handle(comando, CancellationToken.None)).Error.Codigo.Should().Be(ConcurrenciaOptimista.CodigoConflicto);
+        _repositorio.Agregadas.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Un_documento_que_no_es_certificado_de_aptitud_no_se_devuelve_asi()
+    {
+        var comando = Comando() with { HuellaVista = HuellaDelContenido, Devolucion = new(MotivoDevolucionCertificado.AmbasFechas, true) };
+
+        (await Registrar().Handle(comando, CancellationToken.None))
+            .Error.Should().Be(EvidenciaInboundErrores.DevolucionSoloDeCertificado);
+        _repositorio.Agregadas.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Devolver_un_certificado_admite_una_emision_futura()
+    {
+        // Una fecha de emisión futura es justo una fecha mal puesta: validar no la admite, devolver sí.
+        var futura = new FechasDocumentoVistas(new DateOnly(2099, 1, 1), null);
+        var comando = ComandoDevolucion(MotivoDevolucionCertificado.FechaEmision) with { FechasVistas = futura };
+        _lector.Documentos[0] = _lector.Documentos[0] with { FechaEmision = futura.Emision, FechaVencimiento = null };
+        (await Registrar().Handle(Comando(_tipoAptitud, ConclusionAptitud.Apto) with { FechasVistas = futura }, CancellationToken.None))
+            .Error.Should().Be(EvidenciaInboundErrores.EmisionFutura, "control: validar sigue cerrado");
+
+        (await Registrar().Handle(comando, CancellationToken.None)).EsExitoso.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task No_devuelve_un_certificado_quien_lo_subio_ni_quien_actua_en_nombre_de_otro()
+    {
+        var comando = ComandoDevolucion();
+
+        (await Registrar(actor: ConImpersonacion).Handle(comando, CancellationToken.None))
+            .Error.Should().Be(EvidenciaInboundErrores.ValidarBajoImpersonacionNoDisponible);
+        _lector.Llamadas.Should().BeEmpty();
+        MarcarSubidoPorQuienLee();
+        (await Registrar().Handle(comando, CancellationToken.None)).Error.Should().Be(EvidenciaInboundErrores.ValidaLoQueSubio);
+        _repositorio.Agregadas.Should().BeEmpty();
+        _originales.Aperturas.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Sin_declarar_que_no_dice_No_apto_no_se_devuelve_ni_se_lee_nada()
+    {
+        var comando = ComandoDevolucion() with { Devolucion = new(MotivoDevolucionCertificado.AmbasFechas, false) };
+
+        new RegistrarEvidenciaInboundCommandValidator().Validate(comando).Errors.Should().ContainSingle()
+            .Which.ErrorMessage.Should().Be("Falta la declaración.");
+        var registrar = () => Registrar().Handle(comando, CancellationToken.None);
+        await registrar.Should().ThrowAsync<ValidationException>("la materialización llama al handler sin pasar por el validador");
+
+        _repositorio.Agregadas.Should().BeEmpty();
+        _lector.Llamadas.Should().BeEmpty();
+        _orden.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(ConclusionAptitud.NoApto, false)]
+    [InlineData(ConclusionAptitud.Apto, true)]
+    public async Task Tras_el_corte_no_se_devuelve_un_original_que_ya_se_leyo_como_No_apto(ConclusionAptitud anterior, bool seDevuelve)
+    {
+        using var reloj = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojFijo(Ahora));
+        var corte = Ahora.UtcDateTime.AddMinutes(-5);
+        Reincorporar(corte, TratamientoRequisitosReingreso.Rechazar);
+        var comando = ComandoDevolucion();
+        var original = _lector.Documentos[0] = _lector.Documentos[0] with { SubidoUtc = corte.AddSeconds(1) };
+        var leida = EvidenciaInbound.Registrar(
+            new(_contrato.Id, _tenantContratista, _documento, Guid.NewGuid()), _tipoAptitud.Id,
+            new(original.TrabajadorId, "Ana Pérez", "12345678Z"), original.FechaEmision, original.FechaVencimiento,
+            true, anterior, new("apto.pdf", HuellaDelContenido), _gestor, corte.AddMinutes(1));
+        leida.Rechazar(CausaRechazoEvidenciaInbound.DatosErroneos, "Datos incorrectos", _gestor, corte.AddMinutes(2));
+        _repositorio.Agregadas.Add(leida);
+
+        var resultado = await Registrar().Handle(comando, CancellationToken.None);
+
+        resultado.EsExitoso.Should().Be(seDevuelve);
+        if (!seDevuelve)
+        {
+            resultado.Error.Should().Be(EvidenciaInboundErrores.YaRegistrada);
+            _originales.Aperturas.Should().BeEmpty("lo que ya no se puede devolver no deja una apertura en el otro Tenant");
+        }
+        _repositorio.Agregadas.Should().HaveCount(seDevuelve ? 2 : 1);
+    }
+
+    [Fact]
+    public async Task No_se_devuelve_si_otro_contrato_lee_No_apto_en_ese_original_mientras_se_decide()
+    {
+        var comando = ComandoDevolucion();
+        _serializacionFechas.AntesDeBloquear = () => _repositorio.Agregadas.Add(EvidenciaInbound.Registrar(
+            new(Guid.NewGuid(), _tenantContratista, _documento, Guid.NewGuid()), _tipoAptitud.Id,
+            new(_lector.Documentos[0].TrabajadorId, "Ana Pérez", "12345678Z"), FechasDelOriginal.Emision, FechasDelOriginal.Vencimiento,
+            true, ConclusionAptitud.NoApto, new("apto.pdf", HuellaDelContenido), _gestor, Ahora.UtcDateTime));
+
+        (await Registrar().Handle(comando, CancellationToken.None)).Error.Should().Be(EvidenciaInboundErrores.YaRegistrada);
+
+        _repositorio.Agregadas.Should().ContainSingle().Which.ConclusionAptitud.Should().Be(ConclusionAptitud.NoApto);
+    }
+
+    [Theory]
+    [InlineData("Consulta", true)]
+    [InlineData("GestorCae", false)]
+    public async Task Devolver_un_certificado_pide_el_rol_y_la_cartera_de_validar(string rol, bool enCartera)
+    {
+        var comando = ComandoDevolucion();
+
+        var resultado = await Registrar(rol, enCartera ? null : Guid.NewGuid()).Handle(comando, CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeFalse();
+        _repositorio.Agregadas.Should().BeEmpty();
+        _lector.Llamadas.Should().BeEmpty("sin permiso no se lee nada del otro Tenant");
+    }
+
+    [Fact]
+    public async Task Un_certificado_devuelto_no_se_vuelve_a_validar()
+    {
+        (await Registrar().Handle(ComandoDevolucion(), CancellationToken.None)).EsExitoso.Should().BeTrue();
+        var evidencia = _repositorio.Agregadas.Single();
+
+        var resultado = await Revalidar().Handle(new(evidencia.Id, FechasDelOriginal, evidencia.Version), CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeFalse();
+        evidencia.Estado.Should().Be(EstadoEvidenciaInbound.Rechazada);
+    }
+
+    [Fact]
+    public void Una_devolucion_solo_lleva_un_motivo_de_la_lista()
+    {
+        var validador = new RegistrarEvidenciaInboundCommandValidator();
+        var comando = ComandoDevolucion();
+        validador.Validate(comando).IsValid.Should().BeTrue();
+
+        foreach (var mala in new[]
+                 {
+                     comando with { Conclusion = ConclusionAptitud.NoApto },
+                     comando with { Rechazo = new(CausaRechazoEvidenciaInbound.Otro, "Texto libre.") },
+                     comando with { VeredictoId = Guid.NewGuid() },
+                     comando with { Devolucion = new((MotivoDevolucionCertificado)99, true) },
+                 })
+            validador.Validate(mala).IsValid.Should().BeFalse();
     }
 
     [Fact]

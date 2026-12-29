@@ -624,11 +624,13 @@ public class AltaAcreditacionesPlataformaServiceTests
         var general = DocumentoNuevoDe(trabajador, tipo);
         var especifico = Documento.DeTrabajador(
             trabajador.Id, tipo.Id, general.FechaEmision, VigenciaDocumento.NoCaduca, destinatario: new DestinatarioDocumento(Guid.NewGuid()));
+        var delCentro = Documento.DeTrabajador(trabajador.Id, tipo.Id, general.FechaEmision, VigenciaDocumento.NoCaduca,
+            destinatario: new DestinatarioDocumento(Guid.NewGuid(), Guid.NewGuid()));
         if (!alNacer)
-            mundo.DocumentosContexto.ListaDocumentos.AddRange([general, especifico]);
+            mundo.DocumentosContexto.ListaDocumentos.AddRange([general, especifico, delCentro]);
 
         await mundo.Servicio().AgregarPendientesAsync(alNacer
-            ? new AltasConAcreditacion { Documentos = [general, especifico] }
+            ? new AltasConAcreditacion { Documentos = [general, especifico, delCentro] }
             : new AltasConAcreditacion { Asignaciones = [asignacion] });
 
         mundo.Agregadas.Should().BeEquivalentTo([(general.Id, acceso.Id)]);

@@ -24,6 +24,7 @@ using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerEmpresasCont
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerEstadoInvitacionAltaTec;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerRequisitosNoAplicaContrato;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerRespaldosNoAplicaContrato;
+using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerTiposDocumentoParaIncluir;
 using CaeManager.Application.Tenants.Queries.ObtenerPerfilVocabularioActual;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.CatalogoBase;
@@ -55,6 +56,10 @@ public sealed partial class PanelParticipacionesContratoTests : BunitContext
     private readonly ParticipacionContratoAccesoDto _segunda =
         new(Guid.NewGuid(), Guid.NewGuid(), EstadoParticipacionContrato.Activa, DiaDeNegocio.Hoy().AddDays(-5), null);
     private readonly Mediador _mediador = new();
+    private int _inicioParticipaciones;
+
+    private IEnumerable<ObtenerRequisitosNoAplicaContratoQuery> LecturasDesdeParticipaciones() =>
+        _mediador.Enviadas.Skip(_inicioParticipaciones).OfType<ObtenerRequisitosNoAplicaContratoQuery>();
 
     private async Task<IRenderedComponent<ContratoAccesoDetalle>> AbrirAsync(
         ParticipacionContratoAccesoDto[] filas, string rol = Roles.GestorCae, bool abierto = true, bool vinculado = false,
@@ -88,6 +93,12 @@ public sealed partial class PanelParticipacionesContratoTests : BunitContext
 
         var cut = Render<ContratoAccesoDetalle>(p => p.Add(c => c.Id, _mediador.Contrato.Id));
         cut.WaitForAssertion(() => cut.FindAll("[role=tab]").Should().ContainSingle(t => t.TextContent.Contains("Participaciones")));
+        // La ficha lee los requisitos para el aviso de «Aptos hoy» antes de entrar en Participaciones.
+        // Comprobamos esa lectura aparte para detectar cualquier consulta posterior del historial sin permiso.
+        _inicioParticipaciones = _mediador.Enviadas.Count;
+        var aviso = _mediador.Enviadas.Take(_inicioParticipaciones).OfType<ObtenerRequisitosNoAplicaContratoQuery>();
+        if (abierto) aviso.Should().ContainSingle().Which.ContratoAccesoId.Should().Be(_mediador.Contrato.Id);
+        else aviso.Should().BeEmpty();
         await cut.FindAll("[role=tab]").Single(t => t.TextContent.Contains("Participaciones")).ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() => cut.Find(Panel));
         return cut;
@@ -887,7 +898,8 @@ public sealed partial class PanelParticipacionesContratoTests : BunitContext
         _mediador.Enviadas.OfType<PuedeConsultarHistorialContratoQuery>().Should().ContainSingle()
             .Which.ContratoAccesoId.Should().Be(_mediador.Contrato.Id);
         cut.FindAll(Historial).Should().BeEmpty();
-        _mediador.Enviadas.OfType<ObtenerRequisitosNoAplicaContratoQuery>().Should().BeEmpty();
+        LecturasDesdeParticipaciones().Should().BeEmpty();
+        _mediador.Enviadas.Skip(_inicioParticipaciones).OfType<ObtenerTiposDocumentoParaIncluirQuery>().Should().BeEmpty();
         _mediador.Enviadas.OfType<ObtenerCumplimientoInboundAFechaQuery>().Should().BeEmpty();
     }
 
@@ -901,7 +913,8 @@ public sealed partial class PanelParticipacionesContratoTests : BunitContext
         cut.FindComponent<HistorialCumplimientoContrato>().Find("[role=alert]").TextContent.Should()
             .Be("No se ha podido comprobar la disponibilidad del historial.");
         cut.FindAll(Historial).Should().BeEmpty();
-        _mediador.Enviadas.OfType<ObtenerRequisitosNoAplicaContratoQuery>().Should().BeEmpty();
+        LecturasDesdeParticipaciones().Should().BeEmpty();
+        _mediador.Enviadas.Skip(_inicioParticipaciones).OfType<ObtenerTiposDocumentoParaIncluirQuery>().Should().BeEmpty();
         _mediador.Enviadas.OfType<ObtenerCumplimientoInboundAFechaQuery>().Should().BeEmpty();
     }
 
@@ -987,7 +1000,7 @@ public sealed partial class PanelParticipacionesContratoTests : BunitContext
         var lectura = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         _mediador.Espera = (typeof(ObtenerRequisitosNoAplicaContratoQuery), lectura);
         var apertura = PulsarAsync(cut, "Abrir consulta del historial", Historial);
-        cut.WaitForAssertion(() => _mediador.Enviadas.OfType<ObtenerRequisitosNoAplicaContratoQuery>().Should().ContainSingle());
+        cut.WaitForAssertion(() => LecturasDesdeParticipaciones().Should().ContainSingle());
 
         var otro = _mediador.Contrato with { Id = Guid.NewGuid(), Participaciones = [_segunda] };
         cut.FindComponent<HistorialCumplimientoContrato>().Render(p => p.Add(c => c.Contrato, otro));
@@ -996,7 +1009,7 @@ public sealed partial class PanelParticipacionesContratoTests : BunitContext
         cut.WaitForAssertion(() => cut.Find(Historial).TextContent.Should().Contain("Abrir consulta del historial"));
         cut.FindAll($"{Historial} select").Should().BeEmpty();
         await PulsarAsync(cut, "Abrir consulta del historial", Historial);
-        _mediador.Enviadas.OfType<ObtenerRequisitosNoAplicaContratoQuery>().Select(q => q.ContratoAccesoId)
+        LecturasDesdeParticipaciones().Select(q => q.ContratoAccesoId)
             .Should().Equal(_mediador.Contrato.Id, otro.Id);
         cut.Find(Historial).TextContent.Should().NotContain("aunque su inclusión");
     }
@@ -1309,7 +1322,7 @@ public sealed partial class PanelParticipacionesContratoTests : BunitContext
         var lectura = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         _mediador.Espera = (typeof(ObtenerRequisitosNoAplicaContratoQuery), lectura);
         var apertura = PulsarAsync(cut, "Abrir consulta del historial", Historial);
-        cut.WaitForAssertion(() => _mediador.Enviadas.OfType<ObtenerRequisitosNoAplicaContratoQuery>().Should().ContainSingle());
+        cut.WaitForAssertion(() => LecturasDesdeParticipaciones().Should().ContainSingle());
         var alta = PulsarAsync(cut, "Añadir Participación");
         cut.WaitForAssertion(() => cut.FindAll($"{Panel} button").Single(b => b.TextContent.Trim() == "Añadir Participación")
             .HasAttribute("disabled").Should().BeTrue());
@@ -1512,6 +1525,7 @@ public sealed partial class PanelParticipacionesContratoTests : BunitContext
                     !Contrato.EstaAbierto, DiaDeNegocio.Hoy(), Requisitos)
                 { FechaInicio = Contrato.FechaInicio, FechaFin = Contrato.FechaFin, Inclusiones = Inclusiones },
                 ObtenerRespaldosNoAplicaContratoQuery => Array.Empty<RespaldoNoAplicaDto>(),
+                ObtenerTiposDocumentoParaIncluirQuery => Array.Empty<TipoDocumentoParaIncluirDto>(),
                 ObtenerAsignacionesContratoAccesoQuery => Asignaciones,
                 ObtenerCredencialesContratoAccesoQuery => new CredencialesContratoDto(true, DateTime.UnixEpoch, []),
                 ObtenerDatosDeFilasContratoAccesoQuery when SinDatos => Array.Empty<DatosFilaContratoAccesoDto>(),
