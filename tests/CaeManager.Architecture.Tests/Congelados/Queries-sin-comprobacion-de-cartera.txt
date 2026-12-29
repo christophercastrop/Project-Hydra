@@ -39,8 +39,6 @@ Auditoria.Queries :: ObtenerRegistroAuditoriaPorIdQueryHandler[Auditoria.Queries
 # campos lleva el carne), no filas de una cartera. Decide la capacidad LeerInbound de IAutorizacionInbound y el lado de gestion;
 # escribirla exige AlcanzaElTenantEnteroAsync (CrearOActualizarPlantillaCredencialCommandHandler).
 Inbound.AccesoFisico.PlantillasCredencial :: ObtenerPlantillaCredencialQueryHandler[Inbound.AccesoFisico.PlantillasCredencial.ObtenerPlantillaCredencialQuery] = 1
-# Solo compone la copia de ObtenerPresentesAhoraDelCentroQuery, que comprueba Centro y cartera antes y después de la traza.
-Inbound.AccesoFisico.Presentes :: ObtenerListaEvacuacionDelCentroQueryHandler[Inbound.AccesoFisico.Presentes.ObtenerListaEvacuacionDelCentroQuery] = 1
 # ObtenerPresentesAhoraEnPorteriaQuery comprueba el Centro asignado o la cartera en las dos lecturas de la copia de portería.
 Inbound.AccesoFisico.Presentes :: ObtenerListaEvacuacionEnPorteriaQueryHandler[Inbound.AccesoFisico.Presentes.ObtenerListaEvacuacionEnPorteriaQuery] = 1
 Inbound.AutorizacionesLectura.Queries.ObtenerAutorizacionesLectura :: ObtenerAutorizacionesLecturaQueryHandler[Inbound.AutorizacionesLectura.Queries.ObtenerAutorizacionesLectura.ObtenerAutorizacionesLecturaQuery] = 1

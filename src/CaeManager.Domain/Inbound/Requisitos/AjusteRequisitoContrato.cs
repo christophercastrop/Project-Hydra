@@ -71,7 +71,7 @@ public sealed record AtributosInclusionRequisito(
 /// como en <see cref="RequisitoPlantilla.EntidadDe"/>. Un ajuste de modificación copia el nivel del requisito en
 /// <see cref="NivelOrigenRequisito"/>, que una FK compuesta con <c>ON UPDATE CASCADE</c> mantiene al día como en
 /// <see cref="ExcepcionRequisito"/>. Sobre un N1, un «Modificar» solo puede endurecerlo (B-15b, 2026-12-03): lo rechaza el
-/// dominio al crear o editar (<see cref="ExigirQueSoloEndurezca"/>) y la resolución por capas falla cerrado al leer, también si
+/// dominio al crear o editar (<see cref="MotivoDeRebaja"/>) y la resolución por capas falla cerrado al leer, también si
 /// el requisito sube a N1 después o si solo esta copia dice N1.
 /// </para>
 ///
@@ -358,8 +358,8 @@ public sealed class AjusteRequisitoContrato : EntidadBase
         if (modo is not null)
             ValidarVigencia(modo.Value, valores.VigenciaMeses);
 
-        if (requisito.NivelOrigen == NivelExigencia.N1)
-            ExigirQueSoloEndurezca(requisito, modo, valores);
+        if (MotivoDeRebaja(requisito, valores) is { } rebaja)
+            throw new InvalidOperationException(rebaja);
 
         var modoEfectivo = modo ?? requisito.ModoVigencia;
         if (valores.ToleranciaDias is { } dias)
@@ -381,21 +381,27 @@ public sealed class AjusteRequisitoContrato : EntidadBase
         BloqueaAcceso = valores.BloqueaAcceso;
     }
 
+    /// <summary>Al prorrogar una modificación anterior se vuelven a comprobar los valores ya guardados.</summary>
+    public bool RebajaN1(RequisitoPlantilla requisito) =>
+        MotivoDeRebaja(requisito, new(ModoVigencia, VigenciaMeses, ToleranciaDias, BloqueaAcceso)) is not null;
+
     /// <summary>
     /// Sobre un N1, un «Modificar» solo puede endurecerlo (B-15b, decisión del 2026-12-03, opción A): la vigencia solo pasa a una
     /// al menos igual de exigente con cualquier evidencia (<see cref="VigenciaNivel.AlMenosTanExigenteQue"/>), la tolerancia no
     /// crece y el requisito no deja de bloquear.
     /// </summary>
-    private static void ExigirQueSoloEndurezca(RequisitoPlantilla requisito, ModoVigenciaRequisito? modo, ValoresModificadosRequisito valores)
+    private string? MotivoDeRebaja(RequisitoPlantilla requisito, ValoresModificadosRequisito valores)
     {
-        if (modo is { } nuevo
+        if (requisito.NivelOrigen != NivelExigencia.N1 && NivelOrigenRequisito != NivelExigencia.N1)
+            return null;
+        if (valores.ModoVigencia is { } nuevo
             && !new VigenciaNivel(nuevo, valores.VigenciaMeses).AlMenosTanExigenteQue(new VigenciaNivel(requisito.ModoVigencia, requisito.VigenciaMeses)))
-            throw new InvalidOperationException(
-                "En un requisito N1 la vigencia solo se endurece: los mismos meses o menos, o un vencimiento donde no lo había.");
+            return "En un requisito N1 la vigencia solo se endurece: los mismos meses o menos, o un vencimiento donde no lo había.";
         if (valores.ToleranciaDias is { } dias && dias > (requisito.ToleranciaDias ?? 0))
-            throw new InvalidOperationException("En un requisito N1 la tolerancia no crece.");
-        if (valores.BloqueaAcceso == false && requisito.BloqueaAcceso)
-            throw new InvalidOperationException("Un requisito N1 que bloquea el acceso no deja de bloquearlo.");
+            return "En un requisito N1 la tolerancia no crece.";
+        if (valores.BloqueaAcceso == false)
+            return "Un requisito N1 no puede pasar a solo aviso.";
+        return null;
     }
 
     private void AplicarInclusion(

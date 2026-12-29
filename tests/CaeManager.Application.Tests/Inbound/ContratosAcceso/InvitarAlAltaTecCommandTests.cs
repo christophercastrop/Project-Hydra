@@ -201,6 +201,7 @@ public class InvitarAlAltaTecCommandTests
         var estado = await ConsultarAsync();
 
         estado!.PuedeEnviar.Should().BeFalse();
+        estado.Motivo.Should().Be(MotivoSinInvitacionAltaTec.SinIdentificacionFiscal);
         estado.SinContacto.Should().BeFalse();
         estado.Habilitada.Should().BeTrue();
         _consultas.Cotejos.Should().BeEmpty();
@@ -236,7 +237,9 @@ public class InvitarAlAltaTecCommandTests
                 break;
             case "Empresa contratista retirada":
                 RetirarLaPrimera();
-                (await ConsultarAsync())!.PuedeEnviar.Should().BeFalse();
+                var estado = await ConsultarAsync();
+                estado!.PuedeEnviar.Should().BeFalse();
+                estado.Motivo.Should().Be(MotivoSinInvitacionAltaTec.EmpresaFuera);
                 break;
             case "sin contacto":
                 typeof(ContratoAcceso).GetProperty(nameof(ContratoAcceso.ContactoCorreo))!.SetValue(_contrato, null);
@@ -383,6 +386,7 @@ public class InvitarAlAltaTecCommandTests
         var estado = await ConsultarAsync();
         estado!.Estado.Should().Be(EstadoInvitacionAltaTecInbound.Fallida);
         estado.PuedeEnviar.Should().BeTrue();
+        estado.Motivo.Should().BeNull();
         estado.Version.Should().NotBeNull();
 
         _correo.AlEnviar = () => Result.Exito();

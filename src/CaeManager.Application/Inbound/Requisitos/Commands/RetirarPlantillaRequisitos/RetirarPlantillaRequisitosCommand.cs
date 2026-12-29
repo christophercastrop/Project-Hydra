@@ -8,7 +8,7 @@ using MediatR;
 
 namespace CaeManager.Application.Inbound.Requisitos.Commands.RetirarPlantillaRequisitos;
 
-/// <summary>Retira una plantilla de requisitos: deja de pedirse lo que pedía. No se borra ni se reactiva.</summary>
+/// <summary>Retira la plantilla salvo si un contrato abierto perdería un N1. No se borra ni se reactiva.</summary>
 [AreaDelEncargo("TiposDocumento")]
 public record RetirarPlantillaRequisitosCommand(Guid Id, Guid Version = default) : ICommand, IComandoInbound;
 
@@ -22,7 +22,8 @@ public class RetirarPlantillaRequisitosCommandValidator : AbstractValidator<Reti
 }
 
 public class RetirarPlantillaRequisitosCommandHandler(
-    IPlantillaRequisitosRepository repositorio, IAlcanceDatosService alcanceDatos, IUnitOfWork unitOfWork, IAutorizacionInbound autorizacionInbound)
+    IPlantillaRequisitosRepository repositorio, IAlcanceDatosService alcanceDatos, IUnitOfWork unitOfWork, IAutorizacionInbound autorizacionInbound,
+    ITransaccionDeComando transaccion, TimeProvider reloj)
     : IRequestHandler<RetirarPlantillaRequisitosCommand, Result>
 {
     public async Task<Result> Handle(RetirarPlantillaRequisitosCommand request, CancellationToken cancellationToken)
@@ -30,6 +31,11 @@ public class RetirarPlantillaRequisitosCommandHandler(
         if (!await autorizacionInbound.TieneAsync(CapacidadInbound.GestionarInbound, cancellationToken))
             return Result.Fallo(AutorizacionInboundErrores.SinCapacidad);
 
+        return await transaccion.EjecutarConRecuperacionAsync(ct => RetirarAsync(request, ct), cancellationToken);
+    }
+
+    private async Task<Result> RetirarAsync(RetirarPlantillaRequisitosCommand request, CancellationToken cancellationToken)
+    {
         var plantilla = await repositorio.ObtenerPorIdAsync(request.Id, cancellationToken);
         // La capacidad (GestionarInbound) la pide arriba IAutorizacionInbound (B-03); el alcance de cartera del
         // recurso lo decide PlantillaRequisitosAutorizacion con IAlcanceDatosService, del servicio del papel activo.
@@ -39,7 +45,10 @@ public class RetirarPlantillaRequisitosCommandHandler(
         if (ConcurrenciaOptimista.Verificar(plantilla, request.Version, "esta plantilla de requisitos") is { } conflicto)
             return Result.Fallo(conflicto);
 
-        plantilla.Retirar();
+        if (!await plantilla.IntentarRetirarAsync(repositorio, DiaDeNegocio.Hoy(reloj), cancellationToken))
+            return Result.Fallo(PlantillaRequisitosErrores.Invalido(
+                "Hay contratos de acceso abiertos que necesitan un requisito obligatorio de esta plantilla."));
+
         await unitOfWork.SaveChangesAsync(cancellationToken);
         return Result.Exito();
     }

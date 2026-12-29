@@ -28,6 +28,10 @@
     background: var(--color-warning-50);
 }
 
+.av-nota p {
+    margin: var(--space-2) 0 0;
+}
+
 .av-resumen {
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));

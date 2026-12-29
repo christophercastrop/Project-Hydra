@@ -6,8 +6,11 @@ public class AuditoriaExtraccionIaRepositorioFalso : IAuditoriaExtraccionIaRepos
 {
     public List<AuditoriaExtraccionIa> Auditorias { get; } = [];
 
+    /// <summary>Quien llama ya no tiene seleccionado el Tenant de las filas: su contexto no las encuentra.</summary>
+    public bool FueraDelTenantActual { get; set; }
+
     public void Agregar(AuditoriaExtraccionIa auditoria) => Auditorias.Add(auditoria);
 
     public Task<AuditoriaExtraccionIa?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken = default) =>
-        Task.FromResult(Auditorias.FirstOrDefault(a => a.Id == id));
+        Task.FromResult(FueraDelTenantActual ? null : Auditorias.FirstOrDefault(a => a.Id == id));
 }

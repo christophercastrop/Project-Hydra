@@ -21,7 +21,8 @@ namespace CaeManager.Application.Documentos;
 /// <see cref="CalculadoraEstadoDocumento"/>; los umbrales ámbar/rojo no intervienen (Próximo y Urgente valen).
 /// «Sin confirmar» y «No caduca» no están vencidos.</item>
 /// <item><b>Nominativo antes que general</b> (D3): el emitido a nombre del Cliente empresarial del requisito gana al
-/// general. Inerte hasta la PR 6 del diseño (el destinatario aún no existe en el modelo): los llamadores no pasan
+/// general. Inerte hasta la PR 6 del diseño (ese destinatario aún no existe en el modelo; el de
+/// <see cref="Documento.Destinatario"/> es un Tenant TCE): los llamadores no pasan
 /// <c>esNominativo</c> y ningún documento lo es.</item>
 /// <item><b>Emisión más reciente</b> (<c>FechaEmision</c>), aunque otro venza más tarde (decisión del propietario del
 /// 2026-10-01 para el paquete; «vence más tarde» ya no interviene).</item>

@@ -458,7 +458,7 @@ public class ObtenerConversacionPorIdQueryDocumentosCitadosTests : IAsyncLifetim
         (await acotado.Handle(new(Guid.NewGuid()), CancellationToken.None)).Should().BeNull();
         (await acotado.Handle(new(sugerencia.Id), CancellationToken.None)).Should().BeNull();
         (await visible.Handle(new(sugerencia.Id), CancellationToken.None)).Should().Be(
-            new SugerenciaVisitaPrefillDto(sugerencia.Id, centro.Id, inicio, fin, sugerencia.Resumen));
+            new SugerenciaVisitaPrefillDto(sugerencia.Id, centro.Id, inicio, fin, sugerencia.Resumen, clienteEmpresarial.Id));
     }
 
     [Fact]

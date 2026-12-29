@@ -9,6 +9,7 @@ using CaeManager.Application.Plataforma;
 using CaeManager.Application.Tenants;
 using CaeManager.Domain.Auditoria;
 using CaeManager.Domain.Common;
+using CaeManager.Domain.Inbound.ConsentimientoLectura;
 using CaeManager.Domain.Trabajadores;
 using CaeManager.Infrastructure.Autorizacion;
 using CaeManager.Infrastructure.Identity;
@@ -94,6 +95,68 @@ public partial class EscrituraTrabajadoresPorTceBajoRuntimeTests
     }
 
     [Fact]
+    public async Task Perder_la_respuesta_del_COMMIT_no_repite_la_escritura_ni_gasta_otro_intento()
+    {
+        var perdida = new PerdidaDeRespuestaDelCommit();
+        await using var tce = Contexto(_tce.Id, _gestorTce, interceptor: perdida);
+
+        var enviar = () => DarDeAlta(tce).Handle(
+            new DarDeAltaTrabajadorContratistaCommand(_a, "Marta", "Soler", DniEva, null, TipoContratacion.CuentaAjena, [_a]), CancellationToken.None);
+
+        await enviar.Should().ThrowAsync<ConfirmacionDeComandoInciertaException>();
+        perdida.Provocada.Should().BeTrue("control: el COMMIT llegó a confirmarse");
+        perdida.IntentosDeConfirmacion.Should().Be(1);
+        await NadaCambiaAsync(noGuardados: 1);
+    }
+
+    [Fact]
+    public async Task Un_alta_guardada_cuya_respuesta_se_pierde_queda_una_sola_vez_y_sale_como_incierta()
+    {
+        var perdida = new PerdidaDeRespuestaDelCommit();
+        await using var tce = Contexto(_tce.Id, _gestorTce, interceptor: perdida);
+
+        var enviar = () => DarDeAlta(tce).Handle(
+            new DarDeAltaTrabajadorContratistaCommand(_a, "Marta", "Soler", DniLibre, null, TipoContratacion.CuentaAjena, [_a]),
+            CancellationToken.None);
+
+        await enviar.Should().ThrowAsync<ConfirmacionDeComandoInciertaException>();
+        perdida.Provocada.Should().BeTrue();
+        perdida.IntentosDeConfirmacion.Should().Be(1);
+        (await ContarAsync("""public."Trabajadores" WHERE "Dni" = @dni""", ("dni", DniLibre))).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Un_fallo_antes_del_COMMIT_se_repite_y_cuenta_un_solo_intento()
+    {
+        var fallo = new PerdidaDeRespuestaDelCommit(fallarPrimerIntento: true);
+        // La pérdida posterior no interesa aquí.
+        fallo.Desarmar();
+        await using var tce = Contexto(_tce.Id, _gestorTce, interceptor: fallo);
+
+        var resultado = await DarDeAlta(tce).Handle(
+            new DarDeAltaTrabajadorContratistaCommand(_a, "Marta", "Soler", DniEva, null, TipoContratacion.CuentaAjena, [_a]), CancellationToken.None);
+
+        resultado.Error.Should().Be(EscrituraTrabajadorContratistaErrores.DniExistente);
+        fallo.IntentosDeConfirmacion.Should().Be(2);
+        await NadaCambiaAsync(noGuardados: 1);
+    }
+
+    [Fact]
+    public async Task Con_el_Centro_de_baja_no_se_da_de_alta_a_nadie()
+    {
+        (await EjecutarAsync(
+            """UPDATE public."Centros" SET "EstaEliminado" = true, "EliminadoEnUtc" = now() WHERE "Id" = (SELECT "CentroId" FROM public."ContratosAcceso" WHERE "Id" = @id)""",
+            ("id", _a))).Should().Be(1);
+        await using var tce = Contexto(_tce.Id, _gestorTce);
+
+        foreach (var destinos in new Guid[][] { [], [_a] })
+            (await DarDeAlta(tce).Handle(new DarDeAltaTrabajadorContratistaCommand(
+                _a, "Marta", "Soler", "00000005M", null, TipoContratacion.CuentaAjena, destinos), CancellationToken.None))
+                .Error.Should().Be(EscrituraTrabajadorContratistaErrores.CentroDeBaja);
+        await NadaCambiaAsync();
+    }
+
+    [Fact]
     public async Task La_retirada_que_llega_primero_hace_esperar_al_guardado_en_el_candado_de_la_pareja()
     {
         var version = await VersionAsync(_ana);
@@ -107,7 +170,9 @@ public partial class EscrituraTrabajadoresPorTceBajoRuntimeTests
                 .Should().Be("advisory", "espera al candado de la pareja, antes de llegar a la fila de la asignación");
         }));
 
-        var retirada = await Retirar(tec).Handle(new RetirarTrabajadorContratoAccesoCommand(_anaEnA), CancellationToken.None);
+        var retirada = await Retirar(tec).Handle(
+            new RetirarTrabajadorContratoAccesoCommand(_anaEnA, EstadoAsignacionTrabajadorContrato.Confirmada),
+            CancellationToken.None);
 
         retirada.EsExitoso.Should().BeTrue(retirada.Error.Mensaje);
         guardado.Should().NotBeNull("la retirada llegó al COMMIT");

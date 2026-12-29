@@ -55,6 +55,14 @@ public static class ReglasAccionesAcreditacion
     public static bool PuedeMarcarRechazado(EstadoAcreditacion estado) => PuedeMarcarValidado(estado);
 
     /// <summary>
+    /// Lo que se estaba mirando ya no vale: la acreditación cambió o su Documento pasó al historial. Repetir desde el mismo
+    /// modal fallaría siempre, así que se cierra y se vuelve a leer.
+    /// </summary>
+    public static bool EsPantallaAnterior(CaeManager.Domain.Common.Error error) =>
+        error.Codigo == CaeManager.Application.Common.ConcurrenciaOptimista.CodigoConflicto
+        || error.Codigo == CaeManager.Application.Documentos.DocumentoEnHistorial.Codigo;
+
+    /// <summary>
     /// «Anotar vigencia…»: solo una Validada (Aceptada). ConfirmarVigenciaAcreditacionCommand rechaza cualquier otra: lo único que
     /// queda por hacer con una validada es decir hasta cuándo vale en la plataforma.
     /// </summary>

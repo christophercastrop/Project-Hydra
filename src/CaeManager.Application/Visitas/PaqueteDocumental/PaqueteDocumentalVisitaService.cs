@@ -6,6 +6,7 @@ using CaeManager.Application.Comunicaciones;
 using CaeManager.Application.Documentos;
 using CaeManager.Application.Documentos.PaqueteDocumental;
 using CaeManager.Application.Empresas;
+using CaeManager.Application.Plantillas;
 using CaeManager.Application.TiposDocumento;
 using CaeManager.Application.Trabajadores;
 using CaeManager.Domain.Auditoria;
@@ -23,6 +24,7 @@ public class PaqueteDocumentalVisitaService(
     ITiposDocumentoQueryContext tiposDocumentoContext,
     IEmpresasQueryContext empresasContext,
     ITrabajadoresQueryContext trabajadoresContext,
+    IPlantillasQueryContext plantillasContext,
     IConversacionRepository conversacionRepositorio,
     IFileStorageService almacenamiento,
     IRegistroAccesoDocumentoSensibleService registroAcceso,
@@ -41,7 +43,8 @@ public class PaqueteDocumentalVisitaService(
     private sealed record SeleccionDeVisita(
         string CentroNombre, DateOnly FechaInicio, DateOnly FechaFin, int CuantosExcluidos, IReadOnlyList<string> VinculadosExcluidos,
         Dictionary<Guid, Asistente> Asistentes, Dictionary<Guid, string> RazonesSociales,
-        IReadOnlyList<ArmadoPaqueteDocumental.Candidato> Candidatos, ArmadoPaqueteDocumental.Seleccion Seleccion);
+        IReadOnlyList<ArmadoPaqueteDocumental.Candidato> Candidatos, ArmadoPaqueteDocumental.Seleccion Seleccion,
+        IReadOnlySet<(Guid? TrabajadorId, Guid? EmpresaId, Guid TipoDocumentoId)> HechosParaOtroCliente);
 
     /// <inheritdoc/>
     public async Task GenerarYEnviarAsync(Guid visitaId, DestinoPaqueteVisita destino, CancellationToken cancellationToken = default)
@@ -99,6 +102,9 @@ public class PaqueteDocumentalVisitaService(
 
         if (paquete.Fuera.SinArchivo.Count > 0)
             cuerpo += $"\n<p>No se han podido incluir, porque su archivo no se puede abrir: {WebUtility.HtmlEncode(Enumerar(paquete.Fuera.SinArchivo))}.</p>";
+
+        if (paquete.Fuera.HechosParaOtroCliente.Count > 0)
+            cuerpo += $"\n<p>No se han incluido, porque falta la copia hecha para este centro: {WebUtility.HtmlEncode(Enumerar(paquete.Fuera.HechosParaOtroCliente))}.</p>";
 
         // Añadirlo renueva la versión: si alguien reasigna o vincula la Conversación después de decidir, el guardado choca.
         var mensaje = conversacion.AgregarMensaje(
@@ -215,20 +221,29 @@ public class PaqueteDocumentalVisitaService(
     }
 
     /// <inheritdoc/>
-    public async Task<IReadOnlyList<DocumentoFueraDelPaquete>> VencidosQueNoViajanAsync(Guid visitaId, CancellationToken cancellationToken = default)
+    public async Task<LoQueNoViaja> LoQueNoViajaraAsync(Guid visitaId, CancellationToken cancellationToken = default)
     {
         return await SeleccionarAsync(visitaId, cancellationToken) is { } deLaVisita
-            ? await VencidosAsync(deLaVisita, cancellationToken)
-            : [];
+            ? new LoQueNoViaja(
+                [], await NombrarAsync(deLaVisita, Vencidos(deLaVisita), cancellationToken), [],
+                await NombrarAsync(deLaVisita, SoloHechosParaOtroCliente(deLaVisita), cancellationToken))
+            : new LoQueNoViaja([], [], [], []);
     }
 
-    private async Task<IReadOnlyList<DocumentoFueraDelPaquete>> VencidosAsync(SeleccionDeVisita deLaVisita, CancellationToken cancellationToken)
+    private static List<(Guid? TrabajadorId, Guid? EmpresaId, Guid TipoDocumentoId)> Vencidos(SeleccionDeVisita deLaVisita)
     {
         // Una renuncia tampoco viaja, pero no es un vencimiento: la pantalla no puede decir de una persona que lo es.
         var conCopia = deLaVisita.Candidatos.Where(c => !c.EsRenuncia)
             .Select(c => (c.TrabajadorId, c.EmpresaId, c.TipoDocumentoId)).ToHashSet();
-        return await NombrarAsync(deLaVisita, deLaVisita.Seleccion.SoloVencidos.Where(conCopia.Contains).ToList(), cancellationToken);
+        return deLaVisita.Seleccion.SoloVencidos.Where(conCopia.Contains).ToList();
     }
+
+    /// <summary>Lo que no viaja ni se dice ya vencido: la única copia que podría ir se generó para otro Cliente empresarial.</summary>
+    private static List<(Guid? TrabajadorId, Guid? EmpresaId, Guid TipoDocumentoId)> SoloHechosParaOtroCliente(SeleccionDeVisita deLaVisita) =>
+        deLaVisita.HechosParaOtroCliente
+            .Except(deLaVisita.Seleccion.Enviar.Select(g => (g[0].TrabajadorId, g[0].EmpresaId, g[0].TipoDocumentoId)))
+            .Except(Vencidos(deLaVisita))
+            .ToList();
 
     private async Task<IReadOnlyList<DocumentoFueraDelPaquete>> NombrarAsync(
         SeleccionDeVisita deLaVisita, IReadOnlyList<(Guid? TrabajadorId, Guid? EmpresaId, Guid TipoDocumentoId)> pares, CancellationToken cancellationToken)
@@ -267,7 +282,8 @@ public class PaqueteDocumentalVisitaService(
 
         var centro = await centrosContext.Centros
             .Where(c => c.Id == visita.CentroId)
-            .Select(c => new { c.Id, c.Nombre, c.EmpresaId, c.GestionCae })
+            .ConIdDeClienteEmpresarial()
+            .Select(c => new { c.Centro.Id, c.Centro.TenantId, c.Centro.Nombre, c.Centro.EmpresaId, c.ClienteEmpresarialId, c.Centro.GestionCae })
             .FirstOrDefaultAsync(cancellationToken);
 
         if (centro is null) return null;
@@ -327,11 +343,19 @@ public class PaqueteDocumentalVisitaService(
                 d.Id, d.TrabajadorId, d.EmpresaId, d.TipoDocumentoId, d.ArchivoUrl!, d.FechaEmision, d.EstadoVigencia, d.FechaVencimiento, d.CreadoEnUtc, d.EsRenuncia))
             .ToListAsync(cancellationToken);
 
+        // Antes de elegir la copia: si no, la más reciente podría ser la de otro Cliente empresarial y taparía la buena.
+        var deOtro = await DocumentosHechosParaOtroCliente.FiltrarAsync(
+            plantillasContext, centrosContext, trabajadoresContext, documentosContext, centro.TenantId,
+            candidatos.Select(c => c.Id), centro.ClienteEmpresarialId, cancellationToken);
+        var hechosParaOtro = candidatos.Where(c => deOtro.Contains(c.Id))
+            .Select(c => (c.TrabajadorId, c.EmpresaId, c.TipoDocumentoId)).ToHashSet();
+        candidatos.RemoveAll(c => deOtro.Contains(c.Id));
+
         var hoy = DiaDeNegocio.Hoy();
         return new SeleccionDeVisita(
             centro.Nombre, visita.FechaInicio, visita.FechaFin, excluidos.Count, nombresExcluidos,
             asistentes, razonesSociales, candidatos,
-            ArmadoPaqueteDocumental.Seleccionar(await ConElPlazoDelCentroAsync(candidatos, centro.Id, hoy, cancellationToken), hoy));
+            ArmadoPaqueteDocumental.Seleccionar(await ConElPlazoDelCentroAsync(candidatos, centro.Id, hoy, cancellationToken), hoy), hechosParaOtro);
     }
 
     /// <inheritdoc/>
@@ -347,6 +371,11 @@ public class PaqueteDocumentalVisitaService(
             logger.LogWarning(
                 "Visita {VisitaId}: {Cantidad} trabajador(es) quedan fuera del paquete documental por no cumplir la comprobación de Empresa de la Visita.",
                 visitaId, deLaVisita.CuantosExcluidos);
+
+        if (SoloHechosParaOtroCliente(deLaVisita) is { Count: > 0 } soloDeOtro)
+            logger.LogWarning(
+                "Visita {VisitaId}: {Cantidad} documento(s) del paquete documental no se envían porque solo existen copias generadas para otro Cliente empresarial (tipo/titular): {Omitidos}.",
+                visitaId, soloDeOtro.Count, string.Join(", ", soloDeOtro.Select(o => $"{o.TipoDocumentoId}/{o.TrabajadorId ?? o.EmpresaId}")));
 
         if (candidatos.Count == 0)
         {
@@ -391,12 +420,13 @@ public class PaqueteDocumentalVisitaService(
         var incluidosIds = incluidos.Select(i => i.DocumentoId).ToHashSet();
         var fuera = new LoQueNoViaja(
             deLaVisita.VinculadosExcluidos,
-            await VencidosAsync(deLaVisita, cancellationToken),
+            await NombrarAsync(deLaVisita, Vencidos(deLaVisita), cancellationToken),
             await NombrarAsync(
                 deLaVisita,
                 gruposAEnviar.Where(g => !g.Any(c => incluidosIds.Contains(c.Id)))
                     .Select(g => (g[0].TrabajadorId, g[0].EmpresaId, g[0].TipoDocumentoId)).ToList(),
-                cancellationToken));
+                cancellationToken),
+            await NombrarAsync(deLaVisita, SoloHechosParaOtroCliente(deLaVisita), cancellationToken));
 
         // Lo que consta es lo que de verdad viajó: si la copia sin confirmar elegida no se pudo abrir
         // y entró otra, no hay nada sin confirmar que avisar (y al revés).

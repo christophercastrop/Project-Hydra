@@ -251,7 +251,7 @@ public class ConcurrenciaCarteraDecisionTceTests : IAsyncLifetime
         var alcance = new AlcanceDatosService(db, usuario, tenant, sesion);
         return new DecidirAsignacionTrabajadorCommandHandler(
             new AutorizacionInbound(usuario), alcance, sesion, new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(actorId)),
-            new ContratoAccesoRepository(db), new DecisorAsignacionTrabajadorTceEnBase(db),
+            new ContratoAccesoRepository(db), db, new DecisorAsignacionTrabajadorTceEnBase(db),
             new RegistroAccesoDatoSensibleRepository(db, NullLogger<RegistroAccesoDatoSensibleRepository>.Instance),
             new TransaccionDeComando(db, alcance), alcance);
     }

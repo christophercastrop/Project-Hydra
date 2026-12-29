@@ -1,10 +1,19 @@
 using System.Security.Cryptography;
+using CaeManager.Application.Common;
+using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.FormulariosCentro;
+using CaeManager.Application.Tenants;
+using CaeManager.Domain.Common;
+using CaeManager.Domain.Inbound.FormulariosCentro;
 using CaeManager.Domain.Plantillas;
 using CaeManager.Infrastructure.Inbound.FormulariosCentro;
+using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.IntegrationTests.DocumentosIa;
 using CaeManager.Web.Reportes;
 using FluentAssertions;
+using MediatR;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using PdfSharp.Drawing;
 using PdfSharp.Fonts;
 using PdfSharp.Pdf;
@@ -51,6 +60,116 @@ public class FormularioCentroTecTests
             FormatoOrigenPlantilla.PdfVisual, Convert.ToHexString(SHA256.HashData(_pdf)),
             [Campo(Fuente.EmpresaRazonSocial, 1, 20, 50), Campo(Fuente.CentroNombre, 2, 20, 50), Campo(Fuente.ContratoReferencia, 3, 20, 50)],
             new(2, 2, 25, [_nombre, _puesto]));
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task La_cuenta_del_Operador_CAE_Outbound_debe_seguir_activa_al_confirmar(bool subir, bool retirar)
+    {
+        var tec = Guid.NewGuid();
+        var origen = Guid.NewGuid();
+        var actor = Guid.NewGuid();
+        var usuario = new CurrentUserServiceFalso(actor, "Administrador", origen, porOperacion: true, papel: PapelActivo.Outbound);
+        var puerta = new AutorizacionInbound(usuario);
+        var tenant = new TenantActualAmbiental { TenantId = tec };
+        var memoria = new PresupuestoMemoriaDocumentos(Options.Create(new OpcionesPresupuestoMemoriaDocumentos()), TimeProvider.System);
+        var prueba = new Escritura(tec, actor, origen, retirar);
+        Result resultado;
+        if (subir)
+        {
+            var handler = new SubirFormularioCentroTecCommandHandler(puerta, tenant, usuario, prueba, prueba, prueba,
+                memoria, prueba, NullLogger<SubirFormularioCentroTecCommandHandler>.Instance, prueba);
+            using var pdf = new MemoryStream(_pdf, writable: false);
+            resultado = await handler.Handle(new(prueba.Copia.Id, null, pdf, pdf.Length), default);
+        }
+        else
+        {
+            memoria.TryReservar(_pdf.Length, out var reserva).Should().BeTrue();
+            var copia = prueba.Copia;
+            var edicion = new EdicionFormularioCentroTec(copia.TenantTceId, copia.ContratoAccesoId, copia.RequisitoId,
+                copia.TipoDocumentoTceId, "Empresa", copia.PublicacionId, "es", copia.VersionOrigenId, 1, copia.HuellaSha256,
+                "PdfVisual", null, null, new DateOnly(2020, 1, 1), null, null, "[]");
+            prueba.Descarga = new(edicion, [new(_pdf.ToArray(), [], [], [])], reserva, copia.DestinatarioCentroId,
+                copia.EmpresaId, new Dictionary<Guid, Guid>());
+            var handler = new GenerarFormularioCentroTecCommandHandler(puerta, tenant, usuario, prueba, prueba, prueba,
+                prueba, NullLogger<GenerarFormularioCentroTecCommandHandler>.Instance, prueba);
+            var generado = await handler.Handle(new(new(copia.ContratoAccesoId, copia.PublicacionId, "es", [], [])), default);
+            if (generado.EsExitoso)
+                generado.Valor.Dispose();
+            resultado = generado;
+        }
+
+        prueba.Intentos.Should().Be(1);
+        resultado.EsExitoso.Should().Be(!retirar);
+        prueba.Confirmada.Should().Be(!retirar);
+        prueba.Compensada.Should().Be(retirar);
+        if (retirar)
+            resultado.Error.Should().Be(FormularioCentroErrores.NoDisponible);
+    }
+
+    private sealed class Escritura : IAdministradorDelTenantPropietario, ISender, IFileStorageService,
+        IGeneracionesFormularioCentroTec, IDevolucionesFormularioCentroTec, ITransaccionDeComando, IMedidorPaginasPdf
+    {
+        private readonly Guid _actor;
+        private readonly Guid _origen;
+        private readonly bool _retirar;
+
+        public Escritura(Guid tec, Guid actor, Guid origen, bool retirar)
+        {
+            (_actor, _origen, _retirar) = (actor, origen, retirar);
+            Copia = new(tec, Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(),
+                Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), 1, "es", $"{tec:N}/original.pdf", new string('a', 64),
+                actor, DateTime.UtcNow.AddMinutes(-1), false, []);
+            // La lectura del registro devuelve una copia ya sellada por el interceptor.
+            typeof(EntidadConTenant).GetProperty(nameof(EntidadConTenant.TenantId))!.SetValue(Copia, tec);
+        }
+
+        public GeneracionFormularioCentroTec Copia { get; }
+        public DescargaFormularioCentroTec? Descarga { get; set; }
+        public bool AdmiteOperacionIndependiente => true;
+        public int Intentos { get; private set; }
+        public bool Confirmada { get; private set; }
+        public bool Compensada { get; private set; }
+
+        public Task<bool> EsAdministradorEnBaseAsync(Guid usuarioId, Guid tenantId, CancellationToken cancellationToken = default)
+            => Task.FromResult(usuarioId == _actor && tenantId == _origen && (!_retirar || Intentos == 0));
+
+        public async Task<Result> EjecutarAsync(Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken = default)
+        {
+            var resultado = await operacion(cancellationToken);
+            Confirmada = resultado.EsExitoso;
+            return resultado;
+        }
+
+        public Task<bool> GuardarAsync(IReadOnlyList<GeneracionFormularioCentroTec> generaciones, CancellationToken ct)
+            => Task.FromResult(++Intentos == 1);
+        public Task<bool> GuardarAsync(DevolucionFormularioCentroTec devolucion, CancellationToken ct)
+            => Task.FromResult(++Intentos == 1);
+        public Task<EstadoDevolucionCentroTec?> ObtenerAsync(Guid generacionId, CancellationToken ct)
+            => Task.FromResult<EstadoDevolucionCentroTec?>(new(Copia, null, false));
+        public Task<PaginaCopiasFormularioTec> ListarAsync(Guid tenantTecId, ObtenerCopiasFormularioCentroTecQuery consulta, CancellationToken ct)
+            => throw new NotSupportedException();
+        public Task<Result<IReadOnlyList<TamanoPaginaPdf>>> MedirAsync(byte[] contenidoPdf, CancellationToken cancellationToken = default)
+            => Task.FromResult(Result.Exito<IReadOnlyList<TamanoPaginaPdf>>([new(595, 842)]));
+        public Task<string> GuardarAsync(Stream contenido, string nombreArchivoOriginal, CancellationToken cancellationToken = default)
+            => Task.FromResult($"{Copia.TenantId:N}/nueva.pdf");
+        public Task EliminarAsync(string identificador, CancellationToken cancellationToken = default)
+        {
+            identificador.Should().Be($"{Copia.TenantId:N}/nueva.pdf");
+            Compensada = true;
+            return Task.CompletedTask;
+        }
+
+        public Task<Stream> AbrirAsync(string identificador, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<T> Send<T>(IRequest<T> request, CancellationToken cancellationToken = default)
+            => request is DescargarFormularioCentroTecQuery ? Task.FromResult((T)(object)Descarga!) : throw new NotSupportedException();
+        public Task Send<T>(T request, CancellationToken cancellationToken = default) where T : IRequest => throw new NotSupportedException();
+        public Task<object?> Send(object request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public IAsyncEnumerable<T> CreateStream<T>(IStreamRequest<T> request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public IAsyncEnumerable<object?> CreateStream(object request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
     }
 
     private IAsyncEnumerable<CopiaFormularioTec> Generar(FormularioCentroTec? plantilla = null, DatosFormularioTec? datos = null,

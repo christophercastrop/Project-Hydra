@@ -139,7 +139,7 @@ public partial class InicioGen2Tests : BunitContext
             return Task.FromResult<IReadOnlyList<AvisoContratoTec>>(avisos);
         }
 
-        public Task<ResultadoAccionTec> ConfirmarAsync(Guid clienteEmpresarialId, CancellationToken ct = default) =>
+        public Task<ResultadoAccionTec> ConfirmarAsync(AvisoContratoTec aviso, CancellationToken ct = default) =>
             Task.FromResult(ResultadoAccionTec.Hecho);
     }
 

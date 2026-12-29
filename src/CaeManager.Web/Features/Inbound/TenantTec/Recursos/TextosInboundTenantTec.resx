@@ -55,7 +55,7 @@
     <value>Confirma al Cliente si trabajas para él.</value>
   </data>
   <data name="AvNotaC" xml:space="preserve">
-    <value> Al confirmar, también aceptas sus contratos pendientes, y los siguientes quedarán activos solos. Puedes hacerlo aquí o en </value>
+    <value> Al confirmar, también aceptas todos sus contratos de acceso pendientes. Los siguientes quedarán activos automáticamente. Los contratos vencidos o cerrados quedan fuera de esta confirmación. Puedes hacerlo aquí o en </value>
   </data>
   <data name="AvDocumentos" xml:space="preserve">
     <value>Documentos de tus contratos de acceso</value>
@@ -224,6 +224,9 @@
   </data>
   <data name="DetNivelExige" xml:space="preserve">
     <value>Exige {0} · vence el {1}</value>
+  </data>
+  <data name="DetCentroEliminado" xml:space="preserve">
+    <value>Este Centro ya no está activo: no tienes que entregar nada más. Lo que entregaste sigue aquí para consultarlo.</value>
   </data>
   <data name="DetDocumentoDelCentro" xml:space="preserve">
     <value>Este Centro pide un documento propio y todavía no se puede subir desde aquí. Pregunta a tu Cliente cómo entregarlo.</value>
@@ -745,7 +748,10 @@
     <value>No se puede subir desde aquí: en tu catálogo, «{0}» está protegido como dato de salud.</value>
   </data>
   <data name="ReqTipoFalta" xml:space="preserve">
-    <value>No se puede subir todavía: falta el tipo de documento «{0}» en tu catálogo. Pide a Soporte TALVEG que lo añada.</value>
+    <value>No se puede subir todavía: falta el tipo de documento «{0}» en tu catálogo. Un Administrador puede crearlo en Tipos de documento, con ese mismo nombre y para Trabajador.</value>
+  </data>
+  <data name="ReqTipoFaltaSinRemedioPropio" xml:space="preserve">
+    <value>No se puede subir desde aquí: falta el tipo de documento «{0}» en tu catálogo y crearlo a mano no serviría. Pregunta al Cliente cómo entregarlo.</value>
   </data>
   <data name="ReqTipoNombrePedido" xml:space="preserve">
     <value>No se puede subir todavía: el Cliente pide «{0}». Avísale para que pida el tipo «Certificado de aptitud médica», escrito exactamente así; si su catálogo no lo tiene, que escriba a Soporte TALVEG.</value>
@@ -1066,6 +1072,12 @@
   <data name="McPuedesCambiar" xml:space="preserve">
     <value>puedes cambiar la decisión</value>
   </data>
+  <data name="AuAplazada" xml:space="preserve"><value>Has dejado para más tarde la autorización única de lectura.</value></data>
+  <data name="McConfirmarTitulo" xml:space="preserve"><value>¿Confirmar a {0}?</value></data>
+  <data name="McConfirmarContratos" xml:space="preserve"><value>También aceptarás todos sus contratos de acceso pendientes, incluidos los que no ves con estos filtros.</value></data>
+  <data name="McConfirmarLectura" xml:space="preserve"><value>Si la autorización de lectura está vigente, este Cliente podrá leer los documentos generales de tu Empresa y los de los Trabajadores con asignación confirmada a sus contratos en vigor y a sus Centros. La autorización permite la lectura solo para los requisitos que correspondan. Confirmar al Cliente no concede la autorización de lectura.</value></data>
+  <data name="AvListaCambiada" xml:space="preserve"><value>Los contratos han cambiado. No se ha confirmado nada. Revisa el aviso actualizado.</value></data>
+  <data name="McConfirmarAccion" xml:space="preserve"><value>Confirmar y aceptar</value></data>
   <data name="McConfirmarCliente" xml:space="preserve">
     <value>Confirmar al Cliente y aceptar sus contratos pendientes</value>
   </data>
@@ -1429,6 +1441,9 @@
   <data name="RaNadaCambiado" xml:space="preserve">
     <value>No se ha cambiado nada.</value>
   </data>
+  <data name="RaConflictoRetirada" xml:space="preserve">
+    <value>Esta asignación ha cambiado. No se ha retirado nada. Revisa la lista actualizada.</value>
+  </data>
   <data name="RaCambioEstado" xml:space="preserve">
     <value>Esta asignación ha cambiado mientras la revisabas. No se ha retirado nada. Comprueba el aviso y confirma otra vez si quieres retirarla.</value>
   </data>
@@ -1582,6 +1597,7 @@
   <data name="AuNoGuardado" xml:space="preserve">
     <value>No se ha guardado tu respuesta. Inténtalo de nuevo o decide más tarde.</value>
   </data>
+  <data name="DetFechaDocumento" xml:space="preserve"><value>Fecha del documento</value></data>
   <data name="DetCliente" xml:space="preserve"><value>Cliente</value></data>
   <data name="DetInformacion" xml:space="preserve"><value>Información</value></data>
   <data name="ReqChip" xml:space="preserve"><value>{0}: {1}</value></data>
@@ -1644,7 +1660,7 @@
   <data name="CrPdfVariosCentros" xml:space="preserve"><value>{0} Centros</value></data>
   <data name="CrErrorNoCabeNombre" xml:space="preserve"><value>No se ha generado el carné porque el nombre de la persona no cabe en la tarjeta. Revísalo y, si es correcto, avisa a quien gestiona el centro.</value></data>
   <data name="CrValidoSiDescargas" xml:space="preserve"><value>Si lo descargas hoy, vale hasta el {0}</value></data>
-  <data name="CrPdfEmpresaContratista" xml:space="preserve"><value>Empresa contratista</value></data>
+  <data name="CrPdfEmpresaEmpleadora" xml:space="preserve"><value>Empresa empleadora</value></data>
   <data name="CrPdfLlevaDocumento" xml:space="preserve"><value>Lleva siempre tu documento de identidad.</value></data>
   <data name="CrPdfPie" xml:space="preserve"><value>Emitido el {0}. El estado se comprueba en TALVEG al escanear. Si lo pierdes, avisa a tu empresa.</value></data>
   <data name="CrPdfRecortar" xml:space="preserve"><value>Imprime al 100 %, recorta las dos caras y pégalas por detrás.</value></data>
@@ -1665,4 +1681,21 @@
   <data name="PlanCamposVacios" xml:space="preserve"><value>Revisa el PDF descargado. Quedan campos obligatorios sin rellenar.</value></data>
   <data name="PlanRevisarValores" xml:space="preserve"><value>Revisa el PDF descargado. Hay valores que el formulario no reconoce.</value></data>
   <data name="PlanErrorDescarga" xml:space="preserve"><value>No se ha podido descargar el formulario. Recarga el contrato para volver a intentarlo.</value></data>
+  <data name="ReqVenceHoy" xml:space="preserve"><value>Vence hoy</value></data>
+  <data name="ReqVenceManana" xml:space="preserve"><value>Vence mañana</value></data>
+  <data name="ReqVenceDias" xml:space="preserve"><value>Vence en {0} días</value></data>
+  <data name="ReqSiguienteAccion" xml:space="preserve"><value>Gestionar el siguiente</value></data>
+  <data name="ReqAyudaVista" xml:space="preserve"><value>Lo que tienes que subir, corregir o renovar. Con los filtros ves el resto.</value></data>
+  <data name="AcUnaPendiente" xml:space="preserve"><value>1 pendiente de confirmar</value></data>
+  <data name="AcVariasPendientes" xml:space="preserve"><value>{0} pendientes de confirmar</value></data>
+  <data name="AcPestanaTrabajadores" xml:space="preserve"><value>Trabajadores</value></data>
+  <data name="AcPestanaRequisitos" xml:space="preserve"><value>Requisitos</value></data>
+  <data name="AcSinAsignaciones" xml:space="preserve"><value>No hay Trabajadores asignados</value></data>
+  <data name="AcAyudaAsignar" xml:space="preserve"><value>Asigna Trabajadores para que puedan acceder al Centro.</value></data>
+  <data name="GestionTitulo" xml:space="preserve"><value>Gestionar requerimiento</value></data>
+  <data name="GestionVolver" xml:space="preserve"><value>Volver a los requerimientos</value></data>
+  <data name="GestionAnterior" xml:space="preserve"><value>Requerimiento anterior</value></data>
+  <data name="GestionSiguiente" xml:space="preserve"><value>Requerimiento siguiente</value></data>
+  <data name="GestionPosicion" xml:space="preserve"><value>{0} de {1}</value></data>
+  <data name="GestionCriterio" xml:space="preserve"><value>Qué se pide</value></data>
 </root>

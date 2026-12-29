@@ -84,7 +84,7 @@ public record ObtenerInformeCumplimientoInboundQuery : IRequest<InformeCumplimie
 /// 2026-11-26, «Como cumplido»); el gate tampoco lo exige.
 /// Al día es Apto o dentro de su tolerancia (como el gate de acceso); un documento sin veredicto del Gestor CAE o rechazado no
 /// está al día. Universo de contratos: el del gate, Activos y vigentes hoy con alguna participación vigente y vinculada con
-/// su Tenant TEC (IN-44, parte 2c1).
+/// su Tenant TEC (IN-44, parte 2c1), en Centros que no están dados de baja.
 ///
 /// <para>
 /// <b>Autorización.</b> Pide <see cref="CapacidadInbound.ValidarInbound"/> (el Gestor CAE: el informe lleva el recuento por
@@ -200,8 +200,9 @@ public class ObtenerInformeCumplimientoInboundQueryHandler(
         if (permitidos is not null && centros.Any(c => !permitidos.Contains(c.CentroId)))
             return InformeCumplimientoInboundDto.Vacio;
         var ids = datos.SelectMany(c => c.Contratos).Select(c => c.Id).Distinct().ToArray();
+        var vigentes = contratosContext.CentrosVigentes;
         var actuales = await ContratoAccesoAutorizacion.VisiblesAsync(
-            contratosContext.ContratosAcceso.Where(c => ids.Contains(c.Id)), alcanceDatos, cancellationToken);
+            contratosContext.ContratosAcceso.Where(c => ids.Contains(c.Id) && vigentes.Contains(c.CentroId)), alcanceDatos, cancellationToken);
         if (await actuales.CountAsync(cancellationToken) != ids.Length)
             return InformeCumplimientoInboundDto.Vacio;
         var nombres = empresas.Keys.ToArray();

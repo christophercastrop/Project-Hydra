@@ -5,6 +5,9 @@ using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerColaValidaci
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerLecturaInbound;
 using CaeManager.Architecture.Tests.Soporte;
 using FluentAssertions;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace CaeManager.Architecture.Tests;
 
@@ -76,6 +79,275 @@ public class ConsumidoresDelLectorInboundAcotadosTests
     // otro Tenant sin la cartera, igual que uno de Application o Web. Sus implementaciones no cuentan como consumidoras
     // (implementar no es inyectar) y el registro de dependencias solo resuelve, no inyecta.
     private static readonly string[] EnsambladosEscaneados = ["CaeManager.Application", "CaeManager.Web", "CaeManager.Infrastructure"];
+
+    // La lista de referencias IL de abajo no distingue entre decidir antes de leer y hacerlo después.
+    // Se inspeccionan los métodos concretos, también cuando el acceso se delega. No cuentan comentarios,
+    // literales, una llamada sin usar o una comprobación metida en una rama que no conduce a la lectura.
+    [Fact]
+    public void La_autoridad_de_cada_manejador_precede_a_la_primera_lectura_entre_Tenants()
+    {
+        const string leer = "!awaitautorizacionInbound.TieneAsync(CapacidadInbound.LeerInbound,";
+        const string validar = "!awaitautorizacionInbound.TieneAsync(CapacidadInbound.ValidarInbound,";
+        const string gestionar = "!awaitautorizacionInbound.TieneAsync(CapacidadInbound.GestionarInbound,";
+        const string cartera = "!awaitLecturaInboundAutoridad.PuedeLeerAsync(request.ContratoAccesoId,";
+        const string gestion = "!awaitalcanceDatos.OperaDesdeElLadoDeGestionAsync(";
+        const string visible = "!awaitContratoAccesoAutorizacion.VisibleAsync(contrato.ClienteEmpresarialId,";
+        const string centro = "!awaitalcanceDatos.CentroVisibleAsync(contrato.CentroId,";
+        const string legibles = "varlegibles=awaitLecturaInboundAutoridad.LegiblesAsync(";
+        const string tec = "!awaitautorizacionInbound.TieneAsync(CapacidadInbound.ParticipanteTec,";
+        const string administrador = "!awaitAutorizacionLecturaAutoridad.EsAdministradorAsync(";
+        const string formulario = "!awaitautorizacion.TieneAsync(CapacidadInbound.ParticipanteTec,";
+        const string decision = "varautoridad=awaitAutoridadDecisionTenantTec.ComprobarAsync(";
+        const string archivo = "ObtenerLecturaInboundQueries";
+        const string previa = "ObtenerPreviaEdicionGeneralQuery";
+        const string asignaciones = "ObtenerAsignacionesContratoTecQuery";
+        var carpeta = LectoresInboundGuardadosTests.RutaEnSrc("CaeManager.Application/Inbound");
+        var fuentes = Directory.EnumerateFiles(carpeta, "*.cs", SearchOption.AllDirectories)
+            .ToLookup(p => Path.GetFileNameWithoutExtension(p));
+        var cubiertos = new HashSet<string>();
+
+        MethodDeclarationSyntax Metodo(string fichero, string clase, string metodo = "Handle", bool explicito = false)
+        {
+            var ruta = fuentes[fichero].Single();
+            var raiz = CSharpSyntaxTree.ParseText(File.ReadAllText(ruta)).GetRoot();
+            var tipo = raiz.DescendantNodes().OfType<ClassDeclarationSyntax>().Single(c => c.Identifier.ValueText == clase);
+            cubiertos.Add(clase);
+            return tipo.Members.OfType<MethodDeclarationSyntax>().Single(m => m.Identifier.ValueText == metodo
+                && (m.ExplicitInterfaceSpecifier is not null) == explicito);
+        }
+
+        MethodDeclarationSyntax Principal(string fichero) => Metodo(fichero, fichero + "Handler");
+
+        // TCE. En el ternario la única rama que lee es la positiva de la conjunción de capacidad y cartera.
+        var autorizacion = Metodo(archivo, "ObtenerAutorizacionInboundQueryHandler");
+        var consulta = autorizacion.ExpressionBody!.Expression.Should().BeOfType<ConditionalExpressionSyntax>().Subject;
+        var conjuncion = consulta.Condition.Should().BeOfType<BinaryExpressionSyntax>().Subject;
+        conjuncion.IsKind(SyntaxKind.LogicalAndExpression).Should().BeTrue();
+        conjuncion.Left.Should().BeOfType<AwaitExpressionSyntax>();
+        conjuncion.Right.Should().BeOfType<AwaitExpressionSyntax>();
+        Codigo(conjuncion.Left).Should().StartWith(leer[1..]);
+        Codigo(conjuncion.Right).Should().StartWith(cartera[1..]);
+        Codigo(consulta.WhenTrue).Should().StartWith("awaitlector.AutorizacionDelContratoAsync(request.ContratoAccesoId,");
+        consulta.WhenFalse.IsKind(SyntaxKind.NullLiteralExpression).Should().BeTrue();
+
+        var documentos = Metodo(archivo, "ObtenerDocumentosInboundQueryHandler");
+        Exigir(documentos, "lector.", leer, cartera);
+        // Control sobre el método real: las dos decisiones siguen existiendo, pero la primera lectura
+        // queda antes de la cartera. La mutación no altera las variables que usa esa lectura.
+        var cuerpo = documentos.Body!;
+        var lectura = cuerpo.Statements.Single(s => s is LocalDeclarationStatementSyntax
+            && Codigo(s).StartsWith("varautorizacion=awaitlector.", StringComparison.Ordinal));
+        var antesDeCartera = cuerpo.Statements.Remove(lectura).Insert(1, lectura);
+        Faltan(documentos.WithBody(cuerpo.WithStatements(antesDeCartera)), "lector.", leer, cartera)
+            .Should().Equal(cartera);
+        Exigir(Metodo(archivo, "ObtenerArchivoInboundQueryHandler"), "AbrirTrasLaCapacidadAsync", leer);
+        Exigir(Metodo(archivo, "ObtenerArchivoParaValidarInboundQueryHandler"),
+            "ObtenerArchivoInboundQueryHandler.AbrirTrasLaCapacidadAsync", validar, leer);
+        Exigir(Metodo(archivo, "ObtenerArchivoInboundQueryHandler", "AbrirTrasLaCapacidadAsync"),
+            "lector.", "!awaitLecturaInboundAutoridad.PuedeLeerAsync(contratoAccesoId,");
+        Exigir(Principal("RegistrarEvidenciaInboundCommand"), "lector.", validar, cartera);
+        var registro = Metodo("VeredictosInboundCommands", "RegistrarVeredictoInboundCommandHandler");
+        ExigirDelegacion(registro, "PrepararAsync", "RegistrarLoteAsync");
+        Exigir(Metodo("VeredictosInboundCommands", "RegistrarVeredictoInboundCommandHandler", "PrepararAsync"),
+            "lector.", validar, cartera);
+        var lote = Metodo("RegistrarLoteInbound", "RegistrarVeredictoInboundCommandHandler", "RegistrarLoteAsync");
+        Exigir(lote, "preparados.Add", "varresultado=awaitPrepararAsync(requestwith{ContratoAccesoId=id}", "resultado.EsFallido");
+        var preparacion = lote.Body!.Statements.OfType<ForEachStatementSyntax>().Single();
+        Codigo(preparacion.Expression).Should().Be("contratos");
+        preparacion.Span.End.Should().BeLessThan(PrimeraLlamada(lote, "lector.")!.SpanStart);
+        var captura = Metodo("CapturaSombraInbound", "CapturaSombraInbound", "RegistrarAsync");
+        var comprobar = captura.Body!.Statements.OfType<LocalFunctionStatementSyntax>().Single(f => f.Identifier.ValueText == "ComprobarAsync");
+        Codigo(comprobar).Should().Contain("awaitautorizacion.TieneAsync(CapacidadInbound.ValidarInbound,")
+            .And.Contain("&&awaitautorizacion.TieneAsync(CapacidadInbound.LeerInbound,")
+            .And.Contain("&&awaitLecturaInboundAutoridad.PuedeLeerAsync(contratoId,");
+        Codigo(PrimeraLlamada(captura, "serializacion.")!.ArgumentList.Arguments[3]).Should().Be("ComprobarAsync");
+        Exigir(Metodo("CambiosEstadoEvidenciaInbound", "ValidarEvidenciaInboundCommandHandler"),
+            "serializacionFechas.", validar, "!awaitLecturaInboundAutoridad.PuedeLeerAsync(evidencia.ContratoAccesoId,");
+        var cierre = Principal("CerrarVeredictoInboundCommand");
+        Exigir(cierre, "ErrorDeQuienCierraAsync", validar, "!awaitPuedeLeerAsync(veredicto)");
+        var permiso = cierre.DescendantNodes().OfType<LocalFunctionStatementSyntax>().Single(f => f.Identifier.ValueText == "PuedeLeerAsync");
+        Codigo(permiso.ExpressionBody!.Expression).Should().StartWith("LecturaInboundAutoridad.PuedeLeerAsync(v.ContratoAccesoId,");
+        Exigir(Principal("DecidirRevalidacionInboundCommand"), "ConOriginalAsync", validar, "!awaitAutorizadoAsync(request.ContratoAccesoId,");
+        var comprueba = Metodo("DecidirRevalidacionInboundCommand", "DecidirRevalidacionInboundCommandHandler", "AutorizadoAsync");
+        Codigo(comprueba.Body!.Statements.Last()).Should().Contain("&&awaitLecturaInboundAutoridad.PuedeLeerAsync(contratoId,");
+        ExigirDelegacion(Principal("ObtenerColaValidacionInboundQuery"), "LeerAsync");
+        Exigir(Metodo("ObtenerColaValidacionInboundQuery", "ObtenerColaValidacionInboundQueryHandler", "LeerAsync"), "lector.", validar, legibles);
+        Exigir(Principal("ObtenerDecisionesRevalidacionQuery"), "lector.", validar, legibles);
+        Exigir(Principal(previa), "PrepararAsync", validar);
+        Exigir(Principal("AplicarEdicionGeneralCommand"), "preparador.PrepararAsync", gestionar);
+        Exigir(Metodo(previa, previa + "Handler", "PrepararAsync"), "lector.", "varplan=awaitCalcularAsync(", "planisnull");
+        Exigir(Metodo(previa, previa + "Handler", "CalcularAsync"), "legibles.AsNoTracking", validar, leer, gestionar, legibles);
+
+        Exigir(Principal("ObtenerAsignacionesContratoAccesoQuery"), "lector.", gestionar, gestion, visible, centro);
+        Exigir(Principal("ObtenerTrabajadoresContratistasQuery"), "lector.", gestionar, gestion,
+            "varvisibles=awaitContratoAccesoAutorizacion.VisiblesAsync(", centro);
+        Exigir(Principal("CotejarCifEmpresaContratistaQuery"), "cotejo.", gestionar, "!awaitsender.Send(newLineaInboundVigenteQuery(),");
+        Exigir(Principal("VincularTenantContratistaCommand"), "vinculo.", gestionar, gestion, visible);
+        Exigir(Principal("DecidirAsignacionTrabajadorCommand"), "decisor.", gestionar, gestion, visible);
+        Exigir(Principal("VincularComoEnContratoCommand"), "VincularBajoBloqueoAsync", gestionar, gestion);
+        Exigir(Metodo("VincularComoEnContratoCommand", "VincularComoEnContratoCommandHandler", "VincularBajoBloqueoAsync"),
+            "elegibilidad.", visible, "!awaitbloqueoEmpresa.CoincideCifAsync(");
+        var escritura = Metodo("AutoridadEscrituraTrabajadorContratista", "AutoridadEscrituraTrabajadorContratista", "EscribirAsync");
+        const string ambito = "awaitComprobarAmbitoAsync(usuarioId,contratos,entradas,null,cancellationToken)is{}";
+        Exigir(escritura, "Escritor.", gestionar, gestion, ambito);
+        foreach (var nombre in new[] { "DarDeAltaTrabajadorContratistaCommand", "CorregirTrabajadorContratistaCommand" })
+        {
+            var uso = Principal(nombre).DescendantNodes().OfType<InvocationExpressionSyntax>()
+                .Single(x => Codigo(x.Expression).StartsWith("Escritor.", StringComparison.Ordinal));
+            uso.Ancestors().OfType<LambdaExpressionSyntax>().Single().Ancestors().OfType<InvocationExpressionSyntax>()
+                .First().Expression.ToString().Should().Be("EscribirAsync");
+        }
+
+        // TEC. La comprobación de existencia de contrato no expone el contenido de los contratos.
+        Exigir(Principal("TieneContratoAccesoVinculadoQuery"), "contratosVinculados.", tec);
+        foreach (var nombre in new[] { "ObtenerQuienLeeQuery", asignaciones })
+            Exigir(Principal(nombre), "contratosVinculados.", tec, administrador);
+        Exigir(Principal("RevocarLecturaTenantTceCommand"), "contratosVinculados.", tec, administrador,
+            "!awaitAutorizacionLecturaAutoridad.EsAdministradorConCuentaPropiaAsync(");
+        Exigir(Metodo(asignaciones, asignaciones + "Handler", explicito: true), "contratosVinculados.", decision, "!autoridad.EsExitoso");
+        Exigir(Principal("ObtenerAvisosContratoNuevoQuery"), "contratosVinculados.", decision, "autoridad.EsFallido");
+        foreach (var nombre in new[] { "DecidirContratoAccesoTecCommand", "DecidirTenantTceCommand",
+                     "AsignarTrabajadorContratoAccesoCommand", "AsignarTrabajadoresContratoAccesoCommand" })
+        {
+            Exigir(Principal(nombre), nombre.StartsWith("Asignar", StringComparison.Ordinal)
+                ? "AsignacionTrabajadoresTec.AsignarAsync" : "contratosVinculados.",
+                "varautoridad=awaitComprobarAutoridadAsync(", "autoridad.EsFallido");
+            Codigo(Metodo(nombre, nombre + "Handler", "ComprobarAutoridadAsync").ExpressionBody!.Expression)
+                .Should().StartWith("AutoridadDecisionTenantTec.ComprobarAsync(");
+        }
+        const string propuestas = "PropuestasSubcontratacionTec";
+        const string gestionarPropuesta = "GestionarPropuestaSubcontratacionTecCommandHandler";
+        Exigir(Metodo(propuestas, gestionarPropuesta), "contratos.", "varautoridad=awaitAutoridadAsync(", "autoridad.EsFallido");
+        Codigo(Metodo(propuestas, gestionarPropuesta, "AutoridadAsync").ExpressionBody!.Expression)
+            .Should().StartWith("AutoridadDecisionTenantTec.ComprobarAsync(");
+        Exigir(Metodo(propuestas, "ObtenerPropuestasSubcontratacionTecQueryHandler"), "propuestas.", decision, "autoridad.EsFallido");
+        foreach (var nombre in new[] { "ObtenerCarnesTecQuery", "ObtenerIngresosTecQuery", "ObtenerRequerimientosTecQuery" })
+            Exigir(Principal(nombre), "lector.", tec, administrador);
+        Exigir(Principal("ObtenerRequerimientosTecQuery"), "lectorVeredictos.", tec, administrador);
+        const string subir = "SubirDocumentoRequerimientoTecCommand";
+        var subida = Principal(subir);
+        const string permisoSubida = "awaitErrorDePermisoAsync(cancellationToken)is{}";
+        Exigir(subida, "ComprobarYEscribirSinBloqueoAsync", permisoSubida);
+        Exigir(subida, "SenalarAsync", permisoSubida);
+        // El auxiliar solo devuelve null si concurren la capacidad y el rol. Se verifica también la polaridad del ternario.
+        var comprobarSubida = Metodo(subir, subir + "Handler", "ErrorDePermisoAsync");
+        comprobarSubida.Body!.Statements.Select(Codigo).Should().Equal(
+            $"if({tec}cancellationToken))returnAutorizacionInboundErrores.SinCapacidad;",
+            $"return{administrador[1..]}currentUserService)?null:AutorizacionLecturaAutoridad.SoloAdministrador;");
+
+        // Sin la primera guarda, ni las revalidaciones bajo bloqueo ni las posteriores a la lectura la sustituyen.
+        var controles = new[]
+        {
+            (escritura, "Escritor.", ambito),
+            (subida, "ComprobarYEscribirSinBloqueoAsync", permisoSubida),
+            (subida, "SenalarAsync", permisoSubida)
+        };
+        foreach (var (metodo, destino, guarda) in controles)
+        {
+            var bloque = metodo.Body!;
+            var previaALectura = bloque.Statements.OfType<IfStatementSyntax>()
+                .Single(s => Codigo(s.Condition).StartsWith(guarda, StringComparison.Ordinal));
+            var sinGuarda = bloque.WithStatements(bloque.Statements.Remove(previaALectura));
+            Faltan(metodo.WithBody(sinGuarda), destino, guarda).Should().Equal(guarda);
+        }
+        Exigir(Principal("DeclararPerfilTrabajadorCommand"), "SenalarAsync", "varpermiso=awaitComprobarAsync(", "permiso.EsFallido");
+        Exigir(Metodo("DeclararPerfilTrabajadorCommand", "DeclararPerfilTrabajadorCommandHandler", "ComprobarAsync"),
+            "Result.Exito", tec, administrador);
+        foreach (var clase in new[] { "ObtenerInformacionCentroTecQueryHandler", "AcusarInformacionCentroCommandHandler",
+                     "DescargarInformacionCentroTecQueryHandler" })
+            Exigir(Metodo("InformacionCentroTec", clase), "lector.", tec, administrador);
+        Exigir(Principal("ObtenerPlanDocumentalTecQuery"), "formularios.", formulario, administrador);
+        Exigir(Principal("DescargarFormularioCentroTecQuery"), "archivos.", formulario, administrador);
+        Exigir(Principal("SubirFormularioCentroTecCommand"), "registro.", formulario, administrador);
+        Exigir(Metodo("CopiasFormularioCentroTecQueries", "ObtenerCopiasFormularioCentroTecQueryHandler"), "registro.", formulario, administrador);
+        Exigir(Metodo("CopiasFormularioCentroTecQueries", "DescargarCopiaFormularioCentroTecQueryHandler"), "ResolverAsync", formulario, administrador);
+
+        // Un consumidor nuevo obliga a declarar también su prueba de autoridad.
+        string[] puertos =
+        [
+            "ILectorDocumentosInbound", "ILectorRequerimientosTec", "ILectorVeredictosTec", "ILectorContratosVinculadosTec",
+            "ILectorInformacionCentroTec", "ILectorIngresosTec", "ILectorCredencialesTec", "ILectorArchivoFormularioCentroTec",
+            "ILectorFormulariosCentroTec", "IDevolucionesFormularioCentroTec", "IPropuestasSubcontratacionTec",
+            "ILectorAsignacionesContratoTce", "ILectorTrabajadoresContratistas", "ICotejoCifInbound", "IVinculoContratoPorCif",
+            "ITenantTecDeReferenciaElegible", "IEscritorTrabajadoresContratistas", "IDecisorAsignacionTrabajadorTce",
+            "IDecisorContratoAccesoTec", "ISenalizadorInbound", "ISerializacionFechasDocumentoOriginal"
+        ];
+        var manejadores = typeof(ILectorDocumentosInbound).Assembly.GetTypes()
+            .Where(t => t.GetInterfaces().Any(i => i.IsGenericType && i.Name.StartsWith("IRequestHandler`", StringComparison.Ordinal))
+                && t.GetConstructors().SelectMany(c => c.GetParameters()).Any(p => puertos.Contains(p.ParameterType.Name)))
+            .Select(t => t.Name).ToArray();
+        cubiertos.Should().Contain(ConsumidoresAutorizados.Select(t => t.Name));
+        cubiertos.Should().Contain(manejadores);
+    }
+
+    private static string Codigo(SyntaxNode nodo) => string.Concat(nodo.DescendantTokens().Select(t => t.Text));
+
+    private static void ExigirDelegacion(MethodDeclarationSyntax metodo, params string[] destinos)
+    {
+        PrimeraLlamada(metodo, "lector.").Should().BeNull("la autoridad se decide dentro de los auxiliares");
+        foreach (var destino in destinos)
+            metodo.DescendantNodes().OfType<InvocationExpressionSyntax>()
+                .Should().Contain(i => Codigo(i.Expression) == destino);
+    }
+
+    private static void Exigir(MethodDeclarationSyntax metodo, string destino, params string[] decisiones) =>
+        Faltan(metodo, destino, decisiones).Should().BeEmpty($"{metodo.Parent!.ChildTokens().First(t => t.IsKind(SyntaxKind.IdentifierToken))}.{metodo.Identifier} antes de {destino}");
+
+    private static InvocationExpressionSyntax? PrimeraLlamada(MethodDeclarationSyntax metodo, string destino) =>
+        metodo.DescendantNodes().OfType<InvocationExpressionSyntax>()
+            .FirstOrDefault(i => Codigo(i.Expression).StartsWith(destino, StringComparison.Ordinal));
+
+    private static IEnumerable<string> Faltan(MethodDeclarationSyntax metodo, string destino, params string[] decisiones)
+    {
+        var lectura = PrimeraLlamada(metodo, destino);
+        if (lectura is null) return [destino];
+        // En los métodos que delegan, una lectura directa adelantada también debe pasar las guardas.
+        var directa = PrimeraLlamada(metodo, "lector.");
+        if (directa is not null && directa.SpanStart < lectura.SpanStart) lectura = directa;
+
+        // Solo una alternativa suficiente del OR puede denegar por sí sola. Un AND con otra condición
+        // o una llamada cuyo resultado se tira no garantizan la salida.
+        static IEnumerable<ExpressionSyntax> Alternativas(ExpressionSyntax condicion) =>
+            condicion is BinaryExpressionSyntax binaria && binaria.IsKind(SyntaxKind.LogicalOrExpression)
+                ? Alternativas(binaria.Left).Concat(Alternativas(binaria.Right)) : [condicion];
+
+        var anteriores = lectura.Ancestors().OfType<BlockSyntax>()
+            .SelectMany(b => b.Statements.Where(s => s.Span.End <= lectura.SpanStart)).ToList();
+        var salidas = anteriores.OfType<IfStatementSyntax>()
+            .Where(s => s.Statement is ReturnStatementSyntax or ContinueStatementSyntax or ThrowStatementSyntax)
+            .SelectMany(s => Alternativas(s.Condition))
+            // Una comparación como «!await PuedeLeerAsync() == false» invierte la denegación
+            // aunque empiece por los mismos tokens. Solo se admiten las formas de salida usadas.
+            .Where(e => e is PrefixUnaryExpressionSyntax or MemberAccessExpressionSyntax
+                or IsPatternExpressionSyntax { Expression: IdentifierNameSyntax or AwaitExpressionSyntax })
+            .Select(Codigo);
+        // La consulta acotada o el resultado del auxiliar se han de usar, no basta con declararlos.
+        var usos = anteriores.Append(lectura.Ancestors().OfType<StatementSyntax>().First())
+            .SelectMany(s => s.DescendantNodes().OfType<IdentifierNameSyntax>()).ToList();
+        var consultas = anteriores.OfType<LocalDeclarationStatementSyntax>()
+            .Where(s => s.Declaration.Variables.Count == 1 && usos.Any(id => id.SpanStart > s.Span.End
+                && id.Identifier.ValueText == s.Declaration.Variables[0].Identifier.ValueText))
+            .Select(s => Codigo(s.Declaration));
+        var requisitos = salidas.Concat(consultas).ToList();
+        return decisiones.Where(d => !requisitos.Any(r => r.StartsWith(d, StringComparison.Ordinal)));
+    }
+
+    [Theory]
+    [InlineData("if (!await PuedeLeerAsync()) return; await lector.LeerAsync();", true)]
+    [InlineData("await lector.LeerAsync(); if (!await PuedeLeerAsync()) return;", false)]
+    [InlineData("await PuedeLeerAsync(); await lector.LeerAsync();", false)]
+    [InlineData("if (otra && !await PuedeLeerAsync()) return; await lector.LeerAsync();", false)]
+    [InlineData("if (!await PuedeLeerAsync() == false) return; await lector.LeerAsync();", false)]
+    [InlineData("if (!await PuedeLeerAsync() is false) return; await lector.LeerAsync();", false)]
+    [InlineData("if (!await PuedeLeerAsync()) { } await lector.LeerAsync();", false)]
+    [InlineData("if (otra) { if (!await PuedeLeerAsync()) return; } await lector.LeerAsync();", false)]
+    public void Control_una_lectura_anticipada_o_una_decision_ignorada_no_cuentan(string cuerpo, bool valida)
+    {
+        var metodo = (MethodDeclarationSyntax)SyntaxFactory.ParseMemberDeclaration("async Task Handle() { " + cuerpo + " }")!;
+        metodo.ContainsDiagnostics.Should().BeFalse();
+        Faltan(metodo, "lector.", "!awaitPuedeLeerAsync()").Any().Should().Be(!valida);
+    }
+
 
     [Fact]
     public void Solo_los_handlers_que_deciden_la_cartera_dependen_del_lector_Inbound()
@@ -296,20 +568,13 @@ public class ConsumidoresDelLectorInboundAcotadosTests
             "un emisor nuevo de la señal entre Tenants entra con su fila en el inventario de B-12 y su test");
     }
 
-    /// <summary>
-    /// La lectura del perfil del Trabajador (IN-43b, <c>app_inbound_perfiles_del_contrato</c>) garantiza el Tenant, el contrato
-    /// y la condición de X-1, pero no la cartera, igual que <see cref="ILectorDocumentosInbound"/>. Hasta que el cálculo de
-    /// requisitos la consuma (PR 2b), nadie la pide: el primer consumidor entra aquí con su motivo y decide antes la cartera.
-    /// </summary>
     [Fact]
-    public void Nadie_pide_todavia_la_lectura_del_perfil_del_Trabajador()
+    public void La_simulacion_conserva_el_DTO_sin_un_lector_de_perfiles_entre_Tenants()
     {
-        NombranEnIl(typeof(ILectorPerfilesInbound)).Select(Exterior).Distinct().Should().BeEquivalentTo(
-            [
-                typeof(CaeManager.Infrastructure.Inbound.Autorizacion.LectorPerfilesInboundEnBase),
-                typeof(CaeManager.Infrastructure.DependencyInjection.InfrastructureServiceCollectionExtensions),
-            ],
-            "otro consumidor leería el perfil de los Trabajadores de otro Tenant fuera de la cartera del usuario");
+        typeof(PerfilInboundDto).Assembly.GetType(typeof(PerfilInboundDto).Namespace + ".ILectorPerfilesInbound")
+            .Should().BeNull();
+        typeof(CaeManager.Infrastructure.Inbound.Autorizacion.LectorDocumentosInboundEnBase).Assembly
+            .GetType("CaeManager.Infrastructure.Inbound.Autorizacion.LectorPerfilesInboundEnBase").Should().BeNull();
     }
 
     /// <summary>

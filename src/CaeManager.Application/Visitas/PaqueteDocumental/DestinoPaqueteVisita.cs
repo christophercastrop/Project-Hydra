@@ -15,6 +15,14 @@ public sealed record DestinoPaqueteVisita(
     public static DestinoPaqueteVisita De(Conversacion conversacion, Guid mensajeOrigenId) => new(
         conversacion.Id, conversacion.ClienteId, conversacion.EmpresaId, conversacion.ConexionIntegracionId, mensajeOrigenId);
 
+    /// <summary>
+    /// ¿Es la Conversación del Cliente empresarial del Centro de la Visita o, si está anclada a una Empresa, de la Empresa que opera
+    /// en él? Solo entonces puede recibir el paquete y quedar enlazada: quien alcanza el hilo de otro no tiene por qué alcanzar ese
+    /// Centro. Sin ancla no se sabe de quién es, y cuenta como de otro.
+    /// </summary>
+    public bool EsDelCentro(Guid clienteEmpresarialDelCentroId, Guid empresaDelCentroId) =>
+        ClienteEmpresarialId is { } cliente ? cliente == clienteEmpresarialDelCentroId : EmpresaId == empresaDelCentroId;
+
     /// <summary>¿Tiene esta misma Conversación, según lo guardado en la base, el Cliente empresarial, la Empresa y la conexión autorizados?</summary>
     public bool CoincideCon(AnclaGuardadaConversacion guardada) =>
         (ClienteEmpresarialId, EmpresaId, ConexionIntegracionId)

@@ -34,7 +34,7 @@ public sealed class CarnesTenantTecTests : BunitContext
         fecha => $"Carné válido hasta el {PresentacionTenantTec.Fecha(fecha)}", "Portería comprueba los documentos en cada entrada.",
         "Descargar el carné no registra la entrada.",
         new TextosTarjetaCarne("Carné de acceso", "Acceso hasta", "Centros y fin de acceso", n => $"{n} Centros",
-            "Empresa contratista", "Lleva siempre tu documento de identidad.",
+            "Empresa empleadora", "Lleva siempre tu documento de identidad.",
             "Emitido el 23/11/2026. El estado se comprueba en TALVEG al escanear. Si lo pierdes, avisa a tu empresa.",
             "Imprime al 100 %, recorta las dos caras y pégalas por detrás."));
 
@@ -248,6 +248,18 @@ public sealed class CarnesTenantTecTests : BunitContext
     }
 
     [Fact]
+    public void Con_varias_Empresas_el_carne_identifica_la_de_cada_Trabajador()
+    {
+        Services.AddScoped<ICarnesTenantTec>(_ => new CarnesDoble([
+            Carne("Luis Gómez Ara", "Logística Delta Sur", true, TokenSecreto),
+            Carne("Ana Ruiz", "Otra planta", true, TokenSecreto) with { EmpresaNombre = "Otra Empresa" }
+        ]));
+        var cut = Render<Credenciales>();
+        cut.FindAll("tbody .cr-nombre").Should().HaveCount(2);
+        cut.Find("tbody").TextContent.Should().Contain("Montajes Moncayo S.L.").And.Contain("Otra Empresa");
+    }
+
+    [Fact]
     public void La_tabla_fija_las_cabeceras_la_Empresa_la_fecha_de_los_datos_en_hora_peninsular_y_la_nota()
     {
         Services.AddScoped<ICarnesTenantTec>(_ => new CarnesDoble([Carne("Luis Gómez Ara", "Logística Delta Sur", true, TokenSecreto)]));
@@ -259,7 +271,7 @@ public sealed class CarnesTenantTecTests : BunitContext
             .Equal("Trabajador", "Cliente", "Centros", "Fecha de los datos", "Estado", "Acción");
         cut.Markup.Should().Contain("Carnés de mis trabajadores");
         var fila = cut.Find("tbody tr");
-        fila.TextContent.Should().Contain("Luis Gómez Ara").And.Contain("Montajes Moncayo S.L.")
+        fila.TextContent.Should().Contain("Luis Gómez Ara").And.NotContain("Montajes Moncayo S.L.")
             .And.Contain("23/11/2026 · 09:30", "las 08:30 UTC son las 09:30 en la Península en noviembre")
             .And.Contain("Si lo descargas hoy, vale hasta el 24/11/2026");
         cut.Markup.Should().Contain("Portería comprueba los documentos en cada entrada. Si los datos cambian, descarga el carné de nuevo.")
@@ -786,8 +798,8 @@ public sealed class CarnesTenantTecTests : BunitContext
     }
 
     [Theory]
-    [InlineData("es-ES", "Empresa contratista", "Lleva siempre tu documento de identidad.", "Si lo pierdes, avisa a tu empresa.")]
-    [InlineData("ca-ES", "Empresa contractista", "Porta sempre el teu document d'identitat.", "Si el perds, avisa la teva empresa.")]
+    [InlineData("es-ES", "Empresa empleadora", "Lleva siempre tu documento de identidad.", "Si lo pierdes, avisa a tu empresa.")]
+    [InlineData("ca-ES", "Empresa ocupadora", "Porta sempre el teu document d'identitat.", "Si el perds, avisa la teva empresa.")]
     public void Los_textos_reales_de_cada_idioma_caben_en_la_tarjeta_con_tres_Centros_y_la_Empresa_detras(
         string cultura, string empresa, string documento, string pie)
     {
@@ -875,14 +887,14 @@ public sealed class CarnesTenantTecTests : BunitContext
         var pagina = documento.GetPage(1);
         var caras = Caras(pagina).Select(c => TextoDe(LetrasDe(pagina, c))).ToArray();
 
-        caras[0].Should().NotContain("Montajes").And.NotContain("Empresacontratista");
-        caras[1].Should().Contain("EmpresacontratistaMontajeseInstalacionesFrigoríficasdelMoncayoS.L.");
+        caras[0].Should().NotContain("Montajes").And.NotContain("Empresaempleadora");
+        caras[1].Should().Contain("EmpresaempleadoraMontajeseInstalacionesFrigoríficasdelMoncayoS.L.");
 
         using var corta = PdfPigDocument.Open(GeneradorPdfCarne.Generar(CarneFirmado(1), TextosPdf));
         var paginaCorta = corta.GetPage(1);
         var carasCorta = Caras(paginaCorta).Select(c => TextoDe(LetrasDe(paginaCorta, c))).ToArray();
         carasCorta[0].Should().Contain("MontajesMoncayoS.L.");
-        carasCorta[1].Should().NotContain("Empresacontratista", "si cabe delante, detrás no se repite");
+        carasCorta[1].Should().NotContain("Empresaempleadora", "si cabe delante, detrás no se repite");
     }
 
     private const double PuntosPorMm = 72 / 25.4;

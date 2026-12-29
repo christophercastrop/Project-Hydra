@@ -10,6 +10,26 @@ public static partial class TextoDeClasificacionCorreo
     public static string? ParaIntencion(string asuntoYCuerpo) =>
         PrepararAcotado([(string.Empty, asuntoYCuerpo)], 12_000)?.Texto;
 
+    /// <summary>Prepara un correo para detectar gestiones o visitas, o redactar una respuesta.</summary>
+    public static TextoEnmascarado PrepararParaDeteccion(
+        string cuerpo, IEnumerable<string> camposDeLaRespuesta, int longitudMaxima)
+    {
+        var vacio = new TextoEnmascarado(string.Empty, []);
+        try
+        {
+            var correo = PrepararMensaje((string.Empty, cuerpo), vacio);
+            // «trabajadorId12345678Z» solo se reconoce tras retirar el campo. Hay que
+            // conservar todas las cifras hasta entonces, aunque crucen el corte final.
+            var limpio = EnmascaradorIdentificadores.NeutralizarCampos(correo, camposDeLaRespuesta);
+            var texto = limpio.Texto == correo.Texto ? limpio.Texto : OcultarDocumentosResiduales(limpio.Texto);
+            return ConMarcadoresVisibles(limpio, Recortar(texto, longitudMaxima));
+        }
+        catch (RegexMatchTimeoutException)
+        {
+            return vacio;
+        }
+    }
+
     /// <summary>Conserva los caracteres completos que caben en el fragmento.</summary>
     public static string Recortar(string cuerpo, int longitudMaxima)
     {
@@ -62,11 +82,11 @@ public static partial class TextoDeClasificacionCorreo
             libre -= trozos[i].Length + SeparadorDeMensajes.Length;
         }
 
-        var texto = string.Join(SeparadorDeMensajes, trozos);
-        // Solo se restauran los marcadores que han salido.
-        return new TextoEnmascarado(
-            texto, preparado.Identificadores.Where(x => texto.Contains(x.Marcador, StringComparison.Ordinal)).ToList());
+        return ConMarcadoresVisibles(preparado, string.Join(SeparadorDeMensajes, trozos));
     }
+
+    private static TextoEnmascarado ConMarcadoresVisibles(TextoEnmascarado preparado, string texto) =>
+        new(texto, preparado.Identificadores.Where(x => texto.Contains(x.Marcador, StringComparison.Ordinal)).ToList());
 
     private static TextoEnmascarado PrepararMensaje((string Encabezado, string Cuerpo) mensaje, TextoEnmascarado previo)
     {

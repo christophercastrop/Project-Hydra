@@ -10,17 +10,27 @@ public sealed class RevalidacionInboundRepository(CaeManagerDbContext db) : IRev
 
     public async Task<bool> BloquearEdicionAsync(Guid tenantId, Guid[] contratos, CancellationToken ct)
     {
+        if (!await BloquearOrdenAltaAsync(db, tenantId, ct))
+            return false;
+        return await BloquearContratosAsync(db, tenantId, contratos, ct);
+    }
+
+    /// <summary>Serializa con las altas. El resultado indica además si se pueden insertar revalidaciones.</summary>
+    internal static async Task<bool> BloquearOrdenAltaAsync(CaeManagerDbContext db, Guid tenantId, CancellationToken ct)
+    {
         if (db.Database.CurrentTransaction is null)
-            throw new InvalidOperationException("La edición general exige su propia transacción.");
+            throw new InvalidOperationException("El bloqueo del orden de alta exige una transacción.");
 
         // Misma llave que asigna el orden de alta. Las altas que esperen ya verán el criterio nuevo.
         var permiso = await db.Database.SqlQuery<bool>($"""
             SELECT has_table_privilege(current_user, 'public."RevalidacionesRequisitoInbound"', 'INSERT') AS "Value"
             FROM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('inbound.orden_requisitos:' || {tenantId}::text, 0))
             """).ToListAsync(ct);
-        if (permiso is not [true])
-            return false;
+        return permiso is [true];
+    }
 
+    internal static async Task<bool> BloquearContratosAsync(CaeManagerDbContext db, Guid tenantId, Guid[] contratos, CancellationToken ct)
+    {
         // FOR UPDATE también espera las inserciones de evidencias que referencian el contrato por clave externa.
         var filas = await db.Database.SqlQuery<Guid>($"""
             SELECT "Id" AS "Value" FROM public."ContratosAcceso"

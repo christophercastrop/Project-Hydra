@@ -1,3 +1,4 @@
+using CaeManager.Application.Integraciones.Commands.ConectarBuzonMicrosoft365;
 using CaeManager.Domain.Integraciones;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
@@ -71,8 +72,17 @@ public class ReclamacionBuzonIntegracionRepository(CaeManagerDbContext dbContext
             dbContext.ChangeTracker.Clear();
             return ResultadoReclamacionBuzon.BuzonYaReclamado;
         }
-        // Cualquier otro fallo de SaveChangesAsync (p. ej. el índice único
-        // (TenantId, Nombre) de ConexionIntegracion) es un error real del
+        // El alta puede explicar este conflicto de nombre sin confundirlo con
+        // la reclamación global. Para los demás llamadores sigue siendo un fallo de guardado.
+        catch (DbUpdateException ex) when (ex.InnerException is PostgresException
+        {
+            SqlState: "23505", ConstraintName: "IX_ConexionesIntegracion_TenantId_Nombre"
+        })
+        {
+            dbContext.ChangeTracker.Clear();
+            throw new NombreConexionOcupadoException(ex);
+        }
+        // Cualquier otro fallo de SaveChangesAsync es un error real del
         // plan y debe propagarse tal cual — pero el mismo razonamiento del
         // Clear() de arriba aplica: sin él, el DbContext (scoped por
         // circuito Blazor, no por request) arrastraría las entidades Added

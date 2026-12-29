@@ -57,6 +57,29 @@ public class DescarteTrasConflictoLogoTenantTests : IAsyncLifetime
         tenant.RetirarLogo(DateTime.UtcNow);
         var guardar = () => contexto.SaveChangesAsync();
         await guardar.Should().NotThrowAsync("el estado del guardado fallido se descartó");
+        almacen.Borrados.Should().Equal([$"{_tenantId:N}/perdedora.png"], "la base no la usa");
+    }
+
+    [Fact]
+    public async Task Si_se_pierde_la_respuesta_del_COMMIT_el_archivo_del_logo_guardado_no_se_borra()
+    {
+        var perdida = new PerdidaDeRespuestaDelCommit();
+        await using var contexto = Crear(perdida);
+        var almacen = new AlmacenQueGanaLaCarrera(this, conCarrera: false);
+        var handler = new GuardarLogoTenantCommandHandler(
+            new TenantActualFijo(_tenantId), new AutorizaTodo(), new ConversorFijo(),
+            new TenantRepository(contexto), almacen, contexto, contexto,
+            NullLogger<GuardarLogoTenantCommandHandler>.Instance);
+
+        var accion = () => handler.Handle(new GuardarLogoTenantCommand([1]), CancellationToken.None);
+        await accion.Should().ThrowAsync<DbUpdateException>("el reintento choca con lo que ya se guardó");
+
+        perdida.Provocada.Should().BeTrue();
+        await using var final = Crear();
+        (await final.Tenants.SingleAsync(t => t.Id == _tenantId)).LogoArchivoClave.Should().Be($"{_tenantId:N}/perdedora.png");
+        almacen.Borrados.Should().BeEmpty();
+        (await new TenantRepository(final).PodriaUsarLogoAsync(Guid.NewGuid(), "otra.png"))
+            .Should().BeTrue("un Tenant que la conexión no ve no permite descartar que use el archivo");
     }
 
     private async Task GanarLaCarreraAsync()
@@ -67,14 +90,18 @@ public class DescarteTrasConflictoLogoTenantTests : IAsyncLifetime
         await otro.SaveChangesAsync();
     }
 
-    private CaeManagerDbContext Crear()
+    private CaeManagerDbContext Crear(PerdidaDeRespuestaDelCommit? perdida = null)
     {
         var tenantActual = new TenantActualAmbiental { TenantId = Guid.NewGuid() };
         var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>()
-            .UseNpgsql(_cadena, npgsql => npgsql.MigrationsAssembly("CaeManager.Migrations.PostgreSQL"))
-            .AddInterceptors(new AuditoriaInterceptor(new ActorFalso()), new TenantSelladoInterceptor(tenantActual))
-            .Options;
-        return new CaeManagerDbContext(opciones, new EphemeralDataProtectionProvider(), tenantActual);
+            .UseNpgsql(_cadena, npgsql =>
+            {
+                npgsql.MigrationsAssembly("CaeManager.Migrations.PostgreSQL");
+                if (perdida is not null) npgsql.EnableRetryOnFailure();
+            })
+            .AddInterceptors(new AuditoriaInterceptor(new ActorFalso()), new TenantSelladoInterceptor(tenantActual));
+        if (perdida is not null) opciones.AddInterceptors(perdida);
+        return new CaeManagerDbContext(opciones.Options, new EphemeralDataProtectionProvider(), tenantActual);
     }
 
     private sealed class ActorFalso : IActorAuditoria
@@ -101,17 +128,23 @@ public class DescarteTrasConflictoLogoTenantTests : IAsyncLifetime
     }
 
     /// <summary>Guardar el blob es el hueco entre leer el Tenant y guardarlo: ahí gana la otra subida.</summary>
-    private sealed class AlmacenQueGanaLaCarrera(DescarteTrasConflictoLogoTenantTests prueba) : IFileStorageService
+    private sealed class AlmacenQueGanaLaCarrera(DescarteTrasConflictoLogoTenantTests prueba, bool conCarrera = true) : IFileStorageService
     {
+        public List<string> Borrados { get; } = [];
+
         public async Task<string> GuardarAsync(Stream contenido, string nombreArchivoOriginal, CancellationToken cancellationToken = default)
         {
-            await prueba.GanarLaCarreraAsync();
+            if (conCarrera) await prueba.GanarLaCarreraAsync();
             return $"{prueba._tenantId:N}/perdedora.png";
         }
 
         public Task<Stream> AbrirAsync(string identificador, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
 
-        public Task EliminarAsync(string identificador, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task EliminarAsync(string identificador, CancellationToken cancellationToken = default)
+        {
+            Borrados.Add(identificador);
+            return Task.CompletedTask;
+        }
     }
 }

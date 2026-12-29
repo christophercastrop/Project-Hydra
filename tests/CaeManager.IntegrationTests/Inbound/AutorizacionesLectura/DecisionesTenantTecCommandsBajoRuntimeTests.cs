@@ -34,6 +34,7 @@ using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
 using CaeManager.Infrastructure.Persistence.Interceptors;
 using CaeManager.Infrastructure.Persistence.Repositories;
+using CaeManager.IntegrationTests.Operaciones;
 using FluentAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
@@ -225,6 +226,123 @@ public class DecisionesTenantTecCommandsBajoRuntimeTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Releer_para_retirar_con_otro_Tenant_firmado_no_devuelve_ni_bloquea_la_fila()
+    {
+        (await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Par().Handle(new DecidirTenantTceCommand(_tce.Id, true), default)))
+            .EsExitoso.Should().BeTrue();
+        var id = (await AsignarAsync(_ana)).Valor;
+        await using var retirada = Contexto(_tec.Id, _usuarioTec);
+        var repositorio = new DecisionesTenantTecRepository(retirada);
+        var asignacion = await repositorio.ObtenerAsignacionPorIdAsync(id);
+        asignacion.Should().NotBeNull();
+        await using var tx = await retirada.Database.BeginTransactionAsync();
+        // La entidad y EF siguen en el TEC. Solo cambia la identidad firmada de PostgreSQL.
+        await ContextoRlsDePruebas.FijarAsync((NpgsqlConnection)retirada.Database.GetDbConnection(),
+            _tce.Id, _tce.Id, _usuarioTce, local: true);
+        (await retirada.Database.SqlQuery<Guid>($"SELECT public.app_ctx_tenant_id() AS \"Value\"").SingleAsync())
+            .Should().Be(_tce.Id);
+        (await repositorio.ReleerParaRetirarAsync(asignacion!)).Should().BeNull();
+        retirada.Entry(asignacion!).State.Should().Be(EntityState.Detached);
+        await using var propia = Contexto(_tec.Id, _usuarioTec);
+        (await propia.Database.SqlQuery<Guid>($"""
+            SELECT "Id" AS "Value" FROM public."AsignacionesTrabajadorContratoAcceso"
+             WHERE "TenantId" = {_tec.Id} AND "Id" = {id} FOR KEY SHARE NOWAIT
+            """).ToListAsync()).Should().Equal(id);
+    }
+
+    [Fact]
+    public async Task Releer_para_retirar_retiene_solo_la_fila_elegida_hasta_el_commit()
+    {
+        (await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Par().Handle(new DecidirTenantTceCommand(_tce.Id, true), default)))
+            .EsExitoso.Should().BeTrue();
+        var id = (await AsignarAsync(_ana)).Valor;
+        var otraId = (await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Asignar().Handle(
+            new AsignarTrabajadorContratoAccesoCommand(_otroPendiente, _centro, _ana), default))).Valor;
+
+        await using var retirada = Contexto(_tec.Id, _usuarioTec);
+        await using var otra = Contexto(_tec.Id, _usuarioTec);
+        await using var tx = await retirada.Database.BeginTransactionAsync();
+        (await retirada.Database.SqlQuery<string>($"SELECT current_user::text AS \"Value\"").SingleAsync())
+            .Should().Be("cae_app_runtime");
+        var repositorio = new DecisionesTenantTecRepository(retirada);
+        var asignacion = await repositorio.ObtenerAsignacionPorIdAsync(id);
+        asignacion.Should().NotBeNull();
+        await repositorio.BloquearAsignacionParaRetirarAsync(_pendiente, _ana);
+        (await repositorio.ReleerParaRetirarAsync(asignacion!)).Should().BeSameAs(asignacion);
+
+        // La segunda conexión no pide el cerrojo de pareja. KEY SHARE solo choca con FOR UPDATE.
+        // Todavía no hay ninguna escritura que pueda explicar el bloqueo de la fila.
+        // EF abre la conexión y firma el contexto de la segunda sesión. La sonda usa Npgsql
+        // directamente para observar el 55P03 sin la envoltura de fallo transitorio de EF.
+        await otra.Database.OpenConnectionAsync();
+        var conexion = (NpgsqlConnection)otra.Database.GetDbConnection();
+        async Task<List<Guid>> ProbarFilaAsync(Guid fila)
+        {
+            await using var comando = new NpgsqlCommand("""
+                SELECT "Id" FROM public."AsignacionesTrabajadorContratoAcceso"
+                 WHERE "TenantId" = @tenant AND "Id" = @fila
+                 FOR KEY SHARE NOWAIT
+                """, conexion);
+            comando.Parameters.AddWithValue("tenant", _tec.Id);
+            comando.Parameters.AddWithValue("fila", fila);
+            await using var lector = await comando.ExecuteReaderAsync();
+            List<Guid> ids = [];
+            while (await lector.ReadAsync())
+                ids.Add(lector.GetGuid(0));
+            return ids;
+        }
+
+        (await ProbarFilaAsync(otraId)).Should().Equal(otraId);
+        var error = await FluentActions.Awaiting(() => ProbarFilaAsync(id)).Should().ThrowAsync<PostgresException>();
+        error.Which.SqlState.Should().Be(PostgresErrorCodes.LockNotAvailable);
+        await tx.CommitAsync();
+        (await ProbarFilaAsync(id)).Should().Equal(id);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Retirar_relee_la_decision_tras_esperar_a_la_pareja_o_a_la_fila(bool esperaALaPareja)
+    {
+        (await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Par().Handle(new DecidirTenantTceCommand(_tce.Id, true), default)))
+            .EsExitoso.Should().BeTrue();
+        var id = (await AsignarAsync(_ana)).Valor;
+        var vista = new RetirarTrabajadorContratoAccesoCommand(id, EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar);
+        Task<Result> RetirarAsync(RetirarTrabajadorContratoAccesoCommand comando) =>
+            EjecutarAsync(_tec.Id, _usuarioTec, p => p.Retirar().Handle(comando, default));
+
+        // La retirada usa el rol de ejecución. La conexión de siembra simula la confirmación del Tenant TCE.
+        await using var bloqueo = Contexto(_tec.Id);
+        await using var tx = await bloqueo.Database.BeginTransactionAsync();
+        if (esperaALaPareja)
+            await new DecisionesTenantTecRepository(bloqueo).BloquearAsignacionParaRetirarAsync(_pendiente, _ana);
+        else
+            await bloqueo.Database.ExecuteSqlAsync(
+                $"""SELECT 1 FROM public."AsignacionesTrabajadorContratoAcceso" WHERE "Id" = {id} FOR UPDATE""");
+
+        var retirada = RetirarAsync(vista);
+        try
+        {
+            var pid = ((NpgsqlConnection)bloqueo.Database.GetDbConnection()).ProcessID;
+            await EsperaDeBloqueoEnPostgres.BloqueadaPorAsync(_cadena, pid, retirada, "la retirada ya leyó la asignación pendiente");
+            (await bloqueo.Database.ExecuteSqlAsync(
+                $"""
+                UPDATE public."AsignacionesTrabajadorContratoAcceso" SET "Estado" = 'Confirmada', "DecididaEnUtc" = clock_timestamp()
+                 WHERE "Id" = {id} AND "Estado" = 'PendienteDeConfirmar' AND "RetiradaEnUtc" IS NULL
+                """)).Should().Be(1);
+        }
+        finally
+        {
+            await tx.CommitAsync();
+        }
+
+        (await retirada).Error.Should().Be(RetirarTrabajadorContratoAccesoCommand.EstadoCambiado);
+        (await AsignacionVigenteAsync(id)).Should().BeTrue();
+        (await RetirarAsync(vista with { EstadoVisto = EstadoAsignacionTrabajadorContrato.Confirmada })).EsExitoso.Should().BeTrue();
+        (await AsignacionVigenteAsync(id)).Should().BeFalse();
+    }
+
+    [Fact]
     public async Task Retirar_con_el_contrato_oculto_impide_que_la_reincorporacion_reanude_la_lectura_de_Ana()
     {
         (await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Par().Handle(new DecidirTenantTceCommand(_tce.Id, true), default)))
@@ -257,7 +375,8 @@ public class DecisionesTenantTecCommandsBajoRuntimeTests : IAsyncLifetime
             fila.Should().Be(new AsignacionSinContratoVisibleTecDto(_tce.Id, asignada.Valor, "Ana Pérez", true, propia.AsignadaEnUtc));
         }
         (await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Retirar().Handle(
-            new RetirarTrabajadorContratoAccesoCommand(fila.AsignacionId), default))).EsExitoso.Should().BeTrue();
+            new RetirarTrabajadorContratoAccesoCommand(fila.AsignacionId, EstadoAsignacionTrabajadorContrato.Confirmada), default)))
+            .EsExitoso.Should().BeTrue();
         (await OcultasAsync(_tec.Id, _usuarioTec)).Should().BeEmpty();
 
         await using (var contexto = Contexto(_tce.Id, _adminTce))
@@ -321,7 +440,9 @@ public class DecisionesTenantTecCommandsBajoRuntimeTests : IAsyncLifetime
         var fila = (await OcultasAsync(_tec.Id, _usuarioTec)).Should().ContainSingle().Which;
         fila.AsignacionId.Should().Be(asignada.Valor);
         (await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Retirar().Handle(
-            new RetirarTrabajadorContratoAccesoCommand(fila.AsignacionId), default))).EsExitoso.Should().BeTrue();
+            new RetirarTrabajadorContratoAccesoCommand(fila.AsignacionId,
+                EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar), default)))
+            .EsExitoso.Should().BeTrue();
         (await OcultasAsync(_tec.Id, _usuarioTec)).Should().BeEmpty();
     }
 
@@ -351,11 +472,12 @@ public class DecisionesTenantTecCommandsBajoRuntimeTests : IAsyncLifetime
             .Error.Codigo.Should().Be(DecisionesTenantTecErrores.YaAsignado.Codigo);
 
         (await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Retirar().Handle(
-            new RetirarTrabajadorContratoAccesoCommand(asignada.Valor), default))).EsExitoso.Should().BeTrue();
+            new RetirarTrabajadorContratoAccesoCommand(asignada.Valor, EstadoAsignacionTrabajadorContrato.Confirmada), default)))
+            .EsExitoso.Should().BeTrue();
         await LeeAsync([_deEmpresa], "Ana retirada: sus Documentos dejan de leerse y la Empresa no");
 
         (await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Retirar().Handle(
-            new RetirarTrabajadorContratoAccesoCommand(asignada.Valor), default)))
+            new RetirarTrabajadorContratoAccesoCommand(asignada.Valor, EstadoAsignacionTrabajadorContrato.Confirmada), default)))
             .Error.Codigo.Should().Be(DecisionesTenantTecErrores.YaRetirada.Codigo);
     }
 
@@ -691,15 +813,6 @@ public class DecisionesTenantTecCommandsBajoRuntimeTests : IAsyncLifetime
 
         await FijarLimitesAsync(_pendiente, porEmpresa: 2, porSubcontratista: null);
         (await RestaurarAsync()).EsExitoso.Should().BeTrue();
-
-        async Task<Result> RestaurarAsync()
-        {
-            await using var contexto = Contexto(_tec.Id, _usuarioTec);
-            return await new RestaurarTrabajadorCommandHandler(contexto, new TenantActualAmbiental { TenantId = _tec.Id },
-                new AlcanceDatosServiceFalso(), new CatalogoTrabajadoresEmpresaRepository(contexto), contexto,
-                new TransaccionDeComando(contexto), [new PlazasAlRestaurarTrabajador(contexto, new LectorContratosVinculadosTecEnBase(contexto))])
-                .Handle(new RestaurarTrabajadorCommand(_ana), default);
-        }
     }
 
     /// <summary>
@@ -715,35 +828,17 @@ public class DecisionesTenantTecCommandsBajoRuntimeTests : IAsyncLifetime
         (await AsignarAsync(_ana)).EsExitoso.Should().BeTrue();
         (await AsignarAsync(deSub)).EsExitoso.Should().BeTrue("control: cuenta con su subcontratista");
 
-        (await CambiarCifAsync()).Error.Codigo.Should().Be("Empresa.CifSuperaLimite");
+        (await CambiarCifAsync(deSub, cifNuevo)).Error.Codigo.Should().Be("Empresa.CifSuperaLimite");
         (await CifAsync()).Should().Be("B10380202", "el rechazo deshace lo escrito");
 
         await FijarLimitesAsync(_pendiente, porEmpresa: 2, porSubcontratista: 1);
-        (await CambiarCifAsync()).EsExitoso.Should().BeTrue();
+        (await CambiarCifAsync(deSub, cifNuevo)).EsExitoso.Should().BeTrue();
         (await CifAsync()).Should().Be(cifNuevo);
-
-        async Task<Guid> SubcontratistaAsync(CaeManagerDbContext contexto) =>
-            (await contexto.Trabajadores.SingleAsync(t => t.Id == deSub)).EmpresaId!.Value;
-
-        async Task<Result> CambiarCifAsync()
-        {
-            await using var contexto = Contexto(_tec.Id, _usuarioTec);
-            var id = await SubcontratistaAsync(contexto);
-            var empresa = await contexto.Empresas.SingleAsync(e => e.Id == id);
-            return await new CaeManager.Infrastructure.Inbound.Persistence.UsoCifEmpresaContratistaEnBase(contexto)
-                .EjecutarConContratosBloqueadosAsync(id, async (bloqueado, ct) =>
-                {
-                    bloqueado.Should().BeFalse();
-                    empresa.ActualizarComoSubcontrata(empresa.RazonSocial, cifNuevo);
-                    await contexto.SaveChangesAsync(ct);
-                    return Result.Exito();
-                });
-        }
 
         async Task<string?> CifAsync()
         {
             await using var contexto = Contexto(_tec.Id);
-            var id = await SubcontratistaAsync(contexto);
+            var id = await SubcontratistaAsync(contexto, deSub);
             return (await contexto.Empresas.SingleAsync(e => e.Id == id)).Cif;
         }
     }
@@ -785,6 +880,221 @@ public class DecisionesTenantTecCommandsBajoRuntimeTests : IAsyncLifetime
             await using var contexto = Contexto(_tce.Id, _adminTce);
             return await contexto.Empresas.AnyAsync(e => e.Cif == buscado);
         }
+    }
+
+    // ── Centro de baja ──────────────────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task Restaurar_y_volver_a_dar_de_baja_el_Centro_entre_lecturas_no_libera_una_plaza()
+    {
+        var (bea, _, _, _) = await CrearTrabajadoresConSubcontratistasAsync();
+        (await AsignarAsync(_ana)).EsExitoso.Should().BeTrue();
+        await using (var contexto = Contexto(_tec.Id))
+        {
+            (await contexto.Trabajadores.SingleAsync(t => t.Id == _ana)).MarcarComoEliminado(_usuarioTec);
+            await contexto.SaveChangesAsync();
+        }
+        (await AsignarAsync(bea)).EsExitoso.Should().BeTrue();
+        await FijarLimitesAsync(_pendiente, 1, porSubcontratista: null);
+        await DarDeBajaElCentroAsync();
+        var cambios = new AlternarCentroEntreLecturas(RestaurarElCentroAsync, DarDeBajaElCentroAsync);
+
+        var resultado = await RestaurarAsync(cambios);
+
+        cambios.Cambios.Should().Be(2);
+        resultado.EsExitoso.Should().BeFalse();
+        resultado.Error.Codigo.Should().Be("Trabajador.SinPlazaAlRestaurar");
+        await using var comprobacion = Contexto(_tec.Id);
+        (await comprobacion.Trabajadores.IgnoreQueryFilters().SingleAsync(t => t.Id == _ana)).EstaEliminado.Should().BeTrue();
+    }
+
+    /// <summary>Con el Centro de baja los asignados siguen contando: si no, el exceso aparecería al restaurarlo.</summary>
+    [Theory]
+    [InlineData(1, false)]
+    [InlineData(2, true)]
+    public async Task Con_el_Centro_de_baja_restaurar_un_Trabajador_tampoco_supera_el_limite(int limite, bool cabe)
+    {
+        var (bea, _, _, _) = await CrearTrabajadoresConSubcontratistasAsync();
+        (await AsignarAsync(_ana)).EsExitoso.Should().BeTrue();
+        await using (var contexto = Contexto(_tec.Id))
+        {
+            (await contexto.Trabajadores.SingleAsync(t => t.Id == _ana)).MarcarComoEliminado(_usuarioTec);
+            await contexto.SaveChangesAsync();
+        }
+        (await AsignarAsync(bea)).EsExitoso.Should().BeTrue();
+        await FijarLimitesAsync(_pendiente, limite, porSubcontratista: null);
+        await DarDeBajaElCentroAsync();
+
+        var resultado = await RestaurarAsync();
+
+        resultado.EsExitoso.Should().Be(cabe);
+        if (!cabe)
+        {
+            resultado.Error.Codigo.Should().Be("Trabajador.SinPlazaAlRestaurar");
+            resultado.Error.Mensaje.Should().Contain("el Centro de ese contrato está de baja");
+        }
+        await using (var contexto = Contexto(_tec.Id))
+            (await contexto.Trabajadores.IgnoreQueryFilters().SingleAsync(t => t.Id == _ana)).EstaEliminado.Should().Be(!cabe);
+    }
+
+    [Fact]
+    public async Task Con_el_Centro_de_baja_cambiar_el_CIF_de_una_subcontratista_tampoco_supera_el_limite()
+    {
+        const string cifNuevo = "B12345674";
+        await FijarLimitesAsync(_pendiente, porEmpresa: 1, porSubcontratista: 1);
+        var (_, deSub, _, _) = await CrearTrabajadoresConSubcontratistasAsync();
+        await DeclararSubcontratistasAsync("B10380202");
+        (await AsignarAsync(_ana)).EsExitoso.Should().BeTrue();
+        (await AsignarAsync(deSub)).EsExitoso.Should().BeTrue();
+        await DarDeBajaElCentroAsync();
+
+        var rechazo = (await CambiarCifAsync(deSub, cifNuevo)).Error;
+        rechazo.Codigo.Should().Be("Empresa.CifSuperaLimite");
+        rechazo.Mensaje.Should().Contain("el Centro de ese contrato está de baja");
+
+        await FijarLimitesAsync(_pendiente, porEmpresa: 2, porSubcontratista: 1);
+        (await CambiarCifAsync(deSub, cifNuevo)).EsExitoso.Should().BeTrue();
+    }
+
+    /// <summary>
+    /// Contar el límite no reabre el contrato: con el Centro de baja, la base sigue negando asignar y proponer aunque se la llame
+    /// sin pasar por la aplicación.
+    /// </summary>
+    [Fact]
+    public async Task Con_el_Centro_de_baja_se_cuenta_el_limite_pero_ni_se_asigna_ni_se_propone()
+    {
+        var subcontratista = Empresa.CrearComoContraparte("Instalaciones", "B10380210");
+        Guid propia;
+        await using (var contexto = Contexto(_tec.Id))
+        {
+            contexto.Empresas.Add(subcontratista);
+            await contexto.SaveChangesAsync();
+            propia = (await contexto.Empresas.SingleAsync(e => e.EsPropia)).Id;
+        }
+        await EjecutarSqlAsync($"""UPDATE public."ContratosAcceso" SET "Estado" = 'Activo' WHERE "Id" = '{_pendiente}'""");
+        await FijarLimitesAsync(_pendiente, porEmpresa: 1, porSubcontratista: null);
+        await DarDeBajaElCentroAsync();
+
+        await using var tec = Contexto(_tec.Id, _usuarioTec);
+        var lector = new LectorContratosVinculadosTecEnBase(tec);
+        (await AsignablesDirectosAsync(tec, [_pendiente])).Should().BeEmpty();
+        (await lector.PlazasDelContratoAsync(_pendiente)).Should().Be(PlazasDelContratoTec.CuentanConCentroDeBaja);
+        (await lector.LimitesSuperadosAsync(_pendiente, [_ana])).Should().BeEmpty();
+        (await AsignarAsync(_ana)).Error.Should().Be(DecisionesTenantTecErrores.ContratoNoAdmiteAsignaciones);
+        (await AsignacionesAsync(_tec.Id, _usuarioTec)).Should().Be(0);
+
+        var propuesta = await ProponerDirectoAsync(propia, subcontratista.Id);
+        await RestaurarElCentroAsync();
+        var control = await ProponerDirectoAsync(propia, subcontratista.Id);
+        propuesta.Should().Be("23514", "con el Centro de baja la base rechaza la propuesta");
+        control.Should().BeNull("con el Centro restaurado la misma fila entra");
+        (await lector.PlazasDelContratoAsync(_pendiente)).Should().Be(PlazasDelContratoTec.Cuentan);
+        (await AsignarAsync(_ana)).EsExitoso.Should().BeTrue();
+    }
+
+    /// <summary>Lo que no tiene plazas que contar tampoco las tiene con el Centro de baja: preguntar por su límite fallaría.</summary>
+    [Theory]
+    [InlineData("finalizado")]
+    [InlineData("retirada con efecto futuro")]
+    [InlineData("de otro Tenant TEC")]
+    public async Task Con_el_Centro_de_baja_no_cuentan_las_plazas_de_un_contrato_sin_ellas(string caso)
+    {
+        var contrato = caso == "de otro Tenant TEC" ? _conOtroTec : _pendiente;
+        await EjecutarSqlAsync(caso switch
+        {
+            "finalizado" => $"""UPDATE public."ContratosAcceso" SET "Estado" = 'Finalizado', "FechaCierreReal" = '{_hoy:yyyy-MM-dd}' WHERE "Id" = '{_pendiente}'""",
+            "retirada con efecto futuro" => $"""UPDATE public."ParticipacionesContratoAcceso" SET "Estado" = 'Retirada', "FechaRetirada" = '{_hoy.AddDays(5):yyyy-MM-dd}', "RetiradaPorUsuarioId" = '{_adminTce}', "RetiradaEnUtc" = now() WHERE "ContratoAccesoId" = '{_pendiente}'""",
+            _ => "SELECT 1",
+        });
+        await DarDeBajaElCentroAsync();
+
+        await using var tec = Contexto(_tec.Id, _usuarioTec);
+        var lector = new LectorContratosVinculadosTecEnBase(tec);
+        (await tec.Database.SqlQuery<Guid>($"SELECT s.\"ContratoAccesoId\" AS \"Value\" FROM app_inbound_tec_estado_centros() s WHERE s.\"CentroEliminado\"").ToListAsync())
+            .Contains(contrato).Should().Be(caso != "de otro Tenant TEC", "control: el contrato se consulta");
+        (await lector.PlazasDelContratoAsync(contrato)).Should().Be(PlazasDelContratoTec.NoCuentan);
+    }
+
+    /// <summary>
+    /// La baja que se confirma a mitad de una asignación no la rompe: queda por confirmar, como si se hubiera asignado justo antes,
+    /// y ya no entra nadie más.
+    /// </summary>
+    [Fact]
+    public async Task Una_baja_del_Centro_a_mitad_de_una_asignacion_no_la_deja_a_medias()
+    {
+        await FijarLimitesAsync(_pendiente, porEmpresa: 5, porSubcontratista: null);
+        var (bea, _, _, _) = await CrearTrabajadoresConSubcontratistasAsync();
+
+        var primera = await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Asignar(trasBloquear: DarDeBajaElCentroAsync)
+            .Handle(new AsignarTrabajadorContratoAccesoCommand(_pendiente, _centro, _ana), default));
+
+        primera.EsExitoso.Should().BeTrue();
+        (await AsignarAsync(bea)).Error.Should().Be(DecisionesTenantTecErrores.ContratoNoAdmiteAsignaciones);
+        await using var tec = Contexto(_tec.Id, _usuarioTec);
+        (await tec.AsignacionesTrabajadorContratoAcceso.SingleAsync()).Estado
+            .Should().Be(CaeManager.Domain.Inbound.ConsentimientoLectura.EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar);
+    }
+
+    /// <summary>La fila de una propuesta, sin pasar por la aplicación; el código de PostgreSQL si la base la rechaza.</summary>
+    private async Task<string?> ProponerDirectoAsync(Guid propia, Guid subcontratista)
+    {
+        await using var contexto = Contexto(_tec.Id, _usuarioTec);
+        try
+        {
+            await contexto.Database.ExecuteSqlAsync($"""
+                INSERT INTO public."PropuestasSubcontratacionTec"
+                       ("Id", "TenantId", "TenantTceId", "ContratoAccesoId", "CentroId", "EmpresaPropiaId", "EmpresaPropuestaId",
+                        "IdentificacionFiscal", "ContactoNombre", "ContactoCorreo", "FechaAltaSolicitada", "PropuestaPorUsuarioId", "PropuestaEnUtc")
+                VALUES ({Guid.NewGuid()}, {_tec.Id}, {_tce.Id}, {_pendiente}, {_centro}, {propia}, {subcontratista},
+                        'B10380210', 'Ana', 'ana@example.org', {_hoy.AddDays(1)}, {_usuarioTec}, now())
+                """);
+            return null;
+        }
+        catch (Exception excepcion)
+        {
+            return ErrorDePostgres(excepcion).SqlState;
+        }
+    }
+
+    private Task DarDeBajaElCentroAsync() => EjecutarSqlAsync(
+        $"""UPDATE public."Centros" SET "EstaEliminado" = true, "EliminadoEnUtc" = now() WHERE "Id" = '{_centro}'""");
+
+    private Task RestaurarElCentroAsync() => EjecutarSqlAsync(
+        $"""UPDATE public."Centros" SET "EstaEliminado" = false, "EliminadoEnUtc" = NULL WHERE "Id" = '{_centro}'""");
+
+    private async Task EjecutarSqlAsync(string sql)
+    {
+        await using var conexion = new NpgsqlConnection(_cadena);
+        await conexion.OpenAsync();
+        await using var comando = new NpgsqlCommand(sql, conexion);
+        await comando.ExecuteNonQueryAsync();
+    }
+
+    private async Task<Result> RestaurarAsync(DbCommandInterceptor? consulta = null)
+    {
+        await using var contexto = Contexto(_tec.Id, _usuarioTec, consulta: consulta);
+        return await new RestaurarTrabajadorCommandHandler(contexto, new TenantActualAmbiental { TenantId = _tec.Id },
+            new AlcanceDatosServiceFalso(), new CatalogoTrabajadoresEmpresaRepository(contexto), contexto,
+            new TransaccionDeComando(contexto), [new PlazasAlRestaurarTrabajador(contexto, new LectorContratosVinculadosTecEnBase(contexto))])
+            .Handle(new RestaurarTrabajadorCommand(_ana), default);
+    }
+
+    private static async Task<Guid> SubcontratistaAsync(CaeManagerDbContext contexto, Guid trabajador) =>
+        (await contexto.Trabajadores.SingleAsync(t => t.Id == trabajador)).EmpresaId!.Value;
+
+    private async Task<Result> CambiarCifAsync(Guid trabajador, string cifNuevo)
+    {
+        await using var contexto = Contexto(_tec.Id, _usuarioTec);
+        var id = await SubcontratistaAsync(contexto, trabajador);
+        var empresa = await contexto.Empresas.SingleAsync(e => e.Id == id);
+        return await new CaeManager.Infrastructure.Inbound.Persistence.UsoCifEmpresaContratistaEnBase(contexto)
+            .EjecutarConContratosBloqueadosAsync(id, async (bloqueado, ct) =>
+            {
+                bloqueado.Should().BeFalse();
+                empresa.ActualizarComoSubcontrata(empresa.RazonSocial, cifNuevo);
+                await contexto.SaveChangesAsync(ct);
+                return Result.Exito();
+            });
     }
 
     private Task<CaeManager.Domain.Common.Result<Guid>> AsignarAsync(Guid trabajador) => EjecutarAsync(_tec.Id, _usuarioTec, p =>
@@ -935,7 +1245,8 @@ public class DecisionesTenantTecCommandsBajoRuntimeTests : IAsyncLifetime
             Guid creada;
             await using (var lectura = Contexto(_tec.Id, _usuarioTec))
                 creada = (await lectura.AsignacionesTrabajadorContratoAcceso.SingleAsync()).Id;
-            (await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Retirar().Handle(new RetirarTrabajadorContratoAccesoCommand(creada), default)))
+            (await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Retirar().Handle(
+                new RetirarTrabajadorContratoAccesoCommand(creada, EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar), default)))
                 .EsExitoso.Should().BeTrue();
         });
 
@@ -1228,6 +1539,25 @@ public class DecisionesTenantTecCommandsBajoRuntimeTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Desde_Inicio_solo_se_acepta_la_lista_del_Tenant_TEC_que_la_leyo_y_sin_revertir_un_rechazo()
+    {
+        var lectura = await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Avisos().Handle(new ObtenerAvisosContratoNuevoQuery(), default));
+        var comando = new DecidirTenantTceCommand(_tce.Id, true) { AvisoVisto = lectura.Valor.Single() };
+        var ajeno = await EjecutarAsync(_otroTec.Id, _usuarioOtroTec, p => p.Par().Handle(comando, default));
+        ajeno.Error.Codigo.Should().Be(DecisionesTenantTecErrores.DecididoALaVez.Codigo);
+
+        var rechazo = await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Par().Handle(new DecidirTenantTceCommand(_tce.Id, false), default));
+        rechazo.EsExitoso.Should().BeTrue();
+        var tardio = await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Par().Handle(comando, default));
+        tardio.Error.Codigo.Should().Be(DecisionesTenantTecErrores.DecididoALaVez.Codigo);
+
+        var otraLectura = await EjecutarAsync(_otroTec.Id, _usuarioOtroTec, p => p.Avisos().Handle(new ObtenerAvisosContratoNuevoQuery(), default));
+        var otro = comando with { AvisoVisto = otraLectura.Valor.Single() };
+        var confirmado = await EjecutarAsync(_otroTec.Id, _usuarioOtroTec, p => p.Par().Handle(otro, default));
+        confirmado.Valor.ContratosAceptados.Should().Be(1);
+    }
+
+    [Fact]
     public async Task Otro_Tenant_TEC_no_decide_ni_asigna_ni_retira_por_el_Tenant_TEC()
     {
         (await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Decidir().Handle(new DecidirContratoAccesoTecCommand(_pendiente, DecisionContratoTec.Aceptar), default)))
@@ -1256,7 +1586,8 @@ public class DecisionesTenantTecCommandsBajoRuntimeTests : IAsyncLifetime
             new AsignarTrabajadorContratoAccesoCommand(_pendiente, _centro, _pau), default)))
             .Error.Codigo.Should().Be(AutorizacionLecturaAutoridad.TrabajadorNoEncontrado.Codigo, "ni TEC asigna al Trabajador de OTRO_TEC");
 
-        (await EjecutarAsync(_otroTec.Id, _usuarioOtroTec, p => p.Retirar().Handle(new RetirarTrabajadorContratoAccesoCommand(deAna), default)))
+        (await EjecutarAsync(_otroTec.Id, _usuarioOtroTec, p => p.Retirar().Handle(
+            new RetirarTrabajadorContratoAccesoCommand(deAna, EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar), default)))
             .Error.Codigo.Should().Be(DecisionesTenantTecErrores.AsignacionNoEncontrada.Codigo, "la asignación es de TEC");
         (await AsignacionVigenteAsync(deAna)).Should().BeTrue("OTRO_TEC no retira la asignación de TEC");
         (await AsignacionesAsync(_otroTec.Id, _usuarioOtroTec)).Should().Be(0, "OTRO_TEC no escribió ninguna asignación");
@@ -1297,7 +1628,9 @@ public class DecisionesTenantTecCommandsBajoRuntimeTests : IAsyncLifetime
             (await EjecutarAsync(_tec.Id, _gestorTec, p => p.Par().Handle(new DecidirTenantTceCommand(_tce.Id, true), default), Roles.GestorCae)).Error,
             (await EjecutarAsync(_tec.Id, _gestorTec, p => p.Asignar().Handle(
                 new AsignarTrabajadorContratoAccesoCommand(_otroPendiente, _centro, _ana), default), Roles.GestorCae)).Error,
-            (await EjecutarAsync(_tec.Id, _gestorTec, p => p.Retirar().Handle(new RetirarTrabajadorContratoAccesoCommand(deAna), default), Roles.GestorCae)).Error,
+            (await EjecutarAsync(_tec.Id, _gestorTec, p => p.Retirar().Handle(
+                new RetirarTrabajadorContratoAccesoCommand(deAna, EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar), default),
+                Roles.GestorCae)).Error,
         };
 
         errores.Should().AllSatisfy(e => e.Codigo.Should().Be(AutorizacionLecturaAutoridad.SoloAdministrador.Codigo));
@@ -1332,7 +1665,9 @@ public class DecisionesTenantTecCommandsBajoRuntimeTests : IAsyncLifetime
                 (await EjecutarAsync(_tec.Id, usuario, p => p.Par().Handle(new DecidirTenantTceCommand(_tce.Id, false), default), tenantDeLaSesion: tenantDeLaSesion)).Error,
                 (await EjecutarAsync(_tec.Id, usuario, p => p.Asignar().Handle(
                     new AsignarTrabajadorContratoAccesoCommand(_otroPendiente, _centro, _ana), default), tenantDeLaSesion: tenantDeLaSesion)).Error,
-                (await EjecutarAsync(_tec.Id, usuario, p => p.Retirar().Handle(new RetirarTrabajadorContratoAccesoCommand(deAna), default), tenantDeLaSesion: tenantDeLaSesion)).Error,
+                (await EjecutarAsync(_tec.Id, usuario, p => p.Retirar().Handle(
+                    new RetirarTrabajadorContratoAccesoCommand(deAna, EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar), default),
+                    tenantDeLaSesion: tenantDeLaSesion)).Error,
             };
 
             errores.Should().AllSatisfy(e => e.Codigo.Should().Be(DecisionesTenantTecErrores.SoloAdministradorConCuentaPropia.Codigo));
@@ -1378,7 +1713,9 @@ public class DecisionesTenantTecCommandsBajoRuntimeTests : IAsyncLifetime
                 "asignar" => (await p.Asignar().Handle(new AsignarTrabajadorContratoAccesoCommand(_otroPendiente, _centro, _ana), default)).Error,
                 "asignar en lote" => (await p.Lote().Handle(
                     new AsignarTrabajadoresContratoAccesoCommand(_otroPendiente, _centro, [_ana]), default)).Error,
-                "retirar" => (await p.Retirar().Handle(new RetirarTrabajadorContratoAccesoCommand(deAna), default)).Error,
+                "retirar" => (await p.Retirar().Handle(
+                    new RetirarTrabajadorContratoAccesoCommand(deAna,
+                        EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar), default)).Error,
                 "aceptar un contrato" => (await p.Decidir().Handle(
                     new DecidirContratoAccesoTecCommand(_pendiente, DecisionContratoTec.Aceptar), default)).Error,
                 "rechazar un contrato" => (await p.Decidir().Handle(
@@ -1482,7 +1819,7 @@ public class DecisionesTenantTecCommandsBajoRuntimeTests : IAsyncLifetime
         public DecidirTenantTceCommandHandler Par() =>
             new(new PuertaQuePermite(), new SinSesionPrivilegiada(), Actor, U, TenantActual(), Cuentas(),
                 new LectorContratosVinculadosTecEnBase(C), new DecisionesTenantTecRepository(C), new DecisorContratoAccesoTecEnBase(C),
-                Auditoria(), new TransaccionDeComando(C), C, C, TimeProvider.System);
+                Auditoria(), new TransaccionDeComando(C), C, C, TimeProvider.System, C);
 
         public ObtenerAvisosContratoNuevoQueryHandler Avisos() =>
             new(new PuertaQuePermite(), new SinSesionPrivilegiada(), Actor, U, TenantActual(), Cuentas(),
@@ -1565,6 +1902,10 @@ public class DecisionesTenantTecCommandsBajoRuntimeTests : IAsyncLifetime
         public Task<AsignacionTrabajadorContratoAcceso?> ObtenerAsignacionPorIdAsync(Guid asignacionId, CancellationToken cancellationToken = default) =>
             real.ObtenerAsignacionPorIdAsync(asignacionId, cancellationToken);
 
+        public Task<AsignacionTrabajadorContratoAcceso?> ReleerParaRetirarAsync(
+            AsignacionTrabajadorContratoAcceso asignacion, CancellationToken cancellationToken = default) =>
+            real.ReleerParaRetirarAsync(asignacion, cancellationToken);
+
         public void AgregarAsignacion(AsignacionTrabajadorContratoAcceso asignacion) => real.AgregarAsignacion(asignacion);
 
         public Task BloquearAsignacionParaRetirarAsync(Guid contratoAccesoId, Guid trabajadorId, CancellationToken cancellationToken = default) =>
@@ -1590,6 +1931,9 @@ public class DecisionesTenantTecCommandsBajoRuntimeTests : IAsyncLifetime
             await trasBloquear();
             return admite;
         }
+
+        public Task<PlazasDelContratoTec> PlazasDelContratoAsync(Guid contratoAccesoId, CancellationToken cancellationToken = default) =>
+            real.PlazasDelContratoAsync(contratoAccesoId, cancellationToken);
     }
 
     /// <summary>Llama a la función directamente, contrato a contrato, con el contexto firmado del <paramref name="contexto"/>.</summary>
@@ -1663,6 +2007,28 @@ public class DecisionesTenantTecCommandsBajoRuntimeTests : IAsyncLifetime
     {
         public Task<bool> EsAdministradorEnBaseAsync(Guid usuarioId, Guid tenantId, CancellationToken cancellationToken = default) =>
             Task.FromResult(true);
+    }
+
+    private sealed class AlternarCentroEntreLecturas(Func<Task> restaurar, Func<Task> darDeBaja) : DbCommandInterceptor
+    {
+        public int Cambios { get; private set; }
+
+        public override async ValueTask<DbDataReader> ReaderExecutedAsync(
+            DbCommand command, CommandExecutedEventData eventData, DbDataReader result,
+            CancellationToken cancellationToken = default)
+        {
+            if (Cambios == 0 && command.CommandText.Contains("app_inbound_tec_participacion_asignable", StringComparison.Ordinal))
+            {
+                await restaurar();
+                Cambios++;
+            }
+            else if (Cambios == 1 && command.CommandText.Contains("OcupaPlazas", StringComparison.Ordinal))
+            {
+                await darDeBaja();
+                Cambios++;
+            }
+            return result;
+        }
     }
 
     private sealed class ConsultaDelXid : DbCommandInterceptor
@@ -1818,7 +2184,7 @@ public class DecisionesTenantTecCommandsBajoRuntimeTests : IAsyncLifetime
 
     // Sin usuario: identidad propietaria (siembra y comprobaciones). Con usuario: cae_app_runtime con contexto firmado.
     private CaeManagerDbContext Contexto(Guid tenantId, Guid? usuario = null, string rol = Roles.Administrador,
-        Guid? tenantDeLaSesion = null, DbTransactionInterceptor? interceptor = null, ConsultaDelXid? consulta = null)
+        Guid? tenantDeLaSesion = null, DbTransactionInterceptor? interceptor = null, DbCommandInterceptor? consulta = null)
     {
         ICurrentUserService? usuarioActual = usuario is { } id ? Usuario(tenantDeLaSesion ?? tenantId, id, rol) : null;
         var tenant = new TenantActualAmbiental { TenantId = tenantId };

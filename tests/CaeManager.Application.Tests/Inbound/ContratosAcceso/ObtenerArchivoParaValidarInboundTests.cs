@@ -41,7 +41,8 @@ public class ObtenerArchivoParaValidarInboundTests
     private ObtenerArchivoParaValidarInboundQueryHandler Handler(
         IAutorizacionInbound? puerta = null, string? rol = "GestorCae", Guid? clienteEnCartera = null) =>
         new(_contratos, new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [clienteEnCartera ?? _cliente]),
-            new UsuarioConRol(rol), _lector, _originales, puerta ?? new AutorizacionInboundQuePermite());
+            new UsuarioConRol(rol), _lector, _originales, puerta ?? new AutorizacionInboundQuePermite(),
+            new SinDecisionesInboundFalso(), new SinDecisionesInboundFalso());
 
     private Task<ContenidoArchivoInboundDto?> PedirAsync(ObtenerArchivoParaValidarInboundQueryHandler handler, Guid? contrato = null) =>
         handler.Handle(new ObtenerArchivoParaValidarInboundQuery(contrato ?? _contrato.Id, _documento), CancellationToken.None);

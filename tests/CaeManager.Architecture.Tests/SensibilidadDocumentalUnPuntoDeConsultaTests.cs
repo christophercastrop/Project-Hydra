@@ -1,7 +1,10 @@
+using System.Reflection;
 using System.Text.RegularExpressions;
 using CaeManager.Application.TiposDocumento;
 using CaeManager.Infrastructure.Persistence.Seed;
 using FluentAssertions;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace CaeManager.Architecture.Tests;
 
@@ -119,15 +122,46 @@ public class SensibilidadDocumentalUnPuntoDeConsultaTests
             .Should().BeEmpty("un tipo inicial revisado como corriente tiene que poder crearse a mano con el mismo nombre");
     }
 
-    /// <summary>Solo el alta y la edición de tipos la usan: en una lectura sería decidir la salud por el nombre.</summary>
+    /// <summary>
+    /// Solo el alta y la edición de tipos consultan indicios. El aviso de Inbound solo puede anticipar el alta sin alias.
+    /// </summary>
     [Fact]
     public void Solo_el_alta_y_la_edicion_de_tipos_consultan_los_indicios()
     {
         var raiz = RaizDelRepositorio();
-        Directory.EnumerateFiles(Path.Combine(raiz, "src"), "*.cs", SearchOption.AllDirectories)
-            .Where(f => File.ReadAllText(f).Contains("IndiciosDeDatoDeSalud.Hay(", StringComparison.Ordinal))
-            .Select(Path.GetFileName)
-            .Should().BeEquivalentTo("CrearTipoDocumentoCommand.cs", "EditarTipoDocumentoCommand.cs");
+        var fuentes = Directory.EnumerateFiles(Path.Combine(raiz, "src"), "*.cs", SearchOption.AllDirectories)
+            .Select(f => (Ruta: Path.GetRelativePath(raiz, f).Replace('\\', '/'), Texto: File.ReadAllText(f))).ToList();
+        IEnumerable<string> Llaman(string metodo) => fuentes.SelectMany(f =>
+            Regex.Matches(f.Texto, $@"{nameof(IndiciosDeDatoDeSalud)}\s*\.\s*{metodo}\s*\(").Select(_ => f.Ruta));
+
+        const string comandos = "src/CaeManager.Application/TiposDocumento/Commands/";
+        Llaman(nameof(IndiciosDeDatoDeSalud.Hay)).Distinct().Should().Equal(
+            comandos + "EditarTipoDocumento/EditarTipoDocumentoCommand.cs");
+        Llaman(nameof(IndiciosDeDatoDeSalud.SensibilidadAlCrear)).Should().Equal(
+            comandos + "CrearTipoDocumento/CrearTipoDocumentoCommand.cs");
+        typeof(IndiciosDeDatoDeSalud).GetMethods(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly)
+            .Select(m => m.Name).Distinct().Should().BeEquivalentTo(
+                [nameof(IndiciosDeDatoDeSalud.Hay), nameof(IndiciosDeDatoDeSalud.SensibilidadAlCrear)], "otra forma de consultarlos se vigila aquí");
+
+        var usos = fuentes.SelectMany(f => UsosDeVistaPrevia(f.Texto).Select(m => (f.Ruta, Metodo: m)));
+        usos.Should().ContainSingle().Which.Should().Be((
+            "src/CaeManager.Application/Inbound/AutorizacionesLectura/CriterioSubidaRequerimientoTec.cs", "SirveCreadoAMano"));
+    }
+
+    private static IEnumerable<string> UsosDeVistaPrevia(string fuente)
+    {
+        const string nombre = "NaceriaProtegidoSinAlias";
+        if (!fuente.Contains(nombre, StringComparison.Ordinal)) yield break;
+        foreach (var uso in CSharpSyntaxTree.ParseText(fuente).GetRoot().DescendantNodes().OfType<IdentifierNameSyntax>())
+            if (uso.Identifier.ValueText == nombre)
+                yield return uso.Ancestors().OfType<MethodDeclarationSyntax>().FirstOrDefault()?.Identifier.ValueText ?? "";
+    }
+
+    [Fact]
+    public void La_vista_previa_tambien_se_detecta_si_se_usa_para_decidir_una_lectura()
+    {
+        const string fuente = "class Lector { bool Leer() => !AltaManualTipoDocumento.NaceriaProtegidoSinAlias(nombre, ambito); }";
+        UsosDeVistaPrevia(fuente).Should().Equal("Leer");
     }
 
     private static string RaizDelRepositorio()

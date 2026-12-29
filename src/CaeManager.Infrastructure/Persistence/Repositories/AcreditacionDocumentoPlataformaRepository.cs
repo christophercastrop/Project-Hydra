@@ -5,6 +5,15 @@ namespace CaeManager.Infrastructure.Persistence.Repositories;
 
 public class AcreditacionDocumentoPlataformaRepository(CaeManagerDbContext dbContext) : IAcreditacionDocumentoPlataformaRepository
 {
+    public Task BloquearEnvioDeVersionSustituidaAsync(Guid tenantId, Guid acreditacionId, CancellationToken cancellationToken)
+    {
+        if (dbContext.Database.CurrentTransaction is null)
+            throw new InvalidOperationException("La anotación del envío exige una transacción.");
+
+        return CandadoTransaccionalDeTenant.TomarAsync(
+            dbContext, $"app.envio_sustituido:{tenantId:N}:{acreditacionId:N}", cancellationToken);
+    }
+
     public Task<AcreditacionDocumentoPlataforma?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken = default) =>
         dbContext.AcreditacionesDocumentoPlataforma
             .Include(a => a.HistorialRechazos)
@@ -47,13 +56,6 @@ public class AcreditacionDocumentoPlataformaRepository(CaeManagerDbContext dbCon
             .Select(d => d.Id)
             .ToListAsync(cancellationToken);
         return delCanal.Where(a => !sustituidos.Contains(a.DocumentoId)).ToList();
-    }
-
-    /// <summary>Un UPDATE que deja la misma <c>Version</c>, con la original en el WHERE, como el de Conversacion.</summary>
-    public void ExigirMismaVersionAlGuardar(AcreditacionDocumentoPlataforma acreditacion)
-    {
-        dbContext.Entry(acreditacion).Property(a => a.Version).IsModified = true;
-        dbContext.VersionesQueSoloSeComparan.Add(acreditacion);
     }
 
     public IReadOnlyList<AcreditacionDocumentoPlataforma> AgregadasSinGuardar(Guid documentoId) =>

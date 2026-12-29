@@ -2,8 +2,8 @@
 @using CaeManager.Web.Features.Inbound.Validacion.Recursos
 @inject Microsoft.Extensions.Localization.IStringLocalizer<TextosValidacionInbound> TextosValidacion
 @implements IDisposable
-@* Aviso con «Deshacer (10 s)» que sigue a cada veredicto (tarjeta 8) y a la validación en lote (tarjeta 10). El plazo lo
-   cuenta la pantalla; quien lo hace valer es el servidor (B-22): pasado el plazo, rechaza el Deshacer. El aviso a la Empresa
+@* Aviso con «Deshacer (10 s)» que sigue a cada veredicto (tarjeta 8) y a la validación en lote (tarjeta 10). El plazo de cada veredicto
+   se cuenta hasta su vencimiento absoluto; quien lo hace valer es el servidor (B-22): pasado el plazo, rechaza el Deshacer. El aviso a la Empresa
    contratista es de B-31: hasta entonces la validación de un documento no lo menciona en el detalle. *@
 <div class="avd" role="status" aria-live="polite">
     <div class="avd-textos">
@@ -31,6 +31,9 @@
     /// <summary>Con varios avisos apilados, false mientras uno acaba de moverse: ese clic no se atiende y el botón sigue disponible.</summary>
     [Parameter] public Func<bool>? AdmiteClic { get; set; }
 
+    [Parameter] public DateTimeOffset? EfectivoDesdeUtc { get; set; }
+    [Parameter] public TimeProvider Reloj { get; set; } = TimeProvider.System;
+
     [Parameter] public int Segundos { get; set; } = 10;
 
     /// <summary>Intervalo entre segundos; solo cambia en los tests.</summary>
@@ -46,22 +49,38 @@
 
     protected override void OnInitialized()
     {
-        _restan = Segundos;
+        _restan = EfectivoDesdeUtc is { } fin ? SegundosRestantes(fin) : Segundos;
         _ = CuentaAtrasAsync();
     }
+
+    private int SegundosRestantes(DateTimeOffset fin) =>
+        Math.Max(0, (int)Math.Ceiling((fin - Reloj.GetUtcNow()).TotalSeconds));
 
     private async Task CuentaAtrasAsync()
     {
         try
         {
-            using var temporizador = new PeriodicTimer(Intervalo);
-            while (_restan > 0 && await temporizador.WaitForNextTickAsync(_cancelacion.Token))
+            var token = _cancelacion.Token;
+            if (_restan == 0) await Task.Yield();
+            while (_restan > 0)
             {
-                _restan--;
+                if (EfectivoDesdeUtc is { } fin)
+                {
+                    var hastaCambio = fin - Reloj.GetUtcNow() - TimeSpan.FromSeconds(_restan - 1);
+                    // Task.Delay trunca los milisegundos. Una fracción positiva no debe repetir el render sin esperar.
+                    if (hastaCambio > TimeSpan.Zero)
+                        await Task.Delay(TimeSpan.FromMilliseconds(Math.Ceiling(hastaCambio.TotalMilliseconds)), Reloj, token);
+                    _restan = SegundosRestantes(fin);
+                }
+                else
+                {
+                    await Task.Delay(Intervalo, Reloj, token);
+                    _restan--;
+                }
                 await InvokeAsync(StateHasChanged);
             }
 
-            if (_restan == 0 && !_hecho)
+            if (!token.IsCancellationRequested && !_hecho)
                 await InvokeAsync(() => OnVencido.InvokeAsync());
         }
         catch (OperationCanceledException)
@@ -74,7 +93,7 @@
     }
 
     /// <summary>Se acabó el tiempo: ya no queda botón con el que volver a intentarlo.</summary>
-    public bool Vencido => _restan <= 0;
+    public bool Vencido => _restan <= 0 || (EfectivoDesdeUtc is { } fin && Reloj.GetUtcNow() >= fin);
 
     private async Task DeshacerAsync()
     {

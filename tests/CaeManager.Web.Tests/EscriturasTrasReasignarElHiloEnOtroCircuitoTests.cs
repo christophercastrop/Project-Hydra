@@ -902,6 +902,9 @@ public class EscriturasTrasReasignarElHiloEnOtroCircuitoTests : HiloReasignadoEn
     /// <summary>El real escribe con SQL de PostgreSQL. Que apunta de verdad lo mide <c>ArchivosPendientesDeReferenciaRlsTests</c>.</summary>
     private sealed class ApunteSinEfecto : IRegistroArchivosPendientes
     {
+        public Task<bool> ReservarParaPurgaAsync(Guid tenantId, string clave, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
         public Task ApuntarAsync(Guid tenantId, string clave, CancellationToken cancellationToken) => Task.CompletedTask;
     }
 

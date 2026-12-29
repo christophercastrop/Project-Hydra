@@ -252,8 +252,8 @@ public class CrearVisitaCommandAlcanceCarteraTests : IAsyncLifetime
         public Task<PaqueteDocumentalZip?> ConstruirAsync(Guid visitaId, bool conIndiceDeNoIncluidos = false, CancellationToken cancellationToken = default) =>
             Task.FromResult<PaqueteDocumentalZip?>(null);
 
-        public Task<IReadOnlyList<DocumentoFueraDelPaquete>> VencidosQueNoViajanAsync(Guid visitaId, CancellationToken cancellationToken = default) =>
-            Task.FromResult<IReadOnlyList<DocumentoFueraDelPaquete>>([]);
+        public Task<LoQueNoViaja> LoQueNoViajaraAsync(Guid visitaId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(new LoQueNoViaja([], [], [], []));
     }
 
     private sealed class EvaluadorExpedienteNulo : IEvaluadorExpedienteVisitaService

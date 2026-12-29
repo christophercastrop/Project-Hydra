@@ -30,8 +30,9 @@ namespace CaeManager.Application.Inbound.CredencialesAcceso.Commands.RotarClaveF
 /// el reintento es un éxito idempotente y escribe la fila; si otra rotación posterior ya lo relevó <b>y el <c>kid</c>
 /// relevado sigue en el fichero del llavero</b>, devuelve <see cref="ErroresRotacionClaveFirma.RotacionYaSustituida"/> sin
 /// volver a rotar. Límite: si la transacción falla después de rotar, la rotación queda sin su fila (el llavero es un fichero,
-/// no entra en la transacción); entonces se emite un registro crítico con el Actor real, la acción, el <c>kid</c> y
-/// un diagnóstico sin texto libre o un código de error. El registro excluye el material de clave.
+/// no entra en la transacción). Lo mismo si el llavero nuevo se publica y no se puede asegurar en disco. En
+/// los dos casos se emite un registro crítico con el Actor real, la acción, el <c>kid</c> y un diagnóstico sin texto libre
+/// o un código de error. El registro excluye el material de clave.
 /// </para>
 ///
 /// <para>
@@ -119,6 +120,11 @@ public class RotarClaveFirmaCredencialesCommandHandler(
         "con una excepción, así que no se sabe si guardó su fila de auditoría de plataforma. Comprueba en " +
         "RegistrosAuditoriaPlataforma si existe la fila de ese kid antes de registrar la rotación a mano. ";
 
+    private const string TextoRotacionSinAsegurar =
+        "La clave de firma de credenciales se rotó (actor {ActorId}, acción {Accion}, kid {Kid}) y ya está en uso, pero no se " +
+        "pudo asegurar en disco: una caída del servidor podría devolver el llavero anterior. Revisa el disco y, cuando esté bien, repite la rotación. La transacción " +
+        "se deshizo: registra también esta en la auditoría. ";
+
     public async Task<Result> Handle(RotarClaveFirmaCredencialesCommand request, CancellationToken cancellationToken)
     {
         // El validador ya lo exige en el pipeline; se repite porque el handler no debe depender de él para no rotar.
@@ -176,6 +182,12 @@ public class RotarClaveFirmaCredencialesCommandHandler(
                     rotado = true;
                     return Result.Fallo(ErroresRotacionClaveFirma.RotacionYaSustituida);
                 }
+                catch (LlaveroSinAsegurarException)
+                {
+                    // Ya rotó, aunque no esté asegurada en disco: la fila se deshace con la excepción y queda el registro crítico.
+                    rotado = true;
+                    throw;
+                }
                 catch (InvalidOperationException)
                 {
                     return Result.Fallo(ErroresRotacionClaveFirma.LlaveroIlegible); // deshace la fila de auditoría
@@ -186,7 +198,7 @@ public class RotarClaveFirmaCredencialesCommandHandler(
         }
         catch (Exception ex) when (rotado)
         {
-            logger.LogCritical(TextoRotacionConAuditoriaIncierta + "{Diagnostico}",
+            logger.LogCritical((ex is LlaveroSinAsegurarException ? TextoRotacionSinAsegurar : TextoRotacionConAuditoriaIncierta) + "{Diagnostico}",
                 actorId, accion, kidNuevo, DiagnosticoExcepcion.Describir(ex));
             throw;
         }

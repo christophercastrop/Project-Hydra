@@ -114,6 +114,7 @@ public class NacimientoConEncargoDeAdministracionTests
         public Task<Tenant?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken = default) =>
             Task.FromResult(Agregados.SingleOrDefault(t => t.Id == id));
 
+        public Task<bool> PodriaUsarLogoAsync(Guid id, string clave, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public void Agregar(Tenant nuevo) => Agregados.Add(nuevo);
     }
 

@@ -166,7 +166,7 @@ public class InboundConfiguracionTests : BunitContext
         cut.FindAll(".ra-tabla thead th").Should().HaveCount(6);
         cut.Find("tbody tr").QuerySelectorAll("td").Should().HaveCount(6);
         cut.Find(".ra-notas").TextContent.Should().Contain("Empresa contratista").And.Contain("Trabajadores")
-            .And.Contain("datos de salud").And.Contain("más de una Participación");
+            .And.Contain("dato de salud").And.Contain("requisitos escritos a mano").And.Contain("más de una Participación");
         await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Añadir regla").ClickAsync();
         await cut.FindAll("[aria-labelledby=ra-disp] button").Single(b => b.TextContent.Trim() == "Resumen periódico").ClickAsync();
         cut.Find("[role=dialog]").TextContent.Should().Contain("recordatorio sin detalles").And.Contain("enlaza al Inicio");

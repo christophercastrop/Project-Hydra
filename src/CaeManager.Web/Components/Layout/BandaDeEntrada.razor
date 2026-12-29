@@ -1,0 +1,7 @@
+@using Microsoft.AspNetCore.Components.Sections
+@inherits CaeManager.Web.Components.IsloteInteractivo
+
+@* Los avisos de entrada comparten la banda fija sin mover las ventanas al interior de la cabecera. *@
+<LimiteDeErrores Islote="this">
+    <SectionOutlet SectionName="aviso-entrada" />
+</LimiteDeErrores>

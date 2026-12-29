@@ -212,9 +212,9 @@
                  HayCambios="() => HayCambiosSinGuardar" Guardando="_enviandoRedaccion" MensajeError="@_redactarError"
                  MotivoGuardarDeshabilitado="@MotivoNoEnviar"
                  OnGuardar="EnviarMensajeNuevoAsync" TextoGuardar="Enviar" TextoCancelar="Cancelar">
-    <CampoTexto Etiqueta="Para (separados por coma)" Valor="@_redactarDestinatarios" ValorChanged="v => _redactarDestinatarios = v" Placeholder="contacto@empresa.example" />
-    <CampoTexto Etiqueta="Asunto" Valor="@_redactarAsunto" ValorChanged="v => _redactarAsunto = v" />
-    <CampoTextarea Etiqueta="Mensaje" Valor="@_redactarCuerpo" ValorChanged="v => _redactarCuerpo = v" Filas="6" />
+    <CampoTexto Etiqueta="Para (separados por coma)" Valor="@_redactarDestinatarios" ValorChanged="v => _redactarDestinatarios = v" Placeholder="contacto@empresa.example" Deshabilitado="_enviandoRedaccion" />
+    <CampoTexto Etiqueta="Asunto" Valor="@_redactarAsunto" ValorChanged="v => _redactarAsunto = v" Deshabilitado="_enviandoRedaccion" />
+    <CampoTextarea Etiqueta="Mensaje" Valor="@_redactarCuerpo" ValorChanged="v => _redactarCuerpo = v" Filas="6" Deshabilitado="_enviandoRedaccion" />
 
     @if (_redactarAdjuntos.Count > 0)
     {
@@ -224,7 +224,7 @@
                 <span class="bandeja-adjunto-chip bandeja-adjunto-chip-pendiente">
                     <Icono Nombre="documentos" Tamano="TamanoIcono.Pequeno" />
                     <span class="bandeja-adjunto-nombre">@adjunto.NombreArchivo</span>
-                    <button type="button" class="bandeja-adjunto-quitar" aria-label="Quitar @adjunto.NombreArchivo" @onclick="() => QuitarAdjuntoRedactar(adjunto)"><Icono Nombre="cerrar" Tamano="TamanoIcono.Pequeno" /></button>
+                    <button type="button" class="bandeja-adjunto-quitar" aria-label="Quitar @adjunto.NombreArchivo" disabled="@_enviandoRedaccion" @onclick="() => QuitarAdjuntoRedactar(adjunto)"><Icono Nombre="cerrar" Tamano="TamanoIcono.Pequeno" /></button>
                 </span>
             }
         </div>

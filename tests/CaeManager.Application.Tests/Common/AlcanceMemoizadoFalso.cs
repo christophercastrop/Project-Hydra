@@ -38,6 +38,9 @@ public sealed class AlcanceMemoizadoFalso(IAlcanceDatosService inicial) : IAlcan
     public Task<bool> OperaDesdeElLadoDeGestionAsync(CancellationToken cancellationToken = default) =>
         Actual.OperaDesdeElLadoDeGestionAsync(cancellationToken);
 
+    public Task<IReadOnlyCollection<Guid>> ObtenerDocumentoIdsHechosParaOtroClienteAsync(CancellationToken cancellationToken = default) =>
+        Actual.ObtenerDocumentoIdsHechosParaOtroClienteAsync(cancellationToken);
+
     public Task<IReadOnlyList<Guid>?> ObtenerCentroIdsVisiblesAsync(CancellationToken cancellationToken = default) =>
         Actual.ObtenerCentroIdsVisiblesAsync(cancellationToken);
 

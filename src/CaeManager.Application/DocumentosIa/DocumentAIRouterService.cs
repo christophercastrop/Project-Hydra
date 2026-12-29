@@ -159,6 +159,68 @@ public class DocumentAIRouterService(
         bool usarCache = true)
     {
         var cronometro = Stopwatch.StartNew();
+        var enCurso = new LecturaEnCurso();
+        try
+        {
+            return await ProcesarContandoAsync(
+                contenido, nombreArchivo, tipoEsperado, documentoId, usarCache, cronometro, enCurso, cancellationToken);
+        }
+        // Con gasto conocido la fila se cierra venga de donde venga la cancelación. Sin él, y sin que nadie la haya
+        // pedido aquí, la reserva queda abierta. Pedida aquí, vale cualquier error: al salir de la pantalla, el contexto
+        // de datos de quien llama puede estar ya desechado.
+        catch (Exception error) when (enCurso.Reserva is not null
+            && (cancellationToken.IsCancellationRequested || (error is OperationCanceledException && enCurso.HayGastoConocido)))
+        {
+            await CerrarLecturaInterrumpidaAsync(enCurso, cronometro.ElapsedMilliseconds);
+            throw;
+        }
+    }
+
+    /// <summary>Lo reservado y lo gastado hasta ahora, para cerrar la fila si la lectura se interrumpe.</summary>
+    private sealed class LecturaEnCurso
+    {
+        public Guid? Reserva;
+        public UsoOcr? Ocr;
+        public decimal? CosteEstructuracion;
+        public readonly List<string> Estructuradores = [];
+        public bool HayGastoConocido => Ocr?.Coste is > 0 || CosteEstructuracion is > 0;
+    }
+
+    /// <summary>
+    /// Cierra la reserva de una lectura interrumpida, con el gasto que se conoce. Cuenta si se llegó a
+    /// llamar a algún proveedor, porque pudo cobrar. No usa el token ya cancelado. Si el cierre falla, la reserva
+    /// queda abierta, que también cuenta, y no se oculta la cancelación.
+    /// </summary>
+    private Task CerrarLecturaInterrumpidaAsync(LecturaEnCurso enCurso, long tiempoMs) =>
+        CerrarReservaAsync(enCurso.Reserva!.Value, new DesenlaceLecturaIa(
+            AuditoriaExtraccionIa.ProveedorNinguno, tiempoMs, enCurso.Ocr?.Coste,
+            // Un cero no se anota: la llamada interrumpida pudo cobrar.
+            enCurso.CosteEstructuracion is > 0 ? enCurso.CosteEstructuracion : null,
+            Incidencias: AuditoriaExtraccionIa.IncidenciaInterrumpida,
+            ProveedoresInvocados: CombinarProveedoresInvocados([enCurso.Ocr?.ProveedorCodigo, .. enCurso.Estructuradores])));
+
+    /// <summary>
+    /// Cierra la reserva fuera del contexto de quien llama y en el Tenant en que se hizo. Si no se puede, el gasto queda al
+    /// menos en el registro, con el identificador de la fila y sin nada del Documento.
+    /// </summary>
+    private async Task CerrarReservaAsync(Guid reserva, DesenlaceLecturaIa desenlace)
+    {
+        try
+        {
+            await reservas.CompletarAsync(reserva, desenlace, CancellationToken.None);
+        }
+        catch (Exception error)
+        {
+            logger.LogError(
+                "No se pudo cerrar la reserva {AuditoriaId} de una lectura con IA (OCR {CosteOcr}, extracción {CosteExtraccion}). {Diagnostico}",
+                reserva, desenlace.CosteEstimadoOcr, desenlace.CosteEstimado, DiagnosticoExcepcion.Describir(error));
+        }
+    }
+
+    private async Task<Result<ExtraccionEstructuradaDto>> ProcesarContandoAsync(
+        byte[] contenido, string nombreArchivo, string tipoEsperado, Guid? documentoId, bool usarCache,
+        Stopwatch cronometro, LecturaEnCurso enCurso, CancellationToken cancellationToken)
+    {
         var hash = CalcularHash(contenido);
 
         // Sin caché (lectura en segundo plano de DN-K): ni se lee ni, más abajo, se escribe.
@@ -222,7 +284,8 @@ public class DocumentAIRouterService(
             reserva = reservada.Valor;
         }
 
-        var usoOcr = new UsoOcr();
+        enCurso.Reserva = reserva;
+        var usoOcr = enCurso.Ocr = new UsoOcr();
         var texto = textoDigital is { EsFallido: true } ilegible
             ? Result.Fallo<TextoExtraidoDto>(ilegible.Error)
             : await ObtenerTextoAsync(clasificacion.Valor, textoDigital?.Valor ?? [], contenido, nombreArchivo, usoOcr, cancellationToken);
@@ -280,9 +343,10 @@ public class DocumentAIRouterService(
             reserva = reservada.Valor;
         }
 
+        enCurso.Reserva = reserva;
         var textoFinal = texto.Valor;
         var estructuracion = await EstructurarAsync(
-            proveedoresEstructuracion, textoFinal.Texto, tipoEsperado, cancellationToken);
+            proveedoresEstructuracion, textoFinal.Texto, tipoEsperado, enCurso, cancellationToken);
         var resultado = ConContraste(estructuracion.Resultado, textoFinal);
         var ampliacionFallida = false;
 
@@ -310,7 +374,7 @@ public class DocumentAIRouterService(
             if (ampliado.EsExitoso)
             {
                 var segunda = await EstructurarAsync(
-                    proveedoresEstructuracion, ampliado.Valor.Texto, tipoEsperado, cancellationToken);
+                    proveedoresEstructuracion, ampliado.Valor.Texto, tipoEsperado, enCurso, cancellationToken);
                 var resultadoSegunda = ConContraste(segunda.Resultado, ampliado.Valor);
 
                 // Gana la segunda solo si no trae menos que la primera: con más
@@ -525,7 +589,8 @@ public class DocumentAIRouterService(
     /// no un descuido.
     /// </summary>
     private async Task<ResultadoEstructuracion> EstructurarAsync(
-        IReadOnlyList<IDocumentAIProvider> candidatos, string texto, string tipoEsperado, CancellationToken cancellationToken)
+        IReadOnlyList<IDocumentAIProvider> candidatos, string texto, string tipoEsperado, LecturaEnCurso enCurso,
+        CancellationToken cancellationToken)
     {
         decimal? costeAcumulado = null;
         var pudoCobrarse = false;
@@ -539,8 +604,8 @@ public class DocumentAIRouterService(
         foreach (var candidato in candidatos)
         {
             codigosIntentados.Add(candidato.Codigo);
-            var actual = await candidato.ExtraerEstructuradoAsync(
-                texto, tipoEsperado, cancellationToken, coste => costeAcumulado = (costeAcumulado ?? 0m) + coste);
+            enCurso.Estructuradores.Add(candidato.Codigo);
+            var actual = await candidato.ExtraerEstructuradoAsync(texto, tipoEsperado, cancellationToken, Sumar);
             pudoCobrarse |= actual.EsExitoso || !FallosIaSinCobro.Es(actual.Error);
 
             if (actual.EsFallido)
@@ -551,7 +616,7 @@ public class DocumentAIRouterService(
             }
 
             if (actual.Valor.CosteEstimado is { } coste)
-                costeAcumulado = (costeAcumulado ?? 0m) + coste;
+                Sumar(coste);
 
             intentos.Add($"{candidato.Codigo}: {actual.Valor.ConfianzaGeneral}%");
 
@@ -587,6 +652,13 @@ public class DocumentAIRouterService(
             "DocumentAIRouter.SinProveedor", "No hay ningún proveedor de IA disponible para procesar este documento."));
 
         return new ResultadoEstructuracion(error, AuditoriaExtraccionIa.ProveedorNinguno, costeAcumulado, nota, null, null, proveedoresInvocados, pudoCobrarse);
+
+        // Lo de esta vuelta y lo de toda la lectura: si la siguiente llamada se interrumpe, lo ya cobrado no se pierde.
+        void Sumar(decimal coste)
+        {
+            costeAcumulado = (costeAcumulado ?? 0m) + coste;
+            enCurso.CosteEstructuracion = (enCurso.CosteEstructuracion ?? 0m) + coste;
+        }
     }
 
     private static bool SinTexto(TextoExtraidoDto texto) =>
@@ -957,12 +1029,29 @@ public class DocumentAIRouterService(
         string? modeloExacto = null, string? requestId = null, string? proveedoresInvocados = null,
         ExtraccionIaCacheDocumento? vinculoPendiente = null, Guid? reserva = null)
     {
+        // Con una reserva de por medio puede haber un cobro que anotar: se guarda aunque ya no se espere la respuesta.
+        if (reserva is not null)
+            cancellationToken = CancellationToken.None;
+
         // Lo que llegó a reservarse completa su fila; el resto (caché, archivo que no se pudo abrir) no se pagó y crea la suya.
         var auditoria = reserva is { } reservaId ? await auditoriaRepositorio.ObtenerPorIdAsync(reservaId, cancellationToken) : null;
+        var desenlace = new DesenlaceLecturaIa(
+            proveedorCodigo, tiempoMs, costeEstimadoOcr, costeEstimado, numeroPaginas, confianzaGeneral, incidencias,
+            modeloExacto, requestId, proveedoresInvocados);
+        if (reserva is { } deOtroTenant && auditoria is null)
+        {
+            // Quien pidió la lectura ya no tiene seleccionado el Tenant en el que se reservó. Ni la fila ni lo leído pueden
+            // acabar en el de ahora: no se guarda nada en su contexto, y la reserva se cierra en el suyo.
+            if (vinculoPendiente is not null)
+                cacheRepositorio.DescartarVinculoTrasConflicto(vinculoPendiente);
+            if (entradaCachePendiente is not null)
+                cacheRepositorio.DescartarTrasConflicto(entradaCachePendiente);
+            await CerrarReservaAsync(deOtroTenant, desenlace);
+            return deOtroTenant;
+        }
+
         if (auditoria is not null)
-            auditoria.Completar(new DesenlaceLecturaIa(
-                proveedorCodigo, tiempoMs, costeEstimadoOcr, costeEstimado, numeroPaginas, confianzaGeneral, incidencias,
-                modeloExacto, requestId, proveedoresInvocados));
+            auditoria.Completar(desenlace);
         else
         {
             auditoria = AuditoriaExtraccionIa.Crear(
@@ -992,6 +1081,8 @@ public class DocumentAIRouterService(
             await unitOfWork.SaveChangesAsync(cancellationToken);
         }
 
+        if (reserva is { } cerrada)
+            reservas.Olvidar(cerrada);
         return auditoria.Id;
     }
 

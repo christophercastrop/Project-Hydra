@@ -179,6 +179,12 @@ else
                     <dt>@Textos["CredDatoEmpresa"]</dt><dd>@NombreEmpresa</dd>
                     <dt>@Textos["CredDatoCredencial"]</dt><dd>@Textos["CredNuevaSerie", SerieSiguiente(sujeto)]</dd>
                 </dl>
+                @* Avisa, no impide: quien no está apto hoy puede estarlo mañana, y la portería comprueba su estado al leer la credencial.
+                   Sale de la última lectura, no de la fila con la que se abrió el diálogo. *@
+                @if (FilaDe(sujeto)?.AccesoHoy == EstadoAptitudInbound.NoApto)
+                {
+                    <p class="inbound-aviso" role="note" data-pieza="aviso-no-apto"><Icono Nombre="advertencia" Tamano="TamanoIcono.Pequeno" /><span><strong>@Textos["CredEmitirNoAptoTitulo", sujeto.Nombre]</strong> @Textos["CredEmitirNoAptoTexto"]</span></p>
+                }
                 <ul>
                     <li>@Textos["CredEmitirNotaCarne"]</li>
                     <li>@Textos["CredEmitirNotaDescarga", NombreEmpresa]</li>

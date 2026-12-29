@@ -14,8 +14,9 @@ using Microsoft.EntityFrameworkCore;
 namespace CaeManager.Application.Documentos.Queries.ObtenerDocumentoPorId;
 
 /// <param name="ExcluirCategoriaEspecialSalud">Un documento de salud responde como inexistente, igual que uno fuera de alcance.</param>
+/// <param name="SoloGenerales">Lo mismo con uno específico (<see cref="Documento.Destinatario"/>). Lo usa la API pública.</param>
 [AreaDelEncargo("Documentos")]
-public record ObtenerDocumentoPorIdQuery(Guid Id, bool ExcluirCategoriaEspecialSalud = false) : IRequest<DocumentoDetalleDto?>;
+public record ObtenerDocumentoPorIdQuery(Guid Id, bool ExcluirCategoriaEspecialSalud = false, bool SoloGenerales = false) : IRequest<DocumentoDetalleDto?>;
 
 /// <summary>
 /// <paramref name="Version"/> viaja al formulario para volver en
@@ -87,15 +88,17 @@ public class ObtenerDocumentoPorIdQueryHandler(IDocumentosQueryContext documento
                 d.Version,
                 d.CreadoEnUtc,
                 d.SustituidoPorDocumentoId,
-                d.SustituidoEnUtc
+                d.SustituidoEnUtc,
+                d.DestinatarioTenantTceId,
+                d.DestinatarioCentroTceId
             })
             .FirstOrDefaultAsync(cancellationToken);
 
-        if (documento is null) return null;
+        if (documento is null || (request.SoloGenerales && documento.DestinatarioTenantTceId is not null)) return null;
 
         var visible = await alcanceDatos.DocumentoLegibleAsync(
-            documento.TrabajadorId, documento.ClienteId, documento.VehiculoId, documento.ProyectoId, documento.EmpresaId,
-            proyectosContext, cancellationToken);
+            documento.Id, documento.TrabajadorId, documento.ClienteId, documento.VehiculoId, documento.ProyectoId, documento.EmpresaId,
+            documento.DestinatarioTenantTceId is not null, proyectosContext, cancellationToken);
 
         if (!visible) return null;
 
@@ -154,7 +157,7 @@ public class ObtenerDocumentoPorIdQueryHandler(IDocumentosQueryContext documento
                 .FirstAsync(cancellationToken)
             : propietarioNombre;
 
-        // Coincidencias de mismo propietario, tipo y emisión: la más antigua conserva el
+        // Coincidencias de mismo propietario, destinatario, tipo y emisión: la más antigua conserva el
         // nombre sin sufijo y las siguientes llevan _v2, _v3… de forma estable.
         // "Mismo tipo" = mismo tipo canónico de nombre de fichero (Aptitud médica y Reconocimiento
         // médico dan el mismo nombre aunque sean TipoDocumentoId distintos).
@@ -166,6 +169,8 @@ public class ObtenerDocumentoPorIdQueryHandler(IDocumentosQueryContext documento
                 && d.EmpresaId == documento.EmpresaId
                 && d.VehiculoId == documento.VehiculoId
                 && d.ProyectoId == documento.ProyectoId
+                && d.DestinatarioTenantTceId == documento.DestinatarioTenantTceId
+                && d.DestinatarioCentroTceId == documento.DestinatarioCentroTceId
                 && (d.CreadoEnUtc < documento.CreadoEnUtc
                     || (d.CreadoEnUtc == documento.CreadoEnUtc && d.Id.CompareTo(documento.Id) < 0)))
             .Select(d => d.TipoDocumentoId)

@@ -94,6 +94,7 @@ public partial class Visita360PaginaTests : BunitContext
         public DocumentacionVisitaDto Documentacion { get; set; } = new(Guid.NewGuid(), new(EstadoDocumento.Vigente, []), []);
         public IReadOnlyList<DocumentoFueraDelPaquete> VencidosFueraDelPaquete { get; set; } = [];
         public IReadOnlyList<string> PersonasFueraDelPaquete { get; set; } = [];
+        public IReadOnlyList<DocumentoFueraDelPaquete> HechosParaOtroCliente { get; set; } = [];
         public IReadOnlyList<DocumentoFueraDelPaquete> SinArchivoEnElPaquete { get; set; } = [];
         public bool FallarSolicitudCorreo { get; set; }
         public ListaSegura<object> Enviadas { get; } = [];
@@ -132,12 +133,12 @@ public partial class Visita360PaginaTests : BunitContext
                     if (FallarSolicitudCorreo)
                         return Result.Fallo<SolicitudAccesoCorreoDto>(Error.Crear("Prueba.Fallo", "No se pudo leer la solicitud"));
                     return Result.Exito(new SolicitudAccesoCorreoDto(
-                        "accesos@centro.example", "Solicitud de acceso — Sede Sevilla", "Buenos días", VencidosFueraDelPaquete, PersonasFueraDelPaquete));
+                        "accesos@centro.example", "Solicitud de acceso — Sede Sevilla", "Buenos días", VencidosFueraDelPaquete, PersonasFueraDelPaquete, HechosParaOtroCliente));
                 case ObtenerAvisoVisitaQuery:
                     return Result.Exito(new AvisoVisitaDto("Aviso de visita — Sede Sevilla", "Mañana acuden dos técnicos."));
                 case ObtenerPaqueteDocumentalVisitaQuery:
                     return Result.Exito(new PaqueteDocumentalDescargaDto("paquete.zip", [1, 2, 3],
-                        new LoQueNoViaja(PersonasFueraDelPaquete, VencidosFueraDelPaquete, SinArchivoEnElPaquete)));
+                        new LoQueNoViaja(PersonasFueraDelPaquete, VencidosFueraDelPaquete, SinArchivoEnElPaquete, HechosParaOtroCliente)));
                 case QuitarMarcaDocumentacionGestionadaCommand c:
                     Detalles[c.Id] = Detalles[c.Id] with { DocumentacionGestionadaEnUtc = null, Version = Guid.NewGuid() };
                     return Result.Exito();
@@ -632,6 +633,19 @@ public partial class Visita360PaginaTests : BunitContext
         cut.WaitForAssertion(() => cut.FindComponent<Stub<RedactarMensajeDrawer>>().Instance.Parameters.Get(p => p.Visible).Should().BeTrue());
         cut.FindComponent<Stub<RedactarMensajeDrawer>>().Instance.Parameters.Get(p => p.NotaAdjunto)
             .Should().Be("No van en el paquete porque su archivo no se puede abrir; vuelve a subirlos: Seguro RC - Montajes Demo SL.");
+    }
+
+    [Fact]
+    public async Task El_compositor_dice_que_solo_hay_copia_generada_para_otro_Cliente_empresarial()
+    {
+        var (cut, mediador) = Montar(Detalle());
+        mediador.HechosParaOtroCliente = [new("Entrega de EPI", "Ana Garcia")];
+
+        await BotonEnviarDeCabecera(cut).ClickAsync(new MouseEventArgs());
+
+        cut.WaitForAssertion(() => cut.FindComponent<Stub<RedactarMensajeDrawer>>().Instance.Parameters.Get(p => p.Visible).Should().BeTrue());
+        cut.FindComponent<Stub<RedactarMensajeDrawer>>().Instance.Parameters.Get(p => p.NotaAdjunto).Should().Be(
+            "No van en el paquete porque solo hay copias generadas para otro cliente o para un centro que ya no está: Entrega de EPI - Ana Garcia. Genera la de este centro.");
     }
 
     [Fact]

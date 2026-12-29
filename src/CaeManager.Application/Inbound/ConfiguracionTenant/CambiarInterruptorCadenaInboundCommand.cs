@@ -2,6 +2,7 @@ using System.Data.Common;
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.Comercial.Queries.LineaInboundVigente;
+using CaeManager.Application.Tenants;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.Configuracion;
@@ -56,7 +57,8 @@ public class CambiarInterruptorCadenaInboundCommandHandler(
     IDescarteCambiosPendientes descarteCambios,
     TimeProvider reloj,
     ISender mediador,
-    IAutorizacionInbound autorizacionInbound)
+    IAutorizacionInbound autorizacionInbound,
+    ITenantActual tenant, IAdministradorDelTenantPropietario cuentas)
     : IRequestHandler<CambiarInterruptorCadenaInboundCommand, Result>
 {
     public async Task<Result> Handle(CambiarInterruptorCadenaInboundCommand request, CancellationToken cancellationToken)
@@ -67,10 +69,12 @@ public class CambiarInterruptorCadenaInboundCommandHandler(
         if (!await mediador.Send(new LineaInboundVigenteQuery(), cancellationToken))
             return Result.Fallo(ConfiguracionInboundErrores.SinLineaInbound);
 
-        if (await currentUser.ObtenerUsuarioActualIdAsync() is not { } usuarioId || usuarioId == Guid.Empty)
+        if (tenant.TenantId is not { } propietario || propietario == Guid.Empty
+            || await currentUser.ObtenerUsuarioActualIdAsync() is not { } usuarioId || usuarioId == Guid.Empty)
             return Result.Fallo(AutorizacionInboundErrores.SinCapacidad);
 
         return await GuardarAjusteInbound.EjecutarAsync(repositorio, unitOfWork, descarteCambios, request.VersionEsperada,
+            tenant, propietario, currentUser, usuarioId, autorizacionInbound, mediador, cuentas,
             c => c.CambiarModo(request.Cadena, request.Modo, usuarioId, reloj.GetUtcNow().UtcDateTime), cancellationToken);
     }
 }
@@ -79,9 +83,25 @@ internal static class GuardarAjusteInbound
 {
     internal static async Task<Result> EjecutarAsync(IConfiguracionInboundTenantRepository repositorio,
         IUnitOfWork unitOfWork, IDescarteCambiosPendientes descarteCambios, int versionEsperada,
+        ITenantActual tenant, Guid propietario, ICurrentUserService usuario, Guid actor,
+        IAutorizacionInbound autorizacion, ISender mediador, IAdministradorDelTenantPropietario cuentas,
         Func<ConfiguracionInboundTenant, bool> cambiar, CancellationToken cancellationToken)
     {
         var existente = await repositorio.ObtenerAsync(cancellationToken);
+
+        // La capacidad y la línea Inbound pueden cambiar durante la lectura. Antes de tocar el
+        // agregado rastreado o su historial exigimos también la cuenta propia activa en la base.
+        if (tenant.TenantId != propietario || await usuario.ObtenerUsuarioActualIdAsync() != actor
+            || await usuario.ObtenerTenantOrigenIdAsync() != propietario
+            || !await autorizacion.TieneAsync(CapacidadInbound.GobernarInbound, cancellationToken))
+            return Result.Fallo(AutorizacionInboundErrores.SinCapacidad);
+
+        if (!await mediador.Send(new LineaInboundVigenteQuery(), cancellationToken))
+            return Result.Fallo(ConfiguracionInboundErrores.SinLineaInbound);
+
+        if (!await cuentas.EsAdministradorEnBaseAsync(actor, propietario, cancellationToken)
+            || tenant.TenantId != propietario)
+            return Result.Fallo(AutorizacionInboundErrores.SinCapacidad);
 
         // Se vio otra versión que la guardada (también: se vio la de por omisión y otra persona ya guardó una): conflicto, antes
         // de tocar el agregado, así que no sube la versión ni deja historial.

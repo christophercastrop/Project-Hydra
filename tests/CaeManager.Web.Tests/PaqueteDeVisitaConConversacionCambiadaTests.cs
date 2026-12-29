@@ -57,7 +57,7 @@ public sealed class PaqueteDeVisitaConConversacionCambiadaTests : IAsyncLifetime
         "Empresas", "RelacionesEmpresariales", "Centros", "Trabajadores", "TiposDocumento", "TiposDocumentoCentros", "Documentos", "Visitas",
         "VisitasTrabajadores", "Conversaciones", "Mensajes", "AdjuntosMensaje", "ParticipantesConversacion",
         "CambiosEstadoConversacion", "EventosConversacion", "SugerenciasVisitaCorreo", "Asignaciones", "Gestiones",
-        "AsignacionesOperacion", "AsignacionesCartera", "DelegacionesTenant"
+        "AsignacionesOperacion", "AsignacionesCartera", "DelegacionesTenant", "DocumentosGenerados"
     ];
 
     // Sin claves ajenas: solo se crean las tablas que usa el alta.
@@ -241,9 +241,22 @@ public sealed class PaqueteDeVisitaConConversacionCambiadaTests : IAsyncLifetime
         (await LeerConversacionAsync()).ClienteId.Should().Be(_otroClienteVisible.Id, "control: la reasignación consta");
         await ComprobarNadaGuardadoAsync(circuito, motivo: null);
 
-        var visitaId = await CrearVisitaAsync(circuito, asignando);
-        await ComprobarResueltaEnAsync(_conversacion.Id, visitaId);
-        await ComprobarAsignacionYGestionAsync(asignando, _sugerencia.MensajeId);
+        await ComprobarQueSoloSeCreaSinSuConversacionAsync(circuito, asignando);
+    }
+
+    /// <summary>Aceptarla sin su conversación también atiende la sugerencia, y esa conversación la lleva ya otra persona.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Aceptada_sin_su_conversacion_y_reasignada_en_el_propio_guardado_tampoco_se_crea_nada(bool asignando)
+    {
+        await ReasignarAsync(_otroClienteVisible);
+        await using var circuito = CrearContexto(new AntesDeGuardar<Visita>(() => ReasignarAsync(_clienteFueraDeCartera)));
+
+        await circuito.Invoking(c => IntentarAsync(c, asignando: asignando, sinSuConversacion: true)).Should().ThrowAsync<DbUpdateConcurrencyException>();
+
+        (await LeerConversacionAsync()).ClienteId.Should().Be(_clienteFueraDeCartera.Id, "control: la reasignación consta");
+        await ComprobarNadaGuardadoAsync(circuito, motivo: "sin su conversación");
     }
 
     /// <summary>
@@ -442,9 +455,15 @@ public sealed class PaqueteDeVisitaConConversacionCambiadaTests : IAsyncLifetime
         var primero = await IntentarAsync(circuito, alCargarLaSugerencia: () => AplicarAsync(cambio), asignando: asignando);
         await ComprobarNadaCreadoAsync(circuito, primero, motivo);
 
+        if (cambio == Cambio.ReasignadaAOtroVisible)
+        {
+            await ComprobarQueSoloSeCreaSinSuConversacionAsync(circuito, asignando);
+            return;
+        }
+
         var visitaId = await CrearVisitaAsync(circuito, asignando: asignando);
 
-        await ComprobarResueltaEnAsync(cambio == Cambio.Vinculada ? _conversacionDeDestino.Id : _conversacion.Id, visitaId);
+        await ComprobarResueltaEnAsync(_conversacionDeDestino.Id, visitaId);
         await ComprobarAsignacionYGestionAsync(asignando, _sugerencia.MensajeId);
     }
 
@@ -557,10 +576,7 @@ public sealed class PaqueteDeVisitaConConversacionCambiadaTests : IAsyncLifetime
         var primero = await IntentarAsync(circuito, asignando: asignando);
         await ComprobarNadaCreadoAsync(circuito, primero, "cambió de Cliente empresarial");
 
-        var visitaId = await CrearVisitaAsync(circuito, asignando: asignando);
-
-        await ComprobarResueltaEnAsync(_conversacion.Id, visitaId);
-        await ComprobarAsignacionYGestionAsync(asignando, _sugerencia.MensajeId);
+        await ComprobarQueSoloSeCreaSinSuConversacionAsync(circuito, asignando);
     }
 
     [Theory]
@@ -576,10 +592,7 @@ public sealed class PaqueteDeVisitaConConversacionCambiadaTests : IAsyncLifetime
             circuito, alCargarLaSugerencia: () => ConcederCarteraAsync(_clienteFueraDeCartera), asignando: asignando);
         await ComprobarNadaCreadoAsync(circuito, primero, motivo: null);
 
-        var visitaId = await CrearVisitaAsync(circuito, asignando: asignando);
-
-        await ComprobarResueltaEnAsync(_conversacion.Id, visitaId);
-        await ComprobarAsignacionYGestionAsync(asignando, _sugerencia.MensajeId);
+        await ComprobarQueSoloSeCreaSinSuConversacionAsync(circuito, asignando);
     }
 
     [Fact]
@@ -841,14 +854,15 @@ public sealed class PaqueteDeVisitaConConversacionCambiadaTests : IAsyncLifetime
     /// <param name="asignando">Con <c>AsignarYCrearGestiones</c>, como la pantalla.</param>
     /// <param name="trasDeshacerElPrimerIntento">Asignando, el primer intento se deshace en la base y, tras esto, se repite.</param>
     /// <param name="cancellationToken">El de la petición.</param>
+    /// <param name="sinSuConversacion">La pantalla ya dijo que el Centro no es del Cliente empresarial de la conversación.</param>
     private async Task<Result<Guid>> IntentarAsync(
         CaeManagerDbContext circuito, Func<Task>? alCargarLaSugerencia = null, bool asignando = false,
-        Func<Task>? trasDeshacerElPrimerIntento = null, CancellationToken cancellationToken = default)
+        Func<Task>? trasDeshacerElPrimerIntento = null, CancellationToken cancellationToken = default, bool sinSuConversacion = false)
     {
         var gestora = new Gestora(_gestora, _tenant);
         var alcance = Alcance(circuito, gestora);
         var paquete = new PaqueteDocumentalVisitaService(
-            circuito, circuito, circuito, circuito, circuito, circuito, new ConversacionRepository(circuito),
+            circuito, circuito, circuito, circuito, circuito, circuito, circuito, new ConversacionRepository(circuito),
             _almacenamiento, _accesos, alcance, new MemoriasDeAutorizacion(alcance, [], gestora, new CriterioConOutbound()),
             circuito, circuito, circuito, new RegistroDeAvisos<PaqueteDocumentalVisitaService>(_avisos));
         var handler = new CrearVisitaCommandHandler(
@@ -866,7 +880,8 @@ public sealed class PaqueteDeVisitaConConversacionCambiadaTests : IAsyncLifetime
         using var instantanea = ((IRestauracionCambiosDeComando)circuito).CapturarRestauracion();
         var resultado = await handler.Handle(
             new CrearVisitaCommand(
-                _centro.Id, Hoy.AddDays(1), Hoy.AddDays(2), [_trabajador.Id], null, _sugerencia.Id, AsignarYCrearGestiones: asignando),
+                _centro.Id, Hoy.AddDays(1), Hoy.AddDays(2), [_trabajador.Id], null, _sugerencia.Id, AsignarYCrearGestiones: asignando,
+                SinSuConversacion: sinSuConversacion),
             cancellationToken);
         if (resultado.EsFallido)
             instantanea.Restaurar();
@@ -915,6 +930,28 @@ public sealed class PaqueteDeVisitaConConversacionCambiadaTests : IAsyncLifetime
                 _avisos.Should().ContainSingle().Which.Should().Contain(motivo).And.NotContain("Demo").And.NotContain("@");
         }
         _avisos.Clear();
+    }
+
+    /// <summary>
+    /// La conversación quedó en otro Cliente empresarial que quien crea la Visita también alcanza, pero el Centro no es suyo: no se crea
+    /// nada sin decirlo y, dicho, se crea una sola Visita que resuelve la sugerencia y no deja nada en la conversación.
+    /// </summary>
+    private async Task ComprobarQueSoloSeCreaSinSuConversacionAsync(CaeManagerDbContext circuito, bool asignando)
+    {
+        var sinDecirlo = await IntentarAsync(circuito, asignando: asignando);
+        sinDecirlo.Error.Codigo.Should().Be(CrearVisitaCommandHandler.CodigoCentroDeOtroCliente);
+        await ComprobarNadaGuardadoAsync(circuito, motivo: null);
+
+        var resultado = await IntentarAsync(circuito, asignando: asignando, sinSuConversacion: true);
+        resultado.EsExitoso.Should().BeTrue(resultado.EsFallido ? resultado.Error.Codigo : "");
+
+        await using var contexto = CrearContexto();
+        using var _ = new AssertionScope();
+        (await contexto.SugerenciasVisitaCorreo.SingleAsync()).Resuelta.Should().BeTrue();
+        (await contexto.Visitas.SingleAsync()).ConversacionOrigenId.Should().BeNull();
+        (await contexto.Mensajes.CountAsync(m => m.Direccion == DireccionMensaje.Saliente)).Should().Be(0);
+        (await contexto.EventosConversacion.CountAsync(e => e.Tipo == TipoEventoConversacion.VisitaCreada)).Should().Be(0);
+        await ComprobarAsignacionYGestionAsync(asignando, mensajeOrigenId: null);
     }
 
     /// <summary>Asignando, una Asignación y una Gestión, enlazada al mensaje solo si la Visita resolvió la sugerencia; si no, ninguna.</summary>
@@ -1131,8 +1168,8 @@ public sealed class PaqueteDeVisitaConConversacionCambiadaTests : IAsyncLifetime
         public Task<PaqueteDocumentalZip?> ConstruirAsync(Guid visitaId, bool conIndiceDeNoIncluidos = false, CancellationToken cancellationToken = default) =>
             real.ConstruirAsync(visitaId, conIndiceDeNoIncluidos, cancellationToken);
 
-        public Task<IReadOnlyList<DocumentoFueraDelPaquete>> VencidosQueNoViajanAsync(Guid visitaId, CancellationToken cancellationToken = default) =>
-            real.VencidosQueNoViajanAsync(visitaId, cancellationToken);
+        public Task<LoQueNoViaja> LoQueNoViajaraAsync(Guid visitaId, CancellationToken cancellationToken = default) =>
+            real.LoQueNoViajaraAsync(visitaId, cancellationToken);
     }
 
     private sealed class AlmacenamientoEnMemoria : IFileStorageService

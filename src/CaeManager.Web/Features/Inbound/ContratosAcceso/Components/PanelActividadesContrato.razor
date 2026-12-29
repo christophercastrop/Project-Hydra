@@ -47,10 +47,9 @@
                         </tr>
                     </thead>
                     <tbody>
-                        @foreach (var i in Enumerable.Range(0, Contrato.Actividades.Count))
+                        @foreach (var fila in Contrato.Actividades)
                         {
-                            var fila = Contrato.Actividades[i];
-                            var nombre = Nombre(fila, i + 1);
+                            var nombre = Nombre(fila);
                             var (estado, tono) = EstadoDe(fila);
                             <tr @key="fila.Id">
                                 <td>@nombre</td>

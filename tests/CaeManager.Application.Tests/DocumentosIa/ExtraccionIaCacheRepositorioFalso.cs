@@ -30,8 +30,18 @@ public class ExtraccionIaCacheRepositorioFalso : IExtraccionIaCacheRepository
         return Task.FromResult(encontrada);
     }
 
-    public async Task<Guid?> ObtenerIdAsync(string hashSha256, string tipoEsperado, CancellationToken cancellationToken = default) =>
-        (await ObtenerAsync(hashSha256, tipoEsperado, cancellationToken))?.Id;
+    /// <summary>Lo que lanza la próxima consulta: p. ej. el contexto de quien llama, ya desechado.</summary>
+    public Exception? FalloAlGuardar { get; set; }
+
+    public IReadOnlyCollection<ExtraccionIaCache> Entradas => _porId.Values;
+
+    public async Task<Guid?> ObtenerIdAsync(string hashSha256, string tipoEsperado, CancellationToken cancellationToken = default)
+    {
+        if (FalloAlGuardar is { } fallo)
+            throw fallo;
+        cancellationToken.ThrowIfCancellationRequested();
+        return (await ObtenerAsync(hashSha256, tipoEsperado, cancellationToken))?.Id;
+    }
 
     public void Agregar(ExtraccionIaCache cache) => _porId[cache.Id] = cache;
 

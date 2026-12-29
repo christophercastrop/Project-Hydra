@@ -61,7 +61,7 @@ public sealed class DarDeAltaTrabajadorContratistaCommandHandler(
         var contrato = destinosPedidos is not { Count: > 0 } || destinosPedidos.Contains(request.ContratoAccesoId)
             ? request.ContratoAccesoId
             : destinosPedidos[0];
-        return EscribirAsync(trabajadorId, contrato, destinosPedidos,
+        return EscribirAsync(trabajadorId, contrato, destinosPedidos, esAlta: true,
             (destinos, via, ct) => Escritor.DarDeAltaAsync(
                 contrato, trabajadorId,
                 DatosDeTrabajadorContratista.Normalizar(request.Nombre, request.Apellidos, request.Dni, request.Puesto),

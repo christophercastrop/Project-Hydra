@@ -16,8 +16,36 @@ public static class BitacoraIngresosUi
     public static string Fecha(DateTime instanteUtc) =>
         instanteUtc.EnHoraPeninsular().ToString("dd/MM/yyyy", CultureInfo.InvariantCulture);
 
-    public static string Hora(DateTime instanteUtc) =>
-        instanteUtc.EnHoraPeninsular().ToString("HH:mm", CultureInfo.InvariantCulture);
+    public static string Hora(DateTime instanteUtc)
+    {
+        var local = instanteUtc.EnHoraPeninsular();
+        // En otoño dos instantes distintos se leen como las 02:30. El desfase sale del instante original.
+        return DiaDeNegocio.Zona.IsAmbiguousTime(local)
+            ? new DateTimeOffset(local, local - instanteUtc).ToString("HH:mm 'UTC'zzz", CultureInfo.InvariantCulture)
+            : local.ToString("HH:mm", CultureInfo.InvariantCulture);
+    }
+
+    public static string? Salida(IngresoBitacoraDto ingreso)
+    {
+        if (ingreso.SalidaUtc is not { } salida)
+            return null;
+        return DiaDeNegocio.De(salida) == DiaDeNegocio.De(ingreso.EntradaUtc)
+            ? Hora(salida)
+            : $"{Fecha(salida)} {Hora(salida)}";
+    }
+
+    internal enum EstadoRango { Valido, Incompleto, Invertido, DemasiadoAmplio }
+
+    internal static EstadoRango ValidarRango(DateOnly? desde, DateOnly? hasta, bool resumen)
+    {
+        if (!ObtenerBitacoraIngresosQuery.RangoCompleto(desde, hasta))
+            return EstadoRango.Incompleto;
+        if (desde > hasta)
+            return EstadoRango.Invertido;
+        // El informe de permanencia recorta el periodo y comunica los días efectivos.
+        return !resumen && ObtenerBitacoraIngresosQuery.RangoDemasiadoAmplio(desde, hasta)
+            ? EstadoRango.DemasiadoAmplio : EstadoRango.Valido;
+    }
 
     public static string? Horas(IngresoBitacoraDto ingreso) =>
         ingreso.SalidaUtc is { } salida ? Duracion(salida - ingreso.EntradaUtc) : null;

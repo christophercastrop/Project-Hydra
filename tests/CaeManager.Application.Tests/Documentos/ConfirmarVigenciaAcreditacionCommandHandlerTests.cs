@@ -1,5 +1,6 @@
-using CaeManager.Application.Documentos.Commands.ConfirmarVigenciaAcreditacion;
+using CaeManager.Application.Documentos;
 using CaeManager.Application.Common;
+using CaeManager.Application.Documentos.Commands.ConfirmarVigenciaAcreditacion;
 using CaeManager.Application.Documentos.Commands;
 using CaeManager.Application.Tests.Clientes;
 using CaeManager.Application.Tests.Plantillas;
@@ -60,6 +61,32 @@ public class ConfirmarVigenciaAcreditacionCommandHandlerTests
         m.Acreditacion.Estado.Should().Be(estadoAntes);
         m.Acreditacion.Vigencia.EstaSinConfirmar.Should().BeTrue("no se anota nada");
         m.Acreditacion.Version.Should().Be(versionAntes);
+        m.UnitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Con_una_version_anterior_a_la_que_hay_no_se_anota()
+    {
+        var m = new Mundo();
+        m.Acreditacion.MarcarAceptada(VigenciaEnPlataforma.SinConfirmar);
+
+        var r = await m.AnotarAsync(vista: Guid.NewGuid());
+
+        r.Error.Codigo.Should().Be(ConcurrenciaOptimista.CodigoConflicto);
+        m.Acreditacion.Vigencia.EstaSinConfirmar.Should().BeTrue();
+        m.UnitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Sobre_un_documento_ya_sustituido_no_se_anota()
+    {
+        var m = new Mundo();
+        m.Acreditacion.MarcarAceptada(VigenciaEnPlataforma.SinConfirmar);
+        m.Documento.SustituirPor(Documento.DeTrabajador(m.Documento.TrabajadorId!.Value, m.Documento.TipoDocumentoId, new DateOnly(2026, 2, 1), VigenciaDocumento.NoCaduca), MotivoSustitucionDocumento.Renovacion, DateTime.UtcNow);
+
+        var r = await m.AnotarAsync();
+
+        r.Error.Codigo.Should().Be(DocumentoEnHistorial.NuevoError().Codigo);
         m.UnitOfWork.VecesGuardado.Should().Be(0);
     }
 

@@ -1,17 +1,29 @@
+using CaeManager.Application.Common;
+using CaeManager.Application.Integraciones;
+using CaeManager.Application.Integraciones.Commands.ConectarBuzonMicrosoft365;
+using CaeManager.Application.Integraciones.Commands.DesconectarBuzon;
+using CaeManager.Application.Integraciones.Commands.ReactivarConexion;
+using CaeManager.Domain.Common;
+using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Integraciones;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
+using CaeManager.Infrastructure.Persistence.Interceptors;
 using CaeManager.Infrastructure.Persistence.Repositories;
+using CaeManager.Web.Features.Integraciones.Endpoints;
 using FluentAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
+using Doble = CaeManager.IntegrationTests.Integraciones.IngestaDeVariosCorreosTests.Doble;
 
 namespace CaeManager.IntegrationTests.Integraciones;
 
 /// <summary>
 /// Incremento 1 de PROPUESTA-BUZONES-COMPARTIDOS-M365 § 5.4, capa
-/// Infrastructure/PostgreSQL con RLS real: la propiedad que de verdad cierra
+/// Infrastructure/PostgreSQL. La reconexión se ejecuta con el rol de aplicación y RLS.
+/// La propiedad que de verdad cierra
 /// el bug (mismo BuzonEmail conectado en dos Tenants a la vez) solo la
 /// garantiza el índice único de <see cref="ReclamacionBuzonIntegracion"/>
 /// contra PostgreSQL real, no un doble en memoria — mismo criterio que
@@ -22,6 +34,7 @@ public class ReclamacionBuzonIntegracionRepositoryGuardaUnicidadTests : IAsyncLi
     private readonly string _cadenaConexion = BaseDatosPostgresDePruebas.CadenaConexionUnica();
     private readonly Guid _tenantA = Guid.NewGuid();
     private readonly Guid _tenantB = Guid.NewGuid();
+    private readonly EphemeralDataProtectionProvider _proteccion = new();
 
     public async Task InitializeAsync()
     {
@@ -40,7 +53,172 @@ public class ReclamacionBuzonIntegracionRepositoryGuardaUnicidadTests : IAsyncLi
             .AddInterceptors(new TenantSelladoInterceptor(tenantActual))
             .Options;
 
-        return new CaeManagerDbContext(options, new EphemeralDataProtectionProvider(), tenantActual);
+        return new CaeManagerDbContext(options, _proteccion, tenantActual);
+    }
+
+    private CaeManagerDbContext CrearContextoRuntime(Guid tenantId)
+    {
+        var tenant = new TenantActualAmbiental { TenantId = tenantId };
+        var usuario = new CurrentUserServiceFalso(Guid.NewGuid(), "Administrador", tenantId);
+        var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>()
+            .UseNpgsql(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadenaConexion))
+            .AddInterceptors(
+                new TenantRlsConnectionInterceptor(tenant, new SinSeleccion(), usuario,
+                    BaseDatosPostgresDePruebas.FirmanteContextoRls),
+                new TenantSelladoInterceptor(tenant), new ConcurrenciaOptimistaInterceptor())
+            .Options;
+        return new CaeManagerDbContext(opciones, _proteccion, tenant);
+    }
+
+    private sealed class SinSeleccion : IClienteActivoSeleccionado
+    {
+        public Guid? TenantIdSeleccionado => null;
+        public Guid? AsignacionOperacionIdSeleccionada => null;
+        public Guid? SesionPrivilegiadaIdSeleccionada => null;
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Reconectar_tras_desconectar_conserva_la_fila_y_respeta_la_reclamacion_global(bool reclamadoPorOtro)
+    {
+        await using var db = CrearContextoRuntime(_tenantA);
+        var conexiones = new ConexionIntegracionRepository(db);
+        var credenciales = new CredencialIntegracionRepository(db);
+        var suscripciones = new SuscripcionWebhookRepository(db);
+        var reclamaciones = new ReclamacionBuzonIntegracionRepository(db);
+        string? rol = "Administrador";
+        var usuario = Doble.De<ICurrentUserService>((metodo, _) =>
+            metodo == nameof(ICurrentUserService.ObtenerRolEfectivoAsync) ? Task.FromResult(rol) : null);
+        var visibilidad = Doble.De<IAlcanceDatosService>((metodo, _) =>
+            metodo == nameof(IAlcanceDatosService.ConexionIntegracionVisibleAsync) ? Task.FromResult(true) : null);
+        var revocarAlEntrar = false;
+        var cerrojo = Doble.De<ICerrojoVerificacionBuzon>((_, argumentos) =>
+            EjecutarAsync((Func<CancellationToken, Task>)argumentos[1]!));
+        var eliminadas = new List<string>();
+        var creadas = 0;
+        var renovaciones = 0;
+        var graph = Doble.De<IMicrosoft365GraphClient>((metodo, argumentos) => metodo switch
+        {
+            nameof(IMicrosoft365GraphClient.RefrescarTokensAsync) => Task.FromResult(Result.Exito(
+                new TokensGraphDto("acceso", "rotado", DateTime.UtcNow.AddHours(1)))),
+            nameof(IMicrosoft365GraphClient.CrearSuscripcionAsync) => Task.FromResult(Result.Exito(
+                new SuscripcionGraphDto($"graph-{++creadas}", DateTime.UtcNow.AddDays(2)))),
+            nameof(IMicrosoft365GraphClient.EliminarSuscripcionAsync) => EliminarAsync((string)argumentos[1]!),
+            nameof(IMicrosoft365GraphClient.RenovarSuscripcionAsync) => RenovarAsync(),
+            nameof(IMicrosoft365GraphClient.UrlNotificacion) => $"https://app.example.test/webhook/{argumentos[0]}",
+            _ => null
+        });
+        var alta = new ConectarBuzonMicrosoft365Command("cae@example.test", "cae@example.test", null,
+            "acceso", "primero", "https://app.example.test", "inbox-1");
+        var conectar = new ConectarBuzonMicrosoft365CommandHandler(conexiones, credenciales, suscripciones, reclamaciones,
+            db, Doble.De<IEmpresaRepository>(), visibilidad, usuario, Doble.De<IDirectorioUsuariosService>(), graph,
+            new TenantActualAmbiental { TenantId = _tenantA }, cerrojo,
+            new SuscripcionAlRehabilitarService(suscripciones, graph, db, db, NullLogger<SuscripcionAlRehabilitarService>.Instance),
+            db, NullLogger<ConectarBuzonMicrosoft365CommandHandler>.Instance);
+        var desconectar = new DesconectarBuzonCommandHandler(conexiones, suscripciones, reclamaciones, visibilidad, usuario,
+            graph, new AccesoGraphService(credenciales, graph), db, cerrojo, db,
+            new ReparacionMarcaHuecoService(conexiones, db, cerrojo, db, NullLogger<ReparacionMarcaHuecoService>.Instance),
+            TimeProvider.System, NullLogger<DesconectarBuzonCommandHandler>.Instance);
+        var id = (await conectar.Handle(alta, CancellationToken.None)).Valor;
+        db.ChangeTracker.Clear();
+        (await desconectar.Handle(new DesconectarBuzonCommand(id), CancellationToken.None)).EsExitoso.Should().BeTrue();
+        eliminadas.Should().Equal("graph-1");
+        (await db.ReclamacionesBuzonIntegracion.AnyAsync()).Should().BeFalse();
+        db.ChangeTracker.Clear();
+
+        revocarAlEntrar = true;
+        var denegado = await conectar.Handle(alta, CancellationToken.None);
+        denegado.Error.Codigo.Should().Be(ConectarBuzonMicrosoft365CommandHandler.CodigoSoloAdministrador);
+        renovaciones.Should().Be(0);
+        creadas.Should().Be(1);
+        revocarAlEntrar = false;
+        rol = "Administrador";
+
+        if (reclamadoPorOtro)
+        {
+            await using var otro = CrearContextoRuntime(_tenantB);
+            var ajena = new ConexionIntegracion(alta.BuzonEmail, alta.Nombre);
+            ajena.FijarIdentidadBuzon(alta.IdentidadBuzon);
+            otro.ConexionesIntegracion.Add(ajena);
+            var reserva = new ReclamacionBuzonIntegracionRepository(otro);
+            reserva.Reclamar(new ReclamacionBuzonIntegracion(
+                ajena.BuzonEmail, ajena.IdentidadBuzon, _tenantB, ajena.Id, DateTime.UtcNow));
+            (await reserva.GuardarCambiosSiBuzonLibreAsync()).Should().Be(ResultadoReclamacionBuzon.Guardada);
+            // ReclamacionBuzonIntegracion no tiene filtro de EF. La separación depende de RLS.
+            (await otro.ReclamacionesBuzonIntegracion.SingleAsync()).TenantPropietarioId.Should().Be(_tenantB);
+            (await db.ReclamacionesBuzonIntegracion.AnyAsync()).Should().BeFalse();
+        }
+
+        var resultado = await conectar.Handle(alta with { RefreshToken = "segundo" }, CancellationToken.None);
+        db.ChangeTracker.Clear();
+        var conexion = await db.ConexionesIntegracion.SingleAsync();
+        conexion.Id.Should().Be(id);
+        var credencial = await db.CredencialesIntegracion.SingleAsync();
+        var suscripcion = await db.SuscripcionesWebhook.SingleAsync();
+        await using var global = CrearContexto(null);
+        var reclamacion = await global.ReclamacionesBuzonIntegracion.SingleAsync();
+        renovaciones.Should().Be(1);
+        creadas.Should().Be(2);
+        if (reclamadoPorOtro)
+        {
+            resultado.Error.Codigo.Should().Be(ConectarBuzonMicrosoft365CommandHandler.CodigoBuzonYaConectado);
+            eliminadas.Should().Equal("graph-1", "graph-2");
+            reclamacion.TenantPropietarioId.Should().Be(_tenantB);
+            conexion.Estado.Should().Be(EstadoConexionIntegracion.Deshabilitada);
+            credencial.RefreshToken.Should().Be("rotado");
+            suscripcion.GraphSubscriptionId.Should().Be("graph-1");
+        }
+        else
+        {
+            resultado.Valor.Should().Be(id);
+            eliminadas.Should().Equal("graph-1");
+            reclamacion.TenantPropietarioId.Should().Be(_tenantA);
+            reclamacion.ConexionIntegracionId.Should().Be(id);
+            conexion.OperativaVerificada(DateTime.UtcNow).Should().BeTrue();
+            credencial.RefreshToken.Should().Be("segundo");
+            suscripcion.GraphSubscriptionId.Should().Be("graph-2");
+        }
+
+        async Task<bool> EjecutarAsync(Func<CancellationToken, Task> trabajo)
+        {
+            if (revocarAlEntrar)
+                rol = null;
+            await trabajo(CancellationToken.None);
+            return true;
+        }
+
+        Task<Result<SuscripcionGraphDto>> RenovarAsync()
+        {
+            renovaciones++;
+            return Task.FromResult(Result.Fallo<SuscripcionGraphDto>(
+                Error.Crear("NoExiste", "La suscripción ya se borró.")));
+        }
+
+        Task<Result> EliminarAsync(string identificador)
+        {
+            eliminadas.Add(identificador);
+            return Task.FromResult(Result.Exito());
+        }
+    }
+
+    [Theory]
+    [InlineData("es-ES", "conexión con ese nombre", "Espera unos segundos")]
+    [InlineData("ca-ES", "connexió amb aquest nom", "Espera uns segons")]
+    public void Los_avisos_de_conflicto_y_reintento_se_distinguen_en_conexiones(
+        string idioma, string texto, string reintento)
+    {
+        var fallo = Result.Fallo<Guid>(Error.Crear(
+            ConectarBuzonMicrosoft365CommandHandler.CodigoNombreOcupado, "Nombre ocupado"));
+        ConectarMicrosoft365Endpoints.RedireccionTrasConectar(fallo).Should().Be("/integraciones?error=ya-conectado");
+        var recursos = new System.Resources.ResourceManager(typeof(CaeManager.Web.Features.Integraciones.Recursos.TextosConexiones));
+        recursos.GetString("ErrorBuzonONombreOcupado", System.Globalization.CultureInfo.GetCultureInfo(idioma))
+            .Should().Contain(texto);
+        var ocupado = Result.Fallo<Guid>(Error.Crear(
+            ReactivarConexionCommandHandler.CodigoVerificacionEnCurso, "Verificación en curso"));
+        ConectarMicrosoft365Endpoints.RedireccionTrasConectar(ocupado).Should().Be("/integraciones?error=suscripcion");
+        recursos.GetString("ErrorSuscripcion", System.Globalization.CultureInfo.GetCultureInfo(idioma))
+            .Should().Contain(reintento);
     }
 
     [Fact]
@@ -182,8 +360,9 @@ public class ReclamacionBuzonIntegracionRepositoryGuardaUnicidadTests : IAsyncLi
         reclamacionRepositorio.Reclamar(
             new ReclamacionBuzonIntegracion(conexionConNombreDuplicado.BuzonEmail, null, _tenantA, conexionConNombreDuplicado.Id, DateTime.UtcNow));
 
-        await FluentActions.Awaiting(() => reclamacionRepositorio.GuardarCambiosSiBuzonLibreAsync())
+        var fallo = await FluentActions.Awaiting(() => reclamacionRepositorio.GuardarCambiosSiBuzonLibreAsync())
             .Should().ThrowAsync<DbUpdateException>("(TenantId, Nombre) es un índice único ajeno al de buzón y debe propagarse, no tragarse");
+        fallo.Which.Should().BeOfType<NombreConexionOcupadoException>();
 
         // El mismo DbContext (scoped por circuito Blazor) debe quedar limpio:
         // una operación válida posterior en el mismo contexto no debe

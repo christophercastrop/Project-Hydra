@@ -39,6 +39,9 @@ public sealed class AplicacionDecisionesInboundHostedServiceTests : IAsyncLifeti
 
     private static readonly TimeSpan Vencida = VeredictoInbound.VentanaDeshacer + AplicacionDecisionesInboundHostedService.Margen + TimeSpan.FromSeconds(1);
 
+    private const string Sello = "sello-de-la-prueba";
+    private const string DeLaCuenta = "";
+
     private readonly SqliteConnection _conexion = new("Data Source=:memory:;Foreign Keys=False");
     private readonly RelojFijable _reloj = new(new DateTimeOffset(2026, 12, 26, 9, 0, 0, TimeSpan.Zero));
     private readonly Envios _envios = new();
@@ -178,6 +181,8 @@ public sealed class AplicacionDecisionesInboundHostedServiceTests : IAsyncLifeti
     [InlineData("deshecha")]
     [InlineData("de un autor de otro Tenant")]
     [InlineData("de un autor desactivado")]
+    [InlineData("sin sello")]
+    [InlineData("con un sello que ya no es el de la cuenta")]
     public async Task No_se_envia_lo_que_no_le_toca(string caso)
     {
         var autor = await CuentaAsync(caso == "de un autor de otro Tenant" ? _otroTenant : _tenant,
@@ -189,7 +194,9 @@ public sealed class AplicacionDecisionesInboundHostedServiceTests : IAsyncLifeti
             "recién vencida" => VeredictoInbound.VentanaDeshacer + TimeSpan.FromSeconds(1),
             _ => Vencida,
         };
-        await DecisionAsync(_tenant, autor, hace, rechazo: caso == "rechazo", deshecha: caso == "deshecha");
+        await DecisionAsync(_tenant, autor, hace, rechazo: caso == "rechazo", deshecha: caso == "deshecha",
+            huellaSello: caso == "sin sello" ? null
+                : HuellaSelloSeguridad.De(caso == "con un sello que ya no es el de la cuenta" ? "sello-anterior" : Sello));
 
         await _servicio.ProcesarAsync(default);
 
@@ -253,6 +260,68 @@ public sealed class AplicacionDecisionesInboundHostedServiceTests : IAsyncLifeti
         _envios.Lista.Should().NotContain(e => e.DecisionId == rota);
     }
 
+    /// <summary>Las que no tienen sello no se piden: no ocupan el tope de cada ciclo.</summary>
+    [Fact]
+    public async Task Las_decisiones_sin_sello_no_ocupan_el_tope_del_ciclo()
+    {
+        var autor = await CuentaAsync(_tenant);
+        for (var i = 0; i < AplicacionDecisionesInboundHostedService.MaximoPorTenant; i++)
+            await DecisionAsync(_tenant, autor, Vencida + TimeSpan.FromMinutes(1), huellaSello: null);
+        var conSello = await DecisionAsync(_tenant, autor);
+
+        await _servicio.ProcesarAsync(default);
+
+        _envios.Lista.Should().ContainSingle().Which.DecisionId.Should().Be(conSello);
+    }
+
+    /// <summary>
+    /// La marca de ausencia es token de concurrencia: quien descarta con la que leyó no escribe si otro contexto la borró, y quien
+    /// propuso una ausencia no la confirma si otro la tocó.
+    /// </summary>
+    [Theory]
+    [InlineData("descartar")]
+    [InlineData("confirmar")]
+    public async Task Con_la_marca_de_ausencia_cambiada_por_otro_contexto_no_se_escribe(string paso)
+    {
+        var id = await DecisionAsync(_tenant, await CuentaAsync(_tenant));
+        var ahora = _reloj.GetUtcNow().UtcDateTime;
+        await EnOtroContextoAsync(v =>
+        {
+            if (paso == "descartar")
+                v.AnotarOriginalAusente(ahora);
+            else
+                v.ProponerOriginalAusente(ahora);
+        });
+        using var tenant = AmbitoTenantExplicito.Establecer(_tenant);
+        using var ambito = _servicios.CreateScope();
+        var db = ambito.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
+        var leido = await db.VeredictosInbound.SingleAsync(v => v.Id == id);
+        await EnOtroContextoAsync(v => v.AnotarOriginalPresente());
+
+        if (paso == "descartar")
+            leido.Descartar(ahora);
+        else
+            leido.AnotarOriginalAusente(ahora);
+        var guardar = () => db.SaveChangesAsync();
+
+        var conflicto = (await guardar.Should().ThrowAsync<DbUpdateConcurrencyException>()).Which;
+        conflicto.Entries.Should().ContainSingle().Which.Entity.Should().BeSameAs(leido);
+        await EnOtroContextoAsync(v =>
+        {
+            v.Estado.Should().Be(EstadoVeredictoInbound.EnVentana);
+            v.OriginalFaltaDesdeUtc.Should().BeNull();
+        });
+
+        async Task EnOtroContextoAsync(Action<VeredictoInbound> hacer)
+        {
+            using var suTenant = AmbitoTenantExplicito.Establecer(_tenant);
+            using var otro = _servicios.CreateScope();
+            var suDb = otro.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
+            hacer(await suDb.VeredictosInbound.SingleAsync(v => v.Id == id));
+            await suDb.SaveChangesAsync();
+        }
+    }
+
     private async Task<Guid> CuentaAsync(Guid tenant, Action<ApplicationUser>? preparar = null)
     {
         var correo = $"{Guid.NewGuid():N}@decision.local";
@@ -267,6 +336,8 @@ public sealed class AplicacionDecisionesInboundHostedServiceTests : IAsyncLifeti
             TenantId = tenant,
         };
         preparar?.Invoke(cuenta);
+        // Desactivar rota el sello: se deja el de siempre para que cada caso mida su condición y no el sello.
+        cuenta.SecurityStamp = Sello;
         using var ambito = _servicios.CreateScope();
         var db = ambito.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
         db.Users.Add(cuenta);
@@ -275,14 +346,19 @@ public sealed class AplicacionDecisionesInboundHostedServiceTests : IAsyncLifeti
         return cuenta.Id;
     }
 
-    private async Task<Guid> DecisionAsync(Guid tenant, Guid autor, TimeSpan? hace = null, bool rechazo = false, bool deshecha = false)
+    /// <summary>Sin <paramref name="huellaSello"/>, con la del sello de las cuentas; <c>null</c>, sin sello.</summary>
+    private async Task<Guid> DecisionAsync(Guid tenant, Guid autor, TimeSpan? hace = null, bool rechazo = false, bool deshecha = false,
+        string? huellaSello = DeLaCuenta)
     {
+        if (huellaSello == DeLaCuenta)
+            huellaSello = HuellaSelloSeguridad.De(Sello);
         var registrada = _reloj.GetUtcNow().UtcDateTime - (hace ?? Vencida);
         var objeto = new VeredictoInbound.Objeto(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), new string('a', 64), Guid.NewGuid(),
             new DateOnly(2026, 3, 1), new DateOnly(2027, 3, 1));
         var decision = rechazo
-            ? VeredictoInbound.Rechazar(objeto, ViaVeredictoInbound.Manual, CausaRechazoEvidenciaInbound.Ilegible, "No se lee.", autor, registrada)
-            : VeredictoInbound.Validar(objeto, ViaVeredictoInbound.Manual, autor, registrada);
+            ? VeredictoInbound.Rechazar(objeto, ViaVeredictoInbound.Manual, CausaRechazoEvidenciaInbound.Ilegible, "No se lee.", autor, registrada,
+                selloAutorSha256: huellaSello)
+            : VeredictoInbound.Validar(objeto, ViaVeredictoInbound.Manual, autor, registrada, selloAutorSha256: huellaSello);
         if (deshecha)
             decision.Deshacer(autor, registrada.AddSeconds(1));
         using var ambito = _servicios.CreateScope();

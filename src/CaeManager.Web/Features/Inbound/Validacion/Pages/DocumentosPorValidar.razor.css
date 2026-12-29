@@ -1,36 +1,150 @@
-.dpv-subtitulo { margin: 0 0 var(--space-2); font-size: 13px; color: var(--color-text-muted); }
-.dpv-filtro-persona { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-bottom: var(--space-2); font-size: 13px; }
+.dpv { container-type: inline-size; }
+.dpv-subtitulo { margin: 0 0 var(--space-2); font: var(--font-label-md); font-weight: normal; color: var(--color-text-muted); }
+.dpv-filtro-persona, .dpv-tramos, .dpv-herramientas, .dpv-grupo-cabecera {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+}
+.dpv-filtro-persona { margin-bottom: var(--space-2); font: var(--font-label-md); }
+.dpv-herramientas { margin-inline-start: auto; }
 .dpv-mut { color: var(--color-text-muted); }
-.dpv-pequeno { font-size: 12px; }
-.dpv-solo-lector { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.dpv-pequeno { font: var(--font-body-sm); }
+.dpv-solo-lector { position: absolute; clip-path: inset(50%); overflow: hidden; width: var(--space-1); height: var(--space-1); white-space: nowrap; }
 
-.dpv-tarjeta { border: 1px solid var(--color-border-strong); border-radius: var(--radius-md); background: var(--color-surface); overflow-x: auto; margin-top: var(--space-2); }
-.dpv-tabla { width: 100%; border-collapse: collapse; font-size: 13px; }
-/* position: relative ancla el .dpv-solo-lector a su celda: sin él, el del último th cae fuera del contenedor con scroll de la
-   tabla y ensancha la página en móvil. */
-.dpv-tabla th { position: relative; text-align: left; padding: 8px 12px; font-size: 12px; font-weight: 600; color: var(--color-text-muted); background: var(--color-surface-subtle); border-bottom: 1px solid var(--color-border-strong); }
-.dpv-tabla td { padding: 8px 12px; vertical-align: top; border-bottom: 1px solid var(--color-border-strong); }
-.dpv-col-casilla { width: 36px; }
-.dpv-grupo td { background: var(--color-surface-subtle); padding-top: 8px; padding-bottom: 8px; }
-.dpv-grupo-cabecera { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
-.dpv-fila:hover { background: var(--color-surface-subtle); }
+.dpv-mas {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    min-height: var(--space-8);
+    padding: 0 var(--space-2);
+    border: 0;
+    background: transparent;
+    color: var(--color-primary-500);
+    font: var(--font-label-md);
+    cursor: pointer;
+}
+.dpv-mas:hover { text-decoration: underline; }
+/* BarraFiltros añade el menú de filtros guardados al final de las pastillas. Agrupar está en la franja de tramos. */
+.dpv ::deep .dpv-mas[aria-expanded="false"] ~ .menu-acciones { display: none; }
+
+.dpv-tarjeta {
+    border: var(--border-default);
+    border-color: var(--color-border-strong);
+    border-radius: var(--radius-md);
+    background: var(--color-surface);
+    margin-top: var(--space-2);
+}
+.dpv-tabla {
+    width: 100%;
+    table-layout: fixed;
+    border-collapse: collapse;
+    font: var(--font-label-md);
+    font-weight: normal;
+}
+.dpv-tabla th, .dpv-tabla td {
+    padding: var(--space-1) var(--space-2);
+    vertical-align: middle;
+    border-bottom: var(--border-default);
+    border-color: var(--color-border-strong);
+}
+.dpv-tabla th {
+    position: relative;
+    text-align: left;
+    white-space: nowrap;
+    font: var(--font-body-sm);
+    font-weight: 600;
+    color: var(--color-text-muted);
+    background: var(--color-surface-subtle);
+    padding-block: var(--space-3);
+}
+.dpv-tabla th:first-child { border-start-start-radius: var(--radius-md); }
+.dpv-tabla th:last-child { border-start-end-radius: var(--radius-md); }
+
+/* La columna del titular del documento recibe el espacio restante. Solo el nombre cede sitio al identificador. */
+.dpv-col-casilla { width: var(--space-10); text-align: center; }
+.dpv-entidad { width: var(--space-24); }
+.dpv-empresa { width: 16%; }
+.dpv-centro { width: 12%; }
+.dpv-subido { width: calc(2 * var(--space-24) + var(--space-8)); white-space: nowrap; font: var(--font-body-sm); }
+.dpv-tabla .col-estado { width: calc(var(--space-24) + var(--space-16)); }
+.dpv-col-vista { width: calc(var(--space-10) + var(--space-4)); }
+.dpv-col-vista ::deep .boton { padding-inline: var(--space-2); }
+.dpv-identidad { display: flex; align-items: baseline; gap: var(--space-2); }
+.dpv-recorte { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dpv-identificador { flex: none; white-space: nowrap; }
+.dpv-titular { font-weight: 600; color: var(--color-primary-500); text-decoration: none; }
+.dpv-titular:hover { text-decoration: underline; }
+.dpv-antiguo { color: var(--color-danger-700); font-weight: 600; }
+.dpv-propio { font-weight: 600; }
+.dpv-grupo td { background: var(--color-surface-subtle); padding: var(--space-2) var(--space-3); }
+.dpv-grupo-cabecera { justify-content: space-between; overflow-wrap: anywhere; }
+.dpv-fila:hover, .dpv-fila-marcada { background: var(--color-surface-subtle); }
 /* La barra de la fila abierta, solo en su borde izquierdo: la regla común .fila-enfocada td la pinta en cada celda. */
 .dpv-tabla tr.fila-enfocada td:not(:first-child) { box-shadow: none; }
-.dpv-fila-marcada { background: var(--color-surface-subtle); }
-.dpv-titular { font-weight: 600; color: var(--color-text); text-decoration: none; }
-.dpv-titular:hover { color: var(--color-primary-500); text-decoration: underline; }
-.dpv-antiguo { color: var(--color-danger-700); font-weight: 600; }
-/* La tabla no es .tabla-datos: el ancho de la columna de estado y el de la de Vista rápida van aquí. */
-.dpv-tabla th.col-estado, .dpv-tabla td.col-estado { width: 200px; }
-.dpv-col-vista { width: 1%; white-space: nowrap; }
+.dpv-pie { padding: var(--space-2) var(--space-3); }
 
-.dpv-etiqueta { display: block; font-size: 13px; font-weight: 600; margin-bottom: 4px; }
-.dpv-campo {
-    width: 100%; box-sizing: border-box; height: 36px; padding: 0 10px; border: 1px solid var(--color-border-strong);
-    border-radius: var(--radius-sm); font: inherit; background: var(--color-bg); color: var(--color-text);
+/* Como en Empresas contratistas, decide el hueco disponible, también con la Vista rápida abierta. */
+@container (max-width: 64rem) {
+    .dpv-tabla, .dpv-tabla tbody, .dpv-grupo, .dpv-grupo td { display: block; }
+    .dpv-tabla thead { position: absolute; clip-path: inset(50%); overflow: hidden; width: var(--space-1); height: var(--space-1); }
+    .dpv-fila {
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr) auto;
+        gap: var(--space-1) var(--space-2);
+        align-items: center;
+        padding: var(--space-2) var(--space-3);
+        border-bottom: var(--border-default);
+    }
+    .dpv-tabla .dpv-fila td {
+        grid-column: 1 / -1;
+        width: auto;
+        min-width: 0;
+        padding: 0;
+        border: 0;
+        white-space: normal;
+        overflow-wrap: anywhere;
+    }
+    .dpv-tabla .dpv-fila .dpv-col-casilla { grid-area: 1 / 1 / 3 / 2; }
+    .dpv-tabla .dpv-fila .dpv-documento { grid-area: 1 / 2; }
+    .dpv-tabla .dpv-fila .dpv-entidad { grid-area: 2 / 2; font: var(--font-body-sm); color: var(--color-text-muted); }
+    .dpv-tabla .dpv-fila .dpv-col-vista { grid-area: 1 / 3 / 3 / 4; }
+    .dpv-fila .dpv-recorte { white-space: normal; }
+    .dpv-identidad { flex-wrap: wrap; row-gap: var(--space-1); }
+    .dpv-identificador { white-space: normal; }
+    .dpv-fila td[data-etiqueta]::before {
+        content: attr(data-etiqueta);
+        font: var(--font-body-sm);
+        color: var(--color-text-muted);
+        margin-inline-end: var(--space-2);
+    }
+    .dpv-empresa div { display: inline; }
+    .dpv-empresa div + div { margin-inline-start: var(--space-1); }
 }
 
-/* D-12: la fila que subió quien mira la cola. */
-.dpv-propio {
-    font-weight: 600;
+@container (max-width: 640px) {
+    .dpv.lista-design ::deep .barra-filtros-pastillas-fila {
+        display: grid;
+        position: relative;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, .65fr) auto;
+        gap: var(--space-1);
+    }
+    .dpv ::deep .barra-filtros-buscador-pantalla { grid-column: 1 / -1; max-width: none; min-width: 0; }
+    .dpv ::deep .pfb { position: static; min-width: 0; }
+    .dpv ::deep .pfb-disparador { width: 100%; justify-content: center; padding-inline: var(--space-1); gap: var(--space-1); font: var(--font-body-sm); }
+    .dpv ::deep .pfb-etiqueta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .dpv ::deep .pfb-activa .pfb-valor { min-width: 0; max-width: 50%; }
+    .dpv ::deep .pfb-panel { position: absolute; top: calc(100% + 4px); inset-inline: 0; width: 100%; min-width: 0; max-width: none; }
+    .dpv-mas span { display: none; }
+    .dpv ::deep .barra-filtros-pastillas-fila > .menu-acciones { grid-column: 1 / -1; justify-self: end; }
+    .dpv-herramientas ::deep .menu-acciones-disparador-pastilla, .dpv-herramientas ::deep .boton {
+        padding-inline: var(--space-2);
+        font: var(--font-body-sm);
+    }
+    .dpv-pie ::deep .paginador-pie-listado, .dpv-pie ::deep .paginador-inicio, .dpv-pie ::deep .paginador-opciones-tamano {
+        display: flex;
+        flex-wrap: wrap;
+        gap: var(--space-2);
+        white-space: normal;
+    }
 }

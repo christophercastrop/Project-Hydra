@@ -46,7 +46,7 @@ namespace CaeManager.Infrastructure.Importacion;
 /// Un campo que no cabe en su columna omite solo su fila, con el nombre del campo en el motivo: el guardado es uno para
 /// todo el archivo y una sola fila así impediría importar las demás.
 /// </summary>
-public class ClosedXmlPlantillaCombinadaService(ICentrosQueryContext centrosContext, IEmpresasQueryContext empresasContext, ITrabajadoresQueryContext trabajadoresContext, IOptions<OpcionesLimitesImportacion>? limites = null) : IPlantillaCombinadaService
+public class ClosedXmlPlantillaCombinadaService(ICentrosQueryContext centrosContext, IEmpresasQueryContext empresasContext, ITrabajadoresQueryContext trabajadoresContext, ILimiteEmpresaPropia limiteEmpresaPropia, IOptions<OpcionesLimitesImportacion>? limites = null) : IPlantillaCombinadaService
 {
     private const string HojaClientes = "Clientes";
     private const string HojaEmpresas = "Empresas";
@@ -163,7 +163,8 @@ public class ClosedXmlPlantillaCombinadaService(ICentrosQueryContext centrosCont
     private static string SinAclaracion(string rotulo) => rotulo.Split('(')[0].Trim().TrimEnd('*').TrimEnd();
 
     public async Task<PlanImportacionCombinadaDto> AnalizarAsync(
-        Stream archivo, ExistentesEnAmbito? ambito, CancellationToken cancellationToken = default)
+        Stream archivo, ExistentesEnAmbito? ambito, CancellationToken cancellationToken = default,
+        CatalogoIdentidadesEmpresa? identidades = null)
     {
         // S-C-4: un .xlsx es un .zip; se inspecciona antes de que ClosedXML lo cargue entero.
         InspectorXlsxSeguro.Verificar(archivo, limites?.Value);
@@ -250,13 +251,20 @@ public class ClosedXmlPlantillaCombinadaService(ICentrosQueryContext centrosCont
             ? (idsPorCif.TryGetValue(declarado.Cif, out var id) ? [id] : [])
             : [.. porRazonSocial[nombre]];
 
-        var empresas = AnalizarEmpresas(
-            libro, nombresEmpresasExistentes, nombresClientesDisponibles, relacionesExistentes, advertencias, omitidos);
+        // Las filas de Empresas con el nombre de una fila de Clientes no crean Empresa propia: no gastan el límite.
+        var nombresDeLaHojaClientes = new HashSet<string>(
+            clientes.Select(c => c.RazonSocial).Concat(clientesOmitidos.Select(c => c.RazonSocial)), StringComparer.OrdinalIgnoreCase);
+        // Las que el análisis deja fuera (límite o razón social ocupada): sus Centros y Trabajadores lo dicen así.
+        var noSeCrearan = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var fueraPorElLimite = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var empresas = await AnalizarEmpresas(
+            identidades, noSeCrearan, fueraPorElLimite, libro, nombresEmpresasExistentes, nombresDeLaHojaClientes, nombresClientesDisponibles, relacionesExistentes,
+            advertencias, omitidos, cancellationToken);
         foreach (var e in empresas) nombresEmpresasDisponibles.Add(e.RazonSocial);
 
-        var centros = AnalizarCentros(
+        var centros = AnalizarCentros(noSeCrearan,
             libro, nombresClientesDisponibles, IdsDelCliente, nombresEmpresasDisponibles, centrosExistentes, advertencias, omitidos);
-        var trabajadores = AnalizarTrabajadores(libro, nombresEmpresasDisponibles, dnisExistentes, advertencias, omitidos);
+        var trabajadores = AnalizarTrabajadores(noSeCrearan, libro, nombresEmpresasDisponibles, dnisExistentes, advertencias, omitidos);
 
         // Los nombres que la escritura resolverá por el sistema, con el Cliente al que llevan ahora (Guid.Empty si hay varios).
         var citados = empresas.SelectMany(e => e.ClientesAsociados).Concat(centros.Select(c => c.RazonSocialCliente))
@@ -267,7 +275,7 @@ public class ClosedXmlPlantillaCombinadaService(ICentrosQueryContext centrosCont
         // Las mismas lecturas determinan tanto YaExiste como la identidad que se podrá reemplazar.
         static Guid IdUnico(IEnumerable<Guid> ids) => ids.Take(2).ToArray() is [var id] ? id : Guid.Empty;
 
-        return new PlanImportacionCombinadaDto(operacionId, clientes, empresas, centros, trabajadores, advertencias, omitidos, clientesOmitidos, citados)
+        return new PlanImportacionCombinadaDto(operacionId, clientes, empresas, centros, trabajadores, advertencias, omitidos, clientesOmitidos, citados, LimiteEmpresaRechazado: fueraPorElLimite.Count > 0)
         {
             ClientesAlAnalizar = clientes.Where(c => c.YaExiste).ToDictionary(c => c.Fila, c => idsPorCif.GetValueOrDefault(c.Cif)),
             EmpresasAlAnalizar = empresas.Where(e => e.YaExiste).ToDictionary(e => e.Fila, e => IdUnico(empresasExistentes[e.RazonSocial])),
@@ -349,13 +357,18 @@ public class ClosedXmlPlantillaCombinadaService(ICentrosQueryContext centrosCont
         return resultado;
     }
 
-    private static List<EmpresaCombinadaImportadaDto> AnalizarEmpresas(
+    private async Task<List<EmpresaCombinadaImportadaDto>> AnalizarEmpresas(
+        CatalogoIdentidadesEmpresa? identidades,
+        HashSet<string> noSeCrearan,
+        HashSet<string> fueraPorElLimite,
         XLWorkbook libro,
         HashSet<string> nombresEmpresasExistentes,
+        HashSet<string> nombresDeLaHojaClientes,
         HashSet<string> nombresClientesDisponibles,
         ILookup<string, Guid> relacionesExistentes,
         List<ItemImportacionDto> advertencias,
-        List<ItemImportacionDto> omitidos)
+        List<ItemImportacionDto> omitidos,
+        CancellationToken cancellationToken)
     {
         var resultado = new List<EmpresaCombinadaImportadaDto>();
 
@@ -375,6 +388,8 @@ public class ClosedXmlPlantillaCombinadaService(ICentrosQueryContext centrosCont
 
         var enSusColumnas = ConContenido(hoja, PrimeraFilaDatos, ColumnasEmpresas).ToHashSet();
         string? avisadaPorFilasDeFuera = null;
+
+        var propiasNuevas = 0;
 
         foreach (var fila in hoja.RowsUsed(XLCellsUsedOptions.Contents).Select(f => f.RowNumber()).Where(f => f >= PrimeraFilaDatos).Order())
         {
@@ -443,6 +458,31 @@ public class ClosedXmlPlantillaCombinadaService(ICentrosQueryContext centrosCont
             }
 
             var yaExiste = nombresEmpresasExistentes.Contains(razonSocial);
+
+            // La misma regla que aplica la escritura (D-P11), preguntada a la misma pieza: sin esto la vista previa promete
+            // la Empresa, sus Centros y sus Trabajadores, y la confirmación los omite.
+            if (!yaExiste && !nombresDeLaHojaClientes.Contains(razonSocial))
+            {
+                if (identidades?.ComprobarRazonSocial(razonSocial) is { } ocupada)
+                {
+                    noSeCrearan.Add(razonSocial);
+                    omitidos.Add(new ItemImportacionDto(HojaEmpresas, fila, razonSocial, ocupada.Mensaje));
+                    empresaAnterior = null;
+                    continue;
+                }
+
+                if (await limiteEmpresaPropia.ComprobarAltaAsync(propiasNuevas, esIntento: false, cancellationToken) is { } limite)
+                {
+                    fueraPorElLimite.Add(razonSocial);
+                    noSeCrearan.Add(razonSocial);
+                    omitidos.Add(new ItemImportacionDto(HojaEmpresas, fila, razonSocial, limite.Mensaje));
+                    empresaAnterior = null;
+                    continue;
+                }
+
+                propiasNuevas++;
+            }
+
             var clientesAsociados = new List<string>();
             var clientesDescartados = new List<string>();
 
@@ -489,7 +529,13 @@ public class ClosedXmlPlantillaCombinadaService(ICentrosQueryContext centrosCont
     private static string[] EnLista(string? texto) =>
         (texto ?? "").Split(SeparadorLista, StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
 
+    private static string MotivoSinEmpresa(string empresa, HashSet<string> noSeCrearan) =>
+        noSeCrearan.Contains(empresa)
+            ? $"La empresa \"{empresa}\" no se va a crear (ver la hoja Empresas)."
+            : $"No se encontró la empresa \"{empresa}\" (ni en el sistema ni en la hoja Empresas de este archivo).";
+
     private static List<CentroImportadoDto> AnalizarCentros(
+        HashSet<string> noSeCrearan,
         XLWorkbook libro,
         HashSet<string> nombresClientesDisponibles,
         Func<string, IReadOnlyList<Guid>> idsDelCliente,
@@ -552,7 +598,7 @@ public class ClosedXmlPlantillaCombinadaService(ICentrosQueryContext centrosCont
             if (!nombresEmpresasDisponibles.Contains(empresa))
             {
                 omitidos.Add(new ItemImportacionDto(
-                    HojaCentros, fila, nombre, $"No se encontró la empresa \"{empresa}\" (ni en el sistema ni en la hoja Empresas de este archivo)."));
+                    HojaCentros, fila, nombre, MotivoSinEmpresa(empresa, noSeCrearan)));
                 continue;
             }
 
@@ -580,6 +626,7 @@ public class ClosedXmlPlantillaCombinadaService(ICentrosQueryContext centrosCont
     }
 
     private static List<TrabajadorImportadoDto> AnalizarTrabajadores(
+        HashSet<string> noSeCrearan,
         XLWorkbook libro,
         HashSet<string> nombresEmpresasDisponibles,
         ILookup<string, Guid> dnisExistentes,
@@ -643,7 +690,7 @@ public class ClosedXmlPlantillaCombinadaService(ICentrosQueryContext centrosCont
             {
                 omitidos.Add(new ItemImportacionDto(
                     HojaTrabajadores, fila, $"{nombre} {apellidos} ({dni})",
-                    $"No se encontró la empresa \"{empresa}\" (ni en el sistema ni en la hoja Empresas de este archivo)."));
+                    MotivoSinEmpresa(empresa, noSeCrearan)));
                 continue;
             }
 

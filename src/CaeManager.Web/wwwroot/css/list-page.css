@@ -193,6 +193,15 @@
     gap: var(--space-2);
 }
 
+/* Referencia del desplegable de PastillaFiltroBuscable en móvil y sin anclas CSS. */
+.barra-filtros-pastillas-fila:has(.pfb) { position: relative; }
+
+/* En Configuración el desplegable ocupa toda la fila en móvil. */
+@media (max-width: 640px) {
+    .lista-design.lista-design .filtros-configuracion-inbound .barra-filtros-buscador-pantalla { flex-basis: 100%; min-width: 0; }
+    .lista-design .filtros-configuracion-inbound .pfb-panel { width: 100%; max-width: none; }
+}
+
 .barra-filtros-buscador-pantalla {
     position: relative;
     flex: 1 1 260px;

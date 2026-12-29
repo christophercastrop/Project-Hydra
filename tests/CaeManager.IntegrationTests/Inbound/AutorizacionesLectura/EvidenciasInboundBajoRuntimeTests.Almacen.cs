@@ -8,13 +8,13 @@ namespace CaeManager.IntegrationTests.Inbound.AutorizacionesLectura;
 public partial class EvidenciasInboundBajoRuntimeTests
 {
     /// <summary>
-    /// Con el almacén de disco real: mientras falta la carpeta del Tenant de la Empresa contratista, el veredicto vencido sigue en
-    /// ventana; al volver, nace su evidencia. Si lo que falta es el archivo, se descarta.
+    /// Con el almacén de disco real: mientras falta la carpeta del Tenant de la Empresa contratista, o el archivo, el veredicto
+    /// vencido sigue en ventana y no nace evidencia; al volver, nace una sola.
     /// </summary>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task Un_veredicto_vencido_espera_a_la_carpeta_del_almacen_pero_no_a_un_archivo_que_falta(bool faltaLaCarpeta)
+    public async Task Un_veredicto_vencido_espera_a_la_carpeta_y_al_archivo_del_almacen(bool faltaLaCarpeta)
     {
         var reloj = await RelojDeVeredictos.FijarAsync(_cadena);
         var plazo = VeredictoInbound.VentanaDeshacer + TimeSpan.FromSeconds(1);
@@ -26,26 +26,22 @@ public partial class EvidenciasInboundBajoRuntimeTests
         await reloj.AvanzarAsync(plazo);
 
         var carpeta = Path.Combine(_rutaArchivos, _contratista.Id.ToString("N"));
-        var aparte = carpeta + "-aparte";
-        if (!faltaLaCarpeta)
-        {
-            File.Delete(Path.Combine(_rutaArchivos, _referenciaOriginal));
-            await using var sinArchivo = AbrirContexto();
-            (await CrearMaterializacion(sinArchivo, sinArchivo, reloj).Handle(new MaterializarVeredictosInboundCommand(), CancellationToken.None))
-                .Valor.Should().Be(0);
-            (await EstadoAsync()).Should().Be(EstadoVeredictoInbound.Descartado);
-            return;
-        }
+        var archivo = Path.Combine(_rutaArchivos, _referenciaOriginal);
+        var (origen, aparte) = faltaLaCarpeta ? (carpeta, carpeta + "-aparte") : (archivo, archivo + "-aparte");
+        Action<string, string> mover = faltaLaCarpeta ? Directory.Move : File.Move;
 
-        Directory.Move(carpeta, aparte);
+        mover(origen, aparte);
         await using (var cola = AbrirContexto())
         {
             var materializar = () => CrearMaterializacion(cola, cola, reloj).Handle(new MaterializarVeredictosInboundCommand(), CancellationToken.None);
-            await materializar.Should().ThrowAsync<DirectoryNotFoundException>("quien llama sigue viendo el fallo");
+            (await materializar.Should().ThrowAsync<IOException>("quien llama sigue viendo el fallo")).Which.Should()
+                .BeOfType(faltaLaCarpeta ? typeof(DirectoryNotFoundException) : typeof(FileNotFoundException));
         }
         (await EstadoAsync()).Should().Be(EstadoVeredictoInbound.EnVentana);
+        await using (var sinEvidencia = AbrirContexto())
+            (await sinEvidencia.EvidenciasInbound.AnyAsync()).Should().BeFalse();
 
-        Directory.Move(aparte, carpeta);
+        mover(aparte, origen);
         await using (var cola = AbrirContexto())
             (await CrearMaterializacion(cola, cola, reloj).Handle(new MaterializarVeredictosInboundCommand(), CancellationToken.None)).Valor.Should().Be(1);
         (await EstadoAsync()).Should().Be(EstadoVeredictoInbound.Materializado);

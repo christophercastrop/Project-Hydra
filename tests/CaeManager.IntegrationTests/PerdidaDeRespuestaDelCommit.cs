@@ -20,6 +20,9 @@ internal sealed class PerdidaDeRespuestaDelCommit(
     public bool ConexionRota { get; private set; }
     public int IntentosDeConfirmacion { get; private set; }
 
+    /// <summary>No pierde la respuesta del COMMIT: deja solo el fallo previo al primero.</summary>
+    public void Desarmar() => Provocada = true;
+
     public override ValueTask<InterceptionResult> TransactionCommittingAsync(
         DbTransaction transaction, TransactionEventData eventData, InterceptionResult result,
         CancellationToken cancellationToken = default)

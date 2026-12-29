@@ -143,7 +143,7 @@ public partial class LecturaInboundBajoRuntimeTests
                     _ => new RegistroSombraInbound(db)
                 }, TimeProvider.System);
         var handler = new ObtenerArchivoParaValidarInboundQueryHandler(db, cartera, usuario, lector, new OriginalSombra(bytes),
-            permisos, sombra: captura);
+            permisos, db, db, sombra: captura);
         var consulta = new ObtenerArchivoParaValidarInboundQuery(_vigente.Id, _deEmpresa) { ParaLote = caso == "lote" };
         for (var i = 0; i < 2; i++)
         {

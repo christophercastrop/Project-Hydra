@@ -8,6 +8,7 @@ using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
 using MediatR;
+using Microsoft.EntityFrameworkCore;
 
 namespace CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
 
@@ -108,7 +109,7 @@ public static class DniParcialAptosHoy
 
 /// <summary>
 /// «Aptos hoy» del Centro: el estado de cada Trabajador con evidencia Aceptada y asignación individual confirmada y vigente
-/// en el día de negocio de hoy (<see cref="DiaDeNegocio.Hoy()"/>).
+/// en el día de negocio de hoy (<see cref="DiaDeNegocio.Hoy()"/>). Un Centro dado de baja no tiene Aptos hoy: devuelve la lista vacía.
 /// </summary>
 [AreaDelEncargo("ContratosAcceso")]
 public record ObtenerAptosHoyDelCentroQuery(Guid CentroId) : IRequest<IReadOnlyList<AptoHoyDto>>
@@ -154,8 +155,8 @@ public record ObtenerAptosHoyDelCentroQuery(Guid CentroId) : IRequest<IReadOnlyL
 /// <b>Huecos declarados.</b> (1) Solo aparecen los Trabajadores con alguna evidencia Aceptada en un contrato que cuenta.
 /// (2) Retirar con fecha un ajuste o una Actividad del contrato (B15b-5, decisión del 2026-12-05) solo se lee: no cuenta un ajuste
 /// anulado ni una Actividad que no vale hoy en el contrato (anulada, cerrada antes de hoy o que empieza después); el
-/// criterio de un «Incluir» no decide lo que se exige y no se lee aquí; su ámbito tampoco, pero sí desde cuándo cuenta lo
-/// aceptado (<c>NivelExigido.AceptadaDesdeUtc</c>). (3) En el Trabajador ni la
+/// criterio de un «Incluir» no decide lo que se exige y no se lee aquí; su ámbito tampoco, ni el de un requisito de plantilla, pero sí
+/// desde cuándo cuenta lo aceptado (<c>NivelExigido.AceptadaDesdeUtc</c>). (3) En el Trabajador ni la
 /// máscara de tipos de contratación ni <c>SePideA</c> se evalúan aquí: el Tenant TCE no conoce su modelo de contratación
 /// y exige todas las modalidades hasta el piloto o un caso real de ETT o Trabajador extranjero (B15b-8).
 /// La pantalla Requerimientos del Tenant TEC (<c>ObtenerRequerimientosTecQuery</c>) sí aplica la máscara al Trabajador.
@@ -176,7 +177,9 @@ public record ObtenerAptosHoyDelCentroQuery(Guid CentroId) : IRequest<IReadOnlyL
 /// (decisión del 2026-12-05), el que solo contaba por una equivalencia ya retirada (decisión del 2026-12-13) ni, si uno
 /// de los contratos que cuentan para la persona tiene «No aplica» sobre el certificado (Q12), por ninguno que no lo exija. Si el contrato
 /// no fija su vigencia, cuenta la del contrato donde se presentó, hoy o el último día en que lo pidió; si no la hay, la última que fijó el
-/// propio contrato y, si nadie lo pidió, la fecha del documento (<see cref="ExigenciasDelCentro.BloqueaSinExigirlo"/>). El corte de los aptos anteriores
+/// propio contrato y, si nadie lo pidió, la fecha del documento. Si se desconoce cuándo se añadió un requisito, se calcula el bloqueo
+/// con él y sin él. Basta que bloquee en un caso, salvo si un «Apto» posterior levanta el bloqueo contando el requisito.
+/// En ese caso también lo levanta sin él (<see cref="ExigenciasDelCentro.BloqueaSinExigirlo"/>). El corte de los aptos anteriores
 /// solo se mira donde el contrato pide el tipo. (7 bis) El «No apto» se lee de las evidencias del mismo Trabajador
 /// (<c>TrabajadorOrigenId</c>) en todos los contratos de acceso del Centro que el actor ve, sea cual sea su estado (los que
 /// cuentan y los Suspendido, Finalizado, Cancelado, no vigentes hoy o sin participación vigente y vinculada), con el mismo contexto y la misma RLS del Tenant del
@@ -227,6 +230,10 @@ public class ObtenerAptosHoyDelCentroQueryHandler(
         // comprobación de credencial; aquí solo queda la autorización de la capacidad y la proyección por rol.
         var evaluador = new EvaluadorAptitudInbound(contratosContext, evidenciasContext, plantillasContext, tiposContext, alcanceDatos);
         var evaluacion = await evaluador.EvaluarAsync(request.CentroId, null, cancellationToken, dia: request.DiaImpresion);
+
+        // Con la valoración ya hecha: así tampoco cuenta el Centro que se da de baja mientras se valora.
+        if (!await contratosContext.CentrosVigentes.AnyAsync(c => c == request.CentroId, cancellationToken))
+            return [];
 
         // La restricción va antes de ordenar: el orden no puede delatar un «en tolerancia» que la proyección restringida oculta.
         return evaluacion.Trabajadores

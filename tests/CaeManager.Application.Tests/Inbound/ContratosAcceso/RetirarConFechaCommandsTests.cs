@@ -3,6 +3,7 @@ using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.ContratosAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.ActividadesContrato;
+using CaeManager.Application.Inbound.Requisitos;
 using CaeManager.Application.Inbound.Requisitos.Commands.AjustesContrato;
 using CaeManager.Application.Tests.Clientes;
 using CaeManager.Application.Tests.Inbound.Requisitos;
@@ -55,7 +56,7 @@ public class RetirarConFechaCommandsTests
     private readonly ContratoAccesoRepositorioFalso _contratos = new();
     private readonly Guid _tenant = Guid.NewGuid();
     private readonly ContratosAccesoQueryContextFalso _contratosContext = new();
-    private readonly AjustesFalsos _ajustes = new();
+    private readonly AjustesFalsos _ajustes;
     private readonly ActividadesFalsas _actividades = new();
     private readonly PlantillaRequisitosRepositorioFalso _plantillas = new();
     private readonly TipoDocumentoRepositorioFalso _tipos = new();
@@ -64,7 +65,11 @@ public class RetirarConFechaCommandsTests
     private readonly TransaccionDeComandoFalsa _transaccion = new();
     private readonly ActividadCatalogo _actividad = new("actividad-prueba", "Actividad de prueba");
 
-    public RetirarConFechaCommandsTests() => _catalogo.Actividades.Add(_actividad);
+    public RetirarConFechaCommandsTests()
+    {
+        _catalogo.Actividades.Add(_actividad);
+        _ajustes = new(new PlantillasRequisitosQueryContextFalso(_plantillas), _contratosContext);
+    }
 
     /// <summary>Un Gestor CAE con cartera acotada a un Cliente empresarial y su Centro.</summary>
     private AlcanceDatosServiceFalso Acotado() =>
@@ -227,6 +232,118 @@ public class RetirarConFechaCommandsTests
         (ajuste.ContratoAccesoId, ajuste.RequisitoId, ajuste.VigenteDesde, ajuste.AutorUsuarioId)
             .Should().Be((contrato.Id, (Guid?)requisito.Id, Manana, _usuario));
         _unitOfWork.VecesGuardado.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Una_inclusion_que_bloquea_respeta_la_vigencia_N1_de_este_contrato()
+    {
+        var contrato = Empezado();
+        var tipo = Tipo();
+        var plantilla = PlantillaRequisitos.ParaCentro(_centro);
+        _plantillas.Agregar(plantilla);
+        var fila = plantilla.AnadirRequisito(tipo, new RequisitoBase("base-legal", "Base legal", "Fundamento", NivelExigencia.N1),
+            Basicos with { Origen = OrigenRequisito.Actividad, ModoVigencia = ModoVigenciaRequisito.Fija, VigenciaMeses = 12 });
+        var anterior = RevisionRequisito.AntesDeEditar(fila, contrato.OrdenAltaRequisitos, false) with { VigenciaMeses = 3 };
+        typeof(RequisitoPlantilla).GetProperty(nameof(RequisitoPlantilla.HistorialEdiciones))!
+            .SetValue(fila, new HistorialRequisito([anterior]));
+        var seis = Inclusion with { ModoVigencia = ModoVigenciaRequisito.Fija, VigenciaMeses = 6 };
+        var alta = new CrearAjusteRequisitoContratoCommand(contrato.Id, null, null, tipo.Id, seis, "Motivo", Manana, null);
+
+        var rechazo = await Crear(Acotado()).Handle(alta, default);
+        rechazo.Error.Codigo.Should().Be("AjusteRequisitoContrato.Invalido");
+        _unitOfWork.VecesGuardado.Should().Be(0);
+        _ajustes.Lista.Should().BeEmpty();
+
+        var masEstricto = alta with { Atributos = seis with { VigenciaMeses = 2 } };
+        (await Crear(Acotado()).Handle(masEstricto, default)).EsExitoso.Should().BeTrue();
+        var ajuste = _ajustes.Lista.Single();
+        var cambio = new CambiarAjusteRequisitoContratoCommand(ajuste.Id, null, seis, "Motivo", null, null, ajuste.Version);
+        (await Cambiar(Acotado()).Handle(cambio, default)).Error.Codigo.Should().Be("AjusteRequisitoContrato.Invalido");
+        ajuste.VigenciaMeses.Should().Be(2);
+        _unitOfWork.VecesGuardado.Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Un_ajuste_anterior_que_rebaja_un_N1_se_puede_acortar_pero_no_prorrogar(bool incluir)
+    {
+        var contrato = Empezado();
+        var tipo = Tipo();
+        var plantilla = PlantillaRequisitos.ParaCentro(_centro);
+        _plantillas.Agregar(plantilla);
+        var fila = plantilla.AnadirRequisito(tipo, new RequisitoBase("base-legal", "Base legal", "Fundamento", NivelExigencia.N1),
+            Basicos with { Origen = OrigenRequisito.Actividad });
+        var ajuste = incluir
+            ? AjusteRequisitoContrato.Incluir(contrato.Id, tipo, Inclusion with { BloqueaAcceso = false }, "Motivo", _usuario, Hoy, Manana, Hoy)
+            : AjusteRequisitoContrato.Modificar(contrato.Id, fila, tipo, NoBloquea with { BloqueaAcceso = true }, "Motivo", _usuario, Hoy, Manana, Hoy);
+        if (!incluir)
+            typeof(AjusteRequisitoContrato).GetProperty(nameof(AjusteRequisitoContrato.BloqueaAcceso))!.SetValue(ajuste, false);
+        _ajustes.Agregar(ajuste);
+        var prorroga = new AcabarAjusteRequisitoContratoCommand(ajuste.Id, null, ajuste.Version);
+
+        (await Acabar(Acotado()).Handle(prorroga, default)).Error.Codigo.Should().Be("AjusteRequisitoContrato.Invalido");
+        ajuste.VigenteHasta.Should().Be(Manana);
+        _unitOfWork.VecesGuardado.Should().Be(0);
+        (await Acabar(Acotado()).Handle(prorroga with { UltimoDia = Hoy }, default)).EsExitoso.Should().BeTrue();
+        ajuste.VigenteHasta.Should().Be(Hoy);
+    }
+
+    [Fact]
+    public async Task Modificar_un_N1_antiguo_en_aviso_solo_permite_endurecer_el_bloqueo()
+    {
+        var contrato = Empezado();
+        var tipo = Tipo();
+        var plantilla = PlantillaRequisitos.ParaCentro(_centro);
+        _plantillas.Agregar(plantilla);
+        var fila = plantilla.AnadirRequisito(tipo, new RequisitoBase("base-legal", "Base legal", "Fundamento", NivelExigencia.N1),
+            Basicos with { Origen = OrigenRequisito.Actividad });
+        typeof(RequisitoPlantilla).GetProperty(nameof(RequisitoPlantilla.BloqueaAcceso))!.SetValue(fila, false);
+        var aviso = new CrearAjusteRequisitoContratoCommand(contrato.Id, fila.Id, NoBloquea, null, null, "Motivo", Manana, null);
+
+        var rechazo = await Crear(Acotado()).Handle(aviso, default);
+        rechazo.Error.Codigo.Should().Be("AjusteRequisitoContrato.Invalido");
+        _unitOfWork.VecesGuardado.Should().Be(0);
+        _ajustes.Lista.Should().BeEmpty();
+
+        var obligatorio = aviso with { Valores = NoBloquea with { BloqueaAcceso = true } };
+        (await Crear(Acotado()).Handle(obligatorio, default)).EsExitoso.Should().BeTrue();
+        _ajustes.Lista.Should().ContainSingle().Which.BloqueaAcceso.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task Una_inclusion_no_duplica_en_aviso_un_N1_del_contrato(bool cambiar, bool enVigor)
+    {
+        var contrato = Empezado();
+        var tipo = Tipo();
+        var plantilla = PlantillaRequisitos.ParaCentro(_centro);
+        _plantillas.Agregar(plantilla);
+        plantilla.AnadirRequisito(tipo, new RequisitoBase("base-legal", "Base legal", "Fundamento", NivelExigencia.N1),
+            Basicos with { Origen = OrigenRequisito.Actividad });
+        var aviso = Inclusion with { BloqueaAcceso = false };
+        if (cambiar)
+        {
+            var anterior = AjusteRequisitoContrato.Incluir(contrato.Id, tipo, Inclusion, "Motivo", _usuario,
+                enVigor ? Hoy : Manana, null, Hoy);
+            _ajustes.Agregar(anterior);
+            var cambio = await Cambiar(Acotado()).Handle(new CambiarAjusteRequisitoContratoCommand(
+                anterior.Id, null, aviso, "Otro motivo", null, null, anterior.Version), default);
+            cambio.Error.Codigo.Should().Be("AjusteRequisitoContrato.Invalido");
+            anterior.BloqueaAcceso.Should().BeTrue();
+            anterior.VigenteHasta.Should().BeNull();
+            _ajustes.Lista.Should().ContainSingle();
+        }
+        else
+        {
+            var alta = await Crear(Acotado()).Handle(new CrearAjusteRequisitoContratoCommand(
+                contrato.Id, null, null, tipo.Id, aviso, "Motivo", Manana, null), default);
+            alta.Error.Codigo.Should().Be("AjusteRequisitoContrato.Invalido");
+            _ajustes.Lista.Should().BeEmpty();
+        }
+        _unitOfWork.VecesGuardado.Should().Be(0);
     }
 
     [Fact]
@@ -1562,9 +1679,12 @@ public class RetirarConFechaCommandsTests
 
     // ── Dobles ───────────────────────────────────────────────────────────────────────
 
-    private sealed class AjustesFalsos : IAjusteRequisitoContratoRepository
+    private sealed class AjustesFalsos(PlantillasRequisitosQueryContextFalso plantillas, ContratosAccesoQueryContextFalso contratos)
+        : IAjusteRequisitoContratoRepository
     {
         public List<AjusteRequisitoContrato> Lista { get; } = [];
+        public Task<bool> RebajaAlProrrogarAsync(ContratoAcceso contrato, AjusteRequisitoContrato ajuste, CancellationToken ct) =>
+            RequisitosN1DelContrato.RebajaAlProrrogarAsync(plantillas, contratos, contrato, ajuste, ct);
         public Task<AjusteRequisitoContrato?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken = default) =>
             Task.FromResult(Lista.FirstOrDefault(a => a.Id == id));
         public void Agregar(AjusteRequisitoContrato ajuste) => Lista.Add(ajuste);

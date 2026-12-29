@@ -139,7 +139,8 @@ public static class EntregaArchivoExtensionEndpoints
     private static int EstadoDe(Error error) => error.Codigo switch
     {
         ConfirmarSubidaDesdeExtensionCommandHandler.CodigoConectorInactivo
-            or ConfirmarSubidaDesdeExtensionCommandHandler.CodigoPortalAjeno => StatusCodes.Status409Conflict,
+            or ConfirmarSubidaDesdeExtensionCommandHandler.CodigoPortalAjeno
+            or PrepararEntregaArchivoExtensionQueryHandler.CodigoHechoParaOtroCliente => StatusCodes.Status409Conflict,
         ConfirmarSubidaDesdeExtensionCommandHandler.CodigoPortalNoDeclarado => StatusCodes.Status400BadRequest,
         _ => StatusCodes.Status404NotFound,
     };

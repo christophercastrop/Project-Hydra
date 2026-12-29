@@ -50,6 +50,14 @@ public sealed class LecturaYActualizacionInboundE2ETests(WebAppFixtureAccesoFisi
         });
 
     [Fact]
+    public Task El_Gestor_CAE_externo_sin_cartera_lee_solo_mientras_la_operacion_Inbound_autoriza() =>
+        SinDatosSensiblesAsync(async () =>
+        {
+            var (contrato, _, _) = await ContratoZaragozaAsync();
+            await OperacionExternaInbound.ComprobarAsync(fixture, contrato, Laura, detalle => _paso = detalle);
+        });
+
+    [Fact]
     public Task Actualizar_la_lista_trae_la_asignacion_pendiente_hecha_en_el_Tenant_TEC() =>
         SinDatosSensiblesAsync(async () =>
         {
@@ -218,4 +226,118 @@ public sealed class LecturaYActualizacionInboundE2ETests(WebAppFixtureAccesoFisi
 
     private Task SinDatosSensiblesAsync(Func<Task> recorrido) =>
         RecorridoInbound.EjecutarAsync(recorrido, () => _paso, _limpiezas);
+}
+
+/// <summary>
+/// Q25. La Asignación de Operación abre el Tenant TCE entero. La Asignación de Cartera
+/// determina la cola por defecto. Se entra por el selector y se abre un contrato concreto.
+/// </summary>
+internal static class OperacionExternaInbound
+{
+    private const string GestorExterno = "prueba.operador.gestor1@caemanager.local";
+
+    internal static async Task ComprobarAsync(WebAppFixtureAccesoFisico fixture, string contrato,
+        string trabajador, Action<string> paso)
+    {
+        paso("Identificar al Gestor CAE del Operador CAE externo y al Tenant propietario del contrato de acceso");
+        var datos = await fixture.LeerValorSqlAsync(
+            """
+            SELECT concat_ws('|', count(*) OVER (), c."TenantId", u."TenantId")
+              FROM "ContratosAcceso" c
+              JOIN "AspNetUsers" u ON u."Email" = @correo
+              JOIN "Tenants" t ON t."Id" = u."TenantId"
+              JOIN "AspNetUserRoles" ur ON ur."UserId" = u."Id"
+              JOIN "AspNetRoles" r ON r."Id" = ur."RoleId"
+             WHERE c."Id" = CAST(@contrato AS uuid) AND c."TenantId" <> u."TenantId"
+               AND t."Nombre" = @operador AND t."PuedeActuarComoOperadorCaeExterno"
+               AND r."Name" = 'GestorCae'
+            """, ("contrato", contrato), ("correo", GestorExterno), ("operador", Ayudas.NombreTenantConsultora));
+        if (datos.Split('|') is not ["1", var tce, var origen])
+            throw new InvalidOperationException();
+
+        var id = Guid.CreateVersion7().ToString();
+        (string Nombre, string Valor)[] claves = [("id", id), ("tce", tce), ("origen", origen)];
+        paso("Dar de alta una Asignación de Operación Inbound del Tenant entero sin Asignación de Cartera");
+        Assert.Equal("9", await fixture.LeerValorSqlAsync(
+            """
+            SELECT count(*) FROM information_schema.columns
+             WHERE table_schema = 'public' AND table_name = 'AsignacionesOperacion'
+               AND column_name IN ('Id', 'PropietarioTenantId', 'OperadorTenantId', 'Servicio', 'EsRaiz',
+                                   'Estado', 'VigenciaDesde', 'Version', 'CreadoEnUtc')
+            """));
+        // La fixture E2E no referencia Domain. Se añade solo la operación de este ensayo,
+        // sin modificar la raíz ni la cartera interna del Tenant propietario.
+        try
+        {
+            Assert.Equal(1, await fixture.EjecutarSqlAsync(
+                """
+                INSERT INTO "AsignacionesOperacion"
+                    ("Id", "PropietarioTenantId", "OperadorTenantId", "Servicio", "EsRaiz",
+                     "Estado", "VigenciaDesde", "Version", "CreadoEnUtc")
+                VALUES (CAST(@id AS uuid), CAST(@tce AS uuid), CAST(@origen AS uuid), 'Inbound', false,
+                        'Vigente', now(), gen_random_uuid(), now())
+                """, claves));
+            Assert.Equal("0", await fixture.LeerValorSqlAsync(
+                """SELECT count(*) FROM "AsignacionesCartera" WHERE "AsignacionOperacionId" = CAST(@id AS uuid)""",
+                ("id", id)));
+
+            paso("Entrar como Gestor CAE externo por la opción Valida del Tenant beneficiario");
+            await using var contexto = await fixture.Browser.NewContextAsync();
+            var pagina = await contexto.NewPageAsync();
+            await Ayudas.IniciarSesionAsync(pagina, fixture.BaseUrl, GestorExterno, Ayudas.ContrasenaUsuariosPrueba);
+            var opcion = pagina.Locator($".selector-tenant-panel form:has(input[name=servicio][value=Inbound]) button[value='{tce}']");
+            await Ayudas.AbrirSelectorTenantAsync(pagina);
+            await Expect(opcion).ToBeVisibleAsync();
+            await Ayudas.EnviarCambioDeTenantYEsperarRecargaAsync(pagina, () => opcion.ClickAsync());
+            await Expect(pagina.Locator("[data-selector-tenant]")).ToHaveAttributeAsync("data-activo", tce,
+                new() { Timeout = 30_000 });
+
+            paso("Leer al Trabajador del contrato de acceso sin Asignación de Cartera externa");
+            var ruta = $"{fixture.BaseUrl}/inbound/contratos/{contrato}";
+            await Ayudas.NavegarYEsperarAsync(pagina, ruta);
+            await Ayudas.SeleccionarPestanaAsync(pagina, pagina.GetByRole(AriaRole.Tab, new() { Name = "Trabajadores" }), "Trabajadores");
+            var fila = pagina.Locator("[data-pieza=asignaciones]").GetByRole(AriaRole.Row, new() { Name = trabajador });
+            await Expect(fila).ToBeVisibleAsync(new() { Timeout = 30_000 });
+
+            // El contexto conserva la sesión y la selección. Cerrar solo la página impide que la
+            // revalidación periódica del circuito retire la selección antes de la petición de prueba.
+            await Ayudas.AbrirSelectorTenantAsync(pagina);
+            await Expect(opcion).ToHaveAttributeAsync("aria-selected", "true");
+            var token = await Ayudas.TokenAntiforgeryAsync(pagina) ?? throw new InvalidOperationException();
+            await pagina.CloseAsync();
+            var peticiones = contexto.APIRequest;
+            Assert.Equal(200, (await peticiones.GetAsync(ruta, new() { MaxRedirects = 0 })).Status);
+
+            paso("Cerrar la Asignación de Operación y volver a solicitar el mismo contrato con la selección anterior");
+            Assert.Equal(1, await fixture.EjecutarSqlAsync(
+                """
+                UPDATE "AsignacionesOperacion"
+                   SET "Estado" = 'Cerrada', "MotivoCierre" = 'Revocada', "VigenciaHasta" = now(), "Version" = gen_random_uuid()
+                 WHERE "Id" = CAST(@id AS uuid) AND "PropietarioTenantId" = CAST(@tce AS uuid)
+                   AND "OperadorTenantId" = CAST(@origen AS uuid) AND "Servicio" = 'Inbound' AND "Estado" = 'Vigente'
+                """, claves));
+            var lectura = await peticiones.GetAsync(ruta, new() { MaxRedirects = 0 });
+            Assert.Equal(302, lectura.Status);
+            Assert.Contains("/acceso-denegado", lectura.Headers["location"], StringComparison.OrdinalIgnoreCase);
+
+            paso("Comprobar que el servidor rechaza también volver a seleccionar el Tenant TCE por Valida");
+            var rechazo = await peticiones.PostAsync($"{fixture.BaseUrl}/cuenta/cliente-activo", new()
+            {
+                Form = peticiones.CreateFormData().Append("__RequestVerificationToken", token)
+                    .Append("tenantId", tce).Append("servicio", "Inbound").Append("returnUrl", "/"),
+                MaxRedirects = 0,
+            });
+            Assert.Equal(302, rechazo.Status);
+            Assert.Contains("/acceso-denegado", rechazo.Headers["location"], StringComparison.OrdinalIgnoreCase);
+        }
+        finally
+        {
+            await fixture.EjecutarSqlAsync(
+                """
+                DELETE FROM "AsignacionesOperacion"
+                 WHERE "Id" = CAST(@id AS uuid) AND "PropietarioTenantId" = CAST(@tce AS uuid)
+                   AND "OperadorTenantId" = CAST(@origen AS uuid) AND "Servicio" = 'Inbound' AND NOT "EsRaiz"
+                """, claves);
+        }
+    }
 }

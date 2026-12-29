@@ -516,6 +516,17 @@ public class GestionarAcreditacionEnPlataformaTests : BunitContext
     }
 
     [Fact]
+    public async Task Pendiente_de_subir_manda_la_version_que_el_panel_tenia_delante()
+    {
+        var (cut, mediator, acreditacion) = Panel(EstadoAcreditacion.Aceptada);
+
+        await ElegirYGuardarAsync(cut, PanelGestionarAcreditacion.DestinoPendienteSubir);
+
+        var enviado = mediator.Enviados.Should().ContainSingle().Which.Should().BeOfType<MarcarAcreditacionPendienteDeSubirCommand>().Subject;
+        enviado.VersionEsperada.Should().Be(acreditacion.Version).And.NotBeEmpty();
+    }
+
+    [Fact]
     public async Task Subido_y_al_dia_envia_validada_con_la_vigencia_sin_confirmar()
     {
         var (cut, mediator, acreditacion) = Panel(EstadoAcreditacion.Subida);

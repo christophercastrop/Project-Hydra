@@ -444,11 +444,16 @@ public class InboundDemoAdministrativaNegativasTests
                 var seguro = plantilla.Requisitos.Single(r => r.TipoDocumentoId == tipo.Id);
                 seguro.AmbitoDocumento.Should().Be(AmbitoDocumentoRequisito.GeneralTec);
                 seguro.Criterio.Should().Be(cobertura);
+                var versionDeAlta = plantilla.Version;
                 plantilla.EditarRequisito(seguro.Id, tipo, null, new AtributosRequisito(
                     OrigenRequisito.ExigenciaN3, ModoVigenciaRequisito.LaPoneElDocumento, null, null, true, cobertura,
-                    DestinatarioRequisito.Todos, TiposContratacion.Todos, [], AmbitoDocumentoRequisito.EspecificoTce)
+                    DestinatarioRequisito.Todos, TiposContratacion.Todos, [], AmbitoDocumentoRequisito.GeneralTec)
                 { BloqueaPago = bloqueaPago });
+                // Reproducimos la edición histórica que hoy el dominio impide. El guardado real
+                // debe registrar el cambio de ámbito en la auditoría y renovar la versión de la plantilla.
+                db.Entry(seguro).Property(r => r.AmbitoDocumento).CurrentValue = AmbitoDocumentoRequisito.EspecificoTce;
                 await db.SaveChangesAsync();
+                plantilla.Version.Should().NotBe(versionDeAlta);
                 return (seguro.Id, plantilla.Version);
             });
 

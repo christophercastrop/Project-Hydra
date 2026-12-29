@@ -53,7 +53,11 @@ public partial class TrabajadoresContratistasPantallaTests : BunitContext
         public IReadOnlyList<TrabajadorContratistaDto>? Trabajadores { get; set; } = [];
         public bool Falla { get; set; }
         public int LecturasDeContratos { get; private set; }
+        public TaskCompletionSource EscrituraIniciada { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource? Espera { get; set; }
+        public bool FallaLectura { get; set; }
         public IReadOnlyList<ContratoAccesoDto> Contratos { get; set; } = [Norte, Sur, Este];
+        public HashSet<Guid> ConCentroDeBaja { get; } = [];
         public List<object> Escrituras { get; } = [];
         public Func<Result<ResultadoEscrituraTrabajadorContratista>> AlEscribir { get; set; } =
             () => Result.Exito(new ResultadoEscrituraTrabajadorContratista(Guid.NewGuid(), false, []));
@@ -67,13 +71,19 @@ public partial class TrabajadoresContratistasPantallaTests : BunitContext
                     return Falla ? throw new InvalidOperationException("Lectura no disponible") : (TResponse)(object)Trabajadores!;
                 case ObtenerContratosAccesoQuery:
                     LecturasDeContratos++;
+                    if (FallaLectura) throw new InvalidOperationException("sin lectura");
                     return (TResponse)(object)Contratos;
                 case ObtenerDatosDeFilasContratoAccesoQuery q:
                     return (TResponse)(object)q.ContratoIds.Select(id => new DatosFilaContratoAccesoDto(
                         id, id == Este.Id ? "Andamios Ebro S.L." : "Montajes Moncayo S.L.", "B12345674",
-                        id == Norte.Id ? "Planta Norte" : id == Sur.Id ? "Almacén Sur" : "Nave Este", null)).ToList();
+                        id == Norte.Id ? "Planta Norte" : id == Sur.Id ? "Almacén Sur" : "Nave Este", null)
+                    {
+                        CentroDeBaja = ConCentroDeBaja.Contains(id)
+                    }).ToList();
                 case DarDeAltaTrabajadorContratistaCommand or CorregirTrabajadorContratistaCommand:
                     Escrituras.Add(request);
+                    EscrituraIniciada.TrySetResult();
+                    if (Espera is { } espera) await espera.Task;
                     return (TResponse)(object)AlEscribir();
                 default:
                     throw new NotSupportedException($"Petición no prevista en este test: {request.GetType().Name}.");
@@ -141,14 +151,19 @@ public partial class TrabajadoresContratistasPantallaTests : BunitContext
         await cut.WaitForAssertionAsync(() => Nombres(cut).Should().Equal("Ana Abad"), Plazo);
         await cut.Find("button.limpiar-filtros-barra").ClickAsync(new MouseEventArgs());
 
-        var pastillas = cut.FindComponents<PastillaFiltro>();
-        await cut.InvokeAsync(() => pastillas[0].Instance.ValorChanged.InvokeAsync(OtraEmpresaId.ToString()));
+        await cut.FindAll(".pfb-disparador")[0].ClickAsync(new MouseEventArgs());
+        await cut.Find(".pfb-buscar").InputAsync(new ChangeEventArgs { Value = "ebro" });
+        cut.FindAll(".pfb-opcion").Should().ContainSingle().Which.TextContent.Should().Be("Andamios Ebro S.L.");
+        await cut.Find(".pfb-opcion").ClickAsync(new MouseEventArgs());
         Nombres(cut).Should().Equal("Bruno Bello");
-        await cut.InvokeAsync(() => pastillas[0].Instance.ValorChanged.InvokeAsync(string.Empty));
+        await cut.Find("button.limpiar-filtros-barra").ClickAsync(new MouseEventArgs());
 
-        await cut.InvokeAsync(() => pastillas[1].Instance.ValorChanged.InvokeAsync(Sur.CentroId.ToString()));
+        await cut.FindAll(".pfb-disparador")[1].ClickAsync(new MouseEventArgs());
+        await cut.Find(".pfb-buscar").InputAsync(new ChangeEventArgs { Value = "sur" });
+        cut.FindAll(".pfb-opcion").Should().ContainSingle().Which.TextContent.Should().Be("Almacén Sur");
+        await cut.Find(".pfb-opcion").ClickAsync(new MouseEventArgs());
         Nombres(cut).Should().Equal("Ana Abad");
-        await cut.InvokeAsync(() => pastillas[1].Instance.ValorChanged.InvokeAsync(string.Empty));
+        await cut.Find("button.limpiar-filtros-barra").ClickAsync(new MouseEventArgs());
 
         var franja = cut.FindComponent<FranjaEstado>().Instance;
         await cut.InvokeAsync(() => franja.ValorChanged.InvokeAsync("Rechazado"));
@@ -159,9 +174,9 @@ public partial class TrabajadoresContratistasPantallaTests : BunitContext
     // El estado resume todas las asignaciones de la persona: con un Centro filtrado, el rótulo evita leerlo como el de ese Centro.
     [Theory]
     [InlineData("es-ES", "Estado global", "Filtrar por estado global",
-        "El estado es global: resume todas las asignaciones de cada Trabajador. Cambia los filtros o restablece la vista.")]
+        "El estado es global: resume las asignaciones que puedes ver de cada Trabajador. Cambia los filtros o restablece la vista.")]
     [InlineData("ca-ES", "Estat global", "Filtrar per estat global",
-        "L'estat és global: resumeix totes les assignacions de cada Treballador. Canvia els filtres o restableix la vista.")]
+        "L'estat és global: resumeix les assignacions que pots veure de cada Treballador. Canvia els filtres o restableix la vista.")]
     public async Task Con_un_Centro_filtrado_el_estado_se_rotula_como_global(string idioma, string rotulo, string aria, string sinFilas)
     {
         var anterior = CultureInfo.CurrentUICulture;
@@ -176,7 +191,8 @@ public partial class TrabajadoresContratistasPantallaTests : BunitContext
             ];
             var cut = await CargadaAsync();
 
-            await cut.InvokeAsync(() => cut.FindComponents<PastillaFiltro>()[1].Instance.ValorChanged.InvokeAsync(Norte.CentroId.ToString()));
+            await cut.FindAll(".pfb-disparador")[1].ClickAsync(new MouseEventArgs());
+            await cut.FindAll(".pfb-opcion").Single(b => b.TextContent.Trim() == "Planta Norte").ClickAsync(new MouseEventArgs());
 
             Nombres(cut).Should().Equal("Ana Abad");
             cut.Find("th.col-estado").TextContent.Trim().Should().Be(rotulo);
@@ -189,6 +205,34 @@ public partial class TrabajadoresContratistasPantallaTests : BunitContext
             cut.FindComponent<EstadoVacio>().Instance.Descripcion.Should().Be(sinFilas);
         }
         finally { CultureInfo.CurrentUICulture = anterior; }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task En_movil_se_rotulan_los_datos_visibles_y_el_filtro_de_puesto_sigue_la_columna(bool escritura)
+    {
+        ConTresTrabajadores();
+        _mediador.Trabajadores = _mediador.Trabajadores!.Select(t => t.Nombre == "Ana" ? t with { Puesto = "Montador" } : t).ToList();
+        var cut = escritura ? await ConEscrituraAsync() : await CargadaAsync();
+
+        var rotulos = cut.FindAll("table.tabla-apilada-movil tbody tr:first-child td[data-rotulo]")
+            .Select(c => c.GetAttribute("data-rotulo"));
+        var cabeceras = cut.FindAll("thead th").Skip(1).SkipLast(1).Select(c => c.TextContent.Trim()).ToArray();
+        rotulos.Should().Equal(cabeceras);
+        cabeceras.Should().HaveCount(escritura ? 4 : 3);
+        cut.FindAll(".pfb-disparador").Should().HaveCount(escritura ? 3 : 2);
+        if (!escritura)
+        {
+            cut.Markup.Should().NotContain("Montador");
+            return;
+        }
+
+        await cut.FindAll(".pfb-disparador").Last().ClickAsync(new MouseEventArgs());
+        await cut.Find(".pfb-buscar").InputAsync(new ChangeEventArgs { Value = "mont" });
+        cut.FindAll(".pfb-opcion").Should().ContainSingle().Which.TextContent.Should().Be("Montador");
+        await cut.Find(".pfb-opcion").ClickAsync(new MouseEventArgs());
+        Nombres(cut).Should().Equal("Ana Abad");
     }
 
     [Fact]

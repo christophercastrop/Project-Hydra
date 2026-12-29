@@ -46,9 +46,11 @@ public record ObtenerSolicitudAccesoCorreoQuery(Guid VisitaId) : IRequest<Result
 /// Vinculados a la Visita que el correo no nombra y el zip no lleva, porque no son de la Empresa del Centro ni de una
 /// Subcontrata suya con Relación Empresarial vigente. También para la pantalla.
 /// </param>
+/// <param name="HechosParaOtroClienteFueraDelPaquete">Lo que el zip no lleva porque solo hay copias generadas para otro Cliente empresarial. También para la pantalla.</param>
 public record SolicitudAccesoCorreoDto(
     string Destinatarios, string Asunto, string Cuerpo, IReadOnlyList<DocumentoFueraDelPaquete>? VencidosFueraDelPaquete = null,
-    IReadOnlyList<string>? PersonasFueraDelPaquete = null);
+    IReadOnlyList<string>? PersonasFueraDelPaquete = null,
+    IReadOnlyList<DocumentoFueraDelPaquete>? HechosParaOtroClienteFueraDelPaquete = null);
 
 public record DatosSolicitudAccesoCorreo(
     string CentroNombre,
@@ -131,10 +133,9 @@ public class ObtenerSolicitudAccesoCorreoQueryHandler(
             visita.CentroNombre, canal.NombreContacto, visita.FechaInicio, visita.FechaFin,
             visita.HoraEstimadaAcceso, trabajadores, visita.EmpresaRazonSocial));
 
+        var fuera = await paqueteDocumental.LoQueNoViajaraAsync(request.VisitaId, cancellationToken);
         return Result.Exito(new SolicitudAccesoCorreoDto(
-            canal.EmailsDestinatarios, asunto, cuerpo,
-            await paqueteDocumental.VencidosQueNoViajanAsync(request.VisitaId, cancellationToken),
-            personasFuera));
+            canal.EmailsDestinatarios, asunto, cuerpo, fuera.Vencidos, personasFuera, fuera.HechosParaOtroCliente));
     }
 
     /// <summary>

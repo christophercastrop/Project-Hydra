@@ -7,6 +7,7 @@ using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
+using CaeManager.Domain.Inbound.CatalogoBase;
 using CaeManager.Domain.Inbound.Requisitos;
 using FluentValidation;
 using MediatR;
@@ -126,6 +127,10 @@ public class CrearPlantillaRequisitosCommandHandler(
             return PlantillaRequisitosErrores.Invalido(PlantillaRequisitosErrores.MensajeVersionObligatoria);
         if (ConcurrenciaOptimista.Verificar(origen, copia.Version, "la plantilla de requisitos de origen") is { } conflicto)
             return conflicto;
+
+        // Una retirada histórica no se puede reproducir por omisión ni deshacer de oficio al copiar.
+        if (origen.Requisitos.Any(r => !r.Activo && r.NivelOrigen == NivelExigencia.N1))
+            return PlantillaRequisitosErrores.Invalido("Revisa los requisitos legales retirados de la plantilla de origen.");
 
         foreach (var r in origen.Requisitos.Where(r => r.Activo))
         {

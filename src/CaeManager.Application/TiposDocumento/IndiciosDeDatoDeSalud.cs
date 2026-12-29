@@ -2,6 +2,8 @@ using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 using CaeManager.Application.Common;
+using CaeManager.Domain.Common;
+using CaeManager.Domain.Documentos;
 
 namespace CaeManager.Application.TiposDocumento;
 
@@ -57,6 +59,14 @@ public static partial class IndiciosDeDatoDeSalud
     /// <summary>«PARTEDEBAJA»: sin mayúsculas que separen, se reconoce la frase entera en una sola palabra.</summary>
     private static readonly Regex ParteEnUnaPalabra = new(
         $@"\b({string.Join('|', Comunican)})(DE|D|POR|PER)(?:LA)?({string.Join('|', Comunicados)}|ALTAS?|CONFIRMACION)\b", RegexOptions.CultureInvariant);
+
+    /// <summary>
+    /// Con qué sensibilidad nace un tipo creado a mano: los de Trabajador, como dato personal corriente salvo que su nombre o sus
+    /// alias sugieran información médica; los demás, protegidos como dato de salud.
+    /// </summary>
+    public static SensibilidadDocumental SensibilidadAlCrear(AmbitoAplicacion ambito, IEnumerable<string?> nombres) =>
+        ambito == AmbitoAplicacion.Trabajador && !Hay(nombres)
+            ? SensibilidadDocumental.DatosPersonales : SensibilidadDocumental.CategoriaEspecialSalud;
 
     /// <summary>¿Alguno de los textos sugiere información médica? Los nulos y los vacíos no sugieren nada.</summary>
     public static bool Hay(IEnumerable<string?> textos) => textos.Any(Hay);

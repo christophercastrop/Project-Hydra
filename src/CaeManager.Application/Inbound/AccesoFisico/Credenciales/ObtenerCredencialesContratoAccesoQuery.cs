@@ -6,6 +6,7 @@ using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 using CaeManager.Application.Inbound.Requisitos;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Application.TiposDocumento;
+using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.AccesoFisico;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -30,8 +31,8 @@ public record CredencialResumenDto(
 /// que la sostiene en la Asignación de Cartera con su Centro de Trabajo vigente. La evidencia elegida debe coincidir con la ficha del Trabajador.</param>
 /// <param name="AccesoHoy">
 /// Su estado de «Aptos hoy» en el Centro del contrato, con la misma evaluación (<c>EvaluadorAptitudInbound</c>); nulo si hoy
-/// no cuenta en este contrato. Sin <see cref="CapacidadInbound.ValidarInbound"/>, «en tolerancia» sale como apto, igual
-/// que en la proyección restringida de «Aptos hoy».
+/// no cuenta en este contrato o si su Centro de Trabajo está dado de baja. Sin <see cref="CapacidadInbound.ValidarInbound"/>,
+/// «en tolerancia» sale como apto, igual que en la proyección restringida de «Aptos hoy».
 /// </param>
 /// <param name="PuedeRegenerar">
 /// La credencial está Emitida, el actor tiene <see cref="CapacidadInbound.GestionarInbound"/> y todos los contratos
@@ -59,7 +60,9 @@ public record ObtenerCredencialesContratoAccesoQuery(Guid ContratoAccesoId) : IR
 
 /// <summary>
 /// <b>Autorización.</b> <see cref="CapacidadInbound.LeerInbound"/>, actor del lado de gestión (un usuario de portal no), y el
-/// contrato dentro de la Asignación de Cartera (<see cref="ContratoAccesoAutorizacion.VisibleAsync"/>) con su Centro visible. Sin
+/// contrato dentro de la Asignación de Cartera (<see cref="ContratoAccesoAutorizacion.VisibleAsync"/>) con su Centro visible o dado
+/// de baja (<see cref="ContratoAccesoAutorizacion.CentroVisibleODeBajaAsync"/>): el carné sigue en manos del Trabajador y hay que poder
+/// revocarlo. Con el Centro de baja, solo revocar: ni emitir, ni regenerar, ni acceso de hoy. Sin
 /// la capacidad, fuera del lado de gestión, con un contrato que no existe o que no se ve: <c>null</c>, la misma respuesta para
 /// todo, sin oráculo de qué contratos hay. Lee contratos, evidencias y credenciales del Tenant TCE y usa la proyección acotada
 /// de asignaciones individuales de «Aptos hoy».
@@ -105,17 +108,28 @@ public class ObtenerCredencialesContratoAccesoQueryHandler(
         if (!await alcanceDatos.OperaDesdeElLadoDeGestionAsync(cancellationToken))
             return null;
 
+        var puedeGestionar = await autorizacionInbound.TieneAsync(CapacidadInbound.GestionarInbound, cancellationToken);
+        var completa = await autorizacionInbound.TieneAsync(CapacidadInbound.ValidarInbound, cancellationToken);
+
+        // Una sola foto para la pantalla entera: el carné que se enseña y las acciones que se ofrecen sobre él son del mismo
+        // momento. La instantánea que abre AccionesAsync queda anidada en esta.
+        return await contratosContext.EnInstantaneaDeLecturaAsync(
+            ct => LeerEnLaFotoAsync(request, puedeGestionar, completa, ct), cancellationToken);
+    }
+
+    private async Task<CredencialesContratoDto?> LeerEnLaFotoAsync(
+        ObtenerCredencialesContratoAccesoQuery request, bool puedeGestionar, bool completa, CancellationToken cancellationToken)
+    {
+        // Dentro de la foto y en cada intento: el alcance memoizado no llega de fuera ni del intento anterior.
+        invalidadorAlcance.Invalidar();
         var contrato = await contratosContext.ContratosAcceso.AsNoTracking()
             .Where(c => c.Id == request.ContratoAccesoId)
             .Select(c => new { c.Id, c.CentroId, c.ClienteEmpresarialId })
             .FirstOrDefaultAsync(cancellationToken);
         if (contrato is null
             || !await ContratoAccesoAutorizacion.VisibleAsync(contrato.ClienteEmpresarialId, alcanceDatos, cancellationToken)
-            || !await alcanceDatos.CentroVisibleAsync(contrato.CentroId, cancellationToken))
+            || !await ContratoAccesoAutorizacion.CentroVisibleODeBajaAsync(contrato.CentroId, contratosContext, alcanceDatos, cancellationToken))
             return null;
-
-        var puedeGestionar = await autorizacionInbound.TieneAsync(CapacidadInbound.GestionarInbound, cancellationToken);
-        var completa = await autorizacionInbound.TieneAsync(CapacidadInbound.ValidarInbound, cancellationToken);
 
         // Las evidencias dan las filas y permiten consultar credenciales ya emitidas tras perder una asignación individual.
         // La aptitud actual de esas filas sale del evaluador compartido.
@@ -152,20 +166,29 @@ public class ObtenerCredencialesContratoAccesoQueryHandler(
             return new CredencialesContratoDto(puedeGestionar, reloj.GetUtcNow().UtcDateTime, []);
 
         var trabajadorIds = evidencias.Select(e => e.TrabajadorOrigenId).Distinct().ToList();
+        // PostgreSQL selecciona las asignaciones con el día de inicio de esta transacción.
+        var dia = await credenciales.DiaDeLaTransaccionAsync(cancellationToken);
         var porTrabajador = (await credenciales.ListarDeLosTrabajadoresAsync(trabajadorIds, cancellationToken))
             .ToLookup(c => (c.TenantOrigenId, c.TrabajadorOrigenId));
 
         // La misma evaluación que «Aptos hoy» del Centro, con el alcance del actor: no hay una segunda resolución.
-        var evaluacion = await new EvaluadorAptitudInbound(contratosContext, evidenciasContext, plantillasContext, tiposContext, alcanceDatos)
-            .EvaluarAsync(contrato.CentroId, null, cancellationToken);
+        // Con el Centro dado de baja no hay acceso que evaluar; las filas y sus credenciales se siguen viendo.
+        var evaluacion = await contratosContext.CentrosVigentes.AnyAsync(c => c == contrato.CentroId, cancellationToken)
+            ? await new EvaluadorAptitudInbound(contratosContext, evidenciasContext, plantillasContext, tiposContext, alcanceDatos)
+                .EvaluarAsync(contrato.CentroId, null, cancellationToken, dia: dia)
+            : EvaluacionAptitudCentro.Vacia;
         var aptitud = evaluacion.Trabajadores.ToDictionary(t => t.Dto.TrabajadorId, t => t.Dto.Estado);
+
+        // Después de evaluar: así cuenta también una baja del Centro confirmada durante la lectura.
+        var centroVigente = await contratosContext.CentrosVigentes.AnyAsync(c => c == contrato.CentroId, cancellationToken);
 
         // Para emitir basta un contrato visible. Para regenerar deben ser visibles todos los que la sostienen.
         var sujetos = puedeGestionar
             ? evidencias.Select(e => (e.TenantOrigenId, e.TrabajadorOrigenId)).Distinct().ToList()
             : [];
         var acciones = await SujetoAcreditable.AccionesAsync(sujetos, contratosContext, evidenciasContext, alcanceDatos, invalidadorAlcance, cancellationToken,
-            diaDeLaBase: credenciales.DiaDeLaTransaccionAsync);
+            diaDeLaBase: dia);
+        var mismoDia = dia == DiaDeNegocio.Hoy();
 
         var trabajadores = evidencias
             .GroupBy(e => (e.TenantOrigenId, e.TrabajadorOrigenId))
@@ -178,13 +201,13 @@ public class ObtenerCredencialesContratoAccesoQueryHandler(
                 var identidad = g.Where(e => e.Aceptada).OrderByDescending(e => e.ValidadaEnUtc).ThenBy(e => e.Id).FirstOrDefault()
                                 ?? g.OrderByDescending(e => e.CreadoEnUtc).ThenBy(e => e.Id).First();
                 EstadoAptitudInbound? accesoHoy =
-                    evaluacion.Identidades.TryGetValue((g.Key.TrabajadorOrigenId, contrato.Id), out var identidadEvaluada)
+                    centroVigente && evaluacion.Identidades.TryGetValue((g.Key.TrabajadorOrigenId, contrato.Id), out var identidadEvaluada)
                     && identidadEvaluada.TenantOrigenId == g.Key.TenantOrigenId
                     && aptitud.TryGetValue(g.Key.TrabajadorOrigenId, out var estado)
                     ? completa || estado == EstadoAptitudInbound.NoApto ? estado : EstadoAptitudInbound.Apto
                     : null;
-                var puedeEmitir = !emitida && tieneAceptada && accionesFila.Emitir;
-                var puedeRegenerar = emitida && accionesFila.Regenerar;
+                var puedeEmitir = mismoDia && centroVigente && !emitida && tieneAceptada && accionesFila.Emitir;
+                var puedeRegenerar = mismoDia && centroVigente && emitida && accionesFila.Regenerar;
                 var faltaValidar = (puedeEmitir || puedeRegenerar) && accionesFila.FaltaValidarDocumento;
                 return new TrabajadorCredencialDto(
                     g.Key.TenantOrigenId, g.Key.TrabajadorOrigenId, identidad.SujetoNombre, tieneAceptada, accesoHoy,
@@ -192,7 +215,7 @@ public class ObtenerCredencialesContratoAccesoQueryHandler(
                     PuedeRevocar: emitida && accionesFila.Revocar, RequiereReemision: puedeGestionar && emitida && accionesFila.RequiereReemision,
                     FaltaValidarDocumento: faltaValidar)
                 {
-                    RevisarRevocacionPorFin = puedeGestionar && emitida && accionesFila.PermiteRevisarFin(contrato.Id)
+                    RevisarRevocacionPorFin = mismoDia && puedeGestionar && emitida && accionesFila.PermiteRevisarFin(contrato.Id)
                 };
             })
             .OrderBy(t => t.Nombre, StringComparer.CurrentCultureIgnoreCase).ThenBy(t => t.TrabajadorOrigenId)

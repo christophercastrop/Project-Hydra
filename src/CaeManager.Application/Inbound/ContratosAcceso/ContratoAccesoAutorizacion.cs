@@ -1,5 +1,6 @@
 using CaeManager.Application.Common;
 using CaeManager.Domain.Inbound.ContratosAcceso;
+using Microsoft.EntityFrameworkCore;
 
 namespace CaeManager.Application.Inbound.ContratosAcceso;
 
@@ -27,9 +28,13 @@ public static class ContratoAccesoAutorizacion
     /// Para cambiar la vigencia del contrato o de una Participación. Las entradas bloquean el mismo Centro en
     /// modo compartido antes de evaluar la aptitud. Durante la espera pueden cambiar la cartera y el contrato.
     /// </summary>
+    /// <param name="paraTerminar">
+    /// Solo para lo que termina algo ya abierto (finalizar el contrato, retirar o anular una Participación): admite también el
+    /// Centro dado de baja (<see cref="CentroVisibleODeBajaAsync"/>). Quien no lo pasa sigue exigiendo un Centro visible.
+    /// </param>
     internal static async Task<ContratoAcceso?> ReleerParaTransicionAsync(Guid id, IContratoAccesoRepository repositorio,
         IAlcanceDatosService alcance, IInvalidadorAlcance invalidador, CancellationToken ct, bool conParticipaciones = false,
-        bool bloquearCierre = false)
+        bool bloquearCierre = false, IContratosAccesoQueryContext? paraTerminar = null)
     {
         invalidador.Invalidar();
         var previo = await repositorio.ReleerPorIdAsync(id, ct);
@@ -49,8 +54,27 @@ public static class ContratoAccesoAutorizacion
 
         async Task<bool> PermitidoAsync(ContratoAcceso contrato) =>
             await GestionableAsync(contrato.ClienteEmpresarialId, alcance, ct)
-            && await alcance.CentroVisibleAsync(contrato.CentroId, ct);
+            && (paraTerminar is null
+                ? await alcance.CentroVisibleAsync(contrato.CentroId, ct)
+                : await CentroVisibleODeBajaAsync(contrato.CentroId, paraTerminar, alcance, ct));
     }
+
+    /// <summary>
+    /// El Centro de un contrato que el actor ya ve por su Cliente empresarial está entre sus Centros visibles o está dado de baja.
+    ///
+    /// <para>
+    /// <b>No amplía el alcance que había antes de la baja.</b> La lista de Centros visibles de una cartera son los Centros de sus
+    /// Clientes empresariales, y la baja los quita de ella. La clave foránea del contrato obliga a que su
+    /// <c>ClienteEmpresarialId</c> sea el del Centro, así que el Cliente empresarial comprobado con <see cref="VisibleAsync"/> es
+    /// el que decidía el Centro. Un Centro que no se ve y está vigente se niega.
+    /// </para>
+    ///
+    /// <para>Quien llama comprueba antes el contrato. Solo sirve para terminar algo o para leer lo que hace falta para ello.</para>
+    /// </summary>
+    internal static async Task<bool> CentroVisibleODeBajaAsync(
+        Guid centroId, IContratosAccesoQueryContext contratos, IAlcanceDatosService alcance, CancellationToken ct) =>
+        await alcance.CentroVisibleAsync(centroId, ct)
+        || (!AmbitoComunicacionesSoloInbound.Activo && !await contratos.CentrosVigentes.AnyAsync(c => c == centroId, ct));
 
     public static async Task<bool> VisibleAsync(
         Guid clienteEmpresarialId, IAlcanceDatosService alcanceDatos, CancellationToken cancellationToken,

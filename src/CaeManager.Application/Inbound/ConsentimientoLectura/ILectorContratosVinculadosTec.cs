@@ -15,7 +15,14 @@ public sealed record ContratoVinculadoTecDto(
     string Estado,
     DateOnly FechaInicio,
     DateOnly? FechaFin,
-    DateOnly? FechaCierreReal);
+    DateOnly? FechaCierreReal)
+{
+    /// <summary>
+    /// El Tenant TCE ha dado de baja el Centro (<c>app_inbound_tec_estado_centros()</c>). El contrato se sigue consultando,
+    /// pero no se acepta ni admite asignaciones.
+    /// </summary>
+    public bool CentroEliminado { get; init; }
+}
 
 /// <summary>
 /// Los contratos de acceso visibles por Participación del Tenant TEC activo, sin filtrar por el estado del contrato. Viven en los
@@ -39,7 +46,7 @@ public interface ILectorContratosVinculadosTec
     /// <summary>
     /// Si el contrato vinculado admite hoy asignaciones de Trabajadores del Tenant TEC activo
     /// (<c>app_inbound_tec_participacion_asignable(p_contrato)</c>): contrato Pendiente de confirmar, Activo o Suspendido y sin cierre
-    /// real, con una Participación Activa del Tenant TEC; sin exigir que el contrato haya empezado. Toma <c>FOR SHARE</c> de
+    /// real, con su Centro sin baja y una Participación Activa del Tenant TEC; sin exigir que el contrato haya empezado. Toma <c>FOR SHARE</c> de
     /// ese contrato y de las Participaciones Activas del Tenant TEC en él, y de nada más, hasta el final de la transacción que
     /// la llame: dentro de la del guardado, nadie los cierra ni los retira hasta el COMMIT. Antes toma además un candado
     /// exclusivo de transacción por contrato (<c>pg_advisory_xact_lock</c>), solo si el contrato es del Tenant TEC: serializa
@@ -50,12 +57,30 @@ public interface ILectorContratosVinculadosTec
     /// <summary>
     /// Los límites de Trabajadores del contrato que superaría asignar además <paramref name="trabajadorIds"/>
     /// (<c>app_inbound_tec_limites_superados</c>); vacío si caben. Cuentan las asignaciones pendientes y las confirmadas. Un
-    /// contrato que no admite asignaciones no se puede comprobar y falla. Para
-    /// decidir se llama después de <see cref="ContratoAdmiteAsignacionesAsync"/> y en su misma transacción, cuyo candado impide
-    /// que dos asignaciones a la vez ocupen la última plaza.
+    /// contrato sin plazas que contar (<see cref="PlazasDelContratoAsync"/>) no se puede comprobar y falla. Para
+    /// decidir se llama después de <see cref="ContratoAdmiteAsignacionesAsync"/> o de <see cref="PlazasDelContratoAsync"/> y en su
+    /// misma transacción, cuyo candado impide que dos asignaciones a la vez ocupen la última plaza.
     /// </summary>
     Task<IReadOnlyList<LimiteTrabajadoresSuperado>> LimitesSuperadosAsync(
         Guid contratoAccesoId, IReadOnlyCollection<Guid> trabajadorIds, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Si los Trabajadores del Tenant TEC activo ya asignados al contrato ocupan plaza. Con el Centro de baja el contrato no admite
+    /// asignaciones, pero las que tiene siguen contando: al restaurar el Centro vuelven a valer. Deja tomado el candado del
+    /// contrato, como <see cref="ContratoAdmiteAsignacionesAsync"/>.
+    /// </summary>
+    Task<PlazasDelContratoTec> PlazasDelContratoAsync(Guid contratoAccesoId, CancellationToken cancellationToken = default);
+}
+
+/// <summary>Si un contrato de acceso tiene plazas que contar.</summary>
+public enum PlazasDelContratoTec
+{
+    /// <summary>Terminado, cerrado, sin Participación Activa del Tenant TEC o de otro.</summary>
+    NoCuentan = 0,
+    Cuentan = 1,
+
+    /// <summary>Cuentan, pero el límite no se puede ampliar mientras el Centro siga de baja.</summary>
+    CuentanConCentroDeBaja = 2,
 }
 
 /// <summary>Un límite de Trabajadores superado: el de una subcontratista que figura en el contrato o el de la Empresa contratista, que cuenta a los demás.</summary>

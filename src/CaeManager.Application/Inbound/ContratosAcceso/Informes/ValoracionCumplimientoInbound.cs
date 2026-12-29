@@ -57,20 +57,24 @@ internal sealed record ParticipacionValoradaInbound(
 internal static class ValoracionCumplimientoInbound
 {
     /// <summary>
-    /// Centros candidatos visibles por Asignación de Cartera. La reclamación incluye también los Centros sin vínculos
-    /// para poder avisar de las participaciones vigentes sin vincular antes de descartar sus contratos.
+    /// Centros vigentes visibles por Asignación de Cartera, para lo que se exige hoy. En un Centro dado de baja el contrato puede
+    /// seguir Activo, pero ya no se exige nada, tampoco para quien no tiene recorte por cartera. La reclamación incluye también los
+    /// Centros sin vínculos para poder avisar de las participaciones vigentes sin vincular antes de descartar sus contratos.
     /// </summary>
     public static Task<List<Guid>> CentrosDelInformeAsync(
         IContratosAccesoQueryContext contratosContext, IAlcanceDatosService alcanceDatos, DateOnly hoy, CancellationToken cancellationToken,
         bool incluirSinVinculo = false)
     {
-        var contratos = contratosContext.ContratosAcceso;
+        var vigentes = contratosContext.CentrosVigentes;
+        var contratos = contratosContext.ContratosAcceso.Where(c => vigentes.Contains(c.CentroId));
         if (!incluirSinVinculo)
             contratos = contratos.Where(c => c.Participaciones.Any(p => p.TenantContratistaId != null));
         return CentrosVisiblesAsync(contratos, alcanceDatos, hoy, cancellationToken);
     }
 
-    // Las caducidades siguen valorando el contrato completo con su vínculo de compatibilidad.
+    // Las caducidades siguen valorando el contrato completo con su vínculo de compatibilidad. Incluye los Centros dados de baja a
+    // propósito: sus hechos recalculan el historial de cumplimiento (SuscriptorCumplimientoInbound), que se consulta a fecha y en
+    // el expediente de inspección. Los avisos a personas filtran aparte los Centros vigentes (HechosAvisosInbound).
     public static Task<List<Guid>> CentrosDelUniversoAsync(
         IContratosAccesoQueryContext contratosContext, IAlcanceDatosService alcanceDatos, DateOnly hoy, CancellationToken cancellationToken) =>
         CentrosVisiblesAsync(contratosContext.ContratosAcceso.Where(c => c.TenantContratistaId != null),

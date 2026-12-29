@@ -382,6 +382,66 @@ public class EscrituraTrabajadorContratistaCommandTests
         }
     }
 
+    // ── Centro de baja ──────────────────────────────────────────────────────────────────
+
+    [Theory]
+    [InlineData(true, false, 0)]
+    [InlineData(true, false, 1)]
+    [InlineData(true, false, 2)]
+    [InlineData(true, true, 0)]
+    [InlineData(true, true, 1)]
+    [InlineData(true, true, 2)]
+    [InlineData(false, true, 0)]
+    [InlineData(false, true, 1)]
+    [InlineData(false, true, 2)]
+    public async Task Con_el_Centro_de_baja_no_entra_un_Trabajador_nuevo_y_lo_dice(bool alta, bool comoDestino, int momento)
+    {
+        _escritor.Respuesta = alta ? RespuestaEscrituraTrabajador.Creado : RespuestaEscrituraTrabajador.Corregido;
+        void DarDeBaja() => _contratos.CentrosDeBaja.Add(comoDestino ? _otro.CentroId : _contrato.CentroId);
+        if (momento == 0)
+            DarDeBaja();
+        else if (momento == 1)
+            _escritor.AlBloquear = DarDeBaja;
+        else
+            _escritor.AlEscribir = DarDeBaja;
+
+        var resultado = await Ejecutar(alta, destinos: comoDestino ? [_contrato.Id, _otro.Id] : []);
+
+        resultado.Error.Should().Be(EscrituraTrabajadorContratistaErrores.CentroDeBaja);
+        resultado.Error.Mensaje.Should().Contain("está de baja");
+        _escritor.Llamadas.Should().HaveCount(momento == 2 ? 1 : 0);
+        _transaccion.Ejecutadas.Should().Be(momento == 0 ? 0 : 1);
+        _transaccion.Deshechas.Should().Be(momento == 0 ? 0 : 1);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Con_el_Centro_de_baja_se_corrige_a_quien_ya_estaba_en_el(bool conOtroDestino)
+    {
+        _contratos.CentrosDeBaja.Add(_contrato.CentroId);
+        _escritor.Respuesta = RespuestaEscrituraTrabajador.Corregido;
+
+        var resultado = await Ejecutar(false, destinos: conOtroDestino ? [_otro.Id] : []);
+
+        resultado.EsExitoso.Should().BeTrue();
+        _escritor.Llamadas.Should().ContainSingle();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Fuera_de_la_cartera_no_se_dice_que_el_Centro_esta_de_baja(bool alta)
+    {
+        var ajeno = Contrato(Guid.NewGuid());
+        _contratos.CentrosDeBaja.Add(ajeno.CentroId);
+        var cartera = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [_clienteEmpresarial],
+            centroIdsVisibles: [_contrato.CentroId, _otro.CentroId, ajeno.CentroId]);
+
+        (await Ejecutar(alta, cartera, destinos: [ajeno.Id])).Error.Should().Be(EscrituraTrabajadorContratistaErrores.NoEncontrada);
+        AssertNadaLlamado();
+    }
+
     [Fact]
     public async Task Un_reintento_repite_los_mismos_identificadores()
     {

@@ -53,14 +53,16 @@ public partial class AccesoFisicoRecorridoE2ETests
         // La dirección cambia antes que la ficha: se espera a la suya para no actuar sobre la anterior.
         await Expect(gestora.GetByRole(AriaRole.Region, new() { Name = "Datos a verificar", Exact = true }))
             .ToContainTextAsync(TrabajadoraTeruel, new() { Timeout = EsperaMs });
-        await Expect(gestora.GetByRole(AriaRole.Region, new() { Name = "Documento", Exact = true })).ToContainTextAsync(Altura, new() { Timeout = EsperaMs });
+        await Expect(gestora.Locator(".vd-pendientes-boton .vd-requerimiento")).ToHaveTextAsync(Altura, new() { Timeout = EsperaMs });
+        await Expect(gestora.GetByRole(AriaRole.Region, new() { Name = "Documento", Exact = true })
+            .GetByRole(AriaRole.Group, new() { Name = Altura, Exact = true })).ToBeVisibleAsync(new() { Timeout = EsperaMs });
         await Expect(BotonMarcarIncompleto(gestora)).ToBeEnabledAsync(new() { Timeout = EsperaMs });
         await gestora.GetByLabel("Al terminar, pasar al siguiente").UncheckAsync();
 
         await MarcarIncompletoAsync(gestora);
         await AvisoVeredicto(gestora).GetByRole(AriaRole.Button, new() { Name = "Deshacer" }).ClickAsync();
         await Expect(AvisoVeredicto(gestora)).ToBeHiddenAsync(new() { Timeout = EsperaMs });
-        await Expect(BotonMarcarIncompleto(gestora), "Tras pulsar «Deshacer», «Marcar incompleto» debe volver a estar habilitado.")
+        await Expect(BotonMarcarIncompleto(gestora), "Tras pulsar «Deshacer», «Marcar documento incompleto» debe volver a estar habilitado.")
             .ToBeEnabledAsync(new() { Timeout = EsperaMs });
 
         // Volver a abrir desde la cola comprueba que se recuperó el mismo documento del contrato.
@@ -275,6 +277,7 @@ public partial class AccesoFisicoRecorridoE2ETests
             // El primero se añade desde el enlace de la plantilla, que ya trae el panel abierto.
             if (tipo != tipos[0])
                 await gestora.Locator("[data-keytip-contenedor=N]").GetByRole(AriaRole.Button, new() { Name = "Añadir requisito", Exact = true }).ClickAsync();
+            await alta.Locator("#cfg-elegir").ClickAsync();
             await alta.GetByRole(AriaRole.Searchbox).FillAsync(tipo);
             await alta.GetByRole(AriaRole.Option, new() { Name = tipo }).ClickAsync();
             await BotonDelDialogo(gestora, "Guardar").ClickAsync();
@@ -317,10 +320,16 @@ public partial class AccesoFisicoRecorridoE2ETests
         await Expect(asignar).ToBeVisibleAsync(new() { Timeout = EsperaMs });
         var ventana = moncayo.ViewportSize!;
         await moncayo.SetViewportSizeAsync(375, 812);
-        Assert.True(await moncayo.Locator(".ct-ficha header[data-pieza=cabecera-identidad]").EvaluateAsync<bool>("""
-            cabecera => {
-                const [recargar, asignar] = cabecera.querySelectorAll('button');
-                return cabecera.scrollWidth <= cabecera.clientWidth && cabecera.getBoundingClientRect().right <= innerWidth
+        Assert.True(await asignar.EvaluateAsync<bool>("""
+            async asignar => {
+                await document.fonts.ready;
+                const ficha = asignar.closest('.ct-ficha');
+                const cabecera = ficha.querySelector('header[data-pieza=cabecera-identidad]');
+                const recargar = ficha.querySelector('.ct-pie button[aria-label="Volver a cargar"]');
+                const cabe = e => e.getBoundingClientRect().width > 0 && e.getBoundingClientRect().height > 0
+                    && e.getBoundingClientRect().left >= 0 && e.getBoundingClientRect().right <= innerWidth;
+                return cabecera.scrollWidth <= cabecera.clientWidth && cabe(cabecera)
+                    && cabe(recargar) && cabe(asignar) && asignar.closest('.ct-lista') !== null
                     && asignar.getBoundingClientRect().top >= recargar.getBoundingClientRect().bottom;
             }
             """), "A 375 px la cabecera debe caber y las acciones deben quedar en líneas distintas.");
@@ -426,7 +435,7 @@ public partial class AccesoFisicoRecorridoE2ETests
         var filaDeEmpresaEnTeruel = new Regex($"{Regex.Escape(EmpresaContratista)}.*{Regex.Escape(CentroTeruel)}");
         var fila = moncayo.GetByRole(AriaRole.Row, new() { NameRegex = filaDeEmpresaEnTeruel })
             .Filter(new() { Has = moncayo.GetByRole(AriaRole.Button, new() { Name = tipo, Exact = true }) });
-        await Expect(fila.Locator("td[data-celda=estado] [data-pieza]")).ToHaveTextAsync(estado, new() { Timeout = EsperaMs });
+        await Expect(fila.Locator("td[data-celda=estado] [data-viaja=estado]")).ToHaveTextAsync(estado, new() { Timeout = EsperaMs });
         return fila;
     }
 
@@ -446,7 +455,30 @@ public partial class AccesoFisicoRecorridoE2ETests
         string? motivo = null)
     {
         await fila.GetByRole(AriaRole.Button, new() { NameRegex = new Regex("^Gestionar ") }).ClickAsync();
-        var subida = moncayo.GetByRole(AriaRole.Dialog);
+        var subida = moncayo.Locator(".sub-gestion");
+        var subir = subida.GetByRole(AriaRole.Button, new() { Name = "Subir documento", Exact = true });
+        await Expect(subir).ToBeVisibleAsync(new() { Timeout = EsperaMs });
+        var ventana = moncayo.ViewportSize!;
+        try
+        {
+            foreach (var (ancho, alto) in new[] { (1440, 1000), (1366, 657), (1000, 800), (390, 844) })
+            {
+                await moncayo.SetViewportSizeAsync(ancho, alto);
+                Assert.True(await subir.EvaluateAsync<bool>("""
+                    async boton => {
+                        await document.fonts.ready;
+                        const r = boton.getBoundingClientRect();
+                        const vega = document.querySelector('.boton-asistente-ia')?.getBoundingClientRect();
+                        return r.height > 0 && r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth
+                            && (!vega || r.right <= vega.left || r.bottom <= vega.top || r.top >= vega.bottom);
+                    }
+                    """), $"Subir documento debe verse entero y sin solaparse con Vega a {ancho} × {alto}.");
+            }
+        }
+        finally
+        {
+            await moncayo.SetViewportSizeAsync(ventana.Width, ventana.Height);
+        }
         if (motivo is not null)
             await Expect(subida).ToContainTextAsync(motivo, new() { Timeout = EsperaMs });
         if (criterio is not null)
@@ -455,7 +487,7 @@ public partial class AccesoFisicoRecorridoE2ETests
         await Expect(subida).ToContainTextAsync(pdf.Name, new() { Timeout = EsperaMs });
         await subida.GetByLabel("Fecha de emisión").FillAsync(emision.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
         await subida.GetByLabel("Fecha de vencimiento").FillAsync(vencimiento.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
-        await BotonDelDialogo(moncayo, "Subir documento").ClickAsync();
+        await subir.ClickAsync();
         await Expect(subida.GetByRole(AriaRole.Heading, new() { Name = "Documento subido" })).ToBeVisibleAsync(new() { Timeout = EsperaMs });
         await Expect(subida).ToContainTextAsync("Pendiente de validar", new() { Timeout = EsperaMs });
     }
@@ -474,7 +506,9 @@ public partial class AccesoFisicoRecorridoE2ETests
             await AbrirCertificadoVigenteAsync(gestora, enlaces);
         else
             await enlaces.ClickAsync();
-        await Expect(gestora.GetByRole(AriaRole.Region, new() { Name = "Documento", Exact = true })).ToContainTextAsync(tipo, new() { Timeout = EsperaMs });
+        await Expect(gestora.Locator(".vd-pendientes-boton .vd-requerimiento")).ToHaveTextAsync(tipo, new() { Timeout = EsperaMs });
+        await Expect(gestora.GetByRole(AriaRole.Region, new() { Name = "Documento", Exact = true })
+            .GetByRole(AriaRole.Group, new() { Name = tipo, Exact = true })).ToBeVisibleAsync(new() { Timeout = EsperaMs });
         await gestora.GetByLabel("Al terminar, pasar al siguiente").UncheckAsync();
     }
 
@@ -510,10 +544,56 @@ public partial class AccesoFisicoRecorridoE2ETests
         throw new InvalidOperationException("Falta el certificado vigente de la Seguridad Social en la cola.");
     }
 
+    private static async Task ComprobarTamanoDeLaFichaAsync(IPage gestora, int botones)
+    {
+        var ventana = gestora.ViewportSize!;
+        var ficha = gestora.Locator(".vd");
+        await Expect(ficha.Locator(".vd-botones button")).ToHaveCountAsync(botones);
+        try
+        {
+            foreach (var (ancho, alto) in new[] { (1366, 657), (1440, 1000), (390, 844) })
+            {
+                await gestora.SetViewportSizeAsync(ancho, alto);
+                Assert.True(await ficha.EvaluateAsync<bool>("""
+                    async ficha => {
+                        await document.fonts.ready;
+                        const main = ficha.closest('main');
+                        const columnas = [...ficha.querySelectorAll('.vd-columnas > *')].map(e => e.getBoundingClientRect());
+                        if ([document.documentElement, main, ficha].some(e => e.scrollWidth > e.clientWidth + 1)) return false;
+                        if (innerWidth < 1000) {
+                            const barra = ficha.querySelector('.vd-botones');
+                            return columnas[0].bottom <= columnas[1].top && columnas[1].bottom <= columnas[2].top
+                                && getComputedStyle(barra).position === 'fixed'
+                                && [...barra.querySelectorAll('button')].every(b => {
+                                    const r = b.getBoundingClientRect();
+                                    return r.height > 0 && r.top >= 0 && r.bottom <= innerHeight
+                                        && r.left >= 0 && r.right <= innerWidth && b.scrollWidth <= b.clientWidth + 1;
+                                });
+                        }
+                        if (main.scrollHeight > main.clientHeight + 1 || main.scrollTop !== 0 ||
+                            columnas[0].right > columnas[1].left || columnas[1].right > columnas[2].left) return false;
+                        const pie = ficha.querySelector('.vd-pie-decision').getBoundingClientRect();
+                        return [...ficha.querySelectorAll('.vd-botones button')].every(b => {
+                            const r = b.getBoundingClientRect();
+                            return r.height > 0 && r.top >= pie.top && r.bottom <= Math.min(innerHeight, pie.bottom)
+                                && r.right <= innerWidth && b.scrollWidth <= b.clientWidth + 1;
+                        });
+                    }
+                    """), $"La ficha con {botones} botones debe caber a {ancho} × {alto}.");
+            }
+        }
+        finally
+        {
+            await gestora.SetViewportSizeAsync(ventana.Width, ventana.Height);
+        }
+    }
+
     private async Task RechazarAsync(IPage gestora, string causa, string motivo)
     {
         var rechazar = gestora.GetByRole(AriaRole.Button, new() { Name = "Rechazar documento", Exact = true });
+        await ComprobarTamanoDeLaFichaAsync(gestora, 3);
         await rechazar.ClickAsync();
+        await ComprobarTamanoDeLaFichaAsync(gestora, 2);
         var elegido = gestora.Locator($".vd-motivo[data-motivo='{causa}']");
         await elegido.ClickAsync();
         // La explicación propuesta llega en el mismo repintado que la marca: escribir antes lo dejaría pisado.
@@ -525,7 +605,7 @@ public partial class AccesoFisicoRecorridoE2ETests
     }
 
     private static ILocator BotonMarcarIncompleto(IPage gestora) =>
-        gestora.GetByRole(AriaRole.Button, new() { Name = "Marcar incompleto", Exact = true });
+        gestora.GetByRole(AriaRole.Button, new() { Name = "Marcar documento incompleto", Exact = true });
 
     private static async Task MarcarIncompletoAsync(IPage gestora)
     {
@@ -635,7 +715,9 @@ public partial class AccesoFisicoRecorridoE2ETests
         var registro = gestora.GetByRole(AriaRole.Row, new() { Name = TrabajadoraTeruel });
         await Expect(registro).ToContainTextAsync(CentroTeruel, new() { Timeout = EsperaMs });
         await Expect(registro).ToContainTextAsync(EmpresaContratista, new() { Timeout = EsperaMs });
-        var horas = registro.GetByRole(AriaRole.Cell, new() { NameRegex = new Regex(@"^\d{2}:\d{2}$") });
+        var fechaEntrada = await registro.GetByRole(AriaRole.Cell, new() { NameRegex = new Regex(@"^\d{2}\x2F\d{2}\x2F\d{4}$") }).InnerTextAsync();
+        var formato = new Regex(@"^(?:(?<dia>\d{2}\x2F\d{2}\x2F\d{4}) )?(?<hora>\d{2}:\d{2})(?: UTC(?<desfase>[+-]\d{2}:\d{2}))?$");
+        var horas = registro.GetByRole(AriaRole.Cell, new() { NameRegex = formato });
         await Expect(horas).ToHaveCountAsync(2, new() { Timeout = EsperaMs });
         var entradaYSalida = await horas.AllInnerTextsAsync();
 
@@ -644,7 +726,24 @@ public partial class AccesoFisicoRecorridoE2ETests
         await Expect(propio).ToBeVisibleAsync(new() { Timeout = EsperaMs });
         // Ambas vistas dan la hora peninsular. La salida puede ser de otro día si se cruza la medianoche.
         var marcas = propio.GetByRole(AriaRole.Cell, new() { Name = "Portería" });
-        var esperadas = entradaYSalida.Select(hora => new Regex(@"^\d{2}\x2F\d{2}\x2F\d{4} · " + hora + @"\s*Portería$"));
+        var zona = TimeZoneInfo.FindSystemTimeZoneById("Europe/Madrid");
+        var esperadas = entradaYSalida.Select((valor, indice) =>
+        {
+            var datos = formato.Match(valor);
+            Assert.True(datos.Success, valor);
+            var dia = datos.Groups["dia"].Success ? datos.Groups["dia"].Value : fechaEntrada;
+            Assert.Equal(indice == 1 && dia != fechaEntrada, datos.Groups["dia"].Success);
+            var hora = datos.Groups["hora"].Value;
+            var local = DateTime.ParseExact($"{dia} {hora}", "dd/MM/yyyy HH:mm", CultureInfo.InvariantCulture);
+            var desfase = datos.Groups["desfase"];
+            Assert.Equal(zona.IsAmbiguousTime(local), desfase.Success);
+            if (desfase.Success)
+            {
+                var instante = DateTimeOffset.ParseExact($"{dia} {hora} {desfase.Value}", "dd/MM/yyyy HH:mm zzz", CultureInfo.InvariantCulture);
+                Assert.Contains(instante.Offset, zona.GetAmbiguousTimeOffsets(local));
+            }
+            return new Regex($"^{dia} · {hora}" + @"\s*Portería$");
+        }).ToArray();
         await Expect(marcas).ToHaveTextAsync(esperadas, new() { UseInnerText = true, Timeout = EsperaMs });
     }
 

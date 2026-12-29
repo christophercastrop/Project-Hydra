@@ -202,7 +202,7 @@ public class AuditoriaContratoAccesoTests : IAsyncLifetime
         {
             var handler = new RetirarParticipacionContratoAccesoCommandHandler(
                 new ContratoAccesoRepository(contexto), alcance, contexto, usuario, tenantActual, reloj, autorizacion,
-                new TransaccionDeComando(contexto), new InvalidadorAlcanceInerte());
+                new TransaccionDeComando(contexto), new InvalidadorAlcanceInerte(), contexto);
 
             var version = await contexto.ContratosAcceso.Where(c => c.Id == contratoId).Select(c => c.Version).SingleAsync();
             (await handler.Handle(new(contratoId, retiradaId, hoy, version), CancellationToken.None)).EsExitoso.Should().BeTrue();
@@ -211,7 +211,7 @@ public class AuditoriaContratoAccesoTests : IAsyncLifetime
         {
             var handler = new AnularParticipacionContratoAccesoCommandHandler(
                 new ContratoAccesoRepository(contexto), alcance, contexto, usuario, tenantActual, reloj, autorizacion,
-                new TransaccionDeComando(contexto), new InvalidadorAlcanceInerte());
+                new TransaccionDeComando(contexto), new InvalidadorAlcanceInerte(), contexto);
 
             var version = await contexto.ContratosAcceso.Where(c => c.Id == contratoId).Select(c => c.Version).SingleAsync();
             (await handler.Handle(new(contratoId, anuladaId, version), CancellationToken.None)).EsExitoso.Should().BeTrue();

@@ -39,6 +39,12 @@
   <data name="Falta" xml:space="preserve">
     <value>Falta</value>
   </data>
+  <data name="HechoParaOtroCliente" xml:space="preserve">
+    <value>Només n'hi ha un fet per a un altre client o per a un centre que ja no hi és</value>
+  </data>
+  <data name="HechoParaUnCliente" xml:space="preserve">
+    <value>Fet per a un client concret: tria'l a «Per a». Si el seu centre ja no hi és, genera'n un altre</value>
+  </data>
   <data name="VencidoEl" xml:space="preserve">
     <value>Vençut {0}</value>
   </data>

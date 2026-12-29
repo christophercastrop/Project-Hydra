@@ -102,3 +102,64 @@
     background: var(--color-info-50);
     color: var(--color-text);
 }
+
+@media (max-width: 767px) {
+    .mc-tabla thead {
+        position: absolute;
+        clip-path: inset(50%);
+        overflow: hidden;
+        width: 0;
+        height: 0;
+    }
+
+    .mc-tabla tbody {
+        display: block;
+    }
+
+    .mc-tabla tbody tr {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        gap: var(--space-2);
+        padding: var(--space-3);
+        border-bottom: var(--border-default);
+    }
+
+    .mc-tabla tbody tr.mc-grupo {
+        background: var(--color-surface-subtle);
+    }
+
+    .mc-tabla tbody td {
+        min-width: 0;
+        padding: 0;
+        border: 0;
+        white-space: normal;
+        overflow-wrap: anywhere;
+    }
+
+    .mc-tabla tbody td[data-etiqueta]::before {
+        content: attr(data-etiqueta);
+        display: block;
+        font: var(--font-caption);
+        color: var(--color-text-muted);
+    }
+
+    .mc-tabla tbody td.col-estado {
+        width: auto;
+        max-width: none;
+    }
+
+    .mc-der,
+    .mc-acciones-grupo {
+        flex-wrap: wrap;
+        gap: var(--space-2);
+    }
+}
+
+.mc-celda-principal a {
+    text-decoration: none;
+}
+
+.mc-celda-principal a:hover,
+.mc-celda-principal a:focus-visible {
+    text-decoration: underline;
+}

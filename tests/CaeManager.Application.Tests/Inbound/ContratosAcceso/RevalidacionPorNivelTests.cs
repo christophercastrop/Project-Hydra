@@ -34,6 +34,7 @@ public class RevalidacionPorNivelTests
     private NivelRequisitoExigido Nivel(TipoVeredictoInbound? decision = null, Guid? version = null, Guid? participacion = null) =>
         new([new(ModoVigenciaRequisito.LaPoneElDocumento, null)], "Seguro", 0, false, new HashSet<Guid> { _tipo }, new HashSet<Guid>())
         {
+            AceptadaDesdeUtc = null,
             RequisitoId = _requisito,
             Revalidaciones = new([new(_contrato.Id, _requisito, Guid.NewGuid(), participacion ?? _participacion.Id,
                 _evidencia.Id, version ?? _evidencia.Version, decision)])

@@ -126,6 +126,9 @@
   <data name="DrawerTituloEditar" xml:space="preserve">
     <value>Editar visita</value>
   </data>
+  <data name="AvisoCentroDeOtroCliente" xml:space="preserve">
+    <value>Este centro no es del cliente de la conversación. La visita se creará sin enviar el paquete documental a esa conversación ni enlazarla con ella, y la solicitud quedará atendida.</value>
+  </data>
   <data name="AvisoPrellenado" xml:space="preserve">
     <value>Prellenado desde un correo: {0} — revisa los datos y elige los trabajadores antes de guardar.</value>
   </data>
@@ -323,6 +326,18 @@
   </data>
   <data name="ErrorSeleccionaCentro" xml:space="preserve">
     <value>Selecciona un centro.</value>
+  </data>
+  <data name="ToastVisitaYaCreada" xml:space="preserve">
+    <value>Ya había una visita creada desde esta solicitud: es esta. No se ha creado otra.</value>
+  </data>
+  <data name="ToastVisitaYaCreadaAlGuardar" xml:space="preserve">
+    <value>Ya había una visita creada desde esta solicitud: es esta. No se ha creado otra y lo que habías escrito en el formulario no se ha guardado.</value>
+  </data>
+  <data name="AvisoCompruebaElPaquete" xml:space="preserve">
+    <value>Comprueba en la visita si su paquete documental se envió a la conversación y, si falta, envíalo desde ahí.</value>
+  </data>
+  <data name="ToastCreadaSinConversacion" xml:space="preserve">
+    <value>Visita creada. El paquete documental no se ha enviado a la conversación: envíalo desde la visita.</value>
   </data>
   <data name="ToastCreada" xml:space="preserve">
     <value>Visita creada correctamente.</value>
@@ -659,6 +674,9 @@
   </data>
   <data name="PaqueteSinArchivoFuera" xml:space="preserve">
     <value>No van en el paquete porque su archivo no se puede abrir; vuelve a subirlos: {0}.</value>
+  </data>
+  <data name="PaqueteHechosParaOtroFuera" xml:space="preserve">
+    <value>No van en el paquete porque solo hay copias generadas para otro cliente o para un centro que ya no está: {0}. Genera la de este centro.</value>
   </data>
   <data name="PaqueteVencidosFuera" xml:space="preserve">
     <value>No van en el paquete por estar vencidos: {0}.</value>

@@ -173,6 +173,14 @@ public static class DocumentosEndpoints
             hoja.Cell(fila, 6).Value = EstadoDocumentoUi.Texto(documento.Estado);
             // SetValue(string): texto tal cual, sin que un nombre de plataforma que empiece por «=» se lea como fórmula.
             hoja.Cell(fila, 7).SetValue(PlataformasCaeDelDocumento.TextoParaExcel(documento.Acreditaciones));
+            // El archivo sale de la aplicación: uno hecho para un Tenant TCE no puede leerse como un general.
+            if (documento.EsEspecifico)
+            {
+                // Sin los textos no hay archivo: la marca nunca se omite en silencio.
+                textos ??= contexto.RequestServices.GetRequiredService<Microsoft.Extensions.Localization.IStringLocalizer<Recursos.TextosDocumentos>>();
+                hoja.Cell(1, 8).Value = textos["ExcelColumnaDestinatario"].Value;
+                hoja.Cell(fila, 8).Value = textos["ExcelHechoParaUno"].Value;
+            }
             fila++;
         }
 

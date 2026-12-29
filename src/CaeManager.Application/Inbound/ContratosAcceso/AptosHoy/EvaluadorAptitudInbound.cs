@@ -215,7 +215,8 @@ internal sealed class EvaluadorAptitudInbound(
         // «Incluir», los «No aplica» y las equivalencias.
         var exigenciasEn = await ValoradorRequisitoInbound.PrepararExigenciasAsync(
             contratosContext, plantillasContext, tiposContext, centroId, contratos, prevision ? null : hoy, ignorarInicioDelContrato: false,
-            cancellationToken, noAptos: conclusionesDelCentro.SelectMany(g => g).Where(ValoradorRequisitoInbound.EsNoApto).ToList());
+            cancellationToken, noAptos: conclusionesDelCentro.SelectMany(g => g).Where(ValoradorRequisitoInbound.EsNoApto).ToList(),
+            evidenciasDelLote: trabajadorId.HasValue ? evidenciasDelCentro : null);
 
         var reemisiones = new HashSet<(Guid TenantTec, Guid Trabajador, Guid Contrato)>();
         var confirmados = await ValoradorRequisitoInbound.ConfirmadosDeAptitudAsync(

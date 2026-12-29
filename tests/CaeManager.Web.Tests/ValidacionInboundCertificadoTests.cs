@@ -15,7 +15,7 @@ public partial class ValidacionInboundTests
         _servicio.Veredicto = RespuestaValidacion<VeredictoRegistrado>.Correcta(
             new VeredictoRegistrado(Guid.NewGuid(), VeredictoValidacion.Validado, Deshacible: false));
         var cut = RenderDetalle(IdA);
-        cut.Find(".vd-acciones .vd-destino input").Change(false);
+        cut.Find(".vd-pie-decision .vd-destino input").Change(false);
         ElegirConclusion(cut, nameof(ConclusionAptitud.NoApto));
 
         await Pulsar(cut, "Validar documento");

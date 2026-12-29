@@ -507,6 +507,7 @@ public class RecuperacionHuecoCorreoService(
             conexionId, [.. unicos.Select(m => m.MensajeExternoId)], cancellationToken);
         var enCurso = (await eventoRepositorio.ObtenerPayloadsDeRecuperacionesEnCursoAsync(conexionId, cancellationToken))
             .SelectMany(graphClient.ExtraerMensajeIdsDeNotificacion)
+            .OfType<string>()
             .ToHashSet(StringComparer.Ordinal);
         return [.. unicos.Where(m => !ingeridos.Contains(m.MensajeExternoId) && !enCurso.Contains(m.MensajeExternoId))];
     }

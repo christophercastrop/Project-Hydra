@@ -20,6 +20,9 @@ using CaeManager.Web.Features.Inbound.TenantTec.Pages;
 using CaeManager.Web.Features.Inbound.TenantTec.Servicios;
 using FluentAssertions;
 using MediatR;
+using System.Security.Claims;
+using CaeManager.Infrastructure.Identity;
+using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.AspNetCore.Http;
@@ -50,6 +53,7 @@ public class PrimerAccesoTecGateTests : BunitContext
         Services.AddSingleton(_toasts);
         _obligatorias = new VentanasObligatorias(_mediador);
         Services.AddSingleton(_obligatorias);
+        Services.AddMemoryCache();
         Services.AddSingleton<AvisoAutorizacionUnica>();
         // Lo que necesitan las dos ventanas obligatorias reales.
         this.AddBunitPersistentComponentState();
@@ -101,7 +105,139 @@ public class PrimerAccesoTecGateTests : BunitContext
         cut.FindAll("[role=dialog]").Should().BeEmpty();
         _mediador.Enviados.Should().BeEmpty();
         _toasts.Mensajes.Should().BeEmpty();
-        Render<PrimerAccesoTecGate>().FindAll("[role=dialog]").Should().ContainSingle("al recargar se vuelve a ofrecer");
+        Render<PrimerAccesoTecGate>().FindAll("[role=dialog]").Should().ContainSingle("sin identificador de sesión no se comparte el cierre entre circuitos");
+    }
+
+    [Fact]
+    public void Aplazar_sobrevive_a_la_recarga_solo_para_el_mismo_Tenant_y_la_misma_sesion_y_no_guarda_respuesta()
+    {
+        var tenant = new TenantConAviso();
+        Services.AddSingleton<ITenantActual>(tenant);
+        var usuario = Guid.NewGuid();
+        var sesion = Guid.NewGuid();
+        IRenderedComponent<PrimerAccesoTecGate> Abrir(Guid sid, Guid? otraCuenta = null)
+        {
+            var principal = new ClaimsPrincipal(new ClaimsIdentity(
+            [
+                new Claim(ClaimTypes.NameIdentifier, (otraCuenta ?? usuario).ToString()),
+                new Claim(SignInManagerCuentaDesactivada.ClaimSid, sid.ToString("N"))
+            ], "cookie"));
+            return Render<PrimerAccesoTecGate>(p => p.AddCascadingValue(Task.FromResult(new AuthenticationState(principal))));
+        }
+
+        var banda = Render<Microsoft.AspNetCore.Components.Sections.SectionOutlet>(p => p.Add(x => x.SectionName, "aviso-entrada"));
+        var primera = Abrir(sesion);
+        Boton(primera, "Decidir más tarde").Click();
+        banda.Find("[data-aviso-sistema] a").GetAttribute("href").Should().Be("/inbound/quien-lee");
+        _obligatorias.HayAlguna.Should().BeFalse();
+        Navegar();
+        primera.FindAll("[role=dialog]").Should().BeEmpty();
+        Services.GetRequiredService<NavigationManager>().NavigateTo("/inbound/quien-lee");
+        banda.WaitForAssertion(() => banda.FindAll("[data-aviso-sistema]").Should().BeEmpty());
+        primera.Instance.Dispose();
+        Navegar();
+        var recarga = Abrir(sesion);
+        recarga.FindAll("[role=dialog]").Should().BeEmpty();
+        banda.Find("[data-aviso-sistema]").TextContent.Should().Contain("autorización única");
+        Abrir(sesion, Guid.NewGuid()).FindAll("[role=dialog]").Should().ContainSingle();
+        Abrir(Guid.NewGuid()).FindAll("[role=dialog]").Should().ContainSingle();
+        _mediador.Pendiente = Pendiente with { VersionTexto = "otra-version" };
+        Abrir(sesion).FindAll("[role=dialog]").Should().ContainSingle();
+        _mediador.Pendiente = Pendiente;
+        tenant.TenantId = Guid.NewGuid();
+        Abrir(sesion).FindAll("[role=dialog]").Should().ContainSingle();
+        _mediador.Enviados.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Sin_identificador_de_sesion_el_aplazamiento_local_no_sigue_al_otro_Tenant_propietario()
+    {
+        var tenant = new TenantConAviso();
+        Services.AddSingleton<ITenantActual>(tenant);
+        var cut = Render<PrimerAccesoTecGate>();
+        Boton(cut, "Decidir más tarde").Click();
+        tenant.TenantId = Guid.NewGuid();
+        Navegar();
+        cut.WaitForAssertion(() => cut.FindAll("[role=dialog]").Should().ContainSingle());
+        _mediador.Enviados.Should().BeEmpty();
+    }
+
+    private static Task<AuthenticationState> CuentaSinSid() => Task.FromResult(new AuthenticationState(
+        new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, Guid.NewGuid().ToString())], "cookie"))));
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Cambiar_de_cuenta_sin_navegar_no_hereda_la_casilla_ni_el_aplazamiento(bool aplazar)
+    {
+        Services.AddSingleton<ITenantActual>(new TenantConAviso());
+        var marco = Render<CascadingValue<Task<AuthenticationState>>>(p => p
+            .Add(c => c.Value, CuentaSinSid()).AddChildContent<PrimerAccesoTecGate>(_ => { }));
+        var primera = marco.FindComponent<PrimerAccesoTecGate>();
+        if (aplazar)
+        {
+            Boton(primera, "Decidir más tarde").Click();
+            primera.FindAll("[role=dialog]").Should().BeEmpty();
+        }
+        else
+            primera.Find(".au-casilla input").Change(true);
+
+        marco.Render(p => p.Add(c => c.Value, CuentaSinSid()).AddChildContent<PrimerAccesoTecGate>(_ => { }));
+
+        var segunda = marco.FindComponent<PrimerAccesoTecGate>();
+        segunda.Instance.Should().BeSameAs(primera.Instance);
+        Boton(segunda, "Continuar sin autorizar").HasAttribute("disabled").Should().BeFalse();
+        _mediador.Enviados.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task La_oferta_en_vuelo_de_otra_cuenta_no_aparece_si_la_nueva_no_puede_responder()
+    {
+        Services.AddSingleton<ITenantActual>(new TenantConAviso());
+        var anterior = _mediador.PrimerAccesoEnVuelo = new TaskCompletionSource<PrimerAccesoTecDto?>();
+        var marco = Render<CascadingValue<Task<AuthenticationState>>>(p => p
+            .Add(c => c.Value, CuentaSinSid()).AddChildContent<PrimerAccesoTecGate>(_ => { }));
+        _mediador.Pendiente = null;
+        marco.Render(p => p.Add(c => c.Value, CuentaSinSid()).AddChildContent<PrimerAccesoTecGate>(_ => { }));
+        _obligatorias.HayAlguna.Should().BeFalse();
+
+        await marco.InvokeAsync(() => anterior.SetResult(Pendiente));
+        await marco.InvokeAsync(() => { });
+        marco.FindAll("[role=dialog]").Should().BeEmpty();
+        _mediador.Enviados.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Aplazar_mientras_se_relee_no_descarta_la_retirada_de_la_oferta_ni_cede_el_turno_antes()
+    {
+        var banda = Render<Microsoft.AspNetCore.Components.Sections.SectionOutlet>(p => p.Add(x => x.SectionName, "aviso-entrada"));
+        var cut = Render<PrimerAccesoTecGate>();
+        var nueva = _mediador.PrimerAccesoEnVuelo = new TaskCompletionSource<PrimerAccesoTecDto?>();
+        Navegar();
+        Boton(cut, "Decidir más tarde").Click();
+        _obligatorias.HayAlguna.Should().BeTrue();
+        banda.Find("[data-aviso-sistema]");
+
+        await cut.InvokeAsync(() => nueva.SetResult(null));
+        banda.WaitForAssertion(() => banda.FindAll("[data-aviso-sistema]").Should().BeEmpty());
+        cut.WaitForAssertion(() => _obligatorias.HayAlguna.Should().BeFalse());
+        _mediador.Enviados.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void El_aviso_desaparece_al_ir_a_Quien_lee_y_no_vuelve_si_ya_no_hay_oferta()
+    {
+        var banda = Render<Microsoft.AspNetCore.Components.Sections.SectionOutlet>(p => p.Add(x => x.SectionName, "aviso-entrada"));
+        var cut = Render<PrimerAccesoTecGate>();
+        Boton(cut, "Decidir más tarde").Click();
+        banda.Find("[data-aviso-sistema] a");
+        Services.GetRequiredService<NavigationManager>().NavigateTo("/inbound/quien-lee");
+        banda.WaitForAssertion(() => banda.FindAll("[data-aviso-sistema]").Should().BeEmpty());
+        _mediador.Pendiente = null;
+        Navegar();
+        banda.FindAll("[data-aviso-sistema]").Should().BeEmpty();
+        cut.FindAll("[role=dialog]").Should().BeEmpty();
+        _mediador.Enviados.Should().BeEmpty();
     }
 
     [Theory]
@@ -862,7 +998,7 @@ public class PrimerAccesoTecGateTests : BunitContext
         public void Responder() => _lectura.SetResult([new AvisoContratoTec(Guid.NewGuid(), "Cliente de prueba", "CP", null, null, 1,
             null, null, null, null, [new CentroAvisoTec("Planta", null, null, null, [], PendienteDeConfirmar: true)], null, null, TienePendientes: true)]);
         public Task<IReadOnlyList<AvisoContratoTec>> PendientesAsync(CancellationToken ct = default) => _lectura.Task;
-        public Task<ResultadoAccionTec> ConfirmarAsync(Guid clienteEmpresarialId, CancellationToken ct = default) => Task.FromResult(ResultadoAccionTec.Hecho);
+        public Task<ResultadoAccionTec> ConfirmarAsync(AvisoContratoTec aviso, CancellationToken ct = default) => Task.FromResult(ResultadoAccionTec.Hecho);
     }
 
     private static List<string> Dialogos(IRenderedComponent<Bunit.Rendering.ContainerFragment> cut) =>
@@ -877,7 +1013,7 @@ public class PrimerAccesoTecGateTests : BunitContext
 
     private sealed class TenantConAviso : ITenantActual, IAvisoSeleccionRetirada
     {
-        public Guid? TenantId { get; } = Guid.NewGuid();
+        public Guid? TenantId { get; set; } = Guid.NewGuid();
         public int Oyentes => TenantSeleccionadoRetirado?.GetInvocationList().Length ?? 0;
         public event Action<Guid>? TenantSeleccionadoRetirado;
         public void Retirar() => TenantSeleccionadoRetirado?.Invoke(Guid.NewGuid());

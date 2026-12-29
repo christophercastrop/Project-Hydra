@@ -8,3 +8,11 @@
 .vdv-aviso { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-2); flex: 1; padding: var(--space-3); text-align: center; font-size: 13px; color: var(--color-text-muted); }
 .vdv-aviso p { margin: 0; }
 .vdv-volver { align-self: flex-start; padding: 0; border: 0; background: none; color: var(--color-primary-500); font: inherit; font-size: 13px; cursor: pointer; text-decoration: underline; }
+
+@media (min-width: 1000px) {
+    .vdv-volver:not(:focus-visible) {
+        position: absolute;
+        clip-path: inset(50%);
+        pointer-events: none;
+    }
+}

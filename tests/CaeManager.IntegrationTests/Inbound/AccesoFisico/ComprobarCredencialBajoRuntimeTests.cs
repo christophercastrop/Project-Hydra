@@ -1,6 +1,7 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.DependencyInjection;
 using CaeManager.Application.Inbound.AccesoFisico.Comprobar;
+using CaeManager.Application.Inbound.AccesoFisico.Presentes;
 using CaeManager.Application.Inbound.AccesoFisico.Registrar;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.ControlAcceso.Queries.ObtenerCentrosDeControlAccesoDeUsuario;
@@ -16,6 +17,7 @@ using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Inbound.ControlAcceso;
 using CaeManager.Domain.Operaciones;
 using CaeManager.Domain.Tenants;
+using CaeManager.Domain.Trabajadores;
 using CaeManager.Infrastructure.Autorizacion;
 using CaeManager.Infrastructure.DependencyInjection;
 using CaeManager.Infrastructure.EstadoMaterializado;
@@ -121,6 +123,59 @@ public class ComprobarCredencialBajoRuntimeTests : IAsyncLifetime
             .Should().Equal(TipoRegistroAcceso.Entrada, TipoRegistroAcceso.Salida);
         (await control.RegistrosAuditoria.CountAsync(r => r.EntidadTipo == RegistroAuditoria.EntidadTipoComprobacionCredencial
             && r.EntidadId == id)).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task La_lista_de_quien_esta_dentro_es_la_del_Centro_asignado_en_el_Tenant_activo()
+    {
+        var sinAsignar = await SembrarCentroAsync("Nave logística sur");
+        var tceY = new Tenant("Tenant TCE Y");
+        await using (var contexto = Contexto(_tceX.Id))
+        {
+            contexto.Tenants.Add(tceY);
+            await contexto.SaveChangesAsync();
+        }
+        var ajeno = await SembrarCentroAsync("Nave de Y", tceY.Id);
+        CredencialAcceso credencialDeY;
+        await using (var contexto = Contexto(tceY.Id))
+        {
+            credencialDeY = CredencialAcceso.Emitir(
+                new CredencialAcceso.Sujeto(_tecT.Id, Guid.NewGuid(), "Persona de Y", "12345678Z"), _gestor, DateTime.UtcNow, serieAnterior: null);
+            contexto.CredencialesAcceso.Add(credencialDeY);
+            // Ni una fila de asignación en otro Tenant abre su Centro desde el Tenant activo.
+            contexto.UsuariosControlAccesoCentro.Add(new UsuarioControlAccesoCentro(_portero, ajeno.CentroId));
+            await contexto.SaveChangesAsync();
+        }
+
+        await SembrarEntradaAsync(_tceX.Id, _asignado, _credencial, "Persona del Centro asignado");
+        await SembrarEntradaAsync(_tceX.Id, sinAsignar, _credencial, "Persona del otro Centro");
+        await SembrarEntradaAsync(tceY.Id, ajeno, credencialDeY, "Persona de Y");
+
+        await using var servicios = ComponerAplicacion();
+        await using var ambito = servicios.CreateAsyncScope();
+        var lista = ambito.ServiceProvider.GetRequiredService<IRequestHandler<ObtenerPresentesAhoraEnPorteriaQuery, PresentesAhoraDto>>();
+
+        var propia = await lista.Handle(new(_asignado.CentroId), default);
+        propia.Centro.Should().Be("Nave logística norte");
+        propia.Total.Should().Be(1);
+        var presente = propia.Presentes.Should().ContainSingle().Which;
+        presente.Trabajador.Should().Be("Persona del Centro asignado");
+        presente.EmpresaContratista.Should().Be("Montajes Moncayo S.L.");
+        presente.EntradaParaSalidaManualId.Should().NotBeNull();
+
+        foreach (var centro in new[] { sinAsignar.CentroId, ajeno.CentroId })
+            (await lista.Handle(new(centro), default)).Should().BeEquivalentTo(PresentesAhoraDto.Vacio(centro));
+
+        async Task SembrarEntradaAsync(Guid tenantId, RegistroAcceso.LugarRegistroAcceso lugar, CredencialAcceso credencial, string nombre)
+        {
+            await using var contexto = Contexto(tenantId);
+            var ahora = DateTime.UtcNow.AddMinutes(-30);
+            contexto.RegistrosAcceso.Add(RegistroAcceso.Registrar(
+                TipoRegistroAcceso.Entrada, MedioRegistroAcceso.PorteriaWeb, lugar,
+                new RegistroAcceso.Sujeto(credencial.Id, _tecT.Id, credencial.TrabajadorOrigenId, nombre),
+                VeredictoRegistroAcceso.Autorizado, ahora, ahora, _portero, null, Guid.NewGuid()));
+            await contexto.SaveChangesAsync();
+        }
     }
 
     [Theory]
@@ -358,11 +413,116 @@ public class ComprobarCredencialBajoRuntimeTests : IAsyncLifetime
         }
     }
 
+    // La entrada se abrió con un carné ya revocado y la persona llega con el nuevo. La portería no lee la ficha del Tenant TEC: si el
+    // nuevo puede cerrar esa entrada lo decide app_inbound_tce_coteja_salida, desde la comprobación (sin cerrojo) y desde el registro.
+    [Theory]
+    [InlineData("12345678Z", true, false)]
+    [InlineData("87654321X", false, false)]
+    [InlineData("12345678Z", true, true)]
+    [InlineData("87654321X", false, true)]
+    public async Task Con_la_entrada_abierta_con_otro_carne_la_hora_y_la_salida_dependen_de_la_vigencia_y_del_cotejo_de_identidad(
+        string documentoDeLaFicha, bool coincide, bool caducado)
+    {
+        Guid trabajadorId;
+        await using (var tec = Contexto(_tecT.Id))
+        {
+            var empresa = new Empresa("Montajes Moncayo S.L.", "B10380194");
+            tec.Empresas.Add(empresa);
+            await tec.SaveChangesAsync();
+            var trabajador = Trabajador.DeEmpresa(empresa.Id, "Ana", "Pérez", documentoDeLaFicha);
+            tec.Trabajadores.Add(trabajador);
+            await tec.SaveChangesAsync();
+            trabajadorId = trabajador.Id;
+        }
+
+        CredencialAcceso anterior, nueva;
+        await using (var tce = Contexto(_tceX.Id))
+        {
+            var sujeto = new CredencialAcceso.Sujeto(_tecT.Id, trabajadorId, "Ana Pérez", "12345678Z");
+            anterior = CredencialAcceso.Emitir(sujeto, _gestor, DateTime.UtcNow.AddHours(-1), serieAnterior: null);
+            tce.CredencialesAcceso.Add(anterior);
+            await tce.SaveChangesAsync();
+            anterior.Revocar(MotivoRevocacionCredencial.PerdidaOExtravio, _gestor, DateTime.UtcNow);
+            await tce.SaveChangesAsync();
+            nueva = CredencialAcceso.Emitir(sujeto, _gestor, DateTime.UtcNow, anterior.Serie);
+            tce.CredencialesAcceso.Add(nueva);
+            await tce.SaveChangesAsync();
+        }
+
+        await using (var porteria = Contexto(_tceX.Id, _portero, Roles.ControlAcceso))
+        {
+            porteria.RegistrosAcceso.Add(Entrada(_asignado, Guid.NewGuid(), anterior));
+            await porteria.SaveChangesAsync();
+        }
+
+        await using var servicios = ComponerAplicacion(new FirmanteQueAcepta(nueva, _asignado.CentroId, dias: caducado ? -1 : 30));
+        await using var ambito = servicios.CreateAsyncScope();
+        var comprobar = ambito.ServiceProvider
+            .GetRequiredService<IRequestHandler<ComprobarCredencialQuery, Result<ComprobacionCredencialDto>>>();
+        var salir = ambito.ServiceProvider.GetRequiredService<IRequestHandler<RegistrarSalidaCommand, Result<RegistroAccesoDto>>>();
+        await using var control = Contexto(_tceX.Id);
+        var entrada = await control.RegistrosAcceso.AsNoTracking().SingleAsync();
+
+        var comprobacion = await comprobar.Handle(new ComprobarCredencialQuery("token", _asignado.CentroId), default);
+
+        comprobacion.EsExitoso.Should().BeTrue(comprobacion.Error.Codigo);
+        var dto = comprobacion.Valor;
+        var puedeSalir = coincide && !caducado;
+        if (caducado)
+            dto.Should().BeSameAs(ComprobacionCredencialDto.Caducado);
+        (dto.Resultado, dto.SoloSalida, dto.RequiereReemision).Should().Be(
+            (caducado ? ResultadoComprobacionCredencial.CarneCaducado : ResultadoComprobacionCredencial.NoAutorizado, false, false));
+        dto.DentroDesdeUtc.Should().Be(puedeSalir ? entrada.OcurridoEnUtc : null);
+
+        // El registro decide lo mismo que se ofreció.
+        var salida = await salir.Handle(new("token", _asignado.CentroId, Guid.NewGuid(), entrada.Id), default);
+        salida.EsExitoso.Should().Be(puedeSalir);
+        if (!puedeSalir)
+            salida.Error.Should().Be(RegistroAccesoErrores.CredencialNoValida);
+        (await control.RegistrosAcceso.AsNoTracking().OrderBy(r => r.OcurridoEnUtc).Select(r => r.CredencialId).ToListAsync())
+            .Should().Equal(puedeSalir ? new[] { anterior.Id, nueva.Id } : new[] { anterior.Id });
+    }
+
+    // Decisión del 2026-12-24: «carné caducado» solo si la credencial es de este Tenant TCE. La de otro no se encuentra bajo RLS y
+    // responde como cualquier credencial que no vale, también en la traza.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Con_la_fecha_vencida_solo_se_dice_caducado_el_carne_de_este_Tenant_TCE(bool deOtroTenant)
+    {
+        var credencial = _credencial;
+        if (deOtroTenant)
+        {
+            var otro = new Tenant("Tenant TCE Y");
+            await using var ajeno = Contexto(otro.Id);
+            ajeno.Tenants.Add(otro);
+            await ajeno.SaveChangesAsync();
+            credencial = CredencialAcceso.Emitir(
+                new CredencialAcceso.Sujeto(_tecT.Id, _trabajador, "Ana Pérez", "12345678Z"), _gestor, DateTime.UtcNow, serieAnterior: null);
+            ajeno.CredencialesAcceso.Add(credencial);
+            await ajeno.SaveChangesAsync();
+        }
+
+        await using var servicios = ComponerAplicacion(new FirmanteQueAcepta(credencial, _asignado.CentroId, dias: -1));
+        await using var ambito = servicios.CreateAsyncScope();
+        var comprobar = ambito.ServiceProvider
+            .GetRequiredService<IRequestHandler<ComprobarCredencialQuery, Result<ComprobacionCredencialDto>>>();
+
+        var resultado = await comprobar.Handle(new ComprobarCredencialQuery("token", _asignado.CentroId), default);
+
+        resultado.EsExitoso.Should().BeTrue(resultado.Error.Codigo);
+        resultado.Valor.Should().BeSameAs(deOtroTenant ? ComprobacionCredencialDto.NoValida : ComprobacionCredencialDto.Caducado);
+        await using var control = Contexto(_tceX.Id);
+        (await control.RegistrosAuditoria.AsNoTracking().SingleAsync(r =>
+                r.EntidadTipo == RegistroAuditoria.EntidadTipoComprobacionCredencial && r.EntidadId == _asignado.CentroId))
+            .DatosDespues.Should().Be(deOtroTenant ? "{\"Resultado\":\"CredencialNoValida\"}" : "{\"Resultado\":\"CarneCaducado\"}");
+    }
+
     /// <summary>
     /// La composición real de la aplicación, como <c>CobrosLiquidacionOperadorCaeRlsTests</c>: el handler, sus repositorios y el
     /// <see cref="CaeManagerDbContext"/> con ámbito salen del contenedor de producción, y el tráfico va como cae_app_runtime.
     /// </summary>
-    private ServiceProvider ComponerAplicacion()
+    private ServiceProvider ComponerAplicacion(IFirmanteCredencialAcceso? firmante = null)
     {
         var builder = WebApplication.CreateBuilder();
         builder.Logging.ClearProviders();
@@ -383,28 +543,35 @@ public class ComprobarCredencialBajoRuntimeTests : IAsyncLifetime
         builder.Services.AddSingleton<ITenantActual>(new TenantActualAmbiental { TenantId = _tceX.Id });
         builder.Services.AddSingleton<IActorAuditoria>(new ActorFijo(ActorAuditoria.Normal(_portero)));
         builder.Services.AddSingleton<IAlcanceDatosService>(new AlcanceDatosServiceFalso());
-        builder.Services.AddSingleton<IFirmanteCredencialAcceso>(new FirmanteQueAcepta(_credencial, _asignado.CentroId));
+        builder.Services.AddSingleton<IFirmanteCredencialAcceso>(firmante ?? new FirmanteQueAcepta(_credencial, _asignado.CentroId));
         builder.Services.TryAddSingleton(TimeProvider.System);
         // Nada de este test envía correo; si algo lo intentara, no sale.
         builder.Services.AddSingleton<IEmailService>(new ArnesPilotoOutbound.EspiaDeCorreo());
         return builder.Services.BuildServiceProvider();
     }
 
-    private RegistroAcceso Entrada(RegistroAcceso.LugarRegistroAcceso lugar, Guid clave)
+    private RegistroAcceso Entrada(RegistroAcceso.LugarRegistroAcceso lugar, Guid clave, CredencialAcceso? credencial = null)
     {
+        credencial ??= _credencial;
         var ahora = DateTime.UtcNow.AddMinutes(-30);
         return RegistroAcceso.Registrar(
             TipoRegistroAcceso.Entrada, MedioRegistroAcceso.PorteriaWeb, lugar,
-            new RegistroAcceso.Sujeto(_credencial.Id, _tecT.Id, _trabajador, "Ana Pérez"),
+            new RegistroAcceso.Sujeto(credencial.Id, _tecT.Id, credencial.TrabajadorOrigenId, "Ana Pérez"),
             VeredictoRegistroAcceso.Autorizado, ahora, ahora, _portero, null, clave);
     }
 
-    private async Task<RegistroAcceso.LugarRegistroAcceso> SembrarCentroAsync(string nombre)
+    private async Task<RegistroAcceso.LugarRegistroAcceso> SembrarCentroAsync(string nombre, Guid? tenantId = null)
     {
-        await using var contexto = Contexto(_tceX.Id);
-        var cliente = Empresa.CrearComoCliente("Cliente empresarial de X", "B10380186", false, null, null);
-        var contratista = new Empresa("Montajes Moncayo S.L.", "B10380194");
-        contexto.Empresas.AddRange(cliente, contratista);
+        await using var contexto = Contexto(tenantId ?? _tceX.Id);
+        // Dos Centros del mismo Tenant comparten sus dos Empresas.
+        var cliente = await contexto.Empresas.SingleOrDefaultAsync(e => e.RazonSocial == "Cliente empresarial de X");
+        var contratista = await contexto.Empresas.SingleOrDefaultAsync(e => e.RazonSocial == "Montajes Moncayo S.L.");
+        if (cliente is null || contratista is null)
+        {
+            cliente = Empresa.CrearComoCliente("Cliente empresarial de X", "B10380186", false, null, null);
+            contratista = new Empresa("Montajes Moncayo S.L.", "B10380194");
+            contexto.Empresas.AddRange(cliente, contratista);
+        }
         var centro = new Centro(cliente.Id, cliente.Id, nombre);
         contexto.Centros.Add(centro);
         await contexto.SaveChangesAsync();
@@ -438,13 +605,13 @@ public class ComprobarCredencialBajoRuntimeTests : IAsyncLifetime
         return new(opciones.Options, new EphemeralDataProtectionProvider(), tenant);
     }
 
-    /// <summary>Cualquier token es la credencial sembrada en el Centro pedido, con la fecha máxima a 30 días.</summary>
-    private sealed class FirmanteQueAcepta(CredencialAcceso credencial, Guid centroId) : IFirmanteCredencialAcceso
+    /// <summary>Cualquier token es la credencial sembrada en el Centro pedido, con la fecha máxima a <paramref name="dias"/> días de hoy.</summary>
+    private sealed class FirmanteQueAcepta(CredencialAcceso credencial, Guid centroId, int dias = 30) : IFirmanteCredencialAcceso
     {
         public IReadOnlyList<string> Firmar(CredencialParaFirmar credencialParaFirmar) => throw new NotSupportedException();
 
         public CredencialVerificada Verificar(string? token) =>
-            new("k1", credencial.Id, credencial.Serie, [new CentroConFechaMaxima(centroId, DiaDeNegocio.Hoy().AddDays(30))]);
+            new("k1", credencial.Id, credencial.Serie, [new CentroConFechaMaxima(centroId, DiaDeNegocio.Hoy().AddDays(dias))]);
 
         public IReadOnlyList<ClavePublicaCredencial> ClavesPublicasVigentes() => [];
     }

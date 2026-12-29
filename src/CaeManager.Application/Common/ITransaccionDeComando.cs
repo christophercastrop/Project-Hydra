@@ -32,6 +32,8 @@ public interface ITransaccionDeComando
     /// La operación guarda una fila nueva de auditoría en cada intento. Si se pierde la respuesta del COMMIT
     /// propio, comprueba la transacción y esa fila incluso en el último intento. Solo repite tras una reversión.
     /// Si no puede determinar el resultado, lanza <see cref="ConfirmacionDeComandoInciertaException"/>.
+    /// Sin esa fila rastreada por EF (una escritura hecha por funciones SQL) un COMMIT sin respuesta no se atribuye: no
+    /// repite y lanza la misma excepción, aunque el cambio se haya guardado.
     /// Si hay una transacción exterior, la confirmación y sus reintentos corresponden a quien la abrió.
     /// </summary>
     Task<Result> EjecutarConRecuperacionAsync(Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken = default)

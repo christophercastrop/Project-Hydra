@@ -21,7 +21,8 @@ public partial class EvidenciasInboundTests
         new CryptographicException("clave no disponible"),
         new IOException("lectura interrumpida"),
         new UnauthorizedAccessException("sin permiso sobre el archivo"),
-        new DirectoryNotFoundException("sin la carpeta del Tenant")
+        new DirectoryNotFoundException("sin la carpeta del Tenant"),
+        new FileNotFoundException("el almacén no lo encuentra")
     };
 
     [Theory]
@@ -47,21 +48,6 @@ public partial class EvidenciasInboundTests
         primero.Estado.Should().Be(EstadoVeredictoInbound.Materializado);
     }
 
-    [Fact]
-    public async Task Un_archivo_que_falta_descarta_su_veredicto_y_se_aplican_los_demas()
-    {
-        var primero = VeredictoVencidoDeOtroDocumento(Ahora.AddSeconds(-40));
-        var segundo = VeredictoEnVentana(Ahora.AddSeconds(-30));
-        var originales = new OriginalesConPrimeraApertura(_originales, () => throw new FileNotFoundException());
-
-        var resultado = await Materializar(Ahora, registrar: RegistrarCon(originales))
-            .Handle(new MaterializarVeredictosInboundCommand(), CancellationToken.None);
-
-        resultado.Valor.Should().Be(1);
-        primero.Estado.Should().Be(EstadoVeredictoInbound.Descartado);
-        segundo.Estado.Should().Be(EstadoVeredictoInbound.Materializado);
-    }
-
     public static TheoryData<Exception> AperturasQueNoLlegan => new()
     {
         new FileNotFoundException(),
@@ -80,7 +66,8 @@ public partial class EvidenciasInboundTests
         (await Registrar().Handle(Comando(), CancellationToken.None)).Error.Should().Be(EvidenciaInboundErrores.OriginalSinArchivo);
         (await RegistrarVeredicto().Handle(ComandoVeredicto(), CancellationToken.None)).Error.Should().Be(EvidenciaInboundErrores.OriginalSinArchivo);
         (await new ObtenerArchivoParaValidarInboundQueryHandler(_contratos, Alcance(_cliente), Gestor(), _lector, _originales,
-            new AutorizacionInboundQuePermite()).Handle(new(_contrato.Id, _documento), CancellationToken.None)).Should().BeNull();
+            new AutorizacionInboundQuePermite(), new EvidenciasQueryContextFalso(_repositorio.Agregadas),
+            new VeredictosQueryContextFalso(_veredictos.Lista)).Handle(new(_contrato.Id, _documento), CancellationToken.None)).Should().BeNull();
 
         // El lote abre el original dos veces: la segunda, con las filas bloqueadas.
         _originales.Fallo = null;
@@ -169,7 +156,8 @@ public partial class EvidenciasInboundTests
     [InlineData(false)]
     public async Task Un_original_que_no_se_lista_un_dia_despues_con_la_autorizacion_vigente_cierra_su_veredicto(bool renovado)
     {
-        var veredicto = VeredictoVencidoHace(RegistrarEvidenciaInboundCommandHandler.PlazoSinOriginal);
+        var veredicto = VeredictoVencidoHace(TimeSpan.FromDays(2));
+        FaltaDesdeHace(veredicto, RegistrarEvidenciaInboundCommandHandler.PlazoSinOriginal);
         SinSuDocumento(veredicto);
         // Como en la base: el Documento sustituido deja de listarse y el nuevo es otro Documento.
         if (renovado)
@@ -184,14 +172,209 @@ public partial class EvidenciasInboundTests
     }
 
     [Fact]
-    public async Task Un_original_que_no_se_lista_desde_hace_menos_de_un_dia_deja_su_veredicto_en_ventana()
+    public async Task Una_retirada_segun_el_plazo_de_03_no_descarta_la_primera_ausencia_de_04()
     {
-        var veredicto = VeredictoVencidoHace(RegistrarEvidenciaInboundCommandHandler.PlazoSinOriginal - TimeSpan.FromSeconds(1));
+        var veredicto = VeredictoVencidoHace(TimeSpan.FromHours(25));
         SinSuDocumento(veredicto);
+        var comando = new MaterializarVeredictosInboundCommand();
+        await Materializar(Ahora).Handle(comando, CancellationToken.None);
+        veredicto.AusenciaConfirmadaDesdeUtc.Should().Be(Ahora.UtcDateTime);
+
+        // 03 devolvía OriginalRetirado al superar las 24 horas desde el fin de Deshacer.
+        await Materializar(Ahora.AddMinutes(1), registrar: new RegistroConOriginalRetirado())
+            .Handle(comando, CancellationToken.None);
+        veredicto.Estado.Should().Be(EstadoVeredictoInbound.EnVentana);
+        veredicto.AusenciaConfirmadaDesdeUtc.Should().Be(Ahora.UtcDateTime);
+
+        await Materializar(Ahora.AddHours(24)).Handle(comando, CancellationToken.None);
+        veredicto.Estado.Should().Be(EstadoVeredictoInbound.Descartado);
+    }
+
+    [Fact]
+    public async Task Las_24_horas_cuentan_desde_la_primera_ausencia_y_no_desde_la_decision()
+    {
+        RegistrarEvidenciaInboundCommandHandler.PlazoSinOriginal.Should().Be(TimeSpan.FromHours(24));
+        var veredicto = VeredictoVencidoHace(TimeSpan.FromDays(365));
+        SinSuDocumento(veredicto);
+        async Task LeerEn(DateTimeOffset ahora) =>
+            await Materializar(ahora).Handle(new MaterializarVeredictosInboundCommand(), CancellationToken.None);
+
+        await LeerEn(Ahora);
+
+        veredicto.Estado.Should().Be(EstadoVeredictoInbound.EnVentana, "puede ser una ausencia breve, por antigua que sea la decisión");
+        veredicto.OriginalFaltaDesdeUtc.Should().Be(Ahora.UtcDateTime);
+
+        await LeerEn(Ahora + RegistrarEvidenciaInboundCommandHandler.PlazoSinOriginal - TimeSpan.FromSeconds(1));
+
+        veredicto.Estado.Should().Be(EstadoVeredictoInbound.EnVentana);
+        veredicto.OriginalFaltaDesdeUtc.Should().Be(Ahora.UtcDateTime, "cuenta la primera vez");
+
+        await LeerEn(Ahora + RegistrarEvidenciaInboundCommandHandler.PlazoSinOriginal);
+
+        veredicto.Estado.Should().Be(EstadoVeredictoInbound.Descartado);
+    }
+
+    [Fact]
+    public async Task Si_el_original_reaparece_se_olvida_desde_cuando_faltaba()
+    {
+        var veredicto = VeredictoVencidoHace(TimeSpan.FromDays(2));
+        FaltaDesdeHace(veredicto, TimeSpan.FromHours(23));
+        // Sigue en ventana tras la lectura: el archivo se lista, pero no se puede abrir.
+        _originales.Fallo = new IOException("lectura interrumpida");
+
+        var materializar = () => Materializar(Ahora).Handle(new MaterializarVeredictosInboundCommand(), CancellationToken.None);
+
+        await materializar.Should().ThrowAsync<IOException>();
+        veredicto.OriginalFaltaDesdeUtc.Should().BeNull();
+        _orden.Should().Contain("SaveChanges", "olvidar la marca se guarda aunque luego no se aplique");
+    }
+
+    /// <summary>
+    /// La marca es token de concurrencia: si otro contexto la cambia, el guardado de quien la anota o descarta con ella no
+    /// toca la fila. La cola sigue y el cambio rechazado no queda pendiente.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Si_la_marca_de_ausencia_cambia_mientras_tanto_no_falla_y_no_deja_el_cambio_pendiente(bool alDescartar)
+    {
+        var veredicto = VeredictoVencidoHace(TimeSpan.FromDays(2));
+        if (alDescartar)
+            FaltaDesdeHace(veredicto, RegistrarEvidenciaInboundCommandHandler.PlazoSinOriginal);
+        SinSuDocumento(veredicto);
+        _unidad.ExcepcionAlGuardar = new ConflictoDeConcurrencia(veredicto);
+
+        var resultado = await Materializar(Ahora).Handle(new MaterializarVeredictosInboundCommand(), CancellationToken.None);
+
+        resultado.Valor.Should().Be(0);
+        _descarte.Veces.Should().Be(1);
+        _veredictos.Relecturas.Should().Be(1, "descartar no relee: con la marca recién leída no chocaría con quien la cambió");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task El_conflicto_de_otra_fila_no_se_calla(bool alDescartar)
+    {
+        var veredicto = VeredictoVencidoHace(TimeSpan.FromDays(2));
+        if (alDescartar)
+            FaltaDesdeHace(veredicto, RegistrarEvidenciaInboundCommandHandler.PlazoSinOriginal);
+        SinSuDocumento(veredicto);
+        var otro = VeredictoVencidoHace(TimeSpan.FromDays(2));
+        _veredictos.Lista.Remove(otro);
+        otro.Id.Should().NotBe(veredicto.Id);
+        _unidad.ExcepcionAlGuardar = new ConflictoDeConcurrencia(otro);
+
+        var materializar = () => Materializar(Ahora).Handle(new MaterializarVeredictosInboundCommand(), CancellationToken.None);
+
+        (await materializar.Should().ThrowAsync<DbUpdateConcurrencyException>()).Which.Should().BeSameAs(_unidad.ExcepcionAlGuardar);
+    }
+
+    /// <summary>Quien ve el original sin marca no escribe nada: lo que protege la anotación es listar otra vez ya escrita.</summary>
+    [Fact]
+    public async Task Un_original_que_reaparece_entre_el_listado_y_la_anotacion_no_deja_la_marca()
+    {
+        var veredicto = VeredictoVencidoHace(TimeSpan.FromDays(2));
+        var documento = _lector.Documentos.Single(d => d.DocumentoId == veredicto.DocumentoOrigenId);
+        SinSuDocumento(veredicto);
+        _lector.DespuesDeListar = () =>
+        {
+            _lector.DespuesDeListar = null;
+            _lector.Documentos.Add(documento);
+        };
 
         await Materializar(Ahora).Handle(new MaterializarVeredictosInboundCommand(), CancellationToken.None);
 
-        veredicto.Estado.Should().Be(EstadoVeredictoInbound.EnVentana, "puede ser una ausencia breve");
+        veredicto.Estado.Should().Be(EstadoVeredictoInbound.EnVentana);
+        veredicto.OriginalFaltaDesdeUtc.Should().BeNull();
+        _orden.Count(paso => paso == "SaveChanges").Should().Be(2, "se anota y se olvida");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Las_24_horas_no_empiezan_hasta_que_la_confirmacion_termina(bool seInterrumpe)
+    {
+        var veredicto = VeredictoVencidoHace(TimeSpan.FromDays(2));
+        SinSuDocumento(veredicto);
+        var autorizacion = _lector.Autorizacion!;
+        var listados = 0;
+        _lector.DespuesDeListar = () =>
+        {
+            if (++listados < 2)
+                return;
+            if (seInterrumpe)
+                throw new OperationCanceledException();
+            _lector.Autorizacion = autorizacion with { VigenteHoy = false };
+        };
+        Task<Result<int>> LeerEn(DateTimeOffset ahora) =>
+            Materializar(ahora).Handle(new MaterializarVeredictosInboundCommand(), CancellationToken.None);
+
+        var primera = () => LeerEn(Ahora);
+        if (seInterrumpe)
+            await primera.Should().ThrowAsync<OperationCanceledException>();
+        else
+            await primera();
+
+        listados.Should().Be(2);
+        veredicto.AusenciaConfirmadaDesdeUtc.Should().BeNull();
+        _lector.DespuesDeListar = null;
+        _lector.Autorizacion = autorizacion;
+        var despues = Ahora + RegistrarEvidenciaInboundCommandHandler.PlazoSinOriginal;
+
+        await LeerEn(despues);
+
+        veredicto.Estado.Should().Be(EstadoVeredictoInbound.EnVentana);
+        veredicto.AusenciaConfirmadaDesdeUtc.Should().Be(despues.UtcDateTime);
+
+        await LeerEn(despues + RegistrarEvidenciaInboundCommandHandler.PlazoSinOriginal);
+
+        veredicto.Estado.Should().Be(EstadoVeredictoInbound.Descartado);
+    }
+
+    [Fact]
+    public async Task Un_listado_que_no_se_puede_leer_no_toca_desde_cuando_falta()
+    {
+        var veredicto = VeredictoVencidoHace(TimeSpan.FromDays(2));
+        FaltaDesdeHace(veredicto, TimeSpan.FromDays(1));
+        var desde = veredicto.OriginalFaltaDesdeUtc;
+        SinSuDocumento(veredicto);
+        _lector.DespuesDeListar = () => throw new InvalidOperationException("listado interrumpido");
+
+        var materializar = () => Materializar(Ahora).Handle(new MaterializarVeredictosInboundCommand(), CancellationToken.None);
+
+        await materializar.Should().ThrowAsync<InvalidOperationException>();
+        veredicto.Estado.Should().Be(EstadoVeredictoInbound.EnVentana);
+        veredicto.OriginalFaltaDesdeUtc.Should().Be(desde);
+    }
+
+    /// <summary>Con el plazo cumplido, una lectura suelta sin el Documento no basta para cerrar.</summary>
+    [Theory]
+    [InlineData("el original vuelve")]
+    [InlineData("la autorización acaba")]
+    [InlineData("sigue sin listarse")]
+    public async Task Antes_de_cerrar_por_falta_del_original_se_vuelve_a_listar(string caso)
+    {
+        var veredicto = VeredictoVencidoHace(TimeSpan.FromDays(3));
+        FaltaDesdeHace(veredicto, TimeSpan.FromDays(2));
+        var desde = veredicto.OriginalFaltaDesdeUtc;
+        var documento = _lector.Documentos.Single(d => d.DocumentoId == veredicto.DocumentoOrigenId);
+        SinSuDocumento(veredicto);
+        var listados = 0;
+        _lector.DespuesDeListar = () =>
+        {
+            listados++;
+            if (listados == 1 && caso == "el original vuelve")
+                _lector.Documentos.Add(documento);
+            if (listados == 2 && caso == "la autorización acaba")
+                _lector.Autorizacion = _lector.Autorizacion! with { VigenteHoy = false };
+        };
+
+        await Materializar(Ahora).Handle(new MaterializarVeredictosInboundCommand(), CancellationToken.None);
+
+        listados.Should().Be(2);
+        veredicto.Estado.Should().Be(caso == "sigue sin listarse" ? EstadoVeredictoInbound.Descartado : EstadoVeredictoInbound.EnVentana);
+        veredicto.OriginalFaltaDesdeUtc.Should().Be(caso == "el original vuelve" ? null : desde);
     }
 
     [Theory]
@@ -210,7 +393,11 @@ public partial class EvidenciasInboundTests
         await Materializar(Ahora).Handle(new MaterializarVeredictosInboundCommand(), CancellationToken.None);
 
         veredicto.Estado.Should().Be(EstadoVeredictoInbound.EnVentana, "la autorización puede volver");
+        veredicto.OriginalFaltaDesdeUtc.Should().BeNull("sin autorización vigente la ausencia no está comprobada");
     }
+
+    private static void FaltaDesdeHace(VeredictoInbound veredicto, TimeSpan intervalo) =>
+        veredicto.AnotarOriginalAusente((Ahora - intervalo).UtcDateTime);
 
     private VeredictoInbound VeredictoVencidoHace(TimeSpan intervalo, RechazoInicialEvidenciaInbound? rechazo = null) =>
         VeredictoEnVentana(Ahora - VeredictoInbound.VentanaDeshacer - intervalo, rechazo: rechazo);
@@ -268,7 +455,7 @@ public partial class EvidenciasInboundTests
         new(_contratos, new Requisitos.PlantillasRequisitosQueryContextFalso(_plantillas), _tipos, _empresas, Alcance(_cliente), Gestor(), _lector, originales,
             _almacen, _repositorio, _unidad, new RelojFijo(Ahora), new EvidenciasQueryContextFalso(_repositorio.Agregadas), _registro,
             new AutorizacionInboundQuePermite(), new ActorFijo(SinImpersonacion), _serializacionFechas,
-            new VeredictosQueryContextFalso(_veredictos.Lista), _veredictos);
+            new VeredictosQueryContextFalso(_veredictos.Lista), _veredictos, _descarte);
 
     // Solo cambia la primera apertura, que es la del veredicto más antiguo.
     private sealed class OriginalesConPrimeraApertura(IAlmacenOriginalesInbound interno, Func<Stream> primera) : IAlmacenOriginalesInbound

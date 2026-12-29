@@ -39,9 +39,9 @@ public sealed record CentroCarneTecDto(string Nombre, DateOnly? FinAcceso, DateO
 /// <summary>
 /// Los carnés de los Trabajadores del Tenant TEC activo, uno por Tenant TCE (AF-04). Las credenciales salen de la lectura entre
 /// Tenants <see cref="ILectorCredencialesTec"/> (gate D10, solo origen el Tenant TEC, P-4); el nombre, el puesto y la Empresa
-/// salen del propio Trabajador del Tenant TEC, no de la instantánea del Tenant TCE. Un Trabajador eliminado o anonimizado no da
-/// carné. El lector solo da serie si el documento de la ficha coincide con el de la credencial emitida.
-/// Firmar es aquí: la clave privada vive en la aplicación (AF-03).
+/// empleadora salen del propio Trabajador del Tenant TEC, no de la instantánea del Tenant TCE: su Empresa o, si es de una
+/// Empresa subcontratista, esa. Un Trabajador eliminado o anonimizado no da carné. El lector solo da serie si el documento
+/// de la ficha coincide con el de la credencial emitida. Firmar es aquí: la clave privada vive en la aplicación (AF-03).
 ///
 /// <para>
 /// Fecha máxima que se firma: el último día del contrato en ese Centro, con un máximo de un año contando el día de la descarga;
@@ -99,10 +99,10 @@ public class ObtenerCarnesTecQueryHandler(
         var trabajadorIds = filas.Select(f => f.TrabajadorOrigenId).Distinct().ToList();
         var trabajadores = await trabajadoresContext.Trabajadores
             .Where(t => trabajadorIds.Contains(t.Id) && !t.EstaEliminado && t.AnonimizadoEnUtc == null)
-            .Select(t => new { t.Id, t.Nombre, t.Apellidos, t.Puesto, t.EmpresaId })
+            .Select(t => new { t.Id, t.Nombre, t.Apellidos, t.Puesto, EmpleadoraId = t.EmpresaId ?? t.SubcontrataId })
             .ToDictionaryAsync(t => t.Id, cancellationToken);
 
-        var empresaIds = trabajadores.Values.Where(t => t.EmpresaId is not null).Select(t => t.EmpresaId!.Value).Distinct().ToList();
+        var empresaIds = trabajadores.Values.Where(t => t.EmpleadoraId is not null).Select(t => t.EmpleadoraId!.Value).Distinct().ToList();
         var empresas = await empresasContext.Empresas
             .Where(e => empresaIds.Contains(e.Id))
             .Select(e => new { e.Id, e.RazonSocial })
@@ -152,7 +152,7 @@ public class ObtenerCarnesTecQueryHandler(
             carnes.Add(new CarneTecDto(
                 primera.CredencialId, primera.TenantTceId, primera.TenantTceNombre, trabajador.Id,
                 $"{trabajador.Nombre} {trabajador.Apellidos}".Trim(), trabajador.Puesto,
-                trabajador.EmpresaId is { } empresaId ? empresas.GetValueOrDefault(empresaId) ?? string.Empty : string.Empty,
+                trabajador.EmpleadoraId is { } empresaId ? empresas.GetValueOrDefault(empresaId) ?? string.Empty : string.Empty,
                 centros.Select(c => new CentroCarneTecDto(c.CentroNombre,
                     primera.Disponible ? c.FinAcceso : null,
                     primera.Disponible ? c.ValidoHastaQr : null)).ToList(),

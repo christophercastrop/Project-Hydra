@@ -661,7 +661,7 @@ public class AptitudEInformeCumplimientoCoincidenTests
         plantilla.AnadirRequisito(tipo, requisitoBase: null, new AtributosRequisito(
             plantilla.Tipo == TipoPlantillaRequisitos.ExigenciasClienteEmpresarial ? OrigenRequisito.ExigenciaN3 : OrigenRequisito.PropioTenant,
             ModoVigenciaRequisito.Fija, meses, tolerancia, bloquea, null, destinatario, TiposContratacion.Todos, [],
-            AmbitoDocumentoRequisito.GeneralTec));
+            AmbitoDocumentoRequisito.GeneralTec)).AnadidoEl(new DateOnly(2025, 1, 1));
 
     private void Modificar(RequisitoPlantilla requisito, TipoDocumento tipo, ValoresModificadosRequisito valores) =>
         _plantillasConsulta.Ajustes.Add(AjusteRequisitoContrato.Modificar(

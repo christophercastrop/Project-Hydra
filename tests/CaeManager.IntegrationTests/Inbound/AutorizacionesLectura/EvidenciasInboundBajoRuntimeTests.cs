@@ -16,6 +16,7 @@ using CaeManager.Application.Inbound.ContratosAcceso.PendientesValidacion;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerColaValidacionInbound;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerLecturaInbound;
 using CaeManager.Application.Inbound.CredencialesAcceso;
+using CaeManager.Application.Inbound.Requisitos;
 using CaeManager.Domain.AltaAutonoma;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Comercial;
@@ -401,7 +402,7 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
                     new CaeManager.Infrastructure.Inbound.FileStorage.AdaptadorAlmacenOriginalesInbound(new CaeManager.Infrastructure.FileStorage.LecturaDeDiscoDelTenantPropietario(almacen)), almacen,
                     new EvidenciaInboundRepository(contexto), contexto, TimeProvider.System, contexto,
                     NullLogger<RegistrarEvidenciaInboundCommandHandler>.Instance, new AutorizacionInboundQuePermite(),
-                    new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(_usuarioLector)), SerializarFechas(contexto), contexto, new VeredictoInboundRepository(contexto))
+                    new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(_usuarioLector)), SerializarFechas(contexto), contexto, new VeredictoInboundRepository(contexto), contexto)
                 .Handle(new(_contrato.Id, _formacion, _tipoFormacionX, null, Vistas(_formacion), HuellaVista: HuellaOriginal), CancellationToken.None);
             otra.Error.Should().Be(EvidenciaInboundErrores.YaRegistrada);
         }
@@ -556,7 +557,20 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
             par.Single(e => !e.EsRevalidacionPorCorte).SubidoEnUtc.Should().BeNull();
             var nueva = par.Single(e => e.EsRevalidacionPorCorte);
             nueva.SubidoEnUtc.Should().Be(subida);
-            (await db.VeredictosInbound.AsNoTracking().SingleAsync(v => v.Id == id)).EvidenciaId.Should().Be(nueva.Id);
+            var veredicto = await db.VeredictosInbound.AsNoTracking().SingleAsync(v => v.Id == id);
+            veredicto.EvidenciaId.Should().Be(nueva.Id);
+            var decisiones = await ((IPlantillasRequisitosQueryContext)db).ValidacionesMaterializadas([_contrato.Id]).ToListAsync();
+            decisiones.Should().ContainSingle().Which.Should().Be(
+                new ValidacionMaterializadaInbound(nueva.Id, veredicto.RegistradoEnUtc, nueva.ValidadaEnUtc));
+            var plantillas = (IPlantillasRequisitosQueryContext)db;
+            var anteriorId = par.Single(e => !e.EsRevalidacionPorCorte).Id;
+            (await plantillas.ValidacionesMaterializadas([_contrato.Id], [anteriorId]).ToListAsync()).Should().BeEmpty();
+            (await plantillas.ValidacionesMaterializadas([_contrato.Id], [nueva.Id]).ToListAsync()).Should().Equal(decisiones);
+        }
+        await using (var origen = Contexto(_contratista.Id, _usuarioContratista))
+        {
+            var ajenas = await ((IPlantillasRequisitosQueryContext)origen).ValidacionesMaterializadas([_contrato.Id]).ToListAsync();
+            ajenas.Should().BeEmpty();
         }
         (await VeredictosVisibles()).Should().Be(1);
         (await EnCola()).Should().BeEmpty();
@@ -911,10 +925,11 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
     }
 
     private MaterializarVeredictosInboundCommandHandler CrearMaterializacion(CaeManagerDbContext cola, IUnitOfWork unidad,
-        TimeProvider reloj, IAlcanceDatosService? alcance = null) =>
+        TimeProvider reloj, IAlcanceDatosService? alcance = null, ILectorDocumentosInbound? lector = null) =>
         new(new AutorizacionInboundQuePermite(), cola, alcance ?? Alcance(), Usuario(),
             new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(_usuarioLector)), cola, new VeredictoInboundRepository(cola),
-            CrearRegistro(cola, cola, alcance, reloj: reloj), unidad, cola, reloj, NullLogger<MaterializarVeredictosInboundCommandHandler>.Instance);
+            CrearRegistro(cola, cola, alcance, reloj: reloj, lector: lector), unidad, cola, reloj,
+            NullLogger<MaterializarVeredictosInboundCommandHandler>.Instance);
 
     [Fact]
     public async Task Un_fallo_despues_del_commit_conserva_el_archivo_de_la_evidencia_confirmada()
@@ -1162,7 +1177,8 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
         async Task<DateOnly?> Vencimiento()
         {
             var nivel = new NivelRequisitoExigido([new(ModoVigenciaRequisito.LaPoneElDocumento, null)],
-                "Formación", 0, false, new HashSet<Guid> { _tipoFormacionX }, new HashSet<Guid>());
+                "Formación", 0, false, new HashSet<Guid> { _tipoFormacionX }, new HashSet<Guid>())
+            { AceptadaDesdeUtc = null };
             return ValoradorRequisitoInbound.Evaluar([new("Formación", _tipoFormacionX, [nivel])],
                 await tce.EvidenciasInbound.AsNoTracking().ToListAsync(), _hoy, SujetoDelRequisitoInbound.Trabajador)
                 .Single().Resultado.Vencimiento;
@@ -1451,7 +1467,8 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
         acreditada.HuellaSha256.Should().Be(copia.HuellaSha256);
         acreditada.FechaVencimiento.Should().Be(copia.FechaVencimiento);
         var nivel = new NivelRequisitoExigido([new(ModoVigenciaRequisito.LaPoneElDocumento, null)],
-            "Formación", 0, false, new HashSet<Guid> { _tipoFormacionX }, new HashSet<Guid>());
+            "Formación", 0, false, new HashSet<Guid> { _tipoFormacionX }, new HashSet<Guid>())
+        { AceptadaDesdeUtc = null };
         ValoradorRequisitoInbound.Evaluar([new("Formación", _tipoFormacionX, [nivel])],
             [acreditada], _hoy, SujetoDelRequisitoInbound.Trabajador).Single().Resultado.Vencimiento
             .Should().Be(copia.FechaVencimiento);
@@ -2566,7 +2583,7 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
                     contexto, contexto, contexto, contexto, Alcance(), Usuario(), new LectorDocumentosInboundEnBase(contexto),
                     new CaeManager.Infrastructure.Inbound.FileStorage.AdaptadorAlmacenOriginalesInbound(new CaeManager.Infrastructure.FileStorage.LecturaDeDiscoDelTenantPropietario(Almacen(_lector.Id))),
                     Almacen(_lector.Id), new EvidenciaInboundRepository(contexto), contexto, TimeProvider.System, contexto, NullLogger<RegistrarEvidenciaInboundCommandHandler>.Instance,
-                    new AutorizacionInboundQuePermite(), new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(_usuarioLector)), SerializarFechas(contexto), contexto, new VeredictoInboundRepository(contexto))
+                    new AutorizacionInboundQuePermite(), new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(_usuarioLector)), SerializarFechas(contexto), contexto, new VeredictoInboundRepository(contexto), contexto)
                 .Handle(new(_contrato.Id, _aptitudMarcada, _tipoAptitudX, ConclusionAptitud.Apto, Vistas(_aptitudMarcada),
                     HuellaVista: HuellaAptitud), CancellationToken.None);
             otra.Error.Should().Be(EvidenciaInboundErrores.NoEncontrada, "revocada, ya no se registra ninguna evidencia nueva");
@@ -2745,7 +2762,7 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
         new(contexto, alcance, usuario, new LectorDocumentosInboundEnBase(contexto),
             new CaeManager.Infrastructure.Inbound.FileStorage.AdaptadorAlmacenOriginalesInbound(
                 new CaeManager.Infrastructure.FileStorage.LecturaDeDiscoDelTenantPropietario(Almacen(_lector.Id))),
-            new AutorizacionInboundQuePermite());
+            new AutorizacionInboundQuePermite(), contexto, contexto);
 
     [Fact]
     public async Task Una_renuncia_no_se_lee_entre_Tenants_aunque_su_tipo_sea_el_del_certificado()
@@ -2792,7 +2809,7 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
         var handler = new ObtenerArchivoParaValidarInboundQueryHandler(contexto, Alcance(), Usuario(), new LectorDocumentosInboundEnBase(contexto),
             new CaeManager.Infrastructure.Inbound.FileStorage.AdaptadorAlmacenOriginalesInbound(
                 new CaeManager.Infrastructure.FileStorage.LecturaDeDiscoDelTenantPropietario(Almacen(_lector.Id))),
-            new AutorizacionInboundQuePermite(), sombra: captura);
+            new AutorizacionInboundQuePermite(), contexto, contexto, sombra: captura);
 
         (await handler.Handle(new(_contrato.Id, _aptitudMarcada), CancellationToken.None))!.Contenido.Should().Equal(ContenidoAptitud);
 
@@ -2942,15 +2959,17 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
     }
 
     private RegistrarEvidenciaInboundCommandHandler CrearRegistro(CaeManagerDbContext contexto, IUnitOfWork unidad,
-        IAlcanceDatosService? alcance = null, IInvalidadorAlcance? invalidador = null, TimeProvider? reloj = null, ICurrentUserService? usuario = null)
+        IAlcanceDatosService? alcance = null, IInvalidadorAlcance? invalidador = null, TimeProvider? reloj = null, ICurrentUserService? usuario = null,
+        ILectorDocumentosInbound? lector = null)
     {
         var almacen = Almacen(_lector.Id);
-        return new(contexto, contexto, contexto, contexto, alcance ?? Alcance(), usuario ?? Usuario(), new LectorDocumentosInboundEnBase(contexto),
+        return new(contexto, contexto, contexto, contexto, alcance ?? Alcance(), usuario ?? Usuario(),
+            lector ?? new LectorDocumentosInboundEnBase(contexto),
             new CaeManager.Infrastructure.Inbound.FileStorage.AdaptadorAlmacenOriginalesInbound(
                 new CaeManager.Infrastructure.FileStorage.LecturaDeDiscoDelTenantPropietario(almacen)), almacen,
             new EvidenciaInboundRepository(contexto), unidad, reloj ?? TimeProvider.System, contexto,
             NullLogger<RegistrarEvidenciaInboundCommandHandler>.Instance, new AutorizacionInboundQuePermite(),
-            new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(_usuarioLector)), SerializarFechas(contexto, invalidador), contexto, new VeredictoInboundRepository(contexto));
+            new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(_usuarioLector)), SerializarFechas(contexto, invalidador), contexto, new VeredictoInboundRepository(contexto), contexto);
     }
 
     private RechazarEvidenciaInboundCommandHandler CrearRechazo(CaeManagerDbContext contexto) =>
@@ -3152,7 +3171,10 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
 
     private AlcanceDatosServiceFalso Alcance() => new(clienteIds: [_cliente]);
 
-    private CurrentUserServiceFalso Usuario() => new(_usuarioLector, Roles.GestorCae, tenantOrigenId: _lector.Id);
+    private CurrentUserServiceFalso Usuario() => new(_usuarioLector, Roles.GestorCae, tenantOrigenId: _lector.Id,
+        huellaSello: HuellaSelloSeguridad.De(SelloDe(_usuarioLector)));
+
+    private static string SelloDe(Guid cuenta) => $"sello-{cuenta:N}";
     private CurrentUserServiceFalso Relevo() => new(_relevoLector, Roles.GestorCae, tenantOrigenId: _lector.Id);
 
     // Ruta absoluta: el entorno de host no se usa.
@@ -3181,7 +3203,7 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
             NormalizedEmail = $"{id:N}@CAEMANAGER.LOCAL",
             NombreCompleto = "Usuario",
             EmailConfirmed = true,
-            SecurityStamp = Guid.NewGuid().ToString(),
+            SecurityStamp = SelloDe(id),
             ConcurrencyStamp = Guid.NewGuid().ToString()
         });
         contexto.UserRoles.Add(new IdentityUserRole<Guid> { UserId = id, RoleId = rolId });

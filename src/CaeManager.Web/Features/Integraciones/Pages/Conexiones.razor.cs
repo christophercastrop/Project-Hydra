@@ -565,10 +565,11 @@ public partial class Conexiones : CaeManager.Web.Components.PaginaIntegrableConf
         "permisos-microsoft" => Textos["ErrorPermisosMicrosoft"],
         "sin-buzon-exchange" => Textos["ErrorSinBuzonExchange"],
         "error-microsoft" => Textos["ErrorMicrosoft"],
-        "suscripcion" => "El buzón se autenticó pero no pudimos activar las notificaciones. Inténtalo de nuevo.",
+        "suscripcion" => Textos["ErrorSuscripcion"],
         "buzon-compartido" => Textos["ErrorBuzonCompartidoInvalido"],
         "sin-acceso-compartido" => Textos["ErrorSinAccesoCompartido"],
-        "ya-conectado" => Textos["ErrorBuzonYaConectado"],
+        // El código cerrado agrupa los conflictos de buzón y de nombre sin exponer la conexión que los causa.
+        "ya-conectado" => Textos["ErrorBuzonONombreOcupado"],
         "compartidos-en-pausa" => Textos["ErrorAltaCompartidaEnPausa"],
         "solo-administrador" => Textos["ErrorSoloAdministrador"],
         "url-publica" => Textos["AvisoConexionNoDisponible"],

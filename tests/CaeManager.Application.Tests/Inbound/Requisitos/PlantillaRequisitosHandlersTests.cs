@@ -18,6 +18,7 @@ using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Inbound.CatalogoBase;
+using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Inbound.Requisitos;
 using CaeManager.Domain.Trabajadores;
 using FluentAssertions;
@@ -72,6 +73,103 @@ public class PlantillaRequisitosHandlersTests
 
     private CrearPlantillaRequisitosCommandHandler Crear(IAlcanceDatosService alcance) =>
         new(_plantillas, _catalogo, _centros, _empresas, alcance, _unitOfWork, new AutorizacionInboundQuePermite(), _tipos);
+
+    private RetirarPlantillaRequisitosCommandHandler RetirarPlantilla(IAlcanceDatosService alcance) =>
+        new(_plantillas, alcance, _unitOfWork, new AutorizacionInboundQuePermite(), new TransaccionDeComandoFalsa(), TimeProvider.System);
+
+    private RequisitoPlantilla AdoptarN1(PlantillaRequisitos plantilla)
+    {
+        var norma = new RequisitoBase("base-legal", "Base legal", "Fundamento", NivelExigencia.N1);
+        _catalogo.Requisitos.Add(norma);
+        return plantilla.AnadirRequisito(TipoGuardado(), norma, ConBase);
+    }
+
+    [Fact]
+    public async Task Retirar_una_fila_N1_de_actividad_no_guarda_ni_cambia_la_version()
+    {
+        var plantilla = PlantillaDe(PlantillaRequisitos.ParaCentro(_centro.Id));
+        var fila = AdoptarN1(plantilla);
+        var version = plantilla.Version;
+        var handler = new RetirarRequisitoPlantillaCommandHandler(_plantillas, Acotado(), _unitOfWork, new AutorizacionInboundQuePermite());
+
+        var resultado = await handler.Handle(new RetirarRequisitoPlantillaCommand(plantilla.Id, fila.Id, version), default);
+
+        resultado.Error.Codigo.Should().Be("PlantillaRequisitos.Invalido");
+        fila.Activo.Should().BeTrue();
+        plantilla.Version.Should().Be(version);
+        _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(true, true, false)]
+    [InlineData(true, false, true)]
+    [InlineData(false, true, true)]
+    public async Task Retirar_la_plantilla_depende_del_N1_y_del_contrato_afectado(bool n1, bool mismoCentro, bool permitido)
+    {
+        var plantilla = PlantillaDe(PlantillaRequisitos.ParaCentro(_centro.Id));
+        if (n1)
+            AdoptarN1(plantilla);
+        else
+            plantilla.AnadirRequisito(TipoGuardado(), null, Basicos);
+        var version = plantilla.Version;
+        _plantillas.Contratos.ListaContratos.Add(ContratoAcceso.Crear(_cliente.Id,
+            mismoCentro ? _centro.Id : _centroAjeno.Id, Guid.NewGuid(), new DateOnly(2026, 1, 1), null, null));
+
+        var resultado = await RetirarPlantilla(Acotado()).Handle(new RetirarPlantillaRequisitosCommand(plantilla.Id, version), default);
+
+        resultado.EsExitoso.Should().Be(permitido);
+        plantilla.Activa.Should().Be(!permitido);
+        _unitOfWork.VecesGuardado.Should().Be(permitido ? 1 : 0);
+        if (!permitido)
+        {
+            resultado.Error.Codigo.Should().Be("PlantillaRequisitos.Invalido");
+            plantilla.Version.Should().Be(version);
+        }
+    }
+
+    [Fact]
+    public async Task Copiar_no_omite_ni_reactiva_un_N1_retirado_antes_de_la_guarda()
+    {
+        var origen = PlantillaDe(PlantillaRequisitos.ParaCentro(_centroAjeno.Id));
+        var fila = AdoptarN1(origen);
+        typeof(RequisitoPlantilla).GetProperty(nameof(RequisitoPlantilla.Activo))!.SetValue(fila, false);
+
+        var resultado = await Crear(Total()).Handle(Copiar(origen), default);
+
+        resultado.Error.Codigo.Should().Be("PlantillaRequisitos.Invalido");
+        fila.Activo.Should().BeFalse();
+        _plantillas.Plantillas.Should().ContainSingle();
+        _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Copiar_un_N1_exige_el_bloqueo_y_conserva_el_nivel(bool bloquea)
+    {
+        var origen = PlantillaDe(PlantillaRequisitos.ParaCentro(_centroAjeno.Id));
+        origen.AnadirRequisito(TipoGuardado(), null, Basicos);
+        var fila = AdoptarN1(origen);
+        if (!bloquea)
+            typeof(RequisitoPlantilla).GetProperty(nameof(RequisitoPlantilla.BloqueaAcceso))!.SetValue(fila, false);
+
+        var resultado = await Crear(Total()).Handle(Copiar(origen), default);
+
+        resultado.EsExitoso.Should().Be(bloquea);
+        fila.BloqueaAcceso.Should().Be(bloquea);
+        _unitOfWork.VecesGuardado.Should().Be(bloquea ? 1 : 0);
+        if (bloquea)
+        {
+            var destino = _plantillas.Plantillas.Single(p => p.Id == resultado.Valor);
+            destino.Requisitos.Should().ContainSingle(r => r.NivelOrigen == NivelExigencia.N1
+                && r.RequisitoBaseId == fila.RequisitoBaseId && r.BloqueaAcceso && r.Activo);
+        }
+        else
+        {
+            resultado.Error.Codigo.Should().Be("PlantillaRequisitos.Invalido");
+            _plantillas.Plantillas.Should().ContainSingle().Which.Should().BeSameAs(origen);
+        }
+    }
 
     private CrearPlantillaRequisitosCommand Copiar(PlantillaRequisitos origen) =>
         new(TipoPlantillaRequisitos.DeCentro, _centro.Id) { CopiarRequisitosDe = new(origen.Id, origen.Version) };
@@ -340,7 +438,7 @@ public class PlantillaRequisitosHandlersTests
                 new EditarRequisitoPlantillaCommand(plantilla.Id, requisito.Id, Basicos with { BloqueaAcceso = false }), CancellationToken.None),
             await new RetirarRequisitoPlantillaCommandHandler(_plantillas, alcance, _unitOfWork, new AutorizacionInboundQuePermite()).Handle(
                 new RetirarRequisitoPlantillaCommand(plantilla.Id, requisito.Id), CancellationToken.None),
-            await new RetirarPlantillaRequisitosCommandHandler(_plantillas, alcance, _unitOfWork, new AutorizacionInboundQuePermite()).Handle(
+            await RetirarPlantilla(alcance).Handle(
                 new RetirarPlantillaRequisitosCommand(plantilla.Id), CancellationToken.None),
             await new CrearRequisitoPropioCommandHandler(_plantillas, _tipos, alcance, _unitOfWork, new AutorizacionInboundQuePermite()).Handle(
                 new CrearRequisitoPropioCommand(plantilla.Id, "Permiso de trabajo propio", AmbitoAplicacion.Trabajador, null, null, Basicos),

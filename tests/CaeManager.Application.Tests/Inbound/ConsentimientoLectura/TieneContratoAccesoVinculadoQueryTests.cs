@@ -96,6 +96,9 @@ public class TieneContratoAccesoVinculadoQueryTests
         public Task<bool> ContratoAdmiteAsignacionesAsync(Guid contratoAccesoId, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException("Aquí no se asigna.");
 
+        public Task<PlazasDelContratoTec> PlazasDelContratoAsync(Guid contratoAccesoId, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException("Aquí no se restaura.");
+
         public Task<IReadOnlySet<Guid>> ContratosConParticipacionVigenteAsync(CancellationToken cancellationToken = default) =>
             throw new NotSupportedException("TieneContratoAccesoVinculado no mira la Participación vigente.");
     }

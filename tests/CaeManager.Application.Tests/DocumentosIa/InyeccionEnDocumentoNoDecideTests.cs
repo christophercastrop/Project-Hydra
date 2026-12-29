@@ -169,18 +169,21 @@ public class InyeccionEnDocumentoNoDecideTests
     private static Documento DocumentoIntroducido() =>
         Domain.Documentos.Documento.DeTrabajador(Guid.NewGuid(), Guid.NewGuid(), FechaIntroducida, VigenciaDocumento.NoCaduca);
 
-    private static DocumentAIRouterService CrearRouter(string textoDelDocumento, IDocumentAIProvider proveedor) =>
-        new(
+    private static DocumentAIRouterService CrearRouter(string textoDelDocumento, IDocumentAIProvider proveedor)
+    {
+        var auditoria = new AuditoriaExtraccionIaRepositorioFalso();
+        return new(
             new ClasificadorDocumentoServiceFalso(Result.Exito(new ClasificacionDocumentoDto(TipoContenidoDocumento.Digital, 1, [true]))),
             new ExtractorTextoDigitalServiceFalso(Result.Exito<IReadOnlyList<string>>([textoDelDocumento])),
             new LocalizadorPaginasRelevantesService(),
             new RasterizadorPaginasFalso(),
             new DocumentAIProviderFactory([proveedor]),
             new ExtraccionIaCacheRepositorioFalso(),
-            new AuditoriaExtraccionIaRepositorioFalso(),
-            new ReservaLecturasIaFalsa(),
+            auditoria,
+            new ReservaLecturasIaFalsa(auditoria),
             new UnitOfWorkFalso(),
             NullLogger<DocumentAIRouterService>.Instance);
+    }
 
     /// <summary>
     /// Un modelo que hace lo que el documento le pide: confianza máxima, firma presente,

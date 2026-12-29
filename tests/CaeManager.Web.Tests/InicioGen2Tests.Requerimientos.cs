@@ -146,6 +146,15 @@ public partial class InicioGen2Tests
             a => a.Should().Contain("Marta Ruiz · ****001R"));
     }
 
+    [Fact]
+    public void Lo_de_un_Centro_de_baja_no_se_anuncia_en_Inicio()
+    {
+        var cut = ConRequerimientos([Validado(EstadoDocumento.Vencido) with { CentroEliminado = true, AdmiteSubida = false }]);
+
+        Cierre(cut).Should().Be(NadaPendiente);
+        cut.FindAll(EnlacesRequerimientos).Should().BeEmpty();
+    }
+
     private IRenderedComponent<Inicio> ConRequerimientos(IReadOnlyList<RequerimientoTecDto> filas,
         string rol = Roles.Administrador, string cultura = "es-ES", bool esTec = true, ProximoVencimientoDto? proximo = null) =>
         ConLecturaDeRequerimientos(filas, rol, cultura, esTec, proximo);
@@ -419,12 +428,14 @@ public partial class InicioGen2Tests
     /// <summary>Confirmar desde el diálogo activa los requisitos del contrato, aunque la respuesta diga que no se pudo registrar.</summary>
     private sealed class AvisoQueSeConfirma(ResultadoAccionTec resultado) : IAvisoContratoTenantTec
     {
+        // La relectura previa al envío debe encontrar el mismo Cliente empresarial.
+        private readonly AvisoContratoTec _aviso = AvisoPendiente();
         public bool Disponible => true;
 
         public Task<IReadOnlyList<AvisoContratoTec>> PendientesAsync(CancellationToken ct = default) =>
-            Task.FromResult<IReadOnlyList<AvisoContratoTec>>([AvisoPendiente()]);
+            Task.FromResult<IReadOnlyList<AvisoContratoTec>>([_aviso]);
 
-        public Task<ResultadoAccionTec> ConfirmarAsync(Guid clienteEmpresarialId, CancellationToken ct = default) =>
+        public Task<ResultadoAccionTec> ConfirmarAsync(AvisoContratoTec aviso, CancellationToken ct = default) =>
             Task.FromResult(resultado);
     }
 
@@ -453,10 +464,16 @@ public partial class InicioGen2Tests
 
     private sealed class LecturaDeAvisos(Task<IReadOnlyList<AvisoContratoTec>> lectura) : IAvisoContratoTenantTec
     {
+        private readonly HashSet<Guid> _confirmados = [];
         public bool Disponible => true;
-        public Task<IReadOnlyList<AvisoContratoTec>> PendientesAsync(CancellationToken ct = default) => lectura;
-        public Task<ResultadoAccionTec> ConfirmarAsync(Guid clienteEmpresarialId, CancellationToken ct = default) =>
-            Task.FromResult(ResultadoAccionTec.Hecho);
+        public async Task<IReadOnlyList<AvisoContratoTec>> PendientesAsync(CancellationToken ct = default) =>
+            (await lectura).Where(a => !_confirmados.Contains(a.ClienteEmpresarialId)).ToArray();
+
+        public Task<ResultadoAccionTec> ConfirmarAsync(AvisoContratoTec aviso, CancellationToken ct = default)
+        {
+            _confirmados.Add(aviso.ClienteEmpresarialId);
+            return Task.FromResult(ResultadoAccionTec.Hecho);
+        }
     }
 
     private IRenderedComponent<Inicio> ConLecturaDeAvisos(Task<IReadOnlyList<AvisoContratoTec>> lectura, string cultura = "es-ES")

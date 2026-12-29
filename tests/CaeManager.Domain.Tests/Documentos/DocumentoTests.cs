@@ -214,12 +214,12 @@ public class DocumentoTests
     {
         var constructor = typeof(Documento)
             .GetConstructors(BindingFlags.NonPublic | BindingFlags.Instance)
-            .Single(c => c.GetParameters().Length == 12);
+            .Single(c => c.GetParameters().Length == 13);
 
         return constructor.Invoke(
         [
             trabajadorId, clienteId, empresaId, vehiculoId, proyectoId,
-            Guid.NewGuid(), Hoy, null, null, null, null, AutorVersionDocumento.Desconocido
+            Guid.NewGuid(), Hoy, null, null, null, null, AutorVersionDocumento.Desconocido, null
         ]);
     }
 

@@ -480,6 +480,9 @@ public class PapelDeEntradaEnCentroTests
             Anotar("ClientesVisibles", interno.ObtenerClienteIdsVisiblesAsync(cancellationToken));
         public Task<bool> OperaDesdeElLadoDeGestionAsync(CancellationToken cancellationToken = default) =>
             Anotar("LadoDeGestion", interno.OperaDesdeElLadoDeGestionAsync(cancellationToken));
+
+        public Task<IReadOnlyCollection<Guid>> ObtenerDocumentoIdsHechosParaOtroClienteAsync(CancellationToken cancellationToken = default) =>
+            Anotar("DeOtroCliente", interno.ObtenerDocumentoIdsHechosParaOtroClienteAsync(cancellationToken));
         public Task<IReadOnlyList<Guid>?> ObtenerCentroIdsVisiblesAsync(CancellationToken cancellationToken = default) =>
             Anotar("CentrosVisibles", interno.ObtenerCentroIdsVisiblesAsync(cancellationToken));
         public Task<IReadOnlyList<Guid>?> ObtenerCentroIdsParaGestionAsync(CancellationToken cancellationToken = default) =>

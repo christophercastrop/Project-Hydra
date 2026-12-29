@@ -220,7 +220,6 @@ public class FirmarDocumentoEnCampoCommandHandler(
 
         var hash = Convert.ToHexStringLower(SHA256.HashData(contenidoFirmado));
 
-        var urlAnterior = documento.ArchivoUrl;
         using var flujoFirmado = new MemoryStream(contenidoFirmado);
         var nuevaUrl = await almacenamiento.GuardarAsync(flujoFirmado, "documento-firmado.pdf", cancellationToken);
         documento.AdjuntarArchivo(nuevaUrl);
@@ -267,21 +266,8 @@ public class FirmarDocumentoEnCampoCommandHandler(
             }
         }
 
-        try
-        {
-            await almacenamiento.EliminarAsync(urlAnterior, cancellationToken);
-        }
-        catch (Exception ex)
-        {
-            // No se aborta la operación por no poder borrar el archivo
-            // anterior: la firma ya está confirmada. Queda constancia porque
-            // un archivo huérfano es justo lo que esto existe para evitar.
-            // Sin la clave del fichero ni el mensaje de la excepción (suele repetirla): Id y tipo.
-            logger.LogError(
-                "No se pudo borrar el archivo anterior del documento {DocumentoId} tras firmar en campo ({TipoExcepcion}).",
-                documento.Id, ex.GetType().Name);
-        }
-
+        // El archivo anterior se conserva: la Auditoría lo ofrece en «Ver archivo anterior» y otro registro podría estar
+        // usándolo. Ninguna fila de Documento guarda ya su clave: solo la cita RegistroAuditoria.DatosAntes.
         return Result.Exito();
     }
 

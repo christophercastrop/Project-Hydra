@@ -18,7 +18,8 @@ namespace CaeManager.Application.Visitas.PaqueteDocumental;
 /// <b>vigentes</b> y <b>uno por titular y tipo</b> (el de emisión más reciente): ni vencidos
 /// ni copias repetidas. «Vencido» es para el Centro de la Visita: si exige renovar un tipo
 /// antes, manda su plazo. Un tipo del que solo hay copias vencidas no se envía y
-/// queda registrado en el log. Tampoco viaja un tipo que ese Centro excluye, sea del titular que sea. Detalle en <c>PaqueteDocumentalVisitaService</c>.
+/// queda registrado en el log. Tampoco viaja un tipo que ese Centro excluye, sea del titular que sea, ni un documento generado para
+/// otro Cliente empresarial. Detalle en <c>PaqueteDocumentalVisitaService</c>.
 /// </para>
 /// </summary>
 public interface IPaqueteDocumentalVisitaService
@@ -107,14 +108,15 @@ public interface IPaqueteDocumentalVisitaService
 
     /// <summary>
     /// Lo que <see cref="ConstruirAsync"/> deja fuera por tener solo copias vencidas, también para el plazo del Centro de la
-    /// Visita, con la misma selección: quien envía el paquete lo ve antes (decisión de Chris, 2026-12-26: «dejar fuera y
-    /// señalar como vencido»). No abre archivos ni registra accesos. Quien lo llame comprueba antes la autorización sobre la
+    /// Visita, o solo copias hechas para otro Cliente empresarial, con la misma selección: quien envía el paquete lo ve antes (decisión de
+    /// Chris, 2026-12-26: «dejar fuera y señalar como vencido»). Las otras dos listas van vacías: las personas las sabe quien llama y los
+    /// archivos no se abren. Tampoco registra accesos. Quien lo llame comprueba antes la autorización sobre la
     /// Visita, como en <see cref="ConstruirAsync"/>.
     /// </summary>
-    Task<IReadOnlyList<DocumentoFueraDelPaquete>> VencidosQueNoViajanAsync(Guid visitaId, CancellationToken cancellationToken = default);
+    Task<LoQueNoViaja> LoQueNoViajaraAsync(Guid visitaId, CancellationToken cancellationToken = default);
 }
 
-/// <summary>Un documento de un titular que no viaja, por estar vencido o porque su archivo no se puede abrir.</summary>
+/// <summary>Un documento de un titular que no viaja: vencido, hecho para otro Cliente empresarial o con un archivo que no se puede abrir.</summary>
 public record DocumentoFueraDelPaquete(string TipoDocumento, string Titular);
 
 /// <summary>Un documento que entró de verdad en el zip (su archivo se pudo abrir).</summary>
@@ -133,5 +135,7 @@ public record PaqueteDocumentalZip(
 /// <param name="Personas">Vinculados a la Visita que no son de la Empresa del Centro ni de una Subcontrata suya con relación vigente.</param>
 /// <param name="Vencidos">Lo que solo tiene copias vencidas.</param>
 /// <param name="SinArchivo">Lo que está vigente y cuyo archivo no se pudo abrir.</param>
+/// <param name="HechosParaOtroCliente">Lo que solo tiene copias generadas para otro Cliente empresarial: falta la del Centro de la Visita.</param>
 public sealed record LoQueNoViaja(
-    IReadOnlyList<string> Personas, IReadOnlyList<DocumentoFueraDelPaquete> Vencidos, IReadOnlyList<DocumentoFueraDelPaquete> SinArchivo);
+    IReadOnlyList<string> Personas, IReadOnlyList<DocumentoFueraDelPaquete> Vencidos, IReadOnlyList<DocumentoFueraDelPaquete> SinArchivo,
+    IReadOnlyList<DocumentoFueraDelPaquete> HechosParaOtroCliente);

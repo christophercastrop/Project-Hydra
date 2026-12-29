@@ -1,11 +1,14 @@
 using CaeManager.Application.Asignaciones;
 using CaeManager.Application.Common;
+using CaeManager.Application.Common.Archivos;
 using CaeManager.Application.Configuracion;
 using CaeManager.Application.Documentos;
 using CaeManager.Application.TiposDocumento;
 using CaeManager.Application.Trabajadores;
 using CaeManager.Application.Visitas;
+using CaeManager.Domain.Archivos;
 using CaeManager.Domain.Common;
+using CaeManager.Domain.Documentos;
 using CaeManager.Domain.DocumentosIa;
 using CaeManager.Domain.Retencion;
 using CaeManager.Domain.Trabajadores;
@@ -41,8 +44,10 @@ namespace CaeManager.Application.Retencion;
 /// Todo ocurre en una sola transacción (<see cref="ITransaccionDeComando"/>):
 /// anonimizar a un Trabajador y enmascarar sus datos personales en el historial
 /// de auditoría (<see cref="IEnmascaradoAuditoriaTrabajadorAnonimizado"/>) se
-/// confirman juntos o no se confirma ninguno. Con reintentos, la transacción
-/// entera puede repetirse: borrar de nuevo un archivo ya borrado no falla.
+/// confirman juntos o no se confirma ninguno.
+///
+/// Los archivos de los Documentos se borran después, con la purga ya confirmada (<see cref="BorrarArchivosAsync"/>). Si la
+/// confirmación falla o no se sabe si llegó, no se borra ninguno.
 /// </summary>
 public class EjecucionPurgaService(
     IAsignacionesQueryContext asignacionesContext, IDocumentosQueryContext documentosContext, ITrabajadoresQueryContext trabajadoresContext,
@@ -51,6 +56,7 @@ public class EjecucionPurgaService(
     ISolicitudPurgaRepository solicitudRepositorio,
     IExtraccionIaCacheRepository extraccionIaCacheRepositorio,
     IFileStorageService almacenamiento,
+    IRegistroArchivosPendientes registroArchivos,
     ITenantActual tenantActual,
     IUnitOfWork unitOfWork,
     ITransaccionDeComando transaccion,
@@ -78,7 +84,7 @@ public class EjecucionPurgaService(
         if (tenantActual.TenantId is not { } tenantId) return 0;
 
         (ResultadoAnonimizacion Resultado, TipoDatoPurgable Tipo)? ejecucion = null;
-        await transaccion.EjecutarAsync(async ct =>
+        await transaccion.EjecutarConRecuperacionAsync(async ct =>
         {
             ejecucion = await EjecutarEnTransaccionAsync(tenantId, solicitudId, hoy, ct);
             return Result.Exito();
@@ -88,11 +94,14 @@ public class EjecucionPurgaService(
 
         // Después del commit: un reintento de la transacción no deja dos líneas, y un commit
         // fallido no deja una que diga que la purga se hizo.
+        var suprimidos = hecho.Resultado.Archivos.Count > 0
+            ? await BorrarArchivosAsync(tenantId, solicitudId, hecho.Resultado)
+            : hecho.Resultado.Candidatos;
         logger.LogWarning(
-            "Purga ejecutada: {Suprimidos}/{Candidatos} registros de tipo {Tipo} anonimizados, {Fallidos} con incidencias (solicitud {SolicitudId}).",
-            hecho.Resultado.Suprimidos, hecho.Resultado.Candidatos, hecho.Tipo, hecho.Resultado.Fallidos, solicitudId);
+            "Purga ejecutada: {Suprimidos}/{Candidatos} registros de tipo {Tipo} suprimidos, {Fallidos} con incidencias (solicitud {SolicitudId}).",
+            suprimidos, hecho.Resultado.Candidatos, hecho.Tipo, hecho.Resultado.Candidatos - suprimidos, solicitudId);
 
-        return hecho.Resultado.Suprimidos;
+        return suprimidos;
     }
 
     private async Task<(ResultadoAnonimizacion Resultado, TipoDatoPurgable Tipo)?> EjecutarEnTransaccionAsync(
@@ -132,17 +141,13 @@ public class EjecucionPurgaService(
         {
             TipoDatoPurgable.Documentos => await AnonimizarDocumentosAsync(tenantId, solicitud.Id, hoy, ahora, cancellationToken),
             TipoDatoPurgable.TrabajadoresDadosDeBaja => await AnonimizarTrabajadoresAsync(tenantId, trabajadores, ahora, cancellationToken),
-            _ => new ResultadoAnonimizacion(0, 0, [], [])
+            _ => new ResultadoAnonimizacion(0, [], [])
         };
 
-        foreach (var incidencia in resultado.Incidencias)
-            solicitudRepositorio.AgregarIncidencia(incidencia);
-
-        // Resultado durable de ESTA ejecución, aparte de Estado — ver
-        // SolicitudPurga.RegistrarResultadoEjecucion. Persistido en el mismo
-        // SaveChangesAsync que el cambio de estado y las anonimizaciones: no
-        // hay ventana en la que uno se guarde sin el otro.
-        solicitud.RegistrarResultadoEjecucion(resultado.Candidatos, resultado.Suprimidos, resultado.Fallidos);
+        // Resultado durable de ESTA ejecución, aparte de Estado — ver SolicitudPurga.RegistrarResultadoEjecucion. Con
+        // archivos por borrar todavía no se conoce: lo registra BorrarArchivosAsync.
+        if (resultado.Archivos.Count == 0)
+            solicitud.RegistrarResultadoEjecucion(resultado.Candidatos, resultado.Candidatos, 0);
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
@@ -161,14 +166,13 @@ public class EjecucionPurgaService(
     }
 
     /// <summary>
-    /// Cuántos candidatos había, cuántos se suprimieron, las incidencias de los que no
+    /// Cuántos registros se anonimizaron, los archivos que quedan por borrar
     /// y qué Trabajadores se anonimizaron (para borrar sus perfiles y enmascarar su historial de auditoría).
     /// </summary>
     private readonly record struct ResultadoAnonimizacion(
-        int Candidatos, int Suprimidos, IReadOnlyList<IncidenciaPurga> Incidencias, IReadOnlyList<Guid> TrabajadoresAnonimizados)
-    {
-        public int Fallidos => Candidatos - Suprimidos;
-    }
+        int Candidatos, IReadOnlyList<ArchivoPorBorrar> Archivos, IReadOnlyList<Guid> TrabajadoresAnonimizados);
+
+    private readonly record struct ArchivoPorBorrar(Guid DocumentoId, string Clave);
 
     private async Task<ResultadoAnonimizacion> AnonimizarDocumentosAsync(
         Guid tenantId, Guid solicitudId, DateOnly hoy, DateTime ahora, CancellationToken cancellationToken)
@@ -185,9 +189,7 @@ public class EjecucionPurgaService(
         // anonimizarse aquí, dejando la purga incompleta a medio camino.
         var aniosTenant = await CriterioPurgaDocumentos.PlazoDelTenantAsync(
             configuracionContext.ParametrosSistema, tenantId, cancellationToken);
-        var propuestos = documentosContext.Documentos
-            .IgnoreQueryFilters()
-            .Where(d => d.TenantId == tenantId)
+        var propuestos = DocumentosConPapelera(tenantId)
             .Where(d => d.AnonimizadoEnUtc == null)
             .Where(d => retencionContext.DocumentosPropuestosPurga
                 .Any(p => p.SolicitudPurgaId == solicitudId && p.TenantId == tenantId && p.DocumentoId == d.Id));
@@ -198,82 +200,111 @@ public class EjecucionPurgaService(
                 retencionContext.FinesDeVisita.Where(f => f.TenantId == tenantId), aniosTenant, hoy)
             .ToListAsync(cancellationToken);
 
-        // El orden importa y antes estaba al revés. Anonimizar primero borra
-        // ArchivoUrl de la fila; si el borrado del fichero fallaba después, la
-        // purga seguía adelante y confirmaba: el documento quedaba marcado como
-        // anonimizado, el PDF seguía en almacenamiento y la única referencia
-        // que permitía encontrarlo ya no existía. Es decir, un reconocimiento
-        // médico conservado para siempre y declarado suprimido — conformidad
-        // falsa, y además irreparable, porque ningún reintento sabría ya qué
-        // borrar.
-        //
-        // Ahora se borra el fichero ANTES de soltar su referencia y solo se
-        // anonimiza si el borrado salió bien. Un fallo deja el documento
-        // intacto, con su ArchivoUrl, de modo que sigue siendo localizable y
-        // una purga posterior puede volver a intentarlo.
-        var anonimizados = 0;
-        var idsAnonimizados = new List<Guid>();
-        var noSuprimidos = new List<Guid>();
-        var incidencias = new List<IncidenciaPurga>();
-
+        // Aquí no se borra ningún archivo: hasta el COMMIT, la purga puede deshacerse y el Documento seguiría necesitándolo.
+        // La clave se apunta en la misma transacción que suelta la referencia, para que un archivo que no llegue a borrarse
+        // se pueda localizar aunque el proceso caiga justo después de confirmar.
+        var archivos = new List<ArchivoPorBorrar>();
         foreach (var documento in documentos)
         {
-            if (documento.ArchivoUrl is { } archivo)
+            if (documento.ArchivoUrl is { } original)
             {
-                try
-                {
-                    await almacenamiento.EliminarAsync(archivo, cancellationToken);
-                }
-                catch (Exception ex)
-                {
-                    // No se aborta la purga entera por un archivo: el resto de
-                    // la supresión sigue siendo válida y necesaria. Este
-                    // documento se queda como estaba. El log conserva el
-                    // diagnóstico depurado y la IncidenciaPurga durable
-                    // conserva un motivo fijo.
-                    logger.LogError(
-                        "No se pudo borrar el archivo del documento {DocumentoId} durante la purga: se deja sin anonimizar para que un reintento posterior pueda encontrarlo. {Diagnostico}",
-                        documento.Id, DiagnosticoExcepcion.Describir(ex));
-                    noSuprimidos.Add(documento.Id);
-                    incidencias.Add(IncidenciaPurga.Crear(
-                        solicitudId, documento.Id, TipoIncidenciaPurga.FalloEliminacionArchivo,
-                        "No se pudo eliminar el archivo del almacenamiento durante la purga."));
-                    continue;
-                }
+                var clave = ArchivoPendienteDeReferencia.FormaDelApunte(original);
+                await registroArchivos.ApuntarAsync(tenantId, clave, cancellationToken);
+                archivos.Add(new ArchivoPorBorrar(documento.Id, clave));
             }
 
             documento.Anonimizar(ahora);
-            anonimizados++;
-            idsAnonimizados.Add(documento.Id);
         }
 
-        // REC-036/DEC-34: la caché de extracción IA entra en el ciclo de vida
-        // del Documento aquí, no en el borrado lógico reversible — ver el
-        // comentario de ExtraccionIaCacheDocumento. Solo los Documentos que
-        // de verdad se anonimizaron (idsAnonimizados, no "documentos": un
-        // fallo de borrado de archivo deja el Documento intacto y su caché
-        // no debe tocarse).
-        if (idsAnonimizados.Count > 0)
-            await extraccionIaCacheRepositorio.PurgarVinculadosADocumentosAsync(idsAnonimizados, cancellationToken);
+        // REC-036/DEC-34: la caché de extracción IA entra en el ciclo de vida del Documento aquí, no en el borrado lógico
+        // reversible — ver el comentario de ExtraccionIaCacheDocumento.
+        if (documentos.Count > 0)
+            await extraccionIaCacheRepositorio.PurgarVinculadosADocumentosAsync(
+                documentos.Select(d => d.Id).ToList(), cancellationToken);
 
-        if (noSuprimidos.Count > 0)
+        return new ResultadoAnonimizacion(documentos.Count, archivos, []);
+    }
+
+    /// <summary>
+    /// Borra los archivos de lo que ya consta anonimizado y registra el resultado. Un archivo que otro Documento usa, o que no
+    /// se puede comprobar, se conserva. Lo que no se borra no cuenta como suprimido: deja una <see cref="IncidenciaPurga"/>,
+    /// una alerta y la clave apuntada en los archivos pendientes del Tenant.
+    /// </summary>
+    private async Task<int> BorrarArchivosAsync(Guid tenantId, Guid solicitudId, ResultadoAnonimizacion resultado)
+    {
+        // Sin el token de quien pidió la purga: ya está confirmada y dejarla a medias solo conservaría archivos de más.
+        var cancellationToken = CancellationToken.None;
+        var incidencias = new List<IncidenciaPurga>();
+        foreach (var porClave in resultado.Archivos.GroupBy(a => a.Clave))
         {
-            // La solicitud ya se marcó ejecutada arriba (SolicitudPurga.Ejecutar):
-            // nada va a reintentar esto automáticamente todavía. La alerta
-            // sigue siendo el aviso inmediato, pero ya no es el único rastro
-            // — cada documento sin suprimir queda también en IncidenciaPurga,
-            // correlacionado con esta solicitud (SolicitudPurga.ResultadoEjecucion
-            // = ConIncidencias), para que un futuro outbox de reintentos no
-            // tenga que reinventar qué falló. El reintento automático en sí
-            // sigue siendo la decisión de arquitectura pendiente, compartida
-            // con el Módulo 7 (ver el informe del Módulo 2).
-            alertaOperativa.Emitir(
-                $"Purga {solicitudId}: {noSuprimidos.Count} documento(s) no se pudieron suprimir y quedan sin anonimizar. " +
-                $"Ids: {string.Join(", ", noSuprimidos)}.",
-                NivelAlertaOperativa.Critica);
+            var (tipo, detalle) = await BorrarArchivoAsync(tenantId, porClave.Key, porClave.First().DocumentoId, cancellationToken);
+            if (detalle is not null)
+                incidencias.AddRange(porClave.Select(a => IncidenciaPurga.Crear(solicitudId, a.DocumentoId, tipo, detalle)));
         }
 
-        return new ResultadoAnonimizacion(documentos.Count, anonimizados, incidencias, []);
+        if (incidencias.Count > 0)
+            // La solicitud ya está ejecutada y nada reintenta el borrado: la alerta es el aviso inmediato y cada
+            // IncidenciaPurga, el rastro durable.
+            alertaOperativa.Emitir(
+                $"Purga {solicitudId}: {incidencias.Count} documento(s) anonimizados conservan su archivo en el almacenamiento. " +
+                $"Ids: {string.Join(", ", incidencias.Select(i => i.ObjetivoId))}.",
+                NivelAlertaOperativa.Critica);
+
+        // Si este guardado no llega, la solicitud queda ejecutada y sin resultado: no afirma que la supresión sea completa.
+        var solicitud = await solicitudRepositorio.ObtenerPorIdAsync(solicitudId, cancellationToken)
+            ?? throw new InvalidOperationException("La solicitud de purga ejecutada ya no está disponible.");
+        foreach (var incidencia in incidencias)
+            solicitudRepositorio.AgregarIncidencia(incidencia);
+        solicitud.RegistrarResultadoEjecucion(
+            resultado.Candidatos, resultado.Candidatos - incidencias.Count, incidencias.Count);
+        await unitOfWork.SaveChangesAsync(cancellationToken);
+        return resultado.Candidatos - incidencias.Count;
+    }
+
+    private IQueryable<Documento> DocumentosConPapelera(Guid tenantId) =>
+        documentosContext.Documentos
+            .IgnoreQueryFilters()
+            .Where(d => d.TenantId == tenantId);
+
+    private async Task<(TipoIncidenciaPurga Tipo, string? Detalle)> BorrarArchivoAsync(
+        Guid tenantId, string clave, Guid documentoId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            // El apunte sigue en la base tras el borrado. Un guardado que espere al candado tendrá que
+            // comprobar que el archivo existe. Si ya tomó el apunte, la purga conserva el archivo.
+            var conservado = true;
+            await transaccion.EjecutarConRecuperacionAsync(async ct =>
+            {
+                conservado = true;
+                if (!await registroArchivos.ReservarParaPurgaAsync(tenantId, clave, ct))
+                    return Result.Exito();
+
+                // Incluye la papelera y las claves con tramos intermedios que el almacén descarta.
+                var separador = clave.IndexOf('/');
+                var carpeta = separador < 0 ? clave : clave[..(separador + 1)];
+                var nombre = separador < 0 ? clave : clave[separador..];
+                if (await DocumentosConPapelera(tenantId).AnyAsync(d => d.ArchivoUrl == clave
+                        || (d.ArchivoUrl != null && d.ArchivoUrl.StartsWith(carpeta) && d.ArchivoUrl.EndsWith(nombre)), ct))
+                    return Result.Exito();
+
+                await almacenamiento.EliminarAsync(clave, ct);
+                conservado = false;
+                return Result.Exito();
+            }, cancellationToken);
+            return conservado
+                ? (TipoIncidenciaPurga.ArchivoEnUso, "El archivo se conserva porque sigue en uso.")
+                : default;
+        }
+        catch (Exception ex)
+        {
+            // No se detiene el resto por un archivo. El log conserva el diagnóstico depurado y la incidencia, un motivo fijo.
+            logger.LogError(
+                "No se pudo borrar el archivo del documento {DocumentoId} tras la purga: queda apuntado como pendiente. {Diagnostico}",
+                documentoId, DiagnosticoExcepcion.Describir(ex));
+            return (TipoIncidenciaPurga.FalloEliminacionArchivo,
+                "No se pudo eliminar el archivo del almacenamiento durante la purga.");
+        }
     }
 
     private Task<List<Trabajador>> TrabajadoresPurgablesAsync(
@@ -308,8 +339,7 @@ public class EjecucionPurgaService(
         foreach (var foto in fotos)
             foto.AnonimizarFoto();
 
-        // Sin paso de almacenamiento externo — anonimizar un Trabajador no
-        // puede fallar a medias hoy, así que no hay incidencias que registrar.
-        return new ResultadoAnonimizacion(trabajadores.Count, trabajadores.Count, [], idsTrabajadores);
+        // Sin archivos: anonimizar un Trabajador no puede quedar a medias.
+        return new ResultadoAnonimizacion(trabajadores.Count, [], idsTrabajadores);
     }
 }

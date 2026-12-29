@@ -143,7 +143,7 @@ public class ObtenerReclamacionRequisitosInboundQueryValidator : AbstractValidat
 }
 
 /// <summary>
-/// <b>Qué entra.</b> Con el mismo valorador que «Aptos hoy», la portería y el informe de cumplimiento
+/// <b>Qué entra.</b> Solo Centros que no están dados de baja. Con el mismo valorador que «Aptos hoy», la portería y el informe de cumplimiento
 /// (<see cref="ValoradorRequisitoInbound"/>), solo requisitos obligatorios (activos, que bloquean el acceso; vehículo y máquina
 /// fuera). (1) Pendientes: los que no están al día (sin documento validado, con el último rechazado, vencidos) y los que están al
 /// día solo por su tolerancia (vencidos, marcados <c>EnTolerancia</c>). (2) Avisos: los al día que vencen pronto. Con
@@ -339,9 +339,11 @@ public class ObtenerReclamacionRequisitosInboundQueryHandler(
             contratosContext.ContratosAcceso.Where(c => ids.Contains(c.Id)), alcanceDatos, cancellationToken);
         if (await actuales.CountAsync(cancellationToken) != ids.Length)
             return ReclamacionRequisitosInboundDto.Vacio;
-        // Un contrato que ha dejado de contar durante la lectura (suspendido o fuera de vigencia) no se reclama; lo de los demás se
-        // conserva. Las Participaciones sin valorar son un total de la lectura y no se descuentan.
-        var queCuentan = (await actuales.Where(c => c.Estado == EstadoContratoAcceso.Activo).Where(ContratoAcceso.EstaVigenteEn(hoy))
+        // Un contrato que ha dejado de contar durante la lectura (suspendido, fuera de vigencia o con su Centro dado de baja) no se
+        // reclama; lo de los demás se conserva. Las Participaciones sin valorar son un total de la lectura y no se descuentan.
+        var vigentes = contratosContext.CentrosVigentes;
+        var queCuentan = (await actuales.Where(c => c.Estado == EstadoContratoAcceso.Activo && vigentes.Contains(c.CentroId))
+            .Where(ContratoAcceso.EstaVigenteEn(hoy))
             .Select(c => c.Id).ToListAsync(cancellationToken)).ToHashSet();
         pendientes.RemoveAll(p => !queCuentan.Contains(p.Fila.ContratoAccesoId));
         avisos.RemoveAll(a => !queCuentan.Contains(a.Fila.ContratoAccesoId));

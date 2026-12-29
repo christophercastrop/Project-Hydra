@@ -314,7 +314,7 @@ public class RecuperacionHuecoCorreoServiceTests
         [.. Enumerable.Range(0, cuantos).Select(i => new MensajeRecibidoGraphDto($"s{i:D2}", segundo))];
 
     private static IEnumerable<string> IdsEncolados(Escenario escenario) =>
-        escenario.Eventos.Eventos.SelectMany(e => escenario.Graph.ExtraerMensajeIdsDeNotificacion(e.PayloadCrudo));
+        escenario.Eventos.Eventos.SelectMany(e => escenario.Graph.ExtraerMensajeIdsDeNotificacion(e.PayloadCrudo)).OfType<string>();
 
     /// <summary>
     /// Issue #2263: un segundo con más mensajes de los que caben en una página se recorre por Id (cursor compuesto) y la

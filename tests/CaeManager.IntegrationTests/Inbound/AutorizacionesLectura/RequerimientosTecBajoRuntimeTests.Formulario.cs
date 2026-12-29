@@ -5,6 +5,7 @@ using CaeManager.Application.HerramientasPdf;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRequerimientosTec;
 using CaeManager.Application.Inbound.FormulariosCentro;
+using CaeManager.Application.Tenants;
 using CaeManager.Domain.Auditoria;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Contactos;
@@ -98,6 +99,7 @@ public partial class RequerimientosTecBajoRuntimeTests
 
         var tenant = new TenantActualAmbiental { TenantId = _tec.Id };
         var usuario = new CurrentUserServiceFalso(_usuarioTec, Roles.Administrador, _tec.Id, papel: PapelActivo.TenantDeOrigen);
+        var cuentas = new CuentaDeFormulario(_usuarioTec, _tec.Id);
         var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>().UseNpgsql(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena))
             .AddInterceptors(new AuditoriaInterceptor(new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(_usuarioTec))),
                 new TenantSelladoInterceptor(tenant))
@@ -169,7 +171,7 @@ public partial class RequerimientosTecBajoRuntimeTests
         var registro = new GeneracionesFormularioCentroTec(db);
         var generar = new GenerarFormularioCentroTecCommandHandler(puerta, tenant, usuario,
             new RequisitosDelPlan(consulta, handler), almacen, registro, new TransaccionDeComando(db),
-            NullLogger<GenerarFormularioCentroTecCommandHandler>.Instance);
+            NullLogger<GenerarFormularioCentroTecCommandHandler>.Instance, cuentas);
         var copias = db.Set<GeneracionFormularioCentroTec>().AsNoTracking();
         (await copias.CountAsync()).Should().Be(0);
         almacen.Tenant = _tec.Id;
@@ -195,7 +197,7 @@ public partial class RequerimientosTecBajoRuntimeTests
             SubirFormularioCentroTecCommandHandler Subida(CaeManagerDbContext contexto, AlmacenFormulario destino) =>
                 new(puerta, tenant, usuario, destino, new DevolucionesFormularioCentroTec(contexto),
                     new TransaccionDeComando(contexto), memoria, medidor,
-                    NullLogger<SubirFormularioCentroTecCommandHandler>.Instance);
+                    NullLogger<SubirFormularioCentroTecCommandHandler>.Instance, cuentas);
             var subir = Subida(db, almacen);
             SubirFormularioCentroTecCommand Enviar(byte[] contenido, Guid? anterior = null) =>
                 new(guardado.Generaciones.Single(), anterior, new MemoryStream(contenido, writable: false), contenido.Length);
@@ -209,7 +211,7 @@ public partial class RequerimientosTecBajoRuntimeTests
             var retenidaAlSubir = new PresupuestoMemoriaDocumentos(Options.Create(new OpcionesPresupuestoMemoriaDocumentos()), TimeProvider.System);
             var subirSinConstancia = () => new SubirFormularioCentroTecCommandHandler(puerta, tenant, usuario, almacen, devoluciones,
                 new TransaccionDeComando(db), retenidaAlSubir, new ProcesoQueNoConstaTerminado(),
-                NullLogger<SubirFormularioCentroTecCommandHandler>.Instance).Handle(Enviar(pdf), default);
+                NullLogger<SubirFormularioCentroTecCommandHandler>.Instance, cuentas).Handle(Enviar(pdf), default);
             await subirSinConstancia.Should().ThrowAsync<PresupuestoMemoriaAgotadoException>();
             retenidaAlSubir.Reservado.Should().BePositive();
             almacen.Claves.Should().HaveCount(1);
@@ -315,7 +317,7 @@ public partial class RequerimientosTecBajoRuntimeTests
         var actualizada = new SubirFormularioCentroTecCommandHandler(puerta, tenant, usuario,
             new AlmacenFormulario(pdf, _tce.Id) { Tenant = _tec.Id }, new DevolucionesFormularioCentroTec(db),
             new TransaccionDeComando(db), memoria, medidor,
-            NullLogger<SubirFormularioCentroTecCommandHandler>.Instance);
+            NullLogger<SubirFormularioCentroTecCommandHandler>.Instance, cuentas);
         var recibo = await actualizada.Handle(new(anterior.GeneracionId, anterior.Id,
             new MemoryStream(pdf, writable: false), pdf.Length), default);
         recibo.Valor.NumeroVersion.Should().Be(3);
@@ -349,6 +351,13 @@ public partial class RequerimientosTecBajoRuntimeTests
         (await new DevolucionesFormularioCentroTec(db).ObtenerAsync(anterior.GeneracionId, default)).Should().BeNull();
         almacen.Aperturas.Should().Be(7);
         memoria.Reservado.Should().Be(0);
+    }
+
+    // Este escenario de persistencia no siembra Identity. Solo admite la cuenta de la copia.
+    private sealed class CuentaDeFormulario(Guid actor, Guid origen) : IAdministradorDelTenantPropietario
+    {
+        public Task<bool> EsAdministradorEnBaseAsync(Guid usuarioId, Guid tenantId, CancellationToken cancellationToken = default)
+            => Task.FromResult(usuarioId == actor && tenantId == origen);
     }
 
     private sealed class AlmacenFormulario(byte[] pdf, Guid propietario) : IAlmacenArchivosDelTenantPropietario, IFileStorageService

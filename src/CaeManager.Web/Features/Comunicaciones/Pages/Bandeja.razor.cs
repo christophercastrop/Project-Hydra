@@ -2963,7 +2963,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
     private const string CodigoConversacionCambiada = "Conversacion.CambioAntesDeEnviar";
 
     /// <summary>
-    /// La apertura cuyo correo se rechazó porque la conversación había cambiado. No se vuelve a enviar hasta que alguien confirme que ha
+    /// La apertura cuyo envío se rechazó porque la conversación había cambiado. No se vuelve a enviar hasta que alguien confirme que ha
     /// visto lo nuevo: la relectura deja el editor listo, y a él llegan las activaciones repetidas del envío anterior (doble clic, tecla
     /// mantenida, lector de pantalla), que no se distinguen de una nueva. Al abrir otra conversación deja de contar.
     /// </summary>
@@ -3089,7 +3089,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
             if (!await AsegurarSugerenciaRevisadaAsync(conversacionId, enviado.Texto)) return;
 
             var resultado = esWhatsApp
-                ? await Mediator.Send(new ResponderConversacionWhatsAppCommand(conversacionId, enviado.Texto.Trim(), sugerenciaDeVega), _ciclo.Token)
+                ? await Mediator.Send(new ResponderConversacionWhatsAppCommand(conversacionId, enviado.Texto.Trim(), versionVista, sugerenciaDeVega), _ciclo.Token)
                 : await Mediator.Send(new ResponderConversacionCommand(
                     conversacionId, enviado.Texto, versionVista, enviado.Adjuntos.Count > 0 ? enviado.Adjuntos.ToList() : null, sugerenciaDeVega,
                     destinatario, otraDireccionVista),
@@ -3113,7 +3113,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
                     && MismaApertura(enviado.Vigencia) && DestinoEnPantalla is { Confirmado: true } sinPermiso)
                     _eleccionDeDestino = sinPermiso with { Confirmado = false };
 
-                var haCambiado = !esWhatsApp && resultado.Error.Codigo == CodigoConversacionCambiada;
+                var haCambiado = resultado.Error.Codigo == CodigoConversacionCambiada;
                 if (haCambiado)
                 {
                     _aperturaPorRevisar = enviado.Vigencia.Apertura;
@@ -3176,6 +3176,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
     private async Task EnviarFallbackCorreoAsync()
     {
         if (_enviando || _aplicandoMacro || VariablesPlantillaRespuesta.Pendientes(_textoRespuesta).Count > 0) return;
+        if (RevisionPendiente) return;
         if (_conversacionSeleccionadaId is not { } conversacionId || string.IsNullOrWhiteSpace(_textoRespuesta) || string.IsNullOrWhiteSpace(_emailFallback))
             return;
         if (_detalle?.Id != conversacionId) return;

@@ -24,6 +24,7 @@ public partial class ValidacionInboundTests : BunitContext
     private static readonly Guid IdA = Guid.Parse("00000000-0000-0000-0000-00000000000a");
     private static readonly Guid IdB = Guid.Parse("00000000-0000-0000-0000-00000000000b");
     private static readonly Guid IdC = Guid.Parse("00000000-0000-0000-0000-00000000000c");
+    private static readonly DateTimeOffset AhoraCola = new(2026, 12, 13, 11, 0, 0, TimeSpan.Zero);
 
     private readonly ServicioFalso _servicio = new();
     private readonly RelojConPlazos _reloj = new();
@@ -46,13 +47,13 @@ public partial class ValidacionInboundTests : BunitContext
     private static DocumentoPorValidar Fila(Guid id, string requerimiento, string titular, string empresa, ResultadoLectura lectura, int afectados = 0,
         string? exclusion = null, string[]? centros = null) =>
         new(id, requerimiento, EntidadValidable.Trabajador, titular, "12345678Z", empresa, "Contratista", centros ?? ["Planta Norte"],
-            DateTime.UtcNow.AddHours(-30), new DateOnly(2026, 1, 10), new DateOnly(2027, 1, 10), lectura, afectados, exclusion);
+            AhoraCola.UtcDateTime.AddHours(-30), new DateOnly(2026, 1, 10), new DateOnly(2027, 1, 10), lectura, afectados, exclusion);
 
     private static ColaValidacion Cola(params DocumentoPorValidar[] documentos) => new(documentos, HechosHoy: 4, TopeLote: 25, MuestraUnoDeCada: 5);
 
     private static DocumentoAValidar Documento(Guid id, ResultadoLectura lectura = ResultadoLectura.Correcto, bool propio = false, int? vigenciaMeses = 12) =>
         new(id, "Aptitud médica", EntidadValidable.Trabajador, "Ana Pérez", "12345678Z", "Montajes Ebro", "Contratista", "B12345674",
-            ["Planta Norte"], DateTime.UtcNow.AddHours(-5), "Subido por la Empresa contratista", "Aptitud médica en vigor", "aptitud.pdf", "/descarga/aptitud.pdf",
+            ["Planta Norte"], AhoraCola.UtcDateTime.AddHours(-5), "Subido por la Empresa contratista", "Aptitud médica en vigor", "aptitud.pdf", "/descarga/aptitud.pdf",
             [new PaginaDocumento("/img/p1.png", "Página 1", [new CajaDato("Titular", 0, 0.1, 0.1, 0.4, 0.05, ResultadoLectura.Correcto, null)])],
             [new DatoAVerificar("titular", "Titular", "Ana Pérez", lectura == ResultadoLectura.Correcto ? "Ana Pérez" : "Ana Perea", lectura, lectura == ResultadoLectura.Correcto ? null : "No coincide con la ficha", 1)],
             lectura == ResultadoLectura.Correcto ? [] : [new ChequeoLectura("firma", "Firma y sello", lectura, "No se ve el sello", 1)],
@@ -65,7 +66,7 @@ public partial class ValidacionInboundTests : BunitContext
         cut.Find($"#vd-conclusion input[value={conclusion}]").Change(conclusion);
 
     private static Task Pulsar(IRenderedComponent<ValidacionDocumento> cut, string texto) =>
-        cut.FindAll("button").First(b => b.TextContent.Trim() == texto).ClickAsync(new());
+        cut.FindAll("button").First(b => (b.GetAttribute("aria-label") ?? b.TextContent.Trim()) == texto).ClickAsync(new());
 
     [Fact]
     public void Un_historial_leido_y_vacio_dice_que_no_hay_versiones_anteriores()
@@ -143,7 +144,7 @@ public partial class ValidacionInboundTests : BunitContext
         JSInterop.Invocations["Blazor._internal.domWrapper.focus"].Should().BeEmpty("cerrado el panel no se mueve el foco");
 
         cut.Find(".vd-pendientes-boton").HasAttribute("data-lleva-al-texto").Should().BeTrue("lo que se teclee hasta que llegue el foco es la búsqueda");
-        await Pulsar(cut, "Pendientes");
+        await cut.Find(".vd-pendientes-boton").ClickAsync(new());
         cut.Find(".vd-pendientes-boton").HasAttribute("data-lleva-al-texto").Should().BeFalse("cerrar el panel no lleva a ningún campo");
 
         var foco = JSInterop.VerifyFocusAsyncInvoke();
@@ -182,15 +183,43 @@ public partial class ValidacionInboundTests : BunitContext
 
         var cut = Render<DocumentosPorValidar>();
 
-        foreach (var rotulo in new[] { "Documentos por validar", "Requerimiento", "Entidad", "Empresa contratista", "Centro", "Lectura con IA", "Agrupar: Requerimiento", "Titular", "Subido" })
+        foreach (var rotulo in new[] { "Documentos por validar", "Requisito", "Entidad", "Empresa contratista", "Centro", "Lectura con IA", "Agrupar: Requisito", "Titular", "Subido" })
             cut.Markup.Should().Contain(rotulo);
-        cut.Markup.Should().Contain("Por requerimiento, después por Empresa contratista y por orden de subida");
+        cut.Markup.Should().Contain("Por requisito, después por Empresa contratista y por orden de subida");
         cut.FindAll("td.col-estado").Select(c => c.TextContent.Trim()).Should().BeEquivalentTo("Todo correcto", "2 datos con error", "1 sin detectar");
         cut.Markup.Should().Contain("Los 2 Centros");
         cut.Markup.Should().Contain("2 documentos").And.Contain("1 documento");
         cut.FindAll("button").Count(b => b.TextContent.Trim() == "Empezar a validar").Should().Be(1, "solo el primario de la cabecera");
         cut.FindAll(".dpv-grupo-cabecera button").Select(b => (b.TextContent.Trim(), b.GetAttribute("aria-label")))
-            .Should().Equal(("Empezar por este grupo", "Empezar por este grupo: Aptitud médica"), ("Empezar por este grupo", "Empezar por este grupo: Formación PRL"));
+            .Should().Equal(("Empezar con este grupo", "Empezar con este grupo: Aptitud médica"), ("Empezar con este grupo", "Empezar con este grupo: Formación PRL"));
+    }
+
+    [Fact]
+    public void La_cola_despliega_los_filtros_secundarios_sin_perder_la_seleccion()
+    {
+        _servicio.Cola = RespuestaValidacion<ColaValidacion>.Correcta(Cola(
+            Fila(IdA, "Aptitud médica", "Ana Pérez", "Montajes Ebro", ResultadoLectura.Correcto),
+            Fila(IdB, "Formación", "Luis Gil", "Obras Duero", ResultadoLectura.ConError, 1)));
+        var cut = Render<DocumentosPorValidar>();
+
+        cut.FindAll(".pfb-etiqueta").Select(e => e.TextContent).Should().Equal("Requisito", "Empresa contratista", "Centro");
+        cut.Find(".dpv-mas[aria-expanded=false]").TextContent.Trim().Should().Be("Mostrar más filtros");
+        cut.Find(".dpv-tramos .franja-estado").Should().NotBeNull();
+        cut.Find(".dpv-tramos .dpv-herramientas [data-keytip-nombre='Agrupar']").Should().NotBeNull();
+        cut.Find(".dpv-herramientas").TextContent.Should().Contain("Actualizar la lista");
+        cut.Find(".dpv-pie .paginador-pie-listado").Should().NotBeNull();
+
+        cut.Find(".dpv-mas").Click();
+        cut.FindAll(".pfb-etiqueta").Select(e => e.TextContent).Should()
+            .Equal("Requisito", "Empresa contratista", "Centro", "Entidad", "Lectura con IA");
+        cut.Find(".dpv-mas ~ .menu-acciones").TextContent.Should().Contain("Filtros guardados");
+        PulsarFiltro(cut, "Lectura con IA", "Con errores");
+        cut.Find(".dpv-mas[aria-expanded=true]").Click();
+        cut.FindAll(".pfb-etiqueta").Should().HaveCount(3);
+        cut.FindAll("tr[data-documento]").Should().ContainSingle().Which.TextContent.Should().Contain("Luis Gil");
+        PulsarFiltro(cut, "Empresa contratista", "Obras Duero");
+        cut.Find(".dpv-mas").GetAttribute("aria-expanded").Should().Be("true");
+        cut.FindAll(".pfb-activa .pfb-valor").Select(e => e.TextContent).Should().Equal("Obras Duero", "Con errores");
     }
 
     [Fact]
@@ -238,21 +267,22 @@ public partial class ValidacionInboundTests : BunitContext
     {
         var a = Fila(IdA, "Formación", "Ana", "Montajes", ResultadoLectura.Correcto) with
         {
-            SubidoUtc = new DateTime(2026, 12, 13, 10, 0, 0, DateTimeKind.Utc)
+            SubidoUtc = AhoraCola.UtcDateTime.AddHours(-1)
         };
         var b = a with { Id = IdB, Titular = "Luis", SubidoUtc = a.SubidoUtc.AddHours(-12) };
-        _servicio.Cola = RespuestaValidacion<ColaValidacion>.Correcta(Cola(a, b));
+        var antiguo = a with { Id = IdC, Titular = "Marta", SubidoUtc = AhoraCola.UtcDateTime.AddDays(-3).AddMinutes(-1) };
+        _servicio.Cola = RespuestaValidacion<ColaValidacion>.Correcta(Cola(a, b, antiguo));
 
         var cut = Render<DocumentosPorValidar>();
 
         cut.FindAll("tbody td:nth-child(6)").Select(c => c.TextContent.Trim())
-            .Should().Equal("12/12/2026 23:00", "13/12/2026 11:00");
+            .Should().Equal("10/12/2026 11:59 · más de 3 días", "12/12/2026 23:00", "13/12/2026 11:00");
     }
 
     [Fact]
     public void Los_filtros_los_grupos_y_los_tramos_cuentan_tambien_las_paginas_no_cargadas()
     {
-        var ahora = DateTimeOffset.UtcNow;
+        var ahora = AhoraCola;
         var fila = Fila(IdA, "Formación", "Ana", "Montajes", ResultadoLectura.Correcto);
         var documentos = Enumerable.Range(0, 51).Select(i => fila with
         {
@@ -275,7 +305,7 @@ public partial class ValidacionInboundTests : BunitContext
     [Fact]
     public void El_tramo_intermedio_incluye_las_24_y_las_72_horas_exactas_desde_la_subida()
     {
-        var ahora = new DateTimeOffset(2026, 12, 13, 11, 0, 0, TimeSpan.Zero);
+        var ahora = AhoraCola;
         var fila = Fila(IdA, "Formación", "Ana", "Montajes", ResultadoLectura.Correcto);
         TramoAntiguedad Tramo(DateTime subida) => LogicaValidacionInbound.Tramo(fila with { SubidoUtc = subida }, ahora);
 
@@ -288,7 +318,7 @@ public partial class ValidacionInboundTests : BunitContext
     [Fact]
     public void La_cola_cuenta_por_tramo_y_solo_resalta_en_rojo_la_subida_de_hace_mas_de_tres_dias()
     {
-        var ahora = DateTime.UtcNow;
+        var ahora = AhoraCola.UtcDateTime;
         var reciente = Fila(IdA, "Formación", "Ana", "Montajes", ResultadoLectura.Correcto) with { SubidoUtc = ahora.AddHours(-1) };
         var intermedio = reciente with { Id = IdB, Titular = "Luis", SubidoUtc = ahora.AddHours(-36) };
         var antiguo = reciente with { Id = IdC, Titular = "Marta", SubidoUtc = ahora.AddHours(-80) };
@@ -302,7 +332,9 @@ public partial class ValidacionInboundTests : BunitContext
         cut.Find("[data-estado='UnoATresDias'] .franja-estado-recuento").TextContent.Should().Be("1");
         cut.Find("[data-estado='MasDeTresDias'] .franja-estado-recuento").TextContent.Should().Be("1");
         cut.FindAll("td.dpv-antiguo").Should().ContainSingle().Which.TextContent.Should()
-            .Be(LogicaValidacionInbound.TextoSubido(antiguo.SubidoUtc));
+            .Be(LogicaValidacionInbound.TextoSubido(antiguo.SubidoUtc) + " · más de 3 días");
+        cut.FindAll("td.dpv-subido:not(.dpv-antiguo)").Should().HaveCount(3)
+            .And.OnlyContain(c => !c.TextContent.Contains("más de 3 días"));
     }
 
     [Fact]
@@ -312,7 +344,7 @@ public partial class ValidacionInboundTests : BunitContext
         try
         {
             CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo("ca-ES");
-            var una = Fila(IdA, "Aptitud", "Ana", "Montajes", ResultadoLectura.SinDetectar, 1);
+            var una = Fila(IdA, "Aptitud", "Ana", "Montajes", ResultadoLectura.SinDetectar, 1) with { SubidoUtc = AhoraCola.UtcDateTime.AddDays(-4) };
             var dos = Fila(IdB, "Aptitud", "Luis", "Montajes", ResultadoLectura.ConError, 2);
             _servicio.Cola = RespuestaValidacion<ColaValidacion>.Correcta(Cola(una, dos));
 
@@ -324,17 +356,22 @@ public partial class ValidacionInboundTests : BunitContext
             cut.Find("[data-estado='MenosDe24h']").TextContent.Should().Contain("Menys de 24 h");
             cut.Find("[data-estado='UnoATresDias']").TextContent.Should().Contain("D'1 a 3 dies");
             cut.Find("[data-estado='MasDeTresDias']").TextContent.Should().Contain("Més de 3 dies");
-            cut.Find(".dpv-subtitulo").TextContent.Should().Be("Per requeriment, després per Empresa contractista i per ordre de pujada");
+            cut.Find(".dpv-subtitulo").TextContent.Should().Be("Per requisit, després per Empresa contractista i per ordre de pujada");
 
+            cut.Find("td.dpv-antiguo").TextContent.Should().Be(LogicaValidacionInbound.TextoSubido(una.SubidoUtc) + " · més de 3 dies");
+            var grupo = cut.Find(".dpv-grupo-cabecera button");
+            grupo.TextContent.Trim().Should().Be("Començar amb aquest grup");
+            grupo.GetAttribute("aria-label").Should().Be("Començar amb aquest grup: Aptitud");
+            cut.Find(".dpv-mas[aria-label='Mostra més filtres']").Click();
             PulsarFiltro(cut, "Entitat", "Totes");
             PulsarFiltro(cut, "Empresa contractista", "Totes");
             PulsarFiltro(cut, "Centre", "Tots");
-            PulsarFiltro(cut, "Requeriment", "Tots");
+            PulsarFiltro(cut, "Requisit", "Tots");
 
             cut.Find("[data-keytip-nombre='Agrupa']").Click();
             cut.FindAll("[role=menuitemradio]").Single(b => b.TextContent.Trim() == "Per Entitat").Click();
 
-            cut.Find(".dpv-subtitulo").TextContent.Should().Be("Per Entitat, després per requeriment, Empresa contractista i ordre de pujada");
+            cut.Find(".dpv-subtitulo").TextContent.Should().Be("Per Entitat, després per requisit, Empresa contractista i ordre de pujada");
             cut.Find(".dpv-grupo-cabecera strong").TextContent.Should().Be("Treballadors");
             cut.Markup.Should().Contain("1 sense detectar").And.Contain("2 dades amb error");
             LogicaValidacionInbound.Agrupar([una, dos], AgrupacionCola.Entidad).Single().Titulo.Should().Be("Trabajadores");
@@ -388,6 +425,7 @@ public partial class ValidacionInboundTests : BunitContext
         var cut = Render<DocumentosPorValidar>();
 
         // El buscador de la barra tiene retardo propio: el filtro se aplica aquí con la pastilla «Lectura con IA».
+        cut.Find(".dpv-mas").Click();
         cut.FindAll("button.pfb-disparador").Single(b => b.TextContent.Contains("Lectura con IA")).Click();
         cut.FindAll("button.pfb-opcion").Single(b => b.TextContent.Trim() == "Con errores").Click();
 
@@ -435,16 +473,58 @@ public partial class ValidacionInboundTests : BunitContext
     private IRenderedComponent<ValidacionDocumento> RenderDetalle(Guid id) => Render<ValidacionDocumento>(p => p.Add(x => x.Id, id));
 
     [Theory]
+    [InlineData("Montajes Ebro", false)]
+    [InlineData("Otra empresa", true)]
+    public void La_barra_solo_omite_la_Empresa_contratista_si_ya_figura_como_titular(string nombre, bool mostrarEmpresa)
+    {
+        _servicio.Documento = RespuestaValidacion<DocumentoAValidar>.Correcta(
+            Documento(IdA) with { Entidad = EntidadValidable.Empresa, Titular = nombre });
+        var cut = RenderDetalle(IdA);
+
+        cut.Find(".vd-titular").TextContent.Should().Be(nombre);
+        cut.Find(".vd-entidad").TextContent.Should().Be("Empresa");
+        cut.FindAll(".vd-empresa").Count.Should().Be(mostrarEmpresa ? 1 : 0);
+    }
+
+    [Fact]
+    public void La_barra_identifica_el_documento_y_abre_el_selector_sobre_las_tres_columnas()
+    {
+        _servicio.Cola = RespuestaValidacion<ColaValidacion>.Correcta(Cola(Fila(IdA, "Aptitud médica", "Ana Pérez", "Montajes Ebro", ResultadoLectura.Correcto)));
+        _servicio.Documento = RespuestaValidacion<DocumentoAValidar>.Correcta(Documento(IdA));
+        var cut = RenderDetalle(IdA);
+
+        cut.Find("h1").TextContent.Should().Be("Validar documento");
+        cut.Find(".cabecera-listado-contador").TextContent.Should().Be("1");
+        var barra = cut.Find(".vd-barra .vd-pendientes-boton");
+        barra.TextContent.TrimStart().Should().StartWith("Pendientes");
+        barra.QuerySelector("strong.vd-requerimiento")!.TextContent.Should().Be("Aptitud médica");
+        barra.QuerySelector(".vd-titular")!.TextContent.Should().Be("Ana Pérez");
+        barra.QuerySelector(".vd-entidad")!.TextContent.Should().Be("Trabajador");
+        barra.QuerySelector(".vd-empresa")!.TextContent.Should().Be("Montajes Ebro");
+        barra.QuerySelector(".vd-centros")!.TextContent.Should().Be("Planta Norte");
+        barra.QuerySelector(".vd-posicion")!.TextContent.Should().Be("1 de 1");
+        cut.FindAll(".vd-barra button.vd-flecha").Select(b => b.GetAttribute("aria-label")).Should().Equal("Anterior (K)", "Siguiente (J)");
+        barra.GetAttribute("aria-expanded").Should().Be("false");
+        barra.Click();
+        cut.Find(".vd-pendientes-boton").GetAttribute("aria-expanded").Should().Be("true");
+        cut.Find(".vd-pendientes-panel input[type=search]");
+        cut.FindAll(".vd-columnas > *").Select(e => e.ClassName).Should().Equal("vd-visor", "vd-datos", "vd-lateral");
+        cut.Find(".vd-lateral > .vd-decision-scroll #vd-fechas");
+        cut.FindAll(".vd-lateral > .vd-pie-decision .vd-botones button").Should().HaveCount(3);
+    }
+
+    [Theory]
     [InlineData(ResultadoLectura.Correcto, "Todo correcto")]
     [InlineData(ResultadoLectura.ConError, "1 dato con error")]
     public void La_ficha_resume_la_lectura_en_un_estado_con_su_motivo(ResultadoLectura lectura, string rotulo)
     {
         _servicio.Documento = RespuestaValidacion<DocumentoAValidar>.Correcta(Documento(IdA, lectura) with { Chequeos = [] });
 
-        var resumen = RenderDetalle(IdA).Find(".vd-resumen");
+        var cut = RenderDetalle(IdA);
+        var resumen = cut.Find(".vd-pendientes-boton");
 
         resumen.QuerySelector(".estado-fila")!.TextContent.Should().Contain(rotulo).And.Contain("Resultados correctos");
-        resumen.TextContent.Should().Contain("1 por validar");
+        cut.Find(".cabecera-listado-contador").GetAttribute("title").Should().Be("1 por validar");
     }
 
     [Fact]
@@ -457,9 +537,88 @@ public partial class ValidacionInboundTests : BunitContext
             DatosAVerificar = [documento.DatosAVerificar[0] with { ValorDocumento = null }]
         });
 
-        var estado = RenderDetalle(IdA).Find(".vd-resumen .estado-fila");
+        var cut = RenderDetalle(IdA);
+        var estado = cut.Find(".vd-pendientes-boton .estado-fila");
 
         estado.TextContent.Trim().Should().Be("Sin lectura con IA");
+        cut.FindAll(".vd-aviso-lectura").Should().ContainSingle().Which.TextContent.Should().Be("Sin lectura con IA: compáralo tú con el documento.");
+        cut.FindAll(".vd-dato-aviso, .vd-dato-error, .vd-estado").Should().BeEmpty();
+        cut.Find(".vd-dato-ficha").TextContent.Should().Contain("Ana Pérez").And.Contain("En la ficha").And.NotContain("No detectado");
+    }
+
+    [Theory]
+    [InlineData(ResultadoLectura.SinDetectar, "vd-dato-aviso")]
+    [InlineData(ResultadoLectura.ConError, "vd-dato-error")]
+    public void La_lectura_real_conserva_el_aviso_o_el_error(ResultadoLectura lectura, string clase)
+    {
+        var documento = Documento(IdA, lectura);
+        var dato = documento.DatosAVerificar[0];
+        _servicio.Documento = RespuestaValidacion<DocumentoAValidar>.Correcta(documento with
+        {
+            DatosAVerificar = [dato with { ValorDocumento = lectura == ResultadoLectura.SinDetectar ? null : dato.ValorDocumento }]
+        });
+        var cut = RenderDetalle(IdA);
+
+        cut.FindAll(".vd-aviso-lectura").Should().BeEmpty();
+        var tarjeta = cut.Find(".vd-tarjetas ." + clase);
+        tarjeta.TextContent.Should().Contain("Ana Pérez");
+        tarjeta.QuerySelector(".vd-comparacion")!.TextContent.Should().Contain(lectura == ResultadoLectura.SinDetectar ? "No detectado" : "Ana Perea");
+    }
+
+    [Fact]
+    public void La_empresa_con_su_cif_precede_a_las_fechas_del_original_y_la_descarga_conserva_la_ruta()
+    {
+        var cut = Detalle();
+        var bloques = cut.FindAll(".vd-decision-scroll > .vd-bloque");
+
+        bloques[0].TextContent.Should().Contain("Montajes Ebro").And.Contain("B12345674").And.NotContain("Contratista");
+        bloques[1].GetAttribute("aria-labelledby").Should().Be("vd-fechas");
+        bloques[1].QuerySelectorAll("input").Should().BeEmpty();
+        bloques[2].QuerySelectorAll("dt").Should().HaveCount(3);
+        bloques[2].TextContent.Should().NotContain("Aptitud médica");
+        cut.Find(".vd-archivo").TextContent.Should().Be("Documento");
+        cut.Find("a.vd-descargar.boton-secundario.boton-pequeno[download]").GetAttribute("href").Should().Be("/descarga/aptitud.pdf");
+        cut.Find(".vd-acciones").TextContent.Should().Contain("el documento contiene datos de salud.");
+        cut.FindAll(".vd-propuesta").Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("Rechazar documento", "Cancelar rechazo", true)]
+    [InlineData("Marcar documento incompleto", "Cancelar marca de incompleto", false)]
+    public async Task Cada_formulario_deja_solo_su_accion_y_su_cancelacion(string accion, string cancelar, bool rechazo)
+    {
+        var cut = Detalle();
+        cut.Find(".vd-decision-scroll .vd-destino input").Change(true);
+        await Pulsar(cut, accion);
+
+        cut.FindAll(".vd-botones button").Select(b => b.TextContent.Trim()).Should().Equal(accion, cancelar);
+        cut.FindAll(".vd-decision-scroll .vd-destino").Should().BeEmpty();
+        cut.FindAll(".vd-formulario .vd-motivo").Should().HaveCount(rechazo ? 7 : 0);
+        cut.Find(".vd-formulario .vd-ayuda b").TextContent.Should().Be(accion);
+        await Pulsar(cut, cancelar);
+        cut.FindAll(".vd-botones button").Should().HaveCount(3);
+        cut.Find(".vd-decision-scroll .vd-destino input").HasAttribute("checked").Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void Cada_referencia_de_ayuda_de_la_decision_tiene_un_destino(bool certificado, bool invertidas)
+    {
+        var doc = Documento(IdA);
+        var cut = Detalle(doc with
+        {
+            SoloConclusionAptitud = certificado,
+            Vencimiento = invertidas ? doc.Emision?.AddDays(-1) : doc.Vencimiento
+        });
+
+        var descritos = cut.FindAll(".vd-lateral [aria-describedby]");
+        descritos.Should().HaveCountGreaterThanOrEqualTo(3);
+        foreach (var elemento in descritos)
+        {
+            foreach (var id in elemento.GetAttribute("aria-describedby")!.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+                cut.FindAll("#" + id).Should().ContainSingle();
+        }
     }
 
     [Fact]
@@ -478,11 +637,14 @@ public partial class ValidacionInboundTests : BunitContext
 
         var cut = RenderDetalle(IdA);
 
-        foreach (var texto in new[] { "Validar documento", "Rechazar documento", "Marcar incompleto" })
+        foreach (var texto in new[] { "Validar documento", "Rechazar documento", "Marcar documento incompleto" })
             cut.FindAll("button").Should().Contain(b => b.TextContent.Trim() == texto);
-        cut.Markup.Should().Contain("Datos a verificar").And.Contain("Fechas").And.Contain("Atajos (?)");
-        cut.Markup.Should().Contain("Rechazado o incompleto");
-        cut.Markup.Should().Contain("El requerimiento queda Incompleto: la Empresa contratista ve qué falta y lo completa subiendo de nuevo.");
+        cut.Markup.Should().Contain("Datos a verificar").And.Contain("Fechas").And.Contain("Ver atajos de teclado");
+        cut.FindAll(".vd-lateral .vd-frontera").Should().BeEmpty();
+        cut.Find(".vd-pie button").Click();
+        cut.Find("[role=dialog] .vd-frontera").TextContent.Should().Contain("Rechazado o incompleto")
+            .And.Contain("La Empresa contratista tiene que subir otro.");
+        cut.Markup.Should().Contain("El requisito queda Incompleto: la Empresa contratista ve qué falta y lo completa subiendo de nuevo.");
         cut.Markup.Should().Contain("Todo correcto: pulsa Espacio para validar.");
         cut.Markup.Should().Contain("Sin propuesta de la IA: el documento contiene datos de salud.");
     }
@@ -490,18 +652,26 @@ public partial class ValidacionInboundTests : BunitContext
     [Fact]
     public void La_validacion_con_criterio_lo_muestra_recortado_con_Ver_todo()
     {
-        _servicio.Documento = RespuestaValidacion<DocumentoAValidar>.Correcta(Documento(IdA));
+        var documento = Documento(IdA);
+        var texto = string.Join(" ", Enumerable.Repeat(documento.Criterio.Texto, 8));
+        _servicio.Documento = RespuestaValidacion<DocumentoAValidar>.Correcta(
+            documento with { Criterio = documento.Criterio with { Texto = texto } });
 
         var cut = RenderDetalle(IdA);
 
         cut.Markup.Should().Contain("Aptitud emitida por un servicio de prevención.");
         cut.FindAll("[data-criterio-ausente]").Should().BeEmpty();
         cut.FindAll("button").Should().Contain(b => b.TextContent.Trim() == "Ver todo");
+        cut.Find("vd-criterio .vd-recortado").TextContent.Should().Be(texto);
+        cut.Find("vd-criterio button[aria-expanded=false]").Click();
+        cut.FindAll("vd-criterio .vd-recortado").Should().BeEmpty();
+        cut.Find("vd-criterio button[aria-expanded=true]").Click();
+        cut.Find("vd-criterio .vd-recortado").TextContent.Should().Be(texto);
     }
 
     [Theory]
-    [InlineData(false, "El criterio de aceptación de este requerimiento no está disponible")]
-    [InlineData(true, "Este requerimiento no tiene un criterio de aceptación escrito")]
+    [InlineData(false, "El criterio de aceptación de este requisito no está disponible")]
+    [InlineData(true, "Este requisito no tiene un criterio de aceptación escrito")]
     public void La_validacion_sin_criterio_lo_dice_y_no_ofrece_Ver_todo(bool sinEscribir, string aviso)
     {
         _servicio.Documento = RespuestaValidacion<DocumentoAValidar>.Correcta(
@@ -541,7 +711,7 @@ public partial class ValidacionInboundTests : BunitContext
         _servicio.Documento = RespuestaValidacion<DocumentoAValidar>.Correcta(Documento(IdA));
         _servicio.Veredicto = RespuestaValidacion<VeredictoRegistrado>.Correcta(new(Guid.NewGuid(), VeredictoValidacion.Validado));
         var cut = RenderDetalle(IdA);
-        cut.Find(".vd-acciones .vd-destino input").Change(false);
+        cut.Find(".vd-pie-decision .vd-destino input").Change(false);
         await Pulsar(cut, "Validar documento");
         var lectura = new TaskCompletionSource<RespuestaValidacion<DocumentoAValidar>>();
         _servicio.LecturaPendiente = lectura.Task;
@@ -568,7 +738,7 @@ public partial class ValidacionInboundTests : BunitContext
         var inicio = navegacion.Uri;
         var cut = RenderDetalle(IdA);
         cut.Markup.Should().NotContain("Hoy llevas");
-        cut.Find(".vd-acciones .vd-destino input").Change(false);
+        cut.Find(".vd-pie-decision .vd-destino input").Change(false);
         await Pulsar(cut, "Validar documento");
         cut.Markup.Should().Contain("Deshacer (10 s)").And.NotContain("Decisión registrada");
         cut.Find(".avd-mensaje").TextContent.Should().Be("Validación registrada");
@@ -601,7 +771,7 @@ public partial class ValidacionInboundTests : BunitContext
         _servicio.Documento = RespuestaValidacion<DocumentoAValidar>.Correcta(Documento(IdA));
         _servicio.Veredicto = RespuestaValidacion<VeredictoRegistrado>.Correcta(new(Guid.NewGuid(), VeredictoValidacion.Validado));
         var cut = RenderDetalle(IdA);
-        cut.Find(".vd-acciones .vd-destino input").Change(false);
+        cut.Find(".vd-pie-decision .vd-destino input").Change(false);
         await Pulsar(cut, "Validar documento");
         await cut.FindComponent<AvisoDeshacer>().Find("button").ClickAsync(new());
 
@@ -727,10 +897,10 @@ public partial class ValidacionInboundTests : BunitContext
         _servicio.Documento = RespuestaValidacion<DocumentoAValidar>.Correcta(Documento(IdA));
         var cut = RenderDetalle(IdA);
 
-        await Pulsar(cut, "Marcar incompleto");
+        await Pulsar(cut, "Marcar documento incompleto");
 
         cut.Markup.Should().Contain("Qué falta").And.Contain("Falta la firma o el sello");
-        cut.Markup.Should().Contain("Elige qué falta y pulsa Marcar incompleto otra vez (I) para confirmar.");
+        cut.Markup.Should().Contain("Elige qué falta y pulsa Marcar documento incompleto otra vez (I) para confirmar.");
     }
 
     [Fact]
@@ -741,12 +911,12 @@ public partial class ValidacionInboundTests : BunitContext
 
         var cut = RenderDetalle(IdA);
 
-        // D-12 solo habla de Validar: Rechazar y Marcar incompleto siguen disponibles (la maqueta deshabilitaba los tres).
+        // D-12 solo habla de Validar: Rechazar y Marcar documento incompleto siguen disponibles (la maqueta deshabilitaba los tres).
         cut.Find(".vd-aviso-propio").TextContent.Should().Contain("Lo subiste tú: lo valida otra persona.")
             .And.Contain("Puede validarlo otro Gestor CAE con este contrato en su cartera o el Administrador de esta organización.");
         cut.FindAll("button").Single(b => b.TextContent.Trim() == "Validar documento").HasAttribute("disabled").Should().BeTrue();
         cut.FindAll("button").Single(b => b.TextContent.Trim() == "Rechazar documento").HasAttribute("disabled").Should().BeFalse();
-        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Marcar incompleto").HasAttribute("disabled").Should().BeFalse();
+        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Marcar documento incompleto").HasAttribute("disabled").Should().BeFalse();
 
         // El atajo de teclado tampoco valida: la guarda vive en el handler, no en el marcado.
         var atajos = cut.FindComponent<CaeManager.Web.Features.Inbound.Validacion.Components.AtajosValidacion>().Instance;
@@ -810,8 +980,8 @@ public partial class ValidacionInboundTests : BunitContext
     [Fact]
     public void La_cola_se_ordena_por_requerimiento_empresa_y_subida()
     {
-        var viejo = Fila(IdA, "Formación PRL", "A", "Obras Duero", ResultadoLectura.Correcto) with { SubidoUtc = DateTime.UtcNow.AddDays(-5) };
-        var nuevo = Fila(IdB, "Formación PRL", "B", "Obras Duero", ResultadoLectura.Correcto) with { SubidoUtc = DateTime.UtcNow.AddDays(-1) };
+        var viejo = Fila(IdA, "Formación PRL", "A", "Obras Duero", ResultadoLectura.Correcto) with { SubidoUtc = AhoraCola.UtcDateTime.AddDays(-5) };
+        var nuevo = Fila(IdB, "Formación PRL", "B", "Obras Duero", ResultadoLectura.Correcto) with { SubidoUtc = AhoraCola.UtcDateTime.AddDays(-1) };
         var otra = Fila(IdC, "Aptitud médica", "C", "Zeta", ResultadoLectura.Correcto);
 
         LogicaValidacionInbound.Ordenar([nuevo, viejo, otra]).Select(d => d.Id).Should().Equal(IdC, IdA, IdB);
@@ -1116,7 +1286,7 @@ public partial class ValidacionInboundTests : BunitContext
         await cut.InvokeAsync(() => atajos.RecibirAtajo("k"));
         navegacion.Uri.Should().Be(uriInicial, "K no debe retroceder a C mientras se envía el veredicto de A");
 
-        cut.FindAll("button").Where(b => b.TextContent.Trim() is "Anterior (K)" or "Siguiente (J)")
+        cut.FindAll("button").Where(b => b.GetAttribute("aria-label") is "Anterior (K)" or "Siguiente (J)")
             .Should().HaveCount(2).And.OnlyContain(b => b.HasAttribute("disabled"));
 
         _servicio.Pendiente.SetResult(RespuestaValidacion<VeredictoRegistrado>.Correcta(new VeredictoRegistrado(Guid.NewGuid(), VeredictoValidacion.Validado)));
@@ -1126,13 +1296,13 @@ public partial class ValidacionInboundTests : BunitContext
 
     [Theory]
     [InlineData("Rechazar documento", "#vd-explicacion-rechazo")]
-    [InlineData("Marcar incompleto", "#vd-explicacion-incompleto")]
+    [InlineData("Marcar documento incompleto", "#vd-explicacion-incompleto")]
     public async Task Mientras_se_envia_la_devolucion_lo_escrito_no_se_puede_cambiar(string boton, string explicacion)
     {
         _servicio.Documento = RespuestaValidacion<DocumentoAValidar>.Correcta(Documento(IdA));
         var cut = RenderDetalle(IdA);
         await Pulsar(cut, boton);
-        var incompleto = boton == "Marcar incompleto";
+        var incompleto = boton == "Marcar documento incompleto";
         if (incompleto) cut.Find(".vd-formulario select").Change("Falta un anexo");
         cut.Find(explicacion).Input("Adjunta el anexo");
         _servicio.Pendiente = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -1162,7 +1332,9 @@ public partial class ValidacionInboundTests : BunitContext
             Fila(IdB, "Formación", "Luis", "Montajes", ResultadoLectura.Correcto)));
         _servicio.Documento = RespuestaValidacion<DocumentoAValidar>.Correcta(Documento(IdA));
         var cut = RenderDetalle(IdA);
-        await Pulsar(cut, "Pendientes");
+        var selector = cut.Find(".vd-pendientes-boton");
+        selector.TextContent.TrimStart().Should().StartWith("Pendientes");
+        await selector.ClickAsync(new());
         _servicio.ColaPendiente = Task.FromException<RespuestaValidacion<ColaValidacion>>(new InvalidOperationException());
         var paginador = cut.FindComponent<PaginadorSimple>().Instance;
         await cut.InvokeAsync(() => paginador.PaginaActualChanged.InvokeAsync(1));
@@ -1195,7 +1367,7 @@ public partial class ValidacionInboundTests : BunitContext
         _servicio.Documento = RespuestaValidacion<DocumentoAValidar>.Correcta(Documento(IdA));
         _servicio.Veredicto = RespuestaValidacion<VeredictoRegistrado>.Correcta(new(Guid.NewGuid(), VeredictoValidacion.Validado));
         var cut = RenderDetalle(IdA);
-        cut.Find(".vd-acciones .vd-destino input").Change(false);
+        cut.Find(".vd-pie-decision .vd-destino input").Change(false);
         _servicio.ColaPendiente = recarga;
         return cut;
     }
@@ -1223,13 +1395,13 @@ public partial class ValidacionInboundTests : BunitContext
         {
             if (falla) recarga.SetException(new InvalidOperationException());
             else recarga.SetResult(RespuestaValidacion<ColaValidacion>.Correcta(
-                LogicaValidacionInbound.Paginar(_servicio.Cola.Valor!, new(DocumentoAbierto: IdA), DateTimeOffset.UtcNow)));
+                LogicaValidacionInbound.Paginar(_servicio.Cola.Valor!, new(DocumentoAbierto: IdA), AhoraCola)));
             await envio;
         }
 
         await cut.Find(".vd-pendientes-boton").ClickAsync(new());
         cut.FindAll(".vd-pendientes-panel [role=alert]").Any().Should().Be(falla);
-        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Siguiente (J)").HasAttribute("disabled").Should().BeFalse();
+        cut.FindAll("button").Single(b => b.GetAttribute("aria-label") == "Siguiente (J)").HasAttribute("disabled").Should().BeFalse();
     }
 
     [Fact]
@@ -1259,7 +1431,7 @@ public partial class ValidacionInboundTests : BunitContext
         _servicio.ColaPendiente = null;
         _servicio.Documento = RespuestaValidacion<DocumentoAValidar>.Correcta(Documento(IdB) with { Requerimiento = "Ficha B" });
         cut.Render(p => p.Add(x => x.Id, IdB));
-        cut.Find(".vd-acciones .vd-destino input").Change(true);
+        cut.Find(".vd-pie-decision .vd-destino input").Change(true);
         _servicio.Pendiente = new(TaskCreationOptions.RunContinuationsAsynchronously);
         var segundo = Pulsar(cut, "Validar documento");
         try
@@ -1269,7 +1441,7 @@ public partial class ValidacionInboundTests : BunitContext
             await primero;
             cut.Markup.Should().Contain("Ficha B");
             cut.FindAll("button").Single(b => b.TextContent.Trim() == "Validar documento").HasAttribute("disabled").Should().BeTrue();
-            cut.FindAll("button").Single(b => b.TextContent.Trim() == "Siguiente (J)").HasAttribute("disabled").Should().BeTrue();
+            cut.FindAll("button").Single(b => b.GetAttribute("aria-label") == "Siguiente (J)").HasAttribute("disabled").Should().BeTrue();
         }
         finally
         {
@@ -1379,7 +1551,7 @@ public partial class ValidacionInboundTests : BunitContext
         {
             AlLeerCola?.Invoke();
             return ColaPendiente ?? Task.FromResult(Cola.Valor is { } cola
-                ? RespuestaValidacion<ColaValidacion>.Correcta(LogicaValidacionInbound.Paginar(cola, consulta ?? new(), DateTimeOffset.UtcNow))
+                ? RespuestaValidacion<ColaValidacion>.Correcta(LogicaValidacionInbound.Paginar(cola, consulta ?? new(), AhoraCola))
                 : Cola);
         }
 

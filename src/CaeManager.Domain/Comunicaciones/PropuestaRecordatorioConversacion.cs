@@ -6,7 +6,8 @@ public enum EstadoPropuestaRecordatorio
 {
     Pendiente = 0,
     Aprobada = 1,
-    Descartada = 2
+    Descartada = 2,
+    Reservada = 3
 }
 
 /// <summary>
@@ -107,10 +108,34 @@ public class PropuestaRecordatorioConversacion : EntidadBase
         return Result.Exito();
     }
 
+    /// <summary>
+    /// El Gestor CAE ha resuelto la propuesta, pero Graph aún no puede entregar el correo. ResueltaEnUtc
+    /// conserva la fecha de esa decisión. Solo esta fase se puede recuperar tras una interrupción.
+    /// </summary>
+    public Result ReservarParaGraph(DateTime ahoraUtc)
+    {
+        if (Estado != EstadoPropuestaRecordatorio.Pendiente)
+            return Result.Fallo(ErrorYaResuelta);
+
+        Estado = EstadoPropuestaRecordatorio.Reservada;
+        ResueltaEnUtc = ahoraUtc;
+        return Result.Exito();
+    }
+
+    /// <summary>Se guarda con la versión de la reserva antes de autorizar la entrega a Graph.</summary>
+    public Result IniciarEnvioReservado()
+    {
+        if (Estado != EstadoPropuestaRecordatorio.Reservada)
+            return Result.Fallo(ErrorYaResuelta);
+
+        Estado = EstadoPropuestaRecordatorio.Aprobada;
+        return Result.Exito();
+    }
+
     /// <summary>Devuelve a Pendiente una aprobación cuyo envío no llegó a salir.</summary>
     public void LiberarTrasEnvioFallido()
     {
-        if (Estado != EstadoPropuestaRecordatorio.Aprobada) return;
+        if (Estado is not (EstadoPropuestaRecordatorio.Reservada or EstadoPropuestaRecordatorio.Aprobada)) return;
         Estado = EstadoPropuestaRecordatorio.Pendiente;
         ResueltaEnUtc = null;
     }

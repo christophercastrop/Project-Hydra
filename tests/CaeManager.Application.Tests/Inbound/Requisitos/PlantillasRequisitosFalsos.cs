@@ -1,6 +1,9 @@
 using CaeManager.Application.Inbound.CatalogoBase;
+using CaeManager.Application.Inbound.ContratosAcceso;
 using CaeManager.Application.Inbound.Requisitos;
+using CaeManager.Application.Tests.Inbound.ContratosAcceso;
 using CaeManager.Application.Tests.Integraciones;
+using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.CatalogoBase;
 using CaeManager.Domain.Inbound.Requisitos;
 
@@ -12,6 +15,11 @@ public class PlantillaRequisitosRepositorioFalso : IPlantillaRequisitosRepositor
 
     public Task<PlantillaRequisitos?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken = default) =>
         Task.FromResult(Plantillas.FirstOrDefault(p => p.Id == id));
+
+    public ContratosAccesoQueryContextFalso Contratos { get; } = new();
+
+    public Task<bool> HayContratosAbiertosAsync(PlantillaRequisitos plantilla, DateOnly hoy, CancellationToken cancellationToken) =>
+        Task.FromResult(ContratosDePlantilla.Abiertos(Contratos, plantilla, hoy).Any());
 
     public Task<bool> ExisteActivaAsync(TipoPlantillaRequisitos tipo, Guid referenciaId, CancellationToken cancellationToken = default) =>
         Task.FromResult(Plantillas.Any(p => p.Activa && p.Tipo == tipo
@@ -29,7 +37,7 @@ public class PlantillasRequisitosQueryContextFalso(PlantillaRequisitosRepositori
         new TestAsyncQueryable<RequisitoPlantilla>(repositorio.Plantillas.SelectMany(p => p.Requisitos).AsQueryable());
 
     public List<ExcepcionRequisito> Excepciones { get; } = [];
-    public List<EquivalenciaDocumental> Equivalencias { get; } = [];
+    public List<EquivalenciaDocumental> Equivalencias { get; init; } = [];
     public IQueryable<Guid> TiposDocumentoArchivadosIds { get; init; } = Array.Empty<Guid>().AsQueryable();
 
     public IQueryable<ExcepcionRequisito> ExcepcionesRequisito => new TestAsyncQueryable<ExcepcionRequisito>(Excepciones.AsQueryable());
@@ -45,6 +53,9 @@ public class PlantillasRequisitosQueryContextFalso(PlantillaRequisitosRepositori
 
     public IQueryable<AjusteRequisitoContrato> AjustesRequisitoContrato =>
         new TestAsyncQueryable<AjusteRequisitoContrato>(Ajustes.AsQueryable());
+
+    public IQueryable<ValidacionMaterializadaInbound> ValidacionesMaterializadas(Guid[] contratos, Guid[]? evidencias = null) =>
+        new TestAsyncQueryable<ValidacionMaterializadaInbound>(Array.Empty<ValidacionMaterializadaInbound>().AsQueryable());
 }
 
 public class CatalogoBaseQueryContextFalso : ICatalogoBaseQueryContext
@@ -65,4 +76,18 @@ public class CatalogoBaseQueryContextFalso : ICatalogoBaseQueryContext
         new TestAsyncQueryable<PuestoCatalogo>(Puestos.AsQueryable());
     public IQueryable<ReglaPuestoRequisito> CatalogoReglasPuestoRequisito =>
         new TestAsyncQueryable<ReglaPuestoRequisito>(Enumerable.Empty<ReglaPuestoRequisito>().AsQueryable());
+}
+
+/// <summary>El reloj de las pruebas no es el del sistema: aquí se fija cuándo se añadió un requisito a su plantilla y, si ya existía al guardarse
+/// esa fecha, desde cuándo cuenta.</summary>
+internal static class AltaDeRequisito
+{
+    internal static RequisitoPlantilla AnadidoEl(this RequisitoPlantilla requisito, DateOnly dia, bool conocida = true, DateOnly? migrado = null)
+    {
+        DateTime? alta = DiaDeNegocio.EnUtc(dia, new TimeOnly(8, 0));
+        typeof(RequisitoPlantilla).GetProperty(nameof(RequisitoPlantilla.CreadoEnUtc))!
+            .SetValue(requisito, DiaDeNegocio.EnUtc(migrado ?? dia, new TimeOnly(8, 0)));
+        typeof(RequisitoPlantilla).GetProperty(nameof(RequisitoPlantilla.AnadidoEnUtc))!.SetValue(requisito, conocida ? alta : null);
+        return requisito;
+    }
 }

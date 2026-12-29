@@ -151,7 +151,7 @@ public class ResolucionRequisitosPorCapasTests
     {
         var tipo = Tipo();
         var n3 = _cliente.AnadirRequisito(tipo, null, Basicos with { Origen = OrigenRequisito.ExigenciaN3 });
-        var n1 = _centro.AnadirRequisito(tipo, Base(NivelExigencia.N1), Basicos with { Origen = OrigenRequisito.LegalN1 });
+        var n1 = _centro.AnadirRequisito(tipo, Base(NivelExigencia.N1), Basicos with { Origen = OrigenRequisito.LegalN1, BloqueaAcceso = true });
 
         Resolver([EnCapa(_cliente, n3), EnCapa(_centro, n1)]).Single().NivelOrigen.Should().Be(NivelExigencia.N1);
     }
@@ -221,7 +221,7 @@ public class ResolucionRequisitosPorCapasTests
     {
         var tipo = Tipo();
         var n1 = _centro.AnadirRequisito(tipo, Base(NivelExigencia.N1),
-            Basicos with { Origen = OrigenRequisito.LegalN1, TiposContratacion = TiposContratacion.Extranjero });
+            Basicos with { Origen = OrigenRequisito.LegalN1, BloqueaAcceso = true, TiposContratacion = TiposContratacion.Extranjero });
         var incluido = Incluir(tipo, new AtributosInclusionRequisito(
             ModoVigenciaRequisito.LaPoneElDocumento, null, null, true, TiposContratacion.Autonomo, false, null,
             AmbitoDocumentoRequisito.GeneralTec));
@@ -365,6 +365,32 @@ public class ResolucionRequisitosPorCapasTests
             .Should().Equal(TipoPlantillaRequisitos.PorActividad, TipoPlantillaRequisitos.DeCentro);
     }
 
+    /// <summary>
+    /// CA-16: un nivel que pide un documento específico cuenta lo aceptado desde que se añadió o, si fue después, desde que su capa
+    /// alcanzó al contrato. Uno general no tiene corte, tampoco junto a otro específico del mismo tipo.
+    /// </summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData(-1)]
+    [InlineData(1)]
+    public void Un_nivel_especifico_de_plantilla_dice_desde_cuando_cuenta_lo_aceptado(int? diasHastaAlcanzar)
+    {
+        var tipo = Tipo();
+        var general = _centro.AnadirRequisito(tipo, null, Basicos);
+        var especifico = _cliente.AnadirRequisito(tipo, null,
+            Basicos with { Origen = OrigenRequisito.ExigenciaN3, AmbitoDocumento = AmbitoDocumentoRequisito.EspecificoTce });
+        DateTime? alcanza = diasHastaAlcanzar is { } dias ? especifico.CreadoEnUtc.AddDays(dias) : null;
+
+        var niveles = Resolver([
+            EnCapa(_centro, general),
+            new RequisitoEnCapa(especifico, TipoPlantillaRequisitos.PorActividad) { AlcanzaDesdeUtc = alcanza },
+        ]).Should().ContainSingle().Subject.Niveles;
+
+        niveles.Single(n => n.Requisito == general).AceptadaDesdeUtc.Should().BeNull();
+        niveles.Single(n => n.Requisito == especifico).AceptadaDesdeUtc.Should()
+            .Be(diasHastaAlcanzar == 1 ? alcanza : especifico.CreadoEnUtc);
+    }
+
     [Fact]
     public void En_la_Empresa_contratista_SePideA_se_lee_con_el_pais_del_contrato_y_sin_pais_se_pide_todo()
     {
@@ -390,7 +416,7 @@ public class ResolucionRequisitosPorCapasTests
     public void El_pais_se_normaliza_como_en_el_contrato_y_sin_codigo_valido_se_pide_todo(string pais, string? normalizado)
     {
         var nacional = _centro.AnadirRequisito(Tipo(AmbitoAplicacion.Empresa), Base(NivelExigencia.N1),
-            Basicos with { Origen = OrigenRequisito.LegalN1, SePideA = DestinatarioRequisito.Nacionales });
+            Basicos with { Origen = OrigenRequisito.LegalN1, BloqueaAcceso = true, SePideA = DestinatarioRequisito.Nacionales });
         var extranjero = _centro.AnadirRequisito(Tipo(AmbitoAplicacion.Empresa), null,
             Basicos with { SePideA = DestinatarioRequisito.Extranjeros });
         var capas = new[] { EnCapa(_centro, nacional), EnCapa(_centro, extranjero) };
@@ -569,8 +595,11 @@ public class ResolucionRequisitosPorCapasTests
     public void Un_Modificar_puede_hacer_bloquear_un_N1_que_no_bloqueaba()
     {
         var tipo = Tipo();
-        var n1 = _centro.AnadirRequisito(tipo, Base(NivelExigencia.N1), Basicos with { Origen = OrigenRequisito.LegalN1 });
+        var n1 = _centro.AnadirRequisito(tipo, Base(NivelExigencia.N1), Basicos with { Origen = OrigenRequisito.LegalN1, BloqueaAcceso = true });
 
+        // Fila anterior a la guarda de adopción.
+        typeof(RequisitoPlantilla).GetProperty(nameof(RequisitoPlantilla.BloqueaAcceso))!.SetValue(n1, false);
+        n1.BloqueaAcceso.Should().BeFalse();
         Resolver([EnCapa(_centro, n1)], ajustes: [Modificar(n1, tipo, new ValoresModificadosRequisito(null, null, null, true))])
             .Single().BloqueaAcceso.Should().BeTrue();
     }

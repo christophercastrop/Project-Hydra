@@ -883,6 +883,9 @@
   <data name="AsigCerrado" xml:space="preserve">
     <value>El contrato está cerrado. Ya no se pueden decidir asignaciones.</value>
   </data>
+  <data name="AsigCentroBaja" xml:space="preserve">
+    <value>El Centro de este contrato está de baja: no se pueden confirmar Trabajadores, pero sí rechazarlos. Para confirmarlos, restaura antes el Centro.</value>
+  </data>
   <data name="AsigNoEncontrada" xml:space="preserve">
     <value>No encontramos esta asignación entre las de tus contratos de acceso.</value>
   </data>
@@ -1195,6 +1198,12 @@
   <data name="CredNuevaSerie" xml:space="preserve">
     <value>Nueva, serie {0}</value>
   </data>
+  <data name="CredEmitirNoAptoTitulo" xml:space="preserve">
+    <value>{0} no está apto hoy en este Centro según los contratos que puedes ver.</value>
+  </data>
+  <data name="CredEmitirNoAptoTexto" xml:space="preserve">
+    <value>Puedes emitir la credencial. En portería se comprueba si puede entrar en ese momento.</value>
+  </data>
   <data name="CredEmitirNotaCarne" xml:space="preserve">
     <value>El carné incluye el nombre de la persona, el de tu empresa, los Centros con la fecha hasta la que vale en cada uno y el código QR. También muestra la empresa y el puesto de la persona cuando constan. Nunca su documento de identidad ni datos médicos.</value>
   </data>
@@ -1314,6 +1323,12 @@
   </data>
   <data name="InvSinContacto" xml:space="preserve">
     <value>No se puede enviar la invitación porque el contrato de acceso se creó sin un correo de contacto válido.</value>
+  </data>
+  <data name="InvEmpresaFuera" xml:space="preserve">
+    <value>No se puede enviar la invitación porque la Empresa contratista de este contacto ya no está en el contrato de acceso.</value>
+  </data>
+  <data name="InvSinIdentificacion" xml:space="preserve">
+    <value>No se puede enviar la invitación porque la Empresa contratista no tiene una identificación fiscal válida o no puedes verla.</value>
   </data>
   <data name="InvActualizarEstado" xml:space="preserve">
     <value>Actualiza la ficha para consultar el estado de la invitación.</value>

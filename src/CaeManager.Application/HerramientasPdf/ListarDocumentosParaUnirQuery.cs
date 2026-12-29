@@ -32,7 +32,7 @@ public record DocumentoParaUnirDto(
 /// <summary>
 /// Qué Documentos entran en el universo de Unir. La misma definición que el paquete documental de Empresa 360: Documentos
 /// operativos con archivo, de la Empresa (no de un Vehículo ni de un Trabajador) o de sus Trabajadores propios que el
-/// alcance del usuario deja ver. Lo comparten el listado y la unión para que no puedan divergir.
+/// alcance del usuario deja ver, también los específicos: quien une elige el archivo a mano. Lo comparten el listado y la unión para que no puedan divergir.
 /// </summary>
 internal static class DocumentosUnibles
 {
@@ -69,7 +69,7 @@ internal static class DocumentosUnibles
     }
 
     public static IQueryable<Documento> De(IDocumentosQueryContext documentosContext, Guid empresaId, List<Guid> trabajadorIds) =>
-        documentosContext.Documentos.Operativos()
+        documentosContext.Documentos.OperativosConEspecificos(incluirlos: true)
             .Where(d => d.ArchivoUrl != null && !d.EsRenuncia
                 && ((d.EmpresaId == empresaId && d.TrabajadorId == null && d.VehiculoId == null)
                     || (d.TrabajadorId != null && trabajadorIds.Contains(d.TrabajadorId.Value))));

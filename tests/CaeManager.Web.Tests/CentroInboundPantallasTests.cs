@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Reflection;
 using Bunit;
+using CaeManager.Application.Inbound.AccesoFisico.Presentes;
 using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
 using CaeManager.Application.Inbound.ContratosAcceso.QueSeLePedira;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries;
@@ -52,6 +53,10 @@ public partial class CentroInboundPantallasTests : BunitContext
         public Dictionary<Guid, string> Participantes { get; } = [];
         public List<ObtenerContratosAccesoQuery> PeticionesContratos { get; } = [];
         public List<ObtenerQueSeLePediraInboundQuery> PeticionesRequisitos { get; } = [];
+        public List<ObtenerListaEvacuacionDelCentroQuery> PeticionesEvacuacion { get; } = [];
+
+        /// <summary>Lo que responde la lista de evacuación; por defecto, el servidor no la entrega.</summary>
+        public Func<Task<ListaEvacuacionDto?>> Evacuacion { get; set; } = () => Task.FromResult<ListaEvacuacionDto?>(null);
         public Func<ObtenerQueSeLePediraInboundQuery, Result<QueSeLePediraInboundDto>> Requisitos { get; set; } =
             _ => Result.Fallo<QueSeLePediraInboundDto>(Error.Crear("Prueba", "Lectura no disponible"));
 
@@ -83,6 +88,11 @@ public partial class CentroInboundPantallasTests : BunitContext
         public async Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
             await Task.Yield();
+            if (request is ObtenerListaEvacuacionDelCentroQuery evacuacion)
+            {
+                PeticionesEvacuacion.Add(evacuacion);
+                return (TResponse)(object)(await Evacuacion())!;
+            }
             if (request is ObtenerQueSeLePediraInboundQuery requisitos)
             {
                 PeticionesRequisitos.Add(requisitos);
@@ -874,6 +884,14 @@ public partial class CentroInboundPantallasTests : BunitContext
         cut.Markup.Should().Contain("Montajes Moncayo S.L.").And.Contain("Pinturas Ebro S.L.");
         cut.Find("tbody tr").TextContent.Should().Contain("2 con contrato activo");
 
+        await cut.FindAll(".pfb-disparador").Last().ClickAsync(new MouseEventArgs());
+        cut.Find(".pfb-buscar").GetAttribute("aria-label").Should().Be("Buscar en Empresa contratista");
+        await cut.Find(".pfb-buscar").InputAsync(new ChangeEventArgs { Value = "ebro" });
+        cut.FindAll(".pfb-opcion").Should().ContainSingle().Which.TextContent.Should().Be("Pinturas Ebro S.L.");
+        await cut.Find(".pfb-opcion").ClickAsync(new MouseEventArgs());
+        cut.Find(".pfb-valor").TextContent.Should().Be("Pinturas Ebro S.L.");
+        cut.FindAll("tr[data-centro]").Should().ContainSingle();
+
         var ficha = await CargadaAsync(Render<FichaCentroInbound>(p => p.Add(c => c.CentroId, CentroId)));
         ficha.Find("[data-kpi=empresas]").TextContent.Should().Contain("2 con contrato activo");
         await ficha.FindAll("[role=tab]").First(t => t.TextContent.Contains("Empresas contratistas")).ClickAsync(new MouseEventArgs());
@@ -1155,8 +1173,10 @@ public partial class CentroInboundPantallasTests : BunitContext
         Cifras().Should().BeEquivalentTo(todas);
 
         await cut.InvokeAsync(() => franja.ValorChanged.InvokeAsync(null));
-        var cliente = cut.FindComponent<CaeManager.Web.Components.DesignSystem.PastillaFiltro>().Instance;
-        await cut.InvokeAsync(() => cliente.ValorChanged.InvokeAsync("Omega"));
+        await cut.FindAll(".pfb-disparador").First().ClickAsync(new MouseEventArgs());
+        await cut.Find(".pfb-buscar").InputAsync(new ChangeEventArgs { Value = "meg" });
+        cut.FindAll(".pfb-opcion").Should().ContainSingle().Which.TextContent.Should().Be("Omega");
+        await cut.Find(".pfb-opcion").ClickAsync(new MouseEventArgs());
         Centros().Should().Equal("Charlie", "Bravo Nave");
         Cifras().Should().BeEquivalentTo(new Dictionary<string, int> { ["PorRevisar"] = 1, ["SinContratoActivo"] = 1 });
     }

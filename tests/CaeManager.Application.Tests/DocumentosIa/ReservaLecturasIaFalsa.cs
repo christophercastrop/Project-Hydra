@@ -33,6 +33,7 @@ public class ReservaLecturasIaFalsa(AuditoriaExtraccionIaRepositorioFalso audito
         if (FalloAlCompletar is { } fallo)
             return Task.FromException(fallo);
 
+        cancellationToken.ThrowIfCancellationRequested();
         auditorias.Auditorias.Single(a => a.Id == auditoriaId).Completar(desenlace);
         return Task.CompletedTask;
     }

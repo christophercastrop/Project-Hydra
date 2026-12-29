@@ -61,6 +61,20 @@ public static class AutorizacionLecturaAutoridad
         await currentUserService.ObtenerRolEfectivoAsync() == RolAdministrador;
 
     /// <summary>
+    /// En los actos del Tenant TEC que admiten operación Outbound, comprueba la cuenta activa en su
+    /// Tenant de origen. Se exige además de ParticipanteTec y del rol efectivo de la sesión.
+    /// No sustituye a la cuenta propia exigida para decidir el consentimiento.
+    /// </summary>
+    internal static async Task<bool> SigueSiendoAdministradorAsync(
+        ICurrentUserService usuario, IAdministradorDelTenantPropietario cuentas,
+        Guid actor, Guid origen, CancellationToken ct) =>
+        actor != Guid.Empty && origen != Guid.Empty
+        && await usuario.ObtenerUsuarioActualIdAsync() == actor
+        && await usuario.ObtenerTenantOrigenIdAsync() == origen
+        && await EsAdministradorAsync(usuario)
+        && await cuentas.EsAdministradorEnBaseAsync(actor, origen, ct);
+
+    /// <summary>
     /// Si quien actúa es una cuenta Administrador del propio Tenant activo (B9-2, Chris, 2026-12-03). Se exige además de
     /// <see cref="EsAdministradorAsync"/>, nunca en su lugar. Tres condiciones, todas necesarias, y falla cerrado si falta
     /// cualquier dato:

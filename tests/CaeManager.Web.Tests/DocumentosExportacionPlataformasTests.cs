@@ -11,6 +11,7 @@ using FluentAssertions;
 using MediatR;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace CaeManager.Web.Tests;
 
@@ -68,7 +69,8 @@ public class DocumentosExportacionPlataformasTests
     {
         var contexto = new DefaultHttpContext
         {
-            User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Role, rol)], "prueba"))
+            User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Role, rol)], "prueba")),
+            RequestServices = new ServiceCollection().AddLogging().AddLocalization().BuildServiceProvider()
         };
         var resultado = await DocumentosEndpoints.ExportarAsync(contexto, new MediadorFalso(documentos),
             new TenantActualFalso(Guid.NewGuid()), new RegistroFalso(), default);
@@ -90,6 +92,20 @@ public class DocumentosExportacionPlataformasTests
             "Propietario", "Ámbito", "Tipo de documento", "Emisión", "Vencimiento", "Estado", "Plataformas CAE");
         hoja.Cell(2, 1).GetString().Should().Be("Lucía Ferrer");
         hoja.Cell(2, 6).GetString().Should().Be("Vigente");
+    }
+
+    [Fact]
+    public async Task Uno_hecho_para_un_Tenant_TCE_lo_dice_en_su_fila_y_sin_ninguno_no_hay_columna()
+    {
+        var (hoja, libro) = await ExportarAsync(Roles.GestorCae, Documento("Lucía Ferrer"), Documento("Ana García") with { EsEspecifico = true });
+        using var _ = libro;
+        hoja.Cell(1, 8).GetString().Should().Be("Destinatario");
+        hoja.Cell(2, 8).IsEmpty().Should().BeTrue("es un general");
+        hoja.Cell(3, 8).GetString().Should().Be("Hecho para un Centro o Cliente concreto");
+
+        var (soloGenerales, otroLibro) = await ExportarAsync(Roles.GestorCae, Documento("Lucía Ferrer"));
+        using var __ = otroLibro;
+        soloGenerales.Cell(1, 8).IsEmpty().Should().BeTrue();
     }
 
     [Fact]

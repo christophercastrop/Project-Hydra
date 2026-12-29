@@ -190,7 +190,7 @@ else
         }
     </text>;
 
-    /// <summary>Lo que ya se sabe de la invitación. Con <c>ofrecer</c>, además, por qué no se puede enviar si falta el contacto.</summary>
+    /// <summary>Lo que ya se sabe de la invitación. Con <c>ofrecer</c>, además, por qué no se puede enviar.</summary>
     private RenderFragment EstadoDeLaInvitacion(bool ofrecer) => @<text>
         @if (_avisoInvitacion is { } aviso)
         {
@@ -200,9 +200,9 @@ else
         {
             <p class="inbound-secundario" role="status">@Textos[estado]</p>
         }
-        else if (ofrecer && InvitacionAltaUi.FaltaContacto(_invitacion))
+        @if (ofrecer && InvitacionAltaUi.ClaveMotivo(_invitacion) is { } motivo)
         {
-            <p class="inbound-secundario" role="status">@Textos["InvSinContacto"]</p>
+            <p class="inbound-secundario" role="note">@Textos[motivo]</p>
         }
         @if (_errorInvitacion)
         {

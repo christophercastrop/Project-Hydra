@@ -311,6 +311,31 @@ public partial class ContratosAccesoPantallasTests
         texto.Should().NotContain("No se ha podido completar la solicitud", "se sabe que no salió y no hay nada que revisar en el contrato");
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Con_un_envio_fallido_que_no_se_puede_repetir_se_dicen_las_dos_cosas(bool enElDialogo)
+    {
+        const string fallida = "No se ha podido enviar la invitación al alta.";
+        const string motivo = "No se puede enviar la invitación porque la Empresa contratista de este contacto ya no está en el contrato de acceso.";
+        var mediador = ConInvitacion(new(EstadoInvitacionAltaTecInbound.Fallida, Guid.NewGuid(), false, false, Habilitada: true,
+            MotivoSinInvitacionAltaTec.EmpresaFuera));
+        mediador.RespuestaVinculo = Result.Fallo(VinculoTenantContratistaErrores.SinCoincidencia);
+        if (enElDialogo)
+        {
+            var ficha = DetalleSinVincular(mediador);
+            await AbrirVincularAsync(ficha);
+            await PrincipalDelDialogo(ficha).ClickAsync(new MouseEventArgs());
+            ficha.WaitForAssertion(() => ficha.Find("[data-pieza=dialogo-vincular]").TextContent.Should().Contain($"{fallida} {motivo}"));
+            return;
+        }
+
+        var cut = VistaRapida(mediador);
+        await ConfirmarVinculoAsync(cut);
+        cut.WaitForAssertion(() => cut.Find(Paso).TextContent.Should().Contain(fallida).And.Contain(motivo));
+        AccionesDelPaso(cut, "primario").Should().BeEmpty();
+    }
+
     [Fact]
     public async Task La_invitacion_se_envia_desde_el_panel_y_no_se_vuelve_a_ofrecer()
     {

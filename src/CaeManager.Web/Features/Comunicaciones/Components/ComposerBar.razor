@@ -33,6 +33,30 @@
         <div class="composer-macros-whatsapp">@BloqueMacros</div>
     }
 
+    @{
+        // El envío de este pintado, no el que haya al llegar el clic o la tecla: lleva la versión de la conversación que se veía. Con la
+        // revisión por confirmar no lleva ninguno: lo que se active aquí sigue sin enviar aunque llegue ya confirmada.
+        var enviar = RevisionPendiente || DestinoPorConfirmar ? default : OnEnviar;
+        var confirmar = OnRevisionConfirmada;
+    }
+    @* Fuera de .composer-correo: una tecla sobre estos botones no debe llegar al atajo de envío. *@
+    @if (RevisionPendiente && !Enviando)
+    {
+        <div class="composer-banner composer-banner-cerrado composer-banner-accion" role="status">
+            <Icono Nombre="alertas" Tamano="TamanoIcono.Pequeno" />
+            @if (NovedadesCargadas)
+            {
+                <span>@TextosAccesibles["AvisoRevisionPendiente"]</span>
+                <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" FijarAlPintar="true" OnClick="() => ConfirmarRevisionAsync(confirmar)" data-testid="confirmar-revision">@TextosAccesibles["ConfirmarRevision"]</Boton>
+            }
+            else
+            {
+                <span>@TextosAccesibles["AvisoNovedadesSinCargar"]</span>
+                <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" OnClick="VolverACargarAsync" data-testid="volver-a-cargar">@TextosAccesibles["VolverACargar"]</Boton>
+            }
+        </div>
+    }
+
     @if (Canal == CanalConversacion.WhatsApp && !VentanaAbierta)
     {
         <div class="composer-banner composer-banner-cerrado">
@@ -45,7 +69,7 @@
             <CampoTexto Etiqueta="Correo del contacto" Placeholder="cliente@empresa.com" Valor="@EmailFallback" ValorChanged="v => EmailFallbackChanged.InvokeAsync(v)" />
             <CampoTextarea EtiquetaAccesible="@TextosAccesibles["EtiquetaMensajeContinuacionCorreo"]" Valor="@Texto" ValorChanged="v => TextoChanged.InvokeAsync(v)" Filas="3" Placeholder="Escribe tu mensaje…" />
             <div class="composer-acciones">
-                <Boton Variante="VarianteBoton.Primario" Cargando="Enviando" Deshabilitado="@((string.IsNullOrWhiteSpace(Texto) || VariablesPendientes.Count > 0 || EnvioBloqueado) || string.IsNullOrWhiteSpace(EmailFallback))"
+                <Boton Variante="VarianteBoton.Primario" Cargando="Enviando" Deshabilitado="@((string.IsNullOrWhiteSpace(Texto) || VariablesPendientes.Count > 0 || EnvioBloqueado || RevisionPendiente) || string.IsNullOrWhiteSpace(EmailFallback))"
                        OnClick="() => OnEnviarFallbackCorreo.InvokeAsync()">
                     Continuar por correo
                 </Boton>
@@ -64,37 +88,15 @@
                       aria-label="@TextosAccesibles["EtiquetaMensajeWhatsApp"]"
                       disabled="@Enviando" value="@Texto"
                       @oninput="e => TextoChanged.InvokeAsync(e.Value?.ToString() ?? string.Empty)"
-                      @onkeydown="ManejarTeclaAsync"></textarea>
-            <Boton Variante="VarianteBoton.Primario" Cargando="Enviando" Deshabilitado="@(string.IsNullOrWhiteSpace(Texto) || VariablesPendientes.Count > 0 || EnvioBloqueado)" OnClick="() => OnEnviar.InvokeAsync()" class="composer-boton-enviar-circular" aria-label="@TextosAccesibles["BotonEnviarMensaje"]">
+                      @onkeydown="e => ManejarTeclaAsync(e, enviar)"></textarea>
+            <Boton Variante="VarianteBoton.Primario" Cargando="Enviando" Deshabilitado="@(string.IsNullOrWhiteSpace(Texto) || VariablesPendientes.Count > 0 || EnvioBloqueado || RevisionPendiente)" FijarAlPintar="true" OnClick="() => enviar.InvokeAsync()" class="composer-boton-enviar-circular" aria-label="@TextosAccesibles["BotonEnviarMensaje"]">
                 <Icono Nombre="enviar" Tamano="TamanoIcono.Pequeno" />
             </Boton>
         </div>
     }
     else
     {
-        // El envío de este pintado, no el que haya al llegar el clic o la tecla: lleva la versión de la conversación que se veía. Con la
-        // revisión por confirmar no lleva ninguno: lo que se active aquí sigue sin enviar aunque llegue ya confirmada.
-        var enviar = RevisionPendiente || DestinoPorConfirmar ? default : OnEnviar;
-        var confirmar = OnRevisionConfirmada;
         var confirmarDestino = OnDestinoConfirmado;
-
-        @* Fuera de .composer-correo: una tecla sobre estos botones no debe llegar al atajo de envío. *@
-        @if (RevisionPendiente && !Enviando)
-        {
-            <div class="composer-banner composer-banner-cerrado composer-banner-accion" role="status">
-                <Icono Nombre="alertas" Tamano="TamanoIcono.Pequeno" />
-                @if (NovedadesCargadas)
-                {
-                    <span>@TextosAccesibles["AvisoRevisionPendiente"]</span>
-                    <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" FijarAlPintar="true" OnClick="() => ConfirmarRevisionAsync(confirmar)" data-testid="confirmar-revision">@TextosAccesibles["ConfirmarRevision"]</Boton>
-                }
-                else
-                {
-                    <span>@TextosAccesibles["AvisoNovedadesSinCargar"]</span>
-                    <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" OnClick="VolverACargarAsync" data-testid="volver-a-cargar">@TextosAccesibles["VolverACargar"]</Boton>
-                }
-            </div>
-        }
 
         @if (DestinoPorConfirmar && !Enviando)
         {
@@ -135,7 +137,9 @@
                 }
             </div>
 
-            <CampoTextarea @ref="_campoCorreo" EtiquetaAccesible="@TextosAccesibles["EtiquetaRespuestaCorreo"]" Valor="@Texto" ValorChanged="v => TextoChanged.InvokeAsync(v)" Filas="4" Placeholder="Escribe tu respuesta…" />
+            @* El receptor es Bandeja, que actualiza Texto. Un evento intermedio en ComposerBar puede
+               volver a pasar el valor anterior al campo y hacer que este renueve su clave al teclear. *@
+            <CampoTextarea @ref="_campoCorreo" EtiquetaAccesible="@TextosAccesibles["EtiquetaRespuestaCorreo"]" Valor="@Texto" ValorChanged="@TextoChanged" Filas="4" Placeholder="Escribe tu respuesta…" />
 
             @if (AdjuntosPendientes.Count > 0)
             {
@@ -219,7 +223,7 @@
     [Parameter] public bool EnvioBloqueado { get; set; }
 
     /// <summary>
-    /// El correo no salió porque la conversación había cambiado. Ni Enviar ni Ctrl+Intro valen hasta que se confirma con otro botón: un clic
+    /// La respuesta no salió porque la conversación había cambiado. Ni Enviar ni Ctrl+Intro valen hasta que se confirma con otro botón: un clic
     /// o una tecla repetidos enviarían, si no, sobre un mensaje recién leído que nadie ha visto.
     /// </summary>
     [Parameter] public bool RevisionPendiente { get; set; }
@@ -345,6 +349,7 @@
     }
 
     /// <summary>Enter envía, Shift+Enter hace salto de línea — convención de chat.</summary>
-    private Task ManejarTeclaAsync(Microsoft.AspNetCore.Components.Web.KeyboardEventArgs e) =>
-        e.Key == "Enter" && !e.ShiftKey && !Enviando && !EnvioBloqueado && VariablesPendientes.Count == 0 ? OnEnviar.InvokeAsync() : Task.CompletedTask;
+    private Task ManejarTeclaAsync(Microsoft.AspNetCore.Components.Web.KeyboardEventArgs e, EventCallback enviar) =>
+        e.Key == "Enter" && !e.Repeat && !e.ShiftKey && !Enviando && !EnvioBloqueado && !RevisionPendiente && VariablesPendientes.Count == 0
+            ? enviar.InvokeAsync() : Task.CompletedTask;
 }

@@ -101,7 +101,6 @@ Infrastructure.EstadoMaterializado.CambioDeDiaEstadoMaterializado :: -> Outbound
 Infrastructure.EstadoMaterializado.EscritorEstadoMaterializado :: -> Outbound = 2
 Infrastructure.EstadoMaterializado.InventarioDisparadoresEstado :: -> Outbound = 5
 Infrastructure.EstadoMaterializado.RecalculoEstadoEnLinea :: -> Outbound = 2
-Infrastructure.FileStorage.ReparacionAdjuntosTemporales :: -> Outbound = 3
 Infrastructure.Integraciones.IngestaWebhookWhatsAppHostedService :: -> Outbound = 1
 Infrastructure.Integraciones.Microsoft365GraphClient :: -> Outbound = 1
 Infrastructure.MultiTenancy.RetiradaTenantDemoService :: -> Outbound = 4

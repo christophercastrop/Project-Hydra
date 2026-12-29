@@ -18,19 +18,53 @@ public class ReactivarConexionCommandHandlerTests
         UnitOfWorkFalso unitOfWork, ReclamacionBuzonIntegracionRepositorioFalso? reclamacionRepositorio = null,
         ITenantActual? tenantActual = null, Microsoft365GraphClientFalso? graph = null, EventoWebhookRepositorioFalso? eventos = null,
         CerrojoVerificacionBuzonFalso? cerrojo = null, SuscripcionWebhookRepositorioFalso? suscripciones = null,
-        DescarteContado? descarte = null, string? rol = "Administrador")
+        DescarteContado? descarte = null, string? rol = "Administrador", ICurrentUserService? usuario = null)
     {
         graph ??= new Microsoft365GraphClientFalso { IdentidadBuzonPropio = "inbox-x" };
         eventos ??= new EventoWebhookRepositorioFalso();
         descarte ??= new DescarteContado();
         return new(conexionRepositorio, reclamacionRepositorio ?? new ReclamacionBuzonIntegracionRepositorioFalso(),
-            alcanceDatos, new CurrentUserServiceFalso(Guid.NewGuid(), rol), tenantActual ?? new TenantActualFalso(TenantId), unitOfWork,
+            alcanceDatos, usuario ?? new CurrentUserServiceFalso(Guid.NewGuid(), rol),
+            tenantActual ?? new TenantActualFalso(TenantId), unitOfWork,
             new AccesoGraphService(new CredencialIntegracionRepositorioFalso { CredencialParaCualquierConexion = true }, graph), graph,
             eventos, cerrojo ?? new CerrojoVerificacionBuzonFalso(),
             new SuscripcionAlRehabilitarService(
                 suscripciones ?? new SuscripcionWebhookRepositorioFalso(), graph, unitOfWork, descarte,
                 Microsoft.Extensions.Logging.Abstractions.NullLogger<SuscripcionAlRehabilitarService>.Instance),
             descarte);
+    }
+
+    private sealed class UsuarioConRolVariable : ICurrentUserService
+    {
+        public string? Rol { get; set; } = "Administrador";
+        public Task<string?> ObtenerRolEfectivoAsync() => Task.FromResult(Rol);
+        public Task<string?> ObtenerRolOrigenAsync() => Task.FromResult<string?>("Administrador");
+        public Task<Guid?> ObtenerUsuarioActualIdAsync() => Task.FromResult<Guid?>(null);
+        public Task<Guid?> ObtenerTenantOrigenIdAsync() => Task.FromResult<Guid?>(TenantId);
+        public Task<bool> TieneDobleFactorActivoAsync() => Task.FromResult(true);
+    }
+
+    [Fact]
+    public async Task Si_pierde_el_rol_efectivo_antes_del_cerrojo_no_reactiva_ni_contacta_con_Graph()
+    {
+        var conexion = new ConexionIntegracion("cae@operador.test", "Buzón CAE");
+        conexion.FijarIdentidadBuzon("inbox-x");
+        conexion.Deshabilitar();
+        var conexiones = new ConexionIntegracionRepositorioFalso();
+        conexiones.Agregar(conexion);
+        var usuario = new UsuarioConRolVariable();
+        var cerrojo = new CerrojoVerificacionBuzonFalso { AlTomar = _ => usuario.Rol = null };
+        var graph = new Microsoft365GraphClientFalso { IdentidadBuzonPropio = "inbox-x" };
+        var reclamaciones = new ReclamacionBuzonIntegracionRepositorioFalso();
+        var handler = CrearHandler(conexiones, new AlcanceDatosServiceFalso(), new UnitOfWorkFalso(),
+            reclamaciones, graph: graph, cerrojo: cerrojo, usuario: usuario);
+
+        var resultado = await handler.Handle(new ReactivarConexionCommand(conexion.Id), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be("Integraciones.Buzon.SoloAdministrador");
+        graph.TokensDeIdentidad.Should().BeEmpty();
+        reclamaciones.Reclamaciones.Should().BeEmpty();
+        conexion.Estado.Should().Be(EstadoConexionIntegracion.Deshabilitada);
     }
 
     private sealed class DescarteContado : IDescarteCambiosPendientes

@@ -1,4 +1,5 @@
 using CaeManager.Application.Common;
+using CaeManager.Application.Documentos;
 using CaeManager.Application.Documentos.Commands.ConfirmarSubidaDesdeExtension;
 using CaeManager.Application.Documentos.Commands.MarcarAcreditacionSubida;
 using CaeManager.Application.Tests.Clientes;
@@ -30,6 +31,11 @@ public class ConfirmarSubidaDesdeExtensionCommandHandlerTests
         public required UnitOfWorkFalso UnitOfWork { get; init; }
         public required ConfirmarSubidaDesdeExtensionCommandHandler Confirmar { get; init; }
         public required DeshacerSubidaDesdeExtensionCommandHandler Deshacer { get; init; }
+        public required ConfirmarSubidaDesdeExtensionCommandHandler Registrar { get; init; }
+
+        public void Renovar() => Documento.SustituirPor(
+            Documento.DeTrabajador(Documento.TrabajadorId!.Value, Documento.TipoDocumentoId, new DateOnly(2026, 2, 1), VigenciaDocumento.NoCaduca),
+            MotivoSustitucionDocumento.Renovacion, DateTime.UtcNow);
     }
 
     private static Escenario Crear(
@@ -70,7 +76,74 @@ public class ConfirmarSubidaDesdeExtensionCommandHandlerTests
                 centrosContext, proveedoresContext, new CurrentUserServiceFalso(UsuarioId), unitOfWork),
             Deshacer = new DeshacerSubidaDesdeExtensionCommandHandler(
                 acreditacionRepositorio, documentoRepositorio, alcance, new ProyectosQueryContextFalso(), centrosContext, unitOfWork),
+            Registrar = new ConfirmarSubidaDesdeExtensionCommandHandler(
+                acreditacionRepositorio, documentoRepositorio, alcance, new ProyectosQueryContextFalso(),
+                centrosContext, proveedoresContext, new CurrentUserServiceFalso(UsuarioId), unitOfWork),
         };
+    }
+
+    [Fact]
+    public async Task Al_cambiar_de_portal_tras_renovar_se_puede_volver_para_anotar_el_envio_anterior()
+    {
+        var e = Crear();
+        var version = e.Acreditacion.Version;
+        e.Renovar();
+
+        var ajeno = await e.Confirmar.Handle(new ConfirmarSubidaDesdeExtensionCommand(
+            e.Acreditacion.Id, version, "app.nalandaglobal.com"), CancellationToken.None);
+        ajeno.Error.Codigo.Should().Be(ConfirmarSubidaDesdeExtensionCommandHandler.CodigoPortalAjeno);
+        e.UnitOfWork.VecesGuardado.Should().Be(0);
+
+        var envio = new ConfirmarSubidaDesdeExtensionCommand(e.Acreditacion.Id, version, Portal);
+        var vuelta = await e.Confirmar.Handle(envio, CancellationToken.None);
+        vuelta.Error.Codigo.Should().Be(DocumentoEnHistorial.Codigo);
+        var registro = await e.Registrar.Handle(new RegistrarEnvioDeVersionSustituidaCommand(envio), CancellationToken.None);
+        registro.Valor.Should().BeTrue();
+        e.Acreditacion.CambiosEstado.Should().ContainSingle();
+        e.Acreditacion.Estado.Should().Be(EstadoAcreditacion.PendienteDeSubir);
+        e.Acreditacion.Version.Should().Be(version);
+        e.UnitOfWork.VecesGuardado.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task El_envio_de_la_version_renovada_queda_en_su_historial_sin_cambiar_nada_y_una_sola_vez()
+    {
+        var e = Crear();
+        e.Renovar();
+        var version = e.Acreditacion.Version;
+        var orden = new RegistrarEnvioDeVersionSustituidaCommand(new ConfirmarSubidaDesdeExtensionCommand(e.Acreditacion.Id, version, Portal));
+
+        var primera = await e.Registrar.Handle(orden, CancellationToken.None);
+        var repetida = await e.Registrar.Handle(orden, CancellationToken.None);
+
+        primera.Valor.Should().BeTrue();
+        repetida.Valor.Should().BeFalse("ya constaba");
+        var cambio = e.Acreditacion.CambiosEstado.Should().ContainSingle().Subject;
+        cambio.Nota.Should().Be(AcreditacionDocumentoPlataforma.NotaEnvioDeVersionSustituida);
+        cambio.Origen.Should().Be(OrigenCambioEstadoAcreditacion.Extension);
+        cambio.UsuarioId.Should().Be(UsuarioId);
+        e.Acreditacion.Estado.Should().Be(EstadoAcreditacion.PendienteDeSubir);
+        e.Acreditacion.Version.Should().Be(version);
+        e.Acreditacion.UltimoCambioEstadoAManoId.Should().BeNull("no hay nada que deshacer");
+        e.UnitOfWork.VecesGuardado.Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData(false, false, Portal)]
+    [InlineData(true, true, Portal)]
+    [InlineData(true, false, "app.ajeno.example")]
+    [InlineData(true, false, null)]
+    public async Task No_queda_constancia_si_sigue_vigente_o_no_es_lo_que_se_entrego(bool renovado, bool otraVersion, string? portal)
+    {
+        var e = Crear();
+        if (renovado) e.Renovar();
+
+        var resultado = await e.Registrar.Handle(new RegistrarEnvioDeVersionSustituidaCommand(
+            new ConfirmarSubidaDesdeExtensionCommand(e.Acreditacion.Id, otraVersion ? Guid.NewGuid() : e.Acreditacion.Version, portal)), CancellationToken.None);
+
+        resultado.Valor.Should().BeFalse();
+        e.Acreditacion.CambiosEstado.Should().BeEmpty();
+        e.UnitOfWork.VecesGuardado.Should().Be(0);
     }
 
     [Theory]

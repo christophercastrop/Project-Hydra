@@ -1033,6 +1033,10 @@ public class CredencialesTecBajoRuntimeTests : IAsyncLifetime
 
         await using var conexion = new NpgsqlConnection(_cadena);
         await conexion.OpenAsync();
+        // El carné vigente incluye el filtro de Participación. Volver primero al que dejó identidad.
+        await using (var comando = new NpgsqlCommand(
+            Assert.IsType<SqlOperation>(new LimitaAccesoALaParticipacionDeLaEmpleadora().DownOperations[^1]).Sql, conexion))
+            await comando.ExecuteNonQueryAsync();
         var identidad = new ContrastaIdentidadCredencialAcceso();
         var vigente = Assert.IsType<FuncionEnCatalogo>(await FuncionEnCatalogoAsync(conexion, null, Funcion));
         var asignaciones = Assert.IsType<FuncionEnCatalogo>(await FuncionEnCatalogoAsync(conexion, null, FuncionAsignacionesTce));
@@ -1120,6 +1124,8 @@ public class CredencialesTecBajoRuntimeTests : IAsyncLifetime
             (await DiaDeLecturaAsync(lectura)).Should().Be(hoy, "la lectura reabierta sigue en el mismo dia de negocio");
         }
 
+        await EjecutarAsync(new LimitaAccesoALaParticipacionDeLaEmpleadora().DownOperations.OfType<SqlOperation>());
+        await EjecutarAsync(new LimitaAccesoAlPeriodoEnLaEmpresa().DownOperations.OfType<SqlOperation>());
         // La plantilla ya incluye la baja de Centros. Partimos de la definición que dejó la alineación del cierre real.
         await EjecutarAsync(new ContrastaIdentidadCredencialAcceso().DownOperations.OfType<SqlOperation>());
         await EjecutarAsync(new ExcluyeCentrosDeBajaDelCarneTec().DownOperations.OfType<SqlOperation>());
@@ -1150,6 +1156,62 @@ public class CredencialesTecBajoRuntimeTests : IAsyncLifetime
         }
         (await LeerAsignaciones(lectura, _tce.Id)).Should().Equal([asignacionSinFin]);
         (await CentrosDelCarneAsync(lectura)).Should().Equal([_centroSinFin]);
+    }
+
+    [Fact]
+    public async Task Sonda_el_carne_sigue_a_la_Participacion_de_la_empleadora()
+    {
+        var migracion = new LimitaAccesoALaParticipacionDeLaEmpleadora();
+        const string cif = "B10380202";
+        await using var con = new NpgsqlConnection(_cadena);
+        await con.OpenAsync();
+        async Task<int> Sql(string sql) { await using var c = new NpgsqlCommand(sql, con); return await c.ExecuteNonQueryAsync(); }
+        (await Sql($"""UPDATE public."Empresas" SET "Cif"='{cif}' WHERE "Id" = (SELECT COALESCE("EmpresaId","SubcontrataId") FROM public."Trabajadores" WHERE "Id"='{_conCarne}')""")).Should().Be(1);
+        async Task<List<Guid>> Carne() => (await LeerComoRuntimeAsync(_tec.Id, _usuarioTec)).Where(f => f.CredencialId == _credencialConCarne).Select(f => f.CentroId).Order().ToList();
+        async Task<List<Guid>> Puerta() => (await LeerAsignaciones(_tce.Id)).Select(x => x.CentroId).Order().ToList();
+        var ambos = new[] { _centroSinFin, _centroConFin }.Order().ToList();
+        (await Carne()).Should().Equal(ambos, "partida"); (await Puerta()).Should().Equal(ambos);
+
+        Guid empleadora;
+        await using (var tce = Contexto(_tce.Id))
+        {
+            var otra = Empresa.CrearComoContraparte("Otra Empresa del contrato", "B10380202");
+            tce.Empresas.Add(otra);
+            await tce.SaveChangesAsync();
+            var contrato = await tce.ContratosAcceso.Include(c => c.Participaciones).SingleAsync(c => c.Id == _contratoSinFin);
+            empleadora = otra.Id;
+            contrato.AnadirParticipacion(otra.Id, contrato.FechaInicio);
+            await tce.SaveChangesAsync();
+        }
+        (await Carne()).Should().Equal(ambos, "dos Empresas activas");
+        await using (var tce = Contexto(_tce.Id))
+        {
+            var contrato = await tce.ContratosAcceso.Include(c => c.Participaciones).SingleAsync(c => c.Id == _contratoSinFin);
+            contrato.RetirarParticipacion(empleadora, _hoy.AddDays(-1), _gestorTce, DateTime.UtcNow);
+            await tce.SaveChangesAsync();
+        }
+        (await Carne()).Should().Equal(new[] { _centroConFin }, "retirada: el carne no ofrece el Centro");
+        (await Puerta()).Should().Equal(new[] { _centroConFin }, "retirada: la puerta tampoco");
+
+        var vigente = Assert.IsType<FuncionEnCatalogo>(await FuncionEnCatalogoAsync(con, null, Funcion));
+        var puerta = Assert.IsType<FuncionEnCatalogo>(await FuncionEnCatalogoAsync(con, null, FuncionAsignacionesTce));
+        foreach (var o in migracion.DownOperations.OfType<SqlOperation>()) await Sql(o.Sql);
+        var antes = Assert.IsType<FuncionEnCatalogo>(await FuncionEnCatalogoAsync(con, null, Funcion));
+        (antes with { Definicion = "" }).Should().Be(vigente with { Definicion = "" }, "propietario y permisos");
+        antes.Definicion.Should().NotBe(vigente.Definicion);
+        (await Carne()).Should().Equal(ambos, "el Down devuelve el acceso");
+        foreach (var o in migracion.UpOperations.OfType<SqlOperation>()) await Sql(o.Sql);
+        (await FuncionEnCatalogoAsync(con, null, Funcion)).Should().Be(vigente);
+        (await FuncionEnCatalogoAsync(con, null, FuncionAsignacionesTce)).Should().Be(puerta);
+        (await Carne()).Should().Equal(_centroConFin);
+
+        await using (var tce = Contexto(_tce.Id))
+        {
+            var contrato = await tce.ContratosAcceso.Include(c => c.Participaciones).SingleAsync(c => c.Id == _contratoSinFin);
+            contrato.AnadirParticipacion(empleadora, _hoy, TratamientoRequisitosReingreso.Conservar, _gestorTce, DateTime.UtcNow);
+            await tce.SaveChangesAsync();
+        }
+        (await Carne()).Should().Equal(ambos, "reingreso"); (await Puerta()).Should().Equal(ambos);
     }
 
     private static async Task<FuncionEnCatalogo?> FuncionEnCatalogoAsync(

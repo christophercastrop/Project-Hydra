@@ -1,5 +1,6 @@
 using CaeManager.Application.Plantillas;
 using CaeManager.Application.Tests.Integraciones;
+using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Plantillas;
 
 namespace CaeManager.Application.Tests.Plantillas;
@@ -44,5 +45,22 @@ public class PlantillasQueryContextFalso : IPlantillasQueryContext
             AntesDeLeerItems?.Invoke(++_lecturasDeItems);
             return Leer(ListaItemsGeneracionDocumento);
         }
+    }
+
+    /// <summary>Una plantilla con una versión cuyos campos salen de <paramref name="fuentes"/>. Devuelve la versión.</summary>
+    public Guid AgregarExterna(
+        FuenteDatoPlantilla[] fuentes, Guid? centroId = null, Guid? clienteId = null, OrigenPlantilla origen = OrigenPlantilla.Externa)
+    {
+        var plantilla = new PlantillaDocumento(
+            origen, "Entrega de EPI", AmbitoAplicacion.Trabajador, FormatoOrigenPlantilla.PdfConCampos, Guid.NewGuid(), centroId: centroId, clienteId: clienteId);
+        var version = new PlantillaDocumentoVersion(plantilla.Id, 1, "plantilla.pdf", new string('a', 64));
+        ListaPlantillasDocumento.Add(plantilla);
+        ListaPlantillasDocumentoVersion.Add(version);
+        ListaPlantillasElemento.AddRange(fuentes.Select(fuente => new PlantillaElemento(
+            version.Id, TipoElementoPlantilla.Texto, 1, 0, 0, 10, 10, fuente.ToString(), fuente,
+            valorConstante: fuente == FuenteDatoPlantilla.Constante ? "Conforme" : null)));
+        ListaPlantillasElemento.Add(new PlantillaElemento(
+            version.Id, TipoElementoPlantilla.Firma, 1, 0, 0, 10, 10, "Firma", rolFirmante: Enum.GetValues<RolFirmantePlantilla>()[0]));
+        return version.Id;
     }
 }

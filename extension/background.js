@@ -113,6 +113,7 @@ async function conectar(hydraUrl, token, expiraEnUtc) {
 // reintentar al volver a conectar; caducan solos a los 30 min, y el servidor
 // vuelve a comprobar la cartera de quien confirme.
 async function desconectar({ borrarEnvios = false } = {}) {
+  ultimaEleccion++;
   const claves = ["hydraUrl", "token", "expiraEnUtc", CLAVE_TENANT_SELECCIONADO, CLAVE_SELECCION_RETIRADA, CLAVE_TENANT_POR_PESTANA];
   if (borrarEnvios) {
     claves.push(CLAVE_ENVIOS_PENDIENTES, CLAVE_ENVIOS_CONFIRMADOS, CLAVE_ENVIOS_RESUELTOS);
@@ -306,6 +307,7 @@ async function pedirTenants() {
 // El Tenant vigente para un flujo nuevo. Tras una retirada no se escoge otro por la
 // persona: hasta que elija, no se lista ni se sube nada.
 async function resolverSeleccion() {
+  const generacion = conexionesBorradas;
   const datos = await chrome.storage.session.get([CLAVE_TENANT_SELECCIONADO, CLAVE_SELECCION_RETIRADA]);
   if (datos?.[CLAVE_SELECCION_RETIRADA])
     return { ok: false, seleccionRetirada: true, error: AVISO_SELECCION_RETIRADA };
@@ -313,9 +315,17 @@ async function resolverSeleccion() {
 
   const lista = await pedirTenants();
   if (!lista.ok) return lista;
-  const tenantId = lista.porDefecto ?? lista.tenants.find((t) => t.esOrigen)?.tenantId ?? null;
-  if (tenantId) await chrome.storage.session.set({ [CLAVE_TENANT_SELECCIONADO]: tenantId });
-  return { ok: true, tenantId };
+  // Mientras llegaba la lista, el popup pudo guardar una elección. La carga inicial solo rellena un hueco.
+  return enSerie(async () => {
+    if (generacion !== conexionesBorradas) return { ok: false, error: "La conexión ha cambiado." };
+    const ahora = await chrome.storage.session.get([CLAVE_TENANT_SELECCIONADO, CLAVE_SELECCION_RETIRADA]);
+    if (ahora[CLAVE_SELECCION_RETIRADA])
+      return { ok: false, seleccionRetirada: true, error: AVISO_SELECCION_RETIRADA };
+    if (ahora[CLAVE_TENANT_SELECCIONADO]) return { ok: true, tenantId: ahora[CLAVE_TENANT_SELECCIONADO] };
+    const tenantId = lista.porDefecto ?? lista.tenants.find((t) => t.esOrigen)?.tenantId ?? null;
+    if (tenantId) await chrome.storage.session.set({ [CLAVE_TENANT_SELECCIONADO]: tenantId });
+    return { ok: true, tenantId };
+  });
 }
 
 // Lo que se ofrece en el popup, con lo elegido y el aviso si TALVEG lo retiró.
@@ -330,14 +340,19 @@ async function obtenerTenants() {
 }
 
 // Solo el popup. Cambia lo que usen los flujos nuevos; los envíos en curso guardan el suyo.
+let ultimaEleccion = 0;
 async function elegirTenant(tenantId) {
+  const turno = ++ultimaEleccion;
   const lista = await pedirTenants();
   if (!lista.ok) return lista;
   if (!lista.tenants.some((t) => t.tenantId === tenantId))
     return { ok: false, error: AVISO_SELECCION_RETIRADA };
-  await chrome.storage.session.remove(CLAVE_SELECCION_RETIRADA);
-  await chrome.storage.session.set({ [CLAVE_TENANT_SELECCIONADO]: tenantId });
-  return { ok: true };
+  return enSerie(async () => {
+    if (turno !== ultimaEleccion) return { ok: false, error: "La selección ha cambiado." };
+    await chrome.storage.session.remove(CLAVE_SELECCION_RETIRADA);
+    await chrome.storage.session.set({ [CLAVE_TENANT_SELECCIONADO]: tenantId });
+    return { ok: true };
+  });
 }
 
 function fijarTenantDePestana(idPestana, tenantId) {
@@ -624,7 +639,7 @@ let conexionesBorradas = 0;
 const CLAVE_ORDEN_DE_ENTREGA = "ordenDeEntrega";
 // Rechazos definitivos que no se arreglan anotándolo a mano en Centro 360: lo ya
 // validado no necesita nada más, y lo rechazado necesita antes una versión nueva.
-const CODIGOS_SIN_ANOTAR_A_MANO = ["Acreditacion.YaValidada", "Acreditacion.RechazadaSinVersionNueva"];
+const CODIGOS_SIN_ANOTAR_A_MANO = ["Acreditacion.YaValidada", "Acreditacion.RechazadaSinVersionNueva", "Documento.EnHistorial"];
 // Si en este tiempo no llega «Lo he enviado», el intento caduca y TALVEG no anota nada.
 const CADUCIDAD_ENVIO_PENDIENTE_MS = 30 * 60 * 1000;
 // La página ofrece «Deshacer» 10 s; el margen cubre el viaje del mensaje.
@@ -828,11 +843,15 @@ async function anotarSubida(intento, idPestana, urlDeLaPestana) {
 // Si esa entrega ya se estaba anotando o ya tiene respuesta, se dice lo que pasó: «no hemos anotado nada» sería falso.
 async function descartarEnvio({ intento }, idPestana) {
   if (!idPestana) return { ok: true };
-  const enCurso = await confirmacionesEnCurso.get(`${idPestana}:${intento}`);
-  const yaResuelto = enCurso?.ok || enCurso?.definitivo ? enCurso : await resultadoYaDado(intento, idPestana);
-  if (yaResuelto) return { ok: true, yaResuelto };
+  const clave = `${idPestana}:${intento}`;
+  while (confirmacionesEnCurso.has(clave)) {
+    const resultado = await confirmacionesEnCurso.get(clave);
+    if (resultado.ok || resultado.definitivo) return { ok: true, yaResuelto: resultado };
+  }
+  // Sin ceder el turno, encolar la retirada antes de que otra confirmación pueda leer el pendiente.
   await cambiarEnPestana(CLAVE_ENVIOS_PENDIENTES, idPestana, intento, undefined);
-  return { ok: true };
+  const yaResuelto = await resultadoYaDado(intento, idPestana);
+  return yaResuelto ? { ok: true, yaResuelto } : { ok: true };
 }
 
 // «Deshacer» del aviso «Anotado en TALVEG»: el cambio y la versión salen de lo

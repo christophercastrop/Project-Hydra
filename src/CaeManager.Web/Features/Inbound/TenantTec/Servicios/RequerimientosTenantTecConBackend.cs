@@ -28,10 +28,10 @@ public sealed class RequerimientosTenantTecConBackend(IMediator mediator, IStrin
 {
     public bool Disponible => true;
 
-    // El refresco pide solo la entrega y, sin consentimiento, llega sin contratos: se conserva la fecha de inicio ya leída.
+    // El refresco abreviado sin consentimiento llega sin contratos: se conserva la fecha de inicio ya leída.
     private readonly Dictionary<Guid, DateOnly> _inicios = [];
 
-    // Solo la lectura completa dice qué se puede resolver en «Quién lee mis documentos»; el refresco conserva lo leído.
+    // Los permisos pertenecen exclusivamente a la lectura actual, aunque no haya cambiado la entrega.
     private readonly HashSet<Guid> _seResuelvenEnQuienLee = [];
 
     public async Task<IReadOnlyList<RequerimientoTec>> ListarAsync(bool refresco = false, CancellationToken ct = default)
@@ -40,14 +40,19 @@ public sealed class RequerimientosTenantTecConBackend(IMediator mediator, IStrin
         if (filas.Count == 0)
             return [];
 
-        var entrega = await EntregaDocumentalTec.ConsultarAsync(mediator, refresco, ct);
+        // Si la lectura estuviera revocada, ¿alguna fila necesitaría el enlace? Una sola consulta,
+        // completa en ese caso, también detecta la pérdida o recuperación de la cuenta propia.
+        var conAcciones = refresco && filas.Any(f =>
+        {
+            var situacion = SituacionDe(f, EstadoEntregaTec.SinEntrega);
+            return situacion.Estado == EstadoRequerimientoTec.Guardado
+                || situacion.Sustituta?.Estado == EstadoRequerimientoTec.Guardado;
+        });
+        var entrega = await EntregaDocumentalTec.ConsultarAsync(mediator, refresco, conAcciones, ct);
         foreach (var (contratoId, inicio) in entrega.Inicios)
             _inicios[contratoId] = inicio;
-        if (!refresco)
-        {
-            _seResuelvenEnQuienLee.Clear();
-            _seResuelvenEnQuienLee.UnionWith(entrega.SeResuelvenEnQuienLee);
-        }
+        _seResuelvenEnQuienLee.Clear();
+        _seResuelvenEnQuienLee.UnionWith(entrega.SeResuelvenEnQuienLee);
 
         return filas.Select(f => Mapear(f, entrega.ParaContrato(f.ContratoAccesoId))).ToList();
     }
@@ -57,8 +62,10 @@ public sealed class RequerimientosTenantTecConBackend(IMediator mediator, IStrin
         SustitutaTec? Sustituta, EstadoRequerimientoTec? RevisionParaElPago, VigenciaRequerimientoTec Vigencia);
 
     // Con el contrato leído, lo de un Trabajador sin asignación confirmada sigue sin entregarse.
+    // Con el Centro de baja, tampoco: nadie va a validarlo.
     private static EstadoEntregaTec EntregaDe(RequerimientoTecDto f, EstadoEntregaTec delContrato) =>
-        delContrato == EstadoEntregaTec.LecturaVigente && f.AsignacionSinConfirmar
+        f.CentroEliminado ? EstadoEntregaTec.SinEntrega
+        : delContrato == EstadoEntregaTec.LecturaVigente && f.AsignacionSinConfirmar
             ? EstadoEntregaTec.AsignacionSinConfirmar : delContrato;
 
     // Sin lectura vigente acreditada, un documento sin veredicto es «Guardado»; Inicio usa esta misma situación.
@@ -142,7 +149,8 @@ public sealed class RequerimientosTenantTecConBackend(IMediator mediator, IStrin
                 ? f.ProblemaTipoPropio : null,
             // Ya validado y sin nada que entregar, pedir que se retire un documento solo arriesgaría el validado. En salud no se
             // distingue, para que la ficha no diga nada del veredicto.
-            Impedimento: estado == EstadoRequerimientoTec.Validado && !puedeSubir && !f.EsAptitudMedica ? null : ImpedimentoDe(f),
+            Impedimento: f.CentroEliminado ? ImpedimentoSubidaTec.CentroEliminado
+                : estado == EstadoRequerimientoTec.Validado && !puedeSubir && !f.EsAptitudMedica ? null : ImpedimentoDe(f),
             InicioContrato: _inicios.TryGetValue(f.ContratoAccesoId, out var inicioContrato) ? inicioContrato : null,
             SeResuelveEnQuienLee: _seResuelvenEnQuienLee.Contains(f.ContratoAccesoId))
         {

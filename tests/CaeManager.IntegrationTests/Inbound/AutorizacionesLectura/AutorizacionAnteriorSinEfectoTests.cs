@@ -107,7 +107,7 @@ public partial class ConsentimientoLecturaCommandsBajoRuntimeTests
         async Task<List<Guid>> PerfilesLegiblesAsync()
         {
             await using var tce = Contexto(_tce.Id, _usuarioTce, propietarioFirmado: true);
-            return (await new LectorPerfilesInboundEnBase(tce).PerfilesDelContratoAsync(contrato.Id)).Select(p => p.TrabajadorId).ToList();
+            return (await LecturaInboundBajoRuntimeTests.PerfilesFueraDeTransaccionAsync(tce, contrato.Id)).Select(p => p.TrabajadorId).ToList();
         }
 
         async Task ComprobarSinAsignacionAsync(bool soloAutorizacionAnterior)

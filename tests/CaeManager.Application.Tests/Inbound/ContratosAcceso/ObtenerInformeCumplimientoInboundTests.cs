@@ -79,6 +79,38 @@ public partial class ObtenerInformeCumplimientoInboundTests
     }
 
     [Fact]
+    public async Task Un_Centro_dado_de_baja_no_cuenta_en_el_informe_aunque_su_contrato_siga_activo()
+    {
+        var sur = new Centro(_cliente, Guid.NewGuid(), "Almacén Sur");
+        _centros.ListaCentros.Add(sur);
+        var plantilla = PlantillaRequisitos.ParaCentro(sur.Id);
+        Requisito(plantilla, _formacion, ModoVigenciaRequisito.Fija, 12, tolerancia: 15);
+        _plantillas.Plantillas.Add(plantilla);
+        _contratos.SembrarAsignacion(Contrato(sur.Id, _montajes.Id), _tenantContratista, Guid.NewGuid());
+        (await Consultar()).Centros.Select(c => c.CentroId).Should().BeEquivalentTo([_centro.Id, sur.Id], "control antes de la baja");
+
+        _contratos.CentrosDeBaja.Add(_centro.Id);
+        var informe = await Consultar();
+
+        _contrato.Estado.Should().Be(EstadoContratoAcceso.Activo);
+        var centro = informe.Centros.Should().ContainSingle().Which;
+        centro.CentroId.Should().Be(sur.Id);
+        informe.Total.Should().Be(centro.Total);
+        informe.TotalesPorEmpresaContratista.Should().ContainSingle().Which.Recuento.Should().Be(centro.Total);
+    }
+
+    [Fact]
+    public async Task Un_Centro_que_se_da_de_baja_durante_la_lectura_deja_sin_efecto_el_recuento()
+    {
+        (await Consultar()).Centros.Should().ContainSingle("control antes de la baja");
+        _contratos.AlLeerAsignaciones = _ => _contratos.CentrosDeBaja.Add(_centro.Id);
+
+        (await Consultar()).Should().Be(InformeCumplimientoInboundDto.Vacio);
+
+        _contratos.CentrosDeBaja.Should().Contain(_centro.Id);
+    }
+
+    [Fact]
     public async Task Cuenta_una_sola_vez_por_Empresa_a_quien_trabaja_en_dos_Centros_sin_unificar_sus_requisitos()
     {
         var sur = new Centro(_cliente, Guid.NewGuid(), "Almacén Sur");
@@ -743,6 +775,21 @@ public partial class ObtenerInformeCumplimientoInboundTests
             DestinatarioRequisito.Todos, TiposContratacion.Todos, [], AmbitoDocumentoRequisito.GeneralTec)
         { BloqueaPago = true });
         return tipo;
+    }
+
+    [Fact]
+    public async Task La_previa_de_pago_se_sigue_pudiendo_consultar_con_el_Centro_de_baja()
+    {
+        var tipo = ExigirParaPago(AmbitoAplicacion.Empresa);
+        var dia = new DateOnly(2026, 11, 17);
+        Dar(null, "Montajes", tipo, dia.AddDays(-10), venc: dia.AddDays(-1));
+        var antes = await Pago();
+        antes.Should().Be(new PreviaDocumentalPagoDto(dia, 0, 0, 1, 0, 0, 0));
+
+        _contratos.CentrosDeBaja.Add(_centro.Id);
+
+        (await Pago()).Should().Be(antes);
+        (await Consultar()).Centros.Should().BeEmpty();
     }
 
     [Fact]

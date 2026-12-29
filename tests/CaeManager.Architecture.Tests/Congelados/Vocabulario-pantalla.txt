@@ -4,7 +4,6 @@
 # Una excepción legítima (plantilla, texto legal, acceso de plataforma, nombre propio) NO va aquí: va en Vocabulario.json con su motivo.
 src/CaeManager.Application/Integraciones/Commands/ActualizarLineaWhatsApp/ActualizarLineaWhatsAppCommand.cs :: Integraciones.WhatsApp.UsuarioNoVisible [gestor-a-secas] = 1
 src/CaeManager.Application/Integraciones/Commands/ActualizarLineaWhatsApp/ActualizarLineaWhatsAppCommand.cs :: WithMessage [gestor-a-secas] = 2
-src/CaeManager.Application/Integraciones/Commands/ConectarBuzonMicrosoft365/ConectarBuzonMicrosoft365Command.cs :: Integraciones.Microsoft365.GestorNoVisible [gestor-a-secas] = 1
 src/CaeManager.Application/Integraciones/Commands/CrearLineaWhatsApp/CrearLineaWhatsAppCommand.cs :: Integraciones.WhatsApp.UsuarioNoVisible [gestor-a-secas] = 1
 src/CaeManager.Application/Integraciones/Commands/CrearLineaWhatsApp/CrearLineaWhatsAppCommand.cs :: WithMessage [gestor-a-secas] = 2
 src/CaeManager.Web/Components/Legal/PoliticaPrivacidad.razor :: [tenant-a-secas] = 6

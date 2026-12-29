@@ -71,6 +71,10 @@ public sealed record RequisitoNoAplicaContratoDto(
     /// documento. Nulo en las demás capas, de las que un contrato solo tiene una, o si el catálogo ya no lo trae.
     /// </summary>
     public string? CapaNombre { get; init; }
+    /// <summary>Identifica la misma Actividad en ambas pestañas, incluso si se retiró del catálogo.</summary>
+    public Guid? ActividadId { get; init; }
+    /// <summary>Falló la lectura del catálogo. La ausencia de nombre no demuestra que se haya retirado la Actividad.</summary>
+    public bool ActividadSinIdentificar { get; init; }
     public IReadOnlyList<AjusteContratoDto> Ajustes { get; init; } = [];
     public bool ExcluidoPorPais { get; init; }
     /// <summary>Lo pide una Actividad que hoy no cuenta en el contrato: admite ajustes y «No aplica», pero hoy no se exige.</summary>

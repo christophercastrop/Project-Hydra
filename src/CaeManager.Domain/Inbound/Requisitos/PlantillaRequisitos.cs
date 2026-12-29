@@ -162,7 +162,25 @@ public sealed class PlantillaRequisitos : EntidadBase, IPropagaVersionDeEdicion
         RenovarVersion();
     }
 
+    private bool TieneN1Activo() => _requisitos.Any(r => r.Activo && r.NivelOrigen == NivelExigencia.N1);
+
     public void Retirar()
+    {
+        if (Activa && TieneN1Activo())
+            throw new InvalidOperationException("Para retirar una plantilla con requisitos N1 hay que comprobar sus contratos de acceso.");
+        MarcarRetirada();
+    }
+
+    /// <summary>La comprobación y el guardado se hacen en la misma transacción del comando.</summary>
+    public async Task<bool> IntentarRetirarAsync(IPlantillaRequisitosRepository repositorio, DateOnly hoy, CancellationToken cancellationToken)
+    {
+        if (Activa && TieneN1Activo() && await repositorio.HayContratosAbiertosAsync(this, hoy, cancellationToken))
+            return false;
+        MarcarRetirada();
+        return true;
+    }
+
+    private void MarcarRetirada()
     {
         if (!Activa)
             return;

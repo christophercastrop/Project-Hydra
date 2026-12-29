@@ -4,6 +4,7 @@ using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
 using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 using CaeManager.Application.Inbound.ContratosAcceso.PendientesValidacion;
 using CaeManager.Application.Inbound.Requisitos;
+using CaeManager.Application.Tests.Clientes;
 using CaeManager.Application.Tests.Inbound.ContratosAcceso;
 using CaeManager.Application.Tests.Integraciones;
 using CaeManager.Application.TiposDocumento;
@@ -307,6 +308,141 @@ public class HechosAvisosInboundTests
             .Clave.ReglaId.Should().Be(resumen.Id);
     }
 
+    [Fact]
+    public async Task La_porteria_y_los_avisos_solo_leen_validaciones_de_las_evidencias_consultadas()
+    {
+        var datos = new DatosLote();
+        var tenant = Guid.NewGuid();
+        var centro = new CentroDeAvisosInbound(_centro, Guid.NewGuid());
+        var contrato = ContratoAcceso.Crear(centro.ClienteEmpresarialId, _centro, Guid.NewGuid(), Hoy.AddMonths(-2), null, null);
+        TenantDeEntidad.Fijar(contrato, tenant);
+        contrato.VincularTenantContratista(_origen);
+        datos.ListaContratos.Add(contrato);
+        var seguro = new TipoDocumento("Seguro", 12, true, 1, AmbitoAplicacion.Empresa,
+            sensibilidad: SensibilidadDocumental.SinDatosPersonales);
+        seguro.EstablecerGrupo(GrupoTipoDocumento.SegurosYMutua);
+        var formacion = new TipoDocumento("Formación", 12, true, 2, AmbitoAplicacion.Trabajador,
+            sensibilidad: SensibilidadDocumental.DatosPersonales);
+        formacion.EstablecerGrupo(GrupoTipoDocumento.FormacionPrl);
+        datos.Tipos.AddRange([seguro, formacion]);
+        var plantilla = PlantillaRequisitos.ParaCentro(_centro);
+        foreach (var tipo in datos.Tipos)
+            plantilla.AnadirRequisito(tipo, null, new AtributosRequisito(
+                OrigenRequisito.PropioTenant, ModoVigenciaRequisito.LaPoneElDocumento, null, null, true, null,
+                DestinatarioRequisito.Todos, TiposContratacion.Todos, [], AmbitoDocumentoRequisito.EspecificoCentro));
+        datos.Plantillas.Add(plantilla);
+        var trabajador = Guid.NewGuid();
+        var empresa = Materializar(seguro, null);
+        var propia = Materializar(formacion, trabajador);
+        var otra = Materializar(formacion, Guid.NewGuid());
+        var evaluador = new EvaluadorAptitudInbound(datos, datos, datos, datos, new AlcanceDatosServiceFalso());
+
+        await evaluador.EvaluarAsync(_centro, null, CancellationToken.None, dia: Hoy);
+        datos.ValidacionesLeidas.Should().BeEquivalentTo(new[] { empresa, propia, otra });
+        datos.ValidacionesLeidas.Clear();
+        await evaluador.EvaluarAsync(_centro, trabajador, CancellationToken.None,
+            AlcanceEvaluacionAptitud.CentroAsignadoALaPorteria, Hoy);
+        datos.ValidacionesLeidas.Should().BeEquivalentTo(new[] { empresa, propia });
+        datos.ValidacionesLeidas.Clear();
+        await HechosAvisosInbound.LeerLoteAsync(datos, tenant, [centro], Ahora.AddSeconds(3), CancellationToken.None);
+        datos.ValidacionesLeidas.Should().Equal(empresa);
+
+        Guid Materializar(TipoDocumento tipo, Guid? sujeto)
+        {
+            var documento = Guid.NewGuid();
+            var huella = new string('a', 64);
+            var veredicto = VeredictoInbound.Validar(
+                new(contrato.Id, _origen, documento, huella, tipo.Id, Hoy.AddMonths(-1), Hoy.AddDays(7)),
+                ViaVeredictoInbound.Manual, _usuario, Ahora.AddSeconds(-20));
+            datos.Decisiones.Add(veredicto);
+            var evidencia = EvidenciaInbound.Registrar(new(contrato.Id, _origen, documento, Guid.NewGuid()), tipo.Id,
+                new(sujeto, "Sujeto de prueba", null), Hoy.AddMonths(-1), Hoy.AddDays(7), false, null,
+                new("copia.pdf", huella), _usuario, Ahora, Ahora.AddDays(-1), veredictoPrevio: veredicto);
+            datos.EvidenciasDeEmpresa.Add(evidencia);
+            return evidencia.Id;
+        }
+    }
+
+    [Theory]
+    [InlineData("plantilla", -10, false)]
+    [InlineData("incluir", -10, false)]
+    [InlineData("equivalente", -10, false)]
+    [InlineData("plantilla", -20, true)]
+    [InlineData("general", -10, true)]
+    [InlineData("revalidada", -10, true)]
+    public async Task El_corte_especifico_compara_la_decision_aunque_el_alta_se_haga_visible_despues_de_materializar(
+        string caso, int segundosDelAlta, bool acredita)
+    {
+        var datos = new DatosLote();
+        var tenant = Guid.NewGuid();
+        var centro = new CentroDeAvisosInbound(_centro, Guid.NewGuid());
+        var contrato = ContratoAcceso.Crear(centro.ClienteEmpresarialId, centro.CentroId, Guid.NewGuid(), Hoy.AddMonths(-2), null, null);
+        TenantDeEntidad.Fijar(contrato, tenant);
+        contrato.VincularTenantContratista(_origen);
+        datos.ListaContratos.Add(contrato);
+        var seguro = TipoSeguro("Seguro");
+        var tipo = caso == "equivalente" ? TipoSeguro("Póliza equivalente") : seguro;
+        var documento = Guid.NewGuid();
+        var huella = new string('a', 64);
+        var veredicto = VeredictoInbound.Validar(
+            new(contrato.Id, _origen, documento, huella, tipo.Id, Hoy.AddMonths(-1), Hoy.AddDays(7)),
+            ViaVeredictoInbound.Manual, _usuario, Ahora.AddSeconds(-20));
+        datos.Decisiones.Add(veredicto);
+        var evidencia = EvidenciaInbound.Registrar(new(contrato.Id, _origen, documento, Guid.NewGuid()), tipo.Id,
+            new(null, "Empresa de prueba", null), Hoy.AddMonths(-1), Hoy.AddDays(7), false, null,
+            new("copia.pdf", huella), _usuario, Ahora, Ahora.AddDays(-1), veredictoPrevio: veredicto);
+        datos.EvidenciasDeEmpresa.Add(evidencia);
+
+        // El alta concurrente se confirma después de la última comprobación del registro, con la fecha que ya tenía.
+        var alta = Ahora.AddSeconds(segundosDelAlta);
+        if (caso == "incluir")
+        {
+            var ajuste = AjusteRequisitoContrato.Incluir(contrato.Id, seguro,
+                new(ModoVigenciaRequisito.LaPoneElDocumento, null, null, true, TiposContratacion.Todos, false, null,
+                    AmbitoDocumentoRequisito.EspecificoCentro), "Lo exige el Centro", _usuario, Hoy, null, Hoy);
+            typeof(AjusteRequisitoContrato).GetProperty(nameof(ajuste.CreadoEnUtc))!.SetValue(ajuste, alta);
+            datos.Ajustes.Add(ajuste);
+        }
+        else
+        {
+            var plantilla = PlantillaRequisitos.ParaCentro(centro.CentroId);
+            var requisito = plantilla.AnadirRequisito(seguro, null, new AtributosRequisito(
+                OrigenRequisito.PropioTenant, ModoVigenciaRequisito.LaPoneElDocumento, null, null, true, null,
+                DestinatarioRequisito.Todos, TiposContratacion.Todos, [],
+                caso == "general" ? AmbitoDocumentoRequisito.GeneralTec : AmbitoDocumentoRequisito.EspecificoCentro));
+            typeof(RequisitoPlantilla).GetProperty(nameof(requisito.CreadoEnUtc))!.SetValue(requisito, alta);
+            datos.Plantillas.Add(plantilla);
+            if (caso == "equivalente")
+                datos.Equivalencias.Add(EquivalenciaDocumental.Crear(tipo, requisito));
+        }
+        if (caso == "revalidada")
+        {
+            evidencia.Rechazar(CausaRechazoEvidenciaInbound.Ilegible, "Ilegible", _usuario, Ahora.AddSeconds(1));
+            evidencia.Validar(_usuario, Ahora.AddSeconds(2));
+        }
+
+        var exigencias = await ValoradorRequisitoInbound.ExigidosAsync(datos, datos, datos, null, [contrato], Hoy,
+            ignorarInicioDelContrato: false, CancellationToken.None);
+        var niveles = exigencias.De(contrato, EntidadRequisito.Empresa, null);
+        var copia = EvidenciaValorable.DeEvidencia.Compile()(evidencia);
+        var resultado = ValoradorRequisitoInbound.Evaluar(niveles, [copia], Hoy, SujetoDelRequisitoInbound.EmpresaContratista)
+            .Single().Resultado;
+        resultado.Estado.Should().Be(acredita ? EstadoAptitudInbound.Apto : EstadoAptitudInbound.NoApto);
+        if (!acredita)
+            resultado.Causa.Should().Be(CausaNoAptitudInbound.SinDocumentoValidado);
+        var lote = await HechosAvisosInbound.LeerLoteAsync(datos, tenant, [centro], Ahora.AddSeconds(3), CancellationToken.None);
+        lote[centro.CentroId].Should().HaveCount(acredita ? 1 : 0);
+
+        TipoDocumento TipoSeguro(string nombre)
+        {
+            var creado = new TipoDocumento(nombre, 12, true, 1, AmbitoAplicacion.Empresa,
+                sensibilidad: SensibilidadDocumental.SinDatosPersonales);
+            creado.EstablecerGrupo(GrupoTipoDocumento.SegurosYMutua);
+            datos.Tipos.Add(creado);
+            return creado;
+        }
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -425,7 +561,15 @@ public class HechosAvisosInboundTests
         public IQueryable<TipoDocumento> TiposDocumento => Consulta(Tipos);
         public IQueryable<EvidenciaInbound> EvidenciasInbound => Consulta(EvidenciasDeEmpresa);
         public IQueryable<PendienteValidacionInbound> PendientesValidacionInbound => Consulta(Pendientes);
-        public IQueryable<VeredictoInbound> VeredictosInbound => Consulta<VeredictoInbound>([]);
+        public List<VeredictoInbound> Decisiones { get; } = [];
+        public IQueryable<VeredictoInbound> VeredictosInbound => Consulta(Decisiones);
+        public List<Guid> ValidacionesLeidas { get; } = [];
+        public IQueryable<ValidacionMaterializadaInbound> ValidacionesMaterializadas(Guid[] contratos, Guid[]? evidencias = null)
+        {
+            var filas = ValidacionMaterializadaInbound.De(VeredictosInbound, contratos, evidencias).ToList();
+            ValidacionesLeidas.AddRange(filas.Select(v => v.EvidenciaId));
+            return Consulta(filas);
+        }
         public IQueryable<RegistroAuditoria> RegistrosAuditoria => Consulta<RegistroAuditoria>([]);
         public IQueryable<Guid> TiposDocumentoArchivadosIds => throw new NotSupportedException();
         public IQueryable<TipoDocumentoCentro> TiposDocumentoCentros => throw new NotSupportedException();

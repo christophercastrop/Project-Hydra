@@ -363,8 +363,14 @@
   <data name="CatalogoAyuda" xml:space="preserve">
     <value>Elige el requisito del catálogo de tipos de documento: así el nombre es el mismo en todos los Centros y para todas las Empresas contratistas. Si no está, escríbelo en el buscador y créalo tú; antes te avisamos si ya existe con otro nombre o en otro idioma.</value>
   </data>
+  <data name="DescripcionPropia" xml:space="preserve">
+    <value>Descripción del documento (obligatoria)</value>
+  </data>
+  <data name="FaltaDescripcionPropia" xml:space="preserve">
+    <value>Describe qué documento se pide.</value>
+  </data>
   <data name="CatalogoBuscar" xml:space="preserve">
-    <value>Buscar en el catálogo</value>
+    <value>Buscar por nombre, alias o descripción</value>
   </data>
   <data name="CatalogoEtiqueta" xml:space="preserve">
     <value>Catálogo de requisitos</value>
@@ -588,8 +594,11 @@
   <data name="ObligatorioSeExigeAlGuardar" xml:space="preserve">
     <value>Se exige en cuanto lo guardes: a quien se le aplique y no tenga este documento validado no podrá entrar por ese contrato.</value>
   </data>
+  <data name="ActividadSinIdentificar" xml:space="preserve">
+    <value>No se han podido identificar todas las actividades. Solo puedes editar los requisitos identificados.</value>
+  </data>
   <data name="ObligatorioAyuda" xml:space="preserve">
-    <value>Obligatorio: sin el documento no se puede entrar por ese contrato. Sin marcar, no impide por sí solo la entrada, salvo un «No apto» vigente sin un «Apto» posterior. El cambio vale para lo que se pida a partir de ahora.</value>
+    <value>En los requisitos de Empresa o de Trabajador, «Obligatorio» significa que sin el documento no se puede entrar por ese contrato. Sin marcar, no impide por sí solo la entrada, salvo un «No apto» vigente sin un «Apto» posterior. El cambio vale para lo que se pida a partir de ahora.</value>
   </data>
   <data name="ObligatorioAyudaVehiculo" xml:space="preserve">
     <value>Los documentos de un vehículo o máquina no impiden la entrada, aunque estén marcados como obligatorios.</value>
@@ -638,5 +647,8 @@
   </data>
   <data name="AmbitoDocumentoFaltaTipo" xml:space="preserve">
     <value>Para subirlo, la Empresa contratista necesita un tipo de documento con este mismo nombre en su catálogo. Si no lo tiene, no podrá subirlo.</value>
+  </data>
+  <data name="SinAvisosPorSalud" xml:space="preserve">
+    <value>Las reglas de aviso no incluyen este requisito: su documento está protegido como dato de salud.</value>
   </data>
 </root>

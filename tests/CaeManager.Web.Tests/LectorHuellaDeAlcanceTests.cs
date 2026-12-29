@@ -244,6 +244,9 @@ public class LectorHuellaDeAlcanceTests
 
         private static Task<T> NoSePide<T>() => throw new NotSupportedException();
         public Task<bool> OperaDesdeElLadoDeGestionAsync(CancellationToken cancellationToken = default) => NoSePide<bool>();
+
+        public Task<IReadOnlyCollection<Guid>> ObtenerDocumentoIdsHechosParaOtroClienteAsync(CancellationToken cancellationToken = default) =>
+            NoSePide<IReadOnlyCollection<Guid>>();
         public Task<IReadOnlyList<Guid>?> ObtenerCentroIdsVisiblesAsync(CancellationToken cancellationToken = default) => NoSePide<IReadOnlyList<Guid>?>();
         public Task<IReadOnlyList<Guid>?> ObtenerCentroIdsParaGestionAsync(CancellationToken cancellationToken = default) => NoSePide<IReadOnlyList<Guid>?>();
         public Task<IReadOnlyList<Guid>?> ObtenerEmpresaIdsVisiblesAsync(CancellationToken cancellationToken = default) => NoSePide<IReadOnlyList<Guid>?>();

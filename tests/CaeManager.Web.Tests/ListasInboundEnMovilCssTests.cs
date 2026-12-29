@@ -12,14 +12,16 @@ public class ListasInboundEnMovilCssTests
 {
     private const string Movil = "max-width: 767px";
 
-    private static string Css(params string[] ruta)
+    private static string Css(params string[] ruta) => LeerWeb(["Features", "Inbound", .. ruta]);
+
+    private static string LeerWeb(params string[] ruta)
     {
         var directorio = new DirectoryInfo(AppContext.BaseDirectory);
         while (directorio is not null && !File.Exists(Path.Combine(directorio.FullName, "CaeManager.slnx")))
             directorio = directorio.Parent;
 
         directorio.Should().NotBeNull("hay que encontrar la raíz del repositorio para leer el CSS");
-        return File.ReadAllText(Path.Combine([directorio!.FullName, "src", "CaeManager.Web", "Features", "Inbound", .. ruta]));
+        return File.ReadAllText(Path.Combine([directorio!.FullName, "src", "CaeManager.Web", .. ruta]));
     }
 
     private static string Requerimientos() => Css("TenantTec", "Pages", "Requerimientos.razor.css");
@@ -54,6 +56,82 @@ public class ListasInboundEnMovilCssTests
         return m.Groups[1].Value;
     }
 
+    [Fact]
+    public void La_tabla_apilable_conserva_el_estado_a_la_vista_con_el_menu_y_el_panel_abiertos()
+    {
+        // A 1024 px de ventana el hueco de Trabajadores puede ser menor de 640 px.
+        var css = Regex.Replace(LeerWeb("wwwroot", "css", "lista-design.css"), @"\s+", " ");
+        const string tabla = "table.tabla-apilada-movil.tabla-apilada-movil";
+        const string marco = ".lista-design.lista-design .tarjeta-listado-contenido";
+        Regla(css, ".tarjeta-listado:has(table.tabla-apilada-movil), div:not(.tarjeta-listado *):has(> table.tabla-apilada-movil)")
+            .Should().Contain("container: tabla-apilada / inline-size;");
+        Regla(css, "table.tabla-apilada-movil").Should().Contain("overflow-wrap: anywhere;");
+
+        var ficha = Bloque(css, "max-width: 640px", "@container tabla-apilada");
+        Regla(ficha, $"{marco} > table.tabla-apilada-movil, {marco} > *:has(table.tabla-apilada-movil)")
+            .Should().Contain("min-width: 0;");
+        Regla(ficha, $"{marco}:has(table.tabla-apilada-movil)").Should().Contain("overflow: visible;");
+        Regla(ficha, $"{tabla} > thead").Should().Contain("position: absolute;").And.NotContain("display: none");
+        Regla(ficha, $"{tabla} > tbody > tr").Should().Contain("display: flex;").And.Contain("flex-direction: column;");
+        Regla(ficha, $"{tabla} > tbody > tr > td.col-estado, {tabla} > tbody > tr > :is(td, th)").Should()
+            .Contain("min-width: 0;").And.Contain("max-width: none;").And.Contain("overflow-wrap: anywhere;");
+        Regla(ficha, $"{tabla} > tbody > tr > td.col-estado").Should().Contain("order: 1;");
+        Regla(ficha, $"{tabla} > tbody > tr > td[data-rotulo]::before").Should().Contain("content: attr(data-rotulo);");
+    }
+
+    [Fact]
+    public void La_gestion_apila_el_estado_antes_del_criterio_y_el_archivo_antes_de_las_fechas()
+    {
+        var css = Css("TenantTec", "Components", "SubirDocumento.razor.css");
+        Regla(css, ".sub-gestion").Should().Contain("display: grid;").And.Contain("\"archivo criterio estado\"");
+        Regla(Bloque(css, "max-width: 999px"), ".sub-gestion").Should()
+            .Contain("grid-template-areas: \"estado\" \"criterio\" \"archivo\" \"fechas\" \"accion\";");
+    }
+
+    [Fact]
+    public void La_ficha_con_documento_apila_el_visor_y_los_datos_sin_ancho_minimo()
+    {
+        var movil = Bloque(Css("TenantTec", "Components", "DetalleRequerimiento.razor.css"), Movil);
+        Regla(movil, ".det-con-documento").Should().Contain("flex-direction: column;");
+        Regla(movil.ReplaceLineEndings("\n"), ".det-visor,\n    .det-lateral")
+            .Should().Contain("min-width: 0;").And.Contain("max-width: 100%;");
+    }
+
+    [Theory]
+    [InlineData("MisContratosAcceso", "mc-tabla")]
+    [InlineData("DetalleContratoAccesoTec", "ct-tabla")]
+    public void Contratos_y_asignaciones_apilan_todas_las_celdas_incluida_la_accion(string pagina, string tabla)
+    {
+        var movil = Bloque(Css("TenantTec", "Pages", $"{pagina}.razor.css"), Movil);
+        Regla(movil, $".{tabla} thead").Should().Contain("position: absolute;").And.NotContain("display: none");
+        Regla(movil, $".{tabla} tbody").Should().Contain("display: block;");
+        Regla(movil, $".{tabla} tbody tr").Should().Contain("display: grid;").And.Contain("grid-template-columns: minmax(0, 1fr);");
+        Regla(movil, $".{tabla} tbody td").Should().Contain("white-space: normal;").And.Contain("min-width: 0;");
+        Regla(movil, $".{tabla} tbody td[data-etiqueta]::before").Should().Contain("content: attr(data-etiqueta);");
+        var paginaRazor = Css("TenantTec", "Pages", $"{pagina}.razor");
+        paginaRazor.Should().Contain(tabla);
+        // La primera celda identifica la ficha y la última contiene la acción. Cada dato
+        // intermedio debe llevar en móvil la misma etiqueta que su columna en escritorio.
+        var cabeceras = Regex.Matches(paginaRazor, """<th\b[^>]*>@Textos\["(\w+)"\]</th>""")
+            .Select(m => m.Groups[1].Value).Skip(1).SkipLast(1).ToArray();
+        var etiquetas = Regex.Matches(paginaRazor, """<td\b[^>]*\bdata-etiqueta="@Textos\["(\w+)"\]"[^>]*>""")
+            .Select(m => m.Groups[1].Value);
+        if (pagina == "DetalleContratoAccesoTec")
+            cabeceras.Should().Equal("AcColDocumento", "AcColEmpresa", "AcColAsignacion");
+        else
+            cabeceras.Should().Equal("McColVigencia", "McColEstado");
+        etiquetas.Should().Equal(cabeceras);
+    }
+
+    [Fact]
+    public void El_buscador_de_asignacion_deja_el_alta_en_otra_linea()
+    {
+        var css = Css("TenantTec", "Components", "AsignarTrabajadoresDrawer.razor.css");
+        Regla(css, ".atd-aviso-info").Should().Contain("border-color: var(--color-border);");
+        Regla(css, ".atd-fila").Should().Contain("flex-wrap: wrap;");
+        Regla(Bloque(css, Movil), ".atd-fila ::deep .buscador-lista").Should().Contain("flex: 1 1 100%;").And.Contain("min-width: 0;");
+    }
+
     [Theory]
     [InlineData("req-tabla", "req-accion")]
     [InlineData("ec-tabla", "ec-ficha")]
@@ -64,7 +142,7 @@ public class ListasInboundEnMovilCssTests
         var movil = tabla switch
         {
             "req-tabla" => Bloque(Requerimientos(), Movil),
-            "cr-tabla" => Bloque(Credenciales(), Movil),
+            "cr-tabla" => Bloque(Credenciales(), "max-width: 749px", "@container"),
             "cen-tabla" => Bloque(Centros(), HuecoEstrecho, "@container"),
             _ => Bloque(Empresas(), HuecoEstrecho, "@container"),
         };

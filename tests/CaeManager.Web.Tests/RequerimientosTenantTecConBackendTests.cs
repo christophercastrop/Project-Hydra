@@ -913,6 +913,33 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
         pendiente.TextContent.Should().Contain("Pendiente de validar").And.NotContain("Validado ");
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task El_refresco_retira_y_recupera_el_enlace_sin_cambiar_el_documento_guardado(bool sustituta)
+    {
+        var fila = sustituta ? ConSustitutaPendiente() : Fila("Seguro", SujetoRequerimientoTec.Empresa, "Montajes", conDocumento: true);
+        var panorama = LecturaParaEntregaTec.Panorama(ContratoId, EstadoLecturaTenantTce.RevocadaPorTi);
+        var mediador = new MediadorDePrueba([fila]) { Panorama = panorama };
+        var servicio = Adaptador(mediador);
+        var inicial = (await servicio.ListarAsync()).Single();
+        inicial.SeResuelveEnQuienLee.Should().BeTrue();
+        var cut = Render<DetalleRequerimiento>(p => p.Add(x => x.Requerimiento, inicial).Add(x => x.Visible, true));
+        cut.Find("[data-enlace-quien-lee]").GetAttribute("href").Should().Be("/inbound/quien-lee");
+
+        foreach (var permite in new[] { false, true })
+        {
+            mediador.Panorama = panorama with { TieneCuentaPropiaAdministradora = permite };
+            var actual = (await servicio.ListarAsync(refresco: true)).Single();
+            mediador.SoloEntrega.Should().BeFalse();
+            actual.SeResuelveEnQuienLee.Should().Be(permite);
+            (sustituta ? actual.Sustituta!.Estado : actual.Estado).Should().Be(EstadoRequerimientoTec.Guardado);
+            cut.Render(p => p.Add(x => x.Requerimiento, actual).Add(x => x.Visible, true));
+            cut.FindAll("[data-enlace-quien-lee]").Should().HaveCount(permite ? 1 : 0);
+        }
+        mediador.ConsultasLectura.Should().Be(3);
+    }
+
     [Fact]
     public async Task El_refresco_sin_consentimiento_conserva_la_fila_sin_entrega_igual_que_la_carga_inicial()
     {
@@ -926,7 +953,7 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
         var carga = await Adaptador(inicial).ListarAsync();
         var filas = await Adaptador(refresco).ListarAsync(refresco: true);
 
-        refresco.SoloEntrega.Should().BeTrue();
+        refresco.SoloEntrega.Should().BeFalse("el documento guardado puede requerir autorización");
         carga.Should().ContainSingle().Which.Entrega.Should().Be(EstadoEntregaTec.SinEntrega);
         var actual = filas.Should().ContainSingle().Which;
         actual.Id.Should().Be(carga[0].Id);
@@ -951,13 +978,15 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
         refresco.Should().ContainSingle().Which.InicioContrato.Should().Be(inicio);
     }
 
-    [Fact]
-    public async Task El_refresco_pide_solo_la_entrega_y_distingue_el_fallo_de_la_denegacion()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task El_refresco_distingue_el_fallo_de_la_denegacion_con_y_sin_acciones(bool conDocumento)
     {
-        var fila = Fila("Seguro", SujetoRequerimientoTec.Empresa, "Montajes", conDocumento: true);
+        var fila = Fila("Seguro", SujetoRequerimientoTec.Empresa, "Montajes", conDocumento: conDocumento);
         var fallo = new MediadorDePrueba([fila]) { FallaLectura = true };
         await Assert.ThrowsAsync<InvalidOperationException>(() => Adaptador(fallo).ListarAsync(refresco: true));
-        fallo.SoloEntrega.Should().BeTrue();
+        fallo.SoloEntrega.Should().Be(!conDocumento);
         var denegado = new MediadorDePrueba([fila]) { Panorama = null };
         await Assert.ThrowsAsync<AccesoListadoDenegadoException>(() => Adaptador(denegado).ListarAsync());
         await Assert.ThrowsAsync<AccesoListadoDenegadoException>(() => Adaptador(denegado).ListarAsync(refresco: true));
@@ -1016,8 +1045,10 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
     }
 
     [Theory]
-    [InlineData(ProblemaTipoPropioTec.Falta, "es", "No se puede subir todavía: falta el tipo de documento «Formación en altura» en tu catálogo. Pide a Soporte TALVEG que lo añada.")]
-    [InlineData(ProblemaTipoPropioTec.Falta, "ca-ES", "Encara no es pot pujar: falta el tipus de document «Formación en altura» al teu catàleg. Demana a Suport TALVEG que l'hi afegeixi.")]
+    [InlineData(ProblemaTipoPropioTec.Falta, "es", "No se puede subir todavía: falta el tipo de documento «Formación en altura» en tu catálogo. Un Administrador puede crearlo en Tipos de documento, con ese mismo nombre y para Trabajador.")]
+    [InlineData(ProblemaTipoPropioTec.Falta, "ca-ES", "Encara no es pot pujar: falta el tipus de document «Formación en altura» al teu catàleg. Un Administrador el pot crear a Tipus de document, amb aquest mateix nom i per a Treballador.")]
+    [InlineData(ProblemaTipoPropioTec.FaltaSinRemedioPropio, "es", "No se puede subir desde aquí: falta el tipo de documento «Formación en altura» en tu catálogo y crearlo a mano no serviría. Pregunta al Cliente cómo entregarlo.")]
+    [InlineData(ProblemaTipoPropioTec.FaltaSinRemedioPropio, "ca-ES", "No es pot pujar des d'aquí: falta el tipus de document «Formación en altura» al teu catàleg i crear-lo a mà no serviria. Pregunta al Client com lliurar-lo.")]
     [InlineData(ProblemaTipoPropioTec.NoUtilizable, "es", "No se puede subir desde aquí: en tu catálogo, «Formación en altura» está archivado, repetido, escrito de otra forma o no es para este sujeto. Pide a Soporte TALVEG que lo revise.")]
     [InlineData(ProblemaTipoPropioTec.NoUtilizable, "ca-ES", "No es pot pujar des d'aquí: al teu catàleg, «Formación en altura» està arxivat, repetit, escrit d'una altra manera o no és per a aquest subjecte. Demana a Suport TALVEG que ho revisi.")]
     [InlineData(ProblemaTipoPropioTec.NombrePedidoNoValido, "es", "No se puede subir todavía: el Cliente pide «Formación en altura». Avísale para que pida el tipo «Certificado de aptitud médica», escrito exactamente así; si su catálogo no lo tiene, que escriba a Soporte TALVEG.")]
@@ -1204,6 +1235,55 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
     }
 
     [Fact]
+    public async Task Con_el_Centro_de_baja_se_consulta_lo_entregado_y_no_queda_nada_por_gestionar()
+    {
+        var enviado = Fila("Formación en altura", SujetoRequerimientoTec.Trabajador, "Luis Gómez Ara", conDocumento: true) with
+        { AdmiteSubida = false, CentroEliminado = true };
+        RequerimientoTecDto[] filas =
+        [
+            enviado,
+            enviado with { Veredicto = RechazadoPor("No se lee") },
+            enviado with { Veredicto = Aceptado(), EstadoDocumento = EstadoDocumento.Vencido },
+        ];
+
+        var vistas = await Adaptador(new MediadorDePrueba(filas)).ListarAsync();
+
+        vistas.Select(v => v.Estado).Should().Equal(
+            EstadoRequerimientoTec.Guardado, EstadoRequerimientoTec.Rechazado, EstadoRequerimientoTec.Validado);
+        vistas.Should().OnlyContain(v => v.Impedimento == ImpedimentoSubidaTec.CentroEliminado
+            && v.Accion == AccionRequerimientoTec.Ninguna && !PresentacionTenantTec.PorGestionar(v));
+        vistas[1].Motivo.Should().Be("No se lee");
+    }
+
+    [Theory]
+    [InlineData("es", "Este Centro ya no está activo: no tienes que entregar nada más. Lo que entregaste sigue aquí para consultarlo.")]
+    [InlineData("ca-ES", "Aquest Centre ja no està actiu: no has de lliurar res més. El que vas lliurar continua aquí per consultar-ho.")]
+    public async Task La_ficha_de_un_Centro_de_baja_solo_dice_que_ya_no_hay_que_entregar(string cultura, string texto)
+    {
+        var anterior = System.Globalization.CultureInfo.CurrentUICulture;
+        System.Globalization.CultureInfo.CurrentUICulture = System.Globalization.CultureInfo.GetCultureInfo(cultura);
+        try
+        {
+            var dto = Fila("Formación en altura", SujetoRequerimientoTec.Trabajador, "Luis Gómez Ara", conDocumento: true) with
+            { AdmiteSubida = false, CentroEliminado = true };
+            Services.AddSingleton<IMediator>(new MediadorDePrueba([dto]));
+            Services.AddScoped<IRequerimientosTenantTec, RequerimientosTenantTecConBackend>();
+            Services.AddScoped<ISubidaDocumentoTenantTec, SubidaDocumentoTenantTecSinBackend>();
+
+            var cut = PintarTodos();
+
+            await cut.WaitForAssertionAsync(() => cut.Find("tbody tr").TextContent.Should().Contain(dto.TipoDocumentoNombre));
+            cut.Find("tbody .req-nombre").Click();
+            await cut.WaitForAssertionAsync(() => cut.Find("[role=dialog] [data-impedimento-subida]").TextContent.Trim().Should().Be(texto));
+            cut.FindAll("[role=dialog] p[role=note]").Should().BeEmpty("no hay una lectura que esperar ni que arreglar");
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = anterior;
+        }
+    }
+
+    [Fact]
     public async Task En_el_certificado_de_aptitud_el_motivo_es_el_mismo_con_cualquier_veredicto()
     {
         var fila = NoAdmite(Fila("Aptitud médica", SujetoRequerimientoTec.Trabajador, "Luis Gómez Ara", conDocumento: true), 2, "GeneralTec") with
@@ -1324,7 +1404,7 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
     [InlineData(true, "es")]
     [InlineData(false, "ca-ES")]
     [InlineData(true, "ca-ES")]
-    public void Un_documento_a_la_espera_se_sustituye_desde_la_ficha_a_la_que_lleva_Gestionar_con_los_mismos_textos_en_todos_los_tipos(
+    public async Task Un_documento_a_la_espera_se_sustituye_desde_la_ficha_y_la_pagina_con_los_mismos_textos_en_todos_los_tipos(
         bool aptitud, string cultura)
     {
         var anterior = System.Globalization.CultureInfo.CurrentUICulture;
@@ -1339,14 +1419,18 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
             var enLaFila = cut.FindAll("tbody .req-accion button").Should().ContainSingle().Subject;
             enLaFila.TextContent.Trim().Should().Be("Gestionar");
             enLaFila.ClassList.Should().NotContain(c => c.Contains("primario"), "no es algo que haya que hacer");
-            cut.Find(".drawer-cerrar").Click();
-            cut.Find("tbody .req-accion button").Click();
             var enElDetalle = cut.FindAll("[role=dialog] button").Where(b => b.TextContent.Trim() == otro).Should().ContainSingle().Subject;
             enElDetalle.ClassList.Should().NotContain(c => c.Contains("primario"));
-
             enElDetalle.Click();
+            var navegacion = Services.GetRequiredService<Microsoft.AspNetCore.Components.NavigationManager>();
+            navegacion.Uri.Should().EndWith("/subir");
 
-            Services.GetRequiredService<Microsoft.AspNetCore.Components.NavigationManager>().Uri.Should().EndWith("/subir");
+            // El enlace de la vista rápida sigue funcionando. La gestión muestra la misma acción secundaria en la página.
+            await cut.InvokeAsync(() => navegacion.NavigateTo("/inbound/requerimientos"));
+            await cut.Find("tbody .req-accion button").ClickAsync(new MouseEventArgs());
+            cut.WaitForAssertion(() => cut.Find("[data-subir-gestion]").TextContent.Trim().Should().Be(otro));
+            cut.Find("[data-subir-gestion]").ClassList.Should().NotContain(c => c.Contains("primario"));
+            cut.Find("[data-aviso-sustituye-pendiente]").Should().NotBeNull();
         }
         finally
         {
@@ -1462,10 +1546,9 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
         pendiente.TextContent.Should().Contain("Pendiente de subir").And.Contain("Luis Gómez Ara").And.Contain("Planta Zaragoza Norte");
         var subido = filas.Single(f => f.TextContent.Contains("Seguro de responsabilidad civil"));
         subido.TextContent.Should().Contain("Pendiente de validar");
-        // «Gestionar» de esa fila abre la ficha, y allí está «Subir otro documento».
-        await subido.QuerySelector(".req-accion button")!.ClickAsync(new MouseEventArgs());
-        cut.Find("[role=dialog]").QuerySelectorAll("button").Select(b => b.TextContent.Trim()).Should().Contain("Subir otro documento");
         cut.FindAll("tbody").Single().TextContent.Should().NotContain("Validado").And.NotContain("Rechazado").And.NotContain("Motivo");
+        await subido.QuerySelector(".req-accion button")!.ClickAsync(new MouseEventArgs());
+        await cut.WaitForAssertionAsync(() => cut.Find("[data-subir-gestion]").TextContent.Trim().Should().Be("Subir otro documento"));
     }
 
     [Fact]

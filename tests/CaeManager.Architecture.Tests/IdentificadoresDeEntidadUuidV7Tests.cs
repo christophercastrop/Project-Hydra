@@ -77,7 +77,7 @@ public class IdentificadoresDeEntidadUuidV7Tests
         // Identificador de instancia del componente que fija el título de la pestaña: etiqueta efímera en memoria
         // del circuito para que el módulo JS (único por documento) distinga qué instancia libera qué.
         ["src/CaeManager.Web/Components/DesignSystem/TituloDePaginaSinPrerender.razor"] = 1,
-        // id del HTML que une cada aviso de «Deshacer» con su botón (aria-describedby): puede haber varios a la vez.
+        // Cada aviso de Deshacer enlaza el botón con su título mediante un id HTML único. Se comprueba su uso abajo.
         ["src/CaeManager.Web/Features/Inbound/Validacion/Components/AvisoDeshacer.razor"] = 1,
         // ConcurrencyStamp de Identity, renovado al guardar el avatar: token de concurrencia.
         ["src/CaeManager.Infrastructure/Identity/AvatarDeCuentasIdentity.cs"] = 1,
@@ -163,6 +163,19 @@ public class IdentificadoresDeEntidadUuidV7Tests
         // Correlación entre el registro y el detalle de Automatizaciones del resumen de vencimientos; no es Id de entidad.
         ["src/CaeManager.Infrastructure/Alertas/EnvioAlertasVencimientoHostedService.cs"] = 2,
     };
+
+    [Fact]
+    public void El_Guid_de_Deshacer_solo_enlaza_el_boton_con_su_titulo_HTML()
+    {
+        var aviso = File.ReadAllText(Path.Combine(RaizDelRepositorio(),
+            "src/CaeManager.Web/Features/Inbound/Validacion/Components/AvisoDeshacer.razor"));
+        var codigo = LimpiadorDeComentarios.Quitar(aviso, razor: true);
+        codigo.Should().Contain("""private readonly string _idTitulo = $"avd-{Guid.NewGuid():N}";""");
+        codigo.Should().Contain(" id=\"@_idTitulo\"");
+        codigo.Should().Contain("aria-describedby=\"@(string.IsNullOrEmpty(Titulo) ? null : _idTitulo)\"");
+        Regex.Matches(codigo, @"\b_idTitulo\b").Count.Should().Be(3,
+            "solo se declara y se usa en id y aria-describedby del aviso, nunca como identificador de entidad");
+    }
 
     private const string FuenteUnicaV7 = "src/CaeManager.Domain/Common/IdentificadorEntidad.cs";
 

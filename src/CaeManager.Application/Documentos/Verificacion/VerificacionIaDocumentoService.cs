@@ -273,7 +273,7 @@ public class VerificacionIaDocumentoService(
         // descartado con este motivo (MarcarDescartado); ni la aprobación ni la revisión tocan el documento del
         // historial. Va antes que la comparación de versión: sustituir cambia la versión, y la causa que se registra
         // tiene que ser la sustitución, no un «cambió» genérico (ni depender de que el encargo lleve versión).
-        var sigueOperativo = await documentosContext.Documentos.Where(DocumentoOperativo.Expresion)
+        var sigueOperativo = await documentosContext.Documentos.OperativosConEspecificos(incluirlos: true)
             .AnyAsync(d => d.Id == encargo.DocumentoId, cancellationToken);
         if (!sigueOperativo)
             return "El Documento ya está en el historial (otro lo sustituyó) o dejó de estar en uso antes de aplicar la verificación: el resultado no se aplica.";

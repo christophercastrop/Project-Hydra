@@ -11,6 +11,15 @@ public class TenantRepository(CaeManagerDbContext dbContext) : ITenantRepository
     public Task<Tenant?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken = default) =>
         dbContext.Tenants.FirstOrDefaultAsync(t => t.Id == id, cancellationToken);
 
+    public async Task<bool> PodriaUsarLogoAsync(Guid id, string clave, CancellationToken cancellationToken = default)
+    {
+        var guardado = await dbContext.Tenants.AsNoTracking()
+            .Where(t => t.Id == id)
+            .Select(t => new { t.LogoArchivoClave })
+            .FirstOrDefaultAsync(cancellationToken);
+        return guardado is null || guardado.LogoArchivoClave == clave;
+    }
+
     public void Agregar(Tenant tenant)
     {
         dbContext.Tenants.Add(tenant);

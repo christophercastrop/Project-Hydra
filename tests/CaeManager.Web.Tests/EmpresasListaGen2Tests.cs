@@ -278,6 +278,60 @@ public partial class EmpresasListaGen2Tests : BunitContext
         return cut;
     }
 
+    [Fact]
+    public async Task La_primera_consulta_usa_la_busqueda_recibida_mientras_se_cargaba_el_selector()
+    {
+        var e = ConClientes();
+        var selector = new TaskCompletionSource<object>(TaskCreationOptions.RunContinuationsAsynchronously);
+        e.Mediador.Retener = q => q is ObtenerClientesParaSelectorQuery ? selector.Task : null;
+        Registrar(e.Mediador);
+        Navegacion.NavigateTo("empresas");
+        var cut = Render<Empresas>();
+        cut.WaitForAssertion(() => e.Mediador.Enviadas.OfType<ObtenerClientesParaSelectorQuery>().Should().ContainSingle());
+        await cut.InvokeAsync(() => Navegacion.NavigateTo($"empresas?q=Aragon&cliente={e.Umbrella.Id}"));
+        cut.WaitForState(() => cut.Instance.TerminoBusquedaInicial == "Aragon");
+        cut.FindAll("a[data-keytip=X]").Should().BeEmpty();
+
+        selector.SetResult(e.Mediador.ClientesVisibles.ToList());
+        cut.WaitForAssertion(() => cut.Find("a[data-keytip=X]").GetAttribute("href").Should().Contain("q=Aragon"));
+        var consulta = e.Mediador.Enviadas.OfType<ObtenerEmpresasQuery>().Should().ContainSingle().Which;
+        consulta.Busqueda.Should().Be("Aragon");
+        consulta.ClienteEmpresarialId.Should().Be(e.Umbrella.Id);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Si_falla_el_selector_de_Clientes_se_conserva_el_filtro_hasta_reintentar_o_quitarlo(bool reintentar)
+    {
+        var e = ConClientes();
+        e.Mediador.Retener = q => q is ObtenerClientesParaSelectorQuery
+            ? Task.FromException<object>(new InvalidOperationException()) : null;
+        var criterio = $"cliente={e.Umbrella.Id}";
+        var cut = Renderizar(e.Mediador, $"empresas?{criterio}");
+
+        ConsultasDeLista(e.Mediador).Should().Be(0);
+        Navegacion.Uri.Should().Contain(criterio);
+        cut.Find("a[data-keytip=X]").GetAttribute("href").Should().Contain(criterio);
+        cut.Find(".estado-vacio-accion button").Click();
+        ConsultasDeLista(e.Mediador).Should().Be(0);
+
+        if (reintentar)
+        {
+            e.Mediador.Retener = null;
+            cut.Find(".estado-vacio-accion button").Click();
+            UltimaConsulta(e.Mediador).ClienteEmpresarialId.Should().Be(e.Umbrella.Id);
+            cut.Find(".chip-filtro").TextContent.Should().Contain(e.Umbrella.RazonSocial);
+            cut.FindAll(".tarjeta-fila-acordeon").Should().ContainSingle();
+        }
+        else
+        {
+            cut.Find(".chip-filtro-quitar").Click();
+            Navegacion.Uri.Should().NotContain("cliente=");
+            UltimaConsulta(e.Mediador).ClienteEmpresarialId.Should().BeNull();
+        }
+    }
+
     private NavigationManager Navegacion => Services.GetRequiredService<NavigationManager>();
 
     private static EmpresaListaDto Empresa(

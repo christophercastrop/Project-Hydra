@@ -81,4 +81,14 @@ public class DocumentoApiDtosTests
         publico.PropietarioNombre.Should().Be(interno.PropietarioNombre);
         publico.Estado.Should().Be(interno.Estado);
     }
+
+    [Theory, InlineData(true), InlineData(false)]
+    public void Uno_hecho_para_un_Tenant_TCE_no_entra_en_la_reclamacion_en_lote(bool especifico)
+    {
+        var documento = new DocumentoListaDto(
+            Guid.NewGuid(), AmbitoAplicacion.Trabajador, "Ana Garcia", "Entrega de EPI", new DateOnly(2026, 3, 1), new DateOnly(2026, 3, 2),
+            EstadoDocumento.Vencido, null, [], EsEspecifico: especifico);
+
+        CaeManager.Web.Features.Documentos.Pages.Documentos.EsReclamableEnLote(documento).Should().Be(!especifico);
+    }
 }

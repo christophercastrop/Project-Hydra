@@ -659,6 +659,8 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
             ["app_inbound_tec_veredictos_v3"] = "",
             // Los documentos del Tenant TEC que un contrato no recibe, con el filtro de app_inbound_documentos_del_contrato.
             ["app_inbound_tec_documentos_para_otro"] = "",
+            // Identificador, baja del Centro y cómputo de plazas de los contratos visibles para el Tenant TEC.
+            ["app_inbound_tec_estado_centros"] = "",
             // Carné del Trabajador (AF-04): las credenciales que cada Tenant TCE emitió, también sin parámetros.
             ["app_inbound_tec_credenciales"] = "",
             // Mis ingresos (AF-15): solo el rango de fechas; el Tenant TEC sale del contexto firmado.
@@ -691,6 +693,8 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
             ["app_inbound_tce_decidir_asignacion"] = "p_contrato uuid, p_asignacion uuid, p_confirmar boolean, p_superar_cupo boolean",
             ["app_inbound_tce_asignaciones_confirmadas"] = "p_tec uuid, p_centro uuid, p_trabajador uuid",
             ["app_inbound_tce_asignaciones_confirmadas_para_cupo"] = "p_tec uuid, p_centro uuid, p_trabajador uuid",
+            // Aviso antes de retirar una Participación (LimitaAccesoALaParticipacionDeLaEmpleadora): solo contratos del Tenant firmado.
+            ["app_inbound_tce_acceso_por_participacion"] = "p_contrato uuid, p_participacion uuid",
             ["app_inbound_tce_coteja_salida"] = "p_entrada uuid, p_credencial uuid, p_serie integer, p_bloquear boolean",
             ["app_inbound_tce_coteja_identidad"] = "p_tec uuid, p_centro uuid, p_trabajador uuid, p_evidencia uuid",
             ["app_inbound_tce_trabajador_asignado"] = "p_contrato uuid, p_trabajador uuid",
@@ -731,10 +735,8 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
         var publicasSinGrantTodavia = new Dictionary<string, string>
         {
             // IN-43b: puesto, Actividades y riesgos del perfil de los Trabajadores del contrato, con la condición de X-1. El
-            // Tenant lector y el usuario salen del contexto firmado; el contrato no los elige. Su lector C#
-            // (LectorPerfilesInboundEnBase, ExigirFueraDeTransaccion) existe desde la PR 2a, pero sin consumidor: el GRANT a
-            // cae_app_runtime llega en la PR 2b con el primer handler que decide la cartera (decisión del 2026-12-08: sin
-            // consumidor, sin EXECUTE). Al darlo, la entrada pasa a «publicas».
+            // Tenant lector y el usuario salen del contexto firmado. Sin consumidor en producción, la función
+            // permanece sin EXECUTE para cae_app_runtime (decisión del 2026-12-08).
             ["app_inbound_perfiles_del_contrato"] = "p_contrato uuid",
             // Índice de documentos por validar: solo Sistema en el ámbito del Tenant TCE. El GRANT llega con el proceso que concilia.
             ["app_inbound_documentos_para_indice"] = "p_contrato uuid",
@@ -814,7 +816,7 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
             f.Soporte.Should().BeFalse(nombre);
             f.Aprovisionamiento.Should().BeFalse(nombre);
             f.Public.Should().BeFalse($"{nombre}: REVOKE ALL ... FROM PUBLIC");
-            f.Volatilidad.Should().Be(nombre is "app_inbound_tce_asignaciones_confirmadas"
+            f.Volatilidad.Should().Be(nombre is "app_inbound_tce_asignaciones_confirmadas" or "app_inbound_tce_acceso_por_participacion"
                 or "app_inbound_tce_asignaciones_confirmadas_para_cupo"
                 or "app_inbound_cierre_reserva_sombra"
                 or "app_inbound_tce_asignaciones_pendientes"
@@ -910,6 +912,7 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
     [InlineData("app_inbound_tec_veredictos()", "SELECT * FROM public.app_inbound_tec_veredictos()")]
     [InlineData("app_inbound_tec_veredictos_v2()", "SELECT * FROM public.app_inbound_tec_veredictos_v2()")]
     [InlineData("app_inbound_tec_veredictos_v3()", "SELECT * FROM public.app_inbound_tec_veredictos_v3()")]
+    [InlineData("app_inbound_tec_estado_centros()", "SELECT * FROM public.app_inbound_tec_estado_centros()")]
     [InlineData("app_inbound_tec_credenciales()", "SELECT * FROM public.app_inbound_tec_credenciales()")]
     [InlineData("app_inbound_tce_asignaciones_confirmadas(uuid,uuid,uuid)", "SELECT * FROM public.app_inbound_tce_asignaciones_confirmadas(NULL, NULL, NULL)")]
     [InlineData("app_inbound_tce_coteja_salida(uuid,uuid,integer,boolean)", "SELECT public.app_inbound_tce_coteja_salida(NULL, NULL, NULL, false)")]
@@ -938,6 +941,7 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
     [InlineData("app_inbound_tce_asignaciones_del_contrato_v2(uuid,uuid)", "SELECT * FROM public.app_inbound_tce_asignaciones_del_contrato_v2(NULL, NULL)")]
     [InlineData("app_inbound_tce_asignaciones_pendientes(uuid[])", "SELECT public.app_inbound_tce_asignaciones_pendientes(NULL)")]
     [InlineData("app_inbound_tec_limites_superados(uuid,uuid[])", "SELECT * FROM public.app_inbound_tec_limites_superados(NULL, NULL)")]
+    [InlineData("app_inbound_tce_acceso_por_participacion(uuid,uuid)", "SELECT * FROM public.app_inbound_tce_acceso_por_participacion(NULL, NULL)")]
     [InlineData("app_inbound_tce_asignaciones_confirmadas_para_cupo(uuid,uuid,uuid)", "SELECT * FROM public.app_inbound_tce_asignaciones_confirmadas_para_cupo(NULL, NULL, NULL)")]
     [InlineData("app_inbound_tce_trabajador_asignado(uuid,uuid)", "SELECT public.app_inbound_tce_trabajador_asignado(NULL, NULL)")]
     public async Task Sin_propietario_que_evita_rls_la_lectura_falla_cerrada(string firma, string consulta)

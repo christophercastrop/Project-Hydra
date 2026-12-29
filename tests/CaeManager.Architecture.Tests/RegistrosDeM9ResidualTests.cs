@@ -47,6 +47,7 @@ public class RegistrosDeM9ResidualTests
         "src/CaeManager.Application/Usuarios/Commands/CambiarActivacionUsuario/AvisoDeCarteraSinGestorCae.cs",
         "src/CaeManager.Infrastructure/AltaAutonoma/LimpiezaSolicitudesAltaHostedService.cs",
         "src/CaeManager.Infrastructure/Auditing/ParticionesEventosHostedService.cs",
+        "src/CaeManager.Infrastructure/FileStorage/RecuentoArchivosSinDuenoHostedService.cs",
         "src/CaeManager.Infrastructure/Autenticacion/ApiKeyAuthenticationHandler.cs",
         "src/CaeManager.Infrastructure/Autenticacion/EmisorTokenClaveIntegracion.cs",
         "src/CaeManager.Infrastructure/Comercial/StripePaymentProvider.cs",

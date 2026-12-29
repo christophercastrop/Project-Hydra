@@ -9,6 +9,9 @@ public sealed class RegistroArchivosPendientesFalso : IRegistroArchivosPendiente
 
     public Exception? Fallo { get; set; }
 
+    public Task<bool> ReservarParaPurgaAsync(Guid tenantId, string clave, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
+
     public Task ApuntarAsync(Guid tenantId, string clave, CancellationToken cancellationToken)
     {
         if (Fallo is not null)

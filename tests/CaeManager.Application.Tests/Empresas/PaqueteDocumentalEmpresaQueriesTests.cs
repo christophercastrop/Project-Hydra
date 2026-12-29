@@ -19,6 +19,7 @@ using CaeManager.Domain.Centros;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
+using CaeManager.Domain.Plantillas;
 using CaeManager.Domain.Plataforma;
 using CaeManager.Domain.RelacionesEmpresariales;
 using CaeManager.Domain.Trabajadores;
@@ -44,6 +45,7 @@ public class PaqueteDocumentalEmpresaQueriesTests
     private readonly TiposDocumentoQueryContextFalso _tipos = new();
     private readonly AsignacionesQueryContextFalso _asignaciones = new();
     private readonly CentrosQueryContextFalso _centros = new();
+    private readonly PlantillasQueryContextFalso _plantillas = new();
     private readonly CalculoConParesFijos _calculo = new();
     private readonly FileStorageServiceFalso _almacenamiento = new();
     private readonly TransaccionQueDeshace _transaccion = new();
@@ -128,6 +130,87 @@ public class PaqueteDocumentalEmpresaQueriesTests
         }, "el vencido nunca viaja y lo que este Cliente no pide no entra");
         resultado.Valor.NombreArchivo.Should().Be($"Contratista-Demo-SL_Refrielectric-SA_{Hoy:yyyy-MM-dd}.zip");
     }
+
+    /// <summary>El EPI de Ana más reciente se generó para el otro Cliente empresarial: al que se prepara le va el suyo.</summary>
+    [Fact]
+    public async Task La_copia_generada_para_otro_Cliente_empresarial_no_tapa_a_la_buena()
+    {
+        GeneradoPara(_centroDelOtro, DocumentoDeTrabajador(_ana, _epi, Hoy, VigenciaDocumento.NoCaduca, "epi-de-otro"));
+
+        LeerZip((await DescargarAsync(_cliente.Id)).Valor.Contenido).Values.Should().BeEquivalentTo("seguro", "epi-ana");
+        (await ResumirAsync(_cliente.Id)).Valor.ListaFaltan.Should().NotContain(f => f.HechoParaOtroCliente, "el suyo sí va");
+    }
+
+    [Fact]
+    public async Task Lo_hecho_para_un_Tenant_TCE_ni_viaja_ni_se_nombra()
+    {
+        var antes = (await ResumirAsync(_cliente.Id)).Valor;
+        var tce = new DestinatarioDocumento(Guid.NewGuid());
+        _documentos.ListaDocumentos.AddRange(
+        [
+            Documento.DeTrabajador(_epiAna.TrabajadorId!.Value, _epiAna.TipoDocumentoId, Hoy, VigenciaDocumento.NoCaduca, Guardar("epi-de-un-tce"), destinatario: tce),
+            Documento.DeEmpresa(_empresa.Id, _seguroEmpresa.TipoDocumentoId, Hoy, VigenciaDocumento.NoCaduca, Guardar("seguro-de-un-tce"), destinatario: tce),
+        ]);
+
+        (await ResumirAsync(_cliente.Id)).Valor.Should().BeEquivalentTo(antes);
+        LeerZip((await DescargarAsync(_cliente.Id)).Valor.Contenido).Values.Should().BeEquivalentTo("seguro", "epi-ana");
+    }
+
+    [Fact]
+    public async Task Si_solo_hay_copia_generada_para_otro_Cliente_empresarial_no_viaja_y_se_dice()
+    {
+        GeneradoPara(_centroDelOtro, _epiAna);
+        GeneradoPara(_centroDelOtro, _seguroEmpresa);
+
+        var resumen = (await ResumirAsync(_cliente.Id)).Valor;
+
+        resumen.Incluye.Should().Be(0);
+        resumen.ListaFaltan.Should().BeEquivalentTo(
+        [
+            new FaltaPaqueteEmpresaDto("Seguro RC", null, null, HechoParaOtroCliente: true),
+            new FaltaPaqueteEmpresaDto("Entrega de EPI", "Ana Garcia", null, HechoParaOtroCliente: true),
+            new FaltaPaqueteEmpresaDto("Reconocimiento médico", "Ana Garcia", Hoy.AddDays(-5)),
+        ]);
+        (await DescargarAsync(_cliente.Id)).EsFallido.Should().BeTrue("no queda nada suyo que entregar");
+        _registro.Registrados.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Lo_generado_para_el_propio_Cliente_empresarial_viaja_en_su_paquete()
+    {
+        GeneradoPara(_centroDelCliente, _epiAna);
+
+        LeerZip((await DescargarAsync(_cliente.Id)).Valor.Contenido).Values.Should().BeEquivalentTo("seguro", "epi-ana");
+    }
+
+    /// <summary>«Todo lo vigente» no dice para quién es: lo generado para uno concreto se queda fuera y se dice.</summary>
+    [Fact]
+    public async Task Todo_lo_vigente_no_trae_lo_generado_para_un_Cliente_empresarial_concreto_y_lo_dice()
+    {
+        GeneradoPara(_centroDelCliente, _epiAna);
+
+        var resumen = (await ResumirAsync(null)).Valor;
+
+        LeerZip((await DescargarAsync(null)).Valor.Contenido).Values.Should().BeEquivalentTo("epi-luis", "seguro", "iso");
+        resumen.Incluye.Should().Be(3);
+        resumen.ListaFaltan.Should().ContainSingle()
+            .Which.Should().Be(new FaltaPaqueteEmpresaDto("Entrega de EPI", "Ana Garcia", null, HechoParaOtroCliente: true));
+    }
+
+    /// <summary>Se generó con el Centro de otro para que saliera la razón social de la Empresa: no lleva nada de su Cliente empresarial.</summary>
+    [Fact]
+    public async Task Lo_generado_con_el_Centro_de_otro_y_sin_datos_suyos_viaja_a_todos_y_en_todo_lo_vigente()
+    {
+        GeneradoPara(_centroDelOtro, _epiAna, _plantillas.AgregarExterna([FuenteDatoPlantilla.TrabajadorDni, FuenteDatoPlantilla.EmpresaRazonSocial]));
+
+        LeerZip((await DescargarAsync(_cliente.Id)).Valor.Contenido).Values.Should().BeEquivalentTo("seguro", "epi-ana");
+        LeerZip((await DescargarAsync(null)).Valor.Contenido).Values.Should().BeEquivalentTo("epi-ana", "epi-luis", "seguro", "iso");
+        (await ResumirAsync(null)).Valor.ListaFaltan.Should().BeEmpty();
+    }
+
+    private void GeneradoPara(Centro centro, Documento documento, Guid? versionId = null) =>
+        _plantillas.ListaDocumentosGenerados.Add(new DocumentoGenerado(
+            versionId ?? Guid.NewGuid(), documento.Id, "{}", Guid.NewGuid(), DateTime.UtcNow, documento.TrabajadorId, documento.EmpresaId ?? centro.EmpresaId, centro.Id));
 
     [Fact]
     public async Task Todo_lo_vigente_trae_todo_lo_vigente_y_nunca_un_vencido()
@@ -606,7 +689,7 @@ public class PaqueteDocumentalEmpresaQueriesTests
     private Handlers Mediador(IRegistroAccesoDocumentoSensibleService? registro = null)
     {
         var servicio = new PaqueteDocumentalEmpresaService(
-            _empresas, _trabajadores, _documentos, _tipos, _asignaciones, _centros, _calculo, _almacenamiento, _alcance,
+            _empresas, _trabajadores, _documentos, _tipos, _asignaciones, _centros, _plantillas, _calculo, _almacenamiento, _alcance,
             NullLogger<PaqueteDocumentalEmpresaService>.Instance)
         {
             MaximoBytesZip = _maximoBytes,
@@ -619,7 +702,7 @@ public class PaqueteDocumentalEmpresaQueriesTests
     }
 
     private PaqueteDocumentalEmpresaService ServicioSinTopeFijado() =>
-        new(_empresas, _trabajadores, _documentos, _tipos, _asignaciones, _centros, _calculo, _almacenamiento, _alcance,
+        new(_empresas, _trabajadores, _documentos, _tipos, _asignaciones, _centros, _plantillas, _calculo, _almacenamiento, _alcance,
             NullLogger<PaqueteDocumentalEmpresaService>.Instance);
 
     private sealed record Handlers(ObtenerResumenPaqueteEmpresaQueryHandler Resumen, DescargarPaqueteEmpresaQueryHandler Descarga)

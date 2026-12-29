@@ -1,3 +1,4 @@
+using CaeManager.Application.Documentos;
 using CaeManager.Application.Common;
 using CaeManager.Application.Documentos.Commands.ConfirmarSubidaDesdeExtension;
 using CaeManager.Application.Documentos.Commands.MarcarAcreditacionSubida;
@@ -55,7 +56,7 @@ public static class MarcarAcreditacionSubidaEndpoints
     public static IEndpointRouteBuilder MapMarcarAcreditacionSubidaEndpoints(this IEndpointRouteBuilder endpoints)
     {
         endpoints.MapPost("/extension/acreditaciones/{id:guid}/subida", async (
-            Guid id, HttpRequest solicitud, IMediator mediator, CancellationToken cancellationToken) =>
+            Guid id, HttpRequest solicitud, IMediator mediator, ILoggerFactory fabricaRegistro, CancellationToken cancellationToken) =>
         {
             // Un id vacío no es ninguna acreditación: el mismo 404 que "no existe", sin llegar al comando.
             if (id == Guid.Empty)
@@ -65,11 +66,34 @@ public static class MarcarAcreditacionSubidaEndpoints
             // de llegar al filtro) y para que una petición sin cuerpo o sin JSON siga llegando al comando, que es quien
             // dice «no declaraste el portal».
             var peticion = await LeerPeticionAsync(solicitud, cancellationToken);
-            var resultado = await mediator.Send(
-                new ConfirmarSubidaDesdeExtensionCommand(id, peticion?.Version ?? Guid.Empty, peticion?.DominioPortal), cancellationToken);
-            return resultado.EsFallido
-                ? Fallo(resultado.Error)
-                : Results.Ok(new { cambioId = resultado.Valor.CambioId, version = resultado.Valor.Version });
+            var envio = new ConfirmarSubidaDesdeExtensionCommand(id, peticion?.Version ?? Guid.Empty, peticion?.DominioPortal);
+            var resultado = await mediator.Send(envio, cancellationToken);
+            if (resultado.EsExitoso)
+                return Results.Ok(new { cambioId = resultado.Valor.CambioId, version = resultado.Valor.Version });
+            if (resultado.Error.Codigo != DocumentoEnHistorial.Codigo)
+                return Fallo(resultado.Error);
+
+            // El Documento se renovó después de ponerlo en el formulario: lo que llegó a la plataforma es la versión anterior.
+            // No se anota como enviada la nueva; queda constancia en el historial de la anterior.
+            // Sin la versión entregada no hay de qué dejarla, y si guardarla falla el rechazo se responde igual.
+            var quedaEnElHistorial = false;
+            if (envio.VersionEsperada != Guid.Empty)
+            {
+                try
+                {
+                    var constancia = await mediator.Send(
+                        new RegistrarEnvioDeVersionSustituidaCommand(envio), cancellationToken);
+                    quedaEnElHistorial = constancia is { EsExitoso: true, Valor: true };
+                }
+                catch (Exception excepcion) when (!cancellationToken.IsCancellationRequested)
+                {
+                    fabricaRegistro.CreateLogger(typeof(MarcarAcreditacionSubidaEndpoints).FullName!).LogError(
+                        "No se pudo dejar en el historial el envío de la versión anterior de la acreditación {AcreditacionId}. {Diagnostico}",
+                        id, DiagnosticoExcepcion.Describir(excepcion));
+                }
+            }
+
+            return Fallo(RegistrarEnvioDeVersionSustituidaCommand.Rechazo(quedaEnElHistorial));
         })
         .ConEntradaDeExtension();
 
@@ -99,10 +123,10 @@ public static class MarcarAcreditacionSubidaEndpoints
     {
         // Un portal que no es el de la Plataforma CAE del canal también es un 409 (existe, pero no se puede anotar ahí);
         // sin portal declarado es una petición mal formada (400).
-        // Solo tres llevan su código como `title` del problema, y extension/background.js los lee. PortalAjeno conserva el envío
+        // Solo cuatro llevan su código como `title` del problema, y extension/background.js los lee. PortalAjeno conserva el envío
         // pendiente (con su caducidad original) mientras la persona abre, en la misma pestaña, el portal correcto. YaValidada
-        // y RechazadaSinVersionNueva no piden anotarlo a mano: la primera no necesita nada más y la segunda necesita antes una
-        // versión nueva. El resto conserva el título por defecto y la extensión lo trata como definitivo.
+        // RechazadaSinVersionNueva y Documento.EnHistorial no piden anotarlo a mano: la primera no necesita nada más, la
+        // segunda necesita antes una versión nueva y la tercera se arregla enviando la nueva. El resto conserva el título por defecto y la extensión lo trata como definitivo.
         var statusCode = error.Codigo switch
         {
             ConfirmarSubidaDesdeExtensionCommandHandler.CodigoConectorInactivo
@@ -110,6 +134,7 @@ public static class MarcarAcreditacionSubidaEndpoints
                 or DeshacerSubidaDesdeExtensionCommandHandler.CodigoYaNoSePuedeDeshacer
                 or ConfirmarSubidaDesdeExtensionCommandHandler.CodigoPortalAjeno
                 or ConfirmarSubidaDesdeExtensionCommandHandler.CodigoYaValidada
+                or DocumentoEnHistorial.Codigo
                 or ConcurrenciaOptimista.CodigoConflicto => StatusCodes.Status409Conflict,
             ConfirmarSubidaDesdeExtensionCommandHandler.CodigoPortalNoDeclarado
                 or ConfirmarSubidaDesdeExtensionCommandHandler.CodigoVersionNoDeclarada => StatusCodes.Status400BadRequest,
@@ -119,6 +144,7 @@ public static class MarcarAcreditacionSubidaEndpoints
             title: error.Codigo is ConfirmarSubidaDesdeExtensionCommandHandler.CodigoPortalAjeno
                 or ConfirmarSubidaDesdeExtensionCommandHandler.CodigoYaValidada
                 or MarcarAcreditacionSubidaCommandHandler.CodigoRechazadaSinVersionNueva
+                or DocumentoEnHistorial.Codigo
                 ? error.Codigo : null);
     }
 

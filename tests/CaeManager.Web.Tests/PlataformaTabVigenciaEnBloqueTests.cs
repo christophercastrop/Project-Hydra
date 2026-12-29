@@ -1,5 +1,5 @@
-using Bunit;
 using CaeManager.Application.Common;
+using Bunit;
 using CaeManager.Application.Documentos.Commands;
 using CaeManager.Application.Documentos.Commands.ConfirmarVigenciaAcreditacion;
 using CaeManager.Application.Documentos.Commands.RestaurarAnotacionAcreditacion;
@@ -92,6 +92,23 @@ public sealed class PlataformaTabVigenciaEnBloqueTests : BunitContext
         await cut.InvokeAsync(_toasts.Mensajes.Single(t => t.TextoAccion == "Deshacer").OnAccion!);
 
         _toasts.Mensajes.Should().Contain(t => t.Mensaje.Contains("0 de 2 deshechas") && t.Mensaje.Contains("cambió") && t.Tono == TonoToast.Advertencia);
+    }
+
+    [Fact]
+    public async Task El_Deshacer_de_la_vigencia_del_listado_recarga_aunque_el_servidor_rechace_todo()
+    {
+        var recargas = 0;
+        var cut = Render<AnotarVigenciaEnBloque>(p => p.Add(c => c.OnAnotado, () => recargas++));
+        await cut.InvokeAsync(() => cut.Instance.Abrir([(Guid.NewGuid(), Guid.NewGuid())]));
+        var fecha = cut.FindComponents<CampoTexto>().Single(c => c.Instance.Etiqueta == "Fecha de vencimiento");
+        await cut.InvokeAsync(() => fecha.Instance.ValorChanged.InvokeAsync("2027-03-01"));
+        await cut.FindAll(".modal-pie button").Single(b => b.TextContent.Trim() == "Guardar vigencia").ClickAsync(new MouseEventArgs());
+        recargas.Should().Be(1, "control positivo: se anotó");
+        _mediador.FallaRestaurarCon = "Este documento ya fue sustituido.";
+
+        await cut.InvokeAsync(_toasts.Mensajes.Single(t => t.TextoAccion == "Deshacer").OnAccion!);
+
+        recargas.Should().Be(2);
     }
 
     private async Task<IRenderedComponent<PlataformaTab>> AbrirVigenciaEnBloqueConFechaAsync()

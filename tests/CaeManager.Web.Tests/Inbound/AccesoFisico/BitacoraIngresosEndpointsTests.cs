@@ -73,7 +73,7 @@ public class BitacoraIngresosEndpointsTests
         var lineas = Encoding.UTF8.GetString(fichero.FileContents.ToArray()).TrimStart('﻿')
             .Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
         lineas.Should().HaveCount(1 + 1_234, "la cabecera y una línea por ingreso");
-        lineas[0].Should().Be("ColFecha;ExportColEntrada;ExportColSalida;ColHoras;ColTrabajador;ColEmpresa;ColCentro");
+        lineas[0].Should().Be("ColFecha;ExportColEntrada;ExportColSalida;ColHoras;ColTrabajador;ColEmpresa;ColCentro;ExportColObservaciones");
         registro.Filas.Should().Be(1_234, "la cifra del rastro es la del fichero");
         mediador.Consultas.Should().ContainSingle("el fichero sale de una sola lectura").Which.MaximoSinPaginar
             .Should().Be(PaginadorExportacion.MaximoElementosPorDefecto);
@@ -93,7 +93,7 @@ public class BitacoraIngresosEndpointsTests
             new IngresoBitacoraDto
             {
                 EntradaId = Guid.NewGuid(), EntradaUtc = entrada, SalidaUtc = entrada.AddHours(8).AddMinutes(5),
-                Trabajador = "=HYPERLINK(\"x\")", EmpresaContratista = null, Centro = "Nave norte",
+                SalidaSinCarne = true, Trabajador = "=HYPERLINK(\"x\")", EmpresaContratista = null, Centro = "Nave norte",
             },
             new IngresoBitacoraDto { EntradaId = Guid.NewGuid(), EntradaUtc = entrada, Trabajador = "Ana Pérez", EmpresaContratista = "Montajes", Centro = null },
         ]);
@@ -103,8 +103,8 @@ public class BitacoraIngresosEndpointsTests
 
         var lineas = Encoding.UTF8.GetString(((FileContentHttpResult)resultado).FileContents.ToArray()).TrimStart('﻿')
             .Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
-        lineas[1].Should().Be("10/11/2026;08:00;16:05;8 h 05;\"'=HYPERLINK(\"\"x\"\")\";EmpresaNoDisponible;Nave norte");
-        lineas[2].Should().Be("10/11/2026;08:00;SinSalida;;Ana Pérez;Montajes;CentroNoDisponible");
+        lineas[1].Should().Be("10/11/2026;08:00;16:05;8 h 05;\"'=HYPERLINK(\"\"x\"\")\";EmpresaNoDisponible;Nave norte;SalidaSinCarne");
+        lineas[2].Should().Be("10/11/2026;08:00;SinSalida;;Ana Pérez;Montajes;CentroNoDisponible;");
     }
 
     [Theory]
@@ -165,12 +165,53 @@ public class BitacoraIngresosEndpointsTests
     }
 
     [Theory]
+    [InlineData(11, 20, 22, 59, 1, "20/11/2026", "23:59", "21/11/2026 00:00", "0 h 01")]
+    [InlineData(7, 20, 22, 0, 60, "21/07/2026", "00:00", "01:00", "1 h 00")]
+    [InlineData(3, 29, 0, 30, 60, "29/03/2026", "01:30", "03:30", "1 h 00")]
+    [InlineData(10, 25, 0, 30, 60, "25/10/2026", "02:30 UTC+02:00", "02:30 UTC+01:00", "1 h 00")]
+    public async Task El_CSV_y_el_Excel_conservan_el_dia_de_salida_y_la_duracion_real_en_hora_peninsular(
+        int mes, int dia, int hora, int minuto, int minutos,
+        string fecha, string entrada, string salida, string duracion)
+    {
+        var inicio = new DateTime(2026, mes, dia, hora, minuto, 0, DateTimeKind.Utc);
+        var mediador = new MediadorFalso(1,
+        [
+            new IngresoBitacoraDto
+            {
+                EntradaId = Guid.NewGuid(),
+                EntradaUtc = inicio,
+                SalidaUtc = inicio.AddMinutes(minutos),
+                Trabajador = "Ana Pérez",
+            },
+        ]);
+        var textos = new TextosQueDevuelvenLaClave();
+        var registro = new RegistroCapturador();
+        var diaEntrada = DateOnly.ParseExact(fecha, "dd/MM/yyyy", System.Globalization.CultureInfo.InvariantCulture);
+        var filtro = BitacoraIngresosUi.Dia(diaEntrada);
+
+        var csv = await BitacoraIngresosEndpoints.ExportarCsvAsync(mediador, registro, textos, CancellationToken.None,
+            desde: filtro, hasta: filtro);
+        var contenido = csv.Should().BeOfType<FileContentHttpResult>().Subject.FileContents;
+        Encoding.UTF8.GetString(contenido.ToArray()).Split("\r\n")[1].Split(';').Take(4)
+            .Should().Equal(fecha, entrada, salida, duracion);
+
+        var excel = await BitacoraIngresosEndpoints.ExportarExcelAsync(
+            mediador, registro, textos, CancellationToken.None, desde: filtro, hasta: filtro);
+        using var libro = new XLWorkbook(((FileStreamHttpResult)excel).FileStream);
+        Enumerable.Range(1, 4).Select(columna => libro.Worksheet(1).Cell(2, columna).GetString())
+            .Should().Equal(fecha, entrada, salida, duracion);
+    }
+
+    [Theory]
     [InlineData(null, null)]
     [InlineData("2026-11-01", null)]
     [InlineData(null, "2026-11-30")]
     [InlineData("2026-11-01", "30/11")]
     [InlineData("0001-01-01", "9999-12-31")]
     [InlineData("2025-11-29", "2026-11-30")]
+    [InlineData("2026-11-30", "2026-11-29")]
+    [InlineData("", "2026-11-29")]
+    [InlineData("2026-11-29", "")]
     public async Task Sin_un_rango_admitido_ni_el_CSV_ni_el_Excel_leen_la_bitacora(string? desde, string? hasta)
     {
         var mediador = new MediadorFalso(1);
@@ -183,6 +224,27 @@ public class BitacoraIngresosEndpointsTests
 
         mediador.Consultas.Should().BeEmpty();
         registro.Criterios.Should().BeNull("no hay descarga que anotar");
+    }
+
+    [Fact]
+    public async Task El_Excel_marca_en_observaciones_la_salida_sin_carne()
+    {
+        var entrada = new DateTime(2026, 11, 10, 7, 0, 0, DateTimeKind.Utc);
+        var mediador = new MediadorFalso(0,
+        [
+            new IngresoBitacoraDto
+            {
+                EntradaId = Guid.NewGuid(), EntradaUtc = entrada, SalidaUtc = entrada.AddHours(8), SalidaSinCarne = true,
+                Trabajador = "Ana Pérez", EmpresaContratista = "Montajes", Centro = "Nave norte",
+            },
+        ]);
+
+        var resultado = await BitacoraIngresosEndpoints.ExportarExcelAsync(
+            mediador, new RegistroCapturador(), new TextosQueDevuelvenLaClave(), CancellationToken.None, desde: "2026-11-01", hasta: "2026-11-30");
+
+        using var libro = new XLWorkbook(((FileStreamHttpResult)resultado).FileStream);
+        libro.Worksheet(1).Cell(1, 8).GetString().Should().Be("ExportColObservaciones");
+        libro.Worksheet(1).Cell(2, 8).GetString().Should().Be("SalidaSinCarne");
     }
 
     [Fact]
@@ -498,6 +560,8 @@ public class BitacoraIngresosEndpointsTests
     [InlineData("2026-11-02", null)]
     [InlineData("02/11/2026", "2026-11-13")]
     [InlineData("2026-11-13", "2026-11-02")]
+    [InlineData("0001-01-01", "2026-11-02")]
+    [InlineData("2026-11-02", "9999-12-31")]
     public async Task El_PDF_sin_las_dos_fechas_validas_es_una_peticion_incorrecta_y_no_consulta_ni_deja_rastro(string? desde, string? hasta)
     {
         var mediador = new MediadorDeInforme(InformeDePrueba());

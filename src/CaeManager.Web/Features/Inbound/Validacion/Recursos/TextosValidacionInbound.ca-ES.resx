@@ -99,6 +99,9 @@
   <data name="ConflictoOriginal" xml:space="preserve">
     <value>No s'ha pogut registrar la decisió sobre el document. Torna a obrir-lo i revisa'n l'estat.</value>
   </data>
+  <data name="DecisionNoEncontrada" xml:space="preserve">
+    <value>No trobem aquest document entre els teus pendents. Potser ja l'ha resolt una altra persona o el Centre s'ha donat de baixa.</value>
+  </data>
   <data name="NoEncontrado" xml:space="preserve">
     <value>No trobem aquest document entre els teus pendents.</value>
   </data>
@@ -120,6 +123,9 @@
   <data name="TipoFueraDeCatalogo" xml:space="preserve">
     <value>«{0}» no és al teu catàleg de tipus de document: encara no es pot registrar el veredicte.</value>
   </data>
+  <data name="OtraMasReciente" xml:space="preserve">
+    <value>N'hi ha una de més recent per validar</value>
+  </data>
   <data name="NuevaVersion" xml:space="preserve">
     <value>Nova versió</value>
   </data>
@@ -139,7 +145,7 @@
     <value>Validació</value>
   </data>
   <data name="Posicion" xml:space="preserve">
-    <value>{0}/{1}</value>
+    <value>{0} de {1}</value>
   </data>
   <data name="Anterior" xml:space="preserve">
     <value>Anterior (K)</value>
@@ -178,7 +184,7 @@
     <value>El document no està disponible</value>
   </data>
   <data name="DocumentoNoDisponibleDetalle" xml:space="preserve">
-    <value>Encara no es pot obrir el document per validar-lo, o ja l'ha resolt una altra persona.</value>
+    <value>Encara no es pot obrir el document per validar-lo, ja l'ha resolt una altra persona o el Centre s'ha donat de baixa.</value>
   </data>
   <data name="PorValidar" xml:space="preserve">
     <value>{0} per validar</value>
@@ -223,7 +229,7 @@
     <value>No hi ha cap coincidència entre els pendents.</value>
   </data>
   <data name="Requerimiento" xml:space="preserve">
-    <value>Requeriment</value>
+    <value>Requisit</value>
   </data>
   <data name="Titular" xml:space="preserve">
     <value>Titular</value>
@@ -265,10 +271,10 @@
     <value>Criteri d'acceptació</value>
   </data>
   <data name="CriterioNoDisponible" xml:space="preserve">
-    <value>El criteri d'acceptació d'aquest requeriment no està disponible. Compara el document amb el que demana el requeriment.</value>
+    <value>El criteri d'acceptació d'aquest requisit no està disponible. Compara el document amb el que demana el requisit.</value>
   </data>
   <data name="CriterioSinEscribir" xml:space="preserve">
-    <value>Aquest requeriment no té un criteri d'acceptació escrit.</value>
+    <value>Aquest requisit no té un criteri d'acceptació escrit.</value>
   </data>
   <data name="VerMenos" xml:space="preserve">
     <value>Veure menys</value>
@@ -310,7 +316,7 @@
     <value>Dates</value>
   </data>
   <data name="FechasOriginal" xml:space="preserve">
-    <value>Són les dates que consten a TALVEG. Comprova-les al PDF.</value>
+    <value>Són les dates que consten a TALVEG. Comprova-les al PDF. Si són incorrectes, tria «Rebutjar» o «Marcar el document com a incomplet» i explica el motiu.</value>
   </data>
   <data name="FechasInvertidas" xml:space="preserve">
     <value>No es pot registrar cap decisió fins que es corregeixin les dates al document original.</value>
@@ -355,7 +361,7 @@
     <value>Què ha de completar (ho veurà l'Empresa contractista)</value>
   </data>
   <data name="AvisoIncompleto" xml:space="preserve">
-    <value>El requeriment queda Incomplet: l'Empresa contractista veu què falta i el completa tornant a pujar el document.</value>
+    <value>El requisit queda Incomplet: l'Empresa contractista veu què falta i el completa tornant a pujar el document.</value>
   </data>
   <data name="PropuestaIa" xml:space="preserve">
     <value>Revisió del document</value>
@@ -370,7 +376,16 @@
     <value>Rebutjar</value>
   </data>
   <data name="MarcarIncompleto" xml:space="preserve">
-    <value>Marcar com a incomplet</value>
+    <value>Marcar el document com a incomplet</value>
+  </data>
+  <data name="CancelarRechazo" xml:space="preserve">
+    <value>Cancel·lar el rebuig</value>
+  </data>
+  <data name="CancelarIncompleto" xml:space="preserve">
+    <value>Cancel·lar la marca d’incomplet</value>
+  </data>
+  <data name="EnLaFicha" xml:space="preserve">
+    <value>A la fitxa</value>
   </data>
   <data name="Cancelar" xml:space="preserve">
     <value>Cancel·lar</value>
@@ -382,13 +397,13 @@
     <value>: el document no és vàlid (il·legible, equivocat, amb dades errònies o fora de vigència). L'Empresa contractista n'ha de pujar un altre.</value>
   </data>
   <data name="CuandoMarcarIncompleto" xml:space="preserve">
-    <value>: el document pujat és correcte, però hi falta alguna cosa (una pàgina, la signatura o el segell, un annex). El requeriment queda Incomplet: l'Empresa contractista veu què falta i el completa tornant a pujar el document.</value>
+    <value>: el document pujat és correcte, però hi falta alguna cosa (una pàgina, la signatura o el segell, un annex). El requisit queda Incomplet: l'Empresa contractista veu què falta i el completa tornant a pujar el document.</value>
   </data>
   <data name="PasarAlSiguiente" xml:space="preserve">
     <value>En acabar, passar al següent</value>
   </data>
   <data name="Atajos" xml:space="preserve">
-    <value>Dreceres (?)</value>
+    <value>Veure les dreceres de teclat</value>
   </data>
   <data name="SiguienteDetalle" xml:space="preserve">
     <value>Següent: {0}</value>
@@ -409,7 +424,7 @@
     <value>Obrir el rebuig (fora del text, torna a prémer R per confirmar)</value>
   </data>
   <data name="AtajoIncompleto" xml:space="preserve">
-    <value>Marcar com a incomplet (torna a prémer I per confirmar)</value>
+    <value>Marcar el document com a incomplet (torna a prémer I per confirmar)</value>
   </data>
   <data name="AtajoNavegar" xml:space="preserve">
     <value>Següent i anterior</value>
@@ -511,7 +526,7 @@
     <value>Tria un motiu pel seu número, revisa el text i prem Ctrl+Retorn per rebutjar.</value>
   </data>
   <data name="AyudaIncompleto" xml:space="preserve">
-    <value>Tria què falta i torna a prémer Marcar com a incomplet (I) per confirmar.</value>
+    <value>Tria què falta i torna a prémer Marcar el document com a incomplet (I) per confirmar.</value>
   </data>
   <data name="AyudaFecha" xml:space="preserve">
     <value>No es pot validar amb aquestes dates.</value>
@@ -592,7 +607,7 @@
     <value>Netejar filtres</value>
   </data>
   <data name="FiltrarCola" xml:space="preserve">
-    <value>Filtrar: requeriment, titular, DNI/NIE, CIF o matrícula</value>
+    <value>Filtrar: requisit, titular, DNI/NIE, CIF o matrícula</value>
   </data>
   <data name="BuscarEnFiltro" xml:space="preserve">
     <value>Cercar a {0}</value>
@@ -612,6 +627,15 @@
   <data name="UnoATresDias" xml:space="preserve">
     <value>D'1 a 3 dies</value>
   </data>
+  <data name="MasDeTresDiasFila" xml:space="preserve">
+    <value>més de 3 dies</value>
+  </data>
+  <data name="MostrarMasFiltros" xml:space="preserve">
+    <value>Mostra més filtres</value>
+  </data>
+  <data name="OcultarMasFiltros" xml:space="preserve">
+    <value>Amaga els filtres addicionals</value>
+  </data>
   <data name="MasDeTresDias" xml:space="preserve">
     <value>Més de 3 dies</value>
   </data>
@@ -622,19 +646,19 @@
     <value>Pàgines dels documents pendents de validació</value>
   </data>
   <data name="OrdenRequerimiento" xml:space="preserve">
-    <value>Per requeriment, després per Empresa contractista i per ordre de pujada</value>
+    <value>Per requisit, després per Empresa contractista i per ordre de pujada</value>
   </data>
   <data name="OrdenEmpresaContratista" xml:space="preserve">
-    <value>Per Empresa contractista, després per requeriment i per ordre de pujada</value>
+    <value>Per Empresa contractista, després per requisit i per ordre de pujada</value>
   </data>
   <data name="OrdenCentro" xml:space="preserve">
-    <value>Per Centre, després per requeriment, Empresa contractista i ordre de pujada</value>
+    <value>Per Centre, després per requisit, Empresa contractista i ordre de pujada</value>
   </data>
   <data name="OrdenEntidad" xml:space="preserve">
-    <value>Per Entitat, després per requeriment, Empresa contractista i ordre de pujada</value>
+    <value>Per Entitat, després per requisit, Empresa contractista i ordre de pujada</value>
   </data>
   <data name="OrdenSinAgrupar" xml:space="preserve">
-    <value>Sense agrupar: per requeriment, Empresa contractista i ordre de pujada</value>
+    <value>Sense agrupar: per requisit, Empresa contractista i ordre de pujada</value>
   </data>
   <data name="EmpezarValidacion" xml:space="preserve">
     <value>Començar a validar</value>
@@ -757,10 +781,10 @@
     <value>Actualitzar la llista</value>
   </data>
   <data name="EmpezarGrupo" xml:space="preserve">
-    <value>Començar per aquest grup</value>
+    <value>Començar amb aquest grup</value>
   </data>
   <data name="EmpezarGrupoAria" xml:space="preserve">
-    <value>Començar per aquest grup: {0}</value>
+    <value>Començar amb aquest grup: {0}</value>
   </data>
   <data name="RegistradaSinAplicar" xml:space="preserve">
     <value>Encara sense aplicar: pots desfer-ho fins que s'acabi el compte enrere.</value>

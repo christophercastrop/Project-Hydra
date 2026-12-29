@@ -27,10 +27,15 @@ public class VeredictoInboundRepository(CaeManagerDbContext dbContext) : IVeredi
             return null;
 
         // Relee la versión bloqueada aunque el contexto ya rastreara el veredicto antes del cerrojo.
+        return await ReleerAsync(id, cancellationToken);
+    }
+
+    public Task<VeredictoInbound?> ReleerAsync(Guid id, CancellationToken cancellationToken)
+    {
         var anterior = dbContext.VeredictosInbound.Local.FirstOrDefault(v => v.Id == id);
         if (anterior is not null)
             dbContext.Entry(anterior).State = EntityState.Detached;
-        return await dbContext.VeredictosInbound.FirstOrDefaultAsync(v => v.Id == id, cancellationToken);
+        return ObtenerPorIdAsync(id, cancellationToken);
     }
 
     public Task AgregarAsync(VeredictoInbound veredicto, CancellationToken cancellationToken)

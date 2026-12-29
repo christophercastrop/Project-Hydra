@@ -9,6 +9,7 @@
 @inject IStringLocalizer<TextosInboundTenantTec> Textos
 @inject ILogger<AvisoContratoNuevoAlInicio> Registro
 @inject VentanasObligatorias Ventanas
+@inject IServiceProvider Servicios
 @implements IDisposable
 
 @* El aviso de contrato nuevo (PLAN-B09 § aviso de contrato nuevo). El diálogo recorre solo los pares con contratos pendientes.
@@ -19,95 +20,219 @@
    arista Outbound -> Inbound está cerrada (ADR-013). Un componente embebido no pasa por el [Authorize] de una página: la barrera es
    la autoridad de la Query. El diálogo
    espera su turno (VentanasObligatorias): primero las ventanas obligatorias y la autorización única, y al cerrarse la última sale
-   este, que confirma a cada Cliente empresarial en un paso aparte. Sin @key: tras una
-   confirmación con éxito el modal no guarda estado propio (_error vuelve a null y _enviando se libera). *@
-@foreach (var aviso in _soloActivos)
+   este, que confirma a cada Cliente empresarial en un paso aparte. Cada lectura para otra cuenta y cada
+   cambio de aviso retiran también los botones y las respuestas del aviso anterior. *@
+@if (MismoPropietario)
 {
-    <BandaAccion Tono="TonoBanda.Neutro">
-        @TextoSoloActivos(aviso) <a href="/inbound/mis-contratos-acceso">@Textos["McTitulo"]</a>.
-    </BandaAccion>
-}
-@if (_indice < _pendientes.Count)
-{
-    <AvisoContratoNuevo Aviso="_pendientes[_indice]" Visible="@(_visible && !Ventanas.HayAlguna)" VisibleChanged="AlCambiarVisible" OnConfirmado="AlConfirmar"
-                        OnPuedeHaberCambiado="() => Pendientes?.AvisarDeCambio()" />
+    foreach (var aviso in _soloActivos)
+    {
+        <BandaAccion Tono="TonoBanda.Neutro">
+            @TextoSoloActivos(aviso) <a href="/inbound/mis-contratos-acceso">@Textos["McTitulo"]</a>.
+        </BandaAccion>
+    }
+    if (_pendientes.FirstOrDefault() is { } actual)
+    {
+        var claves = new ClavesDeHermanos();
+        var version = _version;
+        <AvisoContratoNuevo @key="claves.De(version)" Aviso="actual" Visible="@(!Ventanas.HayAlguna)" ListaCambiada="_listaCambiada"
+                            Revalidar="@(a => RevalidarAsync(version, a))" VisibleChanged="v => AlCambiarVisible(version, v)"
+                            OnConfirmado="() => AlConfirmar(version)" OnPuedeHaberCambiado="() => Pendientes?.AvisarDeCambio()" />
+    }
 }
 
 @code {
     [CascadingParameter] private PendientesDeInicio? Pendientes { get; set; }
     private PendientesDeComponente? Suyos => Pendientes?.De(this);
 
-    private IReadOnlyList<AvisoContratoTec> _pendientes = [];
+    // Aplazar cierra el diálogo y mantiene el aviso del Inicio.
+    private void DeclararPorConfirmar() =>
+        Suyos?.Declarar(_pendientes.Count > 0
+            ? [new(Textos["AvInicioPorConfirmar"], "/inbound/mis-contratos-acceso", Textos["AvInicioVerContratos"])]
+            : []);
+
+    [CascadingParameter] private Task<AuthenticationState>? EstadoAutenticacion { get; set; }
+    private Task<AuthenticationState>? _estadoLeido;
+    private ITenantActual? _tenant;
+    private Guid? _propietarioLeido;
+    private Guid? _usuarioLeido;
+    private bool _retirado;
+    private bool _esperaTurno;
+    private long _version;
+    private bool _listaCambiada;
+    private List<AvisoContratoTec> _pendientes = [];
     private IReadOnlyList<AvisoContratoTec> _soloActivos = [];
-    private int _indice;
-    private bool _visible;
-    private bool _respondido;
+    private bool MismoPropietario => !_retirado && _propietarioLeido == _tenant?.TenantId;
 
     private LocalizedString TextoSoloActivos(AvisoContratoTec aviso) =>
         aviso.Cliente == Textos["QlClienteSinNombre"].Value
             ? Textos["AvSoloActivosSinNombre"]
             : Textos["AvSoloActivos", aviso.Cliente];
 
-    private void AlCambiarElTurno() => _ = InvokeAsync(StateHasChanged);
+    private void AlCambiarElTurno() => _ = InvokeAsync(async () =>
+    {
+        if (_esperaTurno && !Ventanas.HayAlguna && MismoPropietario)
+            await CargarAsync(_version);
+        if (!_retirado)
+            StateHasChanged();
+    });
 
-    private bool _retirado;
+    protected override void OnInitialized()
+    {
+        _tenant = Servicios.GetService<ITenantActual>();
+        if (_tenant is IAvisoSeleccionRetirada aviso)
+            aviso.TenantSeleccionadoRetirado += Retirar;
+        Ventanas.Cambio += AlCambiarElTurno;
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_retirado || (_version != 0 && ReferenceEquals(_estadoLeido, EstadoAutenticacion)))
+            return;
+
+        var version = ++_version;
+        _estadoLeido = EstadoAutenticacion;
+        _propietarioLeido = _tenant?.TenantId;
+        _pendientes = [];
+        _soloActivos = [];
+        _listaCambiada = false;
+        _esperaTurno = false;
+        DeclararPorConfirmar();
+        Suyos?.MarcarSinComprobar(false);
+        Suyos?.EsperarRespuesta(Avisos.Disponible);
+        if (!Avisos.Disponible)
+            return;
+
+        var cuenta = _estadoLeido is { } estado ? (await estado).User : null;
+        if (version != _version || !MismoPropietario)
+            return;
+        _usuarioLeido = cuenta?.Identity?.IsAuthenticated == true
+            && Guid.TryParse(cuenta.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value, out var usuario)
+                ? usuario : null;
+
+        await CargarAsync(version);
+    }
+
+    private async Task CargarAsync(long version)
+    {
+        // No guardar una lista durante la decisión de autorización única. Al llegar el turno se pide la vigente.
+        _esperaTurno = Ventanas.HayAlguna;
+        if (_esperaTurno)
+            return;
+
+        var avisos = await LeerAsync(version);
+        if (version != _version || !MismoPropietario)
+            return;
+        _esperaTurno = Ventanas.HayAlguna;
+        if (!_esperaTurno)
+            Mostrar(avisos);
+    }
+
+    private async Task<IReadOnlyList<AvisoContratoTec>> LeerAsync(long version)
+    {
+        try
+        {
+            var avisos = await Avisos.PendientesAsync();
+            if (version == _version && MismoPropietario)
+                Suyos?.MarcarSinComprobar(false);
+            // Una respuesta de otra cuenta no se presenta como si fuera una actualización de la lista.
+            if (avisos.Any(a => a.Lectura is { } lectura
+                && ((_tenant is not null && lectura.TenantTecId != _propietarioLeido)
+                    || (_estadoLeido is not null && lectura.UsuarioId != _usuarioLeido))))
+                return [];
+            return avisos;
+        }
+        catch (OperationCanceledException) when (_retirado) { return []; }
+        catch (Exception excepcion)
+        {
+            // El aviso no debe tumbar la página que lo engancha: sin lectura no se enseña, y se vuelve a pedir en la próxima visita.
+            if (version == _version && MismoPropietario)
+                Suyos?.MarcarSinComprobar(excepcion is not (ActoExcluidoDelEncargoException or UnauthorizedAccessException));
+            Registro.LogError(excepcion, "No se han podido leer los avisos de contrato nuevo.");
+            return [];
+        }
+        finally
+        {
+            if (version == _version && MismoPropietario)
+                Suyos?.EsperarRespuesta(false);
+        }
+    }
+
+    private void Mostrar(IReadOnlyList<AvisoContratoTec> avisos)
+    {
+        _pendientes = avisos.Where(a => a.TienePendientes).ToList();
+        DeclararPorConfirmar();
+        _soloActivos = avisos.Where(a => !a.TienePendientes).ToList();
+    }
+
+    private async Task<bool> RevalidarAsync(long version, AvisoContratoTec visto)
+    {
+        bool SigueVisible() => version == _version && MismoPropietario && !Ventanas.HayAlguna
+            && ReferenceEquals(visto, _pendientes.FirstOrDefault());
+        if (!SigueVisible())
+            return false;
+
+        // El par puede haberse decidido en otra pestaña mientras esperaba su turno. Solo la misma
+        // consulta autorizada puede decir si siguen pendientes esos contratos del Cliente empresarial.
+        var avisos = await LeerAsync(version);
+        if (!SigueVisible())
+            return false;
+
+        if (visto.Lectura is { } original && avisos.Any(a => a.Lectura is not { } nueva
+            || nueva.UsuarioId != original.UsuarioId || nueva.TenantTecId != original.TenantTecId))
+            avisos = [];
+        var actual = avisos.FirstOrDefault(a => a.ClienteEmpresarialId == visto.ClienteEmpresarialId);
+        Mostrar(avisos);
+        if (actual is not { TienePendientes: true } || !actual.MismaLectura(visto))
+        {
+            ++_version;
+            _listaCambiada = true;
+            StateHasChanged();
+            return false;
+        }
+
+        // Conserva el botón pulsado hasta conocer el resultado. Los avisos que sigan sí salen de la nueva lectura.
+        _pendientes.Remove(actual);
+        _pendientes.Insert(0, visto);
+        StateHasChanged();
+        return true;
+    }
+
+    private void AlConfirmar(long version)
+    {
+        if (version != _version || !MismoPropietario)
+            return;
+        ++_version;
+        _listaCambiada = false;
+        _pendientes.RemoveAt(0);
+        DeclararPorConfirmar();
+    }
+
+    private void AlCambiarVisible(long version, bool visible)
+    {
+        // El cierre tras una confirmación corresponde al aviso anterior.
+        if (visible || version != _version)
+            return;
+        ++_version;
+        _pendientes = [];
+    }
+
+    private void Retirar(Guid retirado) => _ = InvokeAsync(() =>
+    {
+        if (_retirado || retirado != _propietarioLeido)
+            return;
+        _retirado = true;
+        _pendientes = [];
+        _soloActivos = [];
+        DeclararPorConfirmar();
+        Suyos?.EsperarRespuesta(false);
+        StateHasChanged();
+    });
 
     public void Dispose()
     {
         _retirado = true;
+        if (_tenant is IAvisoSeleccionRetirada aviso)
+            aviso.TenantSeleccionadoRetirado -= Retirar;
         Ventanas.Cambio -= AlCambiarElTurno;
-    }
-
-    protected override async Task OnInitializedAsync()
-    {
-        Ventanas.Cambio += AlCambiarElTurno;
-        if (!Avisos.Disponible)
-        {
-            return;
-        }
-
-        Suyos?.EsperarRespuesta(true);
-        try
-        {
-            var avisos = await Avisos.PendientesAsync();
-            _pendientes = avisos.Where(a => a.TienePendientes).ToList();
-            _soloActivos = avisos.Where(a => !a.TienePendientes).ToList();
-            _visible = _pendientes.Count > 0;
-            DeclararPorConfirmar();
-        }
-        catch (OperationCanceledException) when (_retirado) { }
-        catch (Exception excepcion)
-        {
-            // El aviso no debe tumbar la página que lo engancha: sin lectura no se enseña, y se vuelve a pedir en la próxima visita.
-            Registro.LogError(excepcion, "No se han podido leer los avisos de contrato nuevo.");
-            _pendientes = [];
-            // Sin saber si queda algún contrato por confirmar, el Inicio no puede decir que no hay nada pendiente. Una denegación sí es
-            // una respuesta: a esa persona no se le pregunta nada.
-            Suyos?.MarcarSinComprobar(excepcion is not (ActoExcluidoDelEncargoException or UnauthorizedAccessException));
-        }
-        finally
-        {
-            Suyos?.EsperarRespuesta(false);
-        }
-    }
-
-    /// <summary>«Más tarde» solo cierra el diálogo: lo que falta por confirmar sigue contando como pendiente en el Inicio.</summary>
-    private void DeclararPorConfirmar() =>
-        Suyos?.Declarar(_indice < _pendientes.Count
-            ? [new(Textos["AvInicioPorConfirmar"], "/inbound/mis-contratos-acceso", Textos["AvInicioVerContratos"])]
-            : []);
-
-    /// <summary>El aviso confirmado cede el sitio al siguiente: el cierre que lo sigue no cierra los demás.</summary>
-    private void AlConfirmar()
-    {
-        _indice++;
-        _respondido = true;
-        DeclararPorConfirmar();
-    }
-
-    private void AlCambiarVisible(bool visible)
-    {
-        _visible = visible || (_respondido && _indice < _pendientes.Count);
-        _respondido = false;
     }
 }

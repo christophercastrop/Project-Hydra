@@ -6,6 +6,7 @@ using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.RetirarTraba
 using CaeManager.Application.Inbound.ConsentimientoLectura.Queries.ObtenerAsignacionesContratoTec;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Queries.ObtenerQuienLee;
 using CaeManager.Domain.Common;
+using CaeManager.Domain.Inbound.ConsentimientoLectura;
 using CaeManager.Domain.Trabajadores;
 using CaeManager.Web.Features.Inbound.TenantTec.Recursos;
 using MediatR;
@@ -85,6 +86,8 @@ public enum ResultadoRetiradaTec
     /// <summary>La asignación ya estaba retirada (otra persona de la organización, o una retirada anterior).</summary>
     YaRetirada,
 
+    EstadoCambiado,
+
     /// <summary>No existe o es de otro Tenant: el mismo resultado para las dos, como en el Command.</summary>
     NoEncontrada,
 
@@ -131,7 +134,7 @@ public interface IAsignacionesContratoTenantTec
     /// Retira la asignación. Devuelve el desenlace que respondió el Command; si el servicio lanza, el desenlace es incierto y
     /// quien llama no debe afirmar ni éxito ni fracaso.
     /// </summary>
-    Task<RespuestaRetiradaTec> RetirarAsync(Guid asignacionId, CancellationToken ct = default);
+    Task<RespuestaRetiradaTec> RetirarAsync(AsignacionTec fila, CancellationToken ct = default);
 }
 
 /// <summary>
@@ -216,15 +219,20 @@ public sealed class AsignacionesContratoTenantTecConBackend(IMediator mediator, 
     public async Task<bool> PuedeRetirarAsync(CancellationToken ct = default) =>
         (await mediator.Send(new ObtenerQuienLeeQuery(), ct))?.TieneCuentaPropiaAdministradora == true;
 
-    public async Task<RespuestaRetiradaTec> RetirarAsync(Guid asignacionId, CancellationToken ct = default)
+    public async Task<RespuestaRetiradaTec> RetirarAsync(AsignacionTec fila, CancellationToken ct = default)
     {
-        var resultado = await mediator.Send(new RetirarTrabajadorContratoAccesoCommand(asignacionId), ct);
+        var estadoVisto = fila.Rechazada ? EstadoAsignacionTrabajadorContrato.Rechazada
+            : fila.Confirmada ? EstadoAsignacionTrabajadorContrato.Confirmada
+            : EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar;
+        var resultado = await mediator.Send(new RetirarTrabajadorContratoAccesoCommand(fila.AsignacionId, estadoVisto), ct);
         if (resultado.EsExitoso)
             return new RespuestaRetiradaTec(ResultadoRetiradaTec.Hecho);
 
         var error = resultado.Error;
         if (error.Codigo == DecisionesTenantTecErrores.AsignacionNoEncontrada.Codigo)
             return new RespuestaRetiradaTec(ResultadoRetiradaTec.NoEncontrada);
+        if (error.Codigo == RetirarTrabajadorContratoAccesoCommand.EstadoCambiado.Codigo)
+            return new RespuestaRetiradaTec(ResultadoRetiradaTec.EstadoCambiado);
         if (error.Codigo == DecisionesTenantTecErrores.YaRetirada.Codigo)
             return new RespuestaRetiradaTec(ResultadoRetiradaTec.YaRetirada);
         if (CodigosSinAutoridadParaRetirar.Contains(error.Codigo))

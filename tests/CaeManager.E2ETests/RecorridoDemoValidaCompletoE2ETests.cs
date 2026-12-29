@@ -5,7 +5,8 @@ using static Microsoft.Playwright.Assertions;
 namespace CaeManager.E2ETests;
 
 /// <summary>
-/// El recorrido completo de la demostración de Valida, por la interfaz y sin datos sembrados de ninguna de las dos organizaciones:
+/// El recorrido de la demostración de Valida crea las dos organizaciones por la interfaz.
+/// Para probar la operación externa usa el Gestor CAE de la siembra y una Asignación de Operación Inbound temporal.
 /// Plataforma TALVEG crea el Tenant TCE y el Tenant TEC, contrata Valida para el primero y acredita al segundo; la Empresa
 /// contratista da la autorización única en su primer acceso; y el Trabajador pasa de no poder entrar a entrar, salir y conservar el
 /// acceso mientras se revisa la renovación de un documento. Los números de paso son los del guion de ensayo.
@@ -121,6 +122,9 @@ public partial class AccesoFisicoRecorridoE2ETests
             paso = "Pasos 21 a 23: dar de alta, asignar y confirmar al Trabajador";
             await DarDeAltaTrabajadorAsync(contratista, Demo.Contratista, Demo.Dni, "Nube", "Ensayo Uno");
             await AsignarTrabajadorAsync(contratista, cliente, contrato);
+
+            paso = "Después del paso 23, comprobar la operación externa de Valida y su retirada";
+            await OperacionExternaInbound.ComprobarAsync(fixture, contrato, Demo.Trabajador, detalle => paso = detalle);
 
             paso = "Pasos 24 y 25: subir solo el certificado de aptitud médica";
             var hoy = Ayudas.HoyDeNegocio();
@@ -346,6 +350,8 @@ public partial class AccesoFisicoRecorridoE2ETests
         await Expect(grupo).ToContainTextAsync(Demo.Cliente, new() { Timeout = EsperaMs });
         await Expect(grupo).ToContainTextAsync("Cliente nuevo: sin confirmar");
         await grupo.GetByRole(AriaRole.Button, new() { Name = "Confirmar al Cliente y aceptar sus contratos pendientes", Exact = true }).ClickAsync();
+        await Expect(contratista.Locator("[role=dialog]")).ToContainTextAsync(Demo.Cliente);
+        await contratista.GetByRole(AriaRole.Button, new() { Name = "Confirmar y aceptar", Exact = true }).ClickAsync();
         await EsperarAvisoAsync(contratista, $"Has confirmado a {Demo.Cliente}.");
         await EsperarEstadoVisibleAsync(grupo, "Confirmado");
         await Expect(contratista.Locator($"tr[data-contrato='{contrato}'][data-estado=Activo]")).ToContainTextAsync(Demo.Centro);

@@ -1,3 +1,5 @@
+using CaeManager.Domain.Inbound.ContratosAcceso;
+
 namespace CaeManager.Domain.Inbound.Requisitos;
 
 /// <summary>
@@ -8,6 +10,8 @@ public interface IAjusteRequisitoContratoRepository
 {
     /// <summary>El ajuste del Tenant actual, con tracking.</summary>
     Task<AjusteRequisitoContrato?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken = default);
+
+    Task<bool> RebajaAlProrrogarAsync(ContratoAcceso contrato, AjusteRequisitoContrato ajuste, CancellationToken ct);
 
     void Agregar(AjusteRequisitoContrato ajuste);
 }

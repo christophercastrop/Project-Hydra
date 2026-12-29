@@ -1,6 +1,7 @@
 using System.Net;
 using System.Security.Claims;
 using System.Text;
+using System.Text.Json;
 using System.Text.Encodings.Web;
 using CaeManager.Application.Common;
 using CaeManager.Application.Documentos.Commands.CambiarEstadoAcreditacionEnCentro;
@@ -48,6 +49,7 @@ public class MarcarAcreditacionSubidaEndpointsTests
         { "Acreditacion.NoEncontrada", HttpStatusCode.NotFound },
         { DeshacerSubidaDesdeExtensionCommandHandler.CodigoYaNoSePuedeDeshacer, HttpStatusCode.Conflict },
         { ConcurrenciaOptimista.CodigoConflicto, HttpStatusCode.Conflict },
+        { CaeManager.Application.Documentos.DocumentoEnHistorial.Codigo, HttpStatusCode.Conflict },
     };
 
     [Theory]
@@ -126,6 +128,72 @@ public class MarcarAcreditacionSubidaEndpointsTests
             .Which.AcreditacionId.Should().Be(Guid.Parse(Id));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Sobre_una_version_ya_renovada_se_dice_cual_se_envio_y_se_deja_constancia(bool constancia)
+    {
+        var mediador = new Mediador(Error.Crear(CaeManager.Application.Documentos.DocumentoEnHistorial.Codigo, "Está en el historial."))
+        {
+            Constancia = constancia,
+        };
+        await using var app = await ArrancarAsync(mediador);
+        using var cliente = Cliente(app);
+
+        using var respuesta = await cliente.PostAsync(Subida, CuerpoDeSubida(Guid.NewGuid()));
+
+        var detalle = await DetalleDelRechazoPorHistorialAsync(respuesta);
+        detalle.Contains("queda en el historial").Should().Be(constancia, "no se promete una constancia que no se ha guardado");
+        var envio = mediador.Enviados.OfType<ConfirmarSubidaDesdeExtensionCommand>().Should().ContainSingle().Which;
+        mediador.Enviados.OfType<RegistrarEnvioDeVersionSustituidaCommand>().Should().ContainSingle()
+            .Which.EnvioRechazado.Should().BeSameAs(envio);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Sin_la_version_entregada_se_rechaza_igual_y_no_se_intenta_la_constancia(bool versionVacia)
+    {
+        var mediador = new Mediador(Error.Crear(CaeManager.Application.Documentos.DocumentoEnHistorial.Codigo, "Está en el historial."));
+        await using var app = await ArrancarAsync(mediador);
+        using var cliente = Cliente(app);
+
+        using var respuesta = await cliente.PostAsync(Subida, versionVacia ? CuerpoDeSubida(Guid.Empty) : null);
+
+        (await DetalleDelRechazoPorHistorialAsync(respuesta)).Should().NotContain("queda en el historial");
+        mediador.Enviados.OfType<RegistrarEnvioDeVersionSustituidaCommand>().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Si_la_constancia_no_se_puede_guardar_el_rechazo_sale_igual()
+    {
+        var mediador = new Mediador(Error.Crear(CaeManager.Application.Documentos.DocumentoEnHistorial.Codigo, "Está en el historial."))
+        {
+            FalloAlDejarConstancia = new InvalidOperationException("la base no responde"),
+        };
+        await using var app = await ArrancarAsync(mediador);
+        using var cliente = Cliente(app);
+
+        using var respuesta = await cliente.PostAsync(Subida, CuerpoDeSubida(Guid.NewGuid()));
+
+        (await DetalleDelRechazoPorHistorialAsync(respuesta))
+            .Should().NotContain("queda en el historial").And.NotContain("la base no responde");
+    }
+
+    private static async Task<string> DetalleDelRechazoPorHistorialAsync(HttpResponseMessage respuesta)
+    {
+        respuesta.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        var cuerpo = JsonDocument.Parse(await respuesta.Content.ReadAsStringAsync()).RootElement;
+        cuerpo.GetProperty("title").GetString().Should().Be(CaeManager.Application.Documentos.DocumentoEnHistorial.Codigo,
+            "es lo que la extensión mira para no pedir que se anote a mano");
+        var detalle = cuerpo.GetProperty("detail").GetString()!;
+        detalle.Should().Contain("versión anterior").And.Contain("Envía la nueva");
+        return detalle;
+    }
+
+    private static StringContent CuerpoDeSubida(Guid version) => new(
+        $"{{\"dominioPortal\":\"app.dokify.net\",\"version\":\"{version}\"}}", Encoding.UTF8, "application/json");
+
     private static StringContent Cuerpo(Guid cambioId, Guid version) => new(
         $"{{\"cambioId\":\"{cambioId}\",\"version\":\"{version}\"}}", Encoding.UTF8, "application/json");
 
@@ -173,6 +241,8 @@ public class MarcarAcreditacionSubidaEndpointsTests
     private sealed class Mediador(Error? error) : IMediator
     {
         public List<object> Enviados { get; } = [];
+        public bool Constancia { get; init; }
+        public Exception? FalloAlDejarConstancia { get; init; }
         public Guid CambioId { get; } = Guid.NewGuid();
         public Guid Version { get; } = Guid.NewGuid();
 
@@ -184,6 +254,9 @@ public class MarcarAcreditacionSubidaEndpointsTests
                 ConfirmarSubidaDesdeExtensionCommand => error is null
                     ? Result.Exito(new CambioEstadoAnotadoDto(CambioId, Version))
                     : Result.Fallo<CambioEstadoAnotadoDto>(error),
+                RegistrarEnvioDeVersionSustituidaCommand => FalloAlDejarConstancia is null
+                    ? Result.Exito(Constancia)
+                    : throw FalloAlDejarConstancia,
                 _ => error is null ? Result.Exito() : Result.Fallo(error),
             };
             return Task.FromResult((TResponse)respuesta);

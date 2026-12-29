@@ -178,7 +178,7 @@ public class AnalisisAcotadoSinOraculoDeExistenciaTests
 
     private static async Task<PlanImportacionCombinadaDto> CombinadaAsync(Mundo m, bool visible)
     {
-        var servicio = new ClosedXmlPlantillaCombinadaService(m.Centros, m.Empresas, m.Trabajadores);
+        var servicio = new ClosedXmlPlantillaCombinadaService(m.Centros, m.Empresas, m.Trabajadores, new LimiteEmpresaPropiaSinAplicar());
         using var flujo = Flujo(LibroCombinado());
         return await servicio.AnalizarAsync(flujo, await Recorte(m, visible).ObtenerExistentesAsync(default));
     }
@@ -210,7 +210,7 @@ public class AnalisisAcotadoSinOraculoDeExistenciaTests
             var empresas = libro.Worksheets.Worksheet("Empresas");
             empresas.Cell(2, 1).Value = EmpresaExistente;
             empresas.Cell(2, 2).Value = $"{ClienteExistente};{citado}";
-            var servicio = new ClosedXmlPlantillaCombinadaService(m.Centros, m.Empresas, m.Trabajadores);
+            var servicio = new ClosedXmlPlantillaCombinadaService(m.Centros, m.Empresas, m.Trabajadores, new LimiteEmpresaPropiaSinAplicar());
             using var flujo = Flujo(libro);
             return await servicio.AnalizarAsync(flujo, await Recorte(m, visible: true).ObtenerExistentesAsync(default));
         }
@@ -250,7 +250,7 @@ public class AnalisisAcotadoSinOraculoDeExistenciaTests
             foreach (var (fila, cliente) in new[] { (2, "Nombre Nuevo S.A."), (3, ClienteExistente) })
                 (centros.Cell(fila, 1).Value, centros.Cell(fila, 2).Value, centros.Cell(fila, 3).Value) = ("Centro X", cliente, EmpresaExistente);
             using var flujo = Flujo(libro);
-            var plan = await new ClosedXmlPlantillaCombinadaService(m.Centros, m.Empresas, m.Trabajadores)
+            var plan = await new ClosedXmlPlantillaCombinadaService(m.Centros, m.Empresas, m.Trabajadores, new LimiteEmpresaPropiaSinAplicar())
                 .AnalizarAsync(flujo, await Recorte(m, visible: true).ObtenerExistentesAsync(default));
             plan.ClientesCitados!.Values.Should().NotContain(Guid.Empty);
             plan.ClientesAlAnalizar!.Should().Equal(new Dictionary<int, Guid> { [2] = visible.Id });
@@ -286,7 +286,7 @@ public class AnalisisAcotadoSinOraculoDeExistenciaTests
         clientes.Cell(2, 1).Value = "Cliente Con El Mismo CIF S.A.";
         clientes.Cell(2, 2).Value = "B12345674"; // el CIF del Cliente existente
         clientes.Cell(2, 3).Value = "N";
-        var servicio = new ClosedXmlPlantillaCombinadaService(m.Centros, m.Empresas, m.Trabajadores);
+        var servicio = new ClosedXmlPlantillaCombinadaService(m.Centros, m.Empresas, m.Trabajadores, new LimiteEmpresaPropiaSinAplicar());
 
         using var flujoFuera = Flujo(libro);
         var fuera = await servicio.AnalizarAsync(flujoFuera, await Recorte(m, visible: false).ObtenerExistentesAsync(default));
@@ -316,7 +316,7 @@ public class AnalisisAcotadoSinOraculoDeExistenciaTests
         trabajadores.Cell(2, 2).Value = "Ruiz";
         trabajadores.Cell(2, 3).Value = Dni;
         trabajadores.Cell(2, 4).Value = EmpresaExistente;
-        var servicio = new ClosedXmlPlantillaCombinadaService(m.Centros, m.Empresas, m.Trabajadores);
+        var servicio = new ClosedXmlPlantillaCombinadaService(m.Centros, m.Empresas, m.Trabajadores, new LimiteEmpresaPropiaSinAplicar());
         using var flujo = Flujo(libro);
 
         var plan = await servicio.AnalizarAsync(flujo, await recorte.ObtenerExistentesAsync(default));
@@ -333,7 +333,7 @@ public class AnalisisAcotadoSinOraculoDeExistenciaTests
         m.Empresas.ListaEmpresas.Add(new Empresa(EmpresaExistente.ToUpperInvariant()));
         var libro = LibroCombinadoEnBlanco.Crear();
         libro.Worksheets.Worksheet("Empresas").Cell(2, 1).Value = EmpresaExistente;
-        var servicio = new ClosedXmlPlantillaCombinadaService(m.Centros, m.Empresas, m.Trabajadores);
+        var servicio = new ClosedXmlPlantillaCombinadaService(m.Centros, m.Empresas, m.Trabajadores, new LimiteEmpresaPropiaSinAplicar());
         using var flujoAcotado = Flujo(libro);
         using var flujoTotal = Flujo(libro);
 
@@ -350,7 +350,7 @@ public class AnalisisAcotadoSinOraculoDeExistenciaTests
         var m = Mundo.ConLoExistente();
         var libro = LibroCombinadoEnBlanco.Crear();
         libro.Worksheets.Worksheet("Empresas").Cell(2, 1).Value = EmpresaExistente;
-        var servicio = new ClosedXmlPlantillaCombinadaService(m.Centros, m.Empresas, m.Trabajadores);
+        var servicio = new ClosedXmlPlantillaCombinadaService(m.Centros, m.Empresas, m.Trabajadores, new LimiteEmpresaPropiaSinAplicar());
         using var flujo = Flujo(libro);
 
         var plan = await servicio.AnalizarAsync(flujo, await Recorte(m, visible: false).ObtenerExistentesAsync(default));
@@ -380,7 +380,7 @@ public class AnalisisAcotadoSinOraculoDeExistenciaTests
         hoja.Cell(3, 1).Value = "Norte";
         hoja.Cell(3, 2).Value = "Otro Cliente S.A.";
         hoja.Cell(3, 3).Value = EmpresaExistente;
-        var servicio = new ClosedXmlPlantillaCombinadaService(m.Centros, m.Empresas, m.Trabajadores);
+        var servicio = new ClosedXmlPlantillaCombinadaService(m.Centros, m.Empresas, m.Trabajadores, new LimiteEmpresaPropiaSinAplicar());
         using var flujo = Flujo(libro);
 
         var plan = await servicio.AnalizarAsync(flujo, await recorte.ObtenerExistentesAsync(default));

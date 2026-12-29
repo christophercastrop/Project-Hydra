@@ -654,6 +654,21 @@ public class AsignacionYCorteLecturaInboundBajoRuntimeTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task El_estado_de_centros_con_Tenant_TEC_firmado_sin_usuario_responde_42501()
+    {
+        await using var conexion = new NpgsqlConnection(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena));
+        await conexion.OpenAsync();
+        await ContextoRlsDePruebas.FijarAsync(conexion, _tec.Id);
+        await using var control = new NpgsqlCommand(
+            "SELECT public.app_ctx_tenant_id() = @tec AND public.app_ctx_usuario_id() IS NULL", conexion);
+        control.Parameters.AddWithValue("tec", _tec.Id);
+        (await control.ExecuteScalarAsync()).Should().Be(true);
+        await using var comando = new NpgsqlCommand("SELECT * FROM public.app_inbound_tec_estado_centros()", conexion);
+        (await FluentActions.Awaiting(() => comando.ExecuteNonQueryAsync()).Should().ThrowAsync<PostgresException>())
+            .Which.SqlState.Should().Be(PostgresErrorCodes.InsufficientPrivilege);
+    }
+
+    [Fact]
     public async Task Las_funciones_del_Tenant_TEC_sin_contexto_firmado_responden_42501()
     {
         await using var conexion = new NpgsqlConnection(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena));
@@ -661,6 +676,7 @@ public class AsignacionYCorteLecturaInboundBajoRuntimeTests : IAsyncLifetime
         foreach (var sql in new[]
                  {
                      "SELECT * FROM public.app_inbound_tec_contratos_vinculados()",
+                     "SELECT * FROM public.app_inbound_tec_estado_centros()",
                      "SELECT * FROM public.app_inbound_tec_participacion_vigente()",
                      $"SELECT * FROM public.app_inbound_tec_participacion_asignable('{_pendiente}')",
                      $"SELECT public.app_inbound_tec_decidir_contrato('{_pendiente}', true)",

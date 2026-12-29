@@ -200,6 +200,63 @@ public class ReservaLecturasIaBajoRuntimeTests
         fila.CosteEstimado.Should().Be(0.012m);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Completar_cierra_en_el_Tenant_de_la_reserva_aunque_ya_no_sea_el_de_la_sesion(bool conOtroTenant)
+    {
+        await using var arnes = await CrearArnesAsync();
+        var tenant = await CrearTenantAsync(arnes);
+        var otro = await CrearTenantAsync(arnes);
+        using var ambito = arnes.Servicios.CreateScope();
+        var reservas = ambito.ServiceProvider.GetRequiredService<IReservaLecturasIa>();
+        Guid reserva;
+        using (AmbitoTenantExplicito.Establecer(tenant))
+            reserva = (await reservas.ReservarAsync(Hash, "Formación", Guid.NewGuid())).Valor;
+
+        using (conOtroTenant ? AmbitoTenantExplicito.Establecer(otro) : null)
+            await reservas.CompletarAsync(reserva, new DesenlaceLecturaIa("anthropic", 900, null, 0.012m));
+
+        using var _ = AmbitoTenantExplicito.Establecer(tenant);
+        using var lectura = arnes.Servicios.CreateScope();
+        var fila = await lectura.ServiceProvider.GetRequiredService<CaeManagerDbContext>()
+            .AuditoriasExtraccionIa.AsNoTracking().SingleAsync();
+        fila.TenantId.Should().Be(tenant);
+        fila.CosteEstimado.Should().Be(0.012m);
+    }
+
+    [Fact]
+    public async Task Dos_reservas_intercaladas_de_distintos_Tenants_beneficiarios_se_cierran_cada_una_en_el_suyo()
+    {
+        await using var arnes = await CrearArnesAsync();
+        var primero = await CrearTenantAsync(arnes);
+        var segundo = await CrearTenantAsync(arnes);
+        using var ambito = arnes.Servicios.CreateScope();
+        var reservas = ambito.ServiceProvider.GetRequiredService<IReservaLecturasIa>();
+        Guid delPrimero, delSegundo;
+        using (AmbitoTenantExplicito.Establecer(primero))
+            delPrimero = (await reservas.ReservarAsync(Hash, "Formación", Guid.NewGuid())).Valor;
+        using (AmbitoTenantExplicito.Establecer(segundo))
+        {
+            delSegundo = (await reservas.ReservarAsync(Hash, "Formación", Guid.NewGuid())).Valor;
+            await reservas.CompletarAsync(delPrimero, new DesenlaceLecturaIa("anthropic", 900, null, 0.011m));
+        }
+
+        using (AmbitoTenantExplicito.Establecer(primero))
+            await reservas.CompletarAsync(delSegundo, new DesenlaceLecturaIa("anthropic", 900, null, 0.022m));
+
+        foreach (var (tenant, reserva, coste) in new[] { (primero, delPrimero, 0.011m), (segundo, delSegundo, 0.022m) })
+        {
+            using var _ = AmbitoTenantExplicito.Establecer(tenant);
+            using var lectura = arnes.Servicios.CreateScope();
+            var fila = await lectura.ServiceProvider.GetRequiredService<CaeManagerDbContext>()
+                .AuditoriasExtraccionIa.AsNoTracking().SingleAsync();
+            fila.Id.Should().Be(reserva);
+            fila.TenantId.Should().Be(tenant);
+            fila.CosteEstimado.Should().Be(coste);
+        }
+    }
+
     [Fact]
     public async Task Sin_Tenant_en_curso_no_se_reserva()
     {

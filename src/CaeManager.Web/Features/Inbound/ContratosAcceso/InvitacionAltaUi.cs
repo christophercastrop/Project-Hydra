@@ -19,8 +19,15 @@ public static class InvitacionAltaUi
 
     public static string ClaveBoton(EstadoInvitacionAltaTecDto? invitacion) => EsReintento(invitacion) ? "InvReintentar" : "InvEnviar";
 
-    public static bool FaltaContacto(EstadoInvitacionAltaTecDto? invitacion) => invitacion is
-    { Habilitada: true, SinContacto: true, Estado: null or EstadoInvitacionAltaTecInbound.Pendiente or EstadoInvitacionAltaTecInbound.Fallida };
+    /// <summary>Por qué no se puede enviar una invitación que aún no salió. Nulo si se puede, si ya salió o si la opción está apagada.</summary>
+    public static string? ClaveMotivo(EstadoInvitacionAltaTecDto? invitacion) => invitacion switch
+    {
+        not { Habilitada: true, Estado: null or EstadoInvitacionAltaTecInbound.Pendiente or EstadoInvitacionAltaTecInbound.Fallida } => null,
+        { Motivo: MotivoSinInvitacionAltaTec.EmpresaFuera } => "InvEmpresaFuera",
+        { SinContacto: true } => "InvSinContacto",
+        { Motivo: MotivoSinInvitacionAltaTec.SinIdentificacionFiscal } => "InvSinIdentificacion",
+        _ => null,
+    };
 
     public static string? ClaveEstado(EstadoInvitacionAltaTecDto? invitacion, bool puedeInvitar) => invitacion?.Estado switch
     {

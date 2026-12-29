@@ -5,6 +5,9 @@ using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerColaValidacionInbound;
 using CaeManager.Application.Tests.Integraciones;
 using CaeManager.Domain.Common;
+using CaeManager.Domain.Documentos;
+using CaeManager.Domain.Inbound.CatalogoBase;
+using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
 using CaeManager.Domain.Inbound.Requisitos;
 using CaeManager.Domain.Trabajadores;
@@ -30,7 +33,8 @@ public partial class EvidenciasInboundTests
     private readonly VeredictosFalsos _veredictos = new();
     private readonly Guid _gestor = Guid.NewGuid();
 
-    private UsuarioFijo Gestor(Guid? id = null) => new(id ?? _gestor);
+    private UsuarioFijo Gestor(Guid? id = null) => new(id ?? _gestor, huellaSello: _huellaSello);
+    private string? _huellaSello;
 
     private RegistrarVeredictoInboundCommandHandler RegistrarVeredicto(TimeProvider? reloj = null, ActorAuditoria? actor = null,
         IEvidenciasInboundQueryContext? evidencias = null) =>
@@ -95,6 +99,27 @@ public partial class EvidenciasInboundTests
     }
 
     [Fact]
+    public async Task El_lote_conserva_su_comprobante_y_comunica_el_vencimiento_comun()
+    {
+        var comando = await ProponerAsync(OtroCentro().Id);
+        var alta = (await RegistroLote().Handle(comando, CancellationToken.None)).Should().BeOfType<ResultadoLoteInbound>().Subject;
+
+        alta.ComprobanteDeshacer.Should().NotBeNullOrEmpty();
+        _veredictos.Lista.Should().HaveCount(2).And.OnlyContain(v => v.EfectivoDesdeUtc == alta.EfectivoDesdeUtc.UtcDateTime);
+        alta.Valor.Should().Be(_veredictos.Lista[0].Id);
+        _veredictos.LecturasPorId.Should().Be(0, "una relectura fallida después del alta perdería el comprobante");
+    }
+
+    [Fact]
+    public async Task El_registro_devuelve_el_vencimiento_del_veredicto_guardado()
+    {
+        var alta = await RegistrarVeredicto().Handle(ComandoVeredicto(), CancellationToken.None);
+        var guardado = _veredictos.Lista.Should().ContainSingle().Subject;
+        alta.Should().BeOfType<ResultadoVeredictoInbound>().Subject.EfectivoDesdeUtc.UtcDateTime
+            .Should().Be(guardado.EfectivoDesdeUtc);
+    }
+
+    [Fact]
     public async Task Incompleto_se_puede_deshacer_a_los_diez_segundos_sin_copia_ni_evidencia()
     {
         var rechazo = new RechazoInicialEvidenciaInbound(CausaRechazoEvidenciaInbound.Incompleto, "Falta una página. La segunda.");
@@ -110,6 +135,30 @@ public partial class EvidenciasInboundTests
         veredicto.Estado.Should().Be(EstadoVeredictoInbound.Deshecho);
         _almacen.Guardados.Should().BeEmpty();
         _repositorio.Agregadas.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task La_decision_guarda_la_huella_del_sello_de_la_sesion_que_la_toma(bool rechaza)
+    {
+        _huellaSello = HuellaSelloSeguridad.De("sello-de-la-sesion");
+        var rechazo = rechaza ? new RechazoInicialEvidenciaInbound(CausaRechazoEvidenciaInbound.Ilegible, "No se lee") : null;
+
+        (await RegistrarVeredicto().Handle(ComandoVeredicto(rechazo), CancellationToken.None)).EsExitoso.Should().BeTrue();
+
+        _veredictos.Lista.Should().ContainSingle().Which.SelloAutorSha256.Should().Be(_huellaSello);
+    }
+
+    [Fact]
+    public async Task Las_decisiones_del_lote_guardan_la_huella_del_sello_de_la_sesion()
+    {
+        var lote = await ProponerAsync(OtroCentro().Id);
+        _huellaSello = HuellaSelloSeguridad.De("sello-de-la-sesion");
+
+        (await RegistroLote().Handle(lote, CancellationToken.None)).EsExitoso.Should().BeTrue();
+
+        _veredictos.Lista.Should().NotBeEmpty().And.OnlyContain(v => v.SelloAutorSha256 == _huellaSello);
     }
 
     [Fact]
@@ -489,6 +538,81 @@ public partial class EvidenciasInboundTests
         _repositorio.Agregadas.Should().BeEmpty();
         veredicto.Estado.Should().Be(EstadoVeredictoInbound.Descartado);
     }
+
+    /// <summary>
+    /// Lo mismo si lo empieza a pedir una plantilla: por un requisito nuevo, por una Actividad o un riesgo que llegan al contrato o por
+    /// el tipo equivalente. Lo que ya se pedía al validar, lo general y un rechazo se registran.
+    /// </summary>
+    [Theory]
+    [InlineData("requisito nuevo", false)]
+    [InlineData("requisito anterior", true)]
+    [InlineData("requisito general", true)]
+    [InlineData("de otro tipo", true)]
+    [InlineData("equivalente", false)]
+    [InlineData("equivalente retirada", true)]
+    [InlineData("Actividad nueva", false)]
+    [InlineData("Actividad que empieza mañana", false)]
+    [InlineData("Actividad anterior", true)]
+    [InlineData("riesgo nuevo", false)]
+    [InlineData("riesgo sin validar", true)]
+    [InlineData("rechazo", true)]
+    public async Task Una_plantilla_que_pide_un_documento_especifico_despues_de_validar_devuelve_el_documento_a_la_cola(
+        string caso, bool seRegistra)
+    {
+        var antes = Ahora.AddDays(-30).UtcDateTime;
+        var enVentana = Ahora.AddSeconds(-5).UtcDateTime;
+        var actividad = new ActividadCatalogo("montaje-de-andamios", "Montaje de andamios");
+        var riesgo = RiesgoCatalogo.Nuevo("caida-en-altura", "Caída de personas a distinto nivel");
+        var porActividad = caso.StartsWith("Actividad", StringComparison.Ordinal);
+        var porRiesgo = caso.StartsWith("riesgo", StringComparison.Ordinal);
+        var plantilla = porActividad ? PlantillaRequisitos.ParaActividad(actividad)
+            : porRiesgo ? PlantillaRequisitos.ParaRiesgo(riesgo) : PlantillaRequisitos.ParaExigenciasDe(_cliente);
+        var tipo = _tipoFormacion;
+        if (caso.StartsWith("equivalente", StringComparison.Ordinal) || caso == "de otro tipo")
+        {
+            tipo = new TipoDocumento("Formación del Centro", null, false, 7, AmbitoAplicacion.Trabajador,
+                sensibilidad: SensibilidadDocumental.DatosPersonales);
+            _tipos.ListaTiposDocumento.Add(tipo);
+        }
+        var requisito = plantilla.AnadirRequisito(tipo, null, new AtributosRequisito(
+            porActividad || porRiesgo ? OrigenRequisito.PropioTenant : OrigenRequisito.ExigenciaN3,
+            ModoVigenciaRequisito.SinVencimiento, null, null, true, null, DestinatarioRequisito.Todos, TiposContratacion.Todos, [],
+            caso == "requisito general" ? AmbitoDocumentoRequisito.GeneralTec : AmbitoDocumentoRequisito.EspecificoTce));
+        FijarAlta(requisito, porActividad || porRiesgo || caso == "requisito anterior" ? antes : enVentana);
+        _plantillas.Plantillas.Add(plantilla);
+        if (caso.StartsWith("equivalente", StringComparison.Ordinal))
+        {
+            var equivalencia = EquivalenciaDocumental.Crear(_tipoFormacion, requisito);
+            if (caso == "equivalente retirada")
+                equivalencia.Retirar();
+            _equivalencias.Add(equivalencia);
+        }
+        if (porActividad)
+        {
+            var hoy = DiaDeNegocio.De(Ahora.UtcDateTime);
+            var anadida = ActividadContrato.Anadir(_contrato, actividad, _gestor,
+                caso == "Actividad que empieza mañana" ? hoy.AddDays(1) : hoy, hoy);
+            FijarAlta(anadida, caso == "Actividad anterior" ? antes : enVentana);
+            _contratos.ListaActividades.Add(anadida);
+        }
+        if (porRiesgo)
+        {
+            var propuesto = RiesgoContrato.Proponer(_contrato.Id, riesgo, _gestor);
+            if (caso == "riesgo nuevo")
+                propuesto.Validar(_gestor, enVentana);
+            _contratos.ListaRiesgos.Add(propuesto);
+        }
+        var veredicto = VeredictoEnVentana(Ahora.AddSeconds(-11), rechazo: caso == "rechazo"
+            ? new RechazoInicialEvidenciaInbound(CausaRechazoEvidenciaInbound.DatosErroneos, "El DNI no coincide") : null);
+
+        await Materializar(Ahora).Handle(new MaterializarVeredictosInboundCommand(), CancellationToken.None);
+
+        veredicto.Estado.Should().Be(seRegistra ? EstadoVeredictoInbound.Materializado : EstadoVeredictoInbound.Descartado);
+        _repositorio.Agregadas.Should().HaveCount(seRegistra ? 1 : 0);
+    }
+
+    private static void FijarAlta(object entidad, DateTime alta) =>
+        entidad.GetType().GetProperty(nameof(RequisitoPlantilla.CreadoEnUtc))!.SetValue(entidad, alta);
 
     private void Incluye(AmbitoDocumentoRequisito ambito, DateTimeOffset alta)
     {
@@ -1013,8 +1137,21 @@ public partial class EvidenciasInboundTests
     {
         public List<VeredictoInbound> Lista { get; } = [];
 
-        public Task<VeredictoInbound?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken) =>
-            Task.FromResult(Lista.FirstOrDefault(v => v.Id == id));
+        public int LecturasPorId { get; private set; }
+
+        public Task<VeredictoInbound?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken)
+        {
+            LecturasPorId++;
+            return Task.FromResult(Lista.FirstOrDefault(v => v.Id == id));
+        }
+
+        public int Relecturas { get; private set; }
+
+        public Task<VeredictoInbound?> ReleerAsync(Guid id, CancellationToken cancellationToken)
+        {
+            Relecturas++;
+            return ObtenerPorIdAsync(id, cancellationToken);
+        }
 
         /// <summary>Los ids leídos con su fila bloqueada, en orden.</summary>
         public List<Guid> Bloqueados { get; } = [];
@@ -1111,8 +1248,9 @@ public partial class EvidenciasInboundTests
             new TestAsyncQueryProvider<object>(interno).ExecuteAsync<TResult>(expression, cancellationToken);
     }
 
-    private sealed class UsuarioFijo(Guid id, string rol = "GestorCae") : ICurrentUserService
+    private sealed class UsuarioFijo(Guid id, string rol = "GestorCae", string? huellaSello = null) : ICurrentUserService
     {
+        public Task<string?> ObtenerHuellaSelloDeLaSesionAsync() => Task.FromResult(huellaSello);
         public Task<Guid?> ObtenerUsuarioActualIdAsync() => Task.FromResult<Guid?>(id);
         public Task<string?> ObtenerRolEfectivoAsync() => Task.FromResult<string?>(rol);
         public Task<string?> ObtenerRolOrigenAsync() => ObtenerRolEfectivoAsync();

@@ -93,6 +93,15 @@ public static class VeredictoInboundErrores
     internal static bool EsTerminal(DbUpdateException excepcion) => RestriccionIncumplida(excepcion) == Terminal;
 
     /// <summary>
+    /// El guardado no se aplicó porque otra vía llegó antes a ese veredicto: ya es terminal o cambió su token
+    /// (<see cref="VeredictoInbound.OriginalFaltaDesdeUtc"/>). Un conflicto de concurrencia de otra fila no es esto.
+    /// </summary>
+    internal static bool LoCambioOtraVia(DbUpdateException excepcion, Guid veredictoId) =>
+        excepcion is DbUpdateConcurrencyException
+            ? excepcion.Entries.Any(e => e.Entity is VeredictoInbound veredicto && veredicto.Id == veredictoId)
+            : EsTerminal(excepcion);
+
+    /// <summary>
     /// ¿La base rechazó deshacer porque el veredicto ya no estaba en su ventana? Solo un 23514 de las guardas de plazo y de
     /// estado terminal, identificadas por el nombre de su restricción, o un conflicto de concurrencia; cualquier otro fallo,
     /// también otro 23514 o uno sin nombre de restricción, sigue siendo un error.
@@ -122,6 +131,13 @@ public record RegistrarVeredictoInboundCommand(
     public LoteValidacionInbound? Lote { get; init; }
 }
 
+/// <summary>El plazo pertenece al veredicto guardado. Conserva el identificador que consumen los demás llamantes.</summary>
+public sealed class ResultadoVeredictoInbound(Guid id, DateTimeOffset efectivoDesdeUtc)
+    : Result<Guid>(id, true, Error.Ninguno)
+{
+    public DateTimeOffset EfectivoDesdeUtc { get; } = efectivoDesdeUtc;
+}
+
 public class RegistrarVeredictoInboundCommandValidator : AbstractValidator<RegistrarVeredictoInboundCommand>
 {
     public RegistrarVeredictoInboundCommandValidator()
@@ -141,7 +157,7 @@ public class RegistrarVeredictoInboundCommandValidator : AbstractValidator<Regis
 
 /// <summary>
 /// Las mismas comprobaciones que <see cref="RegistrarEvidenciaInboundCommandHandler"/>, en el mismo orden y con los mismos
-/// errores (capacidad, cartera, D-12.2, registro del original, autorización vigente, D-12, fechas vistas, ámbito del tipo y que el
+/// errores (capacidad, cartera, Centro vigente, D-12.2, registro del original, autorización vigente, D-12, fechas vistas, ámbito del tipo y que el
 /// contrato lo pida hoy a ese sujeto),
 /// más dos: un solo veredicto en ventana por par, y ninguno resuelto (deshecho, por ejemplo) después de que esta petición leyera los que había. Lee el binario del original para guardar su huella (la que comprobará la
 /// materialización), la compara con la del archivo entregado a quien decide y no copia nada. La comprobación final y el alta van con el Documento original bloqueado
@@ -182,6 +198,7 @@ public partial class RegistrarVeredictoInboundCommandHandler(
             new RegistrarVeredictoInboundCommandValidator().ValidateAndThrow(request);
 
         if (!await LecturaInboundAutoridad.PuedeLeerAsync(request.ContratoAccesoId, contratosContext, alcanceDatos, currentUser, cancellationToken)
+            || !await RecepcionDelCentro.AbiertaAsync(request.ContratoAccesoId, contratosContext, cancellationToken)
             || await currentUser.ObtenerUsuarioActualIdAsync() is not { } usuarioId)
             return Result.Fallo<OriginalPreparado>(EvidenciaInboundErrores.NoEncontrada);
 
@@ -280,8 +297,10 @@ public partial class RegistrarVeredictoInboundCommandHandler(
             return Result.Fallo<Guid>(preparado.Error);
         var (usuarioId, tenantOrigen, _, archivo, huella, oficialDeEmpresa, resueltos) = preparado.Valor;
 
+        var sello = await currentUser.ObtenerHuellaSelloDeLaSesionAsync();
         return await serializacionFechas.EjecutarAsync<Result<Guid>>(request.ContratoAccesoId, request.DocumentoOrigenId, archivo.ArchivoUrl,
             async ct => await LecturaInboundAutoridad.PuedeLeerAsync(request.ContratoAccesoId, contratosContext, alcanceDatos, currentUser, ct)
+                    && await RecepcionDelCentro.AbiertaAsync(request.ContratoAccesoId, contratosContext, ct)
                 ? null : Result.Fallo<Guid>(EvidenciaInboundErrores.NoEncontrada),
             async (listado, bloqueado, ct) =>
             {
@@ -312,11 +331,11 @@ public partial class RegistrarVeredictoInboundCommandHandler(
                     ? CotejoOficialSombraInbound.CriterioAlDecidir(contrato.TenantId, objeto, exigencias,
                         contrato.PaisEmpresaContratista, ahora) : null;
                 var veredicto = request.Rechazo is { } rechazo
-                    ? VeredictoInbound.Rechazar(objeto, ViaVeredictoInbound.Manual, rechazo.Causa, rechazo.Motivo, usuarioId, ahora, criterio)
-                    : VeredictoInbound.Validar(objeto, ViaVeredictoInbound.Manual, usuarioId, ahora, criterio);
+                    ? VeredictoInbound.Rechazar(objeto, ViaVeredictoInbound.Manual, rechazo.Causa, rechazo.Motivo, usuarioId, ahora, criterio, sello)
+                    : VeredictoInbound.Validar(objeto, ViaVeredictoInbound.Manual, usuarioId, ahora, criterio, sello);
                 await veredictos.AgregarAsync(veredicto, ct);
                 await unitOfWork.SaveChangesAsync(ct);
-                return Result.Exito(veredicto.Id);
+                return new ResultadoVeredictoInbound(veredicto.Id, veredicto.EfectivoDesdeUtc);
             }, cancellationToken);
     }
 
@@ -468,7 +487,7 @@ public class DeshacerVeredictoInboundCommandHandler(
 /// <see cref="RegistrarEvidenciaInboundCommand"/> y su <c>VeredictoId</c>, que repite la capacidad, la cartera, D-12 y las
 /// fechas, comprueba la huella y guarda la evidencia, a nombre de quien dio el veredicto, y la transición en el mismo
 /// guardado. Si sus efectos ya no pueden aplicarse nunca (el original o su archivo cambiaron, el original
-/// ya no se lista un día después, o el par ya tiene evidencia), el veredicto se descarta, con la cartera comprobada, y libera su par; el motivo queda en el registro. Lo que puede ser
+/// sigue sin listarse un día después de la primera vez que faltó, o el par ya tiene evidencia), el veredicto se descarta, con la cartera comprobada, y libera su par; el motivo queda en el registro. Lo que puede ser
 /// pasajero («no encontrado» por la cartera o la autorización de hoy, o un archivo guardado que no se pudo leer o copiar) lo deja
 /// en ventana para la siguiente lectura y sigue con los demás. Un fallo del almacén se lanza después de probarlos todos.
 /// Deshacer sigue siendo solo de quien dio el veredicto y dentro de su ventana (<see cref="DeshacerVeredictoInboundCommand"/>).
@@ -622,10 +641,18 @@ public class MaterializarVeredictosInboundCommandHandler(
 
     private async Task DescartarAsync(Guid veredictoId, Error motivo, CancellationToken cancellationToken)
     {
+        // Sin releer: si el registro ya rastrea el veredicto, lleva la marca de ausencia con la que se decidió descartar.
         var veredicto = await veredictos.ObtenerPorIdAsync(veredictoId, cancellationToken);
         var ahora = reloj.GetUtcNow().UtcDateTime;
         if (veredicto is not { Estado: EstadoVeredictoInbound.EnVentana } || !veredicto.PasadaLaVentana(ahora)
             || !await LecturaInboundAutoridad.PuedeLeerAsync(veredicto.ContratoAccesoId, contratosContext, alcanceDatos, currentUser, cancellationToken))
+            return;
+
+        // La respuesta de retirada por sí sola no acredita desde cuándo falta el original.
+        // La marca rastreada es también el token de concurrencia del guardado.
+        if (motivo == VeredictoInboundErrores.OriginalRetirado
+            && (veredicto.AusenciaConfirmadaDesdeUtc is not { } desde
+                || desde > ahora - RegistrarEvidenciaInboundCommandHandler.PlazoSinOriginal))
             return;
 
         veredicto.Descartar(ahora);
@@ -633,9 +660,9 @@ public class MaterializarVeredictosInboundCommandHandler(
         {
             await unitOfWork.SaveChangesAsync(cancellationToken);
         }
-        catch (DbUpdateException excepcion) when (VeredictoInboundErrores.EsTerminal(excepcion))
+        catch (DbUpdateException excepcion) when (VeredictoInboundErrores.LoCambioOtraVia(excepcion, veredictoId))
         {
-            // Sin token de versión, el disparador detecta que otra lectura ya cerró este veredicto.
+            // Otra lectura ya cerró este veredicto, o el original reapareció y cambió la marca: sigue como esté.
             descarteCambios.DescartarCambiosPendientes();
             return;
         }

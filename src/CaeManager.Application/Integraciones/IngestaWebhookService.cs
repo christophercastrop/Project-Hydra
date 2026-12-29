@@ -204,6 +204,13 @@ public class IngestaWebhookService(
         var faltaCompletar = false;
         foreach (var mensajeId in mensajeIds.Distinct(StringComparer.Ordinal))
         {
+            if (string.IsNullOrWhiteSpace(mensajeId))
+            {
+                // Repetir el mismo payload nunca aportará el Id. La recuperación puede localizarlo por fecha.
+                conexion.RegistrarNotificacionDescartada(evento.FechaRecepcionUtc, evento.CubreDesdeUtc);
+                continue;
+            }
+
             var accessTokenResultado = await accesoGraph.ObtenerAccessTokenVigenteAsync(conexion, cancellationToken);
             if (accessTokenResultado.EsFallido)
             {

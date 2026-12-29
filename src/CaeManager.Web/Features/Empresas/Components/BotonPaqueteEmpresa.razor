@@ -64,7 +64,7 @@
                             {
                                 <li>
                                     <span class="paquete-falta-nombre">@(falta.Trabajador is null ? falta.TipoDocumento : $"{falta.TipoDocumento} · {falta.Trabajador}")</span>
-                                    <span class="paquete-falta-estado">@(falta.VencidoEl is { } vencido ? Textos["VencidoEl", vencido.ToString("dd/MM")] : Textos["Falta"])</span>
+                                    <span class="paquete-falta-estado">@EstadoDe(falta)</span>
                                 </li>
                             }
                         </ul>
@@ -126,7 +126,7 @@
         @if (!_error && _resumen is not null)
         {
             <span class="paquete-resumen">@(_resumen.Incluye == 1 ? Textos["ResumenUno"] : Textos["ResumenVarios", _resumen.Incluye])</span>
-            @if (_resumen.Faltan > 0 || _resumen.Incluye == 0)
+            @if (_resumen is { Faltan: > 0, ClienteEmpresarialId: not null } || _resumen.Incluye == 0)
             {
                 <Boton Variante="VarianteBoton.Secundario" OnClick="IrAReclamar">@Textos["Reclamar"]</Boton>
             }

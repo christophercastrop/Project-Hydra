@@ -21,6 +21,7 @@ using CaeManager.Application.Visitas.Commands.MarcarNotificadoCliente;
 using CaeManager.Application.Visitas.Commands.AnadirTrabajadorAVisita;
 using CaeManager.Application.Visitas.Commands.QuitarTrabajadorDeVisita;
 using CaeManager.Application.Visitas.PaqueteDocumental;
+using CaeManager.Application.Visitas.Queries.ConvieneComprobarPaqueteDeVisita;
 using CaeManager.Application.Visitas.Queries.ObtenerCandidatosTrabajadorVisita;
 using CaeManager.Application.Visitas.Queries.ObtenerDetalleVisita;
 using CaeManager.Application.Visitas.Queries.ObtenerAvisoVisita;
@@ -237,6 +238,22 @@ public partial class Visitas : CaeManager.Web.Components.PaginaInteractiva, IDis
     // CrearVisitaCommand para que el handler marque la sugerencia resuelta.
     private Guid? _sugerenciaVisitaCorreoId;
     private string? _sugerenciaVisitaResumen;
+
+    /// <summary>De quién es la conversación de la sugerencia.</summary>
+    private Guid? _sugerenciaClienteEmpresarialId;
+
+    /// <summary>El servidor respondió que el Centro elegido no es del Cliente empresarial de la conversación: guardar otra vez lo acepta.</summary>
+    private bool _servidorDiceCentroDeOtroCliente;
+
+    /// <summary>
+    /// El Centro elegido no es del Cliente empresarial de la conversación de la que nace la Visita: el formulario lo dice y guardar crea la
+    /// Visita sin esa conversación (<see cref="CrearVisitaCommand.SinSuConversacion"/>).
+    /// </summary>
+    private bool CentroDeOtroCliente => _editandoId is null && _sugerenciaVisitaCorreoId is not null
+        && (_servidorDiceCentroDeOtroCliente
+            || (Guid.TryParse(_centroId, out var centroId)
+                && _centrosDisponibles.FirstOrDefault(c => c.Id == centroId) is { } centro
+                && centro.ClienteEmpresarialId != _sugerenciaClienteEmpresarialId));
 
     [SupplyParameterFromQuery(Name = "sugerenciaId")]
     public string? SugerenciaVisitaIdInicial { get; set; }
@@ -797,6 +814,8 @@ public partial class Visitas : CaeManager.Web.Components.PaginaInteractiva, IDis
         _mensajeErrorFormulario = null;
         _sugerenciaVisitaCorreoId = null;
         _sugerenciaVisitaResumen = null;
+        _sugerenciaClienteEmpresarialId = null;
+        _servidorDiceCentroDeOtroCliente = false;
         _drawerVisible = true;
         FijarInstantaneaFormulario();
         return true;
@@ -816,10 +835,15 @@ public partial class Visitas : CaeManager.Web.Components.PaginaInteractiva, IDis
             return;
         }
 
+        // Un enlace antiguo o una pestaña que se recarga: la Visita ya está, y rellenar el formulario no serviría de nada.
+        if (await AbrirLaYaCreadaAsync(sugerencia.Id, carga, Textos["ToastVisitaYaCreada"]) || carga != _cargaFormulario)
+            return;
+
         if (!await PrepararCrearAsync())
             return;
 
         _sugerenciaVisitaCorreoId = sugerencia.Id;
+        _sugerenciaClienteEmpresarialId = sugerencia.ClienteEmpresarialId;
         _sugerenciaVisitaResumen = sugerencia.Resumen;
 
         _centroId = Guid.TryParse(CentroIdOverride, out var centroIdCorregido)
@@ -843,6 +867,28 @@ public partial class Visitas : CaeManager.Web.Components.PaginaInteractiva, IDis
         // Después de fijar la línea base: la espera de los asignados no pisa un formulario abierto
         // entretanto (la respuesta tardía la descarta el contador de _cargaRelacionados).
         await RecalcularRelacionadosAsync();
+    }
+
+    /// <summary>
+    /// Si de la sugerencia ya nació una Visita que quien mira alcanza, lo dice y la enseña en lugar del formulario. <c>false</c> si no la
+    /// hay, no la alcanza o mientras tanto se abrió otro formulario.
+    /// </summary>
+    private async Task<bool> AbrirLaYaCreadaAsync(Guid sugerenciaId, int carga, string aviso)
+    {
+        var visita = await Mediator.Send(new ObtenerVisitaPorIdQuery(Visita.IdDeLaQueNaceDe(sugerenciaId)));
+        if (visita is null || carga != _cargaFormulario)
+            return false;
+
+        // Puede ser la suya: la guardó, se cortó la conexión y no llegó a saber si el paquete documental salió.
+        if (await Mediator.Send(new ConvieneComprobarPaqueteDeVisitaQuery(visita.Id)))
+            aviso = $"{aviso} {Textos["AvisoCompruebaElPaquete"]}";
+        if (carga != _cargaFormulario)
+            return false;
+
+        _drawerVisible = false;
+        ToastService.Mostrar(aviso, TonoToast.Info);
+        NavigationManager.NavigateTo($"/visitas/{visita.Id}");
+        return true;
     }
 
     /// <summary>Variante de AbrirCrearAsync para "Programar visita" desde Centro 360: mismo drawer, con el Centro ya elegido en el CampoSelect — el Gestor solo pone fechas y trabajadores.</summary>
@@ -1025,12 +1071,12 @@ public partial class Visitas : CaeManager.Web.Components.PaginaInteractiva, IDis
         solicitud.Asunto + "\n\n" + solicitud.Cuerpo;
 
     /// <summary>
-    /// Lo que el paquete no lleva, para decirlo donde se envía o se descarga: las personas que no admite y los documentos
-    /// vencidos. Null si viaja todo.
+    /// Lo que el paquete no lleva, para decirlo donde se envía o se descarga: las personas que no admite, los documentos
+    /// vencidos y los que solo están hechos para otro Cliente empresarial. Null si viaja todo.
     /// </summary>
     internal static string? AvisoFueraDelPaquete(
         SolicitudAccesoCorreoDto? solicitud, Microsoft.Extensions.Localization.IStringLocalizer<Recursos.TextosVisitas> textos) =>
-        AvisoFueraDelPaquete(new LoQueNoViaja(solicitud?.PersonasFueraDelPaquete ?? [], solicitud?.VencidosFueraDelPaquete ?? [], []), textos);
+        AvisoFueraDelPaquete(new LoQueNoViaja(solicitud?.PersonasFueraDelPaquete ?? [], solicitud?.VencidosFueraDelPaquete ?? [], [], solicitud?.HechosParaOtroClienteFueraDelPaquete ?? []), textos);
 
     /// <summary>Lo mismo, dicho por el paquete ya armado: además, los documentos cuyo archivo no se pudo abrir.</summary>
     internal static string? AvisoFueraDelPaquete(
@@ -1043,6 +1089,8 @@ public partial class Visitas : CaeManager.Web.Components.PaginaInteractiva, IDis
             avisos.Add(textos["PaqueteVencidosFuera", Enumerar(vencidos)].Value);
         if (fuera?.SinArchivo is { Count: > 0 } sinArchivo)
             avisos.Add(textos["PaqueteSinArchivoFuera", Enumerar(sinArchivo)].Value);
+        if (fuera?.HechosParaOtroCliente is { Count: > 0 } deOtro)
+            avisos.Add(textos["PaqueteHechosParaOtroFuera", Enumerar(deOtro)].Value);
         return avisos.Count == 0 ? null : string.Join(" ", avisos);
 
         static string Enumerar(IEnumerable<DocumentoFueraDelPaquete> documentos) =>
@@ -1765,6 +1813,7 @@ public partial class Visitas : CaeManager.Web.Components.PaginaInteractiva, IDis
     private async Task AlCambiarCentroAsync(string centroId)
     {
         _centroId = centroId;
+        _servidorDiceCentroDeOtroCliente = false;
         // La vista previa era de otro Centro: se descarta ya (y con ella cualquier respuesta en vuelo) para que, mientras se
         // recalculan los relacionados, el formulario no enseñe ni envíe una promesa que no es de este Centro.
         InvalidarPlanAlta();
@@ -1863,6 +1912,7 @@ public partial class Visitas : CaeManager.Web.Components.PaginaInteractiva, IDis
             string? mensajeError;
             // Se captura antes del await: es la Visita que se envía y la fila que se refresca después.
             var editandoId = _editandoId;
+            var sinSuConversacion = CentroDeOtroCliente;
 
             if (editandoId is null)
             {
@@ -1885,8 +1935,14 @@ public partial class Visitas : CaeManager.Web.Components.PaginaInteractiva, IDis
                 // Crear la Visita es la única confirmación: con la vista previa válida se pide siempre asignar y abrir las
                 // Gestiones que ella mostró (el servidor aplica la misma regla bajo el candado).
                 var resultado = await Mediator.Send(new CrearVisitaCommand(
-                    centroId, fechaInicio, fechaFin, trabajadorIds, notas, _sugerenciaVisitaCorreoId, horaEstimada, AsignarYCrearGestiones: true));
+                    centroId, fechaInicio, fechaFin, trabajadorIds, notas, _sugerenciaVisitaCorreoId, horaEstimada, AsignarYCrearGestiones: true,
+                    SinSuConversacion: sinSuConversacion));
+                if (resultado.EsFallido && resultado.Error.Codigo == CrearVisitaCommandHandler.CodigoYaCreadaDesdeLaSugerencia
+                    && _sugerenciaVisitaCorreoId is { } sugerenciaId && await AbrirLaYaCreadaAsync(sugerenciaId, _cargaFormulario, Textos["ToastVisitaYaCreadaAlGuardar"]))
+                    return;
                 mensajeError = resultado.EsFallido ? resultado.Error.Mensaje : null;
+                if (resultado.EsFallido && resultado.Error.Codigo == CrearVisitaCommandHandler.CodigoCentroDeOtroCliente)
+                    _servidorDiceCentroDeOtroCliente = true;
             }
             else
             {
@@ -1912,7 +1968,9 @@ public partial class Visitas : CaeManager.Web.Components.PaginaInteractiva, IDis
             else
             {
                 ToastService.Mostrar(
-                    editandoId is null ? Textos["ToastCreada"].Value : Textos["ToastActualizada"].Value,
+                    editandoId is not null ? Textos["ToastActualizada"].Value
+                    : sinSuConversacion ? Textos["ToastCreadaSinConversacion"].Value
+                    : Textos["ToastCreada"].Value,
                     TonoToast.Exito);
 
                 _drawerVisible = false;

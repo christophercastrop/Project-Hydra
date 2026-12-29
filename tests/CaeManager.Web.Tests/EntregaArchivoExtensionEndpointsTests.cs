@@ -55,6 +55,7 @@ public class EntregaArchivoExtensionEndpointsTests
         { "Acreditacion.NoEncontrada", HttpStatusCode.NotFound },
         { ConfirmarSubidaDesdeExtensionCommandHandler.CodigoConectorInactivo, HttpStatusCode.Conflict },
         { ConfirmarSubidaDesdeExtensionCommandHandler.CodigoPortalAjeno, HttpStatusCode.Conflict },
+        { PrepararEntregaArchivoExtensionQueryHandler.CodigoHechoParaOtroCliente, HttpStatusCode.Conflict },
         { ConfirmarSubidaDesdeExtensionCommandHandler.CodigoPortalNoDeclarado, HttpStatusCode.BadRequest },
     };
 

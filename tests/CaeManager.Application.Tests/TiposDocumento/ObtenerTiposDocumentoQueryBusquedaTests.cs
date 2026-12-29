@@ -76,4 +76,18 @@ public class ObtenerTiposDocumentoQueryBusquedaTests
 
         resultado.Should().ContainSingle().Which.SoloConclusionAptitud.Should().Be(marcado);
     }
+
+    [Theory]
+    [InlineData(SensibilidadDocumental.CategoriaEspecialSalud, true)]
+    [InlineData(SensibilidadDocumental.DatosPersonales, false)]
+    public async Task Dice_si_el_tipo_esta_protegido_como_dato_de_salud(SensibilidadDocumental sensibilidad, bool esperado)
+    {
+        var (contexto, centros) = ContextoCon(
+            new TipoDocumento("Relación Nominal de Trabajadores", null, false, 1, AmbitoAplicacion.Empresa, sensibilidad: sensibilidad));
+
+        var resultado = await new ObtenerTiposDocumentoQueryHandler(centros, contexto)
+            .Handle(new ObtenerTiposDocumentoQuery(), CancellationToken.None);
+
+        resultado.Should().ContainSingle().Which.RevelaSalud.Should().Be(esperado);
+    }
 }

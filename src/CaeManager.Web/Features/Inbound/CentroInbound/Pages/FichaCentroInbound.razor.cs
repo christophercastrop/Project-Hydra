@@ -1,3 +1,5 @@
+using CaeManager.Application.Common;
+using CaeManager.Application.Inbound.AccesoFisico.Presentes;
 using CaeManager.Application.Inbound.ContratosAcceso.QueSeLePedira;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.CentrosInbound;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerActividadContratosAcceso;
@@ -10,15 +12,18 @@ using CaeManager.Web.Features.Inbound.InformacionDelCentro;
 using MediatR;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Routing;
+using Microsoft.JSInterop;
 
 namespace CaeManager.Web.Features.Inbound.CentroInbound.Pages;
 
 /// <summary>
 /// Centro de Inbound (tarjeta 14), vista del Gestor CAE del Tenant TCE. Lee la ficha con <see cref="ObtenerCentroInboundPorIdQuery"/> (que
 /// devuelve null si el Centro no es visible) y los contratos de acceso del Centro con <see cref="ObtenerContratosAccesoQuery"/>; Aptos
-/// hoy (<c>ObtenerAptosHoyDelCentroQuery</c>) e Información del Centro van por sus puertos. La autoridad es la de las Queries; la pantalla no escribe nada.
+/// hoy (<c>ObtenerAptosHoyDelCentroQuery</c>) e Información del Centro van por sus puertos. La autoridad es la de las Queries; la
+/// pantalla no cambia datos. La lista de evacuación la genera <see cref="ObtenerListaEvacuacionDelCentroQuery"/>, que deja constancia
+/// de la descarga y devuelve null cuando no la entrega, sin decir por qué.
 /// </summary>
-public partial class FichaCentroInbound : IDisposable
+public partial class FichaCentroInbound : IAsyncDisposable
 {
     private const string PestanaAptos = "Aptos";
     private const string PestanaRequisitos = "Requisitos";
@@ -40,6 +45,14 @@ public partial class FichaCentroInbound : IDisposable
     [Inject] private IAptosHoyDelCentro AptosHoy { get; set; } = default!;
     [Inject] private IInformacionDelCentro InformacionCentro { get; set; } = default!;
     [Inject] private NavigationManager Navegacion { get; set; } = default!;
+    [Inject] private IJSRuntime JS { get; set; } = default!;
+    [Inject] private ILogger<FichaCentroInbound> Registro { get; set; } = default!;
+
+    private ElementReference _raiz;
+    private IJSObjectReference? _modulo;
+    private bool _descargando;
+    private string? _errorDescarga;
+    private bool _desechado;
 
     private CentroInboundDetalleDto? _centro;
     private IReadOnlyList<ContratoAccesoFila> _contratos = [];
@@ -123,7 +136,76 @@ public partial class FichaCentroInbound : IDisposable
         });
     }
 
-    public void Dispose() => Navegacion.LocationChanged -= AlNavegar;
+    public async ValueTask DisposeAsync()
+    {
+        _desechado = true;
+        Navegacion.LocationChanged -= AlNavegar;
+        if (_modulo is not null)
+        {
+            try
+            {
+                await _modulo.DisposeAsync();
+            }
+            catch (JSDisconnectedException)
+            {
+                // El circuito ya no está: no queda nada que soltar en el navegador.
+            }
+        }
+    }
+
+    // Se entrega en dos pasos: el navegador recibe el fichero sin guardarlo y solo se le pide guardar si la ficha sigue siendo
+    // la misma. Se comprueba tras cada espera, para no entregar la lista de un Centro que ya no está en pantalla.
+    private async Task DescargarEvacuacionAsync()
+    {
+        if (_descargando)
+            return;
+
+        _descargando = true;
+        _errorDescarga = null;
+        var carga = _carga;
+        var centroId = CentroId;
+        bool Vigente() => !_desechado && carga == _carga;
+        try
+        {
+            var lista = await Mediator.Send(new ObtenerListaEvacuacionDelCentroQuery(centroId));
+            if (!Vigente())
+                return;
+            if (lista is null)
+            {
+                _errorDescarga = Textos["EvacuacionNoDescargada"].Value;
+                return;
+            }
+
+            if (_modulo is null)
+            {
+                var modulo = await JS.InvokeAsync<IJSObjectReference>("import", "./js/descarga-pdf-unido.js");
+                // La ficha pudo cerrarse, o la descarga de otro Centro importarlo antes: esta referencia no la soltaría nadie.
+                if (_desechado || _modulo is not null)
+                    await modulo.DisposeAsync();
+                if (_desechado)
+                    return;
+                _modulo ??= modulo;
+            }
+            using var referencia = new DotNetStreamReference(new MemoryStream(lista.Contenido, writable: false));
+            await using var preparado = await _modulo.InvokeAsync<IJSObjectReference>("prepararFichero", referencia, lista.TipoMime);
+            if (!Vigente())
+                return;
+            await preparado.InvokeVoidAsync("descargar", lista.NombreArchivo, _raiz);
+        }
+        catch (Exception excepcion)
+        {
+            Registro.LogWarning("No se ha podido descargar la lista de evacuación del Centro {CentroId}. {Diagnostico}",
+                centroId, DiagnosticoExcepcion.Describir(excepcion));
+            if (Vigente())
+                _errorDescarga = Textos["EvacuacionNoDescargada"].Value;
+        }
+        finally
+        {
+            // La descarga de una carga anterior no toca el botón de la que hay en pantalla.
+            if (carga == _carga)
+                _descargando = false;
+        }
+    }
 
     // Cada carga cuenta una generación y lee para el CentroId con el que empezó: si CentroId cambia con una carga en curso,
     // la anterior no pinta nada al terminar, así que la ficha nunca mezcla la cabecera de un Centro con los contratos, los
@@ -137,6 +219,8 @@ public partial class FichaCentroInbound : IDisposable
         _cargando = true;
         _errorCarga = false;
         _noEncontrado = false;
+        _errorDescarga = null;
+        _descargando = false;
         try
         {
             var hoy = DiaDeNegocio.Hoy();

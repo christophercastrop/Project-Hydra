@@ -2,9 +2,11 @@ using CaeManager.Application.Common;
 using CaeManager.Application.Integraciones;
 using CaeManager.Application.Integraciones.Commands.ConectarBuzonMicrosoft365;
 using CaeManager.Application.Tests.Clientes;
+using CaeManager.Domain.Common;
 using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Integraciones;
 using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
@@ -25,12 +27,234 @@ public class ConectarBuzonMicrosoft365CommandHandlerTests
         Microsoft365GraphClientFalso graphClient,
         DirectorioUsuariosServiceFalso? directorioUsuarios = null,
         IntegracionesQueryContextFalso? queryContext = null, string? rol = "Administrador",
-        ILogger<ConectarBuzonMicrosoft365CommandHandler>? logger = null) =>
+        ILogger<ConectarBuzonMicrosoft365CommandHandler>? logger = null, CerrojoVerificacionBuzonFalso? cerrojo = null) =>
         new(conexionRepositorio, credencialRepositorio, suscripcionRepositorio, reclamacionRepositorio,
             queryContext ?? new IntegracionesQueryContextFalso(), clienteRepositorio, alcanceDatos,
             new CurrentUserServiceFalso(Guid.NewGuid(), rol),
             directorioUsuarios ?? new DirectorioUsuariosServiceFalso(), graphClient, new TenantActualFalso(TenantId),
+            cerrojo ?? new CerrojoVerificacionBuzonFalso(),
+            new SuscripcionAlRehabilitarService(suscripcionRepositorio, graphClient, new UnitOfWorkFalso(),
+                new DescarteFalso(), NullLogger<SuscripcionAlRehabilitarService>.Instance), new DescarteFalso(),
             logger ?? NullLogger<ConectarBuzonMicrosoft365CommandHandler>.Instance);
+
+    private sealed class DescarteFalso : IDescarteCambiosPendientes
+    {
+        public void DescartarCambiosPendientes() { }
+    }
+
+    private static ConectarBuzonMicrosoft365Command AltaPropia() =>
+        new("piloto@tenant.com", "Buzón piloto", null, "nuevo", "renovado", "https://app.operador.test", "inbox-x");
+
+    private static ConexionIntegracion Desconectada(ConectarBuzonMicrosoft365Command alta, Guid? propietario = null)
+    {
+        var conexion = alta.DirectorioEntraId is { } directorio
+            ? ConexionIntegracion.CrearBuzonCompartido(alta.BuzonEmail, alta.Nombre, directorio, alta.ConsentidoPorUsuarioId!.Value)
+            : new ConexionIntegracion(alta.BuzonEmail, alta.Nombre, alta.ClienteId,
+                gestorPropietarioId: alta.GestorPropietarioId, consentidoPorUsuarioId: alta.ConsentidoPorUsuarioId);
+        typeof(EntidadConTenant).GetProperty(nameof(EntidadConTenant.TenantId))!.SetValue(conexion, propietario ?? TenantId);
+        conexion.FijarIdentidadBuzon(alta.IdentidadBuzon);
+        conexion.Deshabilitar();
+        return conexion;
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Reutiliza_la_fila_y_sustituye_la_suscripcion_que_desconectar_borro_en_Graph(bool compartido)
+    {
+        var alta = compartido ? ComandoCompartido() : AltaPropia();
+        var consentidoPor = Guid.NewGuid();
+        var anterior = Desconectada(alta with
+        {
+            BuzonEmail = "PILOTO@tenant.com",
+            Nombre = "Nombre original",
+            ConsentidoPorUsuarioId = consentidoPor
+        });
+        var conexiones = new ConexionIntegracionRepositorioFalso { Conexiones = { anterior } };
+        var consulta = new IntegracionesQueryContextFalso { ConexionesLista = { anterior } };
+        var credenciales = new CredencialIntegracionRepositorioFalso();
+        if (!compartido)
+        {
+            var credencial = new CredencialIntegracion(anterior.Id, "antes");
+            credencial.ActualizarAccessTokenCacheado("antiguo", DateTime.UtcNow.AddHours(1));
+            credenciales.Agregar(credencial);
+        }
+        var suscripciones = new SuscripcionWebhookRepositorioFalso();
+        suscripciones.Agregar(new SuscripcionWebhook(anterior.Id, "borrada", "estado", DateTime.UtcNow.AddDays(1)));
+        var graph = new Microsoft365GraphClientFalso();
+        graph.ErroresRenovacion["borrada"] = Error.Crear("NoExiste", "La suscripción ya no existe.");
+        var reclamaciones = new ReclamacionBuzonIntegracionRepositorioFalso();
+        var handler = CrearHandler(conexiones, credenciales, suscripciones, reclamaciones, new EmpresaRepositorioFalso(),
+            new AlcanceDatosServiceFalso(), graph, queryContext: consulta);
+
+        var resultado = await handler.Handle(alta, CancellationToken.None);
+
+        resultado.Valor.Should().Be(anterior.Id);
+        anterior.Nombre.Should().Be("Nombre original");
+        anterior.ConsentidoPorUsuarioId.Should().Be(consentidoPor);
+        conexiones.Conexiones.Should().ContainSingle();
+        anterior.OperativaVerificada(DateTime.UtcNow).Should().BeTrue();
+        graph.SuscripcionesRenovadas.Should().Equal("borrada");
+        graph.VecesSuscrito.Should().Be(1);
+        suscripciones.Suscripciones.Should().ContainSingle().Which.GraphSubscriptionId.Should().Be("suscripcion-falsa");
+        reclamaciones.Reclamaciones.Should().ContainSingle(r => r.ConexionIntegracionId == anterior.Id &&
+            r.IdentidadBuzon == alta.IdentidadBuzon && r.TenantPropietarioId == TenantId && r.EsBuzonCompartido == compartido);
+        if (compartido)
+            credenciales.Credenciales.Should().BeEmpty();
+        else
+        {
+            var actual = credenciales.Credenciales.Should().ContainSingle().Which;
+            actual.RefreshToken.Should().Be("renovado");
+            actual.TieneAccessTokenVigente(DateTime.UtcNow).Should().BeFalse();
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Sin_suscripcion_vigente_no_habilita_ni_sustituye_la_credencial(bool transitorio)
+    {
+        var alta = AltaPropia();
+        var anterior = Desconectada(alta);
+        var conexiones = new ConexionIntegracionRepositorioFalso { Conexiones = { anterior } };
+        var credenciales = new CredencialIntegracionRepositorioFalso();
+        credenciales.Agregar(new CredencialIntegracion(anterior.Id, "antes"));
+        var suscripciones = new SuscripcionWebhookRepositorioFalso();
+        suscripciones.Agregar(new SuscripcionWebhook(anterior.Id, "previa", "estado", DateTime.UtcNow.AddDays(1)));
+        var graph = new Microsoft365GraphClientFalso { FallaCreacionSuscripcion = true };
+        graph.ErroresRenovacion["previa"] = Error.Crear(transitorio ? CodigosErrorMicrosoft365.Transitorio : "NoExiste", "Fallo");
+        var reclamaciones = new ReclamacionBuzonIntegracionRepositorioFalso();
+        var handler = CrearHandler(conexiones, credenciales, suscripciones, reclamaciones, new EmpresaRepositorioFalso(),
+            new AlcanceDatosServiceFalso(), graph,
+            queryContext: new IntegracionesQueryContextFalso { ConexionesLista = { anterior } });
+
+        var resultado = await handler.Handle(alta, CancellationToken.None);
+
+        resultado.EsFallido.Should().BeTrue();
+        graph.SuscripcionesRenovadas.Should().Equal("previa");
+        graph.VecesSuscrito.Should().Be(transitorio ? 0 : 1);
+        reclamaciones.Reclamaciones.Should().BeEmpty();
+        anterior.Estado.Should().Be(EstadoConexionIntegracion.Deshabilitada);
+        credenciales.Credenciales.Should().ContainSingle().Which.RefreshToken.Should().Be("antes");
+        suscripciones.Suscripciones.Should().ContainSingle().Which.GraphSubscriptionId.Should().Be("previa");
+    }
+
+    [Theory]
+    [InlineData("identidad")]
+    [InlineData("direccion")]
+    [InlineData("propiedad")]
+    [InlineData("personal")]
+    [InlineData("empresa")]
+    [InlineData("compartido")]
+    [InlineData("directorio")]
+    [InlineData("invisible")]
+    [InlineData("concurrente")]
+    public async Task Un_nombre_igual_no_autoriza_a_reutilizar_otra_conexion(string caso)
+    {
+        var alta = caso == "directorio" ? ComandoCompartido() : AltaPropia();
+        var anterior = caso switch
+        {
+            "identidad" => Desconectada(alta with { IdentidadBuzon = "inbox-distinta" }),
+            "direccion" => Desconectada(alta with { BuzonEmail = "alias@tenant.com" }),
+            "propiedad" => Desconectada(alta, Guid.NewGuid()),
+            "personal" => Desconectada(alta with { GestorPropietarioId = Guid.NewGuid() }),
+            "empresa" => Desconectada(alta with { ClienteId = Guid.NewGuid() }),
+            "compartido" => Desconectada(ComandoCompartido()),
+            "directorio" => Desconectada(alta with { DirectorioEntraId = Guid.NewGuid().ToString() }),
+            _ => Desconectada(alta)
+        };
+        var cerrojo = new CerrojoVerificacionBuzonFalso();
+        var graph = new Microsoft365GraphClientFalso();
+        var conexiones = new ConexionIntegracionRepositorioFalso { Conexiones = { anterior } };
+        if (caso == "concurrente")
+            cerrojo.AlTomar = _ => conexiones.AlLeerActual = _ => anterior.Rehabilitar();
+        var reclamaciones = new ReclamacionBuzonIntegracionRepositorioFalso();
+        var handler = CrearHandler(conexiones, new CredencialIntegracionRepositorioFalso(), new SuscripcionWebhookRepositorioFalso(),
+            reclamaciones, new EmpresaRepositorioFalso(),
+            new AlcanceDatosServiceFalso(conexionIntegracionVisible: caso != "invisible"),
+            graph, queryContext: new IntegracionesQueryContextFalso { ConexionesLista = { anterior } }, cerrojo: cerrojo);
+
+        var resultado = await handler.Handle(alta, CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be(ConectarBuzonMicrosoft365CommandHandler.CodigoNombreOcupado);
+        if (caso == "concurrente")
+        {
+            cerrojo.Pedidos.Should().Equal(anterior.Id);
+            conexiones.VecesLeidaActual.Should().Be(1);
+            anterior.Estado.Should().Be(EstadoConexionIntegracion.Habilitada);
+        }
+        conexiones.Conexiones.Should().ContainSingle();
+        reclamaciones.Reclamaciones.Should().BeEmpty();
+        graph.VecesSuscrito.Should().Be(0);
+        graph.SuscripcionesRenovadas.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Si_dos_historiales_coinciden_no_se_elige_uno_por_orden_ni_por_nombre()
+    {
+        var alta = AltaPropia();
+        var primera = Desconectada(alta);
+        var segunda = Desconectada(alta with { Nombre = "Otra conexión" });
+        var consulta = new IntegracionesQueryContextFalso { ConexionesLista = { primera, segunda } };
+        var conexiones = new ConexionIntegracionRepositorioFalso { Conexiones = { primera, segunda } };
+        var graph = new Microsoft365GraphClientFalso();
+        var cerrojo = new CerrojoVerificacionBuzonFalso();
+        var handler = CrearHandler(conexiones, new CredencialIntegracionRepositorioFalso(),
+            new SuscripcionWebhookRepositorioFalso(), new ReclamacionBuzonIntegracionRepositorioFalso(),
+            new EmpresaRepositorioFalso(), new AlcanceDatosServiceFalso(), graph,
+            queryContext: consulta, cerrojo: cerrojo);
+
+        var resultado = await handler.Handle(alta, CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be(ConectarBuzonMicrosoft365CommandHandler.CodigoNombreOcupado);
+        cerrojo.Pedidos.Should().BeEmpty();
+        graph.VecesSuscrito.Should().Be(0);
+        graph.SuscripcionesRenovadas.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Si_Graph_rechaza_la_compensacion_al_reconectar_queda_aviso_sin_el_mensaje_externo()
+    {
+        var alta = AltaPropia();
+        var anterior = Desconectada(alta);
+        var graph = new Microsoft365GraphClientFalso
+        {
+            ErrorEliminacion = Error.Crear("NoEliminada", $"Error de Graph para {alta.BuzonEmail}")
+        };
+        var registro = new RegistroQueCapturaTodo<ConectarBuzonMicrosoft365CommandHandler>();
+        var handler = CrearHandler(
+            new ConexionIntegracionRepositorioFalso { Conexiones = { anterior } },
+            new CredencialIntegracionRepositorioFalso(), new SuscripcionWebhookRepositorioFalso(),
+            new ReclamacionBuzonIntegracionRepositorioFalso { BuzonYaReclamado = true },
+            new EmpresaRepositorioFalso(), new AlcanceDatosServiceFalso(), graph,
+            queryContext: new IntegracionesQueryContextFalso { ConexionesLista = { anterior } }, logger: registro);
+
+        var resultado = await handler.Handle(alta, CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be(ConectarBuzonMicrosoft365CommandHandler.CodigoBuzonYaConectado);
+        var suscripcion = graph.SuscripcionesEliminadas.Should().ContainSingle().Which;
+        registro.DebeEstarLimpioDeDatosPersonales(alta.BuzonEmail);
+        registro.Entradas.Should().ContainSingle(e => e.Nivel == LogLevel.Warning).Which.Contenido
+            .Should().Contain($"SubscriptionId={suscripcion}");
+    }
+
+    [Fact]
+    public async Task Si_el_nombre_se_ocupa_durante_el_alta_compensa_y_distingue_el_conflicto()
+    {
+        var graph = new Microsoft365GraphClientFalso();
+        var reclamaciones = new ReclamacionBuzonIntegracionRepositorioFalso
+        {
+            ExcepcionAlGuardar = new NombreConexionOcupadoException(new DbUpdateException())
+        };
+        var handler = CrearHandler(new ConexionIntegracionRepositorioFalso(), new CredencialIntegracionRepositorioFalso(),
+            new SuscripcionWebhookRepositorioFalso(), reclamaciones, new EmpresaRepositorioFalso(),
+            new AlcanceDatosServiceFalso(), graph);
+
+        var resultado = await handler.Handle(AltaPropia(), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be(ConectarBuzonMicrosoft365CommandHandler.CodigoNombreOcupado);
+        graph.SuscripcionesEliminadas.Should().Equal("suscripcion-falsa");
+    }
 
     [Fact]
     public async Task Conecta_un_buzon_del_propio_tenant_y_persiste_conexion_credencial_y_suscripcion()
@@ -339,17 +563,15 @@ public class ConectarBuzonMicrosoft365CommandHandlerTests
     }
 
     /// <summary>
-    /// Hallazgo P2 de la revisión Codex sobre PR #820: DesconectarBuzonCommand
-    /// no borra la ConexionIntegracion, la deja Deshabilitada y libera la
-    /// reclamación global. Bloquear también ese estado en la comprobación de
-    /// arriba impediría reconectar desde cero cuando la suscripción de Graph
-    /// anterior ya no existe — el único camino que ReactivarConexionCommand
-    /// documenta para ese escenario, porque no crea una suscripción nueva.
+    /// Una fila heredada sin identidad no se reutiliza. Con otro nombre libre
+    /// el alta puede crear una conexión independiente y reclamar el buzón.
     /// </summary>
     [Fact]
     public async Task Permite_reconectar_un_buzon_cuya_unica_conexion_previa_esta_deshabilitada()
     {
         var conexionDeshabilitada = new ConexionIntegracion("CAE@Tenant.com", "Buzón CAE desconectado");
+        typeof(EntidadConTenant).GetProperty(nameof(EntidadConTenant.TenantId))!
+            .SetValue(conexionDeshabilitada, TenantId);
         conexionDeshabilitada.Deshabilitar();
         var queryContext = new IntegracionesQueryContextFalso();
         queryContext.ConexionesLista.Add(conexionDeshabilitada);
@@ -367,6 +589,8 @@ public class ConectarBuzonMicrosoft365CommandHandlerTests
 
         resultado.EsExitoso.Should().BeTrue("una conexión Deshabilitada no debe bloquear la reconexión desde cero");
         conexionRepositorio.Conexiones.Should().ContainSingle(c => c.BuzonEmail == "cae@tenant.com");
+        resultado.Valor.Should().NotBe(conexionDeshabilitada.Id);
+        conexionDeshabilitada.Estado.Should().Be(EstadoConexionIntegracion.Deshabilitada);
         reclamacionRepositorio.VecesGuardado.Should().Be(1);
     }
 

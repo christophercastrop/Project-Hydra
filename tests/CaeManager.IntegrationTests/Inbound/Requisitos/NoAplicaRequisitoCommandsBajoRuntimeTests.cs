@@ -4,6 +4,7 @@ using CaeManager.Application.Inbound.ContratosAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.EditarNoAplicaRequisito;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.MarcarNoAplicaRequisito;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerRequisitosNoAplicaContrato;
+using CaeManager.Application.Inbound.Requisitos.Commands.RetirarPlantillaRequisitos;
 using CaeManager.Domain.AltaAutonoma;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Comercial;
@@ -131,6 +132,56 @@ public partial class NoAplicaRequisitoCommandsBajoRuntimeTests : IAsyncLifetime
     }
 
     public Task DisposeAsync() => BaseDatosPostgresDePruebas.EliminarAsync(_cadena);
+
+    [Fact]
+    public async Task La_retirada_espera_a_la_Actividad_en_curso_y_relee_el_contrato_antes_de_quitar_el_N1()
+    {
+        var actividad = new ActividadCatalogo("actividad-legal", "Actividad de prueba");
+        var plantilla = PlantillaRequisitos.ParaActividad(actividad);
+        await using (var siembra = Contexto(_tceX.Id))
+        {
+            siembra.CatalogoActividades.Add(actividad);
+            var norma = await siembra.CatalogoRequisitosBase.SingleAsync(r => r.Codigo == "b16-n1");
+            var tipo = await siembra.TiposDocumento.SingleAsync(t => t.Id == _tipoDocumento);
+            plantilla.AnadirRequisito(tipo, norma, Basicos with { Origen = OrigenRequisito.Actividad });
+            siembra.PlantillasRequisitos.Add(plantilla);
+            await siembra.SaveChangesAsync();
+        }
+
+        await using var escritor = Contexto(_tceX.Id, _usuarioX);
+        await using var alta = await escritor.Database.BeginTransactionAsync();
+        var contrato = await new ContratoAccesoRepository(escritor).ObtenerBloqueandoCierreAsync(_contrato);
+        escritor.ActividadesContrato.Add(ActividadContrato.Anadir(contrato!, actividad, _usuarioX, Hoy, Hoy));
+        await escritor.SaveChangesAsync();
+
+        await using var retirada = Contexto(_tceX.Id, _usuarioX);
+        await using var intento = await retirada.Database.BeginTransactionAsync();
+        var conexion = (NpgsqlConnection)retirada.Database.GetDbConnection();
+        var repositorio = new PlantillaRequisitosRepository(retirada);
+        var leida = await repositorio.ObtenerPorIdAsync(plantilla.Id);
+        var pendiente = leida!.IntentarRetirarAsync(repositorio, Hoy, default);
+        await EsperarAQueEspereAOtraTransaccionAsync((NpgsqlConnection)escritor.Database.GetDbConnection(), conexion.ProcessID, pendiente);
+        await alta.CommitAsync();
+        (await pendiente.WaitAsync(TimeSpan.FromSeconds(30))).Should().BeFalse();
+        leida.Activa.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task El_contrato_abierto_conserva_la_plantilla_del_N1_bajo_runtime()
+    {
+        await using var contexto = Contexto(_tceX.Id, _usuarioX);
+        var id = await contexto.RequisitosPlantilla.Where(r => r.Id == _requisitoN1).Select(r => r.PlantillaId).SingleAsync();
+        var version = await contexto.PlantillasRequisitos.Where(p => p.Id == id).Select(p => p.Version).SingleAsync();
+        var handler = new RetirarPlantillaRequisitosCommandHandler(new PlantillaRequisitosRepository(contexto),
+            new AlcanceDatosServiceFalso(), contexto, new AutorizacionQuePermite(), new TransaccionDeComando(contexto), Reloj);
+
+        var resultado = await handler.Handle(new RetirarPlantillaRequisitosCommand(id, version), default);
+
+        resultado.Error.Codigo.Should().Be("PlantillaRequisitos.Invalido");
+        await using var lectura = Contexto(_tceX.Id, _usuarioX);
+        (await lectura.PlantillasRequisitos.AnyAsync(p => p.Id == id && p.Activa && p.Version == version)).Should().BeTrue();
+        (await lectura.RequisitosPlantilla.AnyAsync(r => r.Id == _requisitoN1 && r.Activo && r.BloqueaAcceso)).Should().BeTrue();
+    }
 
     [Fact]
     public async Task Marcar_editar_y_retirar_bajo_el_runtime_escriben_la_fila_y_otro_Tenant_no_la_ve()

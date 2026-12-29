@@ -81,6 +81,21 @@ public class ObtenerDatosDeFilasContratoAccesoQueryTests
             visible.Id, _empresaContratista.RazonSocial, _empresaContratista.Cif, null, null));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Dice_si_el_Centro_esta_de_baja_y_no_lo_confunde_con_uno_que_no_se_ve(bool deBaja)
+    {
+        var visible = CrearContrato(_tenant, _clienteEmpresarial.Id);
+        if (deBaja)
+            _contratos.CentrosDeBaja.Add(visible.CentroId);
+
+        var datos = await LeerAsync(PapelActivo.Inbound, new CarteraInbound(_clienteEmpresarial.Id, []), visible.Id);
+
+        var fila = datos.Should().ContainSingle().Which;
+        (fila.CentroNombre, fila.CentroDeBaja).Should().Be((null, deBaja));
+    }
+
     [Fact]
     public async Task El_mismo_contrato_visible_proyecta_la_Empresa_contratista_segun_el_papel_activo()
     {

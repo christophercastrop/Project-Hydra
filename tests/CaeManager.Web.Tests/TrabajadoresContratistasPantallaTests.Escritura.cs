@@ -190,6 +190,69 @@ public partial class TrabajadoresContratistasPantallaTests
     }
 
     [Fact]
+    public async Task Un_contrato_con_el_Centro_de_baja_no_se_ofrece_ni_al_dar_de_alta_ni_al_corregir()
+    {
+        _mediador.ConCentroDeBaja.UnionWith([Norte.Id, Este.Id]);
+        _mediador.Trabajadores = [Corregible(Trabajador("Ana", "Abad", "12345678Z", (Sur, EstadoAsignacionTrabajadorContrato.Confirmada)), Sur)];
+        var cut = await ConEscrituraAsync();
+
+        await AbrirAsync(cut, "Ana Abad");
+        cut.FindAll($"label[data-contrato='{Norte.Id}']").Should().BeEmpty();
+        await PulsarAsync(cut, "Cancelar");
+
+        await PulsarAsync(cut, "Dar de alta Trabajador");
+        cut.FindComponents<CampoSelect>().Single(c => c.Instance.Etiqueta == "Empresa contratista")
+            .FindAll("option").Select(o => o.GetAttribute("value")).Should().Equal(["", EmpresaId.ToString()], "la otra solo tiene un Centro de baja");
+        await ElegirEmpresaAsync(cut, EmpresaId);
+        cut.FindAll("[data-pieza=contratos-trabajador] label").Should().ContainSingle().Which.GetAttribute("data-contrato").Should().Be(Sur.Id.ToString());
+    }
+
+    /// <summary>Quien ya estaba en ese contrato se sigue viendo y se puede corregir: solo no se le vuelve a asignar.</summary>
+    [Theory]
+    [InlineData(EstadoAsignacionTrabajadorContrato.Confirmada, "Ya asignado")]
+    [InlineData(EstadoAsignacionTrabajadorContrato.Rechazada, "Centro de baja")]
+    public async Task Quien_ya_estaba_en_un_Centro_de_baja_se_corrige_y_no_se_vuelve_a_asignar(EstadoAsignacionTrabajadorContrato estado, string detalle)
+    {
+        _mediador.ConCentroDeBaja.Add(Norte.Id);
+        _mediador.Trabajadores = [Corregible(Trabajador("Ana", "Abad", "12345678Z", (Norte, estado)), Norte)];
+        var cut = await ConEscrituraAsync();
+        await AbrirAsync(cut, "Ana Abad");
+
+        Casilla(cut, Norte).HasAttribute("disabled").Should().BeTrue();
+        cut.Find($"label[data-contrato='{Norte.Id}']").TextContent.Should().Contain(detalle);
+        await EscribirAsync(cut, "Nombre", "Anabel");
+        await PulsarAsync(cut, "Guardar Trabajador");
+
+        _mediador.Escrituras.Should().ContainSingle().Which.Should().BeOfType<CorregirTrabajadorContratistaCommand>()
+            .Which.ContratosDestino.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("es-ES", "El Centro de uno de los contratos elegidos está de baja y no admite Trabajadores nuevos.")]
+    [InlineData("ca-ES", "El Centre d’un dels contractes triats està de baixa i no admet Treballadors nous.")]
+    public async Task Si_el_Centro_se_da_de_baja_con_la_ficha_abierta_el_aviso_sale_en_el_idioma_de_la_pantalla(string idioma, string aviso)
+    {
+        _mediador.Trabajadores = [Corregible(Trabajador("Ana", "Abad", "12345678Z", (Norte, EstadoAsignacionTrabajadorContrato.Confirmada)), Norte)];
+        _mediador.AlEscribir = () => Result.Fallo<ResultadoEscrituraTrabajadorContratista>(EscrituraTrabajadorContratistaErrores.CentroDeBaja);
+        var cut = await ConEscrituraAsync();
+        await AbrirAsync(cut, "Ana Abad");
+        await EscribirAsync(cut, "Nombre", "Anabel");
+        var anterior = System.Globalization.CultureInfo.CurrentUICulture;
+        try
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = new(idioma);
+            await PulsarAsync(cut, "Guardar Trabajador");
+            cut.Markup.Should().Contain(aviso);
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = anterior;
+        }
+        cut.FindComponents<CampoTexto>().Single(c => c.Instance.Etiqueta is "Nombre" or "Nom").Instance.Valor.Should().Be("Anabel");
+        cut.FindAll("button").Should().Contain(b => b.TextContent.Trim() == "Recargar lista" || b.TextContent.Trim() == "Recarregar llista");
+    }
+
+    [Fact]
     public async Task Un_contrato_lleno_no_se_puede_marcar_y_se_explica()
     {
         var lleno = Norte with { CupoTrabajadores = 1 };
@@ -303,6 +366,186 @@ public partial class TrabajadoresContratistasPantallaTests
         cut.Markup.Should().Contain("La ficha ha cambiado desde que la abriste.");
         cut.FindComponents<CampoTexto>().Single(c => c.Instance.Etiqueta == "Nombre").Instance.Valor.Should().Be("Anabel");
         await PulsarAsync(cut, "Recargar lista");
+        _mediador.LecturasDeContratos.Should().Be(1, "con algo escrito, pregunta antes de cerrar");
+        cut.Markup.Should().Contain("¿Descartar cambios?");
+        await PulsarAsync(cut, "Descartar cambios");
+        _mediador.LecturasDeContratos.Should().Be(2);
+    }
+
+    [Theory]
+    [InlineData("es-ES", "Recarga la lista antes de volver a guardar.")]
+    [InlineData("ca-ES", "Recarrega la llista abans de tornar a desar.")]
+    public async Task Un_alta_sin_respuesta_bloquea_incluso_el_guardado_en_cola(string idioma, string motivo)
+    {
+        _mediador.AlEscribir = () => throw new InvalidOperationException("sin respuesta");
+        var cut = await ConEscrituraAsync();
+        await PulsarAsync(cut, "Dar de alta Trabajador");
+        await ElegirEmpresaAsync(cut, OtraEmpresaId);
+        await RellenarAsync(cut);
+        var guardar = cut.FindComponent<DrawerFormulario>().Instance.OnGuardar;
+        var anterior = System.Globalization.CultureInfo.CurrentUICulture;
+        try
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = new(idioma);
+            await PulsarAsync(cut, "Dar de alta Trabajador");
+            cut.FindComponent<DrawerFormulario>().Instance.MotivoGuardarDeshabilitado.Should().Be(motivo);
+            await cut.InvokeAsync(() => guardar.InvokeAsync());
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = anterior;
+        }
+
+        _mediador.Escrituras.Should().ContainSingle().Which.Should().BeOfType<DarDeAltaTrabajadorContratistaCommand>();
+        _mediador.LecturasDeContratos.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Tras_un_guardado_sin_respuesta_no_se_puede_volver_a_guardar_y_lo_escrito_sigue_a_la_vista()
+    {
+        _mediador.Trabajadores =
+            [Corregible(Trabajador("Ana", "Abad", "12345678Z", (Norte, EstadoAsignacionTrabajadorContrato.Confirmada)), Norte)];
+        _mediador.AlEscribir = () => throw new InvalidOperationException("sin respuesta");
+        var cut = await ConEscrituraAsync();
+        await AbrirAsync(cut, "Ana Abad");
+        await EscribirAsync(cut, "Nombre", "Anabel");
+        await PulsarAsync(cut, "Guardar Trabajador");
+        _mediador.AlEscribir = () => Result.Fallo<ResultadoEscrituraTrabajadorContratista>(EscrituraTrabajadorContratistaErrores.Conflicto);
+
+        var guardar = cut.FindAll("button").Last(b => b.TextContent.Trim() == "Guardar Trabajador");
+        guardar.HasAttribute("disabled").Should().BeTrue();
+        guardar.GetAttribute("title").Should().Be("Recarga la lista antes de volver a guardar.");
+        await guardar.ClickAsync(new MouseEventArgs());
+
+        _mediador.Escrituras.Should().ContainSingle();
+        cut.FindComponents<CampoTexto>().Single(c => c.Instance.Etiqueta == "Nombre").Instance.Valor.Should().Be("Anabel");
+        await PulsarAsync(cut, "Recargar lista");
+        _mediador.LecturasDeContratos.Should().Be(1, "con algo escrito, pregunta antes de cerrar");
+        cut.Markup.Should().Contain("¿Descartar cambios?");
+        await PulsarAsync(cut, "Descartar cambios");
+        _mediador.LecturasDeContratos.Should().Be(2);
+
+        await AbrirAsync(cut, "Ana Abad");
+        cut.FindAll("button").Last(b => b.TextContent.Trim() == "Guardar Trabajador").HasAttribute("disabled")
+            .Should().BeFalse("con la lista leída de nuevo se puede guardar");
+    }
+
+    [Theory]
+    [InlineData("Recargar lista")]
+    [InlineData("Cancelar")]
+    public async Task Si_la_recarga_tambien_falla_se_sale_con_Reintentar_y_se_puede_volver_a_guardar(string salida)
+    {
+        _mediador.Trabajadores =
+            [Corregible(Trabajador("Ana", "Abad", "12345678Z", (Norte, EstadoAsignacionTrabajadorContrato.Confirmada)), Norte)];
+        _mediador.AlEscribir = () => throw new InvalidOperationException("sin respuesta");
+        var cut = await ConEscrituraAsync();
+        await AbrirAsync(cut, "Ana Abad");
+        await PulsarAsync(cut, "Guardar Trabajador");
+        _mediador.FallaLectura = true;
+
+        await PulsarAsync(cut, salida);
+
+        cut.FindAll("button").Any(b => b.TextContent.Trim() is "Guardar Trabajador" or "Dar de alta Trabajador").Should().BeFalse();
+        await PulsarAsync(cut, "Reintentar");
+        cut.FindAll("button").Any(b => b.TextContent.Trim() == "Reintentar").Should().BeTrue();
+        _mediador.FallaLectura = false;
+        await PulsarAsync(cut, "Reintentar");
+        await AbrirAsync(cut, "Ana Abad");
+        cut.FindAll("button").Last(b => b.TextContent.Trim() == "Guardar Trabajador").HasAttribute("disabled").Should().BeFalse();
+        _mediador.LecturasDeContratos.Should().Be(4);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Mientras_se_guarda_el_alta_no_se_admiten_cambios_que_el_cierre_perderia(bool exito)
+    {
+        if (!exito)
+            _mediador.AlEscribir = () => Result.Fallo<ResultadoEscrituraTrabajadorContratista>(EscrituraTrabajadorContratistaErrores.Conflicto);
+        var espera = _mediador.Espera = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cut = await ConEscrituraAsync();
+        await PulsarAsync(cut, "Dar de alta Trabajador");
+        await ElegirEmpresaAsync(cut, OtraEmpresaId);
+        await RellenarAsync(cut);
+        var guardado = PulsarAsync(cut, "Dar de alta Trabajador");
+        try
+        {
+            await _mediador.EscrituraIniciada.Task.WaitAsync(Plazo);
+            await cut.WaitForAssertionAsync(() =>
+                cut.FindAll(".drawer-cuerpo input, .drawer-cuerpo select").Should().NotBeEmpty()
+                    .And.OnlyContain(c => c.HasAttribute("disabled")), Plazo);
+            // Una pulsación enviada antes de recibir el nuevo pintado llega al manejador de la ficha.
+            await EscribirAsync(cut, "Nombre", "Daniel");
+            cut.FindComponents<CampoTexto>().Single(c => c.Instance.Etiqueta == "Nombre").Instance.Valor.Should().Be("Diego");
+            Casilla(cut, Este).HasAttribute("checked").Should().BeTrue();
+        }
+        finally
+        {
+            espera.TrySetResult();
+        }
+        await guardado.WaitAsync(Plazo);
+        var enviado = _mediador.Escrituras.Should().ContainSingle().Which.Should().BeOfType<DarDeAltaTrabajadorContratistaCommand>().Which;
+        enviado.Nombre.Should().Be("Diego");
+        enviado.ContratosDestino.Should().Equal(Este.Id);
+        cut.FindComponent<FichaTrabajadorContratistaDrawer>().Instance.Visible.Should().Be(!exito);
+        if (!exito)
+        {
+            Casilla(cut, Este).HasAttribute("disabled").Should().BeFalse();
+            await EscribirAsync(cut, "Nombre", "Daniel");
+            cut.FindComponents<CampoTexto>().Single(c => c.Instance.Etiqueta == "Nombre").Instance.Valor.Should().Be("Daniel");
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Cerrar_sin_esperar_impide_reutilizar_la_ficha_hasta_releer_la_lista(bool pierdeRespuesta)
+    {
+        _mediador.Trabajadores =
+            [Corregible(Trabajador("Ana", "Abad", "12345678Z", (Norte, EstadoAsignacionTrabajadorContrato.Confirmada)), Norte)];
+        if (pierdeRespuesta)
+            _mediador.AlEscribir = () => throw new InvalidOperationException("sin respuesta");
+        var espera = _mediador.Espera = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cut = await ConEscrituraAsync();
+        await AbrirAsync(cut, "Ana Abad");
+        var guardado = cut.FindAll("button").Last(b => b.TextContent.Trim() == "Guardar Trabajador").ClickAsync(new MouseEventArgs());
+        try
+        {
+            await _mediador.EscrituraIniciada.Task.WaitAsync(Plazo);
+            await cut.InvokeAsync(() => cut.FindComponent<DrawerFormulario>().Instance.VisibleChanged.InvokeAsync(false));
+            var abrir = cut.Find("button[aria-label='Abrir la ficha de Ana Abad']");
+            abrir.HasAttribute("disabled").Should().BeTrue();
+            cut.FindAll("button").Single(b => b.TextContent.Trim() == "Dar de alta Trabajador")
+                .HasAttribute("disabled").Should().BeTrue();
+            // Un clic en cola puede llegar cuando el navegador aún no había deshabilitado la fila.
+            abrir.RemoveAttribute("disabled");
+            await abrir.ClickAsync(new MouseEventArgs());
+            cut.FindComponent<FichaTrabajadorContratistaDrawer>().Instance.Visible.Should().BeFalse();
+            _mediador.LecturasDeContratos.Should().Be(1);
+        }
+        finally
+        {
+            espera.TrySetResult();
+        }
+        await guardado.WaitAsync(Plazo);
+        _mediador.Escrituras.Should().ContainSingle();
+        _mediador.LecturasDeContratos.Should().Be(2);
+        await AbrirAsync(cut, "Ana Abad");
+        cut.FindAll("button").Last(b => b.TextContent.Trim() == "Guardar Trabajador").HasAttribute("disabled").Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Cerrar_tras_un_guardado_sin_respuesta_lee_la_lista_otra_vez()
+    {
+        _mediador.Trabajadores =
+            [Corregible(Trabajador("Ana", "Abad", "12345678Z", (Norte, EstadoAsignacionTrabajadorContrato.Confirmada)), Norte)];
+        _mediador.AlEscribir = () => throw new InvalidOperationException("sin respuesta");
+        var cut = await ConEscrituraAsync();
+        await AbrirAsync(cut, "Ana Abad");
+        await PulsarAsync(cut, "Guardar Trabajador");
+
+        await PulsarAsync(cut, "Cancelar");
+
         _mediador.LecturasDeContratos.Should().Be(2);
     }
 

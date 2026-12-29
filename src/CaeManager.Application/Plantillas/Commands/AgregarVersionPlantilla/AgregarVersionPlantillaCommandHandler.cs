@@ -1,10 +1,11 @@
-using System.Security.Cryptography;
-using CaeManager.Application.Common;
 using CaeManager.Application.Common.Archivos;
+using CaeManager.Application.Common;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Plantillas;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
+using System.Security.Cryptography;
 
 namespace CaeManager.Application.Plantillas.Commands.AgregarVersionPlantilla;
 
@@ -14,7 +15,8 @@ public class AgregarVersionPlantillaCommandHandler(
     GuardadoConApunte guardado,
     IMedidorPaginasPdf medidorPaginas,
     IAlcanceDatosService alcanceDatos,
-    IUnitOfWork unitOfWork)
+    IUnitOfWork unitOfWork,
+    ILogger<AgregarVersionPlantillaCommandHandler> logger)
     : IRequestHandler<AgregarVersionPlantillaCommand, Result<AgregarVersionPlantillaResultadoDto>>
 {
     public async Task<Result<AgregarVersionPlantillaResultadoDto>> Handle(
@@ -74,17 +76,50 @@ public class AgregarVersionPlantillaCommandHandler(
             // antes de guardar) — la restricción única de BD
             // (TenantId, PlantillaDocumentoId, NumeroVersion) impide que las
             // dos lleguen a persistirse, pero antes esa excepción llegaba sin
-            // traducir al llamador. No es DbUpdateConcurrencyException
-            // (ningún token optimista chocó, son dos inserts nuevos) así que
-            // ConcurrenciaBehavior no la ve.
-            // El archivo no se borra: un reintento de la conexión puede chocar con la versión que él mismo ya había
-            // confirmado, y entonces es el suyo. Su clave está apuntada (GuardadoConApunte).
+            // traducir al llamador y el blob ya subido quedaba huérfano. No
+            // es DbUpdateConcurrencyException (ningún token optimista chocó,
+            // son dos inserts nuevos) así que ConcurrenciaBehavior no la ve.
+            await EliminarBlobHuerfanoAsync(plantilla.Id, nuevaVersion.Id, archivoUrl);
             return Result.Fallo<AgregarVersionPlantillaResultadoDto>(Error.Crear(
                 "Plantilla.VersionEnConflicto",
                 "Otra persona guardó una versión de esta plantilla al mismo tiempo. Vuelve a intentarlo."));
         }
 
         return Result.Exito(new AgregarVersionPlantillaResultadoDto(nuevaVersion.Id, archivoIdentico));
+    }
+
+    /// <summary>
+    /// Borra el archivo recién subido, salvo que la versión conste en la base o no se pueda comprobar. Un COMMIT confirmado
+    /// cuya respuesta se pierde se reintenta y choca, y entonces ese archivo es el de la versión guardada.
+    /// </summary>
+    private async Task EliminarBlobHuerfanoAsync(Guid plantillaId, Guid versionId, string archivoUrl)
+    {
+        try
+        {
+            if (await versionRepositorio.PodriaExistirAsync(versionId, CancellationToken.None))
+            {
+                logger.LogWarning(
+                    "El guardado de la versión {PlantillaDocumentoVersionId} de la plantilla {PlantillaDocumentoId} falló, pero puede estar guardada: su archivo se conserva.",
+                    versionId, plantillaId);
+                return;
+            }
+
+            await guardado.EliminarSinReferenciaAsync(archivoUrl, CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            // No se propaga: el fallo real ya es el conflicto de versión —
+            // perder ese Result.Fallo por un problema al limpiar dejaría al
+            // llamador sin explicación. Mismo patrón de compensación
+            // best-effort que CompensacionBlobsHuerfanosIngesta (módulo 6):
+            // si esta limpieza también falla, el blob queda huérfano sin más
+            // reintento — no existe hoy un barrido periódico que lo recoja.
+            // Se registra la plantilla por Id y el tipo de la excepción: ni la clave del blob ni el mensaje
+            // de la excepción (que suele repetirla) deben acabar en los registros.
+            logger.LogWarning(
+                "No se pudo eliminar el blob huérfano de la plantilla {PlantillaDocumentoId} tras un conflicto de versión ({TipoExcepcion}).",
+                plantillaId, ex.GetType().Name);
+        }
     }
 
     private static string CalcularHash(byte[] contenido) => Convert.ToHexStringLower(SHA256.HashData(contenido));

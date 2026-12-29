@@ -240,7 +240,7 @@ public partial class ImportarClientesGen2Tests
         var (cut, _) = RenderizarCombinada(PlanDelMockupCombinado());
         await Pulsar(cut, "Continuar con Combinada");
 
-        using var libro = new XLWorkbook(new MemoryStream(new ClosedXmlPlantillaCombinadaService(null!, null!, null!).GenerarPlantilla()));
+        using var libro = new XLWorkbook(new MemoryStream(new ClosedXmlPlantillaCombinadaService(null!, null!, null!, null!).GenerarPlantilla()));
         var hojas = cut.FindAll("li[data-hoja-combinada]");
 
         hojas.Select(h => h.GetAttribute("data-hoja-combinada")).Should()

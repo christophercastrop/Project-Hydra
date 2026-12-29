@@ -74,7 +74,8 @@ public sealed record NivelRequerimientoTecDto(Guid RequisitoId, string CapaPlant
 /// resolución por capas (<c>ResolucionRequisitosPorCapas</c>): por capa y, al final, los incluidos en el contrato.
 /// </param>
 /// <param name="BloqueaAcceso">Si lo bloquea cualquiera de los niveles: manda el más exigente (Q13 y R-2).</param>
-/// <param name="EmpresaNombre">La Empresa del Tenant TEC a la que toca: la Empresa propia o la del Trabajador.</param>
+/// <param name="EmpresaNombre">La Empresa a la que toca: la Empresa propia del Tenant TEC o la empleadora del Trabajador,
+/// sea su Empresa o una Empresa subcontratista.</param>
 /// <param name="SujetoNombre">El nombre del Trabajador asignado o la razón social de la Empresa propia.</param>
 /// <param name="DocumentoVencimiento">El vencimiento del requerimiento con las evidencias Aceptadas, o el del documento vigente propio.</param>
 /// <param name="DocumentosVigentes">
@@ -129,6 +130,13 @@ public sealed record RequerimientoTecDto(
     /// nivel pide un documento específico.
     /// </summary>
     public ProblemaTipoPropioTec? ProblemaTipoPropio { get; init; }
+    /// <summary>
+    /// El Tenant TCE ha dado de baja el Centro: no se pide ni se admite nada nuevo. La fila solo sale si hay algo entregado o
+    /// decidido, para consultarlo.
+    /// </summary>
+    public bool CentroEliminado { get; init; }
+    /// <summary>Con el Centro de baja no se sube, pero el historial del tipo se sigue consultando.</summary>
+    internal bool HistorialSinSubida { get; init; }
     internal bool BloqueadoPorVariosOriginales { get; init; }
     internal bool BloqueadoPorSustitutaRechazada { get; init; }
     /// <summary>
@@ -420,7 +428,7 @@ public class ObtenerRequerimientosTecQueryHandler(
         var trabajadorIds = asignados.Select(a => a.TrabajadorId).Distinct().ToList();
         var trabajadores = await trabajadoresContext.Trabajadores
             .Where(t => trabajadorIds.Contains(t.Id) && !t.EstaEliminado && t.AnonimizadoEnUtc == null)
-            .Select(t => new { t.Id, t.Nombre, t.Apellidos, t.Dni, t.EmpresaId, t.TipoContratacion })
+            .Select(t => new { t.Id, t.Nombre, t.Apellidos, t.Dni, EmpleadoraId = t.EmpresaId ?? t.SubcontrataId, t.TipoContratacion })
             .ToListAsync(cancellationToken);
         var trabajadoresPorId = trabajadores.ToDictionary(t => t.Id);
 
@@ -436,7 +444,7 @@ public class ObtenerRequerimientosTecQueryHandler(
             : await trabajadoresContext.Trabajadores.Where(t => trabajadorIds.Contains(t.Id))
                 .ConFormularioDelCentro(empresaPropia.Id, hoy).Select(t => t.Id).ToHashSetAsync(cancellationToken);
 
-        var empresaIds = trabajadoresPorId.Values.Where(t => t.EmpresaId is not null).Select(t => t.EmpresaId!.Value).Distinct().ToList();
+        var empresaIds = trabajadoresPorId.Values.Where(t => t.EmpleadoraId is not null).Select(t => t.EmpleadoraId!.Value).Distinct().ToList();
         var nombresEmpresa = await empresasContext.Empresas
             .Where(e => empresaIds.Contains(e.Id))
             .Select(e => new { e.Id, e.RazonSocial })
@@ -848,7 +856,7 @@ public class ObtenerRequerimientosTecQueryHandler(
                 if (niveles.Count == 0)
                     continue;
 
-                var empresa = trabajador.EmpresaId is { } id ? nombresEmpresa.GetValueOrDefault(id) ?? string.Empty : string.Empty;
+                var empresa = trabajador.EmpleadoraId is { } id ? nombresEmpresa.GetValueOrDefault(id) ?? string.Empty : string.Empty;
                 resultado.Add(Fila(niveles, SujetoRequerimientoTec.Trabajador, trabajadorId,
                     $"{trabajador.Nombre} {trabajador.Apellidos}".Trim(), empresa, Evaluar(niveles, trabajadorId, null, out var descartados), tiposDelNombre,
                     request.ConVeredictos, VeredictoSobre, EsDeTipoArchivado) with
@@ -865,6 +873,11 @@ public class ObtenerRequerimientosTecQueryHandler(
             }
             // VehiculoOMaquina u otro valor: no hay sujeto asignado (D8), no sale.
         }
+
+        // Con el Centro de baja, lo que falta por entregar deja de pedirse. Sin veredictos solo se consulta a quién se aplica el tipo.
+        if (request.ConVeredictos)
+            resultado.RemoveAll(f => f.CentroEliminado && f.Veredicto is null
+                && f.Estado != EstadoRequerimientoTecSinVeredicto.PendienteDeValidar);
 
         if (request.AvisarSinPermiso && request.ConVeredictos && referencias is not null)
             referencias.Recordar(await currentUserService.ObtenerUsuarioActualIdAsync(), resultado);
@@ -889,11 +902,18 @@ public class ObtenerRequerimientosTecQueryHandler(
     {
         var ordenados = niveles.OrderBy(n => OrdenDeCapa(n.CapaPlantilla)).ThenBy(n => n.RequisitoId).ToList();
         var primero = ordenados[0];
+        var centroEliminado = primero.CentroEliminado;
+        // Nada que renovar en un Centro de baja: la fila enseña el documento que haya, no uno por subir.
+        if (centroEliminado && documento is not null)
+            documento = documento with { RequiereRenovacion = false };
         // Sin veredictos el historial consulta la aplicabilidad del tipo, incluso con varios originales.
         var admiteGeneral = CriterioSubidaRequerimientoTec.AdmiteDocumentoGeneral(niveles.Select(n => n.AmbitoDocumento));
         var problemaDelTipo = admiteGeneral
             ? CriterioSubidaRequerimientoTec.ProblemaDelTipo(tiposDelNombre, primero.TipoDocumentoNombre, sujeto) : null;
-        var tipoAdmitido = admiteGeneral && problemaDelTipo is null;
+        var historialSinSubida = centroEliminado && admiteGeneral && problemaDelTipo is null;
+        if (centroEliminado)
+            problemaDelTipo = null;
+        var tipoAdmitido = !centroEliminado && admiteGeneral && problemaDelTipo is null;
         var varios = conVeredictos && documento is { Cuantos: > 1 };
         var admiteSubida = tipoAdmitido && !varios && (documento?.RechazoSustituta is not { } sustituta
             || documento.Rechazado?.DocumentoId == sustituta.DocumentoOrigenId);
@@ -923,6 +943,8 @@ public class ObtenerRequerimientosTecQueryHandler(
             documento?.Estado, documento?.Vencimiento, documento?.Cuantos ?? 0,
             tiposDelNombre.Any(t => t.SoloConclusionAptitud), equivalentes, documento?.Veredicto)
         {
+            CentroEliminado = centroEliminado,
+            HistorialSinSubida = historialSinSubida,
             AdmiteSubida = admiteSubida,
             ProblemaTipoPropio = problemaDelTipo,
             BloqueadoPorVariosOriginales = tipoAdmitido && varios,

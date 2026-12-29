@@ -96,3 +96,65 @@
     clip: rect(0, 0, 0, 0);
     white-space: nowrap;
 }
+
+@media (max-width: 767px) {
+    .det-con-documento {
+        flex-direction: column;
+        align-items: stretch;
+    }
+
+    .det-visor,
+    .det-lateral {
+        box-sizing: border-box;
+        min-width: 0;
+        max-width: 100%;
+        overflow-wrap: anywhere;
+    }
+
+    .det-visor-cabecera {
+        flex-wrap: wrap;
+    }
+}
+
+.det-estado,
+.det-criterio {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.det-estado {
+    grid-area: estado;
+}
+
+.det-criterio {
+    grid-area: criterio;
+}
+
+.det-criterio h2 {
+    margin: 0;
+    font: var(--font-label-md);
+    font-weight: 600;
+}
+
+.req-pastillas {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1);
+}
+
+.det-fechas {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-3);
+    margin: var(--space-2) 0 0;
+    font: var(--font-body-sm);
+}
+
+.det-fechas dd {
+    margin: 0;
+    font: var(--font-heading-md);
+}

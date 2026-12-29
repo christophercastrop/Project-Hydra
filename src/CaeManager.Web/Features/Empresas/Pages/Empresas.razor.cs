@@ -12,9 +12,11 @@ using CaeManager.Web.Components;
 using CaeManager.Web.Features.Documentos;
 using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Components.Workspace;
+using CaeManager.Web.Recursos;
 using FluentValidation;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Authorization;
+using Microsoft.Extensions.Localization;
 
 namespace CaeManager.Web.Features.Empresas.Pages;
 
@@ -213,6 +215,7 @@ public partial class Empresas : CaeManager.Web.Components.PaginaInteractiva, IDi
     /// <summary>La empresa activa aún no se ha resuelto: se pinta una carga en vez de la lista.</summary>
     private bool _resolviendoEmpresa = true;
 
+    [Inject] private IStringLocalizer<TextosComunes> Comunes { get; set; } = default!;
     [Inject] private ITenantActual TenantActual { get; set; } = default!;
     [Inject] private NavigationManager NavigationManager { get; set; } = default!;
     [Inject] private IValidator<CrearEmpresaCommand> ValidadorCrear { get; set; } = default!;
@@ -278,8 +281,6 @@ public partial class Empresas : CaeManager.Web.Components.PaginaInteractiva, IDi
         // se cierra fuera de esta página.
         WorkspaceService.OnCambio += AlCambiarWorkspace;
         WorkspaceService.OnEntidadGuardada += AlGuardarEntidad;
-        _busqueda = TerminoBusquedaInicial ?? string.Empty;
-        _estadoFiltro = EstadoDesdeUrl();
 
         if (EstadoAutenticacion is not null)
         {
@@ -295,31 +296,42 @@ public partial class Empresas : CaeManager.Web.Components.PaginaInteractiva, IDi
         {
             var contexto = await ContextoEmpresaActiva.ResolverAsync(Mediator, TenantActual, _ciclo.Token);
             _sinEmpresaSeleccionada = contexto.SinSeleccion;
+
+            // La página se retiró mientras se resolvía la empresa: nada más que pedir.
+            if (_desechado)
+                return;
+
+            // Misma fuente que el enlace del menú lateral (DDL-072, decisión 2026-09-28): primera persona
+            // solo para quien es del Tenant propietario en perfil Cliente Directo.
+            var primeraPersona = await Mediator.Send(new UsaRotulosPrimeraPersonaQuery());
+            _tituloPagina = primeraPersona ? "Mi empresa" : "Empresas";
+
+            // Sin empresa elegida no se piden los datos de la organización de origen.
+            if (_sinEmpresaSeleccionada)
+                return;
+
+            // Solo un selector cargado permite descartar un Cliente empresarial desconocido.
+            await CargarClientesDelFiltroAsync();
         }
         finally
         {
+            // Hasta leer el selector tampoco se ofrece la exportación de una vista sin filtrar.
             _resolviendoEmpresa = false;
         }
 
-        // La página se retiró mientras se resolvía la empresa: nada más que pedir.
-        if (_desechado)
-            return;
-
-        // Misma fuente que el enlace del menú lateral (DDL-072, decisión 2026-09-28): primera persona
-        // solo para quien es del Tenant propietario en perfil Cliente Directo.
-        var primeraPersona = await Mediator.Send(new UsaRotulosPrimeraPersonaQuery());
-        _tituloPagina = primeraPersona ? "Mi empresa" : "Empresas";
-
-        // Sin empresa elegida no se piden los datos de la organización de origen.
-        if (_sinEmpresaSeleccionada)
-            return;
-
-        // Antes de leer la URL: un «cliente» que no está entre sus Clientes visibles no se aplica.
-        await CargarClientesDelFiltroAsync();
+        // La URL pudo cambiar mientras se resolvían la Empresa y el selector.
+        // La primera consulta y la exportación deben usar la misma vista completa.
+        _busqueda = TerminoBusquedaInicial ?? string.Empty;
+        _estadoFiltro = EstadoDesdeUrl();
         _clienteFiltro = ClienteDesdeUrl();
         _agruparPorCliente = AgruparDesdeUrl();
-
-        await CargarAsync();
+        if (FiltroPendiente)
+        {
+            _errorCarga = true;
+            _cargando = false;
+        }
+        else
+            await CargarAsync();
     }
 
     /// <summary>
@@ -367,16 +379,24 @@ public partial class Empresas : CaeManager.Web.Components.PaginaInteractiva, IDi
 
     private string EstadoDesdeUrl() => EstadoDocumentoUi.SeleccionDocumentalValida(EstadoInicial, incluirFaltantes: true);
 
-    private Guid? ClienteDesdeUrl() =>
-        Guid.TryParse(ClienteFiltroInicial, out var id) && _clientesFiltro.Any(c => c.Id == id) ? id : null;
+    private Guid? ClienteDesdeUrl() => ClienteDelFiltro(ClienteFiltroInicial);
+
+    private Guid? ClienteDelFiltro(string? valor) =>
+        Guid.TryParse(valor, out var id) && (_falloSelector || _clientesFiltro.Any(c => c.Id == id)) ? id : null;
 
     private bool AgruparDesdeUrl() =>
-        _clientesFiltro.Count > 0 && string.Equals(AgruparInicial, ValorAgruparPorCliente, StringComparison.OrdinalIgnoreCase);
+        (_clientesFiltro.Count > 0 || FiltroPendiente) && string.Equals(AgruparInicial, ValorAgruparPorCliente, StringComparison.OrdinalIgnoreCase);
 
     private const string ValorAgruparPorCliente = "cliente";
 
+    // Un fallo no equivale a una lectura correcta sin opciones. Hasta validar el
+    // criterio se conserva en la URL y en la descarga filtrada, y se permite quitarlo.
+    private bool _falloSelector;
+    private bool FiltroPendiente => _falloSelector && _clienteFiltro is not null;
+
     private async Task CargarClientesDelFiltroAsync()
     {
+        var carga = _cargaVigente;
         // Solo quien opera desde el lado de gestión CAE: a un usuario de portal (rol Cliente) el servidor le
         // devuelve siempre «ninguna Empresa» por Cliente, así que ofrecerle el filtro sería prometer lo que no hay
         // (REC-153). Misma frontera que IAlcanceDatosService.OperaDesdeElLadoDeGestionAsync, leída del principal
@@ -389,12 +409,16 @@ public partial class Empresas : CaeManager.Web.Components.PaginaInteractiva, IDi
 
         try
         {
-            _clientesFiltro = await Mediator.Send(new ObtenerClientesParaSelectorQuery(), _ciclo.Token);
+            var clientes = await Mediator.Send(new ObtenerClientesParaSelectorQuery(), _ciclo.Token);
+            if (!EsVigente(carga) || (FiltroPendiente && !clientes.Any(x => x.Id == _clienteFiltro)))
+                return;
+
+            _clientesFiltro = clientes;
+            _falloSelector = false;
         }
         catch (Exception) when (!_desechado)
         {
-            // Sin la lista no hay filtro ni agrupación por Cliente; la lista de Empresas sigue funcionando.
-            _clientesFiltro = [];
+            if (carga == _cargaVigente) _falloSelector = true;
         }
     }
 
@@ -515,8 +539,21 @@ public partial class Empresas : CaeManager.Web.Components.PaginaInteractiva, IDi
         if (_desechado)
             return;
 
-        // Todo lo que define la pregunta se lee ANTES del await.
         var carga = ++_cargaVigente;
+        if (FiltroPendiente)
+        {
+            await CargarClientesDelFiltroAsync();
+            if (!EsVigente(carga)) return;
+            if (FiltroPendiente)
+            {
+                _errorCarga = true;
+                _cargando = false;
+                OlvidarListaFallida();
+                return;
+            }
+        }
+
+        // La consulta captura todos los criterios antes de pedir la lista.
         var consulta = new ObtenerEmpresasQuery(
             Busqueda: string.IsNullOrWhiteSpace(_busqueda) ? null : _busqueda,
             Pagina: _pagina,
@@ -658,7 +695,7 @@ public partial class Empresas : CaeManager.Web.Components.PaginaInteractiva, IDi
 
     private async Task CambiarClienteAsync(string? valor)
     {
-        _clienteFiltro = Guid.TryParse(valor, out var id) && _clientesFiltro.Any(c => c.Id == id) ? id : null;
+        _clienteFiltro = ClienteDelFiltro(valor);
         NavigationManager.ActualizarFiltroEnUrl("cliente", _clienteFiltro?.ToString());
         await CargarAsync(resetPagina: true);
     }
@@ -679,7 +716,7 @@ public partial class Empresas : CaeManager.Web.Components.PaginaInteractiva, IDi
     private string ValorAgrupacion => _agruparPorCliente ? ValorAgruparPorCliente : string.Empty;
 
     private string NombreClienteFiltro =>
-        _clientesFiltro.FirstOrDefault(c => c.Id == _clienteFiltro)?.RazonSocial ?? string.Empty;
+        _clientesFiltro.FirstOrDefault(c => c.Id == _clienteFiltro)?.RazonSocial ?? Comunes["LimiteErroresCompacto"].Value;
 
     private IReadOnlyList<OpcionEstado> OpcionesFiltroCliente =>
         _clientesFiltro.OrderBy(c => c.RazonSocial).Select(c => new OpcionEstado(c.Id.ToString(), c.RazonSocial)).ToList();
@@ -775,8 +812,8 @@ public partial class Empresas : CaeManager.Web.Components.PaginaInteractiva, IDi
         _busqueda = vista.GetValueOrDefault("q") ?? string.Empty;
         _estadoFiltro = EstadoDocumentoUi.SeleccionDocumentalValida(vista.GetValueOrDefault("estado"), incluirFaltantes: true);
         // Un Cliente que ya no está entre los visibles, o una agrupación desconocida, se ignoran como un estado que ya no existe.
-        _clienteFiltro = Guid.TryParse(vista.GetValueOrDefault("cliente"), out var cliente) && _clientesFiltro.Any(c => c.Id == cliente) ? cliente : null;
-        _agruparPorCliente = _clientesFiltro.Count > 0 && vista.GetValueOrDefault("agrupar") == ValorAgruparPorCliente;
+        _clienteFiltro = ClienteDelFiltro(vista.GetValueOrDefault("cliente"));
+        _agruparPorCliente = (_clientesFiltro.Count > 0 || FiltroPendiente) && vista.GetValueOrDefault("agrupar") == ValorAgruparPorCliente;
         NavigationManager.ActualizarFiltrosEnUrl(new Dictionary<string, string?>
         {
             ["q"] = _busqueda,

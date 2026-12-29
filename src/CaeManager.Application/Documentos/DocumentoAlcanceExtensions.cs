@@ -49,6 +49,24 @@ public static class DocumentoAlcanceExtensions
     }
 
     /// <summary>
+    /// Si quien mira ve los Documentos específicos (<see cref="Documento.Destinatario"/>) del Tenant propietario. El rol Cliente no: es un
+    /// tercero dentro del Tenant, y un específico se hizo para un Tenant TCE que no tiene por qué ser el suyo.
+    /// </summary>
+    public static Task<bool> VeEspecificosAsync(this IAlcanceDatosService alcance, CancellationToken cancellationToken = default) =>
+        alcance.OperaDesdeElLadoDeGestionAsync(cancellationToken);
+
+    // Las dos restricciones de los listados dependen del mismo rol efectivo. Según el contrato de
+    // ObtenerDocumentoIdsHechosParaOtroClienteAsync, fuera del portal la colección siempre es vacía.
+    // En el portal se vuelve a leer la exclusión en cada listado, sin guardar decisiones entre consultas.
+    internal static async Task<(bool VeEspecificos, IReadOnlyCollection<Guid> Ajenos)> RestriccionesDelListadoAsync(
+        this IAlcanceDatosService alcance, CancellationToken cancellationToken)
+    {
+        if (await alcance.VeEspecificosAsync(cancellationToken))
+            return (true, []);
+        return (false, await alcance.ObtenerDocumentoIdsHechosParaOtroClienteAsync(cancellationToken));
+    }
+
+    /// <summary>
     /// La puerta de lectura de todo lo que cuelga de un Documento por su Id (validación oficial, firmas): ver eso exige
     /// poder leer el Documento (SEG-16, OWASP ASVS 4.0.3 V4.2.1). Un Documento inexistente, dado de baja o de otro
     /// Tenant no es legible. El llamante lo trata igual que «no existe», y una Sesión Privilegiada recibe lo que
@@ -82,34 +100,43 @@ public static class DocumentoAlcanceExtensions
 
         var documentos = await documentosContext.Documentos
             .Where(d => documentoIds.Contains(d.Id))
-            .Select(d => new { d.Id, d.TrabajadorId, d.ClienteId, d.VehiculoId, d.ProyectoId, d.EmpresaId })
+            .Select(d => new { d.Id, d.TrabajadorId, d.ClienteId, d.VehiculoId, d.ProyectoId, d.EmpresaId, EsEspecifico = d.DestinatarioTenantTceId != null })
             .ToListAsync(cancellationToken);
 
         var cartera = new CarteraEnMemoria(alcance, comoConjunto: documentos.Count > 1);
+        var ajenos = await alcance.ObtenerDocumentoIdsHechosParaOtroClienteAsync(cancellationToken);
         foreach (var documento in documentos)
         {
-            if (await DocumentoLegibleAsync(alcance, cartera,
+            if (!ajenos.Contains(documento.Id) && await DocumentoLegibleAsync(alcance, cartera,
                 documento.TrabajadorId, documento.ClienteId, documento.VehiculoId, documento.ProyectoId, documento.EmpresaId,
-                proyectosContext, cancellationToken))
+                documento.EsEspecifico, proyectosContext, cancellationToken))
                 legibles.Add(documento.Id);
         }
 
         return legibles;
     }
 
-    /// <summary>La misma decisión sobre las coordenadas de un Documento ya leído, para quien las proyecta por su cuenta.</summary>
-    public static Task<bool> DocumentoLegibleAsync(
-        this IAlcanceDatosService alcance, Guid? trabajadorId, Guid? clienteId, Guid? vehiculoId, Guid? proyectoId, Guid? empresaId,
-        IProyectosQueryContext proyectosContext, CancellationToken cancellationToken = default) =>
-        DocumentoLegibleAsync(alcance, new CarteraEnMemoria(alcance, comoConjunto: false),
-            trabajadorId, clienteId, vehiculoId, proyectoId, empresaId, proyectosContext, cancellationToken);
+    /// <summary>
+    /// La misma decisión sobre las coordenadas de un Documento ya leído, para quien las proyecta por su cuenta.
+    /// <paramref name="esEspecifico"/>: tiene <see cref="Documento.Destinatario"/>.
+    /// </summary>
+    public static async Task<bool> DocumentoLegibleAsync(
+        this IAlcanceDatosService alcance, Guid documentoId, Guid? trabajadorId, Guid? clienteId, Guid? vehiculoId, Guid? proyectoId, Guid? empresaId,
+        bool esEspecifico, IProyectosQueryContext proyectosContext, CancellationToken cancellationToken = default) =>
+        await DocumentoLegibleAsync(alcance, new CarteraEnMemoria(alcance, comoConjunto: false),
+            trabajadorId, clienteId, vehiculoId, proyectoId, empresaId, esEspecifico, proyectosContext, cancellationToken)
+        && !(await alcance.ObtenerDocumentoIdsHechosParaOtroClienteAsync(cancellationToken)).Contains(documentoId);
 
-    // La única definición del criterio; las dos públicas de arriba delegan aquí, con una Cartera por llamada.
+    // La única definición del criterio por titular; las dos públicas de arriba delegan aquí, con una Cartera por llamada, y
+    // restan lo hecho para otro Cliente empresarial.
     private static async Task<bool> DocumentoLegibleAsync(
         IAlcanceDatosService alcance, CarteraEnMemoria cartera,
         Guid? trabajadorId, Guid? clienteEmpresarialId, Guid? vehiculoId, Guid? proyectoId, Guid? empresaId,
-        IProyectosQueryContext proyectosContext, CancellationToken cancellationToken)
+        bool esEspecifico, IProyectosQueryContext proyectosContext, CancellationToken cancellationToken)
     {
+        if (esEspecifico && !await alcance.VeEspecificosAsync(cancellationToken))
+            return false;
+
         // El ámbito (Trabajador/Cliente/Vehículo/Empresa) determina contra qué
         // cartera se comprueba el alcance — son cuatro FKs mutuamente
         // excluyentes (ver Fase 29 de Project-Hydra-Negocio/tecnico/ROADMAP.md), así que solo una aplica.

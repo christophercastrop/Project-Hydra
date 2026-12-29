@@ -28,66 +28,92 @@
     @if (EsAlta)
     {
         <div class="campo cfg-catalogo" data-pieza="catalogo-requisitos">
-            <label for="cfg-busca">@Textos["CampoRequisito"]</label>
+            <label for="cfg-elegir">@Textos["CampoRequisito"]</label>
             <p class="cfg-ayuda">@Textos["CatalogoAyuda"]</p>
-            <input id="cfg-busca" class="cfg-cat-busca" type="search" placeholder="@Textos["CatalogoBuscar"]" value="@_busca"
-                   @oninput="e => CambiarBuscaAsync(e.Value?.ToString() ?? string.Empty)" />
-            <div class="cfg-cat-lista" role="listbox" aria-label="@Textos["CatalogoEtiqueta"]">
-                @foreach (var tipo in TiposVisibles)
+            <button type="button" class="cfg-input cfg-elegir" id="cfg-elegir" aria-controls="cfg-opciones"
+                    aria-expanded="@(_catalogoAbierto ? "true" : "false")" @onclick="() => _catalogoAbierto = !_catalogoAbierto">
+                <span>@(_tipoId is not null || _propio ? NombreElegido : Textos["CatalogoEtiqueta"].Value)</span>
+                <span aria-hidden="true">▾</span>
+            </button>
+            <div id="cfg-opciones" hidden="@(!_catalogoAbierto)">
+                <input id="cfg-busca" class="cfg-cat-busca" type="search" aria-label="@Textos["CatalogoBuscar"]" placeholder="@Textos["CatalogoBuscar"]" value="@_busca"
+                       @oninput="e => CambiarBuscaAsync(e.Value?.ToString() ?? string.Empty)" />
+                <div class="cfg-cat-lista" role="listbox" aria-label="@Textos["CatalogoEtiqueta"]">
+                    @foreach (var tipo in TiposVisibles)
+                    {
+                        var usado = _usados.Contains(tipo.Id);
+                        <button type="button" class="cfg-cat-it" role="option" aria-selected="@(_tipoId == tipo.Id ? "true" : "false")" disabled="@usado"
+                                @onclick="() => { ElegirTipo(tipo); CerrarSeleccion(); }">
+                            <span class="cfg-cat-n">
+                                @tipo.Nombre
+                                @if (!string.IsNullOrWhiteSpace(tipo.Descripcion))
+                                {
+                                    <span class="cfg-dato-d">@tipo.Descripcion</span>
+                                }
+                            </span>
+                            <span class="cfg-cat-e">@(usado ? Textos["CatalogoYaEnPlantilla"].Value : Textos[PlantillaRequisitosUi.ClaveEntidad(PlantillaRequisitosUi.EntidadDe(tipo.AmbitoAplicacion))].Value)</span>
+                        </button>
+                    }
+                    @if (TiposVisibles.Count == 0)
+                    {
+                        <p class="cfg-cat-vacio">@(string.IsNullOrWhiteSpace(_busca) ? Textos["CatalogoVacio"] : Textos["CatalogoSinCoincidencias"])</p>
+                    }
+                </div>
+                @if (BuscaOtroNombre && CoincideConTipoNoAdmitido)
                 {
-                    var usado = _usados.Contains(tipo.Id);
-                    <button type="button" class="cfg-cat-it" role="option" aria-selected="@(_tipoId == tipo.Id ? "true" : "false")" disabled="@usado"
-                            @onclick="() => ElegirTipo(tipo)">
-                        <span class="cfg-cat-n">@tipo.Nombre</span>
-                        <span class="cfg-cat-e">@(usado ? Textos["CatalogoYaEnPlantilla"].Value : Textos[PlantillaRequisitosUi.ClaveEntidad(PlantillaRequisitosUi.EntidadDe(tipo.AmbitoAplicacion))].Value)</span>
-                    </button>
+                    @* El nombre es el de un tipo archivado o de otro ámbito: crear uno propio con ese nombre acabaría en «nombre duplicado». *@
+                    <p class="cfg-info" data-pieza="nombre-no-disponible">@Textos["NombreNoDisponible"]</p>
                 }
-                @if (TiposVisibles.Count == 0)
+                @if (BuscaOtroNombre && !CoincideConAlgunTipo)
                 {
-                    <p class="cfg-cat-vacio">@(string.IsNullOrWhiteSpace(_busca) ? Textos["CatalogoVacio"] : Textos["CatalogoSinCoincidencias"])</p>
+                    <div class="cfg-nuevo">
+                        @if (_parecidos.Count > 0)
+                        {
+                            <div class="cfg-nuevo-bloque">
+                                <h3 class="cfg-nuevo-h">@Textos["ParecidosTitulo"]</h3>
+                                <p class="cfg-ayuda">@Textos["ParecidosAyuda"]</p>
+                                @foreach (var p in _parecidos)
+                                {
+                                    <div class="cfg-par" data-parecido="@p.Id">
+                                        <span class="cfg-par-t"><span class="cfg-dato-t">@p.Nombre</span><span class="cfg-dato-d">@Textos["ParecidosVia", p.CoincideCon]</span></span>
+                                        @if (p.Origen == OrigenSugerencia.TipoDocumentoDelTenant && !_usados.Contains(p.Id))
+                                        {
+                                            <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" OnClick="() => { ElegirParecido(p); CerrarSeleccion(); }"
+                                                   aria-label="@Textos["ParecidosAnadirAria", p.Nombre]">@Textos["BotonAnadir"]</Boton>
+                                        }
+                                        else
+                                        {
+                                            @* El catálogo base se añade con su tipo de documento: sin tipo en el Tenant TCE no hay nada que añadir todavía. *@
+                                            <span class="cfg-cat-e">@(p.Origen == OrigenSugerencia.CatalogoBase ? Textos["ParecidosCatalogoBase"] : Textos["CatalogoYaEnPlantilla"])</span>
+                                        }
+                                    </div>
+                                }
+                            </div>
+                        }
+                        <div class="cfg-nuevo-fila">
+                            <span><span class="cfg-dato-t">@Textos["CrearPropioTitulo", _busca.Trim()]</span><span class="cfg-dato-d">@Textos["CrearPropioAyuda"]</span></span>
+                            <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" OnClick="() => { ElegirPropio(); CerrarSeleccion(); }"
+                                   aria-label="@Textos["CrearPropioAria", _busca.Trim()]">@Textos["BotonAnadir"]</Boton>
+                        </div>
+                    </div>
                 }
             </div>
             @if (_tipoId is not null || _propio)
             {
                 <p class="cfg-info">@Textos["CatalogoElegido", NombreElegido]</p>
-            }
-            @if (!string.IsNullOrWhiteSpace(_busca) && !_propio && CoincideConTipoNoAdmitido)
-            {
-                @* El nombre es el de un tipo archivado o de otro ámbito: crear uno propio con ese nombre acabaría en «nombre duplicado». *@
-                <p class="cfg-info" data-pieza="nombre-no-disponible">@Textos["NombreNoDisponible"]</p>
-            }
-            @if (!string.IsNullOrWhiteSpace(_busca) && !_propio && !CoincideConAlgunTipo)
-            {
-                <div class="cfg-nuevo">
-                    @if (_parecidos.Count > 0)
-                    {
-                        <div class="cfg-nuevo-bloque">
-                            <h3 class="cfg-nuevo-h">@Textos["ParecidosTitulo"]</h3>
-                            <p class="cfg-ayuda">@Textos["ParecidosAyuda"]</p>
-                            @foreach (var p in _parecidos)
-                            {
-                                <div class="cfg-par" data-parecido="@p.Id">
-                                    <span class="cfg-par-t"><span class="cfg-dato-t">@p.Nombre</span><span class="cfg-dato-d">@Textos["ParecidosVia", p.CoincideCon]</span></span>
-                                    @if (p.Origen == OrigenSugerencia.TipoDocumentoDelTenant && !_usados.Contains(p.Id))
-                                    {
-                                        <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" OnClick="() => ElegirParecido(p)"
-                                               aria-label="@Textos["ParecidosAnadirAria", p.Nombre]">@Textos["BotonAnadir"]</Boton>
-                                    }
-                                    else
-                                    {
-                                        @* El catálogo base se añade con su tipo de documento: sin tipo en el Tenant TCE no hay nada que añadir todavía. *@
-                                        <span class="cfg-cat-e">@(p.Origen == OrigenSugerencia.CatalogoBase ? Textos["ParecidosCatalogoBase"] : Textos["CatalogoYaEnPlantilla"])</span>
-                                    }
-                                </div>
-                            }
-                        </div>
-                    }
-                    <div class="cfg-nuevo-fila">
-                        <span><span class="cfg-dato-t">@Textos["CrearPropioTitulo", _busca.Trim()]</span><span class="cfg-dato-d">@Textos["CrearPropioAyuda"]</span></span>
-                        <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" OnClick="ElegirPropio"
-                               aria-label="@Textos["CrearPropioAria", _busca.Trim()]">@Textos["BotonAnadir"]</Boton>
+                @if (_propio)
+                {
+                    <div data-pieza="descripcion-propia">
+                        <CampoTextarea Etiqueta="@Textos["DescripcionPropia"]" Valor="@_descripcionPropia"
+                                       ValorChanged="v => { _descripcionPropia = v; _errores.Remove(CampoDescripcion); }"
+                                       MensajeError="@ErrorDe(CampoDescripcion)" />
+                        <span class="cfg-cont cifras">@_descripcionPropia.Length / @TipoDocumento.LongitudMaximaDescripcion</span>
                     </div>
-                </div>
+                }
+                else if (_tipoId is { } id && Referencias.Tipos.TryGetValue(id, out var seleccionado) && !string.IsNullOrWhiteSpace(seleccionado.Descripcion))
+                {
+                    <p class="cfg-ayuda" data-pieza="descripcion">@seleccionado.Descripcion</p>
+                }
             }
         </div>
     }
@@ -96,6 +122,10 @@
         <div class="campo">
             <label>@Textos["CampoRequisito"]</label>
             <p class="cfg-fijo">@NombreElegido</p>
+            @if (_tipoId is { } idElegido && Referencias.Tipos.TryGetValue(idElegido, out var elegido) && !string.IsNullOrWhiteSpace(elegido.Descripcion))
+            {
+                <p class="cfg-ayuda" data-pieza="descripcion">@elegido.Descripcion</p>
+            }
         </div>
     }
 
@@ -301,6 +331,10 @@
             <p class="campo-mensaje-error" aria-live="polite">@errorVigencia</p>
         }
         <p class="cfg-ayuda">@Textos[_modo switch { ModoVigenciaRequisito.Fija => "VigenciaAyudaFija", ModoVigenciaRequisito.LaPoneElDocumento => "VigenciaAyudaDocumento", _ => "VigenciaAyudaSin" }]</p>
+        @if (SinAvisosPorSalud)
+        {
+            <p class="cfg-info" role="status" data-pieza="sin-avisos-salud">@Textos["SinAvisosPorSalud"]</p>
+        }
     </div>
 
     <div class="campo">
@@ -346,6 +380,7 @@
     private const string CampoCriterio = "Atributos.Criterio";
     private const string CampoEquivalencias = "Atributos.Equivalencias";
     private const string CampoNombre = "Nombre";
+    private const string CampoDescripcion = nameof(CrearRequisitoPropioCommand.Descripcion);
 
     [Parameter] public bool Visible { get; set; }
     [Parameter] public EventCallback<bool> VisibleChanged { get; set; }
@@ -369,7 +404,10 @@
 
     private readonly Dictionary<string, string> _errores = [];
     private IReadOnlyList<RequisitoParecidoDto> _parecidos = [];
+    private string _descripcionPropia = string.Empty;
+    private bool _catalogoAbierto;
     private string _busca = string.Empty;
+    private string _nombrePropio = string.Empty;
     private Guid? _tipoId;
     private bool _propio;
     private AmbitoAplicacion _ambito = AmbitoAplicacion.Empresa;
@@ -428,6 +466,11 @@
             || (EsAlta ? a != AmbitoDocumentoRequisito.EspecificoCentro || Plantilla.Tipo == TipoPlantillaRequisitos.DeCentro
                 : Requisito!.AmbitoDocumento == a));
 
+    // El tipo de uno propio nace protegido (CrearRequisitoPropioCommand).
+    private bool SinAvisosPorSalud => _propio
+        ? EntidadActual == EntidadRequisito.Empresa
+        : PlantillaRequisitosUi.SinAvisosPorSalud(EntidadActual, _tipoId is { } id ? Referencias.Tipos.GetValueOrDefault(id) : null);
+
     private string? AvisoSiImpideEntrar => _obligatorio ? Textos["AmbitoDocumentoImpideEntrar"].Value : null;
 
     private bool SinContratacion => EntidadActual == EntidadRequisito.Trabajador && (_contrataciones & TiposContratacion.Todos) == TiposContratacion.Ninguno;
@@ -437,10 +480,16 @@
     private IReadOnlyList<Application.TiposDocumento.Queries.ObtenerTiposDocumento.TipoDocumentoListaDto> TiposVisibles =>
         Referencias.Tipos.Values
             .Where(Referencias.AdmiteAlta)
-            .Where(t => string.IsNullOrWhiteSpace(_busca) || t.Nombre.Contains(_busca.Trim(), StringComparison.CurrentCultureIgnoreCase))
-            .OrderBy(t => t.Nombre, StringComparer.CurrentCultureIgnoreCase)
+            .Where(t => string.IsNullOrWhiteSpace(_busca) || Coincide(t.Nombre)
+                || Coincide(t.Descripcion) || t.Aliases.Any(Coincide))
+            // Una coincidencia por descripción o alias no debe expulsar el nombre exacto de las primeras 50 opciones.
+            .OrderByDescending(t => string.Equals(t.Nombre, _busca.Trim(), StringComparison.CurrentCultureIgnoreCase))
+            .ThenBy(t => t.Nombre, StringComparer.CurrentCultureIgnoreCase)
             .Take(50)
             .ToList();
+
+    private bool Coincide(string? texto) => texto is not null && System.Globalization.CultureInfo.CurrentCulture.CompareInfo.IndexOf(
+        texto, _busca.Trim(), System.Globalization.CompareOptions.IgnoreCase | System.Globalization.CompareOptions.IgnoreNonSpace) >= 0;
 
     private bool CoincideConAlgunTipo =>
         Referencias.Tipos.Values.Any(t => string.Equals(t.Nombre, _busca.Trim(), StringComparison.CurrentCultureIgnoreCase));
@@ -448,7 +497,11 @@
     private bool CoincideConTipoNoAdmitido =>
         CoincideConAlgunTipo && !TiposVisibles.Any(t => string.Equals(t.Nombre, _busca.Trim(), StringComparison.CurrentCultureIgnoreCase));
 
-    private string NombreElegido => _propio ? _busca.Trim()
+    // Consultar otras opciones no sustituye el requisito elegido ni descarta su descripción.
+    private bool BuscaOtroNombre => !string.IsNullOrWhiteSpace(_busca)
+        && (!_propio || !string.Equals(_nombrePropio, _busca.Trim(), StringComparison.Ordinal));
+
+    private string NombreElegido => _propio ? _nombrePropio
         : _tipoId is { } id && Referencias.Tipos.TryGetValue(id, out var t) ? t.Nombre : Textos["RequisitoNoDisponible"].Value;
 
     private EntidadRequisito? EntidadActual =>
@@ -480,7 +533,10 @@
         {
             _errores.Clear();
             _mensajeError = null;
+            _catalogoAbierto = false;
+            _descripcionPropia = string.Empty;
             _busca = string.Empty;
+            _nombrePropio = string.Empty;
             _parecidos = [];
             _tipoId = null;
             _propio = false;
@@ -533,14 +589,16 @@
 
     private string? ErrorDe(string campo) => _errores.GetValueOrDefault(campo);
 
+    private void CerrarSeleccion()
+    {
+        _catalogoAbierto = false;
+        _descripcionPropia = string.Empty;
+        _errores.Remove(CampoDescripcion);
+    }
+
     private async Task CambiarBuscaAsync(string texto)
     {
         _busca = texto;
-        if (_propio)
-        {
-            _propio = false;
-            _ambitoDocumento = null;
-        }
         var version = ++_versionBusqueda;
         // Cada pulsación cancela la búsqueda anterior y espera su turno: nunca hay dos consultas a la vez en el DbContext del circuito.
         _busquedaCts?.Cancel();
@@ -597,6 +655,7 @@
 
     private void ElegirPropio()
     {
+        _nombrePropio = _busca.Trim();
         _propio = true;
         _ambitoDocumento = null;
         _tipoId = null;
@@ -662,6 +721,11 @@
         if (EscrituraEnCurso) return;
         _errores.Clear();
         _mensajeError = null;
+        if (_propio && string.IsNullOrWhiteSpace(_descripcionPropia))
+        {
+            _errores[CampoDescripcion] = Textos["FaltaDescripcionPropia"];
+            return;
+        }
         if (!TryAtributos(out var atributos))
             return;
 
@@ -676,7 +740,7 @@
                     resultado = await Mediator.Send(new EditarRequisitoPlantillaCommand(Plantilla.Id, existente.Id, atributos, Plantilla.Version));
                 else if (_propio)
                     resultado = await Mediator.Send(new CrearRequisitoPropioCommand(
-                        Plantilla.Id, _busca.Trim(), _ambito, null, null, atributos, Plantilla.Version));
+                        Plantilla.Id, _nombrePropio, _ambito, null, _descripcionPropia.Trim(), atributos, Plantilla.Version));
                 else if (_tipoId is { } tipoId)
                     resultado = await Mediator.Send(new AnadirRequisitoAPlantillaCommand(Plantilla.Id, tipoId, null, atributos, Plantilla.Version));
                 else
@@ -707,7 +771,7 @@
             foreach (var grupo in ex.Errors.GroupBy(e => e.PropertyName))
                 _errores[grupo.Key] = grupo.First().ErrorMessage;
             // Los campos sin control propio (nombre, tolerancia, equivalencias de más) se dicen en el aviso del panel.
-            _mensajeError = _errores.Keys.All(k => k is CampoVigencia or CampoCriterio)
+            _mensajeError = _errores.Keys.All(k => k is CampoVigencia or CampoCriterio or CampoDescripcion)
                 ? (_errores.Count == 0 ? Textos["ErrorGuardar"].Value : null)
                 : ex.Errors.First().ErrorMessage;
         }

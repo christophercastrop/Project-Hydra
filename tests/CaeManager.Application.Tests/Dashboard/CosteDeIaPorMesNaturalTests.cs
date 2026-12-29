@@ -55,6 +55,22 @@ public class CosteDeIaPorMesNaturalTests
     }
 
     [Fact]
+    public async Task Una_lectura_sin_proveedor_no_da_confianza_y_la_cancelada_tampoco_da_tiempo()
+    {
+        Gasto(Utc(5, 2), 1m);
+        Lectura(AuditoriaExtraccionIa.Crear(Hash(), "Contrato", AuditoriaExtraccionIa.ProveedorNinguno, 300, null, null, 0, 0, "Fallo controlado"), Utc(5, 3));
+        Lectura(AuditoriaExtraccionIa.Crear(Hash(), "Contrato", AuditoriaExtraccionIa.ProveedorNinguno, 9000, null, 2m, 0, 0,
+            AuditoriaExtraccionIa.IncidenciaInterrumpida), Utc(5, 4));
+
+        var valores = await CatalogoAsync(new DateOnly(2026, 5, 1), new DateOnly(2026, 5, 31), presupuesto: null);
+
+        valores.ConfianzaMediaIa.Should().Be(90);
+        valores.TiempoMedioProcesamientoIaMs.Should().Be(200, "la que falló sí terminó");
+        valores.CosteIaMesActual.Should().Be(3m, "lo pagado cuenta siempre");
+        (valores.TotalLecturasIaConConfianza, valores.TotalLecturasIaTerminadas).Should().Be((1, 2));
+    }
+
+    [Fact]
     public async Task Un_periodo_menor_que_un_mes_cuenta_el_mes_natural_entero()
     {
         Gasto(Utc(5, 2), 25m);

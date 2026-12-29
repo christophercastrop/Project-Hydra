@@ -32,6 +32,28 @@ public class DecisionesTenantTecRepository(CaeManagerDbContext dbContext) : IDec
     public Task<AsignacionTrabajadorContratoAcceso?> ObtenerAsignacionPorIdAsync(Guid asignacionId, CancellationToken cancellationToken = default) =>
         dbContext.AsignacionesTrabajadorContratoAcceso.FirstOrDefaultAsync(a => a.Id == asignacionId, cancellationToken);
 
+    public async Task<AsignacionTrabajadorContratoAcceso?> ReleerParaRetirarAsync(
+        AsignacionTrabajadorContratoAcceso asignacion, CancellationToken cancellationToken = default)
+    {
+        if (dbContext.Database.CurrentTransaction is null)
+            throw new InvalidOperationException("Releer la asignación para retirarla requiere una transacción.");
+
+        if (dbContext.TenantPropietarioId is not { } tenantId || tenantId == Guid.Empty || asignacion.TenantId != tenantId)
+            return null;
+
+        // La decisión del Tenant TCE toma la fila sin pasar por el cerrojo de la pareja.
+        await dbContext.Database.ExecuteSqlAsync(
+            $"""
+            SELECT 1 FROM public."AsignacionesTrabajadorContratoAcceso"
+             WHERE "TenantId" = {tenantId} AND "Id" = {asignacion.Id}
+             FOR UPDATE
+            """, cancellationToken);
+        // Otra consulta con seguimiento devolvería la misma instancia con el estado anterior al bloqueo.
+        var entrada = dbContext.Entry(asignacion);
+        await entrada.ReloadAsync(cancellationToken);
+        return entrada.State == EntityState.Detached ? null : asignacion;
+    }
+
     public void AgregarAsignacion(AsignacionTrabajadorContratoAcceso asignacion) =>
         dbContext.AsignacionesTrabajadorContratoAcceso.Add(asignacion);
 

@@ -1,3 +1,4 @@
+using CaeManager.Application.Inbound.Requisitos;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Inbound.Requisitos;
 using CaeManager.Infrastructure.Persistence;
@@ -12,6 +13,9 @@ public class AjusteRequisitoContratoRepository(CaeManagerDbContext dbContext) : 
 {
     public Task<AjusteRequisitoContrato?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken = default) =>
         dbContext.AjustesRequisitoContrato.FirstOrDefaultAsync(a => a.Id == id, cancellationToken);
+
+    public Task<bool> RebajaAlProrrogarAsync(ContratoAcceso contrato, AjusteRequisitoContrato ajuste, CancellationToken ct) =>
+        RequisitosN1DelContrato.RebajaAlProrrogarAsync(dbContext, dbContext, contrato, ajuste, ct);
 
     public void Agregar(AjusteRequisitoContrato ajuste) => dbContext.AjustesRequisitoContrato.Add(ajuste);
 }

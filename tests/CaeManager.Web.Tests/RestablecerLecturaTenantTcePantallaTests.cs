@@ -8,6 +8,7 @@ using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.RevocarLectu
 using CaeManager.Application.Inbound.ConsentimientoLectura.Queries.ObtenerAsignacionesContratoTec;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Queries.ObtenerQuienLee;
 using CaeManager.Domain.Common;
+using CaeManager.Domain.Inbound.ConsentimientoLectura;
 using CaeManager.Web.Features.Inbound.TenantTec.Components;
 using CaeManager.Web.Features.Inbound.TenantTec.Pages;
 using CaeManager.Web.Features.Inbound.TenantTec.Servicios;
@@ -107,7 +108,8 @@ public sealed class RestablecerLecturaTenantTcePantallaTests : BunitContext
             cut.Find("[role=status]").TextContent.Should().Contain("Has retirado a Ana Pérez de este contrato.")
                 .And.Contain("ya no lee sus documentos por él").And.NotContain("Nombre de otro contrato");
         });
-        mediador.Enviadas.OfType<RetirarTrabajadorContratoAccesoCommand>().Should().Equal(new RetirarTrabajadorContratoAccesoCommand(ana));
+        mediador.Enviadas.OfType<RetirarTrabajadorContratoAccesoCommand>().Should().Equal(
+            new RetirarTrabajadorContratoAccesoCommand(ana, EstadoAsignacionTrabajadorContrato.Confirmada));
     }
 
     private readonly AsignacionSinContratoVisibleTecDto _fila = new(Guid.NewGuid(), Guid.NewGuid(), "Ana Pérez", false,
@@ -170,7 +172,7 @@ public sealed class RestablecerLecturaTenantTcePantallaTests : BunitContext
                 cut.Find(".ql-autorizacion").Should().NotBeNull();
         });
         mediador.Enviadas.OfType<RetirarTrabajadorContratoAccesoCommand>().Should()
-            .Equal(new RetirarTrabajadorContratoAccesoCommand(_fila.AsignacionId));
+            .Equal(new RetirarTrabajadorContratoAccesoCommand(_fila.AsignacionId, EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar));
     }
 
     [Theory]
@@ -189,6 +191,22 @@ public sealed class RestablecerLecturaTenantTcePantallaTests : BunitContext
             cut.Markup.Should().NotContain("Has retirado");
         });
         mediador.Enviadas.OfType<RetirarTrabajadorContratoAccesoCommand>().Should().HaveCount(llegaAlComando ? 1 : 0);
+    }
+
+    [Fact]
+    public void Una_decision_concurrente_sin_contrato_visible_exige_revisar_la_asignacion()
+    {
+        var (cut, mediador) = AbrirRetirada(n => n < 3 ? [_fila] : [_fila with { Confirmada = true }],
+            () => Result.Fallo(RetirarTrabajadorContratoAccesoCommand.EstadoCambiado));
+
+        cut.Find("[role=dialog] .boton-destructivo").Click();
+
+        cut.WaitForAssertion(() => cut.Find("[role=alert]").TextContent.Should()
+            .Be("Esta asignación ha cambiado. No se ha retirado nada. Revisa la lista actualizada."));
+        cut.FindAll("[role=dialog]").Should().BeEmpty();
+        mediador.Enviadas.OfType<RetirarTrabajadorContratoAccesoCommand>().Should().Equal(
+            new RetirarTrabajadorContratoAccesoCommand(_fila.AsignacionId, EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar));
+        mediador.Enviadas.OfType<ObtenerAsignacionesSinContratoVisibleTecQuery>().Should().HaveCount(3);
     }
 
     [Fact]

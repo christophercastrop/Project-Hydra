@@ -118,7 +118,7 @@
         if (resultado.EsFallido)
         {
             ToastService.MostrarError(resultado.Error);
-            if (resultado.Error.Codigo == ConcurrenciaOptimista.CodigoConflicto)
+            if (CaeManager.Web.Features.Documentos.ReglasAccionesAcreditacion.EsPantallaAnterior(resultado.Error))
                 await OnCambio.InvokeAsync();
             return;
         }
@@ -203,9 +203,16 @@
 
         if (resultado.EsFallido)
         {
-            _errorServidorValidado = resultado.Error.Mensaje;
-            if (resultado.Error.Codigo == ConcurrenciaOptimista.CodigoConflicto)
+            // Lo que se veía ya no vale: reintentar desde este diálogo fallaría siempre, así que se cierra.
+            if (CaeManager.Web.Features.Documentos.ReglasAccionesAcreditacion.EsPantallaAnterior(resultado.Error))
+            {
+                ToastService.MostrarError(resultado.Error);
+                _validadoVisible = false;
                 await OnCambio.InvokeAsync();
+                return;
+            }
+
+            _errorServidorValidado = resultado.Error.Mensaje;
             return;
         }
 
@@ -243,7 +250,7 @@
                     : Textos["PlatDeshacerParcial", 0, 1, uno.Error.Mensaje].Value,
                 uno.EsExitoso ? TonoToast.Exito : TonoToast.Advertencia);
 
-            if (uno.EsExitoso)
+            if (uno.EsExitoso || CaeManager.Web.Features.Documentos.ReglasAccionesAcreditacion.EsPantallaAnterior(uno.Error))
                 await OnCambio.InvokeAsync();
         }
         finally
@@ -271,9 +278,16 @@
 
             if (resultado.EsFallido)
             {
-                _errorServidorRechazo = resultado.Error.Mensaje;
-                if (resultado.Error.Codigo == ConcurrenciaOptimista.CodigoConflicto)
+                // Lo que se veía ya no vale: reintentar desde este diálogo fallaría siempre, así que se cierra.
+                if (CaeManager.Web.Features.Documentos.ReglasAccionesAcreditacion.EsPantallaAnterior(resultado.Error))
+                {
+                    ToastService.MostrarError(resultado.Error);
+                    _rechazoVisible = false;
                     await OnCambio.InvokeAsync();
+                    return;
+                }
+
+                _errorServidorRechazo = resultado.Error.Mensaje;
                 return;
             }
 

@@ -23,7 +23,8 @@ public record PlanImportacionDto(
     IReadOnlyList<DocumentoImportadoDto> Documentos,
     IReadOnlyList<AsignacionImportadaDto> Asignaciones,
     IReadOnlyList<ItemImportacionDto> Advertencias,
-    IReadOnlyList<ItemImportacionDto> Omitidos);
+    IReadOnlyList<ItemImportacionDto> Omitidos,
+    bool LimiteEmpresaRechazado = false);
 
 /// <summary>Fila del Excel que no se pudo o no se debió importar, con motivo explícito.</summary>
 public record ItemImportacionDto(string Hoja, int Fila, string Descripcion, string Motivo);

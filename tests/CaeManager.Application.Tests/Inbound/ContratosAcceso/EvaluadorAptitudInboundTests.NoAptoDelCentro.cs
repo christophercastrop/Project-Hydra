@@ -1,4 +1,5 @@
 using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
+using CaeManager.Application.Tests.Inbound.Requisitos;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Inbound.CatalogoBase;
 using CaeManager.Domain.Inbound.ContratosAcceso;
@@ -337,7 +338,7 @@ public sealed partial class EvaluadorAptitudInboundTests
                 break;
             case "contrato finalizado y después otro requisito más corto":
                 plantilla.RetirarRequisito(requisito.Id);
-                Requisito(plantilla, _aptitud, ModoVigenciaRequisito.Fija, 6);
+                Requisito(plantilla, _aptitud, ModoVigenciaRequisito.Fija, 6).AnadidoEl(HoyDelCentro);
                 otro.Finalizar(HoyDelCentro.AddDays(-1), HoyDelCentro);
                 break;
             case "contrato finalizado antes de empezar otra actividad":
@@ -400,6 +401,162 @@ public sealed partial class EvaluadorAptitudInboundTests
             HoyDelCentro.AddDays(dias).ToDateTime(new TimeOnly(9, 0), DateTimeKind.Utc));
     }
 
+    /// <summary>
+    /// La Actividad que pedía el certificado por 12 meses acabó hace siete días y otra, ayer. Lo que se añade a la plantilla de la
+    /// segunda solo cuenta si llegó a pedirse. Si no se sabe, no basta para que el «No apto» caduque; sí un «Apto» posterior.
+    /// </summary>
+    [Theory]
+    [InlineData("añadido hoy", 8, EstadoAptitudInbound.NoApto)]
+    [InlineData("añadido hoy", 13, EstadoAptitudInbound.Apto)]
+    [InlineData("añadido hoy y más largo", 13, EstadoAptitudInbound.Apto)]
+    [InlineData("añadido hoy y retirado", 13, EstadoAptitudInbound.Apto)]
+    [InlineData("añadido hoy con el contrato acabado", 8, EstadoAptitudInbound.NoApto)]
+    [InlineData("añadido hoy sin que antes lo pidiera nadie", 8, EstadoAptitudInbound.NoApto)]
+    [InlineData("equivalencia ya retirada de uno añadido hoy, sin que antes lo pidiera nadie", 8, EstadoAptitudInbound.NoApto)]
+    [InlineData("añadido el último día", 8, EstadoAptitudInbound.Apto)]
+    [InlineData("añadido el último día", 5, EstadoAptitudInbound.NoApto)]
+    [InlineData("se pide hoy", 8, EstadoAptitudInbound.Apto)]
+    [InlineData("sin saber cuándo se añadió ninguno", 8, EstadoAptitudInbound.NoApto)]
+    [InlineData("sin saber cuándo se añadió ninguno", 13, EstadoAptitudInbound.NoApto)]
+    [InlineData("sin saber cuándo se añadió el único", 13, EstadoAptitudInbound.NoApto)]
+    [InlineData("sin saber cuándo se añadió el único", 8, EstadoAptitudInbound.NoApto)]
+    [InlineData("sin saber cuándo se añadió el único, y ya retirado", 13, EstadoAptitudInbound.NoApto)]
+    [InlineData("sin saber cuándo se añadió el único, con un Apto posterior", 13, EstadoAptitudInbound.Apto)]
+    [InlineData("sin saber cuándo se añadió el único, con un Apto posterior ya vencido", 13, EstadoAptitudInbound.NoApto)]
+    [InlineData("sin saber cuándo se añadió el único, con un Apto anterior", 13, EstadoAptitudInbound.NoApto)]
+    [InlineData("sin saber cuándo se añadió el único, que se pide hoy", 13, EstadoAptitudInbound.Apto)]
+    [InlineData("sin saber cuándo se añadió el último", 8, EstadoAptitudInbound.NoApto)]
+    [InlineData("sin saber cuándo se añadió el último", 13, EstadoAptitudInbound.Apto)]
+    [InlineData("sin saber cuándo se añadió el que tenía la equivalencia ya retirada", 8, EstadoAptitudInbound.NoApto)]
+    [InlineData("sin saber cuándo se añadió el que acabó antes", 8, EstadoAptitudInbound.Apto)]
+    [InlineData("ya existía al guardarse la fecha y consta que se añadió el último día", 8, EstadoAptitudInbound.Apto)]
+    [InlineData("ya existía al guardarse la fecha y consta que se añadió después, sin otro", 8, EstadoAptitudInbound.NoApto)]
+    [InlineData("equivalencia en el que acabó después", 8, EstadoAptitudInbound.NoApto)]
+    [InlineData("equivalencia en el que acabó después", 13, EstadoAptitudInbound.Apto)]
+    [InlineData("equivalencia añadida hoy, sin que antes lo pidiera nadie", 8, EstadoAptitudInbound.NoApto)]
+    [InlineData("equivalencia añadida hoy tras retirar otra, sin que antes lo pidiera nadie", 5, EstadoAptitudInbound.NoApto)]
+    [InlineData("equivalencia de siempre en el que acabó después", 8, EstadoAptitudInbound.Apto)]
+    public async Task Un_requisito_solo_cuenta_para_el_No_apto_desde_que_se_anadio(string caso, int meses, EstadoAptitudInbound esperado)
+    {
+        var (otro, actividad) = OtroQuePideElCertificado();
+        var primera = _plantillas.Plantillas.Single(p => p.Tipo == TipoPlantillaRequisitos.PorActividad);
+        var primero = primera.Requisitos.Single();
+        var izado = new ActividadCatalogo("izado-de-cargas", "Izado de cargas");
+        var segunda = PlantillaRequisitos.ParaActividad(izado);
+        _plantillas.Plantillas.Add(segunda);
+        var otraActividad = ActividadContrato.Anadir(otro, izado, _usuario, new DateOnly(2026, 11, 1), new DateOnly(2026, 11, 1));
+        _contratos.ListaActividades.Add(otraActividad);
+        Cerrar(actividad, -7);
+        if (caso is not ("se pide hoy" or "sin saber cuándo se añadió el único, que se pide hoy" or "añadido hoy con el contrato acabado"))
+            Cerrar(otraActividad, -1);
+
+        var ayer = HoyDelCentro.AddDays(-1);
+        switch (caso)
+        {
+            case "añadido hoy y más largo":
+                Nuevo(HoyDelCentro, 24);
+                break;
+            case "añadido hoy y retirado":
+                segunda.RetirarRequisito(Nuevo(HoyDelCentro, 24).Id);
+                break;
+            case "añadido hoy sin que antes lo pidiera nadie":
+                Nuevo(HoyDelCentro);
+                _plantillas.Plantillas.Remove(primera);
+                break;
+            case "equivalencia ya retirada de uno añadido hoy, sin que antes lo pidiera nadie":
+                Equivalencia(HoyDelCentro).Retirar();
+                _plantillas.Plantillas.Remove(primera);
+                break;
+            case "añadido el último día":
+                Nuevo(ayer);
+                break;
+            case "sin saber cuándo se añadió ninguno":
+                Nuevo(HoyDelCentro, conocida: false);
+                primero.AnadidoEl(HoyDelCentro, conocida: false);
+                break;
+            case "sin saber cuándo se añadió el único":
+            case "sin saber cuándo se añadió el único, con un Apto posterior":
+            case "sin saber cuándo se añadió el único, con un Apto posterior ya vencido":
+            case "sin saber cuándo se añadió el único, con un Apto anterior":
+                primero.AnadidoEl(HoyDelCentro, conocida: false);
+                break;
+            case "sin saber cuándo se añadió el único, y ya retirado":
+                primero.AnadidoEl(HoyDelCentro, conocida: false);
+                primera.RetirarRequisito(primero.Id);
+                break;
+            case "sin saber cuándo se añadió el único, que se pide hoy":
+                Nuevo(HoyDelCentro, conocida: false);
+                _plantillas.Plantillas.Remove(primera);
+                break;
+            case "sin saber cuándo se añadió el último":
+                Nuevo(HoyDelCentro, conocida: false);
+                break;
+            case "sin saber cuándo se añadió el que tenía la equivalencia ya retirada":
+                Equivalencia(HoyDelCentro, conocida: false).Retirar();
+                _plantillas.Plantillas.Remove(primera);
+                break;
+            case "sin saber cuándo se añadió el que acabó antes":
+                Nuevo(ayer);
+                primero.AnadidoEl(HoyDelCentro, conocida: false);
+                break;
+            case "ya existía al guardarse la fecha y consta que se añadió el último día":
+                Nuevo(ayer).AnadidoEl(ayer, migrado: HoyDelCentro);
+                break;
+            case "ya existía al guardarse la fecha y consta que se añadió después, sin otro":
+                Nuevo(ayer).AnadidoEl(HoyDelCentro, migrado: ayer);
+                _plantillas.Plantillas.Remove(primera);
+                break;
+            case "equivalencia en el que acabó después":
+                Equivalencia(new DateOnly(2026, 1, 1));
+                break;
+            case "equivalencia añadida hoy, sin que antes lo pidiera nadie":
+                Equivalencia(new DateOnly(2026, 1, 1));
+                _plantillas.Plantillas.Remove(primera);
+                break;
+            case "equivalencia añadida hoy tras retirar otra, sin que antes lo pidiera nadie":
+                var requisito = Equivalencia(new DateOnly(2026, 1, 1)).RequisitoId;
+                var retirada = EquivalenciaDocumental.Crear(_aptitud, segunda.Requisitos.Single(r => r.Id == requisito));
+                retirada.Retirar();
+                _plantillasConsulta.Equivalencias.Add(retirada);
+                _plantillas.Plantillas.Remove(primera);
+                break;
+            case "equivalencia de siempre en el que acabó después":
+                typeof(CaeManager.Domain.Common.EntidadBase).GetProperty("CreadoEnUtc")!
+                    .SetValue(Equivalencia(new DateOnly(2026, 1, 1)), new DateTime(2026, 1, 2, 9, 0, 0, DateTimeKind.Utc));
+                break;
+            default:
+                Nuevo(HoyDelCentro);
+                break;
+        }
+        var delNoApto = HoyDelCentro.AddMonths(-meses);
+        Dar(_persona, "Pilar Sanjuán", _aptitud, delNoApto, ConclusionAptitud.NoApto, otro);
+        if (caso.Contains("con un Apto"))
+            Dar(_persona, "Pilar Sanjuán", _aptitud, caso.EndsWith("anterior") ? delNoApto.AddDays(-1) : HoyDelCentro.AddMonths(-3),
+                ConclusionAptitud.Apto, otro, venc: caso.EndsWith("vencido") ? ayer : null);
+        if (caso == "añadido hoy con el contrato acabado")
+            otro.Finalizar(ayer, HoyDelCentro);
+        else
+            otro.Suspender();
+
+        (await Evaluar(_persona)).Trabajadores.Single().Dto.Estado.Should().Be(esperado);
+
+        void Cerrar(ActividadContrato a, int dias) => a.Cerrar(otro, HoyDelCentro.AddDays(dias), "Fin de los trabajos", _usuario,
+            HoyDelCentro.AddDays(dias).ToDateTime(new TimeOnly(9, 0), DateTimeKind.Utc));
+
+        RequisitoPlantilla Nuevo(DateOnly dia, int vigencia = 6, bool conocida = true) =>
+            Requisito(segunda, _aptitud, ModoVigenciaRequisito.Fija, vigencia).AnadidoEl(dia, conocida);
+
+        EquivalenciaDocumental Equivalencia(DateOnly dia, bool conocida = true)
+        {
+            var otroTipo = Requisito(segunda, Tipo("Certificado de aptitud médica", AmbitoAplicacion.Trabajador,
+                GrupoTipoDocumento.VigilanciaDeLaSalud, SensibilidadDocumental.CategoriaEspecialSalud), ModoVigenciaRequisito.Fija, 6);
+            otroTipo.AnadidoEl(dia, conocida);
+            var equivalencia = EquivalenciaDocumental.Crear(_aptitud, otroTipo);
+            _plantillasConsulta.Equivalencias.Add(equivalencia);
+            return equivalencia;
+        }
+    }
+
     [Theory]
     [InlineData(true, false, false, EstadoAptitudInbound.NoApto)]
     [InlineData(true, true, false, EstadoAptitudInbound.NoApto)]
@@ -439,9 +596,11 @@ public sealed partial class EvaluadorAptitudInboundTests
     }
 
     [Theory]
-    [InlineData(false, EstadoAptitudInbound.Apto)]
-    [InlineData(true, EstadoAptitudInbound.NoApto)]
-    public async Task El_No_aplica_alcanza_al_equivalente_salvo_que_se_pidiera_por_si_mismo(bool porSiMismo, EstadoAptitudInbound esperado)
+    [InlineData(false, false, EstadoAptitudInbound.Apto)]
+    [InlineData(true, false, EstadoAptitudInbound.NoApto)]
+    [InlineData(true, true, EstadoAptitudInbound.Apto)]
+    public async Task El_No_aplica_alcanza_al_equivalente_salvo_que_se_pidiera_por_si_mismo(
+        bool porSiMismo, bool anadidoDespues, EstadoAptitudInbound esperado)
     {
         var (otro, _) = OtroQuePideElCertificado();
         var equivalente = Tipo("Certificado de aptitud médica", AmbitoAplicacion.Trabajador,
@@ -458,9 +617,16 @@ public sealed partial class EvaluadorAptitudInboundTests
         {
             var izado = new ActividadCatalogo("izado-de-cargas", "Izado de cargas");
             var deIzado = PlantillaRequisitos.ParaActividad(izado);
-            Requisito(deIzado, equivalente, ModoVigenciaRequisito.Fija, 12);
+            var propio = Requisito(deIzado, equivalente, ModoVigenciaRequisito.Fija, 12);
             _plantillas.Plantillas.Add(deIzado);
-            _contratos.ListaActividades.Add(ActividadContrato.Anadir(origen.Id, izado, _usuario));
+            var suya = ActividadContrato.Anadir(origen.Id, izado, _usuario);
+            _contratos.ListaActividades.Add(suya);
+            if (anadidoDespues)
+            {
+                propio.AnadidoEl(HoyDelCentro);
+                suya.Cerrar(origen, HoyDelCentro.AddDays(-1), "Fin de los trabajos", _usuario,
+                    new DateTime(2026, 11, 16, 9, 0, 0, DateTimeKind.Utc));
+            }
         }
         Dar(_persona, "Pilar Sanjuán", equivalente, new DateOnly(2026, 9, 1), ConclusionAptitud.NoApto, origen);
         origen.Suspender();
@@ -553,6 +719,65 @@ public sealed partial class EvaluadorAptitudInboundTests
         var otro = OtroContratoDelCentro();
         Dar(_persona, "Pilar Sanjuán", _aptitud, new DateOnly(2026, 10, 1), ConclusionAptitud.Apto, otro, venc: HoyDelCentro.AddYears(1));
         otro.Suspender();
+    }
+
+    /// <summary>
+    /// Un requisito del que no consta cuándo se añadió no acorta el «No apto», pero tampoco lo alarga más allá de lo que duraría si
+    /// no existiera: la fecha del papel o lo que pidió, con fecha, el contrato propio.
+    /// </summary>
+    [Theory]
+    [InlineData(8, -1, null, EstadoAptitudInbound.Apto)]
+    [InlineData(8, 1, null, EstadoAptitudInbound.NoApto)]
+    [InlineData(13, 1, null, EstadoAptitudInbound.NoApto)]
+    [InlineData(13, null, 6, EstadoAptitudInbound.Apto)]
+    [InlineData(8, null, 6, EstadoAptitudInbound.NoApto)]
+    [InlineData(13, null, 24, EstadoAptitudInbound.NoApto)]
+    public async Task Un_requisito_sin_fecha_no_alarga_el_No_apto_mas_que_si_no_existiera(
+        int meses, int? venceElPapelEn, int? pedidoPorElPropio, EstadoAptitudInbound esperado)
+    {
+        var (otro, actividad) = OtroQuePideElCertificado();
+        _plantillas.Plantillas.Single(p => p.Tipo == TipoPlantillaRequisitos.PorActividad).Requisitos.Single()
+            .AnadidoEl(HoyDelCentro, conocida: false);
+        Cerrar(otro, actividad, -7);
+        if (pedidoPorElPropio is { } vigencia)
+        {
+            var izado = new ActividadCatalogo("izado-de-cargas", "Izado de cargas");
+            var plantilla = PlantillaRequisitos.ParaActividad(izado);
+            _plantillas.Plantillas.Add(plantilla);
+            Requisito(plantilla, _aptitud, ModoVigenciaRequisito.Fija, vigencia).AnadidoEl(new DateOnly(2026, 1, 1));
+            var propia = ActividadContrato.Anadir(_contrato, izado, _usuario, new DateOnly(2026, 11, 1), new DateOnly(2026, 11, 1));
+            _contratos.ListaActividades.Add(propia);
+            Cerrar(_contrato, propia, -1);
+        }
+        Dar(_persona, "Pilar Sanjuán", _aptitud, HoyDelCentro.AddMonths(-meses), ConclusionAptitud.NoApto, otro,
+            venc: venceElPapelEn is { } dias ? HoyDelCentro.AddDays(dias) : null);
+        otro.Suspender();
+
+        (await Evaluar(_persona)).Trabajadores.Single().Dto.Estado.Should().Be(esperado);
+
+        void Cerrar(ContratoAcceso contrato, ActividadContrato a, int dias) => a.Cerrar(contrato, HoyDelCentro.AddDays(dias),
+            "Fin de los trabajos", _usuario, HoyDelCentro.AddDays(dias).ToDateTime(new TimeOnly(9, 0), DateTimeKind.Utc));
+    }
+
+    /// <summary>El «Apto» posterior que sigue vigente por la fecha de su papel vale aunque el requisito sin fecha lo diera por vencido.</summary>
+    [Theory]
+    [InlineData(20, 1, EstadoAptitudInbound.Apto)]
+    [InlineData(20, -1, EstadoAptitudInbound.NoApto)]
+    [InlineData(20, null, EstadoAptitudInbound.NoApto)]
+    public async Task Con_un_requisito_sin_fecha_el_Apto_posterior_vale_hasta_la_fecha_de_su_papel(
+        int meses, int? venceElAptoEn, EstadoAptitudInbound esperado)
+    {
+        var (otro, actividad) = OtroQuePideElCertificado();
+        _plantillas.Plantillas.Single(p => p.Tipo == TipoPlantillaRequisitos.PorActividad).Requisitos.Single()
+            .AnadidoEl(HoyDelCentro, conocida: false);
+        actividad.Cerrar(otro, HoyDelCentro.AddDays(-7), "Fin de los trabajos", _usuario,
+            HoyDelCentro.AddDays(-7).ToDateTime(new TimeOnly(9, 0), DateTimeKind.Utc));
+        Dar(_persona, "Pilar Sanjuán", _aptitud, HoyDelCentro.AddMonths(-meses), ConclusionAptitud.NoApto, otro);
+        Dar(_persona, "Pilar Sanjuán", _aptitud, HoyDelCentro.AddMonths(-13), ConclusionAptitud.Apto, otro,
+            venc: venceElAptoEn is { } dias ? HoyDelCentro.AddDays(dias) : null);
+        otro.Suspender();
+
+        (await Evaluar(_persona)).Trabajadores.Single().Dto.Estado.Should().Be(esperado);
     }
 
     /// <summary>La persona, en regla en el contrato de la prueba, que no pide el certificado, y asignada en otro del Centro que sí.</summary>

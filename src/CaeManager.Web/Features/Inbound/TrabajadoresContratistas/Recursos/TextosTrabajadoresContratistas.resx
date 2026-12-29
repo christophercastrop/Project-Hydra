@@ -85,7 +85,7 @@
     <value>Cambia los filtros o restablece la vista.</value>
   </data>
   <data name="SinResultadosPorEstado" xml:space="preserve">
-    <value>El estado es global: resume todas las asignaciones de cada Trabajador. Cambia los filtros o restablece la vista.</value>
+    <value>El estado es global: resume las asignaciones que puedes ver de cada Trabajador. Cambia los filtros o restablece la vista.</value>
   </data>
   <data name="RestablecerVista" xml:space="preserve">
     <value>Restablecer vista</value>
@@ -192,6 +192,12 @@
   <data name="SiguePorConfirmar" xml:space="preserve">
     <value>Por confirmar</value>
   </data>
+  <data name="CentroDeBaja" xml:space="preserve">
+    <value>Centro de baja</value>
+  </data>
+  <data name="ErrorCentroDeBaja" xml:space="preserve">
+    <value>El Centro de uno de los contratos elegidos está de baja y no admite Trabajadores nuevos. No se ha guardado nada: elige otro contrato o restaura antes el Centro.</value>
+  </data>
   <data name="LimiteLleno" xml:space="preserve">
     <value>Límite alcanzado</value>
   </data>
@@ -236,6 +242,9 @@
   </data>
   <data name="YaDadoDeAlta" xml:space="preserve">
     <value>Ya está dado de alta: {0}.</value>
+  </data>
+  <data name="RecargaAntesDeGuardar" xml:space="preserve">
+    <value>Recarga la lista antes de volver a guardar.</value>
   </data>
   <data name="ErrorGuardar" xml:space="preserve">
     <value>No sabemos si se ha guardado. Recarga la lista y compruébalo antes de volver a guardar.</value>

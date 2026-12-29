@@ -4,6 +4,7 @@ using CaeManager.Domain.Proyectos;
 using CaeManager.Domain.Trabajadores;
 using CaeManager.Domain.Vehiculos;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 namespace CaeManager.Infrastructure.Persistence.Configurations;
@@ -47,6 +48,17 @@ public class DocumentoConfiguration : IEntityTypeConfiguration<Documento>
             t.HasCheckConstraint(
                 "CK_Documentos_NoSeSustituyeASiMismo",
                 "\"SustituidoPorDocumentoId\" IS DISTINCT FROM \"Id\"");
+            // Destinatario de un documento específico de Inbound (CA-17): un Centro no va sin su Tenant TCE, ese Tenant no
+            // es el propietario y solo lo llevan los titulares que lee un Tenant TCE.
+            t.HasCheckConstraint(
+                "CK_Documentos_DestinatarioCoherente",
+                "(\"DestinatarioTenantTceId\" IS NULL AND \"DestinatarioCentroTceId\" IS NULL) OR " +
+                "(\"DestinatarioTenantTceId\" IS NOT NULL AND \"DestinatarioTenantTceId\" <> \"TenantId\" AND " +
+                "num_nonnulls(\"TrabajadorId\", \"EmpresaId\") = 1)");
+            // Temporal: todo documento es general mientras la subida de específicos siga cerrada. La retira quien la abra.
+            t.HasCheckConstraint(
+                "CK_Documentos_TodosGenerales",
+                "\"DestinatarioTenantTceId\" IS NULL");
         });
         builder.HasKey(d => d.Id);
 
@@ -65,6 +77,11 @@ public class DocumentoConfiguration : IEntityTypeConfiguration<Documento>
         // una FK obligaría a borrar en cascada o a bloquear la anonimización. Las filas anteriores quedan en null.
         builder.Property(d => d.SubidoPorUsuarioId).IsRequired(false);
         builder.Property(d => d.SubidoPorActorRealUsuarioId).IsRequired(false);
+
+        // Sin FK: son identificadores de otro Tenant, como los de AsignacionTrabajadorContratoAcceso. Se fijan en el alta.
+        builder.Property(d => d.DestinatarioTenantTceId).Metadata.SetAfterSaveBehavior(PropertySaveBehavior.Throw);
+        builder.Property(d => d.DestinatarioCentroTceId).Metadata.SetAfterSaveBehavior(PropertySaveBehavior.Throw);
+        builder.Ignore(d => d.Destinatario);
 
         builder.Property(d => d.ArchivoUrl).HasMaxLength(Documento.LongitudMaximaArchivoUrl);
         builder.Property(d => d.Comentarios).HasMaxLength(Documento.LongitudMaximaComentarios);
@@ -99,6 +116,9 @@ public class DocumentoConfiguration : IEntityTypeConfiguration<Documento>
         builder.HasIndex(d => new { d.EmpresaId, d.TipoDocumentoId });
         builder.HasIndex(d => new { d.VehiculoId, d.TipoDocumentoId });
         builder.HasIndex(d => new { d.ProyectoId, d.TipoDocumentoId });
+        // Los específicos de Inbound son pocos: sin él, app_inbound_tec_documentos_para_otro recorrería todos los Documentos del
+        // Tenant una vez por contrato.
+        builder.HasIndex(d => new { d.TenantId, d.DestinatarioTenantTceId }).HasFilter("\"DestinatarioTenantTceId\" IS NOT NULL");
 
         // FKs reales del propietario polimórfico — ver P0-1 de
         // Project-Hydra-Negocio/MATURITY_REVIEW.md. Documento tiene exactamente un

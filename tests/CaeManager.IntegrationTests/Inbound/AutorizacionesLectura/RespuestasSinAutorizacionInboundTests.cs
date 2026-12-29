@@ -704,7 +704,7 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
         yield return new(_consentimientoAjeno, ConsentimientoLecturaErrores.SinConsentimiento,
             id => new RevocarConsentimientoLecturaCommand(id));
         yield return new(_asignacion.Id, DecisionesTenantTecErrores.AsignacionNoEncontrada,
-            id => new RetirarTrabajadorContratoAccesoCommand(id));
+            id => new RetirarTrabajadorContratoAccesoCommand(id, EstadoAsignacionTrabajadorContrato.Confirmada));
         yield return new(_contratoPendiente, DecisionesTenantTecErrores.ContratoNoEncontrado,
             id => new DecidirContratoAccesoTecCommand(id, DecisionContratoTec.Aceptar));
         yield return new(_otroTenant, ConsentimientoLecturaErrores.SinContratoVinculado,

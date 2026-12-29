@@ -120,11 +120,12 @@ public class CerrarVeredictoInboundCommandHandler(
         {
             await unitOfWork.SaveChangesAsync(cancellationToken);
         }
-        catch (DbUpdateException excepcion) when (VeredictoInboundErrores.EsTerminal(excepcion))
+        catch (DbUpdateException excepcion) when (VeredictoInboundErrores.LoCambioOtraVia(excepcion, veredicto.Id))
         {
-            // Lo aplicó o lo cerró otra vía mientras tanto: el disparador deja una sola salida.
+            // Lo aplicó o lo cerró otra vía, o cambió la marca de ausencia de su original: aquí no se escribe nada.
             descarteCambios.DescartarCambiosPendientes();
-            return Result.Fallo<CierreVeredictoInbound>(VeredictoInboundErrores.NoEncontrado);
+            return Result.Fallo<CierreVeredictoInbound>(excepcion is DbUpdateConcurrencyException
+                ? VeredictoInboundErrores.NoSePuedeCerrar : VeredictoInboundErrores.NoEncontrado);
         }
         logger.LogWarning("Veredicto Inbound {VeredictoId} cerrado a mano por {UsuarioId}, sin efectos: {Motivo}.", veredicto.Id, usuarioId, motivo);
         return Result.Exito(cierre);
@@ -137,10 +138,14 @@ public class CerrarVeredictoInboundCommandHandler(
         {
             var original = (await lector.DocumentosAutorizadosAsync(veredicto.ContratoAccesoId, cancellationToken))
                 .FirstOrDefault(d => d.DocumentoId == veredicto.DocumentoOrigenId);
+            if (original is not null)
+                await AusenciaDelOriginal.OlvidarAsync(veredicto.Id, veredictosContext, veredictos, unitOfWork, descarteCambios, cancellationToken);
             if (original is { SubidoPorQuienLee: true })
                 return VeredictoInboundErrores.SubidoPorQuienCierra;
+            // Con el original otra vez listado, que faltara ya no es causa definitiva: la decisión se puede aplicar.
             if (original is not null)
-                return causa == CausaCierreVeredictoInbound.SinAutorizacion ? VeredictoInboundErrores.NoSePuedeCerrar : null;
+                return causa == CausaCierreVeredictoInbound.SinAutorizacion || motivo == VeredictoInboundErrores.OriginalRetirado.Codigo
+                    ? VeredictoInboundErrores.NoSePuedeCerrar : null;
             if (await lector.AutorizacionDelContratoAsync(veredicto.ContratoAccesoId, cancellationToken) is { VigenteHoy: true })
                 return causa == CausaCierreVeredictoInbound.Definitiva ? null : VeredictoInboundErrores.NoSePuedeCerrar;
             var loValido = veredicto.Tipo == TipoVeredictoInbound.Validado && veredicto.RegistradoPorUsuarioId == usuarioId;

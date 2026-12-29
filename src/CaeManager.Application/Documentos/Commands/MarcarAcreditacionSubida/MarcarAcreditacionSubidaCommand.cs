@@ -60,6 +60,19 @@ internal static class AcreditacionSubible
         "La plataforma rechazó esta versión. Sube una versión corregida del documento: al guardarla volverá a quedar pendiente de subir.");
 
     /// <summary>
+    /// Por qué no se anota sobre un Documento que no es el vigente, o <c>null</c> si lo es. Se lee sin rastrear.
+    /// </summary>
+    public static async Task<Error?> EnHistorialAsync(
+        AcreditacionDocumentoPlataforma acreditacion, IDocumentoRepository documentoRepositorio, CancellationToken cancellationToken)
+    {
+        var documento = await documentoRepositorio.ObtenerIncluidoEliminadoSinRastrearAsync(
+            acreditacion.DocumentoId, acreditacion.TenantId, cancellationToken);
+        return documento is null || documento.EstaEliminado ? NoEncontrada
+            : !DocumentoOperativo.Es(documento) ? DocumentoEnHistorial.NuevoError()
+            : null;
+    }
+
+    /// <summary>
     /// La acreditación, si existe, el Centro de su canal está entre los que gestiona quien pide (la Asignación de Cartera
     /// del Gestor CAE; una cartera Total no restringe) y su Documento es visible; <c>null</c> si no. Con
     /// <paramref name="recargar"/> se lee de nuevo de la base con sus cambios de estado, que es lo que necesita quien crea
@@ -102,6 +115,9 @@ public class MarcarAcreditacionSubidaCommandHandler(
             recargar: true, cancellationToken);
         if (acreditacion is null)
             return Result.Fallo(AcreditacionSubible.NoEncontrada);
+
+        if (await AcreditacionSubible.EnHistorialAsync(acreditacion, documentoRepositorio, cancellationToken) is { } fuera)
+            return Result.Fallo(fuera);
 
         if (acreditacion.Version != request.VersionEsperada)
             return Result.Fallo(AcreditacionSubible.CambiadaDesdeQueSeVio);

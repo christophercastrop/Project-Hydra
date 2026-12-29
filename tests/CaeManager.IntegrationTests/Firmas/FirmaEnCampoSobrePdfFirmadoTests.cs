@@ -6,6 +6,7 @@ using CaeManager.Domain.Centros;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
+using CaeManager.Infrastructure.Auditing;
 using CaeManager.Infrastructure.Firmas;
 using CaeManager.Infrastructure.HerramientasPdf;
 using CaeManager.Infrastructure.MultiTenancy;
@@ -92,6 +93,46 @@ public sealed class FirmaEnCampoSobrePdfFirmadoTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Al_firmar_se_conserva_el_archivo_anterior_y_otro_Documento_que_lo_use_lo_sigue_abriendo()
+    {
+        var documentoId = await CrearDocumentoAsync(VerificadorFirmaPdfServiceTests.CrearPdfSinFirmar());
+        var original = await ArchivoVigenteAsync(documentoId);
+        var contenido = _almacen.Archivos[original];
+        await using (var contexto = CrearContexto())
+        {
+            var firmado = await contexto.Documentos.SingleAsync(d => d.Id == documentoId);
+            var tipo = new TipoDocumento("Otra acta de prueba", 12, true, 2, AmbitoAplicacion.Empresa);
+            contexto.TiposDocumento.Add(tipo);
+            contexto.Documentos.Add(Documento.DeEmpresa(
+                firmado.EmpresaId!.Value, tipo.Id, DiaDeNegocio.Hoy(), VigenciaDocumento.NoCaduca, original));
+            await contexto.SaveChangesAsync();
+        }
+
+        (await FirmarEnCampoAsync(documentoId)).EsExitoso.Should().BeTrue();
+
+        (await ArchivoVigenteAsync(documentoId)).Should().NotBe(original);
+        _almacen.Archivos.Should().ContainKey(original).WhoseValue.Should().Equal(contenido);
+    }
+
+    [Fact]
+    public async Task Al_firmar_la_Auditoria_cita_el_archivo_original_y_ese_archivo_se_puede_abrir()
+    {
+        var pdf = VerificadorFirmaPdfServiceTests.CrearPdfSinFirmar();
+        var documentoId = await CrearDocumentoAsync(pdf);
+        var original = await ArchivoVigenteAsync(documentoId);
+
+        await using (var auditado = CrearContexto(new AuditoriaInterceptor(new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(Guid.NewGuid())))))
+            (await FirmarEnCampoAsync(documentoId, auditado)).EsExitoso.Should().BeTrue();
+
+        await using var contexto = CrearContexto();
+        var registro = await contexto.RegistrosAuditoria.SingleAsync(r => r.EntidadTipo == nameof(Documento) && r.EntidadId == documentoId);
+        using var antes = System.Text.Json.JsonDocument.Parse(registro.DatosAntes!);
+        var citado = antes.RootElement.GetProperty(nameof(Documento.ArchivoUrl)).GetString();
+        citado.Should().Be(original);
+        _almacen.Archivos.Should().ContainKey(citado!).WhoseValue.Should().Equal(pdf);
+    }
+
+    [Fact]
     public async Task Firmar_devuelve_a_pendiente_lo_que_otra_persona_marco_como_subido_despues_de_abrirlo()
     {
         var documentoId = await CrearDocumentoAsync(VerificadorFirmaPdfServiceTests.CrearPdfSinFirmar());
@@ -125,7 +166,7 @@ public sealed class FirmaEnCampoSobrePdfFirmadoTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Firmar_no_cambia_ni_la_version_de_la_acreditacion_que_la_plataforma_no_pide()
+    public async Task Firmar_renueva_la_version_y_conserva_el_estado_de_la_acreditacion_que_la_plataforma_no_pide()
     {
         var documentoId = await CrearDocumentoAsync(VerificadorFirmaPdfServiceTests.CrearPdfSinFirmar());
         var version = await AcreditarComoNoRequeridaAsync(documentoId);
@@ -135,7 +176,8 @@ public sealed class FirmaEnCampoSobrePdfFirmadoTests : IAsyncLifetime
         await using var final = CrearContexto();
         var acreditacion = await final.AcreditacionesDocumentoPlataforma.SingleAsync();
         acreditacion.Estado.Should().Be(EstadoAcreditacion.NoRequerida);
-        acreditacion.Version.Should().Be(version);
+        acreditacion.Version.Should().NotBeEmpty().And.NotBe(version,
+            "una anotación preparada con el archivo sin firmar debe quedar obsoleta");
     }
 
     private async Task<Guid> AcreditarComoNoRequeridaAsync(Guid documentoId)
@@ -241,11 +283,12 @@ public sealed class FirmaEnCampoSobrePdfFirmadoTests : IAsyncLifetime
         return await handler.Handle(new FirmarDocumentoEnCampoCommand(documentoId, TrazoPng, "Madrid"), CancellationToken.None);
     }
 
-    private CaeManagerDbContext CrearContexto()
+    private CaeManagerDbContext CrearContexto(params Microsoft.EntityFrameworkCore.Diagnostics.IInterceptor[] delante)
     {
         var tenantActual = new TenantActualAmbiental { TenantId = _tenant };
         var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>()
             .UseNpgsql(_cadenaConexion, npgsql => npgsql.MigrationsAssembly("CaeManager.Migrations.PostgreSQL"))
+            .AddInterceptors(delante)
             .AddInterceptors(new TenantSelladoInterceptor(tenantActual), new ConcurrenciaOptimistaInterceptor())
             .Options;
         return new CaeManagerDbContext(opciones, new EphemeralDataProtectionProvider(), tenantActual);

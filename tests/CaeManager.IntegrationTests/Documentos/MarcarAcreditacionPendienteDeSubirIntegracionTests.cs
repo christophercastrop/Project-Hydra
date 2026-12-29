@@ -45,8 +45,10 @@ public class MarcarAcreditacionPendienteDeSubirIntegracionTests : IAsyncLifetime
 
         await using (var contexto = CrearContexto())
         {
+            var version = await contexto.AcreditacionesDocumentoPlataforma.AsNoTracking()
+                .Where(a => a.Id == acreditacionId).Select(a => a.Version).SingleAsync();
             var resultado = await Handler(contexto, new AlcanceDatosServiceFalso())
-                .Handle(new MarcarAcreditacionPendienteDeSubirCommand(acreditacionId), CancellationToken.None);
+                .Handle(new MarcarAcreditacionPendienteDeSubirCommand(acreditacionId, version), CancellationToken.None);
             resultado.EsExitoso.Should().BeTrue();
         }
 
@@ -69,8 +71,10 @@ public class MarcarAcreditacionPendienteDeSubirIntegracionTests : IAsyncLifetime
 
         await using (var contexto = CrearContexto())
         {
+            var version = await contexto.AcreditacionesDocumentoPlataforma.AsNoTracking()
+                .Where(a => a.Id == acreditacionId).Select(a => a.Version).SingleAsync();
             var resultado = await Handler(contexto, fueraDeCartera)
-                .Handle(new MarcarAcreditacionPendienteDeSubirCommand(acreditacionId), CancellationToken.None);
+                .Handle(new MarcarAcreditacionPendienteDeSubirCommand(acreditacionId, version), CancellationToken.None);
             resultado.EsFallido.Should().BeTrue();
             resultado.Error.Codigo.Should().Be("Acreditacion.NoEncontrada");
         }

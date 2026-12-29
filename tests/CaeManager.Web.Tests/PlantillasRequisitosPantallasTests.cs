@@ -6,6 +6,7 @@ using CaeManager.Application.Inbound.CatalogoBase.Queries;
 using CaeManager.Application.Inbound.InformacionCentro;
 using CaeManager.Application.Inbound.Requisitos;
 using CaeManager.Application.Inbound.Requisitos.Commands.CrearEquivalenciaDocumental;
+using CaeManager.Application.Inbound.Requisitos.Commands.CrearRequisitoPropio;
 using CaeManager.Application.Inbound.Requisitos.Commands.EditarRequisitoPlantilla;
 using CaeManager.Application.Inbound.Requisitos.Commands.RetirarEquivalenciaDocumental;
 using CaeManager.Application.Inbound.Requisitos.Queries;
@@ -318,6 +319,30 @@ public class PlantillasRequisitosPantallasTests : BunitContext
     }
 
     [Fact]
+    public void La_vista_rapida_muestra_la_descripcion_el_criterio_del_requisito_y_la_obligacion_solo_para_lectura()
+    {
+        var mediador = Preparar();
+        mediador.Tipos = mediador.Tipos.Select(t => t.Id == TipoPropioId
+            ? t with { Descripcion = "Justificante de la entrega", CriteriosValidacion = "Texto del catálogo" } : t).ToList();
+        mediador.Detalle = mediador.Detalle! with
+        {
+            Requisitos = mediador.Detalle.Requisitos.Select(r => r.Id == ReqPropioId
+                ? r with { Criterio = "Comprobar la firma", BloqueaAcceso = false } : r).ToList()
+        };
+
+        var cut = ConVistaAbierta(Cargada(Render<PlantillasRequisitos>()));
+        var propia = cut.WaitForElement($"tr[data-requisito='{ReqPropioId}']");
+        propia.TextContent.Should().Contain("Justificante de la entrega").And.Contain("Se comprueba: Comprobar la firma")
+            .And.NotContain("Texto del catálogo");
+        var casilla = propia.QuerySelector("input[type=checkbox]")!;
+        casilla.HasAttribute("disabled").Should().BeTrue();
+        casilla.HasAttribute("checked").Should().BeFalse();
+        var legal = cut.Find($"tr[data-requisito='{ReqLegalId}']");
+        legal.QuerySelector("input[disabled][checked]").Should().NotBeNull();
+        legal.QuerySelector("[data-pieza=descripcion], [data-pieza=criterio]").Should().BeNull();
+    }
+
+    [Fact]
     public void Sin_plantillas_enseña_el_estado_vacio_con_su_accion()
     {
         Preparar(conDatos: false);
@@ -388,6 +413,29 @@ public class PlantillasRequisitosPantallasTests : BunitContext
         cut.FindAll("a[href$='/formulario']").Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData("CURSO PRACTICO")]
+    [InlineData("andamios")]
+    public void El_catalogo_busca_por_alias_y_descripcion_solo_entre_los_tipos_admitidos(string consulta)
+    {
+        var mediador = Preparar();
+        mediador.Tipos = mediador.Tipos.Select(t => t.Id == TipoLibreId || t.Id == TipoArchivadoId || t.Id == TipoClienteId
+            ? t with { Descripcion = "Curso práctico de trabajo en altura", Aliases = ["Andamios"] } : t).ToList();
+        var cut = Cargada(Render<RequisitosPlantilla>(p => p.Add(c => c.Id, PlantillaId)));
+        cut.WaitForElement("button[aria-label='Añadir requisito']").Click();
+        cut.WaitForElement("#cfg-elegir[aria-expanded=false]").Click();
+        cut.Find("#cfg-opciones:not([hidden]) input[type=search]").Input(consulta);
+
+        cut.WaitForAssertion(() => cut.FindAll("#cfg-opciones button[role=option]").Should().ContainSingle());
+        var opcion = cut.Find("#cfg-opciones button[role=option]");
+        opcion.TextContent.Should().Contain("Formación en altura").And.Contain("Curso práctico de trabajo en altura");
+        opcion.Click();
+        cut.Find("#cfg-elegir[aria-expanded=false]").TextContent.Should().Contain("Formación en altura");
+        cut.Find("#cfg-opciones").HasAttribute("hidden").Should().BeTrue();
+        cut.Find("[data-pieza=catalogo-requisitos] [data-pieza=descripcion]").TextContent.Should().Contain("Curso práctico de trabajo en altura");
+        cut.FindAll("[data-pieza=descripcion-propia]").Should().BeEmpty();
+    }
+
     [Fact]
     public void Anadir_un_requisito_del_catalogo_envia_origen_PropioTenant_y_la_Version_leida()
     {
@@ -395,6 +443,7 @@ public class PlantillasRequisitosPantallasTests : BunitContext
         var cut = Cargada(Render<RequisitosPlantilla>(p => p.Add(c => c.Id, PlantillaId)));
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("Registro de entrega de EPI"));
         cut.FindAll("button").First(b => b.GetAttribute("aria-label") == "Añadir requisito").Click();
+        cut.WaitForElement("#cfg-elegir").Click();
         cut.WaitForAssertion(() => cut.FindAll("button[role='option']").Should().NotBeEmpty());
         // Los tipos que ya están en la plantilla salen deshabilitados; «Formación en altura» es libre.
         cut.Find("input[type='search']").Input("altura");
@@ -464,12 +513,14 @@ public class PlantillasRequisitosPantallasTests : BunitContext
         var cut = Cargada(Render<RequisitosPlantilla>(p => p.Add(c => c.Id, PlantillaId)));
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("Registro de entrega de EPI"));
         cut.FindAll("button").First(b => b.GetAttribute("aria-label") == "Añadir requisito").Click();
+        cut.WaitForElement("#cfg-elegir").Click();
         cut.WaitForAssertion(() => cut.FindAll("button[role='option']").Should().NotBeEmpty());
         cut.FindAll("button[role='option']").Should().OnlyContain(b => b.GetAttribute("aria-selected") == "false");
 
         cut.FindAll("button[role='option']").First(b => b.TextContent.Contains("Formación en altura")).Click();
         cut.WaitForAssertion(() => cut.FindAll("button[role='option'][aria-selected='true']").Should().ContainSingle());
 
+        cut.Find("#cfg-elegir").Click();
         cut.Find("input[type='search']").Input("Carné de carretillero");
         cut.WaitForElement(".cfg-nuevo-fila button").Click();
         cut.WaitForAssertion(() => Estados(cut, "e-ent").Should().Equal("true", "false", "false"));
@@ -601,6 +652,7 @@ public class PlantillasRequisitosPantallasTests : BunitContext
         var cut = Cargada(Render<RequisitosPlantilla>(p => p.Add(c => c.Id, PlantillaId)));
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("Registro de entrega de EPI"));
         cut.FindAll("button").First(b => b.GetAttribute("aria-label") == "Añadir requisito").Click();
+        cut.WaitForElement("#cfg-elegir").Click();
         cut.WaitForAssertion(() => cut.FindAll("button[role='option']").Should().NotBeEmpty());
         cut.Find("input[type='search']").Input("Permiso de la grúa torre");
         cut.WaitForAssertion(() => cut.FindAll("button[aria-label^='Crear']").Should().ContainSingle());
@@ -1209,6 +1261,7 @@ public class PlantillasRequisitosPantallasTests : BunitContext
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("Registro de entrega de EPI"));
 
         cut.FindAll("button").First(b => b.GetAttribute("aria-label") == "Añadir requisito").Click();
+        cut.WaitForElement("#cfg-elegir").Click();
 
         cut.WaitForAssertion(() => cut.FindAll("button[role='option']").Should().NotBeEmpty());
         var opciones = string.Join("|", cut.FindAll("button[role='option']").Select(b => b.TextContent));
@@ -1224,6 +1277,7 @@ public class PlantillasRequisitosPantallasTests : BunitContext
         var cut = Cargada(Render<RequisitosPlantilla>(p => p.Add(c => c.Id, PlantillaId)));
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("Registro de entrega de EPI"));
         cut.FindAll("button").First(b => b.GetAttribute("aria-label") == "Añadir requisito").Click();
+        cut.WaitForElement("#cfg-elegir").Click();
         cut.WaitForAssertion(() => cut.FindAll("button[role='option']").Should().NotBeEmpty());
         cut.FindAll("button[role='option']").First(b => b.TextContent.Contains("grúa")).Click();
 
@@ -1239,12 +1293,41 @@ public class PlantillasRequisitosPantallasTests : BunitContext
     }
 
     [Fact]
+    public async Task Consultar_el_catalogo_sin_elegir_otra_opcion_conserva_el_requisito_propio()
+    {
+        var mediador = Preparar();
+        var cut = Cargada(Render<RequisitosPlantilla>(p => p.Add(c => c.Id, PlantillaId)));
+        cut.WaitForElement("button[aria-label='Añadir requisito']").Click();
+        cut.WaitForElement("#cfg-elegir").Click();
+        await cut.Find("#cfg-busca").InputAsync("Permiso del Centro");
+        cut.WaitForElement("button[aria-label='Crear el requisito propio Permiso del Centro']").Click();
+        await cut.Find("[data-pieza=descripcion-propia] textarea").InputAsync("Permiso de acceso firmado");
+        BotonAmbito(cut, "General").Click();
+
+        cut.Find("#cfg-elegir").Click();
+        await cut.Find("#cfg-busca").InputAsync("altura");
+        cut.Find("#cfg-opciones button[role=option]").TextContent.Should().Contain("Formación en altura");
+        cut.Find("#cfg-elegir").Click();
+
+        cut.Find("#cfg-elegir[aria-expanded=false]").TextContent.Should().Contain("Permiso del Centro");
+        Guardar(cut);
+        cut.WaitForAssertion(() =>
+        {
+            var alta = mediador.Enviadas.OfType<CrearRequisitoPropioCommand>().Should().ContainSingle().Which;
+            alta.Nombre.Should().Be("Permiso del Centro");
+            alta.Descripcion.Should().Be("Permiso de acceso firmado");
+            alta.Atributos.AmbitoDocumento.Should().Be(AmbitoDocumentoRequisito.GeneralTec);
+        });
+    }
+
+    [Fact]
     public async Task Un_requisito_propio_no_ofrece_tolerancia_y_no_la_envia()
     {
         var mediador = Preparar();
         var cut = Cargada(Render<RequisitosPlantilla>(p => p.Add(c => c.Id, PlantillaId)));
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("Registro de entrega de EPI"));
         cut.FindAll("button").First(b => b.GetAttribute("aria-label") == "Añadir requisito").Click();
+        cut.WaitForElement("#cfg-elegir").Click();
         cut.WaitForAssertion(() => cut.FindAll("input[type='search']").Should().NotBeEmpty());
         // Una tolerancia elegida antes de pasar a «propio» no se arrastra al comando.
         cut.WaitForAssertion(() => cut.FindAll("button").Where(b => b.TextContent.Trim() == "7 días").Should().NotBeEmpty());
@@ -1252,15 +1335,63 @@ public class PlantillasRequisitosPantallasTests : BunitContext
         await cut.Find("input[type='search']").InputAsync("Documento nuevo del Centro");
         cut.WaitForAssertion(() => cut.FindAll("button[aria-label='Crear el requisito propio Documento nuevo del Centro']").Should().NotBeEmpty());
         cut.Find("button[aria-label='Crear el requisito propio Documento nuevo del Centro']").Click();
+        BotonAmbito(cut, "General").Click();
+        cut.Find("[data-pieza=descripcion-propia] textarea").Input("  ");
+        Guardar(cut);
+        cut.WaitForAssertion(() => cut.Find("[data-pieza=descripcion-propia] [role=alert]").TextContent.Should().Contain("Describe qué documento se pide"));
+        mediador.Enviadas.OfType<CaeManager.Application.Inbound.Requisitos.Commands.CrearRequisitoPropio.CrearRequisitoPropioCommand>()
+            .Should().BeEmpty();
+        cut.Find("[data-pieza=descripcion-propia] textarea").Input("  Permiso para trabajar en este Centro  ");
 
         cut.WaitForAssertion(() => cut.FindAll("button").First(b => b.TextContent.Trim() == "7 días").HasAttribute("disabled").Should().BeTrue());
-        BotonAmbito(cut, "General").Click();
         Guardar(cut);
 
         cut.WaitForAssertion(() => mediador.Enviadas
             .OfType<CaeManager.Application.Inbound.Requisitos.Commands.CrearRequisitoPropio.CrearRequisitoPropioCommand>().Should().ContainSingle());
         mediador.Enviadas.OfType<CaeManager.Application.Inbound.Requisitos.Commands.CrearRequisitoPropio.CrearRequisitoPropioCommand>()
             .Single().Atributos.ToleranciaDias.Should().BeNull();
+        mediador.Enviadas.OfType<CaeManager.Application.Inbound.Requisitos.Commands.CrearRequisitoPropio.CrearRequisitoPropioCommand>()
+            .Single().Descripcion.Should().Be("Permiso para trabajar en este Centro");
+    }
+
+    /// <summary>
+    /// Las reglas de aviso solo cuentan los requisitos de la Empresa contratista, y de esos dejan fuera los protegidos como dato de
+    /// salud: la plantilla lo dice en la lista y al editarlo. De los demás no se dice nada.
+    /// </summary>
+    [Theory]
+    [InlineData(EntidadRequisito.Empresa, true, true)]
+    [InlineData(EntidadRequisito.Empresa, false, false)]
+    [InlineData(EntidadRequisito.Trabajador, true, false)]
+    public void La_plantilla_dice_que_requisitos_no_incluyen_las_reglas_de_aviso(EntidadRequisito entidad, bool salud, bool avisa)
+    {
+        var mediador = Preparar();
+        mediador.Tipos = mediador.Tipos.Select(t => t.Id == TipoPropioId ? t with { RevelaSalud = salud } : t).ToList();
+        mediador.Detalle = mediador.Detalle! with
+        {
+            Requisitos = mediador.Detalle.Requisitos.Select(r => r.Id == ReqPropioId ? r with { Entidad = entidad } : r).ToList()
+        };
+
+        var cut = AbrirEdicion("Registro de entrega de EPI");
+
+        const string texto = "Las reglas de aviso no incluyen este requisito: su documento está protegido como dato de salud.";
+        string[] esperado = avisa ? [texto] : [];
+        cut.FindAll($"tr[data-requisito='{ReqPropioId}'] [data-pieza='sin-avisos-salud']").Select(e => e.TextContent).Should().Equal(esperado);
+        cut.FindAll("[role=dialog] [data-pieza='sin-avisos-salud']").Select(e => e.TextContent).Should().Equal(esperado);
+    }
+
+    /// <summary>El tipo de un requisito escrito a mano nace protegido: se dice antes de guardarlo si es de la Empresa contratista.</summary>
+    [Fact]
+    public void Al_escribir_a_mano_un_requisito_de_Empresa_se_dice_que_no_tendra_avisos()
+    {
+        Preparar();
+        var cut = AbrirAlta();
+        cut.Find("input[type='search']").Input("Documento nuevo del Centro");
+        cut.FindAll("[role=dialog] [data-pieza='sin-avisos-salud']").Should().BeEmpty();
+        cut.WaitForElement("button[aria-label='Crear el requisito propio Documento nuevo del Centro']").Click();
+
+        cut.WaitForAssertion(() => cut.FindAll("[role=dialog] [data-pieza='sin-avisos-salud']").Should().ContainSingle());
+        cut.FindAll("[role=dialog] [aria-labelledby='e-ent'] button").Single(b => b.TextContent == "Trabajador").Click();
+        cut.WaitForAssertion(() => cut.FindAll("[role=dialog] [data-pieza='sin-avisos-salud']").Should().BeEmpty());
     }
 
     /// <summary>
@@ -1276,8 +1407,10 @@ public class PlantillasRequisitosPantallasTests : BunitContext
         var mediador = Preparar();
         mediador.Detalle = mediador.Detalle! with { Tipo = TipoPlantillaRequisitos.DeCentro };
         var cut = AbrirAlta();
+        cut.Find("#cfg-elegir").Click();
         cut.Find("input[type='search']").Input("Documento nuevo del Centro");
         cut.WaitForElement("button[aria-label='Crear el requisito propio Documento nuevo del Centro']").Click();
+        cut.Find("[data-pieza=descripcion-propia] textarea").Input("Permiso para trabajar en este Centro");
 
         cut.WaitForAssertion(() => Estados(cut, "e-amb").Should().Equal("false", "false", "false"));
         cut.Markup.Should().Contain("Elige para quién vale el documento.");
@@ -1460,6 +1593,7 @@ public class PlantillasRequisitosPantallasTests : BunitContext
         var cut = Cargada(Render<RequisitosPlantilla>(p => p.Add(c => c.Id, PlantillaId)));
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("Registro de entrega de EPI"));
         cut.FindAll("button").First(b => b.GetAttribute("aria-label") == "Añadir requisito").Click();
+        cut.WaitForElement("#cfg-elegir").Click();
         cut.WaitForAssertion(() => cut.FindAll("button[role='option']").Should().NotBeEmpty());
         cut.FindAll("button[role='option']").First(b => b.TextContent.Contains("Formación en altura")).Click();
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("Tipo de contratación"));
@@ -1479,6 +1613,7 @@ public class PlantillasRequisitosPantallasTests : BunitContext
         var cut = Cargada(Render<RequisitosPlantilla>(p => p.Add(c => c.Id, PlantillaId)));
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("Esta plantilla todavía no tiene requisitos."));
         cut.FindAll("button").First(b => b.GetAttribute("aria-label") == "Añadir requisito").Click();
+        cut.WaitForElement("#cfg-elegir").Click();
         cut.WaitForAssertion(() => cut.FindAll("button[role='option']").Should().NotBeEmpty());
         cut.FindAll("button[role='option']").First(b => b.TextContent.Contains("Formación en altura")).Click();
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("Se añadirá"));
@@ -1509,6 +1644,7 @@ public class PlantillasRequisitosPantallasTests : BunitContext
         var cut = Cargada(Render<RequisitosPlantilla>(p => p.Add(c => c.Id, PlantillaId)));
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("Registro de entrega de EPI"));
         cut.FindAll("button").First(b => b.GetAttribute("aria-label") == "Añadir requisito").Click();
+        cut.WaitForElement("#cfg-elegir").Click();
         cut.WaitForAssertion(() => cut.FindAll("button[role='option']").Should().NotBeEmpty());
         cut.FindAll("button[role='option']").First(b => b.TextContent.Contains("Formación en altura")).Click();
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("Tipo de contratación"));
@@ -1531,6 +1667,7 @@ public class PlantillasRequisitosPantallasTests : BunitContext
         var cut = Cargada(Render<RequisitosPlantilla>(p => p.Add(c => c.Id, PlantillaId)));
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("Registro de entrega de EPI"));
         cut.FindAll("button").First(b => b.GetAttribute("aria-label") == "Añadir requisito").Click();
+        cut.WaitForElement("#cfg-elegir").Click();
         cut.WaitForAssertion(() => cut.FindAll("button[role='option']").Should().NotBeEmpty());
         cut.FindAll("button[role='option']").First(b => b.TextContent.Contains("Formación en altura")).Click();
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("Tipo de contratación"));
@@ -1660,6 +1797,7 @@ public class PlantillasRequisitosPantallasTests : BunitContext
         var cut = Cargada(Render<RequisitosPlantilla>(p => p.Add(c => c.Id, PlantillaId)));
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("Registro de entrega de EPI"));
         cut.FindAll("button").First(b => b.GetAttribute("aria-label") == "Añadir requisito").Click();
+        cut.WaitForElement("#cfg-elegir").Click();
         cut.WaitForAssertion(() => cut.FindAll("button[role='option']").Should().NotBeEmpty());
         cut.FindAll("button[role='option']").First(b => b.TextContent.Contains(NombreTipoEmpresa)).Click();
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("Se añadirá"));
@@ -1818,6 +1956,7 @@ public class PlantillasRequisitosPantallasTests : BunitContext
         var cut = Cargada(Render<RequisitosPlantilla>(p => p.Add(c => c.Id, PlantillaId)));
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("Registro de entrega de EPI"));
         cut.FindAll("button").First(b => b.GetAttribute("aria-label") == "Añadir requisito").Click();
+        cut.WaitForElement("#cfg-elegir").Click();
         cut.WaitForAssertion(() => cut.FindAll("input[type='search']").Should().NotBeEmpty());
 
         cut.Find("input[type='search']").Input("Tipo archivado");
@@ -1839,6 +1978,7 @@ public class PlantillasRequisitosPantallasTests : BunitContext
         var cut = Cargada(Render<RequisitosPlantilla>(p => p.Add(c => c.Id, PlantillaId)));
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("Registro de entrega de EPI"));
         cut.FindAll("button").First(b => b.GetAttribute("aria-label") == "Añadir requisito").Click();
+        cut.WaitForElement("#cfg-elegir").Click();
         cut.WaitForAssertion(() => cut.FindAll("input[type='search']").Should().NotBeEmpty());
 
         cut.Find("input[type='search']").Input("parecido");

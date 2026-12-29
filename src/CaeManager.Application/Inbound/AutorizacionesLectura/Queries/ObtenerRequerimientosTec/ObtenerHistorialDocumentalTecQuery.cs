@@ -60,7 +60,8 @@ public sealed class ObtenerHistorialDocumentalTecQueryHandler(IAutorizacionInbou
             { ContratoDelPlanId = request.ContratoAccesoId }, ct);
             var visibles = filas.Where(r => r.ContratoAccesoId == request.ContratoAccesoId && r.Id == request.RequerimientoId)
                 .Take(2).ToArray();
-            if (visibles.Length != 1 || visibles[0] is not { AdmiteSubida: true, EsAptitudMedica: false } fila
+            if (visibles.Length != 1 || visibles[0] is not { EsAptitudMedica: false } fila
+                || !(fila.AdmiteSubida || fila.HistorialSinSubida)
                 || fila.SujetoId == Guid.Empty || fila.Sujeto is not (SujetoRequerimientoTec.Trabajador or SujetoRequerimientoTec.Empresa))
                 return null;
             var candidatos = (await tipos.TiposDocumento.AsNoTracking()

@@ -61,6 +61,8 @@ public partial class SubcontratasListaGen2Tests : BunitContext
 
         /// <summary>El lote devuelve qué ids cayeron, como el handler real (los tests anteriores a «Deshacer» solo fijan el recuento).</summary>
         public bool LoteDevuelveIds { get; set; }
+        public bool FallarSelector { get; set; }
+        public Task? RetenerSelector { get; init; }
         public IReadOnlyList<EmpresaSelectorDto> Empresas { get; init; } = [];
         public IReadOnlyList<ClienteSelectorDto> Clientes { get; init; } = [];
 
@@ -75,6 +77,8 @@ public partial class SubcontratasListaGen2Tests : BunitContext
             Enviadas.Add(request);
             if (request is ObtenerClientesAutorizadosQuery && RetenerAutorizados is { } espera)
                 await espera;
+            if (request is ObtenerEmpresasParaSelectorQuery && RetenerSelector is { } selector)
+                await selector;
             return (TResponse)(request switch
             {
                 ObtenerPerfilVocabularioActualQuery => (object)PerfilVocabularioTenant.Consultora,
@@ -82,6 +86,7 @@ public partial class SubcontratasListaGen2Tests : BunitContext
                 CaeManager.Application.Documentos.Queries.ObtenerDocumentoPorId.ObtenerDocumentoPorIdQuery => null!,
                 ObtenerClientesAutorizadosQuery => Autorizados,
                 ObtenerSubcontratasQuery q => FiltrarPorBusqueda(q),
+                ObtenerEmpresasParaSelectorQuery when FallarSelector => throw new InvalidOperationException(),
                 ObtenerEmpresasParaSelectorQuery => Empresas,
                 ObtenerClientesParaSelectorQuery => Clientes,
                 EliminarSubcontratasCommand lote => Result.Exito(new ResultadoEliminacionLoteDto(EliminadosForzados ?? lote.Ids.Count, [], LoteDevuelveIds ? lote.Ids : null)),
@@ -196,6 +201,59 @@ public partial class SubcontratasListaGen2Tests : BunitContext
             .NavigateTo(url ?? (busqueda is null ? "subcontratas" : "subcontratas?q=" + Uri.EscapeDataString(busqueda)));
 
         return Render<Subcontratas>();
+    }
+
+    [Fact]
+    public async Task La_primera_consulta_usa_la_busqueda_recibida_mientras_se_cargaba_el_selector()
+    {
+        var empresa = new EmpresaSelectorDto(Guid.NewGuid(), "Obras del Ebro S.L.");
+        var selector = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var mediador = new MediatorFalso { Empresas = [empresa], RetenerSelector = selector.Task };
+        var cut = Renderizar(mediador);
+        cut.WaitForAssertion(() => mediador.Enviadas.OfType<ObtenerEmpresasParaSelectorQuery>().Should().ContainSingle());
+        var navegacion = Services.GetRequiredService<NavigationManager>();
+        await cut.InvokeAsync(() => navegacion.NavigateTo($"subcontratas?q=Obras&contratadapor={empresa.Id}"));
+        cut.WaitForState(() => cut.Instance.TerminoBusquedaInicial == "Obras");
+        cut.FindAll("a[data-keytip=X]").Should().BeEmpty();
+
+        selector.SetResult();
+        cut.WaitForAssertion(() => cut.Find("a[data-keytip=X]").GetAttribute("href").Should().Contain("q=Obras"));
+        var consulta = mediador.Enviadas.OfType<ObtenerSubcontratasQuery>().Should().ContainSingle().Which;
+        consulta.Busqueda.Should().Be("Obras");
+        consulta.ContratadaPorEmpresaId.Should().Be(empresa.Id);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Si_falla_el_selector_se_conserva_la_Empresa_contratante_hasta_reintentar_o_quitarla(bool reintentar)
+    {
+        var empresa = new EmpresaSelectorDto(Guid.NewGuid(), "Obras del Ebro S.L.");
+        var mediador = new MediatorFalso { Empresas = [empresa], FallarSelector = true };
+        var criterio = $"contratadapor={empresa.Id}";
+        var cut = Renderizar(mediador, url: $"subcontratas?{criterio}");
+        var navegacion = Services.GetRequiredService<NavigationManager>();
+
+        mediador.Enviadas.OfType<ObtenerSubcontratasQuery>().Should().BeEmpty();
+        navegacion.Uri.Should().Contain(criterio);
+        cut.Find("a[data-keytip=X]").GetAttribute("href").Should().Contain(criterio);
+        cut.Find(".estado-vacio-accion button").Click();
+        mediador.Enviadas.OfType<ObtenerSubcontratasQuery>().Should().BeEmpty();
+
+        if (reintentar)
+        {
+            mediador.FallarSelector = false;
+            cut.Find(".estado-vacio-accion button").Click();
+            mediador.Enviadas.OfType<ObtenerSubcontratasQuery>().Should().ContainSingle()
+                .Which.ContratadaPorEmpresaId.Should().Be(empresa.Id);
+            cut.Find(".chip-filtro").TextContent.Should().Contain(empresa.RazonSocial);
+        }
+        else
+        {
+            cut.Find(".chip-filtro-quitar").Click();
+            navegacion.Uri.Should().NotContain("contratadapor=");
+            mediador.Enviadas.OfType<ObtenerSubcontratasQuery>().Last().ContratadaPorEmpresaId.Should().BeNull();
+        }
     }
 
     private Task EncenderSeleccionMultiple(IRenderedComponent<Subcontratas> cut) =>

@@ -660,6 +660,15 @@ public static class InboundVolumenSeeder
                 db.PlantillasRequisitos.Add(delCentro);
             }
 
+            // Los contratos sembrados llevan un tiempo en marcha, y sus requisitos con ellos: lo que se siembra validado ayer se validó
+            // con el documento específico ya pedido (RequisitoEnCapa.PideEspecificoDesdeUtc).
+            foreach (var requisito in db.ChangeTracker.Entries<RequisitoPlantilla>().Where(e => e.State == EntityState.Added))
+            {
+                var alta = DateTime.UtcNow.AddDays(-DiasDeAntiguedad);
+                requisito.Property(r => r.CreadoEnUtc).CurrentValue = alta;
+                requisito.Property(r => r.AnadidoEnUtc).CurrentValue = alta;
+            }
+
             if (omitidos.Count > 0)
                 logger.LogWarning(
                     "La siembra de volumen Inbound omite los requisitos de los Tipos de documento {Tipos}: faltan o son ambiguos en el catálogo del Tenant.",

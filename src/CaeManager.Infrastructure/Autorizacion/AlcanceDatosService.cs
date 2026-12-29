@@ -1,4 +1,5 @@
 using CaeManager.Application.Common;
+using CaeManager.Application.Documentos.PaqueteDocumental;
 using CaeManager.Application.Operaciones;
 using CaeManager.Application.Plataforma;
 using CaeManager.Application.Tenants;
@@ -809,6 +810,13 @@ public class AlcanceDatosService(
     // deniega nada por sí solo, ver el contrato en la interfaz.
     public async Task<bool> OperaDesdeElLadoDeGestionAsync(CancellationToken cancellationToken = default) =>
         await currentUserService.ObtenerRolEfectivoAsync() != Roles.Cliente;
+
+    // Sin memoizar: un Documento recién generado para otro tiene que quedar fuera ya, no al caducar la generación.
+    public async Task<IReadOnlyCollection<Guid>> ObtenerDocumentoIdsHechosParaOtroClienteAsync(CancellationToken cancellationToken = default) =>
+        await OperaDesdeElLadoDeGestionAsync(cancellationToken) || tenantActual.TenantId is not { } tenantId
+            ? [] // Sin Tenant resuelto tampoco se lee ningún Documento.
+            : await DocumentosHechosParaOtroCliente.TodosLosAjenosAsync(
+                dbContext, dbContext, dbContext, dbContext, tenantId, await ObtenerClientesEmpresarialesAsync(null, cancellationToken) ?? [], cancellationToken);
 
     public async Task<IReadOnlyList<Guid>?> ObtenerCentroIdsParaGestionAsync(CancellationToken cancellationToken = default)
     {

@@ -5,9 +5,11 @@ using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.AutorizacionesLectura;
 using CaeManager.Application.Inbound.Comercial;
 using CaeManager.Application.Inbound.InformacionCentro;
+using CaeManager.Application.Tenants;
 using CaeManager.Application.Tests.Clientes;
 using CaeManager.Application.Tests.Common;
 using CaeManager.Application.Tests.Documentos;
+using CaeManager.Application.Tests.Inbound.AutorizacionesLectura;
 using CaeManager.Application.Tests.Inbound.ContratosAcceso;
 using CaeManager.Application.Tests.Integraciones;
 using CaeManager.Application.Tests.Plantillas;
@@ -837,7 +839,8 @@ public class InformacionCentroHandlersTests : IDisposable
                 TimeProvider.System)
             .Handle(new ObtenerInformacionCentroQuery(_centro.Id), CancellationToken.None);
 
-    private sealed class UsuarioConPapel(PapelActivo papel, string? rol = null) : CurrentUserServiceFalso(rol: rol), ICurrentUserService
+    private sealed class UsuarioConPapel(PapelActivo papel, string? rol = null, Guid? actor = null, Guid? origen = null)
+        : CurrentUserServiceFalso(actor, rol, origen), ICurrentUserService
     {
         public Task<PapelActivo> ObtenerPapelActivoAsync() => Task.FromResult(papel);
     }
@@ -850,8 +853,10 @@ public class InformacionCentroHandlersTests : IDisposable
     public async Task El_acuse_exige_ParticipanteTec_segun_el_papel_y_el_rol_efectivo(
         PapelActivo papel, string rol, bool autorizado)
     {
-        var usuario = new UsuarioConPapel(papel, rol);
+        var origen = Guid.NewGuid();
+        var usuario = new UsuarioConPapel(papel, rol, _usuario, origen);
         var lector = new LectorFalso();
+        lector.Cuentas.Con(_usuario, origen);
         var version = Guid.NewGuid();
         var resultado = await new AcusarInformacionCentroCommandHandler(new AutorizacionInbound(usuario), usuario, lector)
             .Handle(new AcusarInformacionCentroCommand(version, "Ana", "Gerente"), CancellationToken.None);
@@ -864,6 +869,28 @@ public class InformacionCentroHandlersTests : IDisposable
             resultado.Error.Should().Be(AutorizacionInboundErrores.SinCapacidad);
             lector.Llamadas.Should().Be(0);
         }
+    }
+
+    [Theory]
+    [InlineData(PapelActivo.TenantDeOrigen)]
+    [InlineData(PapelActivo.Outbound)]
+    public async Task Una_cuenta_retirada_tras_listar_no_acusa_aunque_conserve_el_rol_de_sesion(PapelActivo papel)
+    {
+        var origen = Guid.NewGuid();
+        var usuario = new UsuarioConPapel(papel, Administrador, _usuario, origen);
+        var puerta = new AutorizacionInbound(usuario);
+        var lector = new LectorFalso();
+        lector.Cuentas.Con(_usuario, origen);
+        await new ObtenerInformacionCentroTecQueryHandler(puerta, usuario, lector).Handle(new(), default);
+        lector.Llamadas.Should().Be(1);
+
+        lector.Cuentas.Retirar(_usuario, origen);
+        var resultado = await new AcusarInformacionCentroCommandHandler(puerta, usuario, lector)
+            .Handle(new(Guid.NewGuid(), null, null), default);
+
+        resultado.Error.Should().Be(AutorizacionInboundErrores.SinCapacidad);
+        lector.Cuentas.Consultas.Should().Be(1);
+        lector.Acuses.Should().BeEmpty();
     }
 
     [Theory]
@@ -900,7 +927,9 @@ public class InformacionCentroHandlersTests : IDisposable
         var lector = new LectorFalso { Archivo = archivo, Filas = [fila] };
         var almacen = new AlmacenInformacionFalso(Pdf);
         var puerta = new AutorizacionInboundSoloCon(CapacidadInbound.ParticipanteTec);
-        var usuario = new CurrentUserServiceFalso(_usuario, Administrador, Guid.NewGuid());
+        var origen = Guid.NewGuid();
+        var usuario = new CurrentUserServiceFalso(_usuario, Administrador, origen);
+        lector.Cuentas.Con(_usuario, origen);
 
         (await new ObtenerInformacionCentroTecQueryHandler(puerta, usuario, lector).Handle(new ObtenerInformacionCentroTecQuery(), CancellationToken.None))
             .Should().Equal([fila], "el listado del Tenant TEC es el de la función definer, sin filtrar ni reordenar");
@@ -1073,8 +1102,13 @@ public class InformacionCentroHandlersTests : IDisposable
         public IQueryable<AcuseInformacionCentro> AcusesInformacionCentro => new TestAsyncQueryable<AcuseInformacionCentro>(Acuses.AsQueryable());
     }
 
-    private sealed class LectorFalso : ILectorInformacionCentroTec
+    private sealed class LectorFalso : ILectorInformacionCentroTec, IAdministradorDelTenantPropietario
     {
+        public AdministradoresDelTenantFalsos Cuentas { get; } = new();
+
+        public Task<bool> EsAdministradorEnBaseAsync(Guid usuarioId, Guid tenantId, CancellationToken cancellationToken = default)
+            => Cuentas.EsAdministradorEnBaseAsync(usuarioId, tenantId, cancellationToken);
+
         public ArchivoInformacionCentroDto? Archivo { get; init; }
         public IReadOnlyList<InformacionCentroTecFilaDto> Filas { get; init; } = [];
         public int Llamadas { get; private set; }

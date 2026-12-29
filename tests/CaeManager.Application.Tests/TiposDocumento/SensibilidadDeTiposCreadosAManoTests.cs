@@ -187,6 +187,9 @@ public class SensibilidadDeTiposCreadosAManoTests
 
         var tipo = _repositorio.Tipos.Should().ContainSingle().Subject;
         tipo.Sensibilidad.Should().Be(esperada);
+        if (alias is null)
+            AltaManualTipoDocumento.NaceriaProtegidoSinAlias(nombre, ambito).Should().Be(tipo.RevelaSalud,
+                "el aviso de alta sin alias debe anticipar la protección del tipo que se guarda");
         (tipo.LecturaIaActiva, tipo.VerificacionIaActiva, tipo.DeteccionTrabajadoresActiva).Should().Be((false, false, false));
         tipo.SoloConclusionAptitud.Should().BeFalse("un tipo hecho a mano no es el certificado inicial, se llame como se llame");
     }

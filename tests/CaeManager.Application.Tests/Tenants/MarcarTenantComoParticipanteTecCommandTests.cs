@@ -233,6 +233,7 @@ public class MarcarTenantComoParticipanteTecCommandTests
             return Task.FromResult(devolverSiempre || id == tenant.Id ? tenant : null);
         }
 
+        public Task<bool> PodriaUsarLogoAsync(Guid id, string clave, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public void Agregar(Tenant nuevo) => throw new NotSupportedException();
     }
 

@@ -28,6 +28,7 @@ public class DecidirAsignacionTrabajadorCommandTests
     private readonly Guid _asignacion = Guid.NewGuid();
     private readonly Guid _usuario = Guid.NewGuid();
     private readonly ContratoAccesoRepositorioFalso _repositorio = new();
+    private readonly ContratosAccesoQueryContextFalso _contratos = new();
     private readonly DecisorFalso _decisor = new();
     private readonly AuditoriaFalsa _auditoria = new();
     private readonly TransaccionDeComandoFalsa _transaccion = new();
@@ -38,13 +39,14 @@ public class DecidirAsignacionTrabajadorCommandTests
         _contrato = ContratoAcceso.Crear(_clienteEmpresarial, Guid.NewGuid(), Guid.NewGuid(), new DateOnly(2026, 3, 1), null, null);
         _contrato.VincularTenantContratista(Guid.NewGuid());
         _repositorio.Agregar(_contrato);
+        _contratos.ListaContratos.Add(_contrato);
     }
 
     private DecidirAsignacionTrabajadorCommandHandler Handler(
         IAlcanceDatosService? alcance = null, IAutorizacionInbound? autorizacion = null,
         ISesionPrivilegiadaActual? sesion = null, ActorAuditoria? actor = null, ITransaccionDeComando? transaccion = null) =>
         new(autorizacion ?? new AutorizacionInboundQuePermite(), alcance ?? new AlcanceDatosServiceFalso(),
-            sesion ?? new SesionFija(null), new ActorFijo(actor ?? ActorAuditoria.Normal(_usuario)), _repositorio, _decisor,
+            sesion ?? new SesionFija(null), new ActorFijo(actor ?? ActorAuditoria.Normal(_usuario)), _repositorio, _contratos, _decisor,
             _auditoria, transaccion ?? _transaccion, alcance as IInvalidadorAlcance ?? new InvalidadorAlcanceInerte());
 
     private DecidirAsignacionTrabajadorCommand Confirmar() =>
@@ -151,6 +153,64 @@ public class DecidirAsignacionTrabajadorCommandTests
         _decisor.Llamadas.Should().Equal((_contrato.Id, _asignacion, true));
         _auditoria.Registros.Should().BeEmpty();
         _transaccion.Deshechas.Should().Be(1);
+    }
+
+    // ── Centro de baja ──────────────────────────────────────────────────────────────────
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task Con_el_Centro_de_baja_no_confirma_ni_audita_y_lo_dice(int momento)
+    {
+        _decisor.Respuesta = RespuestaDecisionAsignacion.Confirmada;
+        void DarDeBaja() => _contratos.CentrosDeBaja.Add(_contrato.CentroId);
+        if (momento == 0)
+            DarDeBaja();
+        else if (momento == 1)
+            _decisor.AlBloquear = DarDeBaja;
+        else
+            _decisor.AlDecidir = DarDeBaja;
+
+        var resultado = await Handler().Handle(Confirmar(), CancellationToken.None);
+
+        resultado.Error.Should().Be(DecisionAsignacionTrabajadorErrores.CentroDeBaja);
+        resultado.Error.Mensaje.Should().Contain("está de baja");
+        _decisor.Llamadas.Should().HaveCount(momento == 2 ? 1 : 0);
+        _auditoria.Registros.Should().BeEmpty();
+        _transaccion.Deshechas.Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData(RespuestaDecisionAsignacion.Rechazada)]
+    [InlineData(RespuestaDecisionAsignacion.RechazadaTrasConfirmar)]
+    public async Task Con_el_Centro_de_baja_si_rechaza_y_al_restaurarlo_vuelve_a_confirmar(RespuestaDecisionAsignacion respuesta)
+    {
+        _contratos.CentrosDeBaja.Add(_contrato.CentroId);
+        _decisor.Respuesta = respuesta;
+
+        var visto = respuesta == RespuestaDecisionAsignacion.RechazadaTrasConfirmar
+            ? EstadoAsignacionTrabajadorContrato.Confirmada
+            : EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar;
+        var rechazo = await Handler().Handle(Rechazar(visto), CancellationToken.None);
+        rechazo.EsExitoso.Should().BeTrue();
+        rechazo.Valor.Should().Be(ResultadoDecisionAsignacionTrabajador.Rechazada);
+        _auditoria.Registros.Should().ContainSingle();
+
+        _contratos.CentrosDeBaja.Clear();
+        _decisor.Respuesta = RespuestaDecisionAsignacion.Confirmada;
+        (await Handler().Handle(Confirmar(), CancellationToken.None)).Valor.Should().Be(ResultadoDecisionAsignacionTrabajador.Confirmada);
+    }
+
+    [Fact]
+    public async Task Fuera_de_cartera_no_dice_que_el_Centro_esta_de_baja()
+    {
+        _contratos.CentrosDeBaja.Add(_contrato.CentroId);
+
+        var resultado = await Handler(new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: []))
+            .Handle(Confirmar(), CancellationToken.None);
+
+        resultado.Error.Should().Be(DecisionAsignacionTrabajadorErrores.NoEncontrada);
     }
 
     // ── Transiciones y auditoría ───────────────────────────────────────────────────────

@@ -25,11 +25,17 @@
 .pl-sin-coincidencias { margin: 0; padding: var(--space-6) var(--space-4); text-align: center; }
 .pl-prin { display: block; overflow-wrap: anywhere; font-weight: 600; color: var(--color-text); }
 .pl-sec { display: block; font: var(--font-body-md); color: var(--color-text-muted); }
+.pl-tabla tr[data-requisito] .pl-sec { white-space: normal; overflow-wrap: anywhere; }
+.pl-tabla tr[data-requisito] ::deep .badge { box-sizing: border-box; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.pl-obligatorio { display: flex; align-items: center; gap: var(--space-2); font: var(--font-body-md); }
 
 /* «Decisión del Cliente» va como texto secundario bajo «Tolerancia tras el vencimiento» (Plantillas.dc.html), en su propia línea. */
-.pl-th-sec { display: block; font-weight: 400; }
+.pl-th-sec { font: inherit; font-weight: 400; text-transform: none; letter-spacing: normal; }
 
 /* Fichas apiladas (lista-design.css): el nombre, que abre la vista rápida, con zona de 44 px. */
 @media (max-width: 640px) {
     .pl-fila { min-height: 44px; justify-content: center; }
+    /* En la ficha apilada los huecos entre celdas también forman parte de la fila. */
+    .pl-tabla tr[data-requisito]:hover { background-color: var(--color-fila-hover); }
+    .pl-tabla tr[data-requisito]:hover td { background-color: transparent; }
 }

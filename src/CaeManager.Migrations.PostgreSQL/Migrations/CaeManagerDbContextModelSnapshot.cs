@@ -3872,6 +3872,12 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     b.Property<DateTime>("CreadoEnUtc")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<Guid?>("DestinatarioCentroTceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("DestinatarioTenantTceId")
+                        .HasColumnType("uuid");
+
                     b.Property<DateTime?>("EliminadoEnUtc")
                         .HasColumnType("timestamp with time zone");
 
@@ -3947,6 +3953,9 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
 
                     b.HasIndex("TenantId", "ClienteId");
 
+                    b.HasIndex("TenantId", "DestinatarioTenantTceId")
+                        .HasFilter("\"DestinatarioTenantTceId\" IS NOT NULL");
+
                     b.HasIndex("TenantId", "EmpresaId");
 
                     b.HasIndex("TenantId", "Id")
@@ -3968,6 +3977,8 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
 
                     b.ToTable("Documentos", null, t =>
                         {
+                            t.HasCheckConstraint("CK_Documentos_DestinatarioCoherente", "(\"DestinatarioTenantTceId\" IS NULL AND \"DestinatarioCentroTceId\" IS NULL) OR (\"DestinatarioTenantTceId\" IS NOT NULL AND \"DestinatarioTenantTceId\" <> \"TenantId\" AND num_nonnulls(\"TrabajadorId\", \"EmpresaId\") = 1)");
+
                             t.HasCheckConstraint("CK_Documentos_EstadoVigenciaCoherente", "(\"EstadoVigencia\" = 2 AND \"FechaVencimiento\" IS NOT NULL) OR (\"EstadoVigencia\" IN (0, 1) AND \"FechaVencimiento\" IS NULL)");
 
                             t.HasCheckConstraint("CK_Documentos_HorasEnRango", "\"Horas\" IS NULL OR (\"Horas\" >= 1 AND \"Horas\" <= 999)");
@@ -3977,6 +3988,8 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                             t.HasCheckConstraint("CK_Documentos_PropietarioXor", "num_nonnulls(\"TrabajadorId\", \"ClienteId\", \"EmpresaId\", \"VehiculoId\", \"ProyectoId\") = 1");
 
                             t.HasCheckConstraint("CK_Documentos_SustitucionCoherente", "num_nonnulls(\"SustituidoPorDocumentoId\", \"SustituidoEnUtc\", \"MotivoSustitucion\") IN (0, 3) AND (\"MotivoSustitucion\" IS NULL OR \"MotivoSustitucion\" IN (1, 2, 3))");
+
+                            t.HasCheckConstraint("CK_Documentos_TodosGenerales", "\"DestinatarioTenantTceId\" IS NULL");
                         });
                 });
 
@@ -11349,11 +11362,20 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         .HasMaxLength(1000)
                         .HasColumnType("character varying(1000)");
 
+                    b.Property<DateTime?>("OriginalFaltaDesdeUtc")
+                        .IsConcurrencyToken()
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<DateTime>("RegistradoEnUtc")
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<Guid>("RegistradoPorUsuarioId")
                         .HasColumnType("uuid");
+
+                    b.Property<string>("SelloAutorSha256")
+                        .HasMaxLength(64)
+                        .HasColumnType("character(64)")
+                        .IsFixedLength();
 
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid");
@@ -11400,6 +11422,8 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                             t.HasCheckConstraint("CK_VeredictosInbound_OrigenEnOtroTenant", "\"TenantOrigenId\" <> \"TenantId\"");
 
                             t.HasCheckConstraint("CK_VeredictosInbound_Rechazo", "(\"Tipo\" = 'Validado' AND \"CausaRechazo\" IS NULL AND \"MotivoRechazo\" IS NULL) OR (\"Tipo\" = 'Rechazado' AND \"CausaRechazo\" IS NOT NULL AND \"CausaRechazo\" IN ('Ilegible', 'DocumentoEquivocado', 'DatosErroneos', 'CaducadoAlPresentar', 'FaltaFirmaOSello', 'FormatoNoAdmitido', 'Otro', 'Incompleto') AND \"MotivoRechazo\" IS NOT NULL AND \"MotivoRechazo\" ~ '[^[:space:]\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]')");
+
+                            t.HasCheckConstraint("CK_VeredictosInbound_SelloAutor", "\"SelloAutorSha256\" IS NULL OR \"SelloAutorSha256\" ~ '^[0-9a-f]{64}$'");
 
                             t.HasCheckConstraint("CK_VeredictosInbound_Tipo", "\"Tipo\" IN ('Validado', 'Rechazado')");
 
@@ -12395,6 +12419,11 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         .HasMaxLength(30)
                         .HasColumnType("character varying(30)");
 
+                    b.Property<DateTime?>("AnadidoEnUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
                     b.Property<string>("BaseNormativa")
                         .HasMaxLength(300)
                         .HasColumnType("character varying(300)");
@@ -12404,6 +12433,11 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
 
                     b.Property<bool>("BloqueaPago")
                         .HasColumnType("boolean");
+
+                    b.Property<DateTime>("CreadoEnUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
 
                     b.Property<string>("Criterio")
                         .HasMaxLength(600)

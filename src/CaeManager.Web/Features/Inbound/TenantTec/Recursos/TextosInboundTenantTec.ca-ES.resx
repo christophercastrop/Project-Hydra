@@ -55,7 +55,7 @@
     <value>Confirma el Client si treballes per a ell.</value>
   </data>
   <data name="AvNotaC" xml:space="preserve">
-    <value> En confirmar, també acceptes els seus contractes pendents, i els següents quedaran actius sols. Pots fer-ho aquí o a </value>
+    <value> En confirmar, també acceptes tots els seus contractes d’accés pendents. Els següents quedaran actius automàticament. Els contractes vençuts o tancats queden fora d’aquesta confirmació. Pots fer-ho aquí o a </value>
   </data>
   <data name="AvDocumentos" xml:space="preserve">
     <value>Documents dels teus contractes d’accés</value>
@@ -224,6 +224,9 @@
   </data>
   <data name="DetNivelExige" xml:space="preserve">
     <value>Exigeix {0} · venç el {1}</value>
+  </data>
+  <data name="DetCentroEliminado" xml:space="preserve">
+    <value>Aquest Centre ja no està actiu: no has de lliurar res més. El que vas lliurar continua aquí per consultar-ho.</value>
   </data>
   <data name="DetDocumentoDelCentro" xml:space="preserve">
     <value>Aquest Centre demana un document propi i encara no es pot pujar des d’aquí. Pregunta al teu Client com lliurar-lo.</value>
@@ -745,7 +748,10 @@
     <value>No es pot pujar des d'aquí: al teu catàleg, «{0}» està protegit com a dada de salut.</value>
   </data>
   <data name="ReqTipoFalta" xml:space="preserve">
-    <value>Encara no es pot pujar: falta el tipus de document «{0}» al teu catàleg. Demana a Suport TALVEG que l'hi afegeixi.</value>
+    <value>Encara no es pot pujar: falta el tipus de document «{0}» al teu catàleg. Un Administrador el pot crear a Tipus de document, amb aquest mateix nom i per a Treballador.</value>
+  </data>
+  <data name="ReqTipoFaltaSinRemedioPropio" xml:space="preserve">
+    <value>No es pot pujar des d'aquí: falta el tipus de document «{0}» al teu catàleg i crear-lo a mà no serviria. Pregunta al Client com lliurar-lo.</value>
   </data>
   <data name="ReqTipoNombrePedido" xml:space="preserve">
     <value>Encara no es pot pujar: el Client demana «{0}». Avisa'l perquè demani el tipus «Certificado de aptitud médica», escrit exactament així; si el seu catàleg no el té, que escrigui a Suport TALVEG.</value>
@@ -1066,6 +1072,12 @@
   <data name="McPuedesCambiar" xml:space="preserve">
     <value>pots canviar la decisió</value>
   </data>
+  <data name="AuAplazada" xml:space="preserve"><value>Has deixat per a més endavant l’autorització única de lectura.</value></data>
+  <data name="McConfirmarTitulo" xml:space="preserve"><value>Vols confirmar {0}?</value></data>
+  <data name="McConfirmarContratos" xml:space="preserve"><value>També acceptaràs tots els seus contractes d’accés pendents, inclosos els que no veus amb aquests filtres.</value></data>
+  <data name="McConfirmarLectura" xml:space="preserve"><value>Si l’autorització de lectura és vigent, aquest Client podrà llegir els documents generals de la teva Empresa i els dels Treballadors amb assignació confirmada als seus contractes en vigor i als seus Centres. L’autorització permet la lectura només per als requisits que corresponguin. Confirmar el Client no atorga l’autorització de lectura.</value></data>
+  <data name="AvListaCambiada" xml:space="preserve"><value>Els contractes han canviat. No s’ha confirmat res. Revisa l’avís actualitzat.</value></data>
+  <data name="McConfirmarAccion" xml:space="preserve"><value>Confirma i accepta</value></data>
   <data name="McConfirmarCliente" xml:space="preserve">
     <value>Confirmar el Client i acceptar els seus contractes pendents</value>
   </data>
@@ -1429,6 +1441,9 @@
   <data name="RaNadaCambiado" xml:space="preserve">
     <value>No s&apos;ha canviat res.</value>
   </data>
+  <data name="RaConflictoRetirada" xml:space="preserve">
+    <value>Aquesta assignació ha canviat. No s&apos;ha retirat res. Revisa la llista actualitzada.</value>
+  </data>
   <data name="RaCambioEstado" xml:space="preserve">
     <value>Aquesta assignació ha canviat mentre la revisaves. No s&apos;ha retirat res. Comprova l&apos;avís i confirma-ho una altra vegada si vols retirar-la.</value>
   </data>
@@ -1582,6 +1597,7 @@
   <data name="AuNoGuardado" xml:space="preserve">
     <value>No s’ha desat la teva resposta. Torna-ho a provar o decideix-ho més tard.</value>
   </data>
+  <data name="DetFechaDocumento" xml:space="preserve"><value>Data del document</value></data>
   <data name="DetCliente" xml:space="preserve"><value>Client</value></data>
   <data name="DetInformacion" xml:space="preserve"><value>Informació</value></data>
   <data name="ReqChip" xml:space="preserve"><value>{0}: {1}</value></data>
@@ -1644,7 +1660,7 @@
   <data name="CrPdfVariosCentros" xml:space="preserve"><value>{0} Centres</value></data>
   <data name="CrErrorNoCabeNombre" xml:space="preserve"><value>No s&apos;ha generat el carnet perquè el nom de la persona no cap a la targeta. Revisa&apos;l i, si és correcte, avisa qui gestiona el centre.</value></data>
   <data name="CrValidoSiDescargas" xml:space="preserve"><value>Si el descarregues avui, val fins al {0}</value></data>
-  <data name="CrPdfEmpresaContratista" xml:space="preserve"><value>Empresa contractista</value></data>
+  <data name="CrPdfEmpresaEmpleadora" xml:space="preserve"><value>Empresa ocupadora</value></data>
   <data name="CrPdfLlevaDocumento" xml:space="preserve"><value>Porta sempre el teu document d'identitat.</value></data>
   <data name="CrPdfPie" xml:space="preserve"><value>Emès el {0}. L'estat es comprova a TALVEG en escanejar. Si el perds, avisa la teva empresa.</value></data>
   <data name="CrPdfRecortar" xml:space="preserve"><value>Imprimeix al 100 %, retalla les dues cares i enganxa-les pel darrere.</value></data>
@@ -1665,4 +1681,21 @@
   <data name="PlanCamposVacios" xml:space="preserve"><value>Revisa el PDF descarregat. Queden camps obligatoris sense emplenar.</value></data>
   <data name="PlanRevisarValores" xml:space="preserve"><value>Revisa el PDF descarregat. Hi ha valors que el formulari no reconeix.</value></data>
   <data name="PlanErrorDescarga" xml:space="preserve"><value>No s’ha pogut descarregar el formulari. Torna a carregar el contracte per intentar-ho de nou.</value></data>
+  <data name="ReqVenceHoy" xml:space="preserve"><value>Venç avui</value></data>
+  <data name="ReqVenceManana" xml:space="preserve"><value>Venç demà</value></data>
+  <data name="ReqVenceDias" xml:space="preserve"><value>Venç d’aquí a {0} dies</value></data>
+  <data name="ReqSiguienteAccion" xml:space="preserve"><value>Gestiona el següent</value></data>
+  <data name="ReqAyudaVista" xml:space="preserve"><value>El que has de pujar, corregir o renovar. Amb els filtres veus la resta.</value></data>
+  <data name="AcUnaPendiente" xml:space="preserve"><value>1 pendent de confirmar</value></data>
+  <data name="AcVariasPendientes" xml:space="preserve"><value>{0} pendents de confirmar</value></data>
+  <data name="AcPestanaTrabajadores" xml:space="preserve"><value>Treballadors</value></data>
+  <data name="AcPestanaRequisitos" xml:space="preserve"><value>Requisits</value></data>
+  <data name="AcSinAsignaciones" xml:space="preserve"><value>No hi ha Treballadors assignats</value></data>
+  <data name="AcAyudaAsignar" xml:space="preserve"><value>Assigna Treballadors perquè puguin accedir al Centre.</value></data>
+  <data name="GestionTitulo" xml:space="preserve"><value>Gestiona el requeriment</value></data>
+  <data name="GestionVolver" xml:space="preserve"><value>Torna als requeriments</value></data>
+  <data name="GestionAnterior" xml:space="preserve"><value>Requeriment anterior</value></data>
+  <data name="GestionSiguiente" xml:space="preserve"><value>Requeriment següent</value></data>
+  <data name="GestionPosicion" xml:space="preserve"><value>{0} de {1}</value></data>
+  <data name="GestionCriterio" xml:space="preserve"><value>Què es demana</value></data>
 </root>

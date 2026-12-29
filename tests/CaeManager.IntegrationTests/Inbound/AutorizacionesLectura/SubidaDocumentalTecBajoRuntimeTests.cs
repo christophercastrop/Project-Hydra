@@ -15,6 +15,7 @@ using CaeManager.Domain.Common;
 using CaeManager.Domain.Configuracion;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Inbound.ConsentimientoLectura;
+using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
 using CaeManager.Domain.Inbound.Requisitos;
 using CaeManager.Domain.Trabajadores;
@@ -110,6 +111,92 @@ public partial class SubidaDocumentalTecBajoRuntimeTests : EscenarioAccesoInboun
             }
             return ValueTask.FromResult(result);
         }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task El_alta_no_escribe_si_el_Centro_causa_baja_mientras_espera_al_original(bool deEmpresa)
+    {
+        var fila = await PrepararAsync(Tce, Tec, "Norte", "Ana", deEmpresa: deEmpresa);
+        using var tenant = AmbitoTenantExplicito.Establecer(Tec.Id);
+        await using var proveedor = Aplicacion(Tec);
+        await using var ambito = proveedor.CreateAsyncScope();
+        await using var tec = Runtime(Tec);
+        var tipo = await tec.TiposDocumento.Where(t => t.Nombre == fila.TipoDocumentoNombre).Select(t => t.Id).SingleAsync();
+        var centro = await tec.AsignacionesTrabajadorContratoAcceso.Select(a => a.CentroId).SingleAsync();
+        await using var retenedor = Runtime(Tec);
+        var bloqueo = new BloqueoAsignacionTrabajadorContratoEnBase(retenedor);
+        Task<RespuestaSubidaTec>? subida = null;
+        var retenido = await bloqueo.EjecutarConLecturaReservadaAsync(async ct =>
+        {
+            await bloqueo.SerializarOriginalAsync(fila.SujetoId, tipo, ct);
+            subida = SubirAsync(ambito.ServiceProvider, fila.Id);
+            await EsperarUnaSesionBloqueadaAsync("el alta ya leyó el requerimiento", soloConsultivo: true);
+            await using var tce = Runtime(Tce);
+            (await tce.Centros.Where(c => c.Id == centro).ExecuteUpdateAsync(c => c
+                .SetProperty(x => x.EstaEliminado, true).SetProperty(x => x.EliminadoEnUtc, DateTime.UtcNow), ct))
+                .Should().Be(1);
+            return Result.Exito();
+        });
+        retenido.EsExitoso.Should().BeTrue();
+        var respuesta = await subida!.WaitAsync(TimeSpan.FromSeconds(60));
+        respuesta.Resultado.Should().Be(ResultadoSubidaTec.Error);
+        respuesta.Mensaje.Should().Be(SubirDocumentoRequerimientoTecErrores.RequisitoNoEncontrado.Mensaje);
+        (await tec.Documentos.AnyAsync()).Should().BeFalse();
+        (await tec.EventosBandejaSalida.AnyAsync(e => e.Tipo == DocumentoSubidoPorTec.TipoEstable)).Should().BeFalse();
+        _almacen.Archivos.Should().BeEmpty();
+    }
+
+    /// <summary>Con el Centro de baja, el Tenant TEC consulta lo entregado, pero no sube, no asigna ni acepta. Rechazar sí se puede.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Con_el_Centro_de_baja_se_consulta_lo_entregado_y_no_se_pide_ni_se_admite_nada_mas(bool conDocumento)
+    {
+        var fila = await PrepararAsync(Tce, Tec, "Norte", "Ana");
+        await using var proveedor = Aplicacion(Tec);
+        if (conDocumento)
+        {
+            using var tenant = AmbitoTenantExplicito.Establecer(Tec.Id);
+            await using var alta = proveedor.CreateAsyncScope();
+            (await SubirAsync(alta.ServiceProvider, fila.Id)).Resultado.Should().Be(ResultadoSubidaTec.Subido);
+        }
+
+        await using var tec = Runtime(Tec);
+        var contratos = new LectorContratosVinculadosTecEnBase(tec);
+        (await contratos.ContratoAdmiteAsignacionesAsync(fila.ContratoAccesoId)).Should().BeTrue("control: el Centro está vigente");
+        (await contratos.ContratosVinculadosAsync()).Should().ContainSingle().Which.CentroEliminado.Should().BeFalse();
+        var asignacion = await tec.AsignacionesTrabajadorContratoAcceso.AsNoTracking().SingleAsync();
+        await using (var tce = Runtime(Tce))
+            (await tce.Centros.Where(c => c.Id == asignacion.CentroId)
+                .ExecuteUpdateAsync(c => c.SetProperty(x => x.EstaEliminado, true).SetProperty(x => x.EliminadoEnUtc, DateTime.UtcNow))).Should().Be(1);
+
+        (await contratos.ContratoAdmiteAsignacionesAsync(fila.ContratoAccesoId)).Should().BeFalse();
+        (await contratos.ContratosVinculadosAsync()).Should().ContainSingle().Which.CentroEliminado.Should().BeTrue();
+
+        using var tenantTec = AmbitoTenantExplicito.Establecer(Tec.Id);
+        await using (var ambito = proveedor.CreateAsyncScope())
+        {
+            var emisor = ambito.ServiceProvider.GetRequiredService<ISender>();
+            var filas = await emisor.Send(new ObtenerRequerimientosTecQuery());
+            filas.Should().HaveCount(conDocumento ? 1 : 0);
+            filas.Where(f => !f.CentroEliminado || f.AdmiteSubida).Should().BeEmpty();
+            (await emisor.Send(new ObtenerHistorialDocumentalTecQuery(fila.ContratoAccesoId, fila.Id))).Should().HaveCount(conDocumento ? 1 : 0);
+            var intento = await emisor.Send(new SubirDocumentoRequerimientoTecCommand(
+                fila.ContratoAccesoId, fila.TipoDocumentoId, fila.Sujeto, fila.SujetoId,
+                Hoy, Hoy.AddYears(1), $"{Tec.Id:N}/centro-de-baja.pdf", null)
+            { EsperabaAlta = !conDocumento });
+            intento.Error.Should().Be(SubirDocumentoRequerimientoTecErrores.RequisitoNoEncontrado);
+        }
+
+        await using (var tce = Runtime(Tce))
+            (await tce.ContratosAcceso.Where(c => c.Id == fila.ContratoAccesoId)
+                .ExecuteUpdateAsync(c => c.SetProperty(x => x.Estado, EstadoContratoAcceso.PendienteDeConfirmar))).Should().Be(1);
+        var decisor = new DecisorContratoAccesoTecEnBase(tec);
+        (await decisor.DecidirAsync(fila.ContratoAccesoId, aceptar: true)).Should().Be(ResultadoDecisionContratoTec.NadaQueDecidir);
+        (await decisor.DecidirAsync(fila.ContratoAccesoId, aceptar: false)).Should().Be(ResultadoDecisionContratoTec.Rechazado);
+        (await tec.Documentos.CountAsync()).Should().Be(conDocumento ? 1 : 0);
     }
 
     [Theory]

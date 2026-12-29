@@ -269,13 +269,24 @@
     text-decoration: underline;
 }
 /*
-  Tabla apilada en móvil (≤ 640 px): cada fila pasa a ser una ficha. Se activa con «tabla-apilada-movil» en la <table> y
+  Tabla apilada en un hueco de hasta 640 px: cada fila pasa a ser una ficha. Se activa con «tabla-apilada-movil» en la <table> y
   «data-rotulo» (el texto de la cabecera, del .resx) en cada <td> cuyo valor no se entienda solo. El marcado de tabla no cambia:
   solo se recoloca. Orden de la ficha: primera celda (nombre), celda «col-estado», el resto y, al final, la celda con botones.
   La cabecera de columnas queda fuera de la vista pero en el árbol de accesibilidad: no pongas en ella una acción que solo
   exista ahí. La clase va doblada para ganar al CSS aislado de cada pantalla.
+
+  El menú y el panel de Configuración restan espacio incluso en escritorio. Medimos la tarjeta por fuera del
+  contenido que impone los 860 px. En una vista rápida sin tarjeta medimos el padre directo de la tabla.
 */
-@media (max-width: 640px) {
+.tarjeta-listado:has(table.tabla-apilada-movil),
+div:not(.tarjeta-listado *):has(> table.tabla-apilada-movil) {
+    container: tabla-apilada / inline-size;
+}
+
+/* En modo tabla un nombre largo sin espacios tampoco debe imponer el ancho de la fila. */
+table.tabla-apilada-movil { overflow-wrap: anywhere; }
+
+@container tabla-apilada (max-width: 640px) {
     .lista-design.lista-design .tarjeta-listado-contenido > table.tabla-apilada-movil,
     .lista-design.lista-design .tarjeta-listado-contenido > *:has(table.tabla-apilada-movil) { min-width: 0; }
     /* Apilada no hay nada que desplazar en horizontal, y el desplazamiento recortaba el menú de fila. */
@@ -303,6 +314,8 @@
 
     table.tabla-apilada-movil.tabla-apilada-movil > tbody:last-of-type > tr:last-child { border-bottom: 0; }
 
+    /* La columna de estado también pierde el ancho fijo que le da el CSS aislado de Plantillas. */
+    table.tabla-apilada-movil.tabla-apilada-movil > tbody > tr > td.col-estado,
     table.tabla-apilada-movil.tabla-apilada-movil > tbody > tr > :is(td, th) {
         order: 2;
         display: block;

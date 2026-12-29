@@ -114,9 +114,33 @@ public class CrearTipoDocumentoCommandHandler(
         if (await currentUserService.ObtenerRolEfectivoAsync() != RolAdministrador)
             return Result.Fallo<Guid>(SoloAdministrador);
 
-        var esCorriente = request.AmbitoAplicacion == AmbitoAplicacion.Trabajador
-            && !IndiciosDeDatoDeSalud.Hay([request.Nombre, .. request.Aliases ?? []]);
+        var tipoDocumento = AltaManualTipoDocumento.Crear(request);
+        repositorio.Agregar(tipoDocumento);
 
+        if (request.AmbitoAplicacion == AmbitoAplicacion.Trabajador)
+        {
+            foreach (var centroId in request.CentroIds.Distinct())
+                tipoDocumentoCentroRepositorio.Agregar(new TipoDocumentoCentro(tipoDocumento.Id, centroId));
+        }
+
+        await unitOfWork.SaveChangesAsync(cancellationToken);
+
+        return Result.Exito(tipoDocumento.Id);
+    }
+}
+
+/// <summary>El alta decide la protección inicial a partir del nombre y de todos los alias. La vista previa
+/// solo anticipa el resultado de un alta sin alias. Para un tipo existente manda su sensibilidad guardada.</summary>
+internal static class AltaManualTipoDocumento
+{
+    private static SensibilidadDocumental SensibilidadInicial(string nombre, AmbitoAplicacion ambito, IReadOnlyList<string>? aliases) =>
+        IndiciosDeDatoDeSalud.SensibilidadAlCrear(ambito, [nombre, .. aliases ?? []]);
+
+    internal static bool NaceriaProtegidoSinAlias(string nombre, AmbitoAplicacion ambito) =>
+        SensibilidadInicial(nombre, ambito, null) == SensibilidadDocumental.CategoriaEspecialSalud;
+
+    internal static TipoDocumento Crear(CrearTipoDocumentoCommand request)
+    {
         var tipoDocumento = new TipoDocumento(
             request.Nombre,
             request.VigenciaMeses,
@@ -130,7 +154,7 @@ public class CrearTipoDocumentoCommandHandler(
             request.CriteriosValidacion,
             request.SeSolicitaA,
             request.Observaciones,
-            esCorriente ? SensibilidadDocumental.DatosPersonales : SensibilidadDocumental.CategoriaEspecialSalud);
+            SensibilidadInicial(request.Nombre, request.AmbitoAplicacion, request.Aliases));
 
         tipoDocumento.EstablecerLecturaIaActiva(false);
         tipoDocumento.EstablecerAliases(request.Aliases ?? []);
@@ -138,18 +162,6 @@ public class CrearTipoDocumentoCommandHandler(
         if (request.AmbitoAplicacion == AmbitoAplicacion.Trabajador && request.TiposContratacionDeSerie is { } serie)
             tipoDocumento.EstablecerTiposContratacionDeSerie(serie);
 
-        repositorio.Agregar(tipoDocumento);
-
-        // Los Centros donde aplica solo tienen sentido para el ámbito
-        // Trabajador — un Cliente/Empresa no depende de un Centro concreto.
-        if (request.AmbitoAplicacion == AmbitoAplicacion.Trabajador)
-        {
-            foreach (var centroId in request.CentroIds.Distinct())
-                tipoDocumentoCentroRepositorio.Agregar(new TipoDocumentoCentro(tipoDocumento.Id, centroId));
-        }
-
-        await unitOfWork.SaveChangesAsync(cancellationToken);
-
-        return Result.Exito(tipoDocumento.Id);
+        return tipoDocumento;
     }
 }

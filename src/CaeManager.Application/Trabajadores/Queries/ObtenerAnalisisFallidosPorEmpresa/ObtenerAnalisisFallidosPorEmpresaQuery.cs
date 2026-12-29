@@ -33,7 +33,7 @@ public class ObtenerAnalisisFallidosPorEmpresaQueryHandler(
             return Result.Fallo<IReadOnlyList<AnalisisFallidoDto>>(Error.Crear("Empresa.NoEncontrada", "No encontramos esta empresa."));
 
         var listados = await (
-                from documento in documentosContext.Documentos.Where(DocumentoOperativo.Expresion)
+                from documento in documentosContext.Documentos.OperativosConEspecificos(incluirlos: true)
                 join tipo in tiposDocumentoContext.TiposDocumento on documento.TipoDocumentoId equals tipo.Id
                 where documento.EmpresaId == request.EmpresaId && tipo.LecturaIaActiva && tipo.DeteccionTrabajadoresActiva
                 select new { documento.Id, tipo.Nombre, TieneArchivo = documento.ArchivoUrl != null && documento.ArchivoUrl != "" })

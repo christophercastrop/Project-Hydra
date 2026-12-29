@@ -1,3 +1,4 @@
+using CaeManager.Application.Common.Archivos;
 using CaeManager.Domain.Common;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -16,6 +17,9 @@ namespace CaeManager.Application.Common;
 /// Command garantizaría que la mayoría no lo trata, que es como estaba antes
 /// de que existiera el token — solo que antes el choque no se detectaba
 /// siquiera y el último en guardar pisaba al primero en silencio.
+///
+/// Lo mismo con <see cref="ArchivoSubidoNoDisponibleException"/>: también puede saltar en cualquier guardado que estrene un
+/// archivo subido, y trae ya el texto para la persona.
 ///
 /// Va por fuera de <c>ValidationBehavior</c> y de
 /// <c>AutorizacionEscrituraBehavior</c>: la excepción nace dentro del handler,
@@ -45,6 +49,10 @@ public class ConcurrenciaBehavior<TRequest, TResponse>
                 throw;
 
             return CrearRespuestaFallo<TResponse>(error);
+        }
+        catch (ArchivoSubidoNoDisponibleException ex) when (EsRespuestaDeResultado(typeof(TResponse)))
+        {
+            return CrearRespuestaFallo<TResponse>(ex.Error);
         }
     }
 

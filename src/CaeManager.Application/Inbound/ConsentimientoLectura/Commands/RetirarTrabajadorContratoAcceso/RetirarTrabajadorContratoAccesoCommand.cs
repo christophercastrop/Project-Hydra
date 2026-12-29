@@ -12,19 +12,26 @@ using Microsoft.EntityFrameworkCore;
 namespace CaeManager.Application.Inbound.ConsentimientoLectura.Commands.RetirarTrabajadorContratoAcceso;
 
 /// <summary>
-/// El Administrador del Tenant TEC retira la asignación de un Trabajador a un contrato de acceso, en cualquier estado de
-/// confirmación: si estaba Confirmada, el Tenant TCE deja de leer los Documentos de ese Trabajador por ese contrato
+/// El Administrador del Tenant TEC retira la asignación de un Trabajador a un contrato de acceso si conserva el estado
+/// que vio al confirmar la retirada. Si estaba Confirmada, el Tenant TCE deja de leer los Documentos del Trabajador
+/// por ese contrato
 /// (<see cref="AsignacionTrabajadorContratoAcceso.Retirar"/>, una vez).
 /// Volver a asignarlo es otra fila (<c>AsignarTrabajadorContratoAccesoCommand</c>).
 /// </summary>
 [AreaDelEncargo("AutorizacionesLectura")]
-public record RetirarTrabajadorContratoAccesoCommand(Guid AsignacionId) : ICommand;
+public record RetirarTrabajadorContratoAccesoCommand(Guid AsignacionId, EstadoAsignacionTrabajadorContrato EstadoVisto) : ICommand
+{
+    public static readonly Error EstadoCambiado = Error.Crear(
+        "DecisionesTenantTec.EstadoAsignacionCambiado",
+        "La asignación ha cambiado. Revisa su estado antes de volver a retirarla.");
+}
 
 public class RetirarTrabajadorContratoAccesoCommandValidator : AbstractValidator<RetirarTrabajadorContratoAccesoCommand>
 {
     public RetirarTrabajadorContratoAccesoCommandValidator()
     {
         RuleFor(c => c.AsignacionId).NotEmpty();
+        RuleFor(c => c.EstadoVisto).IsInEnum();
     }
 }
 
@@ -77,6 +84,15 @@ public class RetirarTrabajadorContratoAccesoCommandHandler(
                 return Result.Fallo(DecisionesTenantTecErrores.YaRetirada);
 
             await repositorio.BloquearAsignacionParaRetirarAsync(asignacion.ContratoAccesoId, asignacion.TrabajadorId, ct);
+            // Durante la espera pudo decidir el Tenant TCE. Su decisión y la retirada se excluyen por la fila.
+            asignacion = await repositorio.ReleerParaRetirarAsync(asignacion, ct);
+            if (asignacion is null)
+                return Result.Fallo(DecisionesTenantTecErrores.AsignacionNoEncontrada);
+            if (!asignacion.EstaVigente)
+                return Result.Fallo(DecisionesTenantTecErrores.YaRetirada);
+            if (asignacion.Estado != request.EstadoVisto)
+                return Result.Fallo(RetirarTrabajadorContratoAccesoCommand.EstadoCambiado);
+
             try
             {
                 asignacion.Retirar(autoridad.Valor, reloj.GetUtcNow().UtcDateTime);

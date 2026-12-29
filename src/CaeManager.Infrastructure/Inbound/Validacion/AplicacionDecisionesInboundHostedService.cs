@@ -24,12 +24,14 @@ namespace CaeManager.Infrastructure.Inbound.Validacion;
 /// <para>
 /// <b>Con qué autoridad.</b> Con la de quien decidió, comprobada otra vez ahora y solo para esa decisión: un ámbito de
 /// servicios por decisión, su <see cref="IdentidadParaUnaDecision"/> y el mismo comando que envía la pantalla, limitado al
-/// pedido (<see cref="MaterializarVeredictosInboundCommand.SoloElPedido"/>). Capacidad, cartera, D-12, línea Inbound y RLS los
+/// pedido (<see cref="MaterializarVeredictosInboundCommand.SoloElPedido"/>). Esa identidad solo se concede si la cuenta
+/// conserva el sello de la sesión que decidió (<see cref="VeredictoInbound.SelloAutorSha256"/>). Capacidad, cartera, D-12, línea Inbound y RLS los
 /// deciden el comando y la base, como en una sesión. La auditoría registra que lo hizo el Sistema.
 /// </para>
 ///
 /// <para>
-/// <b>Qué no aplica.</b> Rechazos, ni decisiones de quien no es del Tenant propietario: siguen aplicándose al abrir la cola.
+/// <b>Qué no aplica.</b> Rechazos, decisiones sin sello ni las de quien no es del Tenant propietario: quedan para quien
+/// abra la cola.
 /// </para>
 ///
 /// <para>
@@ -171,21 +173,21 @@ public sealed class AplicacionDecisionesInboundHostedService(
         var db = ambito.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
         return await db.VeredictosInbound
             .Where(v => v.Estado == EstadoVeredictoInbound.EnVentana && v.Tipo == TipoVeredictoInbound.Validado
-                && v.EfectivoDesdeUtc < limite && !enEspera.Contains(v.Id)
+                && v.EfectivoDesdeUtc < limite && !enEspera.Contains(v.Id) && v.SelloAutorSha256 != null
                 && db.Users.Any(u => u.Id == v.RegistradoPorUsuarioId && u.TenantId == tenantId))
             .OrderBy(v => v.EfectivoDesdeUtc).ThenBy(v => v.Id)
             .Take(MaximoPorTenant)
-            .Select(v => new Pendiente(v.Id, v.RegistradoPorUsuarioId, v.EfectivoDesdeUtc))
+            .Select(v => new Pendiente(v.Id, v.RegistradoPorUsuarioId, v.SelloAutorSha256, v.EfectivoDesdeUtc))
             .ToListAsync(ct);
     }
 
     private async Task AplicarAsync(Guid tenantId, Pendiente pendiente, CancellationToken ct)
     {
-        var (decisionId, autorId, vencidaDesdeUtc) = pendiente;
+        var (decisionId, autorId, sello, vencidaDesdeUtc) = pendiente;
         try
         {
             await using var ambito = ambitoFactory.CreateAsyncScope();
-            if (!await ambito.ServiceProvider.GetRequiredService<AperturaIdentidadParaUnaDecision>().AbrirAsync(autorId, ct))
+            if (!await ambito.ServiceProvider.GetRequiredService<AperturaIdentidadParaUnaDecision>().AbrirAsync(autorId, sello, ct))
             {
                 Aplazar("quien la tomó ya no puede actuar");
                 return;
@@ -223,5 +225,5 @@ public sealed class AplicacionDecisionesInboundHostedService(
         }
     }
 
-    private sealed record Pendiente(Guid DecisionId, Guid AutorId, DateTime VencidaDesdeUtc);
+    private sealed record Pendiente(Guid DecisionId, Guid AutorId, string? HuellaSello, DateTime VencidaDesdeUtc);
 }

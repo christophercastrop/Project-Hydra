@@ -181,7 +181,7 @@ public class ObtenerSugerenciasVisitaCorreoPendientesQueryTests : IAsyncLifetime
         (await ajeno.Handle(new(sugerencia.Id), CancellationToken.None)).Should().BeNull();
         (await propio.Handle(new(sugerencia.Id), CancellationToken.None)).Should().Be(
             new SugerenciaVisitaPrefillDto(sugerencia.Id, _centroVisibleId,
-                sugerencia.FechaInicioSugerida, sugerencia.FechaFinSugerida, sugerencia.Resumen));
+                sugerencia.FechaInicioSugerida, sugerencia.FechaFinSugerida, sugerencia.Resumen, _clienteEmpresarialId));
     }
 
     [Fact]

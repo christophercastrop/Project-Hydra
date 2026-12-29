@@ -1437,6 +1437,58 @@ public class ObtenerReclamacionRequisitosInboundTests
         resultado.Comprobaciones.Select(c => c.ContratoAccesoId).Should().Equal(elDeLosRecuentos ? [] : [contratoDeOtra.Id]);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Un_Centro_dado_de_baja_no_se_reclama_y_lo_de_los_demas_se_conserva(bool duranteLaLectura)
+    {
+        var sur = new Centro(_cliente, Guid.NewGuid(), "Almacén Delta Sur");
+        _centros.ListaCentros.Add(sur);
+        var plantilla = PlantillaRequisitos.ParaCentro(sur.Id);
+        Requisito(plantilla, _seguro, ModoVigenciaRequisito.LaPoneElDocumento, null);
+        _plantillas.Plantillas.Add(plantilla);
+        var contratoSur = Contrato(sur.Id, _montajes.Id);
+        var (_, soloRecuentos) = OtraEmpresaConSoloRecuentos();
+        var peticion = new ObtenerReclamacionRequisitosInboundQuery(Dia, ModoAvisosVencimientoInbound.Proximos30Dias);
+        var antes = await CrearHandler(new MediatorFalso { Respuesta = true }).Handle(peticion, default);
+        antes!.EmpresasContratistas.Single().Pendientes.Select(p => p.CentroId).Should().Contain([_centro.Id, sur.Id], "control antes de la baja");
+        antes.Comprobaciones.Should().ContainSingle(c => c.ContratoAccesoId == soloRecuentos.Id);
+
+        void DarDeBaja() => _contratos.CentrosDeBaja.Add(_centro.Id);
+        if (!duranteLaLectura)
+            DarDeBaja();
+        var resultado = await CrearHandler(new MediatorFalso { Respuesta = true },
+            invalidador: duranteLaLectura ? new AlInvalidar(DarDeBaja) : null).Handle(peticion, default);
+
+        _contrato.Estado.Should().Be(EstadoContratoAcceso.Activo);
+        resultado!.EmpresasContratistas.Should().ContainSingle().Which.Pendientes
+            .Should().OnlyContain(p => p.ContratoAccesoId == contratoSur.Id).And.NotBeEmpty();
+        resultado.Comprobaciones.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Las_participaciones_de_un_Centro_dado_de_baja_no_quedan_sin_valorar()
+    {
+        _contrato.AnadirParticipacion(Guid.NewGuid(), Dia);
+        Contrato(Guid.NewGuid(), _montajes.Id).AnadirParticipacion(Guid.NewGuid(), Dia);
+        (await Consultar()).ParticipacionesSinValorar.Should().Be(2, "control antes de la baja");
+
+        _contratos.CentrosDeBaja.Add(_centro.Id);
+
+        (await Consultar()).ParticipacionesSinValorar.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task La_previa_de_un_requisito_no_cuenta_los_originales_de_un_Centro_dado_de_baja()
+    {
+        Dar(null, "Montajes", _seguro, Dia);
+        (await Impacto()).Should().Be(new ImpactoRequisitoInboundDto(Ahora.UtcDateTime, 1, 1), "control antes de la baja");
+
+        _contratos.CentrosDeBaja.Add(_centro.Id);
+
+        (await Impacto()).Should().Be(new ImpactoRequisitoInboundDto(Ahora.UtcDateTime, 0, 0));
+    }
+
     [Fact]
     public async Task Un_contrato_que_termina_durante_la_lectura_tampoco_deja_avisos_de_vencimiento()
     {

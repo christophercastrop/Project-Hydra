@@ -206,9 +206,13 @@ public sealed class CarneYPorteriaInboundE2ETests(WebAppFixtureAccesoFisico fixt
     private async Task<ILocator> CarneAsync(IPage tec, string nombre)
     {
         await AbrirAsync(tec, "inbound/credenciales");
+        // Con una sola Empresa empleadora el carné omite su nombre. Comprobamos la Empresa por el filtro y la celda por separado.
+        const string empresa = "Montajes Moncayo S.L.";
+        await tec.Locator("input[data-filtro-pantalla]").FillAsync(empresa);
+        await Expect(tec.Locator(".barra-filtros-pastillas .chip-filtro")).ToContainTextAsync($"Búsqueda: {empresa}", new() { Timeout = EsperaMs });
         var fila = tec.Locator("tr[data-credencial]").Filter(new()
         {
-            Has = tec.GetByRole(AriaRole.Cell, new() { Name = $"{nombre} Montajes Moncayo S.L.", Exact = true }),
+            Has = tec.GetByRole(AriaRole.Cell, new() { Name = nombre, Exact = true }),
         }).Filter(new() { Has = tec.GetByRole(AriaRole.Cell, new() { Name = Zaragoza }) });
         await Expect(fila).ToContainTextAsync(Zaragoza, new() { Timeout = EsperaMs });
         return fila;
@@ -278,7 +282,8 @@ public sealed class CarneYPorteriaInboundE2ETests(WebAppFixtureAccesoFisico fixt
             .Filter(new() { Has = gestora.GetByRole(AriaRole.Link, new() { Name = NombreCorregido, Exact = true }) })
             .Filter(new() { Has = gestora.GetByRole(AriaRole.Cell, new() { Name = Zaragoza, Exact = true }) });
         await fila.Locator("a.dpv-titular").ClickAsync();
-        await Expect(gestora.Locator(".vd-archivo")).ToHaveTextAsync(Formacion, new() { Timeout = EsperaMs });
+        await Expect(gestora.Locator(".vd-pendientes-boton .vd-requerimiento")).ToHaveTextAsync(Formacion, new() { Timeout = EsperaMs });
+        await Expect(gestora.Locator(".vd-archivo")).ToHaveTextAsync("Documento", new() { Timeout = EsperaMs });
         var documento = await ComprobarDocumentoEntregadoAlVisorAsync(gestora);
         await gestora.GetByLabel("Al terminar, pasar al siguiente").UncheckAsync();
         await gestora.GetByRole(AriaRole.Button, new() { Name = "Validar documento", Exact = true }).ClickAsync();

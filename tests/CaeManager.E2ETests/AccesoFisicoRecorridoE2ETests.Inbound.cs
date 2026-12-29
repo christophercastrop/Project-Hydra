@@ -25,6 +25,7 @@ public partial class AccesoFisicoRecorridoE2ETests
         await Expect(pendiente).ToContainTextAsync(CentroZaragoza, new() { Timeout = EsperaMs });
         var contrato = await pendiente.GetAttributeAsync("data-contrato") ?? throw new InvalidOperationException("Falta el contrato de Ribera.");
         await ribera.Locator("tr.mc-grupo").GetByRole(AriaRole.Button, new() { Name = "Confirmar al Cliente y aceptar sus contratos pendientes", Exact = true }).ClickAsync();
+        await ribera.GetByRole(AriaRole.Button, new() { Name = "Confirmar y aceptar", Exact = true }).ClickAsync();
         await ribera.Locator($"tr[data-contrato='{contrato}'][data-estado=Activo] [data-enlace-contrato]").ClickAsync();
 
         await ribera.GetByRole(AriaRole.Button, new() { Name = "Asignar Trabajadores" }).ClickAsync();
@@ -41,12 +42,13 @@ public partial class AccesoFisicoRecorridoE2ETests
         var fila = ribera.GetByRole(AriaRole.Row, new() { Name = trabajador })
             .Filter(new() { Has = ribera.GetByRole(AriaRole.Button, new() { Name = "Formación PRL del puesto", Exact = true }) });
         await fila.GetByRole(AriaRole.Button, new() { NameRegex = new Regex("^Gestionar ") }).ClickAsync();
-        await Expect(dialogo).ToContainTextAsync(aviso);
+        var gestion = ribera.Locator(".sub-gestion");
+        await Expect(gestion).ToContainTextAsync(aviso);
         var hoy = Ayudas.HoyDeNegocio();
         await SubirPdfAsync(ribera, "formacion.pdf", hoy.AddDays(-1), hoy.AddMonths(6));
-        await Expect(dialogo.Locator(".sub-hecho")).ToContainTextAsync(aviso);
-        await Expect(dialogo).Not.ToContainTextAsync("Pendiente de validar");
-        await BotonDelDialogo(ribera, "Más tarde").ClickAsync();
+        await Expect(gestion.Locator(".sub-hecho")).ToContainTextAsync(aviso);
+        await Expect(gestion).Not.ToContainTextAsync("Pendiente de validar");
+        await ribera.Locator("[data-volver-requerimientos]").ClickAsync();
         // Al volver a la ruta de la lista la pantalla se crea de nuevo en «Por gestionar»: se abre otra vez para no pulsar «Todos»
         // en la que está a punto de sustituirse.
         await AbrirAsync(ribera, "requerimientos");
@@ -281,6 +283,7 @@ public partial class AccesoFisicoRecorridoE2ETests
         await BotonDelDialogo(gestora, "Añadir").ClickAsync();
         await Expect(gestora.Locator("tr[data-plantilla].pl-seleccionada")).ToContainTextAsync(CentroHuesca, new() { Timeout = EsperaMs });
         await gestora.Locator("a[href$='/requisitos?anadir=true']").ClickAsync();
+        await alta.Locator("#cfg-elegir").ClickAsync();
         await alta.Locator("#cfg-busca").FillAsync(Altura);
         await alta.GetByRole(AriaRole.Option, new() { Name = Altura }).ClickAsync();
         await BotonDelDialogo(gestora, "Guardar").ClickAsync();
@@ -333,7 +336,7 @@ public partial class AccesoFisicoRecorridoE2ETests
         var fila = await RequerimientoDeMarinaAsync(moncayo);
         await Expect(fila).ToContainTextAsync(estadoPrevio, new() { Timeout = EsperaMs });
         await fila.GetByRole(AriaRole.Button, new() { NameRegex = new Regex("^Gestionar ") }).ClickAsync();
-        var subida = moncayo.GetByRole(AriaRole.Dialog);
+        var subida = moncayo.Locator(".sub-gestion");
         await Expect(subida).ToBeVisibleAsync();
         await Expect(subida).Not.ToContainTextAsync("se guardan en tu organización");
         await SubirPdfAsync(moncayo, "altura.pdf", emision, vencimiento);
@@ -343,14 +346,14 @@ public partial class AccesoFisicoRecorridoE2ETests
 
     private static async Task SubirPdfAsync(IPage pagina, string archivo, DateOnly emision, DateOnly vencimiento)
     {
-        var subida = pagina.GetByRole(AriaRole.Dialog);
+        var subida = pagina.Locator(".sub-gestion");
         var pdf = Ayudas.GenerarPdfDePruebaEnDisco(archivo);
         try
         {
             await subida.Locator("input[type=file]:not([capture])").SetInputFilesAsync(pdf);
             await subida.GetByLabel("Fecha de emisión").FillAsync(emision.ToString("yyyy-MM-dd"));
             await subida.GetByLabel("Fecha de vencimiento").FillAsync(vencimiento.ToString("yyyy-MM-dd"));
-            await BotonDelDialogo(pagina, "Subir documento").ClickAsync();
+            await subida.GetByRole(AriaRole.Button, new() { Name = "Subir documento", Exact = true }).ClickAsync();
             var resultado = subida.Locator(".sub-hecho");
             await Expect(resultado).ToContainTextAsync("Documento subido", new() { Timeout = EsperaMs });
         }

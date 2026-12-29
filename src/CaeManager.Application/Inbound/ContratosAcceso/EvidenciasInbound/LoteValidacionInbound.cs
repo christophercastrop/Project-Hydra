@@ -43,9 +43,10 @@ public interface IProteccionLoteInbound
     ConjuntoVeredictosInbound? LeerConjunto(string comprobante);
 }
 
-/// <summary>Conserva el contrato individual de MediatR. Para Deshacer se necesitan ambos valores.</summary>
-public sealed class ResultadoLoteInbound(Guid primerVeredictoId, string comprobante)
+/// <summary>Deshacer exige el identificador y el comprobante. El vencimiento común solo informa del plazo.</summary>
+public sealed class ResultadoLoteInbound(Guid primerVeredictoId, string comprobante, DateTimeOffset efectivoDesdeUtc)
     : Result<Guid>(primerVeredictoId, true, Error.Ninguno)
 {
     public string ComprobanteDeshacer { get; } = comprobante;
+    public DateTimeOffset EfectivoDesdeUtc { get; } = efectivoDesdeUtc;
 }

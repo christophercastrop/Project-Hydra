@@ -54,9 +54,32 @@ public sealed partial class InboundAsignacionesContratoTecTests
         var filas = cut.FindAll(".plan article");
         filas.Should().HaveCount(2);
         filas[0].TextContent.Should().Contain("Persona incorporada").And.Contain("pendiente de confirmación");
-        filas[0].QuerySelectorAll("li")[0].TextContent.Should().Contain("Formación").And.Contain("Pendiente de renovar");
-        filas[0].QuerySelectorAll("li")[1].TextContent.Should().Contain("Ficha").And.Contain("Pendiente de completar");
+        filas[0].QuerySelectorAll("tbody tr")[0].TextContent.Should().Contain("Formación").And.Contain("Pendiente de renovar");
+        filas[0].QuerySelectorAll("tbody tr")[1].TextContent.Should().Contain("Ficha").And.Contain("Pendiente de completar");
         filas[1].TextContent.Should().Contain("Otra persona").And.Contain("No hay requerimientos visibles").And.NotContain("Ficha");
+    }
+
+    [Fact]
+    public void Requisitos_muestra_la_tabla_del_sujeto_con_tonos_y_sin_releer_al_cambiar()
+    {
+        var mediador = new MediadorFijo
+        {
+            Plan = PlanDelContrato(new PlanSujetoTecDto(SujetoRequerimientoTec.Trabajador, MarcosId, "Persona", false,
+                [Tarea("Ficha", TareaDocumentalTec.Subir), Tarea("Alta", TareaDocumentalTec.Validado)]))
+        };
+        var cut = Pintar(new AsignacionesDoble(Detalle()), mediador);
+        var tabs = cut.FindAll("[role=tab]");
+        tabs.Select(t => t.TextContent.Trim()).Should().Equal("Trabajadores", "Requisitos");
+        tabs.Select(t => t.GetAttribute("aria-selected")).Should().Equal("true", "false");
+        cut.Find("[hidden] > .plan").Should().NotBeNull();
+        tabs[1].Click();
+        cut.FindAll("[role=tab]").Select(t => t.GetAttribute("aria-selected")).Should().Equal("false", "true");
+        cut.FindAll("[hidden] > .plan").Should().BeEmpty();
+        cut.FindAll(".plan article table th").Should().HaveCount(2);
+        cut.FindAll(".plan article table tbody td").Should().HaveCount(4);
+        cut.Find(".plan article table .badge-advertencia").TextContent.Should().Contain("Pendiente de subir");
+        cut.Find(".plan article table .badge-exito").TextContent.Should().Contain("Validado");
+        mediador.Recibidos.OfType<ObtenerPlanDocumentalTecQuery>().Should().ContainSingle();
     }
 
     [Fact]
@@ -71,7 +94,7 @@ public sealed partial class InboundAsignacionesContratoTecTests
 
         var cut = Pintar(new AsignacionesDoble(Detalle()), mediador);
 
-        cut.FindAll(".plan li a").Select(a => (a.TextContent, a.GetAttribute("href"))).Should().Equal(
+        cut.FindAll(".plan tbody tr a").Select(a => (a.TextContent, a.GetAttribute("href"))).Should().Equal(
             ("Formación", $"/inbound/requerimientos?detalle={formacion.RequerimientoId}"),
             ("Ficha", $"/inbound/requerimientos?detalle={ficha.RequerimientoId}"));
     }
@@ -159,7 +182,7 @@ public sealed partial class InboundAsignacionesContratoTecTests
 
         var cut = Pintar(new AsignacionesDoble(Detalle()), mediador);
 
-        var nombres = cut.FindAll(".plan li button").Select(b => b.GetAttribute("aria-label")).ToList();
+        var nombres = cut.FindAll(".plan tbody tr button").Select(b => b.GetAttribute("aria-label")).ToList();
         nombres.Should().HaveCount(4).And.OnlyHaveUniqueItems();
         nombres[1].Should().StartWith("Descargar formulario individual").And.EndWith("Formación, Primera");
     }
@@ -182,7 +205,7 @@ public sealed partial class InboundAsignacionesContratoTecTests
         var cut = Pintar(new AsignacionesDoble(detalle), mediador);
 
         cut.FindAll(".plan h3").Select(t => t.TextContent).Should().OnlyHaveUniqueItems();
-        cut.FindAll(".plan li button").Select(b => b.GetAttribute("aria-label")).Should().HaveCount(2).And.OnlyHaveUniqueItems();
+        cut.FindAll(".plan tbody tr button").Select(b => b.GetAttribute("aria-label")).Should().HaveCount(2).And.OnlyHaveUniqueItems();
         var casillas = cut.FindAll(".plan fieldset input");
         casillas.Select(c => c.GetAttribute("aria-label")).Should().HaveCount(2).And.OnlyHaveUniqueItems();
         casillas.Single(c => c.GetAttribute("aria-label")!.Contains("NIE ****772D")).Change(true);

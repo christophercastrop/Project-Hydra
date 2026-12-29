@@ -55,18 +55,12 @@ public partial class BitacoraIngresos
 
     private DateOnly? DiaHasta => BitacoraIngresosUi.LeerDia(_hasta);
 
-    // «Desde» posterior a «Hasta» no es una consulta: la consulta devolvería siempre cero filas sin decir por qué.
-    private bool RangoInvalido => DiaDesde is { } desde && DiaHasta is { } hasta && desde > hasta;
+    private BitacoraIngresosUi.EstadoRango Rango => BitacoraIngresosUi.ValidarRango(DiaDesde, DiaHasta, EsResumen);
 
     // Un texto a medias en un campo de fecha llega aquí como «» y se confundiría con una fecha borrada: lleva su propio aviso.
     private bool FechaIncompleta => _desdeNoValido || _hastaNoValido;
 
-    private bool FaltaFecha => !FechaIncompleta && !ObtenerBitacoraIngresosQuery.RangoCompleto(DiaDesde, DiaHasta);
-
-    // El informe de permanencia recorta el rango él mismo y lo dice; el listado y sus descargas lo rechazan.
-    private bool RangoDemasiadoAmplio => !EsResumen && ObtenerBitacoraIngresosQuery.RangoDemasiadoAmplio(DiaDesde, DiaHasta);
-
-    private bool SinConsulta => FechaIncompleta || FaltaFecha || RangoInvalido || RangoDemasiadoAmplio;
+    private bool SinConsulta => FechaIncompleta || Rango != BitacoraIngresosUi.EstadoRango.Valido;
 
     // Con la carga fallida no hay tabla: exportar daría un fichero que la pantalla no enseña. Reintentar vuelve a ofrecerlo.
     private bool SinExportar => SinConsulta || _errorCarga;
@@ -135,7 +129,6 @@ public partial class BitacoraIngresos
     protected override async Task OnInitializedAsync()
     {
         PonerRangoPorDefecto();
-        await CargarOpcionesAsync();
         await CargarAsync();
     }
 
@@ -146,29 +139,42 @@ public partial class BitacoraIngresos
         _hasta = _hastaPorDefecto = BitacoraIngresosUi.Dia(hoy);
     }
 
-    // Las opciones salen de la misma lectura que la página: si fallaron al abrir, el reintento las vuelve a pedir.
-    private async Task ReintentarAsync()
+    private Task ReintentarAsync() => CargarAsync();
+
+    private Task ReintentarOpcionesAsync()
     {
-        if (_opcionesFallaron)
-            await CargarOpcionesAsync();
-        await CargarAsync();
+        // Pueden llegar dos pulsaciones del mismo botón antes de que el navegador lo retire.
+        if (!_opcionesFallaron || _cargando || _errorCarga || SinConsulta)
+            return Task.CompletedTask;
+
+        _opcionesFallaron = false;
+        return CargarOpcionesAsync(_solicitud);
     }
 
-    // Si la lectura falla, los filtros de Centro y Empresa quedan vacíos y el resto de la pantalla sigue funcionando.
-    private async Task CargarOpcionesAsync()
+    // Los selectores abarcan todas las páginas del filtro vigente. En el resumen se usa el intervalo
+    // efectivo del informe y se omite la búsqueda de Trabajador, que solo pertenece al listado.
+    private async Task CargarOpcionesAsync(int solicitud)
     {
         try
         {
-            var opciones = await Mediator.Send(new ObtenerBitacoraIngresosQuery { SoloOpciones = true });
+            var consulta = BitacoraIngresosEndpoints.Consulta(
+                _centro, _empresa, EsResumen ? null : _trabajador, _desde, _hasta);
+            if (EsResumen && ObtenerBitacoraIngresosQuery.RangoDemasiadoAmplio(consulta.Desde, consulta.Hasta))
+            {
+                var inicio = consulta.Hasta!.Value.AddDays(1 - ObtenerBitacoraIngresosQuery.DiasMaximos);
+                consulta = consulta with { Desde = inicio };
+            }
+            var opciones = await Mediator.Send(consulta with { SoloOpciones = true });
+            if (solicitud != _solicitud)
+                return;
             _opcionesCentro = Opciones(opciones.Centros, Textos["CentroNoDisponible"].Value);
             _opcionesEmpresa = Opciones(opciones.EmpresasContratistas, Textos["EmpresaNoDisponible"].Value);
             _opcionesFallaron = false;
         }
         catch (Exception)
         {
-            _opcionesCentro = [];
-            _opcionesEmpresa = [];
-            _opcionesFallaron = true;
+            if (solicitud == _solicitud)
+                _opcionesFallaron = true;
         }
     }
 
@@ -177,12 +183,15 @@ public partial class BitacoraIngresos
             .OrderBy(o => o.Texto, StringComparer.CurrentCultureIgnoreCase)
             .ToList();
 
-    private static string NombreDe(IReadOnlyList<OpcionEstado> opciones, string valor) =>
-        opciones.FirstOrDefault(o => o.Valor == valor)?.Texto ?? valor;
+    private static string NombreDe(IReadOnlyList<OpcionEstado> opciones, string valor, string noDisponible) =>
+        opciones.FirstOrDefault(o => o.Valor == valor)?.Texto ?? noDisponible;
 
     private async Task CargarAsync()
     {
         var solicitud = ++_solicitud;
+        _opcionesCentro = [];
+        _opcionesEmpresa = [];
+        _opcionesFallaron = false;
         _cargando = true;
         _errorCarga = false;
         // Con la pantalla abierta de un día para otro, el rango de partida sigue siendo el de hoy.
@@ -200,6 +209,9 @@ public partial class BitacoraIngresos
 
         try
         {
+            await CargarOpcionesAsync(solicitud);
+            if (solicitud != _solicitud)
+                return;
             if (EsResumen)
             {
                 var consultaInforme = BitacoraIngresosEndpoints.ConsultaInforme(_centro, _empresa, _desde, _hasta);

@@ -473,7 +473,7 @@ else
         if (resultado.EsFallido)
         {
             ToastService.MostrarError(resultado.Error);
-            if (resultado.Error.Codigo == ConcurrenciaOptimista.CodigoConflicto)
+            if (CaeManager.Web.Features.Documentos.ReglasAccionesAcreditacion.EsPantallaAnterior(resultado.Error))
                 await CargarAsync();
             return;
         }
@@ -559,7 +559,9 @@ else
                 {
                     var uno = await Mediator.Send(new ConfirmarVigenciaAcreditacionCommand(id, vigencia.Value, version, SoloSinConfirmar: true));
                     if (uno.EsFallido)
+                    {
                         primerFallo ??= uno.Error;
+                    }
                     else
                     {
                         anotadas++;
@@ -576,7 +578,7 @@ else
                 {
                     _errorServidorVigencia = primerFallo?.Mensaje;
                     // Como abajo: se enseña lo que hay ahora, y el modal conserva las versiones con las que se abrió.
-                    if (primerFallo?.Codigo == ConcurrenciaOptimista.CodigoConflicto)
+                    if (ReglasAccionesAcreditacion.EsPantallaAnterior(primerFallo!))
                         await CargarAsync();
                     return;
                 }
@@ -607,9 +609,16 @@ else
 
         if (resultado.EsFallido)
         {
-            _errorServidorVigencia = resultado.Error.Mensaje;
-            if (resultado.Error.Codigo == ConcurrenciaOptimista.CodigoConflicto)
-                await CargarAsync();
+            if (!CaeManager.Web.Features.Documentos.ReglasAccionesAcreditacion.EsPantallaAnterior(resultado.Error))
+            {
+                _errorServidorVigencia = resultado.Error.Mensaje;
+                return;
+            }
+
+            // La versión del modal es anterior: reintentar desde aquí fallaría siempre.
+            ToastService.MostrarError(resultado.Error);
+            _vigenciaVisible = false;
+            await CargarAsync();
             return;
         }
 
@@ -654,8 +663,8 @@ else
                     : Textos["PlatDeshacerParcial", restaurados, recibos.Count, string.Join(" ", errores)].Value,
                 errores.Count == 0 ? TonoToast.Exito : TonoToast.Advertencia);
 
-            if (restaurados > 0)
-                await CargarAsync();
+            // También si no se restauró nada: el motivo puede ser que lo que se ve ya no es lo que hay.
+            await CargarAsync();
         }
         finally
         {
@@ -722,9 +731,16 @@ else
 
             if (resultado.EsFallido)
             {
-                _errorServidorRechazo = resultado.Error.Mensaje;
-                if (resultado.Error.Codigo == ConcurrenciaOptimista.CodigoConflicto)
+                // Lo que se veía ya no vale: reintentar desde este diálogo fallaría siempre, así que se cierra.
+                if (CaeManager.Web.Features.Documentos.ReglasAccionesAcreditacion.EsPantallaAnterior(resultado.Error))
+                {
+                    ToastService.MostrarError(resultado.Error);
+                    _rechazoVisible = false;
                     await CargarAsync();
+                    return;
+                }
+
+                _errorServidorRechazo = resultado.Error.Mensaje;
                 return;
             }
 

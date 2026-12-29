@@ -55,7 +55,7 @@ public sealed class CorregirTrabajadorContratistaCommandHandler(
 {
     public Task<Result<ResultadoEscrituraTrabajadorContratista>> Handle(
         CorregirTrabajadorContratistaCommand request, CancellationToken cancellationToken) =>
-        EscribirAsync(request.TrabajadorId, request.ContratoAccesoId, request.ContratosDestino,
+        EscribirAsync(request.TrabajadorId, request.ContratoAccesoId, request.ContratosDestino, esAlta: false,
             (destinos, via, ct) => Escritor.CorregirAsync(
                 request.ContratoAccesoId, request.TrabajadorId, request.Version,
                 DatosDeTrabajadorContratista.Normalizar(request.Nombre, request.Apellidos, request.Dni, request.Puesto),

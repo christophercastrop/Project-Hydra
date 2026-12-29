@@ -147,6 +147,45 @@ public partial class EvidenciasInboundBajoRuntimeTests
         return await servicio.Handle(orden, default);
     }
 
+    /// <summary>La baja del Centro no admite una decisión nueva, y la anterior se confirma o se deshace (RecepcionDelCentro).</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Revalidacion_con_el_Centro_de_baja_solo_termina_la_decision_anterior(bool deshacer)
+    {
+        var s = await AbrirRevalidacionAsync();
+        var nivel = (await EnColaAsync(s))!.Revalidaciones.Single();
+        var validar = new DecidirRevalidacionInboundCommand(s.ContratoAccesoId, s.DocumentoOrigenId, nivel, AccionRevalidacionInbound.Validar);
+        await CambiarCentroAsync(centro => centro.MarcarComoEliminado(_usuarioLector));
+
+        (await EnColaAsync(s)).Should().BeNull();
+        (await Ejecutar(validar)).EsFallido.Should().BeTrue();
+
+        await CambiarCentroAsync(centro => centro.Restaurar());
+        var decision = await Ejecutar(validar);
+        decision.EsExitoso.Should().BeTrue();
+        await CambiarCentroAsync(centro => centro.MarcarComoEliminado(_usuarioLector));
+        if (!deshacer)
+            await Task.Delay(VeredictoInbound.VentanaDeshacer + TimeSpan.FromSeconds(1));
+
+        (await Ejecutar(validar with
+        {
+            Accion = deshacer ? AccionRevalidacionInbound.Deshacer : AccionRevalidacionInbound.Confirmar,
+            DecisionId = decision.Valor
+        })).EsExitoso.Should().BeTrue();
+
+        await using var db = Contexto(_lector.Id, _usuarioLector);
+        (await db.Set<DecisionRevalidacionInbound>().AsNoTracking().SingleAsync(d => d.Id == decision.Valor)).Estado
+            .Should().Be(deshacer ? EstadoVeredictoInbound.Deshecho : EstadoVeredictoInbound.Materializado);
+    }
+
+    private async Task CambiarCentroAsync(Action<Domain.Centros.Centro> cambio)
+    {
+        await using var datos = Contexto(_lector.Id);
+        cambio(await datos.Centros.IgnoreQueryFilters().SingleAsync(c => c.Id == _contrato.CentroId));
+        await datos.SaveChangesAsync();
+    }
+
     [Theory]
     [InlineData(false, false)]
     [InlineData(true, false)]

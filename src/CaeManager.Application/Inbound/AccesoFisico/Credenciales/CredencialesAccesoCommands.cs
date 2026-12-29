@@ -456,15 +456,15 @@ internal static class SujetoAcreditable
     /// </para>
     ///
     /// <para>
-    /// <b>Un solo día.</b> La base filtra las asignaciones con su día y los contratos se evalúan con el de la aplicación. Con
-    /// <paramref name="diaDeLaBase"/>, leído en la misma foto, no se propone el fin de la relación si no coinciden: Revocar lo
-    /// rechazaría. Revocar no lo pasa porque hace su propia comprobación bajo bloqueo.
+    /// El panel evalúa los contratos con <paramref name="diaDeLaBase"/>, el día que filtra las asignaciones.
+    /// Si el día de la aplicación ya es otro no se propone revisar el fin de la relación.
+    /// Revocar hace su propia comprobación bajo bloqueo.
     /// </para>
     /// </summary>
     public static Task<IReadOnlyDictionary<(Guid TenantOrigenId, Guid TrabajadorOrigenId), AccionesCredencial>> AccionesAsync(
         IReadOnlyCollection<(Guid TenantOrigenId, Guid TrabajadorOrigenId)> trabajadores, IContratosAccesoQueryContext contratosContext,
         IEvidenciasInboundQueryContext evidenciasContext, IAlcanceDatosService alcanceDatos, IInvalidadorAlcance invalidadorAlcance,
-        CancellationToken cancellationToken, bool cotejarIdentidad = true, Func<CancellationToken, Task<DateOnly>>? diaDeLaBase = null) =>
+        CancellationToken cancellationToken, bool cotejarIdentidad = true, DateOnly? diaDeLaBase = null) =>
         contratosContext.EnInstantaneaDeLecturaAsync(
             ct => AccionesEnLaFotoAsync(
                 trabajadores, contratosContext, evidenciasContext, alcanceDatos, invalidadorAlcance, cotejarIdentidad, ct, diaDeLaBase),
@@ -482,7 +482,7 @@ internal static class SujetoAcreditable
     private static async Task<IReadOnlyDictionary<(Guid TenantOrigenId, Guid TrabajadorOrigenId), AccionesCredencial>> AccionesEnLaFotoAsync(
         IReadOnlyCollection<(Guid TenantOrigenId, Guid TrabajadorOrigenId)> trabajadores, IContratosAccesoQueryContext contratosContext,
         IEvidenciasInboundQueryContext evidenciasContext, IAlcanceDatosService alcanceDatos, IInvalidadorAlcance invalidadorAlcance,
-        bool cotejarIdentidad, CancellationToken cancellationToken, Func<CancellationToken, Task<DateOnly>>? diaDeLaBase = null)
+        bool cotejarIdentidad, CancellationToken cancellationToken, DateOnly? diaDeLaBase = null)
     {
         // Dentro de la foto y antes de la primera lectura de alcance, en cada intento: si la estrategia de ejecución reintenta,
         // la cartera se vuelve a calcular en la foto nueva y no llega memoizada del intento anterior (Codex, ronda 2 de la #447).
@@ -525,7 +525,7 @@ internal static class SujetoAcreditable
 
         var contratoIds = aceptadas.Select(e => e.ContratoAccesoId)
             .Union(asignadas.Where(a => pares.Contains((a.TenantOrigenId, a.TrabajadorId))).Select(a => a.ContratoAccesoId)).ToList();
-        var hoy = DiaDeNegocio.Hoy();
+        var hoy = diaDeLaBase ?? DiaDeNegocio.Hoy();
         var centrosVigentes = contratosContext.CentrosVigentes;
         var contratos = (await contratosContext.ContratosAcceso
                 .Where(c => contratoIds.Contains(c.Id))
@@ -590,13 +590,15 @@ internal static class SujetoAcreditable
                 if (gestion == true)
                 {
                     centros = (await alcanceDatos.CentrosVisiblesAsync(cancellationToken))?.ToHashSet();
-                    mismoDia = diaDeLaBase is null || await diaDeLaBase(cancellationToken) == hoy;
+                    mismoDia = diaDeLaBase is null || DiaDeNegocio.Hoy() == hoy;
                 }
             }
             if (revisar && gestion == true && mismoDia)
             {
                 finalizados = conAceptada.Where(id => enLaCartera.Contains(id)
-                    && (centros is null || centros.Contains(contratos[id].CentroId))).ToArray();
+                    && (centros is null || centros.Contains(contratos[id].CentroId)
+                        // El criterio de ContratoAccesoAutorizacion.CentroVisibleODeBajaAsync, con lo ya leído en esta foto.
+                        || (!contratos[id].CentroVigente && !AmbitoComunicacionesSoloInbound.Activo))).ToArray();
             }
             resultado[par] = new AccionesCredencial(visibles, regenerar, revocar, reemitir, faltaValidar)
             {

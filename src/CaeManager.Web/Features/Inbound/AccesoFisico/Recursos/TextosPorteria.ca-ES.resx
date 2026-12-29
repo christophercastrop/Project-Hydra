@@ -28,7 +28,7 @@
     <value>Tornar-ho a provar</value>
   </data>
   <data name="NoAsignadoTitulo" xml:space="preserve">
-    <value>Aquest Centre no és entre els teus Centres</value>
+    <value>Aquest Centre no és entre els teus</value>
   </data>
   <data name="NoAsignadoDescripcion" xml:space="preserve">
     <value>Només pots obrir la porteria dels Centres que t'han assignat.</value>
@@ -89,6 +89,12 @@
   </data>
   <data name="NoValidaDescripcion" xml:space="preserve">
     <value>Torna-la a llegir. Si es repeteix, consulta-ho a coordinació.</value>
+  </data>
+  <data name="ResultadoCarneCaducado" xml:space="preserve">
+    <value>Carnet caducat</value>
+  </data>
+  <data name="CarneCaducadoDescripcion" xml:space="preserve">
+    <value>Demana a la teva empresa que en descarregui un de nou.</value>
   </data>
   <data name="SoloSalidaDescripcion" xml:space="preserve">
     <value>{0} té una entrada oberta en aquest Centre. Amb aquesta credencial no pot entrar, però pots registrar-ne la sortida.</value>
@@ -167,5 +173,175 @@
   </data>
   <data name="ErrorGenerico" xml:space="preserve">
     <value>No s'ha pogut completar. Torna-ho a provar.</value>
+  </data>
+  <data name="VerQuienEstaDentro" xml:space="preserve">
+    <value>Veure qui és a dins</value>
+  </data>
+  <data name="AvisoSalidaSinCarne" xml:space="preserve">
+    <value>Si està sortint, busca'n el nom a la llista de qui és a dins.</value>
+  </data>
+  <data name="DentroAhora" xml:space="preserve">
+    <value>A dins ara</value>
+  </data>
+  <data name="VolverAPorteria" xml:space="preserve">
+    <value>Tornar a porteria</value>
+  </data>
+  <data name="DentroBuscar" xml:space="preserve">
+    <value>Buscar per nom o empresa</value>
+  </data>
+  <data name="DentroAyuda" xml:space="preserve">
+    <value>Per registrar una sortida sense carnet, toca la persona.</value>
+  </data>
+  <data name="EntroHoy" xml:space="preserve">
+    <value>Ha entrat avui, a les {0}</value>
+  </data>
+  <data name="EntroAyer" xml:space="preserve">
+    <value>Va entrar ahir, a les {0}</value>
+  </data>
+  <data name="EntroElDia" xml:space="preserve">
+    <value>Va entrar el {0}, a les {1}</value>
+  </data>
+  <data name="RegistrarSalidaDe" xml:space="preserve">
+    <value>Registrar sortida de {0}</value>
+  </data>
+  <data name="SoloEntradasRegistradas" xml:space="preserve">
+    <value>Només inclou qui té una entrada registrada. Hi pot haver més persones al Centre.</value>
+  </data>
+  <data name="DentroVacioTitulo" xml:space="preserve">
+    <value>No consta cap entrada oberta</value>
+  </data>
+  <data name="DentroVacioDescripcion" xml:space="preserve">
+    <value>Hi pot haver persones al Centre i el sistema no ho sap. Aquí només surt qui té una entrada registrada.</value>
+  </data>
+  <data name="DentroNoConstaTitulo" xml:space="preserve">
+    <value>No consta a dins a la llista de les {0}</value>
+  </data>
+  <data name="DentroNoConstaDescripcion" xml:space="preserve">
+    <value>Prova amb un sol cognom. Hi pot faltar qui hagi entrat després d'aquesta hora: actualitza la llista abans d'avisar coordinació.</value>
+  </data>
+  <data name="DentroErrorTitulo" xml:space="preserve">
+    <value>No s'ha pogut comprovar</value>
+  </data>
+  <data name="DentroErrorDescripcion" xml:space="preserve">
+    <value>Ara mateix no se sap qui és a dins. Actualitza la llista d'aquí a uns segons.</value>
+  </data>
+  <data name="ActualizarLista" xml:space="preserve">
+    <value>Actualitzar llista</value>
+  </data>
+  <data name="DentroCentroCerradoTitulo" xml:space="preserve">
+    <value>La llista no està disponible en un Centre tancat</value>
+  </data>
+  <data name="DentroCentroCerradoDescripcion" xml:space="preserve">
+    <value>Quan es va consultar, hi constaven entrades obertes. Llegeix el carnet de qui surt per registrar-ne la sortida.</value>
+  </data>
+  <data name="EmpresaNoDisponible" xml:space="preserve">
+    <value>Empresa no disponible</value>
+  </data>
+  <data name="DescargarEvacuacion" xml:space="preserve">
+    <value>Descarregar llista d'evacuació</value>
+  </data>
+  <data name="EvacuacionNoDescargada" xml:space="preserve">
+    <value>No s'ha descarregat la llista d'evacuació. Torna-ho a provar.</value>
+  </data>
+  <data name="SalidaSinCarne" xml:space="preserve">
+    <value>Sortida sense carnet</value>
+  </data>
+  <data name="SaleEstaPersona" xml:space="preserve">
+    <value>Surt aquesta persona?</value>
+  </data>
+  <data name="SalidaEntradasIguales" xml:space="preserve">
+    <value>Hi ha hagut més d'una entrada amb aquest nom, aquesta Empresa i aquesta hora. Comprova la identitat de la persona abans de confirmar la sortida.</value>
+  </data>
+  <data name="SalidaSinCarneAyuda" xml:space="preserve">
+    <value>Compara'n el nom amb el document d'identitat. Una sortida registrada no es pot desfer.</value>
+  </data>
+  <data name="VolverALaLista" xml:space="preserve">
+    <value>Tornar a la llista</value>
+  </data>
+  <data name="SalidaSinCarneRegistrada" xml:space="preserve">
+    <value>Sortida registrada</value>
+  </data>
+  <data name="YaNoConstaTitulo" xml:space="preserve">
+    <value>L'entrada seleccionada ja no està oberta</value>
+  </data>
+  <data name="YaNoConstaDescripcion" xml:space="preserve">
+    <value>No s'ha registrat cap altra sortida per a {0}. Comprova a la llista si ha tornat a entrar.</value>
+  </data>
+  <data name="SalidaSinConfirmarTitulo" xml:space="preserve">
+    <value>No s'ha pogut confirmar la sortida</value>
+  </data>
+  <data name="SalidaSinConfirmarDescripcion" xml:space="preserve">
+    <value>Mira la llista abans de repetir. Que ja no hi surti no confirma la sortida d'aquesta entrada: {0}.</value>
+  </data>
+  <data name="ActualizadoALas" xml:space="preserve">
+    <value>Actualitzat a les {0}</value>
+  </data>
+  <data name="ListaSinActualizar" xml:space="preserve">
+    <value>No s'ha pogut actualitzar la llista. Hi pot haver entrades i sortides posteriors.</value>
+  </data>
+  <data name="ConexionRecuperada" xml:space="preserve">
+    <value>Connexió recuperada. Llista actualitzada a les {0}</value>
+  </data>
+  <data name="DentroEl" xml:space="preserve">
+    <value>A dins el {0} a les {1} · {2}</value>
+  </data>
+  <data name="QuienEstaDentro" xml:space="preserve">
+    <value>Qui és a dins</value>
+  </data>
+  <data name="ActualizandoLaLista" xml:space="preserve">
+    <value>S'està actualitzant la llista. Fins que arribi la nova no es poden registrar entrades ni sortides.</value>
+  </data>
+  <data name="SinConexion" xml:space="preserve">
+    <value>Sense connexió.</value>
+  </data>
+  <data name="ConexionSinSesion" xml:space="preserve">
+    <value>Ha tornat la connexió. Actualitza la llista per registrar sortides.</value>
+  </data>
+  <data name="DentroALas" xml:space="preserve"><value>A dins a les {0} · {1}</value></data>
+  <data name="DentroAyerALas" xml:space="preserve"><value>A dins ahir a les {0} · {1}</value></data>
+  <data name="ListaDeHoy" xml:space="preserve"><value>Llista d'avui, {0}. Falten les entrades i sortides posteriors.</value></data>
+  <data name="ListaDeAyer" xml:space="preserve"><value>Llista d'ahir, {0}. Falten les entrades i sortides posteriors.</value></data>
+  <data name="ListaDel" xml:space="preserve">
+    <value>Llista del {0}, {1}. Falten les entrades i sortides posteriors.</value>
+  </data>
+  <data name="NoRecargues" xml:space="preserve"><value>No tornis a carregar ni tanquis aquesta pàgina: perdries la llista fins que torni la connexió.</value></data>
+  <data name="SinConexionAyuda" xml:space="preserve">
+    <value>Només per consultar. Fins que torni la connexió no es poden registrar entrades ni sortides.</value>
+  </data>
+  <data name="SinListaTitulo" xml:space="preserve">
+    <value>La llista no s'ha carregat</value>
+  </data>
+  <data name="SinListaDescripcion" xml:space="preserve">
+    <value>Hi pot haver persones a dins. Truca a coordinació per saber qui són.</value>
+  </data>
+  <data name="CopiaSinNadie" xml:space="preserve">
+    <value>A aquella hora no constava cap entrada oberta. Hi pot haver persones al Centre i el sistema no ho sap.</value>
+  </data>
+  <data name="SalidaPorComprobar" xml:space="preserve">
+    <value>No s'ha pogut confirmar la sortida de {0}. Comprova-la a la llista quan torni la connexió.</value>
+  </data>
+  <data name="UltimaLista" xml:space="preserve">
+    <value>Llista del {0} a les {1}</value>
+  </data>
+  <data name="UltimaListaVacia" xml:space="preserve">
+    <value>En aquella llista no constava cap entrada oberta</value>
+  </data>
+  <data name="UltimaListaVaciaDescripcion" xml:space="preserve">
+    <value>Hi pot haver persones al Centre i el sistema no ho sap. Actualitza la llista.</value>
+  </data>
+  <data name="UltimaListaSinCoincidencias" xml:space="preserve">
+    <value>No hi va haver coincidències en aquella llista</value>
+  </data>
+  <data name="ConsultarDeNuevo" xml:space="preserve">
+    <value>Actualitza la llista per comprovar qui hi ha a dins.</value>
+  </data>
+  <data name="CopiaTrasSalida" xml:space="preserve">
+    <value>Llista del {0} a les {1}, després de la sortida · {2}</value>
+  </data>
+  <data name="LecturaYSalida" xml:space="preserve">
+    <value>Llista del {0} a les {1} (total inicial de {2}). Se n'ha descomptat la sortida del {3} a les {4}. Hi pot haver més canvis.</value>
+  </data>
+  <data name="CopiaVaciaTrasSalida" xml:space="preserve">
+    <value>Després de descomptar la sortida, la llista va quedar buida. Hi pot haver persones al Centre i el sistema no ho sap.</value>
   </data>
 </root>

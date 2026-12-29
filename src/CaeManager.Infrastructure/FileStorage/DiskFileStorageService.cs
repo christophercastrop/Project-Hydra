@@ -270,11 +270,15 @@ public class DiskFileStorageService : IFileStorageService
         //
         // Antes del Move se vuelca a disco el contenido del temporal
         // (Flush(flushToDisk: true)), para que el nombre definitivo no se dé
-        // a datos que solo estén en la caché del sistema operativo. El
-        // volcado cubre el contenido del fichero, no el cambio de nombre: el
-        // directorio no se vuelca, así que una caída del host puede deshacer
-        // el Move aunque el identificador ya se hubiera devuelto.
+        // a datos que solo estén en la caché del sistema operativo. Ese
+        // volcado cubre el contenido, no el cambio de nombre: después del Move
+        // se vuelcan la carpeta del Tenant y la base, que tiene el nombre de la
+        // carpeta. Solo entonces se devuelve el identificador, para que una
+        // caída del servidor no deje una fila confirmada sin su archivo. La
+        // carpeta que contiene la base no se vuelca: la base se crea al
+        // preparar el almacén, no en cada guardado.
         var rutaTemporal = $"{rutaCompleta}.tmp-{Guid.NewGuid():N}";
+        var publicado = false;
         try
         {
             // Sin búfer (bufferSize 0): la marca y el cifrado ya están enteros en memoria y se escriben directamente. Un búfer
@@ -290,9 +294,15 @@ public class DiskFileStorageService : IFileStorageService
                 salida.Flush(flushToDisk: true);
             }
             File.Move(rutaTemporal, rutaCompleta);
+            publicado = true;
+            VolcarNombres(Path.Combine(_rutaBase, carpetaTenant));
         }
         catch
         {
+            // Publicado y sin volcar: quien llama recibe el fallo y no conoce la clave, así que el archivo no puede quedarse.
+            if (publicado)
+                try { File.Delete(rutaCompleta); }
+                catch { /* best-effort, como el temporal: queda sin dueño, no se enmascara el error original */ }
             // El borrado del temporal es limpieza best-effort: si él mismo
             // falla (bloqueo transitorio, antivirus) no puede sustituir a la
             // excepción original — eso ocultaría la causa real del fallo de
@@ -303,6 +313,23 @@ public class DiskFileStorageService : IFileStorageService
         }
 
         return identificador;
+    }
+
+    /// <summary>Cómo se vuelca una carpeta. Solo las pruebas lo cambian.</summary>
+    internal Func<string, bool> VolcarCarpeta { get; init; } = SincronizacionDeCarpeta.Volcar;
+
+    private static int _avisadoSinVolcado;
+
+    /// <summary>
+    /// La base se vuelca siempre y no solo al estrenar la carpeta: otro guardado simultáneo pudo crearla y no haberla volcado aún.
+    /// Un fallo es un fallo del guardado. Donde no se puede volcar se sigue, y en Linux se avisa una vez por proceso.
+    /// </summary>
+    private void VolcarNombres(string carpetaDelTenant)
+    {
+        var volcado = VolcarCarpeta(carpetaDelTenant) & VolcarCarpeta(_rutaBase);
+        if (!volcado && OperatingSystem.IsLinux() && Interlocked.Exchange(ref _avisadoSinVolcado, 1) == 0)
+            _logger.LogWarning(
+                "El sistema de archivos del almacén no permite volcar carpetas a disco: una caída del servidor podría perder el nombre de un archivo recién guardado.");
     }
 
     /// <summary>
@@ -427,6 +454,44 @@ public class DiskFileStorageService : IFileStorageService
     public Task<bool> ExisteAsync(string identificador, CancellationToken cancellationToken = default) =>
         Task.FromResult(ResolverRutaSegura(identificador) is { } rutaCompleta
             && _tenantActual.TenantId is not null && File.Exists(rutaCompleta));
+
+    /// <summary>Lo que se espera al disco en <see cref="ConsultarDisponibilidadAsync"/>: quien pregunta tiene una transacción abierta.</summary>
+    private static readonly TimeSpan PlazoConsulta = TimeSpan.FromSeconds(5);
+
+    /// <summary>
+    /// <see cref="IFileStorageService.ConsultarDisponibilidadAsync"/>. «No está» exige que la carpeta del Tenant sí esté: sin
+    /// ella el volumen no está montado, porque todo archivo apuntado se escribió dentro.
+    /// </summary>
+    public async Task<DisponibilidadArchivo> ConsultarDisponibilidadAsync(string identificador, CancellationToken cancellationToken = default)
+    {
+        if (ResolverRutaSegura(identificador) is not { } ruta)
+            return DisponibilidadArchivo.SinComprobar;
+
+        try
+        {
+            // En otro hilo: un volumen de red caído deja colgada la llamada al sistema, que no se puede cancelar.
+            return await Task.Run(() => ConsultarEnDisco(ruta), cancellationToken).WaitAsync(PlazoConsulta, cancellationToken);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or TimeoutException)
+        {
+            // Sin la clave: basta el tipo para saber si es el volumen, el permiso o el plazo.
+            _logger.LogError("El almacén de archivos no ha podido decir si un archivo está ({Motivo}).", ex.GetType().Name);
+            return DisponibilidadArchivo.SinComprobar;
+        }
+    }
+
+    private static DisponibilidadArchivo ConsultarEnDisco(string ruta)
+    {
+        try
+        {
+            return File.GetAttributes(ruta).HasFlag(FileAttributes.Directory)
+                ? DisponibilidadArchivo.SinComprobar : DisponibilidadArchivo.Disponible;
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return Directory.Exists(Path.GetDirectoryName(ruta)) ? DisponibilidadArchivo.Ausente : DisponibilidadArchivo.SinComprobar;
+        }
+    }
 
     /// <summary>
     /// <see cref="IFileStorageService.AbrirHastaAsync"/>: el tamaño en disco (el cifrado, que nunca es menor que el claro
@@ -557,17 +622,21 @@ public class DiskFileStorageService : IFileStorageService
         }
     }
 
-    public Task EliminarAsync(string identificador, CancellationToken cancellationToken = default)
+    public async Task EliminarAsync(string identificador, CancellationToken cancellationToken = default)
     {
         var rutaCompleta = ResolverRutaSegura(identificador);
 
         // Misma resolución segura que al abrir: un identificador de otro
         // tenant no resuelve, así que la purga de un tenant nunca puede
         // borrar archivos de otro.
-        if (rutaCompleta is not null && File.Exists(rutaCompleta))
-            File.Delete(rutaCompleta);
+        if (rutaCompleta is null) return;
 
-        return Task.CompletedTask;
+        // File.Exists también devuelve falso ante errores de acceso. Solo la ausencia
+        // comprobada permite contabilizar el archivo como suprimido.
+        cancellationToken.ThrowIfCancellationRequested();
+        File.Delete(rutaCompleta);
+        if (await ConsultarDisponibilidadAsync(identificador, cancellationToken) != DisponibilidadArchivo.Ausente)
+            throw new IOException("No se pudo confirmar la eliminación del archivo.");
     }
 
     /// <summary>

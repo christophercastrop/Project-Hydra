@@ -1,4 +1,5 @@
 using CaeManager.Application.Importacion;
+using CaeManager.Domain.Documentos;
 using FluentAssertions;
 using Xunit;
 
@@ -96,5 +97,21 @@ public class EjecutarImportacionIdempotenciaTests
 
         (await escenario.OperacionImportacionRepositorio.ExisteAsync(operacionId)).Should().BeFalse(
             "el fallo ocurrió antes de guardar de verdad — la operación no puede darse por confirmada");
+    }
+
+    [Theory, InlineData(true), InlineData(false)]
+    public async Task Tener_uno_hecho_para_un_Tenant_TCE_no_impide_importar_el_general(bool especifico)
+    {
+        var escenario = new EscenarioImportacion().ConTrabajadorExistente().ConTipoDocumentoExistente();
+        escenario.DocumentosContexto.ListaDocumentos.Add(Documento.DeTrabajador(
+            escenario.TrabajadorExistente!.Id, escenario.TipoDocumentoExistente!.Id, new DateOnly(2026, 1, 1), VigenciaDocumento.NoCaduca,
+            destinatario: especifico ? new DestinatarioDocumento(Guid.NewGuid()) : null));
+
+        var resultado = await escenario.EjecutarAsync(EscenarioImportacion.Plan(operacionId: Guid.NewGuid(), documentos:
+        [
+            new DocumentoImportadoDto(EscenarioImportacion.DniConocido, EscenarioImportacion.TipoDocumentoConocido, new DateOnly(2026, 2, 1), YaExiste: false),
+        ]));
+
+        resultado.DocumentosCreados.Should().Be(especifico ? 1 : 0);
     }
 }

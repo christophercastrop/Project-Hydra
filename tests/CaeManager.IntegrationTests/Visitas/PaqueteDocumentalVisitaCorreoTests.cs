@@ -13,6 +13,7 @@ using CaeManager.Domain.Configuracion;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Operaciones;
+using CaeManager.Domain.Plantillas;
 using CaeManager.Domain.Plataforma;
 using CaeManager.Domain.Trabajadores;
 using CaeManager.Domain.Visitas;
@@ -22,6 +23,7 @@ using CaeManager.Infrastructure.Persistence;
 using CaeManager.Infrastructure.Persistence.Repositories;
 using CaeManager.IntegrationTests.Arranque;
 using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
@@ -123,6 +125,49 @@ public class PaqueteDocumentalVisitaCorreoTests
         var registros = await LeerRegistrosSensiblesAsync(arnes);
         registros.Should().ContainSingle("la póliza no tiene datos personales y el vencido no viajó (DEC-36: nunca registrar de más)")
             .Which.Should().Be((_reconocimientoVigente, (Guid?)_gestora, _tenantA));
+    }
+
+    /// <summary>
+    /// Generado para el Cliente empresarial de fuera, renovado dos veces y con el generado ya eliminado: el último es el más reciente de su
+    /// tipo, pero solo va en el paquete de aquel Cliente empresarial. Con el rol de ejecución, que es quien lee la cadena y la plantilla.
+    /// </summary>
+    [Fact]
+    public async Task La_renovacion_de_un_documento_generado_para_otro_Cliente_empresarial_solo_viaja_a_el()
+    {
+        await using var arnes = await PrepararAsync();
+        await using (var scope = arnes.Servicios.CreateAsyncScope())
+        {
+            var contexto = scope.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
+            var anterior = await contexto.Documentos.SingleAsync(d => d.Id == _reconocimientoVigente);
+            var centroFuera = await contexto.Visitas.Where(v => v.Id == _visitaFuera).Select(v => v.CentroId).SingleAsync();
+            var plantilla = new PlantillaDocumento(OrigenPlantilla.Externa, "Entrega", AmbitoAplicacion.Trabajador, FormatoOrigenPlantilla.PdfConCampos, anterior.TipoDocumentoId);
+            var version = new PlantillaDocumentoVersion(plantilla.Id, 1, "plantilla.pdf", new string('a', 64));
+            contexto.AddRange(plantilla, version, new PlantillaElemento(
+                version.Id, TipoElementoPlantilla.Texto, 1, 0, 0, 10, 10, "Centro", FuenteDatoPlantilla.CentroNombre));
+
+            var hoy = DiaDeNegocio.Hoy();
+            Documento? primero = null, ultimo = null;
+            foreach (var nombre in new[] { "de-otro-generado", "de-otro-firmado", "de-otro-renovado" })
+            {
+                var nuevo = Documento.DeTrabajador(anterior.TrabajadorId!.Value, anterior.TipoDocumentoId, hoy.AddDays(-1),
+                    VigenciaDocumento.VenceEl(hoy.AddDays(320)), await GuardarAsync(nombre));
+                contexto.Documentos.Add(nuevo);
+                ultimo?.SustituirPor(nuevo, MotivoSustitucionDocumento.Renovacion, DateTime.UtcNow);
+                primero ??= nuevo;
+                ultimo = nuevo;
+            }
+
+            contexto.DocumentosGenerados.Add(new DocumentoGenerado(
+                version.Id, primero!.Id, "{}", _gestora, DateTime.UtcNow, primero.TrabajadorId, null, centroFuera));
+            primero.MarcarComoEliminado(_gestora);
+            await contexto.SaveChangesAsync();
+        }
+
+        var dentro = await DescargarAsync(arnes, _gestora, "GestorCae", _tenantA, _visitaDentro);
+        var fuera = await DescargarAsync(arnes, _gestora, "Administrador", _tenantA, _visitaFuera);
+
+        LeerZip(dentro.Valor.Contenido).Should().BeEquivalentTo(["reconocimiento-vigente", "poliza"]);
+        LeerZip(fuera.Valor.Contenido).Should().BeEquivalentTo(["de-otro-renovado", "poliza"]);
     }
 
     [Fact]
@@ -403,7 +448,7 @@ public class PaqueteDocumentalVisitaCorreoTests
 
     private PaqueteDocumentalVisitaService Paquete(
         IServiceProvider servicios, CaeManagerDbContext contexto, IRegistroAccesoDocumentoSensibleService registro, AlcanceDatosService alcance) =>
-        new(contexto, contexto, contexto, contexto, contexto, contexto, new ConversacionRepository(contexto), _almacenamiento,
+        new(contexto, contexto, contexto, contexto, contexto, contexto, contexto, new ConversacionRepository(contexto), _almacenamiento,
             registro, alcance, new MemoriasDeAutorizacion(alcance, [], _usuario, new CriterioDeOutbound(servicios)),
             contexto, contexto, contexto, NullLogger<PaqueteDocumentalVisitaService>.Instance);
 

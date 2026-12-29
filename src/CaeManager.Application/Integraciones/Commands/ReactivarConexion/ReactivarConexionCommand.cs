@@ -91,6 +91,13 @@ public class ReactivarConexionCommandHandler(
     /// </summary>
     private async Task<Result> ReactivarBajoCerrojoAsync(Guid conexionId, CancellationToken cancellationToken)
     {
+        // El permiso de alta debe seguir vigente al tomar el cerrojo, también
+        // cuando se reutiliza el consentimiento almacenado en vez de iniciar OAuth.
+        if (await currentUserService.ObtenerRolEfectivoAsync() != "Administrador")
+            return Result.Fallo(Error.Crear(
+                DesconectarBuzon.DesconectarBuzonCommandHandler.CodigoSoloAdministrador,
+                "Solo el Administrador puede reactivar una conexión."));
+
         var actual = await conexionRepositorio.ObtenerActualPorIdAsync(conexionId, cancellationToken);
 
         // La visibilidad se vuelve a comprobar sobre el estado releído: la de fuera del cerrojo se decidió con la

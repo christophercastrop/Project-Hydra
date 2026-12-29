@@ -21,6 +21,7 @@ using CaeManager.Domain.Centros;
 using CaeManager.Domain.Comunicaciones;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
+using CaeManager.Domain.Plantillas;
 using CaeManager.Domain.Plataforma;
 using CaeManager.Domain.RelacionesEmpresariales;
 using CaeManager.Domain.Trabajadores;
@@ -55,6 +56,7 @@ public class PaqueteDocumentalVisitaServiceTests
     private readonly TiposDocumentoQueryContextFalso _tipos = new();
     private readonly EmpresasQueryContextFalso _empresas = new();
     private readonly TrabajadoresQueryContextFalso _trabajadores = new();
+    private readonly PlantillasQueryContextFalso _plantillas = new();
     private readonly ConversacionRepositorioFalso _conversaciones = new();
     private readonly FileStorageServiceFalso _almacenamiento = new();
     private readonly LoggerCaptura _logger = new();
@@ -879,7 +881,7 @@ public class PaqueteDocumentalVisitaServiceTests
 
         LeerZip(paquete!.Contenido).Values.Should().BeEquivalentTo("excluido-solo-en-otro-centro", "sin-regla-en-el-centro");
         paquete.Fuera.Vencidos.Should().BeEmpty("a ese Centro no le hace falta");
-        (await CrearServicio().VencidosQueNoViajanAsync(_visita.Id)).Should().BeEmpty();
+        (await CrearServicio().LoQueNoViajaraAsync(_visita.Id)).Vencidos.Should().BeEmpty();
         _registro.Registrados.Should().HaveCount(2).And.Contain((epi.Id, TipoAccesoDocumentoSensible.Apertura));
     }
 
@@ -1048,7 +1050,7 @@ public class PaqueteDocumentalVisitaServiceTests
         DocumentoDeTrabajador(_ana, _reconocimiento, Hoy.AddDays(-240), VigenciaDocumento.VenceEl(Hoy.AddDays(125)), "vencido-en-el-centro");
         DocumentoDeTrabajador(_luis, _reconocimiento, Hoy.AddDays(-30), VigenciaDocumento.VenceEl(Hoy.AddDays(335)), "dentro-del-plazo");
 
-        var fuera = await CrearServicio().VencidosQueNoViajanAsync(_visita.Id);
+        var fuera = (await CrearServicio().LoQueNoViajaraAsync(_visita.Id)).Vencidos;
 
         fuera.Should().BeEquivalentTo([
             new DocumentoFueraDelPaquete(_reconocimiento.Nombre, "Ana Garcia"),
@@ -1068,7 +1070,7 @@ public class PaqueteDocumentalVisitaServiceTests
             .EstablecerDatosAdicionales(aptitud, horas: null, nivel: null, esRenuncia: true);
         DocumentoDeTrabajador(_luis, _epi, Hoy.AddDays(-400), VigenciaDocumento.VenceEl(Hoy.AddDays(-35)), "epi-vencido");
 
-        var fuera = await CrearServicio().VencidosQueNoViajanAsync(_visita.Id);
+        var fuera = (await CrearServicio().LoQueNoViajaraAsync(_visita.Id)).Vencidos;
 
         fuera.Should().ContainSingle().Which.TipoDocumento.Should().Be(_epi.Nombre);
     }
@@ -1162,6 +1164,122 @@ public class PaqueteDocumentalVisitaServiceTests
             "la aptitud médica de un Trabajador de otra Empresa nunca viaja al Centro");
         paquete.Fuera.Personas.Should().Equal(["Rosa Ajena"], "el compositor avisa de quién se queda fuera");
     }
+
+    /// <summary>La generada para otro Cliente empresarial es la más reciente: si se eligiera antes de apartarla, taparía la buena.</summary>
+    [Fact]
+    public async Task Lo_hecho_para_un_Tenant_TCE_no_viaja_aunque_sea_lo_mas_reciente()
+    {
+        var general = DocumentoDeTrabajador(_ana, _epi, Hoy.AddDays(-30), VigenciaDocumento.NoCaduca, "epi-general");
+        var deUnTce = DocumentoDeTrabajador(_ana, _epi, Hoy, VigenciaDocumento.NoCaduca, "epi-de-un-tce");
+        _documentos.ListaDocumentos[_documentos.ListaDocumentos.IndexOf(deUnTce)] = Documento.DeTrabajador(
+            _ana.Id, _epi.Id, Hoy, VigenciaDocumento.NoCaduca, deUnTce.ArchivoUrl, destinatario: new DestinatarioDocumento(Guid.NewGuid()));
+
+        await GenerarAsync();
+
+        LeerZip().Values.Should().BeEquivalentTo("epi-general");
+        _registro.Registrados.Should().ContainSingle().Which.Should().Be((general.Id, TipoAccesoDocumentoSensible.Apertura));
+    }
+
+    [Fact]
+    public async Task La_copia_generada_para_otro_Cliente_empresarial_no_viaja_aunque_sea_la_mas_reciente()
+    {
+        var bueno = DocumentoDeTrabajador(_ana, _epi, Hoy.AddDays(-30), VigenciaDocumento.NoCaduca, "epi-de-este");
+        var deOtro = DocumentoDeTrabajador(_ana, _epi, Hoy, VigenciaDocumento.NoCaduca, "epi-de-otro");
+        GeneradoPara(CentroDeOtroCliente(), deOtro);
+
+        await GenerarAsync();
+
+        LeerZip().Values.Should().BeEquivalentTo("epi-de-este");
+        _registro.Registrados.Should().ContainSingle().Which.Should().Be((bueno.Id, TipoAccesoDocumentoSensible.Apertura));
+        _conversacion.Mensajes.Single().CuerpoHtml.Should().NotContain("falta la copia", "la de este Cliente empresarial sí va");
+        (await CrearServicio().LoQueNoViajaraAsync(_visita.Id)).HechosParaOtroCliente.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Si_solo_hay_copia_generada_para_otro_Cliente_empresarial_no_viaja_y_se_dice()
+    {
+        var delTrabajador = DocumentoDeTrabajador(_ana, _epi, Hoy, VigenciaDocumento.NoCaduca, "epi-de-otro");
+        DocumentoDeEmpresa(_seguro, Hoy, VigenciaDocumento.NoCaduca, "seguro-de-otro");
+        var deLaEmpresa = _documentos.ListaDocumentos[^1];
+        DocumentoDeTrabajador(_luis, _epi, Hoy, VigenciaDocumento.NoCaduca, "epi-luis");
+        var otro = CentroDeOtroCliente();
+        GeneradoPara(otro, delTrabajador);
+        GeneradoPara(otro, deLaEmpresa);
+        DocumentoFueraDelPaquete[] esperado = [new(_epi.Nombre, "Ana Garcia"), new(_seguro.Nombre, _empresa.RazonSocial)];
+
+        await GenerarAsync();
+
+        LeerZip().Values.Should().BeEquivalentTo("epi-luis");
+        _conversacion.Mensajes.Single().CuerpoHtml.Should().Contain("falta la copia hecha para este centro")
+            .And.Contain("Entrega de EPI - Ana Garcia").And.Contain("Seguro RC - Contratista Demo SL");
+        (await ConstruirAsync())!.Fuera.HechosParaOtroCliente.Should().BeEquivalentTo(esperado);
+        (await CrearServicio().LoQueNoViajaraAsync(_visita.Id)).HechosParaOtroCliente.Should().BeEquivalentTo(esperado);
+    }
+
+    /// <summary>Con la única copia hecha para otro no queda nada que enviar: ni paquete ni correo automático.</summary>
+    [Fact]
+    public async Task Si_todo_lo_que_hay_se_genero_para_otro_Cliente_empresarial_no_se_arma_el_paquete()
+    {
+        GeneradoPara(CentroDeOtroCliente(), DocumentoDeTrabajador(_ana, _epi, Hoy, VigenciaDocumento.NoCaduca, "epi-de-otro"));
+
+        await GenerarAsync();
+
+        _conversacion.Mensajes.Should().BeEmpty();
+        _registro.Registrados.Should().BeEmpty();
+        (await CrearServicio().LoQueNoViajaraAsync(_visita.Id)).HechosParaOtroCliente.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task Lo_generado_para_el_mismo_Cliente_empresarial_o_sin_Centro_viaja()
+    {
+        var hermano = new Centro(_centro.ClienteId, _empresa.Id, "Nave Sur");
+        _centros.ListaCentros.Add(hermano);
+        GeneradoPara(_centro, DocumentoDeTrabajador(_ana, _epi, Hoy, VigenciaDocumento.NoCaduca, "de-este-centro"));
+        GeneradoPara(hermano, DocumentoDeTrabajador(_luis, _epi, Hoy, VigenciaDocumento.NoCaduca, "de-otro-centro-suyo"));
+        GeneradoPara(null, DocumentoDeTrabajador(_ana, _formacion, Hoy, VigenciaDocumento.NoCaduca, "sin-centro"),
+            _plantillas.AgregarExterna([FuenteDatoPlantilla.CentroNombre]));
+
+        await GenerarAsync();
+
+        LeerZip().Values.Should().BeEquivalentTo("de-este-centro", "de-otro-centro-suyo", "sin-centro");
+    }
+
+    /// <summary>Un Centro eliminado o ilegible no permite saber de quién era: se trata como de otro.</summary>
+    [Fact]
+    public async Task Lo_generado_para_un_Centro_que_no_se_puede_leer_no_viaja()
+    {
+        var eliminado = new Centro(_centro.ClienteId, _empresa.Id, "Nave cerrada");
+        GeneradoPara(eliminado, DocumentoDeTrabajador(_ana, _epi, Hoy, VigenciaDocumento.NoCaduca, "de-centro-eliminado"));
+        DocumentoDeTrabajador(_luis, _epi, Hoy, VigenciaDocumento.NoCaduca, "epi-luis");
+
+        await GenerarAsync();
+
+        LeerZip().Values.Should().BeEquivalentTo("epi-luis");
+    }
+
+    private Centro CentroDeOtroCliente()
+    {
+        var centro = new Centro(Guid.NewGuid(), _empresa.Id, "Planta de otro");
+        _centros.ListaCentros.Add(centro);
+        return centro;
+    }
+
+    /// <summary>Se generó con el Centro de otro para que saliera la razón social de la Empresa: no lleva nada de su Cliente empresarial.</summary>
+    [Fact]
+    public async Task Lo_generado_con_el_Centro_de_otro_y_sin_datos_suyos_vale_para_todos_y_viaja()
+    {
+        GeneradoPara(CentroDeOtroCliente(), DocumentoDeTrabajador(_ana, _epi, Hoy, VigenciaDocumento.NoCaduca, "epi-para-todos"),
+            _plantillas.AgregarExterna([FuenteDatoPlantilla.TrabajadorDni, FuenteDatoPlantilla.EmpresaRazonSocial]));
+
+        await GenerarAsync();
+
+        LeerZip().Values.Should().BeEquivalentTo("epi-para-todos");
+        (await CrearServicio().LoQueNoViajaraAsync(_visita.Id)).HechosParaOtroCliente.Should().BeEmpty();
+    }
+
+    private void GeneradoPara(Centro? centro, Documento documento, Guid? versionId = null) =>
+        _plantillas.ListaDocumentosGenerados.Add(new DocumentoGenerado(
+            versionId ?? Guid.NewGuid(), documento.Id, "{}", Guid.NewGuid(), DateTime.UtcNow, documento.TrabajadorId, documento.EmpresaId ?? centro?.EmpresaId, centro?.Id));
 
     [Fact]
     public async Task Sin_conversacion_no_se_arma_el_paquete_ni_se_registran_accesos()
@@ -1509,7 +1627,7 @@ public class PaqueteDocumentalVisitaServiceTests
     }
 
     private PaqueteDocumentalVisitaService CrearServicio() =>
-        new(_visitas, _centros, _documentos, _tipos, _empresas, _trabajadores, _conversaciones, _almacenamiento, _registro,
+        new(_visitas, _centros, _documentos, _tipos, _empresas, _trabajadores, _plantillas, _conversaciones, _almacenamiento, _registro,
             _alcance, MemoriasDePrueba.Crear(_alcance, cierraPorSoloInbound: () => _tenantSoloInbound), _comunicaciones, _unitOfWork,
             _descarte, _logger)
         {

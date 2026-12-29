@@ -2,9 +2,13 @@ using CaeManager.Application.Common;
 using CaeManager.Application.DependencyInjection;
 using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 using CaeManager.Application.Inbound.ContratosAcceso.Informes;
+using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerColaValidacionInbound;
+using CaeManager.Application.Inbound.ContratosAcceso.LecturaInbound;
 using CaeManager.Domain.Auditoria;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
+using CaeManager.Domain.Inbound.Requisitos;
+using CaeManager.Domain.Trabajadores;
 using CaeManager.Domain.Operaciones;
 using CaeManager.Infrastructure.Autorizacion;
 using CaeManager.Infrastructure.DependencyInjection;
@@ -12,6 +16,7 @@ using CaeManager.Infrastructure.Identity;
 using CaeManager.Infrastructure.Inbound.Autorizacion;
 using CaeManager.Infrastructure.Inbound.Persistence;
 using CaeManager.Infrastructure.Inbound.Validacion;
+using CaeManager.Infrastructure.Persistence.ContextoRls;
 using CaeManager.Web.Services;
 using FluentAssertions;
 using Microsoft.AspNetCore.Builder;
@@ -22,6 +27,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Npgsql;
 
 namespace CaeManager.IntegrationTests.Inbound.AutorizacionesLectura;
 
@@ -32,6 +38,44 @@ namespace CaeManager.IntegrationTests.Inbound.AutorizacionesLectura;
 /// </summary>
 public partial class EvidenciasInboundBajoRuntimeTests
 {
+    [Fact]
+    public async Task El_servidor_descarta_el_veredicto_si_la_plantilla_del_centro_empezo_a_pedir_un_especifico_en_la_ventana()
+    {
+        await DarCarteraAsync();
+        var reloj = await RelojDeVeredictos.FijarAsync(_cadena);
+        await using var contexto = AbrirContexto();
+        var alta = await RegistroPrevio(contexto, Alcance(), reloj: reloj).Handle(new RegistrarVeredictoInboundCommand(
+            _contrato.Id, _formacion, _tipoFormacionX, Vistas(_formacion), HuellaOriginal), CancellationToken.None);
+        alta.EsExitoso.Should().BeTrue();
+
+        await using (var cambio = Contexto(_lector.Id, _usuarioLector))
+        {
+            var tipo = await cambio.TiposDocumento.SingleAsync(t => t.Id == _tipoFormacionX);
+            await PedidosDelCentroDePrueba.RetirarAsync(cambio, _contrato.CentroId);
+            var plantilla = PlantillaRequisitos.ParaCentro(_contrato.CentroId);
+            var requisito = plantilla.AnadirRequisito(tipo, null, new AtributosRequisito(
+                OrigenRequisito.PropioTenant, ModoVigenciaRequisito.Fija, 12, null, false, null,
+                DestinatarioRequisito.Todos, TiposContratacion.Todos, [], AmbitoDocumentoRequisito.EspecificoCentro));
+            cambio.PlantillasRequisitos.Add(plantilla);
+            await cambio.SaveChangesAsync();
+            requisito.CreadoEnUtc.Should().BeAfter(reloj.AhoraUtc).And.BeBefore(reloj.AhoraUtc + VeredictoInbound.VentanaDeshacer);
+        }
+
+        await reloj.AvanzarAsync(PlazoDelServidor);
+        await using var aplicacion = AplicacionSinSesion(reloj);
+        using var servicio = Servicio(aplicacion);
+        await servicio.ProcesarAsync(CancellationToken.None);
+        await servicio.ProcesarAsync(CancellationToken.None);
+
+        (await DecisionAsync(alta.Valor)).Estado.Should().Be(EstadoVeredictoInbound.Descartado);
+        await using var lectura = Contexto(_lector.Id, _usuarioLector);
+        (await lectura.EvidenciasInbound.AnyAsync(e => e.DocumentoOrigenId == _formacion)).Should().BeFalse();
+        var cola = new ObtenerColaValidacionInboundQueryHandler(lectura, Alcance(), Usuario(), new LectorDocumentosInboundEnBase(lectura),
+            lectura, lectura, lectura, lectura, lectura, new AutorizacionInboundQuePermite(), lectura);
+        (await cola.Handle(new(), CancellationToken.None)).Should().ContainSingle(d =>
+            d.ContratoAccesoId == _contrato.Id && d.DocumentoOrigenId == _formacion);
+    }
+
     private static readonly TimeSpan PlazoDelServidor =
         VeredictoInbound.VentanaDeshacer + AplicacionDecisionesInboundHostedService.Margen + TimeSpan.FromSeconds(1);
 
@@ -74,6 +118,7 @@ public partial class EvidenciasInboundBajoRuntimeTests
     [InlineData("sin cambios", true)]
     [InlineData("sin cartera", false)]
     [InlineData("cuenta desactivada", false)]
+    [InlineData("sello cambiado", false)]
     [InlineData("rol de solo lectura", false)]
     [InlineData("lectura revocada", false)]
     [InlineData("lectura revocada, un día después", false)]
@@ -96,7 +141,14 @@ public partial class EvidenciasInboundBajoRuntimeTests
         await using (var cambio = Contexto(_lector.Id))
         {
             if (caso == "cuenta desactivada")
-                (await cambio.Users.SingleAsync(u => u.Id == _usuarioLector)).Desactivar();
+            {
+                var cuenta = await cambio.Users.SingleAsync(u => u.Id == _usuarioLector);
+                cuenta.Desactivar();
+                // Con su sello de antes, para que lo que se mida sea la desactivación y no el cambio de sello.
+                cuenta.SecurityStamp = SelloDe(_usuarioLector);
+            }
+            if (caso == "sello cambiado")
+                (await cambio.Users.SingleAsync(u => u.Id == _usuarioLector)).SecurityStamp = Guid.NewGuid().ToString();
             if (caso == "rol de solo lectura")
             {
                 cambio.UserRoles.RemoveRange(await cambio.UserRoles.Where(r => r.UserId == _usuarioLector).ToListAsync());
@@ -115,7 +167,9 @@ public partial class EvidenciasInboundBajoRuntimeTests
 
         await servicio.ProcesarAsync(CancellationToken.None);
 
-        (await DecisionAsync(alta.Valor)).Estado.Should().Be(seAplica ? EstadoVeredictoInbound.Materializado : EstadoVeredictoInbound.EnVentana);
+        var decision = await DecisionAsync(alta.Valor);
+        decision.Estado.Should().Be(seAplica ? EstadoVeredictoInbound.Materializado : EstadoVeredictoInbound.EnVentana);
+        decision.OriginalFaltaDesdeUtc.Should().BeNull("sin autorización o sin poder leer no se anota que el original falte");
         await using var lectura = Contexto(_lector.Id);
         (await lectura.EvidenciasInbound.AnyAsync()).Should().Be(seAplica);
     }
@@ -163,18 +217,19 @@ public partial class EvidenciasInboundBajoRuntimeTests
     }
 
     /// <summary>
-    /// Renovado o retirado de verdad por el Tenant de la Empresa contratista, con el listado de la base. El día se cuenta desde el
-    /// plazo de Deshacer, no desde que falta.
+    /// Renovado o retirado de verdad por el Tenant de la Empresa contratista, con el listado de la base. El día se cuenta desde la
+    /// primera vez que falta, no desde que se decidió.
     /// </summary>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task El_servidor_cierra_la_decision_de_hace_un_dia_cuyo_original_se_renovo_o_se_retiro(bool renovado)
+    public async Task El_servidor_cierra_la_decision_cuyo_original_lleva_un_dia_renovado_o_retirado(bool renovado)
     {
         await DarCarteraAsync();
+        // En el primer intento la decisión ya tiene más de un día; tras la segunda espera el reloj vuelve a la hora real.
         var espera = RegistrarEvidenciaInboundCommandHandler.PlazoSinOriginal + PlazoDelServidor;
         var reloj = await RelojDeVeredictos.FijarAsync(_cadena);
-        await reloj.AvanzarAsync(-espera);
+        await reloj.AvanzarAsync(-(espera + RegistrarEvidenciaInboundCommandHandler.PlazoSinOriginal));
         await using var contexto = AbrirContexto();
         var alta = await RegistroPrevio(contexto, Alcance(), reloj: reloj).Handle(new RegistrarVeredictoInboundCommand(
             _contrato.Id, _formacion, _tipoFormacionX, Vistas(_formacion), HuellaOriginal), CancellationToken.None);
@@ -195,17 +250,314 @@ public partial class EvidenciasInboundBajoRuntimeTests
                 original.MarcarComoEliminado(_usuarioContratista);
             await tec.SaveChangesAsync();
         }
+        await using var aplicacion = AplicacionSinSesion(reloj);
+        using var servicio = Servicio(aplicacion);
+
+        await servicio.ProcesarAsync(CancellationToken.None);
+
+        var primera = await DecisionAsync(alta.Valor);
+        (primera.Estado, primera.OriginalFaltaDesdeUtc).Should().Be((EstadoVeredictoInbound.EnVentana, (DateTime?)reloj.AhoraUtc),
+            "la primera ausencia solo se anota, aunque la decisión tenga más de un día");
+
+        // El servicio necesita la decisión todavía en ventana para descartarla. El registro directo solo comunica el error.
+        var plazo = RegistrarEvidenciaInboundCommandHandler.PlazoSinOriginal;
+        plazo.Should().Be(TimeSpan.FromHours(24));
+        await reloj.AvanzarAsync(plazo - TimeSpan.FromSeconds(1));
+        await using (var directo = AbrirContexto())
+            (await CrearRegistro(directo, directo, reloj: reloj).Handle(new(_contrato.Id, _formacion, _tipoFormacionX, null, Vistas(_formacion),
+                VeredictoId: alta.Valor), CancellationToken.None)).Error.Should().Be(EvidenciaInboundErrores.NoEncontrada);
+
+        await reloj.AvanzarAsync(TimeSpan.FromSeconds(1));
         await using (var directo = AbrirContexto())
             (await CrearRegistro(directo, directo, reloj: reloj).Handle(new(_contrato.Id, _formacion, _tipoFormacionX, null, Vistas(_formacion),
                 VeredictoId: alta.Valor), CancellationToken.None)).Error.Should().Be(VeredictoInboundErrores.OriginalRetirado);
-        await using var aplicacion = AplicacionSinSesion(reloj);
-        using var servicio = Servicio(aplicacion);
 
         await servicio.ProcesarAsync(CancellationToken.None);
 
         (await DecisionAsync(alta.Valor)).Estado.Should().Be(EstadoVeredictoInbound.Descartado);
         await using var lectura = Contexto(_lector.Id);
         (await lectura.EvidenciasInbound.AnyAsync()).Should().BeFalse("la decisión no pasa nunca al Documento nuevo");
+    }
+
+    /// <summary>
+    /// Parada ordenada con la copia ya hecha y antes de confirmar: el código sigue corriendo, borra la copia y el reintento
+    /// deja una.
+    /// </summary>
+    [Fact]
+    public async Task Una_parada_antes_de_confirmar_deja_la_decision_en_ventana_y_se_aplica_despues()
+    {
+        var (alta, reloj) = await DecisionVencidaAsync();
+        await using var aplicacion = AplicacionSinSesion(reloj);
+        using var parada = new CancellationTokenSource();
+        await using var cerrojo = await BloquearDecisionAsync(alta);
+
+        using (var cortado = Servicio(aplicacion))
+        {
+            var aplicando = cortado.ProcesarAsync(parada.Token);
+            (await EsperaAlBloqueanteAsync(cerrojo.ProcessID, aplicando)).Should().BeTrue("la copia va antes de bloquear la decisión");
+            CopiasDelTenantPropietario().Should().HaveCount(1);
+            await parada.CancelAsync();
+            await FluentActions.Awaiting(() => aplicando).Should().ThrowAsync<OperationCanceledException>();
+        }
+
+        await cerrojo.CloseAsync();
+        (await DecisionAsync(alta)).Estado.Should().Be(EstadoVeredictoInbound.EnVentana);
+        CopiasDelTenantPropietario().Should().BeEmpty();
+        using var siguiente = Servicio(aplicacion);
+
+        await siguiente.ProcesarAsync(CancellationToken.None);
+
+        (await DecisionAsync(alta)).Estado.Should().Be(EstadoVeredictoInbound.Materializado);
+        CopiasDelTenantPropietario().Should().HaveCount(1);
+    }
+
+    /// <summary>
+    /// Un proceso que muere con la copia hecha y sin confirmar no ejecuta la limpieza: ese archivo queda sin evidencia y el
+    /// reintento hace otro. Se mide el huérfano que hoy nada recoge.
+    /// </summary>
+    [Fact]
+    public async Task Si_el_proceso_muere_antes_de_confirmar_queda_una_copia_sin_evidencia_y_el_reintento_deja_una_evidencia()
+    {
+        var (alta, reloj) = await DecisionVencidaAsync();
+        string huerfana;
+        byte[] contenido;
+        await using (var aplicacion = AplicacionSinSesion(reloj))
+        {
+            using var parada = new CancellationTokenSource();
+            await using var cerrojo = await BloquearDecisionAsync(alta);
+            using var cortado = Servicio(aplicacion);
+            var aplicando = cortado.ProcesarAsync(parada.Token);
+            (await EsperaAlBloqueanteAsync(cerrojo.ProcessID, aplicando)).Should().BeTrue();
+            huerfana = CopiasDelTenantPropietario().Single();
+            contenido = await File.ReadAllBytesAsync(huerfana);
+            await parada.CancelAsync();
+            await FluentActions.Awaiting(() => aplicando).Should().ThrowAsync<OperationCanceledException>();
+        }
+        // La parada del test sí deja correr la limpieza: se repone lo que había en disco en el instante del corte.
+        await File.WriteAllBytesAsync(huerfana, contenido);
+        (await DecisionAsync(alta)).Estado.Should().Be(EstadoVeredictoInbound.EnVentana);
+
+        await using var reiniciada = AplicacionSinSesion(reloj);
+        using var servicio = Servicio(reiniciada);
+        await servicio.ProcesarAsync(CancellationToken.None);
+
+        (await DecisionAsync(alta)).Estado.Should().Be(EstadoVeredictoInbound.Materializado);
+        await using var lectura = Contexto(_lector.Id);
+        var evidencia = await lectura.EvidenciasInbound.SingleAsync();
+        var copias = CopiasDelTenantPropietario();
+        copias.Should().HaveCount(2);
+        copias.Where(c => Path.GetFileName(c) != Path.GetFileName(evidencia.ArchivoUrl)).Should().ContainSingle()
+            .Which.Should().Be(huerfana);
+    }
+
+    /// <summary>
+    /// Otro contexto ve el original y borra la marca entre la comprobación de quien lo da por retirado y su guardado.
+    /// </summary>
+    [Fact]
+    public async Task Si_otro_contexto_borra_la_marca_mientras_se_descarta_el_original_retirado_la_decision_sigue_en_ventana()
+    {
+        var (alta, reloj) = await DecisionVencidaAsync();
+        await using (var tec = Contexto(_contratista.Id, _usuarioContratista))
+        {
+            (await tec.Documentos.SingleAsync(d => d.Id == _formacion)).MarcarComoEliminado(_usuarioContratista);
+            await tec.SaveChangesAsync();
+        }
+        await using (var primera = AbrirContexto())
+            await CrearMaterializacion(primera, primera, reloj).Handle(new MaterializarVeredictosInboundCommand(alta), CancellationToken.None);
+        (await DecisionAsync(alta)).OriginalFaltaDesdeUtc.Should().NotBeNull();
+        await reloj.AvanzarAsync(RegistrarEvidenciaInboundCommandHandler.PlazoSinOriginal);
+
+        await using var cola = AbrirContexto();
+        await using var otro = AbrirContexto();
+        var guardados = 0;
+        var unidad = new UnidadDeTrabajoDePrueba(async ct =>
+        {
+            guardados++;
+            var actual = await otro.VeredictosInbound.SingleAsync(v => v.Id == alta, ct);
+            actual.AnotarOriginalPresente();
+            await otro.SaveChangesAsync(ct);
+            return await cola.SaveChangesAsync(ct);
+        });
+        var resultado = await CrearMaterializacion(cola, unidad, reloj)
+            .Handle(new MaterializarVeredictosInboundCommand(alta), CancellationToken.None);
+
+        guardados.Should().Be(1, "el descarte llegó a intentarse");
+        resultado.Valor.Should().Be(0);
+        cola.ChangeTracker.HasChanges().Should().BeFalse();
+        var decision = await DecisionAsync(alta);
+        (decision.Estado, decision.OriginalFaltaDesdeUtc).Should().Be((EstadoVeredictoInbound.EnVentana, (DateTime?)null));
+        await using var lectura = Contexto(_lector.Id);
+        (await lectura.EvidenciasInbound.AnyAsync()).Should().BeFalse();
+    }
+
+    /// <summary>
+    /// El primer contexto lista sin el original; antes de que anote la ausencia, otro lo ve y no puede abrirlo. Como no había
+    /// marca, el segundo no escribe nada: la del primero no puede quedar.
+    /// </summary>
+    [Fact]
+    public async Task Si_otro_contexto_ve_el_original_antes_de_que_se_anote_su_ausencia_la_marca_no_queda()
+    {
+        var (alta, reloj) = await DecisionVencidaAsync();
+        await using var cola = AbrirContexto();
+        await using var otro = AbrirContexto();
+        var segundo = CrearMaterializacion(otro, otro, reloj, lector: new LectorIntervenido(new LectorDocumentosInboundEnBase(otro))
+        {
+            AlAbrir = () => throw new IOException("lectura interrumpida"),
+        });
+        var listados = 0;
+        var primero = CrearMaterializacion(cola, cola, reloj, lector: new LectorIntervenido(new LectorDocumentosInboundEnBase(cola))
+        {
+            Listar = async listado =>
+            {
+                if (++listados > 1)
+                    return listado;
+                Func<Task> intento = () => segundo.Handle(new MaterializarVeredictosInboundCommand(alta), CancellationToken.None);
+                await intento.Should().ThrowAsync<IOException>();
+                return [];
+            },
+        });
+
+        var resultado = await primero.Handle(new MaterializarVeredictosInboundCommand(alta), CancellationToken.None);
+
+        listados.Should().Be(2, "se anota y se vuelve a listar");
+        resultado.Valor.Should().Be(0);
+        var decision = await DecisionAsync(alta);
+        (decision.Estado, decision.OriginalFaltaDesdeUtc).Should().Be((EstadoVeredictoInbound.EnVentana, (DateTime?)null));
+    }
+
+    [Fact]
+    public async Task Ver_el_original_reinicia_el_plazo_aunque_otra_via_confirme_la_ausencia_justo_antes_del_guardado()
+    {
+        var (alta, reloj) = await DecisionVencidaAsync();
+        await using var primero = AbrirContexto();
+        var propuesta = await primero.VeredictosInbound.SingleAsync(v => v.Id == alta);
+        propuesta.ProponerOriginalAusente(reloj.AhoraUtc);
+        await primero.SaveChangesAsync();
+
+        await using var segundo = AbrirContexto();
+        var intentos = 0;
+        var unidad = new UnidadDeTrabajoDePrueba(async ct =>
+        {
+            if (++intentos == 1)
+            {
+                propuesta.AnotarOriginalAusente(reloj.AhoraUtc);
+                await primero.SaveChangesAsync(ct);
+            }
+            return await segundo.SaveChangesAsync(ct);
+        });
+        var lector = new LectorIntervenido(new LectorDocumentosInboundEnBase(segundo))
+        {
+            AlAbrir = () => throw new IOException("lectura interrumpida"),
+        };
+        var registro = CrearRegistro(segundo, unidad, reloj: reloj, lector: lector);
+        Func<Task> intento = () => registro.Handle(new(_contrato.Id, _formacion, _tipoFormacionX, null,
+            Vistas(_formacion), VeredictoId: alta), CancellationToken.None);
+        await intento.Should().ThrowAsync<IOException>();
+
+        var decision = await DecisionAsync(alta);
+        decision.Estado.Should().Be(EstadoVeredictoInbound.EnVentana);
+        decision.OriginalFaltaDesdeUtc.Should().BeNull("el original se listó aunque no se pudiera abrir");
+        intentos.Should().Be(2, "la confirmación concurrente cambió la marca del primer intento");
+    }
+
+    private sealed class LectorIntervenido(ILectorDocumentosInbound real) : ILectorDocumentosInbound
+    {
+        public Func<IReadOnlyList<DocumentoInboundDto>, Task<IReadOnlyList<DocumentoInboundDto>>>? Listar { get; init; }
+        public Action? AlAbrir { get; init; }
+
+        public Task<AutorizacionInboundDto?> AutorizacionDelContratoAsync(Guid contratoAccesoId, CancellationToken cancellationToken = default) =>
+            real.AutorizacionDelContratoAsync(contratoAccesoId, cancellationToken);
+
+        public async Task<IReadOnlyList<DocumentoInboundDto>> DocumentosAutorizadosAsync(Guid contratoAccesoId, CancellationToken cancellationToken = default)
+        {
+            var listado = await real.DocumentosAutorizadosAsync(contratoAccesoId, cancellationToken);
+            return Listar is null ? listado : await Listar(listado);
+        }
+
+        public Task<IReadOnlyDictionary<Guid, IReadOnlyList<DocumentoInboundDto>>> DocumentosAutorizadosAsync(
+            IReadOnlyCollection<Guid> contratoAccesoIds, CancellationToken cancellationToken = default) =>
+            real.DocumentosAutorizadosAsync(contratoAccesoIds, cancellationToken);
+
+        public Task<ArchivoInboundDto?> ArchivoAutorizadoAsync(Guid contratoAccesoId, Guid documentoId, CancellationToken cancellationToken = default)
+        {
+            AlAbrir?.Invoke();
+            return real.ArchivoAutorizadoAsync(contratoAccesoId, documentoId, cancellationToken);
+        }
+    }
+
+    [Fact]
+    public async Task Dos_servicios_a_la_vez_dejan_una_sola_evidencia_y_una_sola_copia()
+    {
+        var (alta, reloj) = await DecisionVencidaAsync();
+        await using var una = AplicacionSinSesion(reloj);
+        await using var otra = AplicacionSinSesion(reloj);
+        using var primero = Servicio(una);
+        using var segundo = Servicio(otra);
+        await using var cerrojo = await BloquearDecisionAsync(alta);
+
+        var unaAplicando = primero.ProcesarAsync(CancellationToken.None);
+        (await EsperaAlBloqueanteAsync(cerrojo.ProcessID, unaAplicando)).Should().BeTrue();
+        var otraAplicando = segundo.ProcesarAsync(CancellationToken.None);
+        (await EsperanDosAsync()).Should().BeTrue("las dos han tomado la misma decisión y ninguna ha confirmado");
+        await cerrojo.CloseAsync();
+        await Task.WhenAll(unaAplicando, otraAplicando);
+
+        var decision = await DecisionAsync(alta);
+        decision.Estado.Should().Be(EstadoVeredictoInbound.Materializado);
+        await using var lectura = Contexto(_lector.Id);
+        (await lectura.EvidenciasInbound.SingleAsync()).Id.Should().Be(decision.EvidenciaId!.Value);
+        CopiasDelTenantPropietario().Should().HaveCount(1);
+    }
+
+    private async Task<(Guid Decision, RelojDeVeredictos Reloj)> DecisionVencidaAsync()
+    {
+        await DarCarteraAsync();
+        var reloj = await RelojDeVeredictos.FijarAsync(_cadena);
+        await reloj.AvanzarAsync(-PlazoDelServidor);
+        await using var contexto = AbrirContexto();
+        var alta = await RegistroPrevio(contexto, Alcance(), reloj: reloj).Handle(new RegistrarVeredictoInboundCommand(
+            _contrato.Id, _formacion, _tipoFormacionX, Vistas(_formacion), HuellaOriginal), CancellationToken.None);
+        alta.EsExitoso.Should().BeTrue();
+        await reloj.AvanzarAsync(PlazoDelServidor);
+        return (alta.Valor, reloj);
+    }
+
+    /// <summary>Retiene la fila de la decisión; cerrar la conexión la suelta.</summary>
+    private async Task<NpgsqlConnection> BloquearDecisionAsync(Guid decision)
+    {
+        var conexion = new NpgsqlConnection(new NpgsqlConnectionStringBuilder(_cadena) { Pooling = false }.ConnectionString);
+        await conexion.OpenAsync();
+        await using var orden = new NpgsqlCommand("""BEGIN; SELECT 1 FROM "VeredictosInbound" WHERE "Id" = @id FOR UPDATE""", conexion);
+        orden.Parameters.AddWithValue("id", decision);
+        await orden.ExecuteNonQueryAsync();
+        return conexion;
+    }
+
+    private async Task<bool> EsperanDosAsync()
+    {
+        await using var conexion = new NpgsqlConnection(_cadena);
+        await conexion.OpenAsync();
+        await using var consulta = new NpgsqlCommand(
+            """
+            SELECT count(*) FROM pg_catalog.pg_stat_activity
+             WHERE datname = pg_catalog.current_database() AND wait_event_type = 'Lock'
+            """, conexion);
+        var limite = DateTime.UtcNow.AddSeconds(15);
+        do
+        {
+            if ((long)(await consulta.ExecuteScalarAsync())! >= 2)
+                return true;
+            await Task.Delay(100);
+        }
+        while (DateTime.UtcNow < limite);
+
+        return false;
+    }
+
+    private string[] CopiasDelTenantPropietario()
+    {
+        var carpeta = Path.Combine(_rutaArchivos, _lector.Id.ToString("N"));
+        return Directory.Exists(carpeta) ? Directory.GetFiles(carpeta) : [];
     }
 
     [Fact]
@@ -304,6 +656,9 @@ public partial class EvidenciasInboundBajoRuntimeTests
         builder.Services.AddInfrastructure(builder.Configuration, builder.Environment);
         // El de la prueba: la decisión, el servicio, el comando y el disparador miran la misma hora.
         builder.Services.AddSingleton(reloj);
+        // Salvo la firma del contexto RLS: PostgreSQL comprueba su caducidad con la hora real.
+        builder.Services.AddSingleton(sp => new FirmanteContextoRls(sp.GetRequiredService<IConfiguration>(),
+            sp.GetRequiredService<IDataProtectionProvider>(), TimeProvider.System, sp.GetRequiredService<ILogger<FirmanteContextoRls>>()));
         builder.Services.AddHttpContextAccessor();
         builder.Services.AddLocalization();
         builder.Services.AddSingleton<IDataProtectionProvider>(_proteccion);

@@ -24,7 +24,7 @@ public class AnularParticipacionContratoAccesoCommandValidator : AbstractValidat
 public class AnularParticipacionContratoAccesoCommandHandler(
     IContratoAccesoRepository repositorio, IAlcanceDatosService alcanceDatos, IUnitOfWork unitOfWork,
     ICurrentUserService currentUserService, ITenantActual tenantActual, TimeProvider reloj, IAutorizacionInbound autorizacionInbound,
-    ITransaccionDeComando transaccion, IInvalidadorAlcance invalidador)
+    ITransaccionDeComando transaccion, IInvalidadorAlcance invalidador, IContratosAccesoQueryContext consultas)
     : IRequestHandler<AnularParticipacionContratoAccesoCommand, Result>
 {
     public async Task<Result> Handle(AnularParticipacionContratoAccesoCommand request, CancellationToken cancellationToken)
@@ -44,7 +44,7 @@ public class AnularParticipacionContratoAccesoCommandHandler(
         Guid tenantId, Guid usuario, CancellationToken cancellationToken)
     {
         var contrato = await ContratoAccesoAutorizacion.ReleerParaTransicionAsync(request.ContratoAccesoId,
-            repositorio, alcanceDatos, invalidador, cancellationToken, conParticipaciones: true);
+            repositorio, alcanceDatos, invalidador, cancellationToken, conParticipaciones: true, paraTerminar: consultas);
         if (contrato is null || contrato.TenantId != tenantId || tenantActual.TenantId != tenantId)
             return Result.Fallo(ContratoAccesoErrores.NoEncontrado);
         if (await currentUserService.ObtenerUsuarioActualIdAsync() != usuario

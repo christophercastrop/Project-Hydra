@@ -7,6 +7,7 @@ using CaeManager.Domain.Inbound.CatalogoBase;
 using CaeManager.Domain.Inbound.Requisitos;
 using CaeManager.Domain.Trabajadores;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 namespace CaeManager.Infrastructure.Inbound.Persistence;
@@ -144,6 +145,12 @@ public class RequisitoPlantillaConfiguration : IEntityTypeConfiguration<Requisit
                 h => JsonSerializer.Serialize(h.Revisiones, FormatoRevisiones),
                 json => new HistorialRequisito(JsonSerializer.Deserialize<RevisionRequisito[]>(json, FormatoRevisiones)!))
             .HasDefaultValueSql("'[]'::jsonb").ValueGeneratedOnAddOrUpdate();
+        // El valor por defecto es para la versión anterior durante un relevo y para las filas que ya existían: no se sabe cuándo se
+        // añadieron, y lo aceptado antes de la migración no acredita un documento específico (falla cerrado).
+        builder.Property(r => r.CreadoEnUtc).HasDefaultValueSql("now()").Metadata.SetAfterSaveBehavior(PropertySaveBehavior.Throw);
+        // El valor por defecto es para lo que inserta la versión anterior durante un relevo. La migración lo pone después de rellenar
+        // las filas que ya existían desde su registro de alta: la que no lo tiene queda sin fecha, no con la de la migración.
+        builder.Property(r => r.AnadidoEnUtc).HasDefaultValueSql("now()").Metadata.SetAfterSaveBehavior(PropertySaveBehavior.Throw);
         builder.Property(r => r.PerfilLiquidacionSombra).HasConversion<string>().HasMaxLength(16);
         builder.Property(r => r.Origen).HasConversion<string>().HasMaxLength(30);
         builder.Property(r => r.ModoVigencia).HasConversion<string>().HasMaxLength(30);

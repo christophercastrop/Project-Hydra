@@ -2,6 +2,7 @@ using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.Comercial.Queries.LineaInboundVigente;
 using CaeManager.Application.Inbound.ConfiguracionTenant;
+using CaeManager.Application.Tests.Inbound.AutorizacionesLectura;
 using CaeManager.Application.Tests.Integraciones;
 using CaeManager.Domain.Inbound.Configuracion;
 using FluentAssertions;
@@ -27,23 +28,68 @@ public class ConfiguracionInboundTenantApplicationTests
     private readonly DescarteFalso _descarte = new();
     private readonly Usuario _usuario = new("Administrador", PapelActivo.TenantDeOrigen);
 
+    private readonly AdministradoresDelTenantFalsos _cuentas = new();
+    private readonly TenantActualFijoFalso _tenant;
+
+    public ConfiguracionInboundTenantApplicationTests()
+    {
+        _tenant = new(_usuario.Origen);
+        _cuentas.Con(_usuario.Id, _usuario.Origen);
+    }
+
     private CambiarInterruptorCadenaInboundCommandHandler Handler(
         string rol = "Administrador", PapelActivo papel = PapelActivo.TenantDeOrigen, bool lineaInbound = true)
     {
         var usuario = rol == _usuario.Rol && papel == _usuario.Papel ? _usuario : new Usuario(rol, papel);
         return new(_repositorio, usuario, _unidad, _descarte, new RelojFijo(Ahora), new EmisorLinea(lineaInbound),
-            new AutorizacionInbound(usuario));
+            new AutorizacionInbound(usuario), _tenant, _cuentas);
     }
 
     private static CambiarInterruptorCadenaInboundCommand Comando(
         CadenaInbound cadena = CadenaInbound.DocumentoCaducado, ModoCadena modo = ModoCadena.SoloProponer, int version = 0) =>
         new(cadena, modo, version);
 
+    [Theory]
+    [InlineData("cadena")]
+    [InlineData("plazo")]
+    [InlineData("alta")]
+    public async Task Retirar_la_cuenta_al_leer_impide_modificar_la_version_y_el_historial(string ajuste)
+    {
+        (await Handler().Handle(Comando(), default)).EsExitoso.Should().BeTrue();
+        _repositorio.AlLeer = () => _cuentas.Retirar(_usuario.Id, _usuario.Origen);
+        var reloj = new RelojFijo(Ahora);
+        var linea = new EmisorLinea(true);
+        var puerta = new AutorizacionInbound(_usuario);
+        var resultado = ajuste switch
+        {
+            "cadena" => await Handler().Handle(Comando(modo: ModoCadena.Activa, version: 1), default),
+            "plazo" => await new CambiarPlazoRegistrosAccesoCommandHandler(_repositorio, _usuario, _unidad,
+                _descarte, reloj, linea, puerta, _tenant, _cuentas).Handle(new(30, 1), default),
+            "alta" => await new CambiarAltaSubcontratacionCommandHandler(_repositorio, _usuario, _unidad,
+                _descarte, reloj, linea, puerta, _tenant, _cuentas).Handle(new(ModoAltaSubcontratacion.Directa, 1), default),
+            _ => throw new ArgumentOutOfRangeException(nameof(ajuste)),
+        };
+        resultado.Error.Should().Be(AutorizacionInboundErrores.SinCapacidad);
+        _repositorio.Guardada!.NumeroVersion.Should().Be(1);
+        _repositorio.Guardada!.Historial.Should().ContainSingle();
+        _unidad.Guardados.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task La_cuenta_de_otro_Tenant_no_gobierna_aunque_la_sesion_conserve_el_papel_de_origen()
+    {
+        _usuario.Origen = Guid.NewGuid();
+        _cuentas.Con(_usuario.Id, _usuario.Origen);
+        (await Handler().Handle(Comando(), default)).Error.Should().Be(AutorizacionInboundErrores.SinCapacidad);
+        _repositorio.Altas.Should().Be(0);
+        _unidad.Guardados.Should().Be(0);
+    }
+
     [Fact]
     public async Task Plazo_de_registros_de_acceso_sin_valor_implicito_con_historial_y_control_de_version()
     {
         var handler = new CambiarPlazoRegistrosAccesoCommandHandler(_repositorio, _usuario, _unidad, _descarte,
-            new RelojFijo(Ahora), new EmisorLinea(true), new AutorizacionInbound(_usuario));
+            new RelojFijo(Ahora), new EmisorLinea(true), new AutorizacionInbound(_usuario), _tenant, _cuentas);
         (await handler.Handle(new(null, 0), default)).EsExitoso.Should().BeTrue();
         (await handler.Handle(new(0, 0), default)).EsFallido.Should().BeTrue();
         _repositorio.Altas.Should().Be(0);
@@ -65,7 +111,7 @@ public class ConfiguracionInboundTenantApplicationTests
     public async Task La_subcontratacion_comparte_version_con_las_cadenas_y_rechaza_una_pantalla_antigua()
     {
         var handler = new CambiarAltaSubcontratacionCommandHandler(_repositorio, _usuario, _unidad, _descarte,
-            new RelojFijo(Ahora), new EmisorLinea(true), new AutorizacionInbound(_usuario));
+            new RelojFijo(Ahora), new EmisorLinea(true), new AutorizacionInbound(_usuario), _tenant, _cuentas);
         (await handler.Handle(new(ModoAltaSubcontratacion.RequiereConfirmacion, 0), default)).EsExitoso.Should().BeTrue();
         _repositorio.Altas.Should().Be(0);
         (await Handler().Handle(Comando(), default)).EsExitoso.Should().BeTrue();
@@ -88,12 +134,32 @@ public class ConfiguracionInboundTenantApplicationTests
     [InlineData("Administrador", PapelActivo.TenantDeOrigen, false)]
     public async Task Solo_el_gobierno_del_Tenant_TCE_con_linea_vigente_cambia_la_subcontratacion(string rol, PapelActivo papel, bool linea)
     {
-        var usuario = new Usuario(rol, papel);
+        var usuario = new Usuario(rol, papel) { Origen = _usuario.Origen };
+        _cuentas.Con(usuario.Id, usuario.Origen);
         var handler = new CambiarAltaSubcontratacionCommandHandler(_repositorio, usuario, _unidad, _descarte,
-            new RelojFijo(Ahora), new EmisorLinea(linea), new AutorizacionInbound(usuario));
-        (await handler.Handle(new(ModoAltaSubcontratacion.Directa, 0), default)).EsExitoso.Should().BeFalse();
+            new RelojFijo(Ahora), new EmisorLinea(linea), new AutorizacionInbound(usuario), _tenant, _cuentas);
+        var resultado = await handler.Handle(new(ModoAltaSubcontratacion.Directa, 0), default);
+        resultado.Error.Should().Be(linea ? AutorizacionInboundErrores.SinCapacidad : ConfiguracionInboundErrores.SinLineaInbound);
+        _repositorio.Lecturas.Should().Be(0);
         _repositorio.Altas.Should().Be(0);
         _unidad.Guardados.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Retirar_la_linea_Inbound_durante_la_lectura_impide_cambiar_la_configuracion()
+    {
+        (await Handler().Handle(Comando(), default)).EsExitoso.Should().BeTrue();
+        var linea = new EmisorLinea(true);
+        _repositorio.AlLeer = () => linea.Vigente = false;
+        var handler = new CambiarAltaSubcontratacionCommandHandler(_repositorio, _usuario, _unidad, _descarte,
+            new RelojFijo(Ahora), linea, new AutorizacionInbound(_usuario), _tenant, _cuentas);
+
+        var resultado = await handler.Handle(new(ModoAltaSubcontratacion.Directa, 1), default);
+
+        resultado.Error.Should().Be(ConfiguracionInboundErrores.SinLineaInbound);
+        _repositorio.Guardada!.NumeroVersion.Should().Be(1);
+        _repositorio.Guardada!.Historial.Should().ContainSingle();
+        _unidad.Guardados.Should().Be(1);
     }
 
     [Fact]
@@ -349,13 +415,14 @@ public class ConfiguracionInboundTenantApplicationTests
     private sealed class Usuario(string? rol, PapelActivo papel) : ICurrentUserService
     {
         public Guid Id { get; } = Guid.NewGuid();
+        public Guid Origen { get; set; } = Guid.NewGuid();
         public string? Rol => rol;
         public PapelActivo Papel => papel;
 
         public Task<Guid?> ObtenerUsuarioActualIdAsync() => Task.FromResult<Guid?>(Id);
         public Task<string?> ObtenerRolEfectivoAsync() => Task.FromResult(rol);
         public Task<string?> ObtenerRolOrigenAsync() => Task.FromResult(rol);
-        public Task<Guid?> ObtenerTenantOrigenIdAsync() => Task.FromResult<Guid?>(Guid.NewGuid());
+        public Task<Guid?> ObtenerTenantOrigenIdAsync() => Task.FromResult<Guid?>(Origen);
         public Task<bool> TieneDobleFactorActivoAsync() => Task.FromResult(true);
         public Task<PapelActivo> ObtenerPapelActivoAsync() => Task.FromResult(papel);
     }
@@ -363,9 +430,11 @@ public class ConfiguracionInboundTenantApplicationTests
     /// <summary>Responde <see cref="LineaInboundVigenteQuery"/>; cualquier otra petición es un error del handler.</summary>
     private sealed class EmisorLinea(bool vigente) : ISender
     {
+        public bool Vigente { get; set; } = vigente;
+
         public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default) =>
             request is LineaInboundVigenteQuery
-                ? Task.FromResult((TResponse)(object)vigente)
+                ? Task.FromResult((TResponse)(object)Vigente)
                 : throw new NotSupportedException(request.GetType().Name);
 
         public Task Send<TRequest>(TRequest request, CancellationToken cancellationToken = default) where TRequest : IRequest =>
@@ -383,9 +452,12 @@ public class ConfiguracionInboundTenantApplicationTests
         public int Altas { get; private set; }
         public int Lecturas { get; private set; }
 
+        public Action? AlLeer { get; set; }
+
         public Task<ConfiguracionInboundTenant?> ObtenerAsync(CancellationToken cancellationToken = default)
         {
             Lecturas++;
+            AlLeer?.Invoke();
             return Task.FromResult(Guardada);
         }
 

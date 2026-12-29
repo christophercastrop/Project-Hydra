@@ -63,6 +63,15 @@
   <data name="HoyFecha" xml:space="preserve">
     <value>Hoy: {0}</value>
   </data>
+  <data name="DescargarEvacuacion" xml:space="preserve">
+    <value>Descargar lista de evacuación</value>
+  </data>
+  <data name="AvisoEvacuacion" xml:space="preserve">
+    <value>La lista de evacuación solo incluye a quien tiene una entrada registrada, no se actualiza automáticamente y no autoriza entradas.</value>
+  </data>
+  <data name="EvacuacionNoDescargada" xml:space="preserve">
+    <value>No se ha descargado la lista de evacuación. Puede que tu acceso actual no lo permita o que haya cambiado mientras se generaba. Inténtalo de nuevo.</value>
+  </data>
   <data name="IndicadoresCentro" xml:space="preserve">
     <value>Indicadores del Centro</value>
   </data>
@@ -326,6 +335,9 @@
   </data>
   <data name="BuscadorCentrosPlaceholder" xml:space="preserve">
     <value>Filtrar: Centro o Cliente</value>
+  </data>
+  <data name="FiltroTodas" xml:space="preserve">
+    <value>Todas</value>
   </data>
   <data name="FiltroTodos" xml:space="preserve">
     <value>Todos</value>

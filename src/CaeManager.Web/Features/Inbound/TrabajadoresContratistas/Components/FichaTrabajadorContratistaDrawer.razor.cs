@@ -40,6 +40,9 @@ public partial class FichaTrabajadorContratistaDrawer
     /// <summary>Tras guardar, o si hay que volver a leer: la página recarga la lista.</summary>
     [Parameter] public EventCallback AlCambiar { get; set; }
 
+    // Si se cierra sin esperar, la página conserva la lista y evita reutilizar esta ficha hasta que termine el envío.
+    [Parameter] public EventCallback<bool> GuardandoChanged { get; set; }
+
     [Inject] private IMediator Mediator { get; set; } = default!;
     [Inject] private ToastService Toasts { get; set; } = default!;
 
@@ -49,8 +52,11 @@ public partial class FichaTrabajadorContratistaDrawer
     private IReadOnlyList<OpcionEmpresa> _empresas = [];
     private IReadOnlyList<OpcionContrato> _contratos = [];
     private bool _abierto;
+    private DrawerFormulario? _formulario;
     private bool _guardando;
     private bool _pideRecargar;
+    // Un guardado sin respuesta: no se vuelve a guardar hasta leer la lista otra vez, porque pudo quedar hecho.
+    private bool _sinRespuesta;
     private string? _mensajeError;
     private string _empresaId = string.Empty;
     private string _contratoDelAlta = string.Empty;
@@ -98,6 +104,7 @@ public partial class FichaTrabajadorContratistaDrawer
         _errores = [];
         _mensajeError = null;
         _pideRecargar = false;
+        _sinRespuesta = false;
         _destinos.Clear();
         _contratoDelAlta = string.Empty;
         _nombre = Trabajador?.Nombre ?? string.Empty;
@@ -119,7 +126,7 @@ public partial class FichaTrabajadorContratistaDrawer
 
     // Orienta la pantalla. Quien decide es la base, que además exige el consentimiento de lectura.
     private static bool AdmiteEscritura(ContratoAccesoFila fila) =>
-        fila.Contrato is { Vinculado: true, Estado: EstadoContratoAcceso.Activo, FechaCierreReal: null, VigenteHoy: true }
+        !fila.CentroDeBaja && fila.Contrato is { Vinculado: true, Estado: EstadoContratoAcceso.Activo, FechaCierreReal: null, VigenteHoy: true }
         && (!fila.Contrato.ParticipacionesCargadas || fila.Contrato.Participaciones.Any(p =>
             p.EmpresaContratistaId == fila.Contrato.EmpresaContratistaId && p.Estado == EstadoParticipacionContrato.Activa
             && p.FechaAlta <= DiaDeNegocio.Hoy()));
@@ -146,12 +153,13 @@ public partial class FichaTrabajadorContratistaDrawer
         // sabe, se dice el límite sin la cuenta y decide la base.
         var haySubcontratistas = !contrato.ParticipacionesCargadas || contrato.Participaciones.Any(
             p => p.ParticipacionPadreId is not null && p.Estado == EstadoParticipacionContrato.Activa);
-        var lleno = estados.Count == 0 && !haySubcontratistas && contrato.CupoTrabajadores is { } cupo && ocupadas >= cupo;
+        var lleno = !fila.CentroDeBaja && estados.Count == 0 && !haySubcontratistas && contrato.CupoTrabajadores is { } cupo && ocupadas >= cupo;
         var asignado = estados.Contains(EstadoAsignacionTrabajadorContrato.Confirmada);
         // Lo que rechazó el propio Cliente lo puede volver a asignar. Lo que retiró la Empresa contratista no llega en la lista
         // (R3): si se marca, la base lo niega.
         var motivo = asignado ? Textos["YaAsignado"].Value
             : estados.Contains(EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar) ? Textos["SiguePorConfirmar"].Value
+            : fila.CentroDeBaja ? Textos["CentroDeBaja"].Value
             : lleno ? Textos["LimiteLleno"].Value
             : null;
         var plazas = contrato.CupoTrabajadores is not { } maximo ? Textos["SinLimite"].Value
@@ -165,6 +173,7 @@ public partial class FichaTrabajadorContratistaDrawer
 
     private void ElegirEmpresa(string valor)
     {
+        if (_guardando) return;
         _empresaId = valor;
         _contratoDelAlta = string.Empty;
         _errores.Remove(CampoEmpresa);
@@ -179,6 +188,7 @@ public partial class FichaTrabajadorContratistaDrawer
 
     private void Alternar(Guid contratoId)
     {
+        if (_guardando) return;
         if (!_destinos.Remove(contratoId))
             _destinos.Add(contratoId);
         _errores.Remove(CampoContrato);
@@ -186,6 +196,8 @@ public partial class FichaTrabajadorContratistaDrawer
 
     private void Escribir(string campo, Action asignar)
     {
+        // El comando ya lleva la copia enviada. Puede llegar una pulsación antes de que se pinten los campos deshabilitados.
+        if (_guardando) return;
         asignar();
         _errores.Remove(campo);
     }
@@ -226,9 +238,14 @@ public partial class FichaTrabajadorContratistaDrawer
         return _errores.Count == 0;
     }
 
+    private string? MotivoSinGuardar =>
+        _sinRespuesta ? Textos["RecargaAntesDeGuardar"].Value
+        : EsAlta && _empresas.Count == 0 ? Textos["SinEmpresasTitulo"].Value
+        : null;
+
     private async Task GuardarAsync()
     {
-        if (_guardando || !(EsAlta || PuedeCorregir))
+        if (!Visible || _guardando || _sinRespuesta || !(EsAlta || PuedeCorregir))
             return;
         _mensajeError = null;
         _pideRecargar = false;
@@ -238,6 +255,7 @@ public partial class FichaTrabajadorContratistaDrawer
         _guardando = true;
         try
         {
+            await GuardandoChanged.InvokeAsync(true);
             var destinos = _destinos.Order().ToList();
             var puesto = string.IsNullOrWhiteSpace(_puesto) ? null : _puesto;
             var resultado = Trabajador is { Correccion: { } correccion } corregido
@@ -249,9 +267,11 @@ public partial class FichaTrabajadorContratistaDrawer
 
             if (resultado.EsFallido)
             {
-                _mensajeError = resultado.Error.Mensaje;
+                _mensajeError = resultado.Error == EscrituraTrabajadorContratistaErrores.CentroDeBaja
+                    ? Textos["ErrorCentroDeBaja"].Value : resultado.Error.Mensaje;
                 _pideRecargar = resultado.Error == EscrituraTrabajadorContratistaErrores.Conflicto
-                    || resultado.Error == EscrituraTrabajadorContratistaErrores.NoEncontrada;
+                    || resultado.Error == EscrituraTrabajadorContratistaErrores.NoEncontrada
+                    || resultado.Error == EscrituraTrabajadorContratistaErrores.CentroDeBaja;
                 return;
             }
 
@@ -269,10 +289,15 @@ public partial class FichaTrabajadorContratistaDrawer
             // La respuesta se pudo perder con el cambio ya guardado.
             _mensajeError = Textos["ErrorGuardar"];
             _pideRecargar = true;
+            _sinRespuesta = true;
+            // Se cerró mientras tardaba: nadie verá el aviso, así que la lista se lee otra vez.
+            if (!_abierto)
+                await AlCambiar.InvokeAsync();
         }
         finally
         {
             _guardando = false;
+            await GuardandoChanged.InvokeAsync(false);
         }
     }
 
@@ -291,7 +316,17 @@ public partial class FichaTrabajadorContratistaDrawer
         return $"{texto} {Textos["SiguenPorConfirmar", string.Join(", ", centros)]}";
     }
 
-    private Task RecargarAsync() => CerrarYRecargarAsync();
+    // «Recargar lista» cierra la ficha: pregunta antes de descartar lo escrito, igual que «Cancelar».
+    private Task RecargarAsync() => _formulario!.SolicitarCierreAsync();
+
+    // Cerrar, por donde sea, una ficha que pedía recargar o quedó sin respuesta lee la lista otra vez.
+    private async Task CambiarVisibleAsync(bool visible)
+    {
+        if (!visible && _pideRecargar)
+            await CerrarYRecargarAsync();
+        else
+            await VisibleChanged.InvokeAsync(visible);
+    }
 
     private async Task CerrarYRecargarAsync()
     {

@@ -1,6 +1,9 @@
 using Bunit;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.CrearContratoAcceso;
+using CaeManager.Application.Inbound.ContratosAcceso.Queries;
+using CaeManager.Application.Inbound.ContratosAcceso.Queries.CentrosInbound;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratosAcceso;
+using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerEmpresasContratistas;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerTiposDocumentoParaIncluir;
 using CaeManager.Application.Inbound.ContratosAcceso.QueSeLePedira;
 using CaeManager.Domain.Common;
@@ -13,6 +16,7 @@ using CaeManager.Web.Features.Inbound.ContratosAcceso.Components;
 using CaeManager.Web.Features.Inbound.ContratosAcceso.Pages;
 using CaeManager.Infrastructure.Identity;
 using FluentAssertions;
+using MediatR;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
@@ -28,6 +32,98 @@ public partial class ContratosAccesoPantallasTests
     private static readonly Guid TipoPropio = Guid.Parse("88888888-0000-0000-0000-000000000002");
     private static readonly Guid TipoNuevo = Guid.Parse("88888888-0000-0000-0000-000000000003");
     private const string Dejar = "[data-pieza=dejar-de-exigir]";
+
+    [Theory]
+    [InlineData(true, "No se pudieron cargar los Centros")]
+    [InlineData(false, "No se pudieron cargar los contratos de acceso")]
+    public async Task Un_fallo_posterior_conserva_las_Empresas_contratistas_y_permite_reintentar_sin_darlas_de_alta(
+        bool fallanCentros, string error)
+    {
+        var fallo = true;
+        var empresa = new EmpresaContratistaOpcionDto(EmpresaId, "Empresa de prueba", null);
+        var mediador = new MediadorPorFuncion(peticion => peticion switch
+        {
+            ObtenerEmpresasContratistasQuery => new[] { empresa },
+            ObtenerCentrosParaAltaContratoAccesoQuery when fallo && fallanCentros => throw new InvalidOperationException(),
+            ObtenerCentrosParaAltaContratoAccesoQuery => DosCentros(),
+            ObtenerContratosAccesoQuery when fallo && !fallanCentros => throw new InvalidOperationException(),
+            ObtenerContratosAccesoQuery => Array.Empty<ContratoAccesoDto>(),
+            _ => throw new InvalidOperationException(peticion.GetType().Name),
+        });
+        Services.AddSingleton<IMediator>(mediador);
+        Services.AddScoped<ToastService>();
+        var cut = Render<AltaContratoAccesoDrawer>(p => p.Add(c => c.Visible, true));
+
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain(error).And.NotContain("No hay Empresas contratistas para elegir"));
+        cut.FindComponents<AltaEmpresaContratistaFormulario>().Should().BeEmpty();
+        await cut.Find(".csa-disparador").ClickAsync(new MouseEventArgs());
+        var opcion = cut.FindAll("li[role=option]").Single(o => o.TextContent.Contains(empresa.RazonSocial));
+        await opcion.ClickAsync(new MouseEventArgs());
+        cut.FindComponent<DrawerFormulario>().Instance.MotivoSiguienteDeshabilitado.Should().Be(error);
+        cut.FindAll("[data-pieza=datos-que-ya-tienes]").Should().BeEmpty("todavía no se conocen los contratos");
+
+        fallo = false;
+        await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Reintentar").ClickAsync(new MouseEventArgs());
+        cut.WaitForElement("[data-pieza=datos-que-ya-tienes]");
+        cut.Find(".csa-disparador").TextContent.Should().Contain(empresa.RazonSocial);
+        cut.FindComponent<DrawerFormulario>().Instance.MotivoSiguienteDeshabilitado.Should().BeNull();
+        mediador.Enviadas.OfType<ObtenerEmpresasContratistasQuery>().Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task El_alta_de_Empresa_contratista_solo_se_abre_automaticamente_tras_confirmar_la_lista_vacia()
+    {
+        var fallo = true;
+        Services.AddSingleton<IMediator>(new MediadorPorFuncion(peticion => peticion switch
+        {
+            ObtenerEmpresasContratistasQuery when fallo => throw new InvalidOperationException(),
+            ObtenerEmpresasContratistasQuery => Array.Empty<EmpresaContratistaOpcionDto>(),
+            ObtenerCentrosParaAltaContratoAccesoQuery => DosCentros(),
+            ObtenerContratosAccesoQuery => Array.Empty<ContratoAccesoDto>(),
+            _ => throw new InvalidOperationException(peticion.GetType().Name),
+        }));
+        Services.AddScoped<ToastService>();
+        var cut = Render<AltaContratoAccesoDrawer>(p => p.Add(c => c.Visible, true));
+
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain("Reintentar").And.NotContain("No hay Empresas contratistas para elegir"));
+        cut.FindComponents<AltaEmpresaContratistaFormulario>().Should().BeEmpty();
+        fallo = false;
+        await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Reintentar").ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => cut.FindComponents<AltaEmpresaContratistaFormulario>().Should().ContainSingle());
+        cut.Markup.Should().Contain("No hay Empresas contratistas para elegir");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void La_primera_apertura_no_termina_ni_bloquea_la_carga_de_la_segunda(bool falla)
+    {
+        var primera = new TaskCompletionSource<IReadOnlyList<ContratoAccesoDto>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var segunda = new TaskCompletionSource<IReadOnlyList<EmpresaContratistaOpcionDto>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var empresa = new EmpresaContratistaOpcionDto(EmpresaId, "Empresa de prueba", null);
+        var aperturas = 0;
+        Services.AddSingleton<IMediator>(new MediadorPorFuncion(p => p switch
+        {
+            ObtenerEmpresasContratistasQuery when ++aperturas == 1 => new[] { empresa },
+            ObtenerEmpresasContratistasQuery => segunda.Task,
+            ObtenerCentrosParaAltaContratoAccesoQuery => DosCentros(),
+            ObtenerContratosAccesoQuery when aperturas == 1 => primera.Task,
+            ObtenerContratosAccesoQuery => Array.Empty<ContratoAccesoDto>(),
+            _ => throw new InvalidOperationException(p.GetType().Name),
+        }));
+        Services.AddScoped<ToastService>();
+        var cut = Render<AltaContratoAccesoDrawer>(p => p.Add(c => c.Visible, true));
+        cut.Render(p => p.Add(c => c.Visible, false));
+        cut.Render(p => p.Add(c => c.Visible, true));
+        var renders = cut.RenderCount;
+        if (falla) primera.SetException(new InvalidOperationException());
+        else primera.SetResult([]);
+        cut.WaitForState(() => cut.RenderCount > renders);
+        cut.FindComponents<AltaEmpresaContratistaFormulario>().Should().BeEmpty();
+        segunda.SetResult([empresa]);
+        cut.WaitForElement(".csa-disparador");
+        cut.Markup.Should().NotContain("Reintentar");
+    }
 
     // Un contrato general del Centro que ya tiene otra Empresa contratista.
     private static MediadorDePrueba ConGeneral(bool dosCentros = false) => new()

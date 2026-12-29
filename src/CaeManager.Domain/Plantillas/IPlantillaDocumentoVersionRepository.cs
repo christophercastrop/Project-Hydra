@@ -9,4 +9,10 @@ public interface IPlantillaDocumentoVersionRepository
 
     Task<IReadOnlyList<PlantillaDocumentoVersion>> ObtenerPorPlantillaAsync(
         Guid plantillaDocumentoId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Pregunta a la base, no al contexto, si la versión con este Id está guardada en el Tenant propietario. Sin Tenant
+    /// propietario resuelto no se puede comprobar y responde que sí: quien decide con esto si borra un archivo no lo borra.
+    /// </summary>
+    Task<bool> PodriaExistirAsync(Guid id, CancellationToken cancellationToken = default);
 }

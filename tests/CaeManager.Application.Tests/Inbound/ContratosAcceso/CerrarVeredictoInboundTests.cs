@@ -68,7 +68,8 @@ public partial class EvidenciasInboundTests
     [Fact]
     public async Task Un_veredicto_que_ya_no_podra_aplicarse_se_cierra()
     {
-        var veredicto = VeredictoVencidoHace(RegistrarEvidenciaInboundCommandHandler.PlazoSinOriginal);
+        var veredicto = VeredictoVencidoHace(TimeSpan.FromDays(2));
+        FaltaDesdeHace(veredicto, RegistrarEvidenciaInboundCommandHandler.PlazoSinOriginal);
         SinSuDocumento(veredicto);
 
         (await Cerrar().Handle(new(veredicto.Id), CancellationToken.None)).Valor.Should().Be(CierreVeredictoInbound.Cerrado);
@@ -228,11 +229,51 @@ public partial class EvidenciasInboundTests
         var veredicto = VeredictoVencidoHace(CerrarVeredictoInboundCommand.Espera);
         if (!seLista)
             _lector.Documentos.Clear();
+        var desde = Ahora.UtcDateTime.AddMinutes(-30);
+        veredicto.AnotarOriginalAusente(desde);
 
         var resultado = await Cerrar(registrar: new RegistroSinAutorizacion(() => { })).Handle(new(veredicto.Id), CancellationToken.None);
 
         resultado.Error.Should().Be(VeredictoInboundErrores.NoSePuedeCerrar);
         veredicto.Estado.Should().Be(EstadoVeredictoInbound.EnVentana, "ya se puede aplicar");
+        veredicto.OriginalFaltaDesdeUtc.Should().Be(seLista ? null : desde, "quien lo ve listado olvida la ausencia anterior");
+    }
+
+    [Fact]
+    public async Task Un_original_que_reaparece_despues_de_darlo_por_retirado_no_cierra_la_decision()
+    {
+        var veredicto = VeredictoVencidoHace(CerrarVeredictoInboundCommand.Espera);
+
+        var resultado = await Cerrar(registrar: new RegistroConOriginalRetirado()).Handle(new(veredicto.Id), CancellationToken.None);
+
+        resultado.Error.Should().Be(VeredictoInboundErrores.NoSePuedeCerrar);
+        veredicto.Estado.Should().Be(EstadoVeredictoInbound.EnVentana);
+    }
+
+    [Fact]
+    public async Task Si_la_marca_de_ausencia_cambia_mientras_se_cierra_no_se_cierra()
+    {
+        var veredicto = VeredictoVencidoHace(CerrarVeredictoInboundCommand.Espera);
+        _unidad.ExcepcionAlGuardar = new ConflictoDeConcurrencia(veredicto);
+
+        var resultado = await Cerrar(registrar: new RegistroSinArchivo()).Handle(new(veredicto.Id), CancellationToken.None);
+
+        resultado.Error.Should().Be(VeredictoInboundErrores.NoSePuedeCerrar);
+        _descarte.Veces.Should().Be(2, "uno por el intento de aplicar y otro por el cierre rechazado");
+    }
+
+    [Fact]
+    public async Task El_conflicto_de_otra_fila_al_cerrar_no_se_calla()
+    {
+        var veredicto = VeredictoVencidoHace(CerrarVeredictoInboundCommand.Espera);
+        var otro = VeredictoVencidoHace(CerrarVeredictoInboundCommand.Espera);
+        _veredictos.Lista.Remove(otro);
+        otro.Id.Should().NotBe(veredicto.Id);
+        _unidad.ExcepcionAlGuardar = new ConflictoDeConcurrencia(otro);
+
+        var cerrar = () => Cerrar(registrar: new RegistroSinArchivo()).Handle(new(veredicto.Id), CancellationToken.None);
+
+        (await cerrar.Should().ThrowAsync<DbUpdateConcurrencyException>()).Which.Should().BeSameAs(_unidad.ExcepcionAlGuardar);
     }
 
     [Fact]
@@ -248,6 +289,12 @@ public partial class EvidenciasInboundTests
     {
         public Task<Result<Guid>> Handle(RegistrarEvidenciaInboundCommand request, CancellationToken cancellationToken) =>
             throw new IOException("lectura interrumpida");
+    }
+
+    private sealed class RegistroConOriginalRetirado : IRequestHandler<RegistrarEvidenciaInboundCommand, Result<Guid>>
+    {
+        public Task<Result<Guid>> Handle(RegistrarEvidenciaInboundCommand request, CancellationToken cancellationToken) =>
+            Task.FromResult(Result.Fallo<Guid>(VeredictoInboundErrores.OriginalRetirado));
     }
 
     private sealed class RegistroSinAutorizacion(Action alIntentar) : IRequestHandler<RegistrarEvidenciaInboundCommand, Result<Guid>>

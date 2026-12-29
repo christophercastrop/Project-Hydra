@@ -152,15 +152,16 @@ public class ImportarEmpresasContratistasCommandHandler(
                 || !await directorio.EsCuentaActivaConRolAsync(usuarioId, origen, perfil, token))
                 return Result.Fallo<InformeImportacionEmpresasContratistas>(SinAutoridadCargaMasiva);
             var cif = (fila.Cif ?? string.Empty).Trim();
-            // La misma normalización que la búsqueda por CIF del alta (IEmpresaRepository.ObtenerDuplicadaPorCifAsync).
-            var clave = cif.ToUpperInvariant();
+            // Se admite escrito con guiones o puntos, o un DNI sin su cero inicial, como en el alta de una en una. El informe
+            // conserva lo que dice el fichero.
+            var clave = ValidadorIdentificacion.Normalizar(cif) ?? string.Empty;
             if (clave.Length > 0 && aceptadasPorCif.TryGetValue(clave, out var primera))
             {
                 informe.Add(Rechazada(fila, cif, $"Esta identificación fiscal ya está en la fila {primera} de este fichero."));
                 continue;
             }
 
-            var (resultado, corte) = await AltaAsync(fila, cif, token);
+            var (resultado, corte) = await AltaAsync(fila, cif, clave, token);
             if (corte is not null)
                 return Result.Fallo<InformeImportacionEmpresasContratistas>(corte);
             informe.Add(resultado!);
@@ -173,9 +174,9 @@ public class ImportarEmpresasContratistasCommandHandler(
 
     /// <summary>La fila del informe o, si el alta falló por algo que no es de la fila, el error que corta el lote.</summary>
     private async Task<(FilaImportadaEmpresaContratista? Fila, Error? Corte)> AltaAsync(
-        FilaEmpresaContratistaAImportar fila, string cif, CancellationToken cancellationToken)
+        FilaEmpresaContratistaAImportar fila, string cif, string normalizado, CancellationToken cancellationToken)
     {
-        var comando = new DarDeAltaEmpresaContratistaCommand(cif, fila.RazonSocial ?? string.Empty);
+        var comando = new DarDeAltaEmpresaContratistaCommand(normalizado, fila.RazonSocial ?? string.Empty);
         var validacion = await ValidadorAlta.ValidateAsync(comando, cancellationToken);
         if (!validacion.IsValid)
             return (Rechazada(fila, cif, string.Join(" ", validacion.Errors.Select(e => e.ErrorMessage).Distinct())), null);

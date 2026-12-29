@@ -1,5 +1,6 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Empresas;
+using CaeManager.Application.Inbound.ConsentimientoLectura;
 using CaeManager.Application.Inbound.ContratosAcceso;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.ConsentimientoLectura;
@@ -107,12 +108,12 @@ public sealed class UsoCifEmpresaContratistaEnBase(
         if (resultado.EsFallido)
             return resultado;
 
-        foreach (var (contratoId, trabajadores, superadoEnGeneral) in contratos)
+        foreach (var (contratoId, trabajadores, superadoEnGeneral, centroDeBaja) in contratos)
         {
             var superados = await _limites.LimitesSuperadosAsync(contratoId, trabajadores, cancellationToken);
             // Seguir contando con la Empresa contratista no añade a nadie: no se rechaza por un límite que ya estaba superado.
             if (superados.Count > 0 && !(superadoEnGeneral && superados.All(s => !s.DeSubcontratista)))
-                return Result.Fallo(DuplicadosEmpresa.ErrorCifSuperaLimite());
+                return Result.Fallo(DuplicadosEmpresa.ErrorCifSuperaLimite(centroDeBaja));
         }
         return resultado;
     }
@@ -120,10 +121,10 @@ public sealed class UsoCifEmpresaContratistaEnBase(
     private readonly LectorContratosVinculadosTecEnBase _limites = new(dbContext);
 
     /// <summary>
-    /// Los contratos de acceso que admiten asignaciones y en los que hay Trabajadores de la Empresa, con esos Trabajadores y si
-    /// el límite de la Empresa contratista ya estaba superado por ellos. Deja tomado el candado de cada uno.
+    /// Los contratos de acceso con plazas que contar, también con su Centro de baja, y en los que hay Trabajadores de la Empresa,
+    /// con esos Trabajadores y si el límite de la Empresa contratista ya estaba superado por ellos. Deja tomado el candado de cada uno.
     /// </summary>
-    private async Task<List<(Guid ContratoId, Guid[] Trabajadores, bool SuperadoEnGeneral)>> ContratosConLimiteAsync(
+    private async Task<List<(Guid ContratoId, Guid[] Trabajadores, bool SuperadoEnGeneral, bool CentroDeBaja)>> ContratosConLimiteAsync(
         Guid empresaId, CancellationToken cancellationToken)
     {
         var asignados = await (
@@ -133,14 +134,16 @@ public sealed class UsoCifEmpresaContratistaEnBase(
                 && a.RetiradaEnUtc == null && a.Estado != EstadoAsignacionTrabajadorContrato.Rechazada
             select new { a.ContratoAccesoId, a.TrabajadorId }).ToListAsync(cancellationToken);
 
-        var contratos = new List<(Guid, Guid[], bool)>();
+        var contratos = new List<(Guid, Guid[], bool, bool)>();
         foreach (var contrato in asignados.GroupBy(a => a.ContratoAccesoId).OrderBy(g => g.Key))
         {
-            if (!await _limites.ContratoAdmiteAsignacionesAsync(contrato.Key, cancellationToken))
+            var plazas = await _limites.PlazasDelContratoAsync(contrato.Key, cancellationToken);
+            if (plazas == PlazasDelContratoTec.NoCuentan)
                 continue;
             var trabajadores = contrato.Select(a => a.TrabajadorId).Distinct().ToArray();
             var antes = await _limites.LimitesSuperadosAsync(contrato.Key, trabajadores, cancellationToken);
-            contratos.Add((contrato.Key, trabajadores, antes.Any(s => !s.DeSubcontratista)));
+            contratos.Add((contrato.Key, trabajadores, antes.Any(s => !s.DeSubcontratista),
+                plazas == PlazasDelContratoTec.CuentanConCentroDeBaja));
         }
         return contratos;
     }

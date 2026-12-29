@@ -54,7 +54,7 @@ public class AprobarRecordatorioConversacionCommandValidator : AbstractValidator
 /// </para>
 ///
 /// <para>
-/// <b>Como mucho un envío.</b> La propuesta se marca Aprobada y se guarda <i>antes</i> de enviar: si otra persona la
+/// <b>Como mucho un envío.</b> Con Graph se guarda primero la reserva y solo en la última puerta se pasa a Aprobada. Si otra persona la
 /// aprueba a la vez, su guardado choca con el token de concurrencia y no envía nada. Si consta que el correo no salió, la
 /// propuesta vuelve a Pendiente para poder reintentarlo; si no se sabe (<see cref="EnvioIncierto"/>), se queda Aprobada para
 /// que no salga dos veces. Si la conversación ya salió de la espera (llegó la respuesta, cambió el estado),
@@ -122,12 +122,31 @@ public class AprobarRecordatorioConversacionCommandHandler(
         if (propuesta.Estado == EstadoPropuestaRecordatorio.Pendiente && conversacion.Version != request.VersionVista)
             return Result.Fallo(PuertaEnvioConversacion.CambioAntesDeEnviar);
 
-        var aprobacion = propuesta.Aprobar(ahora);
+        // El remitente simulado no hace una entrega externa. Su aprobación mantiene el camino local.
+        var usaGraph = conversacion.ConexionIntegracionId.HasValue;
+        var aprobacion = usaGraph ? propuesta.ReservarParaGraph(ahora) : propuesta.Aprobar(ahora);
         if (aprobacion.EsFallido)
             return aprobacion;
         conversaciones.ExigirMismaVersionAlGuardar(conversacion);
         if (!await GuardarSiSigueLaEsperaAsync(request, cancellationToken))
             return Result.Fallo(ErrorYaNoAplica);
+
+        // La versión identifica al dueño de la reserva incluso si el proceso de fondo la liberó y alguien
+        // volvió a aprobar la misma propuesta. La comparación de EF cubre la carrera entre leer y guardar.
+        var versionPropia = propuesta.Version;
+        async Task<Result> IniciarEnvioAsync(CancellationToken ct)
+        {
+            var actual = await propuestas.ObtenerPorIdAsync(propuesta.Id, ct);
+            if (actual is null || actual.Version != versionPropia)
+                return Result.Fallo(PropuestaRecordatorioConversacion.ErrorYaResuelta);
+
+            var inicio = actual.IniciarEnvioReservado();
+            if (inicio.EsFallido) return inicio;
+
+            await GuardarAsync(ct);
+            versionPropia = actual.Version;
+            return Result.Exito();
+        }
 
         Result envio;
         try
@@ -136,13 +155,14 @@ public class AprobarRecordatorioConversacionCommandHandler(
                 new ResponderConversacionCommand(
                     conversacion.Id, request.CuerpoHtml, request.VersionVista, OtraDireccionVista: request.OtraDireccionVista)
                 {
-                    Recordatorio = propuesta
+                    Recordatorio = propuesta,
+                    IniciarEnvioReservado = usaGraph ? IniciarEnvioAsync : null
                 },
                 cancellationToken);
         }
         catch (Exception ex)
         {
-            await LiberarAsync(propuesta.Id, yaNoAplica: false);
+            await LiberarAsync(propuesta.Id, versionPropia, yaNoAplica: false);
             // El remitente simulado guarda el mensaje sin repetir la puerta: si choca, puede ser que la espera terminara.
             if (ex is DbUpdateConcurrencyException && await ChocoPorqueTerminoLaEsperaAsync(request))
                 return Result.Fallo(ErrorYaNoAplica);
@@ -160,7 +180,7 @@ public class AprobarRecordatorioConversacionCommandHandler(
         }
 
         if (envio.EsFallido)
-            await LiberarAsync(propuesta.Id, yaNoAplica: envio.Error.Codigo == ErrorYaNoAplica.Codigo);
+            await LiberarAsync(propuesta.Id, versionPropia, yaNoAplica: envio.Error.Codigo == ErrorYaNoAplica.Codigo);
 
         return envio.EsFallido && EsCambio(envio.Error)
             ? Result.Fallo(await AveriguarMotivoAsync(request, cancellationToken))
@@ -248,11 +268,11 @@ public class AprobarRecordatorioConversacionCommandHandler(
     /// la espera terminó mientras se enviaba (volver a ofrecerla no tendría sentido). Sin el token del
     /// comando a propósito: si el Gestor CAE cerró la pantalla, la propuesta no puede quedarse Aprobada sin correo enviado.
     /// </summary>
-    private async Task LiberarAsync(Guid propuestaId, bool yaNoAplica)
+    private async Task LiberarAsync(Guid propuestaId, Guid versionPropia, bool yaNoAplica)
     {
         descarteCambios.DescartarCambiosPendientes();
         var recargada = await propuestas.ObtenerPorIdAsync(propuestaId, CancellationToken.None);
-        if (recargada is null) return;
+        if (recargada is null || recargada.Version != versionPropia) return;
         recargada.LiberarTrasEnvioFallido();
         if (yaNoAplica)
             recargada.Descartar(DateTime.UtcNow);

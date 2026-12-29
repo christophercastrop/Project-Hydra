@@ -230,6 +230,37 @@ public class LimiteEmpresaPropiaTests
         alertas.Alertas.Should().ContainSingle();
     }
 
+    /// <summary>La vista previa ya quitó la fila: la confirmación no la ve y aun así avisa a Soporte TALVEG.</summary>
+    [Fact]
+    public async Task EjecutarImportacionCombinada_avisa_del_rechazo_que_anticipo_la_vista_previa()
+    {
+        var escenario = new EscenarioImportacionCombinada();
+        var propias = new EmpresasQueryContextFalso();
+        propias.ListaEmpresas.Add(PropiaActiva());
+        var alertas = new AlertaOperativaFalsa();
+        escenario.Limite = LimitesDePrueba.Sobre(propias, alertas);
+
+        await escenario.EjecutarAsync(EscenarioImportacionCombinada.Plan(empresas: []) with { LimiteEmpresaRechazado = true });
+
+        alertas.Alertas.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task EjecutarImportacion_avisa_del_rechazo_que_anticipo_la_vista_previa()
+    {
+        var empresas = new EmpresasQueryContextFalso();
+        empresas.ListaEmpresas.Add(PropiaActiva());
+        var alertas = new AlertaOperativaFalsa();
+        var candado = new LimitesDePrueba.CandadoEnMemoria();
+
+        var resultado = await ImportacionSimple(new EmpresaRepositorioFalso(), empresas,
+                LimitesDePrueba.Sobre(empresas, alertas, candado: candado))
+            .Handle(new EjecutarImportacionCommand(PlanSimple() with { LimiteEmpresaRechazado = true }), default);
+
+        resultado.EsExitoso.Should().BeTrue();
+        alertas.Alertas.Should().ContainSingle();
+    }
+
     [Fact]
     public async Task EjecutarImportacionCombinada_crea_la_primera_Empresa_propia_y_omite_las_demas_con_un_solo_aviso()
     {

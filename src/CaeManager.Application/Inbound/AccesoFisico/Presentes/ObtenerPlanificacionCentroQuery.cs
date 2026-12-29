@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.Comercial.Queries.LineaInboundVigente;
@@ -19,8 +21,12 @@ public sealed record ObtenerPlanificacionCentroQuery(Guid CentroId, DateOnly Dia
     public SimulacionRecorridoCentro? Recorrido { get; init; }
 }
 
+/// <summary>
+/// Sitúa la siguiente página de avisos. Con cursor, una respuesta nula también significa que el plan ha cambiado desde la
+/// página anterior: quien pagine vuelve a pedir sin cursor antes de concluir que el Centro no existe o no se ve.
+/// </summary>
 public sealed record CursorAvisosCentro(DateOnly Dia, Guid RevisionMatrizId, Guid Primero, Guid PrimeraVersion,
-    Guid Segundo, Guid SegundaVersion);
+    Guid Segundo, Guid SegundaVersion, string Trabajos);
 
 public sealed record ZonaPlanificadaDto(Guid Id, Guid Version, string Nombre, DateTime? RetiradaEnUtc);
 public sealed record TrabajoPrevistoDto(Guid Id, Guid Version, Guid ContratoAccesoId, Guid EmpresaContratistaId,
@@ -98,7 +104,11 @@ public sealed class ObtenerPlanificacionCentroQueryHandler(ILectorPlanificacionC
             var versiones = previstos.ToDictionary(t => t.Id, t => t.Version);
             var porTrabajo = previstos.ToDictionary(t => t.Id);
             var cursor = request.DespuesDe;
+            // El orden de los avisos sale de todos los trabajos vigentes del día: si entra, sale o cambia uno, el cursor
+            // saltaría avisos en silencio.
+            var huella = Huella(franjas, versiones);
             if (cursor is not null && (cursor.Dia != request.Dia || cursor.RevisionMatrizId != guardada?.Id
+                || cursor.Trabajos != huella
                 || !versiones.TryGetValue(cursor.Primero, out var v1) || cursor.PrimeraVersion != v1
                 || !versiones.TryGetValue(cursor.Segundo, out var v2) || cursor.SegundaVersion != v2))
                 return null;
@@ -120,7 +130,7 @@ public sealed class ObtenerPlanificacionCentroQueryHandler(ILectorPlanificacionC
                 {
                     var ultimo = pagina[^1];
                     siguiente = new(request.Dia, guardada!.Id, ultimo.PrimerTrabajoId, versiones[ultimo.PrimerTrabajoId],
-                        ultimo.SegundoTrabajoId, versiones[ultimo.SegundoTrabajoId]);
+                        ultimo.SegundoTrabajoId, versiones[ultimo.SegundoTrabajoId], huella);
                     break;
                 }
                 var primero = porTrabajo[a];
@@ -197,6 +207,12 @@ public sealed class ObtenerPlanificacionCentroQueryHandler(ILectorPlanificacionC
         }
         return (zonas, previstos, franjas);
     }
+
+    private static string Huella(IEnumerable<FranjaActividad> franjas, IReadOnlyDictionary<Guid, Guid> versiones) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join(';', franjas
+            .OrderBy(f => f.TrabajoProgramadoId)
+            .Select(f => FormattableString.Invariant(
+                $"{f.TrabajoProgramadoId}|{versiones[f.TrabajoProgramadoId!.Value]}|{f.ContratoAccesoId}|{f.EmpresaContratistaId}|{f.ActividadId}|{f.ZonaId}|{f.DesdeUtc.Ticks}|{f.HastaUtc?.Ticks}"))))));
 
     private async Task<bool> Visible(Guid centro, CancellationToken ct) =>
         await alcance.OperaDesdeElLadoDeGestionAsync(ct) && await alcance.CentroVisibleAsync(centro, ct)

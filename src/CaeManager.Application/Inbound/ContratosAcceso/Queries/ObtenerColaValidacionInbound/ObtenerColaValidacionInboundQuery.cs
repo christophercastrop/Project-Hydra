@@ -25,6 +25,7 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerColaVali
 /// sin veredicto en ventana (B-22) ni evidencia, salvo la evidencia sin fecha de subida cuyo original supera
 /// el corte vigente y sin un «No apto» aceptado sin vencer. Una revalidación pendiente vuelve a mostrar
 /// el original una sola vez con los niveles que requieren una decisión individual.
+/// Los contratos de un Centro dado de baja no entran (<see cref="RecepcionDelCentro"/>).
 /// IN-48 excluye las subidas anteriores al reingreso que ya no sirven para ninguna Participación vigente
 /// del Tenant TEC. Cada listado deja su traza en el Tenant de la Empresa
 /// contratista, como cualquier lectura Inbound.
@@ -137,7 +138,8 @@ public class ObtenerColaValidacionInboundQueryHandler(
         // La autoridad, antes de tocar el lector: lo que no pasa no se lista ni deja traza. Es la regla de
         // LecturaInboundAutoridad.PuedeLeerAsync resuelta en la consulta para todos los contratos a la vez (H-5).
         var legibles = await LecturaInboundAutoridad.LegiblesAsync(
-            contratosContext.ContratosAcceso.Where(c => c.TenantContratistaId != null), alcanceDatos, currentUser, cancellationToken);
+            contratosContext.ContratosAcceso.Where(c => c.TenantContratistaId != null).ConCentroVigente(contratosContext),
+            alcanceDatos, currentUser, cancellationToken);
         // Acotar antes de obtener los originales. Filtrar al final dejaría trazas de otros Centros en el Tenant TEC.
         if (request.SoloCentroId is { } centroElegido)
             legibles = legibles.Where(c => c.CentroId == centroElegido);
@@ -382,7 +384,8 @@ public class ObtenerColaValidacionInboundQueryHandler(
             return [];
         var esperados = contratos.ToDictionary(c => c.Id, c => (c.TenantId, c.CentroId, c.TenantContratistaId, c.Version));
         var actuales = await LecturaInboundAutoridad.LegiblesAsync(
-            contratosContext.ContratosAcceso.Where(c => contratoIds.Contains(c.Id)), alcanceDatos, currentUser, cancellationToken);
+            contratosContext.ContratosAcceso.Where(c => contratoIds.Contains(c.Id)).ConCentroVigente(contratosContext),
+            alcanceDatos, currentUser, cancellationToken);
         var comprobados = await actuales.AsNoTracking().Select(c => new { c.Id, c.TenantId, c.CentroId, c.TenantContratistaId, c.Version })
             .ToListAsync(cancellationToken);
         if (comprobados.Count != esperados.Count || comprobados.Any(c =>

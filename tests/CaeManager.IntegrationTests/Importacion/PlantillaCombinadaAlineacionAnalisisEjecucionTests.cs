@@ -679,10 +679,53 @@ public class PlantillaCombinadaAlineacionAnalisisEjecucionTests : IAsyncLifetime
 
     private static XLWorkbook NuevoLibroBase() => LibroCombinadoEnBlanco.Crear();
 
+    /// <summary>
+    /// Límite de Empresa propia (D-P11): con la misma regla real en las dos mitades, la vista previa promete exactamente lo
+    /// que la confirmación crea, y omite con el mismo motivo la segunda Empresa y lo que colgaba de ella.
+    /// </summary>
+    [Fact]
+    public async Task Dos_Empresas_nuevas_el_analisis_y_la_ejecucion_cuentan_lo_mismo()
+    {
+        await SembrarAsync(ClienteEmpresarialSinCif());
+
+        var libro = NuevoLibroBase();
+        var empresas = libro.Worksheets.Worksheet("Empresas");
+        empresas.Cell(2, 1).Value = EmpresaProveedora;
+        empresas.Cell(3, 1).Value = "Empresa Norte S.L.";
+        var trabajadores = libro.Worksheets.Worksheet("Trabajadores");
+        trabajadores.Cell(2, 1).Value = "Marta";
+        trabajadores.Cell(2, 2).Value = "Ruiz";
+        trabajadores.Cell(2, 3).Value = "12345678Z";
+        trabajadores.Cell(2, 4).Value = "Empresa Norte S.L.";
+
+        PlanImportacionCombinadaDto plan;
+        await using (var contexto = CrearContexto())
+        {
+            var servicio = new ClosedXmlPlantillaCombinadaService(contexto, contexto, contexto,
+                new LimiteEmpresaPropia(contexto, _tenantActual, new AlertaOperativaInerte(),
+                    new CandadoEmpresaPropia(contexto, new TransaccionDeComando(contexto), _tenantActual)));
+            using var flujo = new MemoryStream();
+            libro.SaveAs(flujo);
+            flujo.Position = 0;
+            plan = await servicio.AnalizarAsync(flujo, null);
+        }
+
+        plan.Empresas.Should().ContainSingle().Which.RazonSocial.Should().Be(EmpresaProveedora);
+        plan.Trabajadores.Should().BeEmpty();
+        plan.Omitidos.Select(o => (o.Hoja, o.Fila)).Should().Equal(("Empresas", 3), ("Trabajadores", 2));
+
+        var resultado = (await ConfirmarAsync(plan, reemplazar: false, conCandado: true)).Valor;
+
+        resultado.EmpresasCreadas.Should().Be(plan.Empresas.Count);
+        resultado.TrabajadoresCreados.Should().Be(plan.Trabajadores.Count);
+        // La fila que el análisis ya quitó sigue avisando a Soporte TALVEG al confirmar.
+        plan.LimiteEmpresaRechazado.Should().BeTrue();
+    }
+
     private async Task<PlanImportacionCombinadaDto> AnalizarAsync(XLWorkbook libro)
     {
         await using var contexto = CrearContexto();
-        var servicio = new ClosedXmlPlantillaCombinadaService(contexto, contexto, contexto);
+        var servicio = new ClosedXmlPlantillaCombinadaService(contexto, contexto, contexto, new LimiteEmpresaPropiaSinAplicar());
 
         using var flujo = new MemoryStream();
         libro.SaveAs(flujo);

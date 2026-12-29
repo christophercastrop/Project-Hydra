@@ -433,7 +433,7 @@ public class EnmascaradoAuditoriaTrabajadorAnonimizadoBajoRuntimeTests
             var contexto = ambito.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
             var ejecucion = new EjecucionPurgaService(
                 contexto, contexto, contexto, contexto, contexto, contexto, contexto, new SolicitudPurgaRepository(contexto),
-                new ExtraccionIaCacheRepository(contexto), new AlmacenamientoSinArchivos(),
+                new ExtraccionIaCacheRepository(contexto), new AlmacenamientoSinArchivos(), new RegistroArchivosPendientes(contexto),
                 ambito.ServiceProvider.GetRequiredService<ITenantActual>(), contexto,
                 new TransaccionDeComando(contexto), new EnmascaradoAuditoriaTrabajadorAnonimizado(contexto),
                 new AlertaOperativaSinEfecto(), Microsoft.Extensions.Options.Options.Create(new RetencionDatosOptions { Activa = true, AniosRetencionTrabajadores = 5 }), NullLogger<EjecucionPurgaService>.Instance);

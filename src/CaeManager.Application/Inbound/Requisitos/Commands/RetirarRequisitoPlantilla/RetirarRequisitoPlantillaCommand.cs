@@ -44,6 +44,10 @@ public class RetirarRequisitoPlantillaCommandHandler(
         {
             plantilla.RetirarRequisito(request.RequisitoId);
         }
+        catch (InvalidOperationException ex) when (plantilla.Activa && plantilla.Requisitos.Any(r => r.Id == request.RequisitoId))
+        {
+            return Result.Fallo(PlantillaRequisitosErrores.Invalido(ex.Message));
+        }
         catch (InvalidOperationException)
         {
             return Result.Fallo(PlantillaRequisitosErrores.NoEncontrada);

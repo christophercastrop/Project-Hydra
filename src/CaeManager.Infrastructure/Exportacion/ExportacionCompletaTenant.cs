@@ -90,6 +90,8 @@ public static class ExportacionCompletaTenant
     {
         "Contrasena", "HashClave", "RefreshToken", "AccessToken", "ClientState", "TokenAcceso", "PayloadCrudo",
         "PasswordHash", "SecurityStamp",
+        // La huella del sello con que se tomó una decisión Inbound: la fila sale; la huella, no.
+        "SelloAutorSha256",
         // SesionesUsuario sí se exporta (emisión y revocación de cada sesión de las cuentas del
         // Tenant), pero no su identificador: es lo que hace valer una cookie.
         "Sid",

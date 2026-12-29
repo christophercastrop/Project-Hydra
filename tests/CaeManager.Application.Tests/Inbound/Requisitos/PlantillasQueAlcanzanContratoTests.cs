@@ -1,3 +1,4 @@
+using CaeManager.Application.Inbound.ContratosAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratosAcceso;
 using CaeManager.Application.Inbound.Requisitos;
@@ -51,6 +52,34 @@ public class PlantillasQueAlcanzanContratoTests
         _tipos.ListaTiposDocumento.Add(_formacion);
     }
 
+    [Fact]
+    public void El_pendiente_vencido_sigue_abierto_y_puede_confirmarse_y_renovarse()
+    {
+        var centro = Guid.NewGuid();
+        var pendiente = ContratoAcceso.Crear(_cliente, centro, Guid.NewGuid(), Hoy.AddDays(-10), Hoy.AddDays(-1),
+            null, pendienteDeConfirmar: true);
+        _contratos.ListaContratos.Add(pendiente);
+        var plantilla = PlantillaRequisitos.ParaCentro(centro);
+
+        pendiente.EstaAbierto.Should().BeTrue();
+        ContratosDePlantilla.Abiertos(_contratos, plantilla, Hoy).Single().Id.Should().Be(pendiente.Id);
+        pendiente.ConfirmarPorTenantContratista();
+        pendiente.Renovar(Hoy.AddDays(10), _usuario, Ahora.UtcDateTime);
+        pendiente.EstaAbierto.Should().BeTrue();
+    }
+
+    [Fact]
+    public void La_suspension_y_el_ultimo_dia_del_contrato_aun_impiden_perder_el_N1()
+    {
+        var plantilla = PlantillaRequisitos.ParaCentro(_centro);
+        _contrato.Suspender();
+        ContratosDePlantilla.Abiertos(_contratos, plantilla, Hoy).Any().Should().BeTrue();
+
+        _contrato.Finalizar(Hoy, Hoy);
+        ContratosDePlantilla.Abiertos(_contratos, plantilla, Hoy).Any().Should().BeTrue();
+        ContratosDePlantilla.Abiertos(_contratos, plantilla, Hoy.AddDays(1)).Any().Should().BeFalse();
+    }
+
     // Mata, en los dos consumidores a la vez: quitar de Filtrar la rama del Centro, la del Cliente empresarial, la de Actividad o
     // la de riesgo, o negar su comparación o su Contains. En la aptitud, además, «DeCentro», «ExigenciasClienteEmpresarial»,
     // «PorActividad» o «PorRiesgo» «=> false» en Alcanza.
@@ -74,6 +103,8 @@ public class PlantillasQueAlcanzanContratoTests
 
         ajustes.Should().BeTrue("los ajustes y el «No aplica» la ven alcanzar al contrato");
         aptitud.Should().BeTrue("la aptitud le pide sus requisitos al contrato");
+        ContratosDePlantilla.Abiertos(_contratos, plantilla, Hoy).Single().Id.Should().Be(_contrato.Id,
+            "retirar la plantilla con un N1 afectaría al mismo contrato");
     }
 
     // Mata: «p.CentroId == centroId» a «!=» o quitado (otro Centro); quitar la comparación del Cliente empresarial (otro
@@ -103,6 +134,8 @@ public class PlantillasQueAlcanzanContratoTests
 
         ajustes.Should().BeFalse();
         aptitud.Should().BeFalse();
+        if (plantilla.Tipo != TipoPlantillaRequisitos.PorPuesto)
+            ContratosDePlantilla.Abiertos(_contratos, plantilla, Hoy).Any().Should().BeFalse();
     }
 
     // Mata: quitar «p.Activa» de Filtrar. Una plantilla retirada de cada tipo, que sin retirar alcanzaría al contrato.

@@ -92,6 +92,7 @@ public class MedicionCosteInterceptoresTests
         servicios.AddScoped(_ => new TenantSelladoInterceptor(null!));
         servicios.AddScoped(_ => new TenantRlsConnectionInterceptor(null!, null!, null!, null!));
         servicios.AddScoped(_ => new ConcurrenciaOptimistaInterceptor());
+        servicios.AddScoped(sp => new TomaDeArchivoApuntadoInterceptor(sp));
         servicios.AddScoped(_ => new AvisoEstadoTrasConfirmarInterceptor(null!));
         servicios.AddScoped(sp => new DetectorCambiosEstadoInterceptor(sp));
         using var proveedor = servicios.BuildServiceProvider();
@@ -107,6 +108,7 @@ public class MedicionCosteInterceptoresTests
             typeof(TenantRlsConnectionInterceptor),
             typeof(TenantSelladoInterceptor),
             typeof(ConcurrenciaOptimistaInterceptor),
+            typeof(TomaDeArchivoApuntadoInterceptor),
             typeof(AvisoEstadoTrasConfirmarInterceptor),
             typeof(DetectorCambiosEstadoInterceptor),
             typeof(MedicionCosteComandosInterceptor),

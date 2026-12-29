@@ -197,9 +197,9 @@ public sealed class RequerimientosTenantTecOrdenYFiltrosTests : BunitContext
 
         VerTodos(cut);
         cut.FindAll("tbody .req-accion button").Single().Click();
-        cut.Find(".drawer-cerrar").Click();
-
-        Nombres(cut).Should().Equal("Formación dos");
+        cut.WaitForAssertion(() => cut.Find(".req-recorrido").TextContent.Should().Contain("1 de 1"));
+        await cut.InvokeAsync(() => Services.GetRequiredService<Microsoft.AspNetCore.Components.NavigationManager>().NavigateTo("/inbound/requerimientos"));
+        await cut.WaitForAssertionAsync(() => Nombres(cut).Should().Equal("Formación dos"));
         FiltroCliente(cut).Valor.Should().Be(ClienteDos);
         // El campo no vuelve a pintar lo tecleado (CampoTexto): la búsqueda puesta se ve en su chip.
         cut.Markup.Should().Contain("Búsqueda: Formación");
@@ -222,7 +222,7 @@ public sealed class RequerimientosTenantTecOrdenYFiltrosTests : BunitContext
         cut.FindAll("th").Select(t => t.TextContent.Trim()).Should().Equal(
             "Documento", "De quién es", "Cliente y Centro", "Vence", "Estado", "Acción");
         var fila = cut.FindAll("tbody tr").Should().ContainSingle().Which;
-        fila.QuerySelector("[data-celda=de-quien]")!.TextContent.Should().Contain("Ana Pérez").And.Contain("Contratista Uno S.L.");
+        fila.QuerySelector("[data-celda=de-quien]")!.TextContent.Should().Contain("Ana Pérez").And.Contain("Trabajador").And.NotContain("Contratista Uno S.L.");
         fila.QuerySelector("[data-celda=cliente-centro]")!.TextContent.Should().Contain(ClienteUno).And.Contain("Centro Uno");
         fila.QuerySelector("[data-celda=vence]")!.TextContent.Should().Contain("04/03/2027");
         fila.TextContent.Should().NotContain("Motivo").And.NotContain("Falta la firma").And.NotContain("Falta el sello")
@@ -234,22 +234,51 @@ public sealed class RequerimientosTenantTecOrdenYFiltrosTests : BunitContext
     }
 
     [Fact]
-    public void Gestionar_abre_la_subida_y_si_no_se_puede_subir_la_ficha()
+    public void La_fila_distingue_las_Empresas_cuando_hay_mas_de_una()
     {
-        var cut = Pintar(
-            Fila("A se sube", EstadoRequerimientoTec.PendienteDeSubir, accion: AccionRequerimientoTec.Subir),
-            Fila("B no se sube", EstadoRequerimientoTec.PendienteDeSubir));
+        var cut = Pintar(Fila("A", EstadoRequerimientoTec.PendienteDeSubir),
+            Fila("B", EstadoRequerimientoTec.PendienteDeSubir) with { Empresa = "Otra Empresa" });
+        var sujetos = cut.FindAll("[data-celda=de-quien]");
+        sujetos[0].TextContent.Should().Contain("Contratista Uno S.L.");
+        sujetos[1].TextContent.Should().Contain("Otra Empresa");
+    }
+
+    [Fact]
+    public async Task Gestionar_el_siguiente_respeta_la_busqueda_y_omite_las_filas_sin_accion()
+    {
+        var primero = Fila("A visible", EstadoRequerimientoTec.PendienteDeSubir, accion: AccionRequerimientoTec.Subir);
+        var elegido = Fila("C formación", EstadoRequerimientoTec.PendienteDeSubir, accion: AccionRequerimientoTec.Subir);
+        var cut = Pintar(primero, Fila("B formación sin acción", EstadoRequerimientoTec.PendienteDeSubir), elegido);
+        await cut.Find("[data-filtro-pantalla]").InputAsync(new ChangeEventArgs { Value = "sin acción" });
+        cut.WaitForAssertion(() => cut.FindAll("[data-gestion-siguiente]").Should().BeEmpty());
+        await cut.Find("[data-filtro-pantalla]").InputAsync(new ChangeEventArgs { Value = "formación" });
+        cut.WaitForAssertion(() => Nombres(cut).Should().Equal("B formación sin acción", "C formación"));
+        cut.Find("[data-gestion-siguiente]").Click();
+        Services.GetRequiredService<Microsoft.AspNetCore.Components.NavigationManager>().Uri.Should().EndWith($"/inbound/requerimientos?gestionar={elegido.Id}");
+    }
+
+    [Fact]
+    public async Task Gestionar_abre_la_pagina_y_el_recorrido_conserva_las_acciones_de_cada_fila()
+    {
+        var a = Fila("A se sube", EstadoRequerimientoTec.PendienteDeSubir, accion: AccionRequerimientoTec.Subir);
+        var b = Fila("B no se sube", EstadoRequerimientoTec.PendienteDeSubir);
+        var cut = Pintar(a, b);
+        var navegacion = Services.GetRequiredService<Microsoft.AspNetCore.Components.NavigationManager>();
         var botones = cut.FindAll("tbody .req-accion button");
         botones.Should().HaveCount(2);
-
-        botones[1].Click();
-
-        cut.Find("[role=dialog]").TextContent.Should().Contain("B no se sube");
-        Services.GetRequiredService<Microsoft.AspNetCore.Components.NavigationManager>().Uri.Should().NotContain("/subir");
-        cut.Find(".drawer-cerrar").Click();
-        var id = cut.FindAll("tbody tr")[0].GetAttribute("data-requerimiento");
-        cut.FindAll("tbody .req-accion button")[0].Click();
-        Services.GetRequiredService<Microsoft.AspNetCore.Components.NavigationManager>().Uri.Should().EndWith($"/inbound/requerimientos/{id}/subir");
+        await botones[1].ClickAsync(new());
+        await cut.WaitForAssertionAsync(() => cut.Find(".req-recorrido").TextContent.Should().Contain("2 de 2"));
+        navegacion.Uri.Should().EndWith($"?gestionar={b.Id}");
+        cut.Find(".req-barra-gestion").TextContent.Should().Contain("B no se sube").And.Contain("Ana Pérez");
+        cut.FindAll("[role=dialog], .sub-zona, [data-subir-gestion]").Should().BeEmpty();
+        cut.FindAll(".req-recorrido button")[1].HasAttribute("disabled").Should().BeTrue();
+        await cut.FindAll(".req-recorrido button")[0].ClickAsync(new());
+        await cut.WaitForAssertionAsync(() => cut.Find(".req-recorrido").TextContent.Should().Contain("1 de 2"));
+        navegacion.Uri.Should().EndWith($"?gestionar={a.Id}");
+        cut.Find(".sub-zona").Should().NotBeNull();
+        cut.FindAll(".req-recorrido button")[0].HasAttribute("disabled").Should().BeTrue();
+        await cut.FindAll(".req-recorrido button")[1].ClickAsync(new());
+        await cut.WaitForAssertionAsync(() => navegacion.Uri.Should().EndWith($"?gestionar={b.Id}"));
     }
 
     [Fact]
@@ -277,7 +306,7 @@ public sealed class RequerimientosTenantTecOrdenYFiltrosTests : BunitContext
             Fila("B urgente", EstadoRequerimientoTec.Validado, VigenciaRequerimientoTec.Urgente, new DateOnly(2027, 1, 10)),
             Fila("C por subir", EstadoRequerimientoTec.PendienteDeSubir));
 
-        cut.FindAll("[data-vigencia]").Select(e => e.TextContent.Trim()).Should().Equal("Por vencer", "Por vencer");
+        cut.FindAll("[data-por-vencer]").Select(e => e.TextContent.Trim()).Should().Equal("Por vencer", "Por vencer");
         var filtro = cut.FindComponents<PastillaFiltro>()[^1];
         filtro.Instance.Opciones.Where(o => o.Texto == "Por vencer").Should().ContainSingle();
 

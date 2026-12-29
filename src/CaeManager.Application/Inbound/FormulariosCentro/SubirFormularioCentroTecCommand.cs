@@ -4,6 +4,7 @@ using CaeManager.Application.Common.Archivos;
 using CaeManager.Application.HerramientasPdf;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.AutorizacionesLectura;
+using CaeManager.Application.Tenants;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.FormulariosCentro;
@@ -34,7 +35,8 @@ public interface IDevolucionesFormularioCentroTec
 public sealed class SubirFormularioCentroTecCommandHandler(IAutorizacionInbound autorizacion, ITenantActual tenant,
     ICurrentUserService usuario, IFileStorageService almacen, IDevolucionesFormularioCentroTec registro,
     ITransaccionDeComando transaccion, IPresupuestoMemoriaDocumentos memoria, IMedidorPaginasPdf medidor,
-    ILogger<SubirFormularioCentroTecCommandHandler> logger)
+    ILogger<SubirFormularioCentroTecCommandHandler> logger,
+    IAdministradorDelTenantPropietario cuentas)
     : IRequestHandler<SubirFormularioCentroTecCommand, Result<ReciboFormularioCentroTec>>
 {
     public static readonly Error PdfInvalido = Error.Crear("FormularioCentro.PdfInvalido",
@@ -52,7 +54,9 @@ public sealed class SubirFormularioCentroTecCommandHandler(IAutorizacionInbound 
             return Fallo(AutorizacionLecturaAutoridad.SoloAdministrador);
         if (tenant.TenantId is not { } tec || tec == Guid.Empty || request.GeneracionId == Guid.Empty
             || !registro.AdmiteOperacionIndependiente
-            || await usuario.ObtenerUsuarioActualIdAsync() is not { } actor || actor == Guid.Empty)
+            || await usuario.ObtenerUsuarioActualIdAsync() is not { } actor || actor == Guid.Empty
+            || await usuario.ObtenerTenantOrigenIdAsync() is not { } origen || origen == Guid.Empty
+            || cuentas is null)
             return Fallo(FormularioCentroErrores.NoDisponible);
 
         var inicial = await registro.ObtenerAsync(request.GeneracionId, ct);
@@ -100,7 +104,7 @@ public sealed class SubirFormularioCentroTecCommandHandler(IAutorizacionInbound 
                 if (!await VigenteAsync(token))
                     return Result.Fallo(FormularioCentroErrores.NoDisponible);
                 var actual = await registro.ObtenerAsync(request.GeneracionId, token);
-                if (actual is null || actual.Copia.TenantId != tec)
+                if (actual is null || actual.Copia.TenantId != tec || !await VigenteAsync(token))
                     return Result.Fallo(FormularioCentroErrores.NoDisponible);
                 if (actual.Ultima?.Id != request.AnteriorEsperadaId)
                     return Result.Fallo(Desactualizado);
@@ -143,9 +147,10 @@ public sealed class SubirFormularioCentroTecCommandHandler(IAutorizacionInbound 
         }
 
         async Task<bool> VigenteAsync(CancellationToken token) =>
-            tenant.TenantId == tec && await usuario.ObtenerUsuarioActualIdAsync() == actor
+            tenant.TenantId == tec
+            && await AutorizacionLecturaAutoridad.SigueSiendoAdministradorAsync(usuario, cuentas, actor, origen, token)
             && await autorizacion.TieneAsync(CapacidadInbound.ParticipanteTec, token)
-            && await AutorizacionLecturaAutoridad.EsAdministradorAsync(usuario);
+            && tenant.TenantId == tec;
 
         static Result<ReciboFormularioCentroTec> Fallo(Error error) => Result.Fallo<ReciboFormularioCentroTec>(error);
     }

@@ -28,8 +28,8 @@ public sealed class AvisosTopeLecturasIa
 
 /// <inheritdoc cref="IReservaLecturasIa" />
 /// <remarks>
-/// En un ámbito de servicios propio, bajo el Tenant de quien llama: no confirma nada pendiente de su contexto ni se deshace con
-/// él. Candado de asesoramiento de transacción, con la misma convención que <see cref="BloqueoEstadoOperativoTenant"/>, que
+/// En un ámbito de servicios propio, bajo el Tenant de quien llama (al cerrar, el de la reserva): no confirma nada pendiente de
+/// su contexto ni se deshace con él. Candado de asesoramiento de transacción, con la misma convención que <see cref="BloqueoEstadoOperativoTenant"/>, que
 /// se suelta antes de llamar al proveedor.
 /// </remarks>
 public sealed class ReservaLecturasIa(
@@ -37,6 +37,10 @@ public sealed class ReservaLecturasIa(
     AvisosTopeLecturasIa avisos, ILogger<ReservaLecturasIa> logger) : IReservaLecturasIa
 {
     private const string Espacio = "app.lecturas_ia:";
+
+    // La fila se cierra en el Tenant en el que se reservó, aunque mientras tanto quien la pidió haya dejado de tenerlo
+    // seleccionado. Solo para cerrar esa fila, y solo en esta instancia.
+    private readonly ConcurrentDictionary<Guid, Guid> _tenantDeCadaReserva = new();
 
     public Task<Result<Guid>> ReservarAsync(
         string hashSha256, string tipoEsperado, Guid? documentoId, CancellationToken cancellationToken = default)
@@ -67,7 +71,10 @@ public sealed class ReservaLecturasIa(
             });
 
             if (limite is null)
+            {
+                _tenantDeCadaReserva[reserva.Id] = tenantId;
                 return Result.Exito(reserva.Id);
+            }
 
             RegistrarLimite(tenantId, documentoId, limite);
             return Result.Fallo<Guid>(limite);
@@ -95,13 +102,18 @@ public sealed class ReservaLecturasIa(
             tenantId, documentoId, limite.Codigo);
     }
 
-    public Task CompletarAsync(Guid auditoriaId, DesenlaceLecturaIa desenlace, CancellationToken cancellationToken = default) =>
-        EnAmbitoPropioAsync(async (contexto, _) =>
+    public async Task CompletarAsync(Guid auditoriaId, DesenlaceLecturaIa desenlace, CancellationToken cancellationToken = default)
+    {
+        await EnAmbitoPropioAsync(async (contexto, _) =>
         {
             var auditoria = await contexto.AuditoriasExtraccionIa.SingleAsync(a => a.Id == auditoriaId, cancellationToken);
             auditoria.Completar(desenlace);
             return await contexto.SaveChangesAsync(cancellationToken);
-        });
+        }, _tenantDeCadaReserva.TryGetValue(auditoriaId, out var delReservado) ? delReservado : null);
+        _tenantDeCadaReserva.TryRemove(auditoriaId, out _);
+    }
+
+    public void Olvidar(Guid auditoriaId) => _tenantDeCadaReserva.TryRemove(auditoriaId, out _);
 
     public Task<Error?> LimiteDelDocumentoAsync(Guid documentoId, CancellationToken cancellationToken = default) =>
         EnAmbitoPropioAsync((contexto, _) => LimiteDelDocumentoAsync(LecturasEnLaVentana(contexto), documentoId, hashSha256: null, cancellationToken));
@@ -136,10 +148,11 @@ public sealed class ReservaLecturasIa(
             : null;
     }
 
-    private async Task<T> EnAmbitoPropioAsync<T>(Func<CaeManagerDbContext, Guid, Task<T>> operacion)
+    private async Task<T> EnAmbitoPropioAsync<T>(
+        Func<CaeManagerDbContext, Guid, Task<T>> operacion, Guid? tenantDeLaReserva = null)
     {
         // Sin Tenant no hay a quién contar la lectura, y sin contarla no se hace.
-        var tenantId = tenantActual.TenantId
+        var tenantId = tenantDeLaReserva ?? tenantActual.TenantId
                        ?? throw new InvalidOperationException("Una lectura con IA exige un Tenant en curso.");
 
         using var ambito = ambitos.CreateScope();

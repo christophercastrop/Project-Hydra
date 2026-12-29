@@ -340,6 +340,32 @@ public class AcreditacionDocumentoPlataforma : EntidadBase, IAccionAuditoriaProp
         CambiarEstadoAMano(EstadoAcreditacion.Subida, fecha, motivo: null, nota: null, usuarioId, momentoUtc,
             OrigenCambioEstadoAcreditacion.Extension);
 
+    public const string NotaEnvioDeVersionSustituida =
+        "Enviada desde la extensión cuando el documento ya se había renovado: a la plataforma llegó la versión anterior.";
+
+    /// <summary>
+    /// Deja en el historial que la versión de esta acreditación, ya sustituida por otra, se envió a la plataforma. No
+    /// cambia estado, vigencia ni versión: la de la versión nueva es otra acreditación. Solo si aquí no constaba como
+    /// enviada; repetirlo no añade otra línea.
+    /// </summary>
+    public bool AnotarEnvioDeVersionSustituida(DateOnly fecha, Guid? usuarioId, DateTime momentoUtc)
+    {
+        if (Estado != EstadoAcreditacion.PendienteDeSubir
+            || _cambiosEstado.Any(c => c.Nota == NotaEnvioDeVersionSustituida))
+            return false;
+
+        _cambiosEstado.Add(new CambioEstadoAcreditacionPlataforma(
+            Id, Estado, Vigencia, EstadoAcreditacion.Subida, fecha, motivo: null, NotaEnvioDeVersionSustituida,
+            usuarioId, momentoUtc, OrigenCambioEstadoAcreditacion.Extension));
+        return true;
+    }
+
+    /// <summary>
+    /// El archivo del Documento ha cambiado y el estado no: la versión se renueva para que quien la tuviera leída no
+    /// pueda anotarla sin haber visto el archivo nuevo.
+    /// </summary>
+    public void RenovarPorCambioDeArchivo() => RenovarVersion();
+
     /// <summary>
     /// ¿Se puede deshacer este cambio? Solo si es el que dejó el estado actual (<see cref="UltimoCambioEstadoAManoId"/>):
     /// si después la cambió otra vía (otra pestaña, la extensión, una renovación) o se anotó otro cambio, deshacer

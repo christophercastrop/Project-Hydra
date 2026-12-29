@@ -163,8 +163,23 @@ public class Visita : EntidadBase
             ? OrigenVisita.Manual
             : canalDelMensaje == CaeManager.Domain.Comunicaciones.CanalConversacion.WhatsApp ? OrigenVisita.WhatsApp : OrigenVisita.Correo;
 
-    public Visita(Guid centroId, DateOnly fechaInicio, DateOnly fechaFin, string? notas, OrigenVisita origen = OrigenVisita.Plataforma, TimeOnly? horaEstimadaAcceso = null)
+    /// <summary>
+    /// Id de la Visita que nace de una sugerencia: el de la propia sugerencia. Así una sugerencia crea como mucho una Visita, y lo
+    /// garantiza la clave primaria también con dos altas a la vez. Las creadas antes de 2026-12-27 tienen un Id propio.
+    /// </summary>
+    public static Guid IdDeLaQueNaceDe(Guid sugerenciaId) => sugerenciaId;
+
+    /// <param name="sugerenciaId">La sugerencia de la que nace, ya autorizada: fija el Id (<see cref="IdDeLaQueNaceDe"/>).</param>
+    public Visita(
+        Guid centroId, DateOnly fechaInicio, DateOnly fechaFin, string? notas, OrigenVisita origen = OrigenVisita.Plataforma,
+        TimeOnly? horaEstimadaAcceso = null, Guid? sugerenciaId = null)
     {
+        if (sugerenciaId is { } idDeSugerencia)
+        {
+            if (idDeSugerencia == Guid.Empty)
+                throw new ArgumentException("La sugerencia de la que nace la visita no puede estar vacía.", nameof(sugerenciaId));
+            Id = IdDeLaQueNaceDe(idDeSugerencia);
+        }
         if (centroId == Guid.Empty)
             throw new ArgumentException("La visita debe tener un centro.", nameof(centroId));
 

@@ -221,6 +221,7 @@ public class LimiteTenantTecDelOperadorCaeTests
         public List<Tenant> Agregados { get; } = [];
         public Task<bool> ExisteConNombreAsync(string nombre, CancellationToken cancellationToken = default) => Task.FromResult(existe);
         public Task<Tenant?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<bool> PodriaUsarLogoAsync(Guid id, string clave, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public void Agregar(Tenant tenant) => Agregados.Add(tenant);
     }
 

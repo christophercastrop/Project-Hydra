@@ -218,6 +218,49 @@ public class LogoTenantTests
     }
 
     [Fact]
+    public async Task Si_el_guardado_falla_pero_el_logo_nuevo_consta_en_la_base_su_archivo_se_conserva()
+    {
+        var escenario = new Escenario(_propietario, autoriza: true);
+        await escenario.GuardarAsync();
+        escenario.UnidadDeTrabajo.ExcepcionAlGuardar = new DbUpdateConcurrencyException("el reintento chocó con su propio guardado");
+        escenario.Tenants.UsaLogo = _ => true;
+
+        var accion = () => escenario.GuardarAsync();
+
+        await accion.Should().ThrowAsync<DbUpdateConcurrencyException>();
+        escenario.Almacenamiento.ArchivosGuardados.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task Si_no_se_puede_comprobar_el_logo_guardado_el_archivo_se_conserva_y_se_ve_el_fallo_original()
+    {
+        var escenario = new Escenario(_propietario, autoriza: true);
+        await escenario.GuardarAsync();
+        escenario.UnidadDeTrabajo.ExcepcionAlGuardar = new DbUpdateConcurrencyException("otra subida ganó");
+        escenario.Tenants.UsaLogo = clave => throw new TimeoutException($"sin conexión al buscar {clave}");
+
+        var accion = () => escenario.GuardarAsync();
+
+        await accion.Should().ThrowAsync<DbUpdateConcurrencyException>();
+        escenario.Almacenamiento.ArchivosGuardados.Should().Be(2);
+        var aviso = escenario.RegistroGuardar.Entradas.Should().ContainSingle().Subject;
+        aviso.Texto.Should().Contain(_propietario.Id.ToString()).And.Contain(nameof(TimeoutException)).And.NotContain("sin conexión");
+    }
+
+    [Fact]
+    public async Task Si_el_guardado_falla_sin_respuesta_de_la_base_el_archivo_se_conserva()
+    {
+        var escenario = new Escenario(_propietario, autoriza: true);
+        await escenario.GuardarAsync();
+        escenario.UnidadDeTrabajo.ExcepcionAlGuardar = new TimeoutException("respuesta perdida");
+
+        var accion = () => escenario.GuardarAsync();
+
+        await accion.Should().ThrowAsync<TimeoutException>();
+        escenario.Almacenamiento.ArchivosGuardados.Should().Be(2, "el COMMIT pudo llegar");
+    }
+
+    [Fact]
     public async Task Si_retirar_falla_al_guardar_se_descarta_el_estado_rastreado()
     {
         var escenario = new Escenario(_propietario, autoriza: true);
@@ -428,9 +471,11 @@ public class LogoTenantTests
         {
             _tenant = tenant;
             Autorizacion = new AutorizacionLogoFalsa { Autoriza = autoriza };
+            Tenants = new TenantRepositoryFalso(tenant);
         }
 
         public AutorizacionLogoFalsa Autorizacion { get; }
+        public TenantRepositoryFalso Tenants { get; }
         public ConversorFalso Conversor { get; } = new();
         public AlmacenamientoConClaveDeTenant Almacenamiento { get; } = new();
         public UnitOfWorkFalso UnidadDeTrabajo { get; } = new();
@@ -440,13 +485,13 @@ public class LogoTenantTests
 
         public Task<Domain.Common.Result> GuardarAsync() =>
             new GuardarLogoTenantCommandHandler(
-                    new TenantActualFijo(_tenant.Id), Autorizacion, Conversor, new TenantRepositoryFalso(_tenant),
+                    new TenantActualFijo(_tenant.Id), Autorizacion, Conversor, Tenants,
                     Almacenamiento.Para(_tenant.Id), UnidadDeTrabajo, Descarte, RegistroGuardar)
                 .Handle(new GuardarLogoTenantCommand([1, 2, 3]), CancellationToken.None);
 
         public Task<Domain.Common.Result> RetirarAsync() =>
             new RetirarLogoTenantCommandHandler(
-                    new TenantActualFijo(_tenant.Id), Autorizacion, new TenantRepositoryFalso(_tenant),
+                    new TenantActualFijo(_tenant.Id), Autorizacion, Tenants,
                     Almacenamiento.Para(_tenant.Id), UnidadDeTrabajo, Descarte, RegistroRetirar)
                 .Handle(new RetirarLogoTenantCommand(), CancellationToken.None);
     }
@@ -542,6 +587,12 @@ public class LogoTenantTests
 
         public Task<Tenant?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken = default) =>
             Task.FromResult(id == tenant.Id ? tenant : null);
+
+        /// <summary>Lo que respondería la base al preguntar si el logo guardado es el archivo de esa clave.</summary>
+        public Func<string, bool> UsaLogo { get; set; } = _ => false;
+
+        public Task<bool> PodriaUsarLogoAsync(Guid id, string clave, CancellationToken cancellationToken = default) =>
+            Task.FromResult(UsaLogo(clave));
 
         public void Agregar(Tenant nuevo) => throw new NotSupportedException();
     }

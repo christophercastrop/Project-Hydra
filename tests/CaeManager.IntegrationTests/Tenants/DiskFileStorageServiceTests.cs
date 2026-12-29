@@ -1,4 +1,5 @@
 using CaeManager.Application.Common;
+using CaeManager.Application.Common.Archivos;
 using CaeManager.Application.Inbound.ContratosAcceso.LecturaInbound;
 using CaeManager.Infrastructure.FileStorage;
 using CaeManager.Infrastructure.Inbound.FileStorage;
@@ -45,7 +46,8 @@ public class DiskFileStorageServiceTests : IDisposable
     private readonly AlertaOperativaFalsa _alertas = new();
     private readonly LoggerEspia _logger = new();
 
-    private DiskFileStorageService CrearServicio(Guid? tenantId, bool rechazarLegadoEnClaro = false) =>
+    private DiskFileStorageService CrearServicio(
+        Guid? tenantId, bool rechazarLegadoEnClaro = false, Func<string, bool>? volcarCarpeta = null) =>
         new(
             Options.Create(new DiskFileStorageServiceOptions { Ruta = _rutaTemporal, RechazarLegadoEnClaro = rechazarLegadoEnClaro }),
             new EntornoDePruebaFalso(),
@@ -54,7 +56,10 @@ public class DiskFileStorageServiceTests : IDisposable
             _alertas,
             _logger,
             new CaeManager.Application.Common.PresupuestoMemoriaDocumentos(
-                Options.Create(new CaeManager.Application.Common.OpcionesPresupuestoMemoriaDocumentos()), TimeProvider.System));
+                Options.Create(new CaeManager.Application.Common.OpcionesPresupuestoMemoriaDocumentos()), TimeProvider.System))
+        {
+            VolcarCarpeta = volcarCarpeta ?? SincronizacionDeCarpeta.Volcar
+        };
 
     private string RutaDe(Guid tenantId, string identificador) =>
         Path.Combine(_rutaTemporal, tenantId.ToString("N"), Path.GetFileName(identificador));
@@ -84,6 +89,24 @@ public class DiskFileStorageServiceTests : IDisposable
         await File.WriteAllBytesAsync(Path.Combine(_rutaTemporal, carpeta, nombreArchivo), cifrado);
 
         return $"{carpeta}/{nombreArchivo}";
+    }
+
+    [Fact]
+    public async Task La_disponibilidad_distingue_un_archivo_que_no_esta_de_un_almacen_que_no_responde()
+    {
+        var servicio = CrearServicio(_tenantA);
+        var clave = $"{_tenantA:N}/{Guid.NewGuid():N}.pdf";
+
+        // Sin la carpeta del Tenant: el volumen no está montado. ExisteAsync diría solo que no.
+        (await servicio.ConsultarDisponibilidadAsync(clave)).Should().Be(DisponibilidadArchivo.SinComprobar);
+
+        var guardada = await servicio.GuardarAsync(new MemoryStream("contenido"u8.ToArray()), "documento.pdf");
+        (await servicio.ConsultarDisponibilidadAsync(guardada)).Should().Be(DisponibilidadArchivo.Disponible);
+        (await servicio.ConsultarDisponibilidadAsync(clave)).Should().Be(DisponibilidadArchivo.Ausente);
+
+        // De otro Tenant no se dice ni que está ni que falta.
+        (await CrearServicio(_tenantB).ConsultarDisponibilidadAsync(guardada)).Should().Be(DisponibilidadArchivo.SinComprobar);
+        (await CrearServicio(null).ConsultarDisponibilidadAsync(guardada)).Should().Be(DisponibilidadArchivo.SinComprobar);
     }
 
     [Theory]
@@ -198,6 +221,100 @@ public class DiskFileStorageServiceTests : IDisposable
         Directory.GetFiles(Path.Combine(_rutaTemporal, _tenantA.ToString("N"))).Should().BeEmpty();
     }
 
+    [Fact]
+    public void Sin_cambiarlo_se_vuelca_con_la_llamada_del_sistema()
+    {
+        var deFabrica = new DiskFileStorageService(
+            Options.Create(new DiskFileStorageServiceOptions { Ruta = _rutaTemporal }), new EntornoDePruebaFalso(),
+            new TenantActualAmbiental { TenantId = _tenantA }, _dataProtectionProvider, _alertas, _logger,
+            new CaeManager.Application.Common.PresupuestoMemoriaDocumentos(
+                Options.Create(new CaeManager.Application.Common.OpcionesPresupuestoMemoriaDocumentos()), TimeProvider.System));
+
+        deFabrica.VolcarCarpeta.Should().Be((Func<string, bool>)SincronizacionDeCarpeta.Volcar);
+    }
+
+    /// <summary>
+    /// El volcado del nombre va después de publicarlo y antes de devolver la clave: al revés no aseguraría nada. No prueba una
+    /// caída real, que exige cortar la máquina.
+    /// </summary>
+    [Fact]
+    public async Task Con_el_archivo_ya_publicado_se_vuelcan_su_carpeta_y_la_base_antes_de_devolver_la_clave()
+    {
+        var carpetaTenant = Path.Combine(_rutaTemporal, _tenantA.ToString("N"));
+        var volcados = new List<(string Carpeta, int Publicados)>();
+        var servicio = CrearServicio(_tenantA, volcarCarpeta: carpeta =>
+        {
+            volcados.Add((carpeta, Directory.GetFiles(carpetaTenant).Count(f => !f.Contains(".tmp-"))));
+            return true;
+        });
+
+        await servicio.GuardarAsync(new MemoryStream("uno"u8.ToArray()), "documento.pdf");
+        await servicio.GuardarAsync(new MemoryStream("dos"u8.ToArray()), "documento.pdf");
+
+        volcados.Should().Equal((carpetaTenant, 1), (_rutaTemporal, 1), (carpetaTenant, 2), (_rutaTemporal, 2));
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task Si_no_se_puede_volcar_una_carpeta_el_guardado_falla_y_no_deja_el_archivo(int volcadoQueFalla)
+    {
+        var volcados = 0;
+        var servicio = CrearServicio(_tenantA, volcarCarpeta: _ =>
+            ++volcados == volcadoQueFalla ? throw new IOException("no se pudo volcar") : true);
+
+        await FluentActions.Awaiting(() => servicio.GuardarAsync(new MemoryStream("contenido"u8.ToArray()), "documento.pdf"))
+            .Should().ThrowAsync<IOException>().WithMessage("no se pudo volcar");
+
+        volcados.Should().Be(volcadoQueFalla);
+        Directory.GetFiles(Path.Combine(_rutaTemporal, _tenantA.ToString("N"))).Should().BeEmpty("nadie conoce su clave");
+    }
+
+    /// <summary>El aviso es uno por proceso: esta tiene que ser la única prueba que guarde con el volcado no admitido.</summary>
+    [Fact]
+    public async Task Donde_no_se_pueden_volcar_carpetas_se_guarda_igual_y_en_Linux_se_avisa_una_vez()
+    {
+        foreach (var tenant in new[] { _tenantA, _tenantB })
+        {
+            var servicio = CrearServicio(tenant, volcarCarpeta: _ => false);
+            var clave = await servicio.GuardarAsync(new MemoryStream("contenido"u8.ToArray()), "documento.pdf");
+            (await servicio.ExisteAsync(clave)).Should().BeTrue();
+        }
+
+        _logger.Avisos.Should().HaveCount(OperatingSystem.IsLinux() ? 1 : 0)
+            .And.OnlyContain(a => a.Contains("no permite volcar carpetas") && !a.Contains(_rutaTemporal));
+    }
+
+    [Fact]
+    public void El_volcado_del_sistema_abre_carpetas_de_verdad_y_falla_si_no_estan()
+    {
+        var carpeta = Path.Combine(_rutaTemporal, "con eñe y espacio");
+        Directory.CreateDirectory(carpeta);
+
+        SincronizacionDeCarpeta.Volcar(carpeta).Should().Be(OperatingSystem.IsLinux());
+        if (!OperatingSystem.IsLinux())
+            return;
+
+        var ausente = Path.Combine(_rutaTemporal, "ausente");
+        FluentActions.Invoking(() => SincronizacionDeCarpeta.Volcar(ausente))
+            .Should().Throw<IOException>().Which.Message.Should().Contain("código 2").And.NotContain(ausente);
+    }
+
+    [Fact]
+    public void Solo_se_sigue_sin_volcar_si_el_sistema_de_archivos_no_lo_admite()
+    {
+        SincronizacionDeCarpeta.HayQueRepetir(4).Should().BeTrue("EINTR: lo interrumpió una señal");
+        SincronizacionDeCarpeta.HayQueRepetir(22).Should().BeFalse("EINVAL: no lo admite");
+        // EIO, ENOSPC, EROFS, ENOSYS, EOPNOTSUPP, EDQUOT y uno que no existe.
+        foreach (var codigo in new[] { 5, 28, 30, 38, 95, 122, 9999 })
+            FluentActions.Invoking(() => SincronizacionDeCarpeta.HayQueRepetir(codigo))
+                .Should().Throw<IOException>("código {0}", codigo).WithMessage($"*código {codigo}*");
+
+        // Una carpeta que de verdad no lo admite.
+        if (OperatingSystem.IsLinux())
+            SincronizacionDeCarpeta.Volcar("/proc").Should().BeFalse();
+    }
+
     private sealed class FlujoQueCancelaTrasCopiar(CancellationTokenSource cts) : MemoryStream("contenido"u8.ToArray())
     {
         public bool Copiado { get; private set; }
@@ -303,6 +420,23 @@ public class DiskFileStorageServiceTests : IDisposable
         using var lector = new StreamReader(flujo);
 
         (await lector.ReadToEndAsync()).Should().Be("documento legado sin cifrar");
+    }
+
+    [Fact]
+    public async Task Eliminar_solo_es_idempotente_si_se_puede_comprobar_la_ausencia()
+    {
+        var servicio = CrearServicio(_tenantA);
+        var clave = $"{_tenantA:N}/{Guid.NewGuid():N}.pdf";
+
+        await FluentActions.Awaiting(() => servicio.EliminarAsync(clave)).Should().ThrowAsync<IOException>(
+            "si la carpeta del Tenant propietario no está disponible no se puede certificar el borrado");
+
+        using var contenido = new MemoryStream("documento"u8.ToArray());
+        var guardada = await servicio.GuardarAsync(contenido, "documento.pdf");
+        await servicio.EliminarAsync(clave);
+        await servicio.EliminarAsync(guardada);
+        await servicio.EliminarAsync(guardada);
+        (await servicio.ConsultarDisponibilidadAsync(guardada)).Should().Be(DisponibilidadArchivo.Ausente);
     }
 
     [Fact]

@@ -167,10 +167,10 @@ public partial class ComprobarCredencialTests
         respuesta.EsExitoso.Should().BeTrue();
         respuesta.Valor.Should().BeEquivalentTo(dentro
             ? ComprobacionCredencialDto.SoloSalidaDe(_credencial.SujetoNombre, "12345678Z", EntradaAbierta())
-            : ComprobacionCredencialDto.NoValida);
+            : ComprobacionCredencialDto.Caducado, "el código es auténtico y lo único que falla es la fecha");
         _trazas.Filas.Should().ContainSingle().Which.DatosDespues.Should().Be(dentro
             ? "{\"Resultado\":\"CredencialNoValida\",\"SoloSalida\":true}"
-            : "{\"Resultado\":\"CredencialNoValida\"}");
+            : "{\"Resultado\":\"CarneCaducado\"}");
     }
 
     [Fact]
@@ -771,7 +771,6 @@ public partial class ComprobarCredencialTests
     [InlineData("revocada")]
     [InlineData("caducada")]
     [InlineData("serie antigua")]
-    [InlineData("fecha máxima vencida")]
     [InlineData("otro Centro")]
     public async Task Sin_entrada_abierta_una_credencial_que_no_vale_da_siempre_la_misma_respuesta_sin_ningun_dato(string caso)
     {
@@ -788,7 +787,6 @@ public partial class ComprobarCredencialTests
             case "revocada": _credencial.Revocar(MotivoRevocacionCredencial.PerdidaOExtravio, Guid.NewGuid(), Ahora.UtcDateTime); break;
             case "caducada": _credencial.Caducar(Ahora.UtcDateTime); break;
             case "serie antigua": _credencial.Regenerar("Pilar Sanjuán Aznar", "12345678Z", Guid.NewGuid(), Ahora.UtcDateTime); break;
-            case "fecha máxima vencida": token = Token(fechaMaxima: new DateOnly(2026, 11, 16)); break;
             case "otro Centro": token = Token(Guid.NewGuid()); break;
         }
 

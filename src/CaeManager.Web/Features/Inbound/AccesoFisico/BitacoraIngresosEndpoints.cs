@@ -50,7 +50,7 @@ public static class BitacoraIngresosEndpoints
         CancellationToken cancellationToken,
         string? centro = null, string? empresa = null, string? desde = null, string? hasta = null, string? agrupar = null)
     {
-        if (ConsultaInforme(centro, empresa, desde, hasta) is not { } consulta || consulta.Desde > consulta.Hasta)
+        if (ConsultaInforme(centro, empresa, desde, hasta) is not { } consulta)
             return Results.BadRequest();
 
         var informe = await mediator.Send(consulta, cancellationToken);
@@ -69,10 +69,11 @@ public static class BitacoraIngresosEndpoints
 
     /// <summary>
     /// La consulta del informe de unos filtros en texto: la usan la pantalla y el PDF. El informe necesita las dos fechas; sin ellas
-    /// (o con un texto que no es una fecha) no hay consulta y devuelve nulo. El filtro de Trabajador no existe en el informe.
+    /// o con el rango invertido devuelve nulo. El filtro de Trabajador no existe en el informe.
     /// </summary>
     public static ObtenerInformePermanenciaQuery? ConsultaInforme(string? centro, string? empresa, string? desde, string? hasta) =>
         BitacoraIngresosUi.LeerDia(desde) is { } d && BitacoraIngresosUi.LeerDia(hasta) is { } h
+            && BitacoraIngresosUi.ValidarRango(d, h, resumen: true) == BitacoraIngresosUi.EstadoRango.Valido
             ? new ObtenerInformePermanenciaQuery(
                 d, h, Guid.TryParse(centro, out var centroId) ? centroId : null, Guid.TryParse(empresa, out var empresaId) ? empresaId : null)
             : null;
@@ -141,8 +142,8 @@ public static class BitacoraIngresosEndpoints
         string? centro = null, string? empresa = null, string? trabajador = null, string? desde = null, string? hasta = null)
     {
         var consulta = Consulta(centro, empresa, trabajador, desde, hasta);
-        if (!ObtenerBitacoraIngresosQuery.RangoCompleto(consulta.Desde, consulta.Hasta)
-            || ObtenerBitacoraIngresosQuery.RangoDemasiadoAmplio(consulta.Desde, consulta.Hasta))
+        var rango = BitacoraIngresosUi.ValidarRango(consulta.Desde, consulta.Hasta, resumen: false);
+        if (rango != BitacoraIngresosUi.EstadoRango.Valido)
             return Results.BadRequest();
         var filas = await FilasAsync(mediator, consulta, textos, cancellationToken);
 
@@ -161,8 +162,8 @@ public static class BitacoraIngresosEndpoints
         string? centro = null, string? empresa = null, string? trabajador = null, string? desde = null, string? hasta = null)
     {
         var consulta = Consulta(centro, empresa, trabajador, desde, hasta);
-        if (!ObtenerBitacoraIngresosQuery.RangoCompleto(consulta.Desde, consulta.Hasta)
-            || ObtenerBitacoraIngresosQuery.RangoDemasiadoAmplio(consulta.Desde, consulta.Hasta))
+        var rango = BitacoraIngresosUi.ValidarRango(consulta.Desde, consulta.Hasta, resumen: false);
+        if (rango != BitacoraIngresosUi.EstadoRango.Valido)
             return Results.BadRequest();
         var filas = await FilasAsync(mediator, consulta, textos, cancellationToken);
 
@@ -198,7 +199,7 @@ public static class BitacoraIngresosEndpoints
     private static string[] Cabeceras(IStringLocalizer<TextosBitacoraIngresos> textos) =>
     [
         textos["ColFecha"].Value, textos["ExportColEntrada"].Value, textos["ExportColSalida"].Value, textos["ColHoras"].Value,
-        textos["ColTrabajador"].Value, textos["ColEmpresa"].Value, textos["ColCentro"].Value,
+        textos["ColTrabajador"].Value, textos["ColEmpresa"].Value, textos["ColCentro"].Value, textos["ExportColObservaciones"].Value,
     ];
 
     private static async Task<List<string[]>> FilasAsync(
@@ -206,6 +207,7 @@ public static class BitacoraIngresosEndpoints
         CancellationToken cancellationToken)
     {
         var sinSalida = textos["SinSalida"].Value;
+        var salidaSinCarne = textos["SalidaSinCarne"].Value;
         var empresaNoDisponible = textos["EmpresaNoDisponible"].Value;
         var centroNoDisponible = textos["CentroNoDisponible"].Value;
         var filas = new List<string[]>();
@@ -216,9 +218,10 @@ public static class BitacoraIngresosEndpoints
             filas.Add(
             [
                 BitacoraIngresosUi.Fecha(ingreso.EntradaUtc), BitacoraIngresosUi.Hora(ingreso.EntradaUtc),
-                ingreso.SalidaUtc is { } salida ? BitacoraIngresosUi.Hora(salida) : sinSalida,
+                BitacoraIngresosUi.Salida(ingreso) ?? sinSalida,
                 BitacoraIngresosUi.Horas(ingreso) ?? string.Empty, ingreso.Trabajador,
                 ingreso.EmpresaContratista ?? empresaNoDisponible, ingreso.Centro ?? centroNoDisponible,
+                ingreso.SalidaSinCarne ? salidaSinCarne : string.Empty,
             ]);
         }
 

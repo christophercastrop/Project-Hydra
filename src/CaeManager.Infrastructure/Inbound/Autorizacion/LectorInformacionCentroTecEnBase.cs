@@ -1,6 +1,8 @@
 using CaeManager.Application.Inbound.InformacionCentro;
+using CaeManager.Application.Tenants;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.InformacionCentro;
+using CaeManager.Infrastructure.Identity;
 using CaeManager.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
@@ -16,8 +18,21 @@ namespace CaeManager.Infrastructure.Inbound.Autorizacion;
 /// del Tenant TEC. Solo pasa la versión y el firmante, como parámetros. Mismo patrón que
 /// <see cref="LectorIngresosTecEnBase"/>. Un tipo o una modalidad desconocidos lanzan en vez de leerse como otros.
 /// </remarks>
-public class LectorInformacionCentroTecEnBase(CaeManagerDbContext dbContext) : ILectorInformacionCentroTec
+public class LectorInformacionCentroTecEnBase(CaeManagerDbContext dbContext) : ILectorInformacionCentroTec, IAdministradorDelTenantPropietario
 {
+    // La cuenta del Operador CAE externo pertenece al Tenant de origen. La consulta corre bajo
+    // la misma RLS que el acuse y solo proyecta el bloqueo de la cuenta que aún tiene el rol.
+    async Task<bool> IAdministradorDelTenantPropietario.EsAdministradorEnBaseAsync(
+        Guid usuarioId, Guid tenantId, CancellationToken cancellationToken)
+    {
+        var cuenta = await (from u in dbContext.Users.AsNoTracking()
+                            join ur in dbContext.UserRoles on u.Id equals ur.UserId
+                            join r in dbContext.Roles on ur.RoleId equals r.Id
+                            where u.Id == usuarioId && u.TenantId == tenantId && r.Name == Roles.Administrador
+                            select new { u.LockoutEnd }).SingleOrDefaultAsync(cancellationToken);
+        return cuenta is not null && !ApplicationUser.BloqueoDesactivaLaCuenta(cuenta.LockoutEnd, DateTimeOffset.UtcNow);
+    }
+
     public async Task<IReadOnlyList<InformacionCentroTecFilaDto>> ListarAsync(CancellationToken cancellationToken = default)
     {
         var filas = await dbContext.Database

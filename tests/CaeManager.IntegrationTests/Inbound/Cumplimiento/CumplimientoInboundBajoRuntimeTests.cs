@@ -1,19 +1,25 @@
 using System.Text.Json;
 using CaeManager.Application.BandejaSalida;
 using CaeManager.Application.Common;
+using CaeManager.Application.Inbound.AccesoFisico.Comprobar;
 using CaeManager.Application.Inbound.ContratosAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
 using CaeManager.Application.Inbound.ContratosAcceso.Cumplimiento;
 using CaeManager.Application.Inbound.ContratosAcceso.Eventos;
 using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 using CaeManager.Application.Inbound.ContratosAcceso.Informes;
+using CaeManager.Application.Inbound.CredencialesAcceso;
 using CaeManager.Application.Inbound.Requisitos;
 using CaeManager.Application.TiposDocumento;
+using CaeManager.Domain.AltaAutonoma;
 using CaeManager.Domain.BandejaSalida;
 using CaeManager.Domain.Centros;
+using CaeManager.Domain.Comercial;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
+using CaeManager.Domain.Inbound.AccesoFisico;
+using CaeManager.Domain.Inbound.ConsentimientoLectura;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Inbound.Cumplimiento;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
@@ -22,17 +28,20 @@ using CaeManager.Domain.Tenants;
 using CaeManager.Domain.Trabajadores;
 using CaeManager.Infrastructure.BandejaSalida;
 using CaeManager.Infrastructure.DependencyInjection;
+using CaeManager.Infrastructure.Inbound;
 using CaeManager.Infrastructure.Inbound.Cumplimiento;
 using CaeManager.Infrastructure.Inbound.Persistence;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
 using CaeManager.IntegrationTests.Arranque;
+using CaeManager.IntegrationTests.Inbound.AutorizacionesLectura;
 using CaeManager.IntegrationTests.Operaciones;
 using FluentAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Options;
 using Npgsql;
 
 namespace CaeManager.IntegrationTests.Inbound.Cumplimiento;
@@ -274,6 +283,142 @@ public sealed class CumplimientoInboundBajoRuntimeTests
         (await handler.Handle(consulta with { Fecha = siguiente }, CancellationToken.None)).Should()
             .Be(new CumplimientoInboundAFechaDto(EstadoAptitudInbound.NoApto, CausaNoAptitudInbound.SinDocumentoValidado, null));
         (await handler.Handle(consulta, CancellationToken.None)).Should().Be(acreditado);
+    }
+
+    [Theory]
+    [InlineData(0, false, ResultadoComprobacionCredencial.Autorizado)]
+    [InlineData(-1, false, ResultadoComprobacionCredencial.NoAutorizado)]
+    [InlineData(0, true, ResultadoComprobacionCredencial.NoAutorizado)]
+    public async Task El_carne_contrasta_el_cumplimiento_del_dia_con_otro_contrato_incompleto_y_bloqueo_personal(
+        int diasHastaVencer, bool bloqueoPersonal, ResultadoComprobacionCredencial esperado)
+    {
+        var hoy = DiaDeNegocio.Hoy();
+        var reloj = new Reloj(hoy);
+        var ahora = reloj.GetUtcNow().UtcDateTime;
+        var tce = new Tenant("Tenant TCE de portería");
+        var tec = new Tenant("Tenant TEC de portería");
+        var usuario = Guid.NewGuid();
+        var usuarioTec = Guid.NewGuid();
+        using var actor = AmbitoActorAuditoria.EstablecerSistema();
+        await using var arnes = await CrearArnesAsync(reloj, servicios =>
+            servicios.AddScoped<ICurrentUserService>(_ => AmbitoTenantExplicito.TenantIdActual == tec.Id
+                ? new CurrentUserServiceFalso(usuarioTec, tenantOrigenId: tec.Id)
+                : new CurrentUserServiceFalso(usuario, tenantOrigenId: tce.Id)), tce, tec);
+        using var tenant = AmbitoTenantExplicito.Establecer(tce.Id);
+        using var ambito = arnes.Servicios.CreateScope();
+        var db = ambito.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
+        var (a, tipos) = await SembrarAsync(db, tec.Id, hoy, reloj, conEvidencias: false);
+        var b = ContratoAcceso.Crear(
+            a.ClienteEmpresarialId, a.CentroId, a.EmpresaContratistaId, hoy.AddDays(-5), null, null);
+        b.VincularTenantContratista(tec.Id);
+        db.ContratosAcceso.Add(b);
+        await db.SaveChangesAsync();
+
+        // El runtime solo puede leer ProductosContratados. La conexión de siembra deja vigente
+        // la línea del Tenant beneficiario antes de ejercitar las asignaciones y la portería.
+        var beneficiario = new TenantActualAmbiental { TenantId = tce.Id };
+        var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>().UseNpgsql(arnes.CadenaPropietario)
+            .AddInterceptors(new TenantSelladoInterceptor(beneficiario)).Options;
+        await using (var siembra = new CaeManagerDbContext(opciones, new EphemeralDataProtectionProvider(), beneficiario))
+        {
+            siembra.ProductosContratados.Add(ProductoContratado.Contratar(LineaProductoContratado.Inbound, "cus_PagadorPorteria",
+                TramoTrabajadoresActivos.De1A10, ModalidadSuscripcionAlta.Anual, ahora.AddDays(-30), ahora));
+            await siembra.SaveChangesAsync();
+        }
+
+        Guid trabajador;
+        using (AmbitoTenantExplicito.Establecer(tec.Id))
+        using (var origen = arnes.Servicios.CreateScope())
+        {
+            var datos = origen.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
+            var empresa = new Empresa("Empresa de origen", "B10380194");
+            datos.Empresas.Add(empresa);
+            await datos.SaveChangesAsync();
+            var ficha = Trabajador.DeEmpresa(empresa.Id, "Ana", "Pérez", "12345678Z");
+            datos.Trabajadores.Add(ficha);
+            datos.ConsentimientosLecturaDocumental.Add(
+                ConsentimientoLecturaDocumental.Otorgar(usuarioTec, "v1", ahora));
+            datos.ConfirmacionesTenantTce.Add(ConfirmacionTenantTce.Confirmar(tce.Id, usuarioTec, ahora));
+            await datos.SaveChangesAsync();
+            trabajador = ficha.Id;
+            foreach (var contrato in new[] { a, b })
+                datos.AsignacionesTrabajadorContratoAcceso.Add(AsignacionTrabajadorContratoAcceso.Asignar(
+                    tce.Id, contrato.Id, contrato.CentroId, trabajador, usuarioTec, ahora));
+            await datos.SaveChangesAsync();
+        }
+        var confirmadas = await ConfirmacionAsignacionesDePrueba.ConfirmarPendientesAsync(
+            arnes.CadenaPropietario, tec.Id);
+        confirmadas.Should().Be(2);
+
+        var repositorio = new EvidenciaInboundRepository(db, reloj);
+        foreach (var tipo in tipos)
+            await AcreditarAsync(a, tipo, tipo == tipos[0] ? hoy.AddDays(diasHastaVencer) : hoy,
+                ConclusionAptitud.Apto);
+        await AcreditarAsync(b, tipos[3], hoy, bloqueoPersonal ? ConclusionAptitud.NoApto : ConclusionAptitud.Apto);
+        var carne = CredencialAcceso.Emitir(new CredencialAcceso.Sujeto(tec.Id, trabajador, "Ana Pérez", "12345678Z"),
+            usuario, ahora, serieAnterior: null);
+        db.CredencialesAcceso.Add(carne);
+        await db.SaveChangesAsync();
+        var despachador = arnes.Servicios.GetRequiredService<DespachadorBandejaSalida>();
+        await despachador.DespacharTenantAsync(tce.Id, CancellationToken.None);
+        var filas = await db.EstadosCumplimientoInbound.AsNoTracking().ToListAsync();
+        var propias = filas.Where(f => f.ContratoAccesoId == a.Id).ToList();
+        propias.Should().HaveCount(tipos.Length);
+        propias.Single(f => f.TipoDocumentoId == tipos[0].Id).Estado.Should().Be(diasHastaVencer < 0
+            ? nameof(EstadoAptitudInbound.NoApto) : nameof(EstadoAptitudInbound.Apto));
+        propias.Single(f => f.TrabajadorOrigenId == trabajador && f.TipoDocumentoId == tipos[3].Id).Estado.Should()
+            .Be(bloqueoPersonal ? nameof(EstadoAptitudInbound.NoApto) : nameof(EstadoAptitudInbound.Apto));
+        filas.Single(f => f.ContratoAccesoId == b.Id && f.TipoDocumentoId == tipos[0].Id).Estado.Should()
+            .Be(nameof(EstadoAptitudInbound.NoApto));
+
+        var directorio = Directory.CreateTempSubdirectory("cumplimiento-carne-");
+        try
+        {
+            var firmante = new FirmanteCredencialAcceso(new LlaveroCredencialAcceso(
+                Path.Combine(directorio.FullName, "llavero.json"), new EphemeralDataProtectionProvider(), reloj: reloj),
+                Options.Create(new OpcionesFirmaCredencialAcceso()), reloj);
+            var porteria = new ComprobadorCredencialEnCentro(firmante, new CredencialAccesoRepository(db),
+                new UsuarioControlAccesoCentroRepository(db), db, db, db, db, new AlcanceDatosServiceFalso(),
+                ambito.ServiceProvider.GetRequiredService<ICurrentUserService>(), new AutorizacionInboundQuePermite());
+            var comprobada = await ComprobarAsync(hoy);
+            comprobada.Should().NotBeNull();
+            comprobada!.Aptitud.Should().NotBeNull();
+            comprobada.Resultado.Should().Be(esperado);
+            var completo = propias.All(f => f.Estado == nameof(EstadoAptitudInbound.Apto));
+            (comprobada.Resultado == ResultadoComprobacionCredencial.Autorizado).Should().Be(completo);
+            comprobada.OtroContratoSinCompletar.Should().Be(completo);
+            if (completo)
+                comprobada.Aptitud!.Dto.ContratoAccesoId.Should().Be(a.Id);
+            (await ComprobarAsync(hoy.AddDays(-1))).Should().BeNull("el cumplimiento no prorroga el carné");
+
+            Task<CredencialComprobada?> ComprobarAsync(DateOnly limite)
+            {
+                var centro = new CentroConFechaMaxima(a.CentroId, limite);
+                var token = firmante.Firmar(new CredencialParaFirmar(carne.Id, carne.Serie, [centro])).Single();
+                // Un token ilegible también daría null y ocultaría un fallo en la comprobación de la fecha.
+                var verificada = firmante.Verificar(token);
+                verificada.Should().NotBeNull();
+                verificada!.CredencialId.Should().Be(carne.Id);
+                verificada.Serie.Should().Be(carne.Serie);
+                verificada.Centros.Should().ContainSingle().Which.Should().Be(centro);
+                return porteria.ComprobarAsync(token, a.CentroId, false, hoy, CancellationToken.None);
+            }
+        }
+        finally
+        {
+            directorio.Delete(recursive: true);
+        }
+
+        Task AcreditarAsync(
+            ContratoAcceso contrato, TipoDocumento tipo, DateOnly vence, ConclusionAptitud conclusion) =>
+            repositorio.AgregarAsync(EvidenciaInbound.Registrar(
+                new EvidenciaInbound.Procedencia(contrato.Id, tec.Id, Guid.NewGuid(), Guid.NewGuid()), tipo.Id,
+                new EvidenciaInbound.Sujeto(tipo.RevelaSalud ? trabajador : null, "Ana Pérez",
+                    tipo.RevelaSalud ? "12345678Z" : null),
+                hoy.AddDays(contrato == a ? -4 : -2), vence, tipo.RevelaSalud, tipo.RevelaSalud ? conclusion : null,
+                new EvidenciaInbound.ArchivoCopiado($"{Guid.NewGuid():N}/copia.pdf", new string('a', 64)),
+                usuario, ahora),
+                CancellationToken.None);
     }
 
     [Fact]
@@ -596,7 +741,54 @@ public sealed class CumplimientoInboundBajoRuntimeTests
     }
 
     [Fact]
-    public async Task El_relevo_recalcula_una_vez_el_contrato_con_origen_ajeno_aunque_el_dia_ya_este_publicado()
+    public async Task El_relevo_revisa_la_aceptacion_anterior_a_la_exigencia_aunque_03_ya_publico_el_dia()
+    {
+        var hoy = DiaDeNegocio.Hoy();
+        var reloj = new Reloj(hoy.AddDays(-1));
+        var tce = new Tenant("Tenant TCE de la exigencia");
+        var tec = new Tenant("Tenant TEC de la Participación");
+        using var sistema = AmbitoActorAuditoria.EstablecerSistema();
+        await using var arnes = await CrearArnesAsync(reloj, tce, tec);
+        using var tenant = AmbitoTenantExplicito.Establecer(tce.Id);
+        using var ambito = arnes.Servicios.CreateScope();
+        var db = ambito.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
+        var (contrato, tipos) = await SembrarAsync(db, tec.Id, hoy, reloj);
+        reloj.FijarDia(hoy);
+        var diario03 = $"dia:{hoy.DayNumber}:{contrato.Id:N}";
+        ambito.ServiceProvider.GetRequiredService<IBandejaSalidaEventos>()
+            .Registrar(new RecalcularCumplimientoInbound(contrato.Id, diario03));
+        await db.SaveChangesAsync();
+        var despacho = arnes.Servicios.GetRequiredService<DespachadorBandejaSalida>();
+        await despacho.DespacharTenantAsync(tce.Id, default);
+        var seguro = db.EstadosCumplimientoInbound.AsNoTracking().Where(e => e.TipoDocumentoId == tipos[0].Id);
+        (await seguro.SingleAsync()).Estado.Should().Be(nameof(EstadoAptitudInbound.Apto));
+
+        // La misma aceptación ya no sirve al pedir un documento específico para el Centro.
+        var plantilla = await db.PlantillasRequisitos.AsTracking().Include(p => p.Requisitos).SingleAsync();
+        plantilla.RetirarRequisito(plantilla.Requisitos.Single(r => r.TipoDocumentoId == tipos[0].Id).Id);
+        await db.SaveChangesAsync();
+        plantilla.AnadirRequisito(tipos[0], null, new AtributosRequisito(OrigenRequisito.PropioTenant,
+            ModoVigenciaRequisito.LaPoneElDocumento, null, null, true, null, DestinatarioRequisito.Todos,
+            TiposContratacion.Todos, [], AmbitoDocumentoRequisito.EspecificoCentro));
+        await db.SaveChangesAsync();
+        (await despacho.DespacharTenantAsync(tce.Id, default)).Should().Be(0);
+        await PublicarPasadaAsync(arnes, despacho, tce.Id, hoy);
+        var revisado = await seguro.SingleAsync();
+        revisado.Estado.Should().Be(nameof(EstadoAptitudInbound.NoApto));
+        revisado.Causa.Should().Be(nameof(CausaNoAptitudInbound.SinDocumentoValidado));
+
+        using var reinicio = arnes.Servicios.CreateScope();
+        await reinicio.ServiceProvider.GetRequiredService<PublicadorCumplimientoInbound>().PublicarAsync(hoy, default);
+        (await despacho.DespacharTenantAsync(tce.Id, default)).Should().Be(0);
+        (await db.EventosBandejaSalida.Where(e => e.Tipo == RecalcularCumplimientoInbound.TipoEstable)
+            .Select(e => e.ClaveIdempotencia).ToListAsync()).Should().BeEquivalentTo(
+                [diario03, $"dia:exigencia-04:{hoy.DayNumber}:{contrato.Id:N}"]);
+    }
+
+    [Theory]
+    [InlineData("dia")]
+    [InlineData("dia:origen-2")]
+    public async Task El_relevo_recalcula_una_vez_el_contrato_con_origen_ajeno_aunque_el_dia_ya_este_publicado(string prefijoAnterior)
     {
         var hoy = DiaDeNegocio.Hoy();
         var reloj = new Reloj(hoy);
@@ -609,7 +801,7 @@ public sealed class CumplimientoInboundBajoRuntimeTests
         using var ambito = arnes.Servicios.CreateScope();
         var db = ambito.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
         var (contrato, tipos) = await SembrarAsync(db, tec.Id, hoy, reloj, conEvidencias: false);
-        var diario = $"dia:{hoy.DayNumber}:{contrato.Id:N}";
+        var diario = $"{prefijoAnterior}:{hoy.DayNumber}:{contrato.Id:N}";
         var bandeja = ambito.ServiceProvider.GetRequiredService<IBandejaSalidaEventos>();
         bandeja.Registrar(new RecalcularCumplimientoInbound(contrato.Id, diario));
         var repositorio = new EvidenciaInboundRepository(db, reloj);
@@ -628,7 +820,7 @@ public sealed class CumplimientoInboundBajoRuntimeTests
         (await despacho.DespacharTenantAsync(tce.Id, default)).Should().Be(0);
         var claves = await db.EventosBandejaSalida.Where(e => e.Tipo == RecalcularCumplimientoInbound.TipoEstable)
             .Select(e => e.ClaveIdempotencia).ToListAsync();
-        claves.Should().BeEquivalentTo([diario, $"dia:origen-2:{hoy.DayNumber}:{contrato.Id:N}"]);
+        claves.Should().BeEquivalentTo([diario, $"dia:exigencia-04:origen-2:{hoy.DayNumber}:{contrato.Id:N}"]);
         (await db.CambiosCumplimientoInbound.CountAsync()).Should().Be(antes, "si el estado ya era correcto no hay una transición");
         var fila = await db.EstadosCumplimientoInbound.AsNoTracking().SingleAsync(e => e.TipoDocumentoId == tipos[0].Id);
         fila.Causa.Should().Be(nameof(CausaNoAptitudInbound.SinDocumentoValidado));
@@ -795,7 +987,7 @@ public sealed class CumplimientoInboundBajoRuntimeTests
         var evento = (await contexto.EventosBandejaSalida.AsNoTracking()
             .Where(e => e.Tipo == RecalcularCumplimientoInbound.TipoEstable).ToListAsync()).Should().ContainSingle().Which;
         evento.AgregadoId.Should().Be(contrato.Id);
-        evento.ClaveIdempotencia.Should().Be($"dia:{diaSiguiente.DayNumber}:{contrato.Id:N}");
+        evento.ClaveIdempotencia.Should().Be($"dia:exigencia-04:{diaSiguiente.DayNumber}:{contrato.Id:N}");
         (await handler.Handle(consulta, CancellationToken.None)).Should().Be(apto);
         (await handler.Handle(consulta with { Fecha = diaSiguiente }, CancellationToken.None)).Should().BeNull();
 

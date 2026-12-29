@@ -72,6 +72,60 @@ public partial class EnviosConCambiosPendientesTests : HiloReasignadoEnOtroCircu
 
     public static TheoryData<string, string> ConsultasYFinales => Combinar(Termina, SeCancela, SeCancelaAlRenovar, GraphLanza, GraphFalla);
 
+    [Fact]
+    public async Task La_reserva_sigue_vigente_al_registrar_la_salida_y_ya_consta_aprobada_cuando_Graph_acepta()
+    {
+        await using var circuito = await AbrirAsync(Recordatorio);
+        var proveedor = ProveedorDe(Recordatorio);
+        EstadoPropuestaRecordatorio? alRegistrar = null;
+        EstadoPropuestaRecordatorio? alAceptar = null;
+        proveedor.AlAceptar = async () =>
+        {
+            await using var lectura = CrearContexto(_tenant);
+            alAceptar = (await lectura.PropuestasRecordatorioConversacion.SingleAsync()).Estado;
+        };
+
+        var resultado = await EnviarAsync(Recordatorio, circuito, () =>
+        {
+            using var lectura = CrearContexto(_tenant);
+            alRegistrar = lectura.PropuestasRecordatorioConversacion.Single().Estado;
+        });
+
+        resultado.EsExitoso.Should().BeTrue();
+        alRegistrar.Should().Be(EstadoPropuestaRecordatorio.Reservada);
+        alAceptar.Should().Be(EstadoPropuestaRecordatorio.Aprobada);
+        proveedor.Aceptados.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Si_otra_aprobacion_recupera_la_reserva_el_envio_anterior_no_sale_ni_la_libera()
+    {
+        await using var circuito = await AbrirAsync(Recordatorio);
+        var proveedor = ProveedorDe(Recordatorio);
+        Guid? versionNueva = null;
+        proveedor.AlRenovar = async () =>
+        {
+            await using var otro = CrearContexto(_tenant);
+            var propuesta = await otro.PropuestasRecordatorioConversacion.SingleAsync();
+            propuesta.Estado.Should().Be(EstadoPropuestaRecordatorio.Reservada);
+            propuesta.LiberarTrasEnvioFallido();
+            await otro.SaveChangesAsync();
+            propuesta.ReservarParaGraph(DateTime.UtcNow).EsExitoso.Should().BeTrue();
+            await otro.SaveChangesAsync();
+            versionNueva = propuesta.Version;
+        };
+
+        var resultado = await EnviarAsync(Recordatorio, circuito);
+
+        resultado.EsFallido.Should().BeTrue();
+        proveedor.Aceptados.Should().Be(0);
+        versionNueva.Should().NotBeNull();
+        await using var lectura = CrearContexto(_tenant);
+        var vigente = await lectura.PropuestasRecordatorioConversacion.SingleAsync();
+        vigente.Version.Should().Be(versionNueva!.Value);
+        vigente.Estado.Should().Be(EstadoPropuestaRecordatorio.Reservada);
+    }
+
     /// <summary>El token del buzón está caducado en todas las pruebas: cada envío por correo renueva la credencial antes de salir.</summary>
     [Theory]
     [MemberData(nameof(Vias))]
@@ -573,7 +627,7 @@ public partial class EnviosConCambiosPendientesTests : HiloReasignadoEnOtroCircu
     {
         Correo => new ResponderConversacionCommand(_hiloId, Texto, VersionAsync().GetAwaiter().GetResult()),
         CorreoDeVega => new ResponderConversacionCommand(_hiloId, Texto, VersionAsync().GetAwaiter().GetResult(), RespuestaSugeridaId: _respuestaDeVegaId),
-        WhatsApp => new ResponderConversacionWhatsAppCommand(_hiloId, Texto),
+        WhatsApp => new ResponderConversacionWhatsAppCommand(_hiloId, Texto, VersionAsync().GetAwaiter().GetResult()),
         Migracion => new MigrarConversacionACorreoCommand(_hiloId, "contacto@ejemplo.es", Texto),
         // La pantalla acaba de leer la propuesta: lo que se mide aquí es lo que el circuito tenía sin guardar.
         Recordatorio => new AprobarRecordatorioConversacionCommand(_hiloId, _propuestaId, Texto, VersionAsync().GetAwaiter().GetResult()),

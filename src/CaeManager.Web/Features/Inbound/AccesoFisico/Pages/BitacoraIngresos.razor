@@ -70,7 +70,9 @@
                                 ValorChanged="CambiarEmpresaAsync" Opciones="_opcionesEmpresa" />
                 @if (_opcionesFallaron && !_cargando)
                 {
-                    <Boton Variante="VarianteBoton.Secundario" OnClick="CargarOpcionesAsync">@Textos["BotonReintentar"]</Boton>
+                    <Boton Variante="VarianteBoton.Secundario" OnClick="ReintentarOpcionesAsync">
+                        @Textos["BotonReintentar"]
+                    </Boton>
                 }
                 @{ var claves = new ClavesDeHermanos(); }
                 @* @key: «Limpiar todo» recrea los dos campos. Un texto a medias ya llegó aquí como «», y vaciarlo otra vez
@@ -88,11 +90,11 @@
                 @* Un texto a medias llega al filtro como «»: sin este aviso parecería una fecha borrada. *@
                 <p class="campo-mensaje-error" role="alert" data-pieza="error-fecha-incompleta">@Textos["ErrorFechaIncompleta"]</p>
             }
-            else if (RangoInvalido)
+            else if (Rango == BitacoraIngresosUi.EstadoRango.Invertido)
             {
                 <p class="campo-mensaje-error" role="alert" data-pieza="error-rango">@Textos["ErrorRango"]</p>
             }
-            else if (!FaltaFecha && RangoDemasiadoAmplio)
+            else if (Rango == BitacoraIngresosUi.EstadoRango.DemasiadoAmplio)
             {
                 <p class="campo-mensaje-error" role="alert" data-pieza="error-rango-amplio">@Textos["ErrorRangoAmplio", ObtenerBitacoraIngresosQuery.DiasMaximos]</p>
             }
@@ -108,12 +110,14 @@
                     }
                     @if (_centro.Length > 0)
                     {
-                        var chip = Textos["ChipCentro", NombreDe(_opcionesCentro, _centro)].Value;
+                        var nombre = NombreDe(_opcionesCentro, _centro, Textos["CentroNoDisponible"].Value);
+                        var chip = Textos["ChipCentro", nombre].Value;
                         <ChipFiltro Etiqueta="@chip" EtiquetaAccesible="@Textos["QuitarFiltro", chip]" OnQuitar="() => CambiarCentroAsync(string.Empty)" />
                     }
                     @if (_empresa.Length > 0)
                     {
-                        var chip = Textos["ChipEmpresa", NombreDe(_opcionesEmpresa, _empresa)].Value;
+                        var nombre = NombreDe(_opcionesEmpresa, _empresa, Textos["EmpresaNoDisponible"].Value);
+                        var chip = Textos["ChipEmpresa", nombre].Value;
                         <ChipFiltro Etiqueta="@chip" EtiquetaAccesible="@Textos["QuitarFiltro", chip]" OnQuitar="() => CambiarEmpresaAsync(string.Empty)" />
                     }
                     @if (DesdeCambiado && DiaDesde is { } desde)
@@ -142,7 +146,7 @@
             <Accion><Boton Variante="VarianteBoton.Secundario" OnClick="ReintentarAsync">@Textos["BotonReintentar"]</Boton></Accion>
         </EstadoVacio>
     }
-    else if (FaltaFecha)
+    else if (!FechaIncompleta && Rango == BitacoraIngresosUi.EstadoRango.Incompleto)
     {
         @* Sin las dos fechas no se consulta, y se dice por qué en vez de leer la bitácora entera. *@
         <EstadoVacio NombreIcono="vacio" Titulo="@Textos["ResPedirRangoTitulo"]" Descripcion="@Textos["ResPedirRangoDescripcion"]" />
@@ -245,7 +249,7 @@
                         <tr @key="ingreso.EntradaId" data-ingreso="@ingreso.EntradaId" class="@(ingreso.SalidaUtc is null ? "fila-tintada-aviso" : null)">
                             <td>@BitacoraIngresosUi.Fecha(ingreso.EntradaUtc)</td>
                             <td>@BitacoraIngresosUi.Hora(ingreso.EntradaUtc)</td>
-                            <td>@(ingreso.SalidaUtc is { } salida ? BitacoraIngresosUi.Hora(salida) : SinDato)</td>
+                            <td>@(BitacoraIngresosUi.Salida(ingreso) ?? SinDato)</td>
                             <td>@(BitacoraIngresosUi.Horas(ingreso) ?? SinDato)</td>
                             <td>@ingreso.Trabajador</td>
                             <td>@(ingreso.EmpresaContratista ?? Textos["EmpresaNoDisponible"].Value)</td>
@@ -254,7 +258,7 @@
                                 <EstadoFila Tono="@(ingreso.SalidaUtc is null ? TonoBadge.Advertencia : TonoBadge.Exito)"
                                             Texto="@Textos[ingreso.SalidaUtc is null ? "SinSalida" : "EstadoCompleto"].Value"
                                             Correcto="@(ingreso.SalidaUtc is not null)"
-                                            Motivo="@(ingreso.SalidaUtc is null ? Textos["MotivoSinSalida"].Value : null)" />
+                                            Motivo="@(ingreso.SalidaUtc is null ? Textos["MotivoSinSalida"].Value : ingreso.SalidaSinCarne ? Textos["SalidaSinCarne"].Value : null)" />
                             </td>
                         </tr>
                     }

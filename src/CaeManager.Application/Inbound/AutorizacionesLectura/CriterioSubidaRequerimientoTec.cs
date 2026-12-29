@@ -1,6 +1,7 @@
 using System.Linq.Expressions;
 using CaeManager.Application.Inbound.AutorizacionesLectura.Commands.SubirDocumentoRequerimientoTec;
 using CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRequerimientosTec;
+using CaeManager.Application.TiposDocumento.Commands.CrearTipoDocumento;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Inbound.Requisitos;
@@ -30,7 +31,10 @@ internal sealed record TipoPropioParaRequerimientoTec(
 /// <summary>Por qué el catálogo del Tenant TEC no da un tipo propio con el que subir lo que pide una fila.</summary>
 public enum ProblemaTipoPropioTec
 {
-    /// <summary>No hay ningún tipo con el nombre que pide el Tenant TCE (<see cref="NombreTipoDocumento"/>).</summary>
+    /// <summary>
+    /// No hay ningún tipo con el nombre que pide el Tenant TCE (<see cref="NombreTipoDocumento"/>) y un Administrador del Tenant TEC
+    /// puede crearlo a mano en su catálogo.
+    /// </summary>
     Falta,
 
     /// <summary>El nombre existe, pero archivado, de otro ámbito, repetido o, en el certificado de aptitud, escrito de otra forma.</summary>
@@ -43,6 +47,12 @@ public enum ProblemaTipoPropioTec
 
     /// <summary>El tipo es de salud y el Tenant TCE no podría leerlo.</summary>
     DeSalud,
+
+    /// <summary>
+    /// No hay ningún tipo con ese nombre y creado a mano tampoco serviría: nacería protegido como dato de salud
+    /// (<see cref="CriterioSubidaRequerimientoTec.SirveCreadoAMano"/>).
+    /// </summary>
+    FaltaSinRemedioPropio,
 }
 
 internal static class CriterioSubidaRequerimientoTec
@@ -64,11 +74,22 @@ internal static class CriterioSubidaRequerimientoTec
             return ProblemaTipoPropioTec.DeSalud;
         // El certificado con otras mayúsculas en el catálogo propio no es ese tipo, pero tampoco se puede añadir otro: hay que revisarlo.
         return lista.Any(tipo => NombreTipoDocumento.Corresponden(tipo.Nombre, nombre))
-            ? ProblemaTipoPropioTec.NoUtilizable : ProblemaTipoPropioTec.Falta;
+            ? ProblemaTipoPropioTec.NoUtilizable
+            : SirveCreadoAMano(nombre, sujeto) ? ProblemaTipoPropioTec.Falta : ProblemaTipoPropioTec.FaltaSinRemedioPropio;
     }
 
     private static bool EsVarianteDelCertificadoDeAptitud(string nombre) =>
         !NombreTipoDocumento.AdmiteVariante(nombre) && !TipoDocumento.EsNombreCertificadoAptitud(nombre);
+
+    /// <summary>
+    /// Si un tipo creado a mano con ese nombre valdría para subir. El que nace protegido como dato de salud
+    /// no serviría y dejaría ocupado el nombre, que es único por Tenant propietario.
+    /// </summary>
+    public static bool SirveCreadoAMano(string nombre, SujetoRequerimientoTec sujeto) =>
+        !AltaManualTipoDocumento.NaceriaProtegidoSinAlias(nombre, AmbitoDe(sujeto));
+
+    private static AmbitoAplicacion AmbitoDe(SujetoRequerimientoTec sujeto) =>
+        sujeto == SujetoRequerimientoTec.Trabajador ? AmbitoAplicacion.Trabajador : AmbitoAplicacion.Empresa;
 
     /// <summary>
     /// El tipo con el que se da de alta un documento nuevo: el activo de nombre idéntico o, si no lo hay, el único que corresponde.
@@ -79,7 +100,7 @@ internal static class CriterioSubidaRequerimientoTec
         if (EsVarianteDelCertificadoDeAptitud(nombre))
             return Result.Fallo<Guid>(SubirDocumentoRequerimientoTecErrores.NombrePedidoNoValido(nombre));
 
-        var ambito = sujeto == SujetoRequerimientoTec.Trabajador ? AmbitoAplicacion.Trabajador : AmbitoAplicacion.Empresa;
+        var ambito = AmbitoDe(sujeto);
         // Con el certificado de aptitud escrito de otra forma en el catálogo propio, el tipo existe pero no vale: no se pide añadir otro.
         var delNombre = candidatos.Where(tipo => NombreTipoDocumento.Corresponden(tipo.Nombre, nombre)).ToList();
         var utilizables = delNombre.Where(tipo => tipo.CorrespondeA(nombre) && !tipo.Archivado && tipo.Ambito == ambito).ToList();
@@ -87,7 +108,8 @@ internal static class CriterioSubidaRequerimientoTec
             utilizables = identicos;
         if (utilizables.Count != 1)
             return Result.Fallo<Guid>(SubirDocumentoRequerimientoTecErrores.TipoSinCorrespondencia(
-                nombre, utilizables.Count, existeNoUtilizable: delNombre.Count > utilizables.Count));
+                nombre, utilizables.Count, existeNoUtilizable: delNombre.Count > utilizables.Count,
+                sirveCreadoAMano: SirveCreadoAMano(nombre, sujeto)));
 
         var tipo = utilizables[0];
         return tipo.EsLegiblePara(nombre)

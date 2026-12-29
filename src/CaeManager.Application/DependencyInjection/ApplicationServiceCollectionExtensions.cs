@@ -14,6 +14,7 @@ using CaeManager.Application.Comunicaciones.Deteccion;
 using CaeManager.Application.Comunicaciones.Matching;
 using CaeManager.Application.Documentos.Acreditacion;
 using CaeManager.Application.Documentos;
+using CaeManager.Application.Documentos.Queries.PrepararEntregaArchivoExtension;
 using CaeManager.Application.Documentos.ValidacionOficial;
 using CaeManager.Application.Documentos.ValidacionOficial.Parsers;
 using CaeManager.Application.Documentos.Verificacion;
@@ -27,6 +28,7 @@ using CaeManager.Application.Trabajadores;
 using CaeManager.Application.Trabajadores.Deteccion;
 using CaeManager.Application.Visitas.Antelacion;
 using CaeManager.Application.Visitas.PaqueteDocumental;
+using CaeManager.Application.Visitas.Queries.ConvieneComprobarPaqueteDeVisita;
 using FluentValidation;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -163,6 +165,7 @@ public static class ApplicationServiceCollectionExtensions
         services.AddScoped<ICriterioDeOutbound>(sp => sp.GetRequiredService<CriterioDeOutbound>());
         services.AddScoped<IMemoPorContexto>(sp => sp.GetRequiredService<CriterioDeOutbound>());
         services.AddScoped<Importacion.RecorteDeAnalisisAlAmbito>();
+        services.AddScoped<Importacion.LimiteEmpresaPropiaEnElPlan>();
         services.AddSingleton<CaeManager.Application.HerramientasPdf.IDisponibilidadHerramientasPdf, CaeManager.Application.HerramientasPdf.DisponibilidadHerramientasPdf>();
         // Foto a PDF: fuera de MediatR, para no retener la puerta de acceso a datos del circuito mientras decodifica.
         services.AddSingleton<CaeManager.Application.HerramientasPdf.GeneradorPdfDesdeFotos>();
@@ -294,6 +297,9 @@ public static class ApplicationServiceCollectionExtensions
         // Queries, que aquel deja pasar por definición.
         services.AddTransient(typeof(MediatR.IPipelineBehavior<,>), typeof(AutorizacionSecretosDeTenantBehavior<,>));
         services.AddTransient(typeof(MediatR.IPipelineBehavior<,>), typeof(ValidationBehavior<,>));
+        // Cierra la transacción alrededor del handler de las órdenes que cambian el estado de una Acreditación y vuelve
+        // a mirar el Documento antes de confirmar. Después de autorizar y validar: lo que aquéllos escriban no se deshace.
+        services.AddTransient(typeof(MediatR.IPipelineBehavior<,>), typeof(Documentos.Acreditacion.HistorialDeAcreditacionBehavior<,>));
         // Issue #2001: la lectura bajo Sesión Privilegiada se registra después de autorizar y validar
         // y ANTES de elevar: su función solo la ejecuta cae_app_soporte, el rol de la conexión fuera
         // del ámbito de elevación. Sin fila, el handler no corre (fallo cerrado).
@@ -352,6 +358,9 @@ public static class ApplicationServiceCollectionExtensions
         services.AddScoped<Gestiones.INacimientoGestionAutomaticaService, Gestiones.NacimientoGestionAutomaticaService>();
         services.AddScoped<CaeManager.Application.Common.Archivos.IVerificadorArchivoAlmacenado, CaeManager.Application.Common.Archivos.VerificadorArchivoAlmacenado>();
         services.AddScoped<IPaqueteDocumentalVisitaService, PaqueteDocumentalVisitaService>();
+        services.AddScoped<Inbound.AccesoFisico.Presentes.NombresParaEvacuacion>();
+        services.AddScoped<IEstadoDelEnvioDeVisita, EstadoDelEnvioDeVisita>();
+        services.AddScoped<IDestinoDeEntregaEnCanal, DestinoDeEntregaEnCanal>();
         services.AddScoped<CaeManager.Application.Empresas.PaqueteDocumental.IPaqueteDocumentalEmpresaService, CaeManager.Application.Empresas.PaqueteDocumental.PaqueteDocumentalEmpresaService>();
         services.AddScoped<CaeManager.Application.Centros.IRequisitosMinimosDeCentro, CaeManager.Application.Centros.RequisitosMinimosDeCentro>();
         // D-P11: el límite de una sola Empresa propia por Tenant propietario, el mismo para todos sus escritores.

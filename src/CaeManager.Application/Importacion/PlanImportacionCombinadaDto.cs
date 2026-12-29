@@ -37,7 +37,10 @@ public record PlanImportacionCombinadaDto(
     IReadOnlyList<ItemImportacionDto> Advertencias,
     IReadOnlyList<ItemImportacionDto> Omitidos,
     IReadOnlyList<ClienteOmitidoDto>? ClientesOmitidos = null,
-    IReadOnlyDictionary<string, Guid>? ClientesCitados = null)
+    IReadOnlyDictionary<string, Guid>? ClientesCitados = null,
+    // La vista previa ya quitó alguna Empresa propia por el límite (D-P11): la confirmación no la verá, y aun así tiene
+    // que avisar a Soporte TALVEG.
+    bool LimiteEmpresaRechazado = false)
 {
     // Por fila de cada hoja. «Reemplazar» exige la misma identidad que en la vista previa.
     // Guid.Empty indica que la clave no identificaba una única ficha.

@@ -49,7 +49,7 @@ public class ValidacionDocumentoOficialService(
     public async Task ProcesarDocumentoAsync(Guid documentoId, CancellationToken cancellationToken = default)
     {
         // Solo se valida lo que está en uso: la validación tardía de un documento que ya pasó al historial no lo muta.
-        var documento = await documentosContext.Documentos.Operativos().FirstOrDefaultAsync(d => d.Id == documentoId, cancellationToken);
+        var documento = await documentosContext.Documentos.OperativosConEspecificos(incluirlos: true).FirstOrDefaultAsync(d => d.Id == documentoId, cancellationToken);
         if (documento is null || string.IsNullOrWhiteSpace(documento.ArchivoUrl))
             return;
 
