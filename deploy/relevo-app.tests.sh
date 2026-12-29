@@ -255,7 +255,9 @@ relevo() { # [VAR=valor ...] -- ARGS
   while [ "$1" != "--" ]; do vars+=("$1"); shift; done; shift
   # timeout: un drenaje que no puede retirar (activa no sana) sigue en bucle a
   # propósito; en un test eso no puede colgar la suite.
-  salida=$(timeout 20 env "${vars[@]}" bash "$GUION" "$@" 2>&1); codigo=$?
+  # SIGPIPE por defecto, como lo deja sshd: el ejecutor de la CI lo hereda ignorado, y
+  # bash no puede capturar una señal que ya estaba ignorada al arrancar.
+  salida=$(timeout 20 env --default-signal=PIPE "${vars[@]}" bash "$GUION" "$@" 2>&1); codigo=$?
 }
 en_marcha() { cat "$ESTADO/c/$1/en_marcha" 2>/dev/null || echo "<no existe>"; }
 
