@@ -27,6 +27,7 @@
 @inject IMediator Mediator
 @inject NavigationManager Navigation
 @inject ToastService Toasts
+@inject CaeManager.Application.Common.IPresupuestoMemoriaDocumentos PresupuestoMemoria
 @inject Microsoft.Extensions.Localization.IStringLocalizer<CaeManager.Web.Recursos.TextosComunes> Comunes
 @inject Microsoft.Extensions.Localization.IStringLocalizer<CaeManager.Web.Features.Documentos.Recursos.TextosDocumentos> Textos
 
@@ -197,13 +198,13 @@ else
 
 <ModalFormulario HayCambios="() => HayCambiosSinGuardar" Titulo="@($"Subir nueva versión — {_plantillaParaNuevaVersionNombre}")" Visible="ModalNuevaVersionVisible" VisibleChanged="CerrarModalNuevaVersion"
                  Guardando="_subiendoNuevaVersion" HayErroresDeCampo="_subidaNuevaVersionFallida" TextoGuardar="Subir y configurar" TextoCancelar="Cancelar" OnGuardar="SubirNuevaVersionAsync"
-                 MotivoGuardarDeshabilitado="@(_archivoNuevaVersion is not { Length: > 0 } ? Comunes["ModalSeleccionarPdf"].Value : null)">
+                 MotivoGuardarDeshabilitado="@(_lecturaNuevaVersion.EnCurso ? Comunes["ArchivoSubidoLeyendo"].Value : _archivoNuevaVersion is not { Length: > 0 } ? Comunes["ModalSeleccionarPdf"].Value : null)">
     <p class="texto-vacio-seccion">
         El PDF nuevo sustituye al actual. Los campos ya configurados se copian como punto de partida — revísalos y ajústalos antes de confirmar.
     </p>
     <div class="campo">
         <label for="plantillas-pdf-nueva-version">PDF de la nueva versión</label>
-        <InputFile id="plantillas-pdf-nueva-version" OnChange="ManejarArchivoNuevaVersionAsync" accept=".pdf" />
+        <InputFile id="plantillas-pdf-nueva-version" OnChange="ManejarArchivoNuevaVersionAsync" accept=".pdf" disabled="@_subiendoNuevaVersion" />
         @if (!string.IsNullOrWhiteSpace(_nombreArchivoNuevaVersion))
         {
             <span class="detalle-tecnico">@_nombreArchivoNuevaVersion</span>

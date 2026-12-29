@@ -13,6 +13,7 @@
 @using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerAsignacionesContratoAcceso
 @using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerRequisitosNoAplicaContrato
 @using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerRespaldosNoAplicaContrato
+@using CaeManager.Domain.Common
 @using CaeManager.Domain.Inbound.ConsentimientoLectura
 @using CaeManager.Domain.Inbound.Requisitos
 @using CaeManager.Domain.Trabajadores
@@ -25,6 +26,7 @@
 @implements IDisposable
 @inject MediatR.IMediator Mediator
 @inject ToastService ToastService
+@inject TimeProvider Reloj
 @inject IStringLocalizer<TextosNoAplica> Textos
 @inject IStringLocalizer<TextosAjustesContrato> Ajustes
 @inject IStringLocalizer<TextosPlantillasRequisitos> TextosPlantillas
@@ -687,6 +689,7 @@ else
         [NoAplicaRequisitoErrores.Duplicado.Codigo] = "ErrorDuplicado",
         [NoAplicaRequisitoErrores.ContratoCerrado.Codigo] = "TituloCerrado",
         [NoAplicaRequisitoErrores.CodigoNoPermitido] = "ErrorNoPermitido",
+        [CodigoDiaCambiado] = "ErrorDiaCambiado",
         [ContratoAccesoErrores.SinCambios.Codigo] = "SinCambios",
         [AutorizacionInboundErrores.SinCapacidad.Codigo] = "ErrorSinPermiso",
     };
@@ -701,6 +704,8 @@ else
         NoAplicaRequisitoErrores.RequisitoNoEncontrado.Codigo, NoAplicaRequisitoErrores.Duplicado.Codigo,
         NoAplicaRequisitoErrores.ContratoCerrado.Codigo, AutorizacionInboundErrores.SinCapacidad.Codigo,
     };
+
+    private const string CodigoDiaCambiado = "NoAplicaRequisito.DiaCambiado";
 
     private string TextoError(string codigo) => Textos[ClavePorCodigo.GetValueOrDefault(codigo, "ErrorGuardar")];
 
@@ -807,6 +812,16 @@ else
         var hasta = f.ConVigencia ? f.Hasta : null;
         try
         {
+            // Marcar vale desde el día en que se registra. Si ya no es el que enseña la fila, no se guarda: se actualiza el
+            // «Desde», se conserva lo escrito y decide quien registra. Editar no cambia el inicio.
+            var hoy = DiaDeNegocio.Hoy(Reloj);
+            if (f.Excepcion is null && f.Desde != hoy)
+            {
+                f.Desde = hoy;
+                await TrasUnFalloAsync(f, CodigoDiaCambiado);
+                return;
+            }
+
             string? codigo;
             if (f.Excepcion is { } e)
             {
@@ -817,13 +832,14 @@ else
             else
             {
                 var resultado = await Mediator.Send(new MarcarNoAplicaRequisitoCommand(
-                    ContratoId, f.RequisitoId, f.TrabajadorId, f.Motivo.Trim(), f.AutorizaNombre.Trim(), f.AutorizaCargo.Trim(), f.Respaldo!.Value, hasta));
+                    ContratoId, f.RequisitoId, f.TrabajadorId, f.Motivo.Trim(), f.AutorizaNombre.Trim(), f.AutorizaCargo.Trim(), f.Respaldo!.Value, hasta, f.Desde));
                 codigo = resultado.EsExitoso ? null : resultado.Error.Codigo;
             }
 
             if (visita != _visita) return;
             if (codigo is not null)
             {
+                if (codigo == CodigoDiaCambiado) f.Desde = DiaDeNegocio.Hoy(Reloj);
                 await TrasUnFalloAsync(f, codigo);
                 return;
             }
@@ -904,7 +920,7 @@ else
         public string? EstadoSelector { get; set; }
         public IReadOnlyList<(Guid Id, string Texto)> Trabajadores { get; set; } = [];
         public Guid? TrabajadorId { get; set; }
-        public DateOnly Desde { get; init; }
+        public DateOnly Desde { get; set; }
         public bool ConVigencia { get; set; }
         public DateOnly? Hasta { get; set; }
         public bool HastaNoValida { get; set; }

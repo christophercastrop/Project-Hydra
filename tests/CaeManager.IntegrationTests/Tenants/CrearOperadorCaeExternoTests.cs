@@ -648,7 +648,7 @@ public class CrearOperadorCaeExternoTests : IAsyncLifetime
 
         private sealed class Decorador(IGestionCuentasUsuario reales, CuentasQueFallanEn dueno) : CuentasDelegadas(reales)
         {
-            public override Task<Result<Guid>> CrearAsync(NuevaCuentaUsuario cuenta, CancellationToken cancellationToken = default)
+            public override Task<Result<CuentaCreada>> CrearAsync(NuevaCuentaUsuario cuenta, CancellationToken cancellationToken = default)
             {
                 if (dueno.PasoQueFalla == PasoDeLaCuenta.OtroIndiceUnico)
                 {
@@ -659,17 +659,17 @@ public class CrearOperadorCaeExternoTests : IAsyncLifetime
                 }
                 if (dueno.PasoQueFalla != PasoDeLaCuenta.Cuenta) return base.CrearAsync(cuenta, cancellationToken);
                 dueno.LlegoAlPaso = true;
-                return Task.FromResult(Result.Fallo<Guid>(Error.Crear("Prueba.Cuenta", $"Falló el alta de {cuenta.Email}.")));
+                return Task.FromResult(Result.Fallo<CuentaCreada>(Error.Crear("Prueba.Cuenta", $"Falló el alta de {cuenta.Email}.")));
             }
 
-            public override Task<Result> AsignarRolAsync(Guid usuarioId, string rol, CancellationToken cancellationToken = default)
+            public override Task<Result> AsignarRolAsync(Guid usuarioId, string rol, Guid version, CancellationToken cancellationToken = default)
             {
-                if (dueno.PasoQueFalla != PasoDeLaCuenta.Rol) return base.AsignarRolAsync(usuarioId, rol, cancellationToken);
+                if (dueno.PasoQueFalla != PasoDeLaCuenta.Rol) return base.AsignarRolAsync(usuarioId, rol, version, cancellationToken);
                 dueno.LlegoAlPaso = true;
                 return Task.FromResult(Result.Fallo(Error.Crear("Prueba.Rol", $"Falló el rol de {EmailAdministrador}.")));
             }
 
-            public override Task<Result<string>> GenerarTokenActivacionAsync(Guid usuarioId, CancellationToken cancellationToken = default)
+            public override Task<Result<ActivacionEmitida>> GenerarTokenActivacionAsync(Guid usuarioId, CancellationToken cancellationToken = default)
             {
                 if (dueno.PasoQueFalla == PasoDeLaCuenta.ExcepcionDelToken)
                 {
@@ -678,7 +678,7 @@ public class CrearOperadorCaeExternoTests : IAsyncLifetime
                 }
                 if (dueno.PasoQueFalla != PasoDeLaCuenta.Token) return base.GenerarTokenActivacionAsync(usuarioId, cancellationToken);
                 dueno.LlegoAlPaso = true;
-                return Task.FromResult(Result.Fallo<string>(Error.Crear("Prueba.Token", $"Falló el token de {EmailAdministrador}.")));
+                return Task.FromResult(Result.Fallo<ActivacionEmitida>(Error.Crear("Prueba.Token", $"Falló el token de {EmailAdministrador}.")));
             }
         }
 
@@ -692,7 +692,7 @@ public class CrearOperadorCaeExternoTests : IAsyncLifetime
     private sealed class CuentasSinValidadorDeUnicidad(IGestionCuentasUsuario reales, CaeManagerDbContext contexto)
         : CuentasDelegadas(reales)
     {
-        public override async Task<Result<Guid>> CrearAsync(NuevaCuentaUsuario cuenta, CancellationToken cancellationToken = default)
+        public override async Task<Result<CuentaCreada>> CrearAsync(NuevaCuentaUsuario cuenta, CancellationToken cancellationToken = default)
         {
             var usuario = new ApplicationUser
             {
@@ -706,7 +706,7 @@ public class CrearOperadorCaeExternoTests : IAsyncLifetime
             };
             contexto.Users.Add(usuario);
             await contexto.SaveChangesAsync(cancellationToken);
-            return Result.Exito(usuario.Id);
+            return Result.Exito(new CuentaCreada(usuario.Id, VersionCuenta.DesdeSello(usuario.ConcurrencyStamp)));
         }
     }
 
@@ -721,19 +721,19 @@ public class CrearOperadorCaeExternoTests : IAsyncLifetime
         public Task<bool> TieneVinculoOperativoAsync(Guid usuarioId, CancellationToken cancellationToken = default) =>
             reales.TieneVinculoOperativoAsync(usuarioId, cancellationToken);
 
-        public virtual Task<Result<Guid>> CrearAsync(NuevaCuentaUsuario cuenta, CancellationToken cancellationToken = default) =>
+        public virtual Task<Result<CuentaCreada>> CrearAsync(NuevaCuentaUsuario cuenta, CancellationToken cancellationToken = default) =>
             reales.CrearAsync(cuenta, cancellationToken);
 
         public bool EsConflictoDeCorreo(Exception excepcion) => reales.EsConflictoDeCorreo(excepcion);
 
-        public virtual Task<Result> AsignarRolAsync(Guid usuarioId, string rol, CancellationToken cancellationToken = default) =>
-            reales.AsignarRolAsync(usuarioId, rol, cancellationToken);
+        public virtual Task<Result> AsignarRolAsync(Guid usuarioId, string rol, Guid version, CancellationToken cancellationToken = default) =>
+            reales.AsignarRolAsync(usuarioId, rol, version, cancellationToken);
 
-        public Task<Result> ActualizarDatosAsync(Guid usuarioId, DatosCuentaUsuario datos, CancellationToken cancellationToken = default) =>
-            reales.ActualizarDatosAsync(usuarioId, datos, cancellationToken);
+        public Task<Result<Guid>> ActualizarDatosAsync(Guid usuarioId, DatosCuentaUsuario datos, Guid version, CancellationToken cancellationToken = default) =>
+            reales.ActualizarDatosAsync(usuarioId, datos, version, cancellationToken);
 
-        public Task<ResultadoCambioRol> CambiarRolAsync(Guid usuarioId, string rolNuevo, CancellationToken cancellationToken = default) =>
-            reales.CambiarRolAsync(usuarioId, rolNuevo, cancellationToken);
+        public Task<ResultadoCambioRol> CambiarRolAsync(Guid usuarioId, string rolNuevo, Guid version, CancellationToken cancellationToken = default) =>
+            reales.CambiarRolAsync(usuarioId, rolNuevo, version, cancellationToken);
 
         public Task<Result> CambiarActivacionAsync(Guid usuarioId, bool activar, CancellationToken cancellationToken = default) =>
             reales.CambiarActivacionAsync(usuarioId, activar, cancellationToken);
@@ -741,10 +741,10 @@ public class CrearOperadorCaeExternoTests : IAsyncLifetime
         public Task<Result> LevantarBloqueoTemporalAsync(Guid usuarioId, CancellationToken cancellationToken = default) =>
             reales.LevantarBloqueoTemporalAsync(usuarioId, cancellationToken);
 
-        public Task<Result> EliminarAsync(Guid usuarioId, CancellationToken cancellationToken = default) =>
-            reales.EliminarAsync(usuarioId, cancellationToken);
+        public Task<Result> EliminarAsync(Guid usuarioId, Guid version, CancellationToken cancellationToken = default) =>
+            reales.EliminarAsync(usuarioId, version, cancellationToken);
 
-        public virtual Task<Result<string>> GenerarTokenActivacionAsync(Guid usuarioId, CancellationToken cancellationToken = default) =>
+        public virtual Task<Result<ActivacionEmitida>> GenerarTokenActivacionAsync(Guid usuarioId, CancellationToken cancellationToken = default) =>
             reales.GenerarTokenActivacionAsync(usuarioId, cancellationToken);
 
         public Task<Result<string>> CorregirCorreoPendienteAsync(

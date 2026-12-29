@@ -13,6 +13,11 @@ internal sealed class LectorRequerimientosTecFalso(IReadOnlyList<RequisitoTecDto
 {
     public int Llamadas { get; private set; }
 
+    public HashSet<DocumentoParaOtroTec> ParaOtro { get; init; } = [];
+
+    public Task<IReadOnlySet<DocumentoParaOtroTec>> DocumentosParaOtroAsync(CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlySet<DocumentoParaOtroTec>>(ParaOtro);
+
     public Task<IReadOnlyList<RequisitoTecDto>> RequisitosAsync(CancellationToken cancellationToken = default)
     {
         Llamadas++;

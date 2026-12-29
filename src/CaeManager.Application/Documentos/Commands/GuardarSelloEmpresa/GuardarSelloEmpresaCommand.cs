@@ -1,4 +1,5 @@
 using CaeManager.Application.Common;
+using CaeManager.Application.Common.Archivos;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
@@ -36,6 +37,7 @@ public class GuardarSelloEmpresaCommandHandler(
     IAlcanceDatosService alcanceDatos,
     IConversorImagenSelloService conversor,
     IFileStorageService almacenamiento,
+    GuardadoConApunte guardado,
     IUnitOfWork unitOfWork,
     ILogger<GuardarSelloEmpresaCommandHandler> logger)
     : IRequestHandler<GuardarSelloEmpresaCommand, Result>
@@ -53,7 +55,7 @@ public class GuardarSelloEmpresaCommandHandler(
 
         var ahora = DateTime.UtcNow;
         using var flujo = new MemoryStream(pngNormalizado);
-        var nuevaUrl = await almacenamiento.GuardarAsync(flujo, "sello.png", cancellationToken);
+        var nuevaUrl = await guardado.GuardarAsync(flujo, "sello.png", cancellationToken);
 
         var existente = await repositorio.ObtenerPorEmpresaAsync(empresa.Id, cancellationToken);
         string? urlAnterior = null;

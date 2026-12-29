@@ -16,7 +16,7 @@ namespace CaeManager.Web.Features.GestionRoles.Pages;
 
 public record RolInfoDto(string Nombre, string Descripcion, int CantidadUsuarios);
 
-public record UsuarioPendienteDto(Guid Id, string Email, string NombreCompleto, DateTime FechaCreacion);
+public record UsuarioPendienteDto(Guid Id, string Email, string NombreCompleto, DateTime FechaCreacion, Guid Version);
 
 public partial class Roles : CaeManager.Web.Components.PaginaIntegrableConfiguracionBase
 {
@@ -87,7 +87,7 @@ public partial class Roles : CaeManager.Web.Components.PaginaIntegrableConfigura
     /// <summary>Cuentas propias del tenant activo que todavía no tienen rol.</summary>
     protected virtual async Task<IReadOnlyList<UsuarioPendienteDto>> ObtenerPendientesAsync() =>
         (await DirectorioUsuarios.ObtenerCuentasPropiasSinRolAsync())
-            .Select(u => new UsuarioPendienteDto(u.Id, u.Email ?? string.Empty, u.NombreCompleto, u.FechaCreacion))
+            .Select(u => new UsuarioPendienteDto(u.Id, u.Email ?? string.Empty, u.NombreCompleto, u.FechaCreacion, u.Version))
             .ToList();
 
     // ── Pestañas ─────────────────────────────────────────────────────────
@@ -266,7 +266,7 @@ public partial class Roles : CaeManager.Web.Components.PaginaIntegrableConfigura
             // Application (P1-I2): el Id de un usuario de otro Tenant, que la
             // lista de pendientes llegaba a mostrar, bastaba antes para
             // cambiarle el rol.
-            var resultado = await Mediator.Send(new AsignarRolACuentaCommand(pendiente.Id, rol));
+            var resultado = await Mediator.Send(new AsignarRolACuentaCommand(pendiente.Id, rol, pendiente.Version));
             if (resultado.EsFallido)
             {
                 ToastService.MostrarError(resultado.Error);
@@ -275,6 +275,7 @@ public partial class Roles : CaeManager.Web.Components.PaginaIntegrableConfigura
                 // lista desfasada respecto de lo que se pulsó: se recarga.
                 if (resultado.Error.Codigo == AutoridadSobreCuentas.RolDesconocido.Codigo
                     || resultado.Error.Codigo == AutoridadSobreCuentas.NoEncontrado.Codigo
+                    || resultado.Error.Codigo == VersionCuenta.Modificada.Codigo
                     || resultado.Error.Codigo == AsignarRolACuentaCommandHandler.CuentaConRol.Codigo)
                     await CargarAsync();
                 return;

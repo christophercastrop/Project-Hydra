@@ -111,10 +111,7 @@ public partial class LecturaInboundBajoRuntimeTests
     {
         var usuario = new CurrentUserServiceFalso(_usuarioLector, Roles.GestorCae, tenantOrigenId: _lector.Id);
         await using var db = Contexto(_lector.Id, usuarioActual: usuario);
-        var tipo = new TipoDocumento("Formación PRL", null, false, 1, AmbitoAplicacion.Trabajador,
-            sensibilidad: SensibilidadDocumental.DatosPersonales);
-        db.TiposDocumento.Add(tipo);
-        await db.SaveChangesAsync();
+        var tipo = await db.TiposDocumento.SingleAsync(t => t.Nombre == PedidosDelCentroDePrueba.Formacion.Nombre);
         db.EvidenciasInbound.Add(EvidenciaInbound.Registrar(
             new(_vigente.Id, _contratista.Id, _deTrabajador, _vigente.Id), tipo.Id, new(_ana, "Ana Pérez", "12345678Z"),
             _hoy.AddMonths(-2), _hoy.AddYears(1), false, null,

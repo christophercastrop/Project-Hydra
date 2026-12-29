@@ -764,6 +764,18 @@ public partial class InicioGen2Tests : BunitContext
         UrlActual.Should().NotEndWith(Inicio.RutaMiTrabajo);
     }
 
+    [Fact]
+    public void Con_Mi_trabajo_oculto_un_Tenant_sin_cartera_suya_remite_al_selector()
+    {
+        Services.AddSingleton<Microsoft.Extensions.Options.IOptions<CaeManager.Web.Components.Layout.MiTrabajoOptions>>(
+            Microsoft.Extensions.Options.Options.Create(new CaeManager.Web.Components.Layout.MiTrabajoOptions { Oculto = true }));
+
+        var cut = Renderizar(SinCarteraAqui(carteraEnOtroTenant: true), tenantActivo: PropietarioSinCartera);
+
+        cut.Find(".estado-vacio").TextContent.Should().Contain("Sin cartera en este contexto").And.Contain("selector de organización")
+            .And.NotContain("Mi trabajo");
+    }
+
     /// <summary>
     /// La cartera en el propio Tenant de origen no cuenta como «cartera en otro
     /// Tenant»: Mi trabajo no enseña el Tenant de origen, así que la salida
@@ -950,6 +962,30 @@ public partial class InicioGen2Tests : BunitContext
 
         PistaDelKpi(cut, "Vigentes").Should().Be("+25 por vencer o sin caducidad = 105 al día · 27 de 132 no al día (vencidos o sin confirmar)");
         cut.Find(".dashboard-resumen-anillo-detalle").TextContent.Trim().Should().StartWith("105 de 132 documentos de Trabajador al día");
+    }
+
+    [Theory]
+    [InlineData(Roles.Cliente, 3, 3, true)]
+    [InlineData(Roles.Cliente, 0, 0, false)]
+    [InlineData(Roles.GestorCae, 3, 3, false)]
+    // Vencido solo porque un Centro de Trabajo adelanta la fecha: /documentos filtra por la fecha propia y saldría vacía.
+    [InlineData(Roles.Cliente, 1, 0, false)]
+    // Solo vencidos documentos de Empresa: la lista sí los enseña.
+    [InlineData(Roles.Cliente, 0, 2, true)]
+    public void El_Usuario_de_Cliente_llega_a_los_documentos_vencidos_desde_el_cumplimiento(
+        string rol, int vencidos, int porFechaPropia, bool aparece)
+    {
+        var cut = Renderizar(new MediadorDeInicio
+        {
+            Kpis = new MediadorDeInicio().Kpis with
+            {
+                DocumentosVigentes = 4,
+                DocumentosVencidos = vencidos,
+                DocumentosVencidosPorFechaPropia = porFechaPropia
+            }
+        }, rol: rol);
+
+        cut.FindAll("a[href='/documentos?estado=Vencido'].dashboard-resumen-anillo-enlace").Should().HaveCount(aparece ? 1 : 0);
     }
 
     /// <summary>«Desglosar por Cliente» solo con más de un Cliente empresarial: con uno repetiría la misma cifra.</summary>

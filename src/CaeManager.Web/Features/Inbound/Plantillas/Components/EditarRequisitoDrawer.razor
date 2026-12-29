@@ -117,6 +117,53 @@
         }
     </div>
 
+    <div class="campo" data-pieza="ambito-documento">
+        <span class="cfg-etq" id="e-amb">@Textos["CampoAmbitoDocumento"]</span>
+        @if (OfreceDocumentoPropio)
+        {
+            <div class="cfg-seg" role="group" aria-labelledby="e-amb">
+                @foreach (var a in AmbitosDocumento)
+                {
+                    <button type="button" aria-pressed="@(AmbitoDocumentoElegido == a ? "true" : "false")" @onclick="() => _ambitoDocumento = a">@Textos[PlantillaRequisitosUi.ClaveAmbitoDocumento(a)]</button>
+                }
+            </div>
+        }
+        else
+        {
+            <p class="cfg-fijo">@Textos[PlantillaRequisitosUi.ClaveAmbitoDocumento(AmbitoDocumentoRequisito.GeneralTec)]</p>
+        }
+        @if (AmbitoDocumentoElegido is null)
+        {
+            <p class="cfg-ayuda">@Textos["AmbitoDocumentoSinElegir"]</p>
+        }
+        else if (AmbitoDocumentoElegido == AmbitoDocumentoRequisito.GeneralTec)
+        {
+            <p class="cfg-ayuda">@Textos["AmbitoDocumentoGeneralAyuda"]</p>
+            @if (!EsAlta && OfreceDocumentoPropio)
+            {
+                <p class="cfg-info" role="status" data-pieza="ambito-sin-vuelta">@Textos["AmbitoDocumentoSinVuelta"]</p>
+            }
+            @if (EntidadActual is EntidadRequisito.VehiculoOMaquina)
+            {
+                @* La Empresa contratista no lo sube desde sus requerimientos: ninguno de los avisos de subida es para ella. *@
+            }
+            else if (_propio)
+            {
+                @* Un nombre nuevo no estará, casi siempre, en el catálogo de la Empresa contratista, y sin él la subida no lo admite. *@
+                <p class="cfg-info" role="status" data-pieza="ambito-falta-tipo">@Textos["AmbitoDocumentoFaltaTipo"] @AvisoSiImpideEntrar</p>
+            }
+            else
+            {
+                <p class="cfg-ayuda">@Textos["AmbitoDocumentoFaltaTipo"]</p>
+            }
+        }
+        else if (EntidadActual is not EntidadRequisito.VehiculoOMaquina)
+        {
+            @* La subida de la Empresa contratista solo admite el general (CriterioSubidaRequerimientoTec). *@
+            <p class="cfg-info" role="status" data-pieza="ambito-sin-subida">@Textos["AmbitoDocumentoSinSubida"] @AvisoSiImpideEntrar</p>
+        }
+    </div>
+
     @* «Se pide a» filtra por país a la Empresa contratista. Para el Trabajador decide la modalidad
        de contratación, incluida la de Extranjero (decisión del 2026-11-17). *@
     @if (EntidadActual == EntidadRequisito.Empresa)
@@ -326,6 +373,7 @@
     private Guid? _tipoId;
     private bool _propio;
     private AmbitoAplicacion _ambito = AmbitoAplicacion.Empresa;
+    private AmbitoDocumentoRequisito? _ambitoDocumento;
     private DestinatarioRequisito _destinatario = DestinatarioRequisito.Todos;
     private TiposContratacion _contrataciones = TiposContratacion.Todos;
     private string _equivalencias = string.Empty;
@@ -367,6 +415,21 @@
             ? _contrataciones.Incluye(TipoContratacion.Extranjero)
             : DestinatarioEnviado != DestinatarioRequisito.Nacionales);
 
+    // Uno del catálogo se pide general. En uno propio lo dice quien lo crea: general sirve también para otros Clientes
+    // empresariales de la Empresa contratista, y específico no lo puede subir hoy.
+    private AmbitoDocumentoRequisito? AmbitoDocumentoElegido => _ambitoDocumento ?? (_propio ? null : AmbitoDocumentoRequisito.GeneralTec);
+
+    // El documento específico se elige al crear uno propio, cuyo tipo nace con él; en lo ya guardado así, se ve y puede pasar a general.
+    private bool OfreceDocumentoPropio => EsAlta ? _propio : Requisito!.AmbitoDocumento != AmbitoDocumentoRequisito.GeneralTec;
+
+    // Al crear, «Solo para este Centro» se ofrece donde hay un Centro. Al editar, el guardado y el general.
+    private IEnumerable<AmbitoDocumentoRequisito> AmbitosDocumento =>
+        Enum.GetValues<AmbitoDocumentoRequisito>().Where(a => a == AmbitoDocumentoRequisito.GeneralTec
+            || (EsAlta ? a != AmbitoDocumentoRequisito.EspecificoCentro || Plantilla.Tipo == TipoPlantillaRequisitos.DeCentro
+                : Requisito!.AmbitoDocumento == a));
+
+    private string? AvisoSiImpideEntrar => _obligatorio ? Textos["AmbitoDocumentoImpideEntrar"].Value : null;
+
     private bool SinContratacion => EntidadActual == EntidadRequisito.Trabajador && (_contrataciones & TiposContratacion.Todos) == TiposContratacion.Ninguno;
 
     private HashSet<Guid> _usados = [];
@@ -397,6 +460,7 @@
     private string? MotivoNoGuardable =>
         _cambiandoEquivalencia ? Textos["MotivoCambioEquivalencia"].Value
         : EsAlta && !_propio && _tipoId is null ? Textos["MotivoFaltaRequisito"].Value
+        : AmbitoDocumentoElegido is null ? Textos["MotivoFaltaAmbitoDocumento"].Value
         : SinContratacion ? Textos["MotivoFaltaContratacion"].Value
         : null;
 
@@ -405,7 +469,8 @@
         : Requisito is { } r && (_destinatario != r.SePideA || _contrataciones != r.TiposContratacion
             || _equivalencias != string.Join('\n', r.Equivalencias) || _modo != r.ModoVigencia
             || _meses != (r.VigenciaMeses?.ToString() ?? string.Empty) || _tolerancia != (r.ToleranciaDias ?? 0)
-            || _criterio != (r.Criterio ?? string.Empty) || _obligatorio != r.BloqueaAcceso);
+            || _criterio != (r.Criterio ?? string.Empty) || _obligatorio != r.BloqueaAcceso
+            || _ambitoDocumento != r.AmbitoDocumento);
 
     protected override Task OnParametersSetAsync()
     {
@@ -420,6 +485,7 @@
             _tipoId = null;
             _propio = false;
             _ambito = AmbitoAplicacion.Empresa;
+            _ambitoDocumento = Requisito?.AmbitoDocumento;
             _usados = Plantilla.Requisitos.Where(r => r.Activo).Select(r => r.TipoDocumentoId).ToHashSet();
             if (Requisito is { } r)
             {
@@ -471,7 +537,10 @@
     {
         _busca = texto;
         if (_propio)
+        {
             _propio = false;
+            _ambitoDocumento = null;
+        }
         var version = ++_versionBusqueda;
         // Cada pulsación cancela la búsqueda anterior y espera su turno: nunca hay dos consultas a la vez en el DbContext del circuito.
         _busquedaCts?.Cancel();
@@ -514,6 +583,7 @@
     {
         _tipoId = tipo.Id;
         _propio = false;
+        _ambitoDocumento = null;
         _mensajeError = null;
     }
 
@@ -521,12 +591,14 @@
     {
         _tipoId = parecido.Id;
         _propio = false;
+        _ambitoDocumento = null;
         _mensajeError = null;
     }
 
     private void ElegirPropio()
     {
         _propio = true;
+        _ambitoDocumento = null;
         _tipoId = null;
         _mensajeError = null;
     }
@@ -545,6 +617,8 @@
     private bool TryAtributos(out AtributosRequisito atributos)
     {
         atributos = default!;
+        if (AmbitoDocumentoElegido is not { } ambitoDocumento)
+            return false;
         int? vigencia = null;
         if (_modo == ModoVigenciaRequisito.Fija)
         {
@@ -579,7 +653,7 @@
             SePideA: sePideA,
             TiposContratacion: EntidadActual == EntidadRequisito.Trabajador ? _contrataciones : TiposContratacion.Todos,
             Equivalencias: equivalencias,
-            AmbitoDocumento: Requisito?.AmbitoDocumento ?? (_propio ? AmbitoDocumentoRequisito.EspecificoTce : AmbitoDocumentoRequisito.GeneralTec));
+            AmbitoDocumento: ambitoDocumento);
         return true;
     }
 

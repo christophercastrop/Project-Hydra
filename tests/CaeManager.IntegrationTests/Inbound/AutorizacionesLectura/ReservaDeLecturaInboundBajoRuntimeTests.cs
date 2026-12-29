@@ -509,6 +509,7 @@ public class ReservaDeLecturaInboundBajoRuntimeTests : IAsyncLifetime
         contexto.ContratosAcceso.Add(contrato);
         contexto.ProductosContratados.Add(LineaInboundVigente());
         await contexto.SaveChangesAsync();
+        await PedidosDelCentroDePrueba.PedirAsync(contexto, centro.Id, PedidosDelCentroDePrueba.Formacion, PedidosDelCentroDePrueba.Seguro);
         return contrato.Id;
     }
 

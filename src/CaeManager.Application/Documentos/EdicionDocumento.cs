@@ -1,8 +1,10 @@
 using System.Globalization;
 using System.Resources;
 using CaeManager.Application.Common;
+using CaeManager.Application.TiposDocumento;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
+using Microsoft.EntityFrameworkCore;
 
 namespace CaeManager.Application.Documentos;
 
@@ -31,6 +33,29 @@ internal static class EdicionDocumento
                 vencimiento.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture),
                 fechaEmision.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture)))
             : null;
+
+    /// <summary>¿Venció antes del día de negocio de hoy? El día del vencimiento todavía vale.</summary>
+    public static bool YaVencio(VigenciaDocumento vigencia) => vigencia.FechaVencimiento < DiaDeNegocio.Hoy();
+
+    /// <summary>
+    /// La vigencia con el plazo que tiene el tipo ahora, leído otra vez, o el error de quien no admite un Documento que ya
+    /// habría vencido. Se llama justo antes de guardar y, si el alta se serializa, bajo el candado: la edición del tipo toma
+    /// ese mismo candado, así que su plazo pudo confirmarse mientras se esperaba.
+    /// </summary>
+    public static async Task<Result<VigenciaDocumento>> VigenciaAlGuardarAsync(
+        ITiposDocumentoQueryContext tipos, Guid tipoDocumentoId, DateOnly fechaEmision, DateOnly? fechaVencimientoManual,
+        bool noCaduca, Error errorSiYaVencio, CancellationToken ct)
+    {
+        var plazo = await tipos.TiposDocumento.AsNoTracking()
+            .Where(t => t.Id == tipoDocumentoId)
+            .Select(t => new { t.AplicaVencimientoAutomatico, t.VigenciaMeses })
+            .SingleAsync(ct);
+        var vigencia = CalculadoraEstadoDocumento.ResolverVigencia(
+            plazo.AplicaVencimientoAutomatico, plazo.VigenciaMeses, fechaEmision, fechaVencimientoManual, noCaduca);
+        if (VencimientoAnteriorALaEmision(vigencia, fechaEmision) is { } fechasIncoherentes)
+            return Result.Fallo<VigenciaDocumento>(fechasIncoherentes);
+        return YaVencio(vigencia) ? Result.Fallo<VigenciaDocumento>(errorSiYaVencio) : Result.Exito(vigencia);
+    }
 
     // La aceptación puede confirmarse mientras la edición espera el bloqueo del original.
     public static async Task<Error?> GuardarAsync(IUnitOfWork unidad, CancellationToken ct)

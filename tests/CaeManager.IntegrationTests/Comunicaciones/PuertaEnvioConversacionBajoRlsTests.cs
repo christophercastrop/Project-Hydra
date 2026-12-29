@@ -202,7 +202,7 @@ public class PuertaEnvioConversacionBajoRlsTests : IAsyncLifetime
         var graph = DispatchProxy.Create<IMicrosoft365GraphClient, GraphQueNoSeLlama>();
         var resultado = await new ResponderConversacionCommandHandler(
                 new ConversacionRepository(circuito), circuito, new ConexionIntegracionRepository(circuito), AlcanceAcotado(), graph,
-                new AccesoGraphService(new CredencialIntegracionRepository(circuito), graph), null!,
+                new AccesoGraphService(new CredencialIntegracionRepository(circuito), graph), null!, null!,
                 Options.Create(new ComunicacionesRemitenteOptions { PermitirRemitenteSimulado = true }), circuito,
                 NullLogger<ResponderConversacionCommandHandler>.Instance, new RegistroSalidaDePrueba(), circuito, MemoriasSinNadaQueDescartar(),
                 new ActorAuditoriaFijoFalso(), _tenantDeLaPeticion, new TransaccionDeComando(circuito))

@@ -196,6 +196,7 @@ public sealed record DocumentoAValidar(
 {
     /// <inheritdoc cref="DocumentoPorValidar.EsNuevaVersion"/>
     public bool EsNuevaVersion { get; init; }
+    public Guid? ContratoAccesoId { get; init; }
 }
 
 /// <param name="HuellaConclusion">La huella del archivo descargado cuando se eligió <paramref name="Conclusion"/>.</param>

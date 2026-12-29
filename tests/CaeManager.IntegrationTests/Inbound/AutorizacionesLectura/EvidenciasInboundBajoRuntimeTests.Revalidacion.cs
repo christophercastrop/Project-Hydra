@@ -422,6 +422,7 @@ public partial class EvidenciasInboundBajoRuntimeTests
             null, false, null, DestinatarioRequisito.Todos, TiposContratacion.Todos, [], AmbitoDocumentoRequisito.GeneralTec);
         await using (var alta = Contexto(_lector.Id, _usuarioLector))
         {
+            await PedidosDelCentroDePrueba.RetirarAsync(alta, _contrato.CentroId);
             var tipo = await alta.TiposDocumento.SingleAsync(t => t.Id == _tipoFormacionX);
             var pedido = equivalente
                 ? new TipoDocumento("Formación de acceso", null, false, 4, AmbitoAplicacion.Trabajador,
@@ -616,6 +617,7 @@ public partial class EvidenciasInboundBajoRuntimeTests
         await HabilitarRevalidacionAisladaAsync();
         var evidenciaId = await RegistrarAsync(_formacion, _tipoFormacionX);
         await using var contexto = Contexto(_lector.Id, _usuarioLector);
+        await PedidosDelCentroDePrueba.RetirarAsync(contexto, _contrato.CentroId);
         var tipo = await contexto.TiposDocumento.SingleAsync(t => t.Id == _tipoFormacionX);
         var plantilla = PlantillaRequisitos.ParaCentro(_contrato.CentroId);
         var atributos = new AtributosRequisito(

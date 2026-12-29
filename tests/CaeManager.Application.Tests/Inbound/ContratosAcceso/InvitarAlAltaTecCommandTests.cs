@@ -346,6 +346,7 @@ public class InvitarAlAltaTecCommandTests
     [InlineData("Email.EnvioCerrado")]
     [InlineData("Email.NoConfigurado")]
     [InlineData("Email.ErrorApi")]
+    [InlineData(FalloCorreoSinEnvio.SinConexion)]
     public async Task Solo_un_reintento_expreso_con_la_version_fallida_vuelve_a_enviar(string codigo)
     {
         _correo.AlEnviar = () => Result.Fallo(Error.Crear(codigo, "Rechazo seguro."));

@@ -327,10 +327,10 @@ public sealed class ServicioValidacionInboundConBackend(
         }, CancellationToken.None);
     }
 
-    public async Task<RespuestaValidacion<VeredictosSinAplicarInboundDto>> ObtenerSinAplicarAsync(CancellationToken cancellationToken = default) =>
+    public async Task<RespuestaValidacion<VeredictosSinAplicarInboundDto>> ObtenerSinAplicarAsync(int tramos = 1, CancellationToken cancellationToken = default) =>
         opciones.Value.Habilitado
             ? RespuestaValidacion<VeredictosSinAplicarInboundDto>.Correcta(await EnContextoAsync(
-                () => mediator.Send(new ObtenerVeredictosSinAplicarInboundQuery(), cancellationToken), cancellationToken))
+                () => mediator.Send(new ObtenerVeredictosSinAplicarInboundQuery(tramos), cancellationToken), cancellationToken))
             : RespuestaValidacion<VeredictosSinAplicarInboundDto>.NoDisponible;
 
     public async Task<RespuestaValidacion<CierreVeredictoInbound?>> CerrarSinAplicarAsync(Guid veredictoId)
@@ -517,7 +517,7 @@ public sealed class ServicioValidacionInboundConBackend(
             Destinos: [], Propuesta: null, NotaSinPropuesta: textos["SinPropuesta"],
             MotivoRechazoSugerido: string.Empty, FaltaSugerida: string.Empty, ExplicacionSugerida: string.Empty,
             Propio: fila.SubidoPorQuienValida, SoloConclusionAptitud: fila.SoloConclusionAptitud)
-        { EsNuevaVersion = fila.NuevaVersionEnRevision };
+        { EsNuevaVersion = fila.NuevaVersionEnRevision, ContratoAccesoId = fila.ContratoAccesoId };
 
     // Sin lectura con IA solo se conoce el lado de la ficha: el titular y su identificador, para que el Gestor CAE sepa de
     // quién es el documento. El lado del documento queda «No detectado», que es lo que hay.

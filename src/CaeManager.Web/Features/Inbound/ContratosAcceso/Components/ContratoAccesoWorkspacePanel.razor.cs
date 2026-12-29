@@ -339,7 +339,7 @@ public partial class ContratoAccesoWorkspacePanel
         if (_fila is null) return;
         if (_invitacion is null && !_errorInvitacion && codigo is not null)
             _avisoInvitacion = Textos["InvNoDisponible"];
-        else if (codigo is not (null or "Email.EnvioCerrado" or "Email.NoConfigurado" or "Email.ErrorApi" or "InvitacionAltaTec.YaSolicitada"))
+        else if (codigo is not (null or "InvitacionAltaTec.YaSolicitada") && !FalloCorreoSinEnvio.Acreditado(codigo))
             _avisoInvitacion = Textos["InvErrorEnvio"];
     }
 

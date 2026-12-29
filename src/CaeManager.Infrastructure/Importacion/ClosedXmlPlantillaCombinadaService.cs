@@ -188,21 +188,23 @@ public class ClosedXmlPlantillaCombinadaService(ICentrosQueryContext centrosCont
         var clientesVisibles = clientesEmpresariales.Where(c => ambito is null || ambito.IdsDeClientes.Contains(c.Key)).ToList();
         var nombresClientesDisponibles = new HashSet<string>(clientesVisibles.Select(c => c.Value), StringComparer.OrdinalIgnoreCase);
 
-        var nombresEmpresasExistentes = new HashSet<string>(
-            (await empresasContext.Empresas.Select(e => e.RazonSocial).ToListAsync(cancellationToken))
-                .Where(r => ambito is null || ambito.Empresa(r)), StringComparer.OrdinalIgnoreCase);
+        var empresasExistentes = (await empresasContext.Empresas.Select(e => new { e.Id, e.RazonSocial }).ToListAsync(cancellationToken))
+            .Where(e => ambito is null || (ambito.IdsDeEmpresas.Contains(e.Id) && ambito.Empresa(e.RazonSocial)))
+            .ToLookup(e => e.RazonSocial, e => e.Id, StringComparer.OrdinalIgnoreCase);
+        var nombresEmpresasExistentes = new HashSet<string>(empresasExistentes.Select(e => e.Key), StringComparer.OrdinalIgnoreCase);
         var nombresEmpresasDisponibles = new HashSet<string>(nombresEmpresasExistentes, StringComparer.OrdinalIgnoreCase);
 
-        var centrosExistentes = new HashSet<string>(
-            (await centrosContext.Centros.ConSuClienteEmpresarial(empresasContext.Empresas).ToListAsync(cancellationToken))
-            .Where(c => ambito is null || ambito.Centro(c.RazonSocialClienteEmpresarial, c.NombreCentro))
-            .Select(c => ClaveDeCentro(c.ClienteEmpresarialId, c.NombreCentro)),
-            StringComparer.OrdinalIgnoreCase);
+        var centrosExistentes = (await centrosContext.Centros.ConSuClienteEmpresarial(empresasContext.Empresas)
+                .ToListAsync(cancellationToken))
+            .Where(c => ambito is null || (ambito.IdsDeCentros.Contains(c.CentroId)
+                && ambito.IdsDeClientes.Contains(c.ClienteEmpresarialId)
+                && ambito.Centro(c.RazonSocialClienteEmpresarial, c.NombreCentro)))
+            .ToLookup(c => ClaveDeCentro(c.ClienteEmpresarialId, c.NombreCentro), c => c.CentroId, StringComparer.OrdinalIgnoreCase);
 
-        var dnisExistentes = new HashSet<string>(
-            (await trabajadoresContext.Trabajadores.Where(t => t.Dni != null).Select(t => t.Dni!).ToListAsync(cancellationToken))
-                .Where(d => ambito is null || ambito.Dni(d)),
-            StringComparer.OrdinalIgnoreCase);
+        var dnisExistentes = (await trabajadoresContext.Trabajadores.Where(t => t.Dni != null)
+                .Select(t => new { t.Id, Dni = t.Dni! }).ToListAsync(cancellationToken))
+            .Where(t => ambito is null || (ambito.IdsDeTrabajadores.Contains(t.Id) && ambito.Dni(t.Dni)))
+            .ToLookup(t => t.Dni, t => t.Id, StringComparer.OrdinalIgnoreCase);
 
         using var libro = new XLWorkbook(archivo);
 
@@ -262,7 +264,17 @@ public class ClosedXmlPlantillaCombinadaService(ICentrosQueryContext centrosCont
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToDictionary(nombre => nombre, nombre => IdsDelCliente(nombre) is [var unico] ? unico : Guid.Empty, StringComparer.OrdinalIgnoreCase);
 
-        return new PlanImportacionCombinadaDto(operacionId, clientes, empresas, centros, trabajadores, advertencias, omitidos, clientesOmitidos, citados);
+        // Las mismas lecturas determinan tanto YaExiste como la identidad que se podrá reemplazar.
+        static Guid IdUnico(IEnumerable<Guid> ids) => ids.Take(2).ToArray() is [var id] ? id : Guid.Empty;
+
+        return new PlanImportacionCombinadaDto(operacionId, clientes, empresas, centros, trabajadores, advertencias, omitidos, clientesOmitidos, citados)
+        {
+            ClientesAlAnalizar = clientes.Where(c => c.YaExiste).ToDictionary(c => c.Fila, c => idsPorCif.GetValueOrDefault(c.Cif)),
+            EmpresasAlAnalizar = empresas.Where(e => e.YaExiste).ToDictionary(e => e.Fila, e => IdUnico(empresasExistentes[e.RazonSocial])),
+            CentrosAlAnalizar = centros.Where(c => c.YaExiste).ToDictionary(c => c.Fila,
+                c => IdUnico(IdsDelCliente(c.RazonSocialCliente).SelectMany(id => centrosExistentes[ClaveDeCentro(id, c.Nombre)]))),
+            TrabajadoresAlAnalizar = trabajadores.Where(t => t.YaExiste).ToDictionary(t => t.Fila, t => IdUnico(dnisExistentes[t.Dni])),
+        };
     }
 
     /// <returns><c>null</c> si la hoja está pero sus columnas no están en su sitio.</returns>
@@ -482,7 +494,7 @@ public class ClosedXmlPlantillaCombinadaService(ICentrosQueryContext centrosCont
         HashSet<string> nombresClientesDisponibles,
         Func<string, IReadOnlyList<Guid>> idsDelCliente,
         HashSet<string> nombresEmpresasDisponibles,
-        HashSet<string> centrosExistentes,
+        ILookup<string, Guid> centrosExistentes,
         List<ItemImportacionDto> advertencias,
         List<ItemImportacionDto> omitidos)
     {
@@ -570,7 +582,7 @@ public class ClosedXmlPlantillaCombinadaService(ICentrosQueryContext centrosCont
     private static List<TrabajadorImportadoDto> AnalizarTrabajadores(
         XLWorkbook libro,
         HashSet<string> nombresEmpresasDisponibles,
-        HashSet<string> dnisExistentes,
+        ILookup<string, Guid> dnisExistentes,
         List<ItemImportacionDto> advertencias,
         List<ItemImportacionDto> omitidos)
     {

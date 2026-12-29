@@ -25,28 +25,28 @@ namespace CaeManager.Application.Usuarios.Commands.GenerarActivacionUsuario;
 /// </para>
 /// </summary>
 [AreaDelEncargo("Usuarios")]
-public record GenerarActivacionUsuarioCommand(Guid UsuarioId) : ICommand<string>;
+public record GenerarActivacionUsuarioCommand(Guid UsuarioId) : ICommand<ActivacionEmitida>;
 
 public class GenerarActivacionUsuarioCommandHandler(
     IGestionCuentasUsuario cuentas,
     ICurrentUserService currentUserService,
     ITenantActual tenantActual,
     IEncargoDeAdministracionActual? encargoActual = null)
-    : IRequestHandler<GenerarActivacionUsuarioCommand, Result<string>>
+    : IRequestHandler<GenerarActivacionUsuarioCommand, Result<ActivacionEmitida>>
 {
     public static readonly Error YaActivada = Error.Crear(
         "Usuarios.YaActivada", "Esta cuenta ya no está pendiente de activación; recargamos la lista.");
 
-    public async Task<Result<string>> Handle(GenerarActivacionUsuarioCommand request, CancellationToken cancellationToken)
+    public async Task<Result<ActivacionEmitida>> Handle(GenerarActivacionUsuarioCommand request, CancellationToken cancellationToken)
     {
         if (!await AutoridadSobreCuentas.PuedeGestionarCuentasAsync(currentUserService))
-            return Result.Fallo<string>(AutoridadSobreCuentas.SinAutoridad);
+            return Result.Fallo<ActivacionEmitida>(AutoridadSobreCuentas.SinAutoridad);
 
         var cuenta = await cuentas.ObtenerAsync(request.UsuarioId, cancellationToken);
         if (cuenta is null)
-            return Result.Fallo<string>(Error.Crear("Usuarios.CuentaInexistente", "Esta cuenta ya no existe."));
+            return Result.Fallo<ActivacionEmitida>(Error.Crear("Usuarios.CuentaInexistente", "Esta cuenta ya no existe."));
         if (!cuenta.EsPropiaDelTenantActual)
-            return Result.Fallo<string>(AutoridadSobreCuentas.NoEncontrado);
+            return Result.Fallo<ActivacionEmitida>(AutoridadSobreCuentas.NoEncontrado);
 
         // Regenerar el enlace de activación de un Administrador pendiente equivale a
         // quedarse con su cuenta: quien lo pide recibe el enlace.
@@ -54,22 +54,22 @@ public class GenerarActivacionUsuarioCommandHandler(
             cuenta.Roles, await currentUserService.ObtenerTenantOrigenIdAsync(), tenantActual.TenantId,
             await RolesReservadosAlTenantDeOrigen.ActuaConAutoridadDePropiedadAsync(encargoActual));
         if (destinoIntocable.EsFallido)
-            return Result.Fallo<string>(destinoIntocable.Error);
+            return Result.Fallo<ActivacionEmitida>(destinoIntocable.Error);
 
         // Y dentro de su Tenant de origen, solo un Administrador (decisión del 2026-10-30).
         var activacionAdministrador = await AutoridadSobreCuentas.VerificarActivacionDeCuentaAdministradorAsync(
             cuenta.Roles, currentUserService);
         if (activacionAdministrador.EsFallido)
-            return Result.Fallo<string>(activacionAdministrador.Error);
+            return Result.Fallo<ActivacionEmitida>(activacionAdministrador.Error);
 
         if (!cuenta.PendienteActivacion)
-            return Result.Fallo<string>(YaActivada);
+            return Result.Fallo<ActivacionEmitida>(YaActivada);
 
         var token = await cuentas.GenerarTokenActivacionAsync(request.UsuarioId, cancellationToken);
 
         // Se activó entre la comprobación de arriba y la emisión: mismo desenlace.
         return token.EsFallido && token.Error.Codigo == AutoridadSobreCuentas.YaNoPendiente.Codigo
-            ? Result.Fallo<string>(YaActivada)
+            ? Result.Fallo<ActivacionEmitida>(YaActivada)
             : token;
     }
 }

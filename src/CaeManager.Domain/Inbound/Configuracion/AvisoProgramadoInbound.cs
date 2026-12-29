@@ -113,6 +113,12 @@ public sealed class AvisoProgramadoInbound : EntidadConTenant, IPropiedadesSensi
         };
     }
 
+    /// <summary>
+    /// Los Centros de Trabajo que motivaron el aviso son los únicos que pueden seguir acreditándolo.
+    /// Los avisos anteriores a registrar la procedencia no la tienen y admiten cualquiera de su regla.
+    /// </summary>
+    public bool PuedeAcreditarlo(Guid centroId) => CentrosOrigen is null || CentrosOrigen.Contains(centroId);
+
     public void AgregarEntrega(ReglaAvisoTenantInbound regla, Guid usuarioId, CanalAvisoInbound canal)
     {
         ArgumentNullException.ThrowIfNull(regla);

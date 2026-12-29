@@ -1168,8 +1168,11 @@ public class DecisionAsignacionesTceBajoRuntimeTests : IAsyncLifetime
         return filas.Count == 0 ? null : new CupoLeido(filas.Single().CupoTrabajadores, filas.Single().Confirmadas);
     }
 
+    // Aquí y no en la preparación común: varias pruebas de esta clase crean su propia plantilla para el mismo Centro.
     private async Task LeeAsync(Guid[] esperados)
     {
+        await using (var siembra = Contexto(_tce.Id))
+            await PedidosDelCentroDePrueba.PedirAsync(siembra, await CentroDelContratoAsync(_contrato), PedidosDelCentroDePrueba.Formacion, PedidosDelCentroDePrueba.Seguro);
         await using var contexto = Contexto(_tce.Id, _gestorTce);
         (await new LectorDocumentosInboundEnBase(contexto).DocumentosAutorizadosAsync(_contrato)).Select(d => d.DocumentoId)
             .Should().BeEquivalentTo(esperados);

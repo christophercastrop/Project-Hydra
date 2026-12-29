@@ -121,6 +121,8 @@ public class AsignacionYCorteLecturaInboundBajoRuntimeTests : IAsyncLifetime
             contexto.ProductosContratados.Add(LineaInboundVigente());
             await contexto.SaveChangesAsync();
             (_centro, _otroCentro) = (centro.Id, otroCentro.Id);
+            await PedidosDelCentroDePrueba.PedirAsync(contexto, _centro, PedidosDelCentroDePrueba.Formacion, PedidosDelCentroDePrueba.Seguro);
+            await PedidosDelCentroDePrueba.PedirAsync(contexto, _otroCentro, PedidosDelCentroDePrueba.Formacion, PedidosDelCentroDePrueba.Seguro);
         }
 
         await using (var contexto = Contexto(_otroTce.Id))
@@ -138,6 +140,7 @@ public class AsignacionYCorteLecturaInboundBajoRuntimeTests : IAsyncLifetime
             contexto.ProductosContratados.Add(LineaInboundVigente());
             await contexto.SaveChangesAsync();
             _deOtroTce = contrato.Id;
+            await PedidosDelCentroDePrueba.PedirAsync(contexto, centro.Id, PedidosDelCentroDePrueba.Formacion, PedidosDelCentroDePrueba.Seguro);
         }
 
         Guid ana, luis, eva, iker, rosa, delOtroTec;

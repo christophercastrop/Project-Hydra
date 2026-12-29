@@ -101,6 +101,8 @@ public class BotonVarianteYUnSoloPrimarioTests
         ["src/CaeManager.Web/Features/Gestiones/Pages/Gestiones.razor"] = 2,
         ["src/CaeManager.Web/Features/Importacion/Pages/Importacion.razor"] = 5,
         ["src/CaeManager.Web/Features/Incidencias/Pages/Incidencias.razor"] = 3,
+        // 2 el 2026-12-27 (formulario a la vista): «Validar documento» solo se pinta sin formulario abierto y «Marcar incompleto» solo es primario con el suyo abierto: son excluyentes, así que siempre hay como máximo un primario pintado.
+        ["src/CaeManager.Web/Features/Inbound/Validacion/Pages/ValidacionDocumento.razor"] = 2,
         ["src/CaeManager.Web/Features/IncorporacionCartera/Pages/SolicitudesCartera.razor"] = 4,
         ["src/CaeManager.Web/Features/Plantillas/Components/DocumentosGeneradosPanel.razor"] = 2,
         ["src/CaeManager.Web/Features/Plantillas/Pages/ConfigurarPlantilla.razor"] = 5,

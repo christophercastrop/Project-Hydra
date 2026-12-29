@@ -2,6 +2,7 @@ using System.Runtime.CompilerServices;
 using CaeManager.Application.Common;
 using CaeManager.Application.Operaciones;
 using CaeManager.Application.Tenants;
+using CaeManager.Application.Usuarios;
 using CaeManager.Domain.Integraciones;
 using CaeManager.Domain.Operaciones;
 using CaeManager.Infrastructure.Identity;
@@ -818,7 +819,8 @@ public class DirectorioUsuariosTenant(
                 .AsNoTracking()
                 .Where(u => u.TenantId == tenantId && !identidad.UserRoles.Any(ur => ur.UserId == u.Id))
                 .OrderBy(u => u.FechaCreacion)
-                .Select(u => new CuentaPropiaSinRol(u.Id, u.Email, u.NombreCompleto, u.FechaCreacion))
+                .Select(u => new CuentaPropiaSinRol(u.Id, u.Email, u.NombreCompleto, u.FechaCreacion,
+                    VersionCuenta.DesdeSello(u.ConcurrencyStamp)))
                 .ToListAsync(cancellationToken);
         }, cancellationToken);
 

@@ -103,9 +103,9 @@ public class ArquitecturaCommandsTests
     // Horizonte 2.5 (Project-Hydra-Negocio/MACRO_PLAN_2026-08-13.md § 2.5, regla 3): "todo Command
     // de edición declara Version" era revisión manual — CLAUDE.md la
     // documenta, nada la hacía cumplir. La convención de nombre de este repo
-    // para "edita un agregado ya existente" es el prefijo Editar (10 de 11
-    // Editar*Command actuales ya declaran Guid Version y lo comprueban con
-    // ConcurrenciaOptimista.Verificar). RenovarDocumentoCommand se suma
+    // para "edita un agregado ya existente" es el prefijo Editar. En las cuentas
+    // de Identity se contrasta Guid Version con el ConcurrencyStamp de la cuenta.
+    // RenovarDocumentoCommand se suma
     // explícitamente al patrón por nombre: su propio comentario XML dice
     // "'Editar' un Documento es, en la práctica, renovarlo" — es la edición
     // real de Documento, con otro verbo.
@@ -162,19 +162,9 @@ public class ArquitecturaCommandsTests
     // editarse con más frecuencia/concurrencia real, esta exclusión hay que
     // revisitarla — no es una garantía permanente, es la lectura del estado
     // actual del código.
-    //
-    // EditarUsuarioCommand (P1-I2, 2026-09-26) nace aquí sin Version porque
-    // hereda tal cual el comportamiento de la página de la que sale:
-    // Usuarios.razor.cs releía la cuenta justo antes de guardar, y el
-    // ConcurrencyStamp de Identity solo protege entre esa lectura y su
-    // UpdateAsync, no frente a lo que quien edita vio al abrir la ficha. Dos
-    // ediciones simultáneas de la misma cuenta: gana la última. Llevarle
-    // Version exige exponer el ConcurrencyStamp en CuentaUsuario y en el
-    // formulario, un contrato nuevo que no es el de ese incremento.
     private static readonly HashSet<string> HuecosConocidosSinVersion =
     [
         "CaeManager.Application.TiposDocumento.Commands.EditarTipoDocumento.EditarTipoDocumentoCommand",
-        "CaeManager.Application.Usuarios.Commands.EditarUsuario.EditarUsuarioCommand",
     ];
 
     private static IEnumerable<Type> ComandosDeEdicion() => TiposDeApplication()

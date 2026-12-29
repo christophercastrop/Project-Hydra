@@ -99,6 +99,9 @@
   <data name="ErrorAdjuntosCargaEnCurso" xml:space="preserve">
     <value>Espera a que termine la carga de los adjuntos.</value>
   </data>
+  <data name="ErrorEnvioAnteriorEnCurso" xml:space="preserve">
+    <value>El mensaje anterior todavía se está enviando.</value>
+  </data>
   <data name="ErrorAdjuntosMaximoArchivos" xml:space="preserve">
     <value>Puedes adjuntar un máximo de {0} archivos.</value>
   </data>

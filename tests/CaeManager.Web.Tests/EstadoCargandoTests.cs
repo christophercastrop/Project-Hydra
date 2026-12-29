@@ -30,7 +30,8 @@ public class EstadoCargandoTests : BunitContext
 
         var lista = cut.Find(".esqueleto-lista");
         lista.GetAttribute("aria-busy").Should().Be("true");
-        lista.GetAttribute("aria-label").Should().Be("Cargando…");
+        lista.GetAttribute("aria-hidden").Should().Be("true", "son barras de dibujo: lo que se lee es el estado de al lado");
+        lista.HasAttribute("aria-label").Should().BeFalse("un rótulo en un div sin papel no se anuncia");
     }
 
     /// <summary>Dentro de una región <c>aria-busy</c> el lector de pantalla puede callarse el anuncio hasta que la carga termine.</summary>

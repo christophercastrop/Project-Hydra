@@ -84,7 +84,7 @@ public class RestaurarAnotacionAcreditacionCommandHandlerTests
     {
         var m = new Mundo();
         m.Acreditacion.MarcarAceptada(VigenciaEnPlataforma.NoVenceAqui);
-        var recibo = (await m.SoloVigencia().Handle(new ConfirmarVigenciaAcreditacionCommand(m.Acreditacion.Id, Nueva), CancellationToken.None)).Valor;
+        var recibo = (await m.SoloVigencia().Handle(new ConfirmarVigenciaAcreditacionCommand(m.Acreditacion.Id, Nueva, m.Acreditacion.Version), CancellationToken.None)).Valor;
 
         var r = await m.Restaurar().Handle(
             new RestaurarAnotacionAcreditacionCommand(recibo.AcreditacionId, recibo.EstadoPrevio, recibo.VigenciaPrevia, recibo.VersionResultante),
@@ -104,7 +104,7 @@ public class RestaurarAnotacionAcreditacionCommandHandlerTests
         m.Acreditacion.MarcarNoRequerida();
 
         var r = await m.SoloVigencia().Handle(
-            new ConfirmarVigenciaAcreditacionCommand(m.Acreditacion.Id, VigenciaEnPlataforma.VenceEl(new DateOnly(2020, 1, 1))),
+            new ConfirmarVigenciaAcreditacionCommand(m.Acreditacion.Id, VigenciaEnPlataforma.VenceEl(new DateOnly(2020, 1, 1)), m.Acreditacion.Version),
             CancellationToken.None);
 
         r.EsFallido.Should().BeTrue();
@@ -129,7 +129,7 @@ public class RestaurarAnotacionAcreditacionCommandHandlerTests
         var m = new Mundo();
         HacerNoRequeridaHistorica(m.Acreditacion);
 
-        var r = await m.SoloVigencia().Handle(new ConfirmarVigenciaAcreditacionCommand(m.Acreditacion.Id, Nueva), CancellationToken.None);
+        var r = await m.SoloVigencia().Handle(new ConfirmarVigenciaAcreditacionCommand(m.Acreditacion.Id, Nueva, m.Acreditacion.Version), CancellationToken.None);
 
         r.Error.Codigo.Should().Be("Acreditacion.NoRequerida");
         m.Acreditacion.Vigencia.Should().Be(Historica, "no se escribe nada");

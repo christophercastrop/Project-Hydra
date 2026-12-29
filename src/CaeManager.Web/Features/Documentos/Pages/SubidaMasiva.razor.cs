@@ -56,19 +56,19 @@ namespace CaeManager.Web.Features.Documentos.Pages;
 /// IA documental) para poder reconocer cada archivo de un vistazo en la
 /// lista sin abrir nada — cargar N PDFs completos a la vez sería
 /// notablemente más lento. Al gestionar uno, el PDF completo se ve en un
-/// &lt;iframe&gt; con el propio contenido en base64, que solo existe para la
-/// fila abierta y se suelta al cerrarla (<see cref="_vistaPrevia"/>): los archivos pendientes
+/// &lt;iframe&gt; que pide su temporal con un vale (<see cref="VistasPreviasSubidaMasiva"/>), que
+/// existe mientras la fila está abierta (<see cref="_vistaPrevia"/>). Los archivos pendientes
 /// de confirmar deliberadamente no se guardan en <see cref="IFileStorageService"/>
-/// todavía (evita huérfanos si se descartan, y evita abrir un endpoint que
-/// sirva un archivo por clave sin un Documento que autorizar contra él —
-/// el mismo vector IDOR que Fase 31/Issue #18 ya cerraron para el resto de
-/// la aplicación). Ningún archivo se persiste sin la confirmación humana.
+/// todavía (evita huérfanos si se descartan), y ningún endpoint sirve un archivo por su
+/// clave sin un Documento que autorizar contra ella (el vector IDOR que Fase 31/Issue #18
+/// ya cerraron para el resto de la aplicación): el vale es al azar, no nombra el archivo en
+/// el almacén y solo le sirve a quien lo subió. Ningún archivo se persiste sin la confirmación humana.
 ///
 /// Mientras esperan, los archivos no viven en memoria del circuito sino en
 /// temporales de <see cref="AlmacenTemporalSubidaMasiva"/>, con un tope de
 /// bytes retenidos por pantalla, por Tenant de origen y por proceso
 /// (<see cref="OpcionesSubidaMasiva"/>; S-C-3, ASVS 4.0.3 V12.1.1). En memoria
-/// solo están el archivo que se lee en ese momento, la vista previa abierta y
+/// solo están el archivo que se lee en ese momento y
 /// las miniaturas, reducidas y descontadas del mismo tope. Lo que no cabe se
 /// marca con error sin leerse; cerrar la pantalla borra todos sus temporales.
 ///
@@ -95,6 +95,7 @@ public partial class SubidaMasiva : CaeManager.Web.Components.PaginaInteractiva,
 
     [Inject] private IMediator Mediator { get; set; } = default!;
     [Inject] private CuotaSubidaMasiva CuotaSubidaMasiva { get; set; } = default!;
+    [Inject] private VistasPreviasSubidaMasiva VistasPrevias { get; set; } = default!;
     [Inject] private IPresupuestoMemoriaDocumentos PresupuestoMemoria { get; set; } = default!;
     [Inject] private ToastService ToastService { get; set; } = default!;
     [Inject] private IFileStorageService AlmacenamientoArchivos { get; set; } = default!;
@@ -189,17 +190,17 @@ public partial class SubidaMasiva : CaeManager.Web.Components.PaginaInteractiva,
     /// <summary>Los temporales de esta pantalla; nulo hasta OnInitializedAsync. Se desecha en <see cref="Dispose"/>.</summary>
     private AlmacenTemporalSubidaMasiva? _almacen;
 
-    /// <summary>El PDF en base64 de la única fila abierta, o nada: se construye al abrirla y se suelta al cerrarla.</summary>
-    private (Guid Clave, string DataUri)? _vistaPrevia;
+    /// <summary>El vale con el que el visor pide el PDF de la única fila abierta, o nada: se publica al abrirla y se retira al cerrarla.</summary>
+    private (Guid Clave, string Vale)? _vistaPrevia;
 
-    /// <summary>Lo que <see cref="_vistaPrevia"/> descuenta del presupuesto de memoria del proceso mientras existe.</summary>
-    private ReservaMemoriaDocumentos? _reservaVistaPrevia;
+    /// <summary>De quién son los vales de esta pantalla: solo esa persona puede pedir el PDF.</summary>
+    private Guid? _usuarioId;
 
     /// <summary>
-    /// El proceso aparte que recibió el PDF del archivo que se está leyendo puede seguir con él. Se lee de uno en uno
-    /// (<see cref="_turnoLectura"/>), así que es siempre el de la reserva en curso.
+    /// Los procesos aparte que recibieron el PDF del archivo que se está leyendo y pueden seguir con él: la miniatura y la
+    /// detección son dos. Se lee de uno en uno (<see cref="_turnoLectura"/>), así que son siempre los de la reserva en curso.
     /// </summary>
-    private EntradaPdfRetenidaException? _lecturaRetenida;
+    private readonly List<EntradaPdfRetenidaException> _lecturasRetenidas = [];
 
     /// <summary>
     /// Veces el tamaño del original que una lectura tiene a la vez en memoria: el
@@ -311,6 +312,8 @@ public partial class SubidaMasiva : CaeManager.Web.Components.PaginaInteractiva,
         // consume el recurso); no autoriza nada ni decide a qué Tenant van los Documentos.
         var tenantOrigenId = await PuertaAccesoDatos.EjecutarAsync(
             () => CurrentUserService.ObtenerTenantOrigenIdAsync());
+        _usuarioId = await PuertaAccesoDatos.EjecutarAsync(
+            () => CurrentUserService.ObtenerUsuarioActualIdAsync());
         if (!_desechado)
             _almacen = CuotaSubidaMasiva.CrearAlmacen(tenantOrigenId);
         await CargarCatalogosAsync();
@@ -655,7 +658,7 @@ public partial class SubidaMasiva : CaeManager.Web.Components.PaginaInteractiva,
                 return;
             }
 
-            _lecturaRetenida = null;
+            _lecturasRetenidas.Clear();
             try
             {
                 byte[] contenido;
@@ -681,8 +684,8 @@ public partial class SubidaMasiva : CaeManager.Web.Components.PaginaInteractiva,
             }
             finally
             {
-                if (_lecturaRetenida is { } retenida)
-                    retenida.RetenerHastaQueTermine(reserva);
+                if (_lecturasRetenidas.Count > 0)
+                    EntradaPdfRetenidaException.DeTodas(_lecturasRetenidas).RetenerHastaQueTermine(reserva);
                 else
                     reserva.Dispose();
             }
@@ -873,12 +876,12 @@ public partial class SubidaMasiva : CaeManager.Web.Components.PaginaInteractiva,
             SoltarVistaPrevia();
     }
 
-    /// <summary>Suelta la vista previa abierta y devuelve su reserva de memoria.</summary>
+    /// <summary>Cierra la vista previa abierta y retira su vale.</summary>
     private void SoltarVistaPrevia()
     {
+        if (_vistaPrevia is { } vista)
+            VistasPrevias.Retirar(vista.Vale);
         _vistaPrevia = null;
-        _reservaVistaPrevia?.Dispose();
-        _reservaVistaPrevia = null;
     }
 
     /// <summary>
@@ -899,6 +902,12 @@ public partial class SubidaMasiva : CaeManager.Web.Components.PaginaInteractiva,
         }
     }
 
+    private void AnotarSiQuedaRetenida(Exception ex)
+    {
+        if (ex is EntradaPdfRetenidaException retenida)
+            _lecturasRetenidas.Add(retenida);
+    }
+
     private async Task<string?> GenerarMiniaturaAsync(byte[] contenidoPdf, CancellationToken token)
     {
         Result<byte[]> resultado;
@@ -908,7 +917,7 @@ public partial class SubidaMasiva : CaeManager.Web.Components.PaginaInteractiva,
         }
         catch (Exception ex) when (ex is PresupuestoMemoriaAgotadoException or EntradaPdfRetenidaException)
         {
-            _lecturaRetenida ??= ex as EntradaPdfRetenidaException;
+            AnotarSiQuedaRetenida(ex);
             Logger.LogInformation("Subida múltiple sin miniatura {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
             return null;
         }
@@ -938,77 +947,29 @@ public partial class SubidaMasiva : CaeManager.Web.Components.PaginaInteractiva,
         }
         catch (Exception ex)
         {
-            _lecturaRetenida ??= ex as EntradaPdfRetenidaException;
+            AnotarSiQuedaRetenida(ex);
             Logger.LogWarning("No se pudo completar la detección automática en la subida múltiple. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
             return null;
         }
     }
 
     /// <summary>
-    /// Como mucho un item expandido a la vez — mismo criterio que
-    /// RevisionIa.razor: evita cargar N &lt;iframe&gt; de PDF en base64 (pesados
-    /// de por sí) si el usuario despliega varias filas seguidas. Por lo mismo,
-    /// el base64 del PDF solo existe para la fila abierta (<see cref="_vistaPrevia"/>).
+    /// Como mucho un item expandido a la vez — mismo criterio que RevisionIa.razor: evita cargar N visores de PDF si el usuario
+    /// despliega varias filas seguidas. El visor pide el temporal con un vale que solo vale mientras la fila está abierta.
     /// </summary>
-    private async Task AlternarExpandidoAsync(ItemLote item)
+    private void AlternarExpandido(ItemLote item)
     {
         var expandir = !item.Expandido;
         foreach (var otro in _items) otro.Expandido = false;
         SoltarVistaPrevia();
         item.Expandido = expandir;
-        if (!expandir || item.Pdf is not { } pdf || _almacen is not { } almacen)
-            return;
-
-        ReservaMemoriaDocumentos? reserva = null;
-        try
-        {
-            // El PDF y su data URI (base64, dos bytes por carácter) viven en memoria
-            // mientras la fila está abierta: se reservan antes de leer y se devuelven
-            // al cerrarla (SoltarVistaPrevia).
-            // El token se toma antes de esperar: Dispose desecha _ciclo.
-            var token = _ciclo.Token;
-            reserva = await ReservarMemoriaAsync(pdf.TamanoBytes + BytesDataUriPdf(pdf.TamanoBytes), token);
-            var contenido = await almacen.LeerAsync(pdf, token);
-            // Si mientras se leía se abrió otra fila o se cerró esta, la vista no es de nadie.
-            if (item.Expandido && item.Pdf == pdf && !_desechado)
-            {
-                SoltarVistaPrevia();
-                _vistaPrevia = (item.ClaveLocal, ConstruirDataUriPdf(contenido));
-                _reservaVistaPrevia = reserva;
-                reserva = null;
-            }
-        }
-        catch (CuotaSubidaMasivaSuperadaException)
-        {
-            // Sin vista previa la fila se puede confirmar igual.
-            ToastService.Mostrar(Textos["ErrorSinEspacio"], TonoToast.Error);
-        }
-        catch (OperationCanceledException)
-        {
-            // La pantalla se cerró mientras se leía.
-        }
-        catch (Exception ex)
-        {
-            // Sin vista previa la fila se puede confirmar igual; el temporal ya no estaba.
-            Logger.LogWarning("No se pudo leer la vista previa del elemento {ClaveLocal} ({Extension}) en la subida múltiple. {Diagnostico}",
-                item.ClaveLocal, ExtensionParaRegistro(item.NombreArchivo), DiagnosticoExcepcion.Describir(ex));
-        }
-        finally
-        {
-            // Sin vista que la retenga (fila cerrada entretanto o lectura fallida), vuelve ya.
-            reserva?.Dispose();
-        }
+        // Sin vista previa la fila se puede confirmar igual.
+        if (expandir && !_desechado && item.Pdf is { } pdf && _almacen is { } almacen && _usuarioId is { } usuarioId)
+            _vistaPrevia = (item.ClaveLocal, VistasPrevias.Publicar(usuarioId, almacen, pdf));
     }
 
-    /// <summary>
-    /// Bytes que ocupa en memoria construir la data URI de un PDF: el base64 y la URI
-    /// con su prefijo conviven un momento (<see cref="ConstruirDataUriPdf"/>), a dos
-    /// bytes por carácter.
-    /// </summary>
-    private static long BytesDataUriPdf(long bytesPdf) => 2 * (((bytesPdf + 2) / 3 * 4) + 64) * sizeof(char);
-
     private string? VistaPreviaDe(ItemLote item) =>
-        _vistaPrevia is { } vista && vista.Clave == item.ClaveLocal ? vista.DataUri : null;
+        _vistaPrevia is { } vista && vista.Clave == item.ClaveLocal ? VistaPreviaSubidaMasivaEndpoints.RutaDe(vista.Vale) : null;
 
     private async Task ConfirmarAsync(ItemLote item)
     {
@@ -1108,11 +1069,6 @@ public partial class SubidaMasiva : CaeManager.Web.Components.PaginaInteractiva,
         // él: por eso su clave queda apuntada antes de escribirlo (SubidaApuntada).
         // Una vez enviado al comando no se borra aquí nunca: ni un error ni un
         // rechazo demuestran que el Documento no exista ya con ese archivo.
-        //
-        // La vista previa de esta fila suelta su reserva del presupuesto de memoria antes
-        // de guardar: si no, el guardado podría esperar a una reserva de su misma pantalla.
-        if (_vistaPrevia?.Clave == item.ClaveLocal)
-            SoltarVistaPrevia();
 
         // Como el resto de valores, los del clic: mientras se espera el turno la fila se puede seguir editando.
         var propuesta = PropuestaParaConfirmar(item);
@@ -1363,8 +1319,7 @@ public partial class SubidaMasiva : CaeManager.Web.Components.PaginaInteractiva,
         _ciclo.Dispose();
         // Borra todos los temporales de la pantalla y devuelve su reserva
         // (también la de las miniaturas): lo pendiente de confirmar se pierde
-        // al salir, como ya avisa FS-14. Lo confirmado conserva la suya hasta guardarse. La vista previa devuelve además su
-        // reserva del presupuesto de memoria del proceso.
+        // al salir, como ya avisa FS-14. Lo confirmado conserva la suya hasta guardarse. La vista previa retira su vale.
         SoltarVistaPrevia();
         _almacen?.Dispose();
     }
@@ -1406,7 +1361,4 @@ public partial class SubidaMasiva : CaeManager.Web.Components.PaginaInteractiva,
         EstadoItem.Error => TonoBadge.Peligro,
         _ => TonoBadge.Neutro
     };
-
-    private static string ConstruirDataUriPdf(byte[] contenidoPdf) =>
-        $"data:application/pdf;base64,{Convert.ToBase64String(contenidoPdf)}";
 }

@@ -32,9 +32,10 @@ public partial class EvidenciasInboundTests
 
     private UsuarioFijo Gestor(Guid? id = null) => new(id ?? _gestor);
 
-    private RegistrarVeredictoInboundCommandHandler RegistrarVeredicto(TimeProvider? reloj = null, ActorAuditoria? actor = null) =>
-        new(new AutorizacionInboundQuePermite(), _contratos, new Requisitos.PlantillasRequisitosQueryContextFalso(_plantillas), _tipos, Alcance(_cliente), Gestor(), new ActorFijo(actor ?? SinImpersonacion),
-            _lector, _originales, new EvidenciasQueryContextFalso(_repositorio.Agregadas), new VeredictosQueryContextFalso(_veredictos.Lista),
+    private RegistrarVeredictoInboundCommandHandler RegistrarVeredicto(TimeProvider? reloj = null, ActorAuditoria? actor = null,
+        IEvidenciasInboundQueryContext? evidencias = null) =>
+        new(new AutorizacionInboundQuePermite(), _contratos, PlantillasLeidas(), _tipos, Alcance(_cliente), Gestor(), new ActorFijo(actor ?? SinImpersonacion),
+            _lector, _originales, evidencias ?? new EvidenciasQueryContextFalso(_repositorio.Agregadas), new VeredictosQueryContextFalso(_veredictos.Lista),
             _veredictos, _unidad, reloj ?? new RelojFijo(Ahora), _serializacionFechas);
 
     private readonly DescarteContado _descarte = new();
@@ -303,6 +304,43 @@ public partial class EvidenciasInboundTests
         resultado.Error.Should().Be(VeredictoInboundErrores.EnVentana);
         _veredictos.Lista.Should().ContainSingle();
         _lector.Llamadas.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Una_peticion_que_esperaba_el_bloqueo_no_vuelve_a_decidir_lo_que_otra_decidio_y_deshizo(bool rechazar)
+    {
+        var rechazo = rechazar ? new RechazoInicialEvidenciaInbound(CausaRechazoEvidenciaInbound.Ilegible, "No se lee.") : null;
+        _serializacionFechas.AntesDeBloquear = () =>
+            VeredictoEnVentana(Ahora.AddSeconds(-2)).Deshacer(_gestor, Ahora.AddSeconds(-1).UtcDateTime);
+
+        var resultado = await RegistrarVeredicto().Handle(ComandoVeredicto(rechazo), CancellationToken.None);
+
+        resultado.Error.Should().Be(VeredictoInboundErrores.OtraDecisionMientras);
+        _veredictos.Lista.Should().ContainSingle().Which.Estado.Should().Be(EstadoVeredictoInbound.Deshecho);
+
+        // Quien vuelve a decidir después, con lo deshecho ya a la vista, sí registra la suya.
+        _serializacionFechas.AntesDeBloquear = null;
+        (await RegistrarVeredicto().Handle(ComandoVeredicto(rechazo), CancellationToken.None)).EsExitoso.Should().BeTrue();
+        _veredictos.Lista.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task Si_la_otra_decision_se_deshace_mientras_se_comprueba_si_esta_en_ventana_tampoco_se_vuelve_a_decidir()
+    {
+        var otra = VeredictoEnVentana(Ahora.AddSeconds(-2));
+        // Se deshace después de leer los ya resueltos y antes de mirar si hay uno en ventana.
+        var evidencias = new EvidenciasEnInstantanea(_repositorio.Agregadas, () =>
+        {
+            if (otra.Estado == EstadoVeredictoInbound.EnVentana)
+                otra.Deshacer(_gestor, Ahora.AddSeconds(-1).UtcDateTime);
+        });
+
+        var resultado = await RegistrarVeredicto(evidencias: evidencias).Handle(ComandoVeredicto(), CancellationToken.None);
+
+        resultado.Error.Should().Be(VeredictoInboundErrores.OtraDecisionMientras);
+        _veredictos.Lista.Should().ContainSingle().Which.Estado.Should().Be(EstadoVeredictoInbound.Deshecho);
     }
 
     [Fact]

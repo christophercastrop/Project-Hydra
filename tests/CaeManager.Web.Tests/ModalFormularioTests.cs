@@ -662,7 +662,7 @@ public class ModalFormularioTests : BunitContext
             var cut = Renderizar(p => p.Add(x => x.Cargando, true));
 
             cut.Find(".modal-pie .boton-primario").GetAttribute("title").Should().Be("Carregant…");
-            cut.Find(".modal-cuerpo .esqueleto-lista").GetAttribute("aria-label").Should().Be("Carregant…");
+            cut.Find(".modal-cuerpo [role=status]").TextContent.Should().Be("Carregant…");
         }
         finally
         {

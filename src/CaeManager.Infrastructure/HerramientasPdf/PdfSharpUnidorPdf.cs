@@ -225,14 +225,15 @@ public sealed class PdfSharpUnidorPdf(ILogger<PdfSharpUnidorPdf> logger)
                 : Fallo<(PdfDocument, long)>(ErroresUnirPdf.Ilegible, "No hemos podido leer este PDF.");
         }
 
-        if (documento.PageCount > maximoPaginas)
-        {
-            documento.Dispose();
-            return Fallo<(PdfDocument, long)>(ErroresUnirPdf.DemasiadasPaginas, "El PDF tiene demasiadas páginas.");
-        }
-
         try
         {
+            // Dentro: un recuento que no es un entero también lanza.
+            if (documento.PageCount > maximoPaginas)
+            {
+                documento.Dispose();
+                return Fallo<(PdfDocument, long)>(ErroresUnirPdf.DemasiadasPaginas, "El PDF tiene demasiadas páginas.");
+            }
+
             if (PaginasDeclaradasPdf.Faltan(documento))
             {
                 documento.Dispose();

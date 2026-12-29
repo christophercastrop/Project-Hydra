@@ -112,7 +112,12 @@ public record KpisDashboardDto(
     /// </summary>
     int DocumentosSinConfirmarUrgentesEnUnCentro = 0,
     /// <summary>Lo mismo que <see cref="DocumentosSinConfirmarUrgentesEnUnCentro"/>, en estado Próximo.</summary>
-    int DocumentosSinConfirmarProximosEnUnCentro = 0)
+    int DocumentosSinConfirmarProximosEnUnCentro = 0,
+    /// <summary>
+    /// Vencidos por la fecha propia del Documento, de Trabajador y de Empresa, sin los que solo un Centro de Trabajo adelanta. Es
+    /// lo que sabe filtrar <c>/documentos?estado=Vencido</c>.
+    /// </summary>
+    int DocumentosVencidosPorFechaPropia = 0)
 {
     /// <summary>
     /// Vencidos de la Empresa gestionada tal como los cuentan Alertas y Mi trabajo: de Trabajador y de Empresa. Es la cifra
@@ -333,6 +338,9 @@ public class ObtenerKpisDashboardQueryHandler(ICentrosQueryContext centrosContex
                 v.EstadoVigencia, v.FechaVencimiento, hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias))
             .ToDictionary(g => g.Key, g => g.Sum(v => v.Cantidad));
 
+        // Antes de mover nada por Centro: /documentos filtra por la fecha propia del Documento.
+        var trabajadorVencidosPorFechaPropia = documentosPorEstado.GetValueOrDefault(EstadoDocumento.Vencido);
+
         // Los que un Centro visible adelanta hasta dentro del aviso, con la misma lectura que Alertas: cada uno se mueve del estado de
         // su fecha propia al de la fecha del Centro. Más allá del umbral ámbar los dos son Vigente y no hay nada que mover.
         var empresaIdsVisibles = await alcanceDatos.ObtenerEmpresaIdsVisiblesAsync(cancellationToken);
@@ -390,6 +398,7 @@ public class ObtenerKpisDashboardQueryHandler(ICentrosQueryContext centrosContex
             .GroupBy(v => CalculadoraEstadoDocumento.Calcular(
                 VigenciaDocumento.VenceEl(v.FechaVencimiento!.Value), hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias))
             .ToDictionary(g => g.Key, g => g.Sum(v => v.Cantidad));
+        var vencidosPorFechaPropia = trabajadorVencidosPorFechaPropia + empresaPorEstado.GetValueOrDefault(EstadoDocumento.Vencido);
         foreach (var adelanto in adelantados.Values.Where(a => a.EsDeEmpresa))
         {
             // Sin fecha propia no estaba en ningún recuento de Empresa: solo entra.
@@ -428,7 +437,8 @@ public class ObtenerKpisDashboardQueryHandler(ICentrosQueryContext centrosContex
             ClientesEmpresarialesEnAlcance: clientesEmpresariales,
             DocumentosEmpresaVigentes: empresaPorEstado.GetValueOrDefault(EstadoDocumento.Vigente),
             DocumentosSinConfirmarUrgentesEnUnCentro: sinConfirmarEnUnCentro.GetValueOrDefault(EstadoDocumento.Urgente),
-            DocumentosSinConfirmarProximosEnUnCentro: sinConfirmarEnUnCentro.GetValueOrDefault(EstadoDocumento.Proximo));
+            DocumentosSinConfirmarProximosEnUnCentro: sinConfirmarEnUnCentro.GetValueOrDefault(EstadoDocumento.Proximo),
+            DocumentosVencidosPorFechaPropia: vencidosPorFechaPropia);
     }
 
     // Sin bajar de cero: los recuentos y los adelantos son dos sentencias, y un documento guardado entre ellas solo está en la segunda.

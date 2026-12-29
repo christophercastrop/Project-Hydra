@@ -1,5 +1,6 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Plataforma;
+using CaeManager.Application.Usuarios;
 using CaeManager.Domain.Common;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Infrastructure.Persistence;
@@ -19,13 +20,27 @@ public sealed class ConcesionAdministradorPorPlataforma(
     PuertaAccesoDatos puertaAccesoDatos) : IConcesionAdministradorPorPlataforma
 {
     public Task<Result> ConcederAsync(
-        Guid sesionPrivilegiadaId, Guid usuarioId, string motivo, CancellationToken cancellationToken) =>
+        Guid sesionPrivilegiadaId, Guid usuarioId, string motivo, Guid version, CancellationToken cancellationToken) =>
         puertaAccesoDatos.EjecutarAsync(async () =>
         {
             // Con recuperación: repetir la función tras un COMMIT ya confirmado desharía lo que otra persona haya cambiado
             // entre medias. Audita por debajo de EF y no deja testigo, así que una respuesta perdida sale como incierta.
             var resultado = await new TransaccionDeComando(contexto).EjecutarConcesionAsync(async ct =>
             {
+                // Mismo orden que la función de Plataforma. Esperar antes de releer permite
+                // observar también los cambios confirmados mientras se adquirían los bloqueos.
+                if (contexto.TenantPropietarioId is not { } tenantId)
+                    return Result.Fallo(AutoridadSobreCuentas.NoEncontrado);
+                var destino = contexto.Users.AsNoTracking().Where(u => u.Id == usuarioId && u.TenantId == tenantId);
+                if (!await destino.AnyAsync(ct))
+                    return Result.Fallo(AutoridadSobreCuentas.NoEncontrado);
+
+                await AdministradoresDelTenant.BloquearAsync(contexto, tenantId, ct);
+                await new BloqueoCarteraUsuario(contexto).BloquearExclusivoAsync(usuarioId, ct);
+                var sello = await destino.Select(u => u.ConcurrencyStamp).SingleOrDefaultAsync(ct);
+                if (!VersionCuenta.Coincide(version, VersionCuenta.DesdeSello(sello)))
+                    return Result.Fallo(VersionCuenta.Modificada);
+
                 string codigo;
                 try
                 {

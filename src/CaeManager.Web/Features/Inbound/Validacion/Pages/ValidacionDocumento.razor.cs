@@ -19,6 +19,12 @@ public partial class ValidacionDocumento : IDisposable
         Incompleto
     }
 
+    private sealed record DecisionEnPlazo(VeredictoRegistrado Veredicto, Guid DocumentoId, string Nombre, string Texto)
+    {
+        /// <summary>Cuándo subió su aviso al sitio de otro que se ha ido.</summary>
+        public DateTimeOffset? MovidoEn { get; set; }
+    }
+
     [Parameter] public Guid Id { get; set; }
 
     [Inject] private IServicioValidacionInbound Servicio { get; set; } = default!;
@@ -53,6 +59,9 @@ public partial class ValidacionDocumento : IDisposable
     ];
 
     private readonly HashSet<Guid> _resueltos = [];
+    // Los resueltos cuya decisión ya no está en plazo: firme o comprobada. La siguiente cola leída manda sobre ellos, porque la
+    // pantalla dura más que una decisión y el mismo documento puede volver a la cola (una revalidación, un Deshacer sin respuesta).
+    private readonly HashSet<Guid> _porSoltar = [];
     private readonly HashSet<Guid> _destinos = [];
 
     private DocumentoAValidar? _doc;
@@ -100,14 +109,15 @@ public partial class ValidacionDocumento : IDisposable
     // Lo que se iba a hacer cuando se preguntó «¿Descartar cambios?».
     private ModoVeredicto? _trasDescartar;
     private AtajosValidacion? _atajos;
+    // Recién abierto: en cuanto se pinta, la pantalla y el foco van a él.
+    private bool _llevarAlFormulario;
 
     private bool _confirmandoValidar;
     private bool _ayudaAtajos;
     private bool _pasarAlSiguiente = true;
-    private VeredictoRegistrado? _veredicto;
-    private Guid _veredictoDocumentoId;
-    private string _textoVeredicto = string.Empty;
-    private string _nombreVeredicto = string.Empty;
+    // Las decisiones que todavía se pueden deshacer, de la más antigua a la más reciente. Cada una lleva su documento: al pasar
+    // al siguiente puede haber varias a la vez y ninguna es del documento que se ve.
+    private readonly List<DecisionEnPlazo> _enPlazo = [];
 
     private int _pagina;
     private VersionAnterior? _anterior;
@@ -130,6 +140,10 @@ public partial class ValidacionDocumento : IDisposable
     // Adónde se va con J, K, «Anterior» o «Siguiente», y si el documento cargado se abrió así: puede ser de paso.
     private Guid? _pasandoA;
     private bool _alPasar;
+    // El documento al que se ha pedido ir y que la pantalla todavía no ha recibido.
+    private Guid? _pedido;
+    // Cuántas veces se ha cargado la ficha: el mismo Id no basta para saber que es la misma si se ha ido y vuelto.
+    private int _cargas;
 
     // Tras un conflicto se relee el documento y el campo en el que se escribía desaparece: hasta que vuelve con su texto y con
     // el foco, lo que se teclea no son atajos ni se pasa a otro documento. Se cuentan: otro conflicto puede llegar antes de que
@@ -307,6 +321,13 @@ public partial class ValidacionDocumento : IDisposable
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
+        if (_llevarAlFormulario)
+        {
+            _llevarAlFormulario = false;
+            if (_atajos is not null)
+                await _atajos.LlevarAlFormularioAsync(_modo == ModoVeredicto.Rechazando ? "vd-formulario-rechazo" : "vd-formulario-incompleto");
+        }
+
         ElementReference? destino = _enfocarBuscador && _selectorAbierto ? _campoBusquedaPendientes
             : _devolverFocoAlBoton ? _botonPendientes : null;
         if (destino is not { } elemento) return;
@@ -379,6 +400,7 @@ public partial class ValidacionDocumento : IDisposable
         using var lectura = _lectura = new CancellationTokenSource();
         _paginaSolicitada = numero;
         var comprobados = _comprobados;
+        var porSoltar = _porSoltar.ToList();
         try
         {
             var respuesta = await Servicio.ObtenerColaAsync(ConsultaSelector(numero), lectura.Token);
@@ -387,6 +409,7 @@ public partial class ValidacionDocumento : IDisposable
             if (_errorSelector) return;
             _cola = respuesta.Valor;
             _comprobadosEnCola = comprobados;
+            SoltarResueltos(porSoltar);
             ActualizarRecorrido(conservarAbierto);
             if (!_ids.Contains(Id)) _doc = null;
             // La ficha conserva el borrador; la marca de nueva versión sigue a la última lectura autorizada.
@@ -419,7 +442,9 @@ public partial class ValidacionDocumento : IDisposable
 
     protected override async Task OnParametersSetAsync()
     {
+        _pedido = null;
         if (_cargadoId == Id && _doc is not null) return;
+        _criterioExpandido = _ayudaAtajos = _llevarAlFormulario = false;
         if (_avance?.Destino != Id) _avance = null;
         _cargadoId = Id;
         await CargarAsync();
@@ -429,6 +454,7 @@ public partial class ValidacionDocumento : IDisposable
 
     private async Task CargarAsync(Action? alCargar)
     {
+        _cargas++;
         _lectura?.Cancel();
         using var lectura = _lectura = new CancellationTokenSource();
         _alPasar = _pasandoA == Id;
@@ -455,12 +481,14 @@ public partial class ValidacionDocumento : IDisposable
                 // Se conserva también la alternativa por si queda fuera de la página de destino.
                 var automatico = _avance is not null;
                 var comprobados = _comprobados;
+                var porSoltar = _porSoltar.ToList();
                 var alternativa = automatico ? SiguienteId ?? PrimerPendiente(Id) : null;
                 var colaRespuesta = await Servicio.ObtenerColaAsync(new(Localizar: Id, DocumentoAbierto: alternativa), lectura.Token);
                 if (lectura.IsCancellationRequested) return;
                 _avance = null;
                 _cola = colaRespuesta.Valor;
                 _comprobadosEnCola = comprobados;
+                if (_cola is not null) SoltarResueltos(porSoltar);
                 if (automatico && _cola is not null && !IdsSinFiltroDelSelector.Contains(Id))
                 {
                     var posteriores = _ids.SkipWhile(x => x != Id).Skip(1).ToHashSet();
@@ -473,7 +501,7 @@ public partial class ValidacionDocumento : IDisposable
 
                     var siguiente = _ids.FirstOrDefault(posteriores.Contains, _ids[0]);
                     _avance = (siguiente, true);
-                    Navegacion.NavigateTo($"/inbound/validacion/{siguiente}", replace: true);
+                    IrA(siguiente, reemplazar: true);
                     return;
                 }
 
@@ -541,18 +569,24 @@ public partial class ValidacionDocumento : IDisposable
 
     private void IrSiguiente() => PasarA(SiguienteId);
 
+    private void IrA(Guid id, bool reemplazar = false)
+    {
+        _pedido = id;
+        Navegacion.NavigateTo($"/inbound/validacion/{id}", replace: reemplazar);
+    }
+
     private void PasarA(Guid? destino)
     {
         // Con un veredicto en vuelo no se navega: el resultado volvería a un documento que ya no se ve.
         if (_enviando || _recuperandoBorrador || destino is not { } id) return;
         _pasandoA = id;
-        Navegacion.NavigateTo($"/inbound/validacion/{id}");
+        IrA(id);
     }
 
     private void AbrirPendiente(Guid id)
     {
         _selectorAbierto = false;
-        if (!_enviando) Navegacion.NavigateTo($"/inbound/validacion/{id}");
+        if (!_enviando) IrA(id);
     }
 
     private void AlternarDestino(Guid id, bool marcado)
@@ -714,7 +748,8 @@ public partial class ValidacionDocumento : IDisposable
     // La transcripción es firme y siempre se confirma.
     private async Task ValidarPulsado()
     {
-        if (!PuedeValidar) return;
+        // El atajo tampoco valida con el formulario de rechazar o de marcar incompleto abierto.
+        if (!PuedeValidar || _modo != ModoVeredicto.Ninguno) return;
         if (_doc is { SoloConclusionAptitud: true } certificado)
         {
             var huella = await Servicio.ObtenerHuellaDescargadaAsync(certificado.Id);
@@ -812,14 +847,22 @@ public partial class ValidacionDocumento : IDisposable
             return;
         }
 
-        AplicarModo(modo);
+        AbrirModo(modo);
     }
 
     private void DescartarTexto()
     {
         if (_trasDescartar is not { } modo) return;
         _trasDescartar = null;
+        AbrirModo(modo);
+    }
+
+    // El formulario se abre más arriba que los botones, que van fijos: sin llevar hasta él la pantalla y el foco, no se ve que
+    // haya aparecido.
+    private void AbrirModo(ModoVeredicto modo)
+    {
         AplicarModo(modo);
+        _llevarAlFormulario = modo != ModoVeredicto.Ninguno;
     }
 
     private void SeguirEditando() => _trasDescartar = null;
@@ -835,6 +878,7 @@ public partial class ValidacionDocumento : IDisposable
     private void AplicarModo(ModoVeredicto modo)
     {
         _modo = modo;
+        _llevarAlFormulario = false;
         _falta = string.Empty;
         _motivo = modo == ModoVeredicto.Rechazando
             ? Contiene(MotivosRechazo, _doc?.MotivoRechazoSugerido ?? string.Empty) ?? string.Empty
@@ -891,7 +935,10 @@ public partial class ValidacionDocumento : IDisposable
         // El documento del veredicto se fija antes del await: si el Gestor CAE navega mientras la petición vuela, el veredicto
         // es de este documento y no del que tenga delante cuando vuelva.
         var documentoId = Id;
+        var carga = _cargas;
         var nombre = $"{_doc!.Titular} · {_doc.Requerimiento}";
+        if (_doc.ContratoAccesoId is { } contrato)
+            nombre += $" · {string.Join(", ", _doc.Centros)} · {TextosValidacion["ReferenciaContrato", contrato.ToString("N")[^8..]]}";
         try
         {
             _lectura?.Cancel();
@@ -918,11 +965,9 @@ public partial class ValidacionDocumento : IDisposable
             var texto = textoEspecial?.Invoke(registrado) ?? TextoVeredicto(registrado);
             if (registrado.Deshacible)
             {
-                _veredicto = registrado;
-                _textoVeredicto = texto;
-                _veredictoDocumentoId = documentoId;
-                _nombreVeredicto = nombre;
-                _ = ComprobarAlVencerAsync(registrado, documentoId, nombre);
+                var decision = new DecisionEnPlazo(registrado, documentoId, nombre, texto);
+                _enPlazo.Add(decision);
+                _ = ComprobarAlVencerAsync(decision);
             }
             else
             {
@@ -930,9 +975,11 @@ public partial class ValidacionDocumento : IDisposable
                 Toast.Mostrar(texto);
             }
             _resueltos.Add(documentoId);
+            if (registrado.Deshacible) _porSoltar.Remove(documentoId);
+            else _porSoltar.Add(documentoId);
 
             // Si ya está en otro documento, el aviso de Deshacer queda con el veredicto y no se toca el estado del que ve.
-            if (_desechada || documentoId != Id) return;
+            if (_desechada || documentoId != Id || carga != _cargas) return;
 
             // Decidido, ya no hay texto que perder ni pregunta que contestar.
             DescartarAlSalir();
@@ -948,7 +995,7 @@ public partial class ValidacionDocumento : IDisposable
                 if (siguiente is { } id)
                 {
                     _avance = (id, false);
-                    Navegacion.NavigateTo($"/inbound/validacion/{id}");
+                    IrA(id);
                     return;
                 }
             }
@@ -985,54 +1032,51 @@ public partial class ValidacionDocumento : IDisposable
             await PonerColaAlDiaAsync();
         }
 
+        // Al ponerse al día la cola se ha podido pasar a otro: la relectura que sigue cancelaría su carga.
+        if (_desechada || documentoId != Id || carga != _cargas) return;
         // Durante la recarga ya se puede navegar y registrar otra decisión.
         StateHasChanged();
         await CambiarPaginaAsync(_cola?.Numero ?? 1);
-        if (_desechada || documentoId != Id || !_resuelto) return;
+        if (_desechada || documentoId != Id || carga != _cargas || !_resuelto) return;
         if (pasarAlSiguiente) _terminado = true;
     }
 
-    private async Task DeshacerAsync()
+    private async Task DeshacerAsync(DecisionEnPlazo decision)
     {
-        if (_veredicto is not { } veredicto) return;
-        // El documento del veredicto se fija antes del await: si entre medias se registra otro, no se toca el equivocado.
-        var documentoDelVeredicto = _veredictoDocumentoId;
-        var nombre = _nombreVeredicto;
-        if (_plazos.Remove(veredicto.VeredictoId, out var plazo)) await plazo.CancelAsync();
+        if (!_enPlazo.Contains(decision)) return;
+        if (_plazos.Remove(decision.Veredicto.VeredictoId, out var plazo)) await plazo.CancelAsync();
         var cargaInterrumpida = _cargando && _lectura is not null ? Id : (Guid?)null;
         _lectura?.Cancel();
-        var respuesta = await Servicio.DeshacerAsync(veredicto.VeredictoId);
+        var respuesta = await Servicio.DeshacerAsync(decision.Veredicto.VeredictoId);
+        RetirarAviso(decision);
         if (!respuesta.Aceptada)
         {
             Toast.Mostrar(!respuesta.Disponible ? TextosValidacion["DeshacerSinConfirmar"] : respuesta.Mensaje ?? TextosValidacion["ErrorDeshacer"]);
-            if (ReferenceEquals(_veredicto, veredicto)) _veredicto = null;
             if (!_desechada && cargaInterrumpida == Id && _doc is null)
                 await CargarAsync();
             // El rechazo no dice si la decisión se aplicó: se comprueba.
-            await ComprobarAsync(veredicto, documentoDelVeredicto, nombre);
+            await ComprobarAsync(decision);
             return;
         }
 
-        if (ReferenceEquals(_veredicto, veredicto)) _veredicto = null;
-        _resueltos.Remove(documentoDelVeredicto);
+        _resueltos.Remove(decision.DocumentoId);
         if (_desechada) return;
-        if (documentoDelVeredicto == Id)
-        {
-            _terminado = false;
-            _resuelto = false;
-            await CargarAsync();
-        }
-        else
-        {
-            Navegacion.NavigateTo($"/inbound/validacion/{documentoDelVeredicto}");
-        }
+        // Con el paso a otro ya pedido, la dirección es la suya aunque se siga viendo este.
+        var destino = _pedido ?? Id;
+        _avance = null;
+        _pasandoA = null;
+        if (destino != decision.DocumentoId || decision.DocumentoId != Id) IrA(decision.DocumentoId);
+        if (decision.DocumentoId != Id) return;
+        _terminado = false;
+        _resuelto = false;
+        await CargarAsync();
     }
 
-    private async Task ComprobarAlVencerAsync(VeredictoRegistrado veredicto, Guid documentoId, string nombre)
+    private async Task ComprobarAlVencerAsync(DecisionEnPlazo decision)
     {
         if (_desechada) return;
         using var plazo = new CancellationTokenSource();
-        _plazos[veredicto.VeredictoId] = plazo;
+        _plazos[decision.Veredicto.VeredictoId] = plazo;
         try
         {
             await Task.Delay(PlazoAplicacion, Reloj, plazo.Token);
@@ -1043,26 +1087,37 @@ public partial class ValidacionDocumento : IDisposable
         }
         finally
         {
-            _plazos.Remove(veredicto.VeredictoId);
+            _plazos.Remove(decision.Veredicto.VeredictoId);
         }
 
-        await ComprobarAsync(veredicto, documentoId, nombre);
+        await ComprobarAsync(decision);
     }
 
     /// <summary>Aplica un veredicto vencido y enseña en qué quedó según el servidor: en su documento, o con su nombre si ya se ve otro.</summary>
-    private async Task ComprobarAsync(VeredictoRegistrado veredicto, Guid documentoId, string nombre)
+    private async Task ComprobarAsync(DecisionEnPlazo decision)
     {
         if (_desechada) return;
-        var aplicacion = await Servicio.AplicarVencidoAsync(veredicto.VeredictoId);
+        var aplicacion = await Servicio.AplicarVencidoAsync(decision.Veredicto.VeredictoId);
         if (_desechada) return;
-        if (ReferenceEquals(_veredicto, veredicto)) _veredicto = null;
+        RetirarAviso(decision);
         // Descartado, el documento puede volver a la cola para decidirlo otra vez.
-        if (aplicacion == AplicacionVeredicto.Descartado) _resueltos.Remove(documentoId);
+        if (aplicacion == AplicacionVeredicto.Descartado) _resueltos.Remove(decision.DocumentoId);
+        if (_resueltos.Contains(decision.DocumentoId)) _porSoltar.Add(decision.DocumentoId);
         _comprobados++;
-        if (documentoId == Id && _resuelto && !_terminado && _doc is not null) _aplicacion = aplicacion;
-        else Toast.Mostrar($"{nombre}. {TextoAplicacion(aplicacion)}");
+        if (decision.DocumentoId == Id && _resuelto && !_terminado && _doc is not null) _aplicacion = aplicacion;
+        else Toast.Mostrar($"{decision.Nombre}. {TextoAplicacion(aplicacion)}");
         StateHasChanged();
         await PonerColaAlDiaAsync();
+    }
+
+    /// <summary>
+    /// Deja de apartar los documentos cuya decisión ya no estaba en plazo al pedir la cola que acaba de llegar: si están en ella, hay
+    /// que decidirlos otra vez. El que se ve sigue apartado hasta que se pase a otro.
+    /// </summary>
+    private void SoltarResueltos(List<Guid> porSoltarAlPedirla)
+    {
+        foreach (var id in porSoltarAlPedirla)
+            if (id != Id && _porSoltar.Remove(id)) _resueltos.Remove(id);
     }
 
     private string TextoAplicacion(AplicacionVeredicto aplicacion) => aplicacion switch
@@ -1073,11 +1128,26 @@ public partial class ValidacionDocumento : IDisposable
         _ => TextosValidacion["DecisionSinComprobar"]
     };
 
-    private void CerrarAviso()
+    private void CerrarAviso(DecisionEnPlazo decision)
     {
-        _plazoDeshacerVencido = _resuelto && _veredictoDocumentoId == Id;
-        _veredicto = null;
+        if (_resuelto && decision.DocumentoId == Id) _plazoDeshacerVencido = true;
+        RetirarAviso(decision);
     }
+
+    // Al irse un aviso, el de abajo sube a su sitio: lo que se pulsa justo entonces (el segundo clic de un doble clic, o uno que ya
+    // iba hacia el que ha vencido) no era para él.
+    private static readonly TimeSpan EsperaTrasRetirarAviso = TimeSpan.FromMilliseconds(600);
+
+    private void RetirarAviso(DecisionEnPlazo decision)
+    {
+        var sitio = _enPlazo.IndexOf(decision);
+        if (sitio < 0) return;
+        _enPlazo.RemoveAt(sitio);
+        foreach (var deAbajo in _enPlazo.Skip(sitio)) deAbajo.MovidoEn = Reloj.GetUtcNow();
+    }
+
+    private bool EstaEnSuSitio(DecisionEnPlazo decision) =>
+        decision.MovidoEn is not { } movido || Reloj.GetUtcNow() - movido >= EsperaTrasRetirarAviso;
 
     private const string AtajoEnviarRechazo = "EnviarRechazo";
     private AvisoCambiosSinGuardar? _avisoSalida;

@@ -46,6 +46,41 @@ public class SmtpEmailServiceRegistroSinDatosPersonalesTests
         entrada.Texto.Should().Contain("correlación ");
     }
 
+    [Theory]
+    [InlineData("red", "conectar", FalloCorreoSinEnvio.SinConexion)]
+    [InlineData("red", "autenticar", FalloCorreoSinEnvio.SinConexion)]
+    [InlineData("red", "enviar", SmtpEmailService.CodigoErrorRed)]
+    [InlineData("tiempo", "conectar", FalloCorreoSinEnvio.SinConexion)]
+    [InlineData("tiempo", "autenticar", FalloCorreoSinEnvio.SinConexion)]
+    [InlineData("tiempo", "enviar", SmtpEmailService.CodigoErrorRed)]
+    [InlineData("protocolo", "enviar", SmtpEmailService.CodigoErrorRed)]
+    public async Task El_codigo_distingue_si_el_correo_pudo_llegar_al_servidor(string fallo, string fase, string codigo)
+    {
+        var excepcion = CrearExcepcion(fallo);
+        var cliente = new ClienteSmtpQueFalla
+        {
+            AlConectar = fase == "conectar" ? excepcion : null,
+            AlAutenticar = fase == "autenticar" ? excepcion : null,
+            AlEnviar = fase == "enviar" ? excepcion : null,
+        };
+
+        var resultado = await CrearServicio(new RegistroConExcepciones(), cliente)
+            .EnviarAsync(DireccionPersonal, "Asunto", "<p>Cuerpo</p>", TipoAvisoCorreo.Informativo);
+
+        resultado.Error.Codigo.Should().Be(codigo);
+        cliente.Transmisiones.Should().Be(fase == "enviar" ? 1 : 0);
+        FalloCorreoSinEnvio.Acreditado(codigo).Should().Be(fase != "enviar");
+    }
+
+    [Fact]
+    public void Los_codigos_que_acreditan_que_no_salio_son_los_que_emiten_la_guarda_y_el_smtp()
+    {
+        // Application no ve las constantes de Infrastructure: si alguien renombra una, esto se pone en rojo.
+        string[] sinEnvio = [EnvioCorreoOptions.CodigoErrorEnvioCerrado, SmtpEmailService.CodigoNoConfigurado, SmtpEmailService.CodigoErrorApi];
+        sinEnvio.Should().OnlyContain(c => FalloCorreoSinEnvio.Acreditado(c));
+        FalloCorreoSinEnvio.Acreditado("Email.Desconocido").Should().BeFalse();
+    }
+
     [Fact]
     public async Task Un_rechazo_smtp_registra_su_codigo_de_estado_y_de_error()
     {
@@ -119,7 +154,11 @@ public class SmtpEmailServiceRegistroSinDatosPersonalesTests
     {
         public Exception? AlConectar { get; init; }
 
+        public Exception? AlAutenticar { get; init; }
+
         public Exception? AlEnviar { get; set; }
+
+        public int Transmisiones { get; private set; }
 
         public Exception? AlDesconectar { get; init; }
 
@@ -127,10 +166,13 @@ public class SmtpEmailServiceRegistroSinDatosPersonalesTests
             AlConectar is null ? Task.CompletedTask : Task.FromException(AlConectar);
 
         public override Task AuthenticateAsync(System.Text.Encoding encoding, System.Net.ICredentials credentials, CancellationToken cancellationToken = default) =>
-            Task.CompletedTask;
+            AlAutenticar is null ? Task.CompletedTask : Task.FromException(AlAutenticar);
 
-        public override Task<string> SendAsync(FormatOptions options, MimeMessage message, CancellationToken cancellationToken = default, ITransferProgress? progress = null) =>
-            AlEnviar is null ? Task.FromResult("250 OK") : Task.FromException<string>(AlEnviar);
+        public override Task<string> SendAsync(FormatOptions options, MimeMessage message, CancellationToken cancellationToken = default, ITransferProgress? progress = null)
+        {
+            Transmisiones++;
+            return AlEnviar is null ? Task.FromResult("250 OK") : Task.FromException<string>(AlEnviar);
+        }
 
         public override Task DisconnectAsync(bool quit, CancellationToken cancellationToken = default) =>
             AlDesconectar is null ? Task.CompletedTask : Task.FromException(AlDesconectar);

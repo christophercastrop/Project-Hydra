@@ -2544,7 +2544,11 @@ public partial class ValidacionInboundConBackendTests : BunitContext
         _mediador.Comandos.Should().ContainSingle();
         Services.GetRequiredService<ToastService>().Mensajes.Select(m => m.Mensaje)
             .Should().Contain("Indica el motivo del rechazo.", "no cae al límite de errores de la página");
-        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Validar documento").HasAttribute("disabled").Should().BeFalse();
+        cut.Find("textarea").GetAttribute("value").Should().Be("Falta la firma.", "se corrige y se vuelve a enviar");
+        cut.FindAll(".vd-botones button").Single(b => b.TextContent.Trim() == "Rechazar documento").HasAttribute("disabled").Should().BeFalse();
+        Pulsar(cut, "Cancelar");
+        Pulsar(cut, "Descartar cambios");
+        cut.FindAll(".vd-botones button").Single(b => b.TextContent.Trim() == "Validar documento").HasAttribute("disabled").Should().BeFalse();
     }
 
     [Theory]
@@ -2654,6 +2658,68 @@ public partial class ValidacionInboundConBackendTests : BunitContext
         navegacion.Uri.Should().Be(antes, "el borrador recuperado se perdería sin preguntar");
         Pulsar(cut, "Salir y descartar");
         navegacion.Uri.Should().EndWith(ids[1].ToString(), "recuperado el borrador, los atajos vuelven");
+    }
+
+    [Theory]
+    [InlineData("Rechazar documento", "vd-formulario-rechazo", "boton-destructivo")]
+    [InlineData("Marcar incompleto", "vd-formulario-incompleto", "boton-primario")]
+    public async Task Al_abrir_el_formulario_la_pantalla_va_a_el_y_enviarlo_es_la_unica_accion_principal(
+        string accion, string formulario, string clase)
+    {
+        var modulo = JSInterop.SetupModule("./js/atajos-validacion-inbound.js");
+        modulo.Mode = JSRuntimeMode.Loose;
+        var cut = Detalle(DocA);
+
+        await PulsarYEsperar(cut, accion);
+
+        modulo.Invocations.Where(i => i.Identifier == "llevarAlFormulario").Select(i => i.Arguments[0]).Should().Equal(formulario);
+        cut.Find("#" + formulario).GetAttribute("tabindex").Should().Be("-1", "sin él no puede recibir el foco");
+        var principal = cut.FindAll(".vd-botones .boton-primario, .vd-botones .boton-destructivo").Should().ContainSingle().Subject;
+        principal.TextContent.Trim().Should().Be(accion);
+        principal.ClassList.Should().Contain(clase);
+
+        await PulsarYEsperar(cut, "Cancelar");
+        cut.FindAll(".vd-botones button").Select(b => b.TextContent.Trim()).Should().Contain("Validar documento");
+        modulo.Invocations.Count(i => i.Identifier == "llevarAlFormulario").Should().Be(1, "cancelar no abre nada");
+    }
+
+    [Fact]
+    public async Task Al_descartar_lo_escrito_para_pasar_al_otro_formulario_la_pantalla_va_al_nuevo()
+    {
+        var modulo = JSInterop.SetupModule("./js/atajos-validacion-inbound.js");
+        modulo.Mode = JSRuntimeMode.Loose;
+        var cut = Detalle(DocA);
+        await PulsarYEsperar(cut, "Marcar incompleto");
+        cut.Find("textarea").Input("Falta la segunda hoja.");
+
+        await PulsarYEsperar(cut, "Rechazar documento");
+        modulo.Invocations.Count(i => i.Identifier == "llevarAlFormulario").Should().Be(1, "aún se pregunta si se descarta");
+        await PulsarYEsperar(cut, "Descartar cambios");
+
+        modulo.Invocations.Where(i => i.Identifier == "llevarAlFormulario").Select(i => i.Arguments[0])
+            .Should().Equal("vd-formulario-incompleto", "vd-formulario-rechazo");
+    }
+
+    [Theory]
+    [InlineData("Rechazar documento", "Espacio")]
+    [InlineData("Rechazar documento", "v")]
+    [InlineData("Marcar incompleto", "Espacio")]
+    [InlineData("Marcar incompleto", "v")]
+    public async Task Los_atajos_de_validar_esperan_a_que_se_cierre_el_formulario(string accion, string tecla)
+    {
+        var cut = Detalle(DocA);
+        await PulsarYEsperar(cut, accion);
+
+        // El foco está en el formulario, no en un botón: la tecla llega como atajo.
+        await Teclear(cut, tecla);
+        _mediador.Comandos.Should().BeEmpty();
+        cut.FindAll("[role=dialog]").Should().BeEmpty();
+        cut.FindAll("textarea").Should().ContainSingle();
+
+        await PulsarYEsperar(cut, "Cancelar");
+        await Teclear(cut, tecla);
+        Confirmar(cut);
+        _mediador.Comandos.Should().ContainSingle("con el formulario cerrado, valida como siempre").Which.Rechazo.Should().BeNull();
     }
 
     private static Task Teclear(IRenderedComponent<ValidacionDocumento> cut, string tecla) =>
@@ -3074,7 +3140,7 @@ public partial class ValidacionInboundConBackendTests : BunitContext
         _mediador.Comandos.Should().HaveCount(2);
         var (a, b) = (_mediador.Registrados[0], _mediador.Registrados[1]);
 
-        await DeshacerAviso(cut);
+        await cut.FindAll(".avd button")[1].ClickAsync(new());
         await cut.InvokeAsync(() => _reloj.Avanzar(PasadoElPlazo));
 
         await cut.WaitForAssertionAsync(() => Avisos.Should().ContainSingle(m => m.StartsWith("Ana Pérez") && m.EndsWith("La decisión ya está aplicada.")));
@@ -3082,6 +3148,253 @@ public partial class ValidacionInboundConBackendTests : BunitContext
         _mediador.Estados[b].Should().Be(EstadoVeredictoInbound.Deshecho);
         _mediador.Pedidos.Should().Equal(a);
         Avisos.Should().NotContain(m => m.StartsWith("Luis Gil"));
+    }
+
+    [Fact]
+    public void El_mismo_original_en_dos_contratos_del_mismo_centro_identifica_cada_deshacer()
+    {
+        var otro = Guid.Parse("00000000-0000-0000-0000-0000000000c2");
+        _mediador.VeredictosDistintos = true;
+        _mediador.Cola[1] = _mediador.Cola[0] with { ContratoAccesoId = otro };
+        var cut = Abrir(Fila(DocA));
+        Pulsar(cut, "Validar documento");
+        Confirmar(cut);
+        cut.Render(p => p.Add(x => x.Id, ServicioValidacionInboundConBackend.IdDeFila(otro, DocA)));
+        EnPantalla(cut, () => _aperturas.Terminar(Usuario, Apertura(cut), otro, DocA,
+            _aperturas.Empezar(Usuario, Apertura(cut), otro, DocA, [1])));
+        Pulsar(cut, "Validar documento");
+        Confirmar(cut);
+
+        var titulos = cut.FindAll(".avd button").Select(b => cut.Find("#" + b.GetAttribute("aria-describedby")).TextContent).ToArray();
+        titulos.Should().HaveCount(2);
+        titulos[0].Should().Contain("Planta Zaragoza Norte").And.Contain("000000c1");
+        titulos[1].Should().Contain("Planta Zaragoza Norte").And.Contain("000000c2");
+    }
+
+    [Fact]
+    public async Task Con_varias_decisiones_en_plazo_cada_aviso_deshace_la_de_su_documento_y_la_otra_se_aplica_a_su_hora()
+    {
+        // Mutante: guardar solo la última decisión. El aviso de A desaparecía al decidir B y «Deshacer» no decía de qué documento era.
+        _mediador.VeredictosDistintos = true;
+        var cut = Abrir(Fila(DocA));
+        Pulsar(cut, "Validar documento");
+        Confirmar(cut);
+        Abrir(Fila(DocB), cut);
+        await cut.InvokeAsync(() => _reloj.Avanzar(TimeSpan.FromSeconds(4)));
+        Pulsar(cut, "Validar documento");
+        Confirmar(cut);
+        var (a, b) = (_mediador.Registrados[0], _mediador.Registrados[1]);
+        cut.FindAll(".avd-titulo").Select(t => t.TextContent.Split(" · ")[0]).Should().Equal("Ana Pérez", "Luis Gil");
+        var botones = cut.FindAll(".avd button");
+        botones.Select(boton => cut.Find("#" + boton.GetAttribute("aria-describedby")).TextContent.Split(" · ")[0])
+            .Should().Equal(["Ana Pérez", "Luis Gil"], "con dos botones iguales, el nombre dice cuál es cuál");
+
+        await botones[0].ClickAsync(new());
+
+        _mediador.Deshechos.Should().ContainSingle().Which.VeredictoId.Should().Be(a);
+        Services.GetRequiredService<Microsoft.AspNetCore.Components.NavigationManager>().Uri.Should().EndWith(Fila(DocA).ToString());
+        cut.Find(".avd-titulo").TextContent.Should().StartWith("Luis Gil");
+
+        // A los 11 s de A, y no de B, no se aplica nada; a los de B, solo la suya.
+        await cut.InvokeAsync(() => _reloj.Avanzar(TimeSpan.FromSeconds(7)));
+        _mediador.Pedidos.Should().BeEmpty();
+        await cut.InvokeAsync(() => _reloj.Avanzar(TimeSpan.FromSeconds(4)));
+        await cut.WaitForAssertionAsync(() => _mediador.Pedidos.Should().Equal(b));
+        _mediador.Estados[a].Should().Be(EstadoVeredictoInbound.Deshecho);
+        _mediador.Estados[b].Should().Be(EstadoVeredictoInbound.Materializado);
+        await cut.WaitForAssertionAsync(() => cut.FindComponents<AvisoDeshacer>().Should().BeEmpty());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Al_irse_el_primer_aviso_sigue_el_segundo_y_no_recibe_el_clic_que_iba_al_que_se_ha_ido(bool vence)
+    {
+        _mediador.VeredictosDistintos = true;
+        var cut = Abrir(Fila(DocA));
+        Pulsar(cut, "Validar documento");
+        Confirmar(cut);
+        Abrir(Fila(DocB), cut);
+        Pulsar(cut, "Validar documento");
+        Confirmar(cut);
+        var (a, b) = (_mediador.Registrados[0], _mediador.Registrados[1]);
+
+        if (vence) await cut.InvokeAsync(() => cut.FindComponents<AvisoDeshacer>()[0].Instance.OnVencido.InvokeAsync());
+        else await cut.FindAll(".avd button")[0].ClickAsync(new());
+
+        cut.FindAll(".avd-titulo").Should().ContainSingle().Which.TextContent.Should().StartWith("Luis Gil");
+        Guid[] antes = vence ? [] : [a];
+        await cut.Find(".avd button").ClickAsync(new());
+        _mediador.Deshechos.Select(d => d.VeredictoId).Should().Equal(antes, "ese clic iba al aviso que se acaba de ir");
+
+        // El botón no se queda gastado: en cuanto pasa la espera, deshace la suya.
+        await cut.InvokeAsync(() => _reloj.Avanzar(TimeSpan.FromMilliseconds(600)));
+        await cut.Find(".avd button").ClickAsync(new());
+        _mediador.Deshechos.Select(d => d.VeredictoId).Should().Equal([.. antes, b]);
+        cut.FindComponents<AvisoDeshacer>().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Al_irse_el_ultimo_aviso_los_de_arriba_no_se_mueven_y_se_pueden_pulsar_en_el_acto()
+    {
+        _mediador.VeredictosDistintos = true;
+        var cut = Abrir(Fila(DocA));
+        Pulsar(cut, "Validar documento");
+        Confirmar(cut);
+        Abrir(Fila(DocB), cut);
+        Pulsar(cut, "Validar documento");
+        Confirmar(cut);
+
+        await cut.FindAll(".avd button")[1].ClickAsync(new());
+        await cut.Find(".avd button").ClickAsync(new());
+
+        _mediador.Deshechos.Select(d => d.VeredictoId).Should().Equal(_mediador.Registrados[1], _mediador.Registrados[0]);
+    }
+
+    [Fact]
+    public async Task Al_vencer_el_aviso_de_otra_decision_el_documento_decidido_sigue_diciendo_que_esta_registrado()
+    {
+        _mediador.VeredictosDistintos = true;
+        var cut = Abrir(Fila(DocA));
+        Pulsar(cut, "Validar documento");
+        Confirmar(cut);
+        Abrir(Fila(DocB), cut);
+        cut.FindAll("input[type=checkbox]").Last().Change(false);
+        Pulsar(cut, "Validar documento");
+        Confirmar(cut);
+        var avisos = cut.FindComponents<AvisoDeshacer>().Select(a => a.Instance).ToList();
+
+        await cut.InvokeAsync(() => avisos[1].OnVencido.InvokeAsync());
+        await cut.InvokeAsync(() => avisos[0].OnVencido.InvokeAsync());
+
+        cut.FindComponents<AvisoDeshacer>().Should().BeEmpty();
+        cut.Find(".vd-acciones [role=status]").TextContent.Should().Contain("Decisión registrada");
+    }
+
+    [Theory]
+    [InlineData(EstadoVeredictoInbound.Materializado)]
+    [InlineData(EstadoVeredictoInbound.EnVentana)]
+    public async Task Comprobada_la_decision_si_el_documento_vuelve_a_la_cola_se_ofrece_otra_vez(EstadoVeredictoInbound destino)
+    {
+        _mediador.Destino = destino;
+        // La pantalla dura toda la sesión de trabajo: lo que ya se aplicó no se queda apartado para siempre.
+        var cut = Abrir(Fila(DocA));
+        Pulsar(cut, "Validar documento");
+        Confirmar(cut);
+        Abrir(Fila(DocB), cut);
+        await cut.InvokeAsync(() => _reloj.Avanzar(PasadoElPlazo));
+        await cut.WaitForAssertionAsync(() => Avisos.Should().ContainSingle(m => m.StartsWith("Ana Pérez")));
+        await cut.Find(".vd-pendientes-boton").ClickAsync(new());
+        cut.Find(".vd-pendientes-panel").TextContent.Should().NotContain("Ana Pérez");
+
+        _mediador.Revalidar(DocA);
+        Pulsar(cut, "Validar documento");
+        Confirmar(cut);
+        await cut.InvokeAsync(() => _reloj.Avanzar(PasadoElPlazo));
+
+        Abrir(Fila(DocA), cut);
+        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Validar documento").HasAttribute("disabled").Should().BeFalse();
+        cut.Find(".vd-resumen .vd-mut").TextContent.Should().Contain("1");
+    }
+
+    [Fact]
+    public async Task Un_certificado_ya_registrado_se_ofrece_otra_vez_si_la_cola_lo_trae_y_no_deja_abierta_la_ayuda()
+    {
+        _mediador.Cola[0] = _mediador.Cola[0] with { SoloConclusionAptitud = true };
+        var cut = Detalle(DocA);
+        Descargar(cut, "%PDF certificado"u8.ToArray());
+        ElegirConclusion(cut, nameof(ConclusionAptitud.Apto));
+        Pulsar(cut, "Validar documento");
+        Confirmar(cut);
+        _mediador.Transcripciones.Should().ContainSingle();
+        await cut.InvokeAsync(() => cut.FindComponent<AtajosValidacion>().Instance.RecibirAtajo("?"));
+        cut.FindAll("[role=dialog]").Should().NotBeEmpty("control: la ayuda está abierta");
+
+        // La cola que se lee al pasar a B sigue trayendo el certificado: hay que revalidarlo.
+        Abrir(Fila(DocB), cut);
+
+        cut.FindAll("[role=dialog]").Should().BeEmpty();
+        await cut.Find(".vd-pendientes-boton").ClickAsync(new());
+        cut.Find(".vd-pendientes-panel").TextContent.Should().Contain("Ana Pérez");
+    }
+
+    [Fact]
+    public async Task Deshacer_con_el_paso_al_siguiente_ya_pedido_vuelve_al_documento_de_la_decision()
+    {
+        var navegacion = Services.GetRequiredService<Microsoft.AspNetCore.Components.NavigationManager>();
+        var cut = Abrir(Fila(DocA));
+        Pulsar(cut, "Validar documento");
+        Confirmar(cut);
+        navegacion.Uri.Should().EndWith(Fila(DocB).ToString());
+
+        // La dirección ya es la de B, pero la pantalla todavía no ha recibido el cambio.
+        await DeshacerAviso(cut);
+
+        navegacion.Uri.Should().EndWith(Fila(DocA).ToString());
+        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Validar documento").HasAttribute("disabled").Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Deshacer_con_otro_documento_ya_pedido_acaba_en_el_de_la_ultima_decision_deshecha(bool porDeshacer)
+    {
+        // El paso se ha pedido con «Siguiente», o deshaciendo la decisión de A mientras se ve B.
+        _mediador.VeredictosDistintos = true;
+        var navegacion = Services.GetRequiredService<Microsoft.AspNetCore.Components.NavigationManager>();
+        var cut = Abrir(Fila(DocA));
+        cut.FindAll("input[type=checkbox]").Last().Change(false);
+        Pulsar(cut, "Validar documento");
+        Confirmar(cut);
+        var esperado = DocA;
+        if (porDeshacer)
+        {
+            Abrir(Fila(DocB), cut);
+            Pulsar(cut, "Validar documento");
+            Confirmar(cut);
+            await cut.FindAll(".avd button")[0].ClickAsync(new());
+            navegacion.Uri.Should().EndWith(Fila(DocA).ToString());
+            esperado = DocB;
+            // El aviso de B acaba de subir al sitio del de A: antes de esto, el clic no se atiende.
+            await cut.InvokeAsync(() => _reloj.Avanzar(TimeSpan.FromMilliseconds(600)));
+        }
+        else
+        {
+            Pulsar(cut, "Siguiente (J)");
+            navegacion.Uri.Should().EndWith(Fila(DocB).ToString());
+        }
+
+        await DeshacerAviso(cut);
+
+        navegacion.Uri.Should().EndWith(Fila(esperado).ToString());
+        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Validar documento").HasAttribute("disabled").Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Ir_y_volver_con_la_decision_en_vuelo_no_deja_la_ficha_cargando()
+    {
+        // Mutante: comparar solo el Id. La respuesta cancelaba la carga de la ficha a la que se había vuelto.
+        _mediador.RegistroAsincrono = true;
+        var cut = Abrir(Fila(DocA));
+        cut.FindAll("input[type=checkbox]").Last().Change(false);
+        TaskCompletionSource? espera = null;
+        Task carga = Task.CompletedTask;
+        _mediador.AlRegistrar = () =>
+        {
+            cut.Render(p => p.Add(x => x.Id, Fila(DocB)));
+            espera = _mediador.RetenerLectura();
+            carga = cut.InvokeAsync(() => cut.Instance.SetParametersAsync(Microsoft.AspNetCore.Components.ParameterView.FromDictionary(
+                new Dictionary<string, object?> { [nameof(ValidacionDocumento.Id)] = Fila(DocA) })));
+        };
+        Pulsar(cut, "Validar documento");
+        Confirmar(cut);
+        await cut.WaitForAssertionAsync(() => _mediador.Registrados.Should().ContainSingle());
+        await cut.WaitForAssertionAsync(() => cut.FindComponents<AvisoDeshacer>().Should().ContainSingle());
+        _mediador.Espera = null;
+        espera!.TrySetResult();
+        await carga;
+
+        await cut.WaitForAssertionAsync(() => cut.FindComponents<EstadoCargando>().Should().BeEmpty());
     }
 
     [Fact]
@@ -3254,6 +3567,12 @@ public partial class ValidacionInboundConBackendTests : BunitContext
         // veredicto está en ventana.
         private readonly Dictionary<Guid, (Guid Contrato, Guid Documento)> _enVentana = [];
 
+        /// <summary>El mismo documento, ya decidido, vuelve a la cola: hay que revalidarlo.</summary>
+        public void Revalidar(Guid documento)
+        {
+            foreach (var id in _enVentana.Where(v => v.Value.Documento == documento).Select(v => v.Key).ToList()) _enVentana.Remove(id);
+        }
+
         private List<DocumentoPendienteInboundDto> Consultar()
         {
             Consultas++;
@@ -3280,7 +3599,7 @@ public partial class ValidacionInboundConBackendTests : BunitContext
             }
             object respuesta = request switch
             {
-                ObtenerVeredictosSinAplicarInboundQuery => LeerSinAplicar(),
+                ObtenerVeredictosSinAplicarInboundQuery sinAplicar => LeerSinAplicar(sinAplicar.Tramos),
                 CerrarVeredictoInboundCommand cierre => Cerrar(cierre),
                 MaterializarVeredictosInboundCommand materializar => Materializar(materializar),
                 ObtenerColaValidacionInboundQuery => Consultar(),
@@ -3310,10 +3629,10 @@ public partial class ValidacionInboundConBackendTests : BunitContext
         public Exception? FalloAlCerrar { get; set; }
         public Result<CierreVeredictoInbound> RespuestaAlCerrar { get; set; } = Result.Exito(CierreVeredictoInbound.Cerrado);
 
-        private VeredictosSinAplicarInboundDto LeerSinAplicar()
+        private VeredictosSinAplicarInboundDto LeerSinAplicar(int tramos)
         {
             LecturasSinAplicar++;
-            return FalloSinAplicar is { } fallo ? throw fallo : new([.. SinAplicar], TotalSinAplicar ?? SinAplicar.Count);
+            return FalloSinAplicar is { } fallo ? throw fallo : new([.. SinAplicar.Take(tramos * ObtenerVeredictosSinAplicarInboundQuery.Tramo)], TotalSinAplicar ?? SinAplicar.Count);
         }
 
         private Result<CierreVeredictoInbound> Cerrar(CerrarVeredictoInboundCommand comando)

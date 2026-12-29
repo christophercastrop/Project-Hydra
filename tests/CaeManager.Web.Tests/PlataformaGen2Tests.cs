@@ -2,6 +2,7 @@ using AngleSharp.Dom;
 using Bunit;
 using Bunit.TestDoubles;
 using CaeManager.Application.Plataforma.Commands.AutoConcederPrivilegio;
+using CaeManager.Application.Plataforma.Commands.CambiarSegundoFactorDelTenantPorPlataforma;
 using CaeManager.Application.Common;
 using CaeManager.Application.Tenants.Queries.EsAdministradorPlataforma;
 using CaeManager.Application.Plataforma.Queries.ObtenerAjusteSegundoFactorPorPlataforma;
@@ -12,6 +13,7 @@ using CaeManager.Application.Usuarios.Commands.RestablecerSegundoFactor;
 using CaeManager.Application.Usuarios.Queries.ObtenerRestablecimientoPorSoporte;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Plataforma;
+using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Features.Plataforma.Pages;
 using FluentAssertions;
 using MediatR;
@@ -32,7 +34,8 @@ public class PlataformaGen2Tests : BunitContext
     }
 
     private sealed class MediatorRegistrador(
-        Func<object, object> responder, RestablecimientoPorSoporteDto? restablecimiento = null, bool global = false) : IMediator
+        Func<object, object> responder, RestablecimientoPorSoporteDto? restablecimiento = null, bool global = false,
+        AjusteSegundoFactorPorPlataformaDto? ajuste = null) : IMediator
     {
         public List<object> Enviados { get; } = [];
         public List<CancellationToken> TokensDeConsulta { get; } = [];
@@ -63,7 +66,7 @@ public class PlataformaGen2Tests : BunitContext
             // Sesión Privilegiada con la capacidad AjusteSegundoFactorTenant.
             if (request is ObtenerAjusteSegundoFactorPorPlataformaQuery)
             {
-                return Task.FromResult((TResponse)(object?)null!);
+                return Task.FromResult((TResponse)(object?)ajuste!);
             }
             var respuesta = responder(request);
             return respuesta is Task<TResponse> tarea ? tarea : Task.FromResult((TResponse)respuesta);
@@ -106,9 +109,10 @@ public class PlataformaGen2Tests : BunitContext
     }
 
     private (IRenderedComponent<Plataforma> Cut, MediatorRegistrador Mediator) Renderizar(
-        Func<object, object> responder, RestablecimientoPorSoporteDto? restablecimiento = null)
+        Func<object, object> responder, RestablecimientoPorSoporteDto? restablecimiento = null,
+        AjusteSegundoFactorPorPlataformaDto? ajuste = null)
     {
-        var mediator = new MediatorRegistrador(responder, restablecimiento);
+        var mediator = new MediatorRegistrador(responder, restablecimiento, ajuste: ajuste);
         Services.AddScoped<IMediator>(_ => mediator);
         return (Render<Plataforma>(), mediator);
     }
@@ -466,6 +470,26 @@ public class PlataformaGen2Tests : BunitContext
             ObtenerIdentidadPlataformaQuery => IdentidadNormal,
             _ => throw new NotSupportedException()
         };
+
+    [Fact]
+    public async Task Si_el_segundo_factor_ya_cambio_conserva_el_motivo_y_no_repite_la_confirmacion()
+    {
+        var (cut, mediator) = Renderizar(
+            peticion => ResponderBase(peticion, p => p is CambiarSegundoFactorDelTenantPorPlataformaCommand
+                ? Result.Fallo(Error.Crear("SeguridadAcceso.SinCambios", "Ya se ha cambiado.")) : null),
+            ajuste: new(false));
+        await cut.Find("[aria-labelledby=ajuste-segundo-factor] button").ClickAsync(new MouseEventArgs());
+        const string motivo = "Petición 372";
+        await cut.Find("[role=dialog] input").InputAsync(new ChangeEventArgs { Value = motivo });
+        IElement Confirmar() => cut.FindAll("[role=dialog] button").Single(b => b.TextContent.Trim() == "Confirmar el cambio");
+        await Confirmar().ClickAsync(new MouseEventArgs());
+
+        mediator.Enviados.OfType<CambiarSegundoFactorDelTenantPorPlataformaCommand>()
+            .Should().ContainSingle().Which.Should().Be(new CambiarSegundoFactorDelTenantPorPlataformaCommand(true, motivo));
+        cut.Find("[role=dialog]").TextContent.Should().Contain("Ya se ha cambiado.");
+        cut.FindComponent<CampoTexto>().Instance.Valor.Should().Be(motivo);
+        Confirmar().HasAttribute("disabled").Should().BeTrue();
+    }
 
     [Fact]
     public void Sin_sesion_con_la_capacidad_la_seccion_de_restablecimiento_no_existe()

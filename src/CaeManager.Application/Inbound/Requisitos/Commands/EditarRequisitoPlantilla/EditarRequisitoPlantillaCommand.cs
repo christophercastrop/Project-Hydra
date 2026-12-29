@@ -53,6 +53,9 @@ public class EditarRequisitoPlantillaCommandHandler(
         var requisito = plantilla.Requisitos.FirstOrDefault(r => r.Id == request.RequisitoId);
         if (requisito is null)
             return Result.Fallo(PlantillaRequisitosErrores.NoEncontrada);
+        if (request.Atributos.AmbitoDocumento != AmbitoDocumentoRequisito.GeneralTec
+            && request.Atributos.AmbitoDocumento != requisito.AmbitoDocumento)
+            return Result.Fallo(PlantillaRequisitosErrores.SoloDocumentoGeneral);
         if (escritura?.LectoresCompatibles != true)
             return Result.Fallo(EscrituraHistorialRequisitos.RelevoEnCurso);
 

@@ -205,7 +205,7 @@ src/CaeManager.Application/Inbound/ContratosAcceso/Riesgos/GestionarRiesgoContra
 src/CaeManager.Application/Inbound/ContratosAcceso/Riesgos/GestionarRiesgoContratoCommand.cs :: IBandejaSalidaEventos = 1
 src/CaeManager.Domain/BandejaSalida/EventoBandejaSalida.cs :: (nombre de fichero) = 1
 src/CaeManager.Domain/BandejaSalida/EventoBandejaSalida.cs :: BandejaSalida = 1
-src/CaeManager.Domain/BandejaSalida/EventoBandejaSalida.cs :: EstadoEventoBandejaSalida = 7
+src/CaeManager.Domain/BandejaSalida/EventoBandejaSalida.cs :: EstadoEventoBandejaSalida = 8
 src/CaeManager.Domain/BandejaSalida/EventoBandejaSalida.cs :: EventoBandejaSalida = 4
 src/CaeManager.Domain/BandejaSalida/ProcesamientoEventoBandejaSalida.cs :: (nombre de fichero) = 1
 src/CaeManager.Domain/BandejaSalida/ProcesamientoEventoBandejaSalida.cs :: BandejaSalida = 1
@@ -227,8 +227,8 @@ src/CaeManager.Infrastructure/BandejaSalida/ClavesDeBandejaSalida.cs :: IClavesD
 src/CaeManager.Infrastructure/BandejaSalida/DespachadorBandejaSalida.cs :: (nombre de fichero) = 1
 src/CaeManager.Infrastructure/BandejaSalida/DespachadorBandejaSalida.cs :: BandejaSalida = 3
 src/CaeManager.Infrastructure/BandejaSalida/DespachadorBandejaSalida.cs :: DespachadorBandejaSalida = 2
-src/CaeManager.Infrastructure/BandejaSalida/DespachadorBandejaSalida.cs :: EstadoEventoBandejaSalida = 5
-src/CaeManager.Infrastructure/BandejaSalida/DespachadorBandejaSalida.cs :: EventoBandejaSalida = 2
+src/CaeManager.Infrastructure/BandejaSalida/DespachadorBandejaSalida.cs :: EstadoEventoBandejaSalida = 6
+src/CaeManager.Infrastructure/BandejaSalida/DespachadorBandejaSalida.cs :: EventoBandejaSalida = 5
 src/CaeManager.Infrastructure/BandejaSalida/DespachadorBandejaSalida.cs :: EventoBandejaSalidaLeido = 3
 src/CaeManager.Infrastructure/BandejaSalida/DespachadorBandejaSalida.cs :: EventosBandejaSalida = 5
 src/CaeManager.Infrastructure/BandejaSalida/DespachadorBandejaSalida.cs :: ISuscriptorEventoBandejaSalida = 2

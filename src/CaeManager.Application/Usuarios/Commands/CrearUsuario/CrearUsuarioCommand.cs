@@ -164,9 +164,9 @@ public class CrearUsuarioCommandHandler(
                 var creada = await cuentas.CrearAsync(nuevaCuenta, ct);
                 if (creada.EsFallido)
                     return Result.Fallo(creada.Error);
-                usuarioId = creada.Valor;
+                usuarioId = creada.Valor.Id;
 
-                var rol = await cuentas.AsignarRolAsync(usuarioId, request.Rol, ct);
+                var rol = await cuentas.AsignarRolAsync(usuarioId, request.Rol, creada.Valor.Version, ct);
                 if (rol.EsFallido)
                 {
                     if (operacionesCartera.Count > 0)
@@ -221,7 +221,7 @@ public class CrearUsuarioCommandHandler(
         try
         {
             var token = await cuentas.GenerarTokenActivacionAsync(usuarioId, cancellationToken);
-            if (token.EsExitoso) return token.Valor;
+            if (token.EsExitoso) return token.Valor.TokenCodificado;
 
             logger?.LogWarning("Cuenta {UsuarioId} creada sin enlace de activación ({Codigo}).", usuarioId, token.Error.Codigo);
         }

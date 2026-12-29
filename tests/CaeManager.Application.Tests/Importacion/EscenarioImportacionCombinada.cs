@@ -65,8 +65,23 @@ internal sealed class EscenarioImportacionCombinada
         PlanImportacionCombinadaDto plan, bool reemplazar = false, IAlcanceDatosService? alcance = null,
         AutoridadCargaMasiva autoridad = AutoridadCargaMasiva.Total)
     {
-        var resultado = await Handler(alcance, autoridad).Handle(new EjecutarImportacionCombinadaCommand(plan, reemplazar), CancellationToken.None);
+        var resultado = await Handler(alcance, autoridad).Handle(new EjecutarImportacionCombinadaCommand(ConIdentidades(plan), reemplazar), CancellationToken.None);
         return resultado.Valor;
+    }
+
+    /// <summary>El plan con el Cliente y la Empresa que tiene ahora cada fila existente, como los deja el análisis. Lo ya puesto se respeta.</summary>
+    public PlanImportacionCombinadaDto ConIdentidades(PlanImportacionCombinadaDto plan)
+    {
+        var activas = EmpresaRepositorio.Empresas
+            .Where(e => e.TenantId == EmpresaRepositorio.TenantPropietarioId && !e.EstaEliminado).ToList();
+        Guid Unica(Func<CaeManager.Domain.Empresas.Empresa, bool> es) => activas.Where(es).ToList() is [var una] ? una.Id : Guid.Empty;
+        return plan with
+        {
+            ClientesAlAnalizar = plan.ClientesAlAnalizar ?? plan.Clientes.Where(c => c.YaExiste).ToDictionary(c => c.Fila,
+                c => Unica(e => string.Equals(e.Cif, c.Cif, StringComparison.OrdinalIgnoreCase))),
+            EmpresasAlAnalizar = plan.EmpresasAlAnalizar ?? plan.Empresas.Where(f => f.YaExiste).ToDictionary(f => f.Fila,
+                f => Unica(e => string.Equals(e.RazonSocial, f.RazonSocial, StringComparison.OrdinalIgnoreCase))),
+        };
     }
 
     public static PlanImportacionCombinadaDto Plan(

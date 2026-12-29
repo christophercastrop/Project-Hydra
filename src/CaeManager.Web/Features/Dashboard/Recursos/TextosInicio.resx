@@ -27,6 +27,9 @@
   <data name="SinCarteraEnEsteContextoDescripcion" xml:space="preserve">
     <value>Aquí no tienes cartera asignada, pero sí en otras organizaciones que operas. Tu trabajo pendiente en ellas está en Mi trabajo.</value>
   </data>
+  <data name="SinCarteraEnEsteContextoDescripcionSinMiTrabajo" xml:space="preserve">
+    <value>Aquí no tienes cartera asignada, pero sí en otras organizaciones que operas. Elige una de ellas en el selector de organización para ver su trabajo pendiente.</value>
+  </data>
   <data name="EnlaceMiTrabajo" xml:space="preserve">
     <value>Ir a Mi trabajo →</value>
   </data>
@@ -71,6 +74,9 @@
   </data>
   <data name="CarteraDescripcion" xml:space="preserve">
     <value>Estás en el contexto de tu propia organización. Tu trabajo está en las Empresas gestionadas de tu cartera: entra en una para verla en detalle, o ve a Mi trabajo para la cola de todas.</value>
+  </data>
+  <data name="CarteraDescripcionSinMiTrabajo" xml:space="preserve">
+    <value>Estás en el contexto de tu propia organización. Tu trabajo está en las Empresas gestionadas de tu cartera: entra en una para verla en detalle.</value>
   </data>
   <data name="CarteraCifraTrabajadoresBloqueados" xml:space="preserve">
     <value>Trabajadores bloqueados</value>
@@ -137,5 +143,8 @@
   </data>
   <data name="ErrorCargaDescripcion" xml:space="preserve">
     <value>Vuelve a intentarlo en unos segundos.</value>
+  </data>
+  <data name="EnlaceDocumentosVencidos" xml:space="preserve">
+    <value>Ver documentos vencidos</value>
   </data>
 </root>

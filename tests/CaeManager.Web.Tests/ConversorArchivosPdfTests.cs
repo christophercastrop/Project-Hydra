@@ -3,6 +3,7 @@ using CaeManager.Application.HerramientasPdf;
 using CaeManager.Infrastructure.HerramientasPdf;
 using CaeManager.Web.Documentos;
 using FluentAssertions;
+using Microsoft.Extensions.Logging.Abstractions;
 using PdfSharp.Pdf;
 using PdfSharp.Pdf.IO;
 using Xunit;
@@ -316,6 +317,68 @@ public class ConversorArchivosPdfTests
         }
 
         presupuesto.Reservado.Should().Be(350);
+    }
+
+    [Fact]
+    public async Task La_combinacion_cancelada_devuelve_ambas_reservas_solo_al_confirmarse_el_fin_del_proceso()
+    {
+        var plazo = TimeSpan.FromSeconds(10);
+        var presupuesto = new PresupuestoMemoriaDocumentos(
+            Microsoft.Extensions.Options.Options.Create(new OpcionesPresupuestoMemoriaDocumentos()), TimeProvider.System);
+        using var ajena = await presupuesto.ReservarAsync(17);
+        var turno = new LimitadorProcesosAislados(1);
+        var lanzador = new LanzadorConCierrePendiente();
+        var combinador = new CombinadorPdfSubida(new OpcionesProcesoHerramientasPdf
+        {
+            EsperaConfirmacionAlCancelar = TimeSpan.FromMilliseconds(50),
+            RutaEnsamblado = Path.Combine(AppContext.BaseDirectory, "CaeManager.Web.dll")
+        }, turno, lanzador, NullLogger<CombinadorPdfSubida>.Instance);
+        using var ciclo = new CancellationTokenSource();
+        var pdf = CrearPdfConPaginas(1);
+        var bytes = pdf.Length * 4L;
+        try
+        {
+            using (var lectura = await presupuesto.ReservarAsync(bytes))
+            using (var imagen = await presupuesto.ReservarAsync(200))
+            {
+                var trabajo = ConversorArchivosPdf.UnificarAsync([(pdf, "uno.pdf")],
+                    new ConversorWordFalso(), combinador, lectura, imagen, cancellationToken: ciclo.Token);
+                await lanzador.Arranque.Task.WaitAsync(plazo);
+                await ciclo.CancelAsync();
+                await Assert.ThrowsAsync<PresupuestoMemoriaAgotadoException>(() => trabajo.WaitAsync(plazo));
+            }
+
+            turno.Libres.Should().Be(0);
+            presupuesto.Reservado.Should().Be(ajena.Bytes + bytes + 200);
+        }
+        finally
+        {
+            lanzador.Salir.TrySetResult();
+        }
+
+        for (var i = 0; i < 200 && (turno.Libres != 1 || presupuesto.Reservado != ajena.Bytes); i++)
+            await Task.Delay(25);
+        turno.Libres.Should().Be(1);
+        turno.Degradado.Should().BeFalse();
+        presupuesto.Reservado.Should().Be(ajena.Bytes);
+    }
+
+    private sealed class LanzadorConCierrePendiente : ILanzadorProcesoAislado
+    {
+        public TaskCompletionSource Arranque { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Salir { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public async Task<SalidaProcesoAislado> EjecutarAsync(System.Diagnostics.ProcessStartInfo inicio,
+            Func<Stream, CancellationToken, Task> escribirEntrada, TimeSpan tiempoMaximo, int maximoBytesSalida,
+            CancellationToken cancellationToken, SeguimientoProcesoAislado? seguimiento = null)
+        {
+            seguimiento!.Arrancado(1234);
+            Arranque.TrySetResult();
+            await Salir.Task;
+            GC.KeepAlive(escribirEntrada);
+            seguimiento.ConfirmarTerminado();
+            throw new OperationCanceledException(cancellationToken);
+        }
     }
 
     private sealed class EntradaPendiente : ICombinadorPdfSubida

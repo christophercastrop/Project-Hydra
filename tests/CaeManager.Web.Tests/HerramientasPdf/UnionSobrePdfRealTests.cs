@@ -152,6 +152,22 @@ public sealed class UnionSobrePdfRealTests
     }
 
     /// <summary>
+    /// Un recuento que no es un entero hace lanzar a PDFsharp al preguntarle cuántas páginas hay: es un archivo ilegible, no un
+    /// fallo de la herramienta.
+    /// </summary>
+    [Fact]
+    public void Un_PDF_con_un_recuento_de_paginas_que_no_es_un_entero_es_ilegible()
+    {
+        var pdf = Encoding.Latin1.GetBytes(Encoding.Latin1.GetString(LecturaPdfEnProcesoAparteTests.ConTresPaginas("3 0 R 4 0 R 5 0 R"))
+            .Replace("/Count 3 ", "/Count 3."));
+        var divisor = new PdfSharpDivisorPdf(NullLogger<PdfSharpDivisorPdf>.Instance);
+
+        _unidor.Inspeccionar(pdf).Error.Codigo.Should().Be(ErroresUnirPdf.Ilegible);
+        _unidor.Unir([Pdf("Uno"), pdf]).Error.Codigo.Should().Be(ErroresUnirPdf.Ilegible);
+        divisor.AbrirParaMedir(pdf).Error.Codigo.Should().Be(ErroresDivisorPdf.Ilegible);
+    }
+
+    /// <summary>
     /// Dice tener tres páginas y solo se encuentran dos. Copiarlas haría un PDF que declara dos: quien lo lea después no podría
     /// saber que falta la tercera, que puede ser la de unos Trabajadores que saldrían como ausentes.
     /// </summary>

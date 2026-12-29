@@ -44,10 +44,12 @@ internal static class ProtocoloPlantillaPdf
 
     internal static readonly string[] CodigosPagina = [FalloConversion, PaginaDemasiadoGrande];
 
-    internal static string MensajeDePlantilla(string codigo) =>
-        codigo == ErroresPlantillaPdf.CamposInexistentes
-            ? "El PDF de esta plantilla no tiene todos los campos configurados."
-            : ErroresPlantillaPdf.MensajeArchivoNoValido;
+    internal static string MensajeDePlantilla(string codigo) => codigo switch
+    {
+        ErroresPlantillaPdf.CamposInexistentes => "El PDF de esta plantilla no tiene todos los campos configurados.",
+        ErroresPlantillaPdf.TiempoAgotado => ErroresPlantillaPdf.MensajeTiempoAgotado,
+        _ => ErroresPlantillaPdf.MensajeArchivoNoValido,
+    };
 
     internal static string MensajeDePagina(string codigo) =>
         codigo == PaginaDemasiadoGrande

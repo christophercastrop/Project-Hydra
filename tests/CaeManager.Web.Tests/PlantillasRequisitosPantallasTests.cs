@@ -1227,6 +1227,7 @@ public class PlantillasRequisitosPantallasTests : BunitContext
         cut.Find("button[aria-label='Crear el requisito propio Documento nuevo del Centro']").Click();
 
         cut.WaitForAssertion(() => cut.FindAll("button").First(b => b.TextContent.Trim() == "7 días").HasAttribute("disabled").Should().BeTrue());
+        BotonAmbito(cut, "General").Click();
         Guardar(cut);
 
         cut.WaitForAssertion(() => mediador.Enviadas
@@ -1234,6 +1235,196 @@ public class PlantillasRequisitosPantallasTests : BunitContext
         mediador.Enviadas.OfType<CaeManager.Application.Inbound.Requisitos.Commands.CrearRequisitoPropio.CrearRequisitoPropioCommand>()
             .Single().Atributos.ToleranciaDias.Should().BeNull();
     }
+
+    /// <summary>
+    /// Quien escribe un requisito a mano dice para quién vale su documento: no se elige por él, y con uno específico se le avisa de
+    /// que la Empresa contratista no lo puede subir y de que, si es obligatorio, impide la entrada.
+    /// </summary>
+    [Theory]
+    [InlineData("General", AmbitoDocumentoRequisito.GeneralTec)]
+    [InlineData("Solo para tu organización", AmbitoDocumentoRequisito.EspecificoTce)]
+    [InlineData("Solo para este Centro", AmbitoDocumentoRequisito.EspecificoCentro)]
+    public void Un_requisito_propio_no_se_guarda_sin_decir_para_quien_vale_su_documento(string opcion, AmbitoDocumentoRequisito ambito)
+    {
+        var mediador = Preparar();
+        mediador.Detalle = mediador.Detalle! with { Tipo = TipoPlantillaRequisitos.DeCentro };
+        var cut = AbrirAlta();
+        cut.Find("input[type='search']").Input("Documento nuevo del Centro");
+        cut.WaitForElement("button[aria-label='Crear el requisito propio Documento nuevo del Centro']").Click();
+
+        cut.WaitForAssertion(() => Estados(cut, "e-amb").Should().Equal("false", "false", "false"));
+        cut.Markup.Should().Contain("Elige para quién vale el documento.");
+        Guardar(cut);
+        mediador.Enviadas.OfType<CaeManager.Application.Inbound.Requisitos.Commands.CrearRequisitoPropio.CrearRequisitoPropioCommand>().Should().BeEmpty();
+
+        BotonAmbito(cut, opcion).Click();
+        cut.WaitForAssertion(() => BotonAmbito(cut, opcion).GetAttribute("aria-pressed").Should().Be("true"));
+        cut.Markup.Should().NotContain("Elige para quién vale el documento.");
+        var general = ambito == AmbitoDocumentoRequisito.GeneralTec;
+        var (pieza, aviso) = general ? ("ambito-falta-tipo", "Si no lo tiene, no podrá subirlo") : ("ambito-sin-subida", "no puede subir este documento");
+        cut.FindAll("[data-pieza='ambito-sin-subida']").Should().HaveCount(general ? 0 : 1);
+        if (general)
+            cut.Find("[data-pieza='ambito-documento']").TextContent.Should().Contain("Sirve también para sus otros Clientes").And.NotContain("leer");
+        cut.Find($"[data-pieza='{pieza}']").TextContent.Should().Contain(aviso).And.Contain("no se podrá entrar");
+        cut.FindAll("input[aria-describedby='e-obligatorio']").Should().ContainSingle().Which.Change(false);
+        cut.WaitForAssertion(() => cut.Find($"[data-pieza='{pieza}']").TextContent.Should().Contain(aviso).And.NotContain("no se podrá entrar"));
+        Guardar(cut);
+
+        cut.WaitForAssertion(() => mediador.Enviadas
+            .OfType<CaeManager.Application.Inbound.Requisitos.Commands.CrearRequisitoPropio.CrearRequisitoPropioCommand>()
+            .Should().ContainSingle().Which.Atributos.AmbitoDocumento.Should().Be(ambito));
+    }
+
+    [Fact]
+    public void Solo_una_plantilla_de_Centro_ofrece_el_documento_del_Centro()
+    {
+        Preparar();
+        var cut = AbrirAlta();
+        cut.Find("input[type='search']").Input("Documento nuevo");
+        cut.WaitForElement("button[aria-label='Crear el requisito propio Documento nuevo']").Click();
+
+        cut.WaitForAssertion(() => BotonesAmbito(cut).Should().Equal("General", "Solo para tu organización"));
+    }
+
+    /// <summary>
+    /// Un tipo del catálogo se pide siempre general, también si antes se había marcado otra cosa en uno escrito a mano. Y al revés:
+    /// volver al escrito a mano obliga a elegir de nuevo.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Un_requisito_del_catalogo_se_pide_general_y_no_hereda_lo_marcado_en_uno_escrito_a_mano(bool eligiendoSinBuscar)
+    {
+        var mediador = Preparar();
+        var cut = AbrirAlta();
+        cut.Find("input[type='search']").Input(eligiendoSinBuscar ? "altura" : "Documento nuevo");
+        cut.WaitForElement("button[aria-label^='Crear el requisito propio']").Click();
+        cut.WaitForAssertion(() => BotonAmbito(cut, "Solo para tu organización").Should().NotBeNull());
+        BotonAmbito(cut, "Solo para tu organización").Click();
+        if (!eligiendoSinBuscar)
+            cut.Find("input[type='search']").Input(string.Empty);
+        cut.WaitForAssertion(() => cut.FindAll("button[role='option']").Should().Contain(b => b.TextContent.Contains("Formación en altura")));
+        cut.FindAll("button[role='option']").First(b => b.TextContent.Contains("Formación en altura")).Click();
+
+        cut.WaitForAssertion(() => BotonesAmbito(cut).Should().BeEmpty());
+        cut.Find("[data-pieza='ambito-documento']").TextContent.Should().Contain("General");
+        cut.FindAll("[data-pieza='ambito-sin-subida']").Should().BeEmpty();
+        if (eligiendoSinBuscar)
+        {
+            cut.Find("button[aria-label^='Crear el requisito propio']").Click();
+            cut.WaitForAssertion(() => Estados(cut, "e-amb").Should().Equal("false", "false"));
+            cut.FindAll("button[role='option']").First(b => b.TextContent.Contains("Formación en altura")).Click();
+        }
+        Guardar(cut);
+
+        cut.WaitForAssertion(() => mediador.Enviadas
+            .OfType<CaeManager.Application.Inbound.Requisitos.Commands.AnadirRequisitoAPlantilla.AnadirRequisitoAPlantillaCommand>()
+            .Should().ContainSingle().Which.Atributos.AmbitoDocumento.Should().Be(AmbitoDocumentoRequisito.GeneralTec));
+    }
+
+    /// <summary>Lo ya guardado se ve, se devuelve tal cual si no se toca y solo cambia si alguien lo elige.</summary>
+    [Theory]
+    [InlineData(AmbitoDocumentoRequisito.EspecificoTce, false)]
+    [InlineData(AmbitoDocumentoRequisito.EspecificoTce, true)]
+    [InlineData(AmbitoDocumentoRequisito.EspecificoCentro, false)]
+    public void Al_editar_se_ve_para_quien_vale_el_documento_y_solo_cambia_si_se_elige(AmbitoDocumentoRequisito guardado, bool cambiar)
+    {
+        var mediador = Preparar();
+        mediador.Detalle = mediador.Detalle! with
+        {
+            Requisitos = mediador.Detalle.Requisitos.Select(r => r.Id == ReqPropioId ? r with { AmbitoDocumento = guardado } : r).ToList()
+        };
+        var cut = AbrirEdicionDeEpi();
+        var opcion = guardado == AmbitoDocumentoRequisito.EspecificoTce ? "Solo para tu organización" : "Solo para este Centro";
+
+        cut.Find($"tr[data-requisito='{ReqPropioId}']").TextContent.Should().Contain($"Documento: {opcion}");
+        cut.Find($"tr[data-requisito='{ReqLegalId}']").TextContent.Should().NotContain("Documento:");
+        BotonAmbito(cut, opcion).GetAttribute("aria-pressed").Should().Be("true");
+        BotonesAmbito(cut).Should().Equal("General", opcion);
+        cut.FindAll("[data-pieza='ambito-sin-subida']").Should().ContainSingle();
+        cut.FindAll("[data-pieza='ambito-sin-vuelta']").Should().BeEmpty();
+        if (cambiar)
+        {
+            BotonAmbito(cut, "General").Click();
+            cut.WaitForAssertion(() => cut.FindAll("[data-pieza='ambito-sin-vuelta']").Should().ContainSingle());
+        }
+        Guardar(cut);
+
+        cut.WaitForAssertion(() => mediador.Enviadas
+            .OfType<CaeManager.Application.Inbound.Requisitos.Commands.EditarRequisitoPlantilla.EditarRequisitoPlantillaCommand>()
+            .Should().ContainSingle().Which.Atributos.AmbitoDocumento.Should().Be(cambiar ? AmbitoDocumentoRequisito.GeneralTec : guardado));
+    }
+
+    [Fact]
+    public void Al_editar_uno_general_no_se_ofrece_otra_cosa()
+    {
+        var mediador = Preparar();
+        var cut = AbrirEdicionDeEpi();
+
+        BotonesAmbito(cut).Should().BeEmpty();
+        cut.Find("[data-pieza='ambito-documento']").TextContent.Should().Contain("General");
+        cut.FindAll("[data-pieza='ambito-sin-vuelta']").Should().BeEmpty();
+        Guardar(cut);
+
+        cut.WaitForAssertion(() => mediador.Enviadas
+            .OfType<CaeManager.Application.Inbound.Requisitos.Commands.EditarRequisitoPlantilla.EditarRequisitoPlantillaCommand>()
+            .Should().ContainSingle().Which.Atributos.AmbitoDocumento.Should().Be(AmbitoDocumentoRequisito.GeneralTec));
+    }
+
+    [Fact]
+    public void Cambiar_solo_para_quien_vale_el_documento_cuenta_como_cambio_sin_guardar()
+    {
+        var mediador = Preparar();
+        mediador.Detalle = mediador.Detalle! with
+        {
+            Requisitos = mediador.Detalle.Requisitos
+                .Select(r => r.Id == ReqPropioId ? r with { AmbitoDocumento = AmbitoDocumentoRequisito.EspecificoTce } : r).ToList()
+        };
+        var cut = AbrirEdicionDeEpi();
+
+        BotonAmbito(cut, "General").Click();
+        cut.Find("[data-pieza='ambito-sin-vuelta']").TextContent.Should().Contain("los que ya están en curso lo siguen pidiendo hecho solo para ti");
+        cut.FindAll("button").Last(b => b.TextContent.Trim() == "Cancelar").Click();
+
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain("Descartar cambios"));
+        cut.Find("[data-pieza='ambito-documento']").Should().NotBeNull();
+    }
+
+    /// <summary>La Empresa contratista no sube desde sus requerimientos lo de un vehículo o máquina: sin avisos de subida ni de entrada.</summary>
+    [Theory]
+    [InlineData("General")]
+    [InlineData("Solo para tu organización")]
+    public void En_un_vehiculo_o_maquina_no_se_avisa_de_la_subida(string opcion)
+    {
+        Preparar();
+        var cut = AbrirAlta();
+        cut.Find("input[type='search']").Input("Documento nuevo");
+        cut.WaitForElement("button[aria-label='Crear el requisito propio Documento nuevo']").Click();
+        cut.WaitForAssertion(() => Estados(cut, "e-ent").Should().HaveCount(3));
+        BotonAmbito(cut, opcion).Click();
+        cut.WaitForAssertion(() => cut.FindAll("[data-pieza='ambito-sin-subida'], [data-pieza='ambito-falta-tipo']").Should().ContainSingle());
+
+        cut.FindAll("[aria-labelledby='e-ent'] button")[2].Click();
+
+        cut.WaitForAssertion(() => cut.FindAll("[data-pieza='ambito-sin-subida'], [data-pieza='ambito-falta-tipo']").Should().BeEmpty());
+        BotonAmbito(cut, opcion).GetAttribute("aria-pressed").Should().Be("true");
+        cut.Find("[data-pieza='ambito-documento']").TextContent.Should().NotContain("subir").And.NotContain("entrar");
+    }
+
+    private static IEnumerable<string> BotonesAmbito(IRenderedComponent<RequisitosPlantilla> cut) =>
+        cut.FindAll("[data-pieza='ambito-documento'] button").Select(b => b.TextContent.Trim());
+
+    private IRenderedComponent<RequisitosPlantilla> AbrirAlta()
+    {
+        var cut = Cargada(Render<RequisitosPlantilla>(p => p.Add(c => c.Id, PlantillaId)));
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain("Registro de entrega de EPI"));
+        cut.FindAll("button").First(b => b.GetAttribute("aria-label") == "Añadir requisito").Click();
+        cut.WaitForAssertion(() => cut.FindAll("button[role='option']").Should().NotBeEmpty());
+        return cut;
+    }
+
+    private static AngleSharp.Dom.IElement BotonAmbito(IRenderedComponent<RequisitosPlantilla> cut, string texto) =>
+        cut.FindAll("[data-pieza='ambito-documento'] button").Single(b => b.TextContent.Trim() == texto);
 
     [Fact]
     public async Task Sin_ningun_tipo_de_contratacion_marcado_no_se_puede_guardar_y_dice_por_que()

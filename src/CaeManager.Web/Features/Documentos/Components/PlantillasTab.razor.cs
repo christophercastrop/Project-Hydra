@@ -10,6 +10,7 @@ using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Plantillas;
 using CaeManager.Web.Components;
 using CaeManager.Web.Components.DesignSystem;
+using CaeManager.Web.Documentos;
 using CaeManager.Web.Features.Plantillas.Components;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Forms;
@@ -89,6 +90,7 @@ public partial class PlantillasTab : ComponentBase, IDisposable
             return;
 
         _desechado = true;
+        TerminarAperturaNuevaVersion();
         Navigation.LocationChanged -= AlCambiarLaUbicacion;
         _ciclo.Cancel();
         _ciclo.Dispose();
@@ -549,6 +551,10 @@ public partial class PlantillasTab : ComponentBase, IDisposable
     private byte[]? _archivoNuevaVersion;
     private string? _nombreArchivoNuevaVersion;
     private bool _subiendoNuevaVersion;
+    private readonly LecturaDeArchivoElegido _lecturaNuevaVersion = new();
+
+    // Una por modal abierto: la subida que termina con otro delante no lo cierra ni navega.
+    private int _aperturaNuevaVersion;
 
     // La última subida terminó con error: el kit no enseña el «Hecho» de un guardado bueno.
     private bool _subidaNuevaVersionFallida;
@@ -689,6 +695,7 @@ public partial class PlantillasTab : ComponentBase, IDisposable
 
     private void AbrirModalNuevaVersion(Guid plantillaId, string nombre)
     {
+        TerminarAperturaNuevaVersion();
         _plantillaParaNuevaVersionId = plantillaId;
         _plantillaParaNuevaVersionNombre = nombre;
         _archivoNuevaVersion = null;
@@ -699,24 +706,47 @@ public partial class PlantillasTab : ComponentBase, IDisposable
     private void CerrarModalNuevaVersion(bool visible)
     {
         if (visible) return;
+        TerminarAperturaNuevaVersion();
         _plantillaParaNuevaVersionId = null;
+    }
+
+    private void TerminarAperturaNuevaVersion()
+    {
+        _aperturaNuevaVersion++;
+        _lecturaNuevaVersion.Olvidar();
+        _archivoNuevaVersion = null;
+        _nombreArchivoNuevaVersion = null;
+        _subiendoNuevaVersion = false;
     }
 
     private async Task ManejarArchivoNuevaVersionAsync(InputFileChangeEventArgs e)
     {
-        await using var flujo = e.File.OpenReadStream(LimitesArchivoSubido.TamanoMaximoBytes);
-        using var memoria = new MemoryStream();
-        await flujo.CopyToAsync(memoria);
-        _archivoNuevaVersion = memoria.ToArray();
+        // Lo que se sube ya se envió: un archivo elegido ahora no entraría en ello.
+        if (_subiendoNuevaVersion) return;
+
+        // El selector ya enseña el archivo nuevo: el anterior no se puede subir en su lugar si este no se lee.
+        _archivoNuevaVersion = null;
+        _nombreArchivoNuevaVersion = null;
+        var leido = await _lecturaNuevaVersion.LeerAsync(e.File, PresupuestoMemoria, Comunes);
+        if (!leido.Vigente) return;
+        if (leido.Error is not null)
+        {
+            Toasts.Mostrar(leido.Error, TonoToast.Error);
+            return;
+        }
+
+        _archivoNuevaVersion = leido.Contenido;
         _nombreArchivoNuevaVersion = e.File.Name;
     }
 
-    private bool PuedeSubirNuevaVersion => !_subiendoNuevaVersion && _archivoNuevaVersion is { Length: > 0 };
+    private bool PuedeSubirNuevaVersion => !_subiendoNuevaVersion && !_lecturaNuevaVersion.EnCurso && _archivoNuevaVersion is { Length: > 0 };
 
     private async Task SubirNuevaVersionAsync()
     {
         if (!PuedeSubirNuevaVersion || _plantillaParaNuevaVersionId is not { } plantillaId || _archivoNuevaVersion is null) return;
 
+        var (apertura, nombrePlantilla) = (_aperturaNuevaVersion, _plantillaParaNuevaVersionNombre);
+        _lecturaNuevaVersion.SoltarReserva();
         _subiendoNuevaVersion = true;
         _subidaNuevaVersionFallida = false;
         StateHasChanged();
@@ -728,13 +758,23 @@ public partial class PlantillasTab : ComponentBase, IDisposable
 
             if (resultado.EsFallido)
             {
-                _subidaNuevaVersionFallida = true;
+                if (apertura == _aperturaNuevaVersion)
+                    _subidaNuevaVersionFallida = true;
                 Toasts.MostrarError(resultado.Error);
                 return;
             }
 
             if (resultado.Valor.ArchivoIdenticoAVersionAnterior)
                 Toasts.Mostrar("Este archivo es idéntico a la versión actual — probablemente no hacía falta subir nada nuevo.", TonoToast.Advertencia);
+
+            // Quien ya se fue a otra página o a otra plantilla no acaba en el editor porque termine esta subida.
+            if (_desechado) return;
+            if (apertura != _aperturaNuevaVersion)
+            {
+                Toasts.Mostrar(Textos["ToastVersionPlantillaSubida", nombrePlantilla ?? string.Empty], TonoToast.Exito);
+                await CargarAsync();
+                return;
+            }
 
             // Subida: ya no hay nada pendiente, y la navegación al editor no pregunta (Codex, P1-E2b).
             _plantillaParaNuevaVersionId = null;
@@ -743,12 +783,22 @@ public partial class PlantillasTab : ComponentBase, IDisposable
         }
         catch (Exception ex) when (ex is PresupuestoMemoriaAgotadoException or EntradaPdfRetenidaException)
         {
-            _subidaNuevaVersionFallida = true;
+            if (apertura == _aperturaNuevaVersion)
+                _subidaNuevaVersionFallida = true;
             Toasts.Mostrar(PresupuestoMemoriaAgotadoException.MensajeUsuario, TonoToast.Error);
         }
         finally
         {
-            _subiendoNuevaVersion = false;
+            if (apertura == _aperturaNuevaVersion)
+            {
+                if (!_lecturaNuevaVersion.Conservar(_archivoNuevaVersion, PresupuestoMemoria))
+                {
+                    _archivoNuevaVersion = null;
+                    _nombreArchivoNuevaVersion = null;
+                    Toasts.Mostrar(CaeManager.Application.Common.PresupuestoMemoriaAgotadoException.MensajeUsuario, TonoToast.Error);
+                }
+                _subiendoNuevaVersion = false;
+            }
         }
     }
 }

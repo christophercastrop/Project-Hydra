@@ -806,6 +806,9 @@
   <data name="PlantillasArchivoIlegibleDescripcion" xml:space="preserve">
     <value>El fitxer està malmès o és massa complex. Puja un altre PDF per continuar amb aquesta plantilla: se'n crearà una versió nova.</value>
   </data>
+  <data name="PlantillasArchivoLimiteDescripcion" xml:space="preserve">
+    <value>Mostrar-lo ha superat el límit de temps o de memòria. Torna-ho a provar d'aquí a uns minuts; si es repeteix, puja un PDF més senzill i se'n crearà una versió nova.</value>
+  </data>
   <data name="PlantillasArchivoIlegibleSustituir" xml:space="preserve">
     <value>PDF nou</value>
   </data>
@@ -814,4 +817,5 @@
   </data>
   <data name="CargarMasDocumentos" xml:space="preserve"><value>Carrega més documents</value></data>
   <data name="ErrorCargarMasDocumentos" xml:space="preserve"><value>No s’han pogut carregar més documents. Torna-ho a provar.</value></data>
+  <data name="ToastVersionPlantillaSubida" xml:space="preserve"><value>Nova versió de «{0}» pujada.</value></data>
 </root>

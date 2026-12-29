@@ -120,11 +120,66 @@ function retenerHastaElTexto() {
     };
 }
 
+// Abrir o cerrar un formulario cambia los botones de la decisión de sitio: el segundo clic de un doble clic caería en otro.
+const ESPERA_ENTRE_CLICS_MS = 600;
+
+function frenarDobleClic() {
+    let ultimo = null;
+    const olvidar = () => { ultimo = null; };
+
+    const alHacerClic = (evento) => {
+        // Un clic sin pulsación (detail 0) es Intro o Espacio sobre el botón: ahí nada se mueve bajo el puntero.
+        if (evento.detail === 0) return;
+        if (!evento.target?.closest?.('.vd-botones')) {
+            olvidar();
+            return;
+        }
+        if (ultimo !== null && evento.timeStamp - ultimo < ESPERA_ENTRE_CLICS_MS) {
+            evento.preventDefault();
+            evento.stopImmediatePropagation();
+            return;
+        }
+        ultimo = evento.timeStamp;
+    };
+
+    document.addEventListener('click', alHacerClic, true);
+    // Quien ya ha escrito en el formulario no está terminando un doble clic.
+    document.addEventListener('input', olvidar, true);
+
+    return () => {
+        document.removeEventListener('click', alHacerClic, true);
+        document.removeEventListener('input', olvidar, true);
+    };
+}
+
+const alEnfocarElTexto = ({ target: campo }) => {
+    if (campo?.matches?.('.vd-formulario textarea')) dejarALaVista(campo);
+};
+
 export function enfocarAlFinal(id) {
     const campo = document.getElementById(id);
     if (!campo) return;
     campo.focus();
     campo.setSelectionRange(campo.value.length, campo.value.length);
+    dejarALaVista(campo);
+}
+
+// Los avisos de lo recién registrado van pegados arriba y los botones de la decisión, abajo: el alto de unos y otros cambia.
+const HUECO_PX = 8;
+const alto = (selector) => document.querySelector(selector)?.offsetHeight ?? 0;
+
+function dejarALaVista(campo) {
+    campo.style.scrollMarginTop = `${alto('.vd-avisos') + HUECO_PX}px`;
+    campo.style.scrollMarginBottom = `${alto('.vd-botones') + HUECO_PX}px`;
+    campo.scrollIntoView({ block: 'nearest' });
+}
+
+export function llevarAlFormulario(id) {
+    const formulario = document.getElementById(id);
+    if (!formulario) return;
+    formulario.focus({ preventScroll: true });
+    formulario.style.scrollMarginTop = `${alto('.vd-avisos') + HUECO_PX}px`;
+    formulario.scrollIntoView({ block: 'start' });
 }
 
 export function registrarAtajosValidacion(dotNetRef) {
@@ -161,12 +216,16 @@ export function registrarAtajosValidacion(dotNetRef) {
     };
 
     const soltarFreno = frenarTeclaMantenida();
+    const soltarClics = frenarDobleClic();
+    document.addEventListener('focusin', alEnfocarElTexto);
     document.addEventListener('keydown', manejador);
 
     return {
         dispose: () => {
             document.removeEventListener('keydown', manejador);
             soltarFreno();
+            soltarClics();
+            document.removeEventListener('focusin', alEnfocarElTexto);
             retencion.dispose();
         }
     };

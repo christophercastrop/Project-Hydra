@@ -1,3 +1,4 @@
+using CaeManager.Application.Dashboard.Queries;
 using Bunit;
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Autorizacion;
@@ -334,14 +335,67 @@ public partial class InicioGen2Tests
         registro.Entradas.Should().BeEmpty();
     }
 
+    // Una organización solo Inbound no tiene alcance en el panel, pero quien mira puede tener contratos arriba.
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(null, true)]
+    public void Con_contratos_a_su_alcance_no_se_dice_que_no_tiene_cartera(bool? hayContratos, bool avisa)
+    {
+        var mediador = PrepararInicioInbound(kpis: KpisACero() with { SinCarteraAsignada = true });
+        mediador.InicioInbound = CifrasInbound(documentos: 1, empresas: null) with { HayContratosAlAlcance = hayContratos };
+
+        var cut = Renderizar(mediador);
+
+        cut.FindComponent<TrabajoDeHoy>().FindAll("ol > li").Should().HaveCount(4);
+        cut.Markup.Contains("Sin cartera asignada").Should().Be(avisa);
+    }
+
+    [Fact]
+    public void Mientras_no_sabe_si_hay_contratos_no_adelanta_el_aviso_de_cartera()
+    {
+        var mediador = PrepararInicioInbound(kpis: KpisACero() with { SinCarteraAsignada = true });
+        var lectura = new TaskCompletionSource<InicioInboundDto?>();
+        mediador.InicioInboundPendiente = lectura.Task;
+
+        var cut = Renderizar(mediador);
+
+        cut.Markup.Should().NotContain("Sin cartera asignada");
+        lectura.SetResult(CifrasInbound(documentos: null, empresas: null) with { HayContratosAlAlcance = false });
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain("Sin cartera asignada"));
+    }
+
+    // Sin una respuesta afirmativa, quien no tiene cartera ve el aviso de siempre y no un esqueleto que no termina.
+    [Theory]
+    [InlineData("la lectura falla")]
+    [InlineData("la línea falla")]
+    [InlineData("sin línea")]
+    [InlineData("validación apagada")]
+    [InlineData("solo lee")]
+    public void Sin_saber_si_hay_contratos_queda_el_aviso_de_cartera(string caso)
+    {
+        var mediador = PrepararInicioInbound(
+            rol: caso == "solo lee" ? Roles.Consulta : Roles.GestorCae,
+            linea: new LineaDePrueba { Vigente = caso != "sin línea", Falla = caso == "la línea falla" },
+            habilitada: caso != "validación apagada",
+            kpis: KpisACero() with { SinCarteraAsignada = true });
+        mediador.InicioInbound = CifrasInbound(documentos: 1, empresas: 1) with { HayContratosAlAlcance = true };
+        if (caso == "la lectura falla")
+            mediador.FalloInicioInbound = new InvalidOperationException("Fallo de la lectura");
+
+        var cut = Renderizar(mediador);
+
+        cut.Markup.Should().Contain("Sin cartera asignada");
+    }
+
     private static InicioInboundDto CifrasInbound(int? documentos, int? empresas, int sinValorar = 0) =>
         new(new DateOnly(2026, 3, 2), documentos,
             empresas is { } total ? new ReclamacionesInicioInboundDto(total, 0, total, sinValorar) : null);
 
     private MediadorDeInicio PrepararInicioInbound(string rol = Roles.GestorCae, PapelActivo papel = PapelActivo.Inbound,
-        LineaDePrueba? linea = null, bool habilitada = true, bool aviso = false)
+        LineaDePrueba? linea = null, bool habilitada = true, bool aviso = false, KpisDashboardDto? kpis = null)
     {
-        var mediador = new MediadorDeInicio { Kpis = KpisACero() with { TrabajadoresActivos = 1 } };
+        var mediador = new MediadorDeInicio { Kpis = kpis ?? KpisACero() with { TrabajadoresActivos = 1 } };
         InboundServicios.Registrar(Services);
         Services.AddLogging();
         Services.AddSingleton<IAlertaOperativa>(new AlertaMudaDeInicio());

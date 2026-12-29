@@ -69,13 +69,18 @@ public class PdfSharpExtractorTextoDigitalService(
             if (documento.PageCount > MaximoPaginasDocumento)
                 return DemasiadasPaginas();
 
-            IReadOnlyList<string> paginas = documento.Pages.Cast<PdfPage>()
-                .Select(ExtraerTextoDePagina)
-                .ToList();
+            var paginas = new List<string>();
+            foreach (var pagina in documento.Pages.Cast<PdfPage>())
+            {
+                if (!FlateCompleto.TieneContenidoEntero(pagina))
+                    return Result.Fallo<IReadOnlyList<string>>(ErroresLecturaPdf.DePaginasIncompletas());
+                paginas.Add(ExtraerTextoDePagina(pagina));
+            }
+
             if (declaradas > paginas.Count)
                 return Result.Fallo<IReadOnlyList<string>>(ErroresLecturaPdf.DePaginasIncompletas());
 
-            return Result.Exito(paginas);
+            return Result.Exito<IReadOnlyList<string>>(paginas);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {

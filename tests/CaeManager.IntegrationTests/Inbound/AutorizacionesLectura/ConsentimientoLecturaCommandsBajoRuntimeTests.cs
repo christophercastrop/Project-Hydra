@@ -92,6 +92,7 @@ public partial class ConsentimientoLecturaCommandsBajoRuntimeTests : IAsyncLifet
             contexto.ProductosContratados.Add(LineaInboundVigente());
             await contexto.SaveChangesAsync();
             _contrato = contrato.Id;
+            await PedidosDelCentroDePrueba.PedirAsync(contexto, centro.Id, PedidosDelCentroDePrueba.Formacion, PedidosDelCentroDePrueba.Seguro);
         }
 
         await using (var contexto = Contexto(_tec.Id))

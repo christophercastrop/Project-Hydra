@@ -40,7 +40,8 @@ public record MarcarNoAplicaRequisitoCommand(
     string AutorizadoPorNombre,
     string AutorizadoPorCargo,
     Guid DocumentoRespaldoId,
-    DateOnly? VigenteHasta = null) : ICommand<Guid>, IComandoInbound;
+    DateOnly? VigenteHasta = null,
+    DateOnly? DesdeMostrado = null) : ICommand<Guid>, IComandoInbound;
 
 public class MarcarNoAplicaRequisitoCommandValidator : AbstractValidator<MarcarNoAplicaRequisitoCommand>
 {
@@ -68,11 +69,15 @@ public class MarcarNoAplicaRequisitoCommandHandler(
         if (!await autorizacionInbound.TieneAsync(CapacidadInbound.GestionarInbound, cancellationToken))
             return Result.Fallo<Guid>(AutorizacionInboundErrores.SinCapacidad);
 
+        // El día es el de la petición y se lee una sola vez: un reintento que pasa la medianoche guarda el mismo.
+        var hoy = DiaDeNegocio.Hoy(reloj);
+        if (request.DesdeMostrado is { } desde && desde != hoy)
+            return Result.Fallo<Guid>(NoAplicaRequisitoErrores.DiaCambiado);
         var id = Guid.Empty;
         // En una transacción para que un choque con la exclusión por periodo (23P01) deshaga y vacíe el contexto.
         var resultado = await transaccion.EjecutarAsync(async ct =>
         {
-            var marcado = await MarcarAsync(request, ct);
+            var marcado = await MarcarAsync(request, hoy, ct);
             if (marcado.EsFallido)
                 return Result.Fallo(marcado.Error);
             id = marcado.Valor;
@@ -82,7 +87,8 @@ public class MarcarNoAplicaRequisitoCommandHandler(
         return resultado.EsFallido ? Result.Fallo<Guid>(resultado.Error) : Result.Exito(id);
     }
 
-    private async Task<Result<Guid>> MarcarAsync(MarcarNoAplicaRequisitoCommand request, CancellationToken cancellationToken)
+    private async Task<Result<Guid>> MarcarAsync(
+        MarcarNoAplicaRequisitoCommand request, DateOnly hoy, CancellationToken cancellationToken)
     {
         // Bloqueado frente al cierre hasta el COMMIT: un cierre en curso se espera y entonces el contrato se lee cerrado.
         var contrato = await contratos.ObtenerBloqueandoCierreAsync(request.ContratoAccesoId, cancellationToken);
@@ -104,7 +110,6 @@ public class MarcarNoAplicaRequisitoCommandHandler(
         if (usuarioId is null || usuarioId == Guid.Empty)
             return Result.Fallo<Guid>(NoAplicaRequisitoErrores.SinUsuario);
 
-        var hoy = DiaDeNegocio.Hoy(reloj);
         ExcepcionRequisito excepcion;
         try
         {
@@ -121,7 +126,7 @@ public class MarcarNoAplicaRequisitoCommandHandler(
             && !await contratos.ComprobarAsignacionBloqueandoRetiradaAsync(contrato.Id, request.SujetoId!.Value, cancellationToken))
             return Result.Fallo<Guid>(NoAplicaRequisitoErrores.TrabajadorNoAsignado);
 
-        // Q12 sobre los vigentes hoy de este contrato y este requisito: uno retirado con fin hoy sigue vigente hasta mañana. Dos
+        // Q12 sobre los vigentes ese día de este contrato y este requisito: uno retirado con fin hoy sigue vigente hasta mañana. Dos
         // peticiones simultáneas pasan las dos esta lectura; la segunda en guardar choca con la exclusión por periodo
         // EX_ExcepcionesRequisito_UnNoAplicaVigente (migración ExcluyeDosNoAplicaVigentes) y responde el mismo duplicado.
         var vigentes = (await plantillasContext.ExcepcionesRequisito.AsNoTracking()

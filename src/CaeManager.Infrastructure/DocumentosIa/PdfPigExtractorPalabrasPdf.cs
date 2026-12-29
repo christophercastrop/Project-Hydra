@@ -6,6 +6,7 @@ using CaeManager.Infrastructure.HerramientasPdf;
 using Microsoft.Extensions.Logging;
 using UglyToad.PdfPig;
 using UglyToad.PdfPig.Content;
+using UglyToad.PdfPig.Core;
 using UglyToad.PdfPig.DocumentLayoutAnalysis.WordExtractor;
 using UglyToad.PdfPig.Tokens;
 
@@ -63,6 +64,7 @@ public sealed class PdfPigExtractorPalabrasPdf(ILogger<PdfPigExtractorPalabrasPd
 
             var paginas = new List<PaginaPdf>(documento.NumberOfPages);
             long palabrasEnTotal = 0;
+            var comprobados = new HashSet<IndirectReference>();
 
             foreach (var pagina in documento.GetPages())
             {
@@ -70,7 +72,7 @@ public sealed class PdfPigExtractorPalabrasPdf(ILogger<PdfPigExtractorPalabrasPd
                     return Fallo("ExtractorPalabrasPdf.LimiteSuperado");
 
                 // Una página cuyo objeto no está en el archivo llega vacía, como si estuviera en blanco.
-                if (pagina.Dictionary.Data.Count == 0)
+                if (pagina.Dictionary.Data.Count == 0 || !TieneContenidoEntero(documento, pagina.Dictionary, comprobados))
                     return PaginasIncompletas();
 
                 var todas = pagina.GetWords(NearestNeighbourWordExtractor.Instance).ToList();
@@ -91,6 +93,10 @@ public sealed class PdfPigExtractorPalabrasPdf(ILogger<PdfPigExtractorPalabrasPd
 
             // Un PDF truncado puede entregar menos páginas de las que declara: lo que falta es texto que no se ha visto.
             if (paginas.Count != documento.NumberOfPages)
+                return PaginasIncompletas();
+
+            // Lo último: con una página ausente del árbol, este recorrido lanza y ocultaría que lo que pasa es que falta.
+            if (!NodosIntermedios(documento).All(nodo => TieneContenidoEntero(documento, nodo, comprobados)))
                 return PaginasIncompletas();
 
             return Result.Exito<IReadOnlyList<PaginaPdf>>(paginas);
@@ -124,8 +130,110 @@ public sealed class PdfPigExtractorPalabrasPdf(ILogger<PdfPigExtractorPalabrasPd
             ? (int)Math.Clamp(numero.Data, 0, int.MaxValue)
             : 0;
 
-    private static IToken? Resolver(PdfDocument documento, IToken valor) =>
-        valor is IndirectReferenceToken referencia ? documento.Structure.GetObject(referencia.Data)?.Data : valor;
+    /// <summary>
+    /// Los nodos del árbol de páginas que no son páginas: las que cuelgan de ellos heredan sus recursos. Se baja desde el catálogo,
+    /// como PdfPig, y no se sube por <c>/Parent</c>, que puede faltar o apuntar a otro sitio.
+    /// </summary>
+    private static IEnumerable<DictionaryToken> NodosIntermedios(PdfDocument documento)
+    {
+        var vistos = new HashSet<IndirectReference>();
+        var porBajar = new Stack<IToken>();
+        if (documento.Structure.Catalog.CatalogDictionary.TryGet(NameToken.Pages, out var raiz))
+            porBajar.Push(raiz);
+
+        while (porBajar.TryPop(out var siguiente))
+        {
+            if ((siguiente is IndirectReferenceToken referencia && !vistos.Add(referencia.Data))
+                || Resolver(documento, siguiente) is not DictionaryToken nodo
+                || !nodo.TryGet(NameToken.Kids, out var hijos) || Resolver(documento, hijos) is not ArrayToken lista)
+                continue;
+
+            // Sin hijos ninguna página puede heredar estos recursos. /Count puede mentir, mandan los hijos reales.
+            if (lista.Data.Count == 0)
+                continue;
+
+            yield return nodo;
+            foreach (var hijo in lista.Data)
+                porBajar.Push(hijo);
+        }
+    }
+
+    /// <summary>
+    /// Como <see cref="FlateCompleto.TieneContenidoEntero"/>, y además en los formularios de los recursos de la página o del nodo del
+    /// que los hereda (<see cref="NodosIntermedios"/>), donde PdfPig también lee texto. Se miran todos, sin saber cuáles llega a dibujar.
+    /// </summary>
+    /// <param name="comprobados">Los de todo el documento: una cabecera común no se vuelve a descomprimir en cada página.</param>
+    private static bool TieneContenidoEntero(PdfDocument documento, DictionaryToken nodo, HashSet<IndirectReference> comprobados)
+    {
+        var porMirar = new Stack<IToken>();
+        if (nodo.TryGet(NameToken.Contents, out var contenido))
+            Apilar(contenido);
+        ApilarFormularios(nodo);
+
+        while (porMirar.TryPop(out var siguiente))
+        {
+            // Si no se puede leer, lanza y el archivo queda sin leer: PdfPig se saltaría un formulario así, con su texto.
+            switch (Resolver(documento, siguiente))
+            {
+                case ArrayToken partes:
+                    foreach (var parte in partes.Data)
+                        Apilar(parte);
+                    break;
+                case StreamToken flujo:
+                    var subtipo = Valor(flujo.StreamDictionary, NameToken.Subtype) as NameToken;
+                    if (subtipo is not null && subtipo.Data != "Form")
+                        break;
+                    if (!FlateCompleto.EstaEntero(flujo.Data.ToArray(), Filtros(flujo.StreamDictionary)))
+                        return false;
+                    ApilarFormularios(flujo.StreamDictionary);
+                    break;
+            }
+        }
+
+        return true;
+
+        // Al apilar y no al sacar, y también los diccionarios: miles de formularios con los mismos recursos los apilarían miles de veces.
+        bool EsNuevo(IToken valor) => valor is not IndirectReferenceToken referencia || comprobados.Add(referencia.Data);
+
+        void Apilar(IToken valor)
+        {
+            if (EsNuevo(valor))
+                porMirar.Push(valor);
+        }
+
+        void ApilarFormularios(DictionaryToken de)
+        {
+            if (de.TryGet(NameToken.Resources, out var recursos) && EsNuevo(recursos)
+                && Resolver(documento, recursos) is DictionaryToken conObjetos
+                && conObjetos.TryGet(NameToken.Xobject, out var objetos) && EsNuevo(objetos)
+                && Resolver(documento, objetos) is DictionaryToken formularios)
+                foreach (var formulario in formularios.Data.Values)
+                    Apilar(formulario);
+        }
+
+        IReadOnlyList<string> Filtros(DictionaryToken de) => Valor(de, NameToken.Filter) switch
+        {
+            NameToken uno => ["/" + uno.Data],
+            ArrayToken varios => [.. varios.Data.Select(v => Resolver(documento, v)).OfType<NameToken>().Select(n => "/" + n.Data)],
+            _ => [],
+        };
+
+        IToken? Valor(DictionaryToken de, NameToken clave) => de.TryGet(clave, out var valor) ? Resolver(documento, valor) : null;
+    }
+
+    // Una referencia puede llevar a otra, y PdfPig las sigue. Tantas seguidas solo las hay en un archivo que da vueltas.
+    private static IToken? Resolver(PdfDocument documento, IToken valor)
+    {
+        IToken? actual = valor;
+        for (var saltos = 0; actual is IndirectReferenceToken referencia; saltos++)
+        {
+            if (saltos == 16)
+                throw new InvalidDataException("Las referencias del PDF no llegan a ningún objeto.");
+            actual = documento.Structure.GetObject(referencia.Data)?.Data;
+        }
+
+        return actual;
+    }
 
     private static Result<IReadOnlyList<PaginaPdf>> PaginasIncompletas() =>
         Result.Fallo<IReadOnlyList<PaginaPdf>>(ErroresLecturaPdf.DePaginasIncompletas());

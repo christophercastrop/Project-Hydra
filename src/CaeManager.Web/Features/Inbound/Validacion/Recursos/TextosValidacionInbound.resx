@@ -840,6 +840,9 @@
   <data name="SinAplicarMostradas" xml:space="preserve">
     <value>Se muestran las {0} más antiguas.</value>
   </data>
+  <data name="SinAplicarVerMas" xml:space="preserve">
+    <value>Ver más decisiones</value>
+  </data>
   <data name="SinAplicarValidado" xml:space="preserve">
     <value>Validado</value>
   </data>
@@ -851,6 +854,9 @@
   </data>
   <data name="SinAplicarDecididaSinNombre" xml:space="preserve">
     <value>{0} el {1}</value>
+  </data>
+  <data name="SinAplicarReferencia" xml:space="preserve">
+    <value>{0} (ref. {1})</value>
   </data>
   <data name="SinAplicarCerrar" xml:space="preserve">
     <value>Cerrar sin aplicar</value>
@@ -900,4 +906,5 @@
   <data name="SinAplicarErrorCarga" xml:space="preserve">
     <value>No se han podido leer las decisiones sin aplicar.</value>
   </data>
+  <data name="ReferenciaContrato" xml:space="preserve"><value>Contrato {0}</value></data>
 </root>

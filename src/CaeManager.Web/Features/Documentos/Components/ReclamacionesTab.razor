@@ -64,7 +64,7 @@
     }
     else
     {
-        <div class="tabla-documentos-requeridos" role="table" aria-label="Reclamaciones enviadas">
+        <div class="tabla-documentos-requeridos reclamaciones-enviadas" role="table" aria-label="Reclamaciones enviadas">
             <div class="documentos-requeridos-cabecera" role="row">
                 <span role="columnheader">Destinatario</span>
                 <span role="columnheader">Enviada</span>
@@ -80,7 +80,7 @@
                         <span class="fila-trabajador-fraccion">@reclamacion.DestinatarioEmail</span>
                     </span>
                     <span role="cell">@reclamacion.FechaEnvioUtc.EnHoraPeninsular().ToString("dd/MM/yyyy HH:mm")</span>
-                    <span role="cell">@reclamacion.TotalDocumentos</span>
+                    <span role="cell" class="reclamaciones-enviadas-documentos">@reclamacion.TotalDocumentos</span>
                     <span role="cell">
                         @if (reclamacion.SinRespuesta is null)
                         {

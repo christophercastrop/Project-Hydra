@@ -54,6 +54,7 @@ public class SmtpEmailServiceTests
         var resultado = await servicio.EnviarAsync("destino@ejemplo.com", "Asunto", "<p>Cuerpo</p>", TipoAvisoCorreo.Transaccional);
 
         resultado.EsFallido.Should().BeTrue();
+        resultado.Error.Codigo.Should().Be(FalloCorreoSinEnvio.SinConexion);
         logger.Errores.Should().ContainSingle();
     }
 
@@ -90,7 +91,7 @@ public class SmtpEmailServiceTests
         reloj.Stop();
 
         resultado.EsFallido.Should().BeTrue();
-        resultado.Error.Codigo.Should().Be("Email.ErrorRed");
+        resultado.Error.Codigo.Should().Be(FalloCorreoSinEnvio.SinConexion, "no llegó a saludar: el mensaje no se transmitió");
         reloj.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(15), "el tope configurado manda, no los 120 s de MailKit");
         logger.Errores.Should().ContainSingle();
 

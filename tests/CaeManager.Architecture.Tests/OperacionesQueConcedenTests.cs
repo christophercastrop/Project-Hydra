@@ -157,9 +157,9 @@ public class OperacionesQueConcedenTests
             "CaeManager.Application.Visitas.AltaDeVisita.AltaDeVisitaConAsignaciones.EjecutarAsync",
             "CaeManager.Application.Visitas.Commands.ReabrirExpedienteVisita.ReabrirExpedienteVisitaCommandHandler.Handle",
         ]),
-        ("Recupera de la papelera algo que la portería no mira. Un Documento eliminado no quita la aptitud ya valorada: se calcula con la copia validada.",
+        ("Recupera de la papelera algo que la portería no mira. Un Documento eliminado no quita la aptitud ya valorada: se calcula con la copia validada. El de Empresa vuelve a dejar pendientes sus acreditaciones, que no dan acceso.",
         [
-            "CaeManager.Application.Documentos.Commands.RestaurarDocumento.RestaurarDocumentoCommandHandler.Handle",
+            "CaeManager.Application.Documentos.Commands.RestaurarDocumento.RestaurarDocumentoCommandHandler.RestaurarAsync",
             "CaeManager.Application.Vehiculos.Commands.RestaurarVehiculo.RestaurarVehiculoCommandHandler.Handle",
         ]),
         ("Ejecuta otras operaciones dentro de la suya: cada paso se marca hecho en la misma transacción.",

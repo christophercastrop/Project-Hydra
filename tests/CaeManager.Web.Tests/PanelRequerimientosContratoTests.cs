@@ -35,6 +35,7 @@ public class PanelRequerimientosContratoTests : BunitContext
     private static readonly DateOnly Hoy = new(2026, 11, 17);
 
     private readonly MediatorFalso _mediador = new();
+    private readonly RelojDelPanel _reloj = new();
     private readonly RespaldoNoAplicaDto _acta = new(Guid.NewGuid(), "Acta de autorización", new DateOnly(2026, 11, 10), null, 1);
 
     public PanelRequerimientosContratoTests()
@@ -43,6 +44,7 @@ public class PanelRequerimientosContratoTests : BunitContext
         Services.AddLocalization();
         Services.AddScoped<ToastService>();
         Services.AddScoped<IMediator>(_ => _mediador);
+        Services.AddSingleton<TimeProvider>(_reloj);
         _mediador.Respaldos = [_acta];
     }
 
@@ -975,7 +977,7 @@ public class PanelRequerimientosContratoTests : BunitContext
         await cut.WaitForAssertionAsync(() => cut.FindAll("[data-pieza=fila-no-aplica]").Should().BeEmpty());
         _mediador.Enviados.OfType<MarcarNoAplicaRequisitoCommand>().Should().ContainSingle().Which.Should().Be(
             new MarcarNoAplicaRequisitoCommand(ContratoId, requisito.RequisitoId, null, "La póliza del grupo ya cubre este Centro",
-                "Ana Ruiz", "Directora de PRL", _acta.DocumentoId, null));
+                "Ana Ruiz", "Directora de PRL", _acta.DocumentoId, null, Hoy));
         _mediador.Enviados.OfType<ObtenerRequisitosNoAplicaContratoQuery>().Should().HaveCount(2, "tras guardar se vuelve a leer");
     }
 
@@ -1001,6 +1003,34 @@ public class PanelRequerimientosContratoTests : BunitContext
         await cut.WaitForAssertionAsync(() =>
             _mediador.Enviados.OfType<MarcarNoAplicaRequisitoCommand>().Single().VigenteHasta.Should().Be(new DateOnly(2027, 3, 31)));
         _mediador.Enviados.OfType<MarcarNoAplicaRequisitoCommand>().Single().Motivo.Should().Be("La póliza del grupo ya cubre este Centro");
+    }
+
+    [Fact]
+    public async Task Marcar_con_la_fila_abierta_desde_ayer_no_guarda_conserva_lo_escrito_y_muestra_el_dia_nuevo()
+    {
+        Contrato(requisitos: Requisito("Póliza de responsabilidad civil"));
+        var cut = Panel();
+        Boton(cut, "marcar").Click();
+        await RellenarAsync(cut, _acta.DocumentoId);
+        cut.FindAll("[data-pieza=fila-no-aplica] .na-segmentos button").Single(b => b.TextContent == "Con vigencia").Click();
+        var fecha = cut.Find("[data-pieza=fila-no-aplica] input[inputmode=numeric]");
+        fecha.Input("31/03/2027");
+        fecha.Blur();
+        cut.Find("[data-pieza=fila-no-aplica]").TextContent.Should().Contain("Desde el 17/11/2026");
+
+        _reloj.Dia = Hoy.AddDays(1);
+        _mediador.Lectura = _mediador.Lectura! with { Hoy = Hoy.AddDays(1) };
+        await Boton(cut, "registrar").ClickAsync(new MouseEventArgs());
+
+        _mediador.Enviados.OfType<MarcarNoAplicaRequisitoCommand>().Should().BeEmpty("el «Desde» que se veía ya no es el que se guardaría");
+        var fila = cut.Find("[data-pieza=fila-no-aplica]");
+        fila.TextContent.Should().Contain("Desde el 18/11/2026").And.Contain("Ha cambiado el día y no se ha guardado.");
+
+        await Boton(cut, "registrar").ClickAsync(new MouseEventArgs());
+
+        var enviado = _mediador.Enviados.OfType<MarcarNoAplicaRequisitoCommand>().Should().ContainSingle().Subject;
+        enviado.Motivo.Should().Be("La póliza del grupo ya cubre este Centro", "lo escrito se conserva");
+        enviado.VigenteHasta.Should().Be(new DateOnly(2027, 3, 31));
     }
 
     [Fact]
@@ -1452,6 +1482,12 @@ public class PanelRequerimientosContratoTests : BunitContext
     }
 
     // ── Falsos ───────────────────────────────────────────────────────────────────────
+
+    private sealed class RelojDelPanel : TimeProvider
+    {
+        public DateOnly Dia { get; set; } = Hoy;
+        public override DateTimeOffset GetUtcNow() => new(Dia.ToDateTime(new TimeOnly(10, 0), DateTimeKind.Utc));
+    }
 
     private sealed class MediatorFalso : IMediator
     {

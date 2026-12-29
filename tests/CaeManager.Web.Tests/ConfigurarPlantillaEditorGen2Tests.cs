@@ -127,8 +127,14 @@ public partial class ConfigurarPlantillaEditorGen2Tests : BunitContext
         /// <summary>Longitud del PDF que devuelve <see cref="AbrirAsync"/>.</summary>
         public static int LongitudPdf => PdfDeUnaPagina().Length;
 
-        public Task<string> GuardarAsync(Stream contenido, string nombreArchivoOriginal, CancellationToken cancellationToken = default) =>
-            Task.FromResult("blob-plantilla");
+        public Guid TenantPropietarioId { get; } = Guid.NewGuid();
+        public Action? AlGuardar { get; init; }
+
+        public Task<string> GuardarAsync(Stream contenido, string nombreArchivoOriginal, CancellationToken cancellationToken = default)
+        {
+            AlGuardar?.Invoke();
+            return Task.FromResult($"{TenantPropietarioId:N}/blob-plantilla");
+        }
 
         public Task<Stream> AbrirAsync(string identificador, CancellationToken cancellationToken = default) =>
             Task.FromResult<Stream>(new MemoryStream(PdfDeUnaPagina()));
@@ -153,11 +159,15 @@ public partial class ConfigurarPlantillaEditorGen2Tests : BunitContext
     }
 
     private readonly MedidorFalso _medidor = new();
+    private readonly RasterizadorFalso _rasterizador = new();
 
     private sealed class RasterizadorFalso : RasterizadorPorPaginas
     {
-        protected override Result<byte[]> Pagina(int indicePagina, int? anchoPixeles) =>
-            Result.Exito(new byte[] { 0x89, 0x50 });
+        public bool Agotado { get; set; }
+
+        protected override Result<byte[]> Pagina(int indicePagina, int? anchoPixeles) => Agotado
+            ? Result.Fallo<byte[]>(Error.Crear(ErroresLecturaPdf.LimiteSuperado, ErroresLecturaPdf.MensajeLimiteSuperado))
+            : Result.Exito(new byte[] { 0x89, 0x50 });
     }
 
     private static byte[] PdfDeUnaPagina()
@@ -195,7 +205,7 @@ public partial class ConfigurarPlantillaEditorGen2Tests : BunitContext
         Services.AddScoped<ToastService>();
         Services.AddScoped<IFileStorageService, AlmacenamientoFalso>();
         Services.AddSingleton<IPresupuestoMemoriaDocumentos>(_presupuesto);
-        Services.AddScoped<IRasterizadorPaginasPdfService, RasterizadorFalso>();
+        Services.AddSingleton<IRasterizadorPaginasPdfService>(_rasterizador);
         Services.AddSingleton<IMedidorPaginasPdf>(_medidor);
         // Los textos del aviso de cambios sin guardar (P1-E2b) salen de TextosComunes.
         Services.AddLocalization();

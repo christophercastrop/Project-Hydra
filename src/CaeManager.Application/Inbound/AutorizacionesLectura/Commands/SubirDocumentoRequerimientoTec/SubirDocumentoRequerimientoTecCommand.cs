@@ -135,6 +135,10 @@ public static class SubirDocumentoRequerimientoTecErrores
         "RequerimientoTec.EmisionDaDocumentoVencido",
         "Con esta fecha de emisión el documento ya estaría vencido. Sube uno que siga vigente.");
 
+    public static readonly Error VencimientoYaPasado = Error.Crear(
+        "RequerimientoTec.VencimientoYaPasado",
+        "La fecha de vencimiento es anterior a hoy: el documento ya está caducado.");
+
     public static readonly Error ArchivoYaUtilizado = Error.Crear(
         "RequerimientoTec.ArchivoYaUtilizado",
         "Este archivo ya está en uso. Vuelve a subir el PDF.");
@@ -362,9 +366,13 @@ public class SubirDocumentoRequerimientoTecCommandHandler(
              actual.Id != visto.DocumentoId || actual.Version != visto.Version))
             return Result.Fallo<Guid>(SubirDocumentoRequerimientoTecErrores.OriginalCambiado);
 
+        // Una fecha escrita ya pasada tiene su propio motivo: no es la emisión lo que hay que corregir.
+        if (request.FechaVencimiento < DiaDeNegocio.Hoy())
+            return Result.Fallo<Guid>(SubirDocumentoRequerimientoTecErrores.VencimientoYaPasado);
+
         // Con vencimiento automático, una emisión antigua daría un documento ya vencido, que el requerimiento no muestra como
         // entregado: se rechaza en la primera subida y al sustituir. La tolerancia del Tenant TCE no cuenta al subir.
-        // Aquí y no en el alta o la renovación de Documentos, que usa Outbound.
+        // El alta y la renovación lo repiten con el plazo que tenga el tipo al guardar (ErrorSiYaVencio); Outbound no lo pide.
         // El original que se sustituye conserva su tipo, que puede ser otro de los que corresponden.
         var tipoDelDocumento = vigente?.TipoId ?? tipo.Valor;
         var regla = await tiposDocumentoContext.TiposDocumento
@@ -400,11 +408,17 @@ public class SubirDocumentoRequerimientoTecCommandHandler(
                     DocumentoIdReservado = reservado,
                     DifierePublicacion = true,
                     RegistrarAlta = Registrar,
+                    ErrorSiYaVencio = SubirDocumentoRequerimientoTecErrores.EmisionDaDocumentoVencido,
                     ComprobarSustitucion = ComprobarSustitucionAsync
                 }, cancellationToken)
             : await mediator.Send(
                 Alta(tipo.Valor, request) with
-                { DocumentoIdReservado = reservado, DifierePublicacion = true, RegistrarAlta = Registrar }, cancellationToken);
+                {
+                    DocumentoIdReservado = reservado,
+                    DifierePublicacion = true,
+                    RegistrarAlta = Registrar,
+                    ErrorSiYaVencio = SubirDocumentoRequerimientoTecErrores.EmisionDaDocumentoVencido
+                }, cancellationToken);
     }
 
     /// <summary>
@@ -473,6 +487,8 @@ public class SubirDocumentoRequerimientoTecCommandHandler(
             // Solo el original de la acción que ofrece el plan (corregir la sustituta o renovar la aceptación vencida,
             // decisión del 2026-12-18), nunca los dos: contarlos juntos daría un falso «original cambiado».
             // Un registro sin archivo cuenta si es el que la lectura ofrece sustituir o si ella no lo vio: apareció después.
+            // Uno hecho para otro no es un original de este contrato: se conserva y la subida da de alta el suyo.
+            .Where(d => !requerimiento.DocumentosParaOtro.Contains(d.Id))
             .Where(d => d.Id == requerimiento.OriginalDeLaAccion
                 || (d.TieneArchivo || d.Id == requerimiento.OriginalParaCotejo?.DocumentoId || !requerimiento.RegistrosSinArchivo.Contains(d.Id))
                     && DocumentoEfectivo.ValidoHoy(d.EstadoVigencia, d.FechaVencimiento, hoy, d.EsRenuncia))

@@ -129,6 +129,9 @@
   <data name="VacioDescripcion" xml:space="preserve">
     <value>Las gestiones se generan desde Mi trabajo cuando se detecta la actualización de un documento de un trabajador, o desde el propio Trabajador/Centro.</value>
   </data>
+  <data name="VacioDescripcionSinMiTrabajo" xml:space="preserve">
+    <value>Las gestiones se crean desde la ficha de un Trabajador, una Visita o una conversación.</value>
+  </data>
   <data name="BotonIrAMiTrabajo" xml:space="preserve">
     <value>Ir a Mi trabajo →</value>
   </data>

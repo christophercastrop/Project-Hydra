@@ -189,10 +189,12 @@ public partial class RequisitosPlantilla
     private string NombreRequisito(RequisitoPlantillaDto r) =>
         _refs.Tipos.TryGetValue(r.TipoDocumentoId, out var tipo) ? tipo.Nombre : Textos["RequisitoNoDisponible"].Value;
 
-    /// <summary>A quién se le pide de menos que a todos y cuántas equivalencias tiene; nulo si no hay nada que matizar.</summary>
+    /// <summary>Si el documento no es general, a quién se le pide de menos que a todos y cuántas equivalencias tiene; nulo si no hay nada que matizar.</summary>
     private string? Matices(RequisitoPlantillaDto r)
     {
-        var partes = new List<string>(3);
+        var partes = new List<string>(4);
+        if (r.AmbitoDocumento != AmbitoDocumentoRequisito.GeneralTec)
+            partes.Add(Textos["BadgeAmbitoDocumento", Textos[PlantillaRequisitosUi.ClaveAmbitoDocumento(r.AmbitoDocumento)]].Value);
         if (r.Entidad == EntidadRequisito.Trabajador && r.TiposContratacion != CaeManager.Domain.Trabajadores.TiposContratacion.Todos)
             partes.Add(Textos["BadgeContratacion", TextoContrataciones(r)].Value);
         // El país solo determina los requisitos de la Empresa contratista. Para el Trabajador decide la modalidad de contratación

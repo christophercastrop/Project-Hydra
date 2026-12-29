@@ -276,6 +276,9 @@
   <data name="ErrorRespaldoNoEncontrado" xml:space="preserve">
     <value>El document de suport ja no es pot fer servir. Tria'n un altre.</value>
   </data>
+  <data name="ErrorDiaCambiado" xml:space="preserve">
+    <value>Ha canviat el dia i no s'ha desat. L'excepció valdria des d'avui: revisa les dates i torna-la a registrar.</value>
+  </data>
   <data name="ErrorDuplicado" xml:space="preserve">
     <value>Una altra persona ja ha registrat aquesta excepció.</value>
   </data>

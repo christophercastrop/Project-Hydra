@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
+using CaeManager.Application.Inbound.ContratosAcceso.LecturaInbound;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerLecturaInbound;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Common;
@@ -40,10 +41,11 @@ public partial class EvidenciasInboundBajoRuntimeTests
         new AdaptadorAlmacenOriginalesInbound(new LecturaDeDiscoDelTenantPropietario(Almacen(_lector.Id)));
 
     private RegistrarVeredictoInboundCommandHandler RegistroPrevio(
-        CaeManagerDbContext db, IAlcanceDatosService? cartera = null, IUnitOfWork? unidad = null, TimeProvider? reloj = null) =>
+        CaeManagerDbContext db, IAlcanceDatosService? cartera = null, IUnitOfWork? unidad = null, TimeProvider? reloj = null,
+        IAlmacenOriginalesInbound? originales = null) =>
         new(new AutorizacionInboundQuePermite(), db, db, db, cartera ?? AmbasCarteras(), Usuario(),
             new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(_usuarioLector)), new LectorDocumentosInboundEnBase(db),
-            Originales(), db, db, new VeredictoInboundRepository(db), unidad ?? db, reloj ?? TimeProvider.System,
+            originales ?? Originales(), db, db, new VeredictoInboundRepository(db), unidad ?? db, reloj ?? TimeProvider.System,
             SerializarFechas(db, cartera as IInvalidadorAlcance), _lecturaCorrecta, new ProteccionLoteInbound(_proteccion));
 
     private DeshacerVeredictoInboundCommandHandler DeshacerLote(
@@ -67,6 +69,7 @@ public partial class EvidenciasInboundBajoRuntimeTests
             segundo.VincularTenantContratista(_contratista.Id);
             db.ContratosAcceso.Add(segundo);
             await db.SaveChangesAsync();
+            await PedidosDelCentroDePrueba.PedirAsync(db, centro.Id, _pedidos);
         }
         await using (var db = Contexto(_contratista.Id, _usuarioContratista))
         {
@@ -126,6 +129,39 @@ public partial class EvidenciasInboundBajoRuntimeTests
         auditorias.Should().OnlyContain(a => a.Accion == (lotePrimero ? "Validado en lote" : "Creado")
             && a.ActorRealUsuarioId == _usuarioLector);
         (await lectura.EvidenciasInbound.AnyAsync()).Should().BeFalse();
+    }
+
+    private sealed class OriginalesConPausa(IAlmacenOriginalesInbound reales, Func<Task> alAbrir) : IAlmacenOriginalesInbound
+    {
+        public async Task<Stream> AbrirOriginalAsync(ArchivoInboundDto archivo, CancellationToken cancellationToken = default)
+        {
+            await alAbrir();
+            return await reales.AbrirOriginalAsync(archivo, cancellationToken);
+        }
+    }
+
+    [Fact]
+    public async Task Una_peticion_que_ya_habia_empezado_no_vuelve_a_validar_lo_que_otra_valido_y_deshizo()
+    {
+        var comando = new RegistrarVeredictoInboundCommand(_contrato.Id, _formacion, _tipoFormacionX, Vistas(_formacion), HuellaOriginal);
+        await using var primero = Contexto(_lector.Id, _usuarioLector, conAuditoria: true);
+        await using var segundo = Contexto(_lector.Id, _usuarioLector, conAuditoria: true);
+        // La segunda ya pasó sus comprobaciones previas y todavía no ha pedido el bloqueo del Documento original.
+        var originales = new OriginalesConPausa(Originales(), async () =>
+        {
+            var alta = await RegistroPrevio(primero).Handle(comando, CancellationToken.None);
+            alta.EsExitoso.Should().BeTrue();
+            (await DeshacerLote(primero).Handle(new(alta.Valor), CancellationToken.None)).EsExitoso.Should().BeTrue();
+        });
+
+        var resultado = await RegistroPrevio(segundo, originales: originales).Handle(comando, CancellationToken.None);
+
+        resultado.Error.Should().Be(VeredictoInboundErrores.OtraDecisionMientras);
+        await using var lectura = AbrirContexto();
+        (await lectura.VeredictosInbound.SingleAsync()).Estado.Should().Be(EstadoVeredictoInbound.Deshecho);
+        (await lectura.EvidenciasInbound.AnyAsync()).Should().BeFalse();
+        // Una decisión posterior, tomada con lo deshecho ya guardado, sí se registra.
+        (await RegistroPrevio(lectura).Handle(comando, CancellationToken.None)).EsExitoso.Should().BeTrue();
     }
 
     [Fact]

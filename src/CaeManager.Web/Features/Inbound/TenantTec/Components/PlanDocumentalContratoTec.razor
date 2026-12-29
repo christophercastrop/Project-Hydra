@@ -79,7 +79,7 @@
                         @foreach (var tarea in sujeto.Requerimientos)
                         {
                             <li @key="tarea.RequerimientoId">
-                                <span>@tarea.TipoDocumento</span>
+                                <a href="@($"/inbound/requerimientos?detalle={tarea.RequerimientoId}")">@tarea.TipoDocumento</a>
                                 <Badge Tono="TonoBadge.Neutro">@TextoTarea(tarea.Tarea)</Badge>
                                 @foreach (var opcion in tarea.Formularios.Where(o => !o.Colectivo))
                                 {

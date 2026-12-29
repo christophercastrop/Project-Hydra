@@ -57,6 +57,23 @@ public sealed partial class InboundAsignacionesContratoTecTests
     }
 
     [Fact]
+    public void Cada_tarea_del_plan_lleva_a_su_requerimiento()
+    {
+        var formacion = Tarea("Formación", TareaDocumentalTec.Renovar);
+        var ficha = Tarea("Ficha", TareaDocumentalTec.Completar);
+        var mediador = new MediadorFijo
+        {
+            Plan = PlanDelContrato(new PlanSujetoTecDto(SujetoRequerimientoTec.Trabajador, MarcosId, "Persona incorporada", false, [formacion, ficha]))
+        };
+
+        var cut = Pintar(new AsignacionesDoble(Detalle()), mediador);
+
+        cut.FindAll(".plan li a").Select(a => (a.TextContent, a.GetAttribute("href"))).Should().Equal(
+            ("Formación", $"/inbound/requerimientos?detalle={formacion.RequerimientoId}"),
+            ("Ficha", $"/inbound/requerimientos?detalle={ficha.RequerimientoId}"));
+    }
+
+    [Fact]
     public void Al_recargar_se_distingue_un_plan_no_disponible_de_un_plan_sin_tareas()
     {
         var mediador = new MediadorFijo { Plan = PlanDelContrato() };

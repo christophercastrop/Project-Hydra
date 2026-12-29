@@ -584,6 +584,9 @@ public sealed class CarnesTenantTecTests : BunitContext
     private static readonly string NombreMaximoPalabrasAnchas =
         $"{Texto(new string('W', 24) + " ", Trabajador.LongitudMaximaNombre)} {Texto(new string('W', 24) + " ", Trabajador.LongitudMaximaApellidos)}";
 
+    // Fuera del dominio y en palabras cortas: una sola palabra de miles de letras se parte letra a letra y tarda minutos.
+    private static readonly string NombreQueNoCabe = string.Join(' ', Enumerable.Repeat(new string('W', 10), 300));
+
     private static readonly string EmpresaMaxima = Texto("Montajes e Instalaciones Frigoríficas del Moncayo ", Empresa.LongitudMaximaRazonSocial);
     private static readonly string PuestoMaximo = Texto("Técnica de mantenimiento eléctrico ", Trabajador.LongitudMaximaPuesto);
 
@@ -740,7 +743,7 @@ public sealed class CarnesTenantTecTests : BunitContext
         {
             System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.CurrentUICulture =
                 System.Globalization.CultureInfo.GetCultureInfo(cultura);
-            var carne = CarneFirmado(1) with { TrabajadorNombre = new string('W', 3000) };
+            var carne = CarneFirmado(1) with { TrabajadorNombre = NombreQueNoCabe };
             Services.AddScoped<ICarnesTenantTec>(_ => new CarnesDoble([carne]));
             var modulo = JSInterop.SetupModule("./js/descarga-pdf-unido.js");
 

@@ -171,18 +171,23 @@ public class ParametroSistema : EntidadConTenant
         Math.Min(minutosGuardados, MaximoMinutosInactividadSesion);
 
     /// <summary>
-    /// Cambia el plazo de inactividad y la exigencia de segundo factor. No toca
+    /// Cada argumento nulo deja intacto el ajuste correspondiente. No toca
     /// <see cref="GeneracionPoliticaExtension"/>: quien acorta el plazo la sube antes en la base, en la misma transacción
     /// (<see cref="IParametroSistemaRepository.SubirGeneracionPoliticaExtensionSiAcortaAsync"/>).
     /// </summary>
-    public void ActualizarSeguridadAcceso(int minutosInactividadSesion, bool exigeSegundoFactorTodosLosPerfiles)
+    public void ActualizarSeguridadAcceso(int? minutosInactividadSesion, bool? exigeSegundoFactorTodosLosPerfiles)
     {
-        if (!MinutosInactividadSesionValidos(minutosInactividadSesion))
-            throw new ArgumentException(
-                $"Los minutos de inactividad deben estar entre {MinimoMinutosInactividadSesion} y {MaximoMinutosInactividadSesion}.",
-                nameof(minutosInactividadSesion));
+        if (minutosInactividadSesion is { } minutos)
+        {
+            if (!MinutosInactividadSesionValidos(minutos))
+                throw new ArgumentException(
+                    $"Los minutos de inactividad deben estar entre {MinimoMinutosInactividadSesion} y {MaximoMinutosInactividadSesion}.",
+                    nameof(minutosInactividadSesion));
 
-        MinutosInactividadSesion = minutosInactividadSesion;
-        ExigeSegundoFactorTodosLosPerfiles = exigeSegundoFactorTodosLosPerfiles;
+            MinutosInactividadSesion = minutos;
+        }
+
+        if (exigeSegundoFactorTodosLosPerfiles is { } exige)
+            ExigeSegundoFactorTodosLosPerfiles = exige;
     }
 }

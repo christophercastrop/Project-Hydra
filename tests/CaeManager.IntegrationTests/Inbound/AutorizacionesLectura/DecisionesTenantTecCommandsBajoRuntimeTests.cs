@@ -117,6 +117,7 @@ public class DecisionesTenantTecCommandsBajoRuntimeTests : IAsyncLifetime
             contexto.ProductosContratados.Add(LineaInboundVigente());
             await contexto.SaveChangesAsync();
             _centro = centro.Id;
+            await PedidosDelCentroDePrueba.PedirAsync(contexto, centro.Id, PedidosDelCentroDePrueba.Formacion, PedidosDelCentroDePrueba.Seguro);
         }
 
         await using (var contexto = Contexto(_tec.Id))

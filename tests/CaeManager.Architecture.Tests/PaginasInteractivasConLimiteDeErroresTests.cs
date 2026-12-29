@@ -19,6 +19,8 @@ namespace CaeManager.Architecture.Tests;
 /// (contiene lo que falle al pintar ese marcado y en sus hijos, y muestra el aviso) —
 /// comprobado sobre el .razor, porque el marcado no deja rastro en la reflexión.</item>
 /// </list>
+/// También la pantalla sin ruta que monta una página estática para darle una clave fija
+/// (<c>ValidacionDocumento</c>): es la misma raíz de circuito.
 /// Sin las dos, una excepción en una página InteractiveServer tumba el circuito: la
 /// página es la raíz de su circuito y el límite de MainLayout, estático, no la cubre.
 /// </summary>
@@ -45,6 +47,9 @@ public class PaginasInteractivasConLimiteDeErroresTests
         paginas.Select(p => p.FullName).Should().Contain(
             "CaeManager.Web.Features.Alertas.Pages.Alertas",
             "control positivo: una página InteractiveServer conocida tiene que aparecer en el recorrido");
+        paginas.Select(p => p.FullName).Should().Contain(
+            "CaeManager.Web.Features.Inbound.Validacion.Pages.ValidacionDocumento",
+            "control positivo: la pantalla que monta una página estática también es raíz de su circuito");
         paginas.Should().OnlyContain(p => File.Exists(RutaRazor(p)),
             "cada página tiene que resolverse a su .razor; si no, la mitad de marcado no estaría mirando nada");
     }
@@ -76,6 +81,28 @@ public class PaginasInteractivasConLimiteDeErroresTests
             "todo el marcado de la página va dentro de <LimiteDeErrores Pagina=\"this\">…</LimiteDeErrores> (o, si " +
             "la página no pinta nada, <LimiteDeErrores Pagina=\"this\" />): es lo que muestra el aviso cuando la " +
             "página falla y lo que contiene los fallos al pintar (P1-E1b)");
+    }
+
+    /// <summary>
+    /// Una pantalla sin ruta que hereda de <see cref="PaginaInteractiva"/> sale del trinquete de los islotes: solo vale si es lo único
+    /// que monta una página con ruta, sin prerender y con <c>@key</c>, que es para lo que existe.
+    /// </summary>
+    [Fact]
+    public void Toda_pantalla_sin_ruta_la_monta_una_sola_pagina_con_clave_y_sin_prerender()
+    {
+        var razor = Marcados();
+        var infractoras = PantallasSinRuta()
+            .Where(p =>
+            {
+                var usos = razor.Where(t => Regex.IsMatch(t, $@"<(?:[\w.]+\.)?{p.Name}\b")).ToList();
+                return usos.Count != 1
+                    || !Regex.IsMatch(usos[0], @"^\s*@page\s", RegexOptions.Multiline)
+                    || !Regex.IsMatch(usos[0], $@"<{p.Name}\s[^<]*@key\s*=\s*""[^<]*@rendermode\s*=\s*""@\(new InteractiveServerRenderMode\(prerender: false\)\)""");
+            })
+            .Select(p => p.FullName)
+            .ToList();
+
+        infractoras.Should().BeEmpty("sin ruta y sin esa página, la pantalla es un islote y le toca IsloteInteractivo");
     }
 
     [Theory]
@@ -115,9 +142,26 @@ public class PaginasInteractivasConLimiteDeErroresTests
         return ReflexionArquitecturaHelper.TiposDe(web)
             .Where(t => !t.IsAbstract && t.GetCustomAttributes(typeof(RouteAttribute), inherit: false).Length > 0)
             .Where(t => t.GetCustomAttribute<RenderModeAttribute>(inherit: true)?.Mode is InteractiveServerRenderMode)
+            .Concat(PantallasSinRuta())
             .OrderBy(t => t.FullName, StringComparer.Ordinal)
             .ToList();
     }
+
+    /// <summary>Las que alguien monta con <c>@rendermode</c>. Una que no monta nadie (una página retirada que se conserva) no es raíz de nada.</summary>
+    private static List<Type> PantallasSinRuta()
+    {
+        var razor = Marcados();
+        return ReflexionArquitecturaHelper.TiposDe(ReflexionArquitecturaHelper.CargarAssembly("CaeManager.Web"))
+            .Where(t => !t.IsAbstract && typeof(PaginaInteractiva).IsAssignableFrom(t))
+            .Where(t => t.GetCustomAttributes(typeof(RouteAttribute), inherit: false).Length == 0)
+            .Where(t => razor.Any(m => Regex.IsMatch(m, $@"<(?:[\w.]+\.)?{t.Name}\b[^<>]*?@rendermode\s*=")))
+            .ToList();
+    }
+
+    private static List<string> Marcados() =>
+        Directory.EnumerateFiles(RaizWeb(), "*.razor", SearchOption.AllDirectories)
+            .Select(f => ComentarioRazor.Replace(File.ReadAllText(f), string.Empty).Replace("\r\n", "\n"))
+            .ToList();
 
     private static string RutaRazor(Type pagina)
     {

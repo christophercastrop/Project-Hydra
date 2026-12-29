@@ -989,6 +989,9 @@ public partial class SubidaDocumentalTecBajoRuntimeTests : EscenarioAccesoInboun
             LecturaRequerimientosTec<T> lectura,
             CancellationToken cancellationToken = default) =>
             real.ConRequisitosEnInstantaneaAsync(contexto, lectura, cancellationToken);
+
+        public Task<IReadOnlySet<DocumentoParaOtroTec>> DocumentosParaOtroAsync(CancellationToken cancellationToken = default) =>
+            real.DocumentosParaOtroAsync(cancellationToken);
     }
 
     // EF reintenta después de un COMMIT real cuya respuesta no llega. La retirada ya es visible en el segundo intento.

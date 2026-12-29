@@ -77,6 +77,8 @@ public class IdentificadoresDeEntidadUuidV7Tests
         // Identificador de instancia del componente que fija el título de la pestaña: etiqueta efímera en memoria
         // del circuito para que el módulo JS (único por documento) distinga qué instancia libera qué.
         ["src/CaeManager.Web/Components/DesignSystem/TituloDePaginaSinPrerender.razor"] = 1,
+        // id del HTML que une cada aviso de «Deshacer» con su botón (aria-describedby): puede haber varios a la vez.
+        ["src/CaeManager.Web/Features/Inbound/Validacion/Components/AvisoDeshacer.razor"] = 1,
         // ConcurrencyStamp de Identity, renovado al guardar el avatar: token de concurrencia.
         ["src/CaeManager.Infrastructure/Identity/AvatarDeCuentasIdentity.cs"] = 1,
         // ConcurrencyStamp de Identity, renovado al guardar tema, idioma o actividad: token de concurrencia.

@@ -129,6 +129,82 @@ public class EventoBandejaSalidaTests
     }
 
     [Fact]
+    public void Sin_suscriptor_se_aplaza_sin_gastar_intento_y_espera_cada_vez_mas_hasta_una_hora()
+    {
+        var evento = Nuevo();
+        var esperas = new List<TimeSpan>();
+        var momento = Ahora.AddSeconds(5);
+
+        for (var vuelta = 0; vuelta < 8; vuelta++)
+        {
+            evento.Reclamar(momento, Plazo);
+            evento.AplazarPorFaltaDeSuscriptor(momento);
+
+            evento.Estado.Should().Be(EstadoEventoBandejaSalida.Pendiente);
+            evento.Intentos.Should().Be(0);
+            evento.ReclamadoHastaUtc.Should().BeNull("se suelta para que lo tome otra versión");
+            evento.DespachadoEnUtc.Should().BeNull();
+            evento.AplazadoSinSuscriptor.Should().BeTrue();
+            evento.EsReclamableEn(momento).Should().BeFalse("si no hubiera espera, daría vueltas sin pausa");
+            esperas.Add(evento.SiguienteIntentoEnUtc - momento);
+            momento = evento.SiguienteIntentoEnUtc;
+        }
+
+        esperas.Should().BeInAscendingOrder();
+        esperas[0].Should().Be(EventoBandejaSalida.EsperaBaseTrasFallo);
+        esperas[^1].Should().Be(EventoBandejaSalida.EsperaMaximaTrasFallo);
+    }
+
+    [Fact]
+    public void Un_aplazado_agota_el_plazo_en_Fallido_y_nunca_en_Despachado()
+    {
+        var limite = Ahora + EventoBandejaSalida.PlazoMaximoSinSuscriptor;
+        var evento = Nuevo();
+        evento.AplazarPorFaltaDeSuscriptor(Ahora);
+
+        evento.AplazarPorFaltaDeSuscriptor(limite.AddTicks(-1));
+        evento.Estado.Should().Be(EstadoEventoBandejaSalida.Pendiente);
+
+        evento.Reclamar(evento.SiguienteIntentoEnUtc, Plazo);
+        evento.AplazarPorFaltaDeSuscriptor(evento.SiguienteIntentoEnUtc);
+
+        evento.Estado.Should().Be(EstadoEventoBandejaSalida.Fallido);
+        evento.DespachadoEnUtc.Should().BeNull();
+        evento.ReclamadoHastaUtc.Should().BeNull();
+        evento.UltimoError.Should().Be(EventoBandejaSalida.SinSuscriptor);
+        evento.Intentos.Should().Be(0);
+        FluentActions.Invoking(() => evento.AplazarPorFaltaDeSuscriptor(limite.AddDays(1))).Should().Throw<InvalidOperationException>();
+    }
+
+    [Fact]
+    public void Un_evento_antiguo_que_nunca_se_aplazo_tiene_al_menos_una_espera()
+    {
+        var evento = Nuevo();
+        var trasUnaParadaLarga = Ahora + EventoBandejaSalida.PlazoMaximoSinSuscriptor + TimeSpan.FromDays(1);
+
+        evento.AplazarPorFaltaDeSuscriptor(trasUnaParadaLarga);
+
+        evento.Estado.Should().Be(EstadoEventoBandejaSalida.Pendiente);
+        evento.SiguienteIntentoEnUtc.Should().Be(trasUnaParadaLarga + EventoBandejaSalida.EsperaMaximaTrasFallo);
+    }
+
+    [Fact]
+    public void Un_aplazado_que_encuentra_suscriptor_se_despacha_o_gasta_sus_intentos_como_cualquier_otro()
+    {
+        var despachado = Nuevo();
+        despachado.AplazarPorFaltaDeSuscriptor(Ahora);
+        despachado.MarcarDespachado(Ahora.AddMinutes(2));
+        despachado.Estado.Should().Be(EstadoEventoBandejaSalida.Despachado);
+        FluentActions.Invoking(() => despachado.AplazarPorFaltaDeSuscriptor(Ahora)).Should().Throw<InvalidOperationException>();
+
+        var fallido = Nuevo();
+        fallido.AplazarPorFaltaDeSuscriptor(Ahora);
+        fallido.RegistrarFallo("Suscriptor A: InvalidOperationException", Ahora.AddMinutes(2));
+        fallido.Intentos.Should().Be(1);
+        fallido.AplazadoSinSuscriptor.Should().BeFalse("ya tiene quien lo atienda: vuelve al orden normal");
+    }
+
+    [Fact]
     public void El_ultimo_error_guarda_solo_la_clasificacion_saneada_en_una_linea_y_recortada()
     {
         var evento = Nuevo();

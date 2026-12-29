@@ -1,4 +1,5 @@
 using CaeManager.Application.Common;
+using CaeManager.Application.Common.Archivos;
 using CaeManager.Application.Integraciones;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Comunicaciones;
@@ -13,7 +14,8 @@ namespace CaeManager.Application.Comunicaciones;
 /// </summary>
 /// <param name="conversacionId">La conversación de la que salió, para las trazas; null en un mensaje nuevo.</param>
 internal sealed class AdjuntosDeEnvioAceptado(
-    RegistroEnvioAceptado registro, EnvioAceptado aceptado, Guid? conversacionId, IFileStorageService almacenamiento, ILogger logger)
+    RegistroEnvioAceptado registro, EnvioAceptado aceptado, Guid? conversacionId, IFileStorageService almacenamiento,
+    GuardadoConApunte guardado, ILogger logger)
 {
     /// <summary>Para almacenar todos los adjuntos de un mensaje ya enviado: un almacén que no responde no puede impedir registrarlo.</summary>
     private static readonly TimeSpan TopeDelAlmacen = TimeSpan.FromSeconds(15);
@@ -21,10 +23,10 @@ internal sealed class AdjuntosDeEnvioAceptado(
     private readonly List<(AdjuntoParaEnviarDto Adjunto, string ArchivoUrl)> _almacenados = [];
 
     public static async Task<string> AlmacenarAsync(
-        IFileStorageService almacenamiento, AdjuntoParaEnviarDto adjunto, CancellationToken cancellationToken)
+        GuardadoConApunte guardado, AdjuntoParaEnviarDto adjunto, CancellationToken cancellationToken)
     {
         using var flujo = new MemoryStream(adjunto.Contenido);
-        return await almacenamiento.GuardarAsync(flujo, adjunto.NombreArchivo, cancellationToken);
+        return await guardado.GuardarAsync(flujo, adjunto.NombreArchivo, cancellationToken);
     }
 
     public static void Adjuntar(Mensaje mensaje, AdjuntoParaEnviarDto adjunto, string archivoUrl) =>
@@ -55,7 +57,7 @@ internal sealed class AdjuntosDeEnvioAceptado(
                 }
 
                 ExigirAdjuntable(recibidos[i]);
-                var archivoUrl = await AlmacenarAsync(almacenamiento, recibidos[i], tope.Token);
+                var archivoUrl = await AlmacenarAsync(guardado, recibidos[i], tope.Token);
                 try
                 {
                     ExigirAdjuntable(recibidos[i], archivoUrl);

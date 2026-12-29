@@ -16,9 +16,10 @@ public interface IParametroSistemaRepository
     /// igual no la sube. Es una sola sentencia que compara y suma sobre la última versión confirmada de la fila, y que la
     /// deja bloqueada hasta el final de la transacción en curso: dos acortamientos a la vez suman dos y nadie cambia el
     /// plazo entre la comparación y el guardado. Se llama dentro de una transacción y antes de leer y guardar la fila.
+    /// Con plazo nulo solo toma el bloqueo para el cambio de segundo factor, sin tocar la generación.
     /// Devuelve <c>false</c>, sin cambiar nada, si no hay exactamente una fila de ajustes visible.
     /// </summary>
-    Task<bool> SubirGeneracionPoliticaExtensionSiAcortaAsync(int minutosInactividadSesion, CancellationToken cancellationToken = default);
+    Task<bool> SubirGeneracionPoliticaExtensionSiAcortaAsync(int? minutosInactividadSesion, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Solo para aprovisionar la fila única de un tenant recién creado (ver

@@ -30,7 +30,8 @@ namespace CaeManager.Domain.BandejaSalida;
 /// <b>Ciclo.</b> <see cref="Registrar"/> lo deja <see cref="EstadoEventoBandejaSalida.Pendiente"/>. El despachador lo
 /// reclama con un plazo (<see cref="Reclamar"/>), y al terminar lo marca <see cref="EstadoEventoBandejaSalida.Despachado"/>
 /// o anota el fallo (<see cref="RegistrarFallo"/>): espera exponencial con techo y, al agotar <see cref="MaximoIntentos"/>,
-/// <see cref="EstadoEventoBandejaSalida.Fallido"/>, que se queda en la tabla como evidencia (diseño REC-022, § 5.5). Solo
+/// <see cref="EstadoEventoBandejaSalida.Fallido"/>, que se queda en la tabla como evidencia (diseño REC-022, § 5.5). Si
+/// ningún suscriptor atiende su tipo, se aplaza sin gastar intento (<see cref="AplazarPorFaltaDeSuscriptor"/>). Solo
 /// cambian las columnas del despacho: son las únicas que el runtime puede actualizar.
 /// </para>
 /// </summary>
@@ -48,6 +49,18 @@ public class EventoBandejaSalida : EntidadConTenant
 
     /// <summary>Techo de la espera entre intentos.</summary>
     public static readonly TimeSpan EsperaMaximaTrasFallo = TimeSpan.FromHours(1);
+
+    /// <summary>
+    /// Antigüedad a partir de la cual un evento ya aplazado por falta de suscriptor pasa a Fallido. Holgado frente a un relevo
+    /// entre versiones y a una vuelta atrás seguida de otro despliegue.
+    /// </summary>
+    public static readonly TimeSpan PlazoMaximoSinSuscriptor = TimeSpan.FromDays(7);
+
+    /// <summary>
+    /// Clasificación en <see cref="UltimoError"/> de un evento cuyo tipo no atiende ningún suscriptor. Identifica a los
+    /// aplazados: el reclamo los deja detrás de los demás.
+    /// </summary>
+    public const string SinSuscriptor = "Sin suscriptor que atienda el tipo";
 
     /// <summary>Nombre estable del hecho, con su módulo (p. ej. <c>Inbound.DocumentoValidado</c>).</summary>
     public string Tipo { get; private set; } = null!;
@@ -140,7 +153,7 @@ public class EventoBandejaSalida : EntidadConTenant
         ReclamadoHastaUtc = ahoraUtc + plazo;
     }
 
-    /// <summary>Todos sus suscriptores lo procesaron (o no tiene ninguno). Solo desde Pendiente.</summary>
+    /// <summary>Todos sus suscriptores, al menos uno, lo procesaron. Solo desde Pendiente.</summary>
     public void MarcarDespachado(DateTime ahoraUtc)
     {
         ExigirPendiente("despachar");
@@ -174,6 +187,37 @@ public class EventoBandejaSalida : EntidadConTenant
 
         var espera = EsperaBaseTrasFallo * Math.Pow(2, Intentos - 1);
         SiguienteIntentoEnUtc = ahoraUtc + (espera < EsperaMaximaTrasFallo ? espera : EsperaMaximaTrasFallo);
+    }
+
+    /// <summary>Su último despacho no encontró ningún suscriptor que atienda su tipo.</summary>
+    public bool AplazadoSinSuscriptor => UltimoError == SinSuscriptor;
+
+    /// <summary>
+    /// Ningún suscriptor atiende su tipo; en un relevo entre versiones puede atenderlo la otra. Libera el reclamo y espera sin
+    /// gastar intento: tanto como su antigüedad, entre <see cref="EsperaBaseTrasFallo"/> y <see cref="EsperaMaximaTrasFallo"/>,
+    /// así que la espera se dobla sin guardar un contador. Con <see cref="PlazoMaximoSinSuscriptor"/> cumplido pasa a
+    /// <see cref="EstadoEventoBandejaSalida.Fallido"/>, pero nunca en su primer aplazamiento: tras una parada larga, un evento
+    /// antiguo tiene al menos una espera por delante. Nunca queda Despachado.
+    /// </summary>
+    public void AplazarPorFaltaDeSuscriptor(DateTime ahoraUtc)
+    {
+        ExigirPendiente("aplazar");
+
+        var antiguedad = ahoraUtc - OcurridoEnUtc;
+        var agotado = AplazadoSinSuscriptor && antiguedad >= PlazoMaximoSinSuscriptor;
+        ReclamadoHastaUtc = null;
+        UltimoError = SinSuscriptor;
+
+        if (agotado)
+        {
+            Estado = EstadoEventoBandejaSalida.Fallido;
+            return;
+        }
+
+        var espera = antiguedad < EsperaBaseTrasFallo ? EsperaBaseTrasFallo
+            : antiguedad > EsperaMaximaTrasFallo ? EsperaMaximaTrasFallo
+            : antiguedad;
+        SiguienteIntentoEnUtc = ahoraUtc + espera;
     }
 
     private void ExigirPendiente(string accion)

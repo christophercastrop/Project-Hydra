@@ -165,11 +165,8 @@ public class VerificacionIaDocumentoService(
                 $"No se pudo abrir el archivo del Documento {documentoId} para verificación IA.", ex);
         }
 
-        Result<MetadatosDocumentoExtraidosDto> resultadoExtraccion;
-        using (lectura)
-        {
-            resultadoExtraccion = await extraccion.ExtraerAsync(lectura.Contenido, tipoDocumento.Nombre, documentoId, cancellationToken);
-        }
+        var resultadoExtraccion = await lectura.AnalizarAsync(contenido =>
+            extraccion.ExtraerAsync(contenido, tipoDocumento.Nombre, documentoId, cancellationToken));
 
         if (resultadoExtraccion.EsFallido)
         {

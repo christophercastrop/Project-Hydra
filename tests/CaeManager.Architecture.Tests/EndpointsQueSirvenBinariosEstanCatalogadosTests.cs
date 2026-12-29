@@ -50,6 +50,12 @@ public class EndpointsQueSirvenBinariosEstanCatalogadosTests
     /// </summary>
     private const string PruebaDeLaInformacionDelCentro = "tests/CaeManager.IntegrationTests/Inbound/InformacionCentro/InformacionCentroBajoRuntimeTests.cs";
 
+    /// <summary>
+    /// La vista previa de la Subida múltiple no lee la base: el vale al azar de la ruta sirve solo a la persona que subió el
+    /// archivo. Su prueba lo pide con otra persona, con un vale retirado y con uno que no existe.
+    /// </summary>
+    private const string PruebaDeLaVistaPrevia = "tests/CaeManager.Web.Tests/VistaPreviaSubidaMasivaEndpointsTests.cs";
+
     /// <summary>Ruta → prueba de integración que la recorre con el Id de otro Tenant.</summary>
     private static readonly Dictionary<string, string> RutasPorId = new()
     {
@@ -65,6 +71,7 @@ public class EndpointsQueSirvenBinariosEstanCatalogadosTests
         ["/empresas/{id:guid}/sello/archivo"] = PruebaDeDescargas,
         ["/extension/acreditaciones/{id:guid}/archivo"] = PruebaDeDescargas,
         ["/tenants/{id:guid}/logo"] = PruebaDelLogo,
+        ["/documentos/subida-masiva/vista-previa/{vale}"] = PruebaDeLaVistaPrevia,
         ["/inbound/validacion/contratos/{contratoAccesoId:guid}/documentos/{documentoId:guid}/archivo"] = PruebaDeLaValidacionInbound,
         ["/inbound/evidencias/{evidenciaId:guid}/certificado"] = PruebaDeLaValidacionInbound,
         ["/inbound/informacion-centro-tec/versiones/{versionId:guid}/archivo"] = PruebaDeLaInformacionDelCentro,
@@ -84,6 +91,7 @@ public class EndpointsQueSirvenBinariosEstanCatalogadosTests
     private static readonly Dictionary<string, (int Llamadas, string Motivo)> Catalogo = new()
     {
         ["src/CaeManager.Web/Features/Documentos/DocumentosEndpoints.cs"] = (3, "por Id: /documentos/{id}/archivo y /documentos/revision-ia/{revisionId}/archivo, que comparten el único Results.File de ServirEnLinea; además plantilla.xlsx y exportar.xlsx, generadas"),
+        ["src/CaeManager.Web/Features/Documentos/VistaPreviaSubidaMasivaEndpoints.cs"] = (1, "por vale: PDF temporal de la fila abierta en la Subida múltiple, solo para quien lo subió"),
         ["src/CaeManager.Web/Features/Subcontratas/SubcontratasEndpoints.cs"] = (2, "por Id: evidencia de la verificación; además exportar.xlsx"),
         ["src/CaeManager.Web/Features/Blindaje42/Blindaje42Endpoints.cs"] = (1, "por Id: justificante de una solicitud de certificación de la TGSS"),
         ["src/CaeManager.Web/Features/Auditoria/AuditoriaEndpoints.cs"] = (2, "por Id: archivo-anterior; además exportar.xlsx"),

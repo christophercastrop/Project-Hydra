@@ -1,8 +1,10 @@
 using Bunit;
+using CaeManager.Application.Plantillas.Commands.AgregarVersionPlantilla;
 using CaeManager.Application.Plantillas.Queries.ObtenerDocumentosGenerados;
 using CaeManager.Application.Plantillas.Queries.ObtenerPlantillasDocumento;
 using CaeManager.Application.Plantillas.Queries.ObtenerTotalDocumentosGeneradosConAvisos;
 using CaeManager.Application.Trabajadores.Queries.ObtenerTrabajadoresParaSelector;
+using CaeManager.Domain.Common;
 using CaeManager.Domain.Plantillas;
 using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Features.Documentos.Components;
@@ -82,5 +84,117 @@ public class PlantillasTabTests : BunitContext
 
         cut.FindAll(".segmentado-opcion")[1].TextContent.Trim().Should().Be("Generados",
             "sin nada que revisar, un «(0 con avisos)» junto al tab lee como alarma vacía");
+    }
+
+    [Fact]
+    public async Task El_PDF_de_una_version_no_pasa_a_la_plantilla_que_se_abre_despues()
+    {
+        this.ConRolDeEscritura();
+        Services.AddLocalization();
+        Services.AddScoped<IMediator>(_ => new MediatorFalso(0));
+        Services.AddScoped<ToastService>();
+        JSInterop.Mode = JSRuntimeMode.Loose;
+        var cut = Render<PlantillasTab>();
+        object? Llamar(string metodo, params object?[] args) => typeof(PlantillasTab)
+            .GetMethod(metodo, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(cut.Instance, args);
+        await cut.InvokeAsync(() => Llamar("AbrirModalNuevaVersion", Guid.NewGuid(), "Primera"));
+        var retener = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var archivo = new ArchivoNavegadorFalso("primera.pdf", [1, 2, 3]) { Retener = retener };
+        var lectura = cut.InvokeAsync(() => (Task)typeof(PlantillasTab).GetMethod("ManejarArchivoNuevaVersionAsync", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+            .Invoke(cut.Instance, [new Microsoft.AspNetCore.Components.Forms.InputFileChangeEventArgs([archivo])])!);
+
+        await cut.InvokeAsync(() => { Llamar("CerrarModalNuevaVersion", false); Llamar("AbrirModalNuevaVersion", Guid.NewGuid(), "Segunda"); });
+        retener.SetResult();
+        await lectura;
+        cut.Render();
+
+        cut.Markup.Should().Contain("Segunda").And.NotContain("primera.pdf");
+    }
+
+    [Fact]
+    public Task Un_pdf_rechazado_que_se_puede_reintentar_sigue_ocupando_presupuesto() =>
+        ComprobarPresupuestoTrasRechazoAsync(desechar: false);
+
+    [Fact]
+    public Task Al_desechar_la_pestana_durante_la_subida_el_rechazo_no_vuelve_a_reservar_memoria() =>
+        ComprobarPresupuestoTrasRechazoAsync(desechar: true);
+
+    private async Task ComprobarPresupuestoTrasRechazoAsync(bool desechar)
+    {
+        this.ConRolDeEscritura();
+        Services.AddLocalization();
+        var respuesta = new TaskCompletionSource<Result<AgregarVersionPlantillaResultadoDto>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Services.AddScoped<IMediator>(_ => new MediadorPorFuncion(p => p switch
+        {
+            AgregarVersionPlantillaCommand => respuesta.Task,
+            ObtenerPlantillasDocumentoQuery => new List<PlantillaDocumentoListaDto>(),
+            _ => 0,
+        }));
+        Services.AddScoped<ToastService>();
+        JSInterop.Mode = JSRuntimeMode.Loose;
+        var cut = Render<PlantillasTab>();
+        const System.Reflection.BindingFlags privados = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        object? Llamar(string metodo, params object?[] args) => typeof(PlantillasTab).GetMethod(metodo, privados)!.Invoke(cut.Instance, args);
+        await cut.InvokeAsync(() => Llamar("AbrirModalNuevaVersion", Guid.NewGuid(), "Primera"));
+        await cut.InvokeAsync(() => (Task)Llamar("ManejarArchivoNuevaVersionAsync",
+            new Microsoft.AspNetCore.Components.Forms.InputFileChangeEventArgs([new ArchivoNavegadorFalso("primera.pdf", [1])]))!);
+        var presupuesto = (CaeManager.Application.Common.PresupuestoMemoriaDocumentos)Services.GetRequiredService<CaeManager.Application.Common.IPresupuestoMemoriaDocumentos>();
+        presupuesto.Reservado.Should().Be(1);
+        var subida = cut.InvokeAsync(() => (Task)Llamar("SubirNuevaVersionAsync")!);
+        presupuesto.Reservado.Should().Be(0, "el almacén reserva por su cuenta y no debe esperar a esta reserva");
+        if (desechar)
+            await cut.InvokeAsync(() => cut.Instance.Dispose());
+        else
+            cut.WaitForAssertion(() => cut.Find("#plantillas-pdf-nueva-version").HasAttribute("disabled").Should().BeTrue());
+        respuesta.SetResult(Result.Fallo<AgregarVersionPlantillaResultadoDto>(Error.Crear("Pdf.Rechazado", "PDF rechazado")));
+        await subida;
+        if (desechar)
+        {
+            presupuesto.Reservado.Should().Be(0, "la pestaña desechada no podrá liberar una nueva reserva");
+            return;
+        }
+        presupuesto.TryReservar(presupuesto.Maximo, out var otroCircuito).Should().BeFalse(
+            "la memoria del PDF rechazado sigue ocupada hasta que se descarte la selección");
+        otroCircuito.Dispose();
+        presupuesto.Reservado.Should().Be(1);
+        await cut.InvokeAsync(() => Llamar("CerrarModalNuevaVersion", false));
+        presupuesto.Reservado.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task La_subida_que_termina_con_otra_plantilla_delante_no_la_cierra_ni_navega()
+    {
+        this.ConRolDeEscritura();
+        Services.AddLocalization();
+        var respuesta = new TaskCompletionSource<Result<AgregarVersionPlantillaResultadoDto>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Services.AddScoped<IMediator>(_ => new MediadorPorFuncion(p => p switch
+        {
+            AgregarVersionPlantillaCommand => respuesta.Task,
+            ObtenerPlantillasDocumentoQuery => new List<PlantillaDocumentoListaDto>(),
+            _ => 0,
+        }));
+        Services.AddScoped<ToastService>();
+        JSInterop.Mode = JSRuntimeMode.Loose;
+        var cut = Render<PlantillasTab>();
+        const System.Reflection.BindingFlags privados = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        object? Llamar(string metodo, params object?[] args) => typeof(PlantillasTab).GetMethod(metodo, privados)!.Invoke(cut.Instance, args);
+        await cut.InvokeAsync(() => Llamar("AbrirModalNuevaVersion", Guid.NewGuid(), "Primera"));
+        await cut.InvokeAsync(() => (Task)Llamar("ManejarArchivoNuevaVersionAsync",
+            new Microsoft.AspNetCore.Components.Forms.InputFileChangeEventArgs([new ArchivoNavegadorFalso("primera.pdf", [1])]))!);
+        var presupuesto = (CaeManager.Application.Common.PresupuestoMemoriaDocumentos)Services.GetRequiredService<CaeManager.Application.Common.IPresupuestoMemoriaDocumentos>();
+        presupuesto.Reservado.Should().Be(1);
+        var subida = cut.InvokeAsync(() => (Task)Llamar("SubirNuevaVersionAsync")!);
+        presupuesto.Reservado.Should().Be(0, "el almacén reserva por su cuenta y no debe esperar a esta reserva");
+
+        await cut.InvokeAsync(() => { Llamar("CerrarModalNuevaVersion", false); Llamar("AbrirModalNuevaVersion", Guid.NewGuid(), "Segunda"); });
+        respuesta.SetResult(Result.Exito(new AgregarVersionPlantillaResultadoDto(Guid.NewGuid(), false)));
+        await subida;
+        cut.Render();
+
+        var modales = cut.FindComponents<ModalFormulario>().Select(m => (m.Instance.Titulo, m.Instance.Visible)).ToList();
+        modales.Should().ContainSingle(m => m.Visible).Which.Titulo.Should().Contain("Segunda");
+        cut.Markup.Should().Contain("Segunda");
+        Services.GetRequiredService<ToastService>().Mensajes.Should().ContainSingle().Which.Mensaje.Should().Contain("Primera");
+        Services.GetRequiredService<Microsoft.AspNetCore.Components.NavigationManager>().Uri.Should().NotContain("/editar");
     }
 }

@@ -816,6 +816,21 @@ public sealed class SubidaDocumentoTenantTecConBackendTests : BunitContext
         almacen.Eliminados.Should().ContainSingle();
     }
 
+    [Fact]
+    public async Task El_rechazo_por_un_vencimiento_ya_pasado_no_se_pinta_en_la_emision_y_borra_el_PDF()
+    {
+        var fila = Fila("Formación en altura", "Luis Gómez Ara");
+        var mediador = new MediadorDePrueba([fila], Result.Fallo<Guid>(SubirDocumentoRequerimientoTecErrores.VencimientoYaPasado));
+        var almacen = new AlmacenEnMemoria();
+
+        var respuesta = await Adaptador(mediador, almacen).SubirAsync(Solicitud(fila.Id, PdfDeUnaPagina()));
+
+        respuesta.Resultado.Should().Be(ResultadoSubidaTec.Error);
+        respuesta.EnFechaEmision.Should().BeFalse();
+        respuesta.Mensaje.Should().NotBeNullOrWhiteSpace();
+        almacen.Eliminados.Should().ContainSingle();
+    }
+
     [Theory]
     [InlineData("RequerimientoTec.OriginalCambiado", true)]
     [InlineData("RequerimientoTec.RequisitoNoEncontrado", true)]

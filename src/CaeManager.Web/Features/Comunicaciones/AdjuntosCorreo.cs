@@ -2,6 +2,7 @@ using CaeManager.Application.Integraciones;
 using CaeManager.Web.Features.Comunicaciones.Recursos;
 using Microsoft.AspNetCore.Components.Forms;
 using Microsoft.Extensions.Localization;
+using Microsoft.JSInterop;
 
 namespace CaeManager.Web.Features.Comunicaciones;
 
@@ -31,6 +32,9 @@ public sealed class AdjuntosCorreo
 
     private const int TamanoBufferBytes = 81920;
     private bool _leyendo;
+
+    /// <summary>Hay archivos elegidos que todavía se están leyendo: enviar ahora los dejaría fuera.</summary>
+    public bool EnCurso => _leyendo;
 
     /// <summary>
     /// Añade a <paramref name="adjuntos"/> los archivos de <paramref name="seleccion"/> que caben en el
@@ -75,7 +79,7 @@ public sealed class AdjuntosCorreo
                     }
                     adjuntos.Add(new AdjuntoParaEnviarDto(archivo.Name, archivo.ContentType, memoria.ToArray()));
                 }
-                catch (IOException)
+                catch (Exception ex) when (ex is IOException or JSException or OperationCanceledException or InvalidOperationException or TimeoutException)
                 {
                     rechazo = RechazoAdjunto.NoSePudoLeer;
                 }

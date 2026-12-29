@@ -9,6 +9,9 @@ public static class NoAplicaRequisitoErrores
     public static Error NoEncontrado =>
         Error.Crear("NoAplicaRequisito.NoEncontrado", "El «No aplica» no existe o no tienes acceso.");
 
+    public static Error DiaCambiado =>
+        Error.Crear("NoAplicaRequisito.DiaCambiado", "Ha cambiado el día. Revisa la fecha de inicio antes de guardar.");
+
     public static Error RequisitoNoEncontrado =>
         Error.Crear("NoAplicaRequisito.RequisitoNoEncontrado", "El requisito no existe.");
 

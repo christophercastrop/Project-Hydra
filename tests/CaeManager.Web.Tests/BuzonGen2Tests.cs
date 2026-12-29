@@ -344,7 +344,7 @@ public class BuzonGen2Tests : BunitContext
         var destinatario = cut.FindAll(".drawer-panel input.campo-input")[0];
         await destinatario.InputAsync("destinatario@example.invalid");
         await destinatario.BlurAsync();
-        var enviar = cut.FindAll(".drawer-pie button").Single(b => b.TextContent.Trim() == "Enviar");
+        var enviar = cut.FindAll(".drawer-pie button").Single(b => b.TextContent.Contains("Envia"));
         var primerClic = enviar.ClickAsync(new MouseEventArgs());
         await envioRegistrado.Task.WaitAsync(TimeSpan.FromSeconds(10));
         var segundoClic = enviar.ClickAsync(new MouseEventArgs());
@@ -950,5 +950,94 @@ public class BuzonGen2Tests : BunitContext
 
         cut.Markup.Should().Contain("El asunto es obligatorio.").And.Contain("El mensaje no puede estar vacío.")
             .And.NotContain("Intenta nuevamente");
+    }
+
+    [Fact]
+    public async Task Un_adjunto_que_termina_de_leerse_tarde_no_entra_en_el_mensaje_siguiente()
+    {
+        var escenario = new Escenario
+        {
+            Interceptar = (peticion, _) => peticion is EnviarMensajeNuevoCommand ? Task.FromResult<object?>(Result.Exito(Guid.NewGuid())) : null,
+        };
+        escenario.Conexiones.Add(Conexion(ConexionAId, "CAE Norte"));
+        var (cut, mediador) = Renderizar(escenario);
+        await ElegirConexion(cut, ConexionAId);
+        Task Redactar() => cut.FindAll(".acciones-cabecera button").Single(b => b.TextContent.Trim() == "Redactar").ClickAsync(new MouseEventArgs());
+        await Redactar();
+        var retener = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var archivo = new ArchivoNavegadorFalso("primero.pdf", [1, 2, 3]) { Retener = retener };
+        var lectura = cut.InvokeAsync(() => cut.FindComponent<InputFile>().Instance.OnChange.InvokeAsync(new InputFileChangeEventArgs([archivo])));
+
+        await cut.FindAll(".drawer-pie button").Single(b => b.TextContent.Trim() == "Cancelar").ClickAsync(new MouseEventArgs());
+        await Redactar();
+        retener.SetResult();
+        await lectura;
+        await EscribirDestinatarioAsync(cut);
+        await cut.FindAll(".drawer-pie button").Single(b => b.TextContent.Trim() == "Enviar").ClickAsync(new MouseEventArgs());
+
+        (mediador.Enviados.OfType<EnviarMensajeNuevoCommand>().Should().ContainSingle().Which.Adjuntos ?? []).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Mientras_se_lee_un_adjunto_no_se_puede_enviar_sin_el()
+    {
+        var escenario = new Escenario
+        {
+            Interceptar = (peticion, _) => peticion is EnviarMensajeNuevoCommand ? Task.FromResult<object?>(Result.Exito(Guid.NewGuid())) : null,
+        };
+        escenario.Conexiones.Add(Conexion(ConexionAId, "CAE Norte"));
+        var (cut, mediador) = Renderizar(escenario);
+        await ElegirConexion(cut, ConexionAId);
+        await cut.FindAll(".acciones-cabecera button").Single(b => b.TextContent.Trim() == "Redactar").ClickAsync(new MouseEventArgs());
+        await EscribirDestinatarioAsync(cut);
+        var retener = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var lectura = cut.InvokeAsync(() => cut.FindComponent<InputFile>().Instance.OnChange.InvokeAsync(
+            new InputFileChangeEventArgs([new ArchivoNavegadorFalso("formato.pdf", [1, 2, 3]) { Retener = retener }])));
+        Task Enviar() => cut.InvokeAsync(() => (Task)typeof(Buzon).GetMethod("EnviarMensajeNuevoAsync", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(cut.Instance, null)!);
+
+        await Enviar();
+        mediador.Enviados.OfType<EnviarMensajeNuevoCommand>().Should().BeEmpty();
+
+        retener.SetResult();
+        await lectura;
+        await Enviar();
+        mediador.Enviados.OfType<EnviarMensajeNuevoCommand>().Should().ContainSingle().Which.Adjuntos.Should().ContainSingle();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task El_envio_que_termina_con_otro_mensaje_delante_no_lo_cierra_ni_lo_ensucia(bool falla)
+    {
+        var respuesta = new TaskCompletionSource<object?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var escenario = new Escenario { Interceptar = (peticion, _) => peticion is EnviarMensajeNuevoCommand ? respuesta.Task : null };
+        escenario.Conexiones.Add(Conexion(ConexionAId, "CAE Norte"));
+        var (cut, mediador) = Renderizar(escenario);
+        await ElegirConexion(cut, ConexionAId);
+        AngleSharp.Dom.IElement BotonEnviar() => cut.FindAll(".drawer-pie button").Single(b => b.TextContent.Contains("Envia"));
+        const System.Reflection.BindingFlags privados = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        object? Llamar(string metodo, params object?[] args) => typeof(Buzon).GetMethod(metodo, privados)!.Invoke(cut.Instance, args);
+        await cut.InvokeAsync(() => Llamar("AbrirRedactar"));
+        cut.Render();
+        await EscribirDestinatarioAsync(cut);
+        var envio = BotonEnviar().ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => cut.FindComponent<InputFile>().Find("input").HasAttribute("disabled").Should().BeTrue("lo elegido ahora no iría en el mensaje"));
+
+        await cut.InvokeAsync(() => { Llamar("CambiarVisibilidadRedactar", false); Llamar("AbrirRedactar"); });
+        cut.Render();
+        BotonEnviar().HasAttribute("disabled").Should().BeTrue();
+        BotonEnviar().GetAttribute("title").Should().Be("El mensaje anterior todavía se está enviando.");
+        respuesta.SetResult(falla ? Result.Fallo<Guid>(Error.Crear("Prueba.Fallo", "No salió.")) : Result.Exito(Guid.NewGuid()));
+        await envio;
+        cut.Render();
+
+        var formulario = cut.FindComponents<DrawerFormulario>().Single(f => f.Instance.Titulo == "Redactar mensaje").Instance;
+        formulario.Visible.Should().BeTrue();
+        formulario.Guardando.Should().BeFalse();
+        formulario.MensajeError.Should().BeNull();
+        Services.GetRequiredService<ToastService>().Mensajes.Should().ContainSingle().Which.Tono.Should().Be(falla ? TonoToast.Error : TonoToast.Exito);
+        await EscribirDestinatarioAsync(cut);
+        await BotonEnviar().ClickAsync(new MouseEventArgs());
+        mediador.Enviados.OfType<EnviarMensajeNuevoCommand>().Should().HaveCount(2, "terminado el primero, el segundo se puede enviar");
     }
 }

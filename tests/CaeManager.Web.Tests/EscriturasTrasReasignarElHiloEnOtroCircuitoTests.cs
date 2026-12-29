@@ -1,6 +1,7 @@
 using CaeManager.Application.Auditoria;
 using CaeManager.Application.Clientes;
 using CaeManager.Application.Common;
+using CaeManager.Application.Common.Archivos;
 using CaeManager.Application.Comunicaciones;
 using CaeManager.Application.Comunicaciones.Commands.AprobarRecordatorioConversacion;
 using CaeManager.Application.Comunicaciones.Commands.AsignarClienteConversacion;
@@ -888,6 +889,7 @@ public class EscriturasTrasReasignarElHiloEnOtroCircuitoTests : HiloReasignadoEn
             new RegistroAccesoDatoSensibleRepository(circuito, NullLogger<RegistroAccesoDatoSensibleRepository>.Instance)));
         servicios.AddSingleton(Options.Create(new ComunicacionesRemitenteOptions { PermitirRemitenteSimulado = true }));
         servicios.AddSingleton(Doble.De<IFileStorageService>());
+        servicios.AddSingleton<IRegistroArchivosPendientes, ApunteSinEfecto>();
         servicios.AddSingleton(Doble.De<IResolucionParticipanteConversacionService>());
         servicios.AddSingleton(Doble.De<IMicrosoft365GraphClient>());
         servicios.AddSingleton(Doble.De<IWhatsAppCloudApiClient>());
@@ -895,6 +897,12 @@ public class EscriturasTrasReasignarElHiloEnOtroCircuitoTests : HiloReasignadoEn
         servicios.AddSingleton<AccesoGraphService>();
         servicios.AddSingleton<IActorAuditoria, ActorDelCircuito>();
         servicios.AddSingleton<ITenantActual>(new TenantDelCircuito(circuito));
+    }
+
+    /// <summary>El real escribe con SQL de PostgreSQL. Que apunta de verdad lo mide <c>ArchivosPendientesDeReferenciaRlsTests</c>.</summary>
+    private sealed class ApunteSinEfecto : IRegistroArchivosPendientes
+    {
+        public Task ApuntarAsync(Guid tenantId, string clave, CancellationToken cancellationToken) => Task.CompletedTask;
     }
 
     /// <summary>El Tenant con el que el contexto filtra y sella: en la aplicación los dos salen del mismo servicio.</summary>

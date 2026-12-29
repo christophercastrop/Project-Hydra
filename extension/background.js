@@ -73,7 +73,9 @@ function normalizarOrigen(url) {
 // El aviso lleva la caducidad para que cada pestaña pueda apagarse sola cuando
 // llegue la hora. El vencimiento de un token no produce ningún evento por su
 // cuenta: si nadie hace una petición, nadie se entera de que pasó.
-async function avisarDeLaConexion(conectado, expiraEnUtc = null) {
+// `enviosBorrados` solo va en el «Desconectar» del popup: la página quita entonces
+// su barra «Lo he enviado», que ya no tiene nada guardado detrás.
+async function avisarDeLaConexion(conectado, expiraEnUtc = null, enviosBorrados = false) {
   let pestanas;
   try {
     pestanas = await chrome.tabs.query({});
@@ -84,7 +86,7 @@ async function avisarDeLaConexion(conectado, expiraEnUtc = null) {
   for (const pestana of pestanas) {
     if (!pestana.id) continue;
     chrome.tabs
-      .sendMessage(pestana.id, { accion: "conexionCambiada", conectado, expiraEnUtc })
+      .sendMessage(pestana.id, { accion: "conexionCambiada", conectado, expiraEnUtc, enviosBorrados })
       .catch(() => {});
   }
 }
@@ -112,9 +114,13 @@ async function conectar(hydraUrl, token, expiraEnUtc) {
 // vuelve a comprobar la cartera de quien confirme.
 async function desconectar({ borrarEnvios = false } = {}) {
   const claves = ["hydraUrl", "token", "expiraEnUtc", CLAVE_TENANT_SELECCIONADO, CLAVE_SELECCION_RETIRADA, CLAVE_TENANT_POR_PESTANA];
-  if (borrarEnvios) claves.push(CLAVE_ENVIOS_PENDIENTES, CLAVE_ENVIOS_CONFIRMADOS);
-  await chrome.storage.session.remove(claves);
-  await avisarDeLaConexion(false);
+  if (borrarEnvios) {
+    claves.push(CLAVE_ENVIOS_PENDIENTES, CLAVE_ENVIOS_CONFIRMADOS, CLAVE_ENVIOS_RESUELTOS);
+    conexionesBorradas++; // lo que aún esté en vuelo ya no escribe nada.
+  }
+  // En la cola: una escritura a medias no devuelve lo que aquí se borra.
+  await enSerie(() => chrome.storage.session.remove(claves));
+  await avisarDeLaConexion(false, null, borrarEnvios);
   return { ok: true };
 }
 
@@ -482,6 +488,8 @@ async function falloDeEntrega(respuesta) {
 // es la base del argumento "lo hace el gestor, no un bot" frente a las
 // plataformas externas.
 async function subirDocumento({ documentoId, acreditacionId, nombreArchivo, proveedorElegidoId }, pestanaQueLoPidio, urlDelRemitente) {
+  const generacion = conexionesBorradas;
+  const desconectado = { ok: false, error: "Se ha cerrado la conexión con TALVEG." };
   // El Tenant del flujo se fija aquí y no se vuelve a mirar: relectura, ticket,
   // archivo y confirmación van al mismo, cambie lo que cambie el popup mientras tanto.
   const flujo = pestanaQueLoPidio ? await tenantDeLaPestana(pestanaQueLoPidio) : await resolverSeleccion();
@@ -519,7 +527,10 @@ async function subirDocumento({ documentoId, acreditacionId, nombreArchivo, prov
   const dueno = proveedores.find((proveedor) => (proveedor.clientes ?? []).some((cliente) =>
     (cliente.documentos ?? []).some(esElPedido)));
   // La versión con la que se pone el documento: «Lo he enviado» la devuelve y TALVEG no anota si la acreditación cambió.
-  const version = (dueno?.clientes ?? []).flatMap((cliente) => cliente.documentos ?? []).find(esElPedido)?.version;
+  const releido = (dueno?.clientes ?? []).flatMap((cliente) => cliente.documentos ?? []).find(esElPedido);
+  const version = releido?.version;
+  // A qué Centro y por qué canal va se toma de esta misma lectura, no de la lista que se veía.
+  const destino = [releido?.centroNombre, releido?.canalNombre].filter(Boolean).join(" · ");
   if (dueno?.proveedorActivo === false)
     return { ok: false, error: "Conector desactivado temporalmente. Contacta con soporte si lo necesitas." };
   if (!dueno)
@@ -543,6 +554,7 @@ async function subirDocumento({ documentoId, acreditacionId, nombreArchivo, prov
     };
 
   const archivo = await recogerArchivo(acreditacionId, dominioPortal, tenantDelFlujo);
+  if (generacion !== conexionesBorradas) return desconectado;
   if (!archivo.ok) return archivo;
 
   let respuestaContenido;
@@ -575,7 +587,10 @@ async function subirDocumento({ documentoId, acreditacionId, nombreArchivo, prov
   // «Subida» sin más; ahora se deja la acreditación pendiente de confirmar en
   // ESTA pestaña y la página le pregunta «Lo he enviado» / «No lo he enviado».
   // Solo la confirmación llama a TALVEG (confirmarEnvio).
-  await anotarEnvioPendiente(idPestana, acreditacionId, (nombreArchivo || "documento").replace(/\.pdf$/i, ""), tenantDelFlujo, version);
+  // El destino distingue en la pregunta dos envíos del mismo documento a Centros distintos.
+  const nombreDocumento = (nombreArchivo || "documento").replace(/\.pdf$/i, "");
+  if (!await anotarEnvioPendiente(idPestana, acreditacionId, destino ? `${nombreDocumento} (${destino})` : nombreDocumento, tenantDelFlujo, version, generacion)
+      || generacion !== conexionesBorradas) return desconectado;
   try {
     await chrome.tabs.sendMessage(idPestana, { accion: "pedirConfirmacionEnvio" });
   } catch {
@@ -598,6 +613,18 @@ async function subirDocumento({ documentoId, acreditacionId, nombreArchivo, prov
 
 const CLAVE_ENVIOS_PENDIENTES = "enviosPendientes";
 const CLAVE_ENVIOS_CONFIRMADOS = "enviosConfirmados";
+// Qué se contestó a cada entrega ya resuelta, para la página que se recargó con la respuesta en camino.
+const CLAVE_ENVIOS_RESUELTOS = "enviosResueltos";
+const CADUCIDAD_ENVIO_RESUELTO_MS = 5 * 60 * 1000;
+// «pestaña:intento» -> promesa de la confirmación que está en camino.
+const confirmacionesEnCurso = new Map();
+let conexionesBorradas = 0;
+// Ambos mapas van por pestaña y, dentro, por ENTREGA (cada vez que se pone un documento): la pregunta, la respuesta,
+// el recibo y el «Deshacer» de una no pueden leer ni borrar los de otra.
+const CLAVE_ORDEN_DE_ENTREGA = "ordenDeEntrega";
+// Rechazos definitivos que no se arreglan anotándolo a mano en Centro 360: lo ya
+// validado no necesita nada más, y lo rechazado necesita antes una versión nueva.
+const CODIGOS_SIN_ANOTAR_A_MANO = ["Acreditacion.YaValidada", "Acreditacion.RechazadaSinVersionNueva"];
 // Si en este tiempo no llega «Lo he enviado», el intento caduca y TALVEG no anota nada.
 const CADUCIDAD_ENVIO_PENDIENTE_MS = 30 * 60 * 1000;
 // La página ofrece «Deshacer» 10 s; el margen cubre el viaje del mensaje.
@@ -642,24 +669,39 @@ async function podarYLeerDePestana(clave, idPestana) {
   return vigentes;
 }
 
-function cambiarEnPestana(clave, idPestana, acreditacionId, valor) {
+function cambiarEnPestana(clave, idPestana, intento, valor) {
   return enSerie(async () => {
     const mapa = await leerPorPestana(clave);
     const propios = { ...(mapa[String(idPestana)] ?? {}) };
-    if (valor === undefined) delete propios[acreditacionId];
-    else propios[acreditacionId] = valor;
+    if (valor === undefined) delete propios[intento];
+    else propios[intento] = valor;
     if (Object.keys(propios).length === 0) delete mapa[String(idPestana)];
     else mapa[String(idPestana)] = propios;
     await guardarPorPestana(clave, mapa);
   });
 }
 
-async function anotarEnvioPendiente(idPestana, acreditacionId, documento, tenantId, version) {
-  await cambiarEnPestana(CLAVE_ENVIOS_PENDIENTES, idPestana, acreditacionId, {
-    documento,
-    tenantId,
-    version,
-    caducaEn: Date.now() + CADUCIDAD_ENVIO_PENDIENTE_MS,
+// El formulario de la pestaña solo tiene lo último que se puso: una entrega nueva de la misma acreditación retira la
+// pregunta guardada de las anteriores. Lo que ya se estaba confirmando lleva su propia copia y termina por su cuenta.
+function anotarEnvioPendiente(idPestana, acreditacionId, documento, tenantId, version, generacion) {
+  return enSerie(async () => {
+    if (generacion !== conexionesBorradas) return false;
+    const guardado = await chrome.storage.session.get(CLAVE_ORDEN_DE_ENTREGA);
+    const orden = (guardado?.[CLAVE_ORDEN_DE_ENTREGA] ?? 0) + 1;
+    const mapa = await leerPorPestana(CLAVE_ENVIOS_PENDIENTES);
+    const propios = Object.fromEntries(
+      Object.entries(mapa[String(idPestana)] ?? {}).filter(([, v]) => v?.acreditacionId !== acreditacionId));
+    propios[crypto.randomUUID()] = {
+      acreditacionId,
+      documento,
+      tenantId,
+      version,
+      orden,
+      caducaEn: Date.now() + CADUCIDAD_ENVIO_PENDIENTE_MS,
+    };
+    mapa[String(idPestana)] = propios;
+    await chrome.storage.session.set({ [CLAVE_ORDEN_DE_ENTREGA]: orden, [CLAVE_ENVIOS_PENDIENTES]: mapa });
+    return true;
   });
 }
 
@@ -668,7 +710,8 @@ async function obtenerEnviosPendientes(idPestana) {
   const vigentes = await vigentesDePestana(CLAVE_ENVIOS_PENDIENTES, idPestana);
   return {
     ok: true,
-    pendientes: Object.entries(vigentes).map(([acreditacionId, v]) => ({ acreditacionId, documento: v.documento })),
+    pendientes: Object.entries(vigentes).map(([intento, v]) =>
+      ({ intento, acreditacionId: v.acreditacionId, documento: v.documento, orden: v.orden })),
   };
 }
 
@@ -685,13 +728,48 @@ async function leerDetalleDelProblema(respuesta, alLeerProblema) {
 // «Lo he enviado»: la ÚNICA llamada que anota «Subida» en TALVEG. El servidor
 // deja un cambio de estado con origen Extensión (Historial del Centro) y
 // devuelve lo que pide el «Deshacer».
-async function confirmarEnvio({ acreditacionId }, idPestana, urlDeLaPestana) {
-  if (!idPestana) return { ok: false, error: "Esta confirmación solo se hace desde la pestaña de la plataforma." };
-  const pendientes = await vigentesDePestana(CLAVE_ENVIOS_PENDIENTES, idPestana);
-  if (!pendientes[acreditacionId])
-    return { ok: false, error: "Ya no hay nada que confirmar aquí. Si lo enviaste, anótalo en Centro 360." };
+function confirmarEnvio({ intento }, idPestana, urlDeLaPestana) {
+  if (!idPestana) return Promise.resolve({ ok: false, error: "Esta confirmación solo se hace desde la pestaña de la plataforma." });
+  // Repetir la confirmación de una entrega que está en camino espera su respuesta: no hay segundo POST.
+  const clave = `${idPestana}:${intento}`;
+  let enCurso = confirmacionesEnCurso.get(clave);
+  if (!enCurso) {
+    enCurso = anotarSubida(intento, idPestana, urlDeLaPestana).finally(() => confirmacionesEnCurso.delete(clave));
+    confirmacionesEnCurso.set(clave, enCurso);
+  }
+  return enCurso;
+}
+
+async function resultadoYaDado(intento, idPestana) {
+  const resultado = (await vigentesDePestana(CLAVE_ENVIOS_RESUELTOS, idPestana))[intento]?.resultado;
+  // El resultado dura más que el recibo: sin recibo no se ofrece «Deshacer».
+  if (resultado?.puedeDeshacer && !(await vigentesDePestana(CLAVE_ENVIOS_CONFIRMADOS, idPestana))[intento])
+    return { ...resultado, puedeDeshacer: false };
+  return resultado;
+}
+
+// Sustituye lo que se contestaría a esa entrega, sin alargar lo que dura.
+async function corregirResultado(intento, idPestana, error) {
+  const dado = (await vigentesDePestana(CLAVE_ENVIOS_RESUELTOS, idPestana))[intento];
+  if (dado)
+    await cambiarEnPestana(CLAVE_ENVIOS_RESUELTOS, idPestana, intento,
+      { ...dado, resultado: { ok: false, definitivo: true, error } });
+}
+
+async function anotarSubida(intento, idPestana, urlDeLaPestana) {
+  const borradasAlEmpezar = conexionesBorradas;
+  const recordar = async (resultado) => {
+    if (borradasAlEmpezar === conexionesBorradas)
+      await cambiarEnPestana(CLAVE_ENVIOS_RESUELTOS, idPestana, intento,
+        { resultado, caducaEn: Date.now() + CADUCIDAD_ENVIO_RESUELTO_MS });
+    return resultado;
+  };
+  const entrega = (await vigentesDePestana(CLAVE_ENVIOS_PENDIENTES, idPestana))[intento];
+  if (!entrega)
+    return (await resultadoYaDado(intento, idPestana)) ?? { ok: false, definitivo: true, error: "Ya no hay nada que confirmar aquí. Si lo enviaste, anótalo en Centro 360." };
+  const { acreditacionId } = entrega;
   // El Tenant por el que se puso el documento, no el que marque ahora el popup.
-  const tenantDelEnvio = pendientes[acreditacionId].tenantId ?? null;
+  const tenantDelEnvio = entrega.tenantId ?? null;
 
   // El servidor vuelve a comprobar que este portal es el de la Plataforma CAE del
   // canal (segunda línea tras la puerta de subirDocumento, por si un cliente
@@ -700,7 +778,7 @@ async function confirmarEnvio({ acreditacionId }, idPestana, urlDeLaPestana) {
   const marcado = await peticionAutenticada(`/extension/acreditaciones/${acreditacionId}/subida`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ dominioPortal: hostDeUnaUrl(urlDeLaPestana), version: pendientes[acreditacionId].version }),
+    body: JSON.stringify({ dominioPortal: hostDeUnaUrl(urlDeLaPestana), version: entrega.version }),
   }, tenantDelEnvio);
   // Sin conexión, o con la conexión caducada (peticionAutenticada desconecta
   // sola, sin borrar los envíos): sigue pendiente, para reintentar al volver a
@@ -709,16 +787,21 @@ async function confirmarEnvio({ acreditacionId }, idPestana, urlDeLaPestana) {
   if (!marcado.respuesta.ok) {
     // PortalAjeno permite reintentar en el portal correcto sin renovar la caducidad.
     // Los demás 409 y los 404 dejan de estar pendientes.
-    let portalAjeno = false;
+    let codigo = null;
     const detalle = await leerDetalleDelProblema(marcado.respuesta, problema => {
-      portalAjeno = problema?.title === "Acreditacion.PortalAjeno";
+      codigo = problema?.title;
     });
-    if ((marcado.respuesta.status === 409 && !portalAjeno) || marcado.respuesta.status === 404)
-      await cambiarEnPestana(CLAVE_ENVIOS_PENDIENTES, idPestana, acreditacionId, undefined);
-    return { ok: false, error: detalle ?? `TALVEG no aceptó anotarlo (${marcado.respuesta.status}).` };
+    const portalAjeno = codigo === "Acreditacion.PortalAjeno";
+    const definitivo = (marcado.respuesta.status === 409 && !portalAjeno) || marcado.respuesta.status === 404;
+    const motivo = detalle ?? `TALVEG no aceptó anotarlo (${marcado.respuesta.status}).`;
+    // Lo demás no se puede repetir desde aquí: se dice dónde anotarlo.
+    const sinAnotar = definitivo && !CODIGOS_SIN_ANOTAR_A_MANO.includes(codigo);
+    const rechazo = { ok: false, definitivo, error: sinAnotar ? `${motivo} Si lo enviaste, anótalo en Centro 360.` : motivo };
+    if (!definitivo) return rechazo;
+    await recordar(rechazo);
+    await cambiarEnPestana(CLAVE_ENVIOS_PENDIENTES, idPestana, intento, undefined);
+    return rechazo;
   }
-
-  await cambiarEnPestana(CLAVE_ENVIOS_PENDIENTES, idPestana, acreditacionId, undefined);
 
   let anotado = null;
   try {
@@ -727,31 +810,42 @@ async function confirmarEnvio({ acreditacionId }, idPestana, urlDeLaPestana) {
     // Un servidor anterior respondía 204 sin cuerpo: anotado, pero sin «Deshacer».
   }
   const puedeDeshacer = Boolean(anotado?.cambioId && anotado?.version);
-  if (puedeDeshacer) {
-    await cambiarEnPestana(CLAVE_ENVIOS_CONFIRMADOS, idPestana, acreditacionId, {
+  if (puedeDeshacer && borradasAlEmpezar === conexionesBorradas) {
+    await cambiarEnPestana(CLAVE_ENVIOS_CONFIRMADOS, idPestana, intento, {
+      acreditacionId,
       cambioId: anotado.cambioId,
       version: anotado.version,
       tenantId: tenantDelEnvio,
       caducaEn: Date.now() + VENTANA_DESHACER_MS,
     });
   }
-  return { ok: true, puedeDeshacer };
+  const anotada = await recordar({ ok: true, puedeDeshacer });
+  await cambiarEnPestana(CLAVE_ENVIOS_PENDIENTES, idPestana, intento, undefined);
+  return anotada;
 }
 
 // «No lo he enviado»: no se anota nada y deja de estar pendiente.
-async function descartarEnvio({ acreditacionId }, idPestana) {
-  if (idPestana) await cambiarEnPestana(CLAVE_ENVIOS_PENDIENTES, idPestana, acreditacionId, undefined);
+// Si esa entrega ya se estaba anotando o ya tiene respuesta, se dice lo que pasó: «no hemos anotado nada» sería falso.
+async function descartarEnvio({ intento }, idPestana) {
+  if (!idPestana) return { ok: true };
+  const enCurso = await confirmacionesEnCurso.get(`${idPestana}:${intento}`);
+  const yaResuelto = enCurso?.ok || enCurso?.definitivo ? enCurso : await resultadoYaDado(intento, idPestana);
+  if (yaResuelto) return { ok: true, yaResuelto };
+  await cambiarEnPestana(CLAVE_ENVIOS_PENDIENTES, idPestana, intento, undefined);
   return { ok: true };
 }
 
 // «Deshacer» del aviso «Anotado en TALVEG»: el cambio y la versión salen de lo
 // que guardó confirmarEnvio para esta pestaña, nunca del mensaje.
-async function deshacerEnvio({ acreditacionId }, idPestana) {
+async function deshacerEnvio({ intento }, idPestana) {
   if (!idPestana) return { ok: false, error: "Solo se deshace desde la pestaña de la plataforma." };
   const confirmados = await vigentesDePestana(CLAVE_ENVIOS_CONFIRMADOS, idPestana);
-  const confirmado = confirmados[acreditacionId];
+  const confirmado = confirmados[intento];
   if (!confirmado) return { ok: false, error: "Ya no se puede deshacer desde aquí. Corrígelo desde Centro 360." };
-  await cambiarEnPestana(CLAVE_ENVIOS_CONFIRMADOS, idPestana, acreditacionId, undefined);
+  await cambiarEnPestana(CLAVE_ENVIOS_CONFIRMADOS, idPestana, intento, undefined);
+  const { acreditacionId } = confirmado;
+  // Desde aquí «anotado» puede dejar de ser cierto: si no se llega a saber cómo acabó, se manda a mirarlo.
+  await corregirResultado(intento, idPestana, "Pediste deshacerlo. Comprueba en Centro 360 cómo ha quedado.");
 
   const deshecho = await peticionAutenticada(`/extension/acreditaciones/${acreditacionId}/subida/deshacer`, {
     method: "POST",
@@ -765,12 +859,13 @@ async function deshacerEnvio({ acreditacionId }, idPestana) {
     const detalle = await leerDetalleDelProblema(deshecho.respuesta);
     return { ok: false, error: detalle ?? `TALVEG no pudo deshacerlo (${deshecho.respuesta.status}). Corrígelo desde Centro 360.` };
   }
+  await corregirResultado(intento, idPestana, "Lo deshiciste: en TALVEG vuelve a estar como antes.");
   return { ok: true };
 }
 
 // Una pestaña cerrada no va a confirmar nada.
 chrome.tabs?.onRemoved?.addListener?.((idPestana) => enSerie(async () => {
-  for (const clave of [CLAVE_ENVIOS_PENDIENTES, CLAVE_ENVIOS_CONFIRMADOS, CLAVE_TENANT_POR_PESTANA]) {
+  for (const clave of [CLAVE_ENVIOS_PENDIENTES, CLAVE_ENVIOS_CONFIRMADOS, CLAVE_ENVIOS_RESUELTOS, CLAVE_TENANT_POR_PESTANA]) {
     const mapa = await leerPorPestana(clave);
     if (mapa[String(idPestana)]) {
       delete mapa[String(idPestana)];

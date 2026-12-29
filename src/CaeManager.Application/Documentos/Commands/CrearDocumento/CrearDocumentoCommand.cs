@@ -53,6 +53,12 @@ public record CrearDocumentoCommand(
 
     /// <summary>Registra el hecho del llamante en el mismo guardado, solo si nace un Documento.</summary>
     internal Action<Guid>? RegistrarAlta { get; init; }
+
+    /// <summary>
+    /// Con él, no nace un Documento que ya habría vencido con el plazo que tiene el tipo al guardar: se responde este error.
+    /// Sin él, el alta lo admite.
+    /// </summary>
+    internal Error? ErrorSiYaVencio { get; init; }
 }
 
 public class CrearDocumentoCommandValidator : AbstractValidator<CrearDocumentoCommand>
@@ -146,6 +152,8 @@ public class CrearDocumentoCommandHandler(
             request.FechaEmision, request.FechaVencimientoManual, request.NoCaduca);
         if (EdicionDocumento.VencimientoAnteriorALaEmision(vigencia, request.FechaEmision) is { } fechasIncoherentes)
             return Result.Fallo<Guid>(fechasIncoherentes);
+        if (request.ErrorSiYaVencio is { } yaVencio && EdicionDocumento.YaVencio(vigencia))
+            return Result.Fallo<Guid>(yaVencio);
 
         // D-12: la versión nace con quien la sube (AutorDeLaSubida); sin persona detrás queda sin autor (D-12.1).
         var autor = await AutorDeLaSubida.ResolverAsync(actorAuditoria);
@@ -191,9 +199,10 @@ public class CrearDocumentoCommandHandler(
 
         // Un Documento de Empresa se acredita en los accesos de plataforma de los Centros de su Empresa (regla A-1):
         // su alta se serializa con la de un acceso de plataforma para que ninguna de las dos se pierda el par por leer
-        // antes de que la otra confirme (ver ISerializacionAltasAcreditacionEmpresa).
+        // antes de que la otra confirme (ver ISerializacionAltasAcreditacionEmpresa). Con recuperación: si se pierde la
+        // respuesta del COMMIT, repetir chocaría con el mismo Id y daría por fallida un alta que se guardó.
         var guardado = ambitoSolicitado == AmbitoAplicacion.Empresa
-            ? await serializacionAltas.EjecutarAsync(async ct =>
+            ? await serializacionAltas.EjecutarConRecuperacionAsync(async ct =>
             {
                 // Bajo el candado se vuelve a decidir la Asignación de Cartera: pudo revocarse mientras se esperaba, y el
                 // alcance memoizado (en Blazor Server, el del circuito) es de antes; se descarta, igual que en
@@ -223,6 +232,16 @@ public class CrearDocumentoCommandHandler(
         CrearDocumentoCommand request, TipoDocumento tipoDocumento, AmbitoAplicacion ambitoSolicitado, Documento documento,
         CancellationToken cancellationToken)
     {
+        if (request.ErrorSiYaVencio is { } yaVencio)
+        {
+            var vigencia = await EdicionDocumento.VigenciaAlGuardarAsync(
+                tiposDocumentoContext, tipoDocumento.Id, request.FechaEmision, request.FechaVencimientoManual,
+                request.NoCaduca, yaVencio, cancellationToken);
+            if (vigencia.EsFallido)
+                return Result.Fallo(vigencia.Error);
+            documento.CorregirVigencia(request.FechaEmision, vigencia.Valor);
+        }
+
         repositorio.Agregar(documento);
 
         // Acreditación por plataforma destino: al nacer el Documento, una

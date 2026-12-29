@@ -51,8 +51,13 @@ public class DrawerGestionDocumentoArchivoNoAdjuntadoTests : BunitContext
         public Error? FalloDeteccion { get; set; }
         public TaskCompletionSource<Result>? AliasPendiente { get; set; }
 
+        public Exception? ExcepcionAlDetectar { get; set; }
+
         public async Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
+            if (request is DetectarCamposDocumentoQuery && ExcepcionAlDetectar is { } excepcion)
+                throw excepcion;
+
             if (request is DetectarCamposDocumentoQuery retenida && DeteccionPendiente is { } deteccion)
             {
                 AnotarDeteccion(retenida);
@@ -831,6 +836,34 @@ public class DrawerGestionDocumentoArchivoNoAdjuntadoTests : BunitContext
     }
 
     /// <summary>La detección IA es de mejor esfuerzo: sin hueco para ella, el archivo ya guardado sigue adjunto.</summary>
+    /// <summary>La detección es de mejor esfuerzo, pero su proceso puede seguir con el PDF: lo reservado para ella no se devuelve aún.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Si_no_consta_que_terminara_la_deteccion_lo_reservado_se_devuelve_solo_cuando_consta(bool trasUnir)
+    {
+        var terminacion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _mediator.ExcepcionAlDetectar = new CaeManager.Application.HerramientasPdf.EntradaPdfRetenidaException(terminacion.Task);
+        var cut = await AbrirAltaListaParaGuardarAsync();
+        _almacen.Respuestas.Enqueue("blob-bueno");
+
+        if (trasUnir)
+        {
+            SubirVarios(cut, (Firmado(), "certificado.pdf"), (CrearPdf(), "anexo.pdf"));
+            cut.WaitForAssertion(() => AvisoDeFirmas(cut).Instance.Visible.Should().BeTrue());
+            await cut.InvokeAsync(() => AvisoDeFirmas(cut).Instance.OnConfirmar.InvokeAsync());
+        }
+        else
+            Subir(cut, CrearPdf());
+
+        cut.WaitForAssertion(() => Leer(cut, "_subiendoArchivo").Should().Be(false));
+        Leer(cut, "_archivoUrl").Should().Be("blob-bueno");
+        _presupuesto.Reservado.Should().BePositive();
+
+        terminacion.SetResult(true);
+        SpinWait.SpinUntil(() => _presupuesto.Reservado == 0, TimeSpan.FromSeconds(10)).Should().BeTrue();
+    }
+
     [Fact]
     public async Task Sin_hueco_para_la_deteccion_el_archivo_queda_adjunto_sin_detectar()
     {

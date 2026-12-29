@@ -48,23 +48,44 @@ else
     private bool _guardando;
     private Guid _idCargado;
 
+    // La visita es una por Empresa mostrada; la carga, una por consulta: lo que termina tarde (una lectura o una subida) no escribe en la pestaña de otra.
+    private int _visita;
+    private int _carga;
+
+    // El último archivo elegido para cada Empresa. Irse a otra no descarta la subida, así que al volver se puede elegir otro con el
+    // primero todavía en marcha: vale el último elegido, y los guardados van de uno en uno para que también sea el último en llegar.
+    private readonly Dictionary<Guid, int> _elecciones = [];
+    private readonly SemaphoreSlim _turnoDeGuardado = new(1, 1);
+    private int _eleccion;
+
     protected override async Task OnParametersSetAsync()
     {
         if (EntidadId == _idCargado) return;
 
         _idCargado = EntidadId;
+        _visita++;
+        _guardando = false;
         await CargarAsync();
     }
 
     private async Task CargarAsync()
     {
+        var carga = ++_carga;
         _cargando = true;
-        _selloActual = await Mediator.Send(new ObtenerSelloEmpresaQuery(EntidadId));
+        var sello = await Mediator.Send(new ObtenerSelloEmpresaQuery(EntidadId));
+        if (carga != _carga) return;
+        _selloActual = sello;
         _cargando = false;
     }
 
     private async Task SubirArchivoAsync(Microsoft.AspNetCore.Components.Forms.InputFileChangeEventArgs args)
     {
+        // La Empresa en la que se eligió el archivo: la ficha puede pasar a otra mientras se lee.
+        var empresaId = EntidadId;
+        var visita = _visita;
+        var eleccion = ++_eleccion;
+        _elecciones[empresaId] = eleccion;
+        bool Superada() => _elecciones[empresaId] != eleccion;
         _guardando = true;
         try
         {
@@ -72,7 +93,18 @@ else
             using var memoria = new MemoryStream();
             await flujo.CopyToAsync(memoria);
 
-            var resultado = await Mediator.Send(new GuardarSelloEmpresaCommand(EntidadId, memoria.ToArray()));
+            CaeManager.Domain.Common.Result resultado;
+            await _turnoDeGuardado.WaitAsync();
+            try
+            {
+                if (Superada()) return;
+                resultado = await Mediator.Send(new GuardarSelloEmpresaCommand(empresaId, memoria.ToArray()));
+            }
+            finally
+            {
+                _turnoDeGuardado.Release();
+            }
+
             if (resultado.EsFallido)
             {
                 Toasts.MostrarError(resultado.Error);
@@ -80,7 +112,13 @@ else
             }
 
             Toasts.Mostrar("Sello guardado.", TonoToast.Exito);
+            // También si se fue a otra Empresa y volvió: la carga de la vuelta pudo leer el sello anterior.
+            if (empresaId != EntidadId) return;
             await CargarAsync();
+        }
+        catch (Exception) when (Superada())
+        {
+            // El que cuenta es el que se eligió después.
         }
         catch (Exception)
         {
@@ -88,7 +126,8 @@ else
         }
         finally
         {
-            _guardando = false;
+            if (visita == _visita)
+                _guardando = false;
         }
     }
 }

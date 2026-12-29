@@ -131,6 +131,11 @@ public partial class Gestiones : CaeManager.Web.Components.PaginaInteractiva, ID
     /// </summary>
     private string? _rutaMiTrabajo;
 
+    /// <summary>Con Mi trabajo oculto (<see cref="MiTrabajoVisibilidad"/>) el estado vacío no lo nombra ni enlaza a él.</summary>
+    private bool MiTrabajoOculto => MiTrabajoVisibilidad.EstaOculto(ServiciosMiTrabajo);
+
+    [Inject] private IServiceProvider ServiciosMiTrabajo { get; set; } = default!;
+
     private IReadOnlyList<OpcionFranjaEstado> OpcionesEstado =>
     [
         new(Textos["FiltroPendientes"], TonoEstado(EstadoGestion.Pendiente), nameof(EstadoGestion.Pendiente)),
@@ -246,7 +251,7 @@ public partial class Gestiones : CaeManager.Web.Components.PaginaInteractiva, ID
             // Tenants tiene autorizados quien mira. Se pregunta solo cuando ese estado va a pintarse,
             // una vez, y DESPUÉS de la consulta principal, nunca a la vez: el DbContext del circuito
             // no admite dos a un tiempo.
-            if (resultado.TotalElementos == 0 && !HayFiltrosActivos && _rutaMiTrabajo is null)
+            if (resultado.TotalElementos == 0 && !HayFiltrosActivos && _rutaMiTrabajo is null && !MiTrabajoOculto)
             {
                 var ruta = await ResolverRutaMiTrabajoAsync(request.CancellationToken);
                 if (_desechado || carga != _cargaVigente)

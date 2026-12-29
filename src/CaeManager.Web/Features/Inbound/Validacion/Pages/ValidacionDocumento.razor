@@ -1,8 +1,6 @@
-@page "/inbound/validacion/{Id:guid}"
-@* Sin prerender (como Mi trabajo, M-23): la página carga en el ciclo de vida y no persiste su estado. *@
-@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@* La ruta, los roles y el modo de render están en PaginaValidacionDocumento, que le da una clave fija para que pasar de un
+   documento a otro no la vuelva a crear. *@
 @inherits CaeManager.Web.Components.PaginaInteractiva
-@attribute [Authorize(Roles = $"{CaeManager.Infrastructure.Identity.Roles.Administrador},{CaeManager.Infrastructure.Identity.Roles.DireccionCae},{CaeManager.Infrastructure.Identity.Roles.CoordinadorCae},{CaeManager.Infrastructure.Identity.Roles.GestorCae}")]
 @using CaeManager.Domain.Inbound.EvidenciasInbound
 @using CaeManager.Web.Features.Inbound.Validacion.Components
 @using CaeManager.Web.Features.Inbound.Validacion.Recursos
@@ -28,12 +26,19 @@
         </Acciones>
     </CabeceraPagina>
 
-    @if (_veredicto is { } veredicto)
+    @if (_enPlazo.Count > 0)
     {
-        @* Sin el detalle del aviso a la Empresa contratista: ese aviso es de B-31 y hasta entonces no sale (DECISION_LOG
-           2026-12-12). B-31 lo vuelve a poner. *@
-        <AvisoDeshacer @key="veredicto.VeredictoId" Mensaje="@_textoVeredicto" Detalle="@TextosValidacion["RegistradaSinAplicar"]"
-                       OnDeshacer="DeshacerAsync" OnVencido="CerrarAviso" />
+        @* Una por decisión, con el nombre de su documento: al pasar al siguiente, el que se ve ya es otro. Sin el detalle del aviso
+           a la Empresa contratista: ese aviso es de B-31 y hasta entonces no sale (DECISION_LOG 2026-12-12). B-31 lo vuelve a poner. *@
+        <div class="vd-avisos">
+            @{ var clavesAvisos = new ClavesDeHermanos(); }
+            @foreach (var decision in _enPlazo)
+            {
+                <AvisoDeshacer @key="clavesAvisos.De(decision.Veredicto.VeredictoId)" Titulo="@decision.Nombre" Mensaje="@decision.Texto" Detalle="@TextosValidacion["RegistradaSinAplicar"]"
+                               AdmiteClic="() => EstaEnSuSitio(decision)"
+                               OnDeshacer="() => DeshacerAsync(decision)" OnVencido="() => CerrarAviso(decision)" />
+            }
+        </div>
     }
 
     @if (_cargando)
@@ -394,7 +399,7 @@
 
                 @if (_modo == ModoVeredicto.Rechazando)
                 {
-                    <section class="vd-bloque vd-formulario" aria-label="@TextosValidacion["MotivoRechazo"]">
+                    <section id="vd-formulario-rechazo" class="vd-bloque vd-formulario" tabindex="-1" aria-label="@TextosValidacion["MotivoRechazo"]">
                         <h3 class="vd-h3">@TextosValidacion["MotivoRechazo"]</h3>
                         <div class="vd-motivos" role="group" aria-label="@TextosValidacion["MotivoRechazo"]">
                             @for (var indice = 0; indice < MotivosRechazo.Length; indice++)
@@ -415,7 +420,7 @@
                     var prefijo = ServicioValidacionInboundConBackend.PrefijoFalta(SolicitudMarcarIncompleto.EtiquetaDe(_falta), TextosValidacion);
                     var limite = ServicioValidacionInboundConBackend.LongitudMaximaExplicacion - prefijo.Length;
                     var usados = _explicacion.Trim().Length;
-                    <section class="vd-bloque vd-formulario" aria-label="@TextosValidacion["QueFalta"]">
+                    <section id="vd-formulario-incompleto" class="vd-bloque vd-formulario" tabindex="-1" aria-label="@TextosValidacion["QueFalta"]">
                         <h3 class="vd-h3">@TextosValidacion["QueFalta"]</h3>
                         <select class="vd-campo" aria-label="@TextosValidacion["QueFalta"]" value="@_falta" @onchange="e => _falta = e.Value?.ToString() ?? string.Empty">
                             <option value="" selected="@(_falta.Length == 0)">@TextosValidacion["EligeFalta"]</option>
@@ -483,11 +488,15 @@
                         {
                             <p id="vd-solo-validar" class="vd-ayuda vd-motivo-botones">@soloValidar</p>
                         }
-                        <Boton Variante="VarianteBoton.Primario" Deshabilitado="@(!PuedeValidar)"
-                               aria-describedby="@(MotivoSinValidar is null ? null : "vd-sin-validar")" OnClick="ValidarPulsado">@TextosValidacion["ValidarDocumento"]</Boton>
-                        <Boton Variante="@(Lectura == ResultadoLectura.ConError ? VarianteBoton.Destructivo : VarianteBoton.Secundario)" Deshabilitado="@(!PuedeRechazarOMarcarIncompleto || (_modo == ModoVeredicto.Rechazando && _motivo.Length == 0))"
+                        @* Con un formulario abierto, la acción principal es enviarlo: «Validar documento» vuelve al cancelar. *@
+                        @if (_modo == ModoVeredicto.Ninguno)
+                        {
+                            <Boton Variante="VarianteBoton.Primario" Deshabilitado="@(!PuedeValidar)"
+                                   aria-describedby="@(MotivoSinValidar is null ? null : "vd-sin-validar")" OnClick="ValidarPulsado">@TextosValidacion["ValidarDocumento"]</Boton>
+                        }
+                        <Boton Variante="@(_modo == ModoVeredicto.Rechazando || (_modo == ModoVeredicto.Ninguno && Lectura == ResultadoLectura.ConError) ? VarianteBoton.Destructivo : VarianteBoton.Secundario)" Deshabilitado="@(!PuedeRechazarOMarcarIncompleto || (_modo == ModoVeredicto.Rechazando && _motivo.Length == 0))"
                                aria-describedby="@(doc.SoloConclusionAptitud ? "vd-rechazo-no-disponible" : ayudaRechazo)" OnClick="RechazarPulsado">@TextosValidacion["RechazarDocumento"]</Boton>
-                        <Boton Variante="VarianteBoton.Secundario" Deshabilitado="@(!PuedeRechazarOMarcarIncompleto)"
+                        <Boton Variante="@(_modo == ModoVeredicto.Incompleto ? VarianteBoton.Primario : VarianteBoton.Secundario)" Deshabilitado="@(!PuedeRechazarOMarcarIncompleto)"
                                aria-describedby="@(doc.SoloConclusionAptitud ? "vd-incompleto-no-disponible" : ayudaRechazo)" OnClick="IncompletoPulsado">@TextosValidacion["MarcarIncompleto"]</Boton>
                         @if (_modo != ModoVeredicto.Ninguno)
                         {

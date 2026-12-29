@@ -135,6 +135,9 @@ public partial class ConfigurarPlantilla : CaeManager.Web.Components.PaginaInter
     /// otro. Solo lo descubre una versión guardada antes de que se comprobara al subirla, o un PDF que se abre y no se puede pintar.
     /// </summary>
     private bool _archivoIlegible;
+
+    /// <summary>Con <see cref="_archivoIlegible"/>: el PDF pasó de los límites al mostrarlo, pero no consta dañado.</summary>
+    private bool _archivoReintentable;
     private bool _sustituyendoArchivo;
 
     /// <summary>
@@ -374,7 +377,7 @@ public partial class ConfigurarPlantilla : CaeManager.Web.Components.PaginaInter
 
             await IniciarEditorAsync(
                 carga, versionId, detalle.PlantillaDocumentoId, detalle.NombrePlantilla, detalle.AmbitoAplicacion, detalle.FormatoOrigen,
-                detalle.EstadoConfiguracion, lectura.Contenido, ElementosIniciales(detalle));
+                detalle.EstadoConfiguracion, lectura.Contenido, lectura.Reserva, ElementosIniciales(detalle));
         }
         catch (EntradaPdfRetenidaException retenida)
         {
@@ -578,7 +581,7 @@ public partial class ConfigurarPlantilla : CaeManager.Web.Components.PaginaInter
                 contenidoPdf.Length * (long)LecturaAlmacenadaParaAnalisis.FactorMemoriaAnalisis);
             await IniciarEditorAsync(
                 carga, resultado.Valor.PlantillaDocumentoVersionId, resultado.Valor.PlantillaDocumentoId, _nombre, _ambitoAplicacion,
-                _formatoOrigenSeleccionado, EstadoConfiguracionPlantilla.Borrador, contenidoPdf, []);
+                _formatoOrigenSeleccionado, EstadoConfiguracionPlantilla.Borrador, contenidoPdf, reservaContenido, []);
 
             Navigation.NavigateTo($"/plantillas/{resultado.Valor.PlantillaDocumentoVersionId}/editar", replace: true);
         }
@@ -631,7 +634,7 @@ public partial class ConfigurarPlantilla : CaeManager.Web.Components.PaginaInter
     /// </summary>
     private async Task IniciarEditorAsync(
         int carga, Guid versionId, Guid documentoId, string nombrePlantilla, AmbitoAplicacion ambitoAplicacion, FormatoOrigenPlantilla formatoOrigen,
-        EstadoConfiguracionPlantilla estadoConfiguracion, byte[] contenidoPdf, List<ElementoEditor> elementosExistentes)
+        EstadoConfiguracionPlantilla estadoConfiguracion, byte[] contenidoPdf, ReservaMemoriaDocumentos reserva, List<ElementoEditor> elementosExistentes)
     {
         if (!EsVigente(carga))
             return;
@@ -653,7 +656,7 @@ public partial class ConfigurarPlantilla : CaeManager.Web.Components.PaginaInter
         {
             if (await RasterizarPaginasAsync(contenidoPdf, carga) is not { } paginas)
             {
-                // El PDF no se puede abrir: ni detectar ni generar llegarían a nada, y volverían a intentarlo.
+                // El PDF no se puede abrir: ni detectar ni generar llegarían a nada, y volverían a intentarlo solos.
                 if (EsVigente(carga))
                     _archivoIlegible = true;
                 return;
@@ -662,7 +665,7 @@ public partial class ConfigurarPlantilla : CaeManager.Web.Components.PaginaInter
             _paginas = paginas;
 
             if (_elementos.Count == 0 && estadoConfiguracion == EstadoConfiguracionPlantilla.Borrador)
-                await EjecutarDeteccionInicialAsync(carga, formatoOrigen, contenidoPdf);
+                await EjecutarDeteccionInicialAsync(carga, formatoOrigen, contenidoPdf, reserva);
 
             if (estadoConfiguracion == EstadoConfiguracionPlantilla.Confirmada && EsVigente(carga))
                 await CargarOpcionesGeneracionAsync(carga);
@@ -1025,7 +1028,10 @@ public partial class ConfigurarPlantilla : CaeManager.Web.Components.PaginaInter
     {
         var medidas = await MedidorPaginas.MedirAsync(contenidoPdf, _ciclo.Token);
         if (medidas.EsFallido)
+        {
+            MarcarReintentable(medidas.Error.Codigo == ErroresPlantillaPdf.TiempoAgotado);
             return null;
+        }
 
         var paginas = new List<PaginaEditor>();
         // Aparte de las del campo hasta terminar: con la espera de cada vuelta, otra carga puede haber montado ya las suyas.
@@ -1042,7 +1048,11 @@ public partial class ConfigurarPlantilla : CaeManager.Web.Components.PaginaInter
                     if (imagen.EsFallido)
                     {
                         Soltar();
-                        return imagen.Error.Codigo == ErroresLecturaPdf.LimiteSuperado ? null : [];
+                        if (imagen.Error.Codigo != ErroresLecturaPdf.LimiteSuperado)
+                            return [];
+                        // Medirlo fue bien: no está dañado, solo cuesta demasiado convertirlo.
+                        MarcarReintentable(true);
+                        return null;
                     }
 
                     var imagenBase64 = Convert.ToBase64String(imagen.Valor);
@@ -1077,6 +1087,12 @@ public partial class ConfigurarPlantilla : CaeManager.Web.Components.PaginaInter
         return paginas;
 
         void Soltar() => reservas.ForEach(r => r.Dispose());
+
+        void MarcarReintentable(bool reintentable)
+        {
+            if (EsVigente(carga))
+                _archivoReintentable = reintentable;
+        }
     }
 
     /// <summary>Sube otro PDF para una plantilla cuyo archivo no se puede abrir: nace una versión nueva, que se abre aquí mismo.</summary>
@@ -1094,14 +1110,14 @@ public partial class ConfigurarPlantilla : CaeManager.Web.Components.PaginaInter
         var carga = _cargaVigente;
         var plantillaId = _documentoId;
         _sustituyendoArchivo = true;
+        ArchivoSubidoReservado? lectura = null;
         try
         {
-            byte[] contenido;
-            // Se suelta antes de guardar: el almacenamiento reserva por su cuenta y esperaría a esta misma reserva.
-            using (var lectura = await ArchivoSubidoReservado.LeerAsync(e.File, PresupuestoMemoria, _ciclo.Token))
-                contenido = lectura.Contenido;
-
-            var resultado = await Mediator.Send(new AgregarVersionPlantillaCommand(plantillaId, contenido, e.File.Name), _ciclo.Token);
+            lectura = await ArchivoSubidoReservado.LeerAsync(e.File, PresupuestoMemoria, _ciclo.Token);
+            var resultado = await Mediator.Send(new AgregarVersionPlantillaCommand(plantillaId, lectura.Contenido, e.File.Name)
+            {
+                ReservaEntrada = lectura.Reserva
+            }, _ciclo.Token);
             if (!EsVigente(carga))
                 return;
 
@@ -1115,6 +1131,9 @@ public partial class ConfigurarPlantilla : CaeManager.Web.Components.PaginaInter
         }
         catch (Exception ex) when (ex is PresupuestoMemoriaAgotadoException or EntradaPdfRetenidaException)
         {
+            if (ex is EntradaPdfRetenidaException retenida)
+                retenida.RetenerHastaQueTermine(lectura?.Reserva.Transferir());
+
             Toasts.Mostrar(PresupuestoMemoriaAgotadoException.MensajeUsuario, TonoToast.Error);
         }
         catch (IOException)
@@ -1123,6 +1142,7 @@ public partial class ConfigurarPlantilla : CaeManager.Web.Components.PaginaInter
         }
         finally
         {
+            lectura?.Dispose();
             _sustituyendoArchivo = false;
         }
     }
@@ -1137,15 +1157,15 @@ public partial class ConfigurarPlantilla : CaeManager.Web.Components.PaginaInter
         _reservasEditor.Clear();
     }
 
-    private async Task EjecutarDeteccionInicialAsync(int carga, FormatoOrigenPlantilla formatoOrigen, byte[] contenidoPdf)
+    private async Task EjecutarDeteccionInicialAsync(int carga, FormatoOrigenPlantilla formatoOrigen, byte[] contenidoPdf, ReservaMemoriaDocumentos reserva)
     {
-        var deteccion = await Mediator.Send(new DetectarCamposPlantillaQuery(contenidoPdf, formatoOrigen), _ciclo.Token);
+        var deteccion = await Mediator.Send(new DetectarCamposPlantillaQuery(contenidoPdf, formatoOrigen) { ReservaEntrada = reserva }, _ciclo.Token);
         if (!EsVigente(carga)) return;
 
         if (deteccion.EsFallido)
         {
             // Si el PDF no se pudo leer, evitar que parezca un PDF sin campos.
-            if (deteccion.Error.Codigo == ErroresPlantillaPdf.ArchivoNoValido)
+            if (deteccion.Error.Codigo is ErroresPlantillaPdf.ArchivoNoValido or ErroresPlantillaPdf.TiempoAgotado)
                 Toasts.MostrarError(deteccion.Error);
             else if (LimitesLecturasIa.EsUnLimite(deteccion.Error))
                 Toasts.Mostrar(deteccion.Error.Mensaje, TonoToast.Advertencia);

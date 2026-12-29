@@ -58,6 +58,18 @@ public class LectorRequerimientosTecEnBase(CaeManagerDbContext dbContext) : ILec
             .ToList();
     }
 
+    public async Task<IReadOnlySet<DocumentoParaOtroTec>> DocumentosParaOtroAsync(CancellationToken cancellationToken = default) =>
+        (await dbContext.Database
+            .SqlQuery<FilaParaOtro>($"SELECT * FROM app_inbound_tec_documentos_para_otro()")
+            .ToListAsync(cancellationToken))
+            .Select(f => new DocumentoParaOtroTec(f.ContratoAccesoId, f.DocumentoId)).ToHashSet();
+
+    private sealed class FilaParaOtro
+    {
+        public Guid ContratoAccesoId { get; init; }
+        public Guid DocumentoId { get; init; }
+    }
+
     // La forma de las filas que devuelve la función: los nombres de propiedad son los de sus columnas de salida.
     private sealed class FilaRequisito
     {

@@ -181,8 +181,12 @@ public sealed class ReservaMemoriaDocumentos : IDisposable
     /// <summary>Solo para pruebas: corre entre tomar el incremento y confirmarlo, para forzar la carrera con Dispose o ReducirA.</summary>
     internal Action? TrasTomarAmpliacion { get; set; }
 
-    /// <summary>Una escritura sin terminar puede seguir reteniendo la entrada. No devolver esos bytes al desechar la reserva.</summary>
-    public void RetenerHastaReinicio() => Interlocked.Exchange(ref _bytes, 0);
+    /// <summary>Transfiere el saldo sin devolverlo al presupuesto. El Dispose original ya no puede soltarlo.</summary>
+    public ReservaMemoriaDocumentos? Transferir()
+    {
+        var restante = Interlocked.Exchange(ref _bytes, 0);
+        return restante > 0 ? new ReservaMemoriaDocumentos(_presupuesto, restante) : null;
+    }
 
     public void Dispose()
     {

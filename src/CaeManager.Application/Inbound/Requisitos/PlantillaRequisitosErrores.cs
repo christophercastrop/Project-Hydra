@@ -24,6 +24,14 @@ public static class PlantillaRequisitosErrores
         Error.Crear("PlantillaRequisitos.NombreDuplicado", "Ya existe un tipo de documento con este nombre.");
 
     /// <summary>
+    /// El documento hecho para una sola organización o un solo Centro se elige al crear el requisito con su propio tipo de documento.
+    /// Un tipo del catálogo se pide general; lo ya guardado de otra forma se conserva o pasa a general.
+    /// </summary>
+    public static readonly Error SoloDocumentoGeneral =
+        Error.Crear("PlantillaRequisitos.SoloDocumentoGeneral",
+            "Este documento se pide general. Hecho solo para ti se pide al crear el requisito escribiendo su nombre.");
+
+    /// <summary>
     /// Toda escritura sobre una plantilla trae la versión que leyó: sin ella, <c>ConcurrenciaOptimista</c> no comprueba nada y
     /// dos Gestores CAE que editan a la vez se pisarían sin verlo.
     /// </summary>

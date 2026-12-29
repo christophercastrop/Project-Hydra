@@ -9,7 +9,7 @@ namespace CaeManager.Application.Usuarios.Commands.EditarUsuario;
 
 /// <summary>
 /// Edita una cuenta del Tenant activo: nombre, rol, Coordinador CAE, Cliente
-/// vinculado y permiso sensible (P1-I2: antes lo hacía <c>Usuarios.razor.cs</c>
+/// empresarial vinculado y permiso sensible (P1-I2: antes lo hacía <c>Usuarios.razor.cs</c>
 /// contra <c>UserManager</c>, con la autorización en la página).
 ///
 /// <para>
@@ -64,8 +64,10 @@ namespace CaeManager.Application.Usuarios.Commands.EditarUsuario;
 /// </para>
 ///
 /// <para>
-/// Los datos y el rol son escrituras distintas de Identity. Si el rol falla, los
-/// datos ya se guardaron, y el error dice en qué estado quedó el rol.
+/// La ficha conserva la versión de apertura. Se valida antes de decidir el cambio de rol
+/// y bajo el exclusivo de cartera en cada intento. Identity contrasta la misma versión al
+/// guardar los datos y devuelve la siguiente para cambiar el rol. Un conflicto revierte
+/// la transacción completa. Ante otros fallos de Identity se informa del estado del rol.
 /// </para>
 /// </summary>
 [AreaDelEncargo("Usuarios")]
@@ -75,7 +77,8 @@ public record EditarUsuarioCommand(
     string Rol,
     Guid? CoordinadorUsuarioId,
     Guid? ClienteId,
-    bool PermisoConsultarAccesoDocumentosSensibles) : ICommand;
+    bool PermisoConsultarAccesoDocumentosSensibles,
+    Guid Version) : ICommand;
 
 public class EditarUsuarioCommandHandler(
     IGestionCuentasUsuario cuentas,
@@ -122,6 +125,9 @@ public class EditarUsuarioCommandHandler(
             await RolesReservadosAlTenantDeOrigen.ActuaConAutoridadDePropiedadAsync(encargoActual));
         if (destinoIntocable.EsFallido)
             return destinoIntocable;
+
+        if (!VersionCuenta.Coincide(request.Version, cuenta.Version))
+            return Result.Fallo(VersionCuenta.Modificada);
 
         var concedeRol = !cuenta.Roles.Contains(request.Rol);
         if (concedeRol)
@@ -185,22 +191,26 @@ public class EditarUsuarioCommandHandler(
             {
                 // Al conceder Administrador del Tenant, el trigger de alta pedirá este mismo
                 // bloqueo. Lo anticipamos como la desactivación y app_conceder_administrador_por_plataforma.
-                // El orden se invierte con AsignarRolACuentaCommand, que escribe antes la fila:
-                // si coinciden en la misma cuenta, PostgreSQL puede abortar
-                // una de las dos (40P01) y la estrategia de ejecución la repite.
                 await administradores.BloquearAsync(tenantId, ct);
             }
 
             // Cambiar de equipo puede recortar el ámbito efectivo del Coordinador CAE anterior
-            // aun sin cambiar de rol. El exclusivo cubre ambas escrituras hasta el COMMIT. Reactivar
-            // la cuenta o asignarle un rol escribe la fila antes de pedir la cartera: a la vez que esta
-            // edición y sobre la misma cuenta, cabe el mismo 40P01.
+            // aun sin cambiar de rol. El exclusivo cubre ambas escrituras hasta el COMMIT. La reactivación
+            // puede tomar los bloqueos en orden inverso. Cada reintento vuelve a validar la versión.
             await bloqueoCartera.BloquearExclusivoAsync(request.UsuarioId, ct);
+            // Una promoción o una edición pudo confirmarse mientras esperábamos. Identity
+            // recarga el sello al escribir y por sí solo no detectaría esa modificación.
+            var actual = await cuentas.ObtenerAsync(request.UsuarioId, ct);
+            if (actual is null || !actual.EsPropiaDelTenantActual)
+                return Result.Fallo(AutoridadSobreCuentas.NoEncontrado);
+            if (!VersionCuenta.Coincide(request.Version, actual.Version))
+                return Result.Fallo(VersionCuenta.Modificada);
+
             var datos = await cuentas.ActualizarDatosAsync(request.UsuarioId, new DatosCuentaUsuario(
                 request.NombreCompleto,
                 request.Rol == AutoridadSobreCuentas.RolGestorCae ? request.CoordinadorUsuarioId : null,
                 request.Rol == AutoridadSobreCuentas.RolCliente ? request.ClienteId : null,
-                permiso), ct);
+                permiso), request.Version, ct);
             if (datos.EsFallido)
                 return datos.Error.Codigo == AutoridadSobreCuentas.NoEncontrado.Codigo
                     ? datos
@@ -209,7 +219,9 @@ public class EditarUsuarioCommandHandler(
             if (!concedeRol)
                 return Result.Exito();
 
-            cambio = await cuentas.CambiarRolAsync(request.UsuarioId, request.Rol, ct);
+            cambio = await cuentas.CambiarRolAsync(request.UsuarioId, request.Rol, datos.Valor, ct);
+            if (cambio.Desenlace == DesenlaceCambioRol.CuentaModificada)
+                return Result.Fallo(VersionCuenta.Modificada);
             if (cambio.Desenlace != DesenlaceCambioRol.Cambiado || !puedeSerElegible)
                 return Result.Exito();
 

@@ -1,5 +1,6 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Common.Archivos;
+using CaeManager.Application.HerramientasPdf;
 using FluentAssertions;
 using Microsoft.Extensions.Options;
 using Xunit;
@@ -56,6 +57,34 @@ public class LecturaAlmacenadaParaAnalisisTests
         presupuesto.EnEspera.Should().Be(0);
         almacen.FlujoAbierto.Should().BeFalse("el flujo se cierra aunque no se pueda reservar");
         almacen.FlujoCopiado.Should().BeFalse("sin reserva no se copia el archivo a un byte[]");
+    }
+
+    [Theory]
+    [InlineData("exito")]
+    [InlineData("fallo")]
+    [InlineData("retenida")]
+    public async Task Analizar_devuelve_la_reserva_al_acabar_salvo_que_el_proceso_pueda_seguir_con_el_archivo(string caso)
+    {
+        var presupuesto = CrearPresupuesto();
+        var lectura = await LecturaAlmacenadaParaAnalisis.LeerAsync(new AlmacenFalso(new byte[Longitud]), presupuesto, "a.pdf");
+        var terminacion = new TaskCompletionSource<bool>();
+        Exception? excepcion = caso switch
+        {
+            "fallo" => new IOException(),
+            "retenida" => new EntradaPdfRetenidaException(terminacion.Task),
+            _ => null,
+        };
+
+        var lanzada = await Record.ExceptionAsync(() => lectura.AnalizarAsync(contenido =>
+        {
+            presupuesto.Reservado.Should().BePositive();
+            return excepcion is null ? Task.FromResult(contenido.Length) : Task.FromException<int>(excepcion);
+        }));
+
+        lanzada.Should().BeSameAs(excepcion);
+        presupuesto.Reservado.Should().Be(caso == "retenida" ? Longitud * LecturaAlmacenadaParaAnalisis.FactorMemoriaAnalisis : 0);
+        terminacion.SetResult(true);
+        SpinWait.SpinUntil(() => presupuesto.Reservado == 0, TimeSpan.FromSeconds(10)).Should().BeTrue();
     }
 
     [Fact]

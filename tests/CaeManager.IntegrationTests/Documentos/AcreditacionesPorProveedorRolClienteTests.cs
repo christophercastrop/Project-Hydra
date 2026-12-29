@@ -97,6 +97,8 @@ public class AcreditacionesPorProveedorRolClienteTests : IAsyncLifetime
                   "propietarioNombre": "Nora Vidal",
                   "tipoDocumentoNombre": "{{NombreTipoDocumento}}",
                   "estado": "PendienteDeSubir",
+                  "centroNombre": "Centro del portal",
+                  "canalNombre": "Gestión general",
                   "version": "{{documento.Version}}"
                 }]
               }]

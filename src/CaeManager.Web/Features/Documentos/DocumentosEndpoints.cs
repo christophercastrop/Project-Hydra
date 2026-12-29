@@ -271,14 +271,14 @@ public static class DocumentosEndpoints
     }
 
     /// <summary>
-    /// El rechazo del visor de Revisión IA (la revisión se resolvió en otra pestaña, salió del alcance, el registro se
+    /// El rechazo de un visor incrustado, como el de Revisión IA (la revisión se resolvió en otra pestaña, salió del alcance, el registro se
     /// rechazó): el mismo código, sin cuerpo ni dato alguno, pero incrustable en el mismo origen como la respuesta buena,
     /// para que el <c>&lt;iframe&gt;</c> quede en blanco en vez de enseñar la página de error del navegador por
     /// <c>X-Frame-Options: DENY</c>. Sin páginas de estado: <c>UseStatusCodePagesWithReExecute("/not-found")</c> metería en
-    /// el visor el HTML de la aplicación, con las cabeceras por defecto. Solo esta ruta; <c>/documentos/{id}/archivo</c> no
-    /// cambia.
+    /// el visor el HTML de la aplicación, con las cabeceras por defecto. Lo usan esta ruta y la vista previa de la Subida
+    /// múltiple; <c>/documentos/{id}/archivo</c> no cambia.
     /// </summary>
-    private static IResult RechazoIncrustable(HttpContext contexto, IResult rechazo)
+    internal static IResult RechazoIncrustable(HttpContext contexto, IResult rechazo)
     {
         if (contexto.Features.Get<Microsoft.AspNetCore.Diagnostics.IStatusCodePagesFeature>() is { } paginasDeEstado)
             paginasDeEstado.Enabled = false;

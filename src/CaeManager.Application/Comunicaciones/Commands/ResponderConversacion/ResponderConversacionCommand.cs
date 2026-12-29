@@ -1,4 +1,5 @@
 using CaeManager.Application.Common;
+using CaeManager.Application.Common.Archivos;
 using CaeManager.Application.Comunicaciones.Commands.AprobarRecordatorioConversacion;
 using CaeManager.Application.Integraciones;
 using CaeManager.Application.Tenants.Encargo;
@@ -94,6 +95,7 @@ public class ResponderConversacionCommandHandler(
     IMicrosoft365GraphClient graphClient,
     AccesoGraphService accesoGraph,
     IFileStorageService almacenamiento,
+    GuardadoConApunte guardado,
     IOptions<ComunicacionesRemitenteOptions> opcionesRemitente,
     IUnitOfWork unitOfWork,
     ILogger<ResponderConversacionCommandHandler> logger,
@@ -177,7 +179,7 @@ public class ResponderConversacionCommandHandler(
         OrigenContenidoEnvio.RegistrarEn(mensaje, sugerencia);
         foreach (var adjunto in request.Adjuntos ?? [])
             AdjuntosDeEnvioAceptado.Adjuntar(
-                mensaje, adjunto, await AdjuntosDeEnvioAceptado.AlmacenarAsync(almacenamiento, adjunto, cancellationToken));
+                mensaje, adjunto, await AdjuntosDeEnvioAceptado.AlmacenarAsync(guardado, adjunto, cancellationToken));
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
         return Result.Exito();
@@ -187,7 +189,7 @@ public class ResponderConversacionCommandHandler(
         Conversacion conversacion, EnvioAceptado aceptado, string remitente, ResponderConversacionCommand request, RespuestaSugerida? sugerencia)
     {
         var registro = new RegistroEnvioAceptado(repositorio, comunicaciones, unitOfWork, descarteCambios, actorAuditoria, tenantActual, logger);
-        var adjuntos = new AdjuntosDeEnvioAceptado(registro, aceptado, request.ConversacionId, almacenamiento, logger);
+        var adjuntos = new AdjuntosDeEnvioAceptado(registro, aceptado, request.ConversacionId, almacenamiento, guardado, logger);
         await adjuntos.AlmacenarAsync(request.Adjuntos);
 
         var resultado = await registro.RegistrarAsync(conversacion, aceptado, (destino, intento) =>

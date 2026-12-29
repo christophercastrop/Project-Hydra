@@ -35,6 +35,7 @@ public class DrawerGestionDocumentoGuardarYSiguienteTests : BunitContext
         public List<object> Comandos { get; } = [];
         public HashSet<Guid> RenovacionesQueFallan { get; } = [];
         public bool RechazaLaValidacion { get; set; }
+        public bool NoSabeSiRenovo { get; set; }
         public List<TrabajadorSelectorDto> Trabajadores { get; } = [];
 
         /// <summary>La petición que cumpla la condición no responde hasta que el test la suelta.</summary>
@@ -52,6 +53,7 @@ public class DrawerGestionDocumentoGuardarYSiguienteTests : BunitContext
                 ObtenerTrabajadoresParaSelectorQuery => (IReadOnlyList<TrabajadorSelectorDto>)Trabajadores,
                 ObtenerTiposDocumentoQuery => (IReadOnlyList<TipoDocumentoListaDto>)[],
                 ObtenerDocumentoPorIdQuery consulta => Documentos.GetValueOrDefault(consulta.Id),
+                RenovarDocumentoCommand when NoSabeSiRenovo => throw new ConfirmacionDeComandoInciertaException(new TimeoutException("se perdió la respuesta")),
                 RenovarDocumentoCommand renovar => RenovacionesQueFallan.Contains(renovar.Id)
                     ? RechazaLaValidacion
                         ? throw new FluentValidation.ValidationException([new("FechaEmision", "El documento no se pudo renovar.")])
@@ -769,6 +771,22 @@ public class DrawerGestionDocumentoGuardarYSiguienteTests : BunitContext
         cut.Markup.Should().NotContain("Blas Soto");
         _guardados.Should().Be(0);
         BotonesDelPie(cut).Should().Contain("Guardar y siguiente");
+    }
+
+    [Fact]
+    public async Task Si_no_se_sabe_si_se_renovo_no_dice_que_fallo_cierra_y_recarga()
+    {
+        var cut = Renderizar();
+        PasoSerieDocumento[] serie = [Documento("Ana Ruiz"), Documento("Blas Soto")];
+        _mediador.NoSabeSiRenovo = true;
+        await cut.InvokeAsync(() => cut.Instance.AbrirSerieAsync(serie, serie[0]));
+
+        await PulsarAsync(cut, "Guardar y siguiente");
+
+        Services.GetRequiredService<ToastService>().Mensajes.Should().ContainSingle()
+            .Which.Mensaje.Should().Be("No sabemos si el documento se guardó. Compruébalo antes de volver a intentarlo.");
+        cut.FindAll(".drawer-panel").Should().BeEmpty();
+        _guardados.Should().Be(1, "la pantalla enseña lo que hay guardado");
     }
 
     [Fact]

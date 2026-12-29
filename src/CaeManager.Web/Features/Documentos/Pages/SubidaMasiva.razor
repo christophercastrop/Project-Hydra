@@ -148,7 +148,7 @@
                                     @if (item.MensajeError is not null) { <span class="item-subida-masiva-error">@item.MensajeError</span> }
                                 </div>
                                 <div class="item-subida-masiva-acciones">
-                                    @if (!_esSoloLectura && item.Estado == EstadoItem.PendienteConfirmar) { <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" aria-expanded="@(item.Expandido ? "true" : "false")" OnClick="() => AlternarExpandidoAsync(item)">@Textos["Gestionar"]</Boton> }
+                                    @if (!_esSoloLectura && item.Estado == EstadoItem.PendienteConfirmar) { <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" aria-expanded="@(item.Expandido ? "true" : "false")" OnClick="() => AlternarExpandido(item)">@Textos["Gestionar"]</Boton> }
                                     else if (item.Estado is EstadoItem.Error or EstadoItem.Descartado) { <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" OnClick="() => QuitarDeLaLista(item)">@Textos["QuitarDeLaLista"]</Boton> }
                                     else if (item.Estado == EstadoItem.Creado && item.DocumentoId is { } documentoId) { <a class="enlace-gestionar-subida" href="@($"/documentos?documentoId={documentoId}")">@Textos["Gestionar"]</a> }
                                 </div>
@@ -180,7 +180,7 @@
                                         }
                                         <div class="acciones-formulario">
                                             <Boton Variante="VarianteBoton.Primario" Cargando="@item.Confirmando" OnClick="() => ConfirmarAsync(item)">@Textos["ConfirmarYCrear"]</Boton>
-                                            <Boton Variante="VarianteBoton.Secundario" OnClick="() => AlternarExpandidoAsync(item)">@Textos["CerrarSinConfirmar"]</Boton>
+                                            <Boton Variante="VarianteBoton.Secundario" OnClick="() => AlternarExpandido(item)">@Textos["CerrarSinConfirmar"]</Boton>
                                             <Boton Variante="VarianteBoton.Fantasma" Deshabilitado="@item.Confirmando" OnClick="() => _paraDescartar = item">@Textos["Descartar"]</Boton>
                                             <span class="ayuda-fecha-subida">@Textos["ConfirmarAviso"]</span>
                                         </div>

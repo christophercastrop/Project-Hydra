@@ -1,15 +1,13 @@
 {
   "/centros": {
-    "target-size": 2
-  },
-  "/documentos": {},
-  "/empresas": {
     "target-size": 1
   },
+  "/documentos": {},
+  "/empresas": {},
   "/trabajadores": {
     "target-size": 1
   },
   "/visitas": {
-    "target-size": 4
+    "target-size": 3
   }
 }

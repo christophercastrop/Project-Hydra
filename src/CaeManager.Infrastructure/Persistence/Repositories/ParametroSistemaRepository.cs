@@ -29,13 +29,24 @@ public class ParametroSistemaRepository(CaeManagerDbContext dbContext) : IParame
     /// <c>AuditoriaInterceptor</c>: la subida se deduce del registro del acortamiento que deja el guardado del plazo.
     /// </remarks>
     public async Task<bool> SubirGeneracionPoliticaExtensionSiAcortaAsync(
-        int minutosInactividadSesion, CancellationToken cancellationToken = default)
+        int? minutosInactividadSesion, CancellationToken cancellationToken = default)
     {
-        var filas = await dbContext.ParametrosSistema.ExecuteUpdateAsync(s => s.SetProperty(
-            p => p.GeneracionPoliticaExtension,
-            p => p.MinutosInactividadSesion > minutosInactividadSesion
-                ? p.GeneracionPoliticaExtension + 1
-                : p.GeneracionPoliticaExtension), cancellationToken);
+        // ObtenerAsync solo recarga una fila limpia. Una edición pendiente del circuito impediría
+        // comparar con la base y SaveChanges podría incluir ajustes ajenos a este comando.
+        if (dbContext.ChangeTracker.Entries<ParametroSistema>().Any(e => e.State != EntityState.Unchanged))
+            throw new InvalidOperationException("Hay ajustes pendientes de guardar en el contexto de datos.");
+
+        var filas = await dbContext.ParametrosSistema.ExecuteUpdateAsync(s =>
+        {
+            if (minutosInactividadSesion is { } minutos)
+                s.SetProperty(p => p.GeneracionPoliticaExtension,
+                    p => p.MinutosInactividadSesion > minutos
+                        ? p.GeneracionPoliticaExtension + 1
+                        : p.GeneracionPoliticaExtension);
+            else
+                // Solo el bloqueo de la fila. El cambio efectivo y su auditoría pasan por SaveChanges.
+                s.SetProperty(p => p.ExigeSegundoFactorTodosLosPerfiles, p => p.ExigeSegundoFactorTodosLosPerfiles);
+        }, cancellationToken);
 
         return filas == 1;
     }

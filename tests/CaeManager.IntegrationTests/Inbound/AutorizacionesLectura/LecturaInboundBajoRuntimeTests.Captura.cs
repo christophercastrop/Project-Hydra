@@ -101,10 +101,9 @@ public partial class LecturaInboundBajoRuntimeTests
         if (caso == "sin proyección")
             await propietario.Database.ExecuteSqlRawAsync(
                 "ALTER FUNCTION public.app_inbound_apertura_sombra(uuid,uuid) RENAME TO proyeccion_fuera_de_servicio");
-        var tipo = new TipoDocumento("Seguro de responsabilidad civil", null, false, 1, AmbitoAplicacion.Empresa,
-            sensibilidad: SensibilidadDocumental.SinDatosPersonales);
+        await PedidosDelCentroDePrueba.RetirarAsync(propietario, _vigente.CentroId);
+        var tipo = await propietario.TiposDocumento.SingleAsync(t => t.Nombre == PedidosDelCentroDePrueba.Seguro.Nombre);
         tipo.EstablecerPerfilDocumentoOficial(perfil);
-        propietario.TiposDocumento.Add(tipo);
         var plantilla = PlantillaRequisitos.ParaCentro(_vigente.CentroId);
         plantilla.AnadirRequisito(tipo, null, new(OrigenRequisito.PropioTenant, ModoVigenciaRequisito.Fija, 3, null,
             true, null, DestinatarioRequisito.Todos, TiposContratacion.Todos, [], AmbitoDocumentoRequisito.GeneralTec)

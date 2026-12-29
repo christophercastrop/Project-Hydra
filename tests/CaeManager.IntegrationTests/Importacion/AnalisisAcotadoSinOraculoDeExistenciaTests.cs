@@ -223,11 +223,13 @@ public class AnalisisAcotadoSinOraculoDeExistenciaTests
         empresa.ClientesAsociados.Should().Equal(ClienteExistente);
         empresa.ClientesDescartados.Should().Equal(citado);
         fuera.Advertencias.Should().ContainSingle();
-        // Los Id son de dos mundos distintos: de los Clientes citados se comparan los nombres.
+        // Los Id son de dos mundos distintos: de los Clientes citados se comparan los nombres y de las Empresas, las filas.
+        fuera.EmpresasAlAnalizar!.Keys.Should().Equal(2);
+        inexistente.EmpresasAlAnalizar!.Keys.Should().Equal(2);
         fuera.ClientesCitados!.Keys.Should().Equal(ClienteExistente);
         inexistente.ClientesCitados!.Keys.Should().Equal(ClienteExistente);
         fuera.Should().BeEquivalentTo(inexistente,
-            o => o.Excluding(p => p.OperacionId).Excluding(p => p.ClientesCitados).WithStrictOrdering());
+            o => o.Excluding(p => p.OperacionId).Excluding(p => p.ClientesCitados).Excluding(p => p.EmpresasAlAnalizar).WithStrictOrdering());
     }
 
     /// <summary>Un Cliente fuera del ámbito que solo se distingue en mayúsculas de uno visible no cambia el plan.</summary>
@@ -251,6 +253,7 @@ public class AnalisisAcotadoSinOraculoDeExistenciaTests
             var plan = await new ClosedXmlPlantillaCombinadaService(m.Centros, m.Empresas, m.Trabajadores)
                 .AnalizarAsync(flujo, await Recorte(m, visible: true).ObtenerExistentesAsync(default));
             plan.ClientesCitados!.Values.Should().NotContain(Guid.Empty);
+            plan.ClientesAlAnalizar!.Should().Equal(new Dictionary<int, Guid> { [2] = visible.Id });
             return plan;
         }
 
@@ -258,17 +261,20 @@ public class AnalisisAcotadoSinOraculoDeExistenciaTests
 
         conHomonimo.Centros.Should().ContainSingle("los dos nombres llevan al mismo Cliente");
         conHomonimo.Should().BeEquivalentTo(await AnalizarAsync(existe: false),
-            o => o.Excluding(p => p.OperacionId).Excluding(p => p.ClientesCitados).WithStrictOrdering());
+            o => o.Excluding(p => p.OperacionId).Excluding(p => p.ClientesCitados).Excluding(p => p.ClientesAlAnalizar).WithStrictOrdering());
     }
 
     [Fact]
     public async Task Combinada_control_lo_visible_se_asocia_y_figura_como_existente()
     {
-        var plan = await CombinadaAsync(Mundo.ConLoExistente(), visible: true);
+        var m = Mundo.ConLoExistente();
+        var plan = await CombinadaAsync(m, visible: true);
 
         plan.Empresas.Single().ClientesAsociados.Should().Equal(ClienteExistente);
         plan.Centros.Should().Contain(c => c.Nombre == CentroExistente && c.YaExiste);
         plan.Trabajadores.Single().YaExiste.Should().BeTrue();
+        plan.CentrosAlAnalizar![2].Should().Be(m.Centro.Id);
+        plan.TrabajadoresAlAnalizar![2].Should().Be(m.Trabajador.Id);
     }
 
     [Fact]
@@ -289,6 +295,8 @@ public class AnalisisAcotadoSinOraculoDeExistenciaTests
 
         fuera.Clientes.Single().YaExiste.Should().BeFalse("el CIF existe, pero en un Cliente fuera del ámbito");
         visible.Clientes.Single().YaExiste.Should().BeTrue();
+        fuera.ClientesAlAnalizar!.Should().BeEmpty();
+        visible.ClientesAlAnalizar![2].Should().Be(m.Cliente.Id);
     }
 
     [Fact]
@@ -315,6 +323,25 @@ public class AnalisisAcotadoSinOraculoDeExistenciaTests
 
         plan.Empresas.Single().YaExiste.Should().BeTrue("la Empresa está en el ámbito de gestión");
         plan.Trabajadores.Single().YaExiste.Should().BeFalse("el Trabajador con ese DNI está fuera del ámbito");
+        plan.TrabajadoresAlAnalizar!.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Combinada_una_Empresa_homonima_fuera_de_ambito_no_cambia_la_identidad_de_la_visible()
+    {
+        var m = Mundo.ConLoExistente();
+        m.Empresas.ListaEmpresas.Add(new Empresa(EmpresaExistente.ToUpperInvariant()));
+        var libro = LibroCombinadoEnBlanco.Crear();
+        libro.Worksheets.Worksheet("Empresas").Cell(2, 1).Value = EmpresaExistente;
+        var servicio = new ClosedXmlPlantillaCombinadaService(m.Centros, m.Empresas, m.Trabajadores);
+        using var flujoAcotado = Flujo(libro);
+        using var flujoTotal = Flujo(libro);
+
+        var acotado = await servicio.AnalizarAsync(flujoAcotado, await Recorte(m, visible: true).ObtenerExistentesAsync(default));
+        var total = await servicio.AnalizarAsync(flujoTotal, ambito: null);
+
+        acotado.EmpresasAlAnalizar![2].Should().Be(m.Empresa.Id);
+        total.EmpresasAlAnalizar![2].Should().Be(Guid.Empty, "quien ve las dos no puede saber a cuál se refiere la fila");
     }
 
     [Fact]
@@ -361,6 +388,8 @@ public class AnalisisAcotadoSinOraculoDeExistenciaTests
         plan.Centros.Single(c => c.RazonSocialCliente == ClienteExistente).YaExiste.Should().BeTrue("el Norte de ese Cliente está en el ámbito");
         plan.Centros.Single(c => c.RazonSocialCliente == "Otro Cliente S.A.").YaExiste.Should()
             .BeFalse("el Norte homónimo del otro Cliente está fuera del ámbito aunque el nombre del Centro sea visible");
+        plan.CentrosAlAnalizar!.Keys.Should().Equal(2);
+        visibles.Should().Contain(plan.CentrosAlAnalizar![2]);
     }
 }
 

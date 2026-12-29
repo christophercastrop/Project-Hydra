@@ -1265,7 +1265,7 @@ public partial class ValidacionInboundTests : BunitContext
 
         public IDisposable AlCambiarDescarga(Action aviso) => new CancellationTokenSource();
 
-        public Task<RespuestaValidacion<VeredictosSinAplicarInboundDto>> ObtenerSinAplicarAsync(CancellationToken cancellationToken = default) =>
+        public Task<RespuestaValidacion<VeredictosSinAplicarInboundDto>> ObtenerSinAplicarAsync(int tramos = 1, CancellationToken cancellationToken = default) =>
             Task.FromResult(RespuestaValidacion<VeredictosSinAplicarInboundDto>.NoDisponible);
 
         public Task<RespuestaValidacion<CierreVeredictoInbound?>> CerrarSinAplicarAsync(Guid veredictoId) =>

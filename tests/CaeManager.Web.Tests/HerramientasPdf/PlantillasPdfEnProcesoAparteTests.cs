@@ -288,6 +288,19 @@ public sealed class PlantillasPdfEnProcesoAparteTests
     }
 
     [Fact]
+    public async Task Pasarse_de_tiempo_no_se_dice_como_un_PDF_danado()
+    {
+        var lector = Lector(new UnidorPdfEnProcesoAparteTests.LanzadorDoble(
+            _ => new SalidaProcesoAislado(DesenlaceProcesoAislado.TiempoAgotado, null, ReadOnlyMemory<byte>.Empty, 4321)));
+
+        foreach (var operacion in new[] { "medir", "campos", "rellenar", "formulario", "firma" })
+        {
+            var fallo = await AbrirAsync(lector, operacion, [1, 2, 3]);
+            fallo.Should().Be(Error.Crear(ErroresPlantillaPdf.TiempoAgotado, ErroresPlantillaPdf.MensajeTiempoAgotado), operacion);
+        }
+    }
+
+    [Fact]
     public async Task Sin_turno_a_tiempo_no_se_abre_y_se_dice_que_es_transitorio()
     {
         var lector = new LectorPdfEnProcesoAparte(

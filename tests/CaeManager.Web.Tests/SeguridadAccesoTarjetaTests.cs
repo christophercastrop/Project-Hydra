@@ -93,6 +93,40 @@ public class SeguridadAccesoTarjetaTests : BunitContext
     }
 
     [Fact]
+    public void El_mismo_cambio_de_plazo_envia_el_mismo_comando_con_cualquier_segundo_factor()
+    {
+        var mediator = Montar(new SeguridadAccesoDto(30, false, PuedeEditar: true));
+        foreach (var exige in new[] { false, true })
+        {
+            mediator.Ajuste = new SeguridadAccesoDto(30, exige, PuedeEditar: true);
+            var tarjeta = Render<SeguridadAccesoTarjeta>();
+            tarjeta.Find("#seg-minutos").Change("20");
+            tarjeta.Find(".seguridad-acciones button").Click();
+        }
+
+        mediator.Comandos.Should().HaveCount(2);
+        mediator.Comandos[0].Should().Be(mediator.Comandos[1], "el segundo factor no forma parte del cambio");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void El_mismo_cambio_de_segundo_factor_envia_el_mismo_comando_con_cualquier_plazo(bool exige)
+    {
+        var mediator = Montar(new SeguridadAccesoDto(30, exige, PuedeEditar: true));
+        foreach (var minutos in new[] { 30, 10 })
+        {
+            mediator.Ajuste = new SeguridadAccesoDto(minutos, exige, PuedeEditar: true);
+            var tarjeta = Render<SeguridadAccesoTarjeta>();
+            tarjeta.Find("[role=switch]").Click();
+            tarjeta.Find(".seguridad-acciones button").Click();
+        }
+
+        mediator.Comandos.Should().HaveCount(2);
+        mediator.Comandos[0].Should().Be(mediator.Comandos[1], "el plazo no forma parte del cambio");
+    }
+
+    [Fact]
     public void Guardar_envia_el_plazo_y_la_exigencia_escritos()
     {
         var mediator = Montar(new SeguridadAccesoDto(30, false, PuedeEditar: true));
@@ -102,7 +136,47 @@ public class SeguridadAccesoTarjetaTests : BunitContext
         tarjeta.Find("[role=switch]").Click();
         tarjeta.Find(".seguridad-acciones button").Click();
 
-        mediator.Comandos.Should().ContainSingle().Which.Should().Be(new ActualizarSeguridadAccesoCommand(20, true));
+        mediator.Comandos.Should().ContainSingle().Which.Should().Be(
+            new ActualizarSeguridadAccesoCommand(new(30, 20), new(false, true)));
+    }
+
+    [Fact]
+    public void Cada_guardado_parte_de_lo_confirmado_y_omite_lo_que_no_se_edito()
+    {
+        var mediator = Montar(new SeguridadAccesoDto(30, true, PuedeEditar: true));
+        var tarjeta = Render<SeguridadAccesoTarjeta>();
+        tarjeta.Find("#seg-minutos").Change("10");
+        tarjeta.Find(".seguridad-acciones button").Click();
+        tarjeta.Find(".seguridad-acciones button").HasAttribute("disabled").Should().BeTrue();
+        tarjeta.Find("[role=switch]").Click();
+        tarjeta.Find(".seguridad-acciones button").Click();
+        tarjeta.Find("#seg-minutos").Change("30");
+        tarjeta.Find(".seguridad-acciones button").Click();
+
+        mediator.Comandos.Should().Equal(
+            new ActualizarSeguridadAccesoCommand(new(30, 10), null),
+            new ActualizarSeguridadAccesoCommand(null, new(true, false)),
+            new ActualizarSeguridadAccesoCommand(new(10, 30), null));
+    }
+
+    [Fact]
+    public void Un_conflicto_conserva_lo_escrito_y_la_lectura_original()
+    {
+        var mediator = Montar(new SeguridadAccesoDto(30, false, PuedeEditar: true));
+        mediator.AlGuardar = _ => Result.Fallo(ActualizarSeguridadAccesoCommandHandler.Conflicto);
+        var tarjeta = Render<SeguridadAccesoTarjeta>();
+        tarjeta.Find("#seg-minutos").Change("12");
+        tarjeta.Find("[role=switch]").Click();
+        tarjeta.Find(".seguridad-acciones button").Click();
+
+        tarjeta.Find("[role=alert]").TextContent.Should().Contain(ActualizarSeguridadAccesoCommandHandler.Conflicto.Mensaje);
+        tarjeta.Find("#seg-minutos").GetAttribute("value").Should().Be("12");
+        tarjeta.Find("[role=switch]").GetAttribute("aria-checked").Should().Be("true");
+        tarjeta.Find("#seg-minutos").Change("15");
+        tarjeta.Find(".seguridad-acciones button").Click();
+        mediator.Comandos.Should().Equal(
+            new ActualizarSeguridadAccesoCommand(new(30, 12), new(false, true)),
+            new ActualizarSeguridadAccesoCommand(new(30, 15), new(false, true)));
     }
 
     [Fact]
@@ -114,7 +188,7 @@ public class SeguridadAccesoTarjetaTests : BunitContext
         tarjeta.Find("#seg-minutos").Change("");
         tarjeta.Find(".seguridad-acciones button").Click();
 
-        mediator.Comandos.Should().ContainSingle().Which.Should().Be(new ActualizarSeguridadAccesoCommand(0, false));
+        mediator.Comandos.Should().ContainSingle().Which.Should().Be(new ActualizarSeguridadAccesoCommand(new(30, 0), null));
     }
 
     [Fact]
@@ -125,6 +199,7 @@ public class SeguridadAccesoTarjetaTests : BunitContext
             [new ValidationFailure("MinutosInactividadSesion", "Introduce un valor entre 5 y 30 minutos.")]);
         var tarjeta = Render<SeguridadAccesoTarjeta>();
 
+        tarjeta.Find("#seg-minutos").Change("4");
         tarjeta.Find(".seguridad-acciones button").Click();
 
         tarjeta.Find("#seg-minutos").GetAttribute("aria-invalid").Should().Be("true");
@@ -139,6 +214,7 @@ public class SeguridadAccesoTarjetaTests : BunitContext
         mediator.AlGuardar = _ => Result.Fallo(Error.Crear("X", "Solo el Administrador."));
         var tarjeta = Render<SeguridadAccesoTarjeta>();
 
+        tarjeta.Find("[role=switch]").Click();
         tarjeta.Find(".seguridad-acciones button").Click();
 
         tarjeta.Find("[role=alert]").TextContent.Should().Contain("Solo el Administrador.");
@@ -146,7 +222,7 @@ public class SeguridadAccesoTarjetaTests : BunitContext
 
     private sealed class MediatorFalso : IMediator
     {
-        public SeguridadAccesoDto? Ajuste { get; init; }
+        public SeguridadAccesoDto? Ajuste { get; set; }
         public Exception? AlLeer { get; init; }
         public Func<ActualizarSeguridadAccesoCommand, Result> AlGuardar { get; set; } = _ => Result.Exito();
         public List<ActualizarSeguridadAccesoCommand> Comandos { get; } = [];

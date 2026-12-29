@@ -21,7 +21,7 @@ public class EnviarMensajeNuevoCommandHandlerTests
     private (EnviarMensajeNuevoCommandHandler Handler, ConversacionRepositorioFalso Conversaciones, Microsoft365GraphClientFalso GraphClient) CrearHandler(
         ConexionIntegracion conexion, bool noOperativaEnBase = false, Action<ConexionIntegracionRepositorioFalso>? configurarRepositorio = null,
         IAlcanceDatosService? alcance = null, MemoriasDeAutorizacion? memorias = null, RegistroExportacionFalso? registroSalida = null,
-        CredencialIntegracionRepositorioFalso? credenciales = null)
+        CredencialIntegracionRepositorioFalso? credenciales = null, RegistroArchivosPendientesFalso? apuntes = null)
     {
         var conexionRepositorio = new ConexionIntegracionRepositorioFalso();
         conexionRepositorio.Agregar(conexion);
@@ -38,7 +38,7 @@ public class EnviarMensajeNuevoCommandHandlerTests
         var handler = new EnviarMensajeNuevoCommandHandler(
             conexionRepositorio, conversaciones, new ComunicacionesQueryContextFalso(), alcance ?? new AlcanceDatosServiceFalso(),
             new CaeManager.Application.Common.InvalidadorAlcanceInerte(), memorias ?? MemoriasDePrueba.Crear(), graphClient, accesoGraph,
-            new FileStorageServiceFalso(), new ResolucionParticipanteConversacionServiceFalso(), unitOfWork, registroSalida ?? new RegistroExportacionFalso(),
+            new FileStorageServiceFalso(), new FileStorageServiceFalso().ConApunte(apuntes), new ResolucionParticipanteConversacionServiceFalso(), unitOfWork, registroSalida ?? new RegistroExportacionFalso(),
             new ActorAuditoriaFijoFalso(), new TenantActualFijoFalso(), new DescarteCambiosPendientesFalso(conversaciones), new TransaccionDeComandoFalsa(),
             _trazas);
 
@@ -52,6 +52,25 @@ public class EnviarMensajeNuevoCommandHandlerTests
         resultado.Valor.Should().Be(EnviarMensajeNuevoCommand.SinConversacion);
         _trazas.Entradas.Select(e => e.Contenido).Should().Contain(t =>
             t.Contains(mensajeExternoId) && t.Contains(motivo) && t.Contains("Requiere reconciliación manual"));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task El_adjunto_enviado_se_apunta_y_no_poder_apuntarlo_no_impide_registrar_el_mensaje(bool falla)
+    {
+        var conexion = new ConexionIntegracion("cae@cliente.com", "Buzón CAE").Verificada();
+        var apuntes = new RegistroArchivosPendientesFalso { Fallo = falla ? new IOException() : null };
+        var (handler, conversaciones, _) = CrearHandler(conexion, apuntes: apuntes);
+
+        var resultado = await handler.Handle(new EnviarMensajeNuevoCommand(
+            conexion.Id, ["contacto@cliente.com"], "Bienvenida", "<p>Hola</p>",
+            Adjuntos: [new AdjuntoParaEnviarDto("formato.pdf", "application/pdf", "%PDF-1.7\n%%EOF"u8.ToArray())]), CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue("el correo ya salió");
+        var mensaje = conversaciones.Conversaciones.Single().Mensajes.Single();
+        apuntes.Apuntadas.Select(a => a.Clave).Should().Equal(mensaje.Adjuntos.Select(a => a.ArchivoUrl));
+        mensaje.Adjuntos.Should().HaveCount(falla ? 0 : 1);
     }
 
     [Fact]
@@ -344,7 +363,7 @@ public class EnviarMensajeNuevoCommandHandlerTests
         var handler = new EnviarMensajeNuevoCommandHandler(
             conexionRepositorio, conversaciones, new ComunicacionesQueryContextFalso(), new AlcanceDatosServiceFalso(), new CaeManager.Application.Common.InvalidadorAlcanceInerte(), MemoriasDePrueba.Crear(), graphClient,
             new AccesoGraphService(new CredencialIntegracionRepositorioFalso(), graphClient),
-            new FileStorageServiceFalso(), new ResolucionParticipanteConversacionServiceFalso(), new UnitOfWorkFalso(), new RegistroExportacionFalso(),
+            new FileStorageServiceFalso(), new FileStorageServiceFalso().ConApunte(), new ResolucionParticipanteConversacionServiceFalso(), new UnitOfWorkFalso(), new RegistroExportacionFalso(),
             new ActorAuditoriaFijoFalso(), new TenantActualFijoFalso(), new DescarteCambiosPendientesFalso(conversaciones), new TransaccionDeComandoFalsa());
 
         var resultado = await handler.Handle(
@@ -530,7 +549,7 @@ public class EnviarMensajeNuevoCommandHandlerTests
 
         var handler = new EnviarMensajeNuevoCommandHandler(
             conexionRepositorio, conversaciones, new ComunicacionesQueryContextFalso(), new AlcanceDatosServiceFalso(), new CaeManager.Application.Common.InvalidadorAlcanceInerte(), MemoriasDePrueba.Crear(), graphClient, accesoGraph,
-            new FileStorageServiceFalso(), new ResolucionParticipanteConversacionServiceFalso(), unitOfWork, new RegistroExportacionFalso(),
+            new FileStorageServiceFalso(), new FileStorageServiceFalso().ConApunte(), new ResolucionParticipanteConversacionServiceFalso(), unitOfWork, new RegistroExportacionFalso(),
             new ActorAuditoriaFijoFalso(), new TenantActualFijoFalso(), new DescarteCambiosPendientesFalso(conversaciones), new TransaccionDeComandoFalsa());
 
         // 1. Enviar mensaje saliente
@@ -664,7 +683,7 @@ public class EnviarMensajeNuevoCommandHandlerTests
 
         var handler = new EnviarMensajeNuevoCommandHandler(
             conexionRepositorio, conversaciones, new ComunicacionesQueryContextFalso(), new AlcanceDatosServiceFalso(conexionIntegracionVisible: false), new CaeManager.Application.Common.InvalidadorAlcanceInerte(), MemoriasDePrueba.Crear(), graphClient, accesoGraph,
-            new FileStorageServiceFalso(), new ResolucionParticipanteConversacionServiceFalso(), new UnitOfWorkFalso(), new RegistroExportacionFalso(),
+            new FileStorageServiceFalso(), new FileStorageServiceFalso().ConApunte(), new ResolucionParticipanteConversacionServiceFalso(), new UnitOfWorkFalso(), new RegistroExportacionFalso(),
             new ActorAuditoriaFijoFalso(), new TenantActualFijoFalso(), new DescarteCambiosPendientesFalso(conversaciones), new TransaccionDeComandoFalsa());
 
         var resultado = await handler.Handle(

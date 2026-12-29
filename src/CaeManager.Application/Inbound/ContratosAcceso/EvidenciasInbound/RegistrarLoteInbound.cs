@@ -28,10 +28,12 @@ public partial class RegistrarVeredictoInboundCommandHandler
             return denegado;
 
         // Las lecturas que dejan traza requieren autocommit. Cada contrato pasa por la preparación individual.
+        // Los veredictos ya resueltos se leen para todos antes de la primera: preparar cada contrato abre el original y tarda.
+        var resueltos = await ResueltosAsync(contratos, apertura.DocumentoId, ct);
         var preparados = new Dictionary<Guid, OriginalPreparado>();
         foreach (var id in contratos)
         {
-            var resultado = await PrepararAsync(request with { ContratoAccesoId = id }, ct);
+            var resultado = await PrepararAsync(request with { ContratoAccesoId = id }, ct, resueltos);
             if (resultado.EsFallido)
                 return Result.Fallo<Guid>(resultado.Error);
             var original = resultado.Valor;
@@ -81,7 +83,8 @@ public partial class RegistrarVeredictoInboundCommandHandler
 
                     if (documento.SubidoPorQuienLee || documento.SoloConclusionAptitud)
                         return denegado;
-                    if (await ErrorDelParAsync(request with { ContratoAccesoId = id }, documento.SubidoUtc, dentro) is { } error)
+                    if (await ErrorDelParAsync(request with { ContratoAccesoId = id }, documento.SubidoUtc,
+                            resueltos, dentro) is { } error)
                         return Result.Fallo<Guid>(error);
 
                     var elemento = new ElementoLoteValidacionInbound(contrato.TenantId, contrato.CentroId, id,

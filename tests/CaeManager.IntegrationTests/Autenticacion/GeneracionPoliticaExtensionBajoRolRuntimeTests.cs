@@ -88,7 +88,18 @@ public class GeneracionPoliticaExtensionBajoRolRuntimeTests : IAsyncLifetime
 
         (await LeerAsync(_tenantA)).Should().Be(new PoliticaExtensionVigente(0, 30));
 
-        await CambiarPlazoAsync(_tenantA, 30);
+        // El cambio del segundo factor conserva incluso el plazo antiguo sin normalizar.
+        (await GuardarAsync(_tenantA, new(null, new(false, true)))).EsExitoso.Should().BeTrue();
+        using (var ambito = _arnes.Servicios.CreateScope())
+        using (AmbitoTenantExplicito.Establecer(_tenantA))
+        {
+            var fila = await ambito.ServiceProvider.GetRequiredService<CaeManagerDbContext>().ParametrosSistema.SingleAsync();
+            fila.MinutosInactividadSesion.Should().Be(480);
+            fila.GeneracionPoliticaExtension.Should().Be(0);
+            fila.ExigeSegundoFactorTodosLosPerfiles.Should().BeTrue();
+        }
+
+        await CambiarPlazoAsync(_tenantA, 30, 30);
         (await LeerAsync(_tenantA)).Should().Be(new PoliticaExtensionVigente(1, 30));
     }
 
@@ -116,14 +127,14 @@ public class GeneracionPoliticaExtensionBajoRolRuntimeTests : IAsyncLifetime
     [Fact]
     public async Task Acortar_el_plazo_sube_la_generacion_en_la_base_y_ampliarlo_no()
     {
-        await CambiarPlazoAsync(_tenantA, 25);
+        await CambiarPlazoAsync(_tenantA, 20, 25);
         (await LeerAsync(_tenantA)).Should().Be(new PoliticaExtensionVigente(0, 25), "ampliar el plazo no la sube");
-        await CambiarPlazoAsync(_tenantA, 25);
+        await CambiarPlazoAsync(_tenantA, 25, 25);
         (await LeerAsync(_tenantA))!.Generacion.Should().Be(0, "dejarlo igual no la sube");
 
-        await CambiarPlazoAsync(_tenantA, 10);
+        await CambiarPlazoAsync(_tenantA, 25, 10);
         (await LeerAsync(_tenantA)).Should().Be(new PoliticaExtensionVigente(1, 10), "acortarlo la sube");
-        await CambiarPlazoAsync(_tenantA, 30);
+        await CambiarPlazoAsync(_tenantA, 10, 30);
         (await LeerAsync(_tenantA))!.Generacion.Should().Be(1, "volver a ampliarlo no la baja");
 
         (await LeerAsync(_tenantB))!.Generacion.Should().Be(7, "la del otro Tenant propietario no se mueve");
@@ -145,7 +156,7 @@ public class GeneracionPoliticaExtensionBajoRolRuntimeTests : IAsyncLifetime
             copia = await new ParametroSistemaRepository(contexto).ObtenerAsync();
         copia.GeneracionPoliticaExtension.Should().Be(0);
 
-        await CambiarPlazoAsync(_tenantA, 10);
+        await CambiarPlazoAsync(_tenantA, 20, 10);
         (await LeerAsync(_tenantA))!.Generacion.Should().Be(1);
 
         using (AmbitoTenantExplicito.Establecer(_tenantA))
@@ -196,7 +207,8 @@ public class GeneracionPoliticaExtensionBajoRolRuntimeTests : IAsyncLifetime
         });
 
         await bloqueada.Task.WaitAsync(TimeSpan.FromSeconds(30));
-        var segundo = Task.Run(() => CambiarPlazoAsync(_tenantA, segundoPlazo));
+        // Para probar dos escrituras válidas, el segundo comando espera el valor que confirma el primero.
+        var segundo = Task.Run(() => CambiarPlazoAsync(_tenantA, primerPlazo, segundoPlazo));
         await Task.Delay(TimeSpan.FromMilliseconds(500));
         segundo.IsCompleted.Should().BeFalse("el segundo espera el bloqueo de fila que dejó la sentencia del primero");
 
@@ -208,12 +220,57 @@ public class GeneracionPoliticaExtensionBajoRolRuntimeTests : IAsyncLifetime
             "no se pierde ninguna subida");
     }
 
+    [Fact]
+    public async Task El_bloqueo_no_admite_una_edicion_pendiente_de_otro_ajuste_en_el_circuito()
+    {
+        using var ambito = _arnes.Servicios.CreateScope();
+        using var _ = AmbitoTenantExplicito.Establecer(_tenantA);
+        var contexto = ambito.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
+        var repositorio = new ParametroSistemaRepository(contexto);
+        var fila = await repositorio.ObtenerAsync();
+        fila.ActualizarSeguridadAcceso(null, true);
+
+        Func<Task> bloquear = () => repositorio.SubirGeneracionPoliticaExtensionSiAcortaAsync(10);
+        await bloquear.Should().ThrowAsync<InvalidOperationException>().WithMessage("*ajustes pendientes*");
+        (await LeerAsync(_tenantA)).Should().Be(new PoliticaExtensionVigente(0, 20));
+    }
+
+    [Fact]
+    public async Task Un_plazo_obsoleto_no_sobrescribe_ni_suma_una_generacion()
+    {
+        await CambiarPlazoAsync(_tenantA, 20, 15);
+
+        var resultado = await GuardarAsync(_tenantA, new(new(20, 5), null));
+
+        resultado.Error.Should().Be(ActualizarSeguridadAccesoCommandHandler.Conflicto);
+        (await LeerAsync(_tenantA)).Should().Be(new PoliticaExtensionVigente(1, 15));
+    }
+
+    [Fact]
+    public async Task El_segundo_factor_no_deshace_el_acortamiento_que_se_confirmo_despues_de_abrir_la_tarjeta()
+    {
+        var cambio = new ActualizarSeguridadAccesoCommand(null, new(false, true));
+        await CambiarPlazoAsync(_tenantA, 20, 10);
+
+        (await GuardarAsync(_tenantA, cambio)).EsExitoso.Should().BeTrue();
+        (await LeerAsync(_tenantA)).Should().Be(new PoliticaExtensionVigente(1, 10));
+        (await GuardarAsync(_tenantA, cambio)).Error.Should().Be(ActualizarSeguridadAccesoCommandHandler.Conflicto);
+        (await GuardarAsync(_tenantA, new(null, new(true, false)))).EsExitoso.Should().BeTrue();
+        (await LeerAsync(_tenantA)).Should().Be(new PoliticaExtensionVigente(1, 10));
+    }
+
+    private async Task CambiarPlazoAsync(Guid tenant, int visto, int minutos)
+    {
+        var resultado = await GuardarAsync(tenant, new(new(visto, minutos), null));
+        resultado.EsExitoso.Should().BeTrue();
+    }
+
     /// <summary>
     /// El comando real, <see cref="ActualizarSeguridadAccesoCommandHandler"/>, con el repositorio, la unidad de trabajo y
     /// la transacción de producción sobre el mismo contexto de <c>cae_app_runtime</c>. Solo la autoridad es un doble: se
     /// prueba aparte (SeguridadAccesoTests) y exigiría sembrar la cuenta del Administrador del Tenant.
     /// </summary>
-    private async Task CambiarPlazoAsync(Guid tenant, int minutos)
+    private async Task<Result> GuardarAsync(Guid tenant, ActualizarSeguridadAccesoCommand comando)
     {
         using var ambito = _arnes.Servicios.CreateScope();
         var proveedor = ambito.ServiceProvider;
@@ -229,9 +286,7 @@ public class GeneracionPoliticaExtensionBajoRolRuntimeTests : IAsyncLifetime
             contexto,
             new TransaccionDeComando(contexto));
 
-        var resultado = await manejador.Handle(
-            new ActualizarSeguridadAccesoCommand(minutos, ExigeSegundoFactorTodosLosPerfiles: false), CancellationToken.None);
-        resultado.EsExitoso.Should().BeTrue();
+        return await manejador.Handle(comando, CancellationToken.None);
     }
 
     private sealed class AdministradorDeCualquierTenant : IAdministradorDelTenantPropietario

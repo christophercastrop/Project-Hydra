@@ -39,7 +39,7 @@ namespace CaeManager.IntegrationTests.Tenants;
 /// <summary>
 /// El certificado de aptitud desde dos altas reales, la del Cliente empresarial y la de la Empresa contratista. Ningún tipo se
 /// crea ni se marca aquí: los dos catálogos son los del alta. Autorizar y leer corren como <c>cae_app_runtime</c> con las
-/// cuentas que creó el alta; el contrato, la asignación y el archivo se siembran.
+/// cuentas que creó el alta; el contrato, lo que pide, la asignación y el archivo se siembran.
 /// </summary>
 public partial class CrearOperadorCaeExternoBajoRuntimeTests
 {
@@ -70,6 +70,14 @@ public partial class CrearOperadorCaeExternoBajoRuntimeTests
             var referencia = await Almacen(tec.TenantId).GuardarAsync(new MemoryStream(contenido), "aptitud.pdf");
             var certificado = await SembrarCertificadoAsync(tec, tce.TenantId, contrato, referencia);
 
+            await using (var db = ContextoDeSiembra(tce.TenantId))
+            {
+                (await db.PlantillasRequisitos.AnyAsync()).Should().BeFalse("el alta no pide ningún documento: lo configura el Cliente empresarial");
+                (await db.TiposDocumento.SingleAsync(t => t.Nombre == TipoDocumento.NombreCertificadoAptitud))
+                    .SoloConclusionAptitud.Should().BeTrue("se pide el tipo del alta, no uno creado aquí");
+                await PedidosDelCentroDePrueba.PedirAsync(db, contrato.CentroId, PedidosDelCentroDePrueba.CertificadoAptitud);
+            }
+
             (await LeerAsync(tce, contrato, certificado, Almacen(tce.TenantId)))
                 .Should().BeNull("control: la Empresa contratista todavía no ha autorizado la lectura");
 
@@ -77,8 +85,13 @@ public partial class CrearOperadorCaeExternoBajoRuntimeTests
             autorizado.EsExitoso.Should().BeTrue(autorizado.EsFallido ? autorizado.Error.Mensaje : null);
 
             var abierto = await LeerAsync(tce, contrato, certificado, Almacen(tce.TenantId));
-            abierto.Should().NotBeNull("el tipo del alta nace marcado y la autorización está dada");
+            abierto.Should().NotBeNull("el tipo del alta nace marcado, el contrato lo pide y la autorización está dada");
             SHA256.HashData(abierto!.Contenido).Should().Equal(SHA256.HashData(contenido));
+
+            await using (var db = ContextoDeSiembra(tce.TenantId))
+                await PedidosDelCentroDePrueba.BorrarAsync(db, contrato.CentroId);
+            (await LeerAsync(tce, contrato, certificado, Almacen(tce.TenantId)))
+                .Should().BeNull("con la autorización dada, un contrato como lo deja el alta, que no lo pide, no lo entrega");
         }
         finally
         {

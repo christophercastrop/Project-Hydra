@@ -55,7 +55,7 @@ public class PuertaEnvioConversacionTests
     private AlcanceDatosServiceFalso Alcance() => new(tieneAccesoTotal: false, clienteIdsVisibles: _cartera);
 
     private ResponderConversacionCommandHandler Responder(bool remitenteSimulado = false) => new(
-        _conversaciones, new ComunicacionesQueryContextFalso(), _conexiones, Alcance(), _graph, Acceso(), new FileStorageServiceFalso(),
+        _conversaciones, new ComunicacionesQueryContextFalso(), _conexiones, Alcance(), _graph, Acceso(), new FileStorageServiceFalso(), new FileStorageServiceFalso().ConApunte(),
         Options.Create(new ComunicacionesRemitenteOptions { PermitirRemitenteSimulado = remitenteSimulado }), _unitOfWork,
         NullLogger<ResponderConversacionCommandHandler>.Instance, _registro, new DescarteCambiosPendientesFalso(), _memorias,
         new ActorAuditoriaFijoFalso(), new TenantActualFijoFalso(), new CaeManager.Application.Tests.Clientes.TransaccionDeComandoFalsa());

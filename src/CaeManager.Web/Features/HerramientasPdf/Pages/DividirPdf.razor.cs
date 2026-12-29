@@ -416,6 +416,7 @@ public partial class DividirPdf : CaeManager.Web.Components.PaginaInteractiva, I
                 var pedidas = Enumerable.Range(hechas, Math.Min(MiniaturasPorVuelta, total - hechas)).ToList();
                 var vistas = await Rasterizador.RasterizarAsync(contenido, pedidas, AnchoMiniaturaPixeles, token);
                 token.ThrowIfCancellationRequested();
+                var sinSitio = false;
                 foreach (var vista in vistas)
                 {
                     var pagina = ++hechas;
@@ -427,10 +428,18 @@ public partial class DividirPdf : CaeManager.Web.Components.PaginaInteractiva, I
 
                     var miniatura = CrearVista(vista.Valor, MaximoBytesMiniaturas - _miniaturas.Values.Sum(m => m.Reserva?.Bytes ?? 0));
                     if (miniatura.Url is null)
+                    {
+                        sinSitio = true;
                         continue;
+                    }
+
                     _miniaturas[pagina] = miniatura;
                     pendientesDeRepintar++;
                 }
+
+                // Ninguna de esta vuelta cupo: convertir las demás ocuparía el turno para tirarlas.
+                if (sinSitio && pendientesDeRepintar == 0)
+                    return;
 
                 if (pendientesDeRepintar > 0)
                 {

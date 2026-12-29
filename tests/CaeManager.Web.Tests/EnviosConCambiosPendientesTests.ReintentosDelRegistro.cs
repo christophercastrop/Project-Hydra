@@ -44,7 +44,7 @@ public partial class EnviosConCambiosPendientesTests
     {
         var tardio = new ConfirmacionTardia(ProveedorDe(via), () => CrearContexto(_tenant), momento == AlGuardarOtraVez);
         await using var circuito = await AbrirAsync(via, tardio);
-        var almacen = new AlmacenQueFalla("ninguno");
+        var almacen = new AlmacenQueFalla(_tenant, "ninguno");
         var peticion = via == Correo ? new ResponderConversacionCommand(_hiloId, Texto, await VersionAsync(), [Pdf("uno.pdf")]) : Peticion(via);
 
         (await EnviarAceptadoAsync(peticion, circuito, servicios =>
@@ -100,7 +100,7 @@ public partial class EnviosConCambiosPendientesTests
     {
         var cuenta = new CuentaDelCircuito();
         await using var circuito = await AbrirAsync(Correo);
-        var almacen = new AlmacenQueFalla("ninguno") { AlGuardar = cuenta.CambiarAsync };
+        var almacen = new AlmacenQueFalla(_tenant, "ninguno") { AlGuardar = cuenta.CambiarAsync };
 
         (await EnviarAceptadoAsync(new ResponderConversacionCommand(_hiloId, Texto, await VersionAsync(), [Pdf("uno.pdf"), Pdf("dos.pdf")]), circuito, servicios =>
         {
@@ -120,7 +120,7 @@ public partial class EnviosConCambiosPendientesTests
     public async Task Un_entrante_que_llega_mientras_se_almacenan_los_adjuntos_queda_despues_del_mensaje_enviado()
     {
         await using var circuito = await AbrirAsync(Correo);
-        var almacen = new AlmacenQueFalla("ninguno")
+        var almacen = new AlmacenQueFalla(_tenant, "ninguno")
         {
             AlGuardar = async () =>
             {
@@ -210,7 +210,7 @@ public partial class EnviosConCambiosPendientesTests
     public async Task Un_adjunto_con_un_nombre_que_no_se_puede_guardar_no_se_envia_ni_se_almacena_ninguno()
     {
         await using var circuito = await AbrirAsync(Correo);
-        var almacen = new AlmacenQueFalla("ninguno");
+        var almacen = new AlmacenQueFalla(_tenant, "ninguno");
         var largo = new string('n', AdjuntoMensaje.LongitudMaximaNombreArchivo) + ".pdf";
 
         var resultado = await EnviarAceptadoAsync(
@@ -237,7 +237,7 @@ public partial class EnviosConCambiosPendientesTests
     {
         var guardado = new FallaElRegistro(ProveedorDe(Correo), veces: int.MaxValue, estadoSql: estadoSql);
         await using var circuito = await AbrirAsync(Correo, guardado);
-        var almacen = new AlmacenQueFalla("ninguno") { FallaAlEliminar = fallaAlEliminar };
+        var almacen = new AlmacenQueFalla(_tenant, "ninguno") { FallaAlEliminar = fallaAlEliminar };
 
         (await EnviarAceptadoAsync(new ResponderConversacionCommand(_hiloId, Texto, await VersionAsync(), [Pdf("uno.pdf"), Pdf("dos.pdf")]), circuito,
             servicios => servicios.AddSingleton<IFileStorageService>(almacen))).EsExitoso.Should().BeTrue();

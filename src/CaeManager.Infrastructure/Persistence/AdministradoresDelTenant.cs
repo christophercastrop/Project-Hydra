@@ -24,7 +24,10 @@ public class AdministradoresDelTenant(CaeManagerDbContext dbContext, IDirectorio
 {
     private const string Espacio = "app.administradores_de_tenant:";
 
-    public Task BloquearAsync(Guid tenantId, CancellationToken cancellationToken = default)
+    public Task BloquearAsync(Guid tenantId, CancellationToken cancellationToken = default) =>
+        BloquearAsync(dbContext, tenantId, cancellationToken);
+
+    internal static Task BloquearAsync(CaeManagerDbContext dbContext, Guid tenantId, CancellationToken cancellationToken)
     {
         if (dbContext.Database.CurrentTransaction is null)
             throw new InvalidOperationException(

@@ -65,7 +65,7 @@ namespace CaeManager.Web.Features.Usuarios.Pages;
 /// </param>
 public record UsuarioListaDto(
     Guid Id, string Email, string NombreCompleto, string Rol, bool Activo, bool EsOperadorDelegado,
-    bool PendienteActivacion, AlcanceUsuarioDto Alcance, bool DosFactoresActivo = false, string? Avatar = null,
+    bool PendienteActivacion, AlcanceUsuarioDto Alcance, Guid Version, bool DosFactoresActivo = false, string? Avatar = null,
     DateTime? UltimaActividadUtc = null, bool BloqueadaTemporalmente = false);
 
 /// <summary>
@@ -370,6 +370,7 @@ public partial class Usuarios : CaeManager.Web.Components.PaginaIntegrableConfig
     /// es concederlo) y, al editar, para saber si la cuenta no tenía ninguno.
     /// </summary>
     private string? _rolCargado;
+    private Guid _versionCuenta;
 
     /// <summary>Mensaje del campo Rol: se guardó una cuenta sin elegirlo.</summary>
     private string? _errorRol;
@@ -457,7 +458,7 @@ public partial class Usuarios : CaeManager.Web.Components.PaginaIntegrableConfig
                 _usuarios = equipo
                     .Select(m => new UsuarioListaDto(
                         m.Id, m.Email, m.NombreCompleto, Roles.GestorCae, m.Activo, false, m.PendienteActivacion,
-                        new AlcanceUsuarioDto("—", false, string.Empty),
+                        new AlcanceUsuarioDto("—", false, string.Empty), Guid.Empty,
                         Avatar: m.Avatar))
                     .ToList();
                 _pagina = 1;
@@ -523,6 +524,7 @@ public partial class Usuarios : CaeManager.Web.Components.PaginaIntegrableConfig
                         usuario.Id, usuario.Email ?? string.Empty, usuario.NombreCompleto, rol, activo, esOperadorDelegado,
                         EsPendienteActivacion(usuario, idsConLoginExterno),
                         CalcularAlcance(usuario, rol, carteras, empresasGestionadas, gestoresPorCoordinador),
+                        VersionCuenta.DesdeSello(usuario.ConcurrencyStamp),
                         usuario.TwoFactorEnabled,
                         usuario.Avatar,
                         usuario.UltimaActividadUtc,
@@ -982,6 +984,7 @@ public partial class Usuarios : CaeManager.Web.Components.PaginaIntegrableConfig
         _enlaceActivacion = null;
         _rol = Roles.Consulta;
         _rolCargado = null;
+        _versionCuenta = Guid.Empty;
         _errorRol = null;
         _coordinadorUsuarioId = string.Empty;
         _clienteCif = string.Empty;
@@ -1047,6 +1050,7 @@ public partial class Usuarios : CaeManager.Web.Components.PaginaIntegrableConfig
         _nombreCompleto = usuario.NombreCompleto;
         _enlaceActivacion = null;
         _rolCargado = usuario.Roles.FirstOrDefault();
+        _versionCuenta = usuario.Version;
         _rol = _rolCargado ?? string.Empty;
         _errorRol = null;
         _coordinadorUsuarioId = usuario.CoordinadorUsuarioId?.ToString() ?? string.Empty;
@@ -1455,6 +1459,8 @@ public partial class Usuarios : CaeManager.Web.Components.PaginaIntegrableConfig
                 return;
             }
 
+            ActualizarVersionTrasEmision(usuarioLista.Id, activacion.Valor);
+
             // El destino es el correo que la cuenta tiene AHORA, leído después de emitir
             // el enlace, no el de la fila con la que se pulsó el menú: si otra persona
             // corrigió el correo entretanto, la fila aún enseña la dirección equivocada
@@ -1469,7 +1475,7 @@ public partial class Usuarios : CaeManager.Web.Components.PaginaIntegrableConfig
                 return;
             }
 
-            var enlace = EnlaceActivacion(usuarioLista.Id, activacion.Valor);
+            var enlace = EnlaceActivacion(usuarioLista.Id, activacion.Valor.TokenCodificado);
             // El modal con el enlace sale ya; el correo se envía sin bloquear (ver
             // IniciarEnvioCorreoActivacion) y su resultado llega después como aviso.
             _reenvioEnCurso = true;
@@ -1616,7 +1622,7 @@ public partial class Usuarios : CaeManager.Web.Components.PaginaIntegrableConfig
         {
             // Propiedad, pendiente de activación y cartera vigente los decide
             // Application (P1-I2), contra la cuenta recién leída.
-            var resultado = await Mediator.Send(new EliminarUsuarioPendienteCommand(usuarioLista.Id), token);
+            var resultado = await Mediator.Send(new EliminarUsuarioPendienteCommand(usuarioLista.Id, usuarioLista.Version), token);
 
             if (resultado.EsExitoso)
             {
@@ -1624,10 +1630,10 @@ public partial class Usuarios : CaeManager.Web.Components.PaginaIntegrableConfig
                 _usuarioAEliminar = null;
                 await CargarAsync();
             }
-            else if (resultado.Error.Codigo == EliminarUsuarioPendienteCommandHandler.NoPendiente.Codigo)
+            else if (resultado.Error.Codigo == EliminarUsuarioPendienteCommandHandler.NoPendiente.Codigo
+                     || resultado.Error.Codigo == VersionCuenta.Modificada.Codigo)
             {
-                // Solo alcanzable si la persona activó su cuenta entre la carga de
-                // la lista y este clic: el servidor no confía en lo que la UI mostró.
+                // La confirmación pertenecía a una versión anterior de la fila.
                 ToastService.MostrarError(resultado.Error);
                 _usuarioAEliminar = null;
                 await CargarAsync();
@@ -1670,7 +1676,8 @@ public partial class Usuarios : CaeManager.Web.Components.PaginaIntegrableConfig
             _rol,
             Guid.TryParse(_coordinadorUsuarioId, out var coordId) ? coordId : null,
             _clienteEncontrado?.Id,
-            _permisoConsultarAccesoDocumentosSensibles));
+            _permisoConsultarAccesoDocumentosSensibles,
+            _versionCuenta));
 
         if (resultado.EsFallido)
         {
@@ -2420,7 +2427,8 @@ public partial class Usuarios : CaeManager.Web.Components.PaginaIntegrableConfig
             // Un correo anterior aún en vuelo no habla de este enlace: su aviso ya no toca el modal.
             _envioCorreoEnVuelo = false;
             _enlaceNuevoGenerado = true;
-            _enlaceActivacion = EnlaceActivacion(id, activacion.Valor);
+            ActualizarVersionTrasEmision(id, activacion.Valor);
+            _enlaceActivacion = EnlaceActivacion(id, activacion.Valor.TokenCodificado);
         }
         catch (OperationCanceledException)
         {
@@ -2429,6 +2437,19 @@ public partial class Usuarios : CaeManager.Web.Components.PaginaIntegrableConfig
         {
             _generandoEnlaceNuevo = false;
         }
+    }
+
+    private void ActualizarVersionTrasEmision(Guid id, ActivacionEmitida emision)
+    {
+        // La ficha y la fila se leyeron por separado. Cada una solo puede incorporar
+        // nuestra escritura si seguía al día justo antes de emitir el enlace.
+        if (_editandoId == id && VersionCuenta.Coincide(_versionCuenta, emision.VersionAnterior))
+            _versionCuenta = emision.VersionNueva;
+
+        _usuarios = _usuarios.Select(fila =>
+            fila.Id == id && VersionCuenta.Coincide(fila.Version, emision.VersionAnterior)
+                ? fila with { Version = emision.VersionNueva }
+                : fila).ToList();
     }
 
     private void CerrarEnlaceActivacion()

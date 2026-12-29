@@ -44,16 +44,29 @@ public class EnlaceDeActivacionBajoRuntimeTests
         await CrearCuentaAsync(arnes, adminId, "admin@caemanager.local", "Arnes#2026Seguro");
         await CrearCuentaAsync(arnes, pendienteId, "pendiente@caemanager.local", contrasena: null);
 
+        using var lectura = arnes.Servicios.CreateScope();
+        var cuentas = Puerto(lectura.ServiceProvider);
+        var inicial = (await cuentas.ObtenerAsync(pendienteId))!.Version;
         var primero = await EmitirAsync(arnes, pendienteId);
+        var intermedia = (await cuentas.ObtenerAsync(pendienteId))!.Version;
         var segundo = await EmitirAsync(arnes, pendienteId);
+        var final = (await cuentas.ObtenerAsync(pendienteId))!.Version;
 
-        var conElPrimero = await CanjearAsync(arnes, pendienteId, primero);
+        inicial.Should().NotBeEmpty();
+        intermedia.Should().NotBeEmpty().And.NotBe(inicial);
+        final.Should().NotBeEmpty().And.NotBe(intermedia);
+        primero.VersionAnterior.Should().Be(inicial);
+        primero.VersionNueva.Should().Be(intermedia);
+        segundo.VersionAnterior.Should().Be(intermedia);
+        segundo.VersionNueva.Should().Be(final);
+
+        var conElPrimero = await CanjearAsync(arnes, pendienteId, primero.TokenCodificado);
         conElPrimero.Succeeded.Should().BeFalse("solo vale el último enlace emitido");
         conElPrimero.Errors.Should().ContainSingle(e => e.Code == "InvalidToken");
         (await TieneContrasenaAsync(arnes.CadenaPropietario, pendienteId)).Should().BeFalse(
             "el enlace anterior no llegó a fijar ninguna contraseña");
 
-        var conElSegundo = await CanjearAsync(arnes, pendienteId, segundo);
+        var conElSegundo = await CanjearAsync(arnes, pendienteId, segundo.TokenCodificado);
         conElSegundo.Succeeded.Should().BeTrue(
             "control positivo: el canje funciona en este arnés, así que el rechazo de arriba es del enlace. Errores: "
             + string.Join(", ", conElSegundo.Errors.Select(e => e.Code)));
@@ -204,7 +217,7 @@ public class EnlaceDeActivacionBajoRuntimeTests
             "BIEN-ESCRITO@CAEMANAGER.LOCAL", "BIEN-ESCRITO@CAEMANAGER.LOCAL"),
             "correo y nombre de usuario son el mismo dato, y por los normalizados se busca al iniciar sesión");
 
-        var conElAnterior = await CanjearAsync(arnes, pendienteId, enviadoAlCorreoAnterior);
+        var conElAnterior = await CanjearAsync(arnes, pendienteId, enviadoAlCorreoAnterior.TokenCodificado);
         conElAnterior.Succeeded.Should().BeFalse("quien recibió el enlace en el correo equivocado ya no puede usarlo");
         conElAnterior.Errors.Should().ContainSingle(e => e.Code == "InvalidToken");
         (await TieneContrasenaAsync(arnes.CadenaPropietario, pendienteId)).Should().BeFalse();
@@ -333,7 +346,7 @@ public class EnlaceDeActivacionBajoRuntimeTests
     }
 
     /// <summary>Emite por el Command, en un ámbito propio como cada pulsación de «Reenviar».</summary>
-    private static async Task<string> EmitirAsync(ArnesDeArranqueRuntime arnes, Guid usuarioId)
+    private static async Task<ActivacionEmitida> EmitirAsync(ArnesDeArranqueRuntime arnes, Guid usuarioId)
     {
         using var ambito = arnes.Servicios.CreateScope();
         var sp = ambito.ServiceProvider;

@@ -237,6 +237,7 @@ public partial class EvidenciasInboundBajoRuntimeTests
             siembra.Centros.Add(centro);
             siembra.ContratosAcceso.Add(contrato);
             await siembra.SaveChangesAsync();
+            await PedidosDelCentroDePrueba.PedirAsync(siembra, centro.Id, _pedidos);
         }
 
         await using var tec = Contexto(_contratista.Id, _usuarioContratista);

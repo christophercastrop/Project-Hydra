@@ -46,7 +46,7 @@ public partial class EnviosConCambiosPendientesTests
         await using var circuito = await AbrirAsync(via);
         ProveedorDe(via).AlAceptar = () => circuito.DisposeAsync().AsTask();
         var peticion = via == Correo ? new ResponderConversacionCommand(_hiloId, Texto, await VersionAsync(), [Pdf("uno.pdf")]) : Peticion(via);
-        var almacen = new AlmacenQueFalla("ninguno");
+        var almacen = new AlmacenQueFalla(_tenant, "ninguno");
 
         (await EnviarAceptadoAsync(peticion, circuito, servicios => servicios.AddSingleton<IFileStorageService>(almacen)))
             .EsExitoso.Should().BeTrue("repetirlo lo enviaría otra vez");
@@ -138,7 +138,7 @@ public partial class EnviosConCambiosPendientesTests
         var tenant = new TenantActualAmbiental { TenantId = _tenant };
         await (await AbrirAsync(Correo)).DisposeAsync();
         await using var circuito = CrearContexto(tenant);
-        var almacen = new AlmacenQueFalla("ninguno") { AlGuardar = () => PasarAOtroTenantAsync(tenant) };
+        var almacen = new AlmacenQueFalla(_tenant, "ninguno") { AlGuardar = () => PasarAOtroTenantAsync(tenant) };
 
         (await EnviarAceptadoAsync(new ResponderConversacionCommand(_hiloId, Texto, await VersionAsync(), [Pdf("uno.pdf"), Pdf("dos.pdf")]), circuito,
             servicios => servicios.AddSingleton<IFileStorageService>(almacen))).EsExitoso.Should().BeTrue();
@@ -157,7 +157,7 @@ public partial class EnviosConCambiosPendientesTests
         await (await AbrirAsync(Correo)).DisposeAsync();
         await using var circuito = CrearContexto(
             tenant, [new FallaElRegistro(ProveedorDe(Correo), veces: int.MaxValue, estadoSql: "23503")], []);
-        var almacen = new AlmacenQueFalla("ninguno") { AlEliminar = () => PasarAOtroTenantAsync(tenant) };
+        var almacen = new AlmacenQueFalla(_tenant, "ninguno") { AlEliminar = () => PasarAOtroTenantAsync(tenant) };
 
         (await EnviarAceptadoAsync(new ResponderConversacionCommand(_hiloId, Texto, await VersionAsync(), [Pdf("uno.pdf"), Pdf("dos.pdf")]), circuito,
             servicios => servicios.AddSingleton<IFileStorageService>(almacen))).EsExitoso.Should().BeTrue();

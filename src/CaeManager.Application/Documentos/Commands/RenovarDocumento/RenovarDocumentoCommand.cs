@@ -67,6 +67,9 @@ public record RenovarDocumentoCommand(
     /// <summary>Registra el hecho del llamante en el mismo guardado, solo si nace un Documento.</summary>
     internal Action<Guid>? RegistrarAlta { get; init; }
 
+    /// <summary>Ver <see cref="CrearDocumento.CrearDocumentoCommand.ErrorSiYaVencio"/>: aquí tampoco se sustituye al anterior.</summary>
+    internal Error? ErrorSiYaVencio { get; init; }
+
     /// <summary>Condición del llamante que debe seguir vigente tras bloquear el original.</summary>
     internal Func<CancellationToken, Task<Error?>>? ComprobarSustitucion { get; init; }
 }
@@ -165,6 +168,8 @@ public class RenovarDocumentoCommandHandler(
                 request.FechaEmision, fechaVencimiento, request.NoCaduca);
         if (EdicionDocumento.VencimientoAnteriorALaEmision(vigencia, request.FechaEmision) is { } fechasIncoherentes)
             return Result.Fallo<Guid>(fechasIncoherentes);
+        if (request.ErrorSiYaVencio is { } yaVencio && EdicionDocumento.YaVencio(vigencia))
+            return Result.Fallo<Guid>(yaVencio);
 
         // OWASP ASVS 4.0.3 V12.1/V12.2: un archivo nuevo entra como Documento, así que se valida por la firma de su
         // contenido real (no basta el nombre) antes de sustituir al vigente. Si no hay archivo nuevo no hay nada que validar.
@@ -191,11 +196,15 @@ public class RenovarDocumentoCommandHandler(
         {
             if (await ComprobarAsync(cancellationToken) is { } error)
                 return Result.Fallo<Guid>(error);
+            if (await ActualizarVigenciaAsync(cancellationToken) is { } yaVencido)
+                return Result.Fallo<Guid>(yaVencido);
             nuevo = await SustituirPorUnoNuevoAsync(anterior, tipoDocumento, request, vigencia, cancellationToken);
         }
         else
         {
-            var guardado = await serializacionAltas.EjecutarAsync(async ct =>
+            // Con recuperación: si se pierde la respuesta del COMMIT, repetir encontraría el anterior ya sustituido y daría
+            // por rechazada una renovación que se guardó.
+            var guardado = await serializacionAltas.EjecutarConRecuperacionAsync(async ct =>
             {
                 // Para el reintento de la serialización, que empieza con el contexto vacío: el anterior del primer
                 // intento ya está desligado y marcado como sustituido en memoria, así que se vuelve a leer y se
@@ -216,6 +225,8 @@ public class RenovarDocumentoCommandHandler(
 
                 if (await ComprobarAsync(ct) is { } error)
                     return Result.Fallo(error);
+                if (await ActualizarVigenciaAsync(ct) is { } yaVencido)
+                    return Result.Fallo(yaVencido);
                 nuevo = await SustituirPorUnoNuevoAsync(vigente, tipoDocumento, request, vigencia, ct);
                 return Result.Exito();
             }, cancellationToken);
@@ -232,6 +243,19 @@ public class RenovarDocumentoCommandHandler(
                 return DocumentoEnHistorial.NuevoError();
             return ConcurrenciaOptimista.Verificar(actual, request.Version, "este documento")
                 ?? await request.ComprobarSustitucion(ct);
+        }
+
+        // Un archivo nuevo trae su propia fecha: aquí no se conserva la del anterior.
+        async Task<Error?> ActualizarVigenciaAsync(CancellationToken ct)
+        {
+            if (request.ErrorSiYaVencio is not { } yaVencio)
+                return null;
+            var actual = await EdicionDocumento.VigenciaAlGuardarAsync(
+                dbContext, tipoDocumento.Id, request.FechaEmision, request.FechaVencimientoManual, request.NoCaduca, yaVencio, ct);
+            if (actual.EsFallido)
+                return actual.Error;
+            vigencia = actual.Valor;
+            return null;
         }
 
         // Renovar puede sacar de "Vencido" el último documento que bloqueaba el expediente de una visita pendiente. El

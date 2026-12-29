@@ -26,15 +26,26 @@ public partial class BotonAsistenteIa : IDisposable
 
     /// <summary>
     /// La pista de primera vez. Empieza oculta: solo se enseña cuando vega.js confirma que
-    /// este usuario no la ha cerrado nunca, para que no parpadee en cada pantalla.
+    /// este usuario no la ha visto nunca, para que no parpadee en cada pantalla.
     /// </summary>
     private bool _mostrarPista;
+
+    /// <summary>
+    /// La pista ya ha salido a la vista y así se ha recordado. Se enseña una vez: con salir
+    /// basta, no hay que pulsar «Entendido» para que no vuelva.
+    /// </summary>
+    private bool _pistaRecordada;
+
+    private string _ruta = "";
+
+    private bool BotonALaVista => Disponibilidad.Alguna && _papelAdmiteElAsistente && !_enPantallaCompleta;
 
     private string? _usuario;
     private IJSObjectReference? _modulo;
 
     protected override void OnInitialized()
     {
+        _ruta = Ruta(NavigationManager.Uri);
         _enPantallaCompleta = Vega.EsPantallaCompleta(NavigationManager.ToBaseRelativePath(NavigationManager.Uri));
         NavigationManager.LocationChanged += AlCambiarDeRuta;
         AsistenteIaService.Cambio += AlCambiarVega;
@@ -48,6 +59,12 @@ public partial class BotonAsistenteIa : IDisposable
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
+        if (_mostrarPista && BotonALaVista && !_pistaRecordada)
+        {
+            _pistaRecordada = true;
+            await MarcarPistaVistaAsync();
+        }
+
         if (!firstRender || !Disponibilidad.Alguna) return;
 
         var estado = await AuthenticationStateProvider.GetAuthenticationStateAsync();
@@ -63,21 +80,19 @@ public partial class BotonAsistenteIa : IDisposable
 
     private void Abrir() => AsistenteIaService.Abrir();
 
-    private async Task EntendidoAsync()
+    private void Entendido()
     {
         _mostrarPista = false;
-        await MarcarPistaVistaAsync();
     }
 
-    /// <summary>La pista desaparece para siempre al pulsar Entendido o al abrir Vega.</summary>
+    /// <summary>La pista se retira al pulsar Entendido, al abrir Vega o al ir a otra pantalla.</summary>
     private void AlCambiarVega()
     {
         if (!AsistenteIaService.Abierto || !_mostrarPista) return;
-        _ = InvokeAsync(async () =>
+        _ = InvokeAsync(() =>
         {
             _mostrarPista = false;
             StateHasChanged();
-            await MarcarPistaVistaAsync();
         });
     }
 
@@ -97,13 +112,20 @@ public partial class BotonAsistenteIa : IDisposable
     private void AlCambiarDeRuta(object? sender, LocationChangedEventArgs e)
     {
         var enPantalla = Vega.EsPantallaCompleta(NavigationManager.ToBaseRelativePath(e.Location));
-        if (enPantalla == _enPantallaCompleta) return;
+        // Filtrar o abrir una ficha cambia la consulta, no la pantalla: la pista sigue.
+        var ruta = Ruta(e.Location);
+        var retirarPista = _mostrarPista && _pistaRecordada && ruta != _ruta;
+        _ruta = ruta;
+        if (enPantalla == _enPantallaCompleta && !retirarPista) return;
         _ = InvokeAsync(() =>
         {
             _enPantallaCompleta = enPantalla;
+            if (retirarPista) _mostrarPista = false;
             StateHasChanged();
         });
     }
+
+    private static string Ruta(string url) => new Uri(url).AbsolutePath;
 
     public void Dispose()
     {

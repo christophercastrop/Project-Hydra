@@ -81,7 +81,7 @@ public class BloqueoRespuestaSugeridaTests
     private Task<Result> Responder(Conversacion conversacion, string cuerpo) =>
         new ResponderConversacionCommandHandler(
                 _conversaciones, _comunicaciones, _conexiones, new AlcanceDatosServiceFalso(), _graph,
-                new AccesoGraphService(_credenciales, _graph), new FileStorageServiceFalso(),
+                new AccesoGraphService(_credenciales, _graph), new FileStorageServiceFalso(), new FileStorageServiceFalso().ConApunte(),
                 Options.Create(new ComunicacionesRemitenteOptions()), _unidad, NullLogger<ResponderConversacionCommandHandler>.Instance,
                 _registro, new DescarteCambiosPendientesFalso(), MemoriasDePrueba.Crear(), new ActorAuditoriaFijoFalso(), new TenantActualFijoFalso(), new CaeManager.Application.Tests.Clientes.TransaccionDeComandoFalsa())
             .Handle(new ResponderConversacionCommand(conversacion.Id, cuerpo, conversacion.Version), CancellationToken.None);
@@ -115,7 +115,7 @@ public class BloqueoRespuestaSugeridaTests
     private Task<Result<Guid>> EnviarNuevo(ConexionIntegracion conexion, string cuerpo) =>
         new EnviarMensajeNuevoCommandHandler(
                 _conexiones, _conversaciones, _comunicaciones, new AlcanceDatosServiceFalso(), new InvalidadorAlcanceInerte(), MemoriasDePrueba.Crear(), _graph,
-                new AccesoGraphService(_credenciales, _graph), new FileStorageServiceFalso(),
+                new AccesoGraphService(_credenciales, _graph), new FileStorageServiceFalso(), new FileStorageServiceFalso().ConApunte(),
                 new ResolucionParticipanteConversacionServiceFalso(), _unidad, _registro,
                 new ActorAuditoriaFijoFalso(), new TenantActualFijoFalso(), new DescarteCambiosPendientesFalso(_conversaciones), new TransaccionDeComandoFalsa())
             .Handle(new EnviarMensajeNuevoCommand(conexion.Id, ["ana@contrata.test"], "Documentación", cuerpo), CancellationToken.None);
@@ -942,7 +942,7 @@ public class BloqueoRespuestaSugeridaTests
         ConexionIntegracion conexion, string cuerpo, IReadOnlyList<string> destinatarios, IReadOnlyList<string>? copia = null) =>
         new EnviarMensajeNuevoCommandHandler(
                 _conexiones, _conversaciones, _comunicaciones, new AlcanceDatosServiceFalso(), new InvalidadorAlcanceInerte(), MemoriasDePrueba.Crear(), _graph,
-                new AccesoGraphService(_credenciales, _graph), new FileStorageServiceFalso(),
+                new AccesoGraphService(_credenciales, _graph), new FileStorageServiceFalso(), new FileStorageServiceFalso().ConApunte(),
                 new ResolucionParticipanteConversacionServiceFalso(), _unidad, _registro,
                 new ActorAuditoriaFijoFalso(), new TenantActualFijoFalso(), new DescarteCambiosPendientesFalso(_conversaciones), new TransaccionDeComandoFalsa())
             .Handle(new EnviarMensajeNuevoCommand(conexion.Id, destinatarios, "Documentación", cuerpo, Copia: copia), CancellationToken.None);

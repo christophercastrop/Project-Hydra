@@ -1,3 +1,4 @@
+using CaeManager.Application.Common;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Plantillas;
@@ -21,7 +22,11 @@ namespace CaeManager.Application.Plantillas.Queries.DetectarCamposPlantilla;
 /// </summary>
 [AreaDelEncargo("Plantillas")]
 public record DetectarCamposPlantillaQuery(byte[] Contenido, FormatoOrigenPlantilla Formato)
-    : IRequest<Result<IReadOnlyList<PlantillaElementoCandidatoDto>>>;
+    : IRequest<Result<IReadOnlyList<PlantillaElementoCandidatoDto>>>
+{
+    /// <summary>La devuelve el editor salvo si se transfiere al proceso de detección pendiente.</summary>
+    public ReservaMemoriaDocumentos? ReservaEntrada { get; init; }
+}
 
 /// <summary>
 /// Candidato transitorio — misma forma que el constructor de

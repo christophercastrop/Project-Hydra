@@ -5,6 +5,7 @@ using CaeManager.Application.Documentos.Verificacion;
 using CaeManager.Application.DocumentosIa;
 using CaeManager.Application.DocumentosIa.Common;
 using CaeManager.Application.Empresas;
+using CaeManager.Application.HerramientasPdf;
 using CaeManager.Application.Tests.Common;
 using CaeManager.Application.Tests.Documentos;
 using CaeManager.Application.Tests.HerramientasPdf;
@@ -328,11 +329,48 @@ public class OmisionesDeAnalisisIaTests
     private static PresupuestoMemoriaDocumentos Presupuesto() =>
         new(Options.Create(new OpcionesPresupuestoMemoriaDocumentos()), TimeProvider.System);
 
-    private sealed class LecturaFallida(string codigo) : IExtraccionMetadatosDocumentoIaService
+    /// <summary>El proceso que leía el PDF puede seguir con él: se cuenta como un intento, pero su memoria no se devuelve aún.</summary>
+    [Theory]
+    [InlineData(TipoAnalisisDocumento.VerificacionIa)]
+    [InlineData(TipoAnalisisDocumento.DeteccionTrabajadores)]
+    public async Task Si_no_consta_que_terminara_la_lectura_su_reserva_espera_a_que_conste(TipoAnalisisDocumento analisis)
+    {
+        var almacen = new FileStorageServiceFalso();
+        var presupuesto = Presupuesto();
+        var terminacion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var retenida = new EntradaPdfRetenidaException(terminacion.Task);
+        var archivo = await almacen.GuardarAsync(new MemoryStream([1, 2, 3]), "a.pdf");
+        Func<Task> analizar;
+        if (analisis == TipoAnalisisDocumento.VerificacionIa)
+        {
+            var documento = DeTrabajador(Tipo(AmbitoAplicacion.Trabajador).Id, archivo);
+            var servicio = new VerificacionIaDocumentoService(
+                _mundo.DocumentosContexto, _mundo.TiposDocumentoContexto, _mundo.TrabajadoresContexto, Prohibido<IEmpresasQueryContext>(),
+                almacen, new LecturaFallida("sin uso", retenida), Prohibido<IRevisionIaDocumentoRepository>(),
+                new Instruccion(true), new TenantFijo(_tenantId), Prohibido<ITransaccionDocumentoBloqueado>(), Prohibido<IUnitOfWork>(), presupuesto);
+            analizar = () => servicio.ProcesarDocumentoAsync(new EncargoVerificacionIa(documento.Id, DateTime.UtcNow, documento.Version));
+        }
+        else
+        {
+            var documento = DeEmpresa(Tipo(AmbitoAplicacion.Empresa).Id, archivo);
+            var servicio = Deteccion(almacen, new ExtraccionFija { Excepcion = retenida }, presupuesto);
+            analizar = () => servicio.ProcesarDocumentoAsync(documento.Id);
+        }
+
+        await analizar.Should().ThrowExactlyAsync<EntradaPdfRetenidaException>();
+
+        presupuesto.Reservado.Should().BePositive();
+        terminacion.SetResult(true);
+        SpinWait.SpinUntil(() => presupuesto.Reservado == 0, TimeSpan.FromSeconds(10)).Should().BeTrue();
+    }
+
+    private sealed class LecturaFallida(string codigo, Exception? excepcion = null) : IExtraccionMetadatosDocumentoIaService
     {
         public Task<Result<MetadatosDocumentoExtraidosDto>> ExtraerAsync(
             byte[] contenidoPdf, string nombreTipoDocumento, Guid? documentoId = null, CancellationToken cancellationToken = default) =>
-            Task.FromResult(Result.Fallo<MetadatosDocumentoExtraidosDto>(Error.Crear(codigo, "fallo de prueba")));
+            excepcion is not null
+                ? Task.FromException<Result<MetadatosDocumentoExtraidosDto>>(excepcion)
+                : Task.FromResult(Result.Fallo<MetadatosDocumentoExtraidosDto>(Error.Crear(codigo, "fallo de prueba")));
     }
 
     private void VincularCliente(TipoDocumento tipo, bool lecturaActiva)
@@ -349,12 +387,15 @@ public class OmisionesDeAnalisisIaTests
         public int Llamadas { get; private set; }
         public Guid? DocumentoLeido { get; private set; }
         public Error? Fallo { get; init; }
+        public Exception? Excepcion { get; init; }
 
         public Task<Result<IReadOnlyList<TrabajadorExtraidoDto>>> ExtraerAsync(
             byte[] contenidoPdf, CancellationToken cancellationToken = default, Guid? documentoId = null)
         {
             Llamadas++;
             DocumentoLeido = documentoId;
+            if (Excepcion is not null)
+                throw Excepcion;
             return Task.FromResult(Fallo is { } fallo
                 ? Result.Fallo<IReadOnlyList<TrabajadorExtraidoDto>>(fallo)
                 : Result.Exito<IReadOnlyList<TrabajadorExtraidoDto>>(listado));
