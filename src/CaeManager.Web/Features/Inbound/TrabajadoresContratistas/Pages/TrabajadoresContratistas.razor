@@ -99,7 +99,8 @@
         var claves = new ClavesDeHermanos();
         if (visibles.Count == 0)
         {
-            <EstadoVacio NombreIcono="vacio" Titulo="@Textos["SinResultados"]" Descripcion="@Textos["SinResultadosDescripcion"]">
+            <EstadoVacio NombreIcono="vacio" Titulo="@Textos["SinResultados"]"
+                         Descripcion="@Textos[string.IsNullOrWhiteSpace(_estado) ? "SinResultadosDescripcion" : "SinResultadosPorEstado"]">
                 <Accion><Boton Variante="VarianteBoton.Secundario" OnClick="LimpiarFiltros">@Textos["RestablecerVista"]</Boton></Accion>
             </EstadoVacio>
         }

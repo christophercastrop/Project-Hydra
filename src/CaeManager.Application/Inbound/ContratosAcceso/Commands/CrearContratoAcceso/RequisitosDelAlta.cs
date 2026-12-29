@@ -108,6 +108,9 @@ public sealed class AplicadorRequisitosDelAlta(
                 return Result.Fallo(SeleccionInvalida);
             if (filas.Any(f => !f.AdmiteNoAplica))
                 return Result.Fallo(ExigidoPorLey);
+            // La exención nace hoy, pero en un contrato que empieza más tarde no puede acabar antes de que haya nada que eximir.
+            if (cambio.VigenteHasta < contrato.FechaInicio)
+                return Result.Fallo(NoAplicaRequisitoErrores.NoPermitido("No puede acabar antes del inicio del contrato."));
 
             var ids = filas.Select(f => f.RequisitoId).ToList();
             var requisitos = await plantillas.RequisitosPlantilla.Where(r => ids.Contains(r.Id)).ToListAsync(cancellationToken);

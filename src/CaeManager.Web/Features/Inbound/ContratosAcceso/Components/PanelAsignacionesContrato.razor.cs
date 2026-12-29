@@ -54,6 +54,13 @@ public partial class PanelAsignacionesContrato
     private AsignacionContratoAccesoDto[] _propuesta = [];
     private bool _ocupado;
 
+    /// <summary>Hay una decisión de este contrato sin respuesta, quizá enviada antes de cambiar de pestaña y volver.</summary>
+    [Parameter] public bool EnvioPendiente { get; set; }
+
+    [Parameter] public EventCallback<(Guid ContratoId, bool Pendiente)> AlCambiarEnvio { get; set; }
+
+    private bool Ocupado => _ocupado || EnvioPendiente;
+
     private bool PuedeDecidir => PuedeEscribir && (Resultado is null || Resultado.Bloqueo == BloqueoDecision.Ninguno)
         && Filas is not null && Contrato.Vinculado && !Cerrado(Contrato);
     private static bool Cerrado(ContratoAccesoDto contrato) =>
@@ -85,7 +92,7 @@ public partial class PanelAsignacionesContrato
 
     private void Seleccionar(Guid id, ChangeEventArgs cambio)
     {
-        if (_ocupado || !PuedeDecidir) return;
+        if (Ocupado || !PuedeDecidir) return;
         if (cambio.Value is true) _seleccion.Add(id);
         else _seleccion.Remove(id);
     }
@@ -116,7 +123,7 @@ public partial class PanelAsignacionesContrato
 
     private void SeleccionarTodas(ChangeEventArgs cambio)
     {
-        if (_ocupado || !PuedeDecidir) return;
+        if (Ocupado || !PuedeDecidir) return;
         _seleccion.Clear();
         if (cambio.Value is true) _seleccion.UnionWith(PendientesVisibles.Select(f => f.AsignacionId));
     }
@@ -135,7 +142,7 @@ public partial class PanelAsignacionesContrato
 
     private void Abrir(Dialogo dialogo, AsignacionContratoAccesoDto[] filas)
     {
-        if (!PuedeDecidir || _ocupado || _dialogo != Dialogo.Ninguno) return;
+        if (!PuedeDecidir || Ocupado || _dialogo != Dialogo.Ninguno) return;
         _propuesta = filas;
         _dialogo = dialogo;
     }
@@ -148,12 +155,12 @@ public partial class PanelAsignacionesContrato
 
     private void CerrarDialogo(bool visible)
     {
-        if (!visible && !_ocupado) Cerrar();
+        if (!visible && !Ocupado) Cerrar();
     }
 
     private async Task RecargarAsync()
     {
-        if (_ocupado) return;
+        if (Ocupado) return;
         _ocupado = true;
         Filtrar(null);
         try
@@ -177,7 +184,7 @@ public partial class PanelAsignacionesContrato
 
     private async Task DecidirAsync(AsignacionContratoAccesoDto[] filas, Dialogo origen)
     {
-        if (_ocupado || !PuedeDecidir || filas.Length == 0 || origen != _dialogo) return;
+        if (Ocupado || !PuedeDecidir || filas.Length == 0 || origen != _dialogo) return;
         _ocupado = true;
         var avisos = new List<string>();
         var errores = new List<string>();
@@ -190,7 +197,9 @@ public partial class PanelAsignacionesContrato
         var inciertas = false;
         try
         {
-            // El comando no recibe versión: se relee el contrato para no decidir con un cierre ya visible. El límite de
+            await AlCambiarEnvio.InvokeAsync((contrato.Id, true));
+            // El comando lleva el estado de la asignación que se vio, no la versión del contrato: se relee el contrato para
+            // no decidir con un cierre ya visible. El límite de
             // Trabajadores no se anticipa aquí: depende de la empleadora de cada uno y lo cuenta la base al decidir cada fila.
             foreach (var fila in filas)
             {
@@ -214,7 +223,7 @@ public partial class PanelAsignacionesContrato
                     }
 
                     var resultado = await Mediator.Send(new DecidirAsignacionTrabajadorCommand(
-                        contrato.Id, fila.AsignacionId, decision));
+                        contrato.Id, fila.AsignacionId, decision, fila.Estado));
                     if (resultado.EsFallido)
                     {
                         var error = resultado.Error;
@@ -263,6 +272,7 @@ public partial class PanelAsignacionesContrato
         finally
         {
             _ocupado = false;
+            await AlCambiarEnvio.InvokeAsync((contrato.Id, false));
         }
     }
 
@@ -280,6 +290,7 @@ public partial class PanelAsignacionesContrato
         if (error.Equals(DecisionAsignacionTrabajadorErrores.YaRechazada)) return Textos["AsigRechazoPrevio"];
         if (error.Equals(DecisionAsignacionTrabajadorErrores.NoEncontrada)) return Textos["AsigNoEncontrada"];
         if (error.Equals(DecisionAsignacionTrabajadorErrores.SuperaCupo)) return Textos["AsigExceso"];
+        if (error.Equals(DecisionAsignacionTrabajadorErrores.EstadoCambiado)) return Textos["AsigEstadoCambiado"];
         return Textos["AsigNoGuardada", error.Mensaje];
     }
 }

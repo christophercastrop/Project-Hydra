@@ -89,17 +89,21 @@ public static class InfrastructureServiceCollectionExtensions
         return services;
     }
 
+    private static void AgregarSuscriptor<T>(this IServiceCollection services)
+        where T : class, CaeManager.Application.BandejaSalida.ISuscriptorEventoBandejaSalida =>
+        services.AddScoped<CaeManager.Application.BandejaSalida.ISuscriptorEventoBandejaSalida, T>();
+
     internal static void AgregarAvisosSucesoInbound(this IServiceCollection services)
     {
         services.AddScoped<CaeManager.Application.Inbound.AccesoFisico.Presentes.IPropuestasAvisoSuceso, SucesosPreventivosCentro>();
-        services.AddScoped<CaeManager.Application.BandejaSalida.ISuscriptorEventoBandejaSalida, CaeManager.Application.Inbound.AccesoFisico.Presentes.SuscriptorAvisosSuceso>();
+        services.AgregarSuscriptor<CaeManager.Application.Inbound.AccesoFisico.Presentes.SuscriptorAvisosSuceso>();
     }
 
     internal static void AgregarCumplimientoInbound(this IServiceCollection services)
     {
         services.AddScoped<CaeManager.Application.Inbound.ContratosAcceso.Cumplimiento.IEstadoCumplimientoInboundContext>(sp => sp.GetRequiredService<CaeManagerDbContext>());
         services.AddScoped<CaeManager.Application.Inbound.ContratosAcceso.Cumplimiento.IEstadoCumplimientoInboundQueryContext>(sp => sp.GetRequiredService<CaeManagerDbContext>());
-        services.AddScoped<CaeManager.Application.BandejaSalida.ISuscriptorEventoBandejaSalida, CaeManager.Application.Inbound.ContratosAcceso.Cumplimiento.SuscriptorCumplimientoInbound>();
+        services.AgregarSuscriptor<CaeManager.Application.Inbound.ContratosAcceso.Cumplimiento.SuscriptorCumplimientoInbound>();
         services.AddScoped<CaeManager.Infrastructure.Inbound.Cumplimiento.PublicadorCumplimientoInbound>();
     }
 
@@ -1166,6 +1170,7 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddScoped<CaeManager.Application.BandejaSalida.IBandejaSalidaEventos, CaeManager.Infrastructure.BandejaSalida.BandejaSalidaEventos>();
         services.AddSingleton<CaeManager.Infrastructure.BandejaSalida.DespachadorBandejaSalida>();
         services.AgregarCumplimientoInbound();
+        services.AgregarSuscriptor<CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound.SuscriptorConclusionAptitudCorregida>();
         services.AddHostedService<CaeManager.Infrastructure.BandejaSalida.DespachadorBandejaSalidaHostedService>();
 
         // Servicio diario de caducidades de Inbound (IN-42): emite DocumentoCaducado y DocumentoPorVencer en la bandeja de cada

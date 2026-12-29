@@ -119,6 +119,36 @@ public class ObtenerListadoEmpresasContratistasQueryTests
         ids.Should().Contain(_libre.Id).And.NotContain([_clienteA.Id, _clienteB.Id], "un Cliente empresarial no es Empresa contratista sin contrato");
     }
 
+    [Theory]
+    [InlineData(EstadoParticipacionContrato.Retirada, true, PapelActivo.Inbound)]
+    [InlineData(EstadoParticipacionContrato.Anulada, true, PapelActivo.Inbound)]
+    [InlineData(EstadoParticipacionContrato.Retirada, false, PapelActivo.Inbound)]
+    [InlineData(EstadoParticipacionContrato.Retirada, true, PapelActivo.TenantDeOrigen)]
+    [InlineData(EstadoParticipacionContrato.Retirada, false, PapelActivo.TenantDeOrigen)]
+    public async Task La_Empresa_que_ya_no_participa_en_un_contrato_de_la_cartera_sigue_en_la_lista(
+        EstadoParticipacionContrato estado, bool contratoDeA, PapelActivo papel)
+    {
+        var usuario = Guid.NewGuid();
+        var ahora = new DateTime(2026, 4, 1, 9, 0, 0, DateTimeKind.Utc);
+        var anulada = estado == EstadoParticipacionContrato.Anulada;
+        var contrato = TenantDeEntidad.Fijar(
+            ContratoAcceso.Crear((contratoDeA ? _clienteA : _clienteB).Id, Guid.NewGuid(), _libre.Id, Inicio, null, null), _tenant);
+        var suya = contrato.AnadirParticipacion(_subcontrataB.Id, anulada ? Inicio.AddMonths(3) : Inicio, null, usuario, ahora);
+        if (anulada)
+            contrato.AnularParticipacion(_subcontrataB.Id, usuario, ahora);
+        else
+            contrato.RetirarParticipacion(_subcontrataB.Id, Inicio.AddDays(1), usuario, ahora);
+        suya.Estado.Should().Be(estado);
+        _contratos.ListaContratos.Add(contrato);
+
+        var filas = await ListarAsync(CarteraSoloA(), papel: papel);
+
+        var fila = filas.SingleOrDefault(e => e.Id == _subcontrataB.Id);
+        (fila is not null).Should().Be(contratoDeA);
+        // Conservar la fila no da los datos de una Empresa que quien mira no puede leer.
+        (fila?.RazonSocial is not null).Should().Be(contratoDeA && papel == PapelActivo.Inbound);
+    }
+
     [Fact]
     public async Task Un_contrato_de_otro_Tenant_no_amplia_la_lista()
     {

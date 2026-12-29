@@ -94,8 +94,8 @@
                     @if (Firmado(fila))
                     {
                         <div class="ic-dos">
-                            <CampoTexto Etiqueta="@Textos["IcNombre"].Value" Valor="@_nombre" ValorChanged="v => _nombre = v" data-campo="nombre" maxlength="@AcuseInformacionCentro.LongitudMaximaFirmante" />
-                            <CampoTexto Etiqueta="@Textos["IcCargo"].Value" Valor="@_cargo" ValorChanged="v => _cargo = v" data-campo="cargo" maxlength="@AcuseInformacionCentro.LongitudMaximaFirmante" />
+                            <CampoTexto Etiqueta="@Textos["IcNombre"].Value" Valor="@_nombre" ValorChanged="v => _nombre = v" Deshabilitado="_acusando" data-campo="nombre" maxlength="@AcuseInformacionCentro.LongitudMaximaFirmante" />
+                            <CampoTexto Etiqueta="@Textos["IcCargo"].Value" Valor="@_cargo" ValorChanged="v => _cargo = v" Deshabilitado="_acusando" data-campo="cargo" maxlength="@AcuseInformacionCentro.LongitudMaximaFirmante" />
                         </div>
                     }
                     <label class="campo-checkbox">
@@ -128,6 +128,7 @@
     private bool _cargando;
     private bool _desechado;
     private bool _ocupado;
+    private bool _acusando; // solo el acuse bloquea nombre y cargo: durante una descarga se puede seguir escribiendo
     private bool _errorDescarga;
     private string? _errorAcuse;
     private Guid _version;
@@ -271,7 +272,7 @@
             return;
         }
 
-        _ocupado = true;
+        _ocupado = _acusando = true;
         _errorAcuse = null;
         try
         {
@@ -309,7 +310,7 @@
         }
         finally
         {
-            _ocupado = false;
+            _ocupado = _acusando = false;
         }
     }
 

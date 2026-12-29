@@ -47,6 +47,7 @@ public partial class PlantillasRequisitos
 
     private PlantillaRequisitosDto? _detalle;
     private bool _cargandoDetalle;
+    private int _lecturaDetalle;
     private bool _errorDetalle;
 
     private readonly Dictionary<TipoPlantillaRequisitos, IReadOnlyDictionary<Guid, string>> _opcionesAlta = [];
@@ -192,6 +193,7 @@ public partial class PlantillasRequisitos
         if (_detalle?.Id == elegida.Plantilla.Id && !_errorDetalle)
             return;
 
+        var lectura = ++_lecturaDetalle;
         _cargandoDetalle = true;
         _errorDetalle = false;
         _detalle = null;
@@ -201,18 +203,19 @@ public partial class PlantillasRequisitos
             using (await _serie.TomarAsync(CancellationToken.None))
                 leido = await Mediator.Send(new ObtenerPlantillaRequisitosPorIdQuery(elegida.Plantilla.Id));
             // Una respuesta tardía de otra plantilla ya no vale: se descarta.
-            if (SeleccionVisible?.Plantilla.Id != elegida.Plantilla.Id)
+            if (lectura != _lecturaDetalle || _seleccion != elegida.Plantilla.Id)
                 return;
             _detalle = leido;
             _errorDetalle = _detalle is null;
         }
         catch (Exception)
         {
-            _errorDetalle = true;
+            if (lectura == _lecturaDetalle) _errorDetalle = true;
         }
         finally
         {
-            _cargandoDetalle = false;
+            // Solo la última lectura apaga el esqueleto: una anterior que acaba no es la que se está esperando.
+            if (lectura == _lecturaDetalle) _cargandoDetalle = false;
         }
     }
 

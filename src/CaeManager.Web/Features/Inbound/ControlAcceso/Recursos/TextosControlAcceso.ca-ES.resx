@@ -69,6 +69,9 @@
   <data name="AsignarErrorCarga" xml:space="preserve">
     <value>No hem pogut carregar els Centres. Tanca i torna a obrir.</value>
   </data>
+  <data name="AsignarErrorGuardar" xml:space="preserve">
+    <value>No hem pogut confirmar si l'assignació s'ha desat. La teva selecció continua a la pantalla: torna a desar, o tanca i torna a obrir per comprovar-la.</value>
+  </data>
   <data name="AsignarCuentaNoValida" xml:space="preserve">
     <value>Aquest compte no té el rol Control d'accés.</value>
   </data>

@@ -840,6 +840,24 @@ public partial class EvidenciasInboundTests
     }
 
     [Theory]
+    [InlineData(null)]
+    [InlineData(ConclusionAptitud.Apto)]
+    [InlineData(ConclusionAptitud.NoApto)]
+    public async Task Un_certificado_de_aptitud_rechazado_no_se_vuelve_a_validar_ni_se_lee_su_original(ConclusionAptitud? conclusion)
+    {
+        var evidencia = await RechazadaAsync();
+        typeof(EvidenciaInbound).GetProperty(nameof(EvidenciaInbound.SoloConclusionAptitud))!.SetValue(evidencia, true);
+        typeof(EvidenciaInbound).GetProperty(nameof(EvidenciaInbound.ConclusionAptitud))!.SetValue(evidencia, conclusion);
+
+        var resultado = await Revalidar().Handle(new(evidencia.Id, FechasDelOriginal, evidencia.Version), CancellationToken.None);
+
+        resultado.Error.Should().Be(EvidenciaInboundErrores.EstadoNoAdmite);
+        evidencia.Estado.Should().Be(EstadoEvidenciaInbound.Rechazada);
+        _lector.Llamadas.Should().BeEmpty();
+        _orden.Should().NotContain("SaveChanges");
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task Rechazar_exige_la_version_vista(bool versionVacia)
@@ -1353,7 +1371,8 @@ public partial class EvidenciasInboundTests
     [InlineData(ConclusionAptitud.NoApto, false, 0, false)]
     [InlineData(ConclusionAptitud.NoApto, false, null, false)]
     [InlineData(ConclusionAptitud.NoApto, false, -1, true)]
-    [InlineData(ConclusionAptitud.NoApto, true, 1, true)]
+    [InlineData(ConclusionAptitud.NoApto, true, 1, false)]
+    [InlineData(ConclusionAptitud.NoApto, true, -1, true)]
     [InlineData(ConclusionAptitud.Apto, false, 1, true)]
     [InlineData(ConclusionAptitud.NoApto, false, null, true, 6)]
     [InlineData(ConclusionAptitud.NoApto, false, 1, true, 6)]

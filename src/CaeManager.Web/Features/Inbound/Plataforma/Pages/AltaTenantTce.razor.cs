@@ -1,6 +1,7 @@
 using CaeManager.Application.Inbound.Comercial.Commands.ContratarLineaInbound;
 using CaeManager.Application.Inbound.Comercial.Commands.CorregirLineaInbound;
 using CaeManager.Application.Inbound.Comercial.Commands.DarDeBajaLineaInbound;
+using CaeManager.Application.Inbound.Comercial.Queries.LineaInboundVigente;
 using CaeManager.Application.Plataforma.Queries.ObtenerIdentidadPlataforma;
 using CaeManager.Application.Tenants.Queries.ObtenerClientesAutorizados;
 using CaeManager.Application.Tenants.Queries.ObtenerTenantObjetivoSesion;
@@ -37,7 +38,7 @@ public partial class AltaTenantTce
 
     private sealed record SeccionResumen(int Paso, string Titulo, IReadOnlyList<FilaResumen> Filas);
 
-    private sealed record LineaContratada(string Pagador, TramoTrabajadoresActivos Tramo, ModalidadSuscripcionAlta Modalidad);
+    private sealed record LineaContratada(Guid Id, string Pagador, TramoTrabajadoresActivos Tramo, ModalidadSuscripcionAlta Modalidad);
 
     private static readonly string[] ClavesPasos = ["tenant", "operacion", "producto", "administrador", "resumen"];
 
@@ -64,6 +65,8 @@ public partial class AltaTenantTce
     private bool? _declaraSoloInboundCorr;
 
     private bool _editandoLinea;
+    // La línea que había al abrir la corrección o la baja: el comando solo actúa si sigue siendo la vigente.
+    private Guid _lineaDeLaAccion;
     private bool _enviandoLinea;
 
     // Un solo envío a la vez en toda la pantalla: el alta y la línea comparten el Mediator y el DbContext del circuito.
@@ -235,15 +238,20 @@ public partial class AltaTenantTce
         }
 
         // Lo enviado se fija antes de mandar: la confirmación cuenta esto, no lo que haya en los campos después.
-        var enviado = new LineaContratada(_pagador.Trim(), tramo, modalidad);
+        var pagador = _pagador.Trim();
         _enviando = true;
         _error = null;
         try
         {
             var resultado = await Mediator.Send(new ContratarLineaInboundCommand(
-                enviado.Pagador, enviado.Tramo, enviado.Modalidad, DeclaraSoloInbound: _declaraSoloInbound));
+                pagador, tramo, modalidad, DeclaraSoloInbound: _declaraSoloInbound));
             if (resultado.EsExitoso)
-                _contratado = enviado;
+            {
+                _contratado = new LineaContratada(resultado.Valor, pagador, tramo, modalidad);
+                // Un aviso anterior de la línea (la baja hecha) ya no describe lo vigente.
+                _errorLinea = null;
+                _exitoLinea = null;
+            }
             else
             {
                 var texto = TextoError(resultado.Error.Codigo, "ErrorNoAutorizadoContratar");
@@ -262,10 +270,57 @@ public partial class AltaTenantTce
         }
     }
 
-    private void EmpezarEdicion()
+    private async Task<bool> LeerLineaDeLaAccionAsync(string claveNoAutorizado)
     {
         _errorLinea = null;
         _exitoLinea = null;
+        _enviandoLinea = true;
+        try
+        {
+            var lectura = await Mediator.Send(new LineaInboundVigenteIdQuery());
+            if (lectura.EsExitoso)
+            {
+                if (_contratado is { } resumen && resumen.Id != lectura.Valor)
+                {
+                    InvalidarResumenSiCambio(ErroresDarDeBajaLineaInbound.LineaCambiada.Codigo);
+                    _errorLinea = Textos["ErrorLineaCambiada"];
+                    return false;
+                }
+                _lineaDeLaAccion = lectura.Valor;
+                return true;
+            }
+
+            InvalidarResumenSiCambio(lectura.Error.Codigo);
+            _errorLinea = TextoError(lectura.Error.Codigo, claveNoAutorizado);
+        }
+        catch
+        {
+            _errorLinea = Textos["ErrorLecturaLinea"];
+        }
+        finally
+        {
+            _enviandoLinea = false;
+        }
+
+        return false;
+    }
+
+    private void InvalidarResumenSiCambio(string codigo)
+    {
+        if (_contratado is null || (codigo != ErroresDarDeBajaLineaInbound.LineaCambiada.Codigo
+            && codigo != ErroresDarDeBajaLineaInbound.SinLineaVigente.Codigo)) return;
+
+        _contratado = null;
+        _paso = 1;
+        _declaraSoloInbound = false;
+        _editandoLinea = false;
+    }
+
+    private async Task EmpezarEdicion()
+    {
+        if (Ocupado || !await LeerLineaDeLaAccionAsync("ErrorNoAutorizadoCorregir"))
+            return;
+
         _pagadorCorr = string.Empty;
         _tramoCorr = null;
         _modalidadCorr = null;
@@ -279,10 +334,11 @@ public partial class AltaTenantTce
         _editandoLinea = false;
     }
 
-    private void PedirBaja()
+    private async Task PedirBaja()
     {
-        _errorLinea = null;
-        _exitoLinea = null;
+        if (Ocupado || !await LeerLineaDeLaAccionAsync("ErrorNoAutorizadoBaja"))
+            return;
+
         _confirmarBaja = true;
     }
 
@@ -306,19 +362,24 @@ public partial class AltaTenantTce
         _errorLinea = null;
         try
         {
+            var pagador = _pagadorCorr.Trim();
             var resultado = await Mediator.Send(new CorregirLineaInboundCommand(
-                _pagadorCorr.Trim(), tramo, modalidad, DeclaraSoloInbound: declaraSoloInbound));
+                _lineaDeLaAccion, pagador, tramo, modalidad, DeclaraSoloInbound: declaraSoloInbound));
             if (resultado.EsExitoso)
             {
                 _editandoLinea = false;
                 _exitoLinea = Textos["CorreccionHecha"];
                 // La confirmación del alta cuenta lo vigente, no lo que se envió al contratar.
                 if (_contratado is not null)
-                    _contratado = new LineaContratada(_pagadorCorr.Trim(), tramo, modalidad);
+                    _contratado = new LineaContratada(resultado.Valor, pagador, tramo, modalidad);
             }
             else
             {
+                InvalidarResumenSiCambio(resultado.Error.Codigo);
                 _errorLinea = TextoError(resultado.Error.Codigo, "ErrorNoAutorizadoCorregir");
+                // El formulario apunta a la línea de antes y ya no puede guardar: se cierra, y al abrirlo se lee la vigente.
+                if (resultado.Error.Codigo == ErroresDarDeBajaLineaInbound.LineaCambiada.Codigo)
+                    _editandoLinea = false;
             }
         }
         catch
@@ -341,7 +402,7 @@ public partial class AltaTenantTce
         _exitoLinea = null;
         try
         {
-            var resultado = await Mediator.Send(new DarDeBajaLineaInboundCommand());
+            var resultado = await Mediator.Send(new DarDeBajaLineaInboundCommand(_lineaDeLaAccion));
             if (resultado.EsExitoso)
             {
                 _exitoLinea = Textos["BajaHecha"];
@@ -352,7 +413,10 @@ public partial class AltaTenantTce
                 _declaraSoloInbound = false;
             }
             else
+            {
+                InvalidarResumenSiCambio(resultado.Error.Codigo);
                 _errorLinea = TextoError(resultado.Error.Codigo, "ErrorNoAutorizadoBaja");
+            }
         }
         catch
         {
@@ -376,6 +440,7 @@ public partial class AltaTenantTce
         [ErroresContratarLineaInbound.YaContratada.Codigo] = "ErrorYaContratada",
         [ErroresDarDeBajaLineaInbound.SinLineaVigente.Codigo] = "ErrorSinLineaVigente",
         [ErroresDarDeBajaLineaInbound.VigenciaAunNoIniciada.Codigo] = "ErrorVigenciaAunNoIniciada",
+        [ErroresDarDeBajaLineaInbound.LineaCambiada.Codigo] = "ErrorLineaCambiada",
     };
 
     private string TextoError(string codigo, string claveNoAutorizado) =>

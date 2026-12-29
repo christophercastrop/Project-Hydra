@@ -23,14 +23,14 @@
 }
 <DrawerFormulario @key="claves.De(_versionPanel)" Visible="Visible" VisibleChanged="CerrarAsync" Titulo="@Textos["SbTitulo"]" Subtitulo="@r?.Nombre"
                   CierraNavegandoAOtraRuta="true" AlDescartarPorNavegacion="CerrarFormulario"
-                  HayCambios="HayCambios" Guardando="SubidaPropia" MensajeError="@_error"
+                  HayCambios="HayCambios" Guardando="SubidaPropia" MensajeError="@(_error ?? (r is null ? _denegacion?.Motivo : null))"
                   TextoGuardar="@Textos["Subir"]" TextoCancelar="@(_respuesta is null ? Textos["Cancelar"] : Textos["MasTarde"])"
                   OnGuardar="SubirAsync" MostrarGuardar="@(_respuesta is null && r is not null)"
                   MotivoGuardarDeshabilitado="@MotivoSinSubir">
     <ChildContent>
         @if (r is null)
         {
-            <p class="det-sub">@Textos["SbNoEncontrado"]</p>
+            <p class="det-sub">@Textos[LecturaFallida ? "ErrorCarga" : "SbNoEncontrado"]</p>
         }
         else if (_respuesta is { Resultado: ResultadoSubidaTec.Subido } hecho)
         {
@@ -298,14 +298,23 @@
     private readonly Dictionary<Guid, RespuestaSubidaTec> _subidas = [];
     // La lista ya no corresponde a lo que hay en el servidor: al cerrar se vuelve a leer, aunque no se haya subido nada.
     private bool _listaObsoleta;
+    // Al retirarse la fila se vacía el formulario, pero el motivo sigue haciendo falta mientras se esté en ese requerimiento.
+    private (Guid RequerimientoId, string? Motivo)? _denegacion;
     // Este formulario partía de un original que ya no vale: repetir el envío fallaría siempre hasta volver a abrirlo.
     private bool _exigeReabrir;
+
+    /// <summary>El requerimiento abierto, aunque la lista ya no traiga su fila.</summary>
+    [Parameter] public Guid RequerimientoId { get; set; }
 
     [Parameter] public RequerimientoTec? Requerimiento { get; set; }
     [Parameter] public bool Visible { get; set; }
 
+    /// <summary>La lista no se ha podido leer: sin fila no se sabe si el requerimiento existe.</summary>
+    [Parameter] public bool LecturaFallida { get; set; }
+
     [Parameter] public EventCallback OnCerrado { get; set; }
 
+    /// <summary>Releer la lista: tras una subida ya sin formulario a la vista, o al denegarse el permiso.</summary>
     [Parameter] public EventCallback OnSubidaTrasCierre { get; set; }
 
     /// <summary>«Continuar» con otro requerimiento pendiente a la vista: abre su «Subir documento».</summary>
@@ -317,6 +326,9 @@
 
     protected override void OnParametersSet()
     {
+        if (_denegacion?.RequerimientoId != RequerimientoId)
+            _denegacion = null;
+
         if (_requerimientoVisto != Requerimiento?.Id)
         {
             _requerimientoVisto = Requerimiento?.Id;
@@ -341,10 +353,14 @@
         get { return _subidas.Count != 0 || _listaObsoleta; }
     }
 
+    /// <summary>El servidor ha dicho que falta el permiso y ninguna lectura posterior lo ha desmentido: lo leído antes no vale.</summary>
+    internal bool SinPermiso { get; private set; }
+
     internal void ListaRecargada()
     {
         _subidas.Clear();
         _listaObsoleta = false;
+        SinPermiso = false;
     }
 
     private void ReiniciarFormulario()
@@ -549,6 +565,18 @@
                 id, archivos, _emision, _vencimiento, string.IsNullOrWhiteSpace(_comentarios) ? null : _comentarios.Trim(), _original, _esperabaAlta, confirmacionUnion));
 
             _listaObsoleta |= respuesta.ListaObsoleta;
+            SinPermiso |= respuesta.SinPermiso;
+
+            // El permiso no es de un requerimiento: aunque se haya cerrado este formulario o abierto otro, se relee ya.
+            if (respuesta.SinPermiso && (_versionEnvio is null || !Visible || version != _version))
+            {
+                if (respuesta.Resultado == ResultadoSubidaTec.Subido)
+                    _subidas[id] = respuesta;
+                // Solo el mismo requerimiento, reabierto, partió de lo que ya no vale. Otro conserva lo escrito si la lectura lo confirma.
+                _exigeReabrir |= Visible && Requerimiento?.Id == id;
+                await OnSubidaTrasCierre.InvokeAsync();
+                return;
+            }
 
             // La ruta puede haber cambiado incluso de A a B y de vuelta a A durante la espera.
             if (_versionEnvio is null || !Visible)
@@ -601,6 +629,13 @@
                 // El motivo claro del servidor, si lo da; si no, el genérico.
                 _error = string.IsNullOrWhiteSpace(respuesta.Mensaje) ? Textos["SbError"] : respuesta.Mensaje;
                 _confirmacionUnion = respuesta.ConfirmacionUnion;
+            }
+
+            // Denegada por permiso: la pantalla vuelve a leer ya, sin esperar a que se cierre el formulario.
+            if (respuesta.SinPermiso)
+            {
+                _denegacion = (id, respuesta.Mensaje);
+                await OnSubidaTrasCierre.InvokeAsync();
             }
         }
         catch (Exception excepcion) when (excepcion is not OperationCanceledException)

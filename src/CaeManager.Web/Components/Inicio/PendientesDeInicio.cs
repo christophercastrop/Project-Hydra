@@ -12,19 +12,71 @@ public sealed record PendienteDeInicio(string Texto, string Ruta, string TextoEn
 /// <summary>
 /// Vía por la que un <see cref="ComponenteDeInicio"/> cuenta al Inicio su pendiente a partir de la lectura que ya hace, sin que
 /// el Inicio repita la consulta ni conozca el módulo. Llega como valor en cascada desde <see cref="ComponentesDeInicio"/>.
-/// Guarda un único pendiente: hoy solo lo declara un componente.
+/// Cada componente escribe solo en lo suyo (<see cref="De"/>): lo que uno declara o retira no toca lo que ha dicho otro.
 /// </summary>
 public sealed class PendientesDeInicio(Action alCambiar)
 {
-    public PendienteDeInicio? Actual { get; private set; }
+    private readonly List<PendientesDeComponente> _componentes = [];
 
-    /// <summary>Un componente todavía no sabe si tiene algo que declarar: el Inicio no puede decir que no hay nada pendiente.</summary>
-    public bool SinRespuesta { get; private set; }
+    /// <summary>Lo declarado por todos, en el orden en que cada componente se presentó.</summary>
+    public IReadOnlyList<PendienteDeInicio> Declarados => [.. _componentes.SelectMany(c => c.Declarados)];
+
+    public bool BuscandoTrabajoAlAlcance => _componentes.Any(c => c.BuscandoTrabajoAlAlcance);
+    public bool HayTrabajoAlAlcance => _componentes.Any(c => c.HayTrabajoAlAlcance);
+
+    /// <summary>Un componente todavía no sabe si tiene algo que declarar. El Inicio espera su respuesta.</summary>
+    public bool SinRespuesta => _componentes.Any(c => c.SinRespuesta);
 
     /// <summary>
     /// Un componente no ha podido saber si tiene algo que declarar. El Inicio no dice que no hay nada pendiente, pero tampoco
     /// nombra al módulo ni enlaza a él: puede que la organización no lo use.
     /// </summary>
+    public bool SinComprobar => _componentes.Any(c => c.SinComprobar);
+
+    /// <summary>
+    /// Alguien ha cambiado, desde el propio Inicio, datos que otros componentes pueden haber leído ya. Quien dependa de ellos
+    /// los vuelve a leer: el Inicio no se recarga solo. Quien se suscribe se da de baja al desmontarse.
+    /// </summary>
+    public event Action? DatosCambiados;
+
+    public void AvisarDeCambio() => DatosCambiados?.Invoke();
+
+    // Al reintentar una región se conserva el registro de DI, pero cambia la instancia.
+    // La anterior puede seguir escribiendo en su objeto sin afectar al nuevo.
+    public PendientesDeComponente AlMontar(ComponenteDeInicio registro)
+    {
+        var indice = _componentes.FindIndex(c => ReferenceEquals(c.Componente, registro));
+        if (indice < 0) return De(registro);
+        var nuevo = new PendientesDeComponente(registro, alCambiar);
+        _componentes[indice] = nuevo;
+        return nuevo;
+    }
+
+    /// <summary>Lo que ha dicho <paramref name="componente"/>, y solo él. Siempre el mismo objeto para el mismo componente.</summary>
+    public PendientesDeComponente De(object componente)
+    {
+        ArgumentNullException.ThrowIfNull(componente);
+        var suyo = _componentes.FirstOrDefault(c => ReferenceEquals(c.Componente, componente));
+        if (suyo is null)
+            _componentes.Add(suyo = new(componente, alCambiar));
+        return suyo;
+    }
+}
+
+/// <summary>Lo que un componente del Inicio cuenta de sí mismo. Se obtiene con <see cref="PendientesDeInicio.De"/>.</summary>
+public sealed class PendientesDeComponente
+{
+    private readonly Action _alCambiar;
+
+    internal PendientesDeComponente(object componente, Action alCambiar)
+    {
+        Componente = componente;
+        _alCambiar = alCambiar;
+    }
+
+    internal object Componente { get; }
+    public IReadOnlyList<PendienteDeInicio> Declarados { get; private set; } = [];
+    public bool SinRespuesta { get; private set; }
     public bool SinComprobar { get; private set; }
 
     /// <summary>Un componente todavía no sabe si quien mira tiene trabajo suyo a su alcance.</summary>
@@ -42,7 +94,7 @@ public sealed class PendientesDeInicio(Action alCambiar)
             return;
 
         BuscandoTrabajoAlAlcance = true;
-        alCambiar();
+        _alCambiar();
     }
 
     public void ResolverTrabajoAlAlcance(bool hay)
@@ -52,7 +104,7 @@ public sealed class PendientesDeInicio(Action alCambiar)
 
         BuscandoTrabajoAlAlcance = false;
         HayTrabajoAlAlcance = hay;
-        alCambiar();
+        _alCambiar();
     }
 
     public void MarcarSinComprobar(bool sinComprobar)
@@ -61,7 +113,7 @@ public sealed class PendientesDeInicio(Action alCambiar)
             return;
 
         SinComprobar = sinComprobar;
-        alCambiar();
+        _alCambiar();
     }
 
     public void EsperarRespuesta(bool esperando)
@@ -70,16 +122,16 @@ public sealed class PendientesDeInicio(Action alCambiar)
             return;
 
         SinRespuesta = esperando;
-        alCambiar();
+        _alCambiar();
     }
 
-    /// <summary>Sustituye lo declarado; <c>null</c> lo retira.</summary>
-    public void Declarar(PendienteDeInicio? pendiente)
+    /// <summary>Sustituye lo que este componente tenía declarado; sin nada, lo retira.</summary>
+    public void Declarar(params IReadOnlyList<PendienteDeInicio> pendientes)
     {
-        if (Actual == pendiente)
+        if (Declarados.SequenceEqual(pendientes))
             return;
 
-        Actual = pendiente;
-        alCambiar();
+        Declarados = [.. pendientes];
+        _alCambiar();
     }
 }

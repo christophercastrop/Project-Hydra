@@ -33,9 +33,11 @@ using MediatR;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
+using System.Data.Common;
 using CaeManager.IntegrationTests.Operaciones;
 using Xunit;
 
@@ -266,7 +268,7 @@ public class DecisionAsignacionesTceBajoRuntimeTests : IAsyncLifetime
 
         (await DecidirAsync(_tce.Id, _gestorTce, _contrato, _ana, confirmar: true, superarCupo: true))
             .Should().Be("NoEncontrada");
-        var confirmar = new DecidirAsignacionTrabajadorCommand(_contrato, _ana, DecisionAsignacionTrabajador.Confirmar);
+        var confirmar = new DecidirAsignacionTrabajadorCommand(_contrato, _ana, DecisionAsignacionTrabajador.Confirmar, EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar);
         (await HandlerAsync(h => h.Handle(confirmar, default))).Error.Should().Be(DecisionAsignacionTrabajadorErrores.NoEncontrada);
         (await EstadoAsync(_ana)).Estado.Should().Be("PendienteDeConfirmar");
         (await EstadoAsync(_ana)).DecididaEnUtc.Should().BeNull();
@@ -785,6 +787,24 @@ public class DecisionAsignacionesTceBajoRuntimeTests : IAsyncLifetime
         (await ActividadAsync(new AlcanceDatosServiceFalso(clienteIds: []))).Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task Vuelta05_El_alta_futura_no_libera_la_plaza_confirmada()
+    {
+        await FijarCupoAsync(_contrato, 1);
+        (await DecidirAsync(_tce.Id, _gestorTce, _contrato, _luis, confirmar: true)).Should().Be("Confirmada");
+        (await ActividadAsync()).Should().Contain(_contrato, 1);
+
+        await using (var tec = Contexto(_tec.Id, _adminTec))
+        {
+            var luis = await tec.Trabajadores.SingleAsync(t => t.Id == _trabajadorLuis);
+            luis.ActualizarFicha(null, null, null, null, null, _hoy.AddDays(2), null, null, null, null, null);
+            await tec.SaveChangesAsync();
+        }
+
+        (await ActividadAsync()).Should().Contain(_contrato, 1);
+        (await DecidirAsync(_tce.Id, _gestorTce, _contrato, _ana, confirmar: true)).Should().Be("SuperaCupo");
+    }
+
     private async Task<IReadOnlyDictionary<Guid, int>> ActividadAsync(IAlcanceDatosService? cartera = null)
     {
         await using var contexto = Contexto(_tce.Id, _gestorTce);
@@ -908,7 +928,7 @@ public class DecisionAsignacionesTceBajoRuntimeTests : IAsyncLifetime
     [Fact]
     public async Task El_handler_audita_en_el_Tenant_TCE_y_si_la_auditoria_falla_la_asignacion_no_cambia()
     {
-        var confirmar = new DecidirAsignacionTrabajadorCommand(_contrato, _ana, DecisionAsignacionTrabajador.Confirmar);
+        var confirmar = new DecidirAsignacionTrabajadorCommand(_contrato, _ana, DecisionAsignacionTrabajador.Confirmar, EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar);
 
         await FluentActions.Awaiting(() => HandlerAsync(h => h.Handle(confirmar, default), auditoriaQueFalla: true))
             .Should().ThrowAsync<InvalidOperationException>();
@@ -939,7 +959,8 @@ public class DecisionAsignacionesTceBajoRuntimeTests : IAsyncLifetime
         (await ActividadAsync()).Should().BeEmpty("sin línea vigente la lectura de confirmadas no acredita un cero");
         (await FluentActions.Awaiting(() => DecidirAsync(_tce.Id, _gestorTce, _contrato, _ana, confirmar: true))
             .Should().ThrowAsync<PostgresException>()).Which.SqlState.Should().Be(PostgresErrorCodes.InsufficientPrivilege);
-        (await HandlerAsync(h => h.Handle(new DecidirAsignacionTrabajadorCommand(_contrato, _ana, DecisionAsignacionTrabajador.Confirmar), default)))
+        (await HandlerAsync(h => h.Handle(new DecidirAsignacionTrabajadorCommand(_contrato, _ana, DecisionAsignacionTrabajador.Confirmar,
+            EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar), default)))
             .Error.Codigo.Should().Be(AutorizacionInboundErrores.SinCapacidad.Codigo, "la base es la segunda barrera aunque la aplicación deje pasar");
         (await EstadoAsync(_ana)).Estado.Should().Be("PendienteDeConfirmar");
         (await AuditoriasAsync(_tce.Id)).Should().Be(0);
@@ -983,15 +1004,70 @@ public class DecisionAsignacionesTceBajoRuntimeTests : IAsyncLifetime
     }
 
     /// <summary>
+    /// Quien rechaza tenía la asignación en pantalla pendiente y otra sesión la confirmó antes: el handler real deshace con
+    /// <c>RollbackAsync</c> lo que la función ya había escrito. Con el estado actual a la vista, el rechazo sí se guarda.
+    /// </summary>
+    [Fact]
+    public async Task Un_rechazo_sobre_un_estado_que_ya_no_es_el_actual_se_deshace_sin_auditar()
+    {
+        (await DecidirAsync(_tce.Id, _gestorTce, _contrato, _ana, confirmar: true)).Should().Be("Confirmada");
+        var (_, confirmadaEn) = await EstadoAsync(_ana);
+        var rechazar = new DecidirAsignacionTrabajadorCommand(_contrato, _ana, DecisionAsignacionTrabajador.Rechazar,
+            EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar);
+
+        (await HandlerAsync(h => h.Handle(rechazar, default))).Error.Should().Be(DecisionAsignacionTrabajadorErrores.EstadoCambiado);
+
+        var (estado, decidida) = await EstadoAsync(_ana);
+        estado.Should().Be("Confirmada");
+        decidida.Should().Be(confirmadaEn);
+        (await AuditoriasAsync(_tce.Id)).Should().Be(0);
+        await LeeAsync([_deEmpresa, _deAna]);
+
+        var conElEstadoActual = rechazar with { EstadoVisto = EstadoAsignacionTrabajadorContrato.Confirmada };
+        (await HandlerAsync(h => h.Handle(conElEstadoActual, default))).Valor.Should().Be(ResultadoDecisionAsignacionTrabajador.Rechazada);
+        (await AuditoriasAsync(_tce.Id, _ana, RegistroAuditoria.AccionAsignacionRechazada)).Should().Be(1);
+        await LeeAsync([_deEmpresa]);
+    }
+
+    [Fact]
+    public async Task Con_la_respuesta_del_COMMIT_perdida_la_decision_se_devuelve_como_hecha_y_se_audita_una_vez()
+    {
+        var confirmar = new DecidirAsignacionTrabajadorCommand(_contrato, _ana, DecisionAsignacionTrabajador.Confirmar,
+            EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar);
+        var fallo = new PerderRespuestaDelCommit();
+
+        var resultado = await HandlerAsync(h => h.Handle(confirmar, default), interceptor: fallo);
+
+        fallo.Provocado.Should().BeTrue();
+        resultado.Valor.Should().Be(ResultadoDecisionAsignacionTrabajador.Confirmada);
+        (await EstadoAsync(_ana)).Estado.Should().Be("Confirmada");
+        (await AuditoriasAsync(_tce.Id, _ana, RegistroAuditoria.AccionAsignacionConfirmada)).Should().Be(1);
+    }
+
+    /// <summary>La primera transacción se confirma y el cliente no recibe la respuesta.</summary>
+    private sealed class PerderRespuestaDelCommit : DbTransactionInterceptor
+    {
+        public bool Provocado { get; private set; }
+
+        public override Task TransactionCommittedAsync(
+            DbTransaction transaction, TransactionEndEventData eventData, CancellationToken cancellationToken = default)
+        {
+            if (Provocado) return Task.CompletedTask;
+            Provocado = true;
+            throw new TimeoutException("Se perdió la respuesta del COMMIT.");
+        }
+    }
+
+    /// <summary>
     /// El handler real sobre el contexto del Gestor CAE del Tenant TCE. La capacidad, la Sesión Privilegiada, la
     /// impersonación y la cartera las prueban <c>DecidirAsignacionTrabajadorCommandTests</c>; aquí se dejan pasar para medir
     /// la base y la transacción con la auditoría real.
     /// </summary>
     private async Task<TResultado> HandlerAsync<TResultado>(
         Func<DecidirAsignacionTrabajadorCommandHandler, Task<TResultado>> accion, bool auditoriaQueFalla = false,
-        CarteraQueSeRetiraAlDecidir? cartera = null)
+        CarteraQueSeRetiraAlDecidir? cartera = null, IInterceptor? interceptor = null)
     {
-        await using var contexto = Contexto(_tce.Id, _gestorTce);
+        await using var contexto = Contexto(_tce.Id, _gestorTce, interceptor);
         IRegistroAccesoDatoSensibleRepository auditoria = auditoriaQueFalla
             ? new AuditoriaQueFalla()
             : new RegistroAccesoDatoSensibleRepository(contexto, NullLogger<RegistroAccesoDatoSensibleRepository>.Instance);
@@ -1014,7 +1090,7 @@ public class DecisionAsignacionesTceBajoRuntimeTests : IAsyncLifetime
     [Fact]
     public async Task Si_la_cartera_se_retira_mientras_la_funcion_decide_la_confirmacion_se_deshace_sin_auditar()
     {
-        var confirmar = new DecidirAsignacionTrabajadorCommand(_contrato, _ana, DecisionAsignacionTrabajador.Confirmar);
+        var confirmar = new DecidirAsignacionTrabajadorCommand(_contrato, _ana, DecisionAsignacionTrabajador.Confirmar, EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar);
         var cartera = new CarteraQueSeRetiraAlDecidir();
 
         var resultado = await HandlerAsync(h => h.Handle(confirmar, default), cartera: cartera);
@@ -1237,7 +1313,7 @@ public class DecisionAsignacionesTceBajoRuntimeTests : IAsyncLifetime
     }
 
     // Sin usuario: identidad propietaria (siembra). Con usuario: cae_app_runtime con contexto firmado.
-    private CaeManagerDbContext Contexto(Guid tenantId, Guid? usuario = null)
+    private CaeManagerDbContext Contexto(Guid tenantId, Guid? usuario = null, IInterceptor? interceptor = null)
     {
         ICurrentUserService? usuarioActual = usuario is { } id ? new CurrentUserServiceFalso(id, Roles.Administrador, tenantOrigenId: tenantId) : null;
         var tenant = new TenantActualAmbiental { TenantId = tenantId };
@@ -1249,6 +1325,8 @@ public class DecisionAsignacionesTceBajoRuntimeTests : IAsyncLifetime
             opciones.AddInterceptors(new TenantRlsConnectionInterceptor(tenant, new SinTenantSeleccionado(),
                 usuarioActual, BaseDatosPostgresDePruebas.FirmanteContextoRls),
                 new ConcurrenciaOptimistaInterceptor());
+        if (interceptor is not null)
+            opciones.AddInterceptors(interceptor);
         return new(opciones.Options, new EphemeralDataProtectionProvider(), tenant);
     }
 

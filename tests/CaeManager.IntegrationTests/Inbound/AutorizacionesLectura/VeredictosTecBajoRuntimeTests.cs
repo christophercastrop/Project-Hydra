@@ -77,6 +77,7 @@ public class VeredictosTecBajoRuntimeTests : IAsyncLifetime
             await migrador.SaveChangesAsync();
         }
 
+        await GuionesVueltaInbound.EjecutarAsync(_cadena, "04-abrir.sql");
         // Trabajadores del Tenant TEC: uno por cada caso de asignación.
         var (asignado, pendiente, retirado, eliminado, deOtroContrato, sinAsignacion, anonimizado, rechazado) = await TrabajadoresTecAsync();
 
@@ -151,8 +152,8 @@ public class VeredictosTecBajoRuntimeTests : IAsyncLifetime
             _docRevalidado = revalidada.DocumentoOrigenId;
             _docEmpresa = deEmpresa.DocumentoOrigenId;
 
-            // Las de salud, rechazadas con un motivo que no debe salir: por el tipo del Tenant TCE marcado, por un tipo de
-            // salud sin la marca y por haber llegado como solo conclusión aunque el tipo elegido no sea de salud.
+            // Las de salud, rechazadas con un motivo que no debe salir. Si llevan una conclusión de aptitud no sale ni la fila, sea
+            // cual sea: por el tipo del Tenant TCE marcado o por haber llegado así aunque el tipo elegido no sea de salud.
             var deSalud = new Dictionary<string, EvidenciaInbound>
             {
                 ["tipo de solo conclusión"] = Evidencia(activo.Id, _tec.Id, aptitud.Id, asignado, soloConclusion: true),
@@ -166,7 +167,7 @@ public class VeredictosTecBajoRuntimeTests : IAsyncLifetime
                 evidencia.Rechazar(CausaRechazoEvidenciaInbound.Otro, "Motivo clínico ficticio que no debe salir.", _gestorTce, Rechazada);
                 contexto.EvidenciasInbound.Add(evidencia);
                 contexto.Entry(evidencia).Property(e => e.CausaRechazo).CurrentValue = CausaRechazoEvidenciaInbound.Incompleto;
-                _deSalud[caso] = evidencia.DocumentoOrigenId;
+                (evidencia.SoloConclusionAptitud ? _excluidos : _deSalud)[caso] = evidencia.DocumentoOrigenId;
             }
 
             // Lo que no se lee por la evidencia o por la asignación: en el contrato que sí pasa el gate.
@@ -316,13 +317,13 @@ public class VeredictosTecBajoRuntimeTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task El_corte_oculta_por_igual_los_rechazos_sin_fecha_de_Apto_y_No_apto_para_no_revelar_la_conclusion()
+    public async Task Los_rechazos_de_Apto_y_No_apto_se_ocultan_por_igual_antes_y_despues_del_corte()
     {
         var antes = await LeerComoRuntimeAsync(_tec.Id, _usuarioTec);
         foreach (var caso in new[] { "tipo de solo conclusión", "tipo de solo conclusión con Apto" })
         {
-            var fila = antes.Single(f => f.DocumentoOrigenId == _deSalud[caso]);
-            (fila.Estado, fila.CausaRechazo, fila.MotivoRechazo).Should().Be(("Rechazada", null, null), caso);
+            antes.Should().NotContain(f => f.DocumentoOrigenId == _excluidos[caso], caso);
+            (await EvidenciaExisteAsync(_excluidos[caso])).Should().BeTrue($"control: la evidencia «{caso}» existe y la quita la función");
         }
 
         await using (var contexto = Contexto(_tce.Id))
@@ -340,7 +341,7 @@ public class VeredictosTecBajoRuntimeTests : IAsyncLifetime
         }
 
         var despues = await LeerComoRuntimeAsync(_tec.Id, _usuarioTec);
-        despues.Should().BeEmpty("mantener visible solo el rechazo de un «No apto» revelaría la conclusión de salud");
+        despues.Should().BeEmpty("ver solo algunos rechazos revelaría la conclusión de salud");
     }
 
     [Fact]
@@ -456,6 +457,9 @@ public class VeredictosTecBajoRuntimeTests : IAsyncLifetime
         await conexion.OpenAsync();
         await using var transaccion = await conexion.BeginTransactionAsync();
 
+        // La corrección de conclusiones reescribe las funciones después: se deshace primero y se repone al final.
+        var conCorreccion = (await CatalogoAsync(conexion, transaccion, Funcion), await CatalogoAsync(conexion, transaccion, FuncionAnterior));
+        await EjecutarAsync(conexion, transaccion, CorreccionEvidenciasInbound.MostrarConclusionRechazada);
         var migrada = await CatalogoAsync(conexion, transaccion, Funcion);
         var compatible = await CatalogoAsync(conexion, transaccion, FuncionAnterior);
         migrada.Runtime.Should().BeTrue("control: el catálogo migrado");
@@ -494,6 +498,8 @@ public class VeredictosTecBajoRuntimeTests : IAsyncLifetime
             await EjecutarAsync(conexion, transaccion, operacion.Sql);
         (await CatalogoAsync(conexion, transaccion, FuncionAnterior)).Should().Be(compatible);
         (await CatalogoAsync(conexion, transaccion, Funcion)).Should().Be(migrada, "el Up deja exactamente el catálogo migrado");
+        await EjecutarAsync(conexion, transaccion, CorreccionEvidenciasInbound.OcultarConclusionRechazada);
+        (await CatalogoAsync(conexion, transaccion, Funcion), await CatalogoAsync(conexion, transaccion, FuncionAnterior)).Should().Be(conCorreccion);
 
         await transaccion.RollbackAsync();
     }

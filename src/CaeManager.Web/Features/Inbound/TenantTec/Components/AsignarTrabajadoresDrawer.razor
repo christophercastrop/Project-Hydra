@@ -27,7 +27,7 @@
         <div class="atd-seleccion-cab">
             @if (Detalle.EmpresaPropia is { } empresa)
             {
-                <strong>@Textos["AcTrabajadoresDe", empresa]</strong>
+                <strong>@Cabecera(empresa)</strong>
             }
             <span class="atd-meta atd-der" data-seleccionados>@TextoSeleccionados</span>
         </div>
@@ -37,12 +37,16 @@
             <label @key="t.TrabajadorId" class="atd-sel-fila @(t.YaAsignado ? "bloqueada" : marcado ? "marcada" : null)"
                    data-trabajador="@t.TrabajadorId">
                 <input type="checkbox" checked="@marcado" disabled="@(t.YaAsignado || (!marcado && TopeAlcanzado))"
-                       aria-label="@Textos["AcSeleccionar", PresentacionTenantTec.ConDocumento(t.Trabajador, t.Documento)]" @onchange="() => Alternar(t)" />
+                       aria-label="@Textos["AcSeleccionar", Identificacion(t)]" @onchange="() => Alternar(t)" />
                 <span class="atd-sel-txt">
                     <strong>@t.Trabajador</strong>
                     @if (!string.IsNullOrWhiteSpace(t.Documento))
                     {
-                        <span class="atd-meta" data-documento>@t.Documento</span>
+                        <span class="atd-meta" data-documento>@PresentacionTenantTec.DocumentoConTipo(Textos, t.TipoDocumento, t.Documento)</span>
+                    }
+                    @if (!string.IsNullOrWhiteSpace(t.Empresa))
+                    {
+                        <span class="atd-meta" data-empresa>@t.Empresa</span>
                     }
                     @if (!string.IsNullOrWhiteSpace(t.Puesto))
                     {
@@ -80,6 +84,16 @@
     private bool _enviando;
     private ResultadoAsignacionTec? _fallo;
     private bool _sinPermiso;
+    private DetalleContratoTec? _detalleLeido;
+
+    // La denegación vale para el contrato que se leyó: con otra lectura, el permiso se decide de nuevo al guardar.
+    protected override void OnParametersSet()
+    {
+        if (ReferenceEquals(_detalleLeido, Detalle))
+            return;
+        _detalleLeido = Detalle;
+        _sinPermiso = false;
+    }
 
     /// <summary>
     /// El tope del Command (<see cref="AsignarTrabajadoresContratoAccesoCommandValidator.MaximoPorPeticion"/>): al llegar, los
@@ -89,7 +103,24 @@
 
     private IReadOnlyList<TrabajadorAsignableTec> Libres => Detalle.Trabajadores.Where(t => !t.YaAsignado).ToList();
 
-    /// <summary>Por el nombre o por el documento tal como se ve, enmascarado. El término no sale del panel.</summary>
+    /// <summary>
+    /// La lista solo se atribuye a la Empresa propia si todas las filas constan como suyas: ni las de una subcontrata ni las de
+    /// Empresa empleadora desconocida.
+    /// </summary>
+    private string Cabecera(string empresa) =>
+        Detalle.Trabajadores.All(t => t.Empresa == empresa) ? Textos["AcTrabajadoresDe", empresa] : Textos["AcTrabajadores"];
+
+    private string DocumentoVisible(TrabajadorAsignableTec t) =>
+        PresentacionTenantTec.DocumentoConTipo(Textos, t.TipoDocumento, t.Documento);
+
+    /// <summary>El nombre accesible de la casilla lleva lo que distingue a la fila a la vista: documento con su tipo y Empresa empleadora.</summary>
+    private string Identificacion(TrabajadorAsignableTec t) =>
+        string.Join(" · ", new[] { t.Trabajador, DocumentoVisible(t), t.Empresa }.Where(parte => !string.IsNullOrWhiteSpace(parte)));
+
+    /// <summary>
+    /// Por el nombre o por el documento tal como se ve, enmascarado; el término no sale del panel. Con el tipo delante solo si el
+    /// término lleva la máscara («Pasaporte ****4567»): si no, unas pocas letras casarían con el tipo y no con el nombre.
+    /// </summary>
     private IReadOnlyList<TrabajadorAsignableTec> Visibles
     {
         get
@@ -98,7 +129,8 @@
             return Detalle.Trabajadores
                 .Where(t => termino.Length == 0
                     || t.Trabajador.Contains(termino, StringComparison.CurrentCultureIgnoreCase)
-                    || t.Documento.Contains(termino, StringComparison.OrdinalIgnoreCase))
+                    || t.Documento.Contains(termino, StringComparison.OrdinalIgnoreCase)
+                    || (termino.Contains('*') && DocumentoVisible(t).Contains(termino, StringComparison.CurrentCultureIgnoreCase)))
                 .ToList();
         }
     }

@@ -33,11 +33,14 @@
 @code {
     [CascadingParameter] private Task<AuthenticationState>? Autenticacion { get; set; }
     [CascadingParameter] private PendientesDeInicio? Pendientes { get; set; }
+    private PendientesDeComponente? Suyos => Pendientes?.De(this);
 
     private sealed record Aviso(Guid Id, string Nombre, string Sujeto, string ClienteEmpresarial, string Centro, string Situacion);
     private readonly CancellationTokenSource _salida = new();
     private readonly List<Aviso> _avisos = [];
     private Guid? _tenantId;
+    private bool _participa;
+    private CancellationTokenSource? _lectura;
 
     protected override async Task OnInitializedAsync()
     {
@@ -48,14 +51,37 @@
         if (Tenant is IAvisoSeleccionRetirada seleccion)
             seleccion.TenantSeleccionadoRetirado += AlRetirarSeleccion;
 
-        var ct = _salida.Token;
         var usuario = (await Autenticacion).User;
-        if (ct.IsCancellationRequested || Tenant.TenantId != tenantId || usuario.Identity?.IsAuthenticated != true
+        if (_salida.IsCancellationRequested || Tenant.TenantId != tenantId || usuario.Identity?.IsAuthenticated != true
             || !usuario.IsInRole(Roles.Administrador) || PaginasExcluidasDelEncargo.RigenLasExclusiones(usuario))
             return;
 
-        var participa = false;
-        Pendientes?.EsperarRespuesta(true);
+        if (Pendientes is not null)
+            Pendientes.DatosCambiados += AlCambiarDatos;
+        await LeerAsync(tenantId);
+    }
+
+    // Confirmar un contrato desde el diálogo del Inicio activa sus requisitos: lo leído antes ya no vale.
+    private void AlCambiarDatos() => _ = InvokeAsync(async () =>
+    {
+        if (_tenantId is not { } tenantId || _salida.IsCancellationRequested || Tenant.TenantId != tenantId)
+            return;
+
+        await LeerAsync(tenantId);
+        StateHasChanged();
+    });
+
+    // La última lectura manda: al empezar otra se cancela la anterior, y lo que esta traiga después se descarta.
+    private async Task LeerAsync(Guid tenantId)
+    {
+        using var lectura = CancellationTokenSource.CreateLinkedTokenSource(_salida.Token);
+        var anterior = _lectura;
+        _lectura = lectura;
+        anterior?.Cancel();
+        var ct = lectura.Token;
+        Suyos?.EsperarRespuesta(true);
+        if (_participa)
+            Declarar(Textos["AvInicioComprobando"]);
         try
         {
             // Mismo filtro de presentación que el menú «Mis Clientes».
@@ -63,12 +89,15 @@
             if (ct.IsCancellationRequested || Tenant.TenantId != tenantId)
                 return;
             // Sin saber si es una Empresa contratista, ni texto ni enlace suyos: el Inicio solo deja de afirmar que no hay nada.
-            if (esTenantTec is null)
-                Pendientes?.MarcarSinComprobar(true);
+            Suyos?.MarcarSinComprobar(esTenantTec is null);
             if (esTenantTec != true)
+            {
+                _avisos.Clear();
+                Declarar(null);
                 return;
+            }
 
-            participa = true;
+            _participa = true;
             Declarar(Textos["AvInicioComprobando"]);
 
             // La consulta comprueba ParticipanteTec y la autoridad efectiva. Sin AvisarSinPermiso no
@@ -87,6 +116,7 @@
                     return;
             }
 
+            var avisos = new List<Aviso>();
             foreach (var fila in filas)
             {
                 var suEntrega = entrega?.ParaContrato(fila.ContratoAccesoId) ?? EstadoEntregaTec.NoDisponible;
@@ -95,9 +125,11 @@
 
                 var situacion = Describir(fila, RequerimientosTenantTecConBackend.SituacionDe(fila, suEntrega));
                 if (situacion.Length > 0)
-                    _avisos.Add(new(fila.Id, fila.TipoDocumentoNombre, PresentacionTenantTec.ConDocumento(fila.SujetoNombre, fila.SujetoDocumento), fila.ClienteEmpresarialNombre, fila.CentroNombre, situacion));
+                    avisos.Add(new(fila.Id, fila.TipoDocumentoNombre, PresentacionTenantTec.ConDocumento(fila.SujetoNombre, fila.SujetoDocumento), fila.ClienteEmpresarialNombre, fila.CentroNombre, situacion));
             }
 
+            _avisos.Clear();
+            _avisos.AddRange(avisos);
             Declarar(_avisos.Count switch
             {
                 0 => null,
@@ -111,25 +143,32 @@
         }
         catch (Exception ex)
         {
+            if (_lectura != lectura)
+                return;
+
             _avisos.Clear();
             // Sin saber si quedan documentos, el Inicio no puede decir que no hay nada pendiente.
             if (!ct.IsCancellationRequested && Tenant.TenantId == tenantId)
             {
-                if (participa)
+                if (_participa)
                     Declarar(Textos["AvInicioFallo"]);
                 else
-                    Pendientes?.MarcarSinComprobar(true);
+                    Suyos?.MarcarSinComprobar(true);
             }
             Registro.LogWarning("No se pudieron leer los requerimientos de Inicio ({Tipo}).", ex.GetType().Name);
         }
         finally
         {
-            Pendientes?.EsperarRespuesta(false);
+            if (_lectura == lectura)
+            {
+                _lectura = null;
+                Suyos?.EsperarRespuesta(false);
+            }
         }
     }
 
     private void Declarar(string? texto) =>
-        Pendientes?.Declarar(texto is null ? null : new(texto, "/inbound/requerimientos", Textos["AvInicioVer"]));
+        Suyos?.Declarar(texto is null ? [] : [new(texto, "/inbound/requerimientos", Textos["AvInicioVer"])]);
 
     private static bool EstaPorGestionar(RequerimientoTecDto fila, EstadoEntregaTec entrega)
     {
@@ -167,7 +206,7 @@
         {
             _avisos.Clear();
             // El resto del Inicio aún enseña lo del Tenant anterior: no puede pasar a decir que no hay nada pendiente.
-            Pendientes?.MarcarSinComprobar(true);
+            Suyos?.MarcarSinComprobar(true);
             Declarar(null);
             StateHasChanged();
         });
@@ -175,6 +214,8 @@
 
     public void Dispose()
     {
+        if (Pendientes is not null)
+            Pendientes.DatosCambiados -= AlCambiarDatos;
         if (Tenant is IAvisoSeleccionRetirada seleccion)
             seleccion.TenantSeleccionadoRetirado -= AlRetirarSeleccion;
         _salida.Cancel();

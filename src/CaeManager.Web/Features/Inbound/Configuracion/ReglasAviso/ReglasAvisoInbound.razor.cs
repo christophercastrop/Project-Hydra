@@ -1,4 +1,5 @@
 using CaeManager.Application.Inbound.ReglasAviso;
+using CaeManager.Web.Components.DesignSystem;
 
 namespace CaeManager.Web.Features.Inbound.Configuracion.ReglasAviso;
 
@@ -66,8 +67,12 @@ public partial class ReglasAvisoInbound
         }
     }
 
+    // La franja admite marcar los dos estados a la vez: llegan separados por coma.
+    private bool EstadoMarcado(string estado) =>
+        SeleccionEstados.Separar(_estado) is var marcados && (marcados.Count == 0 || marcados.Contains(estado));
+
     private IReadOnlyList<ReglaAvisoDto> Visibles =>
-        BaseFiltrada.Where(r => _estado is null || (_estado == "activa") == r.Activa).ToList();
+        BaseFiltrada.Where(r => EstadoMarcado(r.Activa ? "activa" : "pausada")).ToList();
 
     private IReadOnlyDictionary<string, int> Recuentos => new Dictionary<string, int>
     {

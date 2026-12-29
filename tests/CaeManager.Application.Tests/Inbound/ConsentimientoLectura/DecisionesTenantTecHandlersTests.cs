@@ -1018,10 +1018,10 @@ public class DecisionesTenantTecHandlersTests
         var confirmada = Asignada(ana.Id, _tenantPropio);
         ConEstado(confirmada, EstadoAsignacionTrabajadorContrato.Confirmada);
         var pendiente = Asignada(luis.Id, _tenantPropio);
-        var retirada = Asignada(eva.Id, _tenantPropio);
+        var retirada = Asignada(eva.Id, _tenantPropio, asignadaEnUtc: DateTime.UtcNow.AddMinutes(-30));
         retirada.Retirar(Guid.NewGuid(), DateTime.UtcNow);
         Asignada(eva.Id, Guid.NewGuid());
-        var rechazada = Asignada(eva.Id, _tenantPropio);
+        var rechazada = Asignada(eva.Id, _tenantPropio, asignadaEnUtc: DateTime.UtcNow.AddMinutes(-20));
         ConEstado(rechazada, EstadoAsignacionTrabajadorContrato.Rechazada);
 
         var detalle = (await Detalle().Handle(new(_activo.ContratoAccesoId), default))!;
@@ -1029,12 +1029,111 @@ public class DecisionesTenantTecHandlersTests
         (detalle.ContratoAccesoId, detalle.CentroId, detalle.NombreTce, detalle.Estado)
             .Should().Be((_activo.ContratoAccesoId, _activo.CentroId, "Cliente S.A.", "Activo"));
         detalle.Asignaciones.Select(a => (a.AsignacionId, a.Confirmada))
-            .Should().Equal((confirmada.Id, true), (pendiente.Id, false));
+            .Should().Equal((confirmada.Id, true), (pendiente.Id, false), (rechazada.Id, false));
+        detalle.Asignaciones.Select(a => a.Rechazada).Should().Equal(false, false, true);
         detalle.Asignaciones.Should().AllSatisfy(a => a.Documento.Should().Be("****301A"));
         detalle.Trabajadores.Should().AllSatisfy(t => t.Documento.Should().Be("****301A"));
         detalle.Trabajadores.Select(t => (t.TrabajadorId, t.YaAsignado))
             .Should().BeEquivalentTo([(ana.Id, true), (luis.Id, true), (eva.Id, false)],
                 "ni el eliminado, ni el anonimizado, ni el de otro Tenant se pueden elegir, y Eva solo tiene asignaciones retiradas, rechazadas o ajenas");
+    }
+
+    [Fact]
+    public async Task El_detalle_comunica_el_rechazo_con_su_dia_peninsular()
+    {
+        var ana = NuevoTrabajador(_tenantPropio);
+        var rechazada = Asignada(ana.Id, _tenantPropio);
+        ConEstado(rechazada, EstadoAsignacionTrabajadorContrato.Rechazada);
+        // 23:30 UTC del día 5 es ya el día 6 en la península.
+        DecididaEn(rechazada, new DateTime(2026, 12, 5, 23, 30, 0, DateTimeKind.Utc));
+
+        var detalle = (await Detalle().Handle(new(_activo.ContratoAccesoId), default))!;
+
+        var fila = detalle.Asignaciones.Should().ContainSingle().Which;
+        (fila.Rechazada, fila.RechazadaEl, fila.Confirmada).Should().Be((true, new DateOnly(2026, 12, 6), false));
+        detalle.Trabajadores.Should().ContainSingle().Which.YaAsignado.Should().BeFalse("tras un rechazo se puede volver a asignar");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task El_detalle_no_resucita_un_rechazo_superado_por_una_asignacion_posterior(bool posteriorRetirada)
+    {
+        var ana = NuevoTrabajador(_tenantPropio);
+        var rechazada = Asignada(ana.Id, _tenantPropio, asignadaEnUtc: DateTime.UtcNow.AddMinutes(-30));
+        ConEstado(rechazada, EstadoAsignacionTrabajadorContrato.Rechazada);
+        var posterior = Asignada(ana.Id, _tenantPropio, asignadaEnUtc: DateTime.UtcNow.AddMinutes(-10));
+        if (posteriorRetirada)
+            posterior.Retirar(Guid.NewGuid(), DateTime.UtcNow);
+
+        var detalle = (await Detalle().Handle(new(_activo.ContratoAccesoId), default))!;
+
+        Guid[] esperadas = posteriorRetirada ? [] : [posterior.Id];
+        detalle.Asignaciones.Select(a => a.AsignacionId).Should().Equal(esperadas);
+        detalle.Asignaciones.Should().NotContain(a => a.Rechazada);
+    }
+
+    [Theory]
+    [InlineData(7, false, false)]
+    [InlineData(7, true, false)]
+    [InlineData(3, false, true)]
+    [InlineData(3, true, true)]
+    [InlineData(5, false, true)]
+    [InlineData(5, true, true)]
+    public async Task Con_la_misma_fecha_de_asignacion_manda_el_ultimo_hecho_registrado(
+        int minutosHastaLaRetirada, bool retiradaPrimero, bool sigueElRechazo)
+    {
+        var ana = NuevoTrabajador(_tenantPropio);
+        var instante = DateTime.UtcNow.AddMinutes(-10);
+        var primera = Asignada(ana.Id, _tenantPropio, asignadaEnUtc: instante);
+        var segunda = Asignada(ana.Id, _tenantPropio, asignadaEnUtc: instante);
+        var (retirada, rechazada) = retiradaPrimero ? (primera, segunda) : (segunda, primera);
+        ConEstado(rechazada, EstadoAsignacionTrabajadorContrato.Rechazada);
+        DecididaEn(rechazada, instante.AddMinutes(5));
+        ConEstado(retirada, EstadoAsignacionTrabajadorContrato.Confirmada);
+        DecididaEn(retirada, instante.AddMinutes(1));
+        retirada.Retirar(Guid.NewGuid(), instante.AddMinutes(minutosHastaLaRetirada));
+
+        var detalle = (await Detalle().Handle(new(_activo.ContratoAccesoId), default))!;
+
+        Guid[] esperadas = sigueElRechazo ? [rechazada.Id] : [];
+        detalle.Asignaciones.Select(a => a.AsignacionId).Should().Equal(esperadas);
+    }
+
+    [Fact]
+    public async Task El_detalle_identifica_la_Empresa_empleadora_tambien_si_es_una_subcontrata()
+    {
+        var propia = new CaeManager.Domain.Empresas.Empresa("Montajes Norte S.L.", "B10380194");
+        var subcontrata = CaeManager.Domain.Empresas.Empresa.CrearComoContraparte("Montajes Sur S.L.", "B10380202");
+        var ana = NuevoTrabajador(_tenantPropio, Trabajador.DeEmpresa(propia.Id, "Ana", "Alba", "60005301A"));
+        var luis = NuevoTrabajador(_tenantPropio, Trabajador.DeSubcontrata(subcontrata.Id, "Luis", "Breña", "X1234567L"));
+        Asignada(ana.Id, _tenantPropio);
+        Asignada(luis.Id, _tenantPropio);
+
+        var detalle = (await Detalle(empresas: new ConEmpresas(propia, subcontrata)).Handle(new(_activo.ContratoAccesoId), default))!;
+
+        detalle.Asignaciones.Select(a => (a.TrabajadorId, a.Empresa))
+            .Should().Equal((ana.Id, "Montajes Norte S.L."), (luis.Id, "Montajes Sur S.L."));
+        detalle.Trabajadores.Select(t => (t.TrabajadorId, t.Empresa))
+            .Should().BeEquivalentTo([(ana.Id, "Montajes Norte S.L."), (luis.Id, "Montajes Sur S.L.")]);
+        detalle.EmpresaPropia.Should().Be("Montajes Norte S.L.", "la subcontrata no es una Empresa propia");
+    }
+
+    [Theory]
+    [InlineData("60005301A", TipoDocumentoTrabajador.Dni)]
+    [InlineData("X1234567L", TipoDocumentoTrabajador.Nie)]
+    [InlineData("PAA123456", TipoDocumentoTrabajador.Pasaporte)]
+    public async Task El_detalle_distingue_DNI_NIE_y_pasaporte_sin_dejar_de_enmascarar(string documento, TipoDocumentoTrabajador tipo)
+    {
+        var ana = NuevoTrabajador(_tenantPropio, Trabajador.DeEmpresa(Guid.NewGuid(), "Ana", "Alba", documento));
+        Asignada(ana.Id, _tenantPropio);
+
+        var detalle = (await Detalle().Handle(new(_activo.ContratoAccesoId), default))!;
+
+        var fila = detalle.Asignaciones.Should().ContainSingle().Which;
+        (fila.TipoDocumento, fila.Documento).Should().Be((tipo, "****" + documento[^4..]));
+        var candidato = detalle.Trabajadores.Should().ContainSingle().Which;
+        (candidato.TipoDocumento, candidato.Documento).Should().Be((tipo, "****" + documento[^4..]));
     }
 
     [Fact]
@@ -1069,11 +1168,16 @@ public class DecisionesTenantTecHandlersTests
         _cuentas.Con(id, Guid.NewGuid());
         var operador = new UsuarioConPapel(id, Administrador, PapelActivo.TenantDeOrigen, _tenantPropio);
 
+        Asignada(NuevoTrabajador(_tenantPropio).Id, _tenantPropio);
+        var libre = NuevoTrabajador(_tenantPropio);
+
         var detalle = (await Detalle(operador).Handle(new(_activo.ContratoAccesoId), default))!;
 
         detalle.PuedeAsignar.Should().BeFalse();
+        detalle.Asignaciones.Should().ContainSingle("sus asignaciones sí se leen");
+        detalle.Trabajadores.Should().BeEmpty("sin poder asignar no se entregan candidatos, tampoco los que no están en el contrato");
         (await Lote(operador).Handle(
-            new AsignarTrabajadoresContratoAccesoCommand(_activo.ContratoAccesoId, _activo.CentroId, [NuevoTrabajador(_tenantPropio).Id]), default))
+            new AsignarTrabajadoresContratoAccesoCommand(_activo.ContratoAccesoId, _activo.CentroId, [libre.Id]), default))
             .Error.Codigo.Should().Be(DecisionesTenantTecErrores.SoloAdministradorConCuentaPropia.Codigo, "la misma comprobación que el Command");
     }
 
@@ -1174,10 +1278,12 @@ public class DecisionesTenantTecHandlersTests
             new TenantActualFalso(_tenantPropio), _cuentas, _lector,
             new AsignacionesLeidas(_repositorio), new TrabajadoresFalsos(_trabajadores), empresas ?? new SinEmpresas());
 
-    private AsignacionTrabajadorContratoAcceso Asignada(Guid trabajadorId, Guid tenantId, Guid? contratoId = null)
+    private AsignacionTrabajadorContratoAcceso Asignada(
+        Guid trabajadorId, Guid tenantId, Guid? contratoId = null, DateTime? asignadaEnUtc = null)
     {
         var asignacion = AsignacionTrabajadorContratoAcceso.Asignar(
-            _tenantTce, contratoId ?? _activo.ContratoAccesoId, _activo.CentroId, trabajadorId, Guid.NewGuid(), DateTime.UtcNow.AddMinutes(-5));
+            _tenantTce, contratoId ?? _activo.ContratoAccesoId, _activo.CentroId, trabajadorId, Guid.NewGuid(),
+            asignadaEnUtc ?? DateTime.UtcNow.AddMinutes(-5));
         SellarTenant(asignacion, tenantId);
         _repositorio.Asignaciones.Add(asignacion);
         return asignacion;
@@ -1186,6 +1292,10 @@ public class DecisionesTenantTecHandlersTests
     /// <summary>La decisión del Tenant TCE la escribe la base (IDecisorAsignacionTrabajadorTce); aquí no hay base.</summary>
     private static void ConEstado(AsignacionTrabajadorContratoAcceso asignacion, EstadoAsignacionTrabajadorContrato estado) =>
         typeof(AsignacionTrabajadorContratoAcceso).GetProperty(nameof(AsignacionTrabajadorContratoAcceso.Estado))!.SetValue(asignacion, estado);
+
+    private static void DecididaEn(AsignacionTrabajadorContratoAcceso asignacion, DateTime instanteUtc) =>
+        typeof(AsignacionTrabajadorContratoAcceso).GetProperty(nameof(AsignacionTrabajadorContratoAcceso.DecididaEnUtc))!
+            .SetValue(asignacion, (DateTime?)instanteUtc);
 
     private static void SellarTenant(EntidadConTenant entidad, Guid tenantId)
     {
@@ -1284,9 +1394,9 @@ public class DecisionesTenantTecHandlersTests
     private static ContratoVinculadoTecDto Contrato(Guid tenantTce, string estado) =>
         new(Guid.NewGuid(), tenantTce, "Cliente S.A.", Guid.NewGuid(), "Planta", estado, new DateOnly(2026, 1, 1), null, null);
 
-    private Trabajador NuevoTrabajador(Guid tenantId)
+    private Trabajador NuevoTrabajador(Guid tenantId, Trabajador? dado = null)
     {
-        var trabajador = Trabajador.DeEmpresa(Guid.NewGuid(), "Ana", "Alba", "60005301A");
+        var trabajador = dado ?? Trabajador.DeEmpresa(Guid.NewGuid(), "Ana", "Alba", "60005301A");
         // El interceptor sella el Tenant al guardar; aquí no hay base.
         var propiedad = typeof(EntidadConTenant).GetProperty(nameof(EntidadConTenant.TenantId))!;
         if (propiedad.GetSetMethod(nonPublic: true) is { } setter)

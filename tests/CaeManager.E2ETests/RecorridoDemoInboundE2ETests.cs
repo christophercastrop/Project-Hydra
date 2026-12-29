@@ -482,10 +482,13 @@ public partial class AccesoFisicoRecorridoE2ETests
     {
         // Cada div agrupa el término y su fecha, independientemente del orden de los pares.
         var pares = gestora.Locator("#vd-fechas-original > div");
-        var patron = new Regex($@"^\s*{Regex.Escape(termino)}\s*(?<fecha>\d{{2}}/\d{{2}}/\d{{4}})\s*$");
+        var patron = new Regex($@"^\s*{Regex.Escape(termino)}\s*(?<fecha>\d{{2}}/\d{{2}}/\d{{4}})\s*(?<vencido>Vencido)?\s*$");
         await Expect(pares).ToContainTextAsync(new[] { patron }, new() { Timeout = EsperaMs });
         var par = Assert.Single(await pares.AllTextContentsAsync(), texto => patron.IsMatch(texto));
-        return DateOnly.ParseExact(patron.Match(par).Groups["fecha"].Value, "dd/MM/yyyy", CultureInfo.InvariantCulture);
+        var coincidencia = patron.Match(par);
+        var fecha = DateOnly.ParseExact(coincidencia.Groups["fecha"].Value, "dd/MM/yyyy", CultureInfo.InvariantCulture);
+        Assert.Equal(termino == "Vencimiento" && fecha < Ayudas.HoyDeNegocio(), coincidencia.Groups["vencido"].Success);
+        return fecha;
     }
 
     private async Task AbrirCertificadoVigenteAsync(IPage gestora, ILocator enlaces)

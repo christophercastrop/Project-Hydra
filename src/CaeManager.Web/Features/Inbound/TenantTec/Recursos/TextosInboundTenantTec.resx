@@ -66,6 +66,12 @@
   <data name="AvInicioFallo" xml:space="preserve">
     <value>No se han podido comprobar los documentos de tus contratos de acceso.</value>
   </data>
+  <data name="AvInicioPorConfirmar" xml:space="preserve">
+    <value>Tienes contratos de acceso por confirmar.</value>
+  </data>
+  <data name="AvInicioVerContratos" xml:space="preserve">
+    <value>Ver contratos de acceso</value>
+  </data>
   <data name="AvInicioUno" xml:space="preserve">
     <value>Tienes 1 documento de tus contratos de acceso por gestionar.</value>
   </data>
@@ -891,6 +897,12 @@
   <data name="SbError" xml:space="preserve">
     <value>No se ha podido subir el documento. Inténtalo de nuevo.</value>
   </data>
+  <data name="SbLecturaFallida" xml:space="preserve">
+    <value>No se ha podido comprobar el requerimiento y el documento no se ha guardado. Inténtalo de nuevo.</value>
+  </data>
+  <data name="SbSinPermiso" xml:space="preserve">
+    <value>Tu usuario no puede subir documentos con el acceso con el que has entrado. El documento no se ha guardado.</value>
+  </data>
   <data name="SbFormatos" xml:space="preserve">
     <value>PDF, Word (.docx) o foto (JPG, PNG). Hasta {0} MB por archivo, {1} archivos y {2} MB en total.</value>
   </data>
@@ -1217,7 +1229,7 @@
     <value>Acepta antes el contrato</value>
   </data>
   <data name="AcSeccionAsignados" xml:space="preserve">
-    <value>Trabajadores asignados al contrato</value>
+    <value>Asignaciones de Trabajadores al contrato</value>
   </data>
   <data name="AcColTrabajador" xml:space="preserve">
     <value>Trabajador</value>
@@ -1234,6 +1246,12 @@
   <data name="AcPendienteConfirmar" xml:space="preserve">
     <value>Pendiente de confirmar</value>
   </data>
+  <data name="AcColEmpresa" xml:space="preserve">
+    <value>Empresa</value>
+  </data>
+  <data name="AcPasaporte" xml:space="preserve">
+    <value>Pasaporte</value>
+  </data>
   <data name="AcDni" xml:space="preserve">
     <value>DNI</value>
   </data>
@@ -1248,6 +1266,9 @@
   </data>
   <data name="AcTrabajadoresDe" xml:space="preserve">
     <value>Trabajadores de {0}</value>
+  </data>
+  <data name="AcTrabajadores" xml:space="preserve">
+    <value>Trabajadores</value>
   </data>
   <data name="AcSeleccionados" xml:space="preserve">
     <value>{0} seleccionados</value>
@@ -1416,6 +1437,9 @@
   </data>
   <data name="RaRechazadaMientras" xml:space="preserve">
     <value>{0} ha rechazado esta asignación mientras la revisabas, así que no se ha enviado la retirada. No se ha cambiado nada. Para volver a incluirla, asígnala de nuevo.</value>
+  </data>
+  <data name="RaRechazadaMientrasSinAsignar" xml:space="preserve">
+    <value>{0} ha rechazado esta asignación mientras la revisabas, así que no se ha enviado la retirada. No se ha cambiado nada.</value>
   </data>
   <data name="RaNoComprobadaTitulo" xml:space="preserve">
     <value>No hemos podido comprobar el estado actual de la asignación.</value>

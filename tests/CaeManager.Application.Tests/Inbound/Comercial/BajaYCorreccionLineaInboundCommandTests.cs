@@ -1,6 +1,7 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Comercial.Commands.CorregirLineaInbound;
 using CaeManager.Application.Inbound.Comercial.Commands.DarDeBajaLineaInbound;
+using CaeManager.Application.Inbound.Comercial.Queries.LineaInboundVigente;
 using CaeManager.Application.Plataforma;
 using CaeManager.Application.Tests.Clientes;
 using CaeManager.Domain.AltaAutonoma;
@@ -30,8 +31,8 @@ public class BajaYCorreccionLineaInboundCommandTests
     private readonly ProductosContratadosFalsos _productos = new();
     private readonly TransaccionDeComandoFalsa _transaccion = new();
 
-    private static CorregirLineaInboundCommand Correccion(string pagador = "cus_PagadorCorregido", bool declara = false) =>
-        new(pagador, TramoTrabajadoresActivos.De11A40, ModalidadSuscripcionAlta.Mensual, declara);
+    private CorregirLineaInboundCommand Correccion(string pagador = "cus_PagadorCorregido", bool declara = false) =>
+        new(_productos.IdVigente, pagador, TramoTrabajadoresActivos.De11A40, ModalidadSuscripcionAlta.Mensual, declara);
 
     /// <summary>
     /// Opción A' (DECISION_LOG e496f33): la corrección contrata una fila nueva y guarda en ella la declaración «solo Inbound»
@@ -58,7 +59,7 @@ public class BajaYCorreccionLineaInboundCommandTests
         comando == "baja"
             ? new DarDeBajaLineaInboundCommandHandler(
                     new TenantActivo(tenantActivo), new SesionFija(sesion), _productos, _transaccion)
-                .Handle(new DarDeBajaLineaInboundCommand(), CancellationToken.None)
+                .Handle(new DarDeBajaLineaInboundCommand(_productos.IdVigente), CancellationToken.None)
             : new CorregirLineaInboundCommandHandler(
                     new TenantActivo(tenantActivo), new SesionFija(sesion), _productos, _transaccion)
                 .Handle(Correccion(), CancellationToken.None);
@@ -199,6 +200,25 @@ public class BajaYCorreccionLineaInboundCommandTests
         _transaccion.Deshechas.Should().Be(1);
     }
 
+    [Theory]
+    [MemberData(nameof(Comandos))]
+    public async Task Si_la_linea_vigente_ya_no_es_la_que_se_tenia_delante_no_finaliza_ni_contrata(string comando)
+    {
+        var anterior = _productos.IdVigente;
+        _productos.IdVigente = Guid.NewGuid();
+        var sesion = new SesionFija(Sesion(CapacidadPrivilegio.Aprovisionamiento, _tenant));
+
+        var resultado = comando == "baja"
+            ? await new DarDeBajaLineaInboundCommandHandler(new TenantActivo(_tenant), sesion, _productos, _transaccion)
+                .Handle(new DarDeBajaLineaInboundCommand(anterior), CancellationToken.None)
+            : await new CorregirLineaInboundCommandHandler(new TenantActivo(_tenant), sesion, _productos, _transaccion)
+                .Handle(Correccion() with { ProductoContratadoId = anterior }, CancellationToken.None);
+
+        resultado.Error.Should().Be(ErroresDarDeBajaLineaInbound.LineaCambiada);
+        _productos.Agregados.Should().BeEmpty();
+        _transaccion.Deshechas.Should().Be(1);
+    }
+
     [Fact]
     public async Task Si_la_base_rechaza_la_corregida_por_duplicado_se_deshace_tambien_la_finalizacion()
     {
@@ -232,8 +252,8 @@ public class BajaYCorreccionLineaInboundCommandTests
         var handler = new CorregirLineaInboundCommandHandler(
             new TenantActivo(_tenant), new SesionFija(Sesion(CapacidadPrivilegio.Aprovisionamiento, _tenant)),
             _productos, _transaccion);
-        var tramo = new CorregirLineaInboundCommand("cus_X", (TramoTrabajadoresActivos)99, ModalidadSuscripcionAlta.Anual, false);
-        var modalidad = new CorregirLineaInboundCommand("cus_X", TramoTrabajadoresActivos.De1A10, (ModalidadSuscripcionAlta)99, false);
+        var tramo = new CorregirLineaInboundCommand(_productos.IdVigente, "cus_X", (TramoTrabajadoresActivos)99, ModalidadSuscripcionAlta.Anual, false);
+        var modalidad = new CorregirLineaInboundCommand(_productos.IdVigente, "cus_X", TramoTrabajadoresActivos.De1A10, (ModalidadSuscripcionAlta)99, false);
 
         (await handler.Handle(tramo, CancellationToken.None)).Error.Should().Be(ErroresCorregirLineaInbound.ContratoNoValido);
         (await handler.Handle(modalidad, CancellationToken.None)).Error.Should().Be(ErroresCorregirLineaInbound.ContratoNoValido);
@@ -276,7 +296,7 @@ public class BajaYCorreccionLineaInboundCommandTests
     /// <summary>Anota las llamadas en orden; la finalización devuelve lo que fije el test.</summary>
     private sealed class ProductosContratadosFalsos : IProductoContratadoRepository
     {
-        public Guid IdVigente { get; } = Guid.NewGuid();
+        public Guid IdVigente { get; set; } = Guid.NewGuid();
         public List<string> Llamadas { get; } = [];
         public List<ProductoContratado> Agregados { get; } = [];
         public bool RechazarPorInboundVigenteDuplicado { get; set; }
@@ -301,9 +321,11 @@ public class BajaYCorreccionLineaInboundCommandTests
             return Task.FromResult(!RechazarPorInboundVigenteDuplicado);
         }
 
-        public Task<FinalizacionInbound> FinalizarInboundVigenteAsync(CancellationToken cancellationToken = default)
+        public Task<FinalizacionInbound> FinalizarInboundVigenteAsync(Guid esperado, CancellationToken cancellationToken = default)
         {
             Llamadas.Add("Finalizar");
+            if (Finalizacion is null && esperado != IdVigente)
+                return Task.FromResult(new FinalizacionInbound(ResultadoFinalizacionInbound.OtraVigente, null));
             return Task.FromResult(Finalizacion
                                    ?? new FinalizacionInbound(ResultadoFinalizacionInbound.Finalizada, IdVigente, AhoraDeLaBase));
         }

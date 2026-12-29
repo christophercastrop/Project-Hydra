@@ -269,6 +269,20 @@ public class InboundConfiguracionTests : BunitContext
     }
 
     [Fact]
+    public async Task Con_los_dos_estados_marcados_se_ven_las_reglas_activas_y_las_pausadas()
+    {
+        _reglas.Datos = ReglasEjemplo();
+        var cut = Render<ReglasAvisoInbound>();
+
+        await cut.BotonDeFranja("Activas").ClickAsync();
+        cut.FindAll("tbody tr").Should().HaveCount(3);
+        await cut.BotonDeFranja("Pausadas").ClickAsync();
+
+        cut.MarcadosEnFranja().Should().Equal("Activas", "Pausadas");
+        cut.FindAll("tbody tr").Should().HaveCount(4);
+    }
+
+    [Fact]
     public async Task Dos_filas_con_la_misma_referencia_se_pueden_volver_a_pintar()
     {
         var regla = Regla("Duplicada");

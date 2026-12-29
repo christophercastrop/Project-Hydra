@@ -193,10 +193,10 @@ internal sealed class EvaluadorAptitudInbound(
         // Con filtro, solo las evidencias de ese Trabajador y las de la Empresa contratista (sin Trabajador): las de otros
         // Trabajadores no entran en su evaluación, así que el resultado es el de la lista completa.
         var contratoIds = contratos.Select(c => c.Id).ToList();
-        var evidenciasDelCentro = await evidenciasContext.EvidenciasInbound.AsNoTracking()
+        var evidenciasDelCentro = await EvidenciaValorable.LeerAsync(evidenciasContext.EvidenciasInbound.AsNoTracking()
             .Where(e => contratoIds.Contains(e.ContratoAccesoId))
-            .Where(e => trabajadorId == null || e.TrabajadorOrigenId == null || e.TrabajadorOrigenId == trabajadorId)
-            .ToListAsync(cancellationToken);
+            .Where(e => trabajadorId == null || e.TrabajadorOrigenId == null || e.TrabajadorOrigenId == trabajadorId),
+            cancellationToken);
 
         // Decisión del 2026-11-17 (P3, revisión del revisor-puente, punto 2): un «No apto» se lee también de los contratos del
         // Centro que no cuentan, con el mismo contexto, el mismo Tenant y la misma RLS, y solo de los que el actor ve (la regla
@@ -311,9 +311,10 @@ internal sealed class EvaluadorAptitudInbound(
                 {
                     var propias = porTrabajadorDelTec[trabajador].ToList();
                     // Solo una Aceptada identifica al Trabajador en este contrato. Las rechazadas siguen en la valoración
-                    // de los requisitos para distinguir el rechazo de la falta de documento.
+                    // de los requisitos para distinguir el rechazo de la falta de documento. Un «No apto» en corrección se elige el
+                    // último: solo sirve para mostrar el bloqueo.
                     var identidad = propias.Where(EvidenciasInboundProyeccion.EstaAceptada)
-                        .OrderByDescending(e => e.ValidadaEnUtc).ThenBy(e => e.Id).FirstOrDefault();
+                        .OrderBy(e => e.EnCorreccion).ThenByDescending(e => e.ValidadaEnUtc).ThenBy(e => e.Id).FirstOrDefault();
                     // Los «No apto» Aceptados de los demás contratos visibles del Centro (cuenten o no) se suman a lo propio; nunca una
                     // acreditación positiva. Los del propio contrato ya están en `propias`.
                     // Los «Apto» de otros contratos solo levantan un «No apto»: van aparte y no acreditan aquí.
@@ -322,7 +323,14 @@ internal sealed class EvaluadorAptitudInbound(
                     var evaluadas = evaluadasEmpresa.Concat(
                         Valorar(exigencias.De(contrato, EntidadRequisito.Trabajador, trabajador), propias.Concat(ajenas).ToList(),
                             SujetoDelRequisitoInbound.Trabajador, participacion, ajenas.Select(e => e.Id).ToHashSet(), conclusiones)).ToList();
-                    if (identidad is null)
+                    if (identidad is not null)
+                    {
+                        if (evaluadas.Any(e => e.PorNoAptoVigente))
+                            AnotarBloqueoPersonal(trabajador, identidad, contrato, participacion.EmpresaContratistaId, evaluadas);
+                        AnotarNoAptoSinExigirlo(trabajador, identidad, contrato, participacion.EmpresaContratistaId);
+                    }
+                    // Si la única evidencia es un «No apto» en corrección que ya no bloquea, es una rechazada más: no identifica.
+                    if (identidad is null || identidad.EnCorreccion && !bloqueosPersonales.ContainsKey(trabajador))
                     {
                         // La pertenencia no debe delatar una tolerancia. Solo se mostrará si otro contrato
                         // del mismo Tenant TEC acredita la identidad del Trabajador en el Centro.
@@ -337,11 +345,8 @@ internal sealed class EvaluadorAptitudInbound(
                     empresasCitadas[(trabajador, contrato.Id)] = participacion.EmpresaContratistaId;
                     var fila = Resumir(trabajador, identidad, contrato, participacion.EmpresaContratistaId, evaluadas, hoy);
                     estadosPorContrato[(trabajador, contrato.Id)] = fila.Dto.Estado;
-                    if (evaluadas.Any(e => e.PorNoAptoVigente))
-                        AnotarBloqueoPersonal(trabajador, identidad, contrato, participacion.EmpresaContratistaId, evaluadas);
                     if (evaluadas.Any(e => e.RevelaSalud && e.Resultado.Estado == EstadoAptitudInbound.NoApto))
                         faltasDeSalud.Add((trabajador, contrato.Id));
-                    AnotarNoAptoSinExigirlo(trabajador, identidad, contrato, participacion.EmpresaContratistaId);
                     if (fila.Dto.Estado == EstadoAptitudInbound.NoApto)
                     {
                         sinCompletar.Add((tenantTec, trabajador, contrato.Id));

@@ -121,6 +121,9 @@
     /// <summary>La persona ha confirmado el par con el Tenant TCE del aviso.</summary>
     [Parameter] public EventCallback OnConfirmado { get; set; }
 
+    /// <summary>Se ha intentado confirmar: los contratos pueden haber cambiado, también si el resultado no se conoce.</summary>
+    [Parameter] public EventCallback OnPuedeHaberCambiado { get; set; }
+
     protected override void OnParametersSet()
     {
         if (_clienteDelAviso == Aviso?.ClienteEmpresarialId)
@@ -181,6 +184,7 @@
             // Confirmar el par acepta los contratos pendientes: con la Vista rápida abierta por la URL, lo que enseña puede haber
             // cambiado, también si el resultado no se conoce.
             Servicios.GetService<ContextWorkspaceService>()?.RefrescarVistaRapidaDeContratoRecibido();
+            await OnPuedeHaberCambiado.InvokeAsync();
         }
     }
 }

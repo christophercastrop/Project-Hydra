@@ -37,6 +37,27 @@ public class ProyeccionEvidenciasInboundTests
         var seleccion = sql[sql.IndexOf("SELECT", StringComparison.Ordinal)..sql.IndexOf("FROM", StringComparison.Ordinal)];
         var columnas = contexto.Model.FindEntityType(typeof(EvidenciaInbound))!.GetProperties()
             .Where(p => seleccion.Contains($"\"{p.GetColumnName()}\"", StringComparison.Ordinal)).Select(p => p.Name);
-        columnas.Should().BeEquivalentTo(typeof(IEvidenciaValorable).GetProperties().Select(p => p.Name));
+        // EnCorreccion se calcula con la cadena de evidencias. No existe como columna.
+        contexto.Model.FindEntityType(typeof(EvidenciaInbound))!
+            .FindProperty(nameof(IEvidenciaValorable.EnCorreccion)).Should().BeNull();
+        ProyeccionCompleta(columnas).Should().BeTrue();
+    }
+
+    [Fact]
+    public void La_proyeccion_detecta_una_omision_una_columna_ajena_y_una_duplicada()
+    {
+        var campos = typeof(IEvidenciaValorable).GetProperties().Where(p => p.GetMethod!.IsAbstract)
+            .Select(p => p.Name).ToArray();
+        ProyeccionCompleta(campos).Should().BeTrue();
+        ProyeccionCompleta(campos.Skip(1)).Should().BeFalse();
+        ProyeccionCompleta(campos.Append("ArchivoUrl")).Should().BeFalse();
+        ProyeccionCompleta(campos.Append(nameof(IEvidenciaValorable.EnCorreccion))).Should().BeFalse();
+    }
+
+    private static bool ProyeccionCompleta(IEnumerable<string> columnas)
+    {
+        var esperadas = typeof(IEvidenciaValorable).GetProperties().Select(p => p.Name);
+        return columnas.Append(nameof(IEvidenciaValorable.EnCorreccion)).Order(StringComparer.Ordinal)
+            .SequenceEqual(esperadas.Order(StringComparer.Ordinal));
     }
 }

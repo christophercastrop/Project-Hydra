@@ -180,12 +180,13 @@ public class CierreDeProyectoYTecnicosTests
         var proyecto = Crear();
         var trabajador = Guid.NewGuid();
         var primera = Asignar(proyecto, Inicio, trabajador);
-        await CerrarAsync(proyecto, Hoy.AddDays(-10));
+        var cierre = Hoy.AddDays(-10);
+        var bajaEsperada = cierre < new DateOnly(2026, 12, 31) ? cierre : cierre.AddDays(1);
+        (await CerrarAsync(proyecto, cierre)).EsExitoso.Should().BeTrue();
         _tecnicos.TrabajadoresEliminados.Add(trabajador);
-        await ReabrirAsync(proyecto);
+        (await ReabrirAsync(proyecto)).EsExitoso.Should().BeTrue();
 
-        var bajaDeLaPrimera = primera.FechaBaja;
-        bajaDeLaPrimera.Should().BeOneOf([Hoy.AddDays(-10), Hoy.AddDays(-9)], "la fecha exacta, según el día del cierre, la fija ProyectoTecnicoTests");
+        primera.FechaBaja.Should().Be(bajaEsperada);
         primera.MotivoBaja.Should().Be(MotivoBajaProyectoTecnico.Desasignado);
 
         _tecnicos.TrabajadoresEliminados.Clear();
@@ -194,7 +195,7 @@ public class CierreDeProyectoYTecnicosTests
         (await ReabrirAsync(proyecto)).EsExitoso.Should().BeTrue();
 
         segunda.EstaActivo.Should().BeTrue();
-        primera.FechaBaja.Should().Be(bajaDeLaPrimera, "su baja es de un cierre anterior, ya deshecho");
+        primera.FechaBaja.Should().Be(bajaEsperada, "su baja es de un cierre anterior, ya deshecho");
     }
 
     [Fact]

@@ -66,6 +66,12 @@
   <data name="AvInicioFallo" xml:space="preserve">
     <value>No s’han pogut comprovar els documents dels teus contractes d’accés.</value>
   </data>
+  <data name="AvInicioPorConfirmar" xml:space="preserve">
+    <value>Tens contractes d’accés per confirmar.</value>
+  </data>
+  <data name="AvInicioVerContratos" xml:space="preserve">
+    <value>Veure contractes d’accés</value>
+  </data>
   <data name="AvInicioUno" xml:space="preserve">
     <value>Tens 1 document dels teus contractes d’accés per gestionar.</value>
   </data>
@@ -891,6 +897,12 @@
   <data name="SbError" xml:space="preserve">
     <value>No s&apos;ha pogut pujar el document. Torna-ho a provar.</value>
   </data>
+  <data name="SbLecturaFallida" xml:space="preserve">
+    <value>No s&apos;ha pogut comprovar el requeriment i el document no s&apos;ha desat. Torna-ho a provar.</value>
+  </data>
+  <data name="SbSinPermiso" xml:space="preserve">
+    <value>El teu usuari no pot pujar documents amb l&apos;accés amb què has entrat. El document no s&apos;ha desat.</value>
+  </data>
   <data name="SbFormatos" xml:space="preserve">
     <value>PDF, Word (.docx) o foto (JPG, PNG). Fins a {0} MB per arxiu, {1} arxius i {2} MB en total.</value>
   </data>
@@ -1217,7 +1229,7 @@
     <value>Accepta abans el contracte</value>
   </data>
   <data name="AcSeccionAsignados" xml:space="preserve">
-    <value>Treballadors assignats al contracte</value>
+    <value>Assignacions de Treballadors al contracte</value>
   </data>
   <data name="AcColTrabajador" xml:space="preserve">
     <value>Treballador</value>
@@ -1234,6 +1246,12 @@
   <data name="AcPendienteConfirmar" xml:space="preserve">
     <value>Pendent de confirmar</value>
   </data>
+  <data name="AcColEmpresa" xml:space="preserve">
+    <value>Empresa</value>
+  </data>
+  <data name="AcPasaporte" xml:space="preserve">
+    <value>Passaport</value>
+  </data>
   <data name="AcDni" xml:space="preserve">
     <value>DNI</value>
   </data>
@@ -1248,6 +1266,9 @@
   </data>
   <data name="AcTrabajadoresDe" xml:space="preserve">
     <value>Treballadors de {0}</value>
+  </data>
+  <data name="AcTrabajadores" xml:space="preserve">
+    <value>Treballadors</value>
   </data>
   <data name="AcSeleccionados" xml:space="preserve">
     <value>{0} seleccionats</value>
@@ -1416,6 +1437,9 @@
   </data>
   <data name="RaRechazadaMientras" xml:space="preserve">
     <value>{0} ha rebutjat aquesta assignació mentre la revisaves, així que no s&apos;ha enviat la retirada. No s&apos;ha canviat res. Per tornar-la a incloure, assigna-la de nou.</value>
+  </data>
+  <data name="RaRechazadaMientrasSinAsignar" xml:space="preserve">
+    <value>{0} ha rebutjat aquesta assignació mentre la revisaves, així que no s&apos;ha enviat la retirada. No s&apos;ha canviat res.</value>
   </data>
   <data name="RaNoComprobadaTitulo" xml:space="preserve">
     <value>No hem pogut comprovar l&apos;estat actual de l&apos;assignació.</value>

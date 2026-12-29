@@ -1,11 +1,15 @@
 using Bunit;
 using Microsoft.AspNetCore.Components.Web;
+using CaeManager.Application.Inbound.ContratosAcceso.Commands.DarDeAltaEmpresaContratista;
 using CaeManager.Application.Inbound.ContratosAcceso.Informes;
+using CaeManager.Web.Features.Inbound.EmpresaContratista.Components;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ListadoEmpresasContratistas;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratosAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerDatosDeFilasContratoAcceso;
+using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.ContratosAcceso;
+using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Features.Inbound.ContratosAcceso.Servicios;
 using CaeManager.Web.Features.Inbound.EmpresaContratista.Pages;
 using FluentAssertions;
@@ -29,8 +33,16 @@ public class EmpresasContratistasPantallaTests : BunitContext
     private bool _vencidoSinCierre;
     private DateOnly _inicioContrato = new(2020, 1, 1);
 
-    private sealed class Mediador(IReadOnlyList<EmpresaContratistaListadoDto> empresas, bool vinculado, InformeCumplimientoInboundDto? informe, bool vigente, bool principal, string? centro, ParticipacionContratoAccesoDto participacion, EstadoContratoAcceso estado, DateOnly inicio, bool vencidoSinCierre) : IMediator
+    private readonly List<DarDeAltaEmpresaContratistaCommand> _altas = [];
+
+    private sealed class Mediador(IReadOnlyList<EmpresaContratistaListadoDto> empresas, bool vinculado, InformeCumplimientoInboundDto? informe, bool vigente, bool principal, string? centro, ParticipacionContratoAccesoDto participacion, EstadoContratoAcceso estado, DateOnly inicio, bool vencidoSinCierre, List<DarDeAltaEmpresaContratistaCommand> altas) : IMediator
     {
+        private object Anotar(DarDeAltaEmpresaContratistaCommand alta)
+        {
+            altas.Add(alta);
+            return Result.Exito(new EmpresaContratistaDadaDeAlta(Guid.NewGuid(), alta.RazonSocial, alta.Cif, Reutilizada: false));
+        }
+
         public async Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
             await Task.Yield();
@@ -48,6 +60,7 @@ public class EmpresasContratistasPantallaTests : BunitContext
                     id, "Montajes Moncayo S.L.", "B12345674", centro, "Logística Delta Sur S.A.")).ToList(),
                 // Quien no valida no recibe informe: la fila no puede presumir ningún estado.
                 ObtenerInformeCumplimientoInboundQuery => informe!,
+                DarDeAltaEmpresaContratistaCommand alta => Anotar(alta),
                 _ => throw new NotSupportedException($"Petición no prevista en este test: {request.GetType().Name}."),
             });
         }
@@ -74,7 +87,7 @@ public class EmpresasContratistasPantallaTests : BunitContext
         JSInterop.Mode = JSRuntimeMode.Loose;
         Services.AddLocalization();
         this.ConRolDeEscritura();
-        Services.AddScoped<IMediator>(_ => new Mediador(empresas, vinculado, informe, vigente, principal, centro, _participacion, _estadoContrato, _inicioContrato, _vencidoSinCierre));
+        Services.AddScoped<IMediator>(_ => new Mediador(empresas, vinculado, informe, vigente, principal, centro, _participacion, _estadoContrato, _inicioContrato, _vencidoSinCierre, _altas));
         Services.AddScoped<ResolutorContratosAcceso>();
         Services.AddScoped<CaeManager.Web.Components.DesignSystem.ToastService>();
         Services.AddScoped<CaeManager.Application.Common.ITenantActual>(_ => new SeleccionEmpresaGestionadaDePrueba());
@@ -148,6 +161,46 @@ public class EmpresasContratistasPantallaTests : BunitContext
         var cut = Pintar(new EmpresaContratistaListadoDto(ConContrato, null, null, null, null));
 
         cut.WaitForAssertion(() => cut.Find("tr[data-empresa]").TextContent.Should().Contain("Empresa no disponible"));
+    }
+
+    // La lista cambia entre la primera carga y la recarga: el aviso sale de lo que hay después del alta.
+    [Theory]
+    [InlineData(false, "Pinturas Ebro S.L. dada de alta, pero todavía no sale en tu lista: el alta por sí sola no basta para ver sus datos.")]
+    [InlineData(true, "Pinturas Ebro S.L. dada de alta.")]
+    public async Task Tras_el_alta_el_aviso_dice_si_la_Empresa_aun_no_sale_en_la_lista(bool enLista, string aviso)
+    {
+        var nueva = Empresa(SinContrato, "Pinturas Ebro S.L.");
+        var otra = Empresa(ConContrato, "Montajes Moncayo S.L.");
+        EmpresaContratistaListadoDto[] filas = [enLista ? otra : nueva];
+        var cut = Pintar(filas);
+        await cut.FindAll("button").First(b => b.TextContent.Contains("Dar de alta Empresa contratista")).ClickAsync(new MouseEventArgs());
+        var alta = cut.FindComponent<AltaEmpresaContratistaDrawer>();
+        filas[0] = enLista ? nueva : otra;
+
+        await cut.InvokeAsync(() => alta.Instance.OnDadaDeAlta.InvokeAsync(
+            new EmpresaContratistaDadaDeAlta(SinContrato, "Pinturas Ebro S.L.", "B12345674", Reutilizada: false)));
+
+        var toasts = Services.GetRequiredService<CaeManager.Web.Components.DesignSystem.ToastService>();
+        cut.WaitForAssertion(() => toasts.Mensajes.Select(m => m.Mensaje).Should().Equal(aviso));
+        cut.FindAll("[data-pieza=ficha-empresa-contratista]").Should().HaveCount(enLista ? 1 : 0);
+    }
+
+    [Fact]
+    public async Task El_alta_envia_el_CIF_sin_guiones_ni_espacios()
+    {
+        var cut = Pintar();
+        await cut.FindAll("button").First(b => b.TextContent.Contains("Dar de alta Empresa contratista")).ClickAsync(new MouseEventArgs());
+        var alta = cut.FindComponent<AltaEmpresaContratistaDrawer>();
+
+        await cut.InvokeAsync(() => alta.FindComponents<CampoTexto>()[0].Instance.ValorChanged.InvokeAsync(" b-10380186 "));
+        await cut.InvokeAsync(() => alta.FindComponents<CampoTexto>()[1].Instance.ValorChanged.InvokeAsync("Andamios Aragón S.L."));
+        await cut.InvokeAsync(() => alta.FindComponents<CampoSelectAvanzado>()[0].Instance.ValorChanged.InvokeAsync("43.21"));
+        await cut.InvokeAsync(() => alta.FindComponents<CampoSelectAvanzado>()[1].Instance.ValorChanged.InvokeAsync(
+            DarDeAltaEmpresaContratistaCommand.SinSpa));
+        await cut.Find("[role=dialog]").QuerySelectorAll("button").Single(b => b.TextContent.Trim() == "Dar de alta Empresa contratista")
+            .ClickAsync(new MouseEventArgs());
+
+        cut.WaitForAssertion(() => _altas.Should().ContainSingle().Which.Cif.Should().Be("B10380186"));
     }
 
     [Fact]

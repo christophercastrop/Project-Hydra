@@ -425,6 +425,8 @@ public sealed class FirmarInformacionCentroTecPaginaTests : BunitContext
         _servicio.Puerta = recarga;
         var clic = cut.Find("[data-accion=acusar]").ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() => cut.Find("input[data-campo=leido]").HasAttribute("disabled").Should().BeTrue("con una operación en curso la casilla no cambia"), Plazo);
+        cut.Find("input[data-campo=nombre]").HasAttribute("disabled").Should().BeTrue("lo que se escriba ahora no llegaría al acuse ya enviado");
+        cut.Find("input[data-campo=cargo]").HasAttribute("disabled").Should().BeTrue();
 
         cut.FindAll("[role=tab]").Single(p => p.TextContent.Contains("Medidas de emergencia")).Click();
         cut.Find("section.ic-documento").GetAttribute("aria-label").Should().Be("Información de riesgos", "con una operación en curso no se cambia de pestaña");

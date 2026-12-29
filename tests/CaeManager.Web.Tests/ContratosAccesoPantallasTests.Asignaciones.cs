@@ -151,7 +151,7 @@ public partial class ContratosAccesoPantallasTests
         await PulsarAsignacionAsync(cut, "Confirmar asignación");
 
         mediador.Enviadas.OfType<DecidirAsignacionTrabajadorCommand>().Should().ContainSingle().Which.Should().Be(
-            new DecidirAsignacionTrabajadorCommand(ContratoId, ana.AsignacionId, DecisionAsignacionTrabajador.Confirmar));
+            new DecidirAsignacionTrabajadorCommand(ContratoId, ana.AsignacionId, DecisionAsignacionTrabajador.Confirmar, EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar));
         cut.WaitForAssertion(() => cut.Find($"tr[data-trabajador='{ana.TrabajadorId}'] button").HasAttribute("disabled").Should().Be(!puedeEmitir));
         cut.FindAll(Dialogo).Should().BeEmpty();
         cut.Find(Panel).TextContent.Should().Contain("Has confirmado la asignación de Ana Sanz").And.Contain("No tienes asignaciones por decidir");
@@ -241,8 +241,40 @@ public partial class ContratosAccesoPantallasTests
         cut.FindAll($"{Dialogo} input, {Dialogo} textarea").Should().BeEmpty();
         await PulsarAsignacionAsync(cut, "Rechazar asignación", Dialogo);
         mediador.Enviadas.OfType<DecidirAsignacionTrabajadorCommand>().Should().ContainSingle().Which.Should().Be(
-            new DecidirAsignacionTrabajadorCommand(ContratoId, ana.AsignacionId, DecisionAsignacionTrabajador.Rechazar));
+            new DecidirAsignacionTrabajadorCommand(ContratoId, ana.AsignacionId, DecisionAsignacionTrabajador.Rechazar, estado));
         cut.Find(FilaAsignacion(ana)).TextContent.Should().Contain("Rechazada").And.NotContain("678Z");
+    }
+
+    [Fact]
+    public async Task Si_el_estado_cambio_con_el_dialogo_abierto_se_envia_el_visto_se_explica_y_se_relee()
+    {
+        var ana = Asignacion("Ana");
+        var mediador = new MediadorDePrueba { Asignaciones = [ana] };
+        mediador.DecidirAsync = _ => Task.FromResult(Result.Fallo<ResultadoDecisionAsignacionTrabajador>(
+            DecisionAsignacionTrabajadorErrores.EstadoCambiado));
+        var cut = await TrabajadoresAsync(mediador);
+        await PulsarAsignacionAsync(cut, "Rechazar asignación");
+        mediador.Asignaciones = [ana with { Estado = EstadoAsignacionTrabajadorContrato.Confirmada, DecididaEnUtc = Asignada.AddDays(1) }];
+        await PulsarAsignacionAsync(cut, "Rechazar asignación", Dialogo);
+
+        mediador.Enviadas.OfType<DecidirAsignacionTrabajadorCommand>().Should().ContainSingle()
+            .Which.EstadoVisto.Should().Be(EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar);
+        cut.FindAll(Dialogo).Should().BeEmpty();
+        cut.Find($"{Panel} [role=alert]").TextContent.Should().Contain("Ana Sanz").And.Contain("ha cambiado mientras la tenías en pantalla");
+        cut.Find(FilaAsignacion(ana)).TextContent.Should().Contain("Confirmada el 10/12/2026");
+    }
+
+    [Fact]
+    public async Task Si_cambio_el_equipo_se_explica_esa_causa_y_no_la_del_estado()
+    {
+        var mediador = new MediadorDePrueba { Asignaciones = [Asignacion("Ana")] };
+        mediador.DecidirAsync = _ => Task.FromResult(Result.Fallo<ResultadoDecisionAsignacionTrabajador>(
+            DecisionAsignacionTrabajadorErrores.CambioDeEquipo));
+        var cut = await TrabajadoresAsync(mediador);
+        await PulsarAsignacionAsync(cut, "Confirmar asignación");
+
+        cut.Find($"{Panel} [role=alert]").TextContent.Should().Contain("El equipo ha cambiado")
+            .And.NotContain("mientras la tenías en pantalla");
     }
 
     [Theory]
@@ -349,6 +381,42 @@ public partial class ContratosAccesoPantallasTests
     }
 
     [Fact]
+    public async Task Cambiar_de_pestana_con_una_decision_sin_respuesta_no_permite_repetirla()
+    {
+        var enviado = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var espera = new TaskCompletionSource<Result<ResultadoDecisionAsignacionTrabajador>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var ana = Asignacion("Ana");
+        var eva = Asignacion("Eva");
+        var mediador = new MediadorDePrueba
+        {
+            Asignaciones = [ana, eva],
+            DecidirAsync = _ =>
+            {
+                enviado.TrySetResult();
+                return espera.Task;
+            },
+        };
+        var cut = await TrabajadoresAsync(mediador);
+        var envio = cut.Find($"{FilaAsignacion(ana)} button").ClickAsync(new MouseEventArgs());
+        await enviado.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        await cut.FindAll("[role=tab]").Single(t => t.TextContent.Contains("Requerimientos")).ClickAsync(new MouseEventArgs());
+        cut.FindAll(Panel).Should().BeEmpty();
+        await cut.FindAll("[role=tab]").Single(t => t.TextContent.Contains("Trabajadores")).ClickAsync(new MouseEventArgs());
+
+        cut.Find($"{FilaAsignacion(ana)} button").HasAttribute("disabled").Should().BeTrue("la decisión sigue sin respuesta");
+        cut.Find(Panel).GetAttribute("aria-busy").Should().Be("true");
+
+        mediador.Asignaciones = [ana with { Estado = EstadoAsignacionTrabajadorContrato.Confirmada }, eva];
+        espera.SetResult(Result.Exito(ResultadoDecisionAsignacionTrabajador.Confirmada));
+        await envio;
+
+        cut.WaitForAssertion(() => cut.Find(Panel).GetAttribute("aria-busy").Should().Be("false"));
+        cut.Find($"{FilaAsignacion(eva)} button").HasAttribute("disabled").Should().BeFalse();
+        mediador.Enviadas.OfType<DecidirAsignacionTrabajadorCommand>().Should().ContainSingle();
+    }
+
+    [Fact]
     public async Task Con_el_limite_lleno_el_servidor_impide_confirmar_y_la_pantalla_lo_dice_sin_ofrecer_superarlo()
     {
         var ana = Asignacion("Ana");
@@ -411,18 +479,23 @@ public partial class ContratosAccesoPantallasTests
         lecturas.Should().Be(3);
     }
 
-    [Fact]
-    public async Task Una_respuesta_incierta_no_afirma_que_se_deshizo_la_operacion_ni_muestra_el_error_interno()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Una_respuesta_incierta_no_afirma_que_se_deshizo_la_operacion_ni_muestra_el_error_interno(bool sinConfirmacion)
     {
         var ana = Asignacion("Ana");
         var mediador = new MediadorDePrueba { Asignaciones = [ana] };
         mediador.DecidirAsync = _ =>
         {
             mediador.Asignaciones = [ana with { Estado = EstadoAsignacionTrabajadorContrato.Confirmada }];
-            throw new InvalidOperationException("detalle interno");
+            throw sinConfirmacion
+                ? new ConfirmacionDeComandoInciertaException(new TimeoutException("detalle interno"))
+                : new InvalidOperationException("detalle interno");
         };
         var cut = await TrabajadoresAsync(mediador);
         await PulsarAsignacionAsync(cut, "Confirmar asignación");
+        mediador.Enviadas.OfType<ObtenerAsignacionesContratoAccesoQuery>().Should().HaveCount(2);
         cut.Find(Panel).TextContent.Should().Contain("No hemos podido comprobar").And.Contain("DNI ****678Z")
             .And.NotContain("detalle interno").And.NotContain("No se ha cambiado nada");
     }
@@ -499,6 +572,26 @@ public partial class ContratosAccesoPantallasTests
             ? "Has confirmado 2 asignaciones."
             : "Has confirmado 2 asignaciones. Quedan 3 confirmadas.");
         if (nula) cut.Find(Panel).TextContent.Should().Contain("No puedes consultar las asignaciones");
+    }
+
+    /// <summary>Si la relectura solo falla, el resultado se conserva: <see cref="El_resultado_sobrevive_al_fallo_de_relectura_y_al_reintento"/>.</summary>
+    [Fact]
+    public async Task Si_el_contrato_ya_no_se_ve_tampoco_queda_el_resultado_de_la_ultima_decision()
+    {
+        var mediador = new MediadorDePrueba
+        {
+            Asignaciones = [Asignacion("Ana")],
+            DecidirAsync = _ => Task.FromResult(Result.Exito(ResultadoDecisionAsignacionTrabajador.Confirmada)),
+        };
+        var cut = await TrabajadoresAsync(mediador);
+        await PulsarAsignacionAsync(cut, "Confirmar asignación");
+        cut.Find($"{Panel} [role=status]").TextContent.Should().Contain("Has confirmado la asignación de Ana Sanz", "control: el resultado estaba a la vista");
+
+        mediador.Contratos = [];
+        await PulsarAsignacionAsync(cut, "Actualizar la lista");
+
+        cut.FindComponents<FichaNoEncontrada>().Should().ContainSingle();
+        cut.Markup.Should().NotContain("Ana Sanz");
     }
 
     [Theory]
@@ -725,7 +818,7 @@ public partial class ContratosAccesoPantallasTests
         var claves = es.Cast<DictionaryEntry>().Select(e => (string)e.Key).Where(k => k.StartsWith("Asig", StringComparison.Ordinal)).ToArray();
         claves.Should().Contain(new[] { "AsigConfirmar", "AsigRechazar", "AsigIncierta",
             "AsigContextoObsoleto", "AsigNoGuardada", "AsigSeleccionarTodas", "AsigFalloLecturaPrevia", "AsigPuedeVer",
-            "AsigVacio", "AsigVacioTexto", "AsigBloqueConfirmado", "AsigBloqueConTotal" });
+            "AsigVacio", "AsigVacioTexto", "AsigEstadoCambiado", "AsigBloqueConfirmado", "AsigBloqueConTotal" });
         es.GetString("AsigFueraDeCurso").Should().BeNull();
         ca.GetString("AsigFueraDeCurso").Should().BeNull();
         es.GetString("AsigHechoConfirmar").Should().Be("Has confirmado la asignación de {0}.");

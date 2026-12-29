@@ -294,4 +294,10 @@
   <data name="ErrorVigenciaAunNoIniciada" xml:space="preserve">
     <value>La vigència de la línia de Valida encara no ha començat. Torna-ho a provar d&apos;aquí a uns minuts.</value>
   </data>
+  <data name="ErrorLecturaLinea" xml:space="preserve">
+    <value>No s'ha pogut llegir la línia contractada, així que no s'ha canviat res. Torna-ho a provar.</value>
+  </data>
+  <data name="ErrorLineaCambiada" xml:space="preserve">
+    <value>La línia de Valida ha canviat des que vas obrir l&apos;acció. Torna-la a obrir per actuar sobre la vigent.</value>
+  </data>
 </root>

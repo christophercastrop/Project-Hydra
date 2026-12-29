@@ -1,6 +1,7 @@
 using AngleSharp.Dom;
 using Bunit;
 using CaeManager.Application.Common;
+using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.AutorizacionesLectura;
 using CaeManager.Application.Inbound.AutorizacionesLectura.Commands.SubirDocumentoRequerimientoTec;
 using CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRequerimientosTec;
@@ -69,6 +70,12 @@ public sealed class SubidaDocumentoTenantTecConBackendTests : BunitContext
         /// <summary>La lectura número N (empezando en 1) lanza.</summary>
         public int? ConsultaQueFalla { get; init; }
 
+        /// <summary>Desde que se asigna, la lectura deniega como la real: solo avisa a quien pide <c>AvisarSinPermiso</c>.</summary>
+        public bool SinPermisoDeLectura { get; set; }
+
+        /// <summary>El permiso se retira justo después de guardar el documento.</summary>
+        public bool SinPermisoTrasSubir { get; init; }
+
         public async Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
             await Task.Yield();
@@ -84,6 +91,10 @@ public sealed class SubidaDocumentoTenantTecConBackendTests : BunitContext
                     Consultas++;
                     if (Consultas == ConsultaQueFalla)
                         throw new InvalidOperationException($"La lectura de prueba falla para {CorreoPersonal}.");
+                    if (SinPermisoDeLectura)
+                        return consulta.AvisarSinPermiso
+                            ? throw new AccesoListadoDenegadoException()
+                            : (TResponse)(object)new List<RequerimientoTecDto>();
                     // Como la lectura real: sin veredictos no se sabe que un original de baja sigue aceptado.
                     return (TResponse)(object)filas.Select(f => consulta.ConVeredictos || f.DocumentosVigentes > 0
                         ? f : f with { Veredicto = null, EstadoDocumento = null }).ToList();
@@ -102,6 +113,7 @@ public sealed class SubidaDocumentoTenantTecConBackendTests : BunitContext
                             EstadoDocumento = EstadoDocumento.Vigente,
                             DocumentosVigentes = 1,
                         };
+                        SinPermisoDeLectura |= SinPermisoTrasSubir;
                     }
 
                     return (TResponse)(object)resultado;
@@ -932,6 +944,7 @@ public sealed class SubidaDocumentoTenantTecConBackendTests : BunitContext
         respuesta.SiguientePendienteId.Should().BeNull();
         respuesta.SiguientePendiente.Should().BeNull();
         respuesta.Mensaje.Should().BeNull();
+        respuesta.SinPermiso.Should().BeTrue("sin esa lectura no se sabe si sigue habiendo permiso");
         mediador.Subidas.Should().ContainSingle();
         almacen.Eliminados.Should().BeEmpty();
         registro.DebeEstarLimpioDeDatosPersonales(CorreoPersonal);
@@ -1037,6 +1050,172 @@ public sealed class SubidaDocumentoTenantTecConBackendTests : BunitContext
             refrescada.TextContent.Should().Contain(lectura == EstadoLecturaTenantTce.Lee ? "Pendiente de validar" : "Guardado");
             refrescada.QuerySelectorAll("button").Should().NotContain(b => b.TextContent.Trim().StartsWith("Subir"));
         });
+    }
+
+    [Fact]
+    public async Task Sin_permiso_de_lectura_lo_dice_y_no_guarda_nada()
+    {
+        var fila = Fila("Formación en altura", "Luis Gómez Ara");
+        var mediador = new MediadorDePrueba([fila]) { SinPermisoDeLectura = true };
+        var almacen = new AlmacenEnMemoria();
+
+        var respuesta = await Adaptador(mediador, almacen).SubirAsync(Solicitud(fila.Id, PdfDeUnaPagina()));
+
+        respuesta.Resultado.Should().Be(ResultadoSubidaTec.Error);
+        respuesta.SinPermiso.Should().BeTrue();
+        respuesta.ListaObsoleta.Should().BeTrue();
+        respuesta.Mensaje.Should().Be(Services.GetRequiredService<IStringLocalizer<TextosInboundTenantTec>>()["SbSinPermiso"].Value);
+        mediador.Subidas.Should().BeEmpty();
+        almacen.Guardados.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Si_la_lectura_previa_falla_no_dice_que_el_requerimiento_no_existe()
+    {
+        var fila = Fila("Formación en altura", "Luis Gómez Ara");
+        var mediador = new MediadorDePrueba([fila]) { ConsultaQueFalla = 1 };
+        var almacen = new AlmacenEnMemoria();
+        var registro = new RegistroQueCapturaTodo<SubidaDocumentoTenantTecConBackend>();
+
+        var respuesta = await Adaptador(mediador, almacen, registro).SubirAsync(Solicitud(fila.Id, PdfDeUnaPagina()));
+
+        respuesta.Resultado.Should().Be(ResultadoSubidaTec.Error);
+        respuesta.Mensaje.Should().Be(Services.GetRequiredService<IStringLocalizer<TextosInboundTenantTec>>()["SbLecturaFallida"].Value);
+        respuesta.SinPermiso.Should().BeFalse();
+        respuesta.ListaObsoleta.Should().BeFalse("no se ha guardado nada y se puede reintentar");
+        mediador.Subidas.Should().BeEmpty();
+        almacen.Guardados.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Un_rechazo_por_permiso_al_confirmar_se_dice_como_tal(bool soloAdministrador)
+    {
+        var fila = Fila("Formación en altura", "Luis Gómez Ara");
+        var error = soloAdministrador ? AutorizacionLecturaAutoridad.SoloAdministrador : AutorizacionInboundErrores.SinCapacidad;
+
+        var respuesta = await Adaptador(new MediadorDePrueba([fila], Result.Fallo<Guid>(error)), new AlmacenEnMemoria())
+            .SubirAsync(Solicitud(fila.Id, PdfDeUnaPagina()));
+
+        respuesta.SinPermiso.Should().BeTrue();
+        respuesta.ListaObsoleta.Should().BeTrue();
+        respuesta.Mensaje.Should().Be(Services.GetRequiredService<IStringLocalizer<TextosInboundTenantTec>>()["SbSinPermiso"].Value);
+    }
+
+    [Theory]
+    [InlineData("Autorizacion.SoloLectura", true)]
+    [InlineData("Autorizacion.OperacionQueYaNoAutoriza", true)]
+    [InlineData("Autorizacion.SesionPrivilegiadaSoloLectura", true)]
+    [InlineData("Encargo.ActoExcluido", true)]
+    [InlineData("Documento.ArchivoNoValido", false)]
+    public async Task Una_denegacion_previa_al_comando_se_dice_como_falta_de_permiso(string codigo, bool sinPermiso)
+    {
+        var fila = Fila("Formación en altura", "Luis Gómez Ara");
+        var error = Error.Crear(codigo, "Motivo del servidor.");
+        var almacen = new AlmacenEnMemoria();
+
+        var respuesta = await Adaptador(new MediadorDePrueba([fila], Result.Fallo<Guid>(error)), almacen)
+            .SubirAsync(Solicitud(fila.Id, PdfDeUnaPagina()));
+
+        respuesta.Resultado.Should().Be(ResultadoSubidaTec.Error);
+        respuesta.SinPermiso.Should().Be(sinPermiso, "control negativo: un rechazo del archivo no es falta de permiso");
+        respuesta.ListaObsoleta.Should().Be(sinPermiso);
+        respuesta.Mensaje.Should().Be(sinPermiso
+            ? Services.GetRequiredService<IStringLocalizer<TextosInboundTenantTec>>()["SbSinPermiso"].Value : error.Mensaje);
+        almacen.Eliminados.Should().Equal(almacen.Guardados.Keys);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Si_el_permiso_falta_al_buscar_el_siguiente_responde_Subido_y_lo_indica(bool sinPermiso)
+    {
+        var fila = Fila("Formación en altura", "Luis Gómez Ara");
+        var otra = Fila("Alta en la Seguridad Social", "Marta Ruiz");
+        var mediador = new MediadorDePrueba([fila, otra]) { SinPermisoTrasSubir = sinPermiso };
+        var almacen = new AlmacenEnMemoria();
+
+        var respuesta = await Adaptador(mediador, almacen).SubirAsync(Solicitud(fila.Id, PdfDeUnaPagina()));
+
+        respuesta.Resultado.Should().Be(ResultadoSubidaTec.Subido);
+        respuesta.SinPermiso.Should().Be(sinPermiso);
+        respuesta.SiguientePendienteId.Should().Be(sinPermiso ? null : otra.Id);
+        respuesta.Mensaje.Should().BeNull();
+        almacen.Guardados.Should().ContainSingle();
+        almacen.Eliminados.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Si_la_lista_llega_vacia_tras_subir_y_no_se_puede_saber_por_que_pide_releerla()
+    {
+        var fila = Fila("Formación en altura", "Luis Gómez Ara");
+        var mediador = new MediadorDePrueba([fila]) { SinPermisoTrasSubir = true, ConsultaQueFalla = 3 };
+
+        var respuesta = await Adaptador(mediador, new AlmacenEnMemoria()).SubirAsync(Solicitud(fila.Id, PdfDeUnaPagina()));
+
+        mediador.Consultas.Should().Be(3, "la previa, la del siguiente y la que pregunta por el permiso");
+        respuesta.Resultado.Should().Be(ResultadoSubidaTec.Subido);
+        respuesta.SinPermiso.Should().BeTrue();
+        respuesta.SiguientePendienteId.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void La_pantalla_distingue_una_lectura_fallida_de_un_requerimiento_que_no_existe(bool lecturaFalla)
+    {
+        var mediador = new MediadorDePrueba([Fila("Formación en altura", "Luis Gómez Ara")])
+        {
+            ConVeredictosEsperado = true,
+            ConsultaQueFalla = lecturaFalla ? 1 : null,
+        };
+        Services.AddSingleton<IMediator>(mediador);
+        Services.AddScoped<IRequerimientosTenantTec>(sp => new RequerimientosTenantTecConBackend(
+            mediador, sp.GetRequiredService<IStringLocalizer<TextosInboundTenantTec>>()));
+        Services.AddScoped<ISubidaDocumentoTenantTec, SubidaDocumentoTenantTecSinBackend>();
+        var textos = Services.GetRequiredService<IStringLocalizer<TextosInboundTenantTec>>();
+
+        var cut = Render<Requerimientos>(p => p.Add(x => x.RequerimientoId, Guid.NewGuid()));
+
+        cut.WaitForAssertion(() => cut.Find("[role=dialog]").TextContent.Should()
+            .Contain(textos[lecturaFalla ? "ErrorCarga" : "SbNoEncontrado"].Value)
+            .And.NotContain(textos[lecturaFalla ? "SbNoEncontrado" : "ErrorCarga"].Value));
+    }
+
+    [Fact]
+    public void Si_el_permiso_se_pierde_con_el_formulario_abierto_al_confirmar_se_retira_la_lista()
+    {
+        var fila = Fila("Formación en altura", "Luis Gómez Ara");
+        var filas = new List<RequerimientoTecDto> { fila };
+        var mediador = new MediadorDePrueba(filas);
+        var mediadorListado = new MediadorDePrueba(filas) { ConVeredictosEsperado = true };
+        var almacen = new AlmacenEnMemoria();
+        Services.AddSingleton<IMediator>(mediador);
+        Services.AddSingleton<IFileStorageService>(almacen);
+        Services.AddSingleton<IConversorWordPdfService>(new ConversorQueNadieDebeTocar());
+        Services.AddSingleton<ICombinadorPdfSubida>(new CombinadorPdfDePrueba());
+        Services.AddSingleton(Presupuesto());
+        Services.AddScoped<IRequerimientosTenantTec>(sp => new RequerimientosTenantTecConBackend(
+            mediadorListado, sp.GetRequiredService<IStringLocalizer<TextosInboundTenantTec>>()));
+        Services.AddScoped<ISubidaDocumentoTenantTec, SubidaDocumentoTenantTecConBackend>();
+        var textos = Services.GetRequiredService<IStringLocalizer<TextosInboundTenantTec>>();
+        var cut = Render<Requerimientos>(p => p.Add(x => x.RequerimientoId, fila.Id));
+        cut.WaitForAssertion(() => cut.Find("[role=dialog]").TextContent.Should().Contain("Formación en altura"));
+        cut.FindComponent<InputFile>().UploadFiles(
+            InputFileContent.CreateFromBinary(PdfDeUnaPagina(), "formacion.pdf", contentType: "application/pdf"));
+        cut.FindAll(".sub-campos input")[0].Input(Emision.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture));
+
+        mediador.SinPermisoDeLectura = mediadorListado.SinPermisoDeLectura = true;
+        BotonDelDialogo(cut, "Subir documento").Click();
+
+        cut.WaitForAssertion(() =>
+        {
+            cut.FindAll("[role=dialog]").Should().BeEmpty();
+            cut.Markup.Should().Contain(textos["McSinPermisoTexto"].Value).And.NotContain("Luis Gómez Ara");
+        });
+        mediador.Subidas.Should().BeEmpty();
+        almacen.Guardados.Should().BeEmpty();
     }
 
     private static IElement FilaDe(IRenderedComponent<Requerimientos> cut, string nombre) =>

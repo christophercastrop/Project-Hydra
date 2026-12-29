@@ -328,10 +328,14 @@
     private async Task DadaDeAltaAsync(EmpresaContratistaDadaDeAlta alta)
     {
         _altaAbierta = false;
-        ToastService.Mostrar(Textos[alta.Reutilizada ? "AltaReutilizada" : "AltaCreada", alta.RazonSocial], TonoToast.Exito);
         LimpiarFiltros();
         await CargarAsync();
-        _ficha = alta.Id;
+
+        // Dar de alta no da visibilidad: la Empresa puede no salir en la lista. Si la recarga falla no se sabe, y no se afirma.
+        var noSale = !_errorCarga && !_filas.Any(f => f.Empresa.Id == alta.Id);
+        var clave = alta.Reutilizada ? "AltaReutilizada" : noSale ? "AltaCreadaSinMostrar" : "AltaCreada";
+        ToastService.Mostrar(Textos[clave, alta.RazonSocial], TonoToast.Exito);
+        _ficha = noSale ? null : alta.Id;
     }
 
     private async Task CargarAsync()

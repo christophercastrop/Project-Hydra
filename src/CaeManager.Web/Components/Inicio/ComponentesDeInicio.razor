@@ -13,7 +13,9 @@
             @foreach (var componente in Registrados.Where(c => c.AntesDelPanel == AntesDelPanel).OrderBy(c => c.Orden))
             {
                 <LimiteDeErrores>
-                    <DynamicComponent Type="componente.Componente" />
+                    <CascadingValue Value="componente" IsFixed="true">
+                        <DynamicComponent Type="componente.Componente" />
+                    </CascadingValue>
                 </LimiteDeErrores>
             }
         </CascadingValue>

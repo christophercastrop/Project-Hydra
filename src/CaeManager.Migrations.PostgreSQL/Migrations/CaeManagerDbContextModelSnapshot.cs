@@ -8604,7 +8604,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)");
 
-                    b.Property<Guid>("UsuarioId")
+                    b.Property<Guid?>("UsuarioId")
                         .HasColumnType("uuid");
 
                     b.HasKey("Id");
@@ -8617,9 +8617,11 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
 
                     b.ToTable("AccesosLecturaInbound", null, t =>
                         {
-                            t.HasCheckConstraint("CK_AccesosLecturaInbound_DocumentoSegunTipo", "(\"Tipo\" IN ('Listado', 'Perfiles', 'Asignaciones') AND \"DocumentoId\" IS NULL) OR (\"Tipo\" = 'Apertura' AND \"DocumentoId\" IS NOT NULL)");
+                            t.HasCheckConstraint("CK_AccesosLecturaInbound_DocumentoSegunTipo", "(\"Tipo\" IN ('Listado', 'Perfiles', 'Asignaciones', 'IndicePendientes', 'EntregasSinDecidir') AND \"DocumentoId\" IS NULL) OR (\"Tipo\" = 'Apertura' AND \"DocumentoId\" IS NOT NULL)");
 
                             t.HasCheckConstraint("CK_AccesosLecturaInbound_UnAmparo", "num_nonnulls(\"AutorizacionId\", \"ConsentimientoId\") = 1");
+
+                            t.HasCheckConstraint("CK_AccesosLecturaInbound_UsuarioSegunTipo", "(\"Tipo\" IN ('IndicePendientes', 'EntregasSinDecidir')) = (\"UsuarioId\" IS NULL)");
                         });
                 });
 
@@ -11015,6 +11017,9 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     b.Property<Guid>("ContratoAccesoId")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("CorrigeEvidenciaId")
+                        .HasColumnType("uuid");
+
                     b.Property<DateTime>("CreadoEnUtc")
                         .HasColumnType("timestamp with time zone");
 
@@ -11104,19 +11109,27 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("TenantId", "CorrigeEvidenciaId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_EvidenciasInbound_CorrigeEvidencia");
+
                     b.HasIndex("TenantId", "DocumentoOrigenId");
 
                     b.HasIndex("TenantId", "TipoDocumentoId");
 
                     b.HasIndex("TenantOrigenId", "DocumentoOrigenId");
 
-                    b.HasIndex("TenantId", "ContratoAccesoId", "DocumentoOrigenId", "EsRevalidacionPorCorte")
+                    b.HasIndex("TenantId", "ContratoAccesoId", "DocumentoOrigenId", "EsRevalidacionPorCorte", "CorrigeEvidenciaId")
                         .IsUnique()
                         .HasDatabaseName("IX_EvidenciasInbound_TenantId_Contrato_DocumentoOrigen");
 
+                    NpgsqlIndexBuilderExtensions.AreNullsDistinct(b.HasIndex("TenantId", "ContratoAccesoId", "DocumentoOrigenId", "EsRevalidacionPorCorte", "CorrigeEvidenciaId"), false);
+
                     b.ToTable("EvidenciasInbound", null, t =>
                         {
-                            t.HasCheckConstraint("CK_EvidenciasInbound_ArchivoSegunConclusion", "(\"SoloConclusionAptitud\" AND (\"ArchivoUrl\" IS NULL) = (\"HuellaSha256\" IS NULL) AND \"ConclusionAptitud\" IS NOT NULL) OR (NOT \"SoloConclusionAptitud\" AND \"ArchivoUrl\" IS NOT NULL AND \"HuellaSha256\" IS NOT NULL AND \"ConclusionAptitud\" IS NULL)");
+                            t.HasCheckConstraint("CK_EvidenciasInbound_ArchivoSegunConclusion", "(\"SoloConclusionAptitud\" AND (\"ArchivoUrl\" IS NULL) = (\"HuellaSha256\" IS NULL) AND (\"ConclusionAptitud\" IS NOT NULL OR (\"Estado\" = 'Rechazada' AND \"ArchivoUrl\" IS NULL AND \"CausaRechazo\" IS NOT NULL AND \"MotivoRechazo\" IS NOT NULL))) OR (NOT \"SoloConclusionAptitud\" AND \"ArchivoUrl\" IS NOT NULL AND \"HuellaSha256\" IS NOT NULL AND \"ConclusionAptitud\" IS NULL)");
+
+                            t.HasCheckConstraint("CK_EvidenciasInbound_CorreccionDeOtraConclusion", "\"CorrigeEvidenciaId\" IS NULL OR (\"SoloConclusionAptitud\" AND \"ConclusionAptitud\" IS NOT NULL AND \"CorrigeEvidenciaId\" <> \"Id\")");
 
                             t.HasCheckConstraint("CK_EvidenciasInbound_OrigenEnOtroTenant", "\"TenantOrigenId\" <> \"TenantId\"");
 
@@ -18264,6 +18277,13 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         .HasPrincipalKey("TenantId", "Id")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.HasOne("CaeManager.Domain.Inbound.EvidenciasInbound.EvidenciaInbound", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "CorrigeEvidenciaId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("FK_EvidenciasInbound_CorrigeEvidencia");
 
                     b.HasOne("CaeManager.Domain.Documentos.TipoDocumento", null)
                         .WithMany()

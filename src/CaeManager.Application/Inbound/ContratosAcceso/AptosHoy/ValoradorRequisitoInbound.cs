@@ -486,11 +486,10 @@ internal static class ValoradorRequisitoInbound
     {
         var evidenciasDeOtros = otrosIds.Count == 0
             ? []
-            : await evidenciasContext.EvidenciasInbound.AsNoTracking()
+            : await EvidenciaValorable.LeerAsync(evidenciasContext.EvidenciasInbound.AsNoTracking()
                 .Where(e => otrosIds.Contains(e.ContratoAccesoId) && e.SoloConclusionAptitud && e.TrabajadorOrigenId != null
-                    && (trabajadorId == null || e.TrabajadorOrigenId == trabajadorId))
-                .Select(EvidenciaValorable.DeEvidencia)
-                .ToListAsync(cancellationToken);
+                    && (trabajadorId == null || e.TrabajadorOrigenId == trabajadorId)),
+                cancellationToken);
         var aceptadas = evidencias.Concat(evidenciasDeOtros)
             .Where(e => e.TrabajadorOrigenId is not null && e.SoloConclusionAptitud && EvidenciasInboundProyeccion.EstaAceptada(e))
             .ToLookup(EsNoApto);
@@ -1063,7 +1062,7 @@ internal static class ValoradorRequisitoInbound
     internal readonly record struct Certificado(
         Guid ContratoId, Guid OriginalId, Guid TipoId, Guid? TrabajadorId, DateOnly Emision, DateOnly? Vencimiento);
 
-    // IN-48: solo para los «No apto» aceptados sin fecha de subida.
+    // IN-48: solo para los «No apto» sin fecha de subida.
     // Se resuelven las capas en lote. Si ningún nivel fija su vigencia, se conserva la del Documento.
     public static async Task<HashSet<(Guid ContratoId, Guid OriginalId)>> BloqueadosPorVigenciaAsync(
         IContratosAccesoQueryContext contratos, IPlantillasRequisitosQueryContext plantillas,
@@ -1096,15 +1095,14 @@ internal static class ValoradorRequisitoInbound
         return bloqueados;
     }
 
-    // Prefiltro SQL. La vigencia fija se comprueba después con las exigencias efectivas.
+    // Prefiltro SQL. La vigencia fija se comprueba después con las exigencias efectivas. Vale para cualquier «No apto», también el
+    // Rechazado: si está en corrección, su original no se vuelve a registrar por aquí.
     public static Expression<Func<EvidenciaInbound, T>> ConPosibleBloqueoDeRevalidacion<T>(
         Expression<Func<EvidenciaInbound, bool, T>> proyeccion)
     {
         var evidencia = NoAptoEnConsulta.Parameters[0];
-        var bloquea = Expression.AndAlso(NoAptoEnConsulta.Body,
-            Expression.Invoke(EvidenciasInboundProyeccion.AceptadaEnConsulta, evidencia));
         return Expression.Lambda<Func<EvidenciaInbound, T>>(
-            Expression.Invoke(proyeccion, evidencia, bloquea), evidencia);
+            Expression.Invoke(proyeccion, evidencia, NoAptoEnConsulta.Body), evidencia);
     }
 
     private static DateOnly? MasTemprana(DateOnly? a, DateOnly? b) =>

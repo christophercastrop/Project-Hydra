@@ -523,6 +523,82 @@ public class AptitudEInformeCumplimientoCoincidenTests
         return ComprobarQueCoinciden(esperado, porQue, new RecuentoCumplimientoInbound(0, 0, alDia ? 1 : 0, alDia ? 0 : 1));
     }
 
+    /// <summary>
+    /// Cada eslabón es la conclusión y su estado («+» Aceptada, «-» Rechazada) y corrige al anterior. Todos llevan la misma hora de
+    /// validación y de rechazo: el orden lo da la cadena. El certificado es del Centro y lo piden la aptitud, el informe y el
+    /// cumplimiento por requisito.
+    /// </summary>
+    [Theory]
+    [InlineData("NoApto+", EstadoAptitudInbound.NoApto)]
+    [InlineData("NoApto-", EstadoAptitudInbound.NoApto)]
+    [InlineData("NoApto- Apto+", EstadoAptitudInbound.Apto)]
+    [InlineData("NoApto- AptoConRestricciones+", EstadoAptitudInbound.Apto)]
+    [InlineData("NoApto- NoApto+", EstadoAptitudInbound.NoApto)]
+    [InlineData("NoApto- Apto-", EstadoAptitudInbound.NoApto)]
+    [InlineData("NoApto- Apto- Apto+", EstadoAptitudInbound.Apto)]
+    [InlineData("NoApto- Apto- NoApto+", EstadoAptitudInbound.NoApto)]
+    [InlineData("NoApto- Apto- NoApto- Apto+", EstadoAptitudInbound.Apto)]
+    [InlineData("NoApto- Apto- NoApto- Apto-", EstadoAptitudInbound.NoApto)]
+    [InlineData("Apto- NoApto- Apto+", EstadoAptitudInbound.Apto)]
+    [InlineData("Apto- NoApto-", EstadoAptitudInbound.NoApto)]
+    [InlineData("NoApto- (falta) Apto+", EstadoAptitudInbound.NoApto)]
+    [InlineData("NoApto- Apto- (vuelve al primero)", EstadoAptitudInbound.NoApto)]
+    [InlineData("NoApto- Apto+ (dos veces)", EstadoAptitudInbound.NoApto)]
+    [InlineData("NoApto- Apto+ (dos más)", EstadoAptitudInbound.NoApto)]
+    public async Task Decide_la_ultima_correccion_de_la_cadena(string cadena, EstadoAptitudInbound esperado)
+    {
+        var aptitud = Tipo("Certificado de aptitud médica", GrupoTipoDocumento.VigilanciaDeLaSalud, SensibilidadDocumental.CategoriaEspecialSalud);
+        aptitud.EstablecerSoloConclusionAptitud(true);
+        Requisito(_delCentro, aptitud, 12);
+        Dar(_formacion, new DateOnly(2026, 9, 1));
+        // Un «Apto» anterior al «No apto»: si este dejara de contar al rechazarlo, la persona entraría.
+        Dar(aptitud, new DateOnly(2026, 6, 1), ConclusionAptitud.Apto);
+        EvidenciaInbound? corregida = null, primera = null;
+        var eslabones = cadena.Split(' ').Where(e => e[^1] is '+' or '-').ToList();
+        foreach (var eslabon in eslabones)
+        {
+            Dar(aptitud, new DateOnly(2026, 7, 1), Enum.Parse<ConclusionAptitud>(eslabon[..^1]));
+            var evidencia = _evidencias.Last();
+            if (corregida is not null)
+                evidencia.QueCorrigeA(cadena.Contains("(falta)", StringComparison.Ordinal) ? Guid.NewGuid() : corregida.Id);
+            if (eslabon[^1] == '-')
+                evidencia.Rechazar(CausaRechazoEvidenciaInbound.DatosErroneos, "No corresponde", _usuario, Ahora.UtcDateTime);
+            primera ??= evidencia;
+            corregida = evidencia;
+        }
+
+        if (cadena.Contains("(vuelve al primero)", StringComparison.Ordinal))
+            primera!.QueCorrigeA(corregida!.Id);
+        if (cadena.Contains("(dos veces)", StringComparison.Ordinal))
+        {
+            Dar(aptitud, new DateOnly(2026, 7, 1), ConclusionAptitud.Apto);
+            _evidencias.Last().QueCorrigeA(primera!.Id);
+        }
+        for (var i = 0; i < 2 && cadena.Contains("(dos más)", StringComparison.Ordinal); i++)
+        {
+            Dar(aptitud, new DateOnly(2026, 7, 1), ConclusionAptitud.Apto);
+            _evidencias.Last().QueCorrigeA(corregida!.Id);
+        }
+
+        foreach (var orden in new[] { false, true })
+        {
+            if (orden)
+                _evidencias.Reverse();
+            var entra = esperado == EstadoAptitudInbound.Apto;
+            await ComprobarQueCoinciden(esperado, cadena, new RecuentoCumplimientoInbound(0, 0, entra ? 2 : 1, entra ? 0 : 1));
+            (await CumplimientoDe(aptitud)).Should().Be(esperado.ToString());
+        }
+    }
+
+    private async Task<string?> CumplimientoDe(TipoDocumento tipo)
+    {
+        var contexto = new CumplimientoEnMemoria();
+        await new SuscriptorCumplimientoInbound(contexto, contexto, _contratos, new EvidenciasQueryContextFalso(_evidencias),
+            _plantillasConsulta, _tipos, new RelojFijo(Ahora)).ProcesarAsync(new EventoBandejaSalidaLeido(
+                Guid.NewGuid(), RecalcularCumplimientoInbound.TipoEstable, 1, _contrato.Id, "{}", Ahora.UtcDateTime), CancellationToken.None);
+        return contexto.Estados.Single(e => e.TipoDocumentoId == tipo.Id).Estado;
+    }
+
     [Fact]
     public async Task Entrar_por_un_contrato_en_regla_no_oculta_en_el_informe_lo_que_falta_en_otro()
     {

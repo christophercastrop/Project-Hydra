@@ -10,6 +10,7 @@ using CaeManager.Application.Inbound.AutorizacionesLectura.Commands.SubirDocumen
 using CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRequerimientosTec;
 using CaeManager.Application.Inbound.ConsentimientoLectura;
 using CaeManager.Application.Inbound.Senales;
+using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Application.Tests.BandejaSalida;
 using CaeManager.Application.Tests.Clientes;
 using CaeManager.Application.Tests.Common;
@@ -101,6 +102,9 @@ public class SubirDocumentoRequerimientoTecCommandTests
 
         public List<object> Enviados { get; } = [];
 
+        /// <summary>El encargo de administración ya no es pleno: el pipeline interrumpe la consulta.</summary>
+        public bool ConsultaExcluida { get; set; }
+
         /// <summary>Se ejecuta al enviar un comando de Documentos, ya anotado: simula lo que ocurre durante la subida.</summary>
         public Action? AlEnviarComando { get; set; }
 
@@ -110,7 +114,9 @@ public class SubirDocumentoRequerimientoTecCommandTests
         public async Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
             if (request is ObtenerRequerimientosTecQuery query)
-                return (TResponse)(object)await consulta.Handle(query, cancellationToken);
+                return ConsultaExcluida
+                    ? throw new ActoExcluidoDelEncargoException(nameof(ObtenerRequerimientosTecQuery))
+                    : (TResponse)(object)await consulta.Handle(query, cancellationToken);
 
             Enviados.Add(request);
             AlEnviarComando?.Invoke();
@@ -180,7 +186,7 @@ public class SubirDocumentoRequerimientoTecCommandTests
         var usuario = usuarioActual ?? new CurrentUserServiceFalso(Guid.NewGuid(), rol);
         var consulta = new ObtenerRequerimientosTecQueryHandler(
             lector, _asignaciones, _trabajadores, _empresas, _tipos, _documentos,
-            _configuracion, usuario, new AutorizacionInboundQuePermite(),
+            _configuracion, usuario, puerta ?? new AutorizacionInboundQuePermite(),
             _veredictosCorreccion ?? new LectorVeredictosTecFalso(), referencias);
         var mediador = new MediadorDePrueba(consulta);
         var handler = new SubirDocumentoRequerimientoTecCommandHandler(
@@ -2340,6 +2346,101 @@ public class SubirDocumentoRequerimientoTecCommandTests
         // El rol se comprueba antes de leer X-2: sin él no se consulta nada.
         lector.Llamadas.Should().Be(0);
         mediador.Enviados.Should().BeEmpty();
+    }
+
+    /// <summary>Un usuario cuyo rol efectivo cambia mientras dura la subida.</summary>
+    private sealed class UsuarioConRolVariable : ICurrentUserService
+    {
+        private readonly Guid _id = Guid.NewGuid();
+
+        public string Rol { get; set; } = Administrador;
+
+        public Task<Guid?> ObtenerUsuarioActualIdAsync() => Task.FromResult<Guid?>(_id);
+        public Task<string?> ObtenerRolEfectivoAsync() => Task.FromResult<string?>(Rol);
+        public Task<string?> ObtenerRolOrigenAsync() => Task.FromResult<string?>(Rol);
+        public Task<Guid?> ObtenerTenantOrigenIdAsync() => Task.FromResult<Guid?>(Guid.NewGuid());
+        public Task<bool> TieneDobleFactorActivoAsync() => Task.FromResult(true);
+    }
+
+    /// <summary>La capacidad de quien sube, que puede cambiar mientras dura la subida.</summary>
+    private sealed class PuertaVariable : IAutorizacionInbound
+    {
+        public bool Permite { get; set; } = true;
+
+        public Task<bool> TieneAsync(CapacidadInbound capacidad, CancellationToken cancellationToken) => Task.FromResult(Permite);
+    }
+
+    /// <summary>Un montaje en el que se puede retirar a mitad de la subida lo que la permite, y el error que toca en cada caso.</summary>
+    private (SubirDocumentoRequerimientoTecCommandHandler Handler, MediadorDePrueba Mediador, Action Retirar, Error Esperado) MontarConRetirada(string retirada)
+    {
+        var usuario = new UsuarioConRolVariable();
+        var puerta = new PuertaVariable();
+        var (handler, mediador, _) = Montar(puerta: puerta, usuarioActual: usuario);
+        void Retirar()
+        {
+            if (retirada == "rol")
+                usuario.Rol = "GestorCae";
+            else if (retirada == "capacidad")
+                puerta.Permite = false;
+            else
+                mediador.ConsultaExcluida = true;
+        }
+        var esperado = retirada switch
+        {
+            "rol" => AutorizacionLecturaAutoridad.SoloAdministrador,
+            "capacidad" => AutorizacionInboundErrores.SinCapacidad,
+            "encargo" => ErroresEncargoAdministracion.ActoExcluido,
+            _ => throw new ArgumentOutOfRangeException(nameof(retirada)),
+        };
+        return (handler, mediador, Retirar, esperado);
+    }
+
+    [Theory]
+    [InlineData("rol", false)]
+    [InlineData("rol", true)]
+    [InlineData("capacidad", false)]
+    [InlineData("capacidad", true)]
+    [InlineData("encargo", false)]
+    public async Task Si_el_acceso_cambia_durante_la_espera_el_motivo_es_el_permiso(string retirada, bool sinRequisitos)
+    {
+        var requisito = Requisito("Formación en altura");
+        Asignar(_asignado);
+        var (handler, mediador, retirar, esperado) = MontarConRetirada(retirada);
+        var subida = await ComoLaPantallaAsync(mediador, Subida(requisito, _asignado.Id));
+        _bloqueo.MientrasEspera = () =>
+        {
+            retirar();
+            if (sinRequisitos)
+                _requisitos.Clear();
+        };
+
+        var resultado = await handler.Handle(subida, CancellationToken.None);
+
+        resultado.EsFallido.Should().BeTrue();
+        resultado.Error.Should().Be(esperado);
+        mediador.Enviados.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("rol")]
+    [InlineData("capacidad")]
+    [InlineData("encargo")]
+    public async Task Si_el_acceso_cambia_antes_del_segundo_cotejo_el_motivo_es_el_permiso(string retirada)
+    {
+        var (acceso, original, decidir) = PrepararDecisiones("único");
+        decidir("sin veredicto");
+        var (handler, mediador, retirar, esperado) = MontarConRetirada(retirada);
+        var (renovar, repositorio) = RenovacionReal(original);
+        mediador.AlRenovar = renovar.Handle;
+        var visto = (await mediador.Send(Abrir)).Single().OriginalParaCotejo;
+        repositorio.AntesDeBloquear = _ => retirar();
+
+        var resultado = await handler.Handle(Subida(acceso, _asignado.Id) with { Corregir = visto }, CancellationToken.None);
+
+        resultado.EsFallido.Should().BeTrue();
+        resultado.Error.Should().Be(esperado);
+        repositorio.LecturasBloqueadas.Should().Be(1, "control: el primer cotejo se ha superado");
+        repositorio.Documentos.Should().ContainSingle("no se crea ninguna versión");
     }
 
     [Fact]

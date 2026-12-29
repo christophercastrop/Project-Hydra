@@ -2336,7 +2336,7 @@ public partial class TrabajadoresListaGen2Tests : BunitContext
         mediador.Enviadas.OfType<RestaurarTrabajadorCommand>().Should().Equal([new RestaurarTrabajadorCommand(ana.Dto.Id)],
             "se restaura solo lo que el lote eliminó, no el superviviente");
         cut.WaitForAssertion(() => Columna(cut, 0).Should().Equal("Alonso", "Moreno"));
-        Services.GetRequiredService<ToastService>().Mensajes.Should().Contain(m => m.Mensaje.StartsWith("1 trabajador(es) restaurado(s). Los que estaban asignados a Centros o Proyectos hay que volver a asignarlos."));
+        Services.GetRequiredService<ToastService>().Mensajes.Should().ContainSingle(m => m.Mensaje == "1 trabajador(es) restaurado(s). Los que estaban asignados a Centros o Proyectos hay que volver a asignarlos.");
     }
 
     /// <summary>Con los ids del lote, la ficha de un superviviente sigue abierta (antes se retiraban todas las pedidas).</summary>

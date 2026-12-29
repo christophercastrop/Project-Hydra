@@ -242,7 +242,7 @@ public class PuertaLineaInboundBehaviorTests
     [Fact]
     public async Task Un_comando_del_plano_de_Plataforma_pasa_sin_leer_nada()
     {
-        var (_, llego) = await EjecutarAsync(new DarDeBajaLineaInboundCommand(), Result.Exito(Guid.NewGuid()), TenantActivo,
+        var (_, llego) = await EjecutarAsync(new DarDeBajaLineaInboundCommand(Guid.NewGuid()), Result.Exito(Guid.NewGuid()), TenantActivo,
             sinServicios: true);
 
         llego.Should().BeTrue();

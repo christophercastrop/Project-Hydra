@@ -310,13 +310,13 @@
     <value>Fechas</value>
   </data>
   <data name="FechasOriginal" xml:space="preserve">
-    <value>Son las fechas del original. Si son incorrectas, elige «Rechazar» o «Marcar incompleto» y explica el motivo.</value>
+    <value>Son las fechas que constan en TALVEG. Compruébalas en el PDF.</value>
   </data>
   <data name="FechasInvertidas" xml:space="preserve">
     <value>No se puede registrar ninguna decisión hasta que se corrijan las fechas en el documento original.</value>
   </data>
   <data name="FechasCertificado" xml:space="preserve">
-    <value>Son las fechas del certificado original. Si son incorrectas, no lo valides.</value>
+    <value>Son las fechas que constan en TALVEG. Compruébalas en el PDF; si no coinciden, no lo valides.</value>
   </data>
   <data name="SinFechaIndicada" xml:space="preserve">
     <value>Sin fecha indicada</value>
@@ -498,6 +498,15 @@
   <data name="VencimientoAnterior" xml:space="preserve">
     <value>El vencimiento no puede ser anterior a la emisión.</value>
   </data>
+  <data name="Vencido" xml:space="preserve">
+    <value>Vencido</value>
+  </data>
+  <data name="VencidoEl" xml:space="preserve">
+    <value>Este documento venció el {0}.</value>
+  </data>
+  <data name="DocumentoVencidoTitulo" xml:space="preserve">
+    <value>El documento está vencido</value>
+  </data>
   <data name="AyudaRechazar" xml:space="preserve">
     <value>Elige un motivo por su número, revisa el texto y pulsa Ctrl+Intro para rechazar.</value>
   </data>
@@ -505,10 +514,13 @@
     <value>Elige qué falta y pulsa Marcar incompleto otra vez (I) para confirmar.</value>
   </data>
   <data name="AyudaFecha" xml:space="preserve">
-    <value>No se puede validar con las fechas del original.</value>
+    <value>No se puede validar con estas fechas.</value>
   </data>
   <data name="AyudaCorrecto" xml:space="preserve">
     <value>Todo correcto: pulsa Espacio para validar.</value>
+  </data>
+  <data name="AyudaVencido" xml:space="preserve">
+    <value>El documento está vencido: al validarlo se pide confirmación.</value>
   </data>
   <data name="AyudaErrores" xml:space="preserve">
     <value>Hay datos con error: no se puede validar sin confirmarlo. Recházalo o márcalo como incompleto.</value>

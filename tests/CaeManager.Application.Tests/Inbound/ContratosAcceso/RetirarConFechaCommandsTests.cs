@@ -698,6 +698,21 @@ public class RetirarConFechaCommandsTests
     }
 
     [Fact]
+    public async Task Cambiar_uno_que_acaba_hoy_no_lo_reabre_aunque_pida_un_fin_posterior()
+    {
+        var vigente = Ajuste(Empezado(), new DateOnly(2026, 5, 1), Hoy);
+
+        var resultado = await Cambiar(Acotado()).Handle(
+            new CambiarAjusteRequisitoContratoCommand(vigente.Id, NoBloquea, null, "Motivo", null, Hoy.AddDays(20), vigente.Version),
+            CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be("AjusteRequisitoContrato.Invalido");
+        vigente.VigenteHasta.Should().Be(Hoy);
+        _ajustes.Lista.Should().ContainSingle();
+        _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    [Fact]
     public async Task Cambiar_uno_que_aun_no_ha_empezado_sin_decir_fin_lo_conserva()
     {
         var contrato = Empezado();

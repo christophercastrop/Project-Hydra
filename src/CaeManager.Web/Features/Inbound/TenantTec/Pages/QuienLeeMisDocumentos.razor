@@ -543,6 +543,12 @@
             var filtro = new FiltroAperturas(cliente.ClienteEmpresarialId, _filtroDocumento, _filtroDesde, _filtroHasta,
                 _cursores.Peek(), IncluirOpciones: opciones is null);
             var pagina = await QuienLee.RegistroAsync(filtro);
+            // Un documento abierto por primera vez con el registro ya en pantalla no está en las opciones guardadas: se piden otra vez.
+            if (version == _versionRegistro && opciones is not null && pagina?.Aperturas.Any(a => !opciones.ContainsKey(a.DocumentoId)) == true)
+            {
+                opciones = null;
+                pagina = await QuienLee.RegistroAsync(filtro with { IncluirOpciones = true });
+            }
             if (version == _versionRegistro)
             {
                 _errorRegistro = pagina is null;

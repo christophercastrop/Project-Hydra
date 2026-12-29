@@ -62,7 +62,6 @@ public class OperacionesQueConcedenTests
         ("Da algo, pero solo mientras la solicitud o el elemento sigue en el estado que la operación cambia, y lo lee dentro.",
         [
             "CaeManager.Application.Cumplimiento.Subencargados.ActivarSubencargadoCommandHandler.Handle",
-            "CaeManager.Application.Inbound.ContratosAcceso.Commands.DecidirAsignacionTrabajador.DecidirAsignacionTrabajadorCommandHandler.Handle",
             "CaeManager.Application.Operaciones.ApoyoCartera.Commands.AceptarPropuestaApoyoCarteraCommandHandler.Handle",
             "CaeManager.Application.Operaciones.IncorporacionCartera.Commands.AceptarSolicitudIncorporacionCarteraCommandHandler.Handle",
             "CaeManager.Application.Operaciones.IncorporacionCartera.Commands.RevocarIncorporacionCarteraCommandHandler.Handle",
@@ -232,6 +231,7 @@ public class OperacionesQueConcedenTests
     {
         Usos(EsConRecuperacion).Should().Contain(
         [
+            "CaeManager.Application.Inbound.ContratosAcceso.Commands.DecidirAsignacionTrabajador.DecidirAsignacionTrabajadorCommandHandler.Handle",
             "CaeManager.Application.Centros.Commands.RestaurarCentro.RestaurarCentroCommandHandler.Handle",
             "CaeManager.Application.Clientes.Commands.ReasignarEjecutivoCliente.ReasignarEjecutivoClienteCommandHandler.Handle",
             "CaeManager.Application.Clientes.Commands.RestaurarCliente.RestaurarClienteCommandHandler.Handle",

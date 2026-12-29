@@ -134,16 +134,20 @@
                 }
             </div>
             var sinAtencion = bandeja.Grupos.Count == 0 && bandeja.SinGrupo.Count == 0;
-            @if (sinAtencion && PendientesDeModulos.Actual is { } pendiente)
+            @if (sinAtencion && PendientesDeModulos.Declarados is { Count: > 0 } pendientes)
             {
                 @* La cola está vacía, pero un módulo tiene trabajo que la cola no cuenta: ni marca de éxito ni «nada pendiente». *@
-                <div class="inicio-cierre" data-estado="pendiente-de-modulo">
-                    <span class="inicio-cierre-marca inicio-cierre-marca-neutra" aria-hidden="true">
-                        <Icono Nombre="documentos" Tamano="TamanoIcono.Pequeno" />
-                    </span>
-                    <p class="inicio-cierre-texto">@ConProximoVencimiento(pendiente.Texto)</p>
-                    <a class="inicio-cierre-enlace" href="@pendiente.Ruta">@pendiente.TextoEnlace →</a>
-                </div>
+                for (var i = 0; i < pendientes.Count; i++)
+                {
+                    var pendiente = pendientes[i];
+                    <div class="inicio-cierre" data-estado="pendiente-de-modulo">
+                        <span class="inicio-cierre-marca inicio-cierre-marca-neutra" aria-hidden="true">
+                            <Icono Nombre="documentos" Tamano="TamanoIcono.Pequeno" />
+                        </span>
+                        <p class="inicio-cierre-texto">@(i == pendientes.Count - 1 ? ConProximoVencimiento(pendiente.Texto) : pendiente.Texto)</p>
+                        <a class="inicio-cierre-enlace" href="@pendiente.Ruta">@pendiente.TextoEnlace →</a>
+                    </div>
+                }
             }
             else if (sinAtencion && ModulosSinResponder)
             {

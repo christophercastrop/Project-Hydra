@@ -1,5 +1,6 @@
 using System.Linq.Expressions;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
+using Microsoft.EntityFrameworkCore;
 
 namespace CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
 
@@ -17,6 +18,7 @@ internal sealed class EvidenciaValorable : IEvidenciaValorable
     public required Guid TenantOrigenId { get; init; }
     public required Guid DocumentoOrigenId { get; init; }
     public required Guid? EvidenciaAnteriorId { get; init; }
+    public required Guid? CorrigeEvidenciaId { get; init; }
     public required Guid TipoDocumentoId { get; init; }
     public required Guid? TrabajadorOrigenId { get; init; }
     public required string SujetoNombre { get; init; }
@@ -27,7 +29,46 @@ internal sealed class EvidenciaValorable : IEvidenciaValorable
     public required ConclusionAptitud? ConclusionAptitud { get; init; }
     public required DateTime ValidadaEnUtc { get; init; }
     public required DateTime? SubidoEnUtc { get; init; }
-    public required EstadoEvidenciaInbound Estado { get; init; }
+    public required EstadoEvidenciaInbound EstadoGuardado { get; init; }
+
+    /// <summary>
+    /// El estado con el que cuenta: el guardado, salvo en un «No apto» en corrección, que cuenta como Aceptado y por eso sigue
+    /// bloqueando. Nunca acredita, y solo identifica a la persona mientras la bloquea.
+    /// </summary>
+    public EstadoEvidenciaInbound Estado => EnCorreccion ? EstadoEvidenciaInbound.Aceptada : EstadoGuardado;
+
+    public bool EnCorreccion { get; private set; }
+
+    /// <summary>
+    /// La única forma de cargar evidencias para valorarlas. <paramref name="evidencias"/> no puede filtrar por estado: las cadenas
+    /// de corrección tienen que llegar enteras, y un eslabón que falta bloquea.
+    /// </summary>
+    public static async Task<List<EvidenciaValorable>> LeerAsync(IQueryable<EvidenciaInbound> evidencias, CancellationToken cancellationToken)
+    {
+        var leidas = await evidencias.Select(DeEvidencia).ToListAsync(cancellationToken);
+        MarcarEnCorreccion(leidas);
+        return leidas;
+    }
+
+    /// <summary>
+    /// Un «No apto» Rechazado está en corrección mientras la última evidencia de su cadena no esté Aceptada. No se miran las horas.
+    /// </summary>
+    private static void MarcarEnCorreccion(IReadOnlyList<EvidenciaValorable> evidencias)
+    {
+        var rechazados = evidencias.Where(e => e.EstadoGuardado != EstadoEvidenciaInbound.Aceptada && ValoradorRequisitoInbound.EsNoApto(e)).ToList();
+        if (rechazados.Count == 0)
+            return;
+        // La base impide corregir dos veces la misma. Si aun así hubiera dos, no se elige una: bloquea.
+        var correcciones = evidencias.Where(e => e.CorrigeEvidenciaId is not null).ToLookup(e => e.CorrigeEvidenciaId!.Value);
+        foreach (var noApto in rechazados)
+        {
+            var ultima = noApto;
+            var vistas = new HashSet<Guid>();
+            while (vistas.Add(ultima.Id) && correcciones[ultima.Id].Take(2).ToList() is [var siguiente])
+                ultima = siguiente;
+            noApto.EnCorreccion = ultima.EstadoGuardado != EstadoEvidenciaInbound.Aceptada || correcciones[ultima.Id].Any();
+        }
+    }
 
     /// <summary>La proyección, traducible a SQL. Los filtros van antes, sobre la entidad.</summary>
     public static Expression<Func<EvidenciaInbound, EvidenciaValorable>> DeEvidencia { get; } = e => new EvidenciaValorable
@@ -39,6 +80,7 @@ internal sealed class EvidenciaValorable : IEvidenciaValorable
         TenantOrigenId = e.TenantOrigenId,
         DocumentoOrigenId = e.DocumentoOrigenId,
         EvidenciaAnteriorId = e.EvidenciaAnteriorId,
+        CorrigeEvidenciaId = e.CorrigeEvidenciaId,
         TipoDocumentoId = e.TipoDocumentoId,
         TrabajadorOrigenId = e.TrabajadorOrigenId,
         SujetoNombre = e.SujetoNombre,
@@ -49,6 +91,6 @@ internal sealed class EvidenciaValorable : IEvidenciaValorable
         ConclusionAptitud = e.ConclusionAptitud,
         ValidadaEnUtc = e.ValidadaEnUtc,
         SubidoEnUtc = e.SubidoEnUtc,
-        Estado = e.Estado,
+        EstadoGuardado = e.Estado,
     };
 }

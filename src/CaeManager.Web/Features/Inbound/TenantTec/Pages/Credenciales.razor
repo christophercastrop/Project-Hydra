@@ -119,6 +119,7 @@
         <p class="det-sub">@Textos["CrPorteriaComprueba"] @Textos["CrNotaDatosCambian"]</p>
     }
 
+    @* Dice de quién es: con otro filtro parecería de la persona que se está mirando. *@
     @if (_errorDescarga is not null)
     {
         <p role="alert" class="det-motivo">@_errorDescarga</p>
@@ -299,7 +300,9 @@
         catch (Exception excepcion)
         {
             Registro.LogWarning(excepcion, "No se ha podido descargar el carné {CredencialId}.", credencialId);
-            _errorDescarga = Textos[excepcion is NombreNoCabeEnElCarneException ? "CrErrorNoCabeNombre" : "CrErrorDescarga"];
+            var texto = Textos[excepcion is NombreNoCabeEnElCarneException ? "CrErrorNoCabeNombre" : "CrErrorDescarga"].Value;
+            var persona = _carnes?.FirstOrDefault(c => c.CredencialId == credencialId)?.TrabajadorNombre;
+            _errorDescarga = persona is null ? texto : $"{texto} ({persona})";
         }
         finally
         {

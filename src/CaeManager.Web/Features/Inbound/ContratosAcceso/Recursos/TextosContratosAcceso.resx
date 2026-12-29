@@ -919,6 +919,9 @@
   <data name="AsigExceso" xml:space="preserve">
     <value>La empresa del Trabajador ha llegado a su límite de Trabajadores en este contrato. Podrás confirmar la asignación cuando quede una plaza o amplíes el límite.</value>
   </data>
+  <data name="AsigEstadoCambiado" xml:space="preserve">
+    <value>El estado de esta asignación ha cambiado mientras la tenías en pantalla. No se ha guardado tu decisión. Revisa cómo está ahora antes de decidir.</value>
+  </data>
   <data name="AsigSoloLectura" xml:space="preserve">
     <value>Esta decisión solo la puede tomar una persona con su propia cuenta y permiso de gestión, no en nombre de otra ni desde un acceso de soporte.</value>
   </data>
@@ -1537,6 +1540,9 @@
   <data name="VistaAbrirTrabajadores" xml:space="preserve">
     <value>Ver Trabajadores asignados</value>
   </data>
+  <data name="VistaHistorialSinTrabajadores" xml:space="preserve">
+    <value>No pudimos cargar la lista de Trabajadores. Escribe el identificador, o cambia de pestaña y vuelve para reintentarlo.</value>
+  </data>
   <data name="VistaDocumentacionTexto" xml:space="preserve">
     <value>Los documentos que pide este contrato están en la ficha del contrato.</value>
   </data>
@@ -1676,5 +1682,6 @@
   <data name="RequisitosErrorMotivo" xml:space="preserve"><value>Escribe el motivo.</value></data>
   <data name="RequisitosErrorAutoriza" xml:space="preserve"><value>Escribe quién lo autoriza.</value></data>
   <data name="RequisitosErrorHasta" xml:space="preserve"><value>La fecha no puede ser anterior a hoy.</value></data>
+  <data name="RequisitosErrorHastaInicio" xml:space="preserve"><value>La fecha no puede ser anterior al inicio del contrato.</value></data>
   <data name="RequisitosErrorLargo" xml:space="preserve"><value>No puede superar {0} caracteres.</value></data>
 </root>

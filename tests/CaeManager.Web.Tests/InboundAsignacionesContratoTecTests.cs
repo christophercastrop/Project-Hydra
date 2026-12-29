@@ -17,6 +17,7 @@ using CaeManager.Web.Features.Inbound.TenantTec.Components;
 using CaeManager.Web.Features.Inbound.TenantTec.Pages;
 using CaeManager.Web.Features.Inbound.TenantTec.Recursos;
 using CaeManager.Web.Features.Inbound.TenantTec.Servicios;
+using CaeManager.Domain.Trabajadores;
 using FluentAssertions;
 using MediatR;
 using Microsoft.AspNetCore.Components;
@@ -64,8 +65,8 @@ public sealed partial class InboundAsignacionesContratoTecTests : BunitContext
             new DateOnly(2026, 12, 14), new DateOnly(2027, 12, 14),
             asignaciones ??
             [
-                new AsignacionTec(AsignacionConfirmadaId, "Lucía Pérez Gil", "Soldadora", "****678Z", EsNie: false, Confirmada: true),
-                new AsignacionTec(AsignacionPendienteId, "Ana Ruiz Sanz", null, "****772D", EsNie: true, Confirmada: false),
+                new AsignacionTec(AsignacionConfirmadaId, "Lucía Pérez Gil", "Soldadora", "****678Z", TipoDocumento: TipoDocumentoTrabajador.Dni, Confirmada: true),
+                new AsignacionTec(AsignacionPendienteId, "Ana Ruiz Sanz", null, "****772D", TipoDocumento: TipoDocumentoTrabajador.Nie, Confirmada: false),
             ],
             trabajadores ??
             [
@@ -202,6 +203,32 @@ public sealed partial class InboundAsignacionesContratoTecTests : BunitContext
         cut.Find(".tarjeta-metrica-valor").TextContent.Should().Be("0");
         cut.FindAll("button").Should().NotContain(b => b.TextContent.Contains("Asignar Trabajadores"));
         BotonRetirar(cut, AsignacionPendienteId).HasAttribute("disabled").Should().BeTrue();
+    }
+
+    [Fact]
+    public void Tras_perder_el_permiso_al_guardar_volver_a_cargar_el_contrato_deja_asignar_de_nuevo()
+    {
+        var doble = new AsignacionesDoble(Detalle()) { Resultado = ResultadoAsignacionTec.SinPermiso };
+        var cut = Pintar(doble);
+        void AbrirPanel() => cut.FindAll("button").Single(b => b.TextContent.Trim() == "Asignar Trabajadores").Click();
+        AbrirPanel();
+        Marcar(cut, MarcosId);
+        Primario(cut).Click();
+        cut.FindAll("[data-sin-permiso]").Should().ContainSingle();
+        cut.FindAll("[role=dialog] button").Single(b => b.TextContent.Trim() == "Cerrar").Click();
+
+        AbrirPanel();
+        cut.FindAll("[data-sin-permiso]").Should().ContainSingle("nada ha vuelto a leer el contrato");
+        cut.FindAll("[role=dialog] button").Single(b => b.TextContent.Trim() == "Cerrar").Click();
+
+        doble.Resultado = ResultadoAsignacionTec.Hecho;
+        doble.Servidor = Detalle();
+        Recargar(cut).Find("button").Click();
+        AbrirPanel();
+        cut.FindAll("[data-sin-permiso]").Should().BeEmpty();
+        Marcar(cut, MarcosId);
+        Primario(cut).Click();
+        doble.Asignados.Should().HaveCount(2);
     }
 
     [Fact]
@@ -430,7 +457,7 @@ public sealed partial class InboundAsignacionesContratoTecTests : BunitContext
     {
         var cut = Pintar(new AsignacionesDoble(Detalle()));
 
-        cut.FindAll("thead th").Select(th => th.TextContent.Trim()).Should().Equal("Trabajador", "Documento", "Asignación", "Acciones");
+        cut.FindAll("thead th").Select(th => th.TextContent.Trim()).Should().Equal("Trabajador", "Documento", "Empresa", "Asignación", "Acciones");
         cut.Markup.Should().Contain("Datos de las ");
     }
 
@@ -574,7 +601,7 @@ public sealed partial class InboundAsignacionesContratoTecTests : BunitContext
     {
         var dto = new AsignacionesContratoTecDto(ContratoId, CentroId, null, "Conservas Rías Altas S.A.", null, "Activo",
             new DateOnly(2026, 12, 14), null,
-            [new AsignacionContratoTecDto(AsignacionPendienteId, AnaId, "Ana", "Ruiz Sanz", null, "****772D", EsNie: true, Confirmada: false)],
+            [new AsignacionContratoTecDto(AsignacionPendienteId, AnaId, "Ana", "Ruiz Sanz", null, "****772D", TipoDocumento: TipoDocumentoTrabajador.Nie, Confirmada: false)],
             [], PuedeAsignar: true);
         var mediador = new MediadorFijo(detalle: dto, alRetirar: Result.Exito());
         Services.AddSingleton<IMediator>(mediador);
@@ -593,7 +620,7 @@ public sealed partial class InboundAsignacionesContratoTecTests : BunitContext
     [Fact]
     public void Si_cambia_la_confirmacion_antes_de_retirar_el_drawer_muestra_el_aviso_de_entrega_releido()
     {
-        var pendiente = new AsignacionContratoTecDto(AsignacionPendienteId, AnaId, "Ana", "Ruiz Sanz", null, "****772D", EsNie: true, Confirmada: false);
+        var pendiente = new AsignacionContratoTecDto(AsignacionPendienteId, AnaId, "Ana", "Ruiz Sanz", null, "****772D", TipoDocumento: TipoDocumentoTrabajador.Nie, Confirmada: false);
         var dto = new AsignacionesContratoTecDto(ContratoId, CentroId, null, "Conservas Rías Altas S.A.", null, "Activo",
             new DateOnly(2026, 12, 14), null, [pendiente],
             [new TrabajadorAsignableTecDto(MarcosId, "Marcos", "Vidal Roca", null, YaAsignado: false)], PuedeAsignar: true);
@@ -620,7 +647,7 @@ public sealed partial class InboundAsignacionesContratoTecTests : BunitContext
     [Fact]
     public void Retirar_una_Confirmada_manda_esa_asignacion_avisa_al_Cliente_y_la_tabla_refleja_la_relectura()
     {
-        var restante = Detalle(asignaciones: [new AsignacionTec(AsignacionPendienteId, "Ana Ruiz Sanz", null, "****772D", EsNie: true, Confirmada: false)]);
+        var restante = Detalle(asignaciones: [new AsignacionTec(AsignacionPendienteId, "Ana Ruiz Sanz", null, "****772D", TipoDocumento: TipoDocumentoTrabajador.Nie, Confirmada: false)]);
         var doble = new AsignacionesDoble(Detalle()) { DetalleTrasRetirar = restante };
 
         var cut = RetirarConfirmando(doble, AsignacionConfirmadaId);
@@ -796,13 +823,44 @@ public sealed partial class InboundAsignacionesContratoTecTests : BunitContext
     }
 
     [Fact]
+    public void La_tabla_identifica_la_Empresa_empleadora_y_distingue_el_pasaporte()
+    {
+        var detalle = Detalle(asignaciones:
+        [
+            new AsignacionTec(AsignacionConfirmadaId, "Lucía Pérez Gil", "Soldadora", "****4567",
+                TipoDocumentoTrabajador.Pasaporte, Confirmada: true, Empresa: "Montajes Sur S.L."),
+        ]);
+        var cut = Pintar(new AsignacionesDoble(detalle));
+
+        var fila = cut.Find($"tr[data-asignacion='{AsignacionConfirmadaId}']");
+        fila.QuerySelector("[data-empresa]")!.TextContent.Should().Be("Montajes Sur S.L.");
+        fila.TextContent.Should().Contain("Pasaporte ****4567").And.NotContain("DNI");
+        cut.FindAll("th").Select(th => th.TextContent).Should().Contain("Empresa");
+    }
+
+    [Fact]
+    public async Task El_adaptador_traslada_el_rechazo_con_su_fecha()
+    {
+        var dto = new AsignacionesContratoTecDto(ContratoId, CentroId, null, "Conservas Rías Altas S.A.", null, "Activo",
+            new DateOnly(2026, 12, 14), null,
+            [new AsignacionContratoTecDto(AsignacionRechazadaId, AnaId, "Ana", "Ruiz Sanz", null, "****772D", TipoDocumentoTrabajador.Nie,
+                Confirmada: false, Rechazada: true, RechazadaEl: new DateOnly(2026, 12, 5))],
+            [], PuedeAsignar: false);
+
+        var detalle = await Adaptador(new MediadorFijo(detalle: dto)).ObtenerAsync(ContratoId);
+
+        var fila = detalle!.Asignaciones.Should().ContainSingle().Which;
+        (fila.Rechazada, fila.RechazadaEl, fila.Confirmada).Should().Be((true, new DateOnly(2026, 12, 5), false));
+    }
+
+    [Fact]
     public void Una_asignacion_Rechazada_no_ofrece_retirar_y_dice_como_volver_a_incluirla()
     {
-        var rechazada = new AsignacionTec(AsignacionRechazadaId, "Carmen Viñas Lahoz", "Montadora", "****305P", EsNie: false,
+        var rechazada = new AsignacionTec(AsignacionRechazadaId, "Carmen Viñas Lahoz", "Montadora", "****305P", TipoDocumento: TipoDocumentoTrabajador.Dni,
             Confirmada: false, Rechazada: true, RechazadaEl: new DateOnly(2026, 12, 5));
         var detalle = Detalle(asignaciones:
         [
-            new AsignacionTec(AsignacionConfirmadaId, "Lucía Pérez Gil", "Soldadora", "****678Z", EsNie: false, Confirmada: true),
+            new AsignacionTec(AsignacionConfirmadaId, "Lucía Pérez Gil", "Soldadora", "****678Z", TipoDocumento: TipoDocumentoTrabajador.Dni, Confirmada: true),
             rechazada,
         ]);
         var cut = Pintar(new AsignacionesDoble(detalle));
@@ -816,6 +874,116 @@ public sealed partial class InboundAsignacionesContratoTecTests : BunitContext
         cut.Find(".tarjeta-metrica").TextContent.Should().Contain("Pendientes de confirmar").And.Contain("0",
             "una Rechazada no está pendiente de confirmar");
         cut.FindAll("[data-sin-autoridad-retirar]").Should().BeEmpty("con solo una Rechazada no hay nada que explicar");
+    }
+
+    [Theory]
+    [InlineData(false, EstadoContratoTec.Activo)]
+    [InlineData(false, EstadoContratoTec.Finalizado)]
+    [InlineData(true, EstadoContratoTec.PendienteDeAceptar)]
+    public void Sin_poder_asignar_una_Rechazada_no_recomienda_volver_a_asignarla(bool puedeAsignar, EstadoContratoTec estado)
+    {
+        var cut = Pintar(new AsignacionesDoble(Detalle(estado, asignaciones: [Ana(rechazada: true)], puedeAsignar: puedeAsignar)));
+
+        var fila = cut.Find($"tr[data-asignacion='{AsignacionPendienteId}']");
+        fila.QuerySelector(".badge")!.TextContent.Should().Contain("Rechazada");
+        fila.QuerySelector("[data-rechazada-sin-accion]").Should().BeNull();
+        fila.TextContent.Should().NotContain("asígnala de nuevo");
+    }
+
+    private const string RechazoSinRecomendacion =
+        "Conservas Rías Altas S.A. ha rechazado esta asignación mientras la revisabas, así que no se ha enviado la retirada. "
+        + "No se ha cambiado nada.";
+
+    [Theory]
+    [InlineData(false, EstadoContratoTec.Activo)]
+    [InlineData(true, EstadoContratoTec.Finalizado)]
+    public void Si_al_releer_ya_no_se_puede_asignar_el_aviso_de_rechazo_no_lo_recomienda(bool puedeAsignar, EstadoContratoTec estado)
+    {
+        var doble = new AsignacionesDoble(Detalle());
+        var cut = Pintar(doble);
+        BotonRetirar(cut, AsignacionPendienteId).Click();
+        doble.Servidor = Detalle(estado, asignaciones: [Lucia(), Ana(rechazada: true)], puedeAsignar: puedeAsignar);
+
+        Confirmar(cut).Click();
+
+        doble.Retiradas.Should().BeEmpty();
+        Avisos.Should().ContainSingle().Which.Mensaje.Should().Be(RechazoSinRecomendacion);
+    }
+
+    [Theory]
+    [InlineData(true, EstadoContratoTec.Finalizado)]
+    [InlineData(false, EstadoContratoTec.Activo)]
+    public void La_recomendacion_del_aviso_de_rechazo_la_decide_lo_que_queda_a_la_vista(bool puedeAsignar, EstadoContratoTec estado)
+    {
+        var doble = new AsignacionesDoble(Detalle());
+        var cut = Pintar(doble);
+        BotonRetirar(cut, AsignacionPendienteId).Click();
+        // La comprobación previa aún ve que se puede asignar; la recarga ya no.
+        doble.Cargas.Enqueue(Task.FromResult<DetalleContratoTec?>(Detalle(asignaciones: [Lucia(), Ana(rechazada: true)])));
+        doble.Servidor = Detalle(estado, asignaciones: [Lucia(), Ana(rechazada: true)], puedeAsignar: puedeAsignar);
+
+        Confirmar(cut).Click();
+
+        Avisos.Should().ContainSingle().Which.Mensaje.Should().Be(RechazoSinRecomendacion);
+    }
+
+    [Fact]
+    public void Si_al_releer_ya_la_han_vuelto_a_asignar_el_aviso_de_rechazo_no_recomienda_asignarla()
+    {
+        var doble = new AsignacionesDoble(Detalle());
+        var cut = Pintar(doble);
+        BotonRetirar(cut, AsignacionPendienteId).Click();
+        doble.Cargas.Enqueue(Task.FromResult<DetalleContratoTec?>(Detalle(asignaciones: [Lucia(), Ana(rechazada: true)])));
+        var nueva = new AsignacionTec(Guid.NewGuid(), "Ana Ruiz Sanz", null, "****772D", TipoDocumento: TipoDocumentoTrabajador.Nie, Confirmada: false);
+        // Queda a la vista el rechazo de otra persona: no basta con que haya alguno.
+        var otra = new AsignacionTec(AsignacionRechazadaId, "Carmen Viñas Lahoz", "Montadora", "****305P", TipoDocumento: TipoDocumentoTrabajador.Dni,
+            Confirmada: false, Rechazada: true, RechazadaEl: new DateOnly(2026, 12, 5));
+        doble.Servidor = Detalle(asignaciones: [Lucia(), nueva, otra]);
+
+        Confirmar(cut).Click();
+
+        doble.Retiradas.Should().BeEmpty();
+        Avisos.Should().ContainSingle().Which.Mensaje.Should().Be(RechazoSinRecomendacion);
+    }
+
+    [Fact]
+    public void Si_se_cambia_de_contrato_mientras_se_relee_el_aviso_de_rechazo_dice_de_donde_viene()
+    {
+        var doble = new AsignacionesDoble(Detalle());
+        var cut = Pintar(doble);
+        BotonRetirar(cut, AsignacionPendienteId).Click();
+        var relectura = new TaskCompletionSource<DetalleContratoTec?>();
+        doble.Cargas.Enqueue(Task.FromResult<DetalleContratoTec?>(Detalle(asignaciones: [Lucia(), Ana(rechazada: true)])));
+        doble.Cargas.Enqueue(relectura.Task);
+        Confirmar(cut).Click();
+
+        doble.Servidor = OtroContrato();
+        cut.Render(p => p.Add(c => c.ContratoAccesoId, OtroContratoId));
+        relectura.SetResult(Detalle(asignaciones: [Lucia(), Ana(rechazada: true)]));
+
+        cut.WaitForAssertion(() => Avisos.Should().ContainSingle().Which.Mensaje.Should().Be(
+            "Ana Ruiz Sanz · Fábrica Vigo Bouzas — " + RechazoSinRecomendacion));
+    }
+
+    [Fact]
+    public void Durante_la_recarga_una_Rechazada_no_recomienda_volver_a_asignarla()
+    {
+        var doble = new AsignacionesDoble(Detalle(asignaciones: [Ana(rechazada: true)]));
+        var cut = Pintar(doble);
+        cut.FindAll("[data-rechazada-sin-accion]").Should().ContainSingle();
+        doble.CargaRetenida = new TaskCompletionSource<DetalleContratoTec?>().Task;
+
+        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Volver a cargar").Click();
+
+        cut.Find($"tr[data-asignacion='{AsignacionPendienteId}']").QuerySelector("[data-rechazada-sin-accion]").Should().BeNull();
+    }
+
+    [Fact]
+    public void Con_solo_una_Rechazada_la_lista_no_la_presenta_como_Trabajador_asignado()
+    {
+        var cut = Pintar(new AsignacionesDoble(Detalle(asignaciones: [Ana(rechazada: true)])));
+
+        cut.Find("section.ct-lista").GetAttribute("aria-label").Should().Be("Asignaciones de Trabajadores al contrato");
     }
 
     [Fact]
@@ -937,7 +1105,7 @@ public sealed partial class InboundAsignacionesContratoTecTests : BunitContext
     [Fact]
     public void Con_solo_Rechazadas_y_sin_autoridad_no_hay_nada_que_explicar_y_no_sale_el_aviso()
     {
-        var rechazada = new AsignacionTec(AsignacionRechazadaId, "Carmen Viñas Lahoz", "Montadora", "****305P", EsNie: false,
+        var rechazada = new AsignacionTec(AsignacionRechazadaId, "Carmen Viñas Lahoz", "Montadora", "****305P", TipoDocumento: TipoDocumentoTrabajador.Dni,
             Confirmada: false, Rechazada: true, RechazadaEl: new DateOnly(2026, 12, 5));
         var cut = Pintar(new AsignacionesDoble(Detalle(puedeAsignar: false, asignaciones: [rechazada])) { PuedeRetirar = false });
 
@@ -1035,13 +1203,13 @@ public sealed partial class InboundAsignacionesContratoTecTests : BunitContext
         {
             ContratoAccesoId = OtroContratoId,
             Centro = "Planta Ferrol",
-            Asignaciones = [new AsignacionTec(Guid.Parse("eeeeeeee-0000-0000-0000-0000000000a1"), "Pablo Rey Souto", null, "****111K", EsNie: false, Confirmada: true)],
+            Asignaciones = [new AsignacionTec(Guid.Parse("eeeeeeee-0000-0000-0000-0000000000a1"), "Pablo Rey Souto", null, "****111K", TipoDocumento: TipoDocumentoTrabajador.Dni, Confirmada: true)],
         };
 
-    private static AsignacionTec Lucia() => new(AsignacionConfirmadaId, "Lucía Pérez Gil", "Soldadora", "****678Z", EsNie: false, Confirmada: true);
+    private static AsignacionTec Lucia() => new(AsignacionConfirmadaId, "Lucía Pérez Gil", "Soldadora", "****678Z", TipoDocumento: TipoDocumentoTrabajador.Dni, Confirmada: true);
 
     private static AsignacionTec Ana(bool confirmada = false, bool rechazada = false) =>
-        new(AsignacionPendienteId, "Ana Ruiz Sanz", null, "****772D", EsNie: true, Confirmada: confirmada, Rechazada: rechazada,
+        new(AsignacionPendienteId, "Ana Ruiz Sanz", null, "****772D", TipoDocumento: TipoDocumentoTrabajador.Nie, Confirmada: confirmada, Rechazada: rechazada,
             RechazadaEl: rechazada ? new DateOnly(2026, 12, 11) : null);
 
     /// <summary>
@@ -1580,7 +1748,12 @@ public sealed partial class InboundAsignacionesContratoTecTests : BunitContext
     [Fact]
     public void Drawer_lista_los_Trabajadores_de_la_Empresa_con_el_aviso_de_pendientes()
     {
-        var cut = PintarDrawer(new AsignacionesDoble(null), Detalle());
+        var cut = PintarDrawer(new AsignacionesDoble(null), Detalle(trabajadores:
+        [
+            new TrabajadorAsignableTec(LuciaId, "Lucía Pérez Gil", "Soldadora", YaAsignado: true, Empresa: "Montajes Norte S.L."),
+            new TrabajadorAsignableTec(MarcosId, "Marcos Vidal Roca", "Electricista", YaAsignado: false, Empresa: "Montajes Norte S.L."),
+            new TrabajadorAsignableTec(AnaId, "Ana Ruiz Sanz", null, YaAsignado: false, Empresa: "Montajes Norte S.L."),
+        ]));
 
         cut.Markup.Should().Contain("Trabajadores de Montajes Norte S.L.");
         cut.FindAll("label[data-trabajador]").Should().HaveCount(3);
@@ -1638,6 +1811,7 @@ public sealed partial class InboundAsignacionesContratoTecTests : BunitContext
         ]));
 
         cut.FindAll("[data-documento]").Select(d => d.TextContent).Should().Equal("****678Z", "****001R");
+        cut.FindAll("[data-empresa]").Should().BeEmpty("sin Empresa empleadora no se pinta la línea");
         cut.FindAll("label[data-trabajador] input")
             .Single(i => i.GetAttribute("aria-label")!.Contains("Marcos Vidal Roca · ****001R", StringComparison.Ordinal)).Change(true);
         Primario(cut).Click();
@@ -1699,6 +1873,64 @@ public sealed partial class InboundAsignacionesContratoTecTests : BunitContext
         cut.WaitForAssertion(() => cut.FindAll("label[data-trabajador]").Should().ContainSingle()
             .Which.GetAttribute("data-trabajador").Should().Be(MarcosId.ToString()));
         navegacion.Uri.Should().Be(direccion);
+    }
+
+    [Theory]
+    [InlineData("es-ES", "Pasaporte ****301A")]
+    [InlineData("ca-ES", "Passaport ****301A")]
+    public async Task Drawer_el_buscador_admite_el_documento_copiado_con_su_tipo(string cultura, string termino)
+    {
+        var anterior = CultureInfo.CurrentUICulture;
+        try
+        {
+            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(cultura);
+            var cut = PintarDrawer(new AsignacionesDoble(null), Detalle(trabajadores:
+            [
+                // La misma máscara con otro tipo y el mismo tipo con otra máscara: hacen falta las dos partes.
+                new TrabajadorAsignableTec(MarcosId, "Marcos Vidal Roca", null, YaAsignado: false, "****301A", TipoDocumentoTrabajador.Pasaporte),
+                new TrabajadorAsignableTec(AnaId, "Ana Ruiz Sanz", null, YaAsignado: false, "****301A", TipoDocumentoTrabajador.Dni),
+                new TrabajadorAsignableTec(LuciaId, "Lucía Pérez Gil", null, YaAsignado: false, "****3456", TipoDocumentoTrabajador.Pasaporte),
+            ]));
+
+            await cut.Find("input[type=search]").InputAsync(termino);
+
+            cut.WaitForAssertion(() => cut.FindAll("label[data-trabajador]").Should().ContainSingle()
+                .Which.GetAttribute("data-trabajador").Should().Be(MarcosId.ToString()));
+        }
+        finally
+        {
+            CultureInfo.CurrentUICulture = anterior;
+        }
+    }
+
+    [Fact]
+    public void Drawer_las_casillas_nombran_el_tipo_de_documento_y_la_Empresa_empleadora()
+    {
+        var cut = PintarDrawer(new AsignacionesDoble(null), Detalle(trabajadores:
+        [
+            new TrabajadorAsignableTec(MarcosId, "Ana Alba", null, YaAsignado: false, "****301A", TipoDocumentoTrabajador.Dni, "Montajes Norte S.L."),
+            new TrabajadorAsignableTec(AnaId, "Ana Alba", null, YaAsignado: false, "****301A", TipoDocumentoTrabajador.Pasaporte, "Montajes Sur S.L."),
+        ]));
+
+        cut.FindAll("label[data-trabajador] input").Select(i => i.GetAttribute("aria-label")).Should().Equal(
+            "Seleccionar a Ana Alba · DNI ****301A · Montajes Norte S.L.",
+            "Seleccionar a Ana Alba · Pasaporte ****301A · Montajes Sur S.L.");
+        cut.FindAll("[data-empresa]").Select(e => e.TextContent).Should().Equal("Montajes Norte S.L.", "Montajes Sur S.L.");
+    }
+
+    [Theory]
+    [InlineData("Montajes Norte S.L.", "Trabajadores de Montajes Norte S.L.")]
+    [InlineData("Montajes Sur S.L.", "Trabajadores")]
+    [InlineData("", "Trabajadores")]
+    public void Drawer_solo_atribuye_la_lista_a_la_Empresa_propia_si_todas_las_filas_constan_como_suyas(string segunda, string cabecera)
+    {
+        var cut = PintarDrawer(new AsignacionesDoble(null), Detalle(trabajadores:
+        [
+            new TrabajadorAsignableTec(MarcosId, "Marcos Vidal Roca", null, YaAsignado: false, Empresa: "Montajes Norte S.L."),
+            new TrabajadorAsignableTec(AnaId, "Ana Ruiz Sanz", null, YaAsignado: false, Empresa: segunda),
+        ]));
+
+        cut.Find(".atd-seleccion-cab strong").TextContent.Should().Be(cabecera);
     }
 
     [Fact]
@@ -1857,8 +2089,10 @@ public sealed partial class InboundAsignacionesContratoTecTests : BunitContext
     {
         var dto = new AsignacionesContratoTecDto(ContratoId, CentroId, null, "Conservas Rías Altas S.A.", "Montajes Norte S.L.", "Activo",
             new DateOnly(2026, 12, 14), null,
-            [new AsignacionContratoTecDto(AsignacionPendienteId, AnaId, "Ana", "Ruiz Sanz", null, "****772D", EsNie: true, Confirmada: false)],
-            [new TrabajadorAsignableTecDto(MarcosId, "Marcos", "Vidal Roca", "Electricista", YaAsignado: false, "****678Z")], PuedeAsignar: puedeAsignar);
+            [new AsignacionContratoTecDto(AsignacionPendienteId, AnaId, "Ana", "Ruiz Sanz", null, "****772D", TipoDocumento: TipoDocumentoTrabajador.Nie, Confirmada: false,
+                Empresa: "Montajes Norte S.L.")],
+            [new TrabajadorAsignableTecDto(MarcosId, "Marcos", "Vidal Roca", "Electricista", YaAsignado: false, "****678Z",
+                TipoDocumentoTrabajador.Pasaporte, "Montajes Sur S.L.")], PuedeAsignar: puedeAsignar);
         var mediador = new MediadorFijo(detalle: dto);
 
         var detalle = await Adaptador(mediador).ObtenerAsync(ContratoId);
@@ -1873,9 +2107,10 @@ public sealed partial class InboundAsignacionesContratoTecTests : BunitContext
         detalle.Centro.Should().Be("Centro sin nombre disponible");
         detalle.Estado.Should().Be(EstadoContratoTec.Activo);
         detalle.Asignaciones.Should().ContainSingle().Which.Should().Be(
-            new AsignacionTec(AsignacionPendienteId, "Ana Ruiz Sanz", null, "****772D", true, false));
+            new AsignacionTec(AsignacionPendienteId, "Ana Ruiz Sanz", null, "****772D", TipoDocumentoTrabajador.Nie, false, Empresa: "Montajes Norte S.L."));
         detalle.Trabajadores.Should().ContainSingle().Which.Should().Be(
-            new TrabajadorAsignableTec(MarcosId, "Marcos Vidal Roca", "Electricista", false, "****678Z"));
+            new TrabajadorAsignableTec(MarcosId, "Marcos Vidal Roca", "Electricista", false, "****678Z",
+                TipoDocumentoTrabajador.Pasaporte, "Montajes Sur S.L."));
         detalle.PuedeAsignar.Should().Be(puedeAsignar, "la autoridad de asignar viaja tal cual desde la Query");
     }
 

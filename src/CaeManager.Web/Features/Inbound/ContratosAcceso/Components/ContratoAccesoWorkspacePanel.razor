@@ -70,6 +70,10 @@ else
                 <Boton Variante="VarianteBoton.Secundario" Href="@RutaFicha("pestana=Requerimientos")">@Textos["VistaAbrirRequerimientos"]</Boton>
                 break;
             case PestanaHistorial:
+                @if (_asignacionesFallidas)
+                {
+                    <p class="inbound-secundario" role="status">@Textos["VistaHistorialSinTrabajadores"]</p>
+                }
                 <HistorialCumplimientoContrato @key="claves.De(contrato.Id)" Contrato="contrato" NombresPorParticipacion="_nombresPorParticipacion"
                                                Serie="_serie" Asignaciones="_asignaciones" />
                 break;

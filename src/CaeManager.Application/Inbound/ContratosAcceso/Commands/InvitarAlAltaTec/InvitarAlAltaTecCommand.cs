@@ -26,6 +26,20 @@ public sealed class InvitarAlAltaTecCommandValidator : AbstractValidator<Invitar
     }
 }
 
+/// <summary>
+/// La identificación fiscal con la que se puede invitar, leída igual por el comando y por la consulta de estado: la del contrato
+/// de acceso visible, normalizada, o <c>null</c> si falta o no es válida.
+/// </summary>
+internal static class CifParaInvitarAlAltaTec
+{
+    public static async Task<string?> ObtenerAsync(ISender sender, Guid contratoId, CancellationToken ct)
+    {
+        var filas = await sender.Send(new ObtenerDatosDeFilasContratoAccesoQuery([contratoId]), ct);
+        var cif = ValidadorIdentificacion.Normalizar(filas.SingleOrDefault(f => f.ContratoAccesoId == contratoId)?.EmpresaCif);
+        return cif is not null && ValidadorIdentificacion.EsIdentificacionFiscalValida(cif) ? cif : null;
+    }
+}
+
 public sealed class InvitarAlAltaTecCommandHandler(
     IContratoAccesoRepository contratos,
     IAlcanceDatosService alcanceDatos,
@@ -58,7 +72,7 @@ public sealed class InvitarAlAltaTecCommandHandler(
             || !await alcanceDatos.OperaDesdeElLadoDeGestionAsync(cancellationToken))
             return Result.Fallo(AutorizacionInboundErrores.SinCapacidad);
 
-        var contrato = await contratos.ReleerPorIdAsync(request.ContratoAccesoId, cancellationToken);
+        var contrato = await contratos.ReleerConParticipacionesPorIdAsync(request.ContratoAccesoId, cancellationToken);
         if (contrato is null || !await ContratoAccesoAutorizacion.VisibleAsync(contrato.ClienteEmpresarialId, alcanceDatos, cancellationToken))
             return Result.Fallo(VinculoTenantContratistaErrores.NoEncontrado);
         if (Validar(contrato, request.Version) is { } error)
@@ -74,8 +88,8 @@ public sealed class InvitarAlAltaTecCommandHandler(
             return Result.Fallo(YaSolicitada);
 
         // El cotejo consume cuota en su propia sentencia. Un CIF inválido nunca equivale a «sin coincidencia».
-        var cif = await ObtenerCifAsync(contrato.Id, cancellationToken);
-        if (cif is null || !ValidadorIdentificacion.EsIdentificacionFiscalValida(cif))
+        var cif = await CifParaInvitarAlAltaTec.ObtenerAsync(sender, contrato.Id, cancellationToken);
+        if (cif is null)
             return Result.Fallo(Error.Crear("InvitacionAltaTec.CifInvalido", "Falta una identificación fiscal válida."));
         var cotejo = await sender.Send(new CotejarCifEmpresaContratistaQuery(cif), cancellationToken);
         if (cotejo.EsFallido)
@@ -124,15 +138,12 @@ public sealed class InvitarAlAltaTecCommandHandler(
             return conflicto;
         if (!contrato.EstaAbierto)
             return VinculoTenantContratistaErrores.ContratoCerrado;
+        // El contacto del contrato es de la Empresa contratista del alta: si ya salió, no se le escribe.
+        if (!contrato.SigueLaEmpresaDelContacto())
+            return Error.Crear("InvitacionAltaTec.EmpresaFuera", "La Empresa contratista de este contacto ya no está en el contrato de acceso.");
         if (contrato.ContactoCorreo is not { } direccion || !CorreoDeContacto.TieneFormatoValido(direccion))
             return Error.Crear("InvitacionAltaTec.SinContacto", "Falta un correo de contacto válido en el contrato de acceso.");
         return null;
-    }
-
-    private async Task<string?> ObtenerCifAsync(Guid contratoId, CancellationToken ct)
-    {
-        var filas = await sender.Send(new ObtenerDatosDeFilasContratoAccesoQuery([contratoId]), ct);
-        return ValidadorIdentificacion.Normalizar(filas.SingleOrDefault(f => f.ContratoAccesoId == contratoId)?.EmpresaCif);
     }
 
     private sealed record Destino(Guid EmpresaId, string Correo, string Cif);
@@ -153,10 +164,14 @@ public sealed class InvitarAlAltaTecCommandHandler(
                 return Result.Fallo(AutorizacionInboundErrores.SinCapacidad);
             if (actual is null || !await ContratoAccesoAutorizacion.VisibleAsync(actual.ClienteEmpresarialId, alcanceDatos, ct))
                 return Result.Fallo(VinculoTenantContratistaErrores.NoEncontrado);
+            // Releído con las participaciones, ya con el contrato bloqueado: retirar una Empresa contratista lo cambia.
+            actual = await contratos.ReleerConParticipacionesPorIdAsync(actual.Id, ct);
+            if (actual is null)
+                return Result.Fallo(VinculoTenantContratistaErrores.NoEncontrado);
             if (Validar(actual, request.Version) is { } error)
                 return Result.Fallo(error);
             if (!correo.Habilitado || actual.EmpresaContratistaId != destino.EmpresaId || actual.ContactoCorreo != destino.Correo
-                || await ObtenerCifAsync(actual.Id, ct) != destino.Cif)
+                || await CifParaInvitarAlAltaTec.ObtenerAsync(sender, actual.Id, ct) != destino.Cif)
                 return Result.Fallo(VinculoTenantContratistaErrores.Conflicto);
 
             var invitacion = await invitaciones.ObtenerAsync(actual.Id, ct);

@@ -88,6 +88,20 @@ public class RequisitosDelAltaTests
     }
 
     [Fact]
+    public async Task No_se_deja_de_exigir_hasta_un_dia_anterior_al_inicio_del_contrato()
+    {
+        var (aplicador, mediador) = Crear(Fila(Propio, NivelExigencia.N3));
+        var hoy = DiaDeNegocio.Hoy();
+        var futuro = ContratoAcceso.Crear(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), hoy.AddDays(30), null, null);
+
+        var resultado = await aplicador.AplicarAsync(
+            futuro, new RequisitosDelAlta { NoExigidos = [new(Propio, "Motivo", "Ana Ruiz", hoy.AddDays(10))] }, Guid.NewGuid(), default);
+
+        resultado.Error.Mensaje.Should().Contain("inicio del contrato");
+        mediador.Enviadas.OfType<CrearAjusteRequisitoContratoCommand>().Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task Un_requisito_de_vehiculo_o_maquina_no_se_cambia_desde_el_alta()
     {
         var (aplicador, mediador) = Crear(Fila(Propio, NivelExigencia.N3) with { Entidad = EntidadRequisito.VehiculoOMaquina });

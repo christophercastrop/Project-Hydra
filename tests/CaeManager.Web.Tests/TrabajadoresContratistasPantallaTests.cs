@@ -1,3 +1,4 @@
+using System.Globalization;
 using Bunit;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratosAcceso;
@@ -153,6 +154,41 @@ public partial class TrabajadoresContratistasPantallaTests : BunitContext
         await cut.InvokeAsync(() => franja.ValorChanged.InvokeAsync("Rechazado"));
         Nombres(cut).Should().Equal("Carla Cano");
         franja.Recuentos.Should().BeEquivalentTo(new Dictionary<string, int> { ["PorConfirmar"] = 1, ["Confirmado"] = 1, ["Rechazado"] = 1 });
+    }
+
+    // El estado resume todas las asignaciones de la persona: con un Centro filtrado, el rótulo evita leerlo como el de ese Centro.
+    [Theory]
+    [InlineData("es-ES", "Estado global", "Filtrar por estado global",
+        "El estado es global: resume todas las asignaciones de cada Trabajador. Cambia los filtros o restablece la vista.")]
+    [InlineData("ca-ES", "Estat global", "Filtrar per estat global",
+        "L'estat és global: resumeix totes les assignacions de cada Treballador. Canvia els filtres o restableix la vista.")]
+    public async Task Con_un_Centro_filtrado_el_estado_se_rotula_como_global(string idioma, string rotulo, string aria, string sinFilas)
+    {
+        var anterior = CultureInfo.CurrentUICulture;
+        try
+        {
+            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(idioma);
+            _mediador.Trabajadores =
+            [
+                Trabajador("Ana", "Abad", "12345678Z",
+                    (Norte, EstadoAsignacionTrabajadorContrato.Confirmada), (Sur, EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar)),
+                Trabajador("Carla", "Cano", null, (Sur, EstadoAsignacionTrabajadorContrato.Rechazada)),
+            ];
+            var cut = await CargadaAsync();
+
+            await cut.InvokeAsync(() => cut.FindComponents<PastillaFiltro>()[1].Instance.ValorChanged.InvokeAsync(Norte.CentroId.ToString()));
+
+            Nombres(cut).Should().Equal("Ana Abad");
+            cut.Find("th.col-estado").TextContent.Trim().Should().Be(rotulo);
+            var franja = cut.FindComponent<FranjaEstado>().Instance;
+            franja.EtiquetaAccesible.Should().Be(aria);
+
+            // En Norte consta confirmada, pero su estado global no: sin filas no hay cabecera y lo dice el aviso.
+            await cut.InvokeAsync(() => franja.ValorChanged.InvokeAsync("Confirmado"));
+
+            cut.FindComponent<EstadoVacio>().Instance.Descripcion.Should().Be(sinFilas);
+        }
+        finally { CultureInfo.CurrentUICulture = anterior; }
     }
 
     [Fact]

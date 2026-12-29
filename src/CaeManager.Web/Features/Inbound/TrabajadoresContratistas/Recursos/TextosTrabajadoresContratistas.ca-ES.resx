@@ -31,7 +31,7 @@
     <value>Centres</value>
   </data>
   <data name="Estado" xml:space="preserve">
-    <value>Estat</value>
+    <value>Estat global</value>
   </data>
   <data name="ErrorCarga" xml:space="preserve">
     <value>No s'han pogut carregar els Treballadors</value>
@@ -64,7 +64,7 @@
     <value>Tots</value>
   </data>
   <data name="FiltroEstadoAria" xml:space="preserve">
-    <value>Filtrar per estat</value>
+    <value>Filtrar per estat global</value>
   </data>
   <data name="ChipBusqueda" xml:space="preserve">
     <value>Text: {0}</value>
@@ -83,6 +83,9 @@
   </data>
   <data name="SinResultadosDescripcion" xml:space="preserve">
     <value>Canvia els filtres o restableix la vista.</value>
+  </data>
+  <data name="SinResultadosPorEstado" xml:space="preserve">
+    <value>L'estat és global: resumeix totes les assignacions de cada Treballador. Canvia els filtres o restableix la vista.</value>
   </data>
   <data name="RestablecerVista" xml:space="preserve">
     <value>Restableix la vista</value>

@@ -172,6 +172,8 @@ public partial class ContratosAccesoPantallasTests : BunitContext
         public Result<int> RespuestaAgrupada { get; init; } = Result.Exito(2);
         /// <summary>Lo que responde CambiarSuspensionContratoAccesoCommand: por defecto, hecho. Puede lanzar, como el pipeline.</summary>
         public Func<CambiarSuspensionContratoAccesoCommand, Task<Result>> CambiarSuspensionAsync { get; init; } = _ => Task.FromResult(Result.Exito());
+        /// <summary>Lo que responde EliminarContratoAccesoCommand. Sin fijar, la petición no está prevista y falla.</summary>
+        public Func<Result>? RespuestaEliminar { get; set; }
         public bool ConfirmacionAltaIncierta { get; init; }
         public IReadOnlyList<CentroParaAltaContratoAccesoDto> CentrosAlta { get; init; } =
             [new(CentroId, "Planta Zaragoza Norte", ClienteId, "Logística Delta Sur S.A.")];
@@ -232,6 +234,7 @@ public partial class ContratosAccesoPantallasTests : BunitContext
                 ObtenerEmpresaPorIdQuery when NucleoSinAmbitoInbound => null!,
                 ObtenerPerfilVocabularioActualQuery => PerfilVocabularioTenant.Consultora,
                 CerrarContratoAccesoCommand => Result.Exito(),
+                EliminarContratoAccesoCommand when RespuestaEliminar is { } eliminar => eliminar(),
                 CambiarSuspensionContratoAccesoCommand c => await CambiarSuspensionAsync(c),
                 VincularTenantContratistaCommand or VincularComoEnContratoCommand => RespuestaVinculo,
                 ObtenerContratosReferenciaVinculoQuery => Referencia!,
@@ -761,6 +764,24 @@ public partial class ContratosAccesoPantallasTests : BunitContext
         var baja = mediador.Enviadas.OfType<EliminarContratoAccesoCommand>().Single();
         baja.Id.Should().Be(ContratoId);
         baja.Version.Should().Be(VersionContrato);
+    }
+
+    [Fact]
+    public async Task Si_la_relectura_tras_un_fallo_ya_no_encuentra_el_contrato_la_ficha_no_conserva_sus_acciones()
+    {
+        var mediador = Preparar(Contrato(EstadoContratoAcceso.PendienteDeConfirmar, fin: new DateOnly(2099, 12, 31), inicio: new DateOnly(2098, 1, 1)));
+        var cut = Cargada(Render<ContratoAccesoDetalle>(p => p.Add(c => c.Id, ContratoId)));
+        await cut.Find("button[aria-haspopup=menu]").ClickAsync(new MouseEventArgs());
+        await cut.FindAll("[role=menuitem]").First(i => i.TextContent.Trim() == "Eliminar").ClickAsync(new MouseEventArgs());
+        // Otra sesión lo ha eliminado: la baja falla y la relectura ya no lo devuelve.
+        mediador.RespuestaEliminar = () => Result.Fallo(Error.Crear("ContratoAcceso.NoEncontrado", "Ese contrato ya no está."));
+        mediador.Contratos = [];
+
+        await cut.FindAll("button").Last(b => b.TextContent.Trim() == "Eliminar").ClickAsync(new MouseEventArgs());
+
+        cut.WaitForAssertion(() => cut.FindComponents<FichaNoEncontrada>().Should().ContainSingle());
+        cut.FindAll("button[aria-haspopup=menu]").Should().BeEmpty();
+        cut.FindAll("button").Select(b => b.TextContent.Trim()).Should().NotContain("Eliminar");
     }
 
     [Fact]
@@ -2327,8 +2348,9 @@ public partial class ContratosAccesoPantallasTests : BunitContext
 
         await BotonAltaEmpresa(cut).ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("Tipo de contrato"), TimeSpan.FromSeconds(5));
-        mediador.Enviadas.OfType<DarDeAltaEmpresaContratistaCommand>().Should().ContainSingle()
-            .Which.RazonSocial.Should().Be("Andamios Aragón S.L.", "el cotejo no vincula nada: el alta es la de siempre");
+        var alta = mediador.Enviadas.OfType<DarDeAltaEmpresaContratistaCommand>().Should().ContainSingle().Which;
+        alta.RazonSocial.Should().Be("Andamios Aragón S.L.", "el cotejo no vincula nada: el alta es la de siempre");
+        alta.Cif.Should().Be(CifQueYaUsaTalveg, "el alta lleva el CIF normalizado, como el cotejo");
     }
 
     [Fact]
@@ -2698,7 +2720,11 @@ public partial class ContratosAccesoPantallasTests : BunitContext
         }
         finally
         {
-            relectura.SetResult(recargaDisponible ? contratoVigente : null);
+            // Una relectura que falla lanza; null significa que el contrato ya no se ve y tiene su propia prueba.
+            if (recargaDisponible)
+                relectura.SetResult(contratoVigente);
+            else
+                relectura.SetException(new InvalidOperationException("La relectura ha fallado."));
             await guardado;
         }
 
@@ -2708,7 +2734,7 @@ public partial class ContratosAccesoPantallasTests : BunitContext
 
         if (!recargaDisponible)
         {
-            Guardar().HasAttribute("disabled").Should().BeTrue("la relectura no devolvió el contrato vigente");
+            Guardar().HasAttribute("disabled").Should().BeTrue("la relectura del contrato vigente falló");
             Guardar().GetAttribute("title").Should().Be(conflicto.Mensaje);
             await Boton("Cancelar").ClickAsync(new MouseEventArgs());
             await Boton("Descartar cambios").ClickAsync(new MouseEventArgs());
@@ -2733,6 +2759,69 @@ public partial class ContratosAccesoPantallasTests : BunitContext
         reintento.Condiciones.Tipo.Should().Be(TipoContratoAcceso.Obra, "el tipo que fijó la otra Gestora CAE no se pisa");
         reintento.Condiciones.CupoTrabajadores.Should().Be(25, "el cupo que fijó la otra Gestora CAE no se pisa");
         reintento.Condiciones.NivelMaxSubcontrata.Should().Be(3);
+    }
+
+    [Fact]
+    public async Task Si_al_recargar_tras_un_conflicto_el_contrato_ya_no_se_ve_el_cajon_se_cierra_y_la_ficha_lo_dice()
+    {
+        ContratoAccesoDto? vigente = Contrato(fin: new DateOnly(2099, 12, 31));
+        Preparar(new MediadorDePrueba
+        {
+            LeerContratoAsync = id => Task.FromResult(id == ContratoId ? vigente : null),
+            RespuestaCondiciones = _ =>
+            {
+                vigente = null;
+                return Result.Fallo(Error.Crear(ConcurrenciaOptimista.CodigoConflicto, "Otra persona ha cambiado el contrato."));
+            },
+        });
+        var cut = Cargada(Render<ContratoAccesoDetalle>(p => p.Add(c => c.Id, ContratoId)));
+        await cut.FindAll("button").First(b => b.TextContent.Trim() == "Editar").ClickAsync(new MouseEventArgs());
+        await SelectorNivel(cut).ChangeAsync(new ChangeEventArgs { Value = "4" });
+
+        await cut.Find(".drawer-pie button.boton-primario").ClickAsync(new MouseEventArgs());
+
+        cut.WaitForAssertion(() => cut.FindComponents<FichaNoEncontrada>().Should().ContainSingle());
+        cut.FindAll(".drawer-pie button.boton-primario").Should().BeEmpty();
+        cut.FindAll("button").Select(b => b.TextContent.Trim()).Should().NotContain("Editar");
+    }
+
+    /// <summary>La lectura que ya no lo devuelve basta: no hace falta otra, que podría fallar y dejar a la vista el Centro anterior.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Con_una_sola_lectura_que_ya_no_ve_el_contrato_la_ficha_lo_dice_sin_nombres_anteriores(bool vinculando)
+    {
+        var noVisible = false;
+        var lecturasSinContrato = 0;
+        ContratoAccesoDto contrato = vinculando ? SinVincular() : Contrato(fin: new DateOnly(2099, 12, 31));
+        Preparar(new MediadorDePrueba
+        {
+            LeerContratoAsync = _ => !noVisible ? Task.FromResult<ContratoAccesoDto?>(contrato)
+                : ++lecturasSinContrato == 1 ? Task.FromResult<ContratoAccesoDto?>(null)
+                : throw new InvalidOperationException("La segunda lectura falla."),
+            RespuestaCondiciones = _ => Result.Fallo(Error.Crear(ConcurrenciaOptimista.CodigoConflicto, "Otra persona ha cambiado el contrato.")),
+            RespuestaVinculo = Result.Fallo(Error.Crear("X.Conflicto", "otra version")),
+        });
+        var cut = Cargada(Render<ContratoAccesoDetalle>(p => p.Add(c => c.Id, ContratoId)));
+        cut.Markup.Should().Contain("Planta Zaragoza Norte", "control: el nombre del Centro estaba a la vista");
+
+        if (vinculando)
+        {
+            await AbrirVincularAsync(cut);
+            noVisible = true;
+            await PrincipalDelDialogo(cut).ClickAsync(new MouseEventArgs());
+        }
+        else
+        {
+            await cut.FindAll("button").First(b => b.TextContent.Trim() == "Editar").ClickAsync(new MouseEventArgs());
+            await SelectorNivel(cut).ChangeAsync(new ChangeEventArgs { Value = "4" });
+            noVisible = true;
+            await cut.Find(".drawer-pie button.boton-primario").ClickAsync(new MouseEventArgs());
+        }
+
+        cut.WaitForAssertion(() => cut.FindComponents<FichaNoEncontrada>().Should().ContainSingle());
+        cut.Markup.Should().NotContain("Planta Zaragoza Norte");
+        lecturasSinContrato.Should().Be(1);
     }
 
     // ------------------------------------------------------------ Menú

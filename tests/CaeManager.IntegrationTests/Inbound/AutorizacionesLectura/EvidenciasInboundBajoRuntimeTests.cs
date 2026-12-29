@@ -465,10 +465,13 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task La_evidencia_de_la_version_anterior_solo_se_recupera_si_el_original_supera_el_corte(bool posterior)
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public async Task La_evidencia_de_la_version_anterior_solo_se_recupera_si_el_original_supera_el_corte(bool posterior, bool enCorreccion)
     {
+        if (enCorreccion)
+            await GuionesVueltaInbound.EjecutarAsync(_cadena, "04-abrir.sql");
         DateTime subida;
         await using (var origen = Contexto(_contratista.Id, _usuarioContratista))
             subida = await origen.Documentos.Where(d => d.Id == _formacion).Select(d => d.CreadoEnUtc).SingleAsync();
@@ -491,10 +494,13 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
                 (await EnCola()).Should().Contain(_aptitudMarcada);
 
             // La versión anterior registró las validaciones después del corte, sin la fecha del original.
-            db.EvidenciasInbound.Add(EvidenciaInbound.Registrar(
+            var noApto = EvidenciaInbound.Registrar(
                 new(_contrato.Id, _contratista.Id, _aptitudMarcada, _autorizacion), _tipoAptitudX,
                 new(_ana, "Ana Pérez", "12345678Z"), Vistas(_aptitudMarcada).Emision, Vistas(_aptitudMarcada).Vencimiento,
-                true, ConclusionAptitud.NoApto, new($"{_lector.Id:N}/apto.pdf", new string('c', 64)), _usuarioLector, DateTime.UtcNow));
+                true, ConclusionAptitud.NoApto, new($"{_lector.Id:N}/apto.pdf", new string('c', 64)), _usuarioLector, DateTime.UtcNow);
+            if (enCorreccion)
+                noApto.Rechazar(CausaRechazoEvidenciaInbound.DatosErroneos, "No corresponde", _usuarioLector, DateTime.UtcNow);
+            db.EvidenciasInbound.Add(noApto);
             db.EvidenciasInbound.Add(EvidenciaInbound.Registrar(
                 new(_contrato.Id, _contratista.Id, _formacion, _autorizacion), _tipoFormacionX,
                 new(_ana, "Ana Pérez", "12345678Z"), Vistas(_formacion).Emision, Vistas(_formacion).Vencimiento,
@@ -1796,14 +1802,22 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
         var medica = await InsertarMedicaAsync(ConclusionAptitud.Apto);
         var noMedica = await RegistrarAsync(_formacion, _tipoFormacionX);
 
+        // Durante el relevo, el disparador de 04 se adelanta al CHECK. Comprobamos ambas
+        // protecciones sobre la misma evidencia aceptada, antes y después de abrir la escritura.
+        var quitarConclusion = $"UPDATE \"EvidenciasInbound\" SET \"ConclusionAptitud\" = NULL WHERE \"Id\" = '{medica}'";
+        var freno = await EjecutarComoPropietarioAsync(quitarConclusion);
+        freno.Should().NotBeNull();
+        (freno!.SqlState, freno.ConstraintName).Should().Be(
+            (PostgresErrorCodes.CheckViolation, "TR_EvidenciasInbound_04"));
+        await GuionesVueltaInbound.EjecutarAsync(_cadena, "04-abrir.sql");
+
         foreach (var (sentencia, motivo) in new[]
                  {
                      ($"UPDATE \"EvidenciasInbound\" SET \"HuellaSha256\" = NULL WHERE \"Id\" = '{medica}'",
                          "un certificado con archivo y sin huella"),
                      ($"UPDATE \"EvidenciasInbound\" SET \"ArchivoUrl\" = NULL WHERE \"Id\" = '{medica}'",
                          "un certificado con huella y sin archivo"),
-                     ($"UPDATE \"EvidenciasInbound\" SET \"ConclusionAptitud\" = NULL WHERE \"Id\" = '{medica}'",
-                         "un certificado sin conclusión"),
+                     (quitarConclusion, "un certificado aceptado sin conclusión"),
                      ($"UPDATE \"EvidenciasInbound\" SET \"ConclusionAptitud\" = 'Apto' WHERE \"Id\" = '{noMedica}'",
                          "una evidencia con archivo y conclusión"),
                      ($"UPDATE \"EvidenciasInbound\" SET \"ArchivoUrl\" = NULL, \"HuellaSha256\" = NULL WHERE \"Id\" = '{noMedica}'",
@@ -2676,7 +2690,7 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
         (await AccesosEnElTenantPropietarioAsync()).Should().HaveCount(2, "una negativa no deja traza");
     }
 
-    private static (Guid, TipoAccesoLecturaInbound, Guid?, Guid, Guid, Guid?, Guid?, Guid, Guid?) Rastro(AccesoLecturaInbound acceso) =>
+    private static (Guid, TipoAccesoLecturaInbound, Guid?, Guid, Guid, Guid?, Guid?, Guid?, Guid?) Rastro(AccesoLecturaInbound acceso) =>
         (acceso.TenantId, acceso.Tipo, acceso.DocumentoId, acceso.TenantLectorId, acceso.ContratoAccesoId,
             acceso.ConsentimientoId, acceso.AutorizacionId, acceso.UsuarioId, acceso.TenantOrigenLectorId);
 

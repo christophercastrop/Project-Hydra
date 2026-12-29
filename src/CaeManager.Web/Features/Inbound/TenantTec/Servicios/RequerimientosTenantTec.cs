@@ -214,10 +214,14 @@ public sealed record SolicitudSubidaTec(
 /// <paramref name="EnFechaEmision"/> indica que el motivo es la fecha de emisión y se pinta junto a ella.
 /// Con <paramref name="ConfirmacionUnion"/> no hay fallo: el mensaje avisa de una firma electrónica que no se conserva, y
 /// repetir la solicitud con ese valor la confirma. Solo vale para ese requerimiento y esos archivos, en ese orden.
+/// <paramref name="SinPermiso"/> indica que el servidor ha denegado la subida por falta de permiso: la pantalla vuelve a leer
+/// la lista en ese momento, también con el formulario abierto, sea de ese requerimiento o de otro, y no conserva lo leído antes
+/// si la relectura falla. Con <see cref="ResultadoSubidaTec.Subido"/>, el permiso falta desde que se guardó el documento, o no se
+/// ha podido comprobar: «Documento subido» sigue a la vista y la lista se vuelve a leer al cerrarlo o al abrir otro requerimiento.
 /// </summary>
 public sealed record RespuestaSubidaTec(
     ResultadoSubidaTec Resultado, Guid? SiguientePendienteId = null, string? SiguientePendiente = null, string? Mensaje = null,
-    bool ListaObsoleta = false, bool EnFechaEmision = false, string? ConfirmacionUnion = null);
+    bool ListaObsoleta = false, bool EnFechaEmision = false, string? ConfirmacionUnion = null, bool SinPermiso = false);
 
 /// <summary>
 /// Subida de un documento a un requerimiento: formatos, conversión a PDF, comprobaciones C0/C1,

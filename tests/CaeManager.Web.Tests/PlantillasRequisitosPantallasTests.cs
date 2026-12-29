@@ -226,6 +226,33 @@ public class PlantillasRequisitosPantallasTests : BunitContext
     }
 
     [Fact]
+    public async Task Al_elegir_otra_plantilla_antes_de_que_llegue_la_primera_la_segunda_sigue_cargando_sin_dar_error()
+    {
+        var mediador = Preparar();
+        var otra = Guid.NewGuid();
+        var primera = new TaskCompletionSource<PlantillaRequisitosDto?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var segunda = new TaskCompletionSource<PlantillaRequisitosDto?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        mediador.Plantillas = [mediador.Plantillas.Single(), mediador.Plantillas.Single() with { Id = otra, RequisitosActivos = 0 }];
+        mediador.LecturaDetalle = q => q.Id == PlantillaId ? primera.Task : segunda.Task;
+        var cut = Cargada(Render<PlantillasRequisitos>());
+        Task Abrir(Guid id) => cut.Find($"tr[data-plantilla='{id}'] .nombre-abre-vista-rapida").ClickAsync();
+        var abrirPrimera = Abrir(PlantillaId);
+        var abrirSegunda = Abrir(otra);
+
+        primera.SetResult(mediador.Detalle);
+        await abrirPrimera;
+
+        cut.Find("[role=dialog]").TextContent.Should().NotContain("Reintentar", "la lectura de la segunda sigue en curso");
+        cut.FindAll("[role=dialog] .esqueleto-lista").Should().NotBeEmpty();
+
+        segunda.SetResult(mediador.Detalle! with { Id = otra, Requisitos = [] });
+        await abrirSegunda;
+
+        cut.WaitForAssertion(() => cut.FindAll("[role=dialog] .esqueleto-lista").Should().BeEmpty());
+        cut.Find("[role=dialog]").TextContent.Should().NotContain("Reintentar");
+    }
+
+    [Fact]
     public void Una_plantilla_sin_requisitos_lo_dice_en_la_fila_y_la_busqueda_sin_resultados_ofrece_quitar_filtros()
     {
         var mediador = Preparar();

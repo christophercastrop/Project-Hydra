@@ -96,6 +96,14 @@ internal static class EvidenciasInboundProyeccion
         e => e.Estado == EstadoEvidenciaInbound.Aceptada;
 
     /// <summary>
+    /// Las que muestran a la persona en un contrato: las Aceptadas y los «No apto», también Rechazados. Un «No apto» Rechazado
+    /// está en corrección, y cuenta, o la última de su cadena está Aceptada en ese mismo contrato. No dice si acredita nada ni
+    /// sirve para emitir un carné, que exige una Aceptada.
+    /// </summary>
+    public static System.Linq.Expressions.Expression<Func<EvidenciaInbound, bool>> MuestraALaPersonaEnConsulta { get; } =
+        e => e.Estado == EstadoEvidenciaInbound.Aceptada || e.SoloConclusionAptitud && e.ConclusionAptitud == ConclusionAptitud.NoApto;
+
+    /// <summary>
     /// A-2 (DECISION_LOG, 2026-12-12), como R1-06: los contratos de la lista cuya Empresa contratista queda fuera del ámbito
     /// de lectura de Empresas de quien lee (<see cref="EmpresasContratistasInbound.IdsPresentablesAsync"/>; con papel Inbound
     /// basta el contrato visible, Q25). Un contrato que no se encuentra cuenta como oculto: falla cerrado.

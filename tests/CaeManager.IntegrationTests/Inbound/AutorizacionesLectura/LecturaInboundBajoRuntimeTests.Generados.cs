@@ -73,6 +73,7 @@ public partial class LecturaInboundBajoRuntimeTests
         [
             "app_inbound_apertura_sombra", "app_inbound_archivo_autorizado", "app_inbound_bloquear_fechas_documento",
             "app_inbound_documentos_autorizados", "app_inbound_documentos_autorizados_v2", "app_inbound_documentos_autorizados_v3",
+            "app_inbound_documentos_para_indice",
             "app_inbound_enlazar_evidencia", "app_inbound_exigir_origen_evidencia",
         ];
         string[] conMotivo =

@@ -27,7 +27,8 @@ public sealed partial class EvaluadorAptitudInboundTests
     [InlineData("vence hoy", EstadoAptitudInbound.NoApto)]
     [InlineData("venció ayer", EstadoAptitudInbound.Apto)]
     [InlineData("venció para el contrato que lo pedía", EstadoAptitudInbound.Apto)]
-    [InlineData("rechazado", EstadoAptitudInbound.Apto)]
+    [InlineData("rechazado", EstadoAptitudInbound.NoApto)]
+    [InlineData("rechazado y corregido", EstadoAptitudInbound.Apto)]
     [InlineData("de otro Tenant TEC", EstadoAptitudInbound.Apto)]
     public async Task Un_No_apto_vigente_del_Centro_bloquea_aunque_ningun_contrato_que_cuenta_pida_el_certificado(
         string caso, EstadoAptitudInbound esperado)
@@ -37,8 +38,16 @@ public sealed partial class EvaluadorAptitudInboundTests
             caso == "venció para el contrato que lo pedía" ? HoyDelCentro.AddMonths(-13) : new DateOnly(2026, 9, 1), ConclusionAptitud.NoApto, otro,
             venc: caso switch { "vence hoy" => HoyDelCentro, "venció ayer" => HoyDelCentro.AddDays(-1), _ => null },
             tenantOrigen: caso == "de otro Tenant TEC" ? Guid.NewGuid() : null);
-        if (caso == "rechazado")
-            _evidencias.Last().Rechazar(CausaRechazoEvidenciaInbound.DatosErroneos, "No corresponde", _usuario, Ahora.UtcDateTime);
+        if (caso.StartsWith("rechazado", StringComparison.Ordinal))
+        {
+            var noApto = _evidencias.Last();
+            noApto.Rechazar(CausaRechazoEvidenciaInbound.DatosErroneos, "No corresponde", _usuario, Ahora.UtcDateTime);
+            if (caso == "rechazado y corregido")
+            {
+                Dar(_persona, "Pilar Sanjuán", _aptitud, noApto.FechaEmision, ConclusionAptitud.Apto, otro);
+                _evidencias.Last().QueCorrigeA(noApto.Id);
+            }
+        }
         if (caso == "retirada la asignación")
             _contratos.AsignacionesIndividuales.Single(a => a.ContratoAccesoId == otro.Id).Retirar(_usuario, Ahora.UtcDateTime);
         else if (caso == "finalizado")
@@ -488,17 +497,62 @@ public sealed partial class EvaluadorAptitudInboundTests
         resultado.PrimerasPerdidas.Should().BeEmpty("la fecha de un requisito de salud no se deduce de la previsión");
     }
 
-    [Fact]
-    public async Task El_No_apto_que_hoy_bloquea_no_da_relevo_en_la_prevision()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task El_No_apto_que_hoy_bloquea_no_da_relevo_en_la_prevision(bool enCorreccion)
     {
         var (otro, _) = OtroQuePideElCertificado();
         Dar(_persona, "Pilar Sanjuán", _aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.NoApto, otro, venc: HoyDelCentro.AddDays(2));
+        if (enCorreccion)
+            _evidencias.Last().Rechazar(CausaRechazoEvidenciaInbound.DatosErroneos, "No corresponde", _usuario, Ahora.UtcDateTime);
         otro.Suspender();
 
         var resultado = (await Prever(7))!;
 
         resultado.ConAptitudHoy.Should().Be(0);
         resultado.PrimerasPerdidas.Should().BeEmpty("la fecha de un requisito de salud no se deduce de la previsión");
+    }
+
+    [Theory]
+    [InlineData("vence hoy", true)]
+    [InlineData("venció ayer", false)]
+    [InlineData("levantado desde otro contrato", false)]
+    public async Task Un_No_apto_en_correccion_solo_identifica_a_la_persona_mientras_la_bloquea(string caso, bool bloquea)
+    {
+        // Nadie pide nada: con cualquier identidad, la persona saldría Apto.
+        _plantillas.Plantillas.Clear();
+        NoAptoRechazado(caso);
+
+        var evaluacion = await Evaluar(_persona);
+
+        evaluacion.Trabajadores.Select(t => t.Dto.Estado).Should().Equal(bloquea ? [EstadoAptitudInbound.NoApto] : []);
+        evaluacion.Identidades.Should().HaveCount(bloquea ? 1 : 0);
+        var participacion = _contrato.Participaciones.Single();
+        evaluacion.AcreditaParaPermiso(_centro, _persona, _contrato.Id, participacion.Id, participacion.EmpresaContratistaId, HoyDelCentro)
+            .Should().BeFalse();
+
+        // Con una Aceptada anterior, la identidad es siempre la suya, aunque el «No apto» se validara después.
+        Dar(_persona, "Pilar Sanjuán", _formacion, new DateOnly(2026, 6, 1));
+        var formacion = _evidencias.Last();
+        FijarAceptacion(formacion, new(2026, 6, 2));
+
+        evaluacion = await Evaluar(_persona);
+
+        evaluacion.Trabajadores.Single().Dto.Estado.Should().Be(bloquea ? EstadoAptitudInbound.NoApto : EstadoAptitudInbound.Apto);
+        evaluacion.Identidades[(_persona, _contrato.Id)].Id.Should().Be(formacion.Id);
+    }
+
+    private void NoAptoRechazado(string caso)
+    {
+        Dar(_persona, "Pilar Sanjuán", _aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.NoApto,
+            venc: caso switch { "vence hoy" => HoyDelCentro, "venció ayer" => HoyDelCentro.AddDays(-1), _ => null });
+        _evidencias.Last().Rechazar(CausaRechazoEvidenciaInbound.DatosErroneos, "No corresponde", _usuario, Ahora.UtcDateTime);
+        if (caso != "levantado desde otro contrato")
+            return;
+        var otro = OtroContratoDelCentro();
+        Dar(_persona, "Pilar Sanjuán", _aptitud, new DateOnly(2026, 10, 1), ConclusionAptitud.Apto, otro, venc: HoyDelCentro.AddYears(1));
+        otro.Suspender();
     }
 
     /// <summary>La persona, en regla en el contrato de la prueba, que no pide el certificado, y asignada en otro del Centro que sí.</summary>

@@ -67,10 +67,14 @@ public class BuscarTrabajadoresConAccesoTests
             new TrabajadorConAccesoDto(_pilar, _centro, "Pilar Sanjuán Aznar", "Empresa contratista", "Centro", EstadoAptitudInbound.Apto));
     }
 
-    [Fact]
-    public async Task Quien_no_puede_entrar_por_un_requisito_de_salud_sale_sin_ninguna_pista_del_motivo()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Quien_no_puede_entrar_por_un_requisito_de_salud_sale_sin_ninguna_pista_del_motivo(bool enCorreccion)
     {
         Dar(_pilar, "Pilar Sanjuán Aznar", conclusion: ConclusionAptitud.NoApto);
+        if (enCorreccion)
+            _evidencias.Single().Rechazar(CausaRechazoEvidenciaInbound.DatosErroneos, "No corresponde", Guid.NewGuid(), Ahora.UtcDateTime);
 
         var fila = (await Buscar("pilar")).Trabajadores.Should().ContainSingle().Subject;
 

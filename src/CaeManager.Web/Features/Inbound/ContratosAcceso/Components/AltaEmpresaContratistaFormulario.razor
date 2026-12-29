@@ -234,7 +234,9 @@
         await OnEnCursoCambiado.InvokeAsync(true);
         try
         {
-            return await Mediator.Send(new DarDeAltaEmpresaContratistaCommand(_cif.Trim(), _razonSocial.Trim()));
+            // Normalizado: se admite escrito con guiones o puntos, como en el cotejo. Si no queda nada, lo rechaza la validación.
+            var cif = ValidadorIdentificacion.Normalizar(_cif) ?? _cif.Trim();
+            return await Mediator.Send(new DarDeAltaEmpresaContratistaCommand(cif, _razonSocial.Trim()));
         }
         catch (ValidationException ex)
         {

@@ -2,7 +2,6 @@ using CaeManager.Application.Common;
 using CaeManager.Application.Empresas;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Tenants.Encargo;
-using CaeManager.Domain.Inbound.ContratosAcceso;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 
@@ -16,10 +15,10 @@ public record EmpresaContratistaListadoDto(
     Guid Id, string? RazonSocial, string? Cif, string? Cnae, string? OrganizacionSpa);
 
 /// <summary>
-/// Las Empresas contratistas de quien mira: las que participan en algún contrato de acceso de su Asignación de Cartera y las
-/// Empresas contraparte libres (<see cref="AlcanceEmpresasContratistas"/>). Una contraparte libre que solo participa en
-/// contratos fuera de su cartera no sale: la lista diría que no tiene contratos. No usa la excepción de lectura A-2 del selector
-/// de alta, que no vale para la lista ni la ficha: fuera del papel Inbound, la razón social, el CIF, el CNAE y el SPA se limitan
+/// Las Empresas contratistas de quien mira: las que participan o han participado (IN-44: activa, retirada o anulada) en algún
+/// contrato de acceso de su Asignación de Cartera y las Empresas contraparte libres (<see cref="AlcanceEmpresasContratistas"/>).
+/// Una contraparte libre que solo participa en contratos fuera de su cartera no sale: la lista diría que no tiene contratos. No
+/// usa la excepción de lectura A-2 del selector de alta, que no vale para la lista ni la ficha: fuera del papel Inbound, la razón social, el CIF, el CNAE y el SPA se limitan
 /// a la lectura de Empresas de quien mira (<see cref="EmpresasContratistasInbound"/>, R1-06). La fila de una Empresa con contrato
 /// visible se conserva sin esos datos; una contraparte libre que no puede leer no sale. No ofrece Clientes empresariales ni
 /// Subcontratas de Outbound sin contrato de acceso visible. Solo desde el lado de gestión.
@@ -49,13 +48,11 @@ public class ObtenerListadoEmpresasContratistasQueryHandler(
 
         var delTenant = contratosContext.ContratosAcceso.AsNoTracking().Where(c => c.TenantId == tenantId);
         var visibles = await ContratoAccesoAutorizacion.VisiblesAsync(delTenant, alcanceDatos, cancellationToken);
-        var enVisibles = await visibles.SelectMany(c => c.Participaciones)
-            .Select(p => new { p.EmpresaContratistaId, p.Estado }).ToListAsync(cancellationToken);
-        var idsEnVisibles = enVisibles.Select(p => p.EmpresaContratistaId).Distinct().ToList();
-        var conContratoVisible = enVisibles.Where(p => p.Estado == EstadoParticipacionContrato.Activa)
-            .Select(p => p.EmpresaContratistaId).Distinct().ToList();
+        // IN-44: también las participaciones retiradas y las anuladas, como en AlcanceEmpresasContratistas.
+        var conContratoVisible = await visibles.SelectMany(c => c.Participaciones)
+            .Select(p => p.EmpresaContratistaId).Distinct().ToListAsync(cancellationToken);
         var soloEnContratosAjenos = await delTenant.SelectMany(c => c.Participaciones)
-            .Select(p => p.EmpresaContratistaId).Where(id => !idsEnVisibles.Contains(id)).Distinct()
+            .Select(p => p.EmpresaContratistaId).Where(id => !conContratoVisible.Contains(id)).Distinct()
             .ToListAsync(cancellationToken);
 
         var filas = await AlcanceEmpresasContratistas

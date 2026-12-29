@@ -354,7 +354,7 @@ public sealed record VeredictoRequerimientoTecDto(
 /// evidencia por nivel con sus fechas transcritas y se muestra la vigencia del nivel más restrictivo.
 /// Sin evidencias Aceptadas, manda el documento vigente efectivo. Un rechazo con causa visible
 /// Incompleto se distingue del resto. En salud la base oculta tanto la causa como el motivo.
-/// Una aptitud médica de solo conclusión Aceptada no llega (la función la calla: puede ser «No apto»), así que sigue
+/// Una aptitud médica con conclusión no llega, ni Aceptada ni Rechazada (la función la calla: puede ser «No apto»), así que sigue
 /// pendiente de validar. La subida relee los veredictos para detectar aceptaciones incluso sin referencia previa.
 /// </para>
 /// </summary>

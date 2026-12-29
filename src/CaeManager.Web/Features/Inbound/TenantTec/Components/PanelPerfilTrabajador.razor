@@ -16,7 +16,7 @@
 @if (_falloCarga)
 {
     <AvisoFormulario Mensaje="@Textos["PerfilErrorCarga"]" />
-    <Boton Variante="VarianteBoton.Secundario" OnClick="CargarAsync">@Textos["PerfilRecargar"]</Boton>
+    <Boton Variante="VarianteBoton.Secundario" OnClick="ReintentarAsync">@Textos["PerfilRecargar"]</Boton>
 }
 else if (_perfil is not null)
 {
@@ -106,7 +106,7 @@ else if (_perfil is not null)
     private string _puesto = string.Empty;
     private string _convenio = string.Empty;
     private string? _error;
-    private bool _abierto, _guardando, _conflicto, _falloCarga;
+    private bool _abierto, _guardando, _conflicto, _falloCarga, _reintentando;
 
     private RenderFragment Resumen(DeclaracionPerfilTrabajador datos, string titulo) => @<div>
         <strong>@Textos[titulo, datos.VigenteDesde.ToString("dd/MM/yyyy")]</strong>
@@ -127,6 +127,22 @@ else if (_perfil is not null)
     }
 
     protected override Task OnInitializedAsync() => CargarAsync();
+
+    // El botón no se deshabilita, para no quitar el foco a quien usa teclado.
+    // Un reintento cada vez: el segundo podría fallar después de que el primero abra el editor, y el aviso de error lo taparía.
+    private async Task ReintentarAsync()
+    {
+        if (_reintentando) return;
+        _reintentando = true;
+        try
+        {
+            await CargarAsync();
+        }
+        finally
+        {
+            _reintentando = false;
+        }
+    }
 
     private async Task CargarAsync()
     {

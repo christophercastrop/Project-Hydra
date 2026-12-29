@@ -109,6 +109,14 @@ public class BuzonGen2Tests : BunitContext
     private static MensajeResumenGraphDto Mensaje(string asunto, string carpetaId) =>
         new(Guid.NewGuid().ToString(), $"hilo-{carpetaId}", asunto, "origen@example.invalid", DateTime.UtcNow, false);
 
+    private static AngleSharp.Dom.IElement BotonDeEnvio(IRenderedComponent<Buzon> cut, string nombre)
+    {
+        var boton = cut.FindAll(".drawer-pie button").Single(b => b.TextContent.Trim() == nombre);
+        boton.HasAttribute("aria-labelledby").Should().BeFalse("el nombre procede de la etiqueta del botón");
+        (boton.GetAttribute("aria-label") ?? boton.TextContent.Trim()).Should().Be(nombre);
+        return boton;
+    }
+
     private static Task ElegirConexion(IRenderedComponent<Buzon> cut, Guid conexionId) =>
         cut.Find(".buzon-selector-conexion select").ChangeAsync(new ChangeEventArgs { Value = conexionId.ToString() });
 
@@ -344,9 +352,10 @@ public class BuzonGen2Tests : BunitContext
         var destinatario = cut.FindAll(".drawer-panel input.campo-input")[0];
         await destinatario.InputAsync("destinatario@example.invalid");
         await destinatario.BlurAsync();
-        var enviar = cut.FindAll(".drawer-pie button").Single(b => b.TextContent.Contains("Envia"));
+        var enviar = BotonDeEnvio(cut, "Enviar");
         var primerClic = enviar.ClickAsync(new MouseEventArgs());
         await envioRegistrado.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        cut.WaitForAssertion(() => BotonDeEnvio(cut, "Guardando…").HasAttribute("disabled").Should().BeTrue());
         var segundoClic = enviar.ClickAsync(new MouseEventArgs());
 
         mediador.Enviados.OfType<EnviarMensajeNuevoCommand>().Should().ContainSingle("el primer clic real llega al mediador y el segundo no duplica el envÃ­o mientras sigue pendiente");
@@ -1014,7 +1023,7 @@ public class BuzonGen2Tests : BunitContext
         escenario.Conexiones.Add(Conexion(ConexionAId, "CAE Norte"));
         var (cut, mediador) = Renderizar(escenario);
         await ElegirConexion(cut, ConexionAId);
-        AngleSharp.Dom.IElement BotonEnviar() => cut.FindAll(".drawer-pie button").Single(b => b.TextContent.Contains("Envia"));
+        AngleSharp.Dom.IElement BotonEnviar() => BotonDeEnvio(cut, "Enviar");
         const System.Reflection.BindingFlags privados = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
         object? Llamar(string metodo, params object?[] args) => typeof(Buzon).GetMethod(metodo, privados)!.Invoke(cut.Instance, args);
         await cut.InvokeAsync(() => Llamar("AbrirRedactar"));
@@ -1026,6 +1035,7 @@ public class BuzonGen2Tests : BunitContext
         await cut.InvokeAsync(() => { Llamar("CambiarVisibilidadRedactar", false); Llamar("AbrirRedactar"); });
         cut.Render();
         BotonEnviar().HasAttribute("disabled").Should().BeTrue();
+        BotonEnviar().HasAttribute("aria-busy").Should().BeFalse("el envío pendiente corresponde al mensaje anterior");
         BotonEnviar().GetAttribute("title").Should().Be("El mensaje anterior todavía se está enviando.");
         respuesta.SetResult(falla ? Result.Fallo<Guid>(Error.Crear("Prueba.Fallo", "No salió.")) : Result.Exito(Guid.NewGuid()));
         await envio;

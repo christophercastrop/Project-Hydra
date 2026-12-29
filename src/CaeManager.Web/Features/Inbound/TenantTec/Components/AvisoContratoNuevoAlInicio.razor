@@ -1,3 +1,5 @@
+@using CaeManager.Application.Tenants.Encargo
+@using CaeManager.Web.Components.Inicio
 @using CaeManager.Web.Features.Cumplimiento
 @using CaeManager.Web.Features.Inbound.TenantTec.Recursos
 @using CaeManager.Web.Features.Inbound.TenantTec.Servicios
@@ -27,10 +29,14 @@
 }
 @if (_indice < _pendientes.Count)
 {
-    <AvisoContratoNuevo Aviso="_pendientes[_indice]" Visible="@(_visible && !Ventanas.HayAlguna)" VisibleChanged="AlCambiarVisible" OnConfirmado="AlConfirmar" />
+    <AvisoContratoNuevo Aviso="_pendientes[_indice]" Visible="@(_visible && !Ventanas.HayAlguna)" VisibleChanged="AlCambiarVisible" OnConfirmado="AlConfirmar"
+                        OnPuedeHaberCambiado="() => Pendientes?.AvisarDeCambio()" />
 }
 
 @code {
+    [CascadingParameter] private PendientesDeInicio? Pendientes { get; set; }
+    private PendientesDeComponente? Suyos => Pendientes?.De(this);
+
     private IReadOnlyList<AvisoContratoTec> _pendientes = [];
     private IReadOnlyList<AvisoContratoTec> _soloActivos = [];
     private int _indice;
@@ -44,7 +50,13 @@
 
     private void AlCambiarElTurno() => _ = InvokeAsync(StateHasChanged);
 
-    public void Dispose() => Ventanas.Cambio -= AlCambiarElTurno;
+    private bool _retirado;
+
+    public void Dispose()
+    {
+        _retirado = true;
+        Ventanas.Cambio -= AlCambiarElTurno;
+    }
 
     protected override async Task OnInitializedAsync()
     {
@@ -54,26 +66,43 @@
             return;
         }
 
+        Suyos?.EsperarRespuesta(true);
         try
         {
             var avisos = await Avisos.PendientesAsync();
             _pendientes = avisos.Where(a => a.TienePendientes).ToList();
             _soloActivos = avisos.Where(a => !a.TienePendientes).ToList();
             _visible = _pendientes.Count > 0;
+            DeclararPorConfirmar();
         }
-        catch (Exception excepcion) when (excepcion is not OperationCanceledException)
+        catch (OperationCanceledException) when (_retirado) { }
+        catch (Exception excepcion)
         {
             // El aviso no debe tumbar la página que lo engancha: sin lectura no se enseña, y se vuelve a pedir en la próxima visita.
             Registro.LogError(excepcion, "No se han podido leer los avisos de contrato nuevo.");
             _pendientes = [];
+            // Sin saber si queda algún contrato por confirmar, el Inicio no puede decir que no hay nada pendiente. Una denegación sí es
+            // una respuesta: a esa persona no se le pregunta nada.
+            Suyos?.MarcarSinComprobar(excepcion is not (ActoExcluidoDelEncargoException or UnauthorizedAccessException));
+        }
+        finally
+        {
+            Suyos?.EsperarRespuesta(false);
         }
     }
+
+    /// <summary>«Más tarde» solo cierra el diálogo: lo que falta por confirmar sigue contando como pendiente en el Inicio.</summary>
+    private void DeclararPorConfirmar() =>
+        Suyos?.Declarar(_indice < _pendientes.Count
+            ? [new(Textos["AvInicioPorConfirmar"], "/inbound/mis-contratos-acceso", Textos["AvInicioVerContratos"])]
+            : []);
 
     /// <summary>El aviso confirmado cede el sitio al siguiente: el cierre que lo sigue no cierra los demás.</summary>
     private void AlConfirmar()
     {
         _indice++;
         _respondido = true;
+        DeclararPorConfirmar();
     }
 
     private void AlCambiarVisible(bool visible)

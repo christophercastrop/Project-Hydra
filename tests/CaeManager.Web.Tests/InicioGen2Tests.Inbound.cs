@@ -5,7 +5,9 @@ using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.ContratosAcceso.Informes;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Web.Components.DesignSystem;
+using CaeManager.Web.Components.Inicio;
 using CaeManager.Web.Components.Layout;
+using CaeManager.Web.Features.Dashboard.Pages;
 using CaeManager.Web.Features.Inbound;
 using CaeManager.Web.Features.Inbound.Inicio.Components;
 using CaeManager.Web.Features.Inbound.TenantTec.Servicios;
@@ -388,6 +390,110 @@ public partial class InicioGen2Tests
         cut.Markup.Should().Contain("Sin cartera asignada");
     }
 
+    private static IReadOnlyList<(string Texto, string? Ruta)> PendientesDelCierre(IRenderedComponent<Inicio> cut) =>
+        [.. cut.FindAll(CierrePendiente).Select(c =>
+            (c.QuerySelector(".inicio-cierre-texto")!.TextContent.Trim(), c.QuerySelector("a")!.GetAttribute("href")))];
+
+    [Fact]
+    public void Con_documentos_por_validar_o_reclamar_el_cierre_los_dice_y_no_que_no_hay_nada_pendiente()
+    {
+        var mediador = PrepararInicioInbound();
+        mediador.InicioInbound = CifrasInbound(documentos: 6, empresas: 2);
+
+        var cut = Renderizar(mediador);
+
+        cut.WaitForAssertion(() => PendientesDelCierre(cut).Should().Equal(
+            ("6 documentos por validar.", "/inbound/validacion"),
+            ("2 Empresas contratistas con documentación pendiente.", "/inbound/documentacion-pendiente")));
+        cut.Markup.Should().NotContain(NadaPendiente);
+    }
+
+    [Theory]
+    [InlineData(0, null)]
+    [InlineData(1, "1 documento por validar.")]
+    [InlineData(null, "No se han podido contar los documentos por validar.")]
+    public async Task Mientras_se_cuentan_los_documentos_el_cierre_espera_y_despues_dice_lo_que_hay(int? documentos, string? texto)
+    {
+        var mediador = PrepararInicioInbound();
+        mediador.InicioInbound = CifrasInbound(documentos: null, empresas: 0);
+        var recuento = new TaskCompletionSource<InicioInboundDto?>();
+        mediador.RecuentoInboundPendiente = recuento.Task;
+        var cut = Renderizar(mediador);
+        cut.WaitForAssertion(() => PendientesDelCierre(cut).Should().Equal(("Contando los documentos por validar…", "/inbound/validacion")));
+        cut.Markup.Should().NotContain(NadaPendiente);
+
+        await cut.InvokeAsync(() => recuento.SetResult(CifrasInbound(documentos, empresas: null)));
+
+        cut.WaitForAssertion(() => PendientesDelCierre(cut).Select(p => p.Texto).Should().Equal(texto is null ? [] : [texto]));
+        if (texto is null)
+            Cierre(cut).Should().Be(NadaPendiente);
+        else
+            cut.Markup.Should().NotContain(NadaPendiente);
+    }
+
+    [Fact]
+    public void Si_no_se_sabe_a_quien_hay_que_reclamar_el_cierre_no_dice_que_no_hay_nada_pendiente()
+    {
+        var mediador = PrepararInicioInbound();
+        mediador.InicioInbound = CifrasInbound(documentos: 0, empresas: null);
+
+        var cut = Renderizar(mediador);
+
+        cut.WaitForAssertion(() => Cierre(cut).Should().Be("No se han podido comprobar todos tus pendientes."));
+    }
+
+    [Theory]
+    [InlineData(true, "No se han podido comprobar todos tus pendientes.")]
+    [InlineData(false, NadaPendiente)]
+    public void Sin_poder_saber_si_hay_linea_el_cierre_lo_dice_y_sin_linea_no_cambia(bool falla, string cierre)
+    {
+        var mediador = PrepararInicioInbound(linea: new LineaDePrueba { Vigente = false, Falla = falla });
+        mediador.InicioInbound = CifrasInbound(documentos: 6, empresas: 2);
+
+        var cut = Renderizar(mediador);
+
+        cut.WaitForAssertion(() => Cierre(cut).Should().Be(cierre));
+        PendientesDelCierre(cut).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Reintentar_la_region_sustituye_la_comprobacion_fallida()
+    {
+        var linea = new LineaDePrueba { Vigente = false, Falla = true };
+        var cut = Renderizar(PrepararInicioInbound(linea: linea));
+        cut.WaitForAssertion(() => Cierre(cut).Should().Be("No se han podido comprobar todos tus pendientes."));
+
+        linea.Falla = false;
+        cut.Find("[data-limite-errores] button").Click();
+
+        cut.WaitForAssertion(() => Cierre(cut).Should().Be(NadaPendiente));
+    }
+
+    [Fact]
+    public void Lo_que_declara_un_componente_no_sustituye_ni_retira_lo_de_otro()
+    {
+        var pendientes = new PendientesDeInicio(() => { });
+        var (uno, otro) = (pendientes.De(new object()), pendientes.De(new object()));
+        var (requerimientos, validacion) = (new PendienteDeInicio("Requerimientos", "/r", "Ver"), new PendienteDeInicio("Validación", "/v", "Ver"));
+        uno.EsperarRespuesta(true);
+        otro.EsperarRespuesta(true);
+        uno.Declarar(requerimientos);
+        otro.Declarar(validacion);
+        uno.EsperarRespuesta(false);
+
+        pendientes.Declarados.Should().Equal(requerimientos, validacion);
+        pendientes.SinRespuesta.Should().BeTrue("el otro sigue sin responder");
+
+        otro.EsperarRespuesta(false);
+        otro.Declarar();
+        otro.MarcarSinComprobar(true);
+        uno.MarcarSinComprobar(false);
+
+        pendientes.Declarados.Should().Equal(requerimientos);
+        pendientes.SinRespuesta.Should().BeFalse();
+        pendientes.SinComprobar.Should().BeTrue();
+    }
+
     private static InicioInboundDto CifrasInbound(int? documentos, int? empresas, int sinValorar = 0) =>
         new(new DateOnly(2026, 3, 2), documentos,
             empresas is { } total ? new ReclamacionesInicioInboundDto(total, 0, total, sinValorar) : null);
@@ -411,7 +517,7 @@ public partial class InicioGen2Tests
     private sealed class LineaDePrueba : ILineaInboundVigente
     {
         public bool Vigente { get; set; } = true;
-        public bool Falla { get; init; }
+        public bool Falla { get; set; }
 
         public Task<bool> EstaVigenteAsync(CancellationToken cancellationToken = default) =>
             Falla ? throw new InvalidOperationException("Fallo de la línea Inbound") : Task.FromResult(Vigente);

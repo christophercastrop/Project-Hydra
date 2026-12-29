@@ -28,8 +28,12 @@ namespace CaeManager.Application.Inbound.Comercial.Commands.DarDeBajaLineaInboun
 /// y <c>now()</c>, nunca en el futuro (política <c>aprovisionamiento_solo_finaliza_inbound_vigente</c>, issue #2259).
 /// </para>
 /// </summary>
+/// <param name="ProductoContratadoId">
+/// La línea que se tenía delante al pedir la baja (<c>LineaInboundVigenteIdQuery</c>). Si ya no es la vigente, no se toca
+/// ninguna: la confirmación no vale para la sustituta. No elige fila ni Tenant.
+/// </param>
 [AreaDelEncargo("Comercial")]
-public record DarDeBajaLineaInboundCommand : ICommand<Guid>, IComandoDeAprovisionamiento;
+public record DarDeBajaLineaInboundCommand(Guid ProductoContratadoId) : ICommand<Guid>, IComandoDeAprovisionamiento;
 
 public static class ErroresDarDeBajaLineaInbound
 {
@@ -39,6 +43,10 @@ public static class ErroresDarDeBajaLineaInbound
 
     public static readonly Error SinLineaVigente = Error.Crear(
         "LineaInbound.SinLineaVigente", "Esta organización no tiene la línea Inbound contratada y vigente.");
+
+    public static readonly Error LineaCambiada = Error.Crear(
+        "LineaInbound.LineaCambiada",
+        "La línea Inbound ha cambiado desde que se abrió la acción. Vuelve a abrirla para actuar sobre la vigente.");
 
     public static readonly Error VigenciaAunNoIniciada = Error.Crear(
         "LineaInbound.VigenciaAunNoIniciada",
@@ -62,11 +70,12 @@ public class DarDeBajaLineaInboundCommandHandler(
         // el now() de esa transacción en la base, el reloj con el que comparan las políticas.
         var resultado = await transaccion.EjecutarConRecuperacionAsync(async ct =>
         {
-            var finalizacion = await productosContratados.FinalizarInboundVigenteAsync(ct);
+            var finalizacion = await productosContratados.FinalizarInboundVigenteAsync(request.ProductoContratadoId, ct);
             return (Result)(finalizacion.Resultado switch
             {
                 ResultadoFinalizacionInbound.Finalizada => Result.Exito(finalizacion.ProductoContratadoId!.Value),
                 ResultadoFinalizacionInbound.VigenciaAunNoIniciada => Result.Fallo<Guid>(ErroresDarDeBajaLineaInbound.VigenciaAunNoIniciada),
+                ResultadoFinalizacionInbound.OtraVigente => Result.Fallo<Guid>(ErroresDarDeBajaLineaInbound.LineaCambiada),
                 _ => Result.Fallo<Guid>(ErroresDarDeBajaLineaInbound.SinLineaVigente),
             });
         }, cancellationToken);

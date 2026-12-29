@@ -27,6 +27,8 @@
          agotaba las conexiones de PostgreSQL, ver BaseDatosPostgresDePruebas. -->
     <None Update="xunit.runner.json" CopyToOutputDirectory="PreserveNewest" />
 
+    <None Include="../../deploy/inbound/*.sql" Link="Inbound/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+
     <!-- La especificación normativa de los roles de clúster vive fuera del
          ensamblado de migraciones a propósito: allí el ratchet prohíbe crear
          roles sin excepciones. El arnés la ejecuta como adaptador, sin

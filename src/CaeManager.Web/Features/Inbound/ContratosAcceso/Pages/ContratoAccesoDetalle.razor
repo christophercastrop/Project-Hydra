@@ -254,7 +254,8 @@
                 <PanelAsignacionesContrato @key="claves.De(contrato.Id)" Contrato="@contrato" Empresa="@EmpresaDelContrato" Centro="@_fila.CentroNombre"
                                            Filas="_asignaciones" PuedeEscribir="_puedeEscribir" ErrorCarga="_errorAsignaciones"
                                            Resultado="ResultadoPanel" AlDecidir="resultado => SiSigueEnLaFicha(() => TrasDecidirAsync(resultado))"
-                                           HoraLectura="@_horaAsignaciones" Actualizar="id => SiSigueEnLaFicha(() => ActualizarTrabajadoresAsync(id))" />
+                                           HoraLectura="@_horaAsignaciones" Actualizar="id => SiSigueEnLaFicha(() => ActualizarTrabajadoresAsync(id))"
+                                           EnvioPendiente="_decisionesEnCurso.Contains(contrato.Id)" AlCambiarEnvio="AnotarDecisionEnCurso" />
                 <PanelCredencialesContrato @key="claves.De(contrato.Id)" ContratoId="@contrato.Id" Empresa="@_fila.EmpresaNombre"
                                            Revision="_revisionTrabajadores" AvisoDeOtraFicha="AvisoDeOtraFicha" />
                 <CertificadosAptitudContrato @key="claves.De(contrato.Id)" ContratoId="@contrato.Id" Serie="_serie" />

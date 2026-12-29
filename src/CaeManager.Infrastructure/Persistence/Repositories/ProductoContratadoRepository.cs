@@ -86,7 +86,7 @@ public class ProductoContratadoRepository(CaeManagerDbContext dbContext, IActorA
         }
     }
 
-    public async Task<FinalizacionInbound> FinalizarInboundVigenteAsync(CancellationToken cancellationToken = default)
+    public async Task<FinalizacionInbound> FinalizarInboundVigenteAsync(Guid esperado, CancellationToken cancellationToken = default)
     {
         // Mismo aislamiento que el guardado del alta: el registro de auditoría se guarda con SaveChanges bajo el rol
         // elevado, que no debe arrastrar escrituras de otro acto.
@@ -103,6 +103,10 @@ public class ProductoContratadoRepository(CaeManagerDbContext dbContext, IActorA
             .SingleOrDefaultAsync(cancellationToken);
         if (id is not { } productoId)
             return new FinalizacionInbound(ResultadoFinalizacionInbound.SinInboundVigente, null);
+        // Quien lo pide tenía delante otra fila: finalizar la de ahora sería dar de baja algo que no ha visto. El UPDATE de
+        // abajo repite este Id, así que una sustitución posterior a esta lectura tampoco se toca.
+        if (productoId != esperado)
+            return new FinalizacionInbound(ResultadoFinalizacionInbound.OtraVigente, null);
 
         // El fin es el now() de la transacción (el inicio de la transacción en PostgreSQL): el mismo que usa el WITH CHECK
         // de las políticas, y anterior a cualquier clock_timestamp() lector que vea el COMMIT (gate DN-7). Dentro de la
@@ -134,8 +138,15 @@ public class ProductoContratadoRepository(CaeManagerDbContext dbContext, IActorA
             return new FinalizacionInbound(ResultadoFinalizacionInbound.VigenciaAunNoIniciada, null);
         }
 
+        // Otra transacción la finalizó entre la lectura y el UPDATE. Si dejó una sustituta (READ COMMITTED ya la ve), no
+        // es que falte la línea: es otra.
         if (filas == 0)
-            return new FinalizacionInbound(ResultadoFinalizacionInbound.SinInboundVigente, null);
+            return new FinalizacionInbound(
+                await dbContext.ProductosContratados.AnyAsync(
+                    p => p.Linea == LineaProductoContratado.Inbound && p.Estado == EstadoProductoContratado.Vigente, cancellationToken)
+                    ? ResultadoFinalizacionInbound.OtraVigente
+                    : ResultadoFinalizacionInbound.SinInboundVigente,
+                null);
 
         // ExecuteUpdateAsync no pasa por AuditoriaInterceptor: el registro se escribe a mano, con la misma forma que el
         // «Modificado» que dejaría el interceptor (solo las propiedades cambiadas, por nombre) y el mismo actor.

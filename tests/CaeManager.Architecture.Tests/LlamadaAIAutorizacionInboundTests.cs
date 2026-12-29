@@ -1,5 +1,8 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Autorizacion;
+using CaeManager.Application.Inbound.Comercial;
+using CaeManager.Application.Inbound.Comercial.Queries.LineaInboundVigente;
+using CaeManager.Application.Plataforma;
 using CaeManager.Architecture.Tests.Soporte;
 using FluentAssertions;
 using MediatR;
@@ -39,6 +42,9 @@ public class LlamadaAIAutorizacionInboundTests
             "Plano de Plataforma, como ContratarLineaInboundCommandHandler",
         ["CaeManager.Application.Inbound.Comercial.Commands.DarDeBajaLineaInbound.DarDeBajaLineaInboundCommandHandler"] =
             "Plano de Plataforma, como ContratarLineaInboundCommandHandler",
+        ["CaeManager.Application.Inbound.Comercial.Queries.LineaInboundVigente.LineaInboundVigenteIdQueryHandler"] =
+            "Plano de Plataforma, como DarDeBajaLineaInboundCommandHandler, al que da el Id: revalida la Sesión Privilegiada y exige la " +
+            "misma autoridad (AutoridadSobreLaLineaInbound); responde solo el Id del Producto Contratado de ese Tenant",
         ["CaeManager.Application.Inbound.CredencialesAcceso.Commands.RotarClaveFirmaCredenciales.RotarClaveFirmaCredencialesCommandHandler"] =
             "Plano de Plataforma (O0-2): el Actor de Plataforma TALVEG con AdminPlataforma global vigente, desde su propia " +
             "cuenta y fuera de Sesión Privilegiada, sin papel de negocio; lo autorizan IAutorizacionAdminPlataforma y la RLS " +
@@ -73,6 +79,18 @@ public class LlamadaAIAutorizacionInboundTests
             .ToList();
 
         sinLlamar.Should().BeEmpty("todo handler de Inbound pasa por IAutorizacionInbound; si no, va a Exentos con su motivo");
+    }
+
+    [Fact]
+    public void La_consulta_del_id_para_aprovisionamiento_revalida_y_exige_la_autoridad_de_la_baja()
+    {
+        var grafo = new GrafoDeLlamadasIl([typeof(ICommand).Assembly]);
+        var lectura = ClaveMetodo.De(typeof(LineaInboundVigenteIdQueryHandler).GetMethod(nameof(LineaInboundVigenteIdQueryHandler.Handle))!);
+        var revalidar = typeof(ISesionPrivilegiadaActual).GetMethod(nameof(ISesionPrivilegiadaActual.RevalidarAsync))!;
+        var autorizar = typeof(AutoridadSobreLaLineaInbound).GetMethod(nameof(AutoridadSobreLaLineaInbound.TenantAutorizadoAsync))!;
+
+        grafo.QueAlcanzan([revalidar]).Should().Contain(lectura, "la sesión del circuito puede haber caducado");
+        grafo.QueAlcanzan([autorizar]).Should().Contain(lectura, "revalidar la sesión no basta para autorizar el aprovisionamiento");
     }
 
     [Fact]

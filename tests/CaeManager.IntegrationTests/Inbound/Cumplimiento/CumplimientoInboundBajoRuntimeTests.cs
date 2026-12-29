@@ -340,8 +340,16 @@ public sealed class CumplimientoInboundBajoRuntimeTests
         (await conCarteraParcial.Handle(consulta, CancellationToken.None)).Should().BeNull(
             "la Asignación de Cartera parcial hace visible el contrato, pero no permite leer el No apto materializado a partir de otro contrato");
 
+        await GuionesVueltaInbound.EjecutarAsync(arnes.CadenaPropietario, "04-abrir.sql");
         noAptoA.Rechazar(CausaRechazoEvidenciaInbound.DatosErroneos, "Motivo de prueba", Guid.NewGuid(), reloj.GetUtcNow().UtcDateTime);
         await repositorio.RegistrarCambioDeVeredictoAsync(noAptoA, CancellationToken.None);
+        await contexto.SaveChangesAsync();
+        (await despachador.DespacharTenantAsync(tce.Id, CancellationToken.None)).Should().Be(2);
+        (await FilaBAsync()).Estado.Should().Be(nameof(EstadoAptitudInbound.NoApto), "sigue bloqueando mientras está en corrección");
+
+        var correccion = Conclusion(contratoA, ConclusionAptitud.Apto);
+        typeof(EvidenciaInbound).GetProperty(nameof(EvidenciaInbound.CorrigeEvidenciaId))!.SetValue(correccion, noAptoA.Id);
+        await repositorio.AgregarAsync(correccion, CancellationToken.None);
         await contexto.SaveChangesAsync();
         (await despachador.DespacharTenantAsync(tce.Id, CancellationToken.None)).Should().Be(2);
         (await FilaBAsync()).Estado.Should().Be(nameof(EstadoAptitudInbound.Apto));
@@ -937,6 +945,8 @@ public sealed class CumplimientoInboundBajoRuntimeTests
         using var otro = arnes.Servicios.CreateScope();
         var escritor = ambito.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
         var lector = otro.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
+        if (salud)
+            await GuionesVueltaInbound.EjecutarAsync(arnes.CadenaPropietario, "04-abrir.sql");
         var inicial = salud ? fecha : fecha.AddDays(-1);
         reloj.FijarDia(inicial);
         var (contrato, tipos) = await SembrarAsync(escritor, tec.Id, inicial, reloj, fechaFin: salud ? null : inicial);
