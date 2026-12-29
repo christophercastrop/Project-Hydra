@@ -30,6 +30,12 @@
   <data name="SinCarteraEnEsteContextoDescripcionSinMiTrabajo" xml:space="preserve">
     <value>Aquí no tens cartera assignada, però sí en altres organitzacions que operes. Tria'n una al selector d'organització per veure'n la feina pendent.</value>
   </data>
+  <data name="ContextoSinDatosTitulo" xml:space="preserve">
+    <value>Aquest context encara no té dades</value>
+  </data>
+  <data name="ContextoSinDatosDescripcion" xml:space="preserve">
+    <value>Aquí no hi ha treballadors, centres ni documents, així que no hi ha res a resumir. Si el teu compte opera altres organitzacions, canvia de context amb el selector de dalt a l'esquerra.</value>
+  </data>
   <data name="EnlaceMiTrabajo" xml:space="preserve">
     <value>Anar a La meva feina →</value>
   </data>
@@ -41,6 +47,12 @@
   </data>
   <data name="AnilloConPendientesDetalle" xml:space="preserve">
     <value>La documentació al dia no tanca les gestions ni les validacions pendents.</value>
+  </data>
+  <data name="VisitaEnCursoDesde" xml:space="preserve">
+    <value>en curs des del {0}</value>
+  </data>
+  <data name="VisitaProximaEl" xml:space="preserve">
+    <value>propera el {0}</value>
   </data>
   <data name="AnilloSinDatos" xml:space="preserve">
     <value>Sense dades de compliment documental</value>
@@ -112,7 +124,7 @@
     <value>Accedir</value>
   </data>
   <data name="CarteraBotonEntrarTitulo" xml:space="preserve">
-    <value>Canviar el context a {0}</value>
+    <value>Accedir a {0} (canviar de context)</value>
   </data>
   <data name="CarteraColumnaTrabajadoresBloqueados" xml:space="preserve">
     <value>Treballadors bloquejats</value>

@@ -24,11 +24,22 @@ public class AsignarTecnicoProyectoCommandValidator : AbstractValidator<AsignarT
 
 public class AsignarTecnicoProyectoCommandHandler(
     IProyectoTecnicoRepository repositorio, IProyectoRepository proyectoRepositorio,
-    ITrabajadoresQueryContext dbContext, IAlcanceDatosService alcanceDatos, IUnitOfWork unitOfWork)
+    ITrabajadoresQueryContext dbContext, IAlcanceDatosService alcanceDatos, IUnitOfWork unitOfWork,
+    ITransaccionDeComando transaccion, ICandadoTrabajador candado)
     : IRequestHandler<AsignarTecnicoProyectoCommand, Result<Guid>>
 {
     public async Task<Result<Guid>> Handle(AsignarTecnicoProyectoCommand request, CancellationToken cancellationToken)
     {
+        var resultado = await transaccion.EjecutarConcesionAsync(
+            async ct => await AsignarAsync(request, ct), cancellationToken);
+        return resultado is Result<Guid> alta ? alta : Result.Fallo<Guid>(resultado.Error);
+    }
+
+    private async Task<Result<Guid>> AsignarAsync(AsignarTecnicoProyectoCommand request, CancellationToken cancellationToken)
+    {
+        if (!await candado.TomarAsync([request.TrabajadorId], cancellationToken))
+            return Result.Fallo<Guid>(ErroresGuardadoSimultaneo.OtroGuardadoEnCurso);
+
         var proyecto = await proyectoRepositorio.ObtenerPorIdAsync(request.ProyectoId, cancellationToken);
         if (proyecto is null || !await ProyectoAutorizacion.VisibleAsync(proyecto.ClienteId, alcanceDatos, cancellationToken))
             return Result.Fallo<Guid>(Error.Crear("Proyecto.NoEncontrado", "El proyecto no existe o no tienes acceso."));
@@ -59,11 +70,7 @@ public class AsignarTecnicoProyectoCommandHandler(
         }
         catch (DbUpdateException)
         {
-            // El índice único de activo por proyecto-trabajador (auditoría
-            // Módulo 5, hallazgo crítico 11/9) puede chocar si otra alta
-            // concurrente para el mismo técnico terminó primero — el
-            // ExisteActivoAsync de arriba no lo evita por sí solo, es una
-            // comprobación optimista, no un bloqueo.
+            // El índice único también protege frente a escrituras que no usan este candado.
             return Result.Fallo<Guid>(Error.Crear(
                 "Proyecto.TecnicoYaAsignado", "Este técnico ya está asignado al proyecto."));
         }

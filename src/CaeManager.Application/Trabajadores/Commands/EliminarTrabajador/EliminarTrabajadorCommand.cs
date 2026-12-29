@@ -17,11 +17,18 @@ public class EliminarTrabajadorCommandHandler(
     IBajaDeTecnicosDeTrabajador tecnicos,
     IAlcanceDatosService alcanceDatos,
     IUnitOfWork unitOfWork,
-    ICurrentUserService currentUserService)
+    ICurrentUserService currentUserService,
+    ITransaccionDeComando transaccion, ICandadoTrabajador candado)
     : IRequestHandler<EliminarTrabajadorCommand, Result>
 {
-    public async Task<Result> Handle(EliminarTrabajadorCommand request, CancellationToken cancellationToken)
+    public Task<Result> Handle(EliminarTrabajadorCommand request, CancellationToken cancellationToken) =>
+        transaccion.EjecutarConcesionAsync(ct => EliminarAsync(request, ct), cancellationToken);
+
+    private async Task<Result> EliminarAsync(EliminarTrabajadorCommand request, CancellationToken cancellationToken)
     {
+        if (!await candado.TomarAsync([request.Id], cancellationToken))
+            return Result.Fallo(ErroresGuardadoSimultaneo.OtroGuardadoEnCurso);
+
         var trabajador = await repositorio.ObtenerPorIdAsync(request.Id, cancellationToken);
         if (trabajador is null || !await alcanceDatos.TrabajadorVisibleAsync(trabajador.Id, cancellationToken))
             return Result.Fallo(Error.Crear("Trabajador.NoEncontrado", "No encontramos este trabajador."));

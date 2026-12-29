@@ -168,12 +168,15 @@ public class ConversacionRepositorioFalso : IConversacionRepository, IMensajesEx
 
     /// <summary>Un elemento por cada archivo que falta.</summary>
     public List<Mensaje> ConArchivosSinGuardar { get; } = [];
+    public bool FallaConsultaDeArchivosSinGuardar { get; set; }
 
     public void AvisarDeArchivosSinGuardar(Mensaje mensaje, int cuantos) => ConArchivosSinGuardar.AddRange(Enumerable.Repeat(mensaje, cuantos));
 
     public Task<(Conversacion Conversacion, Mensaje Mensaje, IReadOnlyList<EntidadConTenant> Avisos)?> ObtenerConArchivosSinGuardarAsync(
         string mensajeExternoId, CancellationToken cancellationToken = default)
     {
+        if (FallaConsultaDeArchivosSinGuardar)
+            throw new InvalidOperationException("Fallo al consultar los archivos pendientes.");
         var avisos = ConArchivosSinGuardar.Where(m => m.MensajeExternoId == mensajeExternoId).ToList();
         return Task.FromResult<(Conversacion, Mensaje, IReadOnlyList<EntidadConTenant>)?>(avisos.Count == 0
             ? null

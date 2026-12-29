@@ -85,6 +85,22 @@ public class SerializacionAltasAcreditacionEmpresaReintentoTests
         candado.Ordenes.Should().Equal("tope 20s", "candado", $"tope {CandadoSinServidor.TopeQueHabia}");
     }
 
+    [Fact]
+    public async Task El_siguiente_candado_solo_espera_lo_que_queda_del_lote_y_nunca_fija_cero()
+    {
+        var candado = new CandadoSinServidor();
+        using var contexto = CrearContextoSinServidor(candado);
+
+        (await CandadoDeTenantConTope.TomarAsync(contexto, "primero", TimeSpan.FromMilliseconds(18_750), default))
+            .Should().BeTrue();
+        (await CandadoDeTenantConTope.TomarAsync(contexto, "segundo", TimeSpan.FromMilliseconds(19_999.5), default))
+            .Should().BeFalse();
+        (await CandadoDeTenantConTope.TomarAsync(contexto, "tercero", TimeSpan.FromSeconds(21), default))
+            .Should().BeFalse();
+
+        candado.Ordenes.Should().Equal("tope 1250ms", "candado", $"tope {CandadoSinServidor.TopeQueHabia}");
+    }
+
     private static TenantActualAmbiental Tenant() => new() { TenantId = Guid.NewGuid() };
 
     private static CaeManagerDbContext CrearContextoSinServidor(CandadoSinServidor? candado = null)

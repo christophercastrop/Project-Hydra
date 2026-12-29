@@ -237,16 +237,56 @@ let campoPrincipal;
   lanzarClic(otroCampo); // el último pulsado pasa a ser este
   await reposar();
 
-  const r = responder();
-  manejadorDeMensajes(
-    { accion: "inyectarArchivo", hostEsperado: locationSimulada.hostname, base64: Buffer.from("hola").toString("base64"), nombreArchivo: "a.pdf", tipoMime: "application/pdf" },
-    null,
-    r.enviar
-  );
+  const fijar = (campoId) => {
+    const reserva = responder();
+    manejadorDeMensajes({ accion: "fijarCampo", campoId }, null, reserva.enviar);
+    comprobar("se fija el campo antes de descargar", reserva.leer()?.ok === true);
+  };
+  const inyectar = async (campoId) => {
+    const respuesta = responder();
+    manejadorDeMensajes(
+      { accion: "inyectarArchivo", campoId, hostEsperado: locationSimulada.hostname, base64: Buffer.from("hola").toString("base64"), nombreArchivo: "a.pdf", tipoMime: "application/pdf" },
+      null, respuesta.enviar);
+    await new Promise(resolve => setTimeout(resolve, 5));
+    return respuesta;
+  };
+  fijar("primera");
+  const r = await inyectar("primera");
 
   comprobar("la inyección responde ok", r.leer()?.ok === true, JSON.stringify(r.leer()));
   comprobar("el archivo va al campo pulsado", otroCampo.files !== null);
   comprobar("y NO al primero de la página", campoPrincipal.files === null);
+
+  fijar("en-vuelo");
+  const nuevo = new InputArchivoSimulado("otro-requisito");
+  lanzarClic(nuevo);
+  const tardia = await inyectar("en-vuelo");
+  comprobar("un cambio de campo durante la descarga nunca redirige el PDF",
+    tardia.leer()?.ok === false && nuevo.files === null);
+
+  for (const evento of ["input", "change"]) {
+    fijar("antes-de-elegir");
+    const manual = { name: "elegido-en-el-equipo.pdf" };
+    nuevo.files = [manual];
+    for (const fn of oyentesDocumento[evento] ?? []) fn({ target: nuevo });
+    const demorada = await inyectar("antes-de-elegir");
+    comprobar(`una elección manual en el mismo campo (${evento}) prevalece sobre la descarga anterior`,
+      demorada.leer()?.ok === false && nuevo.files[0] === manual);
+  }
+
+  for (const evento of ["input", "change"]) {
+    const descarta = new InputArchivoSimulado("retirada");
+    descarta.dispatchEvent = e => {
+      if (e.type === evento) queueMicrotask(() => { descarta.files = []; });
+      return true;
+    };
+    lanzarClic(descarta);
+    fijar(evento);
+    const retirada = await inyectar(evento);
+    comprobar(`no anuncia éxito si el portal retira el archivo tras ${evento}`, retirada.leer()?.ok === false);
+    comprobar(`advierte de una posible subida automática tras ${evento}`,
+      retirada.leer()?.error.includes("si el portal ya ha recibido el archivo antes de volver a subirlo"));
+  }
 
   // La pestaña navegó a otro portal tras comprobar la Plataforma CAE: no se inyecta.
   const ajeno = new InputArchivoSimulado("campo-de-otro-portal");
@@ -698,6 +738,7 @@ let campoPrincipal;
   documentoSimulado.documentElement.buscarPorTexto("Poner aquí").oyentes.click[0]();
   await reposar();
   const envio = mensajesEnviados.filter((m) => m.accion === "subirDocumento").at(-1);
+  comprobar("el panel reserva el campo al pulsar Poner aquí", Boolean(envio?.campoId));
   comprobar("al poner el documento se manda a background qué Proveedor eligió la persona",
     envio?.proveedorElegidoId === ID.twind, JSON.stringify(envio));
   comprobar("el destino de la pregunta no lo pone la página", envio !== undefined && !("destino" in envio), JSON.stringify(envio));

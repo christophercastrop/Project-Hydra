@@ -16,6 +16,7 @@ using CaeManager.Application.Tests.Vehiculos;
 using CaeManager.Application.TiposDocumento.Commands.CrearTipoDocumento;
 using CaeManager.Application.TiposDocumento.Commands.EditarTipoDocumento;
 using CaeManager.Application.Vehiculos.Commands.CrearVehiculo;
+using CaeManager.Domain.Common;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
@@ -105,7 +106,8 @@ public class AsignacionDeCarteraEnEscriturasTests
         var publicador = new PublisherFalso();
         var handler = new RestaurarDocumentoCommandHandler(
             documentos, new TenantActualFijo(documento.TenantId), alcance, proyectos, unitOfWork,
-            new AltaAcreditacionesPlataformaServiceFalso(), new SerializacionAltasAcreditacionEmpresaFalsa(), new InvalidadorAlcanceInerte(), publicador);
+            new AltaAcreditacionesPlataformaServiceFalso(), new SerializacionAltasAcreditacionEmpresaFalsa(), new InvalidadorAlcanceInerte(), publicador,
+            new TransaccionDeComandoFalsa());
 
         var resultado = await handler.Handle(new RestaurarDocumentoCommand(documento.Id), CancellationToken.None);
 
@@ -136,7 +138,8 @@ public class AsignacionDeCarteraEnEscriturasTests
         // test es ese mismo, para que solo decida la cartera.
         var handler = new RestaurarDocumentoCommandHandler(
             documentos, new TenantActualFijo(documento.TenantId), alcance, new ProyectosQueryContextFalso(), unitOfWork,
-            new AltaAcreditacionesPlataformaServiceFalso(), new SerializacionAltasAcreditacionEmpresaFalsa(), new InvalidadorAlcanceInerte(), publicador ?? new PublisherFalso());
+            new AltaAcreditacionesPlataformaServiceFalso(), new SerializacionAltasAcreditacionEmpresaFalsa(), new InvalidadorAlcanceInerte(), publicador ?? new PublisherFalso(),
+            new TransaccionDeComandoFalsa());
         return (handler, documento, unitOfWork);
     }
 
@@ -155,6 +158,41 @@ public class AsignacionDeCarteraEnEscriturasTests
         guardadosAlPublicar.Should().Be(1, "quien recibe el aviso lee el Documento ya restaurado");
     }
 
+    [Fact]
+    public async Task Restaurar_un_documento_de_Trabajador_revalida_la_cartera_dentro_de_la_transaccion()
+    {
+        var documento = Documento.DeTrabajador(Guid.NewGuid(), Guid.NewGuid(), Hoy, VigenciaDocumento.NoCaduca);
+        documento.MarcarComoEliminado(Guid.NewGuid());
+        var documentos = new CaeManager.Application.Tests.Documentos.DocumentoRepositorioFalso();
+        documentos.Documentos.Add(documento);
+        var acceso = new AlcanceMemoizadoFalso(AccesoTotal());
+        var publicador = new PublisherFalso();
+        var unidad = new UnitOfWorkFalso();
+        var handler = new RestaurarDocumentoCommandHandler(
+            documentos, new TenantActualFijo(documento.TenantId), acceso, new ProyectosQueryContextFalso(), unidad,
+            new AltaAcreditacionesPlataformaServiceFalso(), new SerializacionAltasAcreditacionEmpresaFalsa(),
+            acceso, publicador, new TransaccionConRevocacion(acceso));
+
+        var resultado = await handler.Handle(new RestaurarDocumentoCommand(documento.Id), CancellationToken.None);
+
+        acceso.Invalidaciones.Should().BeGreaterThan(0);
+        resultado.Error.Codigo.Should().Be("Documento.NoEncontrado");
+        documento.EstaEliminado.Should().BeTrue();
+        unidad.VecesGuardado.Should().Be(0);
+        publicador.Publicados.Should().BeEmpty();
+    }
+
+    private sealed class TransaccionConRevocacion(AlcanceMemoizadoFalso acceso) : ITransaccionDeComando
+    {
+        public Task<Result> EjecutarAsync(
+            Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken = default)
+        {
+            // En este doble, null permite ver a todos los Trabajadores incluso sin acceso total.
+            acceso.Sustituir(new AlcanceDatosServiceFalso(tieneAccesoTotal: false, trabajadorIdsVisibles: []));
+            return operacion(cancellationToken);
+        }
+    }
+
     // ---- Cartera revocada mientras se espera el candado de la regla A-1 (revisión Codex de la PR #2104, ronda 2)
 
     [Fact]
@@ -170,7 +208,8 @@ public class AsignacionDeCarteraEnEscriturasTests
         var serializacion = new SerializacionAltasAcreditacionEmpresaFalsa { AlTomarElCandado = () => alcance.Revocar() };
         var handler = new RestaurarDocumentoCommandHandler(
             documentos, new TenantActualFijo(documento.TenantId), alcance, new ProyectosQueryContextFalso(), unitOfWork,
-            altas, serializacion, alcance, new PublisherFalso());
+            altas, serializacion, alcance, new PublisherFalso(),
+            new TransaccionDeComandoFalsa());
 
         var resultado = await handler.Handle(new RestaurarDocumentoCommand(documento.Id), CancellationToken.None);
 

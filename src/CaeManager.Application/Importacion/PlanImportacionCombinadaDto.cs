@@ -48,6 +48,8 @@ public record PlanImportacionCombinadaDto(
     public IReadOnlyDictionary<int, Guid>? EmpresasAlAnalizar { get; init; }
     public IReadOnlyDictionary<int, Guid>? CentrosAlAnalizar { get; init; }
     public IReadOnlyDictionary<int, Guid>? TrabajadoresAlAnalizar { get; init; }
+    // Por fila de Trabajadores, incluso para DNI nuevos sin fila en Empresas.
+    public IReadOnlyDictionary<int, Guid>? EmpleadorasAlAnalizar { get; init; }
 }
 
 public record ClienteOmitidoDto(string RazonSocial, string Cif);

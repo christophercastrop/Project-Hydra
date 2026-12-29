@@ -5448,6 +5448,7 @@ public partial class ComunicacionesGen2Tests : BunitContext
     // ---------------------------------------------------------------- cambios sin guardar (P1-E2b)
 
     private static readonly Guid CentroNorteId = Guid.NewGuid();
+    private static readonly Guid[] AcreditacionesDelBorrador = [Guid.NewGuid(), Guid.NewGuid()];
     private static readonly Guid AdjuntoId = Guid.NewGuid();
 
     /// <summary>
@@ -5475,7 +5476,11 @@ public partial class ComunicacionesGen2Tests : BunitContext
                     Result.Fallo<BorradorPedirPrioridadDto>(Error.Crear("Prioridad.SinBorrador", "No pudimos preparar el borrador."))),
                 PedirPrioridadValidacionCommand => Task.FromResult<object?>(Result.Exito()),
                 ObtenerBorradorPedirPrioridadQuery => Task.FromResult<object?>(Result.Exito(new BorradorPedirPrioridadDto(
-                    "validacion@example.invalid", "Prioridad Centro Norte", "<p>Rogamos prioridad.</p>", conBuzon, null, 2))),
+                    "validacion@example.invalid", "Prioridad Centro Norte", "<p>Rogamos prioridad.</p>", conBuzon, null, 2)
+                {
+                    AcreditacionesSubidas = AcreditacionesDelBorrador,
+                    Ausentes = [("Ana Ruiz", "Curso de altura")]
+                })),
                 ObtenerConexionesIntegracionQuery when !conBuzon => Task.FromResult<object?>(new List<ConexionIntegracionListaDto>()),
                 ObtenerConexionesIntegracionQuery => Task.FromResult<object?>(new List<ConexionIntegracionListaDto>
                     { new(Guid.NewGuid(), "cae@example.invalid", "CAE Norte", null, null, EstadoConexionIntegracion.Habilitada, DateTime.UtcNow, null, null) }),
@@ -5828,12 +5833,15 @@ public partial class ComunicacionesGen2Tests : BunitContext
         await cut.Find(".composer-correo-prellenados select").ChangeAsync(new ChangeEventArgs { Value = CentroNorteId.ToString() });
         await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Pedir prioridad de validación").ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() => cut.FindComponents<CampoTexto>().Should().Contain(c => c.Instance.Valor == "Prioridad Centro Norte"));
+        cut.Find(".drawer-panel").TextContent.Should().Contain("Documentación ausente, excluida del mensaje")
+            .And.Contain("Ana Ruiz — Curso de altura");
         await cut.FindAll(".drawer-panel textarea").Single().InputAsync(new ChangeEventArgs { Value = "Otro texto." });
 
         await cut.FindAll(".drawer-pie button").Single(b => b.TextContent.Trim() == "Enviar").ClickAsync(new MouseEventArgs());
 
         var comando = MediadorDeLaPagina.Enviados.OfType<PedirPrioridadValidacionCommand>().Should().ContainSingle().Subject;
         comando.CentroId.Should().Be(CentroNorteId);
+        comando.AcreditacionesConfirmadas.Should().Equal(AcreditacionesDelBorrador);
         comando.Destinatarios.Should().Equal("validacion@example.invalid");
         comando.Asunto.Should().Be("Prioridad Centro Norte");
         comando.CuerpoHtml.Should().Be("Otro texto.");

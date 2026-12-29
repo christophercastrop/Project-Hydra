@@ -39,7 +39,8 @@ public class ProyectoAutorizacionEscrituraTests
         var tecnicos = new ProyectoTecnicoRepositorioFalso();
         var guardado = new UnitOfWorkFalso();
         var handler = new AsignarTecnicoProyectoCommandHandler(
-            tecnicos, proyectos, contexto, new AlcanceDatosServiceFalso(tieneAccesoTotal: true), guardado);
+            tecnicos, proyectos, contexto, new AlcanceDatosServiceFalso(tieneAccesoTotal: true), guardado,
+            new TransaccionDeComandoFalsa(), new CandadoTrabajadorFalso());
 
         var resultado = await handler.Handle(
             new AsignarTecnicoProyectoCommand(proyecto.Id, trabajador.Id, new DateOnly(2026, 1, 10)), CancellationToken.None);
@@ -121,7 +122,8 @@ public class ProyectoAutorizacionEscrituraTests
         trabajadoresContext.ListaTrabajadores.Add(trabajador);
         var unitOfWork = new UnitOfWorkFalso();
         var handler = new AsignarTecnicoProyectoCommandHandler(
-            new ProyectoTecnicoRepositorioFalso(), proyectos, trabajadoresContext, AlcanceSinAcceso(), unitOfWork);
+            new ProyectoTecnicoRepositorioFalso(), proyectos, trabajadoresContext, AlcanceSinAcceso(), unitOfWork,
+            new TransaccionDeComandoFalsa(), new CandadoTrabajadorFalso());
 
         var resultado = await handler.Handle(
             new AsignarTecnicoProyectoCommand(proyecto.Id, trabajador.Id, new DateOnly(2026, 1, 10)), CancellationToken.None);
@@ -145,7 +147,8 @@ public class ProyectoAutorizacionEscrituraTests
         trabajadoresContext.ListaTrabajadores.Add(trabajador);
         var unitOfWork = new UnitOfWorkFalso();
         var handler = new AsignarTecnicoProyectoCommandHandler(
-            new ProyectoTecnicoRepositorioFalso(), proyectos, trabajadoresContext, AlcanceSinAcceso(), unitOfWork);
+            new ProyectoTecnicoRepositorioFalso(), proyectos, trabajadoresContext, AlcanceSinAcceso(), unitOfWork,
+            new TransaccionDeComandoFalsa(), new CandadoTrabajadorFalso());
 
         var resultado = await handler.Handle(
             new AsignarTecnicoProyectoCommand(proyecto.Id, trabajador.Id, new DateOnly(2026, 1, 10)), CancellationToken.None);
@@ -172,7 +175,8 @@ public class ProyectoAutorizacionEscrituraTests
         var alcance = new AlcanceDatosServiceFalso(
             tieneAccesoTotal: false, clienteIdsVisibles: [clienteId], trabajadorIdsVisibles: []);
         var handler = new AsignarTecnicoProyectoCommandHandler(
-            new ProyectoTecnicoRepositorioFalso(), proyectos, trabajadoresContext, alcance, unitOfWork);
+            new ProyectoTecnicoRepositorioFalso(), proyectos, trabajadoresContext, alcance, unitOfWork,
+            new TransaccionDeComandoFalsa(), new CandadoTrabajadorFalso());
 
         var resultado = await handler.Handle(
             new AsignarTecnicoProyectoCommand(proyecto.Id, trabajador.Id, new DateOnly(2026, 1, 10)), CancellationToken.None);

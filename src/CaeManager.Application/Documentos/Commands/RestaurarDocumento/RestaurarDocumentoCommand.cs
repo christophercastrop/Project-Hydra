@@ -18,7 +18,7 @@ public class RestaurarDocumentoCommandHandler(
     IDocumentoRepository documentoRepositorio, ITenantActual tenantActual, IAlcanceDatosService alcanceDatos,
     IProyectosQueryContext proyectosContext, IUnitOfWork unitOfWork,
     IAltaAcreditacionesPlataformaService altaAcreditaciones, ISerializacionAltasAcreditacionEmpresa serializacionAltas,
-    IInvalidadorAlcance invalidadorAlcance, IPublisher publisher)
+    IInvalidadorAlcance invalidadorAlcance, IPublisher publisher, ITransaccionDeComando transaccion)
     : IRequestHandler<RestaurarDocumentoCommand, Result>
 {
     public async Task<Result> Handle(RestaurarDocumentoCommand request, CancellationToken cancellationToken)
@@ -27,7 +27,7 @@ public class RestaurarDocumentoCommandHandler(
         // Después del guardado, igual que en CrearDocumento: puede ser el último documento que le faltaba al expediente de
         // una Visita, que se sella con la hora de la restauración.
         if (resultado.EsExitoso)
-            await publisher.Publish(new DocumentacionCambiadaEvent(request.Id), cancellationToken);
+            await publisher.Publish(new DocumentacionCambiadaEvent(request.Id), CancellationToken.None);
         return resultado;
     }
 
@@ -38,22 +38,18 @@ public class RestaurarDocumentoCommandHandler(
         if (documento is null || !documento.EstaEliminado || !await VisibleAsync(documento, cancellationToken))
             return NoEncontrado();
 
-        if (documento.EmpresaId is null)
+        if (documento.EmpresaId is null && documento.TrabajadorId is null)
         {
             documento.Restaurar();
             await unitOfWork.SaveChangesAsync(cancellationToken);
             return Result.Exito();
         }
 
-        // Un Documento de Empresa restaurado vuelve a acreditarse ante los accesos de plataforma de los Centros donde
-        // su Empresa tiene actividad (regla A-1), también los dados de alta mientras estaba eliminado. Se serializa con
-        // las altas que cambian a qué Centros llega (ver ISerializacionAltasAcreditacionEmpresa), y bajo el candado se
-        // vuelve a decidir si sigue eliminado. Los Documentos de Trabajador no cambian.
-        return await serializacionAltas.EjecutarConRecuperacionAsync(async ct =>
+        // La confirmación recuperable permite publicar una sola vez aunque se pierda el acuse.
+        // Solo la Empresa necesita además el candado de las altas de acreditación (A-1).
+        Func<CancellationToken, Task<Result>> restaurar = async ct =>
         {
-            // La Asignación de Cartera también se vuelve a decidir: pudo revocarse mientras se esperaba el candado, y el
-            // alcance memoizado (en Blazor Server, el del circuito) es de antes; se descarta, igual que en
-            // BloqueoRespuestaSugerida.ComprobarEnvioPorBuzonAsync. Revisión Codex de la PR #2104, ronda 2.
+            // La Asignación de Cartera pudo revocarse entre intentos o al esperar el candado.
             invalidadorAlcance.Invalidar();
             var actual = await CargarAsync(request.Id, ct);
             if (actual is null || !actual.EstaEliminado || !await VisibleAsync(actual, ct))
@@ -62,12 +58,16 @@ public class RestaurarDocumentoCommandHandler(
             actual.Restaurar();
             // Uno que ya estaba en el historial (sustituido) vuelve al historial: no se acredita, igual que en la
             // conciliación, que solo mira los operativos.
-            if (DocumentoOperativo.Es(actual))
+            if (actual.EmpresaId is not null && DocumentoOperativo.Es(actual))
                 await altaAcreditaciones.AgregarPendientesAsync(
                     new AltasConAcreditacion { Documentos = [actual], SoloDocumentosDeEmpresa = true }, ct);
             await unitOfWork.SaveChangesAsync(ct);
             return Result.Exito();
-        }, cancellationToken);
+        };
+
+        return documento.EmpresaId is not null
+            ? await serializacionAltas.EjecutarConRecuperacionAsync(restaurar, cancellationToken)
+            : await transaccion.EjecutarConRecuperacionAsync(restaurar, cancellationToken);
     }
 
     // Asignación de Cartera: fuera de ella el documento eliminado «no existe», igual que en

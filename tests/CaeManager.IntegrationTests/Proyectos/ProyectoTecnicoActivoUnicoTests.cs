@@ -1,4 +1,8 @@
+using CaeManager.Application.Proyectos;
 using CaeManager.Application.Proyectos.Commands.AsignarTecnicoProyecto;
+using CaeManager.Application.Trabajadores.Commands.EliminarTrabajador;
+using CaeManager.Application.Trabajadores.Commands.EliminarTrabajadores;
+using CaeManager.Domain.Common;
 using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Proyectos;
 using CaeManager.Domain.Trabajadores;
@@ -8,6 +12,7 @@ using CaeManager.Infrastructure.Persistence.Repositories;
 using FluentAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 using Xunit;
 
 namespace CaeManager.IntegrationTests.Proyectos;
@@ -89,7 +94,8 @@ public class ProyectoTecnicoActivoUnicoTests : IAsyncLifetime
         await using var contexto = CrearContexto();
         var handler = new AsignarTecnicoProyectoCommandHandler(
             new ProyectoTecnicoRepository(contexto), new ProyectoRepository(contexto), contexto,
-            new AlcanceDatosServiceFalso(), contexto);
+            new AlcanceDatosServiceFalso(), contexto,
+            new TransaccionDeComando(contexto), new CandadoTrabajador(contexto));
 
         var resultado = await handler.Handle(
             new AsignarTecnicoProyectoCommand(_proyectoId, _trabajadorId, new DateOnly(2026, 2, 1)),
@@ -100,6 +106,80 @@ public class ProyectoTecnicoActivoUnicoTests : IAsyncLifetime
         // sea cual sea la vía por la que se detecta).
         resultado.EsFallido.Should().BeTrue();
         resultado.Error.Codigo.Should().Be("Proyecto.TecnicoYaAsignado");
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public async Task Eliminar_y_asignar_a_la_obra_a_la_vez_no_deja_un_tecnico_activo(bool altaPrimero, bool enLote)
+    {
+        var hoy = DiaDeNegocio.Hoy();
+        async Task<Result> EjecutarAsync(CaeManagerDbContext db, bool alta)
+        {
+            var transaccion = new TransaccionDeComando(db);
+            var candado = new CandadoTrabajador(db);
+            var tecnicos = new ProyectoTecnicoRepository(db);
+            var acceso = new AlcanceDatosServiceFalso();
+            if (alta)
+                return await new AsignarTecnicoProyectoCommandHandler(
+                        tecnicos, new ProyectoRepository(db), db, acceso, db, transaccion, candado)
+                    .Handle(new AsignarTecnicoProyectoCommand(_proyectoId, _trabajadorId, hoy.AddDays(-1)), default);
+
+            var bajas = new BajaDeTecnicosDeTrabajador(tecnicos);
+            var usuario = new CurrentUserServiceFalso(Guid.NewGuid());
+            if (enLote)
+                return await new EliminarTrabajadoresCommandHandler(
+                        new TrabajadorRepository(db), new AsignacionRepository(db), bajas, acceso, db, usuario, transaccion, candado)
+                    .Handle(new EliminarTrabajadoresCommand([_trabajadorId]), default);
+            return await new EliminarTrabajadorCommandHandler(
+                    new TrabajadorRepository(db), new AsignacionRepository(db), bajas, acceso, db, usuario, transaccion, candado)
+                .Handle(new EliminarTrabajadorCommand(_trabajadorId), default);
+        }
+
+        await using var primera = CrearContexto();
+        await using var segunda = CrearContexto();
+        await using var observador = CrearContexto();
+        await using var pendiente = await primera.Database.BeginTransactionAsync();
+        (await EjecutarAsync(primera, altaPrimero)).EsExitoso.Should().BeTrue();
+        await segunda.Database.OpenConnectionAsync();
+        var retiene = ((NpgsqlConnection)primera.Database.GetDbConnection()).ProcessID;
+        var espera = ((NpgsqlConnection)segunda.Database.GetDbConnection()).ProcessID;
+        var otra = EjecutarAsync(segunda, !altaPrimero);
+        var bloqueada = false;
+        try
+        {
+            // La primera sesión ya guardó, pero todavía no confirmó. Sin protección la segunda
+            // puede acabar con una lectura anterior al COMMIT y dejar al técnico activo.
+            var limite = DateTime.UtcNow.AddSeconds(10);
+            while (!otra.IsCompleted && DateTime.UtcNow < limite)
+            {
+                bloqueada = await observador.Database
+                    .SqlQuery<bool>($"SELECT {retiene} = ANY(pg_blocking_pids({espera})) AS \"Value\"").SingleAsync();
+                if (bloqueada) break;
+                await Task.Delay(25);
+            }
+        }
+        finally
+        {
+            await pendiente.CommitAsync();
+        }
+
+        var resultado = await otra;
+        (await observador.Trabajadores.AnyAsync(t => t.Id == _trabajadorId)).Should().BeFalse();
+        var altas = await observador.ProyectosTecnicos.Where(t => t.TrabajadorId == _trabajadorId).ToListAsync();
+        if (altaPrimero)
+        {
+            resultado.EsExitoso.Should().BeTrue();
+            altas.Should().ContainSingle().Which.FechaBaja.Should().Be(hoy);
+        }
+        else
+        {
+            resultado.Error.Codigo.Should().Be("Proyecto.TrabajadorNoEncontrado");
+            altas.Should().BeEmpty();
+        }
+        bloqueada.Should().BeTrue("la segunda sesión debe esperar a la primera antes de decidir");
     }
 
     private CaeManagerDbContext CrearContexto()

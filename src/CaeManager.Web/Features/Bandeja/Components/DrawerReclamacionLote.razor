@@ -16,6 +16,7 @@
     Server es scoped y no admite uso concurrente.
 *@
 @using CaeManager.Application.Documentos
+@using CaeManager.Application.Contactos
 @using CaeManager.Application.Reclamaciones
 @using CaeManager.Application.Reclamaciones.Commands.EnviarReclamacion
 @using CaeManager.Application.Reclamaciones.Commands.EnviarReclamacionEmpresa
@@ -88,20 +89,21 @@
             {
                 var seleccionados = _seleccionPorTitular[Clave(lote)];
                 var pendientesSeleccionados = _seleccionPendientesPorTitular[Clave(lote)];
+                var destinoActual = lote.Recortar(seleccionados, pendientesSeleccionados);
                 var totalSeleccionado = seleccionados.Count + pendientesSeleccionados.Count;
                 var contactos = _contactosPorTitular.GetValueOrDefault(Clave(lote), []);
                 var enviandoEste = _enviandoTitularId == Clave(lote);
 
-                <Tarjeta @key="clavesLotes.De(Clave(lote))" Titulo="@TituloDeLote(lote)" Class="tarjeta-reclamacion">
+                <Tarjeta @key="clavesLotes.De(Clave(lote))" Titulo="@TituloDeLote(destinoActual)" Class="tarjeta-reclamacion">
                     <AccionesHeader>
-                        <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Deshabilitado="@(totalSeleccionado == 0 || contactos.Count == 0 || _enviando)"
+                        <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Deshabilitado="@(totalSeleccionado == 0 || contactos.Count == 0 || _revisando || _enviando)"
                                Cargando="enviandoEste" OnClick="() => PedirConfirmacion(lote)">
                             Enviar (@totalSeleccionado)
                         </Boton>
                     </AccionesHeader>
                     <ChildContent>
                         @* «Gestionar» reclama lo de un Trabajador a su Empresa: la tarjeta dice a qué Delegación va, o que va a la agenda de la Empresa. *@
-                        @if (lote.EmpresaEmpleadora is { } destino)
+                        @if (destinoActual.EmpresaEmpleadora is { } destino)
                         {
                             <p class="reclamacion-motivo reclamacion-destino-delegacion">
                                 @(destino.DelegacionEmpresaNombre is { } delegacion
@@ -111,7 +113,7 @@
                         }
                         @if (lote.Destinatarios is not { Count: > 0 })
                         {
-                            <p class="reclamacion-motivo" role="status">@(lote.EmpresaEmpleadora?.DelegacionEmpresaId is not null ? TextosMiTrabajo.Texto("ReclamacionDelegacionEmpresaSinContactoVisible") : "No hay ningún contacto en la agenda al que reclamar esta documentación.")</p>
+                            <p class="reclamacion-motivo" role="status">@(destinoActual.EmpresaEmpleadora?.DelegacionEmpresaId is not null ? TextosMiTrabajo.Texto("ReclamacionDelegacionEmpresaSinContactoVisible") : "No hay ningún contacto en la agenda al que reclamar esta documentación.")</p>
                         }
                         else
                         {
@@ -121,7 +123,7 @@
                                 {
                                     <label class="campo-checkbox" @key="destinatario.ContactoId">
                                         <input type="checkbox" checked="@contactos.Contains(destinatario.ContactoId)"
-                                               @onchange="e => AlternarContacto(Clave(lote), destinatario.ContactoId, (bool)e.Value!)" />
+                                               disabled="@_revisando" @onchange="e => AlternarContacto(Clave(lote), destinatario.ContactoId, (bool)e.Value!)" />
                                         <span>@destinatario.Nombre — @destinatario.Email</span>
                                         <span class="reclamacion-motivo">@string.Join(", ", destinatario.MotivoTipos)</span>
                                     </label>
@@ -161,7 +163,7 @@
                                     <tr @key="documento.DocumentoId">
                                         <td>
                                             <input type="checkbox" aria-label="@($"Incluir {documento.Rotulo}" + (muestraTrabajador && documento.TrabajadorNombre is not null ? $" de {documento.TrabajadorNombre}" : "") + $", vencimiento {documento.FechaVencimiento:dd/MM/yyyy}, en la reclamación")" aria-describedby="@idAviso" checked="@seleccionados.Contains(documento.DocumentoId)"
-                                                   @onchange="e => AlternarSeleccion(Clave(lote), documento.DocumentoId, (bool)e.Value!)" />
+                                                   disabled="@_revisando" @onchange="e => AlternarSeleccion(Clave(lote), documento.DocumentoId, (bool)e.Value!)" />
                                         </td>
                                         <td class="lote-reclamacion-documento">
                                             @documento.Rotulo
@@ -189,7 +191,7 @@
                                     <tr @key="clavesPendientes.De(pendiente.Clave)">
                                         <td>
                                             <input type="checkbox" aria-label="@EtiquetaIncluir(pendiente, muestraTrabajador && pendiente.TrabajadorId is not null)" checked="@pendientesSeleccionados.Contains(pendiente.Clave)"
-                                                   @onchange="e => AlternarPendiente(Clave(lote), pendiente.Clave, (bool)e.Value!)" />
+                                                   disabled="@_revisando" @onchange="e => AlternarPendiente(Clave(lote), pendiente.Clave, (bool)e.Value!)" />
                                         </td>
                                         <td class="lote-reclamacion-documento">
                                             @pendiente.TipoDocumentoNombre
@@ -386,7 +388,7 @@
             _lotesInicialesCargados = true;
             _lotes = LotesIniciales;
             _filtroElegidoDifiere = false;
-            PrepararRevision();
+            await PrepararRevisionAsync();
         }
         if (Visible && DocumentoIdsIniciales is not null && TitularIdInicial is null)
             throw new InvalidOperationException(
@@ -415,6 +417,7 @@
             var ids = (DocumentoIdsIniciales ?? []).ToHashSet();
             var lotes = new List<LoteReclamacionAgrupadoDto>();
             var ajenos = new List<Guid>();
+            var recortados = new HashSet<ClaveDeLote>();
             if (ids.Count > 0)
             {
                 foreach (var ambito in AmbitosDisponibles)
@@ -430,6 +433,8 @@
                     if (apertura != _apertura) return;
                     ajenos.AddRange(autorizados.Where(l => l.TitularId != titular && l.Ambito == AmbitoAplicacion.Trabajador)
                         .SelectMany(l => l.Documentos.Select(d => d.DocumentoId)));
+                    foreach (var lote in autorizados.Where(l => l.TitularId == titular && l.Documentos.Any(d => !ids.Contains(d.DocumentoId))))
+                        recortados.Add(Clave(lote));
                     lotes.AddRange(autorizados
                         .Where(l => l.TitularId == titular)
                         .Select(l => l with
@@ -444,7 +449,14 @@
             var cubiertos = lotes.SelectMany(l => l.Documentos).Select(d => d.DocumentoId).ToHashSet();
             _fueraTrabajadores = ids.Count(id => !cubiertos.Contains(id) && ajenos.Contains(id));
             _fueraVentana = ids.Count(id => !cubiertos.Contains(id) && !ajenos.Contains(id));
-            PrepararRevision();
+            await PrepararRevisionAsync();
+            if (apertura != _apertura) return;
+            foreach (var clave in _lotes.Select(Clave).Where(recortados.Contains))
+            {
+                if (apertura != _apertura) return;
+                await RevisarAgendaAsync(clave);
+                if (apertura == _apertura) _revisionInicialPorTitular[clave] = ValoresRevision(clave);
+            }
         }
         catch (Exception ex) when (apertura != _apertura)
         {
@@ -482,7 +494,7 @@
             if (apertura != _apertura) return;
 
             _lotes = lotes;
-            PrepararRevision();
+            await PrepararRevisionAsync();
         }
         catch (Exception ex)
         {
@@ -498,8 +510,10 @@
         : _filtroResuelto is { } filtro ? ResolverFiltroAsync(filtro)
         : ResolverDocumentosInicialesAsync();
 
-    private void PrepararRevision()
+    private async Task PrepararRevisionAsync()
     {
+        var originales = _lotes;
+        var apertura = _apertura;
         _lotes = [.. _lotes.Select(SinLoEntregado).OfType<LoteReclamacionAgrupadoDto>()];
         if (_lotes.Count == 0)
         {
@@ -518,6 +532,13 @@
             _contactosPorTitular[Clave(lote)] = (lote.Destinatarios ?? []).Select(d => d.ContactoId).ToHashSet();
         }
 
+        foreach (var lote in _lotes)
+        {
+            if (originales.Any(l => ReferenceEquals(l, lote))) continue;
+            await RevisarAgendaAsync(Clave(lote));
+            if (apertura != _apertura) return;
+        }
+
         _revisionInicialPorTitular.Clear();
         foreach (var lote in _lotes)
             _revisionInicialPorTitular[Clave(lote)] = ValoresRevision(Clave(lote));
@@ -525,18 +546,72 @@
         _paso = Paso.Revision;
     }
 
-    private void AlternarSeleccion(ClaveDeLote titularId, Guid documentoId, bool seleccionado)
+    private async Task AlternarSeleccion(ClaveDeLote titularId, Guid documentoId, bool seleccionado)
     {
+        if (_revisando || EnviandoDesdeAqui) return;
         var seleccionados = _seleccionPorTitular[titularId];
         if (seleccionado) seleccionados.Add(documentoId);
         else seleccionados.Remove(documentoId);
+        await RevisarAgendaAsync(titularId);
     }
 
-    private void AlternarPendiente(ClaveDeLote titularId, string clave, bool seleccionado)
+    private async Task AlternarPendiente(ClaveDeLote titularId, string clave, bool seleccionado)
     {
+        if (_revisando || EnviandoDesdeAqui) return;
         var seleccionados = _seleccionPendientesPorTitular[titularId];
         if (seleccionado) seleccionados.Add(clave);
         else seleccionados.Remove(clave);
+        await RevisarAgendaAsync(titularId);
+    }
+
+    private bool _revisando;
+
+    private async Task RevisarAgendaAsync(ClaveDeLote clave)
+    {
+        var lote = _lotes.Single(l => Clave(l) == clave);
+        var seleccion = lote.Recortar(_seleccionPorTitular[clave], _seleccionPendientesPorTitular[clave]);
+        var tipos = seleccion.Documentos.Select(d => d.TipoDocumentoId)
+            .Concat((seleccion.PendientesSinFecha ?? []).Select(p => p.TipoDocumentoId)).Distinct().ToList();
+        if (tipos.Count == 0) return;
+
+        _revisando = true;
+        var apertura = _apertura;
+        IReadOnlyList<DestinatarioAgendaDto> actuales = [];
+        try
+        {
+            // El filtro conserva el Trabajador o la Empresa y la agenda del Centro de Trabajo.
+            if (_filtroResuelto is { } filtro && lote.EmpresaEmpleadora is null)
+            {
+                var lotes = await Mediator.Send(new ObtenerLoteReclamacionPorFiltroQuery(
+                    filtro with { TipoDocumentoIds = tipos }, IncluirPendientesSinFecha, PorEmpresaEmpleadora: true)
+                    { CentroId = CentroId });
+                actuales = lotes.FirstOrDefault(l => Clave(l) == clave)?.Destinatarios ?? [];
+            }
+            else
+            {
+                // Las selecciones de acceso pueden pasar de una Delegación a la agenda de la propia Empresa.
+                var previa = await Mediator.Send(seleccion.VistaPrevia(CentroId));
+                if (previa.EsExitoso)
+                    actuales = previa.Valor.Destinatarios;
+                else if (apertura == _apertura)
+                    ToastService.MostrarError(previa.Error);
+            }
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError("No se pudo revisar la agenda de reclamación ({TipoDeError}).", ex.GetType().Name);
+            if (apertura == _apertura)
+                ToastService.Mostrar(TextosMiTrabajo.Texto("ReclamacionErrorPreparar"), TonoToast.Error);
+        }
+        finally
+        {
+            _revisando = false;
+        }
+
+        if (apertura != _apertura || !_lotes.Any(l => ReferenceEquals(l, lote))) return;
+        var revision = lote.RevisarAgenda(_contactosPorTitular[clave], actuales);
+        _contactosPorTitular[clave] = revision.Marcados;
+        _lotes = [.. _lotes.Select(l => ReferenceEquals(l, lote) ? revision.Lote : l)];
     }
 
     private static string EtiquetaIncluir(DocumentoPendienteDto pendiente, bool conTrabajador)
@@ -579,11 +654,9 @@
         IReadOnlyList<Guid> ContactoIds, IReadOnlyList<string> Destinatarios,
         IReadOnlyList<string> CorreosAdicionales, IReadOnlyList<string> CorreosEnCopia,
         DestinoEmpresaEmpleadoraDto? EmpresaEmpleadora, Guid? CentroId, IReadOnlyList<Guid>? CentrosParaPlazos,
-        IReadOnlyList<PlazoReclamado> Plazos)
+        IReadOnlyList<PlazoReclamado> Plazos, IReadOnlyList<string> Correos, ClaveDeLote Clave)
     {
         public int TotalDocumentos => DocumentoIds.Count + Pendientes.Count;
-
-        public ClaveDeLote Clave => new(TitularId, Ambito, EmpresaEmpleadora is not null, EmpresaEmpleadora?.DelegacionEmpresaId);
     }
 
     /// <summary>Lo que el gestor añade a mano en una tarjeta: los destinatarios, los de copia y lo que lleva tecleado sin añadir aún.</summary>
@@ -774,7 +847,7 @@
 
     private void PedirConfirmacion(LoteReclamacionAgrupadoDto lote)
     {
-        if (_enviando || !Visible || !_lotes.Any(l => Clave(l) == Clave(lote))) return;
+        if (_enviando || _revisando || !Visible || !_lotes.Any(l => ReferenceEquals(l, lote))) return;
 
         var documentoIds = _seleccionPorTitular[Clave(lote)].ToList();
 
@@ -808,10 +881,12 @@
         if (extra.ErrorPara is not null) return;
 
         // La vista previa dice a qué Delegación sale, no solo a qué Empresa (los contactos ya van con nombre y correo).
+        var destino = lote.Recortar(documentoIds, seleccionPendientes);
         _envioPendiente = new EnvioPendiente(
-            lote.TitularId, TituloDeLote(lote), lote.Ambito, documentoIds, pendientes, contactoIds, destinatarios,
-            [.. extra.Para], [.. extra.Copia], lote.EmpresaEmpleadora, CentroId, lote.CentrosParaPlazos,
-            lote.PlazosDe(documentoIds));
+            lote.TitularId, TituloDeLote(destino), destino.Ambito, documentoIds, pendientes, contactoIds, destinatarios,
+            [.. extra.Para], [.. extra.Copia], destino.EmpresaEmpleadora, CentroId, lote.CentrosParaPlazos,
+            lote.PlazosDe(documentoIds),
+            [.. (lote.Destinatarios ?? []).Where(d => contactoIds.Contains(d.ContactoId)).Select(d => d.Email)], Clave(lote));
     }
 
     /// <summary>
@@ -896,16 +971,16 @@
             ? Mediator.Send(new EnviarReclamacionEmpresaEmpleadoraCommand(
                 envio.TitularId, destino.DelegacionEmpresaId, envio.DocumentoIds, ContactoIdsSeleccionados: envio.ContactoIds,
                 Pendientes: envio.Pendientes, CorreosAdicionales: envio.CorreosAdicionales, CorreosEnCopia: envio.CorreosEnCopia)
-                { CentrosParaPlazos = envio.CentrosParaPlazos, PlazosConfirmados = envio.Plazos })
+                { CentrosParaPlazos = envio.CentrosParaPlazos, PlazosConfirmados = envio.Plazos, CorreosConfirmados = envio.Correos })
             : envio.Ambito == AmbitoAplicacion.Empresa
             ? Mediator.Send(new EnviarReclamacionEmpresaCommand(
                 envio.TitularId, envio.DocumentoIds, ContactoIdsSeleccionados: envio.ContactoIds, Pendientes: envio.Pendientes,
                 CorreosAdicionales: envio.CorreosAdicionales, CorreosEnCopia: envio.CorreosEnCopia)
-                { CentrosParaPlazos = envio.CentrosParaPlazos, PlazosConfirmados = envio.Plazos })
+                { CentrosParaPlazos = envio.CentrosParaPlazos, PlazosConfirmados = envio.Plazos, CorreosConfirmados = envio.Correos })
             : Mediator.Send(new EnviarReclamacionCommand(
                 envio.TitularId, envio.DocumentoIds, CentroId: envio.CentroId, ContactoIdsSeleccionados: envio.ContactoIds, Pendientes: envio.Pendientes,
                 CorreosAdicionales: envio.CorreosAdicionales, CorreosEnCopia: envio.CorreosEnCopia)
-                { CentrosParaPlazos = envio.CentrosParaPlazos, PlazosConfirmados = envio.Plazos });
+                { CentrosParaPlazos = envio.CentrosParaPlazos, PlazosConfirmados = envio.Plazos, CorreosConfirmados = envio.Correos });
 
     /// <summary>
     /// Quita del cajón lo ya entregado y avisa al llamador. En la apertura del envío sale su tarjeta entera y, si era la última, el
@@ -918,7 +993,7 @@
         if (apertura == _apertura)
             _lotes = [.. _lotes.Where(l => Clave(l) != enviado.Clave)];
         else if (_paso == Paso.Revision)
-            RetirarDeLaRevision(enviado);
+            await RetirarDeLaRevisionAsync(enviado);
 
         await OnReclamacionEnviada.InvokeAsync();
 
@@ -927,7 +1002,7 @@
     }
 
     /// <summary>Quita de la revisión a la vista lo que entregó un envío de una apertura anterior; no cuenta como un cambio de quien revisa.</summary>
-    private void RetirarDeLaRevision(EnvioPendiente enviado)
+    private async Task RetirarDeLaRevisionAsync(EnvioPendiente enviado)
     {
         var clave = enviado.Clave;
         var sinCambios = _revisionInicialPorTitular.GetValueOrDefault(clave) == ValoresRevision(clave);
@@ -943,7 +1018,9 @@
 
         _seleccionPorTitular[clave].IntersectWith(lote.Documentos.Select(d => d.DocumentoId));
         _seleccionPendientesPorTitular[clave].IntersectWith((lote.PendientesSinFecha ?? []).Select(p => p.Clave));
-        if (sinCambios) _revisionInicialPorTitular[clave] = ValoresRevision(clave);
+        var apertura = _apertura;
+        await RevisarAgendaAsync(clave);
+        if (apertura == _apertura && sinCambios) _revisionInicialPorTitular[clave] = ValoresRevision(clave);
     }
 
     /// <summary>
@@ -959,6 +1036,7 @@
             .Where(d => !entregados.SelectMany(e => e.Plazos).Any(p => p.DocumentoId == d.DocumentoId && p.Fecha <= d.FechaVencimiento))
             .ToList();
         var pendientes = lote.PendientesSinFecha?.Where(p => !entregados.Any(e => e.Pendientes.Contains(p.ComoPedido()))).ToList();
+        if (documentos.Count == lote.Documentos.Count && pendientes?.Count == lote.PendientesSinFecha?.Count) return lote;
         return documentos.Count == 0 && pendientes is not { Count: > 0 }
             ? null
             : lote with { Documentos = documentos, PendientesSinFecha = pendientes };

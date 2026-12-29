@@ -46,7 +46,8 @@ public partial class AislamientoG2Tests
     public Task La_baja_del_Trabajador_exige_que_pertenezca_al_Tenant_de_la_sesion() =>
         ComprobarEscrituraAsync(d => d.Trabajador,
             (s, d) => new EliminarTrabajadorCommandHandler(new TrabajadorRepository(s.Db), new AsignacionRepository(s.Db),
-                    new BajaDeTecnicosDeTrabajador(new ProyectoTecnicoRepository(s.Db)), s.Alcance, s.Db, s.Usuario)
+                    new BajaDeTecnicosDeTrabajador(new ProyectoTecnicoRepository(s.Db)), s.Alcance, s.Db, s.Usuario,
+                    new TransaccionDeComando(s.Db), new CandadoTrabajador(s.Db))
                 .Handle(new EliminarTrabajadorCommand(d.Trabajador.Id), default),
             "Trabajador.NoEncontrado", t => t.EstaEliminado.Should().BeTrue());
 
@@ -56,7 +57,8 @@ public partial class AislamientoG2Tests
         await using var s = Abrir(_propios);
         await ComprobarRlsAsync(s, d => d.Trabajador);
         var handler = new EliminarTrabajadoresCommandHandler(new TrabajadorRepository(s.Db), new AsignacionRepository(s.Db),
-            new BajaDeTecnicosDeTrabajador(new ProyectoTecnicoRepository(s.Db)), s.Alcance, s.Db, s.Usuario);
+            new BajaDeTecnicosDeTrabajador(new ProyectoTecnicoRepository(s.Db)), s.Alcance, s.Db, s.Usuario,
+            new TransaccionDeComando(s.Db), new CandadoTrabajador(s.Db));
         var resultado = await handler.Handle(new EliminarTrabajadoresCommand([_ajenos.Trabajador.Id, _propios.Trabajador.Id]), default);
 
         resultado.EsExitoso.Should().BeTrue();

@@ -30,6 +30,85 @@ namespace CaeManager.E2ETests;
 public class ImportarCombinadoTests(WebAppFixture fixture)
 {
     [Fact]
+    public async Task El_plan_excluye_la_segunda_Empresa_propia_y_sus_dependientes_en_arbol_y_en_lista()
+    {
+        var sufijo = Guid.NewGuid().ToString("N")[..8];
+        var clienteEmpresarial = $"Destino {sufijo}";
+        var primera = $"Primera {sufijo}";
+        var segunda = $"Segunda {sufijo}";
+        var centro = $"Nave {sufijo}";
+        var apellidos = $"Prueba {sufijo}";
+        using var libro = new XLWorkbook();
+        libro.Worksheets.Add("Clientes").Cell(1, 1).InsertData(new string[][]
+        {
+            ["Razón social", "CIF", "Crítico (C/N)", "CNAE", "Organización SPA"],
+            [clienteEmpresarial, Ayudas.GenerarCifValido(9_996_011), "N", "43.21", "No tiene SPA"]
+        });
+        libro.Worksheets.Add("Empresas").Cell(1, 1).InsertData(new string[][]
+        {
+            ["Razón social", "Clientes asociados (separados por ;)"],
+            [primera, clienteEmpresarial],
+            [segunda, clienteEmpresarial]
+        });
+        libro.Worksheets.Add("Centros").Cell(1, 1).InsertData(new string[][]
+        {
+            ["Nombre", "Cliente", "Empresa"],
+            [centro, clienteEmpresarial, segunda]
+        });
+        libro.Worksheets.Add("Trabajadores").Cell(1, 1).InsertData(new string[][]
+        {
+            ["Nombre", "Apellidos", "DNI", "Empresa"],
+            ["Ana", apellidos, Ayudas.GenerarDniValido(88_100_011), segunda]
+        });
+        var ruta = Ayudas.GuardarLibroDePruebaEnDisco(libro, "limite-empresa.xlsx");
+        try
+        {
+            await using var contexto = await fixture.Browser.NewContextAsync();
+            var page = await contexto.NewPageAsync();
+            await Ayudas.IniciarSesionAsync(page, fixture.BaseUrl, Ayudas.EmailAdministrador, Ayudas.ContrasenaAdministrador);
+            await fixture.LiberarEmpresaPropiaDelTenantPrincipalAsync();
+            await Ayudas.NavegarYEsperarAsync(page, $"{fixture.BaseUrl}/clientes/importar-combinado");
+            await page.GetByRole(AriaRole.Button, new() { Name = "Continuar con Combinada", Exact = true }).ClickAsync();
+            await Ayudas.SubirArchivoDeImportacionAsync(page, ruta);
+            await Ayudas.EsperarPlanDeImportacionAsync(page);
+            await page.GetByRole(AriaRole.Button, new() { Name = "Ver plan de importación", Exact = true }).ClickAsync();
+
+            var arbol = page.Locator(".arbol-plan-importacion");
+            await Expect(arbol.Locator("[data-nodo-empresa]")).ToContainTextAsync(primera);
+            await Expect(arbol.Locator("[data-nodo-hijo]")).ToHaveCountAsync(0);
+            var crear = page.GetByTestId("plan-crear");
+            var omitir = page.GetByTestId("plan-omitir");
+            await Expect(crear).ToBeVisibleAsync();
+            await Expect(crear).ToHaveTextAsync("2 se crearán");
+            await Expect(omitir).ToBeVisibleAsync();
+            await Expect(omitir).ToHaveTextAsync("3 se omitirán");
+
+            var tabla = page.Locator(".tabla-plan-importacion-envoltorio tbody");
+            var filas = tabla.GetByRole(AriaRole.Row);
+            await Expect(filas).ToHaveCountAsync(3);
+            var empresaOmitida = filas.Filter(new() { Has = page.GetByRole(AriaRole.Cell, new() { Name = segunda, Exact = true }) });
+            await Expect(empresaOmitida).ToContainTextAsync("solo puede tener una activa");
+            var motivo = $"La empresa \"{segunda}\" no se va a crear";
+            var filaCentro = tabla.GetByRole(AriaRole.Row, new() { Name = centro });
+            var filaTrabajador = tabla.GetByRole(AriaRole.Row, new() { Name = apellidos });
+            await Expect(filaCentro).ToContainTextAsync(motivo);
+            await Expect(filaTrabajador).ToContainTextAsync(motivo);
+
+            await page.GetByRole(AriaRole.Button, new() { Name = "Lista plana", Exact = true }).ClickAsync();
+            await Expect(arbol).ToHaveCountAsync(0);
+            await Expect(filas).ToHaveCountAsync(5);
+            await Expect(filaCentro).ToContainTextAsync(motivo);
+            await Expect(filaTrabajador).ToContainTextAsync(motivo);
+            var textos = await filas.AllTextContentsAsync();
+            Assert.Equal(2, textos.Count(texto => texto.Contains(motivo, StringComparison.Ordinal)));
+        }
+        finally
+        {
+            File.Delete(ruta);
+        }
+    }
+
+    [Fact]
     public async Task Importacion_combinada_crea_Cliente_Empresa_Centro_y_Trabajador_y_omite_la_fila_con_CIF_invalido()
     {
         var sufijo = Guid.NewGuid().ToString("N")[..8];

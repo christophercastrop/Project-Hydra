@@ -1,6 +1,7 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Reclamaciones;
 using CaeManager.Application.Reclamaciones.Commands.EnviarReclamacion;
+using CaeManager.Application.Reclamaciones.Commands.EnviarReclamacionEmpresaEmpleadora;
 using CaeManager.Application.Reclamaciones.Queries.ObtenerLoteReclamacionDeSeleccion;
 using CaeManager.Application.Reclamaciones.Queries.ObtenerLoteReclamacionPorFiltro;
 using CaeManager.Application.Reclamaciones.Queries.ObtenerReclamacionAEmpresaEmpleadora;
@@ -127,6 +128,50 @@ public partial class ReclamacionConsolidadaEmpresaEmpleadoraTests
         SinFechaDe(lotes, e.AnaId).Should().BeEquivalentTo(Formacion, Altura, SinConfirmarDeAna);
         SinFechaDe(lotes, e.SaraId).Should().Equal(Formacion);
         SinFechaDe(lotes, e.BeaId).Should().BeEmpty("Bea no está marcada");
+    }
+
+    [Fact]
+    public async Task Un_cambio_de_correo_en_la_agenda_entre_revision_y_envio_detiene_el_lote()
+    {
+        var e = await SembrarSeleccionAsync();
+        var conversacion = await SembrarBuzonYConversacionAsync(e.Tenant, e.AlfaId);
+        var arnes = new Arnes(Runtime(e.Tenant), new AlcanceDatosServiceFalso(), conversacion);
+        var lotes = await arnes.DeSeleccion.Handle(
+            new ObtenerLoteReclamacionDeSeleccionQuery(OrigenSeleccionReclamacion.Trabajadores, [e.AnaId, e.SaraId]), default);
+        var lote = lotes.Single(l => l.TitularId == e.ClienteNorteId);
+        var confirmado = lote.Destinatarios!.Single();
+        using (AmbitoTenantExplicito.Establecer(e.Tenant))
+        {
+            var contacto = await _propietario.ContactosAgenda.SingleAsync(c => c.Id == confirmado.ContactoId);
+            contacto.Actualizar(contacto.Nombre, "nuevo@cliente-norte.test", null, null, false, false, false);
+            await _propietario.SaveChangesAsync();
+        }
+
+        var pedido = new EnviarReclamacionCommand(lote.TitularId, [.. lote.Documentos.Select(d => d.DocumentoId)],
+            ContactoIdsSeleccionados: [confirmado.ContactoId], Pendientes: [.. lote.PendientesSinFecha!.Select(p => p.ComoPedido())])
+        {
+            CorreosConfirmados = [confirmado.Email]
+        };
+        (await arnes.EnvioAlCliente.Handle(pedido, default)).Error.Codigo.Should().Be("Reclamacion.ContactosDesactualizados");
+        arnes.Mediador.Envios.Should().BeEmpty();
+        arnes.Correo.Enviados.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task La_Delegacion_tambien_exige_confirmar_el_correo_y_rechaza_un_envio_solo_de_Empresa()
+    {
+        var conversacion = await SembrarBuzonYConversacionAsync(_tenantA, _a.EmpresaId);
+        var arnes = new Arnes(Runtime(_tenantA), new AlcanceDatosServiceFalso(), conversacion);
+        var pedido = new EnviarReclamacionEmpresaEmpleadoraCommand(_a.EmpresaId, _a.SevillaId,
+            [_a.DocAnaCertificadoId, _a.DocPlanId!.Value], [_a.SevillaId])
+        {
+            CorreosConfirmados = ["anterior@example.invalid"]
+        };
+        (await arnes.Envio.Handle(pedido, default)).Error.Codigo.Should().Be("Reclamacion.ContactosDesactualizados");
+        var soloEmpresa = pedido with { DocumentoIds = [_a.DocPlanId!.Value], CorreosConfirmados = [CorreoSevilla] };
+        (await arnes.Envio.Handle(soloEmpresa, default)).EsFallido.Should().BeTrue();
+        arnes.Mediador.Envios.Should().BeEmpty();
+        arnes.Correo.Enviados.Should().BeEmpty();
     }
 
     [Fact]

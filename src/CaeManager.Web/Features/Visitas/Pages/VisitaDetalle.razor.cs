@@ -121,7 +121,7 @@ public partial class VisitaDetalle : CaeManager.Web.Components.PaginaInteractiva
 
     private bool _marcandoNotificado;
     private bool _marcandoDocumentacionGestionada;
-    private (Guid Id, Guid Version)? _visitaDelPaquete;
+    private (Guid Id, Guid Version, DateOnly DiaPreparacion)? _visitaDelPaquete;
     private bool _editarVisible;
     private bool _editarContactoVisible;
 
@@ -651,7 +651,7 @@ public partial class VisitaDetalle : CaeManager.Web.Components.PaginaInteractiva
             _solicitudCorreo = solicitud.Valor;
             _fueraDelAdjunto = paquete.Fuera;
             _adjuntoPaquete = new AdjuntoParaEnviarDto(paquete.NombreArchivo, "application/zip", paquete.Contenido);
-            _visitaDelPaquete = (detalle.Id, detalle.Version);
+            _visitaDelPaquete = (detalle.Id, detalle.Version, paquete.DiaPreparacion);
             _composerPaqueteVisible = true;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -737,7 +737,10 @@ public partial class VisitaDetalle : CaeManager.Web.Components.PaginaInteractiva
 
         var resultado = await Mediator.Send(new EnviarPaqueteAcreditacionVisitaCommand(
             visita.Id, visita.Version, mensaje.ConexionIntegracionId, mensaje.Destinatarios, mensaje.Asunto, mensaje.CuerpoHtml,
-            mensaje.Adjuntos ?? []));
+            mensaje.Adjuntos ?? [])
+        {
+            DiaPreparacion = visita.DiaPreparacion
+        });
 
         // La Visita cambió desde que se preparó el paquete: la página se vuelve a leer para que
         // el siguiente «Enviar por correo» prepare el paquete de la Visita como está ahora.

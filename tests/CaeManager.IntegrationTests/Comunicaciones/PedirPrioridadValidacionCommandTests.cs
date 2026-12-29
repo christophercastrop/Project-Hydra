@@ -1,5 +1,6 @@
 using CaeManager.Application.Comunicaciones.Commands.EnviarMensajeNuevo;
 using CaeManager.Application.Comunicaciones.Commands.PedirPrioridadValidacion;
+using CaeManager.Application.Comunicaciones.Queries.ObtenerBorradorPedirPrioridad;
 using CaeManager.Application.Common;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Comunicaciones;
@@ -103,6 +104,25 @@ public class PedirPrioridadValidacionCommandTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Si_cambian_las_acreditaciones_subidas_se_exige_revisar_el_borrador_antes_de_enviar()
+    {
+        await using var contexto = CrearContexto();
+        contexto.ConexionesIntegracion.Add(new ConexionIntegracion("cae@tenant.com", "Buzón compartido"));
+        await contexto.SaveChangesAsync();
+        var mediator = new MediatorDeUnSoloComandoFalso(Result.Exito(Guid.NewGuid()));
+
+        var resultado = await CrearHandler(contexto, mediator).Handle(
+            new PedirPrioridadValidacionCommand(_centroId, ["prl@centro.com"], "Asunto", "<p>Texto</p>")
+            {
+                AcreditacionesConfirmadas = [Guid.NewGuid()]
+            }, default);
+
+        resultado.Error.Codigo.Should().Be("SolicitudPrioridad.Desactualizada");
+        mediator.ComandoRecibido.Should().BeNull();
+        (await contexto.SolicitudesPrioridadDocumento.CountAsync()).Should().Be(0);
+    }
+
+    [Fact]
     public async Task Si_el_envio_falla_no_registra_la_solicitud_y_propaga_el_error()
     {
         await using (var contexto = CrearContexto())
@@ -162,6 +182,15 @@ public class PedirPrioridadValidacionCommandTests : IAsyncLifetime
 
         public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
+            if (request is ObtenerBorradorPedirPrioridadQuery)
+            {
+                var borrador = new BorradorPedirPrioridadDto(null, "Asunto", "Texto", true, null, 1)
+                {
+                    AcreditacionesSubidas = [Guid.NewGuid()]
+                };
+                return Task.FromResult((TResponse)(object)Result.Exito(borrador));
+            }
+
             if (request is EnviarMensajeNuevoCommand comando)
             {
                 ComandoRecibido = comando;

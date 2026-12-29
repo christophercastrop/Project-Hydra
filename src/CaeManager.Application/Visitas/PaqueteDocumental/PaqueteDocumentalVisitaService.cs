@@ -108,7 +108,7 @@ public class PaqueteDocumentalVisitaService(
 
         // Añadirlo renueva la versión: si alguien reasigna o vincula la Conversación después de decidir, el guardado choca.
         var mensaje = conversacion.AgregarMensaje(
-            DireccionMensaje.Saliente, conversacion.Canal, RemitentesSinEnvioReal.PaqueteAutomatico, cuerpo);
+            DireccionMensaje.Saliente, conversacion.Canal, RemitentesSinEnvioReal.PaqueteAutomatico, cuerpo, esAutomatico: true);
         mensaje.AgregarAdjunto(paquete.NombreArchivo, "application/zip", paquete.Contenido.LongLength, archivoUrlZip);
 
         try

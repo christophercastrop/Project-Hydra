@@ -319,7 +319,7 @@ else
 
         try
         {
-            await ReclamarDeNuevoAsync(reclamacion, contactoIds, nombresDestinatarios, _vistaPreviaReenvio.Plazos);
+            await ReclamarDeNuevoAsync(reclamacion, contactoIds, nombresDestinatarios, _vistaPreviaReenvio.Plazos, _vistaPreviaReenvio.Correos);
         }
         finally
         {
@@ -329,7 +329,8 @@ else
     }
 
     private async Task ReclamarDeNuevoAsync(
-        ReclamacionEnviadaDto reclamacion, IReadOnlyList<Guid> contactoIds, string nombresDestinatarios, IReadOnlyList<PlazoReclamado> plazos)
+        ReclamacionEnviadaDto reclamacion, IReadOnlyList<Guid> contactoIds, string nombresDestinatarios,
+        IReadOnlyList<PlazoReclamado> plazos, IReadOnlyList<string> correos)
     {
         // La guarda se comprueba AL ENTRAR, no al salir: el botón deshabilitado no basta porque el segundo clic ya viajaba.
         if (_reenviandoId is not null || _desechado)
@@ -345,14 +346,14 @@ else
             var resultado = reclamacion.EmpresaEmpleadora is { } destino
                 ? await Mediator.Send(new EnviarReclamacionEmpresaEmpleadoraCommand(
                     reclamacion.TitularId, destino.DelegacionEmpresaId, reclamacion.DocumentoIds, contactoIds, reclamacion.Pendientes)
-                    { PlazosConfirmados = plazos }, token)
+                    { PlazosConfirmados = plazos, CorreosConfirmados = correos }, token)
                 : reclamacion.AmbitoTitular == AmbitoAplicacion.Empresa
                     ? await Mediator.Send(new EnviarReclamacionEmpresaCommand(
                         reclamacion.TitularId, reclamacion.DocumentoIds, contactoIds, reclamacion.Pendientes)
-                        { PlazosConfirmados = plazos }, token)
+                        { PlazosConfirmados = plazos, CorreosConfirmados = correos }, token)
                     : await Mediator.Send(new EnviarReclamacionCommand(
                         reclamacion.TitularId, reclamacion.DocumentoIds, CentroId: null, ContactoIdsSeleccionados: contactoIds, Pendientes: reclamacion.Pendientes)
-                        { PlazosConfirmados = plazos }, token);
+                        { PlazosConfirmados = plazos, CorreosConfirmados = correos }, token);
 
             // El historial pudo desecharse mientras el comando estaba en vuelo: ni el toast ni la recarga son suyos ya.
             if (_desechado)

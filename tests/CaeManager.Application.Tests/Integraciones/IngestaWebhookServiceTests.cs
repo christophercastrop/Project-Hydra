@@ -79,10 +79,11 @@ public class IngestaWebhookServiceTests
         ResolucionProveedorPlataformaCaeServiceFalso? resolucionPlataforma = null,
         ClasificacionRuidoMensajeRepositorioFalso? clasificacionRuidoRepositorio = null,
         DestinoCartera? responsable = null, IOperacionesQueryContext? operaciones = null, Guid? tenantActual = null,
-        ILogger<IngestaWebhookService>? logger = null, IEmpresasQueryContext? empresas = null) =>
+        ILogger<IngestaWebhookService>? logger = null, IEmpresasQueryContext? empresas = null,
+        FileStorageServiceFalso? almacenamiento = null) =>
         new(conexionRepositorio, conversacionRepositorio, graphClient,
             new AccesoGraphService(credencialRepositorio ?? new CredencialIntegracionRepositorioFalso(), graphClient),
-            new FileStorageServiceFalso(),
+            almacenamiento ?? new FileStorageServiceFalso(),
             new SugerenciaVisitaCorreoServiceFalso(),
             new SugerenciaGestionCorreoServiceFalso(),
             new ResolucionParticipanteConversacionServiceFalso(),
@@ -93,6 +94,197 @@ public class IngestaWebhookServiceTests
             new AlertaCriticaServiceFalso(),
             logger ?? NullLogger<IngestaWebhookService>.Instance, new CaeManager.Application.Tests.Comunicaciones.IntencionConversacionServiceFalso(),
             ResponsableBuzonElegibleDePrueba.Con(responsable, operaciones, tenantActual, empresas: empresas));
+
+    private sealed class GraphConHomonimos : Microsoft365GraphClientFalso, IMicrosoft365GraphClient
+    {
+        public Error? ErrorAdjunto { get; set; }
+
+        Task<Result<byte[]>> IMicrosoft365GraphClient.ObtenerContenidoAdjuntoAsync(
+            string accessToken, BuzonGraph buzon, string mensajeId, string adjuntoExternoId, CancellationToken cancellationToken) =>
+            Task.FromResult(ErrorAdjunto is { } error
+                ? Result.Fallo<byte[]>(error)
+                : Result.Exito<byte[]>(adjuntoExternoId == "otro" ? [2, 1] : [1, 2]));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Completar_distingue_los_homonimos_y_descuenta_cada_copia_una_sola_vez(bool distintoPrimero)
+    {
+        var conexion = ConexionHabilitada();
+        var conexiones = new ConexionIntegracionRepositorioFalso();
+        conexiones.Agregar(conexion);
+        var credenciales = new CredencialIntegracionRepositorioFalso();
+        credenciales.Agregar(new CredencialIntegracion(conexion.Id, "refresh"));
+        var conversaciones = new ConversacionRepositorioFalso();
+        var hilo = new Conversacion("Solicitud");
+        hilo.AsociarConexion(conexion.Id, "hilo");
+        conversaciones.Agregar(hilo);
+        var mensaje = hilo.AgregarMensaje(DireccionMensaje.Entrante, CanalConversacion.Correo,
+            "acceso@example.test", "Adjuntos", mensajeExternoId: "correo");
+        var almacen = new FileStorageServiceFalso();
+        using var copia = new MemoryStream([1, 2]);
+        mensaje.AgregarAdjunto("doc.pdf", "application/pdf", 2, await almacen.GuardarAsync(copia, "doc.pdf"));
+        conversaciones.AvisarDeArchivosSinGuardar(mensaje, 2);
+        var nombres = distintoPrimero ? new[] { "otro", "original", "copia" } : ["copia", "original", "otro"];
+        var graph = new GraphConHomonimos
+        {
+            MensajeIdsADevolver = ["correo"],
+            MensajeADevolver = new MensajeGraphDto("correo", "hilo", "Solicitud", "acceso@example.test", "Adjuntos",
+                DateTime.UtcNow, [], nombres.Select(id => new AdjuntoGraphDto(id, "doc.pdf", "application/pdf", 2)).ToList())
+        };
+
+        // La misma notificación puede volver a llegar en otro evento.
+        for (var i = 0; i < 2; i++)
+        {
+            var evento = new EventoWebhook(conexion.Id, "{}");
+            await CrearServicio(conexiones, conversaciones, graph, credenciales, almacenamiento: almacen)
+                .ProcesarAsync(evento, CancellationToken.None);
+            evento.Estado.Should().Be(EstadoEventoWebhook.Completado);
+        }
+
+        conversaciones.ConArchivosSinGuardar.Should().BeEmpty();
+        almacen.ArchivosGuardados.Should().Be(3);
+        var contenidos = new List<string>();
+        foreach (var adjunto in mensaje.Adjuntos)
+        {
+            await using var flujo = await almacen.AbrirAsync(adjunto.ArchivoUrl);
+            using var memoria = new MemoryStream();
+            await flujo.CopyToAsync(memoria);
+            contenidos.Add(Convert.ToHexString(memoria.ToArray()));
+        }
+        contenidos.Should().BeEquivalentTo(["0102", "0102", "0201"]);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Una_copia_ilegible_solo_aplaza_sus_homonimos_y_conserva_su_aviso(bool ultimoIntento)
+    {
+        var conexion = ConexionHabilitada();
+        var conexiones = new ConexionIntegracionRepositorioFalso();
+        conexiones.Agregar(conexion);
+        var credenciales = new CredencialIntegracionRepositorioFalso();
+        credenciales.Agregar(new CredencialIntegracion(conexion.Id, "refresh"));
+        var conversaciones = new ConversacionRepositorioFalso();
+        var hilo = new Conversacion("Solicitud");
+        hilo.AsociarConexion(conexion.Id, "hilo");
+        conversaciones.Agregar(hilo);
+        var mensaje = hilo.AgregarMensaje(DireccionMensaje.Entrante, CanalConversacion.Correo,
+            "acceso@example.test", "Adjuntos", mensajeExternoId: "correo");
+        var almacen = new FileStorageServiceFalso { ExcepcionAlAbrir = new FileNotFoundException() };
+        using var copia = new MemoryStream([1, 2]);
+        mensaje.AgregarAdjunto("doc.pdf", "application/pdf", 2, await almacen.GuardarAsync(copia, "doc.pdf"));
+        conversaciones.AvisarDeArchivosSinGuardar(mensaje, 2);
+        var graph = new GraphConHomonimos
+        {
+            MensajeIdsADevolver = ["correo"],
+            MensajeADevolver = new MensajeGraphDto("correo", "hilo", "Solicitud", "acceso@example.test", "Adjuntos",
+                DateTime.UtcNow, [], [new("original", "doc.pdf", "application/pdf", 2),
+                    new("otro", "doc.pdf", "application/pdf", 2), new("libre", "libre.pdf", "application/pdf", 2)])
+        };
+        var evento = new EventoWebhook(conexion.Id, "{}");
+        if (ultimoIntento)
+            for (var i = 1; i < EventoWebhook.MaximoIntentos; i++)
+                evento.RegistrarFallo("fallo anterior");
+
+        await CrearServicio(conexiones, conversaciones, graph, credenciales, almacenamiento: almacen)
+            .ProcesarAsync(evento, CancellationToken.None);
+
+        mensaje.Adjuntos.Select(a => a.NombreArchivo).Should().BeEquivalentTo(["doc.pdf", "libre.pdf"]);
+        conversaciones.ConArchivosSinGuardar.Should().ContainSingle();
+        evento.Estado.Should().Be(ultimoIntento ? EstadoEventoWebhook.Completado : EstadoEventoWebhook.Pendiente);
+        if (ultimoIntento) return;
+
+        almacen.ExcepcionAlAbrir = null;
+        await CrearServicio(conexiones, conversaciones, graph, credenciales, almacenamiento: almacen)
+            .ProcesarAsync(evento, CancellationToken.None);
+        conversaciones.ConArchivosSinGuardar.Should().BeEmpty();
+        mensaje.Adjuntos.Select(a => a.NombreArchivo).Should().BeEquivalentTo(["doc.pdf", "doc.pdf", "libre.pdf"]);
+        evento.Estado.Should().Be(EstadoEventoWebhook.Completado);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task La_imagen_del_cuerpo_no_sustituye_al_adjunto_identico(bool yaConstaEnLinea)
+    {
+        var conexion = ConexionHabilitada();
+        var conexiones = new ConexionIntegracionRepositorioFalso();
+        conexiones.Agregar(conexion);
+        var credenciales = new CredencialIntegracionRepositorioFalso();
+        credenciales.Agregar(new CredencialIntegracion(conexion.Id, "refresh"));
+        var conversaciones = new ConversacionRepositorioFalso();
+        var hilo = new Conversacion("Solicitud");
+        hilo.AsociarConexion(conexion.Id, "hilo");
+        conversaciones.Agregar(hilo);
+        const string cuerpo = "<img src=\"cid:foto@1\">";
+        var mensaje = hilo.AgregarMensaje(DireccionMensaje.Entrante, CanalConversacion.Correo,
+            "acceso@example.test", cuerpo, mensajeExternoId: "correo");
+        var almacen = new FileStorageServiceFalso();
+        using var copia = new MemoryStream([1, 2]);
+        mensaje.AgregarAdjunto("foto.png", "image/png", 2, await almacen.GuardarAsync(copia, "foto.png"), yaConstaEnLinea);
+        conversaciones.AvisarDeArchivosSinGuardar(mensaje, 1);
+        var adjunto = new AdjuntoGraphDto("adjunto", "foto.png", "image/png", 2);
+        var imagen = new AdjuntoGraphDto("imagen", "foto.png", "image/png", 2, IsInline: true, ContentId: "foto@1");
+        var graph = new GraphConHomonimos
+        {
+            MensajeIdsADevolver = ["correo"],
+            MensajeADevolver = new MensajeGraphDto("correo", "hilo", "Solicitud", "acceso@example.test", cuerpo,
+                DateTime.UtcNow, [], yaConstaEnLinea ? [adjunto, imagen] : [imagen, adjunto])
+        };
+
+        await CrearServicio(conexiones, conversaciones, graph, credenciales, almacenamiento: almacen)
+            .ProcesarAsync(new EventoWebhook(conexion.Id, "{}"), CancellationToken.None);
+
+        mensaje.Adjuntos.Select(a => a.IsInline).Should().BeEquivalentTo([true, false]);
+        conversaciones.ConArchivosSinGuardar.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(false, CodigosErrorMicrosoft365.BuzonNoEncontrado)]
+    [InlineData(false, CodigosErrorMicrosoft365.MensajeIncompleto)]
+    [InlineData(false, CodigosErrorMicrosoft365.ErrorRed)]
+    [InlineData(true, CodigosErrorMicrosoft365.BuzonNoEncontrado)]
+    [InlineData(true, "Integraciones.Microsoft365.ErrorApi")]
+    public async Task La_lectura_del_buzon_se_reintenta_incluso_en_el_ultimo_intento(bool alDescargar, string codigo)
+    {
+        var conexion = ConexionHabilitada();
+        var conexiones = new ConexionIntegracionRepositorioFalso();
+        conexiones.Agregar(conexion);
+        var credenciales = new CredencialIntegracionRepositorioFalso();
+        credenciales.Agregar(new CredencialIntegracion(conexion.Id, "refresh"));
+        var conversaciones = new ConversacionRepositorioFalso();
+        var hilo = new Conversacion("Solicitud");
+        hilo.AsociarConexion(conexion.Id, "hilo");
+        conversaciones.Agregar(hilo);
+        var mensaje = hilo.AgregarMensaje(DireccionMensaje.Entrante, CanalConversacion.Correo,
+            "acceso@example.test", "Adjunto", mensajeExternoId: "correo");
+        conversaciones.AvisarDeArchivosSinGuardar(mensaje, 1);
+        var graph = new GraphConHomonimos
+        {
+            MensajeIdsADevolver = ["correo"],
+            MensajeADevolver = new MensajeGraphDto("correo", "hilo", "Solicitud", "acceso@example.test", "Adjunto",
+                DateTime.UtcNow, [], [new AdjuntoGraphDto("otro", "doc.pdf", "application/pdf", 2)])
+        };
+        if (alDescargar) graph.ErrorAdjunto = Error.Crear(codigo, "Fallo de lectura");
+        else graph.ErrorLecturaMensaje = Error.Crear(codigo, "Fallo de lectura");
+        var evento = new EventoWebhook(conexion.Id, "{}");
+        for (var i = 1; i < EventoWebhook.MaximoIntentos; i++)
+            evento.RegistrarFallo("fallo anterior");
+
+        await CrearServicio(conexiones, conversaciones, graph, credenciales).ProcesarAsync(evento, CancellationToken.None);
+
+        evento.Estado.Should().Be(EstadoEventoWebhook.Pendiente);
+        evento.Intentos.Should().Be(EventoWebhook.MaximoIntentos - 1);
+        conversaciones.ConArchivosSinGuardar.Should().ContainSingle();
+        mensaje.Adjuntos.Should().BeEmpty();
+        graph.ErrorLecturaMensaje = graph.ErrorAdjunto = null;
+        await CrearServicio(conexiones, conversaciones, graph, credenciales).ProcesarAsync(evento, CancellationToken.None);
+        evento.Estado.Should().Be(EstadoEventoWebhook.Completado);
+        mensaje.Adjuntos.Should().ContainSingle();
+        conversaciones.ConArchivosSinGuardar.Should().BeEmpty();
+    }
 
     private static ConexionIntegracion ConexionHabilitada(Guid? clienteId = null)
     {
@@ -654,6 +846,32 @@ public class IngestaWebhookServiceTests
 
         conversacionRepositorio.Conversaciones.Should().ContainSingle();
         conversacionExistente.Mensajes.Should().ContainSingle(m => m.MensajeExternoId == "graph-msg-2");
+    }
+
+    [Fact]
+    public async Task Si_falla_la_consulta_local_al_completar_se_agotan_los_intentos_y_queda_el_aviso()
+    {
+        var conexion = ConexionHabilitada();
+        var conexiones = new ConexionIntegracionRepositorioFalso();
+        conexiones.Agregar(conexion);
+        var hilo = new Conversacion("Duda sobre CAE");
+        hilo.AsociarConexion(conexion.Id, "hilo");
+        hilo.AgregarMensaje(DireccionMensaje.Entrante, CanalConversacion.Correo, "ana@example.invalid", "Texto", mensajeExternoId: "msg");
+        var conversaciones = new ConversacionRepositorioFalso { FallaConsultaDeArchivosSinGuardar = true };
+        conversaciones.Agregar(hilo);
+        conversaciones.AvisarDeArchivosSinGuardar(hilo.Mensajes.Single(), 1);
+        var graph = new Microsoft365GraphClientFalso { MensajeIdsADevolver = ["msg"] };
+        var credenciales = new CredencialIntegracionRepositorioFalso();
+        credenciales.Agregar(new CredencialIntegracion(conexion.Id, "refresh"));
+        var evento = new EventoWebhook(conexion.Id, "{\"value\":[{}]}");
+
+        for (var intento = 1; intento <= EventoWebhook.MaximoIntentos; intento++)
+        {
+            await CrearServicio(conexiones, conversaciones, graph, credenciales).ProcesarAsync(evento, default);
+            evento.Estado.Should().Be(intento == EventoWebhook.MaximoIntentos
+                ? EstadoEventoWebhook.Completado : EstadoEventoWebhook.Pendiente);
+            conversaciones.ConArchivosSinGuardar.Should().ContainSingle();
+        }
     }
 
     [Fact]

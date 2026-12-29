@@ -1,9 +1,12 @@
 using Bunit;
 using CaeManager.Application.Calendario.Queries;
 using CaeManager.Application.Contactos;
+using CaeManager.Application.Reclamaciones;
+using CaeManager.Application.Reclamaciones.Commands.PrepararVistaPreviaReclamacion;
 using CaeManager.Application.Reclamaciones.Queries.ObtenerLoteReclamacionPorFiltro;
 using CaeManager.Application.Reclamaciones.Queries.ObtenerLoteReclamacion;
 using CaeManager.Application.Visitas.Queries.ObtenerVisitasParaCalendario;
+using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Web.Components.DesignSystem;
@@ -312,9 +315,19 @@ public class SemanaPorEmpresaTests : BunitContext
     public void Reclamar_abre_revision_acotada_incluso_si_el_mismo_titular_tiene_dos_ambitos()
     {
         var ajeno = Guid.NewGuid();
-        _mediador.Responder = r => r is ObtenerLoteReclamacionPorFiltroQuery q
-            ? new[] { Lote(q.Filtro.Ambito, q.Filtro.Ambito == AmbitoAplicacion.Empresa ? _empresa.Documentos[2].DocumentoId : _empresa.Documentos[0].DocumentoId, ajeno) }
-            : throw new NotSupportedException();
+        var deEmpresa = _empresa.Documentos[2].DocumentoId;
+        var deTrabajador = _empresa.Documentos[0].DocumentoId;
+        _mediador.Responder = r => r switch
+        {
+            ObtenerLoteReclamacionPorFiltroQuery q => new[]
+            {
+                Lote(q.Filtro.Ambito, q.Filtro.Ambito == AmbitoAplicacion.Empresa ? deEmpresa : deTrabajador, ajeno)
+            },
+            PrepararVistaPreviaReclamacionCommand q => Result.Exito(new ReclamacionPreparada(
+                q.TitularId, _empresa.EmpresaNombre, q.DocumentoIds, ["agenda@example.invalid"],
+                [new DestinatarioAgendaDto(Guid.NewGuid(), "Oficina", "agenda@example.invalid", [])], "Asunto", "Texto")),
+            _ => throw new NotSupportedException()
+        };
         var cut = Render<DrawerReclamacionLote>(p => p.Add(c => c.Visible, true)
             .Add(c => c.AmbitosDisponibles, [AmbitoAplicacion.Empresa, AmbitoAplicacion.Trabajador])
             .Add(c => c.TitularIdInicial, _empresa.EmpresaId)
@@ -323,7 +336,15 @@ public class SemanaPorEmpresaTests : BunitContext
         cut.FindAll(".tabla-lote-reclamacion tbody tr").Should().HaveCount(2);
         cut.Markup.Should().NotContain("Documento ajeno");
         cut.FindAll(".selector-lote-documental").Should().BeEmpty();
-        _mediador.Recibidas.Should().OnlyContain(r => r is ObtenerLoteReclamacionPorFiltroQuery);
+        // Ambos lotes pierden el documento ajeno. Cada agenda se revisa sin enviar ni mezclar ámbitos.
+        _mediador.Recibidas.Should().HaveCount(4);
+        _mediador.Recibidas.OfType<ObtenerLoteReclamacionPorFiltroQuery>().Select(q => q.Filtro.Ambito)
+            .Should().Equal(AmbitoAplicacion.Empresa, AmbitoAplicacion.Trabajador);
+        var revisiones = _mediador.Recibidas.OfType<PrepararVistaPreviaReclamacionCommand>().ToList();
+        revisiones.Should().HaveCount(2).And.OnlyContain(q => q.TitularId == _empresa.EmpresaId);
+        revisiones.Single(q => q.Ambito == AmbitoAplicacion.Empresa).DocumentoIds.Should().Equal(deEmpresa);
+        revisiones.Single(q => q.Ambito == AmbitoAplicacion.Trabajador).DocumentoIds.Should().Equal(deTrabajador);
+        cut.FindAll(".reclamacion-destinatarios input[type=checkbox]").Should().HaveCount(2);
         // La selección de un ámbito no desmarca el Documento del otro ámbito del mismo titular.
         cut.FindAll(".tabla-lote-reclamacion input[type=checkbox]")[0].Change(false);
         cut.FindAll("button").Where(b => b.TextContent.Trim().StartsWith("Enviar ("))

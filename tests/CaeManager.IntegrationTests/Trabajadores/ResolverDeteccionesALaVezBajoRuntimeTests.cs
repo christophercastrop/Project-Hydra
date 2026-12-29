@@ -192,7 +192,8 @@ public class ResolverDeteccionesALaVezBajoRuntimeTests
     private static async Task<Result> ResolverAusenteAsync(CaeManagerDbContext contexto, Guid deteccionId, bool desactivar) =>
         await new ResolverDeteccionAusenteCommandHandler(
                 new DeteccionTrabajadorRepository(contexto), new TrabajadorRepository(contexto), new AsignacionRepository(contexto),
-                new BajaDeTecnicosDeTrabajador(new ProyectoTecnicoRepository(contexto)), new AlcanceDatosServiceFalso(), new CurrentUserServiceFalso(Guid.NewGuid()), new TransaccionDeComando(contexto), contexto)
+                new BajaDeTecnicosDeTrabajador(new ProyectoTecnicoRepository(contexto)), new AlcanceDatosServiceFalso(), new CurrentUserServiceFalso(Guid.NewGuid()), new TransaccionDeComando(contexto), contexto,
+                new CandadoTrabajador(contexto))
             .Handle(new ResolverDeteccionAusenteCommand(deteccionId, desactivar), CancellationToken.None);
 
     private static Task<Result> ResolverNuevoAsync(CaeManagerDbContext contexto, Guid deteccionId, bool crear) =>

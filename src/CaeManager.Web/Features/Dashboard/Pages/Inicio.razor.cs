@@ -652,6 +652,20 @@ public partial class Inicio : CaeManager.Web.Components.PaginaInteractiva, IDisp
 
     // ------------------------------------------------ cabecera y subtítulos
 
+    private string? PistaVisitas
+    {
+        get
+        {
+            if (_proximamente.Count == 0) return null;
+            // SoloActivas incluye las que terminan hoy y las que empiezan más adelante.
+            var inicio = _proximamente[0].FechaInicio;
+            var fecha = inicio.ToString("dd/MM", CultureInfo.CurrentCulture);
+            return inicio <= DiaDeNegocio.Hoy()
+                ? Textos["VisitaEnCursoDesde", fecha].Value
+                : Textos["VisitaProximaEl", fecha].Value;
+        }
+    }
+
     /// <summary>
     /// «Viernes, 16 de agosto» del mockup. La aplicación fija es-ES en
     /// Program.cs, así que el nombre del día sale ya en español; solo hay que

@@ -1,5 +1,6 @@
 using CaeManager.Application.Documentos;
 using CaeManager.Application.Contactos;
+using CaeManager.Application.Reclamaciones.Commands.PrepararVistaPreviaReclamacion;
 using CaeManager.Application.Reclamaciones.Queries.ObtenerLoteReclamacion;
 using CaeManager.Application.Reclamaciones.Queries.ObtenerLoteReclamacionEmpresa;
 using CaeManager.Application.Tenants.Encargo;
@@ -71,6 +72,44 @@ public record LoteReclamacionAgrupadoDto(
 {
     /// <inheritdoc cref="LoteReclamacionClienteDto.CentrosParaPlazos"/>
     public IReadOnlyList<Guid>? CentrosParaPlazos { get; init; }
+
+    /// <summary>Solo una selección que contiene líneas de Trabajador puede conservar el destino de la Empresa empleadora.</summary>
+    public LoteReclamacionAgrupadoDto Recortar(IReadOnlyCollection<Guid> documentos, IReadOnlyCollection<string>? pendientes = null)
+    {
+        var filas = Documentos.Where(d => documentos.Contains(d.DocumentoId)).ToList();
+        var sinFecha = (PendientesSinFecha ?? []).Where(p => pendientes?.Contains(p.Clave) == true).ToList();
+        var soloEmpresa = EmpresaEmpleadora is not null && filas.Count + sinFecha.Count > 0
+            && filas.All(d => d.TrabajadorId is null) && sinFecha.All(p => p.TrabajadorId is null);
+        return this with
+        {
+            Documentos = filas,
+            PendientesSinFecha = sinFecha,
+            Ambito = soloEmpresa ? AmbitoAplicacion.Empresa : Ambito,
+            EmpresaEmpleadora = soloEmpresa ? null : EmpresaEmpleadora,
+            Destinatarios = null
+        };
+    }
+
+    public PrepararVistaPreviaReclamacionCommand VistaPrevia(Guid? centroId = null) =>
+        new(Ambito, TitularId, [.. Documentos.Select(d => d.DocumentoId)],
+            [.. (PendientesSinFecha ?? []).Select(p => p.ComoPedido())],
+            EmpresaEmpleadora is { } destino ? new(destino.DelegacionEmpresaId, true) : null)
+        {
+            CentroId = centroId,
+            CentrosParaPlazos = this.CentrosParaPlazos
+        };
+
+    // Pertenece a esta revisión de la tarjeta. Al consultar otro lote se empieza sin exclusiones.
+    private IReadOnlyCollection<Guid> ContactosExcluidos { get; init; } = [];
+
+    /// <summary>Un contacto desmarcado o ya atendido puede salir de la agenda y volver al cambiar los tipos.</summary>
+    public (LoteReclamacionAgrupadoDto Lote, HashSet<Guid> Marcados) RevisarAgenda(
+        IReadOnlyCollection<Guid> marcados, IReadOnlyList<DestinatarioAgendaDto> actuales)
+    {
+        var excluidos = ContactosExcluidos.Concat((Destinatarios ?? []).Select(d => d.ContactoId)).Except(marcados).ToHashSet();
+        var revisado = this with { Destinatarios = actuales, ContactosExcluidos = excluidos };
+        return (revisado, actuales.Select(d => d.ContactoId).Where(id => !excluidos.Contains(id)).ToHashSet());
+    }
 
     /// <inheritdoc cref="LoteReclamacionClienteDto.PlazosDe"/>
     public IReadOnlyList<PlazoReclamado> PlazosDe(IReadOnlyCollection<Guid> documentoIds) =>

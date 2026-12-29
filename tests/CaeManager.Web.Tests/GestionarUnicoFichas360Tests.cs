@@ -121,7 +121,7 @@ public class GestionarUnicoFichas360Tests : BunitContext
             new(TipoDocumentoBase.FormacionArt19, EstadoIndicadorBase.Vigente, Vigente, null),
         ]))
         .Add(c => c.OnCorregirDocumento, EventCallback.Factory.Create<Guid>(this, _ => subidas.Add("corregir")))
-        .Add(c => c.OnSubirFaltante, EventCallback.Factory.Create(this, () => subidas.Add("subir"))));
+        .Add(c => c.OnSubirFaltante, EventCallback.Factory.Create<TipoDocumentoBase>(this, tipo => subidas.Add($"subir {tipo}"))));
 
     [Theory]
     [InlineData(Roles.Administrador)]
@@ -139,7 +139,7 @@ public class GestionarUnicoFichas360Tests : BunitContext
 
         await cut.Find(".panel-doc-base-fila button").ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
 
-        llamadas.Should().Equal("subir");
+        llamadas.Should().Equal("subir AptitudMedica");
     }
 
     [Theory]

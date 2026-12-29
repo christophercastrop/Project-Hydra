@@ -85,6 +85,8 @@ public sealed class RecorteDeAnalisisAlAmbito(
             Empresas = [.. plan.Empresas.Select(x => x with { YaExiste = x.YaExiste && e.Empresas.Contains(x.RazonSocial) })],
             Trabajadores = [.. plan.Trabajadores.Select(t => t with { YaExiste = t.YaExiste && e.Dnis.Contains(t.Dni) })],
             Documentos = [.. documentos.Select(d => d with { YaExiste = d.YaExiste && e.Dnis.Contains(d.Dni) })],
+            CentrosCitados = plan.CentrosCitados?.ToDictionary(
+                p => p.Key, p => p.Value.Where(e.IdsDeCentros.Contains).ToArray(), StringComparer.OrdinalIgnoreCase),
             Asignaciones = [.. plan.Asignaciones.Select(a => a with
             {
                 YaExiste = a.YaExiste && e.Dnis.Contains(a.Dni) && e.Centros.Contains(a.NombreCentro)

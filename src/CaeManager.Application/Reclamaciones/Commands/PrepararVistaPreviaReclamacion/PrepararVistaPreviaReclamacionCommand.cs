@@ -37,7 +37,11 @@ public record PrepararVistaPreviaReclamacionCommand(
     Guid TitularId,
     IReadOnlyList<Guid> DocumentoIds,
     IReadOnlyList<PendienteSinFecha>? Pendientes = null,
-    DestinoDeReclamacionEnviadaDto? EmpresaEmpleadora = null) : ICommand<ReclamacionPreparada>;
+    DestinoDeReclamacionEnviadaDto? EmpresaEmpleadora = null) : ICommand<ReclamacionPreparada>
+{
+    public Guid? CentroId { get; init; }
+    public IReadOnlyList<Guid>? CentrosParaPlazos { get; init; }
+}
 
 public class PrepararVistaPreviaReclamacionCommandHandler(
     EnviarReclamacionCommandHandler enviarCliente,
@@ -50,11 +54,14 @@ public class PrepararVistaPreviaReclamacionCommandHandler(
         {
             { DelegacionEmpresaDeterminada: false } => Task.FromResult(Result.Fallo<ReclamacionPreparada>(ErrorDestinoIndeterminado)),
             { } destino => enviarEmpresaEmpleadora.PrepararAsync(
-                new EnviarReclamacionEmpresaEmpleadoraCommand(request.TitularId, destino.DelegacionEmpresaId, request.DocumentoIds, Pendientes: request.Pendientes),
+                new EnviarReclamacionEmpresaEmpleadoraCommand(request.TitularId, destino.DelegacionEmpresaId, request.DocumentoIds, Pendientes: request.Pendientes)
+                { CentrosParaPlazos = request.CentrosParaPlazos },
                 cancellationToken),
             null when request.Ambito == AmbitoAplicacion.Empresa =>
-                enviarEmpresa.PrepararAsync(new EnviarReclamacionEmpresaCommand(request.TitularId, request.DocumentoIds, Pendientes: request.Pendientes), cancellationToken),
-            null => enviarCliente.PrepararAsync(new EnviarReclamacionCommand(request.TitularId, request.DocumentoIds, Pendientes: request.Pendientes), cancellationToken),
+                enviarEmpresa.PrepararAsync(new EnviarReclamacionEmpresaCommand(request.TitularId, request.DocumentoIds, Pendientes: request.Pendientes)
+                { CentrosParaPlazos = request.CentrosParaPlazos }, cancellationToken),
+            null => enviarCliente.PrepararAsync(new EnviarReclamacionCommand(request.TitularId, request.DocumentoIds, request.CentroId, Pendientes: request.Pendientes)
+            { CentrosParaPlazos = request.CentrosParaPlazos }, cancellationToken),
         };
 
     /// <summary>Sus Trabajadores ya no caen en una única Delegación: el lote no puede reenviarse tal cual.</summary>

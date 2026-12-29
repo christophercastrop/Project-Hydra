@@ -206,7 +206,7 @@ public class EjecutarImportacionCombinadaCommandHandler(
 
         // Lo que se aceptó reemplazar es lo que el plan anunció: si un registro dado por nuevo ya existe, o al revés, no se escribe
         // nada y se pide otro análisis. Se llama con la fila ya resuelta y dentro del ámbito, para no delatar lo que quien carga
-        // no ve. «Completar» no sobrescribe ni cierra nada y no lo necesita.
+        // no ve. «Completar» también exige la misma Empresa empleadora al vincular a un Trabajador.
         var planDesfasado = false;
         void Contrastar(bool anunciadoComoExistente, bool existe) =>
             planDesfasado |= reemplazar && anunciadoComoExistente != existe;
@@ -945,6 +945,13 @@ public class EjecutarImportacionCombinadaCommandHandler(
                 omitidosEnEscritura.Add(new ItemImportacionDto(
                     "Trabajadores", fila.Fila, $"{fila.Nombre} {fila.Apellidos} ({fila.Dni})",
                     $"No se encontró la empresa \"{fila.RazonSocialEmpresa}\" (ni en el sistema ni en la hoja Empresas de este archivo)."));
+                continue;
+            }
+
+            // Tanto al fusionar como al reemplazar, un DNI nuevo también necesita la misma Empresa empleadora.
+            if (plan.EmpleadorasAlAnalizar?.TryGetValue(fila.Fila, out var empleadora) == true && empleadora != empresaId)
+            {
+                planDesfasado = true;
                 continue;
             }
 

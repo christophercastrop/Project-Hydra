@@ -47,7 +47,8 @@ public class ResolverDeteccionAusenteCommandHandler(
     IAlcanceDatosService alcanceDatos,
     ICurrentUserService currentUserService,
     ITransaccionDeComando transaccion,
-    IUnitOfWork unitOfWork)
+    IUnitOfWork unitOfWork,
+    ICandadoTrabajador candado)
     : IRequestHandler<ResolverDeteccionAusenteCommand, Result<ResultadoResolucionAusente>>
 {
     // Leer la detección y guardar lo decidido van en una transacción que la bloquea junto con su Documento: así no se resuelve dos
@@ -61,6 +62,9 @@ public class ResolverDeteccionAusenteCommandHandler(
         var deteccion = await deteccionRepositorio.ObtenerParaResolverAsync(request.DeteccionId, cancellationToken);
         if (deteccion is null || deteccion.Tipo != TipoDeteccion.Ausente || deteccion.TrabajadorExistenteId is null)
             return Result.Fallo<ResultadoResolucionAusente>(Error.Crear("Deteccion.NoEncontrada", "No encontramos esta detección."));
+
+        if (request.Desactivar && !await candado.TomarAsync([deteccion.TrabajadorExistenteId.Value], cancellationToken))
+            return Result.Fallo<ResultadoResolucionAusente>(ErroresGuardadoSimultaneo.OtroGuardadoEnCurso);
 
         // Defensa en profundidad (REC-149): inalcanzable para el rol Cliente
         // vía AutorizacionEscrituraBehavior; alcance de gestión como segunda

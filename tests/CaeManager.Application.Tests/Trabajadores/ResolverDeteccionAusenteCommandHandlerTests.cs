@@ -17,7 +17,8 @@ public class ResolverDeteccionAusenteCommandHandlerTests
         AsignacionRepositorioFalso? asignaciones = null, bool sinIdentidad = false) =>
         new(deteccionRepositorio, trabajadorRepositorio, asignaciones ?? new AsignacionRepositorioFalso(), new BajaDeTecnicosDeTrabajador(new ProyectoTecnicoRepositorioFalso()),
             new AlcanceDatosServiceFalso(),
-            new CurrentUserServiceFalso(sinIdentidad ? null : usuarioActualId ?? Guid.NewGuid()), new TransaccionDeComandoFalsa(), unitOfWork);
+            new CurrentUserServiceFalso(sinIdentidad ? null : usuarioActualId ?? Guid.NewGuid()), new TransaccionDeComandoFalsa(), unitOfWork,
+            new CandadoTrabajadorFalso());
 
     /// <summary>
     /// D-4 (#2005): la baja tiene un autor de persona. Sin identidad se guardaba <c>Guid.Empty</c> como autor; ahora la
@@ -137,7 +138,8 @@ public class ResolverDeteccionAusenteCommandHandlerTests
         var unitOfWork = new UnitOfWorkFalso();
         var alcance = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, empresaIdsParaGestion: [Guid.NewGuid()]);
         var handler = new ResolverDeteccionAusenteCommandHandler(deteccionRepositorio, trabajadorRepositorio,
-            new AsignacionRepositorioFalso(), new BajaDeTecnicosDeTrabajador(new ProyectoTecnicoRepositorioFalso()), alcance, new CurrentUserServiceFalso(Guid.NewGuid()), new TransaccionDeComandoFalsa(), unitOfWork);
+            new AsignacionRepositorioFalso(), new BajaDeTecnicosDeTrabajador(new ProyectoTecnicoRepositorioFalso()), alcance, new CurrentUserServiceFalso(Guid.NewGuid()), new TransaccionDeComandoFalsa(), unitOfWork,
+            new CandadoTrabajadorFalso());
 
         var fueraDeCartera = await handler.Handle(new ResolverDeteccionAusenteCommand(deteccion.Id, Desactivar: true), CancellationToken.None);
         var inexistente = await handler.Handle(new ResolverDeteccionAusenteCommand(Guid.NewGuid(), Desactivar: true), CancellationToken.None);

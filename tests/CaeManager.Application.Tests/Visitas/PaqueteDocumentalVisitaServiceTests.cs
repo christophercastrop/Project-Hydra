@@ -11,6 +11,8 @@ using CaeManager.Application.Tests.Integraciones;
 using CaeManager.Application.Tests.Plantillas;
 using CaeManager.Application.Tests.Plataforma;
 using CaeManager.Application.Tests.TiposDocumento;
+using CaeManager.Application.Comunicaciones.Commands.EnviarMensajeNuevo;
+using CaeManager.Application.Visitas.Commands.EnviarPaqueteAcreditacionVisita;
 using CaeManager.Application.Visitas;
 using CaeManager.Application.Visitas.PaqueteDocumental;
 using CaeManager.Application.Visitas.Queries.ObtenerPaqueteDocumentalVisita;
@@ -379,6 +381,85 @@ public class PaqueteDocumentalVisitaServiceTests
         await GenerarAsync();
 
         _conversacion.Mensajes.Should().ContainSingle().Which.Remitente.Should().EndWith("@sistema.local");
+    }
+
+    [Fact]
+    public async Task El_zip_interno_deja_el_ultimo_entrante_pendiente_de_respuesta()
+    {
+        var pregunta = _conversacion.AgregarMensaje(DireccionMensaje.Entrante, _conversacion.Canal,
+            "acceso@example.test", "¿Está todo?", DateTime.UtcNow.AddMinutes(-5));
+        DocumentoDeEmpresa(_seguro, Hoy.AddDays(-10), VigenciaDocumento.NoCaduca, "seguro");
+
+        await GenerarAsync();
+
+        _conversacion.Mensajes.Should().HaveCount(2);
+        _conversacion.Mensajes.Single(m => m.Direccion == DireccionMensaje.Saliente).EsAutomatico.Should().BeTrue();
+        _conversacion.Mensajes.Where(m => !m.EsAutomatico).Should().ContainSingle().Which.Should().BeSameAs(pregunta);
+    }
+
+    private sealed class RelojDeEnvio(DateOnly dia) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => new(dia.ToDateTime(new TimeOnly(12, 0), DateTimeKind.Utc));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Al_cambiar_de_dia_se_revalida_el_zip_y_solo_se_envia_si_sigue_igual(bool caduca)
+    {
+        using var preparacion = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojDeEnvio(Hoy));
+        _centros.ListaCanalesGestionDocumental.Add(CanalGestionDocumental.PorEmail(_centro.Id, "Acceso", "acceso@example.com", null));
+        DocumentoDeEmpresa(_seguro, Hoy.AddDays(-10), VigenciaDocumento.NoCaduca, "seguro");
+        DocumentoDeTrabajador(_ana, _epi, Hoy.AddDays(-10), VigenciaDocumento.VenceEl(Hoy.AddDays(caduca ? 1 : 100)), "epi");
+        var acceso = new AlcanceDatosServiceFalso(tieneAccesoTotal: true);
+        var paquete = (await DescargarAsync(acceso)).Valor;
+        LeerZip(paquete.Contenido).Should().HaveCount(2);
+        var emisor = new MediatorFalso
+        {
+            Despachar = peticion => peticion switch
+            {
+                ObtenerPaqueteDocumentalVisitaQuery => DescargarAsync(acceso),
+                EnviarMensajeNuevoCommand => Task.FromResult(Result.Exito(Guid.NewGuid())),
+                _ => throw new NotSupportedException()
+            }
+        };
+
+        using var envio = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojDeEnvio(Hoy.AddDays(2)));
+        var resultado = await EnviarAsync(emisor, Guid.NewGuid(), paquete);
+
+        emisor.Enviados.OfType<ObtenerPaqueteDocumentalVisitaQuery>().Should().ContainSingle();
+        emisor.Enviados.OfType<EnviarMensajeNuevoCommand>().Should().HaveCount(caduca ? 0 : 1);
+        resultado.EsExitoso.Should().Be(!caduca);
+        _visita.DocumentacionGestionada.Should().Be(!caduca);
+        if (caduca) resultado.Error.Codigo.Should().Be("Visita.PaqueteCambiado");
+    }
+
+    [Fact]
+    public async Task El_buzon_preseleccionado_no_decide_el_Cliente_empresarial_del_hilo()
+    {
+        var buzon = Guid.NewGuid();
+        var emisor = new MediatorFalso { Respuesta = Result.Exito(Guid.NewGuid()) };
+        var paquete = new PaqueteDocumentalDescargaDto("visita.zip", [1]) { DiaPreparacion = DiaDeNegocio.Hoy() };
+
+        (await EnviarAsync(emisor, buzon, paquete)).EsExitoso.Should().BeTrue();
+
+        var correo = emisor.Enviados.OfType<EnviarMensajeNuevoCommand>().Should().ContainSingle().Subject;
+        correo.ConexionIntegracionId.Should().Be(buzon);
+        correo.ClienteId.Should().Be(_centro.ClienteId);
+    }
+
+    private Task<Result<Guid>> EnviarAsync(MediatorFalso emisor, Guid buzon, PaqueteDocumentalDescargaDto paquete)
+    {
+        var visitas = new VisitaRepositorioFalso();
+        visitas.Agregar(_visita);
+        var handler = new EnviarPaqueteAcreditacionVisitaCommandHandler(visitas, _centros,
+            new AlcanceDatosServiceFalso(tieneAccesoTotal: true), emisor, _unitOfWork,
+            new RegistroQueCapturaTodo<EnviarPaqueteAcreditacionVisitaCommandHandler>(), _descarte);
+        return handler.Handle(new EnviarPaqueteAcreditacionVisitaCommand(
+            _visita.Id, _visita.Version, buzon, ["acceso@example.test"], "Acceso", "<p>Documentación</p>",
+            [new(paquete.NombreArchivo, "application/zip", paquete.Contenido)])
+        { DiaPreparacion = paquete.DiaPreparacion },
+            CancellationToken.None);
     }
 
     [Fact]

@@ -105,8 +105,8 @@
            y decirlo —con qué salida, si esperabas ver datos— es lo que separa «no hay datos
            en este contexto» de «esta pantalla no funciona». Mismo componente que «Sin
            cartera asignada», la otra explicación de un panel sin nada que mostrar. *@
-        <EstadoVacio Titulo="Este contexto todavía no tiene datos"
-                     Descripcion="No hay trabajadores, centros ni documentos aquí, así que no hay nada que resumir. Si tu cuenta opera otras organizaciones, cambia de contexto con el selector de la barra superior." />
+        <EstadoVacio Titulo="@Textos["ContextoSinDatosTitulo"]"
+                     Descripcion="@Textos["ContextoSinDatosDescripcion"]" />
     }
     else
     {
@@ -277,8 +277,12 @@
                    bloqueo de la plataforma CAE (CalculoEstadoCentroService, el mismo
                    cálculo que Centro 360) se declaran junto a él para que no se lea
                    como cumplimiento. *@
-                <AnilloCumplimiento Porcentaje="@(_kpis.SinDatos || CumplimientoCompletoConPendientes ? null : _kpis.TasaCumplimientoDocumental)" Tamano="TamanoAnillo.Grande" Leyenda="Cumplimiento"
-                                     Etiqueta="@(CumplimientoCompletoConPendientes ? Textos["AnilloConPendientes"].Value : _kpis.SinDatos ? Textos["AnilloSinDatos"].Value : $"{_kpis.TasaCumplimientoDocumental}% de cumplimiento documental")" />
+                @* Con pendientes no hay cifra (decisión Outbound 3) y un aro con «—» no decía nada: queda el título. *@
+                @if (!CumplimientoCompletoConPendientes)
+                {
+                    <AnilloCumplimiento Porcentaje="@(_kpis.SinDatos ? null : _kpis.TasaCumplimientoDocumental)" Tamano="TamanoAnillo.Grande" Leyenda="Cumplimiento"
+                                         Etiqueta="@(_kpis.SinDatos ? Textos["AnilloSinDatos"].Value : $"{_kpis.TasaCumplimientoDocumental}% de cumplimiento documental")" />
+                }
                 <div>
                     @if (CumplimientoCompletoConPendientes)
                     {
@@ -335,7 +339,7 @@
                 <TarjetaMetrica Discreta="true" ContarHastaValor="true" Etiqueta="Vigentes" Valor="@_kpis.DocumentosVigentes.ToString()" NombreIcono="check" Enlace="/documentos?estado=Vigente"
                                  Pista="@PistaVigentes" />
                 <TarjetaMetrica Discreta="true" ContarHastaValor="true" Etiqueta="Visitas programadas" Valor="@_kpis.VisitasProgramadas.ToString()" NombreIcono="visitas" Enlace="/visitas"
-                                 Pista="@(_proximamente.Count > 0 ? $"próxima el {_proximamente[0].FechaInicio:dd/MM}" : null)" />
+                                 Pista="@PistaVisitas" />
             </div>
         </div>
 

@@ -58,6 +58,8 @@ public class CentroWorkspacePanelAvisoCambiosSinGuardarTests : BunitContext
         public IReadOnlyList<CanalGestionResumenDto> Canales { get; set; } = [];
         public ListaSegura<object> Enviadas { get; } = [];
         public bool BorradorPrioridadFalla { get; set; }
+        public EntregaParcialReclamacion? EntregaParcial { get; set; }
+        public bool EntregaParcialSinDetalle { get; set; }
         public TaskCompletionSource? PausaEnvioPrioridad { get; set; }
 
         public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
@@ -100,6 +102,9 @@ public class CentroWorkspacePanelAvisoCambiosSinGuardarTests : BunitContext
                 EditarCentroCommand => Result.Exito(),
                 EstablecerDocumentacionRequeridaCentroCommand => Result.Exito(),
                 PedirPrioridadValidacionCommand => Result.Exito(),
+                EnviarReclamacionCommand when EntregaParcial is { } parcial => parcial,
+                EnviarReclamacionCommand when EntregaParcialSinDetalle => Result.Fallo<EnvioReclamacionResultado>(
+                    Error.Crear(RegistroEnvioReclamacionService.CodigoEnvioParcial, "Entrega parcial sin detalle.")),
                 EnviarReclamacionCommand => Result.Exito(new EnvioReclamacionResultado([], [])),
                 _ => throw new NotSupportedException($"Consulta no prevista en este test: {request.GetType().Name}.")
             };
@@ -360,6 +365,43 @@ public class CentroWorkspacePanelAvisoCambiosSinGuardarTests : BunitContext
         var cut = await AbrirReclamacionAsync();
 
         await cut.SalirYComprobarQueNoPreguntaAsync(Navegacion, "todos marcados de salida es como se abre, no un cambio");
+    }
+
+    [Fact]
+    public async Task Reclamar_tras_una_entrega_parcial_solo_reintenta_los_correos_fallidos()
+    {
+        var cut = await AbrirReclamacionAsync();
+        _mediador.EntregaParcial = new EntregaParcialReclamacion(
+            Error.Crear(RegistroEnvioReclamacionService.CodigoEnvioParcial, "No se pudo entregar a Luis."),
+            ["marta@example.com"], ["luis@example.com"]);
+
+        await PulsarAsync(cut, "Enviar");
+        cut.Find(".alerta-formulario[role=alert]").TextContent.Should().Contain("No se pudo entregar a Luis.");
+        _mediador.EntregaParcial = null;
+        await PulsarAsync(cut, "Enviar");
+
+        var envios = _mediador.Enviadas.OfType<EnviarReclamacionCommand>().ToList();
+        envios.Should().HaveCount(2);
+        envios[0].CorreosConfirmados.Should().BeEquivalentTo(["marta@example.com", "luis@example.com"]);
+        envios[1].ContactoIdsSeleccionados.Should().Equal(ContactoB);
+        envios[1].CorreosConfirmados.Should().Equal("luis@example.com");
+        envios[1].DocumentoIds.Should().Equal(envios[0].DocumentoIds);
+    }
+
+    [Fact]
+    public async Task Reclamar_tras_una_entrega_parcial_sin_detalle_no_preselecciona_ningun_destinatario()
+    {
+        var cut = await AbrirReclamacionAsync();
+        _mediador.EntregaParcialSinDetalle = true;
+
+        await PulsarAsync(cut, "Enviar");
+
+        cut.Find(".alerta-formulario[role=alert]").TextContent.Should().Contain("Entrega parcial sin detalle.");
+        cut.FindAll(".reclamacion-destinatarios input[type=checkbox]").Should().HaveCount(2)
+            .And.OnlyContain(casilla => !casilla.HasAttribute("checked"));
+        cut.FindAll(".drawer-pie button").Single(b => b.TextContent.Trim() == "Enviar")
+            .HasAttribute("disabled").Should().BeTrue();
+        await cut.SalirYComprobarQueNoPreguntaAsync(Navegacion, "la selección vacía viene del resultado del envío");
     }
 
     [Fact]

@@ -1,3 +1,15 @@
+using CaeManager.Application.Centros;
+using CaeManager.Application.Documentos.Acreditacion;
+using CaeManager.Application.Documentos.Eventos;
+using CaeManager.Application.Visitas.Antelacion;
+using CaeManager.Application.Visitas.Eventos;
+using CaeManager.Domain.Configuracion;
+using CaeManager.Domain.Visitas;
+using MediatR;
+using System.Data.Common;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using CaeManager.Application.Proyectos;
 using CaeManager.Domain.Auditoria;
 using CaeManager.Application.Auditoria.Queries;
@@ -638,7 +650,8 @@ public class RestaurarEntidadesTests : IAsyncLifetime
                 .Should().Be(alcanzaElTenantEntero);
 
             var eliminar = new EliminarTrabajadorCommandHandler(
-                new TrabajadorRepository(contexto), new AsignacionRepository(contexto), new BajaDeTecnicosDeTrabajador(new ProyectoTecnicoRepository(contexto)), alcance, contexto, usuario);
+                new TrabajadorRepository(contexto), new AsignacionRepository(contexto), new BajaDeTecnicosDeTrabajador(new ProyectoTecnicoRepository(contexto)), alcance, contexto, usuario,
+                new TransaccionDeComando(contexto), new CandadoTrabajador(contexto));
             var resultadoBorrado = await eliminar.Handle(new EliminarTrabajadorCommand(trabajadorId), CancellationToken.None);
             resultadoBorrado.EsExitoso.Should().BeTrue();
         }
@@ -741,6 +754,109 @@ public class RestaurarEntidadesTests : IAsyncLifetime
         resultado.EsFallido.Should().BeTrue();
     }
 
+    [Theory]
+    [InlineData(AmbitoAplicacion.Trabajador, false, false, false)]
+    [InlineData(AmbitoAplicacion.Trabajador, true, false, false)]
+    [InlineData(AmbitoAplicacion.Trabajador, true, true, false)]
+    [InlineData(AmbitoAplicacion.Empresa, false, false, false)]
+    [InlineData(AmbitoAplicacion.Empresa, true, false, false)]
+    [InlineData(AmbitoAplicacion.Empresa, true, true, false)]
+    [InlineData(AmbitoAplicacion.Trabajador, false, false, true)]
+    [InlineData(AmbitoAplicacion.Empresa, false, false, true)]
+    public async Task Restaurar_el_ultimo_documento_sella_la_visita_una_vez_tras_confirmar(
+        AmbitoAplicacion ambito, bool perderRespuesta, bool fallarAntesDelPrimerCommit, bool cancelarTrasConfirmar)
+    {
+        var hoy = DiaDeNegocio.Hoy();
+        var clienteEmpresarial = Empresa.CrearComoCliente("Destino S.L.", "B12345674", false, null, null);
+        var empresa = new Empresa("Montajes S.L.", "B87654323");
+        var centro = new Centro(clienteEmpresarial.Id, empresa.Id, "Planta");
+        var trabajador = Trabajador.DeEmpresa(empresa.Id, "Ana", "García", "77189989B");
+        var tipo = new TipoDocumento("Certificado", null, false, 1, ambito, RequisitoDocumental.Si);
+        var documento = ambito == AmbitoAplicacion.Empresa
+            ? Documento.DeEmpresa(empresa.Id, tipo.Id, hoy, VigenciaDocumento.NoCaduca)
+            : Documento.DeTrabajador(trabajador.Id, tipo.Id, hoy, VigenciaDocumento.NoCaduca);
+        var visita = new Visita(centro.Id, hoy.AddDays(2), hoy.AddDays(3), null);
+        visita.RegistrarOrigenSolicitud(Guid.NewGuid(), DateTime.UtcNow.AddHours(-1));
+        await using (var siembra = CrearContexto(_tenant))
+        {
+            siembra.AddRange(new ParametroSistema(30, 15), clienteEmpresarial, empresa, centro, trabajador, tipo,
+                new TipoDocumentoCentro(tipo.Id, centro.Id, incluido: true, bloqueaAcceso: true),
+                documento, visita, new VisitaTrabajador(visita.Id, trabajador.Id));
+            await siembra.SaveChangesAsync();
+            documento.MarcarComoEliminado(Guid.NewGuid());
+            await siembra.SaveChangesAsync();
+        }
+
+        var perdida = perderRespuesta ? new PerdidaDeRespuestaDelCommit(fallarPrimerIntento: fallarAntesDelPrimerCommit) : null;
+        using var peticion = new CancellationTokenSource();
+        await using var contexto = CrearContexto(_tenant, perdida, cancelarTrasConfirmar ? new CancelacionTrasConfirmar(peticion) : null);
+        var tenant = new TenantActualAmbiental { TenantId = _tenant };
+        var alcance = new AlcanceDatosServiceFalso();
+        var evaluador = new EvaluadorExpedienteVisitaService(contexto, contexto, contexto, contexto,
+            new EvaluacionDeAccesoPorCentroService(contexto, contexto, contexto, contexto, contexto, alcance),
+            contexto, new VisitaRepository(contexto), contexto, NullLogger<EvaluadorExpedienteVisitaService>.Instance);
+        (await evaluador.EvaluarAsync(visita.Id)).Should().BeFalse("falta el único Documento bloqueante");
+
+        await using var lectura = CrearContexto(_tenant);
+        var publicaciones = new PublicacionesDeDocumento(contexto, lectura);
+        using var servicios = new ServiceCollection()
+            .AddSingleton<IDocumentoRepository>(new DocumentoRepository(contexto))
+            .AddSingleton<ITenantActual>(tenant)
+            .AddSingleton<IAlcanceDatosService>(alcance)
+            .AddSingleton<IProyectosQueryContext>(contexto)
+            .AddSingleton<IUnitOfWork>(contexto)
+            .AddSingleton<IAltaAcreditacionesPlataformaService>(AltaAcreditacionesDePrueba.Con(contexto))
+            .AddSingleton<ITransaccionDeComando>(new TransaccionDeComando(contexto))
+            .AddSingleton<ISerializacionAltasAcreditacionEmpresa>(
+                new SerializacionAltasAcreditacionEmpresa(contexto, new TransaccionDeComando(contexto), tenant))
+            .AddSingleton<IInvalidadorAlcance>(new InvalidadorAlcanceInerte())
+            .AddSingleton<IPublisher>(sp => new Mediator(sp))
+            .AddSingleton<INotificationHandler<DocumentacionCambiadaEvent>>(publicaciones)
+            .AddSingleton<INotificationHandler<DocumentacionCambiadaEvent>>(
+                new EvaluarExpedienteAlCambiarDocumentacionHandler(evaluador, NullLogger<EvaluarExpedienteAlCambiarDocumentacionHandler>.Instance))
+            .AddTransient<RestaurarDocumentoCommandHandler>()
+            .BuildServiceProvider();
+        var handler = servicios.GetRequiredService<RestaurarDocumentoCommandHandler>();
+        var orden = new RestaurarDocumentoCommand(documento.Id);
+
+        var resultado = await handler.Handle(orden, peticion.Token);
+
+        peticion.IsCancellationRequested.Should().Be(cancelarTrasConfirmar);
+        if (perdida is not null) perdida.Provocada.Should().BeTrue();
+        (await lectura.Documentos.AnyAsync(d => d.Id == documento.Id)).Should().BeTrue();
+        resultado.EsExitoso.Should().BeTrue(resultado.EsFallido ? resultado.Error.Codigo : "");
+        (await lectura.Visitas.SingleAsync(v => v.Id == visita.Id)).FechaHoraExpedienteCompletoUtc.Should().NotBeNull();
+        publicaciones.Ids.Should().Equal(documento.Id);
+
+        (await handler.Handle(orden, CancellationToken.None)).Error.Codigo.Should().Be("Documento.NoEncontrado");
+        publicaciones.Ids.Should().Equal([documento.Id], "un rechazo no publica");
+    }
+
+    private sealed class CancelacionTrasConfirmar(CancellationTokenSource peticion) : DbTransactionInterceptor
+    {
+        public override Task TransactionCommittedAsync(
+            DbTransaction transaction, TransactionEndEventData eventData, CancellationToken cancellationToken = default)
+        {
+            peticion.Cancel();
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class PublicacionesDeDocumento(CaeManagerDbContext escritura, CaeManagerDbContext lectura)
+        : INotificationHandler<DocumentacionCambiadaEvent>
+    {
+        public List<Guid> Ids { get; } = [];
+
+        public async Task Handle(DocumentacionCambiadaEvent notification, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            escritura.Database.CurrentTransaction.Should().BeNull("la publicación queda fuera del cuerpo reintentable");
+            (await lectura.Documentos.AnyAsync(d => d.Id == notification.DocumentoId, cancellationToken))
+                .Should().BeTrue("otra conexión ya debe ver el Documento restaurado");
+            Ids.Add(notification.DocumentoId);
+        }
+    }
+
     [Fact]
     public async Task Restaura_un_documento_eliminado()
     {
@@ -770,7 +886,8 @@ public class RestaurarEntidadesTests : IAsyncLifetime
         await using var contextoRestaurar = CrearContexto(_tenant);
         var handler = new RestaurarDocumentoCommandHandler(
             new DocumentoRepository(contextoRestaurar), new TenantActualAmbiental { TenantId = _tenant }, new AlcanceDatosServiceFalso(),
-            contextoRestaurar, contextoRestaurar, AltaAcreditacionesDePrueba.Con(contextoRestaurar), new SerializacionAltasSinBloqueo(), new InvalidadorAlcanceInerte(), new PublisherFalso());
+            contextoRestaurar, contextoRestaurar, AltaAcreditacionesDePrueba.Con(contextoRestaurar), new SerializacionAltasSinBloqueo(), new InvalidadorAlcanceInerte(), new PublisherFalso(),
+            new TransaccionDeComando(contextoRestaurar));
 
         var resultado = await handler.Handle(new RestaurarDocumentoCommand(documentoId), CancellationToken.None);
 
@@ -808,7 +925,8 @@ public class RestaurarEntidadesTests : IAsyncLifetime
         (await contextoRestaurar.Documentos.IgnoreQueryFilters().SingleAsync(d => d.Id == documentoId)).EstaEliminado.Should().BeTrue();
         var handler = new RestaurarDocumentoCommandHandler(
             new DocumentoRepository(contextoRestaurar), new TenantActualAmbiental { TenantId = _tenant }, new AlcanceDatosServiceFalso(),
-            contextoRestaurar, contextoRestaurar, AltaAcreditacionesDePrueba.Con(contextoRestaurar), new SerializacionAltasSinBloqueo(), new InvalidadorAlcanceInerte(), new PublisherFalso());
+            contextoRestaurar, contextoRestaurar, AltaAcreditacionesDePrueba.Con(contextoRestaurar), new SerializacionAltasSinBloqueo(), new InvalidadorAlcanceInerte(), new PublisherFalso(),
+            new TransaccionDeComando(contextoRestaurar));
 
         var resultado = await handler.Handle(new RestaurarDocumentoCommand(documentoId), CancellationToken.None);
 
@@ -891,7 +1009,8 @@ public class RestaurarEntidadesTests : IAsyncLifetime
         await using var contextoRestaurar = CrearContexto(_tenant);
         var alcance = conCarteraDelCliente ? new AlcanceDatosServiceFalso(clienteIds: [clienteId]) : new AlcanceDatosServiceFalso();
         var handler = new RestaurarDocumentoCommandHandler(
-            new DocumentoRepository(contextoRestaurar), new TenantActualAmbiental { TenantId = _tenant }, alcance, contextoRestaurar, contextoRestaurar, AltaAcreditacionesDePrueba.Con(contextoRestaurar), new SerializacionAltasSinBloqueo(), new InvalidadorAlcanceInerte(), new PublisherFalso());
+            new DocumentoRepository(contextoRestaurar), new TenantActualAmbiental { TenantId = _tenant }, alcance, contextoRestaurar, contextoRestaurar, AltaAcreditacionesDePrueba.Con(contextoRestaurar), new SerializacionAltasSinBloqueo(), new InvalidadorAlcanceInerte(), new PublisherFalso(),
+            new TransaccionDeComando(contextoRestaurar));
 
         var resultado = await handler.Handle(new RestaurarDocumentoCommand(documentoId), CancellationToken.None);
 
@@ -911,7 +1030,8 @@ public class RestaurarEntidadesTests : IAsyncLifetime
         await using var contextoRestaurar = CrearContexto(_tenant);
         var handler = new RestaurarDocumentoCommandHandler(
             new DocumentoRepository(contextoRestaurar), new TenantActualAmbiental { TenantId = _tenant },
-            new AlcanceDatosServiceFalso(clienteIds: [Guid.NewGuid()]), contextoRestaurar, contextoRestaurar, AltaAcreditacionesDePrueba.Con(contextoRestaurar), new SerializacionAltasSinBloqueo(), new InvalidadorAlcanceInerte(), new PublisherFalso());
+            new AlcanceDatosServiceFalso(clienteIds: [Guid.NewGuid()]), contextoRestaurar, contextoRestaurar, AltaAcreditacionesDePrueba.Con(contextoRestaurar), new SerializacionAltasSinBloqueo(), new InvalidadorAlcanceInerte(), new PublisherFalso(),
+            new TransaccionDeComando(contextoRestaurar));
 
         var resultado = await handler.Handle(new RestaurarDocumentoCommand(documentoId), CancellationToken.None);
 
@@ -984,7 +1104,8 @@ public class RestaurarEntidadesTests : IAsyncLifetime
         await using var contextoAtacante = CrearContexto(_otroTenant);
         var handler = new RestaurarDocumentoCommandHandler(
             new DocumentoRepository(contextoAtacante), new TenantActualAmbiental { TenantId = _otroTenant }, new AlcanceDatosServiceFalso(),
-            contextoAtacante, contextoAtacante, AltaAcreditacionesDePrueba.Con(contextoAtacante), new SerializacionAltasSinBloqueo(), new InvalidadorAlcanceInerte(), new PublisherFalso());
+            contextoAtacante, contextoAtacante, AltaAcreditacionesDePrueba.Con(contextoAtacante), new SerializacionAltasSinBloqueo(), new InvalidadorAlcanceInerte(), new PublisherFalso(),
+            new TransaccionDeComando(contextoAtacante));
 
         var resultado = await handler.Handle(new RestaurarDocumentoCommand(documentoId), CancellationToken.None);
 
@@ -1430,7 +1551,8 @@ public class RestaurarEntidadesTests : IAsyncLifetime
         (await contextoRestaurar.VerificacionesExternaSubcontrata.SingleAsync(v => v.Id == verificacionId)).EstaEliminado.Should().BeFalse();
     }
 
-    private CaeManagerDbContext CrearContexto(Guid tenantId, PerdidaDeRespuestaDelCommit? perdida = null)
+    private CaeManagerDbContext CrearContexto(Guid tenantId, PerdidaDeRespuestaDelCommit? perdida = null,
+        CancelacionTrasConfirmar? cancelacion = null)
     {
         var tenantActual = new TenantActualAmbiental { TenantId = tenantId };
         var options = new DbContextOptionsBuilder<CaeManagerDbContext>()
@@ -1442,6 +1564,8 @@ public class RestaurarEntidadesTests : IAsyncLifetime
         // La recuperación de una confirmación usa de testigo la fila de auditoría, como en la aplicación.
         if (perdida is not null)
             options.AddInterceptors(perdida, new AuditoriaInterceptor(new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(Guid.NewGuid()))));
+        if (cancelacion is not null)
+            options.AddInterceptors(cancelacion);
         options.AddInterceptors(new TenantSelladoInterceptor(tenantActual));
 
         return new CaeManagerDbContext(options.Options, new EphemeralDataProtectionProvider(), tenantActual);

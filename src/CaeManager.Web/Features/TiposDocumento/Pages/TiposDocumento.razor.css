@@ -89,7 +89,6 @@
 .celda-no-aplica {
     font: var(--font-caption);
     color: var(--color-text-muted);
-    opacity: .7;
 }
 
 .celda-acciones {

@@ -431,7 +431,7 @@
   <data name="QuitarFiltroPropietario" xml:space="preserve"><value>Treu el filtre de propietari</value></data>
   <data name="AgruparTituloMenu" xml:space="preserve"><value>Agrupa</value></data>
   <data name="SinAgrupar" xml:space="preserve"><value>Sense agrupar</value></data>
-  <data name="VacioDescripcionDesign" xml:space="preserve"><value>Puja el primer o fes servir la pujada massiva.</value></data>
+  <data name="VacioDescripcionDesign" xml:space="preserve"><value>Puja el primer o fes servir «Subida múltiple», al menú d'accions.</value></data>
   <data name="VacioFiltroQuitarDesign" xml:space="preserve"><value>Treu els filtres</value></data>
   <data name="VacioFiltroTituloDesign" xml:space="preserve"><value>Cap resultat amb aquests filtres</value></data>
   <data name="VacioTituloDesign" xml:space="preserve"><value>Encara no hi ha documents</value></data>

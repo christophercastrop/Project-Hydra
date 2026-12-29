@@ -47,14 +47,15 @@ public partial class DrawerAsignacionMasiva : ComponentBase
         [_fechaAlta, _trabajadorIdsSeleccionados, _centroIdsSeleccionados, _celdasExcluidas];
 
     private IReadOnlyList<ElementoSeleccionable> _trabajadoresComoOpciones =>
-        EtiquetasSelectorTrabajador.Construir(_trabajadoresDisponibles).Select(e => new ElementoSeleccionable(e.Id, e.Texto)).ToList();
+        EtiquetasSelectorTrabajador.Construir(_trabajadoresDisponibles, empleadorSiempre: true)
+            .Select(e => new ElementoSeleccionable(e.Id, e.Texto)).ToList();
 
     private IReadOnlyList<ElementoSeleccionable> _centrosComoOpciones =>
         _centrosDisponibles.Select(c => new ElementoSeleccionable(c.Id, $"{c.Nombre} ({c.ClienteRazonSocial})")).ToList();
 
-    private IReadOnlyList<TrabajadorSelectorDto> _trabajadoresSeleccionadosOrdenados =>
-        _trabajadoresDisponibles.Where(t => _trabajadorIdsSeleccionados.Contains(t.Id))
-            .OrderBy(t => t.NombreCompleto).ToList();
+    private IReadOnlyList<ElementoSeleccionable> _trabajadoresSeleccionadosOrdenados =>
+        _trabajadoresComoOpciones.Where(t => _trabajadorIdsSeleccionados.Contains(t.Id))
+            .OrderBy(t => t.Nombre).ToList();
 
     private IReadOnlyList<CentroSelectorDto> _centrosSeleccionadosOrdenados =>
         _centrosDisponibles.Where(c => _centroIdsSeleccionados.Contains(c.Id))

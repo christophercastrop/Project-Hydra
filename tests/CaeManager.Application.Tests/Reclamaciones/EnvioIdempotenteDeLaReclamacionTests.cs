@@ -78,6 +78,20 @@ public class EnvioIdempotenteDeLaReclamacionTests
             "<p>Nos faltan los EPI.</p>",
             token);
 
+    [Fact]
+    public async Task Solo_el_fallo_parcial_registrado_devuelve_las_direcciones_para_reintento()
+    {
+        var entorno = Construir();
+        entorno.Correo.QueFallan.Add(Prl);
+
+        var resultado = await Enviar(entorno, [Contacto, Prl]);
+
+        var parcial = resultado.Should().BeOfType<EntregaParcialReclamacion>().Which;
+        parcial.Entregados.Should().Equal(Contacto);
+        parcial.Fallidos.Should().Equal(Prl);
+        entorno.Base.ReclamacionesGuardadas.Should().ContainSingle().Which.DestinatarioEmail.Should().Be(Contacto);
+    }
+
     // ---------------------------------------------------------------- orden
 
     [Fact]

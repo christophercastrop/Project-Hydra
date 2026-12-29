@@ -137,7 +137,7 @@ public class CentrosVacioPorFiltroTests : BunitContext
         var cut = Renderizar();
 
         cut.Markup.Should().Contain("Todavía no hay centros");
-        cut.Markup.Should().Contain("Da de alta el primero desde la ficha de un Cliente.");
+        cut.Markup.Should().Contain("Antes de dar de alta un Centro hace falta un Cliente.");
         cut.Markup.Should().NotContain("Ningún resultado con estos filtros");
     }
 

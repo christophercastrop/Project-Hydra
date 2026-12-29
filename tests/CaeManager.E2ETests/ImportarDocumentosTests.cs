@@ -28,16 +28,25 @@ namespace CaeManager.E2ETests;
 public class ImportarDocumentosTests(WebAppFixture fixture)
 {
     [Fact]
-    public async Task Importar_documentos_crea_el_documento_valido_y_omite_el_DNI_inexistente()
+    public Task Importar_documentos_crea_el_documento_valido_y_omite_el_DNI_inexistente() =>
+        ImportarDocumentosConFechaAsync(enTexto: false);
+
+    [Fact]
+    public Task La_fecha_en_texto_se_guarda_en_orden_dia_mes_ano_sin_intercambiar_dia_y_mes() =>
+        ImportarDocumentosConFechaAsync(enTexto: true);
+
+    private async Task ImportarDocumentosConFechaAsync(bool enTexto)
     {
         var sufijo = Guid.NewGuid().ToString("N")[..8];
         var razonSocialCliente = $"ImportarDocs Cliente {sufijo}";
         var razonSocialEmpresa = $"ImportarDocs Empresa {sufijo}";
         var nombreTrabajador = "Trabajador";
         var apellidosTrabajador = $"ImportarDocs {sufijo}";
-        var dniTrabajador = Ayudas.GenerarDniValido(88_200_001);
-        var dniInexistente = Ayudas.GenerarDniValido(88_200_002);
-        var fechaEmision = Ayudas.HoyDeNegocio().ToDateTime(TimeOnly.MinValue).AddDays(-30);
+        var dniTrabajador = Ayudas.GenerarDniValido(enTexto ? 88_200_003 : 88_200_001);
+        var dniInexistente = Ayudas.GenerarDniValido(enTexto ? 88_200_004 : 88_200_002);
+        // Día y mes intercambiables para detectar si el importador interpreta el texto como mes/día.
+        var hoy = Ayudas.HoyDeNegocio();
+        var fechaEmision = enTexto ? new DateOnly(hoy.Year - 1, 4, 3) : hoy.AddDays(-30);
 
         await using var contexto = await fixture.Browser.NewContextAsync();
         var page = await contexto.NewPageAsync();
@@ -49,7 +58,7 @@ public class ImportarDocumentosTests(WebAppFixture fixture)
         await Ayudas.NavegarYEsperarAsync(page, $"{fixture.BaseUrl}/clientes");
         await page.GetByRole(AriaRole.Button, new() { Name = "+ Nuevo Cliente", Exact = true }).First.ClickAsync();
         await drawer.GetByLabel("Razón social").FillAsync(razonSocialCliente);
-        await drawer.GetByLabel("Identificación fiscal *", new LocatorGetByLabelOptions { Exact = true }).FillAsync(Ayudas.GenerarCifValido(9_995_101));
+        await drawer.GetByLabel("Identificación fiscal *", new LocatorGetByLabelOptions { Exact = true }).FillAsync(Ayudas.GenerarCifValido(enTexto ? 9_995_103 : 9_995_101));
         await Ayudas.CompletarActividadYPrevencionAsync(page);
         await drawer.Locator(".drawer-pie").GetByRole(AriaRole.Button, new() { Name = "Guardar", Exact = true }).ClickAsync();
         await drawer.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Hidden, Timeout = 15_000 });
@@ -59,7 +68,7 @@ public class ImportarDocumentosTests(WebAppFixture fixture)
         await Ayudas.NavegarYEsperarAsync(page, $"{fixture.BaseUrl}/empresas");
         await page.GetByRole(AriaRole.Button, new() { Name = "+ Nueva empresa", Exact = true }).First.ClickAsync();
         await drawer.GetByLabel("Razón social").FillAsync(razonSocialEmpresa);
-        await drawer.GetByLabel("Identificación fiscal *", new LocatorGetByLabelOptions { Exact = true }).FillAsync(Ayudas.GenerarCifValido(9_995_102));
+        await drawer.GetByLabel("Identificación fiscal *", new LocatorGetByLabelOptions { Exact = true }).FillAsync(Ayudas.GenerarCifValido(enTexto ? 9_995_104 : 9_995_102));
         await drawer.GetByPlaceholder("Buscar…").FillAsync(razonSocialCliente);
         await drawer.GetByLabel(razonSocialCliente).CheckAsync();
         await drawer.Locator(".drawer-pie").GetByRole(AriaRole.Button, new() { Name = "Guardar", Exact = true }).ClickAsync();
@@ -84,10 +93,13 @@ public class ImportarDocumentosTests(WebAppFixture fixture)
         hoja.Cell(1, 3).Value = "Fecha de emisión";
         hoja.Cell(2, 1).Value = dniTrabajador;
         hoja.Cell(2, 2).Value = "Certificado de aptitud médica";
-        hoja.Cell(2, 3).Value = fechaEmision;
+        if (enTexto)
+            hoja.Cell(2, 3).Value = $"3/4/{fechaEmision.Year}";
+        else
+            hoja.Cell(2, 3).Value = fechaEmision.ToDateTime(TimeOnly.MinValue);
         hoja.Cell(3, 1).Value = dniInexistente;
         hoja.Cell(3, 2).Value = "Certificado de aptitud médica";
-        hoja.Cell(3, 3).Value = fechaEmision;
+        hoja.Cell(3, 3).Value = fechaEmision.ToDateTime(TimeOnly.MinValue);
         var rutaExcel = Ayudas.GuardarLibroDePruebaEnDisco(libro, "importar-documentos.xlsx");
 
         try
@@ -109,6 +121,8 @@ public class ImportarDocumentosTests(WebAppFixture fixture)
                 .WaitForAsync(new LocatorWaitForOptions { Timeout = 15_000 });
             await Expect(page.GetByText("1 se crearán")).ToBeVisibleAsync();
             await Expect(page.GetByText("1 se omitirán")).ToBeVisibleAsync();
+            await Expect(page.Locator(".tabla-plan-importacion-envoltorio").GetByRole(AriaRole.Row, new() { Name = dniTrabajador }))
+                .ToContainTextAsync($"Emitido {fechaEmision:dd/MM/yyyy}.");
 
             var filaOmitidaEnPlan = page.Locator(".tabla-plan-importacion-envoltorio .tabla-datos tbody tr", new PageLocatorOptions { HasText = dniInexistente });
             await filaOmitidaEnPlan.WaitForAsync(new LocatorWaitForOptions { Timeout = 10_000 });
@@ -136,11 +150,56 @@ public class ImportarDocumentosTests(WebAppFixture fixture)
         }
 
         // --- Verificación real: el Documento existe en la ficha del Trabajador ---
-        await Ayudas.NavegarYEsperarAsync(page, $"{fixture.BaseUrl}/documentos");
-        await page.GetByPlaceholder("Filtrar esta pantalla: Documento o propietario").FillAsync(apellidosTrabajador);
+        // Con el filtro en la URL la lista llega ya filtrada: teclearlo la recarga después y cierra el menú de orden recién abierto.
+        await Ayudas.NavegarYEsperarAsync(page, $"{fixture.BaseUrl}/documentos?q={Uri.EscapeDataString(apellidosTrabajador)}");
         var fila = page.Locator("tr", new PageLocatorOptions { HasText = apellidosTrabajador });
         await fila.WaitForAsync(new LocatorWaitForOptions { Timeout = 15_000 });
         await Expect(fila).ToContainTextAsync("Certificado de aptitud médica");
+        await page.GetByRole(AriaRole.Button, new() { Name = "Ordenar por vencimiento", Exact = true }).ClickAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "Ordenar por emisión", Exact = true }).ClickAsync();
+        await Expect(fila).ToContainTextAsync($"Emisión {fechaEmision:dd/MM/yyyy}");
+    }
+
+    [Fact]
+    public async Task La_fecha_ISO_llega_a_validar_el_DNI_y_las_fechas_ilegibles_se_distinguen_de_la_ausente()
+    {
+        using var libro = new XLWorkbook();
+        var hoja = libro.Worksheets.Add("Documentos");
+        hoja.Cell(1, 1).InsertData(new string[][]
+        {
+            ["DNI", "Tipo de documento", "Fecha de emisión"],
+            [Ayudas.GenerarDniValido(88_200_011), "Certificado de aptitud médica", "2024-02-29"],
+            [Ayudas.GenerarDniValido(88_200_012), "Certificado de aptitud médica", "29/2/2023"],
+            [Ayudas.GenerarDniValido(88_200_013), "Certificado de aptitud médica", "12/31/2024"],
+            [Ayudas.GenerarDniValido(88_200_014), "Certificado de aptitud médica", ""]
+        });
+        var ruta = Ayudas.GuardarLibroDePruebaEnDisco(libro, "fechas.xlsx");
+        try
+        {
+            await using var contexto = await fixture.Browser.NewContextAsync();
+            var page = await contexto.NewPageAsync();
+            await Ayudas.IniciarSesionAsync(page, fixture.BaseUrl, Ayudas.EmailAdministrador, Ayudas.ContrasenaAdministrador);
+            await Ayudas.NavegarYEsperarAsync(page, $"{fixture.BaseUrl}/documentos/importar");
+            await Ayudas.SubirArchivoDeImportacionAsync(page, ruta);
+            await Ayudas.EsperarPlanDeImportacionAsync(page);
+            await page.GetByRole(AriaRole.Button, new() { Name = "Ver plan de importación", Exact = true }).ClickAsync();
+
+            var tabla = page.Locator(".tabla-plan-importacion-envoltorio tbody");
+            ILocator FilaDe(int semilla) => tabla.GetByRole(AriaRole.Row, new() { Name = Ayudas.GenerarDniValido(semilla) });
+            await Expect(tabla.GetByRole(AriaRole.Row)).ToHaveCountAsync(4);
+            await Expect(FilaDe(88_200_011))
+                .ToContainTextAsync("No existe ningún trabajador con este DNI");
+            await Expect(FilaDe(88_200_012))
+                .ToContainTextAsync("La fecha «29/2/2023» no se pudo interpretar");
+            await Expect(FilaDe(88_200_013))
+                .ToContainTextAsync("La fecha «12/31/2024» no se pudo interpretar");
+            await Expect(FilaDe(88_200_014))
+                .ToContainTextAsync("Falta la fecha de emisión.");
+        }
+        finally
+        {
+            File.Delete(ruta);
+        }
     }
 
     private static ILocatorAssertions Expect(ILocator locator) => Assertions.Expect(locator);

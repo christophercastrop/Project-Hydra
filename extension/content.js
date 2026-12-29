@@ -23,6 +23,25 @@
 // pinche un campo. Si está vacío, la subida falla diciéndolo, porque no hay
 // ninguna respuesta razonable a «¿en cuál de los seis campos lo pongo?».
 let campoElegido = null;
+let campoIdVigente = null;
+
+function elegirCampo(campo) {
+  if (campo !== campoElegido) campoIdVigente = null;
+  campoElegido = campo;
+}
+
+function campoDisponible() {
+  return campoElegido?.isConnected && campoElegido.type === "file" && !campoElegido.disabled;
+}
+
+// El Gestor CAE puede elegir un archivo local en el mismo campo mientras llega el PDF.
+// La inyección propia consume la reserva antes de emitir estos eventos.
+function invalidarReservaAlEditar(evento) {
+  if (evento.target === campoElegido) campoIdVigente = null;
+}
+
+document.addEventListener("input", invalidarReservaAlEditar, true);
+document.addEventListener("change", invalidarReservaAlEditar, true);
 
 // Si el portal abre su propio explorador (el Gestor eligió «Buscar en mi
 // equipo»), no se intercepta ese clic. Se marca el campo justo antes de
@@ -93,7 +112,7 @@ document.addEventListener(
     const campo = evento.target;
     if (!(campo instanceof HTMLInputElement) || campo.type !== "file") return;
 
-    campoElegido = campo;
+    elegirCampo(campo);
 
     if (campo === campoConPasoLibre) {
       campoConPasoLibre = null;
@@ -121,7 +140,7 @@ document.addEventListener(
   "focusin",
   (evento) => {
     if (evento.target instanceof HTMLInputElement && evento.target.type === "file")
-      campoElegido = evento.target;
+      elegirCampo(evento.target);
   },
   true
 );
@@ -516,12 +535,14 @@ async function elegirDocumentoAsync(documento, boton, fila, campo, proveedorEleg
   // Se fija aquí, y no al abrir el panel, porque entre medias el Gestor pudo
   // pinchar en otro sitio de la página. El campo que vale es el que originó
   // este panel.
-  campoElegido = campo;
+  elegirCampo(campo);
+  campoIdVigente = crypto.randomUUID();
 
   let resultado;
   try {
     resultado = await chrome.runtime.sendMessage({
       accion: "subirDocumento",
+      campoId: campoIdVigente,
       documentoId: documento.documentoId,
       acreditacionId: documento.acreditacionId,
       nombreArchivo: `${documento.tipoDocumentoNombre}.pdf`,
@@ -840,6 +861,18 @@ chrome.runtime.onMessage.addListener((mensaje, _remitente, enviarRespuesta) => {
     return true;
   }
 
+  // El popup no tiene acceso al campo. Solo la última reserva de esta página
+  // puede completarse. Cambiar de campo o recargar invalida la descarga.
+  if (mensaje?.accion === "fijarCampo") {
+    if (!campoDisponible() || !mensaje.campoId) {
+      enviarRespuesta({ ok: false, error: "Pulsa primero el campo de archivo donde quieres el documento." });
+    } else {
+      campoIdVigente = mensaje.campoId;
+      enviarRespuesta({ ok: true });
+    }
+    return true;
+  }
+
   if (mensaje?.accion !== "inyectarArchivo") return false;
 
   try {
@@ -861,7 +894,7 @@ chrome.runtime.onMessage.addListener((mensaje, _remitente, enviarRespuesta) => {
     // siempre el equivocado, y equivocarse aquí no da error: el portal acepta
     // el archivo y lo acredita contra otro requisito. Mejor no hacer nada y
     // decir por qué.
-    if (!campoElegido || !campoElegido.isConnected) {
+    if (!campoDisponible()) {
       enviarRespuesta({
         ok: false,
         error: "Pulsa primero el campo de archivo donde quieres el documento: la extensión lo deja exactamente ahí, y no adivina cuál es.",
@@ -869,10 +902,22 @@ chrome.runtime.onMessage.addListener((mensaje, _remitente, enviarRespuesta) => {
       return true;
     }
 
+    if (!campoIdVigente || mensaje.campoId !== campoIdVigente) {
+      enviarRespuesta({ ok: false, error: "El campo ha cambiado. Vuelve a elegir el documento." });
+      return true;
+    }
+    const campo = campoElegido;
+    campoIdVigente = null;
     const archivo = base64AArchivo(mensaje.base64, mensaje.nombreArchivo, mensaje.tipoMime);
-    inyectarEnInput(campoElegido, archivo);
+    inyectarEnInput(campo, archivo);
 
-    enviarRespuesta({ ok: true });
+    // El portal puede vaciar o reemplazar el campo al procesar input o change.
+    setTimeout(() => {
+      const retenido = campo.isConnected && campo.type === "file"
+        && campo.files?.length === 1 && campo.files[0] === archivo;
+      enviarRespuesta(retenido ? { ok: true }
+        : { ok: false, error: "No podemos confirmar la subida. Comprueba si el portal ya ha recibido el archivo antes de volver a subirlo." });
+    }, 0);
   } catch (error) {
     enviarRespuesta({ ok: false, error: `No pudimos rellenar el formulario (${error.message}).` });
   }

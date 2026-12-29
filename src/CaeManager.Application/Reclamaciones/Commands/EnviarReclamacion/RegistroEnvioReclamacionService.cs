@@ -27,6 +27,14 @@ namespace CaeManager.Application.Reclamaciones.Commands.EnviarReclamacion;
 /// </param>
 public sealed record TitularReclamacion(Guid Id, string RazonSocial, AmbitoAplicacion Ambito, bool DocumentosDeTrabajadores = false);
 
+/// <summary>La parte entregada está registrada. Solo los destinos fallidos admiten un nuevo envío.</summary>
+public sealed class EntregaParcialReclamacion(Error error, IReadOnlyList<string> entregados, IReadOnlyList<string> fallidos)
+    : Result<EnvioReclamacionResultado>(null, false, error)
+{
+    public IReadOnlyList<string> Entregados { get; } = entregados;
+    public IReadOnlyList<string> Fallidos { get; } = fallidos;
+}
+
 /// <summary>
 /// Cola común de todo envío de reclamación, sea cual sea el ámbito del
 /// titular: elegir buzón, mandar el correo (por buzón conectado o por
@@ -403,11 +411,12 @@ public class RegistroEnvioReclamacionService(
 
         if (destinatariosFallidos.Count > 0)
         {
-            return Result.Fallo(Error.Crear(
+            return new EntregaParcialReclamacion(Error.Crear(
                 CodigoEnvioParcial,
                 $"La reclamación solo llegó a {destinatarioUnico}, y así queda registrada. " +
                 $"No pudimos enviarla a {string.Join(", ", destinatariosFallidos)}: " +
-                "revisa esas direcciones y vuelve a enviarla solo a ellas."));
+                "revisa esas direcciones y vuelve a enviarla solo a ellas."),
+                [.. envio.Entregados, .. envio.EntregadosEnCopia], destinatariosFallidos);
         }
 
         return Result.Exito();

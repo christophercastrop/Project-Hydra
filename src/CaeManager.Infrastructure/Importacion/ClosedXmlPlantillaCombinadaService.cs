@@ -291,6 +291,8 @@ public class ClosedXmlPlantillaCombinadaService(ICentrosQueryContext centrosCont
             CentrosAlAnalizar = centros.Where(c => c.YaExiste).ToDictionary(c => c.Fila,
                 c => IdUnico(IdsDelCliente(c.RazonSocialCliente).SelectMany(id => centrosExistentes[ClaveDeCentro(id, c.Nombre)]))),
             TrabajadoresAlAnalizar = trabajadores.Where(t => t.YaExiste).ToDictionary(t => t.Fila, t => IdUnico(dnisExistentes[t.Dni])),
+            EmpleadorasAlAnalizar = trabajadores.Where(t => empresasExistentes.Contains(t.RazonSocialEmpresa))
+                .ToDictionary(t => t.Fila, t => IdUnico(empresasExistentes[t.RazonSocialEmpresa])),
         };
     }
 

@@ -122,7 +122,7 @@
                                     <SoloConEscritura>
                                         <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" class="accion-gestionar-documento" data-accion-fila="true"
                                                aria-label="@EstadoDocumentoFicha360.TextoAccionAccesible(TextoTipo(indicador.Tipo))"
-                                               OnClick="() => OnSubirFaltante.InvokeAsync()">@EstadoDocumentoFicha360.TextoAccion</Boton>
+                                               OnClick="() => OnSubirFaltante.InvokeAsync(indicador.Tipo)">@EstadoDocumentoFicha360.TextoAccion</Boton>
                                     </SoloConEscritura>
                                 }
                             </span>
@@ -154,7 +154,7 @@
     [Parameter] public EventCallback<Guid> OnCorregirDocumento { get; set; }
 
     /// <summary>La ficha abre su subida de un documento que falta; sin ella, un indicador «Falta» no lleva acción.</summary>
-    [Parameter] public EventCallback OnSubirFaltante { get; set; }
+    [Parameter] public EventCallback<TipoDocumentoBase> OnSubirFaltante { get; set; }
 
     /// <summary>
     /// La ficha 360 abre el visor del PDF de un indicador que tiene Documento (id y título del visor). Con delegado, el

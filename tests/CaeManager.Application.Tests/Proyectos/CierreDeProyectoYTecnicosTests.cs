@@ -147,7 +147,8 @@ public class CierreDeProyectoYTecnicosTests
 
         var eliminar = new EliminarTrabajadorCommandHandler(
             trabajadores, new AsignacionRepositorioFalso(), new BajaDeTecnicosDeTrabajador(_tecnicos),
-            new AlcanceDatosServiceFalso(tieneAccesoTotal: true), _guardado, new CurrentUserServiceFalso(Guid.NewGuid()));
+            new AlcanceDatosServiceFalso(tieneAccesoTotal: true), _guardado, new CurrentUserServiceFalso(Guid.NewGuid()),
+            new TransaccionDeComandoFalsa(), new CandadoTrabajadorFalso());
         (await eliminar.Handle(new EliminarTrabajadorCommand(trabajador.Id), CancellationToken.None)).EsExitoso.Should().BeTrue();
         trabajador.EstaEliminado.Should().BeTrue();
         _tecnicos.TrabajadoresEliminados.Add(trabajador.Id);

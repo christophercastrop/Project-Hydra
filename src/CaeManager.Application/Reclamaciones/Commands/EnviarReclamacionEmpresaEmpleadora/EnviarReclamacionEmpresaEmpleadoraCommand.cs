@@ -48,6 +48,8 @@ public record EnviarReclamacionEmpresaEmpleadoraCommand(
 {
     /// <summary>Centros elegidos para los plazos del Trabajador y de la Empresa. Se intersectan con los visibles al enviar.</summary>
     public IReadOnlyList<Guid>? CentrosParaPlazos { get; init; }
+    /// <summary>Direcciones de la agenda mostradas al confirmar. Los correos manuales viajan aparte.</summary>
+    public IReadOnlyList<string>? CorreosConfirmados { get; init; }
     public IReadOnlyList<PlazoReclamado>? PlazosConfirmados { get; init; }
 }
 
@@ -74,6 +76,9 @@ public class EnviarReclamacionEmpresaEmpleadoraCommandHandler(
         var envio = await registroEnvio.EnviarYRegistrarAsync(
             new TitularReclamacion(p.TitularId, p.TitularRazonSocial, AmbitoAplicacion.Empresa, DocumentosDeTrabajadores: true),
             p.DocumentoIds, p.CorreosParaEnviar, p.Asunto, p.CuerpoHtml, cancellationToken, p.DocumentosQueFaltan, p.EnCopia, p.Plazos);
+
+        if (envio is EntregaParcialReclamacion parcial)
+            return parcial;
 
         return envio.EsFallido
             ? Result.Fallo<EnvioReclamacionResultado>(envio.Error)
@@ -255,6 +260,9 @@ public class EnviarReclamacionEmpresaEmpleadoraCommandHandler(
             .Concat(pendientes.Where(p => p.DocumentoId is not null).Select(p => p.DocumentoId!.Value))
             .Distinct().ToList();
         var destinatarios = resueltos.Select(d => d.Email).Distinct().ToList();
+        if (request.CorreosConfirmados is { } confirmados && !confirmados.ToHashSet(StringComparer.Ordinal).SetEquals(destinatarios))
+            return Result.Fallo<ReclamacionPreparada>(EnviarReclamacionCommand.ErrorCorreosDesactualizados);
+
         var extra = DestinatariosExtraDeReclamacion.Resolver(request.CorreosAdicionales, request.CorreosEnCopia, destinatarios);
         if (extra.EsFallido)
             return Result.Fallo<ReclamacionPreparada>(extra.Error);

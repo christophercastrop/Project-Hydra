@@ -14,6 +14,7 @@
 @using CaeManager.Domain.Documentos
 @using CaeManager.Domain.Gestiones
 @using CaeManager.Web.Components.Workspace
+@using CaeManager.Web.Features.Bandeja.Components
 @using CaeManager.Web.Features.Documentos
 @using CaeManager.Web.Features.Documentos.Components
 @using CaeManager.Web.Features.Trabajadores.Components
@@ -617,6 +618,7 @@
         {
             <label class="campo-checkbox" @key="cliente.ClienteId">
                 <input type="checkbox"
+                       disabled="@(cliente.Correos.Count == 0)"
                        checked="@_clientesSeleccionadosReclamar.Contains(cliente.ClienteId)"
                        @onchange="e => AlternarClienteReclamar(cliente.ClienteId, (bool)e.Value!)" />
                 <span>@cliente.ClienteRazonSocial</span>
@@ -630,7 +632,7 @@
     </fieldset>
 </ModalFormulario>
 @* Trabajador de Empresa: «Reclamar faltantes» va a su Empresa empleadora, por Delegación, con el cajón de «Gestionar». *@
-<CaeManager.Web.Features.Bandeja.Components.DrawerReclamacionLote
+<DrawerReclamacionLote
     Visible="_reclamacionEmpresaVisible" VisibleChanged="v => _reclamacionEmpresaVisible = v"
     AmbitosDisponibles="@(new[] { AmbitoAplicacion.Trabajador, AmbitoAplicacion.Empresa })"
     AmbitoInicial="AmbitoAplicacion.Trabajador" EntidadIdInicial="TrabajadorId" IncluirPendientesSinFecha="true" />

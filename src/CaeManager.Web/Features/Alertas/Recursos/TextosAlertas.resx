@@ -243,4 +243,7 @@
   <data name="FaltanErrorTitulo" xml:space="preserve">
     <value>No se han podido cargar los documentos que faltan.</value>
   </data>
+  <data name="EntregaParcial" xml:space="preserve">
+    <value>Se entregó y registró la reclamación para {0}. No llegó a {1}. Revisa los destinatarios pendientes antes de volver a enviar.</value>
+  </data>
 </root>

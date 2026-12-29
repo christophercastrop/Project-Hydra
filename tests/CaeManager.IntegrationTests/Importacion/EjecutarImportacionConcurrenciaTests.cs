@@ -7,13 +7,16 @@ using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Importacion;
 using CaeManager.Domain.Trabajadores;
+using CaeManager.Infrastructure.Importacion;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
 using CaeManager.Infrastructure.Persistence.Interceptors;
 using CaeManager.Infrastructure.Persistence.Repositories;
+using ClosedXML.Excel;
 using FluentAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using Xunit;
 
 namespace CaeManager.IntegrationTests.Importacion;
@@ -275,6 +278,61 @@ public class EjecutarImportacionConcurrenciaTests : IAsyncLifetime
         await using var verificacion = CrearContexto();
         (await verificacion.Asignaciones.CountAsync(a => a.TrabajadorId == _trabajadorId && a.CentroId == centroId))
             .Should().Be(1, "la importación no duplica la Asignación que otra operación confirmó mientras esta esperaba");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task La_asignacion_del_Excel_no_sigue_el_nombre_a_otro_Centro(bool duranteLaEspera)
+    {
+        const string nombre = "Norte";
+        var (id, _, _) = await SembrarCentroConPlataformaAsync(nombre);
+        await using var contexto = CrearContexto();
+        var norte = await contexto.Centros.AsNoTracking().SingleAsync(c => c.Id == id);
+        var sur = new Centro(norte.ClienteId, norte.EmpresaId, "Sur");
+        contexto.Centros.Add(sur);
+        await contexto.SaveChangesAsync();
+
+        using var libro = new XLWorkbook();
+        libro.Worksheets.Add("Centros_Plataformas").Cell(5, 2).Value = nombre;
+        var empleados = libro.Worksheets.Add("Empleados");
+        (empleados.Cell(4, 1).Value, empleados.Cell(4, 2).Value, empleados.Cell(4, 3).Value, empleados.Cell(4, 4).Value) =
+            (1, "Marta", "Ruiz", Dni);
+        var hoja = libro.Worksheets.Add("Asignaciones");
+        (hoja.Cell(4, 4).Value, hoja.Cell(4, 5).Value) = ("Centro 1", "TOTAL CENTROS");
+        (hoja.Cell(5, 1).Value, hoja.Cell(5, 2).Value, hoja.Cell(5, 3).Value, hoja.Cell(5, 4).Value) = (1, "Marta", "Ruiz", "X");
+        using var flujo = new MemoryStream();
+        libro.SaveAs(flujo);
+        flujo.Position = 0;
+        var parser = new ClosedXmlImportacionParser(contexto, contexto, contexto, contexto, contexto, contexto,
+            Options.Create(new OpcionesPlantillaCaeCompleta
+            {
+                HojasTrabajadores = [new() { Hoja = "Empleados", RazonSocialEmpresa = "Empresa Concurrencia Importación S.L." }],
+            }));
+        var plan = await parser.AnalizarAsync(flujo);
+        plan.Asignaciones.Should().ContainSingle();
+
+        async Task CambiarNombresAsync()
+        {
+            await using var otra = CrearContexto();
+            (await otra.Centros.SingleAsync(c => c.Id == id)).Actualizar("Este", null, null, null, null);
+            await otra.SaveChangesAsync();
+            (await otra.Centros.SingleAsync(c => c.Id == sur.Id)).Actualizar(nombre, null, null, null, null);
+            await otra.SaveChangesAsync();
+        }
+
+        if (!duranteLaEspera) await CambiarNombresAsync();
+        var serializacion = new SerializacionQueObservaElCandado(
+            new SerializacionAltasAcreditacionEmpresa(contexto, new TransaccionDeComando(contexto), _tenantActual), contexto, ClaveDelCandado,
+            antesDelCandado: duranteLaEspera ? CambiarNombresAsync : null);
+        var resultado = await ConstruirHandler(contexto, serializacion: serializacion)
+            .Handle(new EjecutarImportacionCommand(plan), CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue();
+        resultado.Valor.AsignacionesCreadas.Should().Be(0);
+        resultado.Valor.Omitidos.Should().Contain(o => o.Hoja == "Asignaciones" && o.Fila == 5 && o.Motivo.Contains("Vuelve a analizar"));
+        await using var verificacion = CrearContexto();
+        (await verificacion.Asignaciones.AnyAsync(a => a.TrabajadorId == _trabajadorId)).Should().BeFalse();
     }
 
     /// <summary>Un Centro de otro Cliente empresarial que exige el tipo de Documento, con su acceso de plataforma y un Documento vigente.</summary>

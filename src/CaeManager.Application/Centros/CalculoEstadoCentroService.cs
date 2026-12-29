@@ -74,8 +74,8 @@ public enum AmbitoCausa
 /// opcional) el Centro está Pendiente pero nadie queda bloqueado, y el pendiente no cuenta en el porcentaje.
 /// </param>
 /// <param name="OtraEmpresaId">
-/// La Empresa dueña del Documento vencido cuando no es la del Centro (<c>Centro.EmpresaId</c>) sino otra con Trabajadores
-/// asignados en él; <c>null</c> en las demás causas. Sirve para no atribuir el documento a la Empresa del Centro.
+/// La Empresa del Documento vencido o rechazado si difiere de la del Centro (<c>Centro.EmpresaId</c>).
+/// Las causas de la propia Empresa del Centro y las de Trabajador dejan este valor a <c>null</c>.
 /// </param>
 public record CausaEstadoCentro(
     string Descripcion, EstadoDocumento? Estado, bool Bloqueante, AmbitoCausa Ambito,
@@ -302,6 +302,7 @@ public class CalculoEstadoCentroService(
             join canal in centrosContext.CanalesGestionDocumental
                 on acreditacion.CanalGestionDocumentalId equals canal.Id
             where centroIds.Contains(canal.CentroId)
+            join centro in centrosContext.Centros on canal.CentroId equals centro.Id
             join documento in documentosContext.Documentos.Operativos()
                 on acreditacion.DocumentoId equals documento.Id
             join tipoDocumento in tiposDocumentoContext.TiposDocumento
@@ -312,6 +313,8 @@ public class CalculoEstadoCentroService(
                 documento.Id,
                 documento.TipoDocumentoId,
                 documento.TrabajadorId,
+                OtraEmpresaId = documento.TrabajadorId == null && documento.EmpresaId != centro.EmpresaId
+                    ? documento.EmpresaId : null,
                 TipoDocumentoNombre = tipoDocumento.Nombre,
                 CuentaParaCumplimiento = tipoDocumento.Requerido == RequisitoDocumental.Si,
                 tipoDocumento.TiposContratacionDeSerie,
@@ -362,7 +365,7 @@ public class CalculoEstadoCentroService(
                 EstadoDocumento.Vencido,
                 Bloqueante: true,
                 fila.TrabajadorId is null ? AmbitoCausa.Empresa : AmbitoCausa.Trabajador,
-                fila.Id, fila.TipoDocumentoId, fila.FechaVencimientoEnPlataforma, fila.TrabajadorId));
+                fila.Id, fila.TipoDocumentoId, fila.FechaVencimientoEnPlataforma, fila.TrabajadorId, OtraEmpresaId: fila.OtraEmpresaId));
         }
     }
 
@@ -405,6 +408,7 @@ public class CalculoEstadoCentroService(
             join canal in centrosContext.CanalesGestionDocumental
                 on acreditacion.CanalGestionDocumentalId equals canal.Id
             where centroIds.Contains(canal.CentroId)
+            join centro in centrosContext.Centros on canal.CentroId equals centro.Id
             join documento in documentosContext.Documentos.Operativos()
                 on acreditacion.DocumentoId equals documento.Id
             join tipoDocumento in tiposDocumentoContext.TiposDocumento
@@ -415,6 +419,8 @@ public class CalculoEstadoCentroService(
                 documento.Id,
                 documento.TipoDocumentoId,
                 documento.TrabajadorId,
+                OtraEmpresaId = documento.TrabajadorId == null && documento.EmpresaId != centro.EmpresaId
+                    ? documento.EmpresaId : null,
                 TipoDocumentoNombre = tipoDocumento.Nombre,
                 CuentaParaCumplimiento = tipoDocumento.Requerido == RequisitoDocumental.Si,
                 tipoDocumento.TiposContratacionDeSerie
@@ -488,7 +494,7 @@ public class CalculoEstadoCentroService(
                 Estado: null,
                 Bloqueante: true,
                 fila.TrabajadorId is null ? AmbitoCausa.Empresa : AmbitoCausa.Trabajador,
-                fila.Id, fila.TipoDocumentoId, FechaVencimiento: null, fila.TrabajadorId));
+                fila.Id, fila.TipoDocumentoId, FechaVencimiento: null, fila.TrabajadorId, OtraEmpresaId: fila.OtraEmpresaId));
         }
     }
 
