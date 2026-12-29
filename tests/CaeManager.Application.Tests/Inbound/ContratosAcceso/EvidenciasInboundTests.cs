@@ -92,6 +92,7 @@ public partial class EvidenciasInboundTests
         _lector.Referencia = _referenciaOriginal;
         _lector.TenantPropietario = _tenantContratista;
         _lector.Documentos.Add(Documento(_documento, soloConclusion: false));
+        _pedidosComunes = CrearPedidosComunes();
     }
 
     private static readonly FechasDocumentoVistas FechasDelOriginal = new(new DateOnly(2026, 3, 1), new DateOnly(2027, 3, 1));
@@ -103,7 +104,7 @@ public partial class EvidenciasInboundTests
             SubidoUtc: new DateTime(2026, 3, 2, 9, 30, 0, DateTimeKind.Utc));
 
     private RegistrarEvidenciaInboundCommandHandler Registrar(string? rol = "GestorCae", Guid? clienteVisible = null, ActorAuditoria? actor = null, ICurrentUserService? usuario = null, TimeProvider? reloj = null) =>
-        new(_contratos, new Requisitos.PlantillasRequisitosQueryContextFalso(_plantillas) { Ajustes = _ajustes }, _tipos, _empresas, Alcance(clienteVisible ?? _cliente), usuario ?? new UsuarioConRol(rol), _lector, _originales,
+        new(_contratos, PlantillasLeidas(), _tipos, _empresas, Alcance(clienteVisible ?? _cliente), usuario ?? new UsuarioConRol(rol), _lector, _originales,
             _almacen, _repositorio, _unidad, reloj ?? new RelojFijo(new DateTimeOffset(2026, 10, 23, 9, 0, 0, TimeSpan.Zero)),
             new EvidenciasQueryContextFalso(_repositorio.Agregadas), _registro, new AutorizacionInboundQuePermite(),
             new ActorFijo(actor ?? SinImpersonacion), _serializacionFechas, new VeredictosQueryContextFalso(_veredictos.Lista), _veredictos);
@@ -283,6 +284,8 @@ public partial class EvidenciasInboundTests
     [Fact]
     public async Task El_veredicto_manual_conserva_el_periodo_exigido_al_decidir_sin_otra_apertura()
     {
+        // El periodo solo se fija si todos los niveles que piden el tipo dicen el mismo.
+        SinPedidosComunes();
         var tenant = Guid.NewGuid();
         _tipoEmpresa.EstablecerPerfilDocumentoOficial(PerfilDocumentoOficial.Rnt);
         var plantilla = PlantillaRequisitos.ParaCentro(_centro.Id);

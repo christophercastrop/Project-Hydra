@@ -23,6 +23,7 @@ public partial class EvidenciasInboundBajoRuntimeTests
             ["Acreditación equivalente"], AmbitoDocumentoRequisito.GeneralTec);
         await using (var inicial = Contexto(_lector.Id, _usuarioLector))
         {
+            await PedidosDelCentroDePrueba.RetirarAsync(inicial, _contrato.CentroId);
             var tipo = await inicial.TiposDocumento.SingleAsync(t => t.Id == _tipoFormacionX);
             plantilla.AnadirRequisito(tipo, null, atributos);
             inicial.PlantillasRequisitos.Add(plantilla);
@@ -91,6 +92,7 @@ public partial class EvidenciasInboundBajoRuntimeTests
     public async Task El_corte_de_la_edicion_exige_cambio_real_y_guardado_de_la_plantilla(bool cambiaAtributos)
     {
         await using var contexto = Contexto(_lector.Id, _usuarioLector);
+        await PedidosDelCentroDePrueba.RetirarAsync(contexto, _contrato.CentroId);
         var tipo = await contexto.TiposDocumento.SingleAsync(t => t.Id == _tipoFormacionX);
         var plantilla = PlantillaRequisitos.ParaCentro(_contrato.CentroId);
         var requisito = plantilla.AnadirRequisito(tipo, null, new AtributosRequisito(
@@ -112,6 +114,7 @@ public partial class EvidenciasInboundBajoRuntimeTests
     public async Task El_corte_de_la_edicion_general_no_se_activa_sin_permiso_de_revalidar()
     {
         await using var contexto = Contexto(_lector.Id, _usuarioLector);
+        await PedidosDelCentroDePrueba.RetirarAsync(contexto, _contrato.CentroId);
         var tipo = await contexto.TiposDocumento.SingleAsync(t => t.Id == _tipoFormacionX);
         var plantilla = PlantillaRequisitos.ParaCentro(_contrato.CentroId);
         var atributos = new AtributosRequisito(OrigenRequisito.PropioTenant, ModoVigenciaRequisito.Fija, 12, null,

@@ -32,7 +32,7 @@ namespace CaeManager.IntegrationTests.Inbound.AutorizacionesLectura;
 /// TCE tiene además un contrato Pendiente con TEC (Ana asignada, sin C3) y uno con OTRO_TEC, que confirmó y asignó a Pau
 /// pero no consintió (sin C1). Cada mutación que mata una prueba va en su comentario.
 /// </summary>
-public class SenalesInboundBajoRuntimeTests : IAsyncLifetime
+public partial class SenalesInboundBajoRuntimeTests : IAsyncLifetime
 {
     private const string DocumentoSubido = "DocumentoSubido";
     private const string Pagador = "cus_PagadorSenalesInbound";
@@ -93,6 +93,7 @@ public class SenalesInboundBajoRuntimeTests : IAsyncLifetime
             contexto.ProductosContratados.Add(LineaInboundVigente());
             await contexto.SaveChangesAsync();
             centroTce = centro.Id;
+            await PedidosDelCentroDePrueba.PedirAsync(contexto, centro.Id, PedidosDelCentroDePrueba.Formacion, PedidosDelCentroDePrueba.Seguro);
         }
 
         Guid centroOtroTce;
@@ -110,6 +111,7 @@ public class SenalesInboundBajoRuntimeTests : IAsyncLifetime
             contexto.ProductosContratados.Add(LineaInboundVigente());
             await contexto.SaveChangesAsync();
             (_deOtroTce, centroOtroTce) = (contrato.Id, centro.Id);
+            await PedidosDelCentroDePrueba.PedirAsync(contexto, centro.Id, PedidosDelCentroDePrueba.Formacion, PedidosDelCentroDePrueba.Seguro);
         }
 
         Guid ana;

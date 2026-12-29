@@ -20,6 +20,7 @@ public partial class EvidenciasInboundTests
         Guid? clienteVisible = null, IAutorizacionInbound? autorizacion = null, IAlcanceDatosService? alcance = null,
         IInvalidadorAlcance? invalidador = null)
     {
+        SinPedidosComunes();
         var plantillas = new Requisitos.PlantillasRequisitosQueryContextFalso(_plantillas);
         plantillas.Ajustes.AddRange(_incluidos);
         return new ObtenerCriterioAceptacionInboundQueryHandler(_contratos, alcance ?? Alcance(clienteVisible ?? _cliente), new UsuarioLecturaInboundFalso(rol: rol, usuarioId: _gestor),

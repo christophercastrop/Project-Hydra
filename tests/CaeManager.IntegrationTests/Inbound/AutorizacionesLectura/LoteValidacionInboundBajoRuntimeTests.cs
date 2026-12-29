@@ -69,6 +69,7 @@ public partial class EvidenciasInboundBajoRuntimeTests
             segundo.VincularTenantContratista(_contratista.Id);
             db.ContratosAcceso.Add(segundo);
             await db.SaveChangesAsync();
+            await PedidosDelCentroDePrueba.PedirAsync(db, centro.Id, _pedidos);
         }
         await using (var db = Contexto(_contratista.Id, _usuarioContratista))
         {

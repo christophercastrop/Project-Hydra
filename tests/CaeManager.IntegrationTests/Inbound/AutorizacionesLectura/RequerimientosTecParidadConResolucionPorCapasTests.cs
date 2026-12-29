@@ -61,7 +61,7 @@ namespace CaeManager.IntegrationTests.Inbound.AutorizacionesLectura;
 /// <see cref="Un_Modificar_anulado_que_relaja_no_lo_aplican_ni_la_resolucion_ni_la_funcion"/>.
 /// </para>
 /// </summary>
-public class RequerimientosTecParidadConResolucionPorCapasTests : IAsyncLifetime
+public partial class RequerimientosTecParidadConResolucionPorCapasTests : IAsyncLifetime
 {
     private static readonly AtributosRequisito Basicos = new(
         OrigenRequisito.PropioTenant, ModoVigenciaRequisito.LaPoneElDocumento, VigenciaMeses: null, ToleranciaDias: null,

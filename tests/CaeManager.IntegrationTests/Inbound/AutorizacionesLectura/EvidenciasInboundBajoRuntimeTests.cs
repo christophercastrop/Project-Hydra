@@ -113,6 +113,13 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
     private string _referenciaOriginal = null!;
     private string _referenciaAptitud = null!;
 
+    // Los tres tipos del Tenant TEC se piden: así el informe médico solo queda fuera por ser de salud.
+    private static readonly PedidosDelCentroDePrueba.Tipo[] _pedidos =
+    [
+        PedidosDelCentroDePrueba.Formacion, PedidosDelCentroDePrueba.CertificadoAptitud,
+        new("Informe médico", AmbitoAplicacion.Trabajador, SensibilidadDocumental.CategoriaEspecialSalud),
+    ];
+
     public async Task InitializeAsync()
     {
         await using (var contexto = Contexto(_lector.Id))
@@ -142,6 +149,7 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
             contexto.ProductosContratados.Add(ProductoContratado.Contratar(LineaProductoContratado.Inbound, "cus_PagadorDelLector",
                 TramoTrabajadoresActivos.De1A10, ModalidadSuscripcionAlta.Anual, DateTime.UtcNow.AddDays(-30), DateTime.UtcNow));
             await contexto.SaveChangesAsync();
+            await PedidosDelCentroDePrueba.PedirAsync(contexto, centro.Id, _pedidos);
             (_cliente, _tipoFormacionX, _tipoAptitudX) = (cliente.Id, formacionX.Id, aptitudX.Id);
         }
 
@@ -646,6 +654,7 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
             alta.Centros.Add(otro);
             alta.ContratosAcceso.Add(segundo);
             await alta.SaveChangesAsync();
+            await PedidosDelCentroDePrueba.PedirAsync(alta, otro.Id, _pedidos);
         }
         await using (var origen = Contexto(_contratista.Id, _usuarioContratista))
         {
@@ -695,6 +704,7 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
         var plantilla = PlantillaRequisitos.ParaCentro(_contrato.CentroId);
         await using (var contexto = Contexto(_lector.Id, _usuarioLector))
         {
+            await PedidosDelCentroDePrueba.RetirarAsync(contexto, _contrato.CentroId);
             var formacion = await contexto.TiposDocumento.SingleAsync(t => t.Id == _tipoFormacionX);
             plantilla.AnadirRequisito(formacion, requisitoBase: null, new AtributosRequisito(
                 OrigenRequisito.PropioTenant, ModoVigenciaRequisito.Fija, 12, null, false, null, DestinatarioRequisito.Todos,
@@ -2064,6 +2074,7 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
         var evidencia = await RegistrarAsync(_formacion, _tipoFormacionX);
         await using (var contexto = Contexto(_lector.Id, _usuarioLector))
         {
+            await PedidosDelCentroDePrueba.RetirarAsync(contexto, _contrato.CentroId);
             var formacion = await contexto.TiposDocumento.SingleAsync(t => t.Id == _tipoFormacionX);
             var plantilla = PlantillaRequisitos.ParaCentro(_contrato.CentroId);
             plantilla.AnadirRequisito(formacion, requisitoBase: null, new AtributosRequisito(
@@ -2117,6 +2128,7 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
             contexto.CredencialesAcceso.Add(credencial);
             await contexto.SaveChangesAsync();
             contexto.UsuariosControlAccesoCentro.Add(new UsuarioControlAccesoCentro(portero, centro));
+            await PedidosDelCentroDePrueba.BorrarAsync(contexto, centro);
             var formacion = await contexto.TiposDocumento.SingleAsync(t => t.Id == _tipoFormacionX);
             var plantilla = PlantillaRequisitos.ParaCentro(centro);
             plantilla.AnadirRequisito(formacion, requisitoBase: null, new AtributosRequisito(
@@ -2127,6 +2139,13 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
         }
 
         return (evidencia, portero, credencial);
+    }
+
+    // El Centro pide además el certificado de aptitud, sin bloquear: sin pedirlo no se lee ni se registra.
+    private async Task PedirCertificadoAsync()
+    {
+        await using var contexto = Contexto(_lector.Id);
+        await PedidosDelCentroDePrueba.PedirAsync(contexto, _contrato.CentroId, PedidosDelCentroDePrueba.CertificadoAptitud);
     }
 
     [Theory]
@@ -2248,16 +2267,18 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
         bool equivalenciaRetirada, int meses, EstadoAptitudInbound esperado)
     {
         var (_, portero, credencial) = await PrepararEntradaAutorizadaAsync();
-        await InsertarMedicaAsync(ConclusionAptitud.NoApto, _ana, meses);
+        // El certificado se lee mientras el requisito o la equivalencia que lo piden siguen activos; se retiran después.
         await using (var contexto = Contexto(_lector.Id))
         {
             var aptitud = await contexto.TiposDocumento.SingleAsync(t => t.Id == _tipoAptitudX);
-            var plantilla = await contexto.PlantillasRequisitos.Include(p => p.Requisitos).SingleAsync(p => p.CentroId == _contrato.CentroId);
+            var plantilla = await contexto.PlantillasRequisitos.Include(p => p.Requisitos).SingleAsync(p => p.CentroId == _contrato.CentroId && p.Activa);
             if (equivalenciaRetirada)
             {
                 var equivalencia = EquivalenciaDocumental.Crear(aptitud, plantilla.Requisitos.Single());
-                equivalencia.Retirar();
                 contexto.EquivalenciasDocumentales.Add(equivalencia);
+                await contexto.SaveChangesAsync();
+                await InsertarMedicaAsync(ConclusionAptitud.NoApto, _ana, meses);
+                equivalencia.Retirar();
             }
             else
             {
@@ -2266,6 +2287,7 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
                     TiposContratacion.Todos, [], AmbitoDocumentoRequisito.GeneralTec));
                 contexto.Add(retirado);
                 await contexto.SaveChangesAsync();
+                await InsertarMedicaAsync(ConclusionAptitud.NoApto, _ana, meses);
                 plantilla.RetirarRequisito(retirado.Id);
             }
             await contexto.SaveChangesAsync();
@@ -2284,6 +2306,7 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
     public async Task Un_Apto_posterior_levanta_el_No_apto_en_la_entrada_y_en_la_lista(int mesesDelApto, EstadoAptitudInbound esperado)
     {
         var (_, portero, credencial) = await PrepararEntradaAutorizadaAsync();
+        await PedirCertificadoAsync();
         await InsertarMedicaAsync(ConclusionAptitud.NoApto, _ana, 2);
         Documento nuevo;
         await using (var tec = Contexto(_contratista.Id, _usuarioContratista))
@@ -2344,6 +2367,7 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
     public async Task Corregir_el_DNI_permite_salir_pero_solo_se_vuelve_a_entrar_con_la_nueva_serie(bool revocar)
     {
         var (formacion, portero, anterior) = await PrepararEntradaAutorizadaAsync();
+        await PedirCertificadoAsync();
         var centro = _contrato.CentroId;
         await using var porteria = Contexto(_lector.Id, portero, Roles.ControlAcceso);
         var usuario = new CurrentUserServiceFalso(portero, Roles.ControlAcceso, tenantOrigenId: _lector.Id, papel: PapelActivo.TenantDeOrigen);
@@ -2442,6 +2466,7 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
     public async Task La_porteria_no_registra_la_entrada_si_la_evidencia_se_rechazo_despues_de_comprobar(bool conNuevaSubida)
     {
         var (evidencia, portero, credencial) = await PrepararEntradaAutorizadaAsync();
+        await PedirCertificadoAsync();
         var centro = _contrato.CentroId;
         await using var porteria = Contexto(_lector.Id, portero, Roles.ControlAcceso);
         var usuario = new CurrentUserServiceFalso(portero, Roles.ControlAcceso, tenantOrigenId: _lector.Id, papel: PapelActivo.TenantDeOrigen);
@@ -2656,7 +2681,7 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
             acceso.ConsentimientoId, acceso.AutorizacionId, acceso.UsuarioId, acceso.TenantOrigenLectorId);
 
     private async Task<(int Estado, byte[] Cuerpo, Dictionary<string, string> Cabeceras)> ServirLaRutaAsync(
-        Guid tenantLector, Guid usuarioId, CurrentUserServiceFalso usuario, Guid contratoAccesoId, Guid? visor = null)
+        Guid tenantLector, Guid usuarioId, CurrentUserServiceFalso usuario, Guid contratoAccesoId, Guid? visor = null, Guid? documento = null)
     {
         await using var contexto = Contexto(tenantLector, usuarioId);
         var mediador = new DespachoALaQuery(consulta => ArchivoParaValidar(contexto, Alcance(), usuario).Handle(consulta, CancellationToken.None));
@@ -2667,7 +2692,7 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
         http.Response.Body = new MemoryStream();
 
         var resultado = await CaeManager.Web.Features.Inbound.Validacion.ArchivoValidacionInboundEndpoints.ServirAsync(
-            contratoAccesoId, _formacion, http, mediador,
+            contratoAccesoId, documento ?? _formacion, http, mediador,
             Options.Create(new CaeManager.Web.Features.Inbound.Validacion.OpcionesValidacionInbound { Habilitado = true }),
             NullLoggerFactory.Instance, new CaeManager.Web.Features.Inbound.Validacion.AperturasValidacionInbound(), usuario,
             CancellationToken.None, apertura: null, visor: visor);

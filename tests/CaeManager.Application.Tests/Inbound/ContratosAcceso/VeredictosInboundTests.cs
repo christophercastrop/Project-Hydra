@@ -34,7 +34,7 @@ public partial class EvidenciasInboundTests
 
     private RegistrarVeredictoInboundCommandHandler RegistrarVeredicto(TimeProvider? reloj = null, ActorAuditoria? actor = null,
         IEvidenciasInboundQueryContext? evidencias = null) =>
-        new(new AutorizacionInboundQuePermite(), _contratos, new Requisitos.PlantillasRequisitosQueryContextFalso(_plantillas), _tipos, Alcance(_cliente), Gestor(), new ActorFijo(actor ?? SinImpersonacion),
+        new(new AutorizacionInboundQuePermite(), _contratos, PlantillasLeidas(), _tipos, Alcance(_cliente), Gestor(), new ActorFijo(actor ?? SinImpersonacion),
             _lector, _originales, evidencias ?? new EvidenciasQueryContextFalso(_repositorio.Agregadas), new VeredictosQueryContextFalso(_veredictos.Lista),
             _veredictos, _unidad, reloj ?? new RelojFijo(Ahora), _serializacionFechas);
 

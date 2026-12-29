@@ -70,6 +70,8 @@ public partial class SubidaDocumentalTecBajoRuntimeTests
         contratoA.VincularTenantContratista(Tec.Id);
         destino.ContratosAcceso.Add(contratoA);
         await destino.SaveChangesAsync();
+        await PedidosDelCentroDePrueba.PedirAsync(destino, centroA.Id,
+            new PedidosDelCentroDePrueba.Tipo(filaB.TipoDocumentoNombre, AmbitoAplicacion.Trabajador, SensibilidadDocumental.DatosPersonales));
 
         await using var origen = Runtime(Tec);
         var trabajador = await origen.Trabajadores.SingleAsync(t => t.Id == filaB.SujetoId);

@@ -172,6 +172,9 @@ public class RegistrarEvidenciaInboundCommandValidator : AbstractValidator<Regis
 /// <item>Si las fechas del original ya no son las vistas (<see cref="RegistrarEvidenciaInboundCommand.FechasVistas"/>), el
 /// conflicto de <see cref="ConcurrenciaOptimista"/>; si el tipo elegido no es del ámbito del sujeto del original (Trabajador o
 /// Empresa), <see cref="EvidenciaInboundErrores.TipoNoEncontrado"/>. En los dos casos, sin abrir ni copiar nada.</item>
+/// <item>El contrato tiene que pedir hoy ese tipo a ese sujeto, o uno al que es equivalente (<see cref="TiposPedidosInbound"/>),
+/// para validar y para rechazar. Si no, el mismo <see cref="EvidenciaInboundErrores.TipoNoEncontrado"/>, también sin abrir ni
+/// copiar nada. Si un certificado de aptitud tiene que estar pedido lo decide la base al entregarlo.</item>
 /// <item>Un certificado de aptitud lleva la marca «solo conclusión de aptitud» en los dos tipos, el elegido y el del original.
 /// Si solo la lleva uno, no se copia nada y el error dice qué hacer. Con las dos, exige la conclusión transcrita y el documento de
 /// identidad del Trabajador. Un Documento de Empresa no la admite. Una conclusión con rechazo o con veredicto previo no llega
@@ -293,6 +296,11 @@ public class RegistrarEvidenciaInboundCommandHandler(
         // El tipo elegido tiene que admitir el sujeto del original: la lectura Inbound solo devuelve Documentos de un
         // Trabajador o de la Empresa propia, y un tipo de otro ámbito no acreditaría el requisito que se espera.
         if (tipo.AmbitoAplicacion != (original.TrabajadorId is null ? AmbitoAplicacion.Empresa : AmbitoAplicacion.Trabajador))
+            return Result.Fallo<Guid>(EvidenciaInboundErrores.TipoNoEncontrado);
+
+        // Solo se decide sobre lo que el contrato pide hoy a ese sujeto, o un equivalente. Vale para validar y para rechazar.
+        if (!await TiposPedidosInbound.AdmiteDecisionAsync(contratosContext, plantillasContext, tiposContext, request.ContratoAccesoId,
+                original, request.TipoDocumentoId, DiaDeNegocio.Hoy(reloj), cancellationToken))
             return Result.Fallo<Guid>(EvidenciaInboundErrores.TipoNoEncontrado);
 
         EvidenciaInbound.Sujeto sujeto;

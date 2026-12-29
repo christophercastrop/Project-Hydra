@@ -49,6 +49,12 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
     private readonly Tenant _lector = new("Tenant del Cliente empresarial");
     private readonly Tenant _contratista = new("Tenant de la Empresa contratista");
     private readonly Tenant _otroLector = new("Tenant de otro Cliente empresarial");
+    // Los tres tipos del Tenant TEC se piden: así el reconocimiento médico solo queda fuera por ser de salud.
+    private static readonly PedidosDelCentroDePrueba.Tipo[] _pedidos =
+    [
+        PedidosDelCentroDePrueba.Formacion, PedidosDelCentroDePrueba.Seguro,
+        new("Reconocimiento médico", AmbitoAplicacion.Trabajador, SensibilidadDocumental.CategoriaEspecialSalud),
+    ];
     private readonly Guid _tercero = Guid.NewGuid();
     private readonly Guid _usuarioLector = Guid.NewGuid();
     private readonly Guid _usuarioContratista = Guid.NewGuid();
@@ -165,6 +171,7 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
             contexto.ProductosContratados.Add(lineaInbound);
             _lineaInbound = lineaInbound.Id;
             await contexto.SaveChangesAsync();
+            await PedidosDelCentroDePrueba.PedirAsync(contexto, centro.Id, _pedidos);
         }
 
         await using (var contexto = Contexto(_otroLector.Id))
@@ -181,6 +188,7 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
             // Z también tiene la línea Inbound: si no lee, es por el apretón, no por el gate DN-7.
             contexto.ProductosContratados.Add(LineaInboundVigente());
             await contexto.SaveChangesAsync();
+            await PedidosDelCentroDePrueba.PedirAsync(contexto, centro.Id, _pedidos);
         }
 
         await using (var contexto = Contexto(_contratista.Id))
@@ -739,6 +747,10 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
             "app_inbound_tce_relacion_trabajador", "app_inbound_tce_destino_retirado", "app_inbound_tce_asignar_destinos",
             "app_inbound_tce_exigir_limite_dni", "app_inbound_tce_registrar", "app_inbound_tce_registrar_no_guardado",
             "app_inbound_tce_registrar_guardado",
+            // Los tipos que pide un contrato de acceso, para la condición de lectura de app_inbound_documentos_del_contrato.
+            "app_inbound_tipos_pedidos_del_contrato",
+            // Si el certificado de aptitud se lee sin que el contrato lo pida: el único punto que lo decide.
+            "app_inbound_certificado_aptitud_sin_pedir",
         };
         funciones.Keys.Should().BeEquivalentTo(
             publicas.Keys.Concat(sinConsumidor.Keys).Concat(publicasSinGrantTodavia.Keys).Concat(auxiliares)

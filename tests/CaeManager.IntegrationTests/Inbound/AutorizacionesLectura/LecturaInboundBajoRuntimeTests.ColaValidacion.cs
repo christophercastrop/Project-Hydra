@@ -141,6 +141,7 @@ public partial class LecturaInboundBajoRuntimeTests(ITestOutputHelper salida)
         ajeno.VincularTenantContratista(_contratista.Id);
         db.ContratosAcceso.Add(ajeno);
         await db.SaveChangesAsync();
+        await PedidosDelCentroDePrueba.PedirAsync(db, centro.Id, _pedidos);
         var autorizacion = await new LectorDocumentosInboundEnBase(db).AutorizacionDelContratoAsync(ajeno.Id);
         (autorizacion?.VigenteHoy).Should().BeTrue("el contrato ajeno solo queda fuera por la cartera");
 
@@ -204,10 +205,7 @@ public partial class LecturaInboundBajoRuntimeTests(ITestOutputHelper salida)
             "el listado autorizado sin originales también deja una traza");
 
         var propia = await tec.Empresas.SingleAsync(e => e.EsPropia);
-        var tipo = new TipoDocumento("Seguro de responsabilidad civil", null, false, 1, AmbitoAplicacion.Empresa,
-            sensibilidad: SensibilidadDocumental.SinDatosPersonales);
-        tec.TiposDocumento.Add(tipo);
-        await tec.SaveChangesAsync();
+        var tipo = await tec.TiposDocumento.SingleAsync(t => t.Nombre == PedidosDelCentroDePrueba.Seguro.Nombre);
         var original = Documento.DeEmpresa(propia.Id, tipo.Id, _hoy, VigenciaDocumento.NoCaduca, "z/empresa.pdf");
         tec.Documentos.Add(original);
         await tec.SaveChangesAsync();
@@ -446,10 +444,7 @@ public partial class LecturaInboundBajoRuntimeTests(ITestOutputHelper salida)
         await using var db = Contexto(_lector.Id, usuarioActual: usuario, consultas: consultas);
 
         // En los cuatro contratos sin Trabajadores asignados solo se lee el Documento de Empresa. Ya tiene veredicto.
-        var tipo = new TipoDocumento("Seguro de responsabilidad civil", null, false, 1, AmbitoAplicacion.Empresa,
-            sensibilidad: SensibilidadDocumental.SinDatosPersonales);
-        db.TiposDocumento.Add(tipo);
-        await db.SaveChangesAsync();
+        var tipo = await db.TiposDocumento.SingleAsync(t => t.Nombre == PedidosDelCentroDePrueba.Seguro.Nombre);
         foreach (var id in ids.Skip(1))
             db.EvidenciasInbound.Add(EvidenciaInbound.Registrar(
                 new(id, _contratista.Id, _deEmpresa, id), tipo.Id, new(null, "Empresa contratista", "B10380194"),

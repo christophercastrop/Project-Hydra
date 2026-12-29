@@ -1,13 +1,12 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Autorizacion;
-using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
+using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 using CaeManager.Application.Inbound.ContratosAcceso.LecturaInbound;
 using CaeManager.Application.Inbound.Requisitos;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Application.TiposDocumento;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.ContratosAcceso;
-using CaeManager.Domain.Inbound.Requisitos;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 
@@ -59,11 +58,8 @@ public class ObtenerCriterioAceptacionInboundQueryHandler(
             return null;
 
         var hoy = DiaDeNegocio.Hoy();
-        var exigencias = (await ValoradorRequisitoInbound.PrepararExigenciasAsync(contratosContext, plantillasContext, tiposContext,
-            null, [contrato], hoy, false, cancellationToken, soloDefinicion: true))(hoy);
-        var entidad = request.TrabajadorId is null ? EntidadRequisito.Empresa : EntidadRequisito.Trabajador;
-        var niveles = exigencias.Pedidos(contrato.Id, contrato.PaisEmpresaContratista, entidad, request.TrabajadorId)
-            .SelectMany(r => r.Niveles).Where(n => n.TiposQueLoCubren.Contains(request.TipoDocumentoId)).ToList();
+        var niveles = await TiposPedidosInbound.NivelesQueLoPidenAsync(contratosContext, plantillasContext, tiposContext, contrato,
+            request.TrabajadorId, request.TipoDocumentoId, hoy, cancellationToken);
         if (niveles.Count == 0)
             return null;
 

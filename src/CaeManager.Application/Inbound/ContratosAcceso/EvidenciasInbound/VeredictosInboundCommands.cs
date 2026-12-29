@@ -141,7 +141,8 @@ public class RegistrarVeredictoInboundCommandValidator : AbstractValidator<Regis
 
 /// <summary>
 /// Las mismas comprobaciones que <see cref="RegistrarEvidenciaInboundCommandHandler"/>, en el mismo orden y con los mismos
-/// errores (capacidad, cartera, D-12.2, registro del original, autorización vigente, D-12, fechas vistas, ámbito del tipo),
+/// errores (capacidad, cartera, D-12.2, registro del original, autorización vigente, D-12, fechas vistas, ámbito del tipo y que el
+/// contrato lo pida hoy a ese sujeto),
 /// más dos: un solo veredicto en ventana por par, y ninguno resuelto (deshecho, por ejemplo) después de que esta petición leyera los que había. Lee el binario del original para guardar su huella (la que comprobará la
 /// materialización), la compara con la del archivo entregado a quien decide y no copia nada. La comprobación final y el alta van con el Documento original bloqueado
 /// (<see cref="ISerializacionFechasDocumentoOriginal"/>, FOR UPDATE), el mismo bloqueo que toma el registro firme: un
@@ -238,6 +239,9 @@ public partial class RegistrarVeredictoInboundCommandHandler(
             return Result.Fallo<OriginalPreparado>(VeredictoInboundErrores.SoloConclusionNoAdmitida);
 
         if (tipo.AmbitoAplicacion != (original.TrabajadorId is null ? AmbitoAplicacion.Empresa : AmbitoAplicacion.Trabajador))
+            return Result.Fallo<OriginalPreparado>(EvidenciaInboundErrores.TipoNoEncontrado);
+        if (!await TiposPedidosInbound.AdmiteDecisionAsync(contratosContext, plantillasContext, tiposContext, request.ContratoAccesoId,
+                original, request.TipoDocumentoId, DiaDeNegocio.Hoy(reloj), cancellationToken))
             return Result.Fallo<OriginalPreparado>(EvidenciaInboundErrores.TipoNoEncontrado);
 
         // Antes de abrir el original: quien no lo ha recibido no deja una apertura en el Tenant de la Empresa contratista.
