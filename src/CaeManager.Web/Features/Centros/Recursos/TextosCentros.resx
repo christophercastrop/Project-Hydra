@@ -1086,4 +1086,8 @@
   </data>
   <data name="AccesoPrincipalSinConfirmar" xml:space="preserve"><value>No sabemos si se cambió el acceso principal. Revisa cuál aparece marcado antes de repetirlo.</value></data>
   <data name="InformacionSinConfirmar" xml:space="preserve"><value>No sabemos si se guardaron los cambios del centro. Revisa los datos antes de repetirlos.</value></data>
+  <data name="PrioridadAusentes" xml:space="preserve"><value>Documentación ausente, excluida del mensaje</value></data>
+  <data name="AsignarTrabajadorAlCentro" xml:space="preserve"><value>Asignar a {0} al centro {1}</value></data>
+  <data name="AsignacionFaltabaUno" xml:space="preserve"><value>Al comprobarlo faltaba 1 documento. El detalle está al final.</value></data>
+  <data name="AsignacionFaltabanVarios" xml:space="preserve"><value>Al comprobarlo faltaban {0} documentos. El detalle está al final.</value></data>
 </root>

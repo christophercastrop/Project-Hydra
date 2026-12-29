@@ -3,6 +3,7 @@ using CaeManager.Application.Asignaciones;
 using CaeManager.Application.Centros;
 using CaeManager.Application.Common;
 using CaeManager.Application.Comunicaciones;
+using CaeManager.Application.Documentos.Queries.ObtenerAcreditacionesPorProveedor;
 using CaeManager.Application.Empresas;
 using CaeManager.Application.Integraciones;
 using CaeManager.Application.Tenants.Encargo;
@@ -10,6 +11,7 @@ using CaeManager.Application.TiposDocumento;
 using CaeManager.Application.Trabajadores;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Common;
+using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Integraciones;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -19,15 +21,8 @@ using System.Net;
 namespace CaeManager.Application.Comunicaciones.Queries.ObtenerBorradorPedirPrioridad;
 
 /// <summary>
-/// Fase G ("Pedir prioridad"): construye un borrador de correo — asunto,
-/// cuerpo y destinatario sugerido — a partir de los documentos obligatorios
-/// que le faltan a cada Trabajador del Centro (misma lógica
-/// <see cref="IDocumentosFaltantesService"/> que ya usa la Bandeja del
-/// gestor y el preflight de asignación en lote), agrupados por
-/// Empresa/Subcontrata → Trabajador y ordenados por
-/// <c>TipoDocumento.Orden</c>. El Gestor edita el borrador antes de enviarlo
-/// — "plantilla adaptable" es literal: nada se envía sin que alguien lo
-/// revise primero.
+/// El correo pide prioridad para las acreditaciones subidas y aún sin validar de los Trabajadores del Centro.
+/// La documentación ausente se muestra al Gestor CAE fuera del texto que puede enviar.
 /// </summary>
 [AreaDelEncargo("Comunicaciones")]
 public record ObtenerBorradorPedirPrioridadQuery(Guid CentroId) : IRequest<Result<BorradorPedirPrioridadDto>>;
@@ -38,7 +33,11 @@ public record BorradorPedirPrioridadDto(
     string CuerpoHtml,
     bool HayConexionDisponible,
     DateTime? UltimaSolicitudEnviadaEnUtc,
-    int TotalDocumentosPendientes);
+    int TotalDocumentosPendientes)
+{
+    public IReadOnlyList<(string TrabajadorNombre, string TipoDocumentoNombre)> Ausentes { get; init; } = [];
+    public IReadOnlyList<Guid> AcreditacionesSubidas { get; init; } = [];
+}
 
 public class ObtenerBorradorPedirPrioridadQueryHandler(
     ICentrosQueryContext centrosContext,
@@ -49,7 +48,8 @@ public class ObtenerBorradorPedirPrioridadQueryHandler(
     IIntegracionesQueryContext integracionesContext,
     IComunicacionesQueryContext comunicacionesContext,
     IDocumentosFaltantesService documentosFaltantesService,
-    IAlcanceDatosService alcanceDatos)
+    IAlcanceDatosService alcanceDatos,
+    ISender consultas)
     : IRequestHandler<ObtenerBorradorPedirPrioridadQuery, Result<BorradorPedirPrioridadDto>>
 {
     public async Task<Result<BorradorPedirPrioridadDto>> Handle(
@@ -59,10 +59,12 @@ public class ObtenerBorradorPedirPrioridadQueryHandler(
         if (centro is null || !await alcanceDatos.CentroVisibleAsync(centro.Id, cancellationToken))
             return Result.Fallo<BorradorPedirPrioridadDto>(Error.Crear("Centro.NoEncontrado", "No encontramos este centro."));
 
+        var visibles = await alcanceDatos.ObtenerTrabajadorIdsVisiblesAsync(cancellationToken);
         var trabajadoresDelCentro = await (
             from asignacion in asignacionesContext.Asignaciones
             where asignacion.CentroId == centro.Id && asignacion.FechaBaja == null
             join trabajador in trabajadoresContext.Trabajadores on asignacion.TrabajadorId equals trabajador.Id
+            where visibles == null || visibles.Contains(trabajador.Id)
             join empresa in empresasContext.Empresas on trabajador.EmpresaId equals empresa.Id into empresasCoincidentes
             from empresa in empresasCoincidentes.DefaultIfEmpty()
             join subcontrata in empresasContext.Empresas on trabajador.SubcontrataId equals subcontrata.Id into subcontratasCoincidentes
@@ -85,19 +87,35 @@ public class ObtenerBorradorPedirPrioridadQueryHandler(
             .Select(t => new ParejaTrabajadorCentro(t.Id, t.Nombre, centro.Id, centro.Nombre, t.TipoContratacion))
             .ToList();
 
-        var faltantes = await documentosFaltantesService.CalcularAsync(parejas, cancellationToken);
-        if (faltantes.Count == 0)
+        var ausentes = await documentosFaltantesService.CalcularAsync(parejas, cancellationToken);
+        var porTrabajador = trabajadoresDelCentro.ToDictionary(t => t.Id);
+        var proveedores = await consultas.Send(new ObtenerAcreditacionesPorProveedorQuery(IncluirSubidas: true), cancellationToken);
+        var subidas = proveedores.SelectMany(p => p.Clientes).SelectMany(c => c.Documentos)
+            .Where(d => d.CentroId == centro.Id && d.Estado == EstadoAcreditacion.Subida
+                && d.TrabajadorId is { } id && porTrabajador.ContainsKey(id) && d.TipoDocumentoId.HasValue)
+            .ToList();
+        if (subidas.Count == 0)
+        {
+            var aviso = ausentes.Count == 0 ? string.Empty
+                : " Documentación ausente: " + string.Join("; ", ausentes.Select(a => $"{a.TrabajadorNombre} — {a.TipoDocumentoNombre}"));
             return Result.Fallo<BorradorPedirPrioridadDto>(Error.Crear(
-                "SolicitudPrioridad.SinPendientes", "No hay documentos obligatorios pendientes en este centro."));
+                "SolicitudPrioridad.SinPendientes", "No hay documentos subidos pendientes de validación en este centro." + aviso));
+        }
 
+        // Una misma copia puede estar subida en varios accesos del Centro. Se pide una sola vez.
+        var pendientes = subidas.DistinctBy(d => d.DocumentoId)
+            .Select(d => new LineaPrioridad(d.TrabajadorId!.Value, porTrabajador[d.TrabajadorId!.Value].Nombre,
+                d.TipoDocumentoId!.Value, d.TipoDocumentoNombre))
+            .ToList();
+        var tipos = pendientes.Select(d => d.TipoDocumentoId).Distinct().ToList();
         var ordenPorTipo = await tiposDocumentoContext.TiposDocumento
-            .Where(t => faltantes.Select(f => f.TipoDocumentoId).Contains(t.Id))
+            .Where(t => tipos.Contains(t.Id))
             .Select(t => new { t.Id, t.Orden })
             .ToDictionaryAsync(t => t.Id, t => t.Orden, cancellationToken);
 
         var empleadorPorTrabajador = trabajadoresDelCentro.ToDictionary(t => t.Id, t => t.EmpleadorNombre);
 
-        var cuerpoHtml = ConstruirCuerpoHtml(centro.Nombre, faltantes, empleadorPorTrabajador, ordenPorTipo);
+        var cuerpoHtml = ConstruirCuerpoHtml(centro.Nombre, pendientes, empleadorPorTrabajador, ordenPorTipo);
         var asunto = $"Solicitud de validación prioritaria — {centro.Nombre}";
 
         var destinatarioSugerido = await ResolverDestinatarioAsync(centro, cancellationToken);
@@ -110,20 +128,26 @@ public class ObtenerBorradorPedirPrioridadQueryHandler(
             .FirstOrDefaultAsync(cancellationToken);
 
         return Result.Exito(new BorradorPedirPrioridadDto(
-            destinatarioSugerido, asunto, cuerpoHtml, conexionId is not null, ultimaSolicitud, faltantes.Count));
+            destinatarioSugerido, asunto, cuerpoHtml, conexionId is not null, ultimaSolicitud, pendientes.Count)
+        {
+            Ausentes = [.. ausentes.Select(d => (d.TrabajadorNombre, d.TipoDocumentoNombre))],
+            AcreditacionesSubidas = [.. subidas.Select(d => d.AcreditacionId)]
+        });
     }
+
+    private sealed record LineaPrioridad(Guid TrabajadorId, string TrabajadorNombre, Guid TipoDocumentoId, string TipoDocumentoNombre);
 
     private static string ConstruirCuerpoHtml(
         string centroNombre,
-        IReadOnlyList<DocumentoFaltanteDto> faltantes,
+        IReadOnlyList<LineaPrioridad> pendientes,
         IReadOnlyDictionary<Guid, string> empleadorPorTrabajador,
         IReadOnlyDictionary<Guid, int> ordenPorTipo)
     {
         var sb = new StringBuilder();
         sb.Append("<p>Buenos días,</p>");
-        sb.Append($"<p>Os escribimos para pedir, con carácter prioritario, la validación de la siguiente documentación pendiente en <strong>{WebUtility.HtmlEncode(centroNombre)}</strong>:</p>");
+        sb.Append($"<p>Os escribimos para pedir, con carácter prioritario, la validación de la siguiente documentación ya subida en <strong>{WebUtility.HtmlEncode(centroNombre)}</strong>:</p>");
 
-        var porEmpleador = faltantes
+        var porEmpleador = pendientes
             .GroupBy(f => empleadorPorTrabajador.GetValueOrDefault(f.TrabajadorId, "Sin empleador"))
             .OrderBy(g => g.Key);
 

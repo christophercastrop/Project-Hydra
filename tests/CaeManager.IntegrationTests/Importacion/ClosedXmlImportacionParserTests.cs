@@ -858,6 +858,7 @@ public class ClosedXmlImportacionParserTests
 
         fuera.Should().BeEquivalentTo(inexistente, o => o.Excluding(p => p.OperacionId).WithStrictOrdering());
         fuera.Asignaciones.Should().ContainSingle("el control de que el archivo sí declara la Asignación");
+        fuera.CentrosCitados![CentroDeAsignacion].Should().BeEmpty();
     }
 
     [Fact]
@@ -868,6 +869,7 @@ public class ClosedXmlImportacionParserTests
         visible.ClientesCentros.Should().ContainSingle().Which.YaExisteCentro.Should().BeTrue();
         visible.ClientesCentros.Single().YaExisteCliente.Should().BeTrue();
         visible.Asignaciones.Should().ContainSingle().Which.YaExiste.Should().BeTrue();
+        visible.CentrosCitados![CentroDeAsignacion].Should().ContainSingle().Which.Should().NotBeEmpty();
     }
 
     [Fact]

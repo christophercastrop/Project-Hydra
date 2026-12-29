@@ -214,6 +214,7 @@ else
                         {
                             <label class="campo-checkbox" @key="destinatario.ContactoId">
                                 <input type="checkbox"
+                                       disabled="@(!_contactosPorLote.ContainsKey(lote.Clave))"
                                        checked="@ContactosMarcados(lote.Clave).Contains(destinatario.ContactoId)"
                                        @onchange="e => AlternarContacto(lote.Clave, destinatario.ContactoId, (bool)e.Value!)" />
                                 <span>@destinatario.Nombre — @destinatario.Email</span>
@@ -273,7 +274,7 @@ else
     <ChildContent>
         @if (_loteEnRevision is { } revisado)
         {
-            var destinatariosRevision = DestinatariosMarcados(revisado);
+            var destinatariosRevision = revisado.Destinatarios ?? [];
             <dl class="reclamacion-revision">
                 <dt>@Textos["RecRevisionPara"]</dt>
                 <dd>@string.Join(", ", destinatariosRevision.Select(d => $"{d.Nombre} <{d.Email}>"))</dd>
@@ -482,7 +483,8 @@ else
     }
 
     private async Task ReclamarDeNuevoAsync(
-        ReclamacionEnviadaDto reclamacion, IReadOnlyList<Guid> contactoIds, string nombresDestinatarios, IReadOnlyList<PlazoReclamado> plazos)
+        ReclamacionEnviadaDto reclamacion, IReadOnlyList<Guid> contactoIds, string nombresDestinatarios,
+        IReadOnlyList<PlazoReclamado> plazos, IReadOnlyList<string> correos)
     {
         // La guarda se comprueba AL ENTRAR, no al salir: el botón deshabilitado
         // no basta porque el segundo clic ya viajaba cuando se deshabilitó.
@@ -504,14 +506,14 @@ else
             var resultado = reclamacion.EmpresaEmpleadora is { } destino
                 ? await Mediator.Send(new EnviarReclamacionEmpresaEmpleadoraCommand(
                     reclamacion.TitularId, destino.DelegacionEmpresaId, reclamacion.DocumentoIds, contactoIds, reclamacion.Pendientes)
-                    { PlazosConfirmados = plazos }, token)
+                    { PlazosConfirmados = plazos, CorreosConfirmados = correos }, token)
                 : reclamacion.AmbitoTitular == AmbitoAplicacion.Empresa
                     ? await Mediator.Send(new EnviarReclamacionEmpresaCommand(
                         reclamacion.TitularId, reclamacion.DocumentoIds, contactoIds, reclamacion.Pendientes)
-                        { PlazosConfirmados = plazos }, token)
+                        { PlazosConfirmados = plazos, CorreosConfirmados = correos }, token)
                     : await Mediator.Send(new EnviarReclamacionCommand(
                         reclamacion.TitularId, reclamacion.DocumentoIds, CentroId: null, ContactoIdsSeleccionados: contactoIds, Pendientes: reclamacion.Pendientes)
-                        { PlazosConfirmados = plazos }, token);
+                        { PlazosConfirmados = plazos, CorreosConfirmados = correos }, token);
 
             // La pestaña pudo desecharse mientras el comando estaba en vuelo:
             // ni el toast ni la recarga pertenecen a un componente ya retirado.
@@ -590,11 +592,42 @@ else
         }
     }
 
-    private void AlternarSeleccion(string claveLote, Guid documentoId, bool seleccionado)
+    private readonly SemaphoreSlim _revisionAgenda = new(1, 1);
+
+    private async Task AlternarSeleccion(string claveLote, Guid documentoId, bool seleccionado)
     {
-        var seleccionados = _seleccionPorLote[claveLote];
-        if (seleccionado) seleccionados.Add(documentoId);
-        else seleccionados.Remove(documentoId);
+        var seleccionOriginal = _seleccionPorLote.GetValueOrDefault(claveLote);
+        if (seleccionOriginal is null) return;
+        await _revisionAgenda.WaitAsync();
+        try
+        {
+            if (!ReferenceEquals(seleccionOriginal, _seleccionPorLote.GetValueOrDefault(claveLote))) return;
+            var seleccionados = seleccionOriginal;
+            if (seleccionado) seleccionados.Add(documentoId);
+            else seleccionados.Remove(documentoId);
+            if (seleccionados.Count == 0) return;
+
+            var lote = _lotes.Single(l => l.Clave == claveLote);
+            var tipos = lote.Documentos.Where(d => seleccionados.Contains(d.DocumentoId)).Select(d => d.TipoDocumentoId).Distinct().ToList();
+            var filtro = new FiltroLoteDocumental(lote.Ambito, tipos, null);
+            var marcados = ContactosMarcados(claveLote);
+            _contactosPorLote.Remove(claveLote);
+            var lotes = await Mediator.Send(new ObtenerLoteReclamacionPorFiltroQuery(filtro, PorEmpresaEmpleadora: true));
+            if (!_lotes.Any(l => ReferenceEquals(l, lote))) return;
+            var actuales = lotes.FirstOrDefault(l => l.Clave == claveLote)?.Destinatarios ?? [];
+            var revision = lote.RevisarAgenda(marcados, actuales);
+            _contactosPorLote[claveLote] = revision.Marcados;
+            _lotes = [.. _lotes.Select(l => ReferenceEquals(l, lote) ? revision.Lote : l)];
+        }
+        catch (Exception)
+        {
+            if (ReferenceEquals(seleccionOriginal, _seleccionPorLote.GetValueOrDefault(claveLote)))
+                _error = true;
+        }
+        finally
+        {
+            _revisionAgenda.Release();
+        }
     }
 
     private HashSet<Guid> ContactosMarcados(string claveLote) =>
@@ -603,7 +636,7 @@ else
     private void AlternarContacto(string claveLote, Guid contactoId, bool marcado)
     {
         if (!_contactosPorLote.TryGetValue(claveLote, out var marcados))
-            _contactosPorLote[claveLote] = marcados = [];
+            return;
 
         if (marcado) marcados.Add(contactoId);
         else marcados.Remove(contactoId);
@@ -684,28 +717,12 @@ else
         return null;
     }
 
-    private List<DestinatarioReclamacion> DestinatariosMarcados(LoteReclamacionAgrupadoDto lote)
+    private static string CuerpoRevision(LoteReclamacionAgrupadoDto lote)
     {
-        var marcados = ContactosMarcados(lote.Clave);
-        return (lote.Destinatarios ?? [])
-            .Where(d => marcados.Contains(d.ContactoId))
-            .Select(d => new DestinatarioReclamacion(d.Nombre, d.Email))
-            .ToList();
-    }
-
-    private sealed record DestinatarioReclamacion(string Nombre, string Email);
-
-    private string CuerpoRevision(LoteReclamacionAgrupadoDto lote)
-    {
-        // TryGetValue: una recarga concurrente vacía el diccionario con el modal abierto.
-        if (!_seleccionPorLote.TryGetValue(lote.Clave, out var seleccionados))
-            return string.Empty;
-
         // Mismo saludo que el del envío a la Empresa empleadora: la Empresa y, entre paréntesis, la Delegación.
         return EnviarReclamacionCommandHandler.ConstruirCuerpoHtml(
             lote.EmpresaEmpleadora?.DelegacionEmpresaNombre is { } delegacion ? $"{lote.TitularNombre} ({delegacion})" : lote.TitularNombre,
             lote.Documentos
-                .Where(d => seleccionados.Contains(d.DocumentoId))
                 .Select(d => (d.TrabajadorNombre ?? string.Empty, d.Rotulo, d.FechaVencimiento)));
     }
 
@@ -716,7 +733,14 @@ else
         if (_seleccionPorLote[lote.Clave].Count == 0 || ContactosMarcados(lote.Clave).Count == 0)
             return;
 
-        _loteEnRevision = lote;
+        // El diálogo y el envío leen la misma selección aunque se recarguen las tarjetas.
+        var documentos = _seleccionPorLote[lote.Clave];
+        var contactos = ContactosMarcados(lote.Clave);
+        _loteEnRevision = lote with
+        {
+            Documentos = [.. lote.Documentos.Where(d => documentos.Contains(d.DocumentoId))],
+            Destinatarios = [.. (lote.Destinatarios ?? []).Where(d => contactos.Contains(d.ContactoId))]
+        };
     }
 
     private void CerrarRevision(bool visible)
@@ -744,7 +768,7 @@ else
 
         try
         {
-            await ReclamarDeNuevoAsync(reclamacion, contactoIds, nombresDestinatarios, _vistaPreviaReenvio.Plazos);
+            await ReclamarDeNuevoAsync(reclamacion, contactoIds, nombresDestinatarios, _vistaPreviaReenvio.Plazos, _vistaPreviaReenvio.Correos);
         }
         finally
         {
@@ -776,10 +800,10 @@ else
         if (_enviandoLote is not null || _desechado)
             return;
 
-        var documentoIds = _seleccionPorLote[lote.Clave].ToList();
+        var documentoIds = lote.Documentos.Select(d => d.DocumentoId).ToList();
         if (documentoIds.Count == 0) return;
 
-        var contactoIds = ContactosMarcados(lote.Clave).ToList();
+        var contactoIds = (lote.Destinatarios ?? []).Select(d => d.ContactoId).ToList();
         if (contactoIds.Count == 0) return;
 
         // El token se lee antes del primer await, igual que en CargarAsync.
@@ -787,12 +811,13 @@ else
         _enviandoLote = lote.Clave;
         try
         {
+            var correos = (lote.Destinatarios ?? []).Select(d => d.Email).ToArray();
             var plazos = lote.PlazosDe(documentoIds);
             var resultado = lote.EmpresaEmpleadora is { } destino
                 ? await Mediator.Send(new EnviarReclamacionEmpresaEmpleadoraCommand(
-                    lote.TitularId, destino.DelegacionEmpresaId, documentoIds, contactoIds) { PlazosConfirmados = plazos }, token)
+                    lote.TitularId, destino.DelegacionEmpresaId, documentoIds, contactoIds) { PlazosConfirmados = plazos, CorreosConfirmados = correos }, token)
                 : await Mediator.Send(new EnviarReclamacionCommand(
-                    lote.TitularId, documentoIds, CentroId: null, ContactoIdsSeleccionados: contactoIds) { PlazosConfirmados = plazos }, token);
+                    lote.TitularId, documentoIds, CentroId: null, ContactoIdsSeleccionados: contactoIds) { PlazosConfirmados = plazos, CorreosConfirmados = correos }, token);
 
             // La pestaña pudo desecharse mientras el comando estaba en vuelo:
             // ni el toast ni la recarga pertenecen a un componente ya retirado.

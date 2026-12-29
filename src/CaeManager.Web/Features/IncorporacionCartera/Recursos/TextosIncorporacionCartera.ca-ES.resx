@@ -214,7 +214,7 @@
     <value>No tens empreses assignades aquí</value>
   </data>
   <data name="SinAsignacionDetalle" xml:space="preserve">
-    <value>No tens assignada aquesta empresa, així que aquí no hi apareix res: no és que estigui al dia ni que falti donar-ho d'alta. Demana-la al teu Coordinador CAE.</value>
+    <value>Si gestiones l'empresa des d'una altra organització, canvia d'organització amb el selector de dalt a l'esquerra. Et falta l'assignació? Demana-la al teu Coordinador CAE. Que aquí no apareguin dades no vol dir que l'empresa estigui al dia ni que calgui donar-la d'alta.</value>
   </data>
   <data name="SinAsignacionAnadir" xml:space="preserve">
     <value>Afegir a la meva cartera</value>

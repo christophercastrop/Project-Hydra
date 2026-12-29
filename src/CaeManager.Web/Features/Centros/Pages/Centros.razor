@@ -176,7 +176,7 @@
     {
         @* Con alcance cero no se invita a crear lo que quizá ya existe fuera de la cartera (P0-9a, FS-05). *@
         <VacioSegunAlcance @bind-AlcanceCero="_alcanceCero">
-            <EstadoVacio SinIcono="true" Titulo="Todavía no hay centros" Descripcion="Da de alta el primero desde la ficha de un Cliente.">
+            <EstadoVacio SinIcono="true" Titulo="Todavía no hay centros" Descripcion="Antes de dar de alta un Centro hace falta un Cliente.">
                 <Accion>
                     <SoloConEscritura><Boton Variante="VarianteBoton.Primario" OnClick="AbrirCrearAsync">+ Nuevo centro</Boton></SoloConEscritura>
                 </Accion>

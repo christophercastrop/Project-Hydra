@@ -2,6 +2,7 @@ using CaeManager.Application.Documentos;
 using Bunit;
 using CaeManager.Application.Contactos;
 using CaeManager.Application.Reclamaciones;
+using CaeManager.Application.Reclamaciones.Commands.PrepararVistaPreviaReclamacion;
 using CaeManager.Application.Reclamaciones.Commands.EnviarReclamacion;
 using CaeManager.Application.Reclamaciones.Commands.EnviarReclamacionEmpresa;
 using CaeManager.Application.Reclamaciones.Commands.EnviarReclamacionEmpresaEmpleadora;
@@ -76,6 +77,9 @@ public class DrawerReclamacionLoteConfirmacionEnvioTests : BunitContext
                         ],
                         []),
                 ],
+                PrepararVistaPreviaReclamacionCommand q => Result.Exito(new ReclamacionPreparada(
+                    q.TitularId, "Norte", q.DocumentoIds, ["empresa@example.invalid"],
+                    [new DestinatarioAgendaDto(ContactoPrlId, "Oficina", "empresa@example.invalid", [])], "Asunto", "Texto")),
                 EnviarReclamacionCommand => ResultadoDelEnvio,
                 EnviarReclamacionEmpresaCommand => ResultadoDelEnvio,
                 EnviarReclamacionEmpresaEmpleadoraCommand => ResultadoDelEnvio,
@@ -144,6 +148,97 @@ public class DrawerReclamacionLoteConfirmacionEnvioTests : BunitContext
         texto.Should().Contain("1 documento(s)").And.Contain("1 contacto(s)").And.Contain("Marta Gil").And.NotContain("Pablo Ríos");
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Un_contacto_excluido_que_reaparece_solo_se_incluye_si_se_vuelve_a_marcar(bool volverAMarcar)
+    {
+        var cut = await AbrirYContinuarAsync();
+        await cut.FindAll(".reclamacion-destinatarios input[type=checkbox]")[1].ChangeAsync(new ChangeEventArgs { Value = false });
+        for (var vuelta = 0; vuelta < 2; vuelta++)
+        {
+            _mediator.LotesForzados =
+            [
+                new(ClienteTitularId, "Refrielectric", AmbitoAplicacion.Trabajador, null,
+                    [new(DocumentoUnoId, TrabajadorId, "Ana", Guid.NewGuid(), "Curso de altura", new DateOnly(2026, 11, 2), EstadoDocumento.Urgente)],
+                    null, [new DestinatarioAgendaDto(ContactoMartaId, "Marta", "marta@example.invalid", [])])
+            ];
+            await cut.Find("input[aria-label^='Incluir Aptitud médica']").ChangeAsync(new ChangeEventArgs { Value = false });
+            cut.FindAll(".reclamacion-destinatarios input[type=checkbox]").Should().ContainSingle();
+            _mediator.LotesForzados = null;
+            await cut.Find("input[aria-label^='Incluir Aptitud médica']").ChangeAsync(new ChangeEventArgs { Value = true });
+            var prl = cut.FindAll(".reclamacion-destinatarios input[type=checkbox]")[1];
+            prl.HasAttribute("checked").Should().Be(vuelta == 1 && volverAMarcar);
+            if (vuelta == 0 && volverAMarcar)
+                await prl.ChangeAsync(new ChangeEventArgs { Value = true });
+        }
+
+        await BotonEnviar(cut).ClickAsync(new MouseEventArgs());
+        await BotonDelDialogo(cut, "Enviar reclamación").ClickAsync(new MouseEventArgs());
+        var envio = _mediator.Recibidas.OfType<EnviarReclamacionCommand>().Single();
+        envio.CorreosConfirmados.Should().BeEquivalentTo(volverAMarcar
+            ? new[] { "marta@example.invalid", "prl@example.invalid" }
+            : new[] { "marta@example.invalid" });
+    }
+
+    [Fact]
+    public async Task Recortar_vuelve_a_pedir_solo_los_tipos_marcados_con_la_agenda_del_Centro()
+    {
+        var centro = Guid.NewGuid();
+        var cut = await AbrirYContinuarAsync(centro);
+        var tipo = Guid.NewGuid();
+        var fecha = new DateOnly(2026, 11, 2);
+        _mediator.LotesForzados =
+        [
+            new(ClienteTitularId, "Refrielectric", AmbitoAplicacion.Trabajador, null,
+                [new(DocumentoUnoId, TrabajadorId, "Ana", tipo, "Curso de altura", fecha, EstadoDocumento.Urgente)],
+                null, [new DestinatarioAgendaDto(ContactoMartaId, "Marta", "marta@example.invalid", [])])
+        ];
+
+        await cut.Find("input[aria-label^='Incluir Aptitud médica']").ChangeAsync(new ChangeEventArgs { Value = false });
+
+        var consulta = _mediator.Recibidas.OfType<ObtenerLoteReclamacionPorFiltroQuery>().Last();
+        consulta.CentroId.Should().Be(centro);
+        consulta.Filtro.TipoDocumentoIds.Should().ContainSingle();
+        cut.FindAll(".reclamacion-destinatarios input[type=checkbox]").Should().ContainSingle();
+        cut.Find(".reclamacion-destinatarios:not(.reclamacion-extra)").TextContent.Should()
+            .Contain("marta@example.invalid").And.NotContain("prl@example.invalid");
+        await BotonEnviar(cut).ClickAsync(new MouseEventArgs());
+        cut.Find(".modal-contenido").TextContent.Should().NotContain("prl@example.invalid");
+        await BotonDelDialogo(cut, "Enviar reclamación").ClickAsync(new MouseEventArgs());
+        _mediator.Recibidas.OfType<EnviarReclamacionCommand>().Single().CorreosConfirmados.Should().Equal("marta@example.invalid");
+    }
+
+    [Fact]
+    public async Task Al_quitar_el_ultimo_Trabajador_se_revisa_la_agenda_de_la_Empresa_sin_la_Delegacion()
+    {
+        var fecha = new DateOnly(2026, 11, 2);
+        _mediator.LotesForzados =
+        [
+            new(Guid.NewGuid(), "Norte", AmbitoAplicacion.Trabajador, null,
+                [
+                    new(DocumentoUnoId, null, null, Guid.NewGuid(), "Seguro", fecha, EstadoDocumento.Urgente),
+                    new(DocumentoDosId, TrabajadorId, "Ana", Guid.NewGuid(), "Aptitud médica", fecha, EstadoDocumento.Urgente)
+                ],
+                null, [new DestinatarioAgendaDto(ContactoMartaId, "Marta", "delegacion@example.invalid", [])],
+                [], new DestinoEmpresaEmpleadoraDto(Guid.NewGuid(), "Sevilla"))
+        ];
+        var cut = await AbrirYContinuarAsync();
+        await cut.Find("input[aria-label^='Incluir Aptitud médica']").ChangeAsync(new ChangeEventArgs { Value = false });
+
+        var revision = _mediator.Recibidas.OfType<PrepararVistaPreviaReclamacionCommand>().Single();
+        revision.Ambito.Should().Be(AmbitoAplicacion.Empresa);
+        revision.EmpresaEmpleadora.Should().BeNull();
+        revision.DocumentoIds.Should().Equal(DocumentoUnoId);
+        await BotonEnviar(cut).ClickAsync(new MouseEventArgs());
+        cut.Find(".modal-contenido").TextContent.Should().Contain("empresa@example.invalid").And.NotContain("Sevilla");
+        await BotonDelDialogo(cut, "Enviar reclamación").ClickAsync(new MouseEventArgs());
+        var envio = _mediator.Recibidas.OfType<EnviarReclamacionEmpresaCommand>().Single();
+        envio.CorreosConfirmados.Should().Equal("empresa@example.invalid");
+        envio.ContactoIdsSeleccionados.Should().Equal(ContactoPrlId);
+        _mediator.Recibidas.OfType<EnviarReclamacionEmpresaEmpleadoraCommand>().Should().BeEmpty();
+    }
+
     [Fact]
     public async Task Cancelar_la_confirmacion_no_envia_y_deja_el_lote_como_estaba()
     {
@@ -168,6 +263,7 @@ public class DrawerReclamacionLoteConfirmacionEnvioTests : BunitContext
         var envio = _mediator.Recibidas.OfType<EnviarReclamacionCommand>().Should().ContainSingle().Which;
         envio.ClienteId.Should().Be(ClienteTitularId);
         envio.DocumentoIds.Should().BeEquivalentTo([DocumentoUnoId, DocumentoDosId]);
+        envio.CorreosConfirmados.Should().BeEquivalentTo(["marta@example.invalid", "prl@example.invalid"]);
         envio.ContactoIdsSeleccionados.Should().BeEquivalentTo([ContactoMartaId, ContactoPrlId]);
         Services.GetRequiredService<ToastService>().Mensajes.Should().ContainSingle(m => m.Tono == TonoToast.Exito);
         _reclamacionesEnviadas.Should().Be(1);
@@ -210,6 +306,7 @@ public class DrawerReclamacionLoteConfirmacionEnvioTests : BunitContext
         envio.PlazosConfirmados.Should().ContainSingle().Which.Should().Be(new PlazoReclamado(DocumentoUnoId, fecha, centroId));
         envio.DocumentoIds.Should().Equal(DocumentoUnoId);
         envio.ContactoIdsSeleccionados.Should().Equal(ContactoMartaId);
+        envio.CorreosConfirmados.Should().Equal("sevilla@norte.example");
         EnviosRecibidos.Should().Be(0, "no se reclama al Cliente");
         _mediator.Recibidas.OfType<EnviarReclamacionEmpresaCommand>().Should().BeEmpty();
     }

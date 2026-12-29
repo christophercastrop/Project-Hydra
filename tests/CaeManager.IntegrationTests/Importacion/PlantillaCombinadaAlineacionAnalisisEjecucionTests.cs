@@ -658,6 +658,40 @@ public class PlantillaCombinadaAlineacionAnalisisEjecucionTests : IAsyncLifetime
         (trabajador.FechaNacimiento, trabajador.Email).Should().Be((nacimiento, "actual@ejemplo.es"));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Un_DNI_nuevo_conserva_la_Empresa_empleadora_citada_solo_en_Trabajadores(bool reemplazar)
+    {
+        var norte = new Empresa("Norte");
+        var sur = new Empresa("Sur");
+        await SembrarAsync(norte, sur);
+        using var libro = NuevoLibroBase();
+        var hoja = libro.Worksheets.Worksheet("Trabajadores");
+        (hoja.Cell(2, 1).Value, hoja.Cell(2, 2).Value, hoja.Cell(2, 3).Value, hoja.Cell(2, 4).Value) =
+            ("Ana", "Prueba", "12345678Z", "Norte");
+        var plan = await AnalizarAsync(libro);
+        plan.Empresas.Should().BeEmpty();
+        plan.Clientes.Should().BeEmpty();
+        plan.Trabajadores.Should().ContainSingle().Which.YaExiste.Should().BeFalse();
+
+        await using (var otra = CrearContexto())
+        {
+            (await otra.Empresas.SingleAsync(e => e.Id == norte.Id)).Actualizar("Este", null, null);
+            await otra.SaveChangesAsync();
+            (await otra.Empresas.SingleAsync(e => e.Id == sur.Id)).Actualizar("Norte", null, null);
+            await otra.SaveChangesAsync();
+        }
+
+        var resultado = await ConfirmarAsync(plan, reemplazar, conCandado: true);
+
+        resultado.EsExitoso.Should().BeFalse();
+        resultado.Error.Should().Be(ErroresCargaMasiva.DatosCambiadosDesdeElAnalisis);
+        await using var verificacion = CrearContexto();
+        (await verificacion.Trabajadores.AnyAsync()).Should().BeFalse();
+        (await verificacion.OperacionesImportacion.AnyAsync()).Should().BeFalse();
+    }
+
     /// <summary>
     /// Cliente empresarial creado como tal y luego editado sin CIF
     /// (<see cref="Empresa.Actualizar"/> admite <c>cif</c> nulo y no toca

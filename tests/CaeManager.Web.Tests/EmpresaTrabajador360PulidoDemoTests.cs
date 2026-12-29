@@ -74,7 +74,7 @@ public class EmpresaTrabajador360PulidoDemoTests : BunitContext
         this.ConRolDeEscritura(Roles.GestorCae);
         var cut = Render<PanelDocumentacionBase>(p => p
             .Add(c => c.Datos, new DocumentacionBaseTrabajadorDto([new(TipoDocumentoBase.AptitudMedica, EstadoIndicadorBase.Falta, null, null)]))
-            .Add(c => c.OnSubirFaltante, EventCallback.Factory.Create(this, () => { })));
+            .Add(c => c.OnSubirFaltante, EventCallback.Factory.Create<TipoDocumentoBase>(this, _ => { })));
 
         var boton = cut.Find(".panel-doc-base-fila button");
         boton.TextContent.Trim().Should().Be("Gestionar");

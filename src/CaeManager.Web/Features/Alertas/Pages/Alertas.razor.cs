@@ -68,6 +68,7 @@ public partial class Alertas : CaeManager.Web.Components.PaginaInteractiva
         IReadOnlyList<Guid> DocumentoIds,
         IReadOnlyList<Guid> ContactoIds,
         IReadOnlyList<string> NombresContactos,
+        IReadOnlyList<string> Correos,
         string ClaveLote,
         IReadOnlyList<PlazoReclamado> Plazos,
         DestinoEmpresaEmpleadoraDto? EmpresaEmpleadora = null);
@@ -389,11 +390,42 @@ public partial class Alertas : CaeManager.Web.Components.PaginaInteractiva
         }
     }
 
-    private void AlternarSeleccion(string claveLote, Guid documentoId, bool seleccionado)
+    private readonly SemaphoreSlim _revisionAgenda = new(1, 1);
+
+    private async Task AlternarSeleccion(string claveLote, Guid documentoId, bool seleccionado)
     {
-        var seleccionados = _seleccionPorLote[claveLote];
-        if (seleccionado) seleccionados.Add(documentoId);
-        else seleccionados.Remove(documentoId);
+        var seleccionOriginal = _seleccionPorLote.GetValueOrDefault(claveLote);
+        if (seleccionOriginal is null) return;
+        await _revisionAgenda.WaitAsync();
+        try
+        {
+            if (!ReferenceEquals(seleccionOriginal, _seleccionPorLote.GetValueOrDefault(claveLote))) return;
+            var seleccionados = seleccionOriginal;
+            if (seleccionado) seleccionados.Add(documentoId);
+            else seleccionados.Remove(documentoId);
+            if (seleccionados.Count == 0) return;
+
+            var lote = _lotes.Single(l => l.Clave == claveLote);
+            var tipos = lote.Documentos.Where(d => seleccionados.Contains(d.DocumentoId)).Select(d => d.TipoDocumentoId).Distinct().ToList();
+            var filtro = _filtroLote! with { TipoDocumentoIds = tipos };
+            var marcados = ContactosMarcados(claveLote);
+            _contactosPorLote.Remove(claveLote);
+            var lotes = await Mediator.Send(new ObtenerLoteReclamacionPorFiltroQuery(filtro, PorEmpresaEmpleadora: true));
+            if (!_lotes.Any(l => ReferenceEquals(l, lote))) return;
+            var actuales = lotes.FirstOrDefault(l => l.Clave == claveLote)?.Destinatarios ?? [];
+            var revision = lote.RevisarAgenda(marcados, actuales);
+            _contactosPorLote[claveLote] = revision.Marcados;
+            _lotes = [.. _lotes.Select(l => ReferenceEquals(l, lote) ? revision.Lote : l)];
+        }
+        catch (Exception)
+        {
+            if (ReferenceEquals(seleccionOriginal, _seleccionPorLote.GetValueOrDefault(claveLote)))
+                _errorLote = true;
+        }
+        finally
+        {
+            _revisionAgenda.Release();
+        }
     }
 
     private HashSet<Guid> ContactosMarcados(string claveLote) =>
@@ -402,7 +434,7 @@ public partial class Alertas : CaeManager.Web.Components.PaginaInteractiva
     private void AlternarContacto(string claveLote, Guid contactoId, bool marcado)
     {
         if (!_contactosPorLote.TryGetValue(claveLote, out var marcados))
-            _contactosPorLote[claveLote] = marcados = [];
+            return;
 
         if (marcado) marcados.Add(contactoId);
         else marcados.Remove(contactoId);
@@ -439,11 +471,12 @@ public partial class Alertas : CaeManager.Web.Components.PaginaInteractiva
 
         var nombres = (lote.Destinatarios ?? [])
             .Where(d => contactoIds.Contains(d.ContactoId))
-            .Select(d => d.Nombre)
+            .Select(d => $"{d.Nombre} ({d.Email})")
             .ToList();
 
         _envioPendiente = new EnvioPendiente(
-            lote.TitularId, lote.TitularNombre, lote.Ambito, documentoIds, contactoIds, nombres, lote.Clave,
+            lote.TitularId, lote.TitularNombre, lote.Ambito, documentoIds, contactoIds, nombres,
+            [.. (lote.Destinatarios ?? []).Where(d => contactoIds.Contains(d.ContactoId)).Select(d => d.Email)], lote.Clave,
             lote.PlazosDe(documentoIds), lote.EmpresaEmpleadora);
     }
 
@@ -458,13 +491,12 @@ public partial class Alertas : CaeManager.Web.Components.PaginaInteractiva
     }
 
     /// <summary>
-    /// Si el envío falla, el diálogo sigue abierto y el lote no se recarga. Que falle
-    /// no significa que nada cambiara: el correo pudo salir a una parte o a todos sin
-    /// que la reclamación quedara registrada, y es el aviso el que dice si se puede repetir.
+    /// El diálogo permanece abierto ante un fallo sin entrega. Una entrega parcial o un fallo de registro
+    /// cierran la confirmación para evitar repetir el envío sin revisar el aviso.
     /// </summary>
     private async Task ConfirmarEnvioAsync()
     {
-        if (_envioPendiente is not { } envio) return;
+        if (_enviandoLote is not null || _envioPendiente is not { } envio) return;
 
         _enviandoLote = envio.ClaveLote;
         try
@@ -475,14 +507,43 @@ public partial class Alertas : CaeManager.Web.Components.PaginaInteractiva
             var resultado = envio.EmpresaEmpleadora is { } destino
                 ? await Mediator.Send(new EnviarReclamacionEmpresaEmpleadoraCommand(
                     envio.TitularId, destino.DelegacionEmpresaId, envio.DocumentoIds, ContactoIdsSeleccionados: envio.ContactoIds)
-                { PlazosConfirmados = envio.Plazos })
+                { PlazosConfirmados = envio.Plazos, CorreosConfirmados = envio.Correos })
                 : envio.Ambito == AmbitoAplicacion.Empresa
                     ? await Mediator.Send(new EnviarReclamacionEmpresaCommand(
                         envio.TitularId, envio.DocumentoIds, ContactoIdsSeleccionados: envio.ContactoIds)
-                    { PlazosConfirmados = envio.Plazos })
+                    { PlazosConfirmados = envio.Plazos, CorreosConfirmados = envio.Correos })
                     : await Mediator.Send(new EnviarReclamacionCommand(
                         envio.TitularId, envio.DocumentoIds, CentroId: null, ContactoIdsSeleccionados: envio.ContactoIds)
-                    { PlazosConfirmados = envio.Plazos });
+                    { PlazosConfirmados = envio.Plazos, CorreosConfirmados = envio.Correos });
+            if (resultado is EntregaParcialReclamacion parcial)
+            {
+                _envioPendiente = null;
+                // La parte entregada ya se registró. No reconstruir una lista de destinos leyendo el texto del aviso.
+                var lote = _lotes.FirstOrDefault(l => l.Clave == envio.ClaveLote);
+                if (lote is not null)
+                {
+                    _contactosPorLote[envio.ClaveLote] = (lote.Destinatarios ?? [])
+                        .Where(d => envio.ContactoIds.Contains(d.ContactoId) && parcial.Fallidos.Contains(d.Email, StringComparer.OrdinalIgnoreCase))
+                        .Select(d => d.ContactoId).ToHashSet();
+                    _seleccionPorLote[envio.ClaveLote].IntersectWith(envio.DocumentoIds);
+                }
+
+                ToastService.Mostrar(Textos["EntregaParcial", string.Join(", ", parcial.Entregados),
+                    string.Join(", ", parcial.Fallidos)], TonoToast.Error);
+                return;
+            }
+
+            if (resultado.EsFallido && resultado.Error.Codigo is RegistroEnvioReclamacionService.CodigoRegistroFallido
+                or RegistroEnvioReclamacionService.CodigoEnvioParcial or "Reclamacion.ContactosDesactualizados")
+            {
+                // Si falla el registro, el servicio distingue si es seguro reanudar el mismo envío.
+                _envioPendiente = null;
+                if (resultado.Error.Codigo == RegistroEnvioReclamacionService.CodigoEnvioParcial)
+                    _contactosPorLote[envio.ClaveLote] = [];
+                ToastService.MostrarError(resultado.Error);
+                return;
+            }
+
             if (resultado.EsFallido)
             {
                 ToastService.MostrarError(resultado.Error);

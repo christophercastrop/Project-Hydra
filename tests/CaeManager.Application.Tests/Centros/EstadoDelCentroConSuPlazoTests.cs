@@ -1,5 +1,7 @@
 using CaeManager.Application.Asignaciones.Queries.ObtenerAsignacionesDocumentacionPorCentro;
 using CaeManager.Application.Centros;
+using CaeManager.Application.Documentos.Queries.ObtenerDocumentoPorId;
+using CaeManager.Application.Documentos.Queries.ObtenerFichaDocumento360;
 using CaeManager.Application.Tests.Clientes;
 using CaeManager.Application.Tests.Documentos;
 using CaeManager.Application.Tests.Plantillas;
@@ -57,6 +59,67 @@ public class EstadoDelCentroConSuPlazoTests
     }
 
     public enum Titular { Trabajador, EmpresaDelCentro, OtraEmpresa }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task El_rechazo_y_el_vencimiento_en_plataforma_conservan_la_Empresa_del_documento_en_un_Centro_compartido(bool rechazo)
+    {
+        var tipo = Exigido(Titular.OtraEmpresa);
+        Documento(Titular.OtraEmpresa, tipo, Hoy.AddDays(-5), VigenciaDocumento.VenceEl(Hoy.AddMonths(11)));
+        var canal = CanalGestionDocumental.DePlataforma(_norte.Id, "Plataforma", Guid.NewGuid(), null, null, null);
+        _centros.ListaCanalesGestionDocumental.Add(canal);
+        foreach (var documento in _documentos.ListaDocumentos)
+        {
+            var acreditacion = new AcreditacionDocumentoPlataforma(documento.Id, canal.Id);
+            if (rechazo)
+                acreditacion.Rechazar(CausaRechazoAcreditacion.Ilegible, "Firma ilegible", DateTime.UtcNow);
+            else
+                acreditacion.MarcarAceptada(VigenciaEnPlataforma.VenceEl(Hoy.AddDays(-1)));
+            _documentos.ListaAcreditacionesDocumentoPlataforma.Add(acreditacion);
+        }
+
+        var (norte, sur) = await CalcularAsync();
+
+        var bloqueos = norte.Estado.Causas.Where(c => c.Bloqueante).ToList();
+        bloqueos.Should().HaveCount(2);
+        foreach (var documento in _documentos.ListaDocumentos)
+        {
+            var causa = bloqueos.Single(c => c.DocumentoId == documento.Id);
+            causa.Estado.Should().Be(rechazo ? null : EstadoDocumento.Vencido);
+            (causa.OtraEmpresaId ?? _norte.EmpresaId).Should().Be(documento.EmpresaId!.Value);
+            if (documento.EmpresaId == _norte.EmpresaId) causa.OtraEmpresaId.Should().BeNull();
+        }
+        sur.Estado.Causas.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(Titular.Trabajador, -5, 0, EstadoDocumento.Vencido)]
+    [InlineData(Titular.EmpresaDelCentro, -5, 10, EstadoDocumento.EnTolerancia)]
+    [InlineData(Titular.OtraEmpresa, 20, 0, EstadoDocumento.Proximo)]
+    public async Task Documento_360_aplica_el_plazo_y_la_tolerancia_solo_en_el_Centro_que_los_fija(
+        Titular titular, int dias, int tolerancia, EstadoDocumento esperado)
+    {
+        var tipo = Exigido(titular, tolerancia: tolerancia);
+        var emision = Hoy.AddDays(dias).AddMonths(-Plazo);
+        var documento = Documento(titular, tipo, emision, VigenciaDocumento.VenceEl(Hoy.AddMonths(6)));
+        var calculo = new CalculoEstadoCentroService(
+            _centros, _documentos, _tipos, _trabajadores, _asignaciones, _configuracion, _empresas, _proyectos, _proyectos);
+        var cabecera = new DocumentoDetalleDto(
+            documento.Id, tipo.AmbitoAplicacion, "Demo", tipo.Nombre, false, emision, documento.FechaVencimiento,
+            documento.EstadoVigencia, null, null, null, null, null, null, Guid.NewGuid(), default, documento.EmpresaId, documento.TrabajadorId);
+
+        var ficha = await new ObtenerFichaDocumento360QueryHandler(
+                new MediatorFalso { Respuesta = cabecera }, _documentos, _tipos, _trabajadores, _asignaciones,
+                _centros, _empresas, new ProveedoresPlataformaCaeQueryContextFalso(), _configuracion, calculo, new AlcanceDatosServiceFalso())
+            .Handle(new ObtenerFichaDocumento360Query(documento.Id), CancellationToken.None);
+
+        ficha!.Estado.Should().Be(EstadoDocumento.Vigente);
+        ficha.DondeSeExige.Single(c => c.CentroId == _sur.Id).Estado.Should().Be(EstadoDocumento.Vigente);
+        var norte = ficha.DondeSeExige.Single(c => c.CentroId == _norte.Id);
+        norte.Estado.Should().Be(esperado);
+        norte.EnToleranciaHasta.Should().Be(tolerancia > 0 ? emision.AddMonths(Plazo).AddDays(tolerancia) : null);
+    }
 
     [Theory]
     [InlineData(Titular.Trabajador)]

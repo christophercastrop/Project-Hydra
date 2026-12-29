@@ -30,6 +30,12 @@
   <data name="SinCarteraEnEsteContextoDescripcionSinMiTrabajo" xml:space="preserve">
     <value>Aquí no tienes cartera asignada, pero sí en otras organizaciones que operas. Elige una de ellas en el selector de organización para ver su trabajo pendiente.</value>
   </data>
+  <data name="ContextoSinDatosTitulo" xml:space="preserve">
+    <value>Este contexto todavía no tiene datos</value>
+  </data>
+  <data name="ContextoSinDatosDescripcion" xml:space="preserve">
+    <value>No hay trabajadores, centros ni documentos aquí, así que no hay nada que resumir. Si tu cuenta opera otras organizaciones, cambia de contexto con el selector de arriba a la izquierda.</value>
+  </data>
   <data name="EnlaceMiTrabajo" xml:space="preserve">
     <value>Ir a Mi trabajo →</value>
   </data>
@@ -41,6 +47,12 @@
   </data>
   <data name="AnilloConPendientesDetalle" xml:space="preserve">
     <value>La documentación al día no cierra las gestiones ni las validaciones pendientes.</value>
+  </data>
+  <data name="VisitaEnCursoDesde" xml:space="preserve">
+    <value>en curso desde el {0}</value>
+  </data>
+  <data name="VisitaProximaEl" xml:space="preserve">
+    <value>próxima el {0}</value>
   </data>
   <data name="AnilloSinDatos" xml:space="preserve">
     <value>Sin datos de cumplimiento documental</value>
@@ -112,7 +124,7 @@
     <value>Entrar</value>
   </data>
   <data name="CarteraBotonEntrarTitulo" xml:space="preserve">
-    <value>Cambiar el contexto a {0}</value>
+    <value>Entrar en {0} (cambiar de contexto)</value>
   </data>
   <data name="CarteraColumnaTrabajadoresBloqueados" xml:space="preserve">
     <value>Trabajadores bloqueados</value>

@@ -431,7 +431,7 @@
   <data name="QuitarFiltroPropietario" xml:space="preserve"><value>Quitar filtro de propietario</value></data>
   <data name="AgruparTituloMenu" xml:space="preserve"><value>Agrupar</value></data>
   <data name="SinAgrupar" xml:space="preserve"><value>Sin agrupar</value></data>
-  <data name="VacioDescripcionDesign" xml:space="preserve"><value>Sube el primero o usa la subida masiva.</value></data>
+  <data name="VacioDescripcionDesign" xml:space="preserve"><value>Sube el primero o usa «Subida múltiple», en el menú de acciones.</value></data>
   <data name="VacioFiltroQuitarDesign" xml:space="preserve"><value>Quitar filtros</value></data>
   <data name="VacioFiltroTituloDesign" xml:space="preserve"><value>Ningún resultado con estos filtros</value></data>
   <data name="VacioTituloDesign" xml:space="preserve"><value>Todavía no hay documentos</value></data>

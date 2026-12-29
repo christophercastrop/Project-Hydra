@@ -115,8 +115,9 @@ public class ClosedXmlImportacionParser(IAsignacionesQueryContext asignacionesCo
         var nombresClientesExistentes = new HashSet<string>(
             await empresasContext.Empresas.Where(e => e.EsCritico != null).Select(c => c.RazonSocial).ToListAsync(cancellationToken),
             StringComparer.OrdinalIgnoreCase);
-        var nombresCentrosExistentes = new HashSet<string>(
-            await centrosContext.Centros.Select(c => c.Nombre).ToListAsync(cancellationToken), StringComparer.OrdinalIgnoreCase);
+        var centrosPorNombre = (await centrosContext.Centros.Select(c => new { c.Nombre, c.Id }).ToListAsync(cancellationToken))
+            .ToLookup(c => c.Nombre, c => c.Id, StringComparer.OrdinalIgnoreCase);
+        var nombresCentrosExistentes = centrosPorNombre.Select(g => g.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var razonesSocialesExistentes = new HashSet<string>(
             await empresasContext.Empresas.Select(e => e.RazonSocial).ToListAsync(cancellationToken), StringComparer.OrdinalIgnoreCase);
         var dnisExistentes = new HashSet<string>(
@@ -182,7 +183,11 @@ public class ClosedXmlImportacionParser(IAsignacionesQueryContext asignacionesCo
         var asignaciones = AnalizarAsignaciones(
             libro, columnasCentro, dnisPorNombreCompleto, trabajadores, nombresCentrosOrdenados, asignacionesActivasExistentes, advertencias, omitidos);
 
-        return new PlanImportacionDto(Guid.NewGuid(), clientesCentros, empresas, trabajadores, documentos, asignaciones, advertencias, omitidos);
+        return new PlanImportacionDto(Guid.NewGuid(), clientesCentros, empresas, trabajadores, documentos, asignaciones, advertencias, omitidos)
+        {
+            CentrosCitados = asignaciones.Select(a => a.NombreCentro).Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(n => n, n => centrosPorNombre[n].ToArray(), StringComparer.OrdinalIgnoreCase),
+        };
     }
 
     /// <summary>

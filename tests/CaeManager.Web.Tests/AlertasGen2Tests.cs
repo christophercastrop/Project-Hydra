@@ -327,6 +327,7 @@ public class AlertasGen2Tests : BunitContext
         {
             ObtenerAlertasQuery => (object)Array.Empty<AlertaDto>(),
             ObtenerSugerenciasPreventivasQuery => (IReadOnlyList<SugerenciaPreventivaDto>)[],
+            ObtenerLoteReclamacionPorFiltroQuery { Filtro.TipoDocumentoIds.Count: > 0 } => lotes[0],
             ObtenerLoteReclamacionPorFiltroQuery => lotes[Math.Min(llamadasLote++, lotes.Length - 1)],
             EnviarReclamacionCommand cmd => alEnviar?.Invoke(peticion) ?? Result.Exito(new EnvioReclamacionResultado(cmd.DocumentoIds, [])),
             EnviarReclamacionEmpresaCommand cmd => alEnviar?.Invoke(peticion) ?? Result.Exito(new EnvioReclamacionResultado(cmd.DocumentoIds, [])),
@@ -465,8 +466,10 @@ public class AlertasGen2Tests : BunitContext
         enviado.DocumentoIds.Should().Equal([DocumentoB], "Formación PRL se desmarcó");
         enviado.ContactoIdsSeleccionados.Should().Equal([ContactoCarmen], "Ignacio Vera se desmarcó");
         enviado.CentroId.Should().BeNull();
+        enviado.CorreosConfirmados.Should().Equal("carmen.ruiz@refrielectric.es");
 
-        mediator.Enviados.OfType<ObtenerLoteReclamacionPorFiltroQuery>().Should().HaveCount(2, "tras enviar se recarga el lote");
+        mediator.Enviados.OfType<ObtenerLoteReclamacionPorFiltroQuery>().Select(q => q.Filtro.TipoDocumentoIds.Count)
+            .Should().Equal(0, 1, 0);
         cut.WaitForAssertion(() => cut.Find(".tarjeta-titulo").TextContent.Should().Be("Refrielectric S.A. (recargado)"));
         cut.FindAll("[role=dialog]").Should().BeEmpty();
         Services.GetRequiredService<ToastService>().Mensajes.Should().ContainSingle(m => m.Tono == TonoToast.Exito);
@@ -581,6 +584,58 @@ public class AlertasGen2Tests : BunitContext
         mediator.Enviados.OfType<ObtenerLoteReclamacionPorFiltroQuery>().Should().ContainSingle("nada cambió: no hay que recargar");
     }
 
+    [Fact]
+    public async Task Tras_el_parcial_solo_se_confirma_y_reintenta_el_destino_fallido()
+    {
+        const string entregado = "carmen.ruiz@refrielectric.es";
+        const string fallido = "rrhh@refrielectric.es";
+        var intentos = 0;
+        var lote = LoteCliente();
+        IReadOnlyList<LoteReclamacionAgrupadoDto>[] respuestas = [[lote]];
+        var (cut, mediator) = RenderizarConLote(
+            alEnviar: _ => ++intentos == 1
+                ? new EntregaParcialReclamacion(Error.Crear(RegistroEnvioReclamacionService.CodigoEnvioParcial, "Parcial"), [entregado], [fallido])
+                : Result.Exito(new EnvioReclamacionResultado([DocumentoA, DocumentoB], [fallido])),
+            lotes: respuestas);
+        await AbrirSeccionYElegirFiltro(cut);
+        await BotonEnviarDeTarjeta(cut).ClickAsync(new MouseEventArgs());
+        await BotonDelDialogo(cut, "Enviar reclamación").ClickAsync(new MouseEventArgs());
+
+        cut.FindAll("[role=dialog]").Should().BeEmpty();
+        Services.GetRequiredService<ToastService>().Mensajes.Single().Mensaje.Should().Contain(entregado).And.Contain(fallido);
+        var contactos = cut.FindAll(".reclamacion-destinatarios input[type=checkbox]");
+        contactos[0].HasAttribute("checked").Should().BeFalse();
+        contactos[1].HasAttribute("checked").Should().BeTrue();
+        respuestas[0] = [lote with { Destinatarios = [lote.Destinatarios![1]] }];
+        await cut.Find("input[aria-label='Incluir Formación PRL en la reclamación']").ChangeAsync(new ChangeEventArgs { Value = false });
+        cut.FindAll(".reclamacion-destinatarios input[type=checkbox]").Should().ContainSingle();
+        respuestas[0] = [lote];
+        await cut.Find("input[aria-label='Incluir Formación PRL en la reclamación']").ChangeAsync(new ChangeEventArgs { Value = true });
+        cut.FindAll(".reclamacion-destinatarios input[type=checkbox]")[0].HasAttribute("checked").Should().BeFalse();
+        await BotonEnviarDeTarjeta(cut).ClickAsync(new MouseEventArgs());
+        cut.Find("[role=dialog]").TextContent.Should().Contain(fallido).And.NotContain(entregado);
+        await BotonDelDialogo(cut, "Enviar reclamación").ClickAsync(new MouseEventArgs());
+        var reintento = mediator.Enviados.OfType<EnviarReclamacionCommand>().Last();
+        reintento.ContactoIdsSeleccionados.Should().Equal(ContactoIgnacio);
+        reintento.CorreosConfirmados.Should().Equal(fallido);
+    }
+
+    [Fact]
+    public async Task Un_fallo_de_registro_cierra_la_confirmacion_y_conserva_el_aviso_del_servicio()
+    {
+        const string aviso = "Comprueba el historial antes de repetir.";
+        var (cut, mediator) = RenderizarConLote(
+            alEnviar: _ => Result.Fallo<EnvioReclamacionResultado>(Error.Crear(RegistroEnvioReclamacionService.CodigoRegistroFallido, aviso)),
+            lotes: [[LoteCliente()]]);
+        await AbrirSeccionYElegirFiltro(cut);
+        await BotonEnviarDeTarjeta(cut).ClickAsync(new MouseEventArgs());
+        await BotonDelDialogo(cut, "Enviar reclamación").ClickAsync(new MouseEventArgs());
+
+        cut.FindAll("[role=dialog]").Should().BeEmpty();
+        Services.GetRequiredService<ToastService>().Mensajes.Single().Mensaje.Should().Be(aviso);
+        mediator.Enviados.OfType<EnviarReclamacionCommand>().Should().ContainSingle();
+    }
+
     // ---------------------------------------------------------------- Carrera
 
     /// <summary>
@@ -589,6 +644,34 @@ public class AlertasGen2Tests : BunitContext
     /// puede pintarse: pondría bajo el filtro nuevo las tarjetas del viejo, y
     /// «Enviar» reclamaría esos documentos.
     /// </summary>
+    [Fact]
+    public async Task Una_revision_de_agenda_bloquea_los_contactos_y_su_error_tardio_respeta_el_filtro_nuevo()
+    {
+        var revision = new TaskCompletionSource<IReadOnlyList<LoteReclamacionAgrupadoDto>>();
+        Registrar(peticion => RespuestaDeSelector(peticion) ?? peticion switch
+        {
+            ObtenerAlertasQuery => (object)Array.Empty<AlertaDto>(),
+            ObtenerSugerenciasPreventivasQuery => (IReadOnlyList<SugerenciaPreventivaDto>)[],
+            ObtenerLoteReclamacionPorFiltroQuery { Filtro.TipoDocumentoIds.Count: > 0 } => revision.Task,
+            ObtenerLoteReclamacionPorFiltroQuery { Filtro.Ambito: AmbitoAplicacion.Empresa } =>
+                (IReadOnlyList<LoteReclamacionAgrupadoDto>)[LoteEmpresa("Montajes Ebro S.L.")],
+            ObtenerLoteReclamacionPorFiltroQuery => (IReadOnlyList<LoteReclamacionAgrupadoDto>)[LoteCliente()],
+            _ => throw new NotSupportedException(peticion.GetType().Name)
+        });
+        Services.GetRequiredService<NavigationManager>().NavigateTo("alertas");
+        var cut = Render<Features.Alertas.Pages.Alertas>();
+        await AbrirSeccionYElegirFiltro(cut);
+        var cambio = cut.Find("input[aria-label='Incluir Formación PRL en la reclamación']").ChangeAsync(new ChangeEventArgs { Value = false });
+        cut.WaitForAssertion(() => cut.FindAll(".reclamacion-destinatarios input[type=checkbox]")
+            .Should().HaveCount(2).And.OnlyContain(c => c.HasAttribute("disabled")));
+        await cut.FindAll("button").Single(b => b.TextContent.Trim() == "← Elegir otro filtro").ClickAsync(new MouseEventArgs());
+        await AbrirSeccionYElegirFiltro(cut, AmbitoAplicacion.Empresa);
+        await cut.InvokeAsync(() => revision.SetException(new InvalidOperationException("Agenda anterior")));
+        await cambio;
+
+        cut.FindAll(".tarjeta-titulo").Select(t => t.TextContent).Should().Equal(["Montajes Ebro S.L."]);
+    }
+
     [Fact]
     public async Task Una_respuesta_de_lote_que_llega_tarde_no_pisa_la_del_filtro_vigente()
     {

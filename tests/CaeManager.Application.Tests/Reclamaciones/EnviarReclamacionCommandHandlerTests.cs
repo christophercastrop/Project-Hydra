@@ -309,6 +309,25 @@ public class EnviarReclamacionCommandHandlerTests
     }
 
     [Fact]
+    public async Task Cambiar_el_correo_sin_cambiar_el_contacto_exige_otra_confirmacion()
+    {
+        var escenario = ConstruirEscenario();
+        var documento = AgregarDocumento(escenario, Hoy.AddDays(10));
+        var contacto = Contacto();
+        escenario.Entorno.Agenda.RespuestaResolverAsync = [contacto];
+        var handler = escenario.Entorno.CrearHandler();
+        var pedido = new EnviarReclamacionCommand(escenario.Cliente.Id, [documento.Id],
+            ContactoIdsSeleccionados: [contacto.ContactoId])
+        { CorreosConfirmados = ["anterior@example.invalid"] };
+
+        var resultado = await handler.Handle(pedido, default);
+
+        resultado.Error.Codigo.Should().Be("Reclamacion.ContactosDesactualizados");
+        escenario.Entorno.RegistroEnvio.VecesLlamado.Should().Be(0);
+        (await handler.Handle(pedido with { CorreosConfirmados = [contacto.Email] }, default)).EsExitoso.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task Envio_exitoso_devuelve_los_documentos_y_destinatarios_realmente_enviados()
     {
         var escenario = ConstruirEscenario();
@@ -476,6 +495,52 @@ public class EnviarReclamacionCommandHandlerTests
             e.CrearHandler(alcanceDatos),
             e.CrearHandlerEmpresa(alcanceDatos),
             null!); // la vista previa a la Empresa empleadora la cubre ReclamacionEmpresaEmpleadoraTests
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Trabajador_de_Subcontrata_solo_se_envia_el_vencido_si_se_mantiene_el_correo_revisado(bool cambiaAgenda)
+    {
+        var escenario = ConstruirEscenario();
+        var entorno = escenario.Entorno;
+        var trabajador = Trabajador.DeSubcontrata(Guid.NewGuid(), "Sara", "Ruiz", "12345678Z");
+        entorno.Trabajadores.ListaTrabajadores.Add(trabajador);
+        entorno.Asignaciones.ListaAsignaciones.Add(new Asignacion(trabajador.Id, escenario.Centro.Id, Hoy.AddYears(-1)));
+        var otroTipo = new TipoDocumento("Formación", null, false, 1, AmbitoAplicacion.Trabajador);
+        entorno.TiposDocumento.ListaTiposDocumento.Add(otroTipo);
+        var vencido = AgregarDocumento(escenario with { Trabajador = trabajador }, Hoy.AddDays(-1));
+        AgregarDocumento(escenario with { Trabajador = trabajador, TipoDocumento = otroTipo }, Hoy.AddDays(60));
+        var contacto = Contacto();
+        entorno.Agenda.RespuestaResolverAsync = [contacto];
+
+        var previa = await CrearVistaPrevia(escenario).Handle(
+            new PrepararVistaPreviaReclamacionCommand(AmbitoAplicacion.Cliente, escenario.Cliente.Id, [vencido.Id]), default);
+        previa.EsExitoso.Should().BeTrue();
+        entorno.Agenda.UltimaLlamadaResolverAsync!.Value.TipoDocumentoIds.Should().Equal(escenario.TipoDocumento.Id);
+        previa.Valor.Correos.Should().Equal(contacto.Email);
+        entorno.RegistroEnvio.VecesLlamado.Should().Be(0);
+
+        if (cambiaAgenda)
+            entorno.Agenda.RespuestaResolverAsync = [contacto with { Email = "nuevo@example.invalid" }];
+        var resultado = await entorno.CrearHandler().Handle(new EnviarReclamacionCommand(escenario.Cliente.Id, [vencido.Id])
+        {
+            CorreosConfirmados = previa.Valor.Correos,
+            PlazosConfirmados = [new PlazoReclamado(vencido.Id, Hoy.AddDays(-1), null)]
+        }, default);
+
+        if (cambiaAgenda)
+        {
+            resultado.EsFallido.Should().BeTrue();
+            resultado.Error.Codigo.Should().Be("Reclamacion.ContactosDesactualizados");
+            entorno.RegistroEnvio.VecesLlamado.Should().Be(0);
+            return;
+        }
+
+        resultado.EsExitoso.Should().BeTrue();
+        entorno.RegistroEnvio.VecesLlamado.Should().Be(1);
+        entorno.RegistroEnvio.UltimosDocumentoIds.Should().Equal(vencido.Id);
+        entorno.RegistroEnvio.UltimosDestinatarios.Should().Equal(contacto.Email);
     }
 
     [Fact]

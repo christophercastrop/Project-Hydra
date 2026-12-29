@@ -275,6 +275,7 @@ public class AnalisisAcotadoSinOraculoDeExistenciaTests
         plan.Trabajadores.Single().YaExiste.Should().BeTrue();
         plan.CentrosAlAnalizar![2].Should().Be(m.Centro.Id);
         plan.TrabajadoresAlAnalizar![2].Should().Be(m.Trabajador.Id);
+        plan.EmpleadorasAlAnalizar![2].Should().Be(m.Empresa.Id);
     }
 
     [Fact]

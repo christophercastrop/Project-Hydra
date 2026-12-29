@@ -28,6 +28,7 @@ public class IngestaDeVariosCorreosTests : HiloReasignadoEnOtroCircuito, IDetecc
     private static readonly DateTime Fecha = DateTime.UtcNow.AddMinutes(-30);
 
     private readonly IMicrosoft365GraphClient _graph = DispatchProxy.Create<IMicrosoft365GraphClient, Buzon>();
+    private readonly Almacen _almacen = new();
     private Guid _buzonId;
     private ProveedorPlataformaCaeCandidatoDto? _plataforma;
     private int _relevanciasEvaluadas;
@@ -222,6 +223,8 @@ public class IngestaDeVariosCorreosTests : HiloReasignadoEnOtroCircuito, IDetecc
                 new("a4", "sin-tamano.pdf", "application/pdf", -1), new("a5", "otro.pdf", "application/pdf", 5)
             ]
         });
+        Graph.Contenidos["a2"] = [2];
+        Graph.Contenidos["a5"] = [5];
         Graph.Fallos["a2"] = Graph.Fallos["a5"] = "Integraciones.Microsoft365.ErrorApi";
 
         await IngerirAsync();
@@ -229,33 +232,59 @@ public class IngestaDeVariosCorreosTests : HiloReasignadoEnOtroCircuito, IDetecc
 
         Graph.Fallos.Clear();
         Graph.Descargados.Clear();
-        await IngerirAsync();
+        var completado = await IngerirAsync();
 
-        Graph.Descargados.Should().Equal("a2", "a5");
+        Graph.Descargados.Should().Equal(["a1", "a2", "a5"], "se comparan los homónimos por contenido aunque Graph indique tamaños distintos");
+        completado.ArchivosGuardados.Should().HaveCount(2);
+        completado.ArchivosGuardados.SelectMany(clave => _almacen.Contenidos[clave]).Should().Equal(new byte[] { 2, 5 });
         await ComprobarAsync(EstadoEventoWebhook.Completado, [], ("msg-1", "firma.png firma.png informe.pdf otro.pdf sin-tamano.pdf"));
     }
 
     /// <summary>
-    /// De dos archivos iguales por fuera consta uno y no se sabe cuál: se completa lo demás, sin guardar ninguno dos veces, y el
-    /// aviso se queda.
+    /// Si aún falta un homónimo se completa lo demás y se conserva su aviso. Al poder comparar ambos,
+    /// se guarda exactamente el que faltaba, aunque Graph no dé el tamaño.
     /// </summary>
     [Theory]
     [InlineData("a1", 5)]
     [InlineData("a2", 5)]
     [InlineData("a2", -1)]
-    public async Task Si_no_se_sabe_cual_de_dos_archivos_iguales_falta_el_aviso_se_queda(string falla, long tamano)
+    public async Task El_aviso_del_homonimo_que_falta_se_queda_hasta_que_se_guarda_su_contenido(string falla, long tamano)
     {
         await SembrarBuzonAsync();
         Graph.Entrega(Correo("msg-1", "hilo-1") with
         {
             Adjuntos = [new("a1", "a", "image/png", tamano), new("a2", "a", "image/png", tamano), new("b1", "b", "application/pdf", 5)]
         });
+        Graph.Contenidos["a2"] = [2];
         Graph.Fallos[falla] = Graph.Fallos["b1"] = "Integraciones.Microsoft365.ErrorApi";
         await IngerirAsync();
+        await ComprobarAsync(EstadoEventoWebhook.Pendiente, ["msg-1", "msg-1"], ("msg-1", "a"));
+
+        Graph.Fallos.Remove("b1");
+        await IngerirAsync();
+        await ComprobarAsync(EstadoEventoWebhook.Pendiente, ["msg-1"], ("msg-1", "a b"));
 
         Graph.Fallos.Clear();
-        await IngerirAsync();
+        var completado = await IngerirAsync();
 
+        var clave = completado.ArchivosGuardados.Should().ContainSingle().Which;
+        _almacen.Contenidos[clave].Should().Equal(falla == "a1" ? (byte)1 : (byte)2);
+        await ComprobarAsync(EstadoEventoWebhook.Completado, [], ("msg-1", "a a b"));
+    }
+
+    [Fact]
+    public async Task Si_un_homonimo_no_se_puede_descargar_nunca_su_aviso_se_queda()
+    {
+        await SembrarBuzonAsync();
+        Graph.Entrega(Correo("msg-1", "hilo-1") with
+        {
+            Adjuntos = [new("a1", "a", "image/png", 5), new("a2", "a", "image/png", 5), new("b1", "b", "application/pdf", 5)]
+        });
+        Graph.Fallos["a2"] = CodigosErrorMicrosoft365.AdjuntoNoDescargable;
+        Graph.Fallos["b1"] = "Integraciones.Microsoft365.ErrorApi";
+        await IngerirAsync();
+        Graph.Fallos.Remove("b1");
+        await IngerirAsync();
         await ComprobarAsync(EstadoEventoWebhook.Completado, ["msg-1"], ("msg-1", "a b"));
     }
 
@@ -356,12 +385,12 @@ public class IngestaDeVariosCorreosTests : HiloReasignadoEnOtroCircuito, IDetecc
         await ComprobarAsync(EstadoEventoWebhook.Completado, ["msg-1"], ("msg-1", "a"));
     }
 
-    /// <summary>Agotados los intentos, el correo ya estaba: el evento se da por resuelto y queda el aviso.</summary>
+    /// <summary>La lectura de Graph espera sin consumir el último intento ni perder el aviso.</summary>
     [Theory]
     [InlineData("a", "Integraciones.Microsoft365.ErrorApi")]
     [InlineData("msg-1", "Integraciones.Microsoft365.ErrorApi")]
     [InlineData("msg-1", Buzon.QueLanza)]
-    public async Task Agotados_los_intentos_el_correo_se_queda_con_su_aviso(string falla, string codigo)
+    public async Task Si_Graph_sigue_fallando_el_ultimo_intento_espera_y_el_correo_conserva_su_aviso(string falla, string codigo)
     {
         await SembrarBuzonAsync();
         Graph.Entrega(ConArchivos("msg-1", "a"));
@@ -375,6 +404,34 @@ public class IngestaDeVariosCorreosTests : HiloReasignadoEnOtroCircuito, IDetecc
         }
 
         await IngerirAsync();
+        await ComprobarAsync(EstadoEventoWebhook.Pendiente, ["msg-1"], ("msg-1", ""));
+        await using (var espera = CrearContexto(_tenant))
+        {
+            var evento = await espera.EventosWebhook.SingleAsync();
+            evento.Intentos.Should().Be(EventoWebhook.MaximoIntentos - 1);
+            evento.SiguienteIntentoEnUtc.Should().NotBeNull();
+        }
+
+        Graph.Fallos.Clear();
+        await IngerirAsync();
+        await ComprobarAsync(EstadoEventoWebhook.Completado, [], ("msg-1", "a"));
+        await using var lectura = CrearContexto(_tenant);
+        (await lectura.ConexionesIntegracion.SingleAsync()).HuecoPendienteDesdeUtc.Should().BeNull("el correo consta: no se ha perdido ninguno");
+    }
+
+    [Fact]
+    public async Task Agotados_los_intentos_de_guardar_el_correo_se_queda_con_su_aviso()
+    {
+        await SembrarBuzonAsync();
+        Graph.Entrega(ConArchivos("msg-1", "a"));
+        var caido = new Almacen { Caido = true };
+        for (var intento = 1; intento < EventoWebhook.MaximoIntentos; intento++)
+        {
+            await IngerirAsync(caido);
+            await ComprobarAsync(EstadoEventoWebhook.Pendiente, ["msg-1"], ("msg-1", ""));
+        }
+
+        await IngerirAsync(caido);
         await ComprobarAsync(EstadoEventoWebhook.Completado, ["msg-1"], ("msg-1", ""));
         await using var lectura = CrearContexto(_tenant);
         (await lectura.ConexionesIntegracion.SingleAsync()).HuecoPendienteDesdeUtc.Should().BeNull("el correo consta: no se ha perdido ninguno");
@@ -574,23 +631,27 @@ public class IngestaDeVariosCorreosTests : HiloReasignadoEnOtroCircuito, IDetecc
         private int _clave;
 
         public bool Caido { get; init; }
-        public List<string> Guardados { get; } = [];
+        public Dictionary<string, byte[]> Contenidos { get; } = [];
 
-        public Task<string> GuardarAsync(Stream contenido, string nombreArchivoOriginal, CancellationToken cancellationToken = default)
+        public async Task<string> GuardarAsync(Stream contenido, string nombreArchivoOriginal, CancellationToken cancellationToken = default)
         {
             if (Caido)
                 throw new IOException("Almacén caído.");
-            Guardados.Add($"{++_clave}-{nombreArchivoOriginal}");
-            return Task.FromResult(Guardados[^1]);
+            using var copia = new MemoryStream();
+            await contenido.CopyToAsync(copia, cancellationToken);
+            var clave = $"{++_clave}-{nombreArchivoOriginal}";
+            Contenidos.Add(clave, copia.ToArray());
+            return clave;
         }
 
         public Task EliminarAsync(string identificador, CancellationToken cancellationToken = default)
         {
-            Guardados.Remove(identificador);
+            Contenidos.Remove(identificador);
             return Task.CompletedTask;
         }
 
-        public Task<Stream> AbrirAsync(string identificador, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Stream> AbrirAsync(string identificador, CancellationToken cancellationToken = default) =>
+            Task.FromResult<Stream>(new MemoryStream(Contenidos[identificador], writable: false));
     }
 
     /// <summary>Conectar de nuevo un buzón crea otra conexión: lo que entró por la anterior se salta y lo demás se guarda.</summary>
@@ -660,7 +721,7 @@ public class IngestaDeVariosCorreosTests : HiloReasignadoEnOtroCircuito, IDetecc
         await using var contexto = CrearContexto(new TenantActualAmbiental { TenantId = _tenant });
         var evento = await contexto.EventosWebhook.SingleAsync();
         evento.MarcarEnProceso();
-        var ingesta = Ingesta(contexto, almacen ?? new Almacen());
+        var ingesta = Ingesta(contexto, almacen ?? _almacen);
         await ingesta.ProcesarAsync(evento, CancellationToken.None);
         await contexto.SaveChangesAsync();
         return ingesta;
@@ -745,6 +806,9 @@ public class IngestaDeVariosCorreosTests : HiloReasignadoEnOtroCircuito, IDetecc
         /// <summary>El código de error con que responde a un correo o a un archivo; con <see cref="QueLanza"/>, el correo da una excepción.</summary>
         public Dictionary<string, string> Fallos { get; } = [];
 
+        /// <summary>Bytes por identificador para distinguir adjuntos que tienen el mismo nombre.</summary>
+        public Dictionary<string, byte[]> Contenidos { get; } = [];
+
         public void Entrega(params MensajeGraphDto[] correos) => _correos = correos;
 
         protected override object? Invoke(MethodInfo? metodo, object?[]? argumentos)
@@ -768,7 +832,7 @@ public class IngestaDeVariosCorreosTests : HiloReasignadoEnOtroCircuito, IDetecc
                         throw new InvalidOperationException("El circuito está abierto.");
                     return Task.FromResult(Fallos.TryGetValue(adjuntoId, out var codigo)
                         ? Result.Fallo<byte[]>(Error.Crear(codigo, "No se pudo descargar."))
-                        : Result.Exito(new byte[] { 1 }));
+                        : Result.Exito(Contenidos.GetValueOrDefault(adjuntoId, new byte[] { 1 })));
                 default:
                     return base.Invoke(metodo, argumentos);
             }

@@ -360,8 +360,14 @@ public class OmisionesDeAnalisisIaTests
         await analizar.Should().ThrowExactlyAsync<EntradaPdfRetenidaException>();
 
         presupuesto.Reservado.Should().BePositive();
+        // El presupuesto entero solo cabe al devolverse el último byte. Esperar en la cola
+        // deja libre el hilo para que se ejecute la continuación que devuelve la reserva.
+        var siguiente = presupuesto.ReservarAsync(presupuesto.Maximo).AsTask();
+        presupuesto.EnEspera.Should().Be(1);
+
         terminacion.SetResult(true);
-        SpinWait.SpinUntil(() => presupuesto.Reservado == 0, TimeSpan.FromSeconds(10)).Should().BeTrue();
+        (await siguiente).Dispose();
+        presupuesto.Reservado.Should().Be(0);
     }
 
     private sealed class LecturaFallida(string codigo, Exception? excepcion = null) : IExtraccionMetadatosDocumentoIaService

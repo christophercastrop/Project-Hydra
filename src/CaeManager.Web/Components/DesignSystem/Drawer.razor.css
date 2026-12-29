@@ -257,6 +257,14 @@
     padding: 0;
     border-top: 0;
 }
+
+/* Las pestañas dentro de un panel no se encogen: el que se desplaza es el cuerpo del panel. Encogidas, su contenido
+   se salía y lo que viene detrás (un aviso) se pintaba encima de la lista. */
+.drawer-cuerpo ::deep .pestanas,
+.drawer-cuerpo ::deep .pestanas-panel {
+    flex: none;
+    min-height: auto;
+}
 /* Ficha 16: desenfoque ligero tras el velo, detrás de @supports y bajo el token
    --scrim-filtro (tokens.css; "none" lo apaga). Con transparencia o movimiento
    reducidos, el velo vuelve a ser un color plano. */

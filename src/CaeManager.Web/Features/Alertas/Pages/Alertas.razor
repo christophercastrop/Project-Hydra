@@ -177,6 +177,7 @@
                                     {
                                         <label class="campo-checkbox" @key="destinatario.ContactoId">
                                             <input type="checkbox"
+                                                   disabled="@(!_contactosPorLote.ContainsKey(lote.Clave))"
                                                    checked="@ContactosMarcados(lote.Clave).Contains(destinatario.ContactoId)"
                                                    @onchange="e => AlternarContacto(lote.Clave, destinatario.ContactoId, (bool)e.Value!)" />
                                             <span>@destinatario.Nombre — @destinatario.Email</span>

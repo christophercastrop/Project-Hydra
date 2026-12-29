@@ -619,7 +619,8 @@ public class ProductoresDeA1SeSerializanTests
         }
 
         return new(documentos, new TenantActualFijo(documento.TenantId), new AlcanceDatosServiceFalso(),
-            new ProyectosQueryContextFalso(), new UnitOfWorkFalso(), mundo.Servicio(), serializacion, new InvalidadorAlcanceInerte(), publisher ?? new PublisherFalso());
+            new ProyectosQueryContextFalso(), new UnitOfWorkFalso(), mundo.Servicio(), serializacion, new InvalidadorAlcanceInerte(), publisher ?? new PublisherFalso(),
+            new TransaccionDeComandoFalsa());
     }
 
     private static RestaurarCentroCommandHandler RestaurarCentro(

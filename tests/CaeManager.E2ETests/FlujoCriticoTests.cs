@@ -111,11 +111,19 @@ public class FlujoCriticoTests(WebAppFixture fixture)
             drawer.GetByLabel("Trabajador", new LocatorGetByLabelOptions { Exact = true }),
             $"{nombreTrabajador} {apellidosTrabajador} ({razonSocialEmpresa})");
 
+        // El aviso de datos de salud sigue al tipo elegido, incluso al cambiarlo sin cerrar el panel.
+        await Ayudas.ElegirOpcionEnSelectorAvanzadoPorTextoAsync(page, drawer.GetByLabel("Tipo de documento"), "Certificado de aptitud médica");
+        var aviso = drawer.Locator(".aviso-certificado-aptitud[role=note]");
+        await Assertions.Expect(aviso).ToBeVisibleAsync();
+        await Assertions.Expect(aviso).ToContainTextAsync("Sube solo el certificado de aptitud, nunca el informe médico ni los resultados de las pruebas.");
+        await Assertions.Expect(aviso).ToContainTextAsync("se guarda todo lo que subas");
+
         // "Formación PRL de convenio" no tiene vencimiento automático (ver
         // TipoDocumentoSeedData) — habilita el campo de fecha de vencimiento
         // manual, indispensable para fijar determinísticamente el estado del
         // semáforo en vez de depender del cálculo automático por meses.
         await Ayudas.ElegirOpcionEnSelectorAvanzadoPorTextoAsync(page, drawer.GetByLabel("Tipo de documento"), "Formación PRL de convenio");
+        await Assertions.Expect(aviso).ToHaveCountAsync(0);
 
         var hoy = Ayudas.HoyDeNegocio();
         // Exact: true — sin esto, GetByLabel hace match por substring y también

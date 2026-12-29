@@ -7,6 +7,7 @@ using AngleSharp.Dom;
 using Bunit;
 using CaeManager.Application.Reclamaciones;
 using CaeManager.Application.Reclamaciones.Commands.EnviarReclamacion;
+using CaeManager.Application.Reclamaciones.Commands.PrepararVistaPreviaReclamacion;
 using CaeManager.Application.Asignaciones.Commands.DarDeBajaAsignaciones;
 using CaeManager.Application.Asignaciones.Commands.ReactivarAsignacion;
 using CaeManager.Application.Asignaciones.Queries.ObtenerAsignacionesDocumentacionPorCentro;
@@ -123,6 +124,7 @@ public partial class Trabajador360Gen2Tests : BunitContext
 
         /// <summary>Si tiene valor, el servidor rechaza el envío de la reclamación / la creación de la gestión con ese motivo.</summary>
         public string? FallaEnviarReclamacionCon { get; set; }
+        public Guid? SinAgendaPara { get; set; }
 
         /// <summary>Con <see cref="FallaEnviarReclamacionCon"/>, el envío a partir del cual falla (1 = todos; 2 = el primero sale y el segundo falla).</summary>
         public int FallaEnviarReclamacionDesdeElEnvio { get; set; } = 1;
@@ -189,6 +191,10 @@ public partial class Trabajador360Gen2Tests : BunitContext
             CompletarGestionCommand c => Completar(c),
             DarDeBajaAsignacionesCommand => ResultadoDarDeBajaAsignacion,
             ReactivarAsignacionCommand => ResultadoReactivar,
+            PrepararVistaPreviaReclamacionCommand p when p.TitularId == SinAgendaPara =>
+                Result.Fallo<ReclamacionPreparada>(Error.Crear("Reclamacion.SinDestinatario", "Sin contacto disponible.")),
+            PrepararVistaPreviaReclamacionCommand p => Result.Exito(new ReclamacionPreparada(
+                p.TitularId, "Empresa Norte", p.DocumentoIds, ["norte@example.invalid"], [], "Asunto", "Cuerpo")),
             EnviarReclamacionCommand when FallaEnviarReclamacionCon is { } motivo && ++EnviosReclamacion >= FallaEnviarReclamacionDesdeElEnvio => Result.Fallo<EnvioReclamacionResultado>(Error.Crear("reclamacion.rechazada", motivo)),
             EnviarReclamacionCommand c => Result.Exito(new EnvioReclamacionResultado(c.DocumentoIds, ["cliente@ejemplo.com"])),
             CrearGestionesParaTrabajadorCommand when FallaCrearGestionCon is { } motivo => Result.Fallo<ResultadoCrearGestionesDto>(Error.Crear("gestion.rechazada", motivo)),
@@ -2596,6 +2602,51 @@ public partial class Trabajador360Gen2Tests : BunitContext
 
         mediador.Enviadas.OfType<EnviarReclamacionCommand>().Should().ContainSingle()
             .Which.DocumentoIds.Should().Equal([vencido.DocumentoId!.Value]);
+    }
+
+    [Fact]
+    public async Task Gestionar_muestra_y_confirma_solo_el_correo_del_vencido_aunque_otro_documento_venza_en_60_dias()
+    {
+        var id = Guid.NewGuid();
+        var mediador = ConTrabajadorDeSubcontrata(id);
+        var documento = Documento("Formación", EstadoDocumento.Vencido);
+        var vigente = Documento("Reconocimiento médico", EstadoDocumento.Vigente) with { FechaVencimiento = DiaDeNegocio.Hoy().AddDays(60) };
+        var centro = Centro("Centro Norte", "Empresa Norte", EstadoDocumento.Vencido, documento, vigente);
+        mediador.Centros[id] = [centro];
+        const string correo = "norte@example.invalid";
+        var cut = Renderizar(id);
+        await cut.Find(".menu-acciones-disparador").ClickAsync(new MouseEventArgs());
+        await cut.FindAll("[role=menuitem]").Single(i => i.TextContent.Trim() == "Gestionar").ClickAsync(new MouseEventArgs());
+
+        var previa = mediador.Enviadas.OfType<PrepararVistaPreviaReclamacionCommand>().Should().ContainSingle().Which;
+        previa.Ambito.Should().Be(AmbitoAplicacion.Cliente);
+        previa.TitularId.Should().Be(centro.ClienteId);
+        previa.DocumentoIds.Should().Equal(documento.DocumentoId!.Value);
+        cut.Find(".reclamacion-destinatarios").TextContent.Should().Contain(correo).And.Contain("Formación").And.NotContain("Reconocimiento médico");
+        mediador.Enviadas.OfType<EnviarReclamacionCommand>().Should().BeEmpty();
+        await BotonDelPie(cut, "Reclamar").ClickAsync(new MouseEventArgs());
+        var envio = mediador.Enviadas.OfType<EnviarReclamacionCommand>().Should().ContainSingle().Which;
+        envio.ClienteId.Should().Be(previa.TitularId);
+        envio.DocumentoIds.Should().Equal(previa.DocumentoIds);
+        envio.CorreosConfirmados.Should().Equal(correo);
+        cut.FindAll("[role=dialog]").Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Si_falla_una_vista_previa_solo_se_puede_reclamar_al_Cliente_empresarial_revisado()
+    {
+        var id = Guid.NewGuid();
+        var mediador = ConDosClientesEmpresarialesQueReclamar(id);
+        mediador.SinAgendaPara = mediador.Centros[id][0].ClienteId;
+        var cut = Renderizar(id);
+        await AbrirModalReclamarAsync(cut);
+
+        cut.Find(".reclamacion-destinatarios").TextContent.Should().Contain("Sin contacto disponible.");
+        cut.FindAll(".reclamacion-destinatarios input[disabled]").Should().ContainSingle();
+        await BotonDelPie(cut, "Reclamar").ClickAsync(new MouseEventArgs());
+        var envio = mediador.Enviadas.OfType<EnviarReclamacionCommand>().Should().ContainSingle().Which;
+        envio.ClienteId.Should().Be(mediador.Centros[id][1].ClienteId);
+        envio.CorreosConfirmados.Should().Equal("norte@example.invalid");
     }
 
     [Fact]

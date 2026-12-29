@@ -32,6 +32,7 @@
 @using CaeManager.Application.Centros.Queries.ObtenerDocumentacionRequeridaDeCentro
 @using CaeManager.Web.Features.Centros
 @using CaeManager.Web.Features.Centros.Recursos
+@using CaeManager.Web.Features.Comunicaciones
 @using Microsoft.Extensions.Localization
 @using CaeManager.Web.Features.Documentos
 @using CaeManager.Web.Services
@@ -638,6 +639,16 @@ else
             }
             else if (_borradorPrioridad is not null)
             {
+                @if (_borradorPrioridad.Ausentes.Count > 0)
+                {
+                    <p class="workspace-nota-contextual">@Textos["PrioridadAusentes"]</p>
+                    <ul>
+                        @foreach (var ausente in _borradorPrioridad.Ausentes)
+                        {
+                            <li>@ausente.TrabajadorNombre — @ausente.TipoDocumentoNombre</li>
+                        }
+                    </ul>
+                }
                 @if (!_borradorPrioridad.HayConexionDisponible)
                 {
                     <AvisoSinBuzonCorreo TextoParaCopiar="@AvisoSinBuzonCorreo.TextoDeCorreo(_asuntoPrioridad, AvisoSinBuzonCorreo.HtmlATexto(_cuerpoPrioridad))" Destinatarios="@_destinatarioPrioridad" />
@@ -687,7 +698,7 @@ else
                 }
                 else
                 {
-                    <fieldset class="reclamacion-destinatarios">
+                    <fieldset class="reclamacion-destinatarios" disabled="@_enviandoReclamacionCentro">
                         <legend>Se solicita a</legend>
                         @foreach (var destinatario in _loteReclamacionCentro.Destinatarios)
                         {
@@ -2715,7 +2726,10 @@ else
         try
         {
             var resultado = await Mediator.Send(
-                new PedirPrioridadValidacionCommand(EntidadId, destinatarios, _asuntoPrioridad, _cuerpoPrioridad));
+                new PedirPrioridadValidacionCommand(EntidadId, destinatarios, _asuntoPrioridad, _cuerpoPrioridad)
+                {
+                    AcreditacionesConfirmadas = _borradorPrioridad?.AcreditacionesSubidas
+                });
 
             if (resultado.EsFallido)
             {
@@ -2747,19 +2761,31 @@ else
 
         try
         {
-            var documentoIds = _loteReclamacionCentro.Documentos.Select(d => d.DocumentoId).ToList();
+            var lote = _loteReclamacionCentro;
+            var documentoIds = lote.Documentos.Select(d => d.DocumentoId).ToList();
             // CentroId viaja al Command para que la resolución de destinatarios
             // vuelva a mirar la agenda de ESTE centro, no solo la del cliente.
-            var resultado = await Mediator.Send(new EnviarReclamacionCommand(
-                _loteReclamacionCentro.ClienteId, documentoIds,
+            var envio = new EnviarReclamacionCommand(
+                lote.ClienteId, documentoIds,
                 CentroId: EntidadId,
                 ContactoIdsSeleccionados: _contactosReclamacionCentro.ToList())
             {
-                PlazosConfirmados = _loteReclamacionCentro.PlazosDe(documentoIds)
-            });
+                CorreosConfirmados = [.. (lote.Destinatarios ?? [])
+                    .Where(d => _contactosReclamacionCentro.Contains(d.ContactoId)).Select(d => d.Email)],
+                PlazosConfirmados = lote.PlazosDe(documentoIds)
+            };
+            var (resultado, correosParaReintento) = await ReclamacionAlClienteEmpresarial.EnviarAsync(Mediator, envio);
 
+            if (!ReferenceEquals(lote, _loteReclamacionCentro)) return;
             if (resultado.EsFallido)
             {
+                if (correosParaReintento is not null)
+                {
+                    _contactosReclamacionCentro.IntersectWith((lote.Destinatarios ?? [])
+                        .Where(d => correosParaReintento.Contains(d.Email, StringComparer.OrdinalIgnoreCase))
+                        .Select(d => d.ContactoId));
+                    _instantaneaReclamacion.Fijar(ValoresReclamacion());
+                }
                 _errorReclamacionCentro = resultado.Error.Mensaje;
                 return;
             }

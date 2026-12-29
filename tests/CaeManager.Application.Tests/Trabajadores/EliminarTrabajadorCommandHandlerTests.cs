@@ -22,7 +22,8 @@ public class EliminarTrabajadorCommandHandlerTests
         repositorio.Agregar(trabajador);
         var unitOfWork = new UnitOfWorkFalso();
         var handler = new EliminarTrabajadorCommandHandler(
-            repositorio, new AsignacionRepositorioFalso(), new BajaDeTecnicosDeTrabajador(new ProyectoTecnicoRepositorioFalso()), new AlcanceDatosServiceFalso(), unitOfWork, new CurrentUserServiceFalso(Guid.NewGuid()));
+            repositorio, new AsignacionRepositorioFalso(), new BajaDeTecnicosDeTrabajador(new ProyectoTecnicoRepositorioFalso()), new AlcanceDatosServiceFalso(), unitOfWork, new CurrentUserServiceFalso(Guid.NewGuid()),
+            new TransaccionDeComandoFalsa(), new CandadoTrabajadorFalso());
 
         var resultado = await handler.Handle(new EliminarTrabajadorCommand(trabajador.Id), CancellationToken.None);
 
@@ -36,7 +37,8 @@ public class EliminarTrabajadorCommandHandlerTests
         var repositorio = new TrabajadorRepositorioFalso();
         var unitOfWork = new UnitOfWorkFalso();
         var handler = new EliminarTrabajadorCommandHandler(
-            repositorio, new AsignacionRepositorioFalso(), new BajaDeTecnicosDeTrabajador(new ProyectoTecnicoRepositorioFalso()), new AlcanceDatosServiceFalso(), unitOfWork, new CurrentUserServiceFalso(Guid.NewGuid()));
+            repositorio, new AsignacionRepositorioFalso(), new BajaDeTecnicosDeTrabajador(new ProyectoTecnicoRepositorioFalso()), new AlcanceDatosServiceFalso(), unitOfWork, new CurrentUserServiceFalso(Guid.NewGuid()),
+            new TransaccionDeComandoFalsa(), new CandadoTrabajadorFalso());
 
         var resultado = await handler.Handle(new EliminarTrabajadorCommand(Guid.NewGuid()), CancellationToken.None);
 
@@ -53,7 +55,8 @@ public class EliminarTrabajadorCommandHandlerTests
         var unitOfWork = new UnitOfWorkFalso();
         var alcance = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, trabajadorIdsVisibles: []);
         var handler = new EliminarTrabajadorCommandHandler(
-            repositorio, new AsignacionRepositorioFalso(), new BajaDeTecnicosDeTrabajador(new ProyectoTecnicoRepositorioFalso()), alcance, unitOfWork, new CurrentUserServiceFalso(Guid.NewGuid()));
+            repositorio, new AsignacionRepositorioFalso(), new BajaDeTecnicosDeTrabajador(new ProyectoTecnicoRepositorioFalso()), alcance, unitOfWork, new CurrentUserServiceFalso(Guid.NewGuid()),
+            new TransaccionDeComandoFalsa(), new CandadoTrabajadorFalso());
 
         var resultado = await handler.Handle(new EliminarTrabajadorCommand(trabajador.Id), CancellationToken.None);
 
@@ -74,7 +77,8 @@ public class EliminarTrabajadorCommandHandlerTests
         var unitOfWork = new UnitOfWorkFalso();
         var handler = new EliminarTrabajadorCommandHandler(
             repositorio, new AsignacionRepositorioFalso(), new BajaDeTecnicosDeTrabajador(new ProyectoTecnicoRepositorioFalso()), new AlcanceDatosServiceFalso(), unitOfWork,
-            new CurrentUserServiceFalso(usuarioId: null));
+            new CurrentUserServiceFalso(usuarioId: null),
+            new TransaccionDeComandoFalsa(), new CandadoTrabajadorFalso());
 
         var resultado = await handler.Handle(new EliminarTrabajadorCommand(trabajador.Id), CancellationToken.None);
 

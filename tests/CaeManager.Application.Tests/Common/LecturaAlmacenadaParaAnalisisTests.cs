@@ -67,7 +67,7 @@ public class LecturaAlmacenadaParaAnalisisTests
     {
         var presupuesto = CrearPresupuesto();
         var lectura = await LecturaAlmacenadaParaAnalisis.LeerAsync(new AlmacenFalso(new byte[Longitud]), presupuesto, "a.pdf");
-        var terminacion = new TaskCompletionSource<bool>();
+        var terminacion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         Exception? excepcion = caso switch
         {
             "fallo" => new IOException(),
@@ -84,7 +84,12 @@ public class LecturaAlmacenadaParaAnalisisTests
         lanzada.Should().BeSameAs(excepcion);
         presupuesto.Reservado.Should().Be(caso == "retenida" ? Longitud * LecturaAlmacenadaParaAnalisis.FactorMemoriaAnalisis : 0);
         terminacion.SetResult(true);
-        SpinWait.SpinUntil(() => presupuesto.Reservado == 0, TimeSpan.FromSeconds(10)).Should().BeTrue();
+        // La devolución se ejecuta en una continuación. Dejar libre el hilo mientras se espera.
+        using var plazo = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        while (presupuesto.Reservado != 0)
+            await Task.Delay(TimeSpan.FromMilliseconds(10), plazo.Token);
+        lectura.BytesReservados.Should().Be(0);
+        presupuesto.Reservado.Should().Be(0);
     }
 
     [Fact]

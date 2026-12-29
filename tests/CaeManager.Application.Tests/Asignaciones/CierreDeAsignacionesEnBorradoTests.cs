@@ -164,7 +164,8 @@ public class CierreDeAsignacionesEnBorradoTests
         var enOtraObra = Tecnico(tecnicos, trabajador.Id);
         var deOtro = Tecnico(tecnicos, Guid.NewGuid());
         var handler = new EliminarTrabajadorCommandHandler(
-            trabajadores, asignaciones, new BajaDeTecnicosDeTrabajador(tecnicos), new AlcanceDatosServiceFalso(), unitOfWork, new CurrentUserServiceFalso(Guid.NewGuid()));
+            trabajadores, asignaciones, new BajaDeTecnicosDeTrabajador(tecnicos), new AlcanceDatosServiceFalso(), unitOfWork, new CurrentUserServiceFalso(Guid.NewGuid()),
+            new TransaccionDeComandoFalsa(), new CandadoTrabajadorFalso());
 
         var resultado = await handler.Handle(
             new EliminarTrabajadorCommand(trabajador.Id), CancellationToken.None);
@@ -191,7 +192,8 @@ public class CierreDeAsignacionesEnBorradoTests
         var conAltaFutura = Tecnico(tecnicos, trabajador.Id, altaFutura);
         var handler = new EliminarTrabajadorCommandHandler(
             trabajadores, new AsignacionRepositorioFalso(), new BajaDeTecnicosDeTrabajador(tecnicos), new AlcanceDatosServiceFalso(), new UnitOfWorkFalso(),
-            new CurrentUserServiceFalso(Guid.NewGuid()));
+            new CurrentUserServiceFalso(Guid.NewGuid()),
+            new TransaccionDeComandoFalsa(), new CandadoTrabajadorFalso());
 
         var resultado = await handler.Handle(new EliminarTrabajadorCommand(trabajador.Id), CancellationToken.None);
 
@@ -218,7 +220,8 @@ public class CierreDeAsignacionesEnBorradoTests
         enObraConCierreFuturo.DarDeBajaPorCierre(hoy.AddDays(60), MotivoBajaProyectoTecnico.CierreDelProyecto);
         var handler = new EliminarTrabajadorCommandHandler(
             trabajadores, asignaciones, new BajaDeTecnicosDeTrabajador(tecnicos), new AlcanceDatosServiceFalso(), new UnitOfWorkFalso(),
-            new CurrentUserServiceFalso(Guid.NewGuid()));
+            new CurrentUserServiceFalso(Guid.NewGuid()),
+            new TransaccionDeComandoFalsa(), new CandadoTrabajadorFalso());
 
         (await handler.Handle(new EliminarTrabajadorCommand(trabajador.Id), CancellationToken.None)).EsExitoso.Should().BeTrue();
 
@@ -264,7 +267,8 @@ public class CierreDeAsignacionesEnBorradoTests
         var primeroEnObra = Tecnico(tecnicos, primero.Id);
         var segundoEnObra = Tecnico(tecnicos, segundo.Id);
         var handler = new EliminarTrabajadoresCommandHandler(
-            trabajadores, asignaciones, new BajaDeTecnicosDeTrabajador(tecnicos), new AlcanceDatosServiceFalso(), unitOfWork, new CurrentUserServiceFalso(Guid.NewGuid()));
+            trabajadores, asignaciones, new BajaDeTecnicosDeTrabajador(tecnicos), new AlcanceDatosServiceFalso(), unitOfWork, new CurrentUserServiceFalso(Guid.NewGuid()),
+            new TransaccionDeComandoFalsa(), new CandadoTrabajadorFalso());
 
         var resultado = await handler.Handle(
             new EliminarTrabajadoresCommand([primero.Id, segundo.Id]), CancellationToken.None);
@@ -297,7 +301,8 @@ public class CierreDeAsignacionesEnBorradoTests
         var enObra = Tecnico(tecnicos, trabajador.Id);
         var handler = new ResolverDeteccionAusenteCommandHandler(
             detecciones, trabajadores, asignaciones, new BajaDeTecnicosDeTrabajador(tecnicos), new AlcanceDatosServiceFalso(),
-            new CurrentUserServiceFalso(Guid.NewGuid()), new TransaccionDeComandoFalsa(), unitOfWork);
+            new CurrentUserServiceFalso(Guid.NewGuid()), new TransaccionDeComandoFalsa(), unitOfWork,
+            new CandadoTrabajadorFalso());
 
         var resultado = await handler.Handle(
             new ResolverDeteccionAusenteCommand(deteccion.Id, Desactivar: true), CancellationToken.None);
@@ -330,7 +335,8 @@ public class CierreDeAsignacionesEnBorradoTests
         var enObra = Tecnico(tecnicos, trabajador.Id);
         var handler = new ResolverDeteccionAusenteCommandHandler(
             detecciones, trabajadores, asignaciones, new BajaDeTecnicosDeTrabajador(tecnicos), new AlcanceDatosServiceFalso(),
-            new CurrentUserServiceFalso(Guid.NewGuid()), new TransaccionDeComandoFalsa(), unitOfWork);
+            new CurrentUserServiceFalso(Guid.NewGuid()), new TransaccionDeComandoFalsa(), unitOfWork,
+            new CandadoTrabajadorFalso());
 
         var resultado = await handler.Handle(
             new ResolverDeteccionAusenteCommand(deteccion.Id, Desactivar: false), CancellationToken.None);

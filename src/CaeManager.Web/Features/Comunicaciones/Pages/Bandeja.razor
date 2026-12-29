@@ -31,6 +31,7 @@
 @inject IStringLocalizer<TextosCompanerosGestorCae> TextosCompaneros
 @inject IStringLocalizer<TextosHistorialReclamaciones> TextosReclamaciones
 @inject IStringLocalizer<TextosPanelContexto> TextosPanel
+@inject IStringLocalizer<CaeManager.Web.Features.Centros.Recursos.TextosCentros> TextosDeCentros
 @inject IMediator Mediator
 @inject ToastService ToastService
 
@@ -870,6 +871,16 @@
                 <CampoTexto Etiqueta="Destinatarios (separados por coma)" Valor="@_destinatarioPrioridad" ValorChanged="v => _destinatarioPrioridad = v" />
                 <CampoTexto Etiqueta="Asunto" Valor="@_asuntoPrioridad" ValorChanged="v => _asuntoPrioridad = v" />
                 <CampoTextarea Etiqueta="Mensaje" Valor="@_cuerpoPrioridad" ValorChanged="v => _cuerpoPrioridad = v" Filas="10" />
+                @if (_borradorPrioridad.Ausentes.Count > 0)
+                {
+                    <p class="workspace-nota-contextual">@TextosDeCentros["PrioridadAusentes"]</p>
+                    <ul>
+                        @foreach (var ausente in _borradorPrioridad.Ausentes)
+                        {
+                            <li>@ausente.TrabajadorNombre — @ausente.TipoDocumentoNombre</li>
+                        }
+                    </ul>
+                }
                 <p class="workspace-nota-contextual">@_borradorPrioridad.TotalDocumentosPendientes documento(s) pendiente(s) incluido(s) en el mensaje. Revisa y adapta el texto antes de enviarlo — se envía desde el buzón conectado de la plataforma.</p>
             }
         </ChildContent>

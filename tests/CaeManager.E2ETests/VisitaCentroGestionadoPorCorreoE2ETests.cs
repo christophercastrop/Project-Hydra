@@ -158,6 +158,15 @@ public class VisitaCentroGestionadoPorCorreoE2ETests(WebAppFixture fixture)
             new System.Text.RegularExpressions.Regex(@"/trabajadores/[0-9a-fA-F-]{36}(\?.*)?$"),
             new PageAssertionsToHaveURLOptions { Timeout = 15_000 });
 
+        // El catálogo de la siembra tiene un único certificado de aptitud. La fila faltante debe
+        // abrirlo ya seleccionado y permitir cancelar sin pedir que se descarten cambios.
+        await page.GetByRole(AriaRole.Tab, new() { NameRegex = new System.Text.RegularExpressions.Regex("^Operación") }).ClickAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "Gestionar el documento «Aptitud médica»", Exact = true }).ClickAsync();
+        await Expect(drawer.GetByLabel("Tipo de documento")).ToContainTextAsync("Certificado de aptitud médica");
+        await Expect(drawer.Locator(".aviso-certificado-aptitud")).ToBeVisibleAsync();
+        await drawer.Locator(".drawer-pie").GetByRole(AriaRole.Button, new() { Name = "Cancelar", Exact = true }).ClickAsync();
+        await Expect(drawer).ToBeHiddenAsync();
+
         // En la ficha, pestaña Centros: el Centro llega plegado; se despliega y se pulsa el «Gestionar» del
         // documento que falta, que abre «Nuevo documento» con el Trabajador y el tipo ya elegidos.
         await page.GetByRole(AriaRole.Tab, new PageGetByRoleOptions { NameRegex = new System.Text.RegularExpressions.Regex("^Centros") }).ClickAsync();
@@ -221,10 +230,13 @@ public class VisitaCentroGestionadoPorCorreoE2ETests(WebAppFixture fixture)
         // El panel se abre en «Información»; la solicitud y el zip viven en «Documentación».
         await drawer.GetByRole(AriaRole.Tab, new LocatorGetByRoleOptions { Name = "Documentación", Exact = true }).ClickAsync();
 
-        var solicitud = drawer.Locator(".visitas-aviso");
-        await Expect(drawer.Locator(".visitas-aviso-destinatarios")).ToContainTextAsync(correoCentro, new LocatorAssertionsToContainTextOptions { Timeout = 15_000 });
+        var solicitud = drawer.Locator(".visitas-solicitud-correo");
+        await Expect(solicitud.Locator(".visitas-aviso-destinatarios")).ToContainTextAsync(correoCentro, new LocatorAssertionsToContainTextOptions { Timeout = 15_000 });
         await Expect(solicitud).ToContainTextAsync("Buenos días, Marta:");
         await Expect(solicitud).ToContainTextAsync($"{nombreTrabajador} {apellidosTrabajador} ({razonSocialEmpresa})");
+        var avisoExclusion = solicitud.Locator("[role=status][data-pieza=vencidos-fuera]");
+        Assert.DoesNotContain(await avisoExclusion.AllTextContentsAsync(),
+            texto => texto.Contains(nombreTipoDocumento, StringComparison.OrdinalIgnoreCase));
 
         await drawer.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Copiar solicitud" }).ClickAsync();
         // La escritura por JSInterop es asíncrona: se espera, sin sondeo fijo, a que el portapapeles ya tenga la solicitud.
@@ -266,6 +278,20 @@ public class VisitaCentroGestionadoPorCorreoE2ETests(WebAppFixture fixture)
         await marcarGestionada.ClickAsync();
         await Expect(filaVisita).ToContainTextAsync("Gestionada", new LocatorAssertionsToContainTextOptions { Timeout = 15_000 });
         await Expect(filaVisita).Not.ToContainTextAsync("Por gestionar");
+
+        // En una lectura nueva, la única copia del mismo documento ya vencida debe quedar fuera.
+        var vencidos = await fixture.EjecutarSqlAsync("""
+            UPDATE "Documentos" d SET "FechaEmision" = @ayer::date - 30, "FechaVencimiento" = @ayer::date
+              FROM "Trabajadores" t, "TiposDocumento" tipo
+             WHERE d."TrabajadorId" = t."Id" AND d."TenantId" = t."TenantId" AND t."Apellidos" = @apellidos
+               AND d."TipoDocumentoId" = tipo."Id" AND tipo."Nombre" = @tipo
+            """, ("ayer", hoy.AddDays(-1).ToString("yyyy-MM-dd")), ("apellidos", apellidosTrabajador), ("tipo", nombreTipoDocumento));
+        Assert.Equal(1, vencidos);
+        await Ayudas.NavegarYEsperarAsync(page, $"{fixture.BaseUrl}/visitas?q={Uri.EscapeDataString(nombreCentro)}");
+        await filaVisita.Locator("button.nombre-abre-vista-rapida").ClickAsync();
+        await drawer.GetByRole(AriaRole.Tab, new() { Name = "Documentación", Exact = true }).ClickAsync();
+        await Expect(avisoExclusion).ToContainTextAsync("No van en el paquete por estar vencidos");
+        await Expect(avisoExclusion).ToContainTextAsync(nombreTipoDocumento);
 
         // --- Pestaña «Trabajadores»: quién entra, añadir desde la lista y quitar con el «menos» ---
         await drawer.GetByRole(AriaRole.Tab, new LocatorGetByRoleOptions { Name = "Trabajadores", Exact = true }).ClickAsync();

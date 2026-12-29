@@ -1080,4 +1080,8 @@
   </data>
   <data name="AccesoPrincipalSinConfirmar" xml:space="preserve"><value>No sabem si s’ha canviat l’accés principal. Revisa quin apareix marcat abans de repetir-ho.</value></data>
   <data name="InformacionSinConfirmar" xml:space="preserve"><value>No sabem si s’han desat els canvis del centre. Revisa les dades abans de repetir-los.</value></data>
+  <data name="PrioridadAusentes" xml:space="preserve"><value>Documentació absent, exclosa del missatge</value></data>
+  <data name="AsignarTrabajadorAlCentro" xml:space="preserve"><value>Assignar {0} al centre {1}</value></data>
+  <data name="AsignacionFaltabaUno" xml:space="preserve"><value>En fer la comprovació faltava 1 document. El detall és al final.</value></data>
+  <data name="AsignacionFaltabanVarios" xml:space="preserve"><value>En fer la comprovació faltaven {0} documents. El detall és al final.</value></data>
 </root>

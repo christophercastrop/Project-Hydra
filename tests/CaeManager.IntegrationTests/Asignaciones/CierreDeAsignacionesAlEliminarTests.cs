@@ -111,7 +111,8 @@ public class CierreDeAsignacionesAlEliminarTests : IAsyncLifetime
         {
             var handler = new EliminarTrabajadorCommandHandler(
                 new TrabajadorRepository(contexto), new AsignacionRepository(contexto), new BajaDeTecnicosDeTrabajador(new ProyectoTecnicoRepository(contexto)),
-                new AlcanceDatosServiceFalso(), contexto, new CurrentUserServiceFalso(Guid.NewGuid()));
+                new AlcanceDatosServiceFalso(), contexto, new CurrentUserServiceFalso(Guid.NewGuid()),
+                new TransaccionDeComando(contexto), new CandadoTrabajador(contexto));
 
             var resultado = await handler.Handle(
                 new EliminarTrabajadorCommand(_trabajadorId), CancellationToken.None);
@@ -155,7 +156,8 @@ public class CierreDeAsignacionesAlEliminarTests : IAsyncLifetime
         {
             var resultado = await new EliminarTrabajadorCommandHandler(
                     new TrabajadorRepository(contexto), new AsignacionRepository(contexto), new BajaDeTecnicosDeTrabajador(new ProyectoTecnicoRepository(contexto)),
-                    new AlcanceDatosServiceFalso(), contexto, new CurrentUserServiceFalso(Guid.NewGuid()))
+                    new AlcanceDatosServiceFalso(), contexto, new CurrentUserServiceFalso(Guid.NewGuid()),
+                    new TransaccionDeComando(contexto), new CandadoTrabajador(contexto))
                 .Handle(new EliminarTrabajadorCommand(_trabajadorId), CancellationToken.None);
 
             resultado.EsExitoso.Should().BeTrue();
@@ -199,7 +201,8 @@ public class CierreDeAsignacionesAlEliminarTests : IAsyncLifetime
                     .Handle(new EliminarCentroCommand(_centroId), CancellationToken.None)
                 : await new EliminarTrabajadorCommandHandler(
                         new TrabajadorRepository(pantalla), new AsignacionRepository(pantalla), new BajaDeTecnicosDeTrabajador(new ProyectoTecnicoRepository(pantalla)),
-                        new AlcanceDatosServiceFalso(), pantalla, new CurrentUserServiceFalso(Guid.NewGuid()))
+                        new AlcanceDatosServiceFalso(), pantalla, new CurrentUserServiceFalso(Guid.NewGuid()),
+                        new TransaccionDeComando(pantalla), new CandadoTrabajador(pantalla))
                     .Handle(new EliminarTrabajadorCommand(_trabajadorId), CancellationToken.None);
             resultado.EsExitoso.Should().BeTrue();
         }

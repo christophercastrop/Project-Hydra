@@ -1,6 +1,7 @@
 using CaeManager.Application.Centros;
 using CaeManager.Application.Common;
 using CaeManager.Application.Comunicaciones.Commands.EnviarMensajeNuevo;
+using CaeManager.Application.Comunicaciones.Queries.ObtenerBorradorPedirPrioridad;
 using CaeManager.Application.Integraciones;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Domain.Centros;
@@ -25,7 +26,10 @@ namespace CaeManager.Application.Comunicaciones.Commands.PedirPrioridadValidacio
 /// </summary>
 [AreaDelEncargo("Comunicaciones")]
 public record PedirPrioridadValidacionCommand(
-    Guid CentroId, IReadOnlyList<string> Destinatarios, string Asunto, string CuerpoHtml) : ICommand;
+    Guid CentroId, IReadOnlyList<string> Destinatarios, string Asunto, string CuerpoHtml) : ICommand
+{
+    public IReadOnlyList<Guid>? AcreditacionesConfirmadas { get; init; }
+}
 
 public class PedirPrioridadValidacionCommandValidator : AbstractValidator<PedirPrioridadValidacionCommand>
 {
@@ -81,6 +85,15 @@ public class PedirPrioridadValidacionCommandHandler(
         if (conexionId is null)
             return Result.Fallo(Error.Crear(
                 "SolicitudPrioridad.SinBuzonConectado", "No hay ningún buzón de correo conectado — conecta uno de Microsoft 365 antes de enviar."));
+
+        if (request.AcreditacionesConfirmadas is { } confirmadas)
+        {
+            var actual = await mediator.Send(new ObtenerBorradorPedirPrioridadQuery(centro.Id), cancellationToken);
+            if (actual.EsFallido) return Result.Fallo(actual.Error);
+            if (confirmadas.Count == 0 || !confirmadas.ToHashSet().SetEquals(actual.Valor.AcreditacionesSubidas))
+                return Result.Fallo(Error.Crear("SolicitudPrioridad.Desactualizada",
+                    "Han cambiado las acreditaciones pendientes. Vuelve a abrir la solicitud y revisa el mensaje."));
+        }
 
         var envioResultado = await mediator.Send(
             new EnviarMensajeNuevoCommand(

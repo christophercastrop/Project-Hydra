@@ -216,7 +216,7 @@ public class DocumentosVacioPorFiltroTests : BunitContext
         var cut = Renderizar();
 
         cut.Markup.Should().Contain("Todavía no hay documentos");
-        cut.Markup.Should().Contain("Sube el primero o usa la subida masiva.");
+        cut.Markup.Should().Contain("Sube el primero o usa «Subida múltiple», en el menú de acciones.");
         cut.Markup.Should().NotContain("Ningún resultado con estos filtros");
     }
 

@@ -24,7 +24,12 @@ public record PlanImportacionDto(
     IReadOnlyList<AsignacionImportadaDto> Asignaciones,
     IReadOnlyList<ItemImportacionDto> Advertencias,
     IReadOnlyList<ItemImportacionDto> Omitidos,
-    bool LimiteEmpresaRechazado = false);
+    bool LimiteEmpresaRechazado = false)
+{
+    // Solo los nombres citados en Asignaciones. El recorte conserva los candidatos visibles
+    // para que un homónimo fuera del ámbito no convierta un destino único en ambiguo.
+    public IReadOnlyDictionary<string, Guid[]>? CentrosCitados { get; init; }
+}
 
 /// <summary>Fila del Excel que no se pudo o no se debió importar, con motivo explícito.</summary>
 public record ItemImportacionDto(string Hoja, int Fila, string Descripcion, string Motivo);

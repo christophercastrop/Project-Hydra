@@ -34,6 +34,7 @@ using CaeManager.Domain.Trabajadores;
 using CaeManager.Web.Components;
 using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Components.Workspace;
+using CaeManager.Web.Features.Comunicaciones;
 using CaeManager.Web.Features.Documentos;
 using CaeManager.Web.Features.Documentos.Components;
 using MediatR;
@@ -192,6 +193,8 @@ public partial class TrabajadorDetalle : CaeManager.Web.Components.PaginaInterac
 
     private record ClienteReclamableDto(Guid ClienteId, string ClienteRazonSocial, IReadOnlyList<LineaReclamableDto> Lineas)
     {
+        public IReadOnlyList<string> Correos { get; init; } = [];
+
         public IReadOnlyList<PlazoReclamado> Plazos { get; } = [.. Lineas.Select(l => l.Plazo)];
 
         public IReadOnlyList<Guid> DocumentoIds { get; } = [.. Lineas.Select(l => l.Plazo.DocumentoId)];
@@ -985,10 +988,10 @@ public partial class TrabajadorDetalle : CaeManager.Web.Components.PaginaInterac
     }
 
     /// <summary>
-    /// «Gestionar» de un indicador de Documentación base que falta: no hay Documento que renovar ni Tipo de documento
-    /// concreto, así que abre el mismo Nuevo documento con el Trabajador ya elegido que usa «Subir documento» sin incidencia.
+    /// «Gestionar» de un indicador ausente abre el alta con el Trabajador y el tipo básico de la fila.
     /// </summary>
-    private Task SubirFaltanteAsync() => _drawerGestion.AbrirCrearParaTrabajadorAsync(TrabajadorId);
+    private Task SubirFaltanteAsync(TipoDocumentoBase basico) =>
+        _drawerGestion.AbrirCrearParaTrabajadorAsync(TrabajadorId, basico);
 
     private PasoSerieDocumento PasoDe(DocumentoRequeridoDto documento) =>
         PasoSerieDocumento.DeFilaDeTrabajador(documento.DocumentoId, TrabajadorId, documento.TipoDocumentoId);
@@ -1120,14 +1123,34 @@ public partial class TrabajadorDetalle : CaeManager.Web.Components.PaginaInterac
             return;
         }
 
-        // Con uno o con varios Clientes se abre siempre la confirmación: es un correo a un tercero y no sale sin un «Reclamar» explícito.
-        _clientesReclamables = clientes;
-        _clientesSeleccionadosReclamar.Clear();
+        // El lote general puede incluir otros tipos de documento y, con ellos, otros destinatarios.
+        // Cada Cliente empresarial se revisa con los mismos documentos que se van a reclamar.
+        var carga = _cargaVigente;
+        var revisados = new List<ClienteReclamableDto>();
+        var seleccionados = new HashSet<Guid>();
         foreach (var cliente in clientes)
-            _clientesSeleccionadosReclamar.Add(cliente.ClienteId);
+        {
+            var idContraparte = cliente.ClienteId;
+            var previa = await ReclamacionAlClienteEmpresarial.RevisarCorreosAsync(
+                Mediator, idContraparte, cliente.DocumentoIds, _ciclo.Token);
+            if (!EsVigente(carga)) return;
+
+            IReadOnlyList<string> correos = previa.EsExitoso ? previa.Valor : [];
+            var detalle = previa.EsFallido ? previa.Error.Mensaje : string.Join(", ", correos);
+            revisados.Add(cliente with
+            {
+                Correos = correos,
+                ClienteRazonSocial = $"{cliente.ClienteRazonSocial} ({detalle})"
+            });
+            if (correos.Count > 0) seleccionados.Add(idContraparte);
+        }
+
+        _clientesSeleccionadosReclamar.Clear();
+        _clientesSeleccionadosReclamar.UnionWith(seleccionados);
+        _clientesReclamables = revisados;
         _errorReclamar = null;
         _reclamarFaltantesVisible = true;
-        // Todos los Clientes empresariales vienen marcados: no es un cambio de quien edita.
+        // La selección inicial de destinatarios disponibles no es un cambio de quien edita.
         _instantaneaReclamar.Fijar(_clientesSeleccionadosReclamar);
     }
 
@@ -1152,7 +1175,7 @@ public partial class TrabajadorDetalle : CaeManager.Web.Components.PaginaInterac
 
     private async Task ConfirmarReclamarFaltantesAsync()
     {
-        var seleccionados = _clientesReclamables.Where(c => _clientesSeleccionadosReclamar.Contains(c.ClienteId)).ToList();
+        var seleccionados = _clientesReclamables.Where(c => c.Correos.Count > 0 && _clientesSeleccionadosReclamar.Contains(c.ClienteId)).ToList();
         if (seleccionados.Count == 0) return;
 
         // El modal sigue abierto mientras se envía (con «Guardando»): cerrarlo antes tiraba la selección y escondía el resultado. Se cierra
@@ -1181,10 +1204,12 @@ public partial class TrabajadorDetalle : CaeManager.Web.Components.PaginaInterac
 
             foreach (var cliente in clientes)
             {
-                var resultado = await Mediator.Send(new EnviarReclamacionCommand(cliente.ClienteId, cliente.DocumentoIds)
+                var envio = new EnviarReclamacionCommand(cliente.ClienteId, cliente.DocumentoIds)
                 {
+                    CorreosConfirmados = cliente.Correos,
                     PlazosConfirmados = cliente.Plazos
-                });
+                };
+                var (resultado, _) = await ReclamacionAlClienteEmpresarial.EnviarAsync(Mediator, envio);
                 if (resultado.EsFallido)
                     fallidos.Add($"{cliente.ClienteRazonSocial}: {resultado.Error.Mensaje}");
                 else

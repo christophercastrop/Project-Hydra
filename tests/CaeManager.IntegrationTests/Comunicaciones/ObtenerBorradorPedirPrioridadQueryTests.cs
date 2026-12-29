@@ -1,5 +1,8 @@
 using CaeManager.Domain.Common;
 using CaeManager.Application.Comunicaciones.Queries.ObtenerBorradorPedirPrioridad;
+using CaeManager.Application.Documentos.Queries.ObtenerAcreditacionesPorProveedor;
+using MediatR;
+using Microsoft.Extensions.DependencyInjection;
 using CaeManager.Application.Alertas;
 using CaeManager.Domain.Asignaciones;
 using CaeManager.Domain.Centros;
@@ -19,9 +22,7 @@ using Xunit;
 namespace CaeManager.IntegrationTests.Comunicaciones;
 
 /// <summary>
-/// Fase G ("Pedir prioridad"): el borrador reutiliza
-/// <see cref="IDocumentosFaltantesService"/> (misma fuente que la Bandeja del
-/// gestor y el preflight de asignación en lote) para construir el correo, y
+/// El borrador separa las acreditaciones subidas de la documentación ausente y
 /// resuelve destinatario/conexión con las mismas reglas que
 /// <c>PedirPrioridadValidacionCommand</c> aplicará al enviar de verdad.
 /// </summary>
@@ -70,9 +71,42 @@ public class ObtenerBorradorPedirPrioridadQueryTests : IAsyncLifetime
 
     public Task DisposeAsync() => BaseDatosPostgresDePruebas.EliminarAsync(_cadenaConexion);
 
-    private ObtenerBorradorPedirPrioridadQueryHandler CrearHandler(CaeManagerDbContext contexto, AlcanceDatosServiceFalso? alcance = null) =>
-        new(contexto, contexto, contexto, contexto, contexto, contexto, contexto,
-            new DocumentosFaltantesService(contexto, contexto, contexto), alcance ?? new AlcanceDatosServiceFalso());
+    private ObtenerBorradorPedirPrioridadQueryHandler CrearHandler(CaeManagerDbContext contexto, AlcanceDatosServiceFalso? alcance = null)
+    {
+        alcance ??= new AlcanceDatosServiceFalso();
+        var acreditaciones = new ObtenerAcreditacionesPorProveedorQueryHandler(
+            contexto, contexto, contexto, contexto, contexto, contexto, alcance, new CurrentUserServiceFalso(rol: "GestorCae"));
+        var servicios = new ServiceCollection()
+            .AddSingleton<IRequestHandler<ObtenerAcreditacionesPorProveedorQuery, IReadOnlyList<ProveedorAcreditacionesDto>>>(acreditaciones)
+            .BuildServiceProvider();
+        return new(contexto, contexto, contexto, contexto, contexto, contexto, contexto,
+            new DocumentosFaltantesService(contexto, contexto, contexto), alcance, new Mediator(servicios));
+    }
+
+    private async Task SubirAsync()
+    {
+        await using var contexto = CrearContexto();
+        var proveedor = new ProveedorPlataformaCae($"prueba-{Guid.NewGuid():N}", "Portal de prueba");
+        var canal = CanalGestionDocumental.DePlataforma(_centroId, "Acceso de prueba", proveedor.Id, null, null, null);
+        var documento = Documento.DeTrabajador(
+            _trabajadorId, _tipoObligatorioId, DiaDeNegocio.Hoy(), VigenciaDocumento.VenceEl(DiaDeNegocio.Hoy().AddYears(1)));
+        var acreditacion = new AcreditacionDocumentoPlataforma(documento.Id, canal.Id);
+        acreditacion.MarcarSubida();
+        contexto.ProveedoresPlataformaCae.Add(proveedor);
+        contexto.CanalesGestionDocumental.Add(canal);
+        contexto.Documentos.Add(documento);
+        contexto.AcreditacionesDocumentoPlataforma.Add(acreditacion);
+        await contexto.SaveChangesAsync();
+    }
+
+    [Fact]
+    public async Task Si_solo_hay_ausentes_se_informa_al_Gestor_CAE_sin_preparar_correo()
+    {
+        await using var contexto = CrearContexto();
+        var resultado = await CrearHandler(contexto).Handle(new ObtenerBorradorPedirPrioridadQuery(_centroId), default);
+        resultado.Error.Codigo.Should().Be("SolicitudPrioridad.SinPendientes");
+        resultado.Error.Mensaje.Should().Contain("Apto médico");
+    }
 
     [Fact]
     public async Task Sin_trabajadores_asignados_devuelve_fallo()
@@ -108,6 +142,7 @@ public class ObtenerBorradorPedirPrioridadQueryTests : IAsyncLifetime
     [Fact]
     public async Task Con_documentos_pendientes_construye_el_borrador_con_el_total_correcto()
     {
+        await SubirAsync();
         await using var contexto = CrearContexto();
         var handler = CrearHandler(contexto);
 
@@ -126,6 +161,7 @@ public class ObtenerBorradorPedirPrioridadQueryTests : IAsyncLifetime
     [Fact]
     public async Task Resuelve_el_destinatario_desde_el_canal_de_gestion_por_correo()
     {
+        await SubirAsync();
         await using (var contexto = CrearContexto())
         {
             contexto.CanalesGestionDocumental.Add(
@@ -142,6 +178,7 @@ public class ObtenerBorradorPedirPrioridadQueryTests : IAsyncLifetime
     [Fact]
     public async Task Sin_canal_de_correo_usa_el_contacto_del_centro_solo_si_parece_un_email()
     {
+        await SubirAsync();
         await using var contexto = CrearContexto();
         var centro = await contexto.Centros.FirstAsync(c => c.Id == _centroId);
         centro.Actualizar(centro.Nombre, centro.CodigoCentro, centro.Direccion, "no-es-un-email", centro.ContratoVigenteHasta);
@@ -155,6 +192,7 @@ public class ObtenerBorradorPedirPrioridadQueryTests : IAsyncLifetime
     [Fact]
     public async Task Prefiere_la_conexion_especifica_del_cliente_sobre_la_del_tenant()
     {
+        await SubirAsync();
         await using (var contexto = CrearContexto())
         {
             contexto.ConexionesIntegracion.Add(new ConexionIntegracion("tenant@cae.com", "Buzón del tenant"));

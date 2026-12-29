@@ -647,6 +647,19 @@ public class EjecutarImportacionCommandHandler(
                     continue;
                 }
 
+                // La plantilla completa fija el destino en el análisis. En planes sin esa lectura
+                // se exige al menos que siga siendo el mismo que antes de esperar el candado.
+                var mismoCentro = plan.CentrosCitados is { } citados
+                    ? citados.GetValueOrDefault(fila.NombreCentro) is [var analizado] && analizado == centroId
+                    : centrosPorNombre.Buscar(fila.NombreCentro, out var anterior) == ResultadoBusquedaPorNombre.Unico && anterior == centroId;
+                if (!mismoCentro)
+                {
+                    omitidosEnEscritura.Add(new ItemImportacionDto(
+                        fila.Hoja, fila.Fila, $"{fila.Dni} — {fila.NombreCentro}",
+                        "El centro de esta asignación ha cambiado. Vuelve a analizar el archivo antes de asignar al trabajador."));
+                    continue;
+                }
+
                 var repetidaEnElArchivo = !clavesAsignacionesDelPlan.Add((trabajadorId, centroId));
                 var clave = (trabajadorId, centroId);
 

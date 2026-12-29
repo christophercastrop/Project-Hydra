@@ -329,7 +329,7 @@ public partial class Visitas : CaeManager.Web.Components.PaginaInteractiva, IDis
     private AdjuntoParaEnviarDto? _adjuntoPaquete;
     // Lo que dejó fuera el ZIP adjunto, dicho por el propio ZIP: una lectura aparte podría no coincidir con él.
     private LoQueNoViaja? _fueraDelAdjunto;
-    private (Guid Id, Guid Version)? _visitaDelPaquete;
+    private (Guid Id, Guid Version, DateOnly DiaPreparacion)? _visitaDelPaquete;
     private string? _avisoEnvioPaquete;
 
     private bool _visorVisible;
@@ -1145,7 +1145,7 @@ public partial class Visitas : CaeManager.Web.Components.PaginaInteractiva, IDis
             _solicitudCorreo = solicitud.Valor;
             _fueraDelAdjunto = paquete.Fuera;
             _adjuntoPaquete = new AdjuntoParaEnviarDto(paquete.NombreArchivo, "application/zip", paquete.Contenido);
-            _visitaDelPaquete = (detalle.Id, detalle.Version);
+            _visitaDelPaquete = (detalle.Id, detalle.Version, paquete.DiaPreparacion);
             _composerPaqueteVisible = true;
         }
         catch (Exception)
@@ -1316,7 +1316,10 @@ public partial class Visitas : CaeManager.Web.Components.PaginaInteractiva, IDis
 
         var resultado = await Mediator.Send(new EnviarPaqueteAcreditacionVisitaCommand(
             visita.Id, visita.Version, mensaje.ConexionIntegracionId, mensaje.Destinatarios, mensaje.Asunto, mensaje.CuerpoHtml,
-            mensaje.Adjuntos ?? []));
+            mensaje.Adjuntos ?? [])
+        {
+            DiaPreparacion = visita.DiaPreparacion
+        });
 
         // La Visita cambió desde que se preparó el paquete: fila y panel se vuelven a leer para
         // que el siguiente «Enviar por correo» prepare el paquete de la Visita como está ahora.

@@ -36,7 +36,7 @@ public class DrawerAsignacionMasivaFaltantesTests : BunitContext
         private object Registrar(ObtenerTrabajadoresParaSelectorQuery consulta)
         {
             AlcancesPedidos.Add(consulta.Alcance);
-            return new[] { TrabajadorSelectorFalso.Crear(TrabajadorId, "Bea Alonso Ruiz") };
+            return new[] { TrabajadorSelectorFalso.Crear(TrabajadorId, "Bea Alonso Ruiz", empleador: "Montajes Ebro S.L.") };
         }
 
         public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default) =>
@@ -77,6 +77,45 @@ public class DrawerAsignacionMasivaFaltantesTests : BunitContext
         var cut = Render<DrawerAsignacionMasiva>(p => p.Add(d => d.OnGuardado, () => Task.CompletedTask));
         componente = cut.Instance;
         return (cut, componente);
+    }
+
+    [Fact]
+    public async Task La_lista_y_la_matriz_identifican_al_Trabajador_por_su_Empresa_sin_DNI()
+    {
+        var (cut, componente) = Renderizar(new MediatorFalso());
+
+        await cut.InvokeAsync(() => componente.AbrirAsync());
+
+        var lista = cut.FindComponents<SelectorMultiple>().Single(c => c.Instance.Etiqueta == "Trabajadores").Instance.Elementos;
+        lista.Should().ContainSingle().Which.Nombre.Should().Be("Bea Alonso Ruiz (Montajes Ebro S.L.)");
+
+        await MarcarTrabajadorYCentroAsync(cut);
+        await cut.InvokeAsync(() => cut.FindComponent<Pestanas>().Instance.PestanaActivaChanged.InvokeAsync("Matriz"));
+        cut.Find(".matriz-asignaciones th[scope=row]").TextContent.Should().Be("Bea Alonso Ruiz (Montajes Ebro S.L.)");
+        cut.Find(".matriz-asignaciones input").GetAttribute("aria-label").Should().Contain("Montajes Ebro S.L.");
+        cut.Markup.Should().NotContain(TrabajadorSelectorFalso.DniSembrado);
+    }
+
+    [Fact]
+    public async Task El_recuento_de_lo_que_falta_queda_fuera_del_desplazamiento_y_sin_faltantes_no_hay_aviso()
+    {
+        var mediador = new MediatorFalso
+        {
+            Faltantes = [new DocumentoFaltanteDto(TrabajadorId, "Bea Alonso Ruiz", CentroId, "Planta Zaragoza", Guid.NewGuid(), "Entrega de EPI")]
+        };
+        var (cut, componente) = Renderizar(mediador);
+        await cut.InvokeAsync(() => componente.AbrirAsync());
+        cut.FindAll(".drawer-aviso").Should().BeEmpty();
+
+        await MarcarTrabajadorYCentroAsync(cut);
+
+        cut.Find(".drawer-aviso .resumen-preflight-asignacion[role=status]").TextContent.Should().Contain("Al comprobarlo faltaba 1 documento.");
+        cut.FindAll(".drawer-cuerpo .resumen-preflight-asignacion").Should().BeEmpty();
+        cut.Find(".drawer-cuerpo .alerta-preflight-asignacion").TextContent.Should().Contain("Entrega de EPI");
+
+        var selector = cut.FindComponents<SelectorMultiple>().Single(c => c.Instance.Etiqueta == "Centros");
+        await cut.InvokeAsync(() => selector.Instance.OnAlternar.InvokeAsync((CentroId, false)));
+        cut.FindAll(".drawer-aviso").Should().BeEmpty();
     }
 
     private static async Task MarcarTrabajadorYCentroAsync(IRenderedComponent<DrawerAsignacionMasiva> cut)
@@ -137,7 +176,7 @@ public class DrawerAsignacionMasivaFaltantesTests : BunitContext
         await cut.InvokeAsync(() => componente.AbrirAsync());
 
         var selector = cut.FindComponents<SelectorMultiple>().Single(c => c.Instance.Etiqueta == "Trabajadores");
-        selector.Instance.Elementos.Select(e => e.Nombre).Should().Equal("Bea Alonso Ruiz");
+        selector.Instance.Elementos.Select(e => e.Nombre).Should().Equal("Bea Alonso Ruiz (Montajes Ebro S.L.)");
         cut.Markup.Should().Contain("Bea Alonso Ruiz").And.NotContain(TrabajadorSelectorFalso.DniSembrado);
     }
 

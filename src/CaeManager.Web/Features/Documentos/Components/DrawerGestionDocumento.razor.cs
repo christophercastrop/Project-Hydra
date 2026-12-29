@@ -11,6 +11,7 @@ using CaeManager.Application.Documentos.Commands.RenovarDocumento;
 using CaeManager.Application.Documentos.Queries.DetectarCamposDocumento;
 using CaeManager.Application.Documentos.Queries.ObtenerDocumentoPorId;
 using CaeManager.Application.DocumentosIa;
+using CaeManager.Application.Documentos.DocumentacionBase;
 using CaeManager.Application.Empresas.Queries.ObtenerEmpresasParaSelector;
 using CaeManager.Application.Proyectos.Queries.ObtenerProyectosParaSelector;
 using CaeManager.Application.TiposDocumento.Queries.ObtenerTiposDocumento;
@@ -364,17 +365,24 @@ public partial class DrawerGestionDocumento : ComponentBase
     }
 
     /// <summary>
-    /// «Subir documento» de una ficha de Trabajador sin documento al que apuntar: alta con el
-    /// trabajador ya elegido y el tipo por elegir en el propio drawer (D-06/D-22). Fuera del
-    /// catálogo con alcance no se preselecciona y se dice, igual que el alta para un faltante.
+    /// El alta desde Trabajador 360 preselecciona el tipo de la fila solo si hay una coincidencia
+    /// en el catálogo de altas y el Trabajador sigue disponible para quien abre la ficha.
     /// </summary>
-    public async Task AbrirCrearParaTrabajadorAsync(Guid trabajadorId)
+    public async Task AbrirCrearParaTrabajadorAsync(Guid trabajadorId, TipoDocumentoBase? basico = null)
     {
         if (!await AbrirCrearInternoAsync()) return;
         if (_trabajadoresDisponibles.Any(t => t.Id == trabajadorId))
+        {
             _trabajadorId = trabajadorId.ToString();
+            if (basico is not null && _tiposDisponibles
+                .Where(t => DocumentacionBaseTrabajador.Clasificar(t.Nombre) == basico).Take(2).ToList() is [var unico])
+                CambiarTipoDocumento(unico.Id.ToString());
+        }
         else
+        {
             _mensajeErrorFormulario = TextosDrawerGestionDocumento.Texto("TrabajadorPreseleccionadoNoEncontrado");
+        }
+
         // La preselección la hace la pantalla que abre, no quien mira: no cuenta como cambio.
         FijarInstantaneaFormulario();
         StateHasChanged();

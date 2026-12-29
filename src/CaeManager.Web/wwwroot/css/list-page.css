@@ -771,6 +771,15 @@
     margin-top: var(--space-3);
 }
 
+.resumen-preflight-asignacion {
+    background-color: var(--color-warning-50);
+    color: var(--color-warning-700);
+    border-radius: var(--radius-sm);
+    padding: var(--space-3);
+    font: var(--font-body-sm);
+    margin: 0;
+}
+
 .alerta-preflight-asignacion ul {
     margin: var(--space-2) 0 0;
     padding-left: var(--space-5);

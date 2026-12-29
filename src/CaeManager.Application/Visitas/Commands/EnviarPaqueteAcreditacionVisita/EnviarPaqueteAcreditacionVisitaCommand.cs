@@ -1,3 +1,5 @@
+using System.IO.Compression;
+using CaeManager.Application.Visitas.Queries.ObtenerPaqueteDocumentalVisita;
 using CaeManager.Application.Centros;
 using CaeManager.Application.Common;
 using CaeManager.Application.Comunicaciones;
@@ -29,16 +31,18 @@ namespace CaeManager.Application.Visitas.Commands.EnviarPaqueteAcreditacionVisit
 /// </para>
 /// <para>
 /// El adjunto llega de la pantalla, que lo obtuvo de <c>ObtenerPaqueteDocumentalVisitaQuery</c>
-/// (la que autoriza la entrega y registra el acceso a documentos sensibles). Este comando no
-/// vuelve a construirlo, así que no puede probar que lo enviado sea ese zip: la marca no
-/// concede nada que <c>MarcarDocumentacionGestionadaCommand</c> no conceda ya a la misma
-/// persona, con la misma autorización.
+/// (la que autoriza la entrega y registra el acceso a documentos sensibles). Si cambia el día
+/// de negocio se repite esa consulta y solo sale el paquete si sigue siendo el que se revisó.
 /// </para>
 /// </summary>
 [AreaDelEncargo("Visitas")]
 public record EnviarPaqueteAcreditacionVisitaCommand(
     Guid VisitaId, Guid VersionVisita, Guid ConexionIntegracionId, IReadOnlyList<string> Destinatarios,
-    string Asunto, string CuerpoHtml, IReadOnlyList<AdjuntoParaEnviarDto> Adjuntos) : ICommand<Guid>;
+    string Asunto, string CuerpoHtml, IReadOnlyList<AdjuntoParaEnviarDto> Adjuntos) : ICommand<Guid>
+{
+    // Los dos compositores conservan el día de la consulta aunque se envíe mucho después.
+    public DateOnly DiaPreparacion { get; init; } = DiaDeNegocio.Hoy();
+}
 
 public class EnviarPaqueteAcreditacionVisitaCommandValidator : AbstractValidator<EnviarPaqueteAcreditacionVisitaCommand>
 {
@@ -77,16 +81,36 @@ public class EnviarPaqueteAcreditacionVisitaCommandHandler(
 
         // P1-X2, la misma regla que la marca manual: un Centro sin gestión CAE no tiene
         // paquete de acreditación ni documentación que dar por gestionada.
-        var gestionCae = await centrosContext.Centros
+        var centro = await centrosContext.Centros
             .Where(c => c.Id == visita.CentroId)
-            .Select(c => (ModalidadGestionCae?)c.GestionCae)
+            .ConIdDeClienteEmpresarial()
+            .Select(c => new { c.Centro.GestionCae, c.ClienteEmpresarialId })
             .FirstOrDefaultAsync(cancellationToken);
-        if (gestionCae is null or ModalidadGestionCae.SinGestionCae)
+        if (centro is null || centro.GestionCae == ModalidadGestionCae.SinGestionCae)
             return Result.Fallo<Guid>(MarcarDocumentacionGestionadaCommandHandler.CentroSinGestionCae);
+
+        if (request.DiaPreparacion != DiaDeNegocio.Hoy())
+        {
+            var actual = await mediator.Send(new ObtenerPaqueteDocumentalVisitaQuery(request.VisitaId), cancellationToken);
+            if (actual.EsFallido)
+                return Result.Fallo<Guid>(actual.Error);
+            if (actual.Valor.DiaPreparacion != DiaDeNegocio.Hoy()
+                || request.Adjuntos is not [var adjunto] || !MismoPaquete(adjunto, actual.Valor, cancellationToken))
+                return Result.Fallo<Guid>(Error.Crear("Visita.PaqueteCambiado",
+                    "El paquete ha cambiado. Cierra el envío y vuelve a preparar el paquete para revisarlo."));
+
+            // El armado puede tardar. No enviar si mientras tanto cambió la Visita.
+            var releida = await repositorio.ObtenerPorIdActualizadoAsync(request.VisitaId, cancellationToken);
+            if (releida is null || !await AutorizacionCancelacionVisita.PuedeGestionarAsync(alcanceDatos, releida, cancellationToken))
+                return Result.Fallo<Guid>(AutorizacionCancelacionVisita.NoEncontrada);
+            if (ConcurrenciaOptimista.Verificar(releida, request.VersionVisita, "esta visita") is { } cambio)
+                return Result.Fallo<Guid>(cambio);
+        }
 
         var envio = await mediator.Send(
             new EnviarMensajeNuevoCommand(
-                request.ConexionIntegracionId, request.Destinatarios, request.Asunto, request.CuerpoHtml, Adjuntos: request.Adjuntos,
+                request.ConexionIntegracionId, request.Destinatarios, request.Asunto, request.CuerpoHtml,
+                centro.ClienteEmpresarialId, Adjuntos: request.Adjuntos,
                 Origen: OrigenSalidaComunicacion.PaqueteAcreditacion),
             cancellationToken);
         if (envio.EsFallido)
@@ -124,5 +148,42 @@ public class EnviarPaqueteAcreditacionVisitaCommandHandler(
         }
 
         return envio;
+    }
+
+    // La hora de cada entrada del ZIP cambia al reconstruirlo. Se comparan los archivos
+    // con memoria acotada y sin exigir el mismo orden de selección.
+    private static bool MismoPaquete(AdjuntoParaEnviarDto adjunto, PaqueteDocumentalDescargaDto actual, CancellationToken ct)
+    {
+        if (adjunto.NombreArchivo != actual.NombreArchivo) return false;
+        try
+        {
+            using var anterior = new ZipArchive(new MemoryStream(adjunto.Contenido), ZipArchiveMode.Read);
+            using var nuevo = new ZipArchive(new MemoryStream(actual.Contenido), ZipArchiveMode.Read);
+            if (anterior.Entries.Count != nuevo.Entries.Count) return false;
+
+            var a = new byte[8192];
+            var b = new byte[a.Length];
+            foreach (var entrada in nuevo.Entries)
+            {
+                if (anterior.GetEntry(entrada.FullName) is not { } previa || previa.Length != entrada.Length)
+                    return false;
+                using var origen = previa.Open();
+                using var destino = entrada.Open();
+                int leidos;
+                do
+                {
+                    ct.ThrowIfCancellationRequested();
+                    leidos = destino.ReadAtLeast(b, b.Length, throwOnEndOfStream: false);
+                    if (origen.ReadAtLeast(a, a.Length, throwOnEndOfStream: false) != leidos
+                        || !a.AsSpan(0, leidos).SequenceEqual(b.AsSpan(0, leidos)))
+                        return false;
+                } while (leidos > 0);
+            }
+            return true;
+        }
+        catch (InvalidDataException)
+        {
+            return false;
+        }
     }
 }

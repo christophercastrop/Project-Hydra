@@ -389,7 +389,7 @@
             else
             {
             <div class="badges-resumen-plan">
-                <Badge Tono="TonoBadge.Exito">@Textos["BadgeSeCrearan", TotalACrear]</Badge>
+                <Badge Tono="TonoBadge.Exito" data-testid="plan-crear">@Textos["BadgeSeCrearan", TotalACrear]</Badge>
                 @if (AltasClienteCentroQueNoSeHaran > 0)
                 {
                     <Badge Tono="TonoBadge.Advertencia" title="@TituloBadgeNoSeCrearan">@Textos["BadgeNoSeCrearan", AltasClienteCentroQueNoSeHaran]</Badge>
@@ -399,7 +399,7 @@
                     <Badge Tono="TonoBadge.Neutro" title="@Textos["TituloBadgeReutilizados"]">@Textos["BadgeReutilizados", TotalReutilizados]</Badge>
                 }
                 <Badge Tono="TonoBadge.Advertencia">@Textos["BadgeConAviso", TotalAdvertencias]</Badge>
-                <Badge Tono="TonoBadge.Peligro">@Textos["BadgeSeOmitiran", TotalOmitidos]</Badge>
+                <Badge Tono="TonoBadge.Peligro" data-testid="plan-omitir">@Textos["BadgeSeOmitiran", TotalOmitidos]</Badge>
                 @* Filtros del mockup «Importar Documentos»: la lista de un lote
                    documental mezcla muchas altas y muchas omisiones. Son
                    conmutadores excluyentes con aria-pressed, como las vistas del

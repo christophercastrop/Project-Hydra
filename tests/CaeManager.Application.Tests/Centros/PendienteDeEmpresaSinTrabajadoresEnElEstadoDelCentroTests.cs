@@ -1,4 +1,7 @@
 using CaeManager.Application.Centros;
+using CaeManager.Application.Documentos.Queries.ObtenerDocumentoPorId;
+using CaeManager.Application.Documentos.Queries.ObtenerFichaDocumento360;
+using CaeManager.Application.Tests.Clientes;
 using CaeManager.Application.Tests.Documentos;
 using CaeManager.Application.Tests.Proyectos;
 using CaeManager.Application.Tests.Reportes;
@@ -47,6 +50,33 @@ public class PendienteDeEmpresaSinTrabajadoresEnElEstadoDelCentroTests
         _mundo.DocumentosContexto.ListaAcreditacionesDocumentoPlataforma.Add(
             new AcreditacionDocumentoPlataforma(documento.Id, plataforma.Id));
         return (centro, tipo);
+    }
+
+    [Fact]
+    public async Task Documento_360_incluye_el_Pendiente_sin_Asignaciones_solo_en_los_Centros_visibles()
+    {
+        var (visible, tipo) = CentroQueExigeElRntDeSuEmpresa();
+        var documento = _mundo.DocumentosContexto.ListaDocumentos.Single();
+        var oculto = _mundo.Centro("Fuera de cartera", _mundo.EmpresaId);
+        _mundo.DocumentosContexto.ListaAcreditacionesDocumentoPlataforma.Add(
+            new AcreditacionDocumentoPlataforma(documento.Id, _mundo.AccesoPlataforma(oculto).Id));
+        var sinPendiente = _mundo.Centro("Sin pendiente", _mundo.EmpresaId);
+        _mundo.AccesoPlataforma(sinPendiente);
+        var otraEmpresa = _mundo.Centro("Otra Empresa");
+        _mundo.DocumentosContexto.ListaAcreditacionesDocumentoPlataforma.Add(
+            new AcreditacionDocumentoPlataforma(documento.Id, _mundo.AccesoPlataforma(otraEmpresa).Id));
+        var cabecera = new DocumentoDetalleDto(
+            documento.Id, AmbitoAplicacion.Empresa, "Demo", tipo.Nombre, false, documento.FechaEmision, documento.FechaVencimiento,
+            documento.EstadoVigencia, null, null, null, null, null, null, Guid.NewGuid(), default, documento.EmpresaId);
+        var cartera = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, centroIdsVisibles: [visible.Id, sinPendiente.Id, otraEmpresa.Id]);
+
+        var ficha = await new ObtenerFichaDocumento360QueryHandler(
+                new MediatorFalso { Respuesta = cabecera }, _mundo.DocumentosContexto, _mundo.TiposDocumentoContexto,
+                _mundo.TrabajadoresContexto, _mundo.AsignacionesContexto, _mundo.CentrosContexto, _empresas,
+                new ProveedoresPlataformaCaeQueryContextFalso(), _configuracion, Calculo(), cartera)
+            .Handle(new ObtenerFichaDocumento360Query(documento.Id), CancellationToken.None);
+
+        ficha!.DondeSeExige.Select(c => c.CentroId).Should().Equal(visible.Id);
     }
 
     [Fact]

@@ -64,7 +64,10 @@ namespace CaeManager.Application.Visitas.Queries.ObtenerPaqueteDocumentalVisita;
 [AreaDelEncargo("Visitas")]
 public record ObtenerPaqueteDocumentalVisitaQuery(Guid VisitaId, bool ParaDescargar = false) : IRequest<Result<PaqueteDocumentalDescargaDto>>;
 
-public record PaqueteDocumentalDescargaDto(string NombreArchivo, byte[] Contenido, LoQueNoViaja? Fuera = null);
+public record PaqueteDocumentalDescargaDto(string NombreArchivo, byte[] Contenido, LoQueNoViaja? Fuera = null)
+{
+    public DateOnly DiaPreparacion { get; init; }
+}
 
 public class ObtenerPaqueteDocumentalVisitaQueryHandler(
     IVisitasQueryContext visitasContext,
@@ -132,6 +135,8 @@ public class ObtenerPaqueteDocumentalVisitaQueryHandler(
         if (await CanalCorreoDeCentro.ResolverAsync(centrosContext, visita.CentroId, cancellationToken) is null)
             return Result.Fallo<PaqueteDocumentalDescargaDto>(ObtenerSolicitudAccesoCorreoQueryHandler.CentroNoGestionadoPorCorreo);
 
+        // Si el armado cruza la medianoche, el envío volverá a comprobar la selección.
+        var diaPreparacion = DiaDeNegocio.Hoy();
         PaqueteDocumentalZip? paquete;
         try
         {
@@ -153,6 +158,9 @@ public class ObtenerPaqueteDocumentalVisitaQueryHandler(
         if (paquete is null)
             return Result.Fallo<PaqueteDocumentalDescargaDto>(SinDocumentos);
 
-        return Result.Exito(new PaqueteDocumentalDescargaDto(paquete.NombreArchivo, paquete.Contenido, paquete.Fuera));
+        return Result.Exito(new PaqueteDocumentalDescargaDto(paquete.NombreArchivo, paquete.Contenido, paquete.Fuera)
+        {
+            DiaPreparacion = diaPreparacion
+        });
     }
 }

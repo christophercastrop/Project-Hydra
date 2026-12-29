@@ -13,14 +13,18 @@
 @using CaeManager.Application.Asignaciones.Queries.ObtenerDocumentosFaltantesParaAsignacion
 @using CaeManager.Application.Centros.Queries.ObtenerCentrosParaSelector
 @using CaeManager.Application.Trabajadores.Queries.ObtenerTrabajadoresParaSelector
+@using CaeManager.Web.Features.Centros.Recursos
 @using FluentValidation
 @using MediatR
+@using Microsoft.Extensions.Localization
+@inject IStringLocalizer<TextosCentros> Textos
 @inject IMediator Mediator
 @inject ToastService ToastService
 
 <DrawerFormulario Visible="_visible" VisibleChanged="v => _visible = v" Titulo="Asignar trabajador"
                   HayCambios="() => HayCambiosSinGuardar" Guardando="_guardando" MensajeError="@_mensajeError"
                   OnGuardar="GuardarAsync" TextoCancelar="Cancelar"
+                  AvisoFijo="@(_documentosFaltantes.Count > 0 ? ResumenDeFaltantes : null)"
                   TextoGuardar="@(_documentosFaltantes.Count > 0 ? "Asignar igualmente" : "Guardar")">
     <ChildContent>
         <CampoTexto Etiqueta="Fecha de alta" Type="date" Valor="@_fechaAlta" ValorChanged="v => _fechaAlta = v" />
@@ -66,13 +70,13 @@
                                 @foreach (var trabajador in _trabajadoresSeleccionadosOrdenados)
                                 {
                                     <tr>
-                                        <th scope="row">@trabajador.NombreCompleto</th>
+                                        <th scope="row">@trabajador.Nombre</th>
                                         @foreach (var centro in _centrosSeleccionadosOrdenados)
                                         {
                                             var t = trabajador.Id;
                                             var c = centro.Id;
                                             <td>
-                                                <input type="checkbox" aria-label="@($"Asignar a {trabajador.NombreCompleto} al centro {centro.Nombre}")"
+                                                <input type="checkbox" aria-label="@(Textos["AsignarTrabajadorAlCentro", trabajador.Nombre, centro.Nombre])"
                                                        checked="@(!_celdasExcluidas.Contains((t, c)))"
                                                        @onchange="e => AlternarCeldaMatriz(t, c, e.Value is bool marcado && marcado)" />
                                             </td>
@@ -93,7 +97,7 @@
            que Trabajadores.razor. *@
         @if (_documentosFaltantes.Count > 0)
         {
-            <div class="alerta-preflight-asignacion" role="status">
+            <div class="alerta-preflight-asignacion">
                 <p>
                     Al comprobarlo faltaban <strong>@_documentosFaltantes.Count documento(s) que se piden</strong> en estas combinaciones:
                 </p>
@@ -112,3 +116,11 @@
         }
     </ChildContent>
 </DrawerFormulario>
+
+@code {
+    // Fuera del desplazamiento: con las listas enteras el detalle de abajo no se ve, y «Asignar igualmente» quedaba sin motivo.
+    private RenderFragment ResumenDeFaltantes =>
+        @<p class="resumen-preflight-asignacion" role="status">
+            @(_documentosFaltantes.Count == 1 ? Textos["AsignacionFaltabaUno"] : Textos["AsignacionFaltabanVarios", _documentosFaltantes.Count])
+        </p>;
+}

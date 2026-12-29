@@ -25,11 +25,22 @@ public class EliminarTrabajadoresCommandHandler(
     IBajaDeTecnicosDeTrabajador tecnicos,
     IAlcanceDatosService alcanceDatos,
     IUnitOfWork unitOfWork,
-    ICurrentUserService currentUserService)
+    ICurrentUserService currentUserService,
+    ITransaccionDeComando transaccion, ICandadoTrabajador candado)
     : IRequestHandler<EliminarTrabajadoresCommand, Result<ResultadoEliminacionLoteDto>>
 {
     public async Task<Result<ResultadoEliminacionLoteDto>> Handle(EliminarTrabajadoresCommand request, CancellationToken cancellationToken)
     {
+        var resultado = await transaccion.EjecutarConcesionAsync(
+            async ct => await EliminarAsync(request, ct), cancellationToken);
+        return resultado is Result<ResultadoEliminacionLoteDto> lote ? lote : Result.Fallo<ResultadoEliminacionLoteDto>(resultado.Error);
+    }
+
+    private async Task<Result<ResultadoEliminacionLoteDto>> EliminarAsync(EliminarTrabajadoresCommand request, CancellationToken cancellationToken)
+    {
+        if (!await candado.TomarAsync(request.Ids, cancellationToken))
+            return Result.Fallo<ResultadoEliminacionLoteDto>(ErroresGuardadoSimultaneo.OtroGuardadoEnCurso);
+
         // Auditoría Módulo 5, hallazgo crítico 7/9 — ver EliminarCentroCommand.
         var usuarioId = await currentUserService.ObtenerUsuarioActualIdAsync();
         if (usuarioId is null)

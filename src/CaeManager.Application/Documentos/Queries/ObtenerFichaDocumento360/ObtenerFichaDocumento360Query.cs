@@ -9,6 +9,7 @@ using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Application.TiposDocumento;
 using CaeManager.Application.Trabajadores;
 using CaeManager.Domain.Common;
+using CaeManager.Domain.Configuracion;
 using CaeManager.Domain.Documentos;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -24,8 +25,8 @@ namespace CaeManager.Application.Documentos.Queries.ObtenerFichaDocumento360;
 /// <para>
 /// «Dónde se exige» solo existe para documentos de Trabajador (pares Centro × Trabajador × Tipo de
 /// <see cref="ICalculoEstadoCentroService.ObtenerParesExigidosDeTrabajadoresAsync"/>, eventos incluidos) y de Empresa (cada Centro con gestión
-/// CAE donde la Empresa, o la Subcontrata del Trabajador sin Empresa, tiene un Trabajador con Asignación activa y al que el tipo le aplica,
-/// la misma regla que el cumplimiento del Centro). Vehículo, Cliente y Proyecto no tienen exigencia por Centro: lista vacía.
+/// CAE donde el tipo aplica y la Empresa tiene un Trabajador asignado o un Pendiente en la plataforma,
+/// como en el cumplimiento del Centro). Vehículo, Cliente empresarial y Proyecto no tienen exigencia por Centro.
 /// </para>
 /// </summary>
 [AreaDelEncargo("Documentos")]
@@ -82,7 +83,7 @@ public class ObtenerFichaDocumento360QueryHandler(
     private sealed record DocumentoBase(
         Guid Id, Guid TipoDocumentoId, Guid? TrabajadorId, Guid? ClienteId, Guid? EmpresaId, Guid? VehiculoId, Guid? ProyectoId,
         EstadoVigenciaDocumento EstadoVigencia, DateOnly? FechaVencimiento, DateOnly FechaEmision,
-        Guid? DestinatarioTenantTceId, Guid? DestinatarioCentroTceId);
+        Guid? DestinatarioTenantTceId, Guid? DestinatarioCentroTceId, bool EsRenuncia, bool TipoArchivado);
 
     public async Task<FichaDocumento360Dto?> Handle(ObtenerFichaDocumento360Query request, CancellationToken cancellationToken)
     {
@@ -90,12 +91,14 @@ public class ObtenerFichaDocumento360QueryHandler(
         var detalle = await mediator.Send(new ObtenerDocumentoPorIdQuery(request.DocumentoId), cancellationToken);
         if (detalle is null) return null;
 
-        var documento = await documentosContext.Documentos
-            .Where(d => d.Id == request.DocumentoId)
-            .Select(d => new DocumentoBase(
+        var documento = await (
+            from d in documentosContext.Documentos
+            where d.Id == request.DocumentoId
+            join tipo in tiposDocumentoContext.TiposDocumento on d.TipoDocumentoId equals tipo.Id
+            select new DocumentoBase(
                 d.Id, d.TipoDocumentoId, d.TrabajadorId, d.ClienteId, d.EmpresaId, d.VehiculoId, d.ProyectoId,
                 d.EstadoVigencia, d.FechaVencimiento, d.FechaEmision,
-                d.DestinatarioTenantTceId, d.DestinatarioCentroTceId))
+                d.DestinatarioTenantTceId, d.DestinatarioCentroTceId, d.EsRenuncia, tipo.Archivado))
             .FirstAsync(cancellationToken);
 
         var parametros = await configuracionContext.ParametrosSistema.SingleAsync(cancellationToken);
@@ -109,7 +112,7 @@ public class ObtenerFichaDocumento360QueryHandler(
         // con ninguno: lo que piden sus Centros es el general.
         IReadOnlyList<CentroQueExigeDocumentoDto> centros = detalle.SustitutoId is not null || documento.DestinatarioTenantTceId is not null
             ? []
-            : await CargarDondeSeExigeAsync(documento, detalle.Ambito, estado, hoy, cancellationToken);
+            : await CargarDondeSeExigeAsync(documento, detalle.Ambito, parametros, hoy, cancellationToken);
 
         return new FichaDocumento360Dto(detalle, estado, centros, versiones);
     }
@@ -168,13 +171,27 @@ public class ObtenerFichaDocumento360QueryHandler(
     }
 
     private async Task<IReadOnlyList<CentroQueExigeDocumentoDto>> CargarDondeSeExigeAsync(
-        DocumentoBase documento, AmbitoAplicacion ambito, EstadoDocumento estado, DateOnly hoy, CancellationToken cancellationToken)
+        DocumentoBase documento, AmbitoAplicacion ambito, ParametroSistema parametros, DateOnly hoy, CancellationToken cancellationToken)
     {
         if (ambito is not (AmbitoAplicacion.Trabajador or AmbitoAplicacion.Empresa)) return [];
 
         // Alcance de cartera: null = sin restricción (todos los Centros del Tenant, que acota RLS).
         var centrosVisibles = await alcanceDatos.ObtenerCentroIdsVisiblesAsync(cancellationToken);
-        var centros = await (centrosVisibles is null ? centrosContext.Centros : centrosContext.Centros.Where(c => centrosVisibles.Contains(c.Id)))
+        var candidatos = centrosVisibles is null ? centrosContext.Centros : centrosContext.Centros.Where(c => centrosVisibles.Contains(c.Id));
+        if (ambito == AmbitoAplicacion.Empresa)
+        {
+            if (documento.EmpresaId is not { } empresaId) return [];
+            // Acotar la carga de pares sin perder los Centros de la Empresa donde basta un Pendiente
+            // en la plataforma. El cálculo del Centro decide qué pares se exigen realmente.
+            var conAsignacion =
+                from asignacion in asignacionesContext.Asignaciones
+                join trabajador in trabajadoresContext.Trabajadores on asignacion.TrabajadorId equals trabajador.Id
+                where asignacion.FechaBaja == null && (trabajador.EmpresaId ?? trabajador.SubcontrataId) == empresaId
+                select asignacion.CentroId;
+            candidatos = candidatos.Where(c => c.EmpresaId == empresaId || conAsignacion.Contains(c.Id));
+        }
+
+        var centros = await candidatos
             .Select(c => new { c.Id, c.Nombre, ClienteEmpresarialId = c.ClienteId })
             .ToListAsync(cancellationToken);
         if (centros.Count == 0) return [];
@@ -204,8 +221,13 @@ public class ObtenerFichaDocumento360QueryHandler(
                 var fila = filasDeCentro.GetValueOrDefault(c.Id);
                 var condiciones = VigenciaEnCentro.Condiciones(
                     fila, toleranciasDeClientes.TryGetValue((c.ClienteEmpresarialId, documento.TipoDocumentoId), out var dias) ? dias : null);
+                var plazo = documento.EsRenuncia ? null : VencimientoEnCentro.PlazoMeses(fila, documento.TipoArchivado);
+                var estado = VencimientoEnCentro.Estado(
+                    documento.EstadoVigencia, documento.FechaVencimiento, documento.FechaEmision, documento.EsRenuncia,
+                    plazo, hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias);
                 var (estadoEnCentro, enToleranciaHasta) = VigenciaEnCentro.Aplicar(
-                    estado, documento.EstadoVigencia, documento.FechaVencimiento, documento.FechaEmision, condiciones, hoy);
+                    estado, documento.EstadoVigencia, documento.FechaVencimiento, documento.FechaEmision,
+                    condiciones with { PeriodicidadEspecialMeses = plazo }, hoy);
                 return new CentroQueExigeDocumentoDto(
                     c.Id, c.Nombre, nombresDeClientes.GetValueOrDefault(c.ClienteEmpresarialId, string.Empty),
                     plataformas.GetValueOrDefault(c.Id), estadoEnCentro, enToleranciaHasta,
@@ -224,36 +246,11 @@ public class ObtenerFichaDocumento360QueryHandler(
             .ToHashSet();
 
     private async Task<HashSet<Guid>> CentrosQueExigenALaEmpresaAsync(
-        DocumentoBase documento, List<Guid> centroIds, CancellationToken cancellationToken)
-    {
-        var sinGestionCae = await CentrosSinGestionCae.FiltrarAsync(centrosContext, centroIds, cancellationToken);
-        var conGestionCae = centroIds.Where(id => !sinGestionCae.Contains(id)).ToList();
-        if (conGestionCae.Count == 0) return [];
-
-        var empresaId = documento.EmpresaId;
-        var centrosDeLaEmpresa = await (
-            from asignacion in asignacionesContext.Asignaciones
-            where asignacion.FechaBaja == null && conGestionCae.Contains(asignacion.CentroId)
-            join trabajador in trabajadoresContext.Trabajadores on asignacion.TrabajadorId equals trabajador.Id
-            where (trabajador.EmpresaId ?? trabajador.SubcontrataId) == empresaId
-            select asignacion.CentroId)
-            .Distinct()
-            .ToListAsync(cancellationToken);
-        if (centrosDeLaEmpresa.Count == 0) return [];
-
-        var requerido = await tiposDocumentoContext.TiposDocumento
-            .Where(t => t.Id == documento.TipoDocumentoId)
-            .Select(t => t.Requerido == RequisitoDocumental.Si)
-            .FirstAsync(cancellationToken);
-        var filasPorPar = (await tiposDocumentoContext.TiposDocumentoCentros.AsNoTracking()
-                .Where(tc => tc.TipoDocumentoId == documento.TipoDocumentoId && centrosDeLaEmpresa.Contains(tc.CentroId))
-                .ToListAsync(cancellationToken))
-            .ToDictionary(tc => (tc.TipoDocumentoId, tc.CentroId));
-
-        return centrosDeLaEmpresa
-            .Where(centroId => ResolucionTipoDocumentoCentro.Aplica(filasPorPar, documento.TipoDocumentoId, centroId, requerido))
+        DocumentoBase documento, List<Guid> centroIds, CancellationToken cancellationToken) =>
+        (await calculoEstadoCentro.ObtenerParesDeEmpresaExigidosDeEmpresasAsync(centroIds, [documento.EmpresaId!.Value], cancellationToken))
+            .Where(p => p.TipoDocumentoId == documento.TipoDocumentoId && p.EmpresaId == documento.EmpresaId)
+            .Select(p => p.CentroId)
             .ToHashSet();
-    }
 
     /// <summary>La plataforma del canal principal de cada Centro; sin canal principal con plataforma, el Centro no aparece.</summary>
     private async Task<Dictionary<Guid, string>> PlataformaPrincipalPorCentroAsync(

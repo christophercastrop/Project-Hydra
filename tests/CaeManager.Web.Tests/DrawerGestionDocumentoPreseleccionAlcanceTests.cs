@@ -1,10 +1,12 @@
 using System.Reflection;
 using Bunit;
 using CaeManager.Application.Common;
+using CaeManager.Application.Documentos.DocumentacionBase;
 using CaeManager.Application.Empresas.Queries.ObtenerEmpresasParaSelector;
 using CaeManager.Application.TiposDocumento.Queries.ObtenerTiposDocumento;
 using CaeManager.Application.Trabajadores.Queries.ObtenerTrabajadoresParaSelector;
 using CaeManager.Application.Vehiculos.Queries.ObtenerVehiculosParaSelector;
+using CaeManager.Domain.Documentos;
 using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Features.Documentos.Components;
 using FluentAssertions;
@@ -38,6 +40,7 @@ public class DrawerGestionDocumentoPreseleccionAlcanceTests : BunitContext
         public required IReadOnlyList<TrabajadorSelectorDto> Trabajadores { get; init; }
         public required IReadOnlyList<EmpresaSelectorDto> Empresas { get; init; }
         public IReadOnlyList<VehiculoSelectorDto> Vehiculos { get; init; } = [];
+        public IReadOnlyList<TipoDocumentoListaDto> TiposDocumento { get; init; } = [];
         public List<AlcanceSelectorTrabajadores> AlcancesPedidos { get; } = [];
 
         private IReadOnlyList<TrabajadorSelectorDto> Registrar(ObtenerTrabajadoresParaSelectorQuery consulta)
@@ -52,7 +55,7 @@ public class DrawerGestionDocumentoPreseleccionAlcanceTests : BunitContext
                 ObtenerTrabajadoresParaSelectorQuery consulta => Registrar(consulta),
                 ObtenerEmpresasParaSelectorQuery => Empresas,
                 ObtenerVehiculosParaSelectorQuery => Vehiculos,
-                ObtenerTiposDocumentoQuery => (IReadOnlyList<TipoDocumentoListaDto>)[],
+                ObtenerTiposDocumentoQuery => TiposDocumento,
                 _ => throw new NotSupportedException($"Consulta no prevista en este test: {request.GetType().Name}.")
             }));
 
@@ -189,6 +192,35 @@ public class DrawerGestionDocumentoPreseleccionAlcanceTests : BunitContext
         LeerCampoPrivado(cut.Instance, "_tipoDocumentoId").Should().BeEmpty("el tipo se elige en el propio drawer");
         cut.Markup.Should().Contain("Nuevo documento");
     }
+
+    [Theory]
+    [InlineData(0, true)]
+    [InlineData(1, true)]
+    [InlineData(2, true)]
+    [InlineData(1, false)]
+    public async Task Solo_preselecciona_un_tipo_inequivoco_para_un_Trabajador_visible(int candidatos, bool visible)
+    {
+        var trabajador = new TrabajadorSelectorDto(Guid.NewGuid(), "Ruiz Peña, Ana", null, null);
+        var aptitud = Tipo("Certificado de aptitud médica");
+        var tipos = new List<TipoDocumentoListaDto> { Tipo("Entrega de EPI") };
+        if (candidatos > 0) tipos.Add(aptitud);
+        if (candidatos > 1) tipos.Add(Tipo("Reconocimiento médico"));
+        var cut = Renderizar(new MediatorFalso
+        {
+            Trabajadores = visible ? [trabajador] : [],
+            Empresas = [],
+            TiposDocumento = tipos
+        });
+
+        await cut.InvokeAsync(() => cut.Instance.AbrirCrearParaTrabajadorAsync(trabajador.Id, TipoDocumentoBase.AptitudMedica));
+
+        LeerCampoPrivado(cut.Instance, "_trabajadorId").Should().Be(visible ? trabajador.Id.ToString() : string.Empty);
+        LeerCampoPrivado(cut.Instance, "_tipoDocumentoId").Should().Be(visible && candidatos == 1 ? aptitud.Id.ToString() : string.Empty);
+    }
+
+    private static TipoDocumentoListaDto Tipo(string nombre) => new(
+        Guid.NewGuid(), nombre, null, false, 1, AmbitoAplicacion.Trabajador, RequisitoDocumental.Si, default,
+        null, null, null, null, false, false, false, default, []);
 
     [Fact]
     public async Task Abrir_para_un_trabajador_ajeno_al_catalogo_con_alcance_no_preselecciona_nada()

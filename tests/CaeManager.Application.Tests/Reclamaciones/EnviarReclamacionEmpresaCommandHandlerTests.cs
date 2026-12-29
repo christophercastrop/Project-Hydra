@@ -81,6 +81,25 @@ public class EnviarReclamacionEmpresaCommandHandlerTests
         new(Guid.NewGuid(), nombre, "ana@contratista.test", ["Póliza RC"]);
 
     [Fact]
+    public async Task Cambiar_el_correo_sin_cambiar_el_contacto_exige_otra_confirmacion()
+    {
+        var escenario = ConstruirEscenario();
+        var documento = AgregarDocumento(escenario, Hoy.AddDays(10));
+        var contacto = Contacto();
+        escenario.Entorno.Agenda.RespuestaResolverParaEmpresaAsync = [contacto];
+        var handler = escenario.Entorno.CrearHandler();
+        var pedido = new EnviarReclamacionEmpresaCommand(escenario.Contraparte.Id, [documento.Id],
+            ContactoIdsSeleccionados: [contacto.ContactoId])
+        { CorreosConfirmados = ["anterior@example.invalid"] };
+
+        var resultado = await handler.Handle(pedido, default);
+
+        resultado.Error.Codigo.Should().Be("Reclamacion.ContactosDesactualizados");
+        escenario.Entorno.RegistroEnvio.VecesLlamado.Should().Be(0);
+        (await handler.Handle(pedido with { CorreosConfirmados = [contacto.Email] }, default)).EsExitoso.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task Envio_exitoso_devuelve_los_documentos_y_destinatarios_realmente_enviados()
     {
         var escenario = ConstruirEscenario();

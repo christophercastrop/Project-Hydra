@@ -28,6 +28,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using CaeManager.Web.Components.Workspace;
 using CaeManager.Web.Features.Bandeja.Components;
 using CaeManager.Web.Features.Dashboard.Pages;
+using CaeManager.Web.Features.IncorporacionCartera.Components;
 using CaeManager.Web.Services;
 using CaeManager.Web.Services.Autorizacion;
 using FluentAssertions;
@@ -97,8 +98,17 @@ public partial class InicioGen2Tests : BunitContext
         var cut = Renderizar(new MediadorDeInicio { Kpis = KpisACero() });
 
         cut.Find(".estado-vacio h3").TextContent.Should().Be("Este contexto todavía no tiene datos");
-        cut.Find(".estado-vacio p").TextContent.Should().Contain("selector de la barra superior");
+        cut.Find(".estado-vacio p").TextContent.Should().Contain("selector de arriba a la izquierda");
         cut.FindAll(".dashboard-resumen").Should().BeEmpty("los ceros no se pintan cuando se explica que no hay nada");
+    }
+
+    [Fact]
+    public void El_aviso_del_contexto_sin_datos_se_muestra_en_catalan()
+    {
+        var cut = Renderizar(new MediadorDeInicio { Kpis = KpisACero() }, cultura: "ca-ES");
+
+        cut.Find(".estado-vacio h3").TextContent.Should().Be("Aquest context encara no té dades");
+        cut.Find(".estado-vacio p").TextContent.Should().Contain("selector de dalt a l'esquerra");
     }
 
     [Fact]
@@ -321,6 +331,7 @@ public partial class InicioGen2Tests : BunitContext
         var cut = Renderizar(mediador, rol: origen == "empresa" ? Roles.Consulta : Roles.GestorCae);
 
         cut.Find(".dashboard-resumen-anillo-titulo").TextContent.Should().Be("Hay pendientes");
+        cut.FindAll(".dashboard-resumen-tarjeta-anillo [data-pieza=anillo]").Should().BeEmpty();
         cut.Find(".dashboard-resumen").TextContent.Should().NotContain("100%");
         cut.Find(".dashboard-resumen").InnerHtml.Should().NotContain("100% de cumplimiento");
     }
@@ -361,6 +372,7 @@ public partial class InicioGen2Tests : BunitContext
         });
 
         cut.Find(".dashboard-resumen-anillo-titulo").TextContent.Should().Be("100% de cumplimiento documental");
+        cut.FindAll(".dashboard-resumen-tarjeta-anillo [data-pieza=anillo]").Should().ContainSingle();
     }
 
     /// <summary>
@@ -458,6 +470,31 @@ public partial class InicioGen2Tests : BunitContext
             "decir «no hay datos» sobre un contexto que tiene una visita sería peor que los ceros");
     }
 
+    [Theory]
+    [InlineData("es-ES", -10, "en curso desde el")]
+    [InlineData("es-ES", 0, "en curso desde el")]
+    [InlineData("es-ES", 5, "próxima el")]
+    [InlineData("ca-ES", 0, "en curs des del")]
+    [InlineData("ca-ES", 5, "propera el")]
+    public void La_pista_de_Visitas_no_llama_proxima_a_una_que_ya_empezo(string cultura, int diasDesdeHoy, string esperado)
+    {
+        var inicio = CaeManager.Domain.Common.DiaDeNegocio.Hoy().AddDays(diasDesdeHoy);
+        var cut = Renderizar(new MediadorDeInicio
+        {
+            Kpis = KpisACero(),
+            Visitas =
+            [
+                new VisitaListaDto(Guid.NewGuid(), CentroNorte, "Centro Norte", Refrielectric, "Refrielectric S.A.",
+                    Guid.NewGuid(), "Montajes Ebro", inicio, inicio.AddDays(20), 6,
+                    DocumentacionCompleta: false, NotificadoCliente: false,
+                    CaeManager.Domain.Visitas.OrigenVisita.Plataforma, CaeManager.Domain.Visitas.NivelUrgenciaVisita.Critica)
+            ]
+        }, cultura: cultura);
+
+        cut.WaitForAssertion(() => cut.Find("a[href='/visitas'] .tarjeta-metrica-pista")
+            .TextContent.Should().Be($"{esperado} {inicio:dd/MM}"));
+    }
+
     // ----------------- pantalla al entrar: Inicio, con la cartera en el contexto propio (D-2 retirado)
 
     private static readonly Guid OrigenOperador = Guid.NewGuid();
@@ -541,10 +578,13 @@ public partial class InicioGen2Tests : BunitContext
     /// POST con antiforgery a /cuenta/cliente-activo, que revalida el Tenant en el
     /// servidor. Inicio no lee nada del otro Tenant por su cuenta.
     /// </summary>
-    [Fact]
-    public void Entrar_en_una_Empresa_gestionada_es_el_POST_revalidado_de_cambio_de_contexto()
+    [Theory]
+    [InlineData("es-ES", "Entrar", "Entrar en Laboratorios Dexter (cambiar de contexto)")]
+    [InlineData("ca-ES", "Accedir", "Accedir a Laboratorios Dexter (canviar de context)")]
+    public void Entrar_en_una_Empresa_gestionada_es_el_POST_revalidado_de_cambio_de_contexto(
+        string cultura, string textoVisible, string nombreAccesible)
     {
-        var cut = Renderizar(SinCarteraAqui(carteraEnOtroTenant: true));
+        var cut = Renderizar(SinCarteraAqui(carteraEnOtroTenant: true), cultura: cultura);
 
         var formulario = cut.Find($"[data-empresa-gestionada='{PropietarioConCartera}'] form");
         formulario.GetAttribute("method").Should().Be("post");
@@ -552,9 +592,12 @@ public partial class InicioGen2Tests : BunitContext
         formulario.QuerySelector("input[name=tenantId]")!.GetAttribute("value").Should().Be(PropietarioConCartera.ToString());
         formulario.QuerySelector("input[name=returnUrl]")!.GetAttribute("value").Should().Be("/");
         formulario.QuerySelector("input[name=__RequestVerificationToken]").Should().NotBeNull();
-        formulario.QuerySelector("button")!.TextContent.Trim().Should().Be("Entrar");
-        formulario.QuerySelector("button")!.GetAttribute("aria-label").Should().Be("Cambiar el contexto a Laboratorios Dexter",
-            "con varias filas, «Entrar» a secas no dice a qué Empresa gestionada se entra");
+
+        var boton = formulario.QuerySelector("button")!;
+        boton.TextContent.Trim().Should().Be(textoVisible);
+        boton.GetAttribute("aria-label").Should().StartWith(textoVisible)
+            .And.Be(nombreAccesible, "cada fila debe identificar la Empresa gestionada a la que se entra");
+        boton.GetAttribute("title").Should().Be(nombreAccesible);
     }
 
     /// <summary>El Coordinador CAE de un Operador CAE externo también entra a Inicio y ve ahí la cartera.</summary>
@@ -747,6 +790,22 @@ public partial class InicioGen2Tests : BunitContext
 
         cut.Find(".estado-vacio p").TextContent.Should().Contain("Pide a tu Coordinador CAE");
         cut.FindAll(".estado-vacio a[data-enlace=usuarios]").Should().BeEmpty("el Gestor CAE no asigna cartera");
+    }
+
+    [Theory]
+    [InlineData("es-ES", "cambia de organización con el selector de arriba a la izquierda", "Pídela a tu Coordinador CAE")]
+    [InlineData("ca-ES", "canvia d'organització amb el selector de dalt a l'esquerra", "Demana-la al teu Coordinador CAE")]
+    public void El_aviso_de_Alertas_indica_como_cambiar_de_organizacion_y_como_pedir_la_asignacion(
+        string cultura, string selector, string solicitud)
+    {
+        CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(cultura);
+        Services.AddLocalization();
+        Services.AddScoped<IMediator>(_ => new MediadorDeInicio());
+
+        // Alertas usa el aviso compartido sin la descripción propia que le pasa Inicio.
+        var aviso = Render<AvisoSinAsignacionCartera>();
+
+        aviso.Find("[data-estado=sin-asignacion-cartera] p").TextContent.Should().Contain(selector).And.Contain(solicitud);
     }
 
     /// <summary>

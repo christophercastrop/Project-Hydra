@@ -502,7 +502,7 @@ async function falloDeEntrega(respuesta) {
 // por gesto de usuario (un "subir todos", un reintento automático en bucle...):
 // es la base del argumento "lo hace el gestor, no un bot" frente a las
 // plataformas externas.
-async function subirDocumento({ documentoId, acreditacionId, nombreArchivo, proveedorElegidoId }, pestanaQueLoPidio, urlDelRemitente) {
+async function subirDocumento({ documentoId, acreditacionId, nombreArchivo, proveedorElegidoId, campoId }, pestanaQueLoPidio, urlDelRemitente) {
   const generacion = conexionesBorradas;
   const desconectado = { ok: false, error: "Se ha cerrado la conexión con TALVEG." };
   // El Tenant del flujo se fija aquí y no se vuelve a mirar: relectura, ticket,
@@ -531,6 +531,18 @@ async function subirDocumento({ documentoId, acreditacionId, nombreArchivo, prov
   // el popup está abierto.
   // (La pestaña y su host se fijaron arriba, antes de recoger el archivo.)
   const idPestana = idPestanaDestino;
+
+  // El panel ya fijó su campo al pulsar «Poner aquí». Desde el popup se
+  // reserva el que está seleccionado antes de releer la lista y pedir el PDF.
+  if (!campoId) {
+    campoId = crypto.randomUUID();
+    try {
+      const reserva = await chrome.tabs.sendMessage(idPestana, { accion: "fijarCampo", campoId });
+      if (!reserva?.ok) return { ok: false, error: reserva?.error ?? "Selecciona un campo de archivo en el portal." };
+    } catch {
+      return { ok: false, error: "No pudimos seleccionar el campo de archivo en el portal." };
+    }
+  }
 
   // La lista que vio la persona pudo quedar obsoleta: se relee antes de pedir el
   // archivo, para no sacarlo de TALVEG si no va a entrar en este formulario.
@@ -581,6 +593,7 @@ async function subirDocumento({ documentoId, acreditacionId, nombreArchivo, prov
     // permiso «tabs») y dejaría igualmente una ventana entre la lectura y el mensaje.
     respuestaContenido = await chrome.tabs.sendMessage(idPestana, {
       accion: "inyectarArchivo",
+      campoId,
       hostEsperado: dominioPortal,
       base64: archivo.base64,
       nombreArchivo: nombreArchivo || "documento.pdf",
@@ -730,10 +743,9 @@ async function obtenerEnviosPendientes(idPestana) {
   };
 }
 
-async function leerDetalleDelProblema(respuesta, alLeerProblema) {
+async function leerDetalleDelProblema(respuesta) {
   try {
     const problema = await respuesta.json();
-    alLeerProblema?.(problema);
     return problema?.detail;
   } catch {
     return undefined; // cuerpo no JSON (o vacío): el llamador usa su mensaje genérico.
@@ -799,13 +811,20 @@ async function anotarSubida(intento, idPestana, urlDeLaPestana) {
   // sola, sin borrar los envíos): sigue pendiente, para reintentar al volver a
   // conectar mientras no pasen los 30 min. Solo el «Desconectar» del popup lo borra.
   if (!marcado.ok) return marcado;
+  let cuerpo = null;
+  try {
+    if (marcado.respuesta.status !== 204) cuerpo = await marcado.respuesta.json();
+  } catch (error) {
+    // Solo un JSON completo y mal formado permite decidir por el estado HTTP.
+    // Una lectura interrumpida puede ocultar PortalAjeno o el recibo de una subida.
+    if (!(error instanceof SyntaxError))
+      return { ok: false, definitivo: false, error: "No pudimos leer la respuesta de TALVEG. Vuelve a confirmar el envío." };
+  }
   if (!marcado.respuesta.ok) {
     // PortalAjeno permite reintentar en el portal correcto sin renovar la caducidad.
     // Los demás 409 y los 404 dejan de estar pendientes.
-    let codigo = null;
-    const detalle = await leerDetalleDelProblema(marcado.respuesta, problema => {
-      codigo = problema?.title;
-    });
+    const codigo = cuerpo?.title;
+    const detalle = cuerpo?.detail;
     const portalAjeno = codigo === "Acreditacion.PortalAjeno";
     const definitivo = (marcado.respuesta.status === 409 && !portalAjeno) || marcado.respuesta.status === 404;
     const motivo = detalle ?? `TALVEG no aceptó anotarlo (${marcado.respuesta.status}).`;
@@ -818,12 +837,7 @@ async function anotarSubida(intento, idPestana, urlDeLaPestana) {
     return rechazo;
   }
 
-  let anotado = null;
-  try {
-    anotado = await marcado.respuesta.json();
-  } catch {
-    // Un servidor anterior respondía 204 sin cuerpo: anotado, pero sin «Deshacer».
-  }
+  const anotado = cuerpo; // Un 204 queda anotado sin «Deshacer».
   const puedeDeshacer = Boolean(anotado?.cambioId && anotado?.version);
   if (puedeDeshacer && borradasAlEmpezar === conexionesBorradas) {
     await cambiarEnPestana(CLAVE_ENVIOS_CONFIRMADOS, idPestana, intento, {

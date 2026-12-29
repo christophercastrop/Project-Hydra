@@ -59,7 +59,7 @@ globalThis.chrome = {
     // La URL de cada pestaña; por defecto, el portal de la Plataforma CAE de la lista.
     get: async (id) => ({ id, url: urlsDePestanas[id] ?? "https://app.nalandaglobal.com/documentos" }),
     sendMessage: async (idPestana, mensaje) => {
-      entregas.push({ idPestana, accion: mensaje.accion, hostEsperado: mensaje.hostEsperado, enviosBorrados: mensaje.enviosBorrados });
+      entregas.push({ idPestana, accion: mensaje.accion, campoId: mensaje.campoId, hostEsperado: mensaje.hostEsperado, enviosBorrados: mensaje.enviosBorrados });
       return { ok: true };
     },
     onRemoved: { addListener: (fn) => (alCerrarPestana = fn) },
@@ -76,6 +76,7 @@ let documentoDeLaLista = "11111111-1111-1111-1111-111111111111";
 let listaFalla = false;
 let dominiosDelProveedor = ["nalandaglobal.com"];
 let solapadosDelProveedor = [];
+let lecturaCortada = false;
 let estadoDeLaSubida = 200;
 let problemaDeLaSubida = { detail: "Este conector está desactivado temporalmente." };
 let estadoDeLaEntrega = 200;
@@ -106,6 +107,7 @@ globalThis.fetch = async (url, opciones = {}) => {
         return async () => {
           if (leido) throw new Error("El cuerpo ya se consumió");
           leido = true;
+          if (lecturaCortada) throw new TypeError("Se interrumpió la lectura de la respuesta");
           if (estadoDeLaSubida >= 300 && problemaDeLaSubida === null) throw new SyntaxError("cuerpo no JSON");
           return estadoDeLaSubida < 300 ? { cambioId: cambioDelServidor ?? CAMBIO, version: VERSION } : problemaDeLaSubida;
         };
@@ -165,9 +167,11 @@ console.log(`\nbackground.js — ${process.argv[2]}\n`);
   entregas.length = 0;
   pestanaActiva = 99;
 
-  const resultado = await pedirSubida({ tab: { id: 7 } });
+  const resultado = await pedirSubida({ tab: { id: 7 } }, { campoId: "campo-del-panel" });
   const inyecciones = entregas.filter((e) => e.accion === "inyectarArchivo");
 
+  comprobar("el panel conserva el campo elegido incluso si cambia la selección",
+    inyecciones[0]?.campoId === "campo-del-panel" && !entregas.some(e => e.accion === "fijarCampo"));
   comprobar("la subida del panel se resuelve", resultado?.ok === true, JSON.stringify(resultado));
   comprobar("hay exactamente una inyección", inyecciones.length === 1, `hubo ${inyecciones.length}`);
   comprobar(
@@ -191,6 +195,9 @@ console.log(`\nbackground.js — ${process.argv[2]}\n`);
 
   await pedirSubida({});
   const inyecciones = entregas.filter((e) => e.accion === "inyectarArchivo");
+  const fijacion = entregas.find(e => e.accion === "fijarCampo");
+  comprobar("la inyección exige el mismo campo que se fijó antes de descargar",
+    Boolean(fijacion?.campoId) && fijacion.campoId === inyecciones[0]?.campoId);
   comprobar(
     "desde el popup, el documento va a la pestaña activa",
     inyecciones[0]?.idPestana === 42,
@@ -422,6 +429,22 @@ for (const plataforma of [undefined, "Twind"]) {
   estadoDeLaSubida = 200;
   const reintentado = await mensaje("confirmarEnvio", { tab: { id: 7 } }, { acreditacionId: ACREDITACION });
   comprobar("PortalAjeno permite confirmar al reintentar", reintentado?.ok === true);
+}
+
+for (const estado of [409, 200]) {
+  conectar(dentroDeOchoHoras);
+  await pedirSubida({ tab: { id: 7 } });
+  const antes = JSON.stringify(entregaDe("enviosPendientes", 7, ACREDITACION));
+  estadoDeLaSubida = estado;
+  lecturaCortada = true;
+  const fallo = await mensaje("confirmarEnvio", { tab: { id: 7 } }, { acreditacionId: ACREDITACION });
+  lecturaCortada = false;
+  comprobar(`lectura cortada del ${estado} conserva el intento y la caducidad`,
+    fallo?.ok === false && fallo.definitivo === false
+      && JSON.stringify(entregaDe("enviosPendientes", 7, ACREDITACION)) === antes);
+  estadoDeLaSubida = 200;
+  const reintento = await mensaje("confirmarEnvio", { tab: { id: 7 } }, { acreditacionId: ACREDITACION });
+  comprobar(`se recupera la confirmación del ${estado} interrumpido`, reintento?.puedeDeshacer === true);
 }
 
 // Cualquier otro 409 (título por defecto, otro código, sin título o con cuerpo que no es JSON) sigue borrando el pendiente.

@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using CaeManager.Application.HerramientasPdf;
 
 namespace CaeManager.Application.Common.Archivos;
@@ -78,10 +79,24 @@ public sealed class LecturaAlmacenadaParaAnalisis : IDisposable
         IFileStorageService almacenamiento, IPresupuestoMemoriaDocumentos presupuesto, string archivoUrl, long maximoBytes,
         int factorMemoria, CancellationToken cancellationToken = default)
     {
-        ArgumentOutOfRangeException.ThrowIfNegative(maximoBytes);
         ArgumentOutOfRangeException.ThrowIfLessThan(factorMemoria, 1);
-        await using var flujo = await almacenamiento.AbrirHastaAsync(archivoUrl, maximoBytes, cancellationToken);
+        await using var flujo = await AbrirConTopeAsync(almacenamiento, archivoUrl, maximoBytes, cancellationToken);
         return await CopiarReservandoAsync(flujo, presupuesto, maximoBytes, factorMemoria, tope: maximoBytes, cancellationToken);
+    }
+
+    /// <summary>Para comparar copias basta la huella. El flujo y su reserva se cierran aquí sin copiar el archivo.</summary>
+    internal static async Task<string> HuellaSha256Async(
+        IFileStorageService almacenamiento, string archivoUrl, long maximoBytes, CancellationToken cancellationToken)
+    {
+        await using var flujo = await AbrirConTopeAsync(almacenamiento, archivoUrl, maximoBytes, cancellationToken);
+        return Convert.ToHexString(await SHA256.HashDataAsync(flujo, cancellationToken));
+    }
+
+    private static Task<Stream> AbrirConTopeAsync(
+        IFileStorageService almacenamiento, string archivoUrl, long maximoBytes, CancellationToken cancellationToken)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(maximoBytes);
+        return almacenamiento.AbrirHastaAsync(archivoUrl, maximoBytes, cancellationToken);
     }
 
     /// <param name="supuesto">Longitud que se reserva si el flujo no dice la suya.</param>

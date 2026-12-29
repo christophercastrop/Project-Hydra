@@ -4170,7 +4170,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         if (_enviandoPrioridad) return;
         // Solo sobre el Centro del borrador y mientras siga entre los del contexto vigente: una recarga que cambia el Cliente
         // empresarial con el Drawer abierto lo retira (revisión Codex r5 de la #2167, MEDIO 3).
-        if (_centroPrioridadId is not { } centroId || CentroSeleccionadoVigente != centroId)
+        if (_borradorPrioridad is not { } borrador || _centroPrioridadId is not { } centroId || CentroSeleccionadoVigente != centroId)
         {
             _mensajeErrorPrioridad = ErroresTextos["AvisoPrioridadCentroRetirado"].Value;
             return;
@@ -4195,7 +4195,10 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         try
         {
             var resultado = await Mediator.Send(
-                new PedirPrioridadValidacionCommand(centroId, destinatarios, _asuntoPrioridad, _cuerpoPrioridad), _ciclo.Token);
+                new PedirPrioridadValidacionCommand(centroId, destinatarios, _asuntoPrioridad, _cuerpoPrioridad)
+                {
+                    AcreditacionesConfirmadas = borrador.AcreditacionesSubidas
+                }, _ciclo.Token);
 
             if (resultado.EsFallido)
             {
